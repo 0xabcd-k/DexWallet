@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	BaseETHFeeRule        = "a05_base_eth_v1"
 	TestUSDTFailedFeeRule = "a05_test_usdt_failure_v1"
 	USDCFailedFeeRule     = "a05_usdc_failure_v1"
 	FailedFeeRule         = "a05_sol_failure_v1"
@@ -30,6 +31,8 @@ const (
 
 func failureRule(assetID string) string {
 	switch assetID {
+	case chainassets.BaseSepoliaETH:
+		return BaseETHFeeRule
 	case chainassets.SolanaDevnetSOL:
 		return FailedFeeRule
 	case chainassets.SolanaDevnetUSDC:
@@ -42,9 +45,9 @@ func failureRule(assetID string) string {
 	}
 }
 
-// Older native SOL orders have a single rate that also prices their network fee.
+// Native transfers use the payout exchange rate for their gas.
 func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
-	if r.AssetId != chainassets.SolanaDevnetSOL {
+	if r.AssetId != chainassets.SolanaDevnetSOL && r.AssetId != chainassets.BaseSepoliaETH {
 		return r.GasUsdPerCoin.Decimal
 	}
 	return r.UsdPerCoin
@@ -55,6 +58,9 @@ func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
 func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
 	if (r.FailureFeeRule == "" || r.FailureFeeRule != failureRule(r.AssetId)) || !r.FailureFeeAtoms.Valid {
 		return decimal.Zero
+	}
+	if r.AssetId == chainassets.BaseSepoliaETH {
+		return baseChargeUSD(baseOrderTerms(r), decimal.Zero, r.FailureFeeAtoms.Decimal)
 	}
 	return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-9).Mul(GasRate(r)).Truncate(2)
 }
@@ -81,28 +87,7 @@ func (s *Service) FailSolana(ctx context.Context, p *sendmodel.SolanaPayout, pro
 		if r.Status != Executing {
 			return chainsend.ErrConflict
 		}
-		r.FailureFeeAtoms = decimal.NewNullDecimal(actual)
-		billable := FailureBillableUSD(&r)
-		if billable.GreaterThan(r.TotalUsd) {
-			return chainsend.ErrConflict
-		}
-		// Release the entire original hold and reserve only the billable fee in
-		// the same transaction. Its source cannot be spent between the two writes.
-		if _, err := s.ledger.Release(ctx, tx, r.HoldId.Int64, accounts.HoldNotExecuted); err != nil {
-			return err
-		}
-		var feeHold sql.NullInt64
-		status, decision := Failed, NoCharge
-		if billable.IsPositive() {
-			id, err := s.ledger.Hold(ctx, tx, account.HoldRequest{UserID: r.UserId, BusinessType: account.BusinessWithdrawalFee, BusinessID: r.Id, Amount: billable})
-			if err != nil {
-				return err
-			}
-			feeHold = sql.NullInt64{Int64: id, Valid: true}
-			status, decision = FailureReview, ""
-		}
-		_, err := tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,failure_fee_atoms=?,failure_slot=?,failure_evidence=?,failure_fee_hold_id=?,failure_decision=? WHERE id=?", status, actual, f.Slot, proof.EvidenceJSON(), feeHold, decision, r.Id)
-		if err != nil {
+		if err := s.recordFailedCost(ctx, tx, &r, actual, f.Slot, proof.EvidenceJSON()); err != nil {
 			return err
 		}
 		result, err := tx.ExecCtx(ctx, "UPDATE solana_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND signature=? AND state IN (?,?)",
@@ -139,4 +124,29 @@ func (s *Service) reviewFailure(ctx context.Context, tx sqlx.Session, r *model.U
 	r.Status, r.FailureDecision, r.FailureReason = Failed, decision, reason
 	r.FailureReviewerId = sql.NullInt64{Int64: admin, Valid: true}
 	return r, true, err
+}
+
+func (s *Service) recordFailedCost(ctx context.Context, tx sqlx.Session, r *model.UsdWithdrawal, actual decimal.Decimal, slot int64, evidence string) error {
+	r.FailureFeeAtoms = decimal.NewNullDecimal(actual)
+	billable := FailureBillableUSD(r)
+	if billable.GreaterThan(r.TotalUsd) {
+		return chainsend.ErrConflict
+	}
+	// Release the entire original hold and reserve only the billable fee in
+	// the same transaction. Its source cannot be spent between the two writes.
+	if _, err := s.ledger.Release(ctx, tx, r.HoldId.Int64, accounts.HoldNotExecuted); err != nil {
+		return err
+	}
+	var feeHold sql.NullInt64
+	status, decision := Failed, NoCharge
+	if billable.IsPositive() {
+		id, err := s.ledger.Hold(ctx, tx, account.HoldRequest{UserID: r.UserId, BusinessType: account.BusinessWithdrawalFee, BusinessID: r.Id, Amount: billable})
+		if err != nil {
+			return err
+		}
+		feeHold = sql.NullInt64{Int64: id, Valid: true}
+		status, decision = FailureReview, ""
+	}
+	_, err := tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,failure_fee_atoms=?,failure_slot=?,failure_evidence=?,failure_fee_hold_id=?,failure_decision=? WHERE id=?", status, actual, slot, evidence, feeHold, decision, r.Id)
+	return err
 }

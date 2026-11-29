@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	model "github.com/0xabcd-k/DexWallet/backend/model/withdrawal"
 	"github.com/shopspring/decimal"
 )
 
@@ -14,15 +15,22 @@ func BaseETHDebitUSD(q chainassets.BaseETHWithdrawalQuote, feeWei decimal.Decima
 	if feeWei.IsNegative() || !feeWei.IsInteger() {
 		return decimal.Zero, fmt.Errorf("invalid Base network fee in wei")
 	}
-	atoms := decimal.Min(feeWei, q.FeeBudgetWei)
 	switch outcome {
 	case Completed:
-		atoms = atoms.Add(q.NetWei)
+		return baseChargeUSD(q, q.NetWei, feeWei), nil
 	case OrdinaryFailure:
+		return baseChargeUSD(q, decimal.Zero, feeWei), nil
 	case PlatformFault:
 		return decimal.Zero, nil
 	default:
 		return decimal.Zero, fmt.Errorf("unresolved Base withdrawal outcome %q", outcome)
 	}
-	return decimal.Min(q.TotalUSD, atoms.Shift(-18).Mul(q.USDPerETH)).Truncate(2), nil
+}
+func baseChargeUSD(q chainassets.BaseETHWithdrawalQuote, delivered, actualFee decimal.Decimal) decimal.Decimal {
+	atoms := delivered.Add(decimal.Min(actualFee, q.FeeBudgetWei))
+	return decimal.Min(q.TotalUSD, atoms.Shift(-18).Mul(q.USDPerETH)).Truncate(2)
+}
+
+func BaseETHOrderDebit(r *model.UsdWithdrawal, feeWei decimal.Decimal) (decimal.Decimal, error) {
+	return BaseETHDebitUSD(baseOrderTerms(r), feeWei, Completed)
 }

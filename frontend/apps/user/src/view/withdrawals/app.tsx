@@ -62,6 +62,8 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', update); };
   }, [row, preview]);
 
+  const previewOnly = asset === withdrawalBaseETH && !channel?.baseEthEnabled;
+
   async function run(action: Action, idx = row?.idx ?? saved) {
     if (active.current) return;
     const controller = new AbortController();
@@ -70,7 +72,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
     setBusy(true);
     setError(undefined);
     try {
-      if (action === 'quote' && asset === withdrawalBaseETH) {
+      if (action === 'quote' && previewOnly) {
         setPreview(undefined);
         const estimate = await previewBaseETH(address, total, signal);
         if (!signal.aborted) setPreview(estimate);
@@ -80,7 +82,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       if (action === 'quote') {
         result = await withdrawalOrder('/quote', signal, { assetId: asset, recipient: address, totalUsd: total });
         const [dollars, cents = ''] = total.split('.');
-        if (result.status !== 'quoted' || result.assetId !== asset || result.recipient !== address || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
+        if (result.status !== 'quoted' || result.assetId !== asset || result.recipient !== (asset === withdrawalBaseETH ? address.toLowerCase() : address) || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
           throw new TypeError('Unexpected withdrawal quote');
         }
         if (signal.aborted) return;
@@ -129,7 +131,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         {asset === channel.testUsdtAssetId && <p>{t('solTokenMint')} · {asset.slice(solanaTestUSDTPrefix.length)}</p>}
         <label>{t('wdRecipient')}<input value={address} disabled={busy} onChange={e => { setPreview(undefined); setAddress(e.target.value.trim()); }}/></label>
         <label>{t(asset === withdrawalBaseETH ? 'wdBaseTotal' : 'wdTotal')}<input inputMode="decimal" value={total} disabled={busy} onChange={e => { setPreview(undefined); setTotal(e.target.value); }}/></label>
-        <Button disabled={busy || (asset !== withdrawalBaseETH && !known) || !address || !validTotal.test(total)} onClick={() => void run('quote')}>{t(asset === withdrawalBaseETH ? 'wdBasePreview' : 'wdQuote')}</Button>
+        <Button disabled={busy || (!previewOnly && !known) || !address || !validTotal.test(total)} onClick={() => void run('quote')}>{t(previewOnly ? 'wdBasePreview' : 'wdQuote')}</Button>
         {asset === withdrawalBaseETH && preview && (now >= preview.expiresAt ? <p role="status">{t('wdBaseExpired')}</p> :
           <dl>
             <dt>{t('wdNet', {symbol:'ETH'})}</dt><dd>{preview.netEth} ETH</dd>
@@ -138,13 +140,13 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
             <dt>{t('wdBaseDebit')}</dt><dd>${preview.estimatedDebitUsd}</dd>
             <dt>{t('depositRate')}</dt><dd>1 ETH = ${preview.usdPerEth} · {t(preview.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
           </dl>)}
-        {asset === withdrawalBaseETH && <p>{t('wdBaseTerms')}</p>}
+        {previewOnly && <p>{t('wdBaseTerms')}</p>}
       </>}
       {row && <>
         <WithdrawalReceipt row={row}/>
         {row.status === 'quoted' && <>
           <p>{t('wdExpiry')} · {new Date(row.expiresAt).toLocaleTimeString()}</p>
-          <Button color="primary" disabled={busy || !channel?.available || (row.assetId === withdrawalUSDC && !channel.usdcEnabled) || (row.assetId.startsWith(solanaTestUSDTPrefix) && row.assetId !== channel.testUsdtAssetId) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
+          <Button color="primary" disabled={busy || !(row.assetId === withdrawalBaseETH ? channel?.baseEthEnabled : channel?.available) || (row.assetId === withdrawalUSDC && !channel?.usdcEnabled) || (row.assetId.startsWith(solanaTestUSDTPrefix) && row.assetId !== channel?.testUsdtAssetId) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
         </>}
         {['ready', 'pending_review'].includes(row.status) && <Button disabled={busy} onClick={() => void run('cancel')}>{t('wdCancel')}</Button>}
         {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}

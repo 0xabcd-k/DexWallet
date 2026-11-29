@@ -160,6 +160,15 @@ func TestIndependentBaseETHWithdrawalPreview(t *testing.T) {
 	if err = c.Check(); err != nil {
 		t.Fatal(err)
 	}
+	c.Withdrawal.EnableBaseETH = true
+	if c.Check() == nil {
+		t.Fatal("Base payout enabled without an explicit risk policy")
+	}
+	c.Withdrawal.Risk = risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Withdrawal.EnableBaseETH = false
 	c.Withdrawal.EnableUSDC = true
 	if c.Check() == nil {
 		t.Fatal("Solana token enabled without a treasury")

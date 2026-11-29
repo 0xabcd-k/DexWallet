@@ -3,7 +3,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -118,11 +120,20 @@ func checkBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer strin
 				if e := json.Unmarshal(data, &p); e != nil || p.NetEth != q.NetWei.Shift(-18).String() || p.EstimatedFeeEth != q.EstimatedFeeWei.Shift(-18).String() || p.FeeBudgetEth != q.FeeBudgetWei.Shift(-18).String() || p.EstimatedDebitUsd != "4.99" || p.Recipient != q.Recipient || p.TotalUsd != "5.00" || p.ExpiresAt <= time.Now().UnixMilli() {
 					t.Fatal(p, e)
 				}
+				// The original authorized net is fixed. If historical L1 + operator +
+				// current execution would exceed its remaining budget by one wei, release for a new quote.
+				original := q
+				original.FeeBudgetWei = q.EstimatedFeeWei.Sub(decimal.NewFromInt(1))
+				original.NetWei = q.NetWei.Add(q.FeeBudgetWei).Sub(original.FeeBudgetWei)
+				if _, e := chain.CheckBaseETHWithdrawal(context.Background(), 1, original); !errors.Is(e, chainassets.ErrBaseWithdrawalTermsChanged) {
+					t.Fatal("accepted insufficient pre-sign budget", e)
+				}
+
 			}
 		})
 	}
 	call("POST", path, payer, map[string]string{"totalUsd": "4.99", "recipient": q.Recipient}, 400, "INVALID_ARGUMENT")
-	call("POST", "/v1/user/withdrawals/quote", payer, map[string]string{"assetId": chainassets.BaseSepoliaETH, "recipient": q.Recipient, "totalUsd": "5"}, 400, "INVALID_ARGUMENT")
+	call("POST", "/v1/user/withdrawals/quote", payer, map[string]string{"assetId": chainassets.BaseSepoliaETH, "recipient": q.Recipient, "totalUsd": "5"}, 503, "SERVICE_UNAVAILABLE")
 	var nowHolds, nowOrders int
 	if err := s.DB.QueryRow(countHolds).Scan(&nowHolds); err != nil {
 		t.Fatal(err)

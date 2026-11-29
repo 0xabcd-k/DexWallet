@@ -31,10 +31,31 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	if r.AssetId != chainassets.SolanaDevnetSOL {
 		decimals = 6
 	}
+	gasDecimals := int32(9)
+	if r.AssetId == chainassets.BaseSepoliaETH {
+		decimals, gasDecimals = 18, 18
+	}
 	gasRate := withdrawal.GasRate(r)
-	d := types.WithdrawalData{GasUsdPerCoin: gasRate.String(), FailureFeeRule: r.FailureFeeRule, Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-decimals).String(), FeeQuantity: r.FeeAtoms.Shift(-9).String(), FeeUsd: r.FeeAtoms.Shift(-9).Mul(gasRate).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}
+	d := types.WithdrawalData{GasUsdPerCoin: gasRate.String(), FailureFeeRule: r.FailureFeeRule, Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-decimals).String(), FeeQuantity: r.FeeAtoms.Shift(-gasDecimals).String(), FeeUsd: r.FeeAtoms.Shift(-gasDecimals).Mul(gasRate).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}
+	if r.EstimatedFeeAtoms.Valid {
+		d.EstimatedFeeQuantity = r.EstimatedFeeAtoms.Decimal.Shift(-gasDecimals).String()
+		debit, e := withdrawal.BaseETHOrderDebit(r, r.EstimatedFeeAtoms.Decimal)
+		if e != nil {
+			return types.WithdrawalData{}, e
+		}
+		d.EstimatedDebitUsd = debit.StringFixed(2)
+	}
+	if r.ActualFeeAtoms.Valid {
+		d.ActualFeeQuantity = r.ActualFeeAtoms.Decimal.Shift(-gasDecimals).String()
+		debit, err := withdrawal.BaseETHOrderDebit(r, r.ActualFeeAtoms.Decimal)
+		if err != nil {
+			return types.WithdrawalData{}, err
+		}
+		d.ChargedUsd = debit.StringFixed(2)
+		d.ReturnedUsd = r.TotalUsd.Sub(debit).StringFixed(2)
+	}
 	if r.FailureFeeAtoms.Valid {
-		actual := r.FailureFeeAtoms.Decimal.Shift(-9)
+		actual := r.FailureFeeAtoms.Decimal.Shift(-gasDecimals)
 		held, charged := decimal.Zero, decimal.Zero
 		if status == withdrawal.FailureReview {
 			held = withdrawal.FailureBillableUSD(r)

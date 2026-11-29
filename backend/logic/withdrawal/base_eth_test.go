@@ -24,28 +24,35 @@ func (c capturedBaseWithdrawal) ReadBaseEvidence(context.Context, string, string
 }
 
 func TestBaseETHRecordedPayoutCost(t *testing.T) {
-	b, err := os.ReadFile("../chainreceipt/testdata/base-payout-eth.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var c capturedBaseWithdrawal
-	if err = json.Unmarshal(b, &c); err != nil {
-		t.Fatal(err)
-	}
-	r, err := chainreceipt.NewBaseVerifier(c).Verify(context.Background(), c.Request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tx := r.Transaction
-	if tx.ExecutionFeeAtoms != "126330000000" || tx.L1FeeAtoms != "163" || tx.OperatorFeeAtoms != "0" || tx.FeeAtoms != "126330000163" || r.Event.Atoms != "1000" {
-		t.Fatal(tx, r.Event)
-	}
-	// The transfer predates A05. Apply an illustrative USD rate and a one-cent
-	// budget to its observed amount and actual fee to exercise sub-cent settlement.
-	q := chainassets.BaseETHWithdrawalQuote{TotalUSD: decimal.RequireFromString("0.01"), USDPerETH: decimal.NewFromInt(2000), NetWei: decimal.RequireFromString(r.Event.Atoms), FeeBudgetWei: decimal.NewFromInt(4999999999000)}
-	charged, err := BaseETHDebitUSD(q, decimal.RequireFromString(tx.FeeAtoms), Completed)
-	if err != nil || !charged.IsZero() {
-		t.Fatal(charged, err)
+	for _, tc := range []struct{ fixture, net, l2, l1, totalFee, usd, rate, budget, charged, returned string }{
+		// The older 1,000 wei payout predates A05. Its sub-cent outcome is priced using illustrative terms.
+		{"base-payout-eth", "1000", "126330000000", "163", "126330000163", "0.01", "2000", "4999999999000", "0.00", "0.01"},
+		// Actual A05 order and its finalized network receipt.
+		{"base-eth-withdrawal-sepolia", "499733939978406", "105275000000", "32640021594", "137915021594", "5.00", "10000", "266060021594", "4.99", "0.01"},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			b, err := os.ReadFile("../chainreceipt/testdata/" + tc.fixture + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var c capturedBaseWithdrawal
+			if err = json.Unmarshal(b, &c); err != nil {
+				t.Fatal(err)
+			}
+			r, err := chainreceipt.NewBaseVerifier(c).Verify(context.Background(), c.Request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx := r.Transaction
+			if tx.ExecutionFeeAtoms != tc.l2 || tx.L1FeeAtoms != tc.l1 || tx.OperatorFeeAtoms != "0" || tx.FeeAtoms != tc.totalFee || r.Event.Atoms != tc.net {
+				t.Fatal(tx, r.Event)
+			}
+			q := chainassets.BaseETHWithdrawalQuote{TotalUSD: decimal.RequireFromString(tc.usd), USDPerETH: decimal.RequireFromString(tc.rate), NetWei: decimal.RequireFromString(r.Event.Atoms), FeeBudgetWei: decimal.RequireFromString(tc.budget)}
+			charged, err := BaseETHDebitUSD(q, decimal.RequireFromString(tx.FeeAtoms), Completed)
+			if err != nil || charged.StringFixed(2) != tc.charged || q.TotalUSD.Sub(charged).StringFixed(2) != tc.returned {
+				t.Fatal(charged, err)
+			}
+		})
 	}
 }
 

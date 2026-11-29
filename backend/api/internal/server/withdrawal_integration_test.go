@@ -5,6 +5,10 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
@@ -16,14 +20,14 @@ import (
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
-	"net/http"
-	"testing"
-	"time"
 )
 
 type wdChannel struct{}
 
 func (wdChannel) QuoteWithdrawal(_ context.Context, _ int64, assetID, _, recipient string, _ decimal.Decimal) (chainassets.WithdrawalTerms, error) {
+	if assetID == chainassets.BaseSepoliaETH {
+		return chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(10000), NetAtoms: decimal.NewFromInt(499730000000000), FeeAtoms: decimal.NewFromInt(270000000000), EstimatedFeeAtoms: decimal.NewFromInt(160000000000), RateSource: "test_sheet", RateVersion: "fixed", ExpiresAt: time.Now().Add(time.Minute)}, nil
+	}
 	if _, ok := chainassets.SolanaTokenMint(assetID); ok {
 		if recipient == "missing" {
 			code := apperror.WithdrawalUsdcAccountRequired
@@ -62,6 +66,24 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 		t.Fatal(e)
 	}
 	checkBaseETHPreviewHTTP(t, s, payer, origin, call)
+	cfg.EnableBaseETH = true
+	cfg.BaseETHPreviewTreasury = "0xa59c992aa84657df4ebff6f04e11a1632f6db1fa"
+	baseReq := map[string]string{"assetId": chainassets.BaseSepoliaETH, "recipient": "0xecd14f7586f5053cecae148ae26309c2277d86a8", "totalUsd": "5.00"}
+	*origin = "https://mini.example.test"
+	call("POST", "/v1/user/withdrawals/quote", payer, baseReq, 403, "PERMISSION_DENIED")
+	*origin = "https://localhost"
+	_, baseRaw := call("POST", "/v1/user/withdrawals/quote", payer, baseReq, 200, "OK")
+	var baseOrder types.WithdrawalData
+	if err := json.Unmarshal(baseRaw, &baseOrder); err != nil || baseOrder.NetQuantity != "0.00049973" || baseOrder.FeeQuantity != "0.00000027" || baseOrder.EstimatedDebitUsd != "4.99" || baseOrder.FailureFeeRule != withdrawal.BaseETHFeeRule {
+		t.Fatal(baseOrder, err)
+	}
+	basePath := "/v1/user/withdrawals/" + baseOrder.Idx
+	call("POST", basePath+"/confirm", payer, nil, 409, "CONFLICT")
+	call("POST", basePath+"/confirm", payer, map[string]any{"failureFeeRule": withdrawal.BaseETHFeeRule}, 200, "OK")
+	call("POST", basePath+"/cancel", payer, nil, 200, "OK")
+	cfg.EnableBaseETH = false
+	cfg.BaseETHPreviewTreasury = ""
+
 	const path = "/v1/user/withdrawals"
 	req := map[string]string{"totalUsd": "5", "recipient": "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf"}
 	*origin = "https://mini.example.test"

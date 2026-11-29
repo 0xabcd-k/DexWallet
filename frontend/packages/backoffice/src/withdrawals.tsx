@@ -7,6 +7,7 @@ import { Failure, useAuth } from './auth';
 
 const testUSDTPrefix = 'solana-devnet:usdt:';
 function payoutSymbol(order: WithdrawalData) {
+  if (order.assetId === 'base-sepolia:eth') return 'ETH';
   if (order.assetId?.startsWith(testUSDTPrefix)) return 'USDT';
   if (order.assetId === 'solana-devnet:usdc') return 'USDC';
   return !order.assetId || order.assetId === 'solana-devnet:sol' ? 'SOL' : order.assetId;
@@ -48,6 +49,8 @@ export function Withdrawals() {
     finally { setBusy(false); }
   }
 
+  const base = selected?.order.assetId === 'base-sepolia:eth';
+  const gas = base ? 'ETH' : 'SOL';
   const failed = selected?.order.status === 'failure_review';
   return <section className="desktop-page">
     <h1>{t('boWd')}</h1>
@@ -61,13 +64,13 @@ export function Withdrawals() {
     <Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('boRewardRefresh')}</Button>
     {selected && <section>
       <h2>{selected.order.idx}</h2>
-      <p>Solana Devnet · {selected.order.recipient}</p>
+      <p>{base ? 'Base Sepolia' : 'Solana Devnet'} · {selected.order.recipient}</p>
       {selected.order.assetId?.startsWith(testUSDTPrefix) && <p>{selected.order.assetId}</p>}
       <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {failed ? '0' : selected.order.netQuantity} {payoutSymbol(selected.order)}</p>
-      <p>{t('boWdFee')} · {selected.order.feeQuantity} SOL · ${selected.order.feeUsd}</p>
-      {failed ? <><p>{t('boWdActualFee')} · {selected.order.failureActualFeeQuantity} SOL · ${selected.order.failureActualFeeUsd}</p>
+      <p>{t(base ? 'boWdFeeCap' : 'boWdFee')} · {selected.order.feeQuantity} {gas} · ${selected.order.feeUsd}</p>
+      {failed ? <><p>{t('boWdActualFee')} · {selected.order.failureActualFeeQuantity} {gas} · ${selected.order.failureActualFeeUsd}</p>
         <p>{t('boWdFeeHeld')} · ${selected.order.failureHeldUsd} · {t('boWdReturned')} · ${selected.order.failureReturnedUsd}</p>
-        <a href={'https://explorer.solana.com/tx/' + encodeURIComponent(selected.order.txSignature!) + '?cluster=devnet'} target="_blank" rel="noreferrer">{selected.order.txSignature}</a></> :
+        <a href={base ? 'https://sepolia.basescan.org/tx/' + selected.order.txSignature : 'https://explorer.solana.com/tx/' + encodeURIComponent(selected.order.txSignature!) + '?cluster=devnet'} target="_blank" rel="noreferrer">{selected.order.txSignature}</a></> :
         <p>{selected.riskVersion} · {selected.riskReason}</p>}
       <label>{t('boWdReason')}<input maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/></label>
       <Button disabled={busy || !reason.trim()} onClick={() => void review(failed ? 'ordinary_failure' : 'approve')}>{t(failed ? 'boWdOrdinary' : 'boWdApprove')}</Button>

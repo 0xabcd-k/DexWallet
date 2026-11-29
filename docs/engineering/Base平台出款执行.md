@@ -62,4 +62,4 @@ go run ./tools/ton_recovery -network base-sepolia -f /本机配置/base.yaml -ac
 go run ./tools/ton_recovery -network base-sepolia -f /本机配置/base.yaml -action run-once
 ```
 
-5.6 已在 Android App 接入[本人 Base ETH 提现试算](Base测试网美元提现试算.md)。用户提现单与上述执行器的绑定、原哈希恢复及按实耗记账属于后续批次。
+5.6 已在 Android App 接入[本人 Base ETH 提现](Base测试网美元提现试算.md)。用户确认的提现单与平台签名在数据库内绑定，恢复任务按原哈希核验并结算美元实耗。

@@ -38,7 +38,7 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 	if err != nil {
 		return nil, err
 	}
-	if failureRule(assetID) == "" || r.AssetId != assetID || r.Recipient != expectedRecipient || r.TotalUsd.StringFixed(2) != expectedUSD {
+	if assetID == chainassets.BaseSepoliaETH || failureRule(assetID) == "" || r.AssetId != assetID || r.Recipient != expectedRecipient || r.TotalUsd.StringFixed(2) != expectedUSD {
 		return nil, chainsend.ErrConflict
 	}
 	if r.Status == Executing || r.Status == Completed {

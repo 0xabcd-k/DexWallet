@@ -12,11 +12,11 @@ import (
 )
 
 type WithdrawalTerms struct {
-	Rate, NetAtoms, FeeAtoms decimal.Decimal
-	GasRate                  decimal.Decimal
-	RateVersion, RateSource  string
-	ExpiresAt                time.Time
-	Block                    SolanaBlock
+	Rate, NetAtoms, FeeAtoms   decimal.Decimal
+	GasRate, EstimatedFeeAtoms decimal.Decimal
+	RateVersion, RateSource    string
+	ExpiresAt                  time.Time
+	Block                      SolanaBlock
 }
 
 // QuoteSolWithdrawal prices the same single-signer transfer that the Devnet payout builder uses.

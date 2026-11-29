@@ -1,0 +1,63 @@
+{
+  "request": {
+    "Network": "base-sepolia",
+    "Hash": "0x6c7b623b03f0069e01078a7987f1b4ee1fb3889f8520218d6254a8e918378f5f",
+    "AssetID": "base-sepolia:eth",
+    "Recipient": "0xecd14f7586f5053cecae148ae26309c2277d86a8",
+    "Atoms": "499733939978406"
+  },
+  "evidence": {
+    "transaction": {
+      "type": "0x2",
+      "chainId": "0x14a34",
+      "nonce": "0xe",
+      "gas": "0x52e4",
+      "maxFeePerGas": "0x989680",
+      "maxPriorityFeePerGas": "0x0",
+      "to": "0xecd14f7586f5053cecae148ae26309c2277d86a8",
+      "value": "0x1c6815ff980a6",
+      "accessList": [],
+      "input": "0x",
+      "r": "0xca7406b0f5b2447c287053b8e569969d11f69148bf96c3dba182bc63c5bc668a",
+      "s": "0xb7caefbec7005facc464b74fd6770c8d03120d8cc3836e178cba4797a7f0b5",
+      "yParity": "0x0",
+      "v": "0x0",
+      "hash": "0x6c7b623b03f0069e01078a7987f1b4ee1fb3889f8520218d6254a8e918378f5f",
+      "blockHash": "0x427b35764cae137072eb37959667a7447e51b508c08bcbf9001486784a853274",
+      "blockNumber": "0x3e31d62",
+      "transactionIndex": "0x2",
+      "blockTimestamp": "0x6b0c406d",
+      "blockTimestampMs": "0x1a227dbaa90",
+      "from": "0xa59c992aa84657df4ebff6f04e11a1632f6db1fa",
+      "gasPrice": "0x4c4b40"
+    },
+    "receipt": {
+      "transactionHash": "0x6c7b623b03f0069e01078a7987f1b4ee1fb3889f8520218d6254a8e918378f5f",
+      "blockHash": "0x427b35764cae137072eb37959667a7447e51b508c08bcbf9001486784a853274",
+      "blockNumber": "0x3e31d62",
+      "transactionIndex": "0x2",
+      "type": "0x2",
+      "status": "0x1",
+      "from": "0xa59c992aa84657df4ebff6f04e11a1632f6db1fa",
+      "to": "0xecd14f7586f5053cecae148ae26309c2277d86a8",
+      "gasUsed": "0x523f",
+      "effectiveGasPrice": "0x4c4b40",
+      "l1Fee": "0x7997f345a",
+      "logs": []
+    },
+    "block": {
+      "hash": "0x427b35764cae137072eb37959667a7447e51b508c08bcbf9001486784a853274",
+      "number": "0x3e31d62",
+      "transactions": [
+        "0xa8a10df6c3e8d3af3a4972a4fcd8a456b79cc316c6449516fb5a1d0ac7b4e580",
+        "0x66b85acf75f22dcf7b034b19f98f12dcf9da8e055e9cd69b1a3a0fab85bfd602",
+        "0x6c7b623b03f0069e01078a7987f1b4ee1fb3889f8520218d6254a8e918378f5f"
+      ]
+    },
+    "finalized": {
+      "hash": "0x582f94a554f52c0db9cc47ed1d088525267dabd4c56d515dd8df99a326806e1a",
+      "number": "0x3e32028"
+    },
+    "operatorFee": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

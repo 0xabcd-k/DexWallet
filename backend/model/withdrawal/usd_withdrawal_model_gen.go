@@ -29,6 +29,7 @@ type (
 	usdWithdrawalModel interface {
 		Insert(ctx context.Context, data *UsdWithdrawal) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*UsdWithdrawal, error)
+		FindOneByBasePayoutId(ctx context.Context, basePayoutId sql.NullInt64) (*UsdWithdrawal, error)
 		FindOneByFailureFeeHoldId(ctx context.Context, failureFeeHoldId sql.NullInt64) (*UsdWithdrawal, error)
 		FindOneByHoldId(ctx context.Context, holdId sql.NullInt64) (*UsdWithdrawal, error)
 		FindOneBySolanaPayoutId(ctx context.Context, solanaPayoutId sql.NullInt64) (*UsdWithdrawal, error)
@@ -57,6 +58,9 @@ type (
 		ExpiresAt         time.Time           `db:"expires_at"`
 		Status            string              `db:"status"`
 		HoldId            sql.NullInt64       `db:"hold_id"`
+		EstimatedFeeAtoms decimal.NullDecimal `db:"estimated_fee_atoms"`
+		ActualFeeAtoms    decimal.NullDecimal `db:"actual_fee_atoms"`
+		BasePayoutId      sql.NullInt64       `db:"base_payout_id"`
 		SolanaPayoutId    sql.NullInt64       `db:"solana_payout_id"`
 		TxSignature       string              `db:"tx_signature"`
 		FailureFeeRule    string              `db:"failure_fee_rule"`
@@ -93,6 +97,20 @@ func (m *defaultUsdWithdrawalModel) FindOne(ctx context.Context, id int64) (*Usd
 	query := fmt.Sprintf("select %s from %s where `id` = ? limit 1", usdWithdrawalRows, m.table)
 	var resp UsdWithdrawal
 	err := m.conn.QueryRowCtx(ctx, &resp, query, id)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+func (m *defaultUsdWithdrawalModel) FindOneByBasePayoutId(ctx context.Context, basePayoutId sql.NullInt64) (*UsdWithdrawal, error) {
+	var resp UsdWithdrawal
+	query := fmt.Sprintf("select %s from %s where `base_payout_id` = ? limit 1", usdWithdrawalRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, basePayoutId)
 	switch err {
 	case nil:
 		return &resp, nil
@@ -146,14 +164,14 @@ func (m *defaultUsdWithdrawalModel) FindOneBySolanaPayoutId(ctx context.Context,
 }
 
 func (m *defaultUsdWithdrawalModel) Insert(ctx context.Context, data *UsdWithdrawal) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, usdWithdrawalRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UserId, data.AssetId, data.Sender, data.Recipient, data.TotalUsd, data.UsdPerCoin, data.GasUsdPerCoin, data.NetAtoms, data.FeeAtoms, data.RateVersion, data.RateSource, data.ExpiresAt, data.Status, data.HoldId, data.SolanaPayoutId, data.TxSignature, data.FailureFeeRule, data.FailureFeeAtoms, data.FailureSlot, data.FailureEvidence, data.FailureFeeHoldId, data.FailureDecision, data.FailureReviewerId, data.FailureReason, data.RiskDecision, data.RiskVersion, data.RiskReason, data.ReviewerId, data.ReviewReason)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, usdWithdrawalRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UserId, data.AssetId, data.Sender, data.Recipient, data.TotalUsd, data.UsdPerCoin, data.GasUsdPerCoin, data.NetAtoms, data.FeeAtoms, data.RateVersion, data.RateSource, data.ExpiresAt, data.Status, data.HoldId, data.EstimatedFeeAtoms, data.ActualFeeAtoms, data.BasePayoutId, data.SolanaPayoutId, data.TxSignature, data.FailureFeeRule, data.FailureFeeAtoms, data.FailureSlot, data.FailureEvidence, data.FailureFeeHoldId, data.FailureDecision, data.FailureReviewerId, data.FailureReason, data.RiskDecision, data.RiskVersion, data.RiskReason, data.ReviewerId, data.ReviewReason)
 	return ret, err
 }
 
 func (m *defaultUsdWithdrawalModel) Update(ctx context.Context, newData *UsdWithdrawal) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, usdWithdrawalRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.AssetId, newData.Sender, newData.Recipient, newData.TotalUsd, newData.UsdPerCoin, newData.GasUsdPerCoin, newData.NetAtoms, newData.FeeAtoms, newData.RateVersion, newData.RateSource, newData.ExpiresAt, newData.Status, newData.HoldId, newData.SolanaPayoutId, newData.TxSignature, newData.FailureFeeRule, newData.FailureFeeAtoms, newData.FailureSlot, newData.FailureEvidence, newData.FailureFeeHoldId, newData.FailureDecision, newData.FailureReviewerId, newData.FailureReason, newData.RiskDecision, newData.RiskVersion, newData.RiskReason, newData.ReviewerId, newData.ReviewReason, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.AssetId, newData.Sender, newData.Recipient, newData.TotalUsd, newData.UsdPerCoin, newData.GasUsdPerCoin, newData.NetAtoms, newData.FeeAtoms, newData.RateVersion, newData.RateSource, newData.ExpiresAt, newData.Status, newData.HoldId, newData.EstimatedFeeAtoms, newData.ActualFeeAtoms, newData.BasePayoutId, newData.SolanaPayoutId, newData.TxSignature, newData.FailureFeeRule, newData.FailureFeeAtoms, newData.FailureSlot, newData.FailureEvidence, newData.FailureFeeHoldId, newData.FailureDecision, newData.FailureReviewerId, newData.FailureReason, newData.RiskDecision, newData.RiskVersion, newData.RiskReason, newData.ReviewerId, newData.ReviewReason, newData.Id)
 	return err
 }
 

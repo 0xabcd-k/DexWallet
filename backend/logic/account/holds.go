@@ -97,7 +97,7 @@ func (s *Service) Hold(ctx context.Context, session sqlx.Session, request HoldRe
 // Consume debits the entire held amount and credits the business's counterpart
 // entries in the same voucher. Proof of external settlement belongs to the caller.
 func (s *Service) Consume(ctx context.Context, session sqlx.Session, id int64, credits []Entry) (int64, error) {
-	return s.resolveHold(ctx, session, id, model.HoldConsumed, model.HoldCompleted, credits)
+	return s.resolveHold(ctx, session, id, model.HoldConsumed, model.HoldCompleted, credits, decimal.Zero)
 }
 
 // Release is allowed only after the business has established that execution did
@@ -106,10 +106,18 @@ func (s *Service) Release(ctx context.Context, session sqlx.Session, id int64, r
 	if !model.ValidReleaseReason(reason) {
 		return 0, fmt.Errorf("%w: release reason", ErrInvalidHold)
 	}
-	return s.resolveHold(ctx, session, id, model.HoldReleased, reason, nil)
+	return s.resolveHold(ctx, session, id, model.HoldReleased, reason, nil, decimal.Zero)
 }
 
-func (s *Service) resolveHold(ctx context.Context, session sqlx.Session, id int64, status, reason string, credits []Entry) (voucher int64, err error) {
+// ConsumeWithReturn moves the unused part back to the original available balance
+// in the same voucher as the clearing debit. The entire hold is resolved once.
+func (s *Service) ConsumeWithReturn(ctx context.Context, tx sqlx.Session, id int64, credits []Entry, refund decimal.Decimal) (int64, error) {
+	if refund.IsNegative() {
+		return 0, ErrInvalidHold
+	}
+	return s.resolveHold(ctx, tx, id, model.HoldConsumed, model.HoldCompleted, credits, refund)
+}
+func (s *Service) resolveHold(ctx context.Context, session sqlx.Session, id int64, status, reason string, credits []Entry, refund decimal.Decimal) (voucher int64, err error) {
 	defer func() { err = classifyWriteError(err) }()
 	if err = transaction.RequireSession(ctx, session); err != nil {
 		return 0, err
@@ -149,6 +157,10 @@ func (s *Service) resolveHold(ctx context.Context, session sqlx.Session, id int6
 				return 0, fmt.Errorf("%w: consume requires USD counterpart credits", ErrInvalidHold)
 			}
 			total = total.Add(line.Amount)
+		}
+		if refund.IsPositive() {
+			credits = append(credits, Credit(account.UserId, model.KindUSD, refund))
+			total = total.Add(refund)
 		}
 		if len(credits) == 0 || !total.Equal(hold.Amount) {
 			return 0, fmt.Errorf("%w: consume total must equal held amount", ErrInvalidHold)

@@ -31,6 +31,11 @@ func NewBaseRecovery(db *sql.DB, node BaseNode, receipts *chainreceipt.BaseServi
 	return &BaseRecovery{newRecoveryStore(db, chainassets.BaseSepolia, executor.sender, c.RecoveryPolicy), executor}, nil
 }
 
+func (r *BaseRecovery) WithWithdrawalSettlement(settle BaseWithdrawalSettlement) *BaseRecovery {
+	r.executor.WithWithdrawalSettlement(settle)
+	return r
+}
+
 type BaseRecoveryView struct {
 	Key               string        `db:"request_key" json:"key"`
 	Sender            string        `db:"sender" json:"sender"`
@@ -68,6 +73,8 @@ func (r *BaseRecovery) RunOne(ctx context.Context) (bool, error) {
 func (r *BaseRecovery) observe(ctx context.Context, claim recoveryClaim) (string, string, error) {
 	row, err := r.executor.step(ctx, claim.Key, &claim)
 	switch {
+	case err == nil && row.State == BaseFailed:
+		return RecoveryFailed, "", nil
 	case err == nil && row.State == BaseConfirmed:
 		return RecoveryConfirmed, "", nil
 	case err == nil:

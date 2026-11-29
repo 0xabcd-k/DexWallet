@@ -1333,6 +1333,7 @@ type UserLimitPlanRequest struct {
 }
 
 type WithdrawalChannelData struct {
+	BaseEthEnabled        bool   `json:"baseEthEnabled,optional,omitempty"`
 	BaseEthPreviewEnabled bool   `json:"baseEthPreviewEnabled,optional,omitempty"`
 	TestUsdtAssetId       string `json:"testUsdtAssetId,optional,omitempty"`
 	UsdcEnabled           bool   `json:"usdcEnabled,optional,omitempty"`
@@ -1354,6 +1355,11 @@ type WithdrawalConfirmRequest struct {
 }
 
 type WithdrawalData struct {
+	EstimatedDebitUsd        string `json:"estimatedDebitUsd,optional,omitempty"`
+	EstimatedFeeQuantity     string `json:"estimatedFeeQuantity,optional,omitempty"`
+	ActualFeeQuantity        string `json:"actualFeeQuantity,optional,omitempty"`
+	ChargedUsd               string `json:"chargedUsd,optional,omitempty"`
+	ReturnedUsd              string `json:"returnedUsd,optional,omitempty"`
 	GasUsdPerCoin            string `json:"gasUsdPerCoin,optional,omitempty"`
 	Idx                      string `json:"idx"`
 	AssetId                  string `json:"assetId"`

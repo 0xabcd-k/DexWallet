@@ -80,6 +80,7 @@ func run() (err error) {
 		if err != nil {
 			return err
 		}
+		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleBaseETH)
 		return runAction(ctx, recovery, *action, *state, *limit, *key, *reason)
 	}
 	if *network == chainassets.SolanaDevnet {

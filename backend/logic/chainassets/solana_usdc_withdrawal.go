@@ -13,6 +13,13 @@ import (
 
 // QuoteWithdrawal uses the exact one-signer message and never creates an ATA.
 func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, sender, recipient string, total decimal.Decimal) (WithdrawalTerms, error) {
+	if assetID == BaseSepoliaETH {
+		q, err := s.QuoteBaseETHWithdrawal(ctx, user, sender, recipient, total)
+		if err != nil {
+			return WithdrawalTerms{}, err
+		}
+		return WithdrawalTerms{Rate: q.USDPerETH, NetAtoms: q.NetWei, FeeAtoms: q.FeeBudgetWei, EstimatedFeeAtoms: q.EstimatedFeeWei, RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt}, nil
+	}
 	if assetID == SolanaDevnetSOL {
 		return s.QuoteSolWithdrawal(ctx, user, sender, recipient, total)
 	}

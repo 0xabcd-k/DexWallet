@@ -1,10 +1,10 @@
-# Base Sepolia 本人 ETH 提现试算
+# Base Sepolia 本人 ETH 提现
 
-Android App 的余额提现页可以用美元总额试算 Base Sepolia 原生 ETH 的到账金额。此阶段开放只读试算，用户美元保持可用。费用决议覆盖 A05 本人美元余额提 Base Sepolia ETH。[逐项审核记录](../design/链上资金费用逐项审核.md)
+Android App 的余额提现页可以用美元总额试算 Base Sepolia 原生 ETH 的到账金额。本地测试环境可单独开放试算，也可以启用测试网建单、冻结及测试网出款。费用决议覆盖 A05 本人美元余额提 Base Sepolia ETH。[逐项审核记录](../design/链上资金费用逐项审核.md)
 
 ## App 入口与配置
 
-`GET /v1/user/withdrawal-channel` 返回可选的 `baseEthPreviewEnabled`。选择 Base ETH 后，App 调用 `POST /v1/user/withdrawals/base-eth-preview`，请求体为 `{"recipient":"0x…","totalUsd":"5.00"}`。返回收款地址、总额上限、预计到账 ETH、预计费用、费用预算、预计实际美元扣款、ETH/USD 行情来源和到期时间。修改金额或地址会清除旧结果。独立接口只读，普通提现建单接口尚未接受 Base ETH。Mini App 继续提供下载引导和本人账单。
+`GET /v1/user/withdrawal-channel` 返回可选的 `baseEthPreviewEnabled`。选择 Base ETH 后，App 调用 `POST /v1/user/withdrawals/base-eth-preview`，请求体为 `{"recipient":"0x…","totalUsd":"5.00"}`。返回收款地址、总额上限、预计到账 ETH、预计费用、费用预算、预计实际美元扣款、ETH/USD 行情来源和到期时间。修改金额或地址会清除旧结果。独立接口只读，仅配置试算时，普通建单接口拒绝 Base ETH。Mini App 继续提供下载引导和本人账单。
 
 在已有 local/dev 测试服务上设置下列参数。Base 可单独启用，Solana 写入仍需原有的平台钱包和风控配置。省略 Base 平台地址即关闭试算。
 
@@ -26,7 +26,7 @@ Withdrawal:
 - **运营费**将模拟 Gas 用量传给同一区块的 `getOperatorFee`。节点明确返回零时才按零计。服务端按固定净额和 Gas 上限再次模拟，若 Gas 用量改变则拒绝这次试算。平台钱包余额须能同时覆盖净额与预算。
 - **授权范围**将美元总额按原 ETH/USD 汇率换算成整数 wei，向下取整，再减去费用预算得到固定净额。预计美元扣款以净额与预计费用合计后向下取到美分。成功结算时须以原单实际费和预算两者较小值替换预计费用，未用美元退回原余额。普通最终失败仅按已授权实耗收回费用，平台原因扣款为零。链上结果未知时不计算应扣或应退款项。
 
-## 验证与下一批
+## 只读试算验证
 
 2026-11-29，区块 65209911 上以 $10,000/ETH 的固定测试价试算 $5.00。平台钱包余额约 0.00098518 ETH，收款人为项目此前测试过的委托钱包。模拟用量为 21,220 Gas。预计 L2 执行费 127,320,000,000 wei，L1 数据费 31,559,886,352 wei，运营费为零。预计合计 158,879,886,352 wei，费用预算为 264,979,886,352 wei，净额为 **0.000499735020113648 ETH**。按预计费用折合美元为 $4.998939，账本精度下预计扣 $4.99。此次调用没有出款、冻结或扣款。[测试网区块](https://sepolia.basescan.org/block/65209911) · [节点请求、结果与报价](../../backend/logic/chainassets/testdata/base-eth-withdrawal-preview.json)
 
@@ -34,4 +34,40 @@ Withdrawal:
 
 使用 `DEXWALLET_TEST_BASE_ETH_WITHDRAWAL_PREVIEW=1 go test -count=1 -tags=integration -run '^TestLiveBaseETHWithdrawalPreview$' -v ./logic/chainassets` 在 backend 目录重复只读试算。区块、费用和净额会随网络变化。HTTP 集成测试重放采集结果，并检查缺失费用、额度不足、错误网络及过期报价的拒绝行为。美元核算测试另用此前 5.3 已确认的 1,000 wei 转账回执验证了 126,330,000,163 wei 实耗，再以隔离账目验证失败责任、扣费上限和退回金额。[历史出款回执](../../backend/logic/chainreceipt/testdata/base-payout-eth.json)
 
-下一批将用户确认的净额、费用上限和汇率持久化到本人提现单，并接入原单冻结、平台签名、原哈希恢复及按实耗核销或释放。接入后再验证完整的 Base 提现与美元账单。
+## 建单、确认与签名
+
+在上方 Base Sepolia 配置之外，将 `Withdrawal.EnableBaseETH` 设为 `true`，按其他测试提现通道配置 `Withdrawal.Risk` 的显式 mock 策略。数据库升级到 business 54。App 读取通道的 `baseEthEnabled`，进入建单模式后调用 `POST /v1/user/withdrawals/quote`，传入资产 `base-sepolia:eth`、收款地址和美元上限。报价单持久保存原汇率、ETH 净额、预计费和费用上限。用户确认须回传 `failureFeeRule=a05_base_eth_v1`。后台在同一数据库事务中占用美元总额并记录风控决定。待审核和待执行的单据仍可取消。
+
+签名前用当前区块重新模拟原收款地址和原 ETH 净额，并核对汇率、链、付款人、收款钱包代码和待用 nonce。按原预算扣除当前的 L1 和运营费后计算可用的 L2 费率上限。汇率改变、收款钱包不再受支持或预算已不足以覆盖当前费用时，释放原冻结并提示重新报价。节点临时不可用时保留原单等待复核。签名与占用 nonce、保存原交易哈希及关联提现单在同一事务提交。只有提交后的原签名可进入恢复调度。
+
+显式签名工具只读取 local/dev 隔离测试库和专用 Base Sepolia 测试密钥。以下命令在 backend 目录执行，`-total-usd` 须为两位小数。恢复可单独运行，无需签名密钥。
+
+```bash
+go run ./tools/base_withdrawal_sepolia -f "$config" -order "$idx" -action authorize -recipient "$recipient" -total-usd 5.00 -sponsor-key-file "$test_key_file"
+go run ./tools/base_withdrawal_sepolia -f "$config" -order "$idx" -action step
+```
+
+配置相同平台公钥的 `BaseRecovery.Sender` 后，后台可以接手已签名或已广播订单。它从数据库读取原交易，校验签名、地址、链 ID、金额及原哈希。只有原交易和回执均不存在且待用 nonce 仍吻合时，才允许重播同一组签名字节。[Base 恢复配置](Base平台出款执行.md#自动恢复与人工复查)
+
+## 结算和原单账单
+
+| 原交易的链上结果 | 美元账本处理 |
+|---|---|
+| 已广播或已入块，仍在等待最终确认 | 保留整笔冻结，继续按原哈希核查 |
+| 最终成功 | 核对收款地址与净额，将实际费限制在授权上限内，与本金按原汇率合计后向下取到美分。一张核销凭证扣除实际美元并将其余部分转回用户可用余额 |
+| 最终失败且实际 Gas 可核验 | 立即释放本金及超出可扣费用的冻结。可扣费用不足一美分时全额释放。其余转入失败审核，普通失败核销授权内实耗，平台原因释放剩余费用冻结 |
+| 费用证据缺失、区块或交易矛盾 | 保留冻结，记录复核原因 |
+
+成功或失败都要核对回执对应的规范区块、最终区块高度、L2 执行费、L1 数据费及历史运营费。失败核验还要求交易执行已回滚、回执没有事件。提现订单、凭证及出款最终状态原子提交。App 和本人账单显示 ETH 费用单位、实际扣款、退回金额和 BaseScan 原交易链接。Mini App 仅开放本人账单查看。
+
+专用测试入口为 `TestBaseETHWithdrawalSepoliaRoundTrip`。首次运行给出专用的 `DEXWALLET_TEST_BASE_WITHDRAWAL_STATE` 路径和 `DEXWALLET_TEST_BASE_WITHDRAWAL_KEY_FILE`，并显式配置项目的独立 MySQL 测试账号。测试在独立账本使用固定的 $10,000/ETH 和 $5.00 总额，收款人为已验证的项目测试钱包。重启时使用同一状态文件，根据原哈希恢复，无需再提供密钥。
+
+```bash
+go test -count=1 -tags=integration -timeout=29m -run '^TestBaseETHWithdrawalSepoliaRoundTrip$' -v ./tests/integration
+```
+
+### 测试网出款与账本核对
+
+2026-11-29，测试用户在独立账本确认 $5.00，原单汇率为固定测试价 $10,000/ETH。收款钱包最终收到 0.000499733939978406 ETH。网络费用预算为 266,060,021,594 wei，实际使用 21,055 Gas，L2 执行费 105,275,000,000 wei，L1 数据费 32,640,021,594 wei，运营费为零。实际总费用为 137,915,021,594 wei，折合 $0.00137915021594。净额与实耗合计 $4.99871855，按美分向下取整，原单扣 $4.99，退回 $0.01。此价格仅用于验证报价和账本舍入。[Base Sepolia 交易](https://sepolia.basescan.org/tx/0x6c7b623b03f0069e01078a7987f1b4ee1fb3889f8520218d6254a8e918378f5f)
+
+出款进入区块 65215842 后重启恢复进程。新进程使用同一状态文件和原哈希，在无需私钥的情况下等到最终确认。复查得到广播一次、核销凭证一张、美元冻结归零。可用公开回执离线复验链上金额及费用分项。另在独立 MySQL 账本中模拟最终失败，普通责任扣 $0.02、退 $4.98，平台责任退回全部 $5.00。费用缺失和区块尚未最终确认时仍保留 $5.00 冻结。[公开回执与区块证据](../../backend/logic/chainreceipt/testdata/base-eth-withdrawal-sepolia.json)

@@ -1445,6 +1445,7 @@ service platform {
 
 type (
  WithdrawalChannelData {
+    BaseEthEnabled bool `json:"baseEthEnabled,optional,omitempty"`
     BaseEthPreviewEnabled bool `json:"baseEthPreviewEnabled,optional,omitempty"`
     TestUsdtAssetId string `json:"testUsdtAssetId,optional,omitempty"`
     UsdcEnabled bool `json:"usdcEnabled,optional,omitempty"`
@@ -1494,6 +1495,11 @@ type (
     TotalUsd string `json:"totalUsd"`
  }
  WithdrawalData {
+    EstimatedDebitUsd string `json:"estimatedDebitUsd,optional,omitempty"`
+    EstimatedFeeQuantity string `json:"estimatedFeeQuantity,optional,omitempty"`
+    ActualFeeQuantity string `json:"actualFeeQuantity,optional,omitempty"`
+    ChargedUsd string `json:"chargedUsd,optional,omitempty"`
+    ReturnedUsd string `json:"returnedUsd,optional,omitempty"`
     GasUsdPerCoin string `json:"gasUsdPerCoin,optional,omitempty"`
     Idx string `json:"idx"`
     AssetId string `json:"assetId"`
@@ -1557,6 +1563,8 @@ type (
     middleware: AuthTransport,UserAuth
 )
 service platform {
+ @handler withdrawalQuote
+ post /v1/user/withdrawals/quote (WithdrawalQuoteRequest) returns (WithdrawalResponse)
  @handler baseEthWithdrawalPreview
  post /v1/user/withdrawals/base-eth-preview (BaseEthWithdrawalPreviewRequest) returns (BaseEthWithdrawalPreviewResponse)
 }
@@ -1564,8 +1572,7 @@ service platform {
 service platform {
  @handler withdrawalChannel
  get /v1/user/withdrawal-channel returns (WithdrawalChannelResponse)
- @handler withdrawalQuote
- post /v1/user/withdrawals/quote (WithdrawalQuoteRequest) returns (WithdrawalResponse)
+
  @handler withdrawalConfirm
  post /v1/user/withdrawals/:idx/confirm (WithdrawalConfirmRequest) returns (WithdrawalResponse)
  @handler withdrawalCancel

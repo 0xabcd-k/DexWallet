@@ -14,6 +14,20 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
+// BasePayoutFailure is constructed only for the original signed native transaction
+// after canonical finality, status zero, reverted value and historical gas verification.
+type BasePayoutFailure struct {
+	transaction Transaction
+	evidence    string
+}
+
+func (f *BasePayoutFailure) Transaction() Transaction { return f.transaction }
+func (f *BasePayoutFailure) EvidenceJSON() string     { return f.evidence }
+func (f *BasePayoutFailure) Error() string {
+	return ErrExecutionFailed.Error() + ": " + f.transaction.Signature
+}
+func (f *BasePayoutFailure) Unwrap() error { return ErrExecutionFailed }
+
 // Only explicit absence of both RPC results can allow replay of the original bytes.
 var ErrBaseHashAbsent = errors.New("Base transaction and receipt both absent")
 
@@ -69,12 +83,28 @@ func (s *BaseService) recordBasePayout(ctx context.Context, hash, sender, recipi
 			return Stored{}, bad("Base payout calldata differs from authorized USDC transfer")
 		}
 	}
-	receipt, err := verifyBase(r, asset, evidence)
+	var execution baseReceipt
+	if json.Unmarshal(evidence.Receipt, &execution) != nil {
+		return Stored{}, bad("invalid Base payout receipt")
+	}
+	price, err := quantity(execution.EffectiveGasPrice)
+	if err != nil || price.Cmp(tx.GasFeeCap()) > 0 {
+		return Stored{}, bad("unexpected Base execution price")
+	}
+	failed := execution.Status == "0x0" && asset.ID == chainassets.BaseSepoliaETH
+	receipt, err := verifyBaseOutcome(r, asset, evidence, failed)
 	if err != nil {
 		return Stored{}, err
 	}
 	if !strings.EqualFold(receipt.Event.SourceOwner, sender) || !strings.EqualFold(receipt.Transaction.FeePayer, sender) {
 		return Stored{}, bad("Base payout sender differs from authorization")
+	}
+	if failed {
+		raw, err := json.Marshal(evidence)
+		if err != nil {
+			return Stored{}, err
+		}
+		return Stored{}, &BasePayoutFailure{transaction: receipt.Transaction, evidence: string(raw)}
 	}
 	return s.store.record(ctx, receipt)
 }

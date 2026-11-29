@@ -2,6 +2,7 @@ package chainassets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -34,6 +35,7 @@ type BaseETHWithdrawalQuote struct {
 	OperatorWei       decimal.Decimal `json:"operatorWei"`
 	MaxFeePerGas      decimal.Decimal `json:"maxFeePerGas"`
 	PriorityFeePerGas decimal.Decimal `json:"priorityFeePerGas"`
+	Nonce             uint64          `json:"nonce"`
 	GasLimit          uint64          `json:"gasLimit"`
 	BlockNumber       uint64          `json:"blockNumber"`
 	BlockHash         string          `json:"blockHash"`
@@ -53,6 +55,18 @@ func CheckBaseWithdrawalTreasury(sender string) error {
 // QuoteBaseETHWithdrawal simulates the quoted value with the same empty calldata,
 // access list and fee caps as the type-2 payout. It never reserves a nonce.
 func (s *Service) QuoteBaseETHWithdrawal(ctx context.Context, user int64, sender, recipient string, totalUSD decimal.Decimal) (BaseETHWithdrawalQuote, error) {
+	return s.quoteBaseETHWithdrawal(ctx, user, sender, recipient, totalUSD, nil)
+}
+
+var errBaseWithdrawalRecipientCode = errors.New("unverified Base recipient code")
+
+var ErrBaseWithdrawalTermsChanged = errors.New("Base ETH withdrawal needs a new quote")
+
+// CheckBaseETHWithdrawal simulates the exact original net amount before signing.
+func (s *Service) CheckBaseETHWithdrawal(ctx context.Context, user int64, original BaseETHWithdrawalQuote) (BaseETHWithdrawalQuote, error) {
+	return s.quoteBaseETHWithdrawal(ctx, user, original.Sender, original.Recipient, original.TotalUSD, &original)
+}
+func (s *Service) quoteBaseETHWithdrawal(ctx context.Context, user int64, sender, recipient string, totalUSD decimal.Decimal, original *BaseETHWithdrawalQuote) (BaseETHWithdrawalQuote, error) {
 	var empty BaseETHWithdrawalQuote
 	if err := CheckBaseWithdrawalTreasury(sender); err != nil {
 		return empty, err
@@ -77,6 +91,9 @@ func (s *Service) QuoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 	if err != nil {
 		return empty, err
 	}
+	if original != nil && (!original.USDPerETH.Equal(prices.pay) || original.RateSource != prices.source) {
+		return empty, ErrBaseWithdrawalTermsChanged
+	}
 	gross, _ := totalUSD.Shift(18).QuoRem(prices.pay, 0)
 	if !gross.IsPositive() || gross.BigInt().BitLen() > 256 {
 		return empty, badTarget("unsupported ETH withdrawal amount")
@@ -86,6 +103,9 @@ func (s *Service) QuoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 		return empty, err
 	}
 	if err := n.checkWithdrawalWallets(from, to, gross.BigInt()); err != nil {
+		if original != nil && errors.Is(err, errBaseWithdrawalRecipientCode) {
+			return empty, ErrBaseWithdrawalTermsChanged
+		}
 		return empty, err
 	}
 	tx, next, err := n.withdrawalEnvelope(from, to)
@@ -111,9 +131,24 @@ func (s *Service) QuoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 	if err != nil {
 		return empty, err
 	}
+	if original != nil {
+		// Reserve L1 and operator fees first, then cap the execution price at the remaining authorized wei per gas.
+		available := new(big.Int).Sub(original.FeeBudgetWei.BigInt(), l1Budget)
+		available.Sub(available, operator)
+		affordable := new(big.Int).Quo(available, gasUnits)
+		if affordable.Cmp(new(big.Int).Add(next, tx.GasTipCap)) < 0 {
+			return empty, ErrBaseWithdrawalTermsChanged
+		}
+		if affordable.Cmp(tx.GasFeeCap) < 0 {
+			tx.GasFeeCap = affordable
+		}
+	}
 	budget := new(big.Int).Mul(tx.GasFeeCap, gasUnits)
 	budget.Add(budget, l1Budget).Add(budget, operator)
 	tx.Value = new(big.Int).Sub(gross.BigInt(), budget)
+	if original != nil {
+		tx.Value = original.NetWei.BigInt()
+	}
 	if tx.Value.Sign() <= 0 {
 		return empty, apperror.New(apperror.Unprocessable, fmt.Errorf("network fee budget exhausts the ETH withdrawal"))
 	}
@@ -150,12 +185,21 @@ func (s *Service) QuoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 	if !expires.After(time.Now()) {
 		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("expired Base withdrawal quote"))
 	}
+	if original != nil {
+		pending, err := s.PendingBaseNonce(ctx, from)
+		if err != nil {
+			return empty, err
+		}
+		if tx.Nonce != pending {
+			return empty, apperror.New(apperror.Conflict, fmt.Errorf("Base treasury already has a pending transaction"))
+		}
+	}
 	wei := func(v *big.Int) decimal.Decimal { return decimal.NewFromBigInt(v, 0) }
 	return BaseETHWithdrawalQuote{
 		Sender: from, Recipient: to, TotalUSD: totalUSD, USDPerETH: prices.pay, NetWei: wei(tx.Value),
 		EstimatedFeeWei: wei(estimated), FeeBudgetWei: wei(budget),
 		L2EstimateWei: wei(l2Estimate), L1EstimateWei: wei(l1Estimate), L1BudgetWei: wei(l1Budget), OperatorWei: wei(operator),
-		GasLimit: gas, MaxFeePerGas: wei(tx.GasFeeCap), PriorityFeePerGas: wei(tx.GasTipCap),
+		Nonce: tx.Nonce, GasLimit: gas, MaxFeePerGas: wei(tx.GasFeeCap), PriorityFeePerGas: wei(tx.GasTipCap),
 		BlockNumber: uint64(n.block.Number), BlockHash: n.block.Hash.Hex(), RateSource: prices.source, RateVersion: prices.version, ExpiresAt: expires.UTC(),
 	}, nil
 }
@@ -179,7 +223,7 @@ func (n baseFeeSnapshot) checkWithdrawalWallets(from, to string, gross *big.Int)
 		return err
 	}
 	if len(receiverCode) != 0 && receiverCode.String() != baseTestedDelegation {
-		return badTarget("unverified Base recipient code")
+		return apperror.New(apperror.InvalidArgument, errBaseWithdrawalRecipientCode)
 	}
 	return nil
 }

@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "f075b6e29891b9d179130014c02e41c7d1fa3e85f16a3c0971deba14251a7dd9",
-    "backend/api/internal/types/types.go": "5613e18b2d834c0235dea1fb4b7ce6715ce6a00ccecd31da18a9ef061570731a",
+    "backend/api/internal/handler/routes.go": "477547286ef45f4cc4833aa2b083c1ecf67b67315c5ef2f2b9101befaefbd0f5",
+    "backend/api/internal/types/types.go": "0ff4aed35e6e99c541611bb7095e9e6ebe5e9104eefe39c1241fc621c7fc3724",
     "backend/apperror/codes_gen.go": "f826df8a4891ef5d592c1c54e75300983b7da1e9996ba822ca353c788c7ae425",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -48,11 +48,11 @@
     "backend/model/user/email_identity_model_gen.go": "15743791b48062339242e267c54282a0125f1b7b7da612e30c65cd65d5435bac",
     "backend/model/user/telegram_identity_model_gen.go": "9565153c4794fa9f0a77b506231a650f7c4cc89d568e4eb8ac30c08a219e6965",
     "backend/model/user/user_model_gen.go": "0715e133a108e208e832f8e5a3c00ed3b7efc795a17e5dfd094b81f730f3ff73",
-    "backend/model/withdrawal/usd_withdrawal_model_gen.go": "f6337cbf09682d4308d85802506299bff22074d0ff231f91958b6b2a2a181e6d",
+    "backend/model/withdrawal/usd_withdrawal_model_gen.go": "d518570762f5965addcf27f0e1176f2be3d140329cfefb10bf084ff080fadca2",
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "36071bd712b2d1b96f433ba01b148aee4f9a3f1df1db244a146d25486b102e59"
+    "frontend/packages/api-contract/src/platform.ts": "3cb8fee95650c529b90d3c80cd6d4d09e6958e9ab4a807c842c0ad79f39e5521"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",

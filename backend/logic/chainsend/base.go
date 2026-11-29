@@ -22,6 +22,7 @@ import (
 )
 
 const BaseConfirmed = "confirmed"
+const BaseFailed = "failed"
 const nativeTransferGas = 21000
 
 var ErrUnsupportedBaseToken = errors.New("Base node does not support USDC payouts")
@@ -34,11 +35,12 @@ type BaseNode interface {
 	SubmitBaseETH(context.Context, *types.Transaction) error
 }
 type Base struct {
-	conn     sqlx.SqlConn
-	rows     model.BasePayoutModel
-	sender   string
-	node     BaseNode
-	receipts *chainreceipt.BaseService
+	conn             sqlx.SqlConn
+	rows             model.BasePayoutModel
+	sender           string
+	node             BaseNode
+	receipts         *chainreceipt.BaseService
+	settleWithdrawal BaseWithdrawalSettlement
 }
 
 func baseAddress(address string) (string, error) {
@@ -53,7 +55,7 @@ func NewBase(conn sqlx.SqlConn, sender string, node BaseNode, receipts *chainrec
 	if err != nil || conn == nil || node == nil || receipts == nil {
 		return nil, ErrInvalidRequest
 	}
-	return &Base{conn, model.NewBasePayoutModel(conn), sender, node, receipts}, nil
+	return &Base{conn: conn, rows: model.NewBasePayoutModel(conn), sender: sender, node: node, receipts: receipts}, nil
 }
 func (s *Base) Find(ctx context.Context, key string) (*model.BasePayout, error) {
 	if !requestKey.MatchString(key) {
@@ -262,18 +264,37 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	if tx.Hash().Hex() != row.TxHash {
 		return row, ErrConflict
 	}
-	if row.State == BaseConfirmed {
+	if row.State == BaseConfirmed || row.State == BaseFailed {
 		return row, nil
 	}
+	bound := false
+	if strings.HasPrefix(row.RequestKey, withdrawalPrefix) {
+		err = s.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE base_payout_id=?)", row.Id)
+		if err != nil {
+			return row, err
+		}
+		if bound && s.settleWithdrawal == nil {
+			return row, fmt.Errorf("%w: Base withdrawal settlement unavailable", ErrConflict)
+		}
+	}
 	var logIndex sql.NullInt64
+	var stored chainreceipt.Stored
 	if row.AssetId == baseusdc.AssetID {
-		var stored chainreceipt.Stored
 		stored, err = s.receipts.RecordUSDCPayout(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms)
 		if err == nil {
 			logIndex = sql.NullInt64{Valid: true, Int64: int64(stored.Receipt.Event.Instruction)}
 		}
 	} else {
-		_, err = s.receipts.RecordNativePayout(ctx, row.TxHash, s.sender, row.Recipient, row.WeiAmount)
+		stored, err = s.receipts.RecordNativePayout(ctx, row.TxHash, s.sender, row.Recipient, row.WeiAmount)
+	}
+	if bound {
+		var failure *chainreceipt.BasePayoutFailure
+		if err == nil || errors.As(err, &failure) {
+			if err = s.settleWithdrawal(ctx, row, stored, failure); err != nil {
+				return row, err
+			}
+			return s.Find(ctx, key)
+		}
 	}
 	if err == nil {
 		_, err = s.conn.ExecCtx(ctx, "UPDATE base_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND state IN (?,?)", BaseConfirmed, logIndex, RecoveryConfirmed, row.Id, Signed, Submitted)

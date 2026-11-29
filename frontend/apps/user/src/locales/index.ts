@@ -1,6 +1,8 @@
 export const appResources = {
   "en": {
     "wdUnavailable": "Blockchain withdrawals are currently unavailable.",
+    "wdCharged": "USD charged",
+    "wdBaseConsent": "Your receiving wallet gets the quoted ETH on success. Unused fees return to your USD balance. An ordinary failure costs only the actual fee, up to {{cap}} ETH (${{usd}}). The platform covers failures it causes.",
     "wdBaseNetwork": "Base Sepolia · Test ETH",
     "wdBaseTotal": "USD spending limit",
     "wdBasePreview": "Preview ETH withdrawal",
@@ -31,7 +33,7 @@ export const appResources = {
     "wdEmpty": "No submitted withdrawals",
     "wdFirst": "First page",
     "wd_quoted": "Awaiting confirmation",
-    "wd_executing": "Processing on Solana · USD held",
+    "wd_executing": "Processing on chain · USD held",
     "wd_completed": "Completed · {{symbol}} delivered",
     "wd_requote": "Quote changed · USD released",
     "wdSignature": "Transaction signature",
@@ -546,6 +548,8 @@ export const appResources = {
     "tonBeneficiaryEmpty": "还没有用 TON 为他人充值的记录。",
     "tonSignDeposit": "授权 TON 本人充值",
     "wdUnavailable": "当前未开放链上提现。",
+    "wdCharged": "实际扣款",
+    "wdBaseConsent": "成功时按本单 ETH 净额到账，未用费用退回美元余额。普通失败只扣实际网络费，上限 {{cap}} ETH（${{usd}}）。平台原因导致失败时全额退回。",
     "wdBaseNetwork": "Base Sepolia · 测试 ETH",
     "wdBaseTotal": "美元总支出上限",
     "wdBasePreview": "试算 ETH 提现",

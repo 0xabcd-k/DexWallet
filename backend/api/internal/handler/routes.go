@@ -717,6 +717,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/user/withdrawals/base-eth-preview",
 					Handler: withdrawal.BaseEthWithdrawalPreviewHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/withdrawals/quote",
+					Handler: withdrawal.WithdrawalQuoteHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithTimeout(30000*time.Millisecond),
@@ -750,11 +755,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/withdrawals/:idx/confirm",
 					Handler: withdrawal.WithdrawalConfirmHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/v1/user/withdrawals/quote",
-					Handler: withdrawal.WithdrawalQuoteHandler(serverCtx),
 				},
 			}...,
 		),

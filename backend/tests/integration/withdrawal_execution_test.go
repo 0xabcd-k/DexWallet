@@ -34,10 +34,14 @@ import (
 
 func withdrawalFixture(t *testing.T, db *sql.DB, q wd.Quoter, sender string) (*wd.Service, *transaction.Runner) {
 	t.Helper()
+	cfg := &wd.Config{Treasury: sender, EnableUSDC: true, TestUSDTMint: liveTestUSDTMint, MinUSD: "5", MaxUSD: "5", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
+	return fundedWithdrawalService(t, db, q, cfg)
+}
+func fundedWithdrawalService(t *testing.T, db *sql.DB, q wd.Quoter, cfg *wd.Config) (*wd.Service, *transaction.Runner) {
+	t.Helper()
 	conn := sqlx.NewSqlConnFromDB(db)
 	tx := transaction.New(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
-	cfg := &wd.Config{Treasury: sender, EnableUSDC: true, TestUSDTMint: liveTestUSDTMint, MinUSD: "5", MaxUSD: "5", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
 	service := wd.New(conn, tx, user.New(users.NewUserModel(conn), users.NewEmailIdentityModel(conn), users.NewTelegramIdentityModel(conn), tx), ledger, q, cfg)
 	var count int
 	if err := db.QueryRow("SELECT COUNT(*) FROM user WHERE id=1").Scan(&count); err != nil {
@@ -419,7 +423,7 @@ func withdrawalMigration(t *testing.T, scenario string) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, v := range []uint{49, 50, 49, 50, 51, 50, 51, 52, 51, 52, 53, 52, 53} {
+	for _, v := range []uint{49, 50, 49, 50, 51, 50, 51, 52, 51, 52, 53, 52, 53, businessSchemaVersion} {
 		if err = m.Migrate(v); err != nil {
 			t.Fatal(v, err)
 		}
@@ -449,9 +453,12 @@ func withdrawalMigration(t *testing.T, scenario string) {
 		if err := m.Migrate(target); err == nil {
 			t.Fatal("downgrade lost token terms")
 		}
-		row, e := s.Detail(ctx, 1, r.Id)
-		if e != nil || row.AssetId != assetID || row.GasUsdPerCoin.Decimal.String() != "100" || row.UsdPerCoin.String() != "1" {
-			t.Fatal("lost separate rates", e)
+		// The downgrade runs through older schemas before their asset constraint rejects this row.
+		var savedAsset string
+		var rate, gasRate decimal.Decimal
+		e = db.QueryRow("SELECT asset_id,usd_per_coin,gas_usd_per_coin FROM usd_withdrawal WHERE id=?", r.Id).Scan(&savedAsset, &rate, &gasRate)
+		if e != nil || savedAsset != assetID || !rate.Equal(q.terms.Rate) || !gasRate.Equal(q.terms.GasRate) {
+			t.Fatal("lost separate rates", savedAsset, rate, gasRate, e)
 		}
 		return
 	}

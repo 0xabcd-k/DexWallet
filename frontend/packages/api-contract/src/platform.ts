@@ -1381,6 +1381,7 @@ export interface UserLimitPlanRequestParams {
 }
 
 export interface WithdrawalChannelData {
+	baseEthEnabled?: boolean
 	baseEthPreviewEnabled?: boolean
 	testUsdtAssetId?: string
 	usdcEnabled?: boolean
@@ -1403,6 +1404,11 @@ export interface WithdrawalConfirmRequestParams {
 }
 
 export interface WithdrawalData {
+	estimatedDebitUsd?: string
+	estimatedFeeQuantity?: string
+	actualFeeQuantity?: string
+	chargedUsd?: string
+	returnedUsd?: string
 	gasUsdPerCoin?: string
 	idx: string
 	assetId: string

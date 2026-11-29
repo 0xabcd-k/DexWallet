@@ -37,6 +37,7 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
+	EnableBaseETH          bool   `json:",optional"`
 	BaseETHPreviewTreasury string `json:",optional"`
 	TestUSDTMint           string `json:",optional"`
 	EnableUSDC             bool   `json:",optional"`
@@ -66,13 +67,18 @@ func (c *Config) Check(env, mode string) error {
 			return err
 		}
 	}
-	if c.Treasury != "" {
+	if c.EnableBaseETH && c.BaseETHPreviewTreasury == "" {
+		return fmt.Errorf("Base ETH withdrawals require the Base treasury")
+	}
+	if c.EnableBaseETH || c.Treasury != "" {
 		if c.Risk.Mode != risk.ModeMock {
-			return fmt.Errorf("Solana withdrawals require explicit mock risk")
+			return fmt.Errorf("withdrawals require explicit mock risk")
 		}
 		if err := c.Risk.Check(env, mode); err != nil {
 			return err
 		}
+	}
+	if c.Treasury != "" {
 		if err := chainassets.CheckSolWithdrawalTreasury(c.Treasury); err != nil {
 			return err
 		}
@@ -112,7 +118,19 @@ func New(conn sqlx.SqlConn, db *transaction.Runner, users *user.Service, ledger 
 	}
 	return s
 }
+func (c *Config) sender(assetID string) string {
+	if assetID == chainassets.BaseSepoliaETH {
+		return strings.ToLower(c.BaseETHPreviewTreasury)
+	}
+	return c.Treasury
+}
 func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
+	if assetID == chainassets.BaseSepoliaETH {
+		if s.cfg == nil || !s.cfg.EnableBaseETH {
+			return apperror.New(apperror.ServiceUnavailable, nil)
+		}
+		return s.cfg.checkAmount(amount)
+	}
 	if assetID == "" || (assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.SolanaDevnetUSDC && assetID != s.cfg.TestUSDTAssetID()) {
 		return apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -155,12 +173,16 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 	if err := s.allowed(assetID, total); err != nil {
 		return nil, err
 	}
-	terms, err := s.channel.QuoteWithdrawal(ctx, a.UserID, assetID, s.cfg.Treasury, address, total)
+	sender := s.cfg.sender(assetID)
+	terms, err := s.channel.QuoteWithdrawal(ctx, a.UserID, assetID, sender, address, total)
 	if err != nil {
 		return nil, err
 	}
-	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: s.cfg.Treasury, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: failureRule(assetID)}
-	if assetID != chainassets.SolanaDevnetSOL {
+	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: sender, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: failureRule(assetID)}
+	if assetID == chainassets.BaseSepoliaETH {
+		row.Recipient = strings.ToLower(address)
+		row.EstimatedFeeAtoms = decimal.NewNullDecimal(terms.EstimatedFeeAtoms)
+	} else if assetID != chainassets.SolanaDevnetSOL {
 		row.GasUsdPerCoin = decimal.NewNullDecimal(terms.GasRate)
 	}
 	result, err := model.NewUsdWithdrawalModel(s.conn).Insert(ctx, row)
@@ -200,7 +222,7 @@ func (s *Service) Confirm(ctx context.Context, a user.Actor, id int64, consent s
 	if err = s.allowed(orig.AssetId, orig.TotalUsd); err != nil {
 		return nil, err
 	}
-	if orig.Sender != s.cfg.Treasury || !time.Now().Before(orig.ExpiresAt) {
+	if orig.Sender != s.cfg.sender(orig.AssetId) || !time.Now().Before(orig.ExpiresAt) {
 		return nil, apperror.New(apperror.Conflict, nil)
 	}
 	decision, err := s.assessor.Assess(ctx, risk.Request{UserID: a.UserID, Amount: orig.TotalUsd})
@@ -324,7 +346,7 @@ func (s *Service) ReviewInSession(ctx context.Context, tx sqlx.Session, id, admi
 		}
 		// The quote deadline applies to user acceptance. Review records authorization
 		// for those same terms; the payout must check executable terms again.
-		if r.Sender != s.cfg.Treasury {
+		if r.Sender != s.cfg.sender(r.AssetId) {
 			return nil, false, apperror.New(apperror.Conflict, fmt.Errorf("withdrawal treasury changed"))
 		}
 	}

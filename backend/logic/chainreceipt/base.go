@@ -156,6 +156,11 @@ type baseBlock struct {
 }
 
 func verifyBase(r BaseRequest, asset chainassets.Asset, e chainassets.BaseEvidence) (Receipt, error) {
+	return verifyBaseOutcome(r, asset, e, false)
+}
+
+// A failed payout can prove a gas cost but can never create a receipt event.
+func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.BaseEvidence, failedPayout bool) (Receipt, error) {
 	var out Receipt
 	if null(e.Transaction) || null(e.Receipt) {
 		return out, ErrUnconfirmed
@@ -205,10 +210,10 @@ func verifyBase(r BaseRequest, asset chainassets.Asset, e chainassets.BaseEviden
 	if block.Hash != tx.BlockHash || block.Number != tx.BlockNumber || index.Int64() >= int64(len(block.Transactions)) || !strings.EqualFold(block.Transactions[index.Int64()], r.Hash) || (finalized.Cmp(height) == 0 && head.Hash != block.Hash) {
 		return out, bad("transaction absent from canonical finalized block")
 	}
-	if receipt.Status == "0x0" {
+	if receipt.Status == "0x0" && !failedPayout {
 		return out, ErrExecutionFailed
 	}
-	if receipt.Status != "0x1" {
+	if (!failedPayout && receipt.Status != "0x1") || (failedPayout && (receipt.Status != "0x0" || asset.ID != chainassets.BaseSepoliaETH || receipt.Logs == nil || len(*receipt.Logs) != 0)) {
 		return out, bad("invalid execution status")
 	}
 	value, err := quantity(tx.Value)
