@@ -36,7 +36,7 @@ func (l *BeneficiaryBasePaymentsLogic) BeneficiaryBasePayments(req *types.BaseBe
 	if l.svcCtx.BaseDepositOrders == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	rows, next, err := l.svcCtx.BaseDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before)
+	rows, next, err := l.svcCtx.BaseDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before, req.IncludeNative)
 	if err != nil {
 		return nil, err
 	}

@@ -23,10 +23,10 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['idx', 'USDT', 'solana-devnet'], ['scan', 'USDC', 'base-sepolia']])('opens the %s payment flow and quotes %s on %s even with zero USD balance', async (mode, symbol, network) => {
+it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['idx', 'USDT', 'solana-devnet'], ['scan', 'USDC', 'base-sepolia'], ['idx', 'ETH', 'base-sepolia']])('opens the %s payment flow and quotes %s on %s even with zero USD balance', async (mode, symbol, network) => {
   const mint = '2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5';
   const assetId = symbol === 'USDT' ? 'solana-devnet:usdt:' + mint : network + ':' + symbol.toLowerCase();
-  const quantity = symbol === 'SOL' ? '0.10001' : symbol === 'USDC' ? '10.001' : '10.205103';
+  const quantity = symbol === 'SOL' ? '0.10001' : symbol === 'ETH' ? '0.00501' : symbol === 'USDC' ? '10.001' : '10.205103';
   const target = mode === 'idx' ? { recipientIdx: recipient } : { receiveCode };
   vi.spyOn(catalog, 'getCatalog').mockResolvedValue([{ id: 'solana-devnet', family: 'solana', enabled: true, testnet: true,
     assets: [{ id: 'solana-devnet:sol', symbol: 'SOL', contract: '', decimals: 9, origin: 'native', depositPreview: true, beneficiaryDeposit: true },
@@ -34,7 +34,7 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
       { id: 'solana-devnet:usdt:' + mint, symbol: 'USDT', contract: mint, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true },
       { id: 'solana-devnet:usdt:wrong', symbol: 'USDT', contract: mint, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true }] },
     { id: 'base-sepolia', family: 'base', enabled: true, testnet: true, assets: [
-      { id: 'base-sepolia:eth', symbol: 'ETH', contract: '', decimals: 18, origin: 'native' },
+      { id: 'base-sepolia:eth', symbol: 'ETH', contract: '', decimals: 18, origin: 'native', beneficiaryDeposit: true },
       { id: 'base-sepolia:usdc', symbol: 'USDC', contract: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', decimals: 6, origin: 'issuer', beneficiaryDeposit: true },
     ] }]);
   const requests = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode, options) => {
@@ -50,7 +50,7 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
     if (path.endsWith('/deposit-quotes/preview')) {
       const now = Date.now();
       return decode({ data: { assetId, gasAssetId: network === 'base-sepolia' ? 'base-sepolia:eth' : 'solana-devnet:sol', beneficiaryIdx: recipient,
-        targetUsd: '10', netUsd: '10.00', usdPerCoin: symbol === 'SOL' ? '100' : symbol === 'USDC' ? '1' : '0.98', payQuantity: quantity, estimatedGas: '0.00001', gasUsd: '0.001',
+        targetUsd: '10', netUsd: '10.00', usdPerCoin: symbol === 'SOL' ? '100' : symbol === 'ETH' ? '2000' : symbol === 'USDC' ? '1' : '0.98', payQuantity: quantity, estimatedGas: '0.00001', gasUsd: symbol === 'ETH' ? '0.02' : '0.001',
         asOf: now - 1000, quotedAt: now, expiresAt: now + 30000, rateVersion: 'test', walletFeePreview: true, canSubmit: false } });
     }
     throw new Error('Unexpected request ' + path);

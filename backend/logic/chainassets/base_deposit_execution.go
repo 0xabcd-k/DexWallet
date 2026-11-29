@@ -52,7 +52,7 @@ func (q DepositPreview) BaseAuthorization() (BaseDepositAuthorization, error) {
 	if len(q.QuoteIdx) != 32 || q.GasAssetID != BaseSepoliaETH || !q.WalletFeePreview || q.BaseValidBefore <= q.ExpiresAt/1000 || q.MaxGas != q.EstimatedGas {
 		return a, errors.New("confirmed Base authorization required")
 	}
-	if b := q.Beneficiary; b != nil && (q.AssetID != baseusdc.AssetID || b.UserID <= 0 || b.Idx == "") {
+	if b := q.Beneficiary; b != nil && (b.UserID <= 0 || b.Idx == "") {
 		return a, errors.New("invalid Base deposit beneficiary")
 	}
 	nonce, err := baseusdc.OrderNonce(q.QuoteIdx, q.Beneficiary.PublicIdx())

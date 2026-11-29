@@ -2,7 +2,7 @@ import { decodeData } from '@dexwallet/api-client';
 import type { ChainAsset, ConfirmedDepositQuoteData, DepositQuoteData } from '@dexwallet/api-contract/platform';
 import { userRequest } from '../../../api/account';
 import { depositTokenMint, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaDepositUSDC, solanaTestUSDTPrefix } from './sol-deposit-asset';
-import { baseDepositETH, baseDepositUSDC, isBaseDepositUSDC } from './base-deposit-asset';
+import { baseDepositETH, baseDepositUSDC, isBaseDepositETH, isBaseDepositUSDC } from './base-deposit-asset';
 import { nileDepositUSDT } from './tron-deposit-asset';
 import { atomicAmount } from './api';
 
@@ -56,7 +56,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
     const hasBaseTerms = q.baseValidBefore !== undefined || q.baseRecipient !== undefined || q.baseFeePayer !== undefined;
     const baseAssetMatches = asset.id === baseDepositUSDC
       ? isBaseDepositUSDC(asset)
-      : asset.id === 'base-sepolia:eth' && asset.origin === 'native' && asset.contract === '' && asset.decimals === 18 &&
+      : isBaseDepositETH(asset) &&
         typeof q.baseFeePayer === 'string' && q.baseFeePayer.toLowerCase() === q.baseRecipient?.toLowerCase();
     const validBase = !hasBaseTerms || (baseAssetMatches && !!walletAddress && !!q.quoteIdx && Number.isSafeInteger(q.baseValidBefore) && q.baseValidBefore! > Math.floor(q.expiresAt / 1000) &&
       [q.baseRecipient, q.baseFeePayer].every(a => typeof a === 'string' && /^0x[a-fA-F0-9]{40}$/.test(a) && !/^0x0{40}$/.test(a) && a.toLowerCase() !== walletAddress.toLowerCase()));
@@ -76,7 +76,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       typeof q.tonAuthorizationHash === 'string' && /^[a-f0-9]{64}$/.test(q.tonAuthorizationHash) &&
       (units(q.tonSimulatedGas, 9) ?? 0n) > 0n && units(q.tonSimulatedGas, 9)! <= (units(q.maxGas, 9) ?? 0n));
     const beneficiaryRoute = native.id === baseDepositETH
-      ? isBaseDepositUSDC(asset) && (!walletAddress || !!q.baseValidBefore)
+      ? isBaseDepositETH(native) && (isBaseDepositUSDC(asset) || isBaseDepositETH(asset)) && (!walletAddress || !!q.baseValidBefore)
       : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || !!q.solOrderIdx);
     if (q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !targetCents || units(q.targetUsd, 2) !== targetCents ||
       net === undefined || net < targetCents || (units(q.payQuantity, asset.decimals) ?? 0n) <= 0n || (units(q.usdPerCoin, 18) ?? 0n) <= 0n ||

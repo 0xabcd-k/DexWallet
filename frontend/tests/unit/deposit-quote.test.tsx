@@ -1,6 +1,6 @@
 import jettonDeposit from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-jetton-repeat.json';
 import { MemoryRouter } from 'react-router';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ChainNetwork, DepositQuoteData } from '../../packages/api-contract/src/platform';
@@ -326,16 +326,19 @@ it('looks up a finalized Base deposit without a wallet and opens the USD stateme
   expect(api).toHaveBeenCalledOnce();
 });
 
-it.each(['USDC','ETH'])('offers Base %s signing after confirming the exact wallet quote', async symbol => {
+it.each([
+  { symbol: 'USDC', beneficiaryIdx: undefined }, { symbol: 'ETH', beneficiaryIdx: undefined },
+  { symbol: 'ETH', beneficiaryIdx: '01234567890123456' },
+])('offers Base $symbol signing after confirming the wallet and beneficiary $beneficiaryIdx', async ({ symbol, beneficiaryIdx }) => {
   const native = network.assets[0]!, asset = symbol === 'ETH' ? native : { ...network.assets[1]!, contract: '0x036CbD53842c5426634e7929541eC2318f3dCF7e' };
   const wallet = '0x' + '1'.repeat(40), sponsor = '0x' + '3'.repeat(40), recipient = symbol === 'ETH' ? sponsor : '0x' + '2'.repeat(40);
-  const now = Date.now(), terms = { ...quote(now), assetId: asset.id, quoteIdx: 'd'.repeat(32), walletAddress: wallet, walletFeePreview: true,
+  const now = Date.now(), terms = { ...quote(now), assetId: asset.id, beneficiaryIdx, quoteIdx: 'd'.repeat(32), walletAddress: wallet, walletFeePreview: true,
     feeBlockHash: '0x' + 'b'.repeat(64), maxGas: '0.0001', baseFeePayer: sponsor, baseRecipient: recipient, baseValidBefore: Math.floor(now / 1000) + 330 };
   vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => decode({ data:
     path.endsWith('/confirm') ? { quote: terms, confirmedAt: now + 1 } : terms }));
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={native} target="10"
-    walletAddress={wallet} local={{ userIdx: 'testuser', walletId: 'base' }}/></I18nextProvider></MemoryRouter>);
+    walletAddress={wallet} {...(beneficiaryIdx ? { beneficiaryIdx } : {})} local={{ userIdx: 'testuser', walletId: 'base' }}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
   const confirm = await screen.findByRole('button', { name: 'Confirm quote' });
   expect(screen.queryByRole('button', { name: `Authorize Base ${symbol} deposit` })).toBeNull();
@@ -343,7 +346,15 @@ it.each(['USDC','ETH'])('offers Base %s signing after confirming the exact walle
   expect(await screen.findByRole('button', { name: `Authorize Base ${symbol} deposit` })).toBeEnabled();
   expect(screen.getAllByText(sponsor).length).toBeGreaterThan(0);
   expect(screen.getAllByText(recipient).length).toBeGreaterThan(0);
-  await expect(previewDeposit({ ...asset, contract: wallet }, native, '10', new AbortController().signal, wallet)).rejects.toThrow('Invalid test deposit estimate');
+  const signal = new AbortController().signal;
+  await expect(previewDeposit({ ...asset, contract: wallet }, native, '10', signal, wallet, beneficiaryIdx)).rejects.toThrow('Invalid test deposit estimate');
+  if (beneficiaryIdx) {
+    await expect(previewDeposit(asset, native, '10', signal, wallet, '09876543210987654')).rejects.toThrow('Invalid test deposit estimate');
+    vi.mocked(client.userRequest).mockImplementationOnce(async (_, decode) => decode({ data: {
+      ...terms, baseFeePayer: undefined, baseRecipient: undefined, baseValidBefore: undefined,
+    } }));
+    await expect(previewDeposit(asset, native, '10', signal, wallet, beneficiaryIdx)).rejects.toThrow('Invalid test deposit estimate');
+  }
 });
 
 it.each([false,true])('shows Nile signing terms and credited resources (token %s)', async token => {
@@ -485,11 +496,12 @@ it('switches payment history to Base and shows the credited recipient on the ori
   const idx = 'd'.repeat(32), beneficiaryIdx = '01234567890123456';
   vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
     if (path.startsWith('/v1/user/sol-beneficiary-payments?')) return decode({ data: { items: [] } });
-    if (path === '/v1/user/base-beneficiary-payments') return decode({ data: { items: [
-      { quoteIdx: idx, beneficiaryIdx, assetId: 'base-sepolia:usdc', payQuantity: '0.012883', targetUsd: '0.01', acceptedAt: Date.now() },
+    if (path === '/v1/user/base-beneficiary-payments?includeNative=true') return decode({ data: { items: [
+      { quoteIdx: 'e'.repeat(32), beneficiaryIdx, assetId: 'base-sepolia:usdc', payQuantity: '0.012883', targetUsd: '0.01', acceptedAt: Date.now() },
+      { quoteIdx: idx, beneficiaryIdx, assetId: 'base-sepolia:eth', payQuantity: '0.000010025614436343', targetUsd: '0.01', acceptedAt: Date.now() },
     ] } });
     expect(path).toBe('/v1/user/base-deposit-orders/' + idx);
-    return decode({ data: { quoteIdx: idx, beneficiaryIdx, assetId: 'base-sepolia:usdc', state: 'credited',
+    return decode({ data: { quoteIdx: idx, beneficiaryIdx, assetId: 'base-sepolia:eth', state: 'credited',
       txHash: '0x' + 'b'.repeat(64), actualFeeWei: '864249394174', creditedUsd: '0.01' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
@@ -498,7 +510,8 @@ it('switches payment history to Base and shows the credited recipient on the ori
   expect(await screen.findByText('No Solana payments to other users yet.')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Network'), { target: { value: 'base' } });
   expect(await screen.findByText(/^0\.012883 USDC/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: i18n.t('baseLookup') }));
+  const ethRow = screen.getByText(/^0\.000010025614436343 ETH/).closest('article')!;
+  fireEvent.click(within(ethRow).getByRole('button', { name: i18n.t('baseLookup') }));
   expect(await screen.findByText('Order ' + idx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
   expect(screen.queryByRole('link')).toBeNull();
 });

@@ -60,7 +60,7 @@ export function baseDepositDigest(q: DepositQuoteData) {
     !q.maxGas || q.maxGas !== q.estimatedGas || (atomicAmount(q.maxGas, 18) ?? 0n) <= 0n) throw new TypeError('Invalid Base signing terms');
   const atoms = atomicAmount(q.payQuantity, isETH ? 18 : 6);
   if (!atoms || atoms >= 1n << 256n) throw new TypeError('Invalid Base deposit quantity');
-  if (q.beneficiaryIdx !== undefined && (isETH || !/^0\d{16,19}$/.test(q.beneficiaryIdx))) throw new TypeError('Invalid Base beneficiary');
+  if (q.beneficiaryIdx !== undefined && !/^0\d{16,19}$/.test(q.beneficiaryIdx)) throw new TypeError('Invalid Base beneficiary');
   const tag = hashText(q.beneficiaryIdx ? nonceDomain + 'beneficiary:' + q.quoteIdx + ':' + q.beneficiaryIdx : nonceDomain);
   const salt = concatBytes(tag.slice(0, 16), hexToBytes(q.quoteIdx));
   if (isETH && (q.baseRecipient.toLowerCase() !== q.baseFeePayer.toLowerCase() || !Number.isSafeInteger(q.quotedAt) || q.quotedAt <= 0 || q.quotedAt >= q.expiresAt)) throw new TypeError('Invalid native ETH permission');
@@ -74,7 +74,7 @@ function orderData(value: unknown, idx: string) {
   const o = decodeData<BaseDepositOrderData>(value);
   // Servers before business 44 returned only USDC orders.
   const assetId = o.assetId === undefined ? baseDepositUSDC : o.assetId;
-  if ((o.beneficiaryIdx !== undefined && (o.assetId !== baseDepositUSDC || !/^0\d{16,19}$/.test(o.beneficiaryIdx))) || ![ethAsset, baseDepositUSDC].includes(assetId) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','review','credited'].includes(o.state) ||
+  if ((o.beneficiaryIdx !== undefined && (o.assetId === undefined || !/^0\d{16,19}$/.test(o.beneficiaryIdx))) || ![ethAsset, baseDepositUSDC].includes(assetId) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','review','credited'].includes(o.state) ||
     (o.txHash !== undefined && !/^0x[a-f0-9]{64}$/.test(o.txHash)) ||
     (['signed','credited'].includes(o.state) && !o.txHash) ||
     (['awaiting_signature','expired','accepted'].includes(o.state) && o.txHash !== undefined) ||

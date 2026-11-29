@@ -54,6 +54,9 @@ func TestBaseUSDCDepositRecovery(t *testing.T) {
 func TestBaseETHDepositRecovery(t *testing.T) {
 	checkBaseDepositRecovery(t, "eth-self", "credit_base_eth", 43, "base_eth_deposit_rollback_guard")
 }
+func TestBaseETHBeneficiaryDepositRecovery(t *testing.T) {
+	checkBaseDepositRecovery(t, "eth-beneficiary", "credit_base_eth", 43, "base_eth_deposit_rollback_guard")
+}
 func TestBaseUSDCBeneficiaryDepositRecovery(t *testing.T) {
 	checkBaseDepositRecovery(t, "usdc-beneficiary", "credit_base_usdc", 42, "base_deposit_rollback_guard")
 }
@@ -168,15 +171,19 @@ func checkBaseDepositRecovery(t *testing.T, fixture, action string, downgrade ui
 	creditUser := int64(1)
 	if q.Beneficiary != nil {
 		creditUser = q.Beneficiary.UserID
-		history, _, err := orders.BeneficiaryPayments(ctx, 1, "")
+		history, _, err := orders.BeneficiaryPayments(ctx, 1, "", true)
 		if err != nil || len(history) != 1 || history[0].AssetID != q.AssetID || history[0].BeneficiaryIdx != q.Beneficiary.Idx || history[0].QuoteIdx != q.QuoteIdx || history[0].PayQuantity != q.PayQuantity {
 			t.Fatal("payer history", history, err)
 		}
-		other, _, err := orders.BeneficiaryPayments(ctx, creditUser, "")
+		legacy, _, err := orders.BeneficiaryPayments(ctx, 1, "", false)
+		if err != nil || (q.AssetID == baseusdc.AssetID && len(legacy) != 1) || (q.AssetID == chainassets.BaseSepoliaETH && len(legacy) != 0) {
+			t.Fatal("unexpected payment for USDC-only client", legacy, err)
+		}
+		other, _, err := orders.BeneficiaryPayments(ctx, creditUser, "", true)
 		if err != nil || len(other) != 0 {
 			t.Fatal("beneficiary saw payer history", err)
 		}
-		next, _, err := orders.BeneficiaryPayments(ctx, 1, history[0].QuoteIdx)
+		next, _, err := orders.BeneficiaryPayments(ctx, 1, history[0].QuoteIdx, true)
 		if err != nil || len(next) != 0 {
 			t.Fatal("payer history cursor repeated order", err)
 		}

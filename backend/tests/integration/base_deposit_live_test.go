@@ -64,6 +64,13 @@ func TestBaseSepoliaUSDCBeneficiaryDepositLive(t *testing.T) {
 	runBaseDepositLive(t, baseusdc.AssetID, true)
 }
 
+func TestBaseSepoliaETHBeneficiaryDepositLive(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_BASE_ETH_BENEFICIARY_EXECUTE") != "1" {
+		t.Skip("explicit dedicated Base Sepolia ETH beneficiary transfer required")
+	}
+	runBaseDepositLive(t, chainassets.BaseSepoliaETH, true)
+}
+
 func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 	raw, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_BASE_DEPOSIT_KEY_FILE"))
 	if err != nil {
@@ -94,8 +101,9 @@ func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 		rpc = "https://sepolia.base.org"
 	}
 	now := time.Now().Unix()
-	cfg := chainassets.DepositQuoteConfig{Version: "base-test", BaseUSDCBeneficiary: forOther, AsOf: now - 10, ValidUntil: now + 3600, BaseUSDCExecutionWindow: 5 * time.Minute, BaseUSDC: &chainassets.BaseDepositFeeConfig{Recipient: payer, FeePayer: payer}, Assets: []chainassets.DepositQuoteRate{{AssetID: baseusdc.AssetID, USDPerCoin: "0.98", EstimatedGas: "0"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"}}}
+	cfg := chainassets.DepositQuoteConfig{Version: "base-test", BaseUSDCBeneficiary: forOther && asset == baseusdc.AssetID, AsOf: now - 10, ValidUntil: now + 3600, BaseUSDCExecutionWindow: 5 * time.Minute, BaseUSDC: &chainassets.BaseDepositFeeConfig{Recipient: payer, FeePayer: payer}, Assets: []chainassets.DepositQuoteRate{{AssetID: baseusdc.AssetID, USDPerCoin: "0.98", EstimatedGas: "0"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"}}}
 	if asset == chainassets.BaseSepoliaETH {
+		cfg.BaseETHBeneficiary = forOther
 		cfg.BaseETH = cfg.BaseUSDC
 		cfg.BaseETHExecutionWindow = 5 * time.Minute
 	}

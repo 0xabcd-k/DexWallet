@@ -12,7 +12,7 @@ import { BaseDepositOrder, LastBaseDeposit } from './base-deposit';
 import { BeneficiaryPaymentHistory } from './beneficiary-payments';
 import { SolDepositAuthorization, LastSolDeposit } from './sol-deposit';
 import { Link } from 'react-router';
-import { baseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
+import { isBaseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
 import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../app/native/chain-transfer/sol-deposit-asset';
 import { useChainCatalog } from './sources';
 
@@ -48,9 +48,9 @@ export function BeneficiaryDeposit({ userIdx, beneficiaryIdx, target, selected, 
     const solana = network.id === 'solana-devnet';
     if (!solana && network.id !== 'base-sepolia') return [];
     const native = network.assets.find(a => solana ? a.id === solanaDepositSOL && isSolanaBeneficiaryAsset(a) :
-      a.id === baseDepositETH && a.origin === 'native' && a.symbol === 'ETH' && a.decimals === 18 && !a.contract);
+      isBaseDepositETH(a));
     if (!native) return [];
-    return network.assets.filter(a => a.beneficiaryDeposit && (solana ? isSolanaBeneficiaryAsset(a) : isBaseDepositUSDC(a)))
+    return network.assets.filter(a => a.beneficiaryDeposit && (solana ? isSolanaBeneficiaryAsset(a) : isBaseDepositETH(a) || isBaseDepositUSDC(a)))
       .map(asset => ({ network, native, asset }));
   });
   const choice = choices.find(c => c.asset.id === assetID) ?? choices[0];

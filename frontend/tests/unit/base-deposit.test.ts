@@ -1,3 +1,4 @@
+import ethBeneficiary from '../../../backend/logic/chainreceipt/testdata/base-eth-beneficiary-deposit.json';
 import beneficiaryFixture from '../../../backend/logic/chainreceipt/testdata/base-usdc-beneficiary-deposit.json';
 import { afterEach, expect, it, vi } from 'vitest';
 import nativeFixture from '../../../backend/logic/chainreceipt/testdata/base-eth-self-deposit.json';
@@ -49,7 +50,13 @@ const beneficiaryQuote = { ...quote, beneficiaryIdx: b.Beneficiary.Idx, quoteIdx
     baseRecipient: b.Recipient, baseFeePayer: b.FeePayer, payQuantity: b.PayQuantity, baseValidBefore: b.BaseValidBefore,
     quotedAt: b.QuotedAt, expiresAt: b.ExpiresAt, maxGas: b.MaxGas, estimatedGas: b.EstimatedGas };
 
+const eb = ethBeneficiary.quote;
+const ethBeneficiaryQuote = { ...nativeQuote, beneficiaryIdx: eb.Beneficiary.Idx, quoteIdx: eb.QuoteIdx, walletAddress: eb.WalletAddress,
+  baseRecipient: eb.Recipient, baseFeePayer: eb.FeePayer, payQuantity: eb.PayQuantity, baseValidBefore: eb.BaseValidBefore,
+  quotedAt: eb.QuotedAt, expiresAt: eb.ExpiresAt, maxGas: eb.MaxGas, estimatedGas: eb.EstimatedGas };
+
 it.each([
+  { terms: ethBeneficiaryQuote, signature: '0x58e6b8aa1f0b2b9bf6bfa9a655306def1510145134299089a1f1eb19123eabb229362ed41b72fe344f3276d2f094dae1da2bd78ebb2b2c054d6f8ffa075995711c' },
   { terms: beneficiaryQuote, signature: '0x4c39faf17f95eaba87dba3ff223aada44e3ba99f7209143f6c66cbfc41c2bc7a7983d39ec2e3adac40796bba2d1afe23e927dba8c8e169e4798f471652efebbd1b' },
   { terms: nativeQuote, signature: '0x1ec7c79b95ff1cccc2e50b1c163d991a912101b4fb54245b44f30bc6f0f097396e25bc38b5701443592ab5f128f58740a1ec874d88307b67884eab4c2a33617c1b' },
   { terms: quote, signature: '0xe1aa297a7f04fd94ae78fae7a065d95037da305f7c7f69afcb2d2f710c4bcf2f6156f16f3e79f0f5572f1f2234864a13ecd4fc27417a68bc03002ecd9e6a8ca91b' },
@@ -83,13 +90,13 @@ it('recovers an accepted or credited order after expiry without unlocking the wa
   expect(vault.get).not.toHaveBeenCalled();
 });
 
-it('binds the Base USDC beneficiary before signing and recovers the exact accepted order', async () => {
-  const q = beneficiaryQuote;
-  expect('0x' + Buffer.from(baseDepositDigest(q)).toString('hex')).toBe(beneficiaryFixture.digest);
+it.each([{ q: beneficiaryQuote, digest: beneficiaryFixture.digest }, { q: ethBeneficiaryQuote, digest: ethBeneficiary.digest }])(
+  'binds the $q.assetId beneficiary before signing and recovers the exact accepted order', async ({ q, digest }) => {
+  expect('0x' + Buffer.from(baseDepositDigest(q)).toString('hex')).toBe(digest);
   const { beneficiaryIdx: _b, ...self } = q;
   expect(baseDepositDigest(self)).not.toEqual(baseDepositDigest(q));
   expect(baseDepositDigest({ ...q, beneficiaryIdx: '09876543210987654' })).not.toEqual(baseDepositDigest(q));
-  expect(() => baseDepositDigest({ ...nativeQuote, beneficiaryIdx: q.beneficiaryIdx })).toThrow();
+  expect(() => baseDepositDigest({ ...q, beneficiaryIdx: '' })).toThrow();
   const order = { assetId: q.assetId, quoteIdx: q.quoteIdx, state: 'accepted' };
   const api = vi.spyOn(client, 'userRequest').mockImplementationOnce(async (_, decode) => decode({ data: order }))
     .mockImplementationOnce(async (_, decode) => decode({ data: { ...order, beneficiaryIdx: q.beneficiaryIdx } }));

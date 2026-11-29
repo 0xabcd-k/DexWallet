@@ -193,7 +193,8 @@ type BackofficeStatusRequest struct {
 }
 
 type BaseBeneficiaryPaymentsRequest struct {
-	Before string `form:"before,optional"`
+	IncludeNative bool   `form:"includeNative,optional"`
+	Before        string `form:"before,optional"`
 }
 
 type BaseDepositAuthorizeRequest struct {

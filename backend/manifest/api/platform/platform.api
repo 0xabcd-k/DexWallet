@@ -1328,6 +1328,7 @@ type BaseDepositAuthorizeRequest {
     UserSignature string `json:"userSignature"`
 }
 type BaseBeneficiaryPaymentsRequest {
+    IncludeNative bool `form:"includeNative,optional"`
     Before string `form:"before,optional"`
 }
 type BaseDepositOrderData {

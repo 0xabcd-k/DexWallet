@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
@@ -138,6 +139,10 @@ func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 	return &BaseOrder{o, q.Beneficiary.PublicIdx()}, nil
 }
 
-func (s *BaseOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string) ([]model.BeneficiaryPayment, string, error) {
-	return beneficiaryPage(ctx, model.NewBaseDepositOrderModel(s.conn), payer, before, nil)
+func (s *BaseOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string, includeNative bool) ([]model.BeneficiaryPayment, string, error) {
+	assets := []string{baseusdc.AssetID}
+	if includeNative {
+		assets = append(assets, chainassets.BaseSepoliaETH)
+	}
+	return beneficiaryPage(ctx, model.NewBaseDepositOrderModel(s.conn), payer, before, assets)
 }

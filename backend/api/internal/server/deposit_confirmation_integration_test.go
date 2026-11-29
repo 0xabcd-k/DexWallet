@@ -98,9 +98,11 @@ func checkBaseBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, 
 	now := time.Now().Unix()
 	const usdc = "base-sepolia:usdc"
 	quotes := &chainassets.DepositQuoteConfig{Version: "base-other", AsOf: now - 10, ValidUntil: now + 300,
-		BaseUSDC:                &chainassets.BaseDepositFeeConfig{FeePayer: "0x1111111111111111111111111111111111111111", Recipient: "0x2222222222222222222222222222222222222222"},
+		BaseUSDC:               &chainassets.BaseDepositFeeConfig{FeePayer: "0x1111111111111111111111111111111111111111", Recipient: "0x2222222222222222222222222222222222222222"},
+		BaseETH:                &chainassets.BaseDepositFeeConfig{FeePayer: "0x1111111111111111111111111111111111111111", Recipient: "0x1111111111111111111111111111111111111111"},
+		BaseETHExecutionWindow: time.Minute, BaseETHBeneficiary: true,
 		BaseUSDCExecutionWindow: time.Minute, BaseUSDCBeneficiary: true, Assets: []chainassets.DepositQuoteRate{
-			{AssetID: usdc, USDPerCoin: "1", EstimatedGas: "0.000001"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"},
+			{AssetID: usdc, USDPerCoin: "1", EstimatedGas: "0.000001"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0.000001"},
 		}}
 	service, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: "http://127.0.0.1:1"}}, DepositQuotes: quotes}, nil)
 	if err != nil {
@@ -118,11 +120,16 @@ func checkBaseBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, 
 		t.Fatal("Base USDC beneficiary estimate", q, err)
 	}
 	req.AssetId = chainassets.BaseSepoliaETH
-	call("POST", path, token, req, 400, "INVALID_ARGUMENT")
+	_, raw = call("POST", path, token, req, 200, "OK")
+	var eth types.DepositQuoteData
+	if err := json.Unmarshal(raw, &eth); err != nil || eth.AssetId != req.AssetId || eth.BeneficiaryIdx != beneficiaryIdx || eth.PayQuantity != "0.000501" || eth.NetUsd != "1.00" {
+		t.Fatal("Base ETH beneficiary estimate", eth, err)
+	}
 	_, raw = call("GET", "/v1/user/base-beneficiary-payments", token, nil, 200, "OK")
 	var page types.BeneficiaryPaymentsData
 	if err := json.Unmarshal(raw, &page); err != nil || page.Items == nil || len(page.Items) != 0 {
 		t.Fatal("empty Base payer history", page, err)
 	}
+	call("GET", "/v1/user/base-beneficiary-payments?includeNative=true", token, nil, 200, "OK")
 	call("GET", "/v1/user/base-beneficiary-payments?before=bad", token, nil, 400, "INVALID_ARGUMENT")
 }

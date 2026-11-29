@@ -3,8 +3,8 @@ import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { BeneficiaryPaymentsData } from '@dexwallet/api-contract/platform';
 import { Failure } from '../../auth/context';
-import { getBeneficiaryPayments, type BeneficiaryNetwork } from '../../app/native/chain-transfer/beneficiary-payments';
-import { beneficiaryAssetSymbol, solanaTestUSDTPrefix } from '../../app/native/chain-transfer/sol-deposit-asset';
+import { getBeneficiaryPayments, paymentAsset, type BeneficiaryNetwork } from '../../app/native/chain-transfer/beneficiary-payments';
+import { solanaTestUSDTPrefix } from '../../app/native/chain-transfer/sol-deposit-asset';
 import { LastSolDeposit, SolDepositLookup } from './sol-deposit';
 import { LastBaseDeposit, BaseDepositOrder } from './base-deposit';
 
@@ -43,7 +43,7 @@ function PaymentPage({ userIdx, network }: { userIdx: string; network: Beneficia
     {items?.length === 0 && <p role="status">{t(network === 'base' ? 'baseBeneficiaryEmpty' : 'beneficiaryEmpty')}</p>}
     {items && (network === 'base' ? <LastBaseDeposit userIdx={userIdx} payments={items}/> : <LastSolDeposit userIdx={userIdx} payments={items}/>)}
     {items?.map(p => <article key={p.quoteIdx}><p>{t('recipientIdx')} · {p.beneficiaryIdx}</p>
-      <p>{p.payQuantity} {network === 'base' ? 'USDC' : beneficiaryAssetSymbol(p.assetId)}{p.assetId?.startsWith(solanaTestUSDTPrefix) && ` · ${t('chainFixture')}`} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
+      <p>{p.payQuantity} {paymentAsset(network, p.assetId)?.symbol}{p.assetId?.startsWith(solanaTestUSDTPrefix) && ` · ${t('chainFixture')}`} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
       {p.assetId?.startsWith(solanaTestUSDTPrefix) && <p className="chain-address">{t('solTokenMint')} · {p.assetId.slice(solanaTestUSDTPrefix.length)}</p>}
       {network === 'base' ? <BaseDepositOrder idx={p.quoteIdx}/> : <SolDepositLookup idx={p.quoteIdx}/>}</article>)}
     {next && <Button disabled={busy} onClick={() => void load(next)}>{t('loadMoreRecords')}</Button>}</>;

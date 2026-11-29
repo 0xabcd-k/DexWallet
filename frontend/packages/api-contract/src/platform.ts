@@ -205,6 +205,7 @@ export interface BackofficeStatusRequest {
 export interface BaseBeneficiaryPaymentsRequest {
 }
 export interface BaseBeneficiaryPaymentsRequestParams {
+	includeNative?: boolean
 	before?: string
 }
 

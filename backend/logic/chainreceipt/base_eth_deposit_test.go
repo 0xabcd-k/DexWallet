@@ -18,10 +18,10 @@ type ethDepositSample struct {
 	Evidence                    chainassets.BaseEvidence
 }
 
-func loadETHDeposit(t *testing.T) (ethDepositSample, *types.Transaction) {
+func loadETHDeposit(t *testing.T, fixture string) (ethDepositSample, *types.Transaction) {
 	t.Helper()
 	var f ethDepositSample
-	raw, err := os.ReadFile("testdata/base-eth-self-deposit.json")
+	raw, err := os.ReadFile("testdata/base-eth-" + fixture + "-deposit.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,18 +35,41 @@ func loadETHDeposit(t *testing.T) (ethDepositSample, *types.Transaction) {
 	return f, &tx
 }
 func TestBaseETHDepositFinalHistory(t *testing.T) {
-	f, tx := loadETHDeposit(t)
-	a, err := f.Quote.BaseAuthorization()
-	if err != nil || a.Digest().Hex() != f.Digest {
-		t.Fatal("typed authorization", err)
+	for _, tc := range []struct {
+		fixture, gross, fee string
+		block               int64
+	}{
+		{"self", "7483510032780", "1969339155303", 64667583},
+		{"beneficiary", "10025614436343", "2392385665081", 65139369},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			f, tx := loadETHDeposit(t, tc.fixture)
+			a, err := f.Quote.BaseAuthorization()
+			if err != nil || a.Digest().Hex() != f.Digest {
+				t.Fatal("typed authorization", err)
+			}
+			got, err := VerifyBaseDeposit(f.Evidence, tx, f.Quote, f.UserSignature)
+			if err != nil || got.Event.Kind != EVMCall || got.Event.Atoms != tc.gross || got.Transaction.FeeAtoms != tc.fee || got.Transaction.Slot != tc.block {
+				t.Fatal(got.Event, got.Transaction, err)
+			}
+		})
 	}
-	got, err := VerifyBaseDeposit(f.Evidence, tx, f.Quote, f.UserSignature)
-	if err != nil || got.Event.Kind != EVMCall || got.Event.Atoms != "7483510032780" || got.Transaction.FeeAtoms != "1969339155303" || got.Transaction.Slot != 64667583 {
-		t.Fatal(got.Event, got.Transaction, err)
+}
+
+func TestBaseETHDepositRejectsChangedBeneficiary(t *testing.T) {
+	f, tx := loadETHDeposit(t, "beneficiary")
+	other := *f.Quote.Beneficiary
+	other.Idx = "09876543210987654"
+	for _, beneficiary := range []*chainassets.DepositBeneficiary{nil, &other} {
+		q := f.Quote
+		q.Beneficiary = beneficiary
+		if _, err := VerifyBaseDeposit(f.Evidence, tx, q, f.UserSignature); err == nil {
+			t.Fatal("redemption matched a different beneficiary")
+		}
 	}
 }
 func TestBaseETHDepositRejectsMismatchedEvidence(t *testing.T) {
-	f, tx := loadETHDeposit(t)
+	f, tx := loadETHDeposit(t, "self")
 	for _, field := range []string{"salt", "quantity", "start", "expiry", "asset", "sponsor", "absent trace", "extra payment", "payee forwards", "changed user", "changed recipient", "grant terms", "missing grant", "multiple grants", "pending", "failed"} {
 		t.Run(field, func(t *testing.T) {
 			q, e := f.Quote, f.Evidence
