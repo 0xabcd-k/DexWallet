@@ -4,6 +4,8 @@ import otherCreated from '../../../backend/logic/chainassets/testdata/usdc-benef
 import otherExisting from '../../../backend/logic/chainassets/testdata/usdc-beneficiary-deposit-existing.json';
 import created from '../../../backend/logic/chainassets/testdata/usdc-self-deposit-create.json';
 import existing from '../../../backend/logic/chainassets/testdata/usdc-self-deposit-existing.json';
+import usdtOtherCreated from '../../../backend/logic/chainassets/testdata/test-usdt-beneficiary-deposit-create.json';
+import usdtOtherExisting from '../../../backend/logic/chainassets/testdata/test-usdt-beneficiary-deposit-existing.json';
 import usdtCreated from '../../../backend/logic/chainassets/testdata/test-usdt-self-deposit-create.json';
 import usdtExisting from '../../../backend/logic/chainassets/testdata/test-usdt-self-deposit-existing.json';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -60,7 +62,7 @@ it('rejects changes to the transfer amount, accounts, and order memo before devi
 });
 
 const splQuotes: (typeof created.quote & { Beneficiary?: { Idx: string } })[] = [
-  created.quote, existing.quote, usdtCreated.quote, usdtExisting.quote, otherCreated.quote, otherExisting.quote,
+  created.quote, existing.quote, usdtCreated.quote, usdtExisting.quote, otherCreated.quote, otherExisting.quote, usdtOtherCreated.quote, usdtOtherExisting.quote,
 ];
 it.each(splQuotes)('verifies the finalized $AssetID signing message with storage funding $AccountFunding', async f => {
   const target = f.Beneficiary ? { beneficiaryIdx: f.Beneficiary.Idx } : {};
@@ -69,7 +71,10 @@ it.each(splQuotes)('verifies the finalized $AssetID signing message with storage
   const o = { ...order, ...target, assetId: q.assetId, quoteIdx: f.QuoteIdx, orderIdx: f.SolOrderIdx, messageBase64: f.SolMessage, messageSha256: f.MessageSHA256 };
   expect(checkedSolMessage(q, o).length).toBeGreaterThan(300);
   if (q.beneficiaryIdx) {
-    const asset = { id: f.AssetID, symbol: 'USDC', origin: 'issuer' as const, contract: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', decimals: 6 };
+    const fixtureMint = f.AssetID.split(':')[2];
+    const asset = fixtureMint
+      ? { id: f.AssetID, symbol: 'USDT', origin: 'test_fixture' as const, contract: fixtureMint, decimals: 6 }
+      : { id: f.AssetID, symbol: 'USDC', origin: 'issuer' as const, contract: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', decimals: 6 };
     const native = { id: f.GasAssetID, symbol: 'SOL', origin: 'native' as const, contract: '', decimals: 9 };
     const terms = { ...q, usdPerCoin: f.USDPerCoin, gasUsd: f.GasUSD, walletFeePreview: true, accountFundingUsd: f.AccountFundingUSD };
     const accepted = { ...o, state: 'accepted', acceptedAt: q.quotedAt + 1 };

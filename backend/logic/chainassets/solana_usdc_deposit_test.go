@@ -236,3 +236,24 @@ func TestUSDCBeneficiaryRequiresItsOwnSigningRoute(t *testing.T) {
 		t.Fatal("USDC beneficiary route enabled without a signing window")
 	}
 }
+
+func TestSolanaFixtureBeneficiaryRequiresItsOwnSigningRoute(t *testing.T) {
+	sheet := solanaQuoteSheet()
+	sheet.SolanaUSDC, sheet.SolanaUSDCBeneficiary, sheet.SolanaUSDCReviewAfter = sheet.SolanaSOL, true, time.Minute
+	sheet.SolanaTestUSDT = sheet.SolanaSOL
+	const id = SolanaDevnetTestUSDTPrefix + depositTestUSDTMint
+	sheet.Assets = append(sheet.Assets, DepositQuoteRate{SolanaDevnetUSDC, "1", "0"}, DepositQuoteRate{id, "0.98", "0"})
+	cfg := Config{Networks: []Endpoint{{Network: SolanaDevnet, URL: "http://127.0.0.1:1", TestUSDTContract: depositTestUSDTMint}}, DepositQuotes: sheet}
+	chain, err := New(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer chain.Close()
+	if chain.SupportsBeneficiaryDeposit(id) {
+		t.Fatal("USDC beneficiary route enabled test USDT")
+	}
+	sheet.SolanaTestUSDTBeneficiary = true
+	if _, err = New(cfg, nil); err == nil {
+		t.Fatal("test USDT beneficiary route enabled without a signing window")
+	}
+}

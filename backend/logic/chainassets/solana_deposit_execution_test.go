@@ -27,7 +27,7 @@ func TestSolDepositSponsorVerifiesSignedInstructions(t *testing.T) {
 	order := strings.Repeat("c", 32)
 	hash, _ := base58.Decode(depositBlockhash)
 	msg := route.message([32]byte(source), hash, 110000, order)
-	base := DepositPreview{SolOrderIdx: order, AssetID: solanaDepositAsset, GasAssetID: solanaDepositAsset, WalletFeePreview: true,
+	base := DepositPreview{SolOrderIdx: order, AssetID: SolanaDevnetSOL, GasAssetID: SolanaDevnetSOL, WalletFeePreview: true,
 		FeePayer: devnetFeePayer, Recipient: devnetDepositRecipient, MaxGas: "0.00001", EstimatedGas: "0.00001", PayQuantity: "0.00011", WalletAddress: base58.Encode(source)}
 	t.Run("beneficiary bound to the signed payment", func(t *testing.T) {
 		q := base

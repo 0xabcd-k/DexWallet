@@ -5,7 +5,7 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { BeneficiaryPaymentsData, DepositQuoteData, SolDepositOrderData } from '@dexwallet/api-contract/platform';
 import { Failure } from '../../auth/context';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
-import { solanaDepositUSDC } from '../../app/native/chain-transfer/sol-deposit-asset';
+import { beneficiaryAssetSymbol, solanaTestUSDTPrefix } from '../../app/native/chain-transfer/sol-deposit-asset';
 import { authorizeSolDeposit, getBeneficiaryPayments, getSolOrder, lastSolQuoteKey } from '../../app/native/chain-transfer/sol-deposit';
 
 function OrderStatus({ order }: { order: SolDepositOrderData }) {
@@ -104,7 +104,8 @@ export function BeneficiaryPaymentHistory({ userIdx }: { userIdx: string }) {
     {items?.length === 0 && <p role="status">{t('beneficiaryEmpty')}</p>}
     {items && <LastSolDeposit userIdx={userIdx} payments={items}/>}
     {items?.map(p => <article key={p.quoteIdx}><p>{t('recipientIdx')} · {p.beneficiaryIdx}</p>
-      <p>{p.payQuantity} {p.assetId === solanaDepositUSDC ? 'USDC' : 'SOL'} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
+      <p>{p.payQuantity} {beneficiaryAssetSymbol(p.assetId)}{p.assetId?.startsWith(solanaTestUSDTPrefix) && ` · ${t('chainFixture')}`} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
+      {p.assetId?.startsWith(solanaTestUSDTPrefix) && <p className="chain-address">{t('solTokenMint')} · {p.assetId.slice(solanaTestUSDTPrefix.length)}</p>}
       <Lookup idx={p.quoteIdx}/></article>)}
     {next && <Button disabled={busy} onClick={() => void load(next)}>{t('loadMoreRecords')}</Button>}</>;
 }

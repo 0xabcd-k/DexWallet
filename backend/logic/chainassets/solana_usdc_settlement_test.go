@@ -27,6 +27,8 @@ func TestSolanaDepositSPL(t *testing.T) {
 		{"usdc-beneficiary-deposit-existing", SolanaDevnetUSDC, 11000, 0},
 		{"test-usdt-self-deposit-create", SolanaDevnetTestUSDTPrefix + depositTestUSDTMint, 11225, 1488440},
 		{"test-usdt-self-deposit-existing", SolanaDevnetTestUSDTPrefix + depositTestUSDTMint, 11225, 0},
+		{"test-usdt-beneficiary-deposit-create", SolanaDevnetTestUSDTPrefix + depositTestUSDTMint, 11225, 1488440},
+		{"test-usdt-beneficiary-deposit-existing", SolanaDevnetTestUSDTPrefix + depositTestUSDTMint, 11225, 0},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			var f struct {

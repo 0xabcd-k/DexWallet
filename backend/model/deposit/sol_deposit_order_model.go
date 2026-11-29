@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -17,7 +18,7 @@ type (
 	// and implement the added methods in customSolDepositOrderModel.
 	SolDepositOrderModel interface {
 		solDepositOrderModel
-		ListBeneficiaryPayments(context.Context, int64, string, bool, int) ([]BeneficiaryPayment, error)
+		ListBeneficiaryPayments(context.Context, int64, string, []string, int) ([]BeneficiaryPayment, error)
 		LockByQuoteIdx(context.Context, string) (*SolDepositOrder, error)
 		MarkCredited(context.Context, int64, int64, decimal.Decimal) error
 		AdvanceExecution(context.Context, *SolDepositOrder, string, sql.NullString, string, int64, int64, int64) error
@@ -79,16 +80,20 @@ type BeneficiaryPayment struct {
 	AcceptedAt     time.Time `db:"accepted_at"`
 }
 
-func (m *customSolDepositOrderModel) ListBeneficiaryPayments(ctx context.Context, payer int64, before string, includeTokens bool, limit int) ([]BeneficiaryPayment, error) {
+func (m *customSolDepositOrderModel) ListBeneficiaryPayments(ctx context.Context, payer int64, before string, assets []string, limit int) ([]BeneficiaryPayment, error) {
 	query := `SELECT o.quote_idx, o.asset_id, q.snapshot_json->>'$.Beneficiary.Idx' AS beneficiary_idx,
      q.snapshot_json->>'$.PayQuantity' AS pay_quantity, q.snapshot_json->>'$.TargetUSD' AS target_usd, o.accepted_at
      FROM deposit_quote_confirmation q JOIN sol_deposit_order o ON o.quote_idx=q.quote_idx
      WHERE q.user_id=? AND o.accepted_at IS NOT NULL AND q.snapshot_json->>'$.Beneficiary.Idx' IS NOT NULL`
-	// The original App labels every history quantity as SOL.
-	if !includeTokens {
-		query += ` AND o.asset_id=q.snapshot_json->>'$.GasAssetID'`
-	}
 	args := []any{payer}
+	if len(assets) > 0 {
+		placeholders := make([]string, len(assets))
+		for i, asset := range assets {
+			placeholders[i] = "?"
+			args = append(args, asset)
+		}
+		query += " AND o.asset_id IN (" + strings.Join(placeholders, ",") + ")"
+	}
 	if before != "" {
 		query += ` AND o.id < (SELECT prev.id FROM sol_deposit_order prev JOIN deposit_quote_confirmation owner ON owner.quote_idx=prev.quote_idx WHERE prev.quote_idx=? AND owner.user_id=?)`
 		args = append(args, before, payer)

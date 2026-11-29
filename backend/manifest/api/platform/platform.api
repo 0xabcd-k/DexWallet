@@ -1365,6 +1365,7 @@ type SolDepositOrderData {
     AcceptedAt int64 `json:"acceptedAt,optional,omitempty"`
 }
 type BeneficiaryPaymentsRequest {
+    IncludeFixtures bool `form:"includeFixtures,optional"`
     IncludeTokens bool `form:"includeTokens,optional"`
     Before string `form:"before,optional"`
 }

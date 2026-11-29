@@ -73,6 +73,13 @@ func TestSolanaDevnetUSDCBeneficiaryDepositExecution(t *testing.T) {
 	liveTokenOrders(t, true, liveDepositToken{chainassets.SolanaDevnetUSDC, "DEXWALLET_TEST_USDC_RECIPIENT", "1", "usdc_beneficiary", 11000})
 }
 
+func TestSolanaDevnetTestUSDTBeneficiaryDepositExecution(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_USDT_BENEFICIARY_EXECUTE") != "1" {
+		t.Skip("explicit two-order Devnet test USDT transfer for another user only")
+	}
+	liveTokenOrders(t, true, liveDepositToken{chainassets.SolanaDevnetTestUSDTPrefix + liveTestUSDTMint, "DEXWALLET_TEST_USDT_RECIPIENT", "0.98", "usdt_beneficiary", 11225})
+}
+
 func liveTokenOrders(t *testing.T, forOther bool, token liveDepositToken) {
 	t.Helper()
 	if !t.Run("create", func(t *testing.T) { liveSolOrder(t, true, &token, 1488440, forOther) }) {
@@ -144,6 +151,7 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 			config.SolanaUSDCBeneficiary = forOther
 		} else {
 			config.SolanaTestUSDT, config.SolanaTestUSDTReviewAfter = collection, 10*time.Minute
+			config.SolanaTestUSDTBeneficiary = forOther
 			network.TestUSDTContract = liveTestUSDTMint
 		}
 		config.Assets = append(config.Assets, chainassets.DepositQuoteRate{AssetID: assetID, USDPerCoin: token.usdRate, EstimatedGas: "0"})
@@ -270,13 +278,21 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 			if err != nil || len(payer.Entries) != 0 {
 				t.Fatal("payer received a USD entry", err)
 			}
-			records, _, err := orders.BeneficiaryPayments(ctx, actor.UserID, "", true)
+			records, _, err := orders.BeneficiaryPayments(ctx, actor.UserID, "", true, true)
 			if err != nil || len(records) != 1 || records[0].AssetID != assetID || records[0].PayQuantity != q.PayQuantity || records[0].QuoteIdx != q.QuoteIdx || records[0].BeneficiaryIdx != q.Beneficiary.Idx {
 				t.Fatal("payer history", err)
 			}
-			legacy, _, err := orders.BeneficiaryPayments(ctx, actor.UserID, "", false)
+			legacy, _, err := orders.BeneficiaryPayments(ctx, actor.UserID, "", false, false)
 			if err != nil || (token != nil && len(legacy) != 0) || (token == nil && len(legacy) != 1) {
 				t.Fatal("SOL-only payer history", err)
+			}
+			issuer, _, err := orders.BeneficiaryPayments(ctx, actor.UserID, "", true, false)
+			wantIssuer := 0
+			if token == nil || assetID == chainassets.SolanaDevnetUSDC {
+				wantIssuer = 1
+			}
+			if err != nil || len(issuer) != wantIssuer {
+				t.Fatal("SOL and USDC payer history", err)
 			}
 		}
 		entries, err := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)

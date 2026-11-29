@@ -50,7 +50,7 @@ export function BeneficiaryDeposit({ userIdx, beneficiaryIdx, target, selected, 
   return <><p>{t('depositTestNote')} · {t('chainNetwork_solana-devnet')}</p>
     <DepositSteps key={asset.id} network={network} asset={asset} native={native} target={target} userIdx={userIdx} beneficiaryIdx={beneficiaryIdx}>
       <label>{t('chainToken')}<select value={asset.id} onChange={e => setAssetID(e.target.value)}>
-        {choices.map(a => <option key={a.id} value={a.id}>{a.symbol}</option>)}
+        {choices.map(a => <option key={a.id} value={a.id}>{a.symbol}{a.origin === 'test_fixture' && ` · ${t('chainFixture')}`}</option>)}
       </select></label>
     </DepositSteps></>;
 }
@@ -82,7 +82,7 @@ function DepositSteps({ userIdx, network, children, ...input }: EstimateInput & 
   const [chooseWallet, setChooseWallet] = useState(false);
   if (!chooseWallet) return <>{children}<DepositEstimate {...input} onChooseWallet={() => setChooseWallet(true)}/></>;
   return <>
-    {input.beneficiaryIdx && <p>{t('payAsset')} · {input.asset.symbol}</p>}
+    {input.beneficiaryIdx && <p>{t('payAsset')} · {input.asset.symbol}{input.asset.origin === 'test_fixture' && ` · ${t('chainFixture')}`}</p>}
     <WalletEstimate {...input} userIdx={userIdx} network={network}/>
     <Button block onClick={() => setChooseWallet(false)}>{t('cancel')}</Button>
   </>;
@@ -155,6 +155,7 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
     finally { if (!request.signal.aborted) setBusy(false); }
   }
   return <>
+    {beneficiaryIdx && asset.origin === 'test_fixture' && <p className="chain-address">{t('solTokenMint')} · {asset.contract}</p>}
     <Button block color="primary" disabled={!validDepositTarget(target) || busy} loading={busy} onClick={() => void estimate()}>{t(walletAddress ? 'depositGetWalletFee' : 'depositGetEstimate')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {quote && (expired && confirmedAt === undefined ? <p role="status">{t('depositExpired')}</p> : <dl aria-live="polite">

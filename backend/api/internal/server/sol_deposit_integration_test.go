@@ -94,6 +94,13 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	cfg.DepositQuotes.SolanaUSDCReviewAfter = time.Minute
 	cfg.DepositQuotes.SolanaUSDCBeneficiary = true
 	cfg.DepositQuotes.Assets = append(cfg.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "1", EstimatedGas: "0.00001"})
+	const testMint = "2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5"
+	const testAsset = chainassets.SolanaDevnetTestUSDTPrefix + testMint
+	cfg.Networks[0].TestUSDTContract = testMint
+	cfg.DepositQuotes.SolanaTestUSDT = cfg.DepositQuotes.SolanaSOL
+	cfg.DepositQuotes.SolanaTestUSDTReviewAfter = time.Minute
+	cfg.DepositQuotes.SolanaTestUSDTBeneficiary = true
+	cfg.DepositQuotes.Assets = append(cfg.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: testAsset, USDPerCoin: "0.98", EstimatedGas: "0.00001"})
 	chain, err := chainassets.New(cfg, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
@@ -340,6 +347,11 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != chainassets.SolanaDevnetUSDC || tokenQuote.PayQuantity != "1.001" || tokenQuote.NetUsd != "1.00" {
 		t.Fatal("beneficiary USDC estimate", tokenQuote)
 	}
+	_, estimate = call("POST", preview, token, types.DepositQuoteRequest{AssetId: testAsset, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
+	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != testAsset || tokenQuote.PayQuantity != "1.021429" || tokenQuote.NetUsd != "1.00" {
+		t.Fatal("beneficiary test USDT estimate", tokenQuote)
+	}
+	call("POST", preview, token, types.DepositQuoteRequest{AssetId: chainassets.SolanaDevnetTestUSDTPrefix + base58.Encode(pub), TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
 	success := newQuote()
 	_, raw = call("POST", path+"prepare", token, types.DepositQuoteConfirmRequest{QuoteIdx: success.QuoteIdx}, 200, "OK")
 	if err = json.Unmarshal(raw, &order); err != nil {

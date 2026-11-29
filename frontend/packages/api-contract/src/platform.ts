@@ -240,6 +240,7 @@ export interface BeneficiaryPaymentsData {
 export interface BeneficiaryPaymentsRequest {
 }
 export interface BeneficiaryPaymentsRequestParams {
+	includeFixtures?: boolean
 	includeTokens?: boolean
 	before?: string
 }

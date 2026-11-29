@@ -36,7 +36,7 @@ func (l *BeneficiarySolPaymentsLogic) BeneficiarySolPayments(req *types.Benefici
 	if l.svcCtx.SolDepositOrders == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	rows, next, err := l.svcCtx.SolDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before, req.IncludeTokens)
+	rows, next, err := l.svcCtx.SolDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before, req.IncludeTokens, req.IncludeFixtures)
 	if err != nil {
 		return nil, err
 	}

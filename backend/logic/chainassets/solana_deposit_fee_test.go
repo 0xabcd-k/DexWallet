@@ -28,7 +28,7 @@ func solanaQuoteSheet() *DepositQuoteConfig {
 	now := time.Now().Unix()
 	return &DepositQuoteConfig{Version: "sol-test", AsOf: now - 60, ValidUntil: now + 60,
 		SolanaSOL: &SolanaDepositFeeConfig{devnetFeePayer, devnetDepositRecipient},
-		Assets:    []DepositQuoteRate{{solanaDepositAsset, "100", "0.001"}}}
+		Assets:    []DepositQuoteRate{{SolanaDevnetSOL, "100", "0.001"}}}
 }
 
 func TestSolanaDepositUsesFeeOfFinalMessage(t *testing.T) {
@@ -68,11 +68,11 @@ func TestSolanaDepositUsesFeeOfFinalMessage(t *testing.T) {
 				}
 			}, func(c *Config) { c.DepositQuotes = solanaQuoteSheet() })
 			for _, wallet := range []string{"invalid", devnetFeePayer, devnetDepositRecipient} {
-				if _, err := s.PreviewWalletDeposit(context.Background(), 7, solanaDepositAsset, "10", wallet); err == nil {
+				if _, err := s.PreviewWalletDeposit(context.Background(), 7, SolanaDevnetSOL, "10", wallet); err == nil {
 					t.Fatal(wallet)
 				}
 			}
-			q, err := s.PreviewWalletDeposit(context.Background(), 7, solanaDepositAsset, "10", solOwner)
+			q, err := s.PreviewWalletDeposit(context.Background(), 7, SolanaDevnetSOL, "10", solOwner)
 			if (err == nil) != tc.success || len(messages) != len(tc.fees) {
 				t.Fatal(q, err, len(messages))
 			}

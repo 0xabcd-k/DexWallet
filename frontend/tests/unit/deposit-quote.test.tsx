@@ -469,11 +469,13 @@ it('labels the quantity of each beneficiary payment with its own asset, includin
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (_path, decode) => decode({ data: { items: [
     { ...row, quoteIdx: 'a'.repeat(32), payQuantity: '0.011', assetId: 'solana-devnet:usdc' },
     { ...row, quoteIdx: 'b'.repeat(32), payQuantity: '0.00011' },
+    { ...row, quoteIdx: 'c'.repeat(32), payQuantity: '0.011225', assetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5' },
   ] } }));
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BeneficiaryPaymentHistory userIdx="payer"/></I18nextProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Payments to other users from Solana' }));
   expect(await screen.findByText(/^0\.011 USDC/)).toBeInTheDocument();
   expect(screen.getByText(/^0\.00011 SOL/)).toBeInTheDocument();
-  expect(request.mock.calls[0]?.[0]).toBe('/v1/user/sol-beneficiary-payments?includeTokens=true');
+  expect(screen.getByText(/^0\.011225 USDT · Test substitute token/)).toBeInTheDocument();
+  expect(request.mock.calls[0]?.[0]).toBe('/v1/user/sol-beneficiary-payments?includeTokens=true&includeFixtures=true');
 });

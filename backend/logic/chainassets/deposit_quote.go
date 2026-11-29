@@ -16,6 +16,7 @@ import (
 // Gas estimates are in the network's native coin. Rate inputs come either
 // from the static test sheet (Unix seconds) or from the shared market table.
 type DepositQuoteConfig struct {
+	SolanaTestUSDTBeneficiary bool                  `json:",optional"`
 	SolanaUSDCBeneficiary     bool                  `json:",optional"`
 	SolanaSOLBeneficiary      bool                  `json:",optional"`
 	TONTestUSDTExecution      bool                  `json:",optional"`
@@ -104,6 +105,9 @@ func newDepositBook(c *DepositQuoteConfig, networks []Network, testMint, tonMast
 	if c.SolanaUSDCReviewAfter != 0 && (c.SolanaUSDC == nil || c.SolanaUSDCReviewAfter < time.Second) {
 		return book, fmt.Errorf("USDC authorization requires a Devnet USDC route and review interval of at least one second")
 	}
+	if c.SolanaTestUSDTBeneficiary && c.SolanaTestUSDTReviewAfter <= 0 {
+		return book, fmt.Errorf("beneficiary deposits require a signable Devnet test USDT route")
+	}
 	if c.SolanaTestUSDTReviewAfter != 0 && (c.SolanaTestUSDT == nil || c.SolanaTestUSDTReviewAfter < time.Second) {
 		return book, fmt.Errorf("test USDT authorization requires a Devnet test USDT route and review interval of at least one second")
 	}
@@ -125,7 +129,7 @@ func newDepositBook(c *DepositQuoteConfig, networks []Network, testMint, tonMast
 	if c.TONTestUSDTExecution && (c.TONTestUSDT == nil || tonMaster != TONDepositTestMaster) {
 		return book, fmt.Errorf("Jetton execution requires the canonical test USDT relay route")
 	}
-	book = depositBook{solBeneficiary: map[string]bool{solanaDepositAsset: c.SolanaSOLBeneficiary, SolanaDevnetUSDC: c.SolanaUSDCBeneficiary}, tonExecution: map[string]bool{tonDepositAsset: c.TONNativeExecution, TONDepositTestUSDT: c.TONTestUSDTExecution}, tronExecution: map[string]bool{TRONNileTRX: c.TRONTRXExecution, nileDepositUSDTID: c.TRONTestUSDTExecution}, baseETHWindow: c.BaseETHExecutionWindow, baseUSDCWindow: c.BaseUSDCExecutionWindow, solReviewAfter: map[string]time.Duration{solanaDepositAsset: c.SolanaSOLReviewAfter, SolanaDevnetUSDC: c.SolanaUSDCReviewAfter}, market: c.Market, version: c.Version, asOf: c.AsOf, until: c.ValidUntil, assets: make(map[string]depositAsset)}
+	book = depositBook{solBeneficiary: map[string]bool{SolanaDevnetSOL: c.SolanaSOLBeneficiary, SolanaDevnetUSDC: c.SolanaUSDCBeneficiary}, tonExecution: map[string]bool{tonDepositAsset: c.TONNativeExecution, TONDepositTestUSDT: c.TONTestUSDTExecution}, tronExecution: map[string]bool{TRONNileTRX: c.TRONTRXExecution, nileDepositUSDTID: c.TRONTestUSDTExecution}, baseETHWindow: c.BaseETHExecutionWindow, baseUSDCWindow: c.BaseUSDCExecutionWindow, solReviewAfter: map[string]time.Duration{SolanaDevnetSOL: c.SolanaSOLReviewAfter, SolanaDevnetUSDC: c.SolanaUSDCReviewAfter}, market: c.Market, version: c.Version, asOf: c.AsOf, until: c.ValidUntil, assets: make(map[string]depositAsset)}
 	catalog := make(map[string]depositAsset)
 	for _, n := range networks {
 		if n.Testnet {
@@ -214,7 +218,7 @@ func newDepositBook(c *DepositQuoteConfig, networks []Network, testMint, tonMast
 		book.base[id] = route
 	}
 	book.solana = make(map[string]*solanaDepositRoute)
-	routes := map[string]*SolanaDepositFeeConfig{solanaDepositAsset: c.SolanaSOL, SolanaDevnetUSDC: c.SolanaUSDC}
+	routes := map[string]*SolanaDepositFeeConfig{SolanaDevnetSOL: c.SolanaSOL, SolanaDevnetUSDC: c.SolanaUSDC}
 	if c.SolanaTestUSDT != nil {
 		id := SolanaDevnetTestUSDTPrefix + testMint
 		if _, valid := SolanaDepositTokenMint(id); !valid {
@@ -222,6 +226,7 @@ func newDepositBook(c *DepositQuoteConfig, networks []Network, testMint, tonMast
 		}
 		routes[id] = c.SolanaTestUSDT
 		book.solReviewAfter[id] = c.SolanaTestUSDTReviewAfter
+		book.solBeneficiary[id] = c.SolanaTestUSDTBeneficiary
 	}
 	for id, config := range routes {
 		if config == nil {

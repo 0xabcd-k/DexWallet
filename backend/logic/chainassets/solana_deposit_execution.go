@@ -69,10 +69,10 @@ func (t SolDepositTerms) token(sender string) (solanaspl.Transfer, error) {
 // Reconstruct the quoted message independently of the stored wire.
 // Only the original recent blockhash comes from the signed bytes.
 func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([]byte, error) {
-	if q.Beneficiary != nil && ((q.AssetID != solanaDepositAsset && q.AssetID != SolanaDevnetUSDC) || q.Beneficiary.UserID <= 0 || q.Beneficiary.Idx == "") {
+	if q.Beneficiary != nil && (q.Beneficiary.UserID <= 0 || q.Beneficiary.Idx == "") {
 		return nil, errors.New("invalid SOL deposit beneficiary")
 	}
-	if len(q.SolOrderIdx) != 32 || !t.Valid() || q.GasAssetID != solanaDepositAsset ||
+	if len(q.SolOrderIdx) != 32 || !t.Valid() || q.GasAssetID != SolanaDevnetSOL ||
 		!q.WalletFeePreview || q.FeePayer != payer || q.Recipient != t.Recipient ||
 		q.EstimatedGas != q.MaxGas || decimal.New(t.FeeLamports, -9).String() != q.MaxGas {
 		return nil, errors.New("SOL order differs from authorized Devnet route, gross amount or fee")
@@ -112,7 +112,7 @@ func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([
 		}
 	} else {
 		const offset = 4 + 5*32
-		if q.AssetID != solanaDepositAsset || q.AccountFunding != "" || decimal.New(t.GrossLamports, -9).String() != q.PayQuantity || len(msg) < offset+32 {
+		if q.AssetID != SolanaDevnetSOL || q.AccountFunding != "" || decimal.New(t.GrossLamports, -9).String() != q.PayQuantity || len(msg) < offset+32 {
 			return nil, errors.New("invalid SOL deposit terms")
 		}
 		expected = route.message(source, msg[offset:offset+32], uint64(t.GrossLamports), reference)
@@ -332,7 +332,7 @@ func (q DepositPreview) FinalizedSolUSD(feeLamports, fundingLamports int64, user
 		}
 		terms.MaxFundingLamports = cap.Shift(9).IntPart()
 		units = gross.Shift(6)
-	} else if q.AssetID != solanaDepositAsset || !rate.Equal(gasRate) {
+	} else if q.AssetID != SolanaDevnetSOL || !rate.Equal(gasRate) {
 		return decimal.Zero, errors.New("inconsistent native SOL price")
 	}
 	if !units.IsInteger() || !units.BigInt().IsUint64() || fundingLamports < 0 || fundingLamports > terms.MaxFundingLamports {

@@ -32,7 +32,7 @@ func TestMarketDepositFreshnessAndRecovery(t *testing.T) {
 	})
 	usdc := BaseSepolia + ":usdc"
 	c := Config{DepositQuotes: &DepositQuoteConfig{Version: "fees-1", Market: &DepositMarketConfig{marketdata.Kraken, time.Minute}, Assets: []DepositQuoteRate{
-		{BaseSepoliaETH, "", "0"}, {usdc, "", "0.0001"}, {solanaDepositAsset, "", "0"},
+		{BaseSepoliaETH, "", "0"}, {usdc, "", "0.0001"}, {SolanaDevnetSOL, "", "0"},
 	}}}
 	s, err := NewWithMarketRates(c, nil, reader)
 	if err != nil {
@@ -44,7 +44,7 @@ func TestMarketDepositFreshnessAndRecovery(t *testing.T) {
 		t.Fatal(q, err)
 	}
 	active, err := s.DepositAvailability(context.Background(), now)
-	if err != nil || !active[usdc] || active[solanaDepositAsset] {
+	if err != nil || !active[usdc] || active[SolanaDevnetSOL] {
 		t.Fatal(active, err)
 	}
 	later := now.Add(5 * time.Second)
@@ -86,7 +86,7 @@ func TestSolanaWalletUsesOneMarketSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	q, err := s.PreviewWalletDeposit(context.Background(), 7, solanaDepositAsset, "0.01", solOwner)
+	q, err := s.PreviewWalletDeposit(context.Background(), 7, SolanaDevnetSOL, "0.01", solOwner)
 	if err != nil || reads != 1 || serverCalls != 2 || q.GasUSD != "0.001" || q.PayQuantity != "0.00011" {
 		t.Fatal(q, err, reads, serverCalls)
 	}

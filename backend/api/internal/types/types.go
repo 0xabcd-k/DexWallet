@@ -228,8 +228,9 @@ type BeneficiaryPaymentsData struct {
 }
 
 type BeneficiaryPaymentsRequest struct {
-	IncludeTokens bool   `form:"includeTokens,optional"`
-	Before        string `form:"before,optional"`
+	IncludeFixtures bool   `form:"includeFixtures,optional"`
+	IncludeTokens   bool   `form:"includeTokens,optional"`
+	Before          string `form:"before,optional"`
 }
 
 type BeneficiaryPaymentsResponse struct {

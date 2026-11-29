@@ -179,12 +179,19 @@ func solReplay(row *model.SolDepositOrder, q chainassets.DepositPreview, signatu
 	return SolOrder{row, q.ExpiresAt, q.Beneficiary.PublicIdx()}, nil
 }
 
-func (s *SolOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string, includeTokens bool) ([]model.BeneficiaryPayment, string, error) {
+func (s *SolOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string, includeTokens, includeFixtures bool) ([]model.BeneficiaryPayment, string, error) {
 	if before != "" && !idxSyntax.MatchString(before) {
 		return nil, "", apperror.New(apperror.InvalidArgument, nil)
 	}
 	const pageSize = 20
-	rows, err := s.rows.ListBeneficiaryPayments(ctx, payer, before, includeTokens, pageSize+1)
+	// Restrict older clients to the currencies they can label, even after newer orders exist.
+	var assets []string
+	if !includeTokens {
+		assets = []string{chainassets.SolanaDevnetSOL}
+	} else if !includeFixtures {
+		assets = []string{chainassets.SolanaDevnetSOL, chainassets.SolanaDevnetUSDC}
+	}
+	rows, err := s.rows.ListBeneficiaryPayments(ctx, payer, before, assets, pageSize+1)
 	if err != nil {
 		return nil, "", err
 	}

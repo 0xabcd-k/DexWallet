@@ -53,6 +53,8 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 		{"usdc-beneficiary-deposit-existing", 0, deposit.ActionCreditUSDC},
 		{"test-usdt-self-deposit-create", 1488440, deposit.ActionCreditTestUSDT},
 		{"test-usdt-self-deposit-existing", 0, deposit.ActionCreditTestUSDT},
+		{"test-usdt-beneficiary-deposit-create", 1488440, deposit.ActionCreditTestUSDT},
+		{"test-usdt-beneficiary-deposit-existing", 0, deposit.ActionCreditTestUSDT},
 	} {
 		var f struct {
 			Quote       chainassets.DepositPreview
@@ -110,8 +112,25 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 			delete(orders, e.DepositOrderIdx)
 		}
 	}
+	orders := deposit.NewSolOrders(conn, nil, nil, tx, nil)
+	for _, history := range []struct {
+		tokens, fixtures bool
+		want             int
+	}{
+		{false, false, 0}, {false, true, 0}, {true, false, 2}, {true, true, 4},
+	} {
+		rows, _, err := orders.BeneficiaryPayments(ctx, 1, "", history.tokens, history.fixtures)
+		if err != nil || len(rows) != history.want {
+			t.Fatalf("payer history tokens=%t fixtures=%t: %d rows, %v", history.tokens, history.fixtures, len(rows), err)
+		}
+		for _, r := range rows {
+			if !history.fixtures && r.AssetID != chainassets.SolanaDevnetUSDC {
+				t.Fatal("unexpected asset for legacy client", r.AssetID)
+			}
+		}
+	}
 	checkBills(1, "0.04", selfOrders)
-	checkBills(2, "0.02", beneficiaryOrders)
+	checkBills(2, "0.04", beneficiaryOrders)
 	if err = m.Migrate(41); err == nil || !strings.Contains(err.Error(), "sol_test_usdt_rollback_guard") {
 		t.Fatal("downgrade did not protect fixture orders", err)
 	}
