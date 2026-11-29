@@ -37,10 +37,11 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
-	Treasury string
-	MinUSD   string `json:",default=5"`
-	MaxUSD   string
-	Risk     risk.Config
+	EnableUSDC bool `json:",optional"`
+	Treasury   string
+	MinUSD     string `json:",default=5"`
+	MaxUSD     string
+	Risk       risk.Config
 }
 
 func (c *Config) Check(env, mode string) error {
@@ -65,7 +66,7 @@ func (c *Config) Check(env, mode string) error {
 }
 
 type Quoter interface {
-	QuoteSolWithdrawal(context.Context, int64, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error)
+	QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error)
 }
 type Service struct {
 	conn     sqlx.SqlConn
@@ -84,8 +85,11 @@ func New(conn sqlx.SqlConn, db *transaction.Runner, users *user.Service, ledger 
 	}
 	return s
 }
-func (s *Service) allowed(amount decimal.Decimal) error {
-	if s.cfg == nil {
+func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
+	if assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.SolanaDevnetUSDC {
+		return apperror.New(apperror.InvalidArgument, nil)
+	}
+	if s.cfg == nil || (assetID == chainassets.SolanaDevnetUSDC && !s.cfg.EnableUSDC) {
 		return apperror.New(apperror.ServiceUnavailable, nil)
 	}
 	min, _ := decimal.NewFromString(s.cfg.MinUSD)
@@ -96,18 +100,28 @@ func (s *Service) allowed(amount decimal.Decimal) error {
 	return nil
 }
 func (s *Service) Quote(ctx context.Context, a user.Actor, address, raw string) (*model.UsdWithdrawal, error) {
+	return s.QuoteAsset(ctx, a, chainassets.SolanaDevnetSOL, address, raw)
+}
+func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address, raw string) (*model.UsdWithdrawal, error) {
+	if assetID == "" {
+		assetID = chainassets.SolanaDevnetSOL
+	}
 	if !usdSyntax.MatchString(raw) {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
 	total, _ := decimal.NewFromString(raw)
-	if err := s.allowed(total); err != nil {
+	if err := s.allowed(assetID, total); err != nil {
 		return nil, err
 	}
-	terms, err := s.channel.QuoteSolWithdrawal(ctx, a.UserID, s.cfg.Treasury, address, total)
+	terms, err := s.channel.QuoteWithdrawal(ctx, a.UserID, assetID, s.cfg.Treasury, address, total)
 	if err != nil {
 		return nil, err
 	}
-	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: chainassets.SolanaDevnetSOL, Sender: s.cfg.Treasury, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: FailedFeeRule}
+	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: s.cfg.Treasury, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: FailedFeeRule}
+	if assetID == chainassets.SolanaDevnetUSDC {
+		row.FailureFeeRule = USDCFailedFeeRule
+		row.GasUsdPerCoin = decimal.NewNullDecimal(terms.GasRate)
+	}
 	result, err := model.NewUsdWithdrawalModel(s.conn).Insert(ctx, row)
 	if err != nil {
 		return nil, err
@@ -138,10 +152,10 @@ func (s *Service) Confirm(ctx context.Context, a user.Actor, id int64, consent s
 	if orig.Status != Quoted {
 		return orig, nil
 	}
-	if orig.FailureFeeRule != consent || consent != "" && consent != FailedFeeRule {
+	if orig.FailureFeeRule != consent || consent != "" && consent != FailedFeeRule && consent != USDCFailedFeeRule {
 		return nil, apperror.New(apperror.Conflict, fmt.Errorf("confirm the quoted failure fee terms"))
 	}
-	if err = s.allowed(orig.TotalUsd); err != nil {
+	if err = s.allowed(orig.AssetId, orig.TotalUsd); err != nil {
 		return nil, err
 	}
 	if orig.Sender != s.cfg.Treasury || !time.Now().Before(orig.ExpiresAt) {
@@ -176,7 +190,7 @@ func (s *Service) Confirm(ctx context.Context, a user.Actor, id int64, consent s
 		if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}
-		if err = s.allowed(r.TotalUsd); err != nil {
+		if err = s.allowed(r.AssetId, r.TotalUsd); err != nil {
 			return err
 		}
 		hold, err := s.ledger.Hold(ctx, tx, account.HoldRequest{UserID: a.UserID, BusinessType: account.BusinessWithdrawal, BusinessID: id, Amount: r.TotalUsd})
@@ -263,7 +277,7 @@ func (s *Service) ReviewInSession(ctx context.Context, tx sqlx.Session, id, admi
 		return nil, false, apperror.New(apperror.Conflict, nil)
 	}
 	if decision == Approve {
-		if err = s.allowed(r.TotalUsd); err != nil {
+		if err = s.allowed(r.AssetId, r.TotalUsd); err != nil {
 			return nil, false, err
 		}
 		// The quote deadline applies to user acceptance. Review records authorization

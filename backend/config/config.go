@@ -127,7 +127,7 @@ func (c Config) Check() error {
 		}
 	}
 	if c.Withdrawal != nil {
-		enabled, priced := false, false
+		enabled, priced, usdcPriced := false, false, false
 		for _, e := range c.ChainAssets.Networks {
 			if e.Network == chainassets.SolanaDevnet && e.URL != "" {
 				enabled = true
@@ -135,10 +135,16 @@ func (c Config) Check() error {
 		}
 		if c.ChainAssets.DepositQuotes != nil {
 			for _, r := range c.ChainAssets.DepositQuotes.Assets {
+				if r.AssetID == chainassets.SolanaDevnetUSDC {
+					usdcPriced = true
+				}
 				if r.AssetID == chainassets.SolanaDevnetSOL {
 					priced = true
 				}
 			}
+		}
+		if c.Withdrawal.EnableUSDC && !usdcPriced {
+			return fmt.Errorf("USDC withdrawals require a USDC/USD rate")
 		}
 		if !enabled || !priced {
 			return fmt.Errorf("withdrawals require a Devnet endpoint and a SOL/USD rate")

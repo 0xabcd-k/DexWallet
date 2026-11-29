@@ -5,6 +5,8 @@ import type { WithdrawalData, WithdrawalQueueData, WithdrawalQueueItem } from '@
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 
+function payoutSymbol(order: WithdrawalData) { return order.assetId === 'solana-devnet:usdc' ? 'USDC' : 'SOL'; }
+
 export function Withdrawals() {
   const { client } = useAuth();
   const { t } = useTranslation();
@@ -45,7 +47,7 @@ export function Withdrawals() {
   return <section className="desktop-page">
     <h1>{t('boWd')}</h1>
     {page?.items.map(r => <article key={r.order.idx}>
-      <strong>{r.order.idx}</strong> · {r.userIdx} · ${r.order.totalUsd} · {r.order.status === 'failure_review' ? t('boWdFailureReview') : r.order.netQuantity + ' SOL'}
+      <strong>{r.order.idx}</strong> · {r.userIdx} · ${r.order.totalUsd} · {r.order.status === 'failure_review' ? t('boWdFailureReview') : r.order.netQuantity + ' ' + payoutSymbol(r.order)}
       <Button disabled={busy} onClick={() => { setSelected(r); setReason(''); setResult(''); }}>{t('boRewardOpen')}</Button>
     </article>)}
     {page?.items.length === 0 && <p>{t('boRewardEmpty')}</p>}
@@ -55,7 +57,7 @@ export function Withdrawals() {
     {selected && <section>
       <h2>{selected.order.idx}</h2>
       <p>Solana Devnet · {selected.order.recipient}</p>
-      <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {failed ? '0' : selected.order.netQuantity} SOL</p>
+      <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {failed ? '0' : selected.order.netQuantity} {payoutSymbol(selected.order)}</p>
       <p>{t('boWdFee')} · {selected.order.feeQuantity} SOL · ${selected.order.feeUsd}</p>
       {failed ? <><p>{t('boWdActualFee')} · {selected.order.failureActualFeeQuantity} SOL · ${selected.order.failureActualFeeUsd}</p>
         <p>{t('boWdFeeHeld')} · ${selected.order.failureHeldUsd} · {t('boWdReturned')} · ${selected.order.failureReturnedUsd}</p>

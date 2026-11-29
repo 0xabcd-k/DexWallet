@@ -6,6 +6,7 @@ CREATE TABLE `usd_withdrawal` (
     `recipient` VARCHAR(80) NOT NULL,
     `total_usd` DECIMAL(36,18) NOT NULL,
     `usd_per_coin` DECIMAL(36,18) NOT NULL,
+    `gas_usd_per_coin` DECIMAL(36,18) NULL,
     `net_atoms` DECIMAL(20,0) NOT NULL,
     `fee_atoms` DECIMAL(20,0) NOT NULL,
     `rate_version` VARCHAR(128) NOT NULL,

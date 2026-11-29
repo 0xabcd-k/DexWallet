@@ -35,10 +35,10 @@ type SolDepositTerms struct {
 // The fixture mint is part of its asset ID, including when replaying an old order.
 func SolanaDepositTokenMint(assetID string) (string, bool) {
 	if assetID == SolanaDevnetUSDC {
-		return devnetUSDCMint, true
+		return DevnetUSDCMint, true
 	}
 	mint, ok := strings.CutPrefix(assetID, SolanaDevnetTestUSDTPrefix)
-	if !ok || mint == devnetUSDCMint {
+	if !ok || mint == DevnetUSDCMint {
 		return "", false
 	}
 	if _, err := depositKey(mint, false); err != nil {

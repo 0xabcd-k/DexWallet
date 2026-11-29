@@ -94,3 +94,27 @@ it('shows the amount actually returned and the fee borne by the platform after a
   expect(screen.getByText('Cost borne by the platform (USD)').nextElementSibling).toHaveTextContent('$0.02');
   expect(screen.queryByRole('button', { name: 'Cancel and release USD' })).toBeNull();
 });
+it('quotes only the selected USDC asset and distinguishes the USDC conversion from the SOL network fee', async () => {
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  const assetId = 'solana-devnet:usdc';
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: true, usdcEnabled: true, minUsd: '5', maxUsd: '25' } : {
+      idx, assetId, recipient, failureFeeRule: 'a05_usdc_failure_v1', netQuantity: '5.10153', totalUsd: '5.00',
+      feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '0.98', gasUsdPerCoin: '100', rateSource: 'test_sheet',
+      status: url.endsWith('/confirm') ? 'ready' : 'quoted', expiresAt: Date.now() + 30_000,
+    } }));
+  await open();
+  fireEvent.change(await screen.findByLabelText('Withdrawal asset'), { target: { value: assetId } });
+  expect(screen.getByText(/existing Solana Devnet USDC associated token account/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: recipient } });
+  fireEvent.change(screen.getByLabelText('Total USD to hold'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
+  expect(await screen.findByText('5.10153 USDC')).toBeVisible();
+  expect(screen.getByText(/1 USDC = \$0.98/)).toBeVisible();
+  expect(screen.getByText('1 SOL = $100')).toBeVisible();
+  expect(screen.getByText('0.000005 SOL · $0.0005')).toBeVisible();
+  expect(request.mock.calls.find(x => x[0].endsWith('/quote'))?.[2]?.body).toEqual({ assetId, recipient, totalUsd: '5' });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm and hold USD' }));
+  expect(await screen.findByText(/awaiting execution/)).toBeVisible();
+  expect(request.mock.calls.find(x => x[0].endsWith('/confirm'))?.[2]?.body).toEqual({ failureFeeRule: 'a05_usdc_failure_v1' });
+});

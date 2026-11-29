@@ -102,30 +102,33 @@ func (s *Service) RecordSolanaPayout(ctx context.Context, r Request, sender, blo
 // RecordSolanaTokenPayout returns SOL actually supplied to the destination ATA.
 // The receipt and the intent may commit separately. Rechecking stored evidence
 // gives the same funding amount if a process stops between those commits.
-func (s *Service) RecordSolanaTokenPayout(ctx context.Context, r Request, sender, blockhash, mint string) (int64, error) {
+func (s *Service) RecordSolanaTokenPayout(ctx context.Context, r Request, sender, blockhash, mint string) (Stored, int64, error) {
 	if r.Network != chainassets.SolanaDevnet || (r.Instruction != 0 && r.Instruction != 1) || !key(blockhash, 32) || !key(r.Signature, 64) {
-		return 0, ErrInvalidRequest
+		return Stored{}, 0, ErrInvalidRequest
 	}
 	asset, err := s.verifier.solanaAsset(r)
 	if err != nil || asset.Contract != mint || mint == "" || asset.Decimals != solanaspl.Decimals {
-		return 0, ErrInvalidRequest
+		return Stored{}, 0, ErrInvalidRequest
 	}
 	transfer, err := solanaspl.New(sender, r.Recipient, mint, r.Atoms, r.Instruction == 1)
 	if err != nil {
-		return 0, err
+		return Stored{}, 0, err
 	}
 	evidence, err := s.originalSolanaEvidence(ctx, r)
 	if err != nil {
-		return 0, err
+		return Stored{}, 0, err
 	}
 	receipt, err := verify(r, asset, evidence)
+	if errors.Is(err, ErrExecutionFailed) && r.AssetID == chainassets.SolanaDevnetUSDC && !transfer.CreateATA {
+		return Stored{}, 0, verifyFailedSolanaPayout(r, sender, blockhash, evidence)
+	}
 	if err != nil {
-		return 0, err
+		return Stored{}, 0, err
 	}
 	funding, err := verifySPLPayout(transfer, receipt, blockhash, evidence.Transaction)
 	if err != nil {
-		return 0, err
+		return Stored{}, 0, err
 	}
-	_, err = s.record(ctx, receipt)
-	return funding, err
+	stored, err := s.record(ctx, receipt)
+	return stored, funding, err
 }

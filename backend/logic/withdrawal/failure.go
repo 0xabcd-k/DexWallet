@@ -18,21 +18,30 @@ import (
 )
 
 const (
-	FailedFeeRule   = "a05_sol_failure_v1"
-	FailureReview   = "failure_review"
-	Failed          = "failed"
-	OrdinaryFailure = "ordinary_failure"
-	PlatformFault   = "platform_fault"
-	NoCharge        = "no_charge"
+	USDCFailedFeeRule = "a05_usdc_failure_v1"
+	FailedFeeRule     = "a05_sol_failure_v1"
+	FailureReview     = "failure_review"
+	Failed            = "failed"
+	OrdinaryFailure   = "ordinary_failure"
+	PlatformFault     = "platform_fault"
+	NoCharge          = "no_charge"
 )
+
+// Older native SOL orders have a single rate that also prices their network fee.
+func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
+	if r.AssetId == chainassets.SolanaDevnetUSDC {
+		return r.GasUsdPerCoin.Decimal
+	}
+	return r.UsdPerCoin
+}
 
 // For A05 only. The original USD account supports cents. Truncating a positive
 // fee ensures both actual cost and the amount authorized bound the user debit.
 func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
-	if r.FailureFeeRule != FailedFeeRule || !r.FailureFeeAtoms.Valid {
+	if (r.FailureFeeRule != FailedFeeRule && r.FailureFeeRule != USDCFailedFeeRule) || !r.FailureFeeAtoms.Valid {
 		return decimal.Zero
 	}
-	return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-9).Mul(r.UsdPerCoin).Truncate(2)
+	return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-9).Mul(GasRate(r)).Truncate(2)
 }
 
 func (s *Service) FailSolana(ctx context.Context, p *sendmodel.SolanaPayout, proof *chainreceipt.SolanaPayoutFailure) error {
@@ -43,9 +52,9 @@ func (s *Service) FailSolana(ctx context.Context, p *sendmodel.SolanaPayout, pro
 		if err := tx.QueryRowCtx(ctx, &r, "SELECT * FROM usd_withdrawal WHERE solana_payout_id=? FOR UPDATE", p.Id); err != nil {
 			return err
 		}
-		if !r.HoldId.Valid || p.RequestKey != chainsend.SolanaWithdrawalKey(r.Id) || p.AssetId != chainassets.SolanaDevnetSOL || p.AssetId != r.AssetId ||
+		if !r.HoldId.Valid || p.RequestKey != chainsend.SolanaWithdrawalKey(r.Id) || !matchesWithdrawalAsset(&r, p) || f.AssetID != r.AssetId ||
 			f.Signature != r.TxSignature || f.Signature != p.Signature || f.Sender != r.Sender || f.Sender != p.Sender || f.Recipient != r.Recipient || f.Recipient != p.Recipient ||
-			f.Blockhash != p.Blockhash || f.Atoms != p.Lamports || f.Atoms != r.NetAtoms.String() || f.Slot <= 0 {
+			f.Blockhash != p.Blockhash || f.Atoms != r.NetAtoms.String() || f.Slot <= 0 {
 			return chainsend.ErrConflict
 		}
 		if r.Status == Failed || r.Status == FailureReview {

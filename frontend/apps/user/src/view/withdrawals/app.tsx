@@ -3,7 +3,7 @@ import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { WithdrawalChannelData, WithdrawalData } from '@dexwallet/api-contract/platform';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
-import { withdrawalOrder, readWithdrawalChannel } from '../../api/withdrawals';
+import { withdrawalOrder, readWithdrawalChannel, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
 import { Failure } from '../../auth/context';
 import { WithdrawalReceipt, WithdrawalHistory } from './history';
 
@@ -14,6 +14,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [row, setRow] = useState<WithdrawalData>();
+  const [asset, setAsset] = useState(withdrawalSOL);
   const [address, setAddress] = useState('');
   const [total, setTotal] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,9 +61,9 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
     try {
       let result: WithdrawalData;
       if (action === 'quote') {
-        result = await withdrawalOrder('/quote', signal, { recipient: address, totalUsd: total });
+        result = await withdrawalOrder('/quote', signal, { assetId: asset, recipient: address, totalUsd: total });
         const [dollars, cents = ''] = total.split('.');
-        if (result.status !== 'quoted' || result.recipient !== address || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
+        if (result.status !== 'quoted' || result.assetId !== asset || result.recipient !== address || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
           throw new TypeError('Unexpected withdrawal quote');
         }
         if (signal.aborted) return;
@@ -100,7 +101,12 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       {error !== undefined && <Failure error={error}/>}
       {channel && !channel.available && <p role="status">{t('wdUnavailable')}</p>}
       {!row && !saved && channel?.available && <>
-        <p>{t('wdLimits', { min: channel.minUsd, max: channel.maxUsd })}</p><p>{t('wdNetwork')}</p>
+        <p>{t('wdLimits', { min: channel.minUsd, max: channel.maxUsd })}</p>
+        {channel.usdcEnabled ? <label>{t('wdAsset')}<select value={asset} disabled={busy} onChange={e => { setAsset(e.target.value); setError(undefined); }}>
+          <option value={withdrawalSOL}>{t('wdNetwork', {symbol:'SOL'})}</option>
+          <option value={withdrawalUSDC}>{t('wdNetwork', {symbol:'USDC'})}</option>
+        </select></label> : <p>{t('wdNetwork', {symbol:'SOL'})}</p>}
+        {asset === withdrawalUSDC && <p>{t('wdExistingATA')}</p>}
         <label>{t('wdRecipient')}<input value={address} disabled={busy} onChange={e => setAddress(e.target.value.trim())}/></label>
         <label>{t('wdTotal')}<input inputMode="decimal" value={total} disabled={busy} onChange={e => setTotal(e.target.value)}/></label>
         <Button disabled={busy || !known || !address || !validTotal.test(total)} onClick={() => void run('quote')}>{t('wdQuote')}</Button>
@@ -109,7 +115,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         <WithdrawalReceipt row={row}/>
         {row.status === 'quoted' && <>
           <p>{t('wdExpiry')} · {new Date(row.expiresAt).toLocaleTimeString()}</p>
-          <Button color="primary" disabled={busy || !channel?.available || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
+          <Button color="primary" disabled={busy || !channel?.available || (row.assetId === withdrawalUSDC && !channel.usdcEnabled) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
         </>}
         {['ready', 'pending_review'].includes(row.status) && <Button disabled={busy} onClick={() => void run('cancel')}>{t('wdCancel')}</Button>}
         {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}

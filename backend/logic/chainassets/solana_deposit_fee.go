@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	devnetUSDCMint             = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+	DevnetUSDCMint             = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
 	SolanaDevnetSOL            = SolanaDevnet + ":sol"
 	SolanaDevnetUSDC           = SolanaDevnet + ":usdc"
 	SolanaDevnetTestUSDTPrefix = SolanaDevnet + ":usdt:"

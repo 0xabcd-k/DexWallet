@@ -7,6 +7,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	model "github.com/0xabcd-k/DexWallet/backend/model/withdrawal"
 	"github.com/shopspring/decimal"
@@ -26,7 +27,12 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	if status == withdrawal.Quoted && !time.Now().Before(r.ExpiresAt) {
 		status = withdrawal.Expired
 	}
-	d := types.WithdrawalData{FailureFeeRule: r.FailureFeeRule, Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-9).String(), FeeQuantity: r.FeeAtoms.Shift(-9).String(), FeeUsd: r.FeeAtoms.Shift(-9).Mul(r.UsdPerCoin).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}
+	decimals := int32(9)
+	if r.AssetId == chainassets.SolanaDevnetUSDC {
+		decimals = 6
+	}
+	gasRate := withdrawal.GasRate(r)
+	d := types.WithdrawalData{GasUsdPerCoin: gasRate.String(), FailureFeeRule: r.FailureFeeRule, Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-decimals).String(), FeeQuantity: r.FeeAtoms.Shift(-9).String(), FeeUsd: r.FeeAtoms.Shift(-9).Mul(gasRate).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}
 	if r.FailureFeeAtoms.Valid {
 		actual := r.FailureFeeAtoms.Decimal.Shift(-9)
 		held, charged := decimal.Zero, decimal.Zero
@@ -36,11 +42,11 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 		if r.FailureDecision == withdrawal.OrdinaryFailure {
 			charged = withdrawal.FailureBillableUSD(r)
 		}
-		d.FailureActualFeeQuantity, d.FailureActualFeeUsd = actual.String(), actual.Mul(r.UsdPerCoin).String()
+		d.FailureActualFeeQuantity, d.FailureActualFeeUsd = actual.String(), actual.Mul(gasRate).String()
 		d.FailureHeldUsd, d.FailureUserFeeUsd, d.FailureReturnedUsd = held.StringFixed(2), charged.StringFixed(2), r.TotalUsd.Sub(held).Sub(charged).StringFixed(2)
 		d.FailureDecision, d.FailureSlot = r.FailureDecision, r.FailureSlot.Int64
 		if status == withdrawal.Failed {
-			d.FailurePlatformCostUsd = actual.Mul(r.UsdPerCoin).Sub(charged).String()
+			d.FailurePlatformCostUsd = actual.Mul(gasRate).Sub(charged).String()
 		}
 		if r.FailureReason != "" {
 			d.ReviewReason = r.FailureReason

@@ -13,6 +13,7 @@ import (
 
 type WithdrawalTerms struct {
 	Rate, NetAtoms, FeeAtoms decimal.Decimal
+	GasRate                  decimal.Decimal
 	RateVersion, RateSource  string
 	ExpiresAt                time.Time
 	Block                    SolanaBlock
@@ -71,6 +72,26 @@ func (s *Service) QuoteSolWithdrawal(ctx context.Context, user int64, sender, re
 	if exact != fee {
 		return empty, apperror.New(apperror.Conflict, fmt.Errorf("network fee changed"))
 	}
+	if err = s.withdrawalNativeFunds(ctx, n, sender, recipient, budget, net); err != nil {
+		return empty, err
+	}
+	expires := now.Add(depositPreviewTTL)
+	if prices.until.Before(expires) {
+		expires = prices.until
+	}
+	if !time.Now().Before(expires) {
+		return empty, apperror.New(apperror.Conflict, fmt.Errorf("expired quote"))
+	}
+	return WithdrawalTerms{Rate: prices.pay, GasRate: prices.native, NetAtoms: decimal.NewFromUint64(net), FeeAtoms: decimal.NewFromUint64(fee), RateVersion: prices.version, RateSource: prices.source, ExpiresAt: expires.UTC().Truncate(time.Millisecond), Block: block}, nil
+}
+
+func CheckSolWithdrawalTreasury(publicAddress string) error {
+	_, err := depositKey(publicAddress, true)
+	return err
+}
+
+// A zero net SOL transfer checks only the platform fee reserve and the wallet types.
+func (s *Service) withdrawalNativeFunds(ctx context.Context, n Network, sender, recipient string, budget, net uint64) error {
 	var info struct {
 		Context struct{ Slot uint64 }
 		Value   []*struct {
@@ -81,51 +102,39 @@ func (s *Service) QuoteSolWithdrawal(ctx context.Context, user int64, sender, re
 		}
 	}
 	opts := map[string]string{"encoding": "base64", "commitment": "confirmed"}
-	if err = s.rpc(ctx, n, s.endpoints[n.ID], "getMultipleAccounts", []any{[]string{sender, recipient}, opts}, &info); err != nil {
-		return empty, err
+	if err := s.rpc(ctx, n, s.endpoints[n.ID], "getMultipleAccounts", []any{[]string{sender, recipient}, opts}, &info); err != nil {
+		return err
 	}
 	if info.Context.Slot == 0 || len(info.Value) != 2 {
-		return empty, invalid("invalid withdrawal accounts response")
+		return invalid("invalid withdrawal accounts response")
 	}
 	for i, a := range info.Value {
 		if a == nil {
 			continue
 		}
 		if a.Lamports == nil || a.Executable == nil || a.Space == nil {
-			return empty, invalid("incomplete Solana wallet")
+			return invalid("incomplete Solana wallet")
 		}
 		if a.Owner != solanaspl.SystemProgram || *a.Executable || *a.Space != 0 {
 			if i == 1 {
-				return empty, badTarget("destination must be a system wallet")
+				return badTarget("destination must be a system wallet")
 			}
-			return empty, invalid("invalid platform system wallet")
+			return invalid("invalid platform system wallet")
 		}
 	}
 	var rent *uint64
-	if err = s.rpc(ctx, n, s.endpoints[n.ID], "getMinimumBalanceForRentExemption", []any{0, map[string]string{"commitment": "confirmed"}}, &rent); err != nil {
-		return empty, err
+	if err := s.rpc(ctx, n, s.endpoints[n.ID], "getMinimumBalanceForRentExemption", []any{0, map[string]string{"commitment": "confirmed"}}, &rent); err != nil {
+		return err
 	}
 	if rent == nil || *rent == 0 {
-		return empty, invalid("missing account rent")
+		return invalid("missing account rent")
 	}
 	treasury := info.Value[0]
 	if treasury == nil || *treasury.Lamports < budget || *treasury.Lamports-budget < *rent {
-		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("insufficient Devnet treasury balance"))
+		return apperror.New(apperror.ServiceUnavailable, fmt.Errorf("insufficient Devnet treasury balance"))
 	}
-	if net < *rent && (info.Value[1] == nil || *info.Value[1].Lamports < *rent-net) {
-		return empty, badTarget("destination below rent minimum")
+	if net > 0 && net < *rent && (info.Value[1] == nil || *info.Value[1].Lamports < *rent-net) {
+		return badTarget("destination below rent minimum")
 	}
-	expires := now.Add(depositPreviewTTL)
-	if prices.until.Before(expires) {
-		expires = prices.until
-	}
-	if !time.Now().Before(expires) {
-		return empty, apperror.New(apperror.Conflict, fmt.Errorf("expired quote"))
-	}
-	return WithdrawalTerms{prices.pay, decimal.NewFromUint64(net), decimal.NewFromUint64(fee), prices.version, prices.source, expires.UTC().Truncate(time.Millisecond), block}, nil
-}
-
-func CheckSolWithdrawalTreasury(publicAddress string) error {
-	_, err := depositKey(publicAddress, true)
-	return err
+	return nil
 }

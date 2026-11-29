@@ -3,16 +3,21 @@ import type { WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '
 import { userRequest } from './account';
 
 export const withdrawalPath = '/v1/user/withdrawals';
-export const withdrawalFailureRule = 'a05_sol_failure_v1';
+export const withdrawalSOL = 'solana-devnet:sol';
+export const withdrawalUSDC = 'solana-devnet:usdc';
+const withdrawalFailureRule = 'a05_sol_failure_v1';
+const usdcFailureRule = 'a05_usdc_failure_v1';
 const usd = /^(0|[1-9]\d*)\.\d{2}$/;
 const amount = /^(0|[1-9]\d*)(\.\d+)?$/;
 function checked(row: WithdrawalData) {
-  if (!row || !/^0[0-9]{16,19}$/.test(row.idx) || !['test_sheet', 'kraken'].includes(row.rateSource) || row.assetId !== 'solana-devnet:sol' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(row.recipient) ||
+  if (!row || !/^0[0-9]{16,19}$/.test(row.idx) || !['test_sheet', 'kraken'].includes(row.rateSource) || ![withdrawalSOL, withdrawalUSDC].includes(row.assetId) || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(row.recipient) ||
       ![row.netQuantity,row.feeQuantity,row.totalUsd,row.feeUsd,row.usdPerCoin].every(x => typeof x === 'string' && amount.test(x) && /[1-9]/.test(x)) ||
       !/^\d+\.\d{2}$/.test(row.totalUsd) || ![row.feeQuantity, row.netQuantity].every(x => /^(0|[1-9]\d*)(\.\d{1,9})?$/.test(x)) ||
       !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected','executing','completed','requote','failure_review','failed'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
   const failed = row.status === 'failure_review' || row.status === 'failed';
-  if (row.failureFeeRule && row.failureFeeRule !== withdrawalFailureRule) throw new TypeError('Unknown withdrawal fee terms');
+  if (row.assetId === withdrawalUSDC && (!row.gasUsdPerCoin || !amount.test(row.gasUsdPerCoin) || !/[1-9]/.test(row.gasUsdPerCoin) ||
+      !/^(0|[1-9]\d*)(\.\d{1,6})?$/.test(row.netQuantity) || row.failureFeeRule !== usdcFailureRule)) throw new TypeError('Invalid USDC withdrawal terms');
+  if (row.failureFeeRule && row.failureFeeRule !== (row.assetId === withdrawalUSDC ? usdcFailureRule : withdrawalFailureRule)) throw new TypeError('Unknown withdrawal fee terms');
   if (failed && (!Number.isSafeInteger(row.failureSlot) || !(row.failureSlot! > 0) ||
       ![row.failureActualFeeQuantity, row.failureActualFeeUsd].every(x => typeof x === 'string' && amount.test(x)) ||
       ![row.failureUserFeeUsd, row.failureHeldUsd, row.failureReturnedUsd].every(x => typeof x === 'string' && usd.test(x)) ||

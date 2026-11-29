@@ -14,6 +14,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/config"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	model "github.com/0xabcd-k/DexWallet/backend/model/withdrawal"
@@ -27,6 +28,7 @@ func run() error {
 	action := flag.String("action", "", "authorize or step")
 	recipient := flag.String("recipient", "", "expected recipient for authorization")
 	total := flag.String("total-usd", "", "expected total USD with two decimals")
+	assetID := flag.String("asset", chainassets.SolanaDevnetSOL, "expected Devnet withdrawal asset ID")
 	keyFile := flag.String("sponsor-key-file", "", "dedicated Devnet CLI key for authorization only")
 	flag.Parse()
 	if *action != "step" && *action != "authorize" {
@@ -63,8 +65,8 @@ func run() error {
 	if err = s.DB.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations_business").Scan(&version, &dirty); err != nil {
 		return err
 	}
-	if dirty || version < 51 {
-		return errors.New("clean business schema >=51 required")
+	if dirty || version < 52 {
+		return errors.New("clean business schema >=52 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(s.DB)
 	orders := model.NewUsdWithdrawalModel(conn)
@@ -91,7 +93,7 @@ func run() error {
 			return errors.New("invalid Devnet CLI key")
 		}
 		defer clear(key)
-		r, err = s.Withdrawals.AuthorizeSolana(ctx, id, *recipient, *total, key, payout)
+		r, err = s.Withdrawals.AuthorizeAsset(ctx, id, *assetID, *recipient, *total, key, payout)
 		if err != nil {
 			return err
 		}
@@ -107,7 +109,7 @@ func run() error {
 			return err
 		}
 	}
-	fmt.Printf("order=%s status=%s usd=%s net_lamports=%s fee_lamports=%s signature=%s\n", *idx, r.Status, r.TotalUsd.StringFixed(2), r.NetAtoms, r.FeeAtoms, r.TxSignature)
+	fmt.Printf("order=%s status=%s usd=%s asset=%s net_atoms=%s fee_lamports=%s signature=%s\n", *idx, r.Status, r.TotalUsd.StringFixed(2), r.AssetId, r.NetAtoms, r.FeeAtoms, r.TxSignature)
 	return nil
 }
 

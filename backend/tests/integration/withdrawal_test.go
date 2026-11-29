@@ -23,7 +23,7 @@ const wdRecipient = "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf"
 
 type withdrawalTestQuote struct{}
 
-func (withdrawalTestQuote) QuoteSolWithdrawal(context.Context, int64, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error) {
+func (withdrawalTestQuote) QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error) {
 	return chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(100), NetAtoms: decimal.NewFromInt(49995000), FeeAtoms: decimal.NewFromInt(5000), RateSource: "test_sheet", RateVersion: "withdraw_test", ExpiresAt: time.Now().UTC().Add(time.Minute)}, nil
 }
 

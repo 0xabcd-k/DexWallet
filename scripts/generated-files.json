@@ -1,8 +1,8 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "322c9cb569379381956138afeba4149f2726b591a9d249ecba65282092c1da4a",
-    "backend/api/internal/types/types.go": "8b47b5cee683895219e4d1e76c6a52d8dcb3ff3d706d3f00f44ea9ca3f170db4",
-    "backend/apperror/codes_gen.go": "4b434f65456f36b4553c690a4b0d84c9ab33875cf049055d91703314dd10c76a",
+    "backend/api/internal/types/types.go": "fa79c840b0d68742eb322e1d5c808be7ed9438022d49cd2d31c1bddfe7f22db6",
+    "backend/apperror/codes_gen.go": "5c18539782d6ac18229d05fe235053800b33a9c8286a785b7092e9a421cfeaf4",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
     "backend/model/account/ledger_voucher_model_gen.go": "10ab96993cfac0c5fa598d9fe7ec83b7301b2c2c76b4a502c00c74eff3e3f60a",
@@ -48,11 +48,11 @@
     "backend/model/user/email_identity_model_gen.go": "15743791b48062339242e267c54282a0125f1b7b7da612e30c65cd65d5435bac",
     "backend/model/user/telegram_identity_model_gen.go": "9565153c4794fa9f0a77b506231a650f7c4cc89d568e4eb8ac30c08a219e6965",
     "backend/model/user/user_model_gen.go": "0715e133a108e208e832f8e5a3c00ed3b7efc795a17e5dfd094b81f730f3ff73",
-    "backend/model/withdrawal/usd_withdrawal_model_gen.go": "80c3238a6ac4dcb1ccfed127d18d3fefa371d7483c4c33bfe1bb0fedd9953329",
+    "backend/model/withdrawal/usd_withdrawal_model_gen.go": "f6337cbf09682d4308d85802506299bff22074d0ff231f91958b6b2a2a181e6d",
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "afcc9848cd32bf243d25f3c79e51a69e5a2003e1ec318595fcc939e85d2b533c"
+    "frontend/packages/api-contract/src/platform.ts": "1a556f3bc09c93cb54242e83c51caa796cbe6bfe83a3026f7dcab7c34e033388"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",

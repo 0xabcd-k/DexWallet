@@ -1,4 +1,5 @@
 ALTER TABLE `usd_withdrawal`
+    ADD CONSTRAINT `ck_withdrawal_gas_rate` CHECK ((`asset_id`='solana-devnet:sol' AND `gas_usd_per_coin` IS NULL) OR (`asset_id`='solana-devnet:usdc' AND `gas_usd_per_coin` IS NOT NULL AND `gas_usd_per_coin`>0)),
     ADD CONSTRAINT `fk_usd_withdrawal_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`),
     ADD CONSTRAINT `fk_usd_withdrawal_hold` FOREIGN KEY (`hold_id`) REFERENCES `account_hold` (`id`),
     ADD CONSTRAINT `fk_usd_withdrawal_reviewer` FOREIGN KEY (`reviewer_id`) REFERENCES `admin_user` (`id`),

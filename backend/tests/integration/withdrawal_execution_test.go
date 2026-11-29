@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	"github.com/0xabcd-k/DexWallet/backend/internal/sendprobe"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
@@ -36,7 +37,7 @@ func withdrawalFixture(t *testing.T, db *sql.DB, q wd.Quoter, sender string) (*w
 	conn := sqlx.NewSqlConnFromDB(db)
 	tx := transaction.New(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
-	cfg := &wd.Config{Treasury: sender, MinUSD: "5", MaxUSD: "5", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
+	cfg := &wd.Config{Treasury: sender, EnableUSDC: true, MinUSD: "5", MaxUSD: "5", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
 	service := wd.New(conn, tx, user.New(users.NewUserModel(conn), users.NewEmailIdentityModel(conn), users.NewTelegramIdentityModel(conn), tx), ledger, q, cfg)
 	var count int
 	if err := db.QueryRow("SELECT COUNT(*) FROM user WHERE id=1").Scan(&count); err != nil {
@@ -58,7 +59,7 @@ func withdrawalFixture(t *testing.T, db *sql.DB, q wd.Quoter, sender string) (*w
 	return service, tx
 }
 
-func originalWithdrawal(t *testing.T, db *sql.DB, s *wd.Service, recipient string) int64 {
+func originalWithdrawal(t *testing.T, db *sql.DB, s *wd.Service, assetID, recipient, rule string) int64 {
 	t.Helper()
 	ctx := context.Background()
 	a := user.Actor{UserID: 1, AuthVersion: 1}
@@ -67,14 +68,14 @@ func originalWithdrawal(t *testing.T, db *sql.DB, s *wd.Service, recipient strin
 		t.Fatal(err)
 	}
 	if !id.Valid {
-		r, e := s.Quote(ctx, a, recipient, "5.00")
+		r, e := s.QuoteAsset(ctx, a, assetID, recipient, "5.00")
 		if e != nil {
 			t.Fatal(e)
 		}
 		id.Int64 = r.Id
 	}
-	r, e := s.Confirm(ctx, a, id.Int64, wd.FailedFeeRule)
-	if e != nil || r.Recipient != recipient {
+	r, e := s.Confirm(ctx, a, id.Int64, rule)
+	if e != nil || r.Recipient != recipient || r.AssetId != assetID {
 		t.Fatal("original order", e)
 	}
 	return id.Int64
@@ -82,7 +83,7 @@ func originalWithdrawal(t *testing.T, db *sql.DB, s *wd.Service, recipient strin
 
 type executionQuote struct{ terms chainassets.WithdrawalTerms }
 
-func (q *executionQuote) QuoteSolWithdrawal(context.Context, int64, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error) {
+func (q *executionQuote) QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error) {
 	return q.terms, nil
 }
 
@@ -107,7 +108,7 @@ func TestSolWithdrawalExecutionRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	engine.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
-	id := originalWithdrawal(t, db, s, capture.Intent.Recipient)
+	id := originalWithdrawal(t, db, s, chainassets.SolanaDevnetSOL, capture.Intent.Recipient, wd.FailedFeeRule)
 	auth := func() error {
 		_, err := s.AuthorizeSolana(ctx, id, capture.Intent.Recipient, "5.00", key, engine)
 		return err
@@ -242,28 +243,48 @@ func TestSolWithdrawalExecutionRecovery(t *testing.T) {
 // Explicit live test: a retained, locked registry is required. Restarting with the same
 // state file always inspects the original local order. No new order is created on retry.
 func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
-	state := os.Getenv("DEXWALLET_TEST_SOL_WITHDRAWAL_STATE")
+	runDevnetWithdrawal(t, false)
+}
+func TestUSDCWithdrawalDevnetRoundTrip(t *testing.T) { runDevnetWithdrawal(t, true) }
+func runDevnetWithdrawal(t *testing.T, token bool) {
+	prefix, label, assetID, rule, sender, recipient, net := "DEXWALLET_TEST_SOL_WITHDRAWAL", "wd_sol_live", chainassets.SolanaDevnetSOL, wd.FailedFeeRule, wdTreasury, wdRecipient, "49995000"
+	if token {
+		prefix, label, assetID, rule, sender, recipient, net = "DEXWALLET_TEST_USDC_WITHDRAWAL", "wd_usdc_live", chainassets.SolanaDevnetUSDC, wd.USDCFailedFeeRule, wdRecipient, wdTreasury, "4999500"
+	}
+	state := os.Getenv(prefix + "_STATE")
 	if state == "" {
 		t.Skip("explicit retained Devnet run only")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	isolated, e := sendprobe.OpenSendDatabase(state, "wd_sol_live", true)
+	isolated, e := sendprobe.OpenSendDatabase(state, label, true)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer isolated.Close()
 	now := time.Now().Unix()
-	chain, e := chainassets.New(chainassets.Config{Timeout: 20 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "https://api.devnet.solana.com"}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "withdraw-live", AsOf: now - 10, ValidUntil: now + 300, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "100", EstimatedGas: "0.000005"}}}}, wdTestLimiter{})
+	chain, e := chainassets.New(chainassets.Config{Timeout: 20 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "https://api.devnet.solana.com"}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "withdraw-live", AsOf: now - 10, ValidUntil: now + 300, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "100", EstimatedGas: "0.000005"}, {AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "1", EstimatedGas: "0"}}}}, wdTestLimiter{})
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer chain.Close()
-	s, tx := withdrawalFixture(t, isolated.DB, chain, wdTreasury)
-	id := originalWithdrawal(t, isolated.DB, s, wdRecipient)
+	s, tx := withdrawalFixture(t, isolated.DB, chain, sender)
+	if token {
+		pub, _, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.QuoteAsset(ctx, user.Actor{UserID: 1, AuthVersion: 1}, assetID, base58.Encode(pub), "5.00")
+		var ae *apperror.Error
+		if !errors.As(err, &ae) || ae.Code != apperror.WithdrawalUsdcAccountRequired {
+			t.Fatal("fresh receiving wallet", err)
+		}
+		t.Log("Devnet rejected a fresh wallet without a USDC ATA before creating a quote")
+	}
+	id := originalWithdrawal(t, isolated.DB, s, assetID, recipient, rule)
 	conn := sqlx.NewSqlConnFromDB(isolated.DB)
 	rc := chainreceipt.New(conn, tx, chain)
-	payout, e := chainsend.NewSolana(conn, wdTreasury, chain, rc)
+	payout, e := chainsend.NewSolana(conn, sender, chain, rc)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -273,10 +294,10 @@ func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
 		t.Fatal(e)
 	}
 	if r.Status == wd.Ready {
-		if r.NetAtoms.String() != "49995000" || r.FeeAtoms.String() != "5000" {
+		if r.NetAtoms.String() != net || r.FeeAtoms.String() != "5000" {
 			t.Fatal("test spend differs from fixed authorization")
 		}
-		raw, e := os.ReadFile(os.Getenv("DEXWALLET_TEST_SOL_WITHDRAWAL_KEY_FILE"))
+		raw, e := os.ReadFile(os.Getenv(prefix + "_KEY_FILE"))
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -286,7 +307,7 @@ func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
 			t.Fatal("invalid Devnet CLI key")
 		}
 		defer clear(key)
-		r, e = s.AuthorizeSolana(ctx, id, wdRecipient, "5.00", key, payout)
+		r, e = s.AuthorizeAsset(ctx, id, assetID, recipient, "5.00", key, payout)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -295,7 +316,7 @@ func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
 		t.Fatal(r.Status)
 	}
 	t.Logf("original withdrawal id=%d signature=%s", id, r.TxSignature)
-	recovery, e := chainsend.NewSolanaRecovery(isolated.DB, chain, rc, chainsend.SolanaRecoveryConfig{Sender: wdTreasury, RecoveryPolicy: chainsend.RecoveryPolicy{Workers: 1, PollInterval: time.Second, RetryInterval: 2 * time.Second, OperationTimeout: 25 * time.Second, LeaseDuration: 40 * time.Second, MaxAttempts: 40}})
+	recovery, e := chainsend.NewSolanaRecovery(isolated.DB, chain, rc, chainsend.SolanaRecoveryConfig{Sender: sender, RecoveryPolicy: chainsend.RecoveryPolicy{Workers: 1, PollInterval: time.Second, RetryInterval: 2 * time.Second, OperationTimeout: 25 * time.Second, LeaseDuration: 40 * time.Second, MaxAttempts: 40}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -321,7 +342,17 @@ func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	stored, e := rc.RecordSolanaPayout(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: chainassets.SolanaDevnetSOL, Signature: r.TxSignature, Recipient: r.Recipient, Atoms: r.NetAtoms.String()}, r.Sender, p.Blockhash)
+	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: assetID, Signature: r.TxSignature, Recipient: recipient, Atoms: net}
+	var stored chainreceipt.Stored
+	if token {
+		var funding int64
+		stored, funding, e = rc.RecordSolanaTokenPayout(ctx, req, sender, p.Blockhash, chainassets.DevnetUSDCMint)
+		if funding != 0 || p.CreateAta != 0 {
+			t.Fatal("unexpected ATA funding")
+		}
+	} else {
+		stored, e = rc.RecordSolanaPayout(ctx, req, sender, p.Blockhash)
+	}
 	proof := stored.Receipt
 	if e != nil {
 		t.Fatal(e)
@@ -334,23 +365,21 @@ func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
 	if e = isolated.DB.QueryRow("SELECT balance,held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); e != nil {
 		t.Fatal(e)
 	}
-	if vouchers != 1 || !available.IsZero() || !held.IsZero() || proof.Event.Atoms != "49995000" || proof.Transaction.FeeAtoms != "5000" || p.Signature != r.TxSignature || p.State != chainsend.SolanaConfirmed {
+	if vouchers != 1 || !available.IsZero() || !held.IsZero() || proof.Event.Atoms != net || proof.Transaction.FeeAtoms != "5000" || p.Signature != r.TxSignature || p.State != chainsend.SolanaConfirmed {
 		t.Fatal("final ledger and receipt differ")
 	}
-	t.Logf("finalized slot=%d net_lamports=%s fee_lamports=%s signature=%s send_attempts=%d consume_vouchers=%d available=%s held=%s", proof.Transaction.Slot, proof.Event.Atoms, proof.Transaction.FeeAtoms, p.Signature, p.Attempts, vouchers, available, held)
+	t.Logf("finalized slot=%d net_atoms=%s fee_lamports=%s signature=%s send_attempts=%d consume_vouchers=%d available=%s held=%s", proof.Transaction.Slot, proof.Event.Atoms, proof.Transaction.FeeAtoms, p.Signature, p.Attempts, vouchers, available, held)
 }
 
 func TestSolWithdrawalMigration(t *testing.T) {
-	t.Run("legacy_signed", func(t *testing.T) { withdrawalMigration(t, false) })
-	t.Run("accepted_failure_terms", func(t *testing.T) { withdrawalMigration(t, true) })
+	t.Run("legacy_signed", func(t *testing.T) { withdrawalMigration(t, "legacy") })
+	t.Run("accepted_failure_terms", func(t *testing.T) { withdrawalMigration(t, "terms") })
+	t.Run("usdc_rate", func(t *testing.T) { withdrawalMigration(t, "usdc") })
 }
 
-func withdrawalMigration(t *testing.T, newTerms bool) {
+func withdrawalMigration(t *testing.T, scenario string) {
 	ctx := context.Background()
-	label := "wd_sol_schema"
-	if newTerms {
-		label = "wd_sol_schema_terms"
-	}
+	label := "wd_sol_schema_" + scenario
 	name, dsn, db, err := testRun.NewDatabase(ctx, label)
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +390,7 @@ func withdrawalMigration(t *testing.T, newTerms bool) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, v := range []uint{49, 50, 49, 50, 51, 50, 51} {
+	for _, v := range []uint{49, 50, 49, 50, 51, 50, 51, 52, 51, 52} {
 		if err = m.Migrate(v); err != nil {
 			t.Fatal(v, err)
 		}
@@ -376,21 +405,40 @@ func withdrawalMigration(t *testing.T, newTerms bool) {
 	q := &executionQuote{chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(100), NetAtoms: decimal.NewFromInt(49995000), FeeAtoms: decimal.NewFromInt(5000), RateSource: "test_sheet", RateVersion: "migration", ExpiresAt: time.Now().Add(time.Minute), Block: block}}
 	s, tx := withdrawalFixture(t, db, q, sender)
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
+	if scenario == "usdc" {
+		q.terms.GasRate = decimal.NewFromInt(100)
+		q.terms.Rate = decimal.NewFromInt(1)
+		q.terms.NetAtoms = decimal.NewFromInt(4999500)
+		r, e := s.QuoteAsset(ctx, actor, chainassets.SolanaDevnetUSDC, wdRecipient, "5")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if err := m.Migrate(51); err == nil {
+			t.Fatal("downgrade lost USDC terms")
+		}
+		row, e := s.Detail(ctx, 1, r.Id)
+		if e != nil || row.GasUsdPerCoin.Decimal.String() != "100" || row.UsdPerCoin.String() != "1" {
+			t.Fatal("lost separate rates", e)
+		}
+		return
+	}
 	old, err := s.Quote(ctx, actor, wdRecipient, "5")
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := old.Id
-	if newTerms {
+	if scenario == "terms" {
 		if _, err := s.Confirm(ctx, actor, id, wd.FailedFeeRule); err != nil {
 			t.Fatal(err)
 		}
 		if err := m.Migrate(50); err == nil {
 			t.Fatal("downgrade erased authorized failure terms")
 		}
-		row, err := s.Detail(ctx, 1, id)
-		if err != nil || row.FailureFeeRule != wd.FailedFeeRule || !row.HoldId.Valid {
-			t.Fatal("fee authorization or hold was lost", row, err)
+		var rule string
+		var hold sql.NullInt64
+		err = db.QueryRow("SELECT failure_fee_rule,hold_id FROM usd_withdrawal WHERE id=?", id).Scan(&rule, &hold)
+		if err != nil || rule != wd.FailedFeeRule || !hold.Valid {
+			t.Fatal("fee authorization or hold was lost", rule, hold, err)
 		}
 		return
 	}

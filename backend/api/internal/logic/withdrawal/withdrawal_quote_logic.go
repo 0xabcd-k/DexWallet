@@ -33,6 +33,6 @@ func (l *WithdrawalQuoteLogic) WithdrawalQuote(req *types.WithdrawalQuoteRequest
 		return nil, err
 	}
 	secret := l.svcCtx.Config.IDSecret
-	row, err := l.svcCtx.Withdrawals.Quote(l.ctx, a.Actor, req.Recipient, req.TotalUsd)
+	row, err := l.svcCtx.Withdrawals.QuoteAsset(l.ctx, a.Actor, req.AssetId, req.Recipient, req.TotalUsd)
 	return httpapi.WithdrawalReply(l.ctx, secret, row, err)
 }

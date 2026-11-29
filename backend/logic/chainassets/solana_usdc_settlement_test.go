@@ -85,7 +85,7 @@ func TestSolanaDepositSPL(t *testing.T) {
 				t.Fatal("unapproved gross amount")
 			}
 
-			for _, otherID := range []string{SolanaDevnetTestUSDTPrefix + devnetUSDCMint, SolanaDevnetTestUSDTPrefix + q.WalletAddress, SolanaDevnetUSDC} {
+			for _, otherID := range []string{SolanaDevnetTestUSDTPrefix + DevnetUSDCMint, SolanaDevnetTestUSDTPrefix + q.WalletAddress, SolanaDevnetUSDC} {
 				if otherID == tc.assetID {
 					continue
 				}

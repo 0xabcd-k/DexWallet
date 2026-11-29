@@ -49,6 +49,7 @@ type (
 		Recipient         string              `db:"recipient"`
 		TotalUsd          decimal.Decimal     `db:"total_usd"`
 		UsdPerCoin        decimal.Decimal     `db:"usd_per_coin"`
+		GasUsdPerCoin     decimal.NullDecimal `db:"gas_usd_per_coin"`
 		NetAtoms          decimal.Decimal     `db:"net_atoms"`
 		FeeAtoms          decimal.Decimal     `db:"fee_atoms"`
 		RateVersion       string              `db:"rate_version"`
@@ -145,14 +146,14 @@ func (m *defaultUsdWithdrawalModel) FindOneBySolanaPayoutId(ctx context.Context,
 }
 
 func (m *defaultUsdWithdrawalModel) Insert(ctx context.Context, data *UsdWithdrawal) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, usdWithdrawalRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UserId, data.AssetId, data.Sender, data.Recipient, data.TotalUsd, data.UsdPerCoin, data.NetAtoms, data.FeeAtoms, data.RateVersion, data.RateSource, data.ExpiresAt, data.Status, data.HoldId, data.SolanaPayoutId, data.TxSignature, data.FailureFeeRule, data.FailureFeeAtoms, data.FailureSlot, data.FailureEvidence, data.FailureFeeHoldId, data.FailureDecision, data.FailureReviewerId, data.FailureReason, data.RiskDecision, data.RiskVersion, data.RiskReason, data.ReviewerId, data.ReviewReason)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, usdWithdrawalRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UserId, data.AssetId, data.Sender, data.Recipient, data.TotalUsd, data.UsdPerCoin, data.GasUsdPerCoin, data.NetAtoms, data.FeeAtoms, data.RateVersion, data.RateSource, data.ExpiresAt, data.Status, data.HoldId, data.SolanaPayoutId, data.TxSignature, data.FailureFeeRule, data.FailureFeeAtoms, data.FailureSlot, data.FailureEvidence, data.FailureFeeHoldId, data.FailureDecision, data.FailureReviewerId, data.FailureReason, data.RiskDecision, data.RiskVersion, data.RiskReason, data.ReviewerId, data.ReviewReason)
 	return ret, err
 }
 
 func (m *defaultUsdWithdrawalModel) Update(ctx context.Context, newData *UsdWithdrawal) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, usdWithdrawalRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.AssetId, newData.Sender, newData.Recipient, newData.TotalUsd, newData.UsdPerCoin, newData.NetAtoms, newData.FeeAtoms, newData.RateVersion, newData.RateSource, newData.ExpiresAt, newData.Status, newData.HoldId, newData.SolanaPayoutId, newData.TxSignature, newData.FailureFeeRule, newData.FailureFeeAtoms, newData.FailureSlot, newData.FailureEvidence, newData.FailureFeeHoldId, newData.FailureDecision, newData.FailureReviewerId, newData.FailureReason, newData.RiskDecision, newData.RiskVersion, newData.RiskReason, newData.ReviewerId, newData.ReviewReason, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.AssetId, newData.Sender, newData.Recipient, newData.TotalUsd, newData.UsdPerCoin, newData.GasUsdPerCoin, newData.NetAtoms, newData.FeeAtoms, newData.RateVersion, newData.RateSource, newData.ExpiresAt, newData.Status, newData.HoldId, newData.SolanaPayoutId, newData.TxSignature, newData.FailureFeeRule, newData.FailureFeeAtoms, newData.FailureSlot, newData.FailureEvidence, newData.FailureFeeHoldId, newData.FailureDecision, newData.FailureReviewerId, newData.FailureReason, newData.RiskDecision, newData.RiskVersion, newData.RiskReason, newData.ReviewerId, newData.ReviewReason, newData.Id)
 	return err
 }
 

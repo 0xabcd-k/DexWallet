@@ -90,7 +90,7 @@ func TestSolWithdrawalFailedSettlement(t *testing.T) {
 				// This probe deliberately attempted a 1-lamport transfer. Its detached public
 				// signature exercises the exact receipt without needing keys or another send.
 				e = tx.TransactCtx(ctx, func(ctx context.Context, st sqlx.Session) error {
-					id, e := engine.InsertSignedWithdrawal(ctx, st, r.Id, sender, dest, "1", block, originalSig)
+					id, e := engine.InsertSignedWithdrawal(ctx, st, r.Id, chainassets.SolanaDevnetSOL, sender, dest, "1", block, originalSig)
 					if e != nil {
 						return e
 					}

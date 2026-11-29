@@ -266,18 +266,19 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	}
 	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: row.AssetId, Signature: row.Signature, Recipient: row.Recipient, Atoms: row.Lamports}
 	var funding int64
+	var proof chainreceipt.Stored
 	if row.AssetId == solanaNativeAsset {
-		var proof chainreceipt.Stored
 		proof, err = s.receipts.RecordSolanaPayout(ctx, req, s.sender, row.Blockhash)
-		if err == nil && bound {
-			if err = s.settleWithdrawal(ctx, row, proof.Receipt); err != nil {
-				return row, err
-			}
-		}
+
 	} else {
 		req.Atoms = row.TokenAtoms
 		req.Instruction = int(row.CreateAta)
-		funding, err = s.receipts.RecordSolanaTokenPayout(ctx, req, s.sender, row.Blockhash, row.Mint)
+		proof, funding, err = s.receipts.RecordSolanaTokenPayout(ctx, req, s.sender, row.Blockhash, row.Mint)
+	}
+	if err == nil && bound {
+		if err = s.settleWithdrawal(ctx, row, proof.Receipt); err != nil {
+			return row, err
+		}
 	}
 	if err == nil {
 		_, err = s.conn.ExecCtx(ctx, "UPDATE solana_payout SET state=?,ata_funding_lamports=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND state IN (?,?)", SolanaConfirmed, funding, RecoveryConfirmed, row.Id, Signed, Submitted)

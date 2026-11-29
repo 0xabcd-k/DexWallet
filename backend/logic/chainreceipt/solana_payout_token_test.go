@@ -73,3 +73,30 @@ func TestAuthorizedATAAlreadyCreatedHasZeroFunding(t *testing.T) {
 		t.Fatal(funding, err)
 	}
 }
+
+// Replay the exact finalized A05 transfer with the original asset and fee payer.
+func TestRecordedUSDCWithdrawal(t *testing.T) {
+	raw, err := os.ReadFile("testdata/usdc-withdrawal-devnet.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evidence chainassets.SolanaEvidence
+	if err = json.Unmarshal(raw, &evidence); err != nil {
+		t.Fatal(err)
+	}
+	const sender = "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf"
+	r := Request{AssetID: chainassets.SolanaDevnetUSDC, Network: chainassets.SolanaDevnet, Signature: "5fThzVe3dkPRh5BYMYAKJD55sA2jV7TkfR6y2Z3jA3qMRS8FFzPZBEnW2x7KVsmQWG4ZqWdwHAhT3UsC6A5meism", Recipient: "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN", Atoms: "4999500"}
+	asset := chainassets.Asset{ID: r.AssetID, Contract: chainassets.DevnetUSDCMint, Decimals: solanaspl.Decimals}
+	proof, err := verify(r, asset, evidence)
+	if err != nil || proof.Transaction.Slot != 527610532 || proof.Transaction.FeeAtoms != "5000" {
+		t.Fatal(proof.Transaction, err)
+	}
+	transfer, err := solanaspl.New(sender, r.Recipient, asset.Contract, r.Atoms, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	funding, err := verifySPLPayout(transfer, proof, "4a1Wt2GxXTnibs3ZsD85RtyDj12sPExxoDVDzGnyTL9m", evidence.Transaction)
+	if err != nil || funding != 0 {
+		t.Fatal(funding, err)
+	}
+}
