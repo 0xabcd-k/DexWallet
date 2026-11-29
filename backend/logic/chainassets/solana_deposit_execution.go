@@ -31,9 +31,9 @@ type SolDepositTerms struct {
 	MaxFundingLamports         int64
 }
 
-// SolanaDepositTokenMint resolves the exact token identity bound by an order.
+// SolanaTokenMint resolves the exact token identity bound by an order.
 // The fixture mint is part of its asset ID, including when replaying an old order.
-func SolanaDepositTokenMint(assetID string) (string, bool) {
+func SolanaTokenMint(assetID string) (string, bool) {
 	if assetID == SolanaDevnetUSDC {
 		return DevnetUSDCMint, true
 	}
@@ -52,14 +52,14 @@ func (t SolDepositTerms) Valid() bool {
 		return false
 	}
 	if t.TokenAtoms > 0 {
-		_, ok := SolanaDepositTokenMint(t.TokenAssetID)
+		_, ok := SolanaTokenMint(t.TokenAssetID)
 		return ok && t.GrossLamports == 0 && t.MaxFundingLamports >= 0
 	}
 	return t.TokenAssetID == "" && t.MaxFundingLamports == 0 && t.GrossLamports > t.FeeLamports
 }
 
 func (t SolDepositTerms) token(sender string) (solanaspl.Transfer, error) {
-	mint, ok := SolanaDepositTokenMint(t.TokenAssetID)
+	mint, ok := SolanaTokenMint(t.TokenAssetID)
 	if !ok {
 		return solanaspl.Transfer{}, errors.New("invalid Devnet deposit token")
 	}
@@ -320,7 +320,7 @@ func (q DepositPreview) FinalizedSolUSD(feeLamports, fundingLamports int64, user
 	gross, _ := decimal.NewFromString(q.PayQuantity)
 	terms := SolDepositTerms{Recipient: q.Recipient, FeeLamports: feeLamports}
 	units := gross.Shift(9)
-	_, isToken := SolanaDepositTokenMint(q.AssetID)
+	_, isToken := SolanaTokenMint(q.AssetID)
 	if isToken {
 		terms.TokenAssetID = q.AssetID
 		if !rateSyntax.MatchString(q.AccountFunding) {

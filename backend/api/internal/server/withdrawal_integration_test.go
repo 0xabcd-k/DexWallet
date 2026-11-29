@@ -24,9 +24,13 @@ import (
 type wdChannel struct{}
 
 func (wdChannel) QuoteWithdrawal(_ context.Context, _ int64, assetID, _, recipient string, _ decimal.Decimal) (chainassets.WithdrawalTerms, error) {
-	if assetID == chainassets.SolanaDevnetUSDC {
+	if _, ok := chainassets.SolanaTokenMint(assetID); ok {
 		if recipient == "missing" {
-			return chainassets.WithdrawalTerms{}, apperror.New(apperror.WithdrawalUsdcAccountRequired, nil)
+			code := apperror.WithdrawalUsdcAccountRequired
+			if assetID != chainassets.SolanaDevnetUSDC {
+				code = apperror.WithdrawalTestUsdtAccountRequired
+			}
+			return chainassets.WithdrawalTerms{}, apperror.New(code, nil)
 		}
 		return chainassets.WithdrawalTerms{Rate: decimal.RequireFromString("0.98"), GasRate: decimal.NewFromInt(100), NetAtoms: decimal.NewFromInt(5101530), FeeAtoms: decimal.NewFromInt(5000), RateVersion: "mock", RateSource: "test_sheet", ExpiresAt: time.Now().Add(time.Minute)}, nil
 	}
@@ -63,21 +67,38 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	call("POST", path+"/quote", payer, req, 403, "PERMISSION_DENIED")
 	*origin = "https://localhost"
 	call("GET", "/v1/user/withdrawal-channel", payer, nil, 200, "OK")
+	const mint = "2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5"
+	testAsset := chainassets.SolanaDevnetTestUSDTPrefix + mint
 	tokenReq := map[string]string{"totalUsd": "5", "recipient": req["recipient"], "assetId": chainassets.SolanaDevnetUSDC}
 	call("POST", path+"/quote", payer, tokenReq, 503, "SERVICE_UNAVAILABLE")
-	cfg.EnableUSDC = true
-	tokenReq["recipient"] = "missing"
-	call("POST", path+"/quote", payer, tokenReq, 422, "WITHDRAWAL_USDC_ACCOUNT_REQUIRED")
-	tokenReq["recipient"] = req["recipient"]
-	_, quoted := call("POST", path+"/quote", payer, tokenReq, 200, "OK")
-	var tokenOrder types.WithdrawalData
-	if e = json.Unmarshal(quoted, &tokenOrder); e != nil || tokenOrder.NetQuantity != "5.10153" || tokenOrder.FeeUsd != "0.0005" || tokenOrder.GasUsdPerCoin != "100" || tokenOrder.FailureFeeRule != withdrawal.USDCFailedFeeRule {
-		t.Fatal(tokenOrder, e)
+	tokenReq["assetId"] = testAsset
+	call("POST", path+"/quote", payer, tokenReq, 400, "INVALID_ARGUMENT")
+	cfg.TestUSDTMint = mint
+	_, rawChannel := call("GET", "/v1/user/withdrawal-channel", payer, nil, 200, "OK")
+	var channel types.WithdrawalChannelData
+	if e := json.Unmarshal(rawChannel, &channel); e != nil || channel.TestUsdtAssetId != testAsset || channel.UsdcEnabled {
+		t.Fatal(channel, e)
 	}
-	tokenPath := path + "/" + tokenOrder.Idx
-	call("POST", tokenPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.FailedFeeRule}, 409, "CONFLICT")
-	call("POST", tokenPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.USDCFailedFeeRule}, 200, "OK")
-	call("POST", tokenPath+"/cancel", payer, nil, 200, "OK")
+	tokenReq["assetId"] = chainassets.SolanaDevnetTestUSDTPrefix + req["recipient"]
+	call("POST", path+"/quote", payer, tokenReq, 400, "INVALID_ARGUMENT")
+	cfg.EnableUSDC = true
+	for _, item := range []struct{ asset, missing, rule string }{
+		{chainassets.SolanaDevnetUSDC, "WITHDRAWAL_USDC_ACCOUNT_REQUIRED", withdrawal.USDCFailedFeeRule},
+		{testAsset, "WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED", withdrawal.TestUSDTFailedFeeRule},
+	} {
+		tokenReq["assetId"], tokenReq["recipient"] = item.asset, "missing"
+		call("POST", path+"/quote", payer, tokenReq, 422, item.missing)
+		tokenReq["recipient"] = req["recipient"]
+		_, quoted := call("POST", path+"/quote", payer, tokenReq, 200, "OK")
+		var tokenOrder types.WithdrawalData
+		if e = json.Unmarshal(quoted, &tokenOrder); e != nil || tokenOrder.AssetId != item.asset || tokenOrder.NetQuantity != "5.10153" || tokenOrder.FeeUsd != "0.0005" || tokenOrder.GasUsdPerCoin != "100" || tokenOrder.FailureFeeRule != item.rule {
+			t.Fatal(tokenOrder, e)
+		}
+		tokenPath := path + "/" + tokenOrder.Idx
+		call("POST", tokenPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.FailedFeeRule}, 409, "CONFLICT")
+		call("POST", tokenPath+"/confirm", payer, map[string]string{"failureFeeRule": item.rule}, 200, "OK")
+		call("POST", tokenPath+"/cancel", payer, nil, 200, "OK")
+	}
 	_, raw := call("POST", path+"/quote", payer, req, 200, "OK")
 	var order types.WithdrawalData
 	if e = json.Unmarshal(raw, &order); e != nil || order.Idx == "" || order.Status != withdrawal.Quoted || order.NetQuantity != "0.049995" || order.FeeUsd != "0.0005" {

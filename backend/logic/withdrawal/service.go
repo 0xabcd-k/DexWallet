@@ -37,11 +37,20 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
-	EnableUSDC bool `json:",optional"`
-	Treasury   string
-	MinUSD     string `json:",default=5"`
-	MaxUSD     string
-	Risk       risk.Config
+	TestUSDTMint string `json:",optional"`
+	EnableUSDC   bool   `json:",optional"`
+	Treasury     string
+	MinUSD       string `json:",default=5"`
+	MaxUSD       string
+	Risk         risk.Config
+}
+
+// TestUSDTAssetID pins one token in the Devnet catalog for new withdrawals.
+func (c *Config) TestUSDTAssetID() string {
+	if c == nil || c.TestUSDTMint == "" {
+		return ""
+	}
+	return chainassets.SolanaDevnetTestUSDTPrefix + c.TestUSDTMint
 }
 
 func (c *Config) Check(env, mode string) error {
@@ -53,6 +62,11 @@ func (c *Config) Check(env, mode string) error {
 	}
 	if err := c.Risk.Check(env, mode); err != nil {
 		return err
+	}
+	if c.TestUSDTMint != "" {
+		if _, ok := chainassets.SolanaTokenMint(c.TestUSDTAssetID()); !ok {
+			return fmt.Errorf("invalid withdrawal test USDT mint")
+		}
 	}
 	if err := chainassets.CheckSolWithdrawalTreasury(c.Treasury); err != nil {
 		return err
@@ -86,7 +100,7 @@ func New(conn sqlx.SqlConn, db *transaction.Runner, users *user.Service, ledger 
 	return s
 }
 func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
-	if assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.SolanaDevnetUSDC {
+	if assetID == "" || (assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.SolanaDevnetUSDC && assetID != s.cfg.TestUSDTAssetID()) {
 		return apperror.New(apperror.InvalidArgument, nil)
 	}
 	if s.cfg == nil || (assetID == chainassets.SolanaDevnetUSDC && !s.cfg.EnableUSDC) {
@@ -117,9 +131,8 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 	if err != nil {
 		return nil, err
 	}
-	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: s.cfg.Treasury, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: FailedFeeRule}
-	if assetID == chainassets.SolanaDevnetUSDC {
-		row.FailureFeeRule = USDCFailedFeeRule
+	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: s.cfg.Treasury, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: failureRule(assetID)}
+	if assetID != chainassets.SolanaDevnetSOL {
 		row.GasUsdPerCoin = decimal.NewNullDecimal(terms.GasRate)
 	}
 	result, err := model.NewUsdWithdrawalModel(s.conn).Insert(ctx, row)
@@ -152,7 +165,8 @@ func (s *Service) Confirm(ctx context.Context, a user.Actor, id int64, consent s
 	if orig.Status != Quoted {
 		return orig, nil
 	}
-	if orig.FailureFeeRule != consent || consent != "" && consent != FailedFeeRule && consent != USDCFailedFeeRule {
+	legacySOL := orig.AssetId == chainassets.SolanaDevnetSOL && consent == ""
+	if orig.FailureFeeRule != consent || (!legacySOL && consent != failureRule(orig.AssetId)) {
 		return nil, apperror.New(apperror.Conflict, fmt.Errorf("confirm the quoted failure fee terms"))
 	}
 	if err = s.allowed(orig.AssetId, orig.TotalUsd); err != nil {

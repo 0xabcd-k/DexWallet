@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/risk"
+	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 )
 
 func TestTestnetDepositQuoteConfiguration(t *testing.T) {
@@ -114,5 +116,33 @@ ChainAssets:
 		if err := cfg.Check(); err == nil {
 			t.Fatal("test prices accepted", env)
 		}
+	}
+}
+
+func TestWithdrawalPinsDevnetTestMintAndPrices(t *testing.T) {
+	t.Setenv("DEXWALLET_ID_SECRET", "test-only-key123")
+	t.Setenv("DEXWALLET_MYSQL_DSN", "test@tcp(localhost:3306)/test")
+	c, err := Load("../api/etc/platform.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mint = "2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5"
+	c.Withdrawal = &withdrawal.Config{TestUSDTMint: mint, Treasury: "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN", MinUSD: "5", MaxUSD: "25", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
+	c.ChainAssets.Networks = []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "http://127.0.0.1:1", TestUSDTContract: mint}}
+	c.ChainAssets.DepositQuotes = &chainassets.DepositQuoteConfig{Version: "wd-rates", AsOf: 100, ValidUntil: 200, Assets: []chainassets.DepositQuoteRate{
+		{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "100", EstimatedGas: "0.000005"},
+		{AssetID: c.Withdrawal.TestUSDTAssetID(), USDPerCoin: "0.98", EstimatedGas: "0"},
+	}}
+	if err = c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Withdrawal.TestUSDTMint = c.Withdrawal.Treasury
+	if err = c.Check(); err == nil {
+		t.Fatal("target differs from catalog")
+	}
+	c.Withdrawal.TestUSDTMint = mint
+	c.ChainAssets.DepositQuotes.Assets[1].AssetID = chainassets.SolanaDevnetUSDC
+	if err = c.Check(); err == nil {
+		t.Fatal("USDC price accepted for test USDT")
 	}
 }

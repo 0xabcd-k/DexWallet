@@ -5,7 +5,12 @@ import type { WithdrawalData, WithdrawalQueueData, WithdrawalQueueItem } from '@
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 
-function payoutSymbol(order: WithdrawalData) { return order.assetId === 'solana-devnet:usdc' ? 'USDC' : 'SOL'; }
+const testUSDTPrefix = 'solana-devnet:usdt:';
+function payoutSymbol(order: WithdrawalData) {
+  if (order.assetId?.startsWith(testUSDTPrefix)) return 'USDT';
+  if (order.assetId === 'solana-devnet:usdc') return 'USDC';
+  return !order.assetId || order.assetId === 'solana-devnet:sol' ? 'SOL' : order.assetId;
+}
 
 export function Withdrawals() {
   const { client } = useAuth();
@@ -57,6 +62,7 @@ export function Withdrawals() {
     {selected && <section>
       <h2>{selected.order.idx}</h2>
       <p>Solana Devnet · {selected.order.recipient}</p>
+      {selected.order.assetId?.startsWith(testUSDTPrefix) && <p>{selected.order.assetId}</p>}
       <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {failed ? '0' : selected.order.netQuantity} {payoutSymbol(selected.order)}</p>
       <p>{t('boWdFee')} · {selected.order.feeQuantity} SOL · ${selected.order.feeUsd}</p>
       {failed ? <><p>{t('boWdActualFee')} · {selected.order.failureActualFeeQuantity} SOL · ${selected.order.failureActualFeeUsd}</p>

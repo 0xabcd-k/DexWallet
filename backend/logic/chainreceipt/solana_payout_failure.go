@@ -10,7 +10,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 )
 
-// SolanaPayoutFailure is evidence of a finalized, unsuccessful single native or USDC transfer.
+// SolanaPayoutFailure is evidence of a finalized, unsuccessful single native or SPL token transfer.
 // It is never recorded as an incoming transfer event.
 type SolanaPayoutFailure struct {
 	facts        SolanaFailureFacts
@@ -100,25 +100,27 @@ func verifyFailedSolanaPayout(r Request, sender, blockhash string, proof chainas
 		if len(msg.AccountKeys) != 3 || msg.AccountKeys[0] != (account{Pubkey: sender, Signer: true, Writable: true}) || msg.AccountKeys[1] != (account{Pubkey: r.Recipient, Writable: true}) || msg.AccountKeys[2] != (account{Pubkey: SystemProgram}) || msg.Instructions[0].ProgramID != SystemProgram || ix.Type != "transfer" || ix.Info.Source != sender || ix.Info.Destination != r.Recipient || ix.Info.Lamports == nil || strconv.FormatUint(*ix.Info.Lamports, 10) != r.Atoms {
 			return bad("failed native instruction differs from withdrawal")
 		}
-	case chainassets.SolanaDevnetUSDC:
-		t, err := solanaspl.New(sender, r.Recipient, chainassets.DevnetUSDCMint, r.Atoms, false)
+	default:
+		mint, ok := chainassets.SolanaTokenMint(r.AssetID)
+		if !ok {
+			return ErrUnsupported
+		}
+		t, err := solanaspl.New(sender, r.Recipient, mint, r.Atoms, false)
 		if err != nil {
-			return bad("invalid USDC withdrawal identity")
+			return bad("invalid SPL token withdrawal identity")
 		}
 		keys := t.Keys()
 		if len(msg.AccountKeys) != len(keys) || msg.Instructions[0].ProgramID != TokenProgram || ix.Type != "transferChecked" || ix.Info.Authority != sender || ix.Info.Source != t.SourceATA || ix.Info.Destination != t.DestinationATA || ix.Info.Mint != t.Mint || ix.Info.TokenAmount.Decimals != solanaspl.Decimals || ix.Info.TokenAmount.Amount != r.Atoms {
-			return bad("failed USDC instruction differs from withdrawal")
+			return bad("failed SPL token instruction differs from withdrawal")
 		}
 		for i, k := range keys {
 			if msg.AccountKeys[i] != (account{Pubkey: k, Signer: i == 0, Writable: i < 3}) {
-				return bad("failed USDC account keys differ")
+				return bad("failed SPL token account keys differ")
 			}
 		}
 		if !unchangedWithdrawnTokens(t, pre, tx.Meta.PreTokenBalances, tx.Meta.PostTokenBalances) {
-			return bad("failed USDC token balances differ or are missing")
+			return bad("failed SPL token balances differ or are missing")
 		}
-	default:
-		return ErrUnsupported
 	}
 	raw, err := json.Marshal(proof)
 	if err != nil {

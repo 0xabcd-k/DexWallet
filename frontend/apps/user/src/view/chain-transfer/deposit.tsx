@@ -15,7 +15,7 @@ import { Link } from 'react-router';
 import { isNativeTon, isTestUSDTJetton, testJettonAsset } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositUSDT } from '../../app/native/chain-transfer/tron-deposit-asset';
 import { isBaseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
-import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../app/native/chain-transfer/sol-deposit-asset';
+import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../api/solana-assets';
 import { useChainCatalog } from './sources';
 
 export default function DepositButton({ userIdx }: { userIdx: string }) {

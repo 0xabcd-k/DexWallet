@@ -19,23 +19,24 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	wd "github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/mr-tron/base58"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-type usdcRequote struct {
+type tokenRequote struct {
 	terms chainassets.WithdrawalTerms
 	err   error
 }
 
-func (q *usdcRequote) QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error) {
+func (q *tokenRequote) QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error) {
 	return q.terms, q.err
 }
 
 // Start from an observed single TransferChecked. Substitute the test order's
 // signed identities and simulate finalized failure without moving either token balance.
-func syntheticUSDCFailure(t *testing.T, c payoutCapture, sender, sig, amount string, closed bool) chainassets.SolanaEvidence {
+func syntheticTokenFailure(t *testing.T, c payoutCapture, sender, sig, amount string, closed bool) chainassets.SolanaEvidence {
 	t.Helper()
 	i := c.Intent
 	before, err := solanaspl.New(i.Sender, i.Recipient, i.Mint, i.TokenAtoms, false)
@@ -49,7 +50,7 @@ func syntheticUSDCFailure(t *testing.T, c payoutCapture, sender, sig, amount str
 	raw := strings.NewReplacer(i.Sender, sender, i.Signature, sig, before.SourceATA, after.SourceATA).Replace(string(c.Evidence.Transaction))
 	var tx, st map[string]any
 	if json.Unmarshal([]byte(raw), &tx) != nil || json.Unmarshal(c.Evidence.Status, &st) != nil {
-		t.Fatal("invalid captured USDC evidence")
+		t.Fatal("invalid captured token evidence")
 	}
 	msg := tx["transaction"].(map[string]any)["message"].(map[string]any)
 	info := msg["instructions"].([]any)[0].(map[string]any)["parsed"].(map[string]any)["info"].(map[string]any)
@@ -86,7 +87,14 @@ func syntheticUSDCFailure(t *testing.T, c payoutCapture, sender, sig, amount str
 }
 
 func TestUSDCWithdrawalSettlement(t *testing.T) {
-	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/spl-payout-usdc-existing.json")
+	checkTokenWithdrawalSettlement(t, "usdc", "spl-payout-usdc-existing", chainassets.SolanaDevnetUSDC, wd.USDCFailedFeeRule, apperror.WithdrawalUsdcAccountRequired)
+}
+func TestSolanaTestUSDTWithdrawalSettlement(t *testing.T) {
+	checkTokenWithdrawalSettlement(t, "usdt", "spl-payout-usdt-fixture-existing", chainassets.SolanaDevnetTestUSDTPrefix+liveTestUSDTMint, wd.TestUSDTFailedFeeRule, apperror.WithdrawalTestUsdtAccountRequired)
+}
+func checkTokenWithdrawalSettlement(t *testing.T, symbol, fixture, assetID, rule string, missingCode apperror.Code) {
+	t.Helper()
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/" + fixture + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,27 +102,34 @@ func TestUSDCWithdrawalSettlement(t *testing.T) {
 	if err = json.Unmarshal(raw, &capture); err != nil {
 		t.Fatal(err)
 	}
-	const assetID = chainassets.SolanaDevnetUSDC
 	for _, tc := range []struct{ name, decision, returned string }{
 		{"ordinary", wd.OrdinaryFailure, "4.98"}, {"platform", wd.PlatformFault, "5.00"}, {"closed_before_sign", "", "5.00"}, {"gas_repriced", "", "5.00"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			db, _ := userDatabase(t, "usdc_wd_"+tc.name)
+			db, _ := userDatabase(t, symbol+"_wd_"+tc.name)
 			pub, key, e := ed25519.GenerateKey(nil)
 			if e != nil {
 				t.Fatal(e)
 			}
 			sender := base58.Encode(pub)
 			c := capture.Intent
-			q := &usdcRequote{terms: chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(1), GasRate: decimal.NewFromInt(4000), NetAtoms: decimal.NewFromInt(4980000), FeeAtoms: decimal.NewFromInt(5000), RateSource: "test_sheet", RateVersion: "usdc-withdrawal-test", ExpiresAt: time.Now().Add(time.Minute), Block: chainassets.SolanaBlock{Blockhash: c.Blockhash, LastValidBlockHeight: c.LastValidHeight}}}
+			q := &tokenRequote{terms: chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(1), GasRate: decimal.NewFromInt(4000), NetAtoms: decimal.NewFromInt(4980000), FeeAtoms: decimal.NewFromInt(5000), RateSource: "test_sheet", RateVersion: "token-withdrawal-test", ExpiresAt: time.Now().Add(time.Minute), Block: chainassets.SolanaBlock{Blockhash: c.Blockhash, LastValidBlockHeight: c.LastValidHeight}}}
 			s, tx := withdrawalFixture(t, db, q, sender)
 			a := user.Actor{UserID: 1, AuthVersion: 1}
 			r, e := s.QuoteAsset(ctx, a, assetID, c.Recipient, "5")
 			if e != nil {
 				t.Fatal(e)
 			}
-			r, e = s.Confirm(ctx, a, r.Id, wd.USDCFailedFeeRule)
+			if tc.name == "ordinary" {
+				mustExec(t, db, "UPDATE usd_withdrawal SET failure_fee_rule='' WHERE id=?", r.Id)
+				var conflict *apperror.Error
+				if _, err := s.Confirm(ctx, a, r.Id, ""); !errors.As(err, &conflict) || conflict.Code != apperror.Conflict {
+					t.Fatal("token order treated as a legacy SOL order", err)
+				}
+				mustExec(t, db, "UPDATE usd_withdrawal SET failure_fee_rule=? WHERE id=?", rule, r.Id)
+			}
+			r, e = s.Confirm(ctx, a, r.Id, rule)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -126,7 +141,7 @@ func TestUSDCWithdrawalSettlement(t *testing.T) {
 			}
 			engine.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
 			if tc.name == "closed_before_sign" {
-				q.err = apperror.New(apperror.WithdrawalUsdcAccountRequired, nil)
+				q.err = apperror.New(missingCode, nil)
 			}
 			if tc.name == "gas_repriced" {
 				q.terms.GasRate = decimal.NewFromInt(3999)
@@ -151,7 +166,9 @@ func TestUSDCWithdrawalSettlement(t *testing.T) {
 				return
 			}
 			check("0.00", "5.00")
-			proof := syntheticUSDCFailure(t, capture, sender, r.TxSignature, r.NetAtoms.String(), tc.decision == wd.PlatformFault)
+			// A retired catalog must still allow the original signed order to settle.
+			src.catalog = nil
+			proof := syntheticTokenFailure(t, capture, sender, r.TxSignature, r.NetAtoms.String(), tc.decision == wd.PlatformFault)
 			// A contradicted token balance must keep the full USD hold.
 			var damaged map[string]any
 			if json.Unmarshal(proof.Transaction, &damaged) != nil {
@@ -175,7 +192,7 @@ func TestUSDCWithdrawalSettlement(t *testing.T) {
 			mustExec(t, db, "INSERT INTO admin_user(id,email,password_hash) VALUES(1,'usdc-review@example.test','unused')")
 			for i := range 2 {
 				e = tx.TransactCtx(ctx, func(ctx context.Context, st sqlx.Session) error {
-					result, changed, err := s.ReviewInSession(ctx, st, r.Id, 1, tc.decision, "Reviewed original USDC transfer")
+					result, changed, err := s.ReviewInSession(ctx, st, r.Id, 1, tc.decision, "Reviewed original transfer")
 					if err == nil && (changed != (i == 0) || result.FailureDecision != tc.decision) {
 						t.Fatal("review replay changed")
 					}
@@ -187,5 +204,34 @@ func TestUSDCWithdrawalSettlement(t *testing.T) {
 			}
 			check(tc.returned, "0.00")
 		})
+	}
+}
+
+// Replays the finalized Devnet receipt after the old test mint has left the catalog.
+func TestRetiredTestUSDTWithdrawalReceipt(t *testing.T) {
+	ctx := context.Background()
+	db, _ := userDatabase(t, "wd_usdt_retired")
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/test-usdt-withdrawal-devnet.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &receiptSource{}
+	if err = json.Unmarshal(raw, &source.proof); err != nil {
+		t.Fatal(err)
+	}
+	receipts := chainreceipt.New(sqlx.NewSqlConnFromDB(db), transaction.New(db), source)
+	const block = "Cr7LerGv3VGtyfseALfr2rih464NBC2w4dLhsaWZM5p8"
+	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: chainassets.SolanaDevnetTestUSDTPrefix + liveTestUSDTMint, Signature: "5sMSWe4t3fxGiHKSEP8yBfF46dQK8TP23eQ8PqPvYE4CPn7Jg2doFj4Xu2mBCsvufFHfSSYUxe2Gh5wLu8rAxY67", Recipient: wdTreasury, Atoms: "5101530"}
+	if _, _, err = receipts.RecordSolanaTokenPayout(ctx, req, wdRecipient, block, liveTestUSDTMint); !errors.Is(err, chainreceipt.ErrInvalidRequest) {
+		t.Fatal("standalone request accepted retired mint", err)
+	}
+	if _, _, err = receipts.RecordWithdrawalTokenPayout(ctx, req, wdRecipient, block, chainassets.DevnetUSDCMint); !errors.Is(err, chainreceipt.ErrInvalidRequest) {
+		t.Fatal("substituted mint accepted", err)
+	}
+	for range 2 {
+		receipt, funding, err := receipts.RecordWithdrawalTokenPayout(ctx, req, wdRecipient, block, liveTestUSDTMint)
+		if err != nil || receipt.Receipt.Event.AssetID != req.AssetID || funding != 0 {
+			t.Fatal("signed withdrawal after mint retirement", err)
+		}
 	}
 }

@@ -18,18 +18,33 @@ import (
 )
 
 const (
-	USDCFailedFeeRule = "a05_usdc_failure_v1"
-	FailedFeeRule     = "a05_sol_failure_v1"
-	FailureReview     = "failure_review"
-	Failed            = "failed"
-	OrdinaryFailure   = "ordinary_failure"
-	PlatformFault     = "platform_fault"
-	NoCharge          = "no_charge"
+	TestUSDTFailedFeeRule = "a05_test_usdt_failure_v1"
+	USDCFailedFeeRule     = "a05_usdc_failure_v1"
+	FailedFeeRule         = "a05_sol_failure_v1"
+	FailureReview         = "failure_review"
+	Failed                = "failed"
+	OrdinaryFailure       = "ordinary_failure"
+	PlatformFault         = "platform_fault"
+	NoCharge              = "no_charge"
 )
+
+func failureRule(assetID string) string {
+	switch assetID {
+	case chainassets.SolanaDevnetSOL:
+		return FailedFeeRule
+	case chainassets.SolanaDevnetUSDC:
+		return USDCFailedFeeRule
+	default:
+		if _, ok := chainassets.SolanaTokenMint(assetID); ok {
+			return TestUSDTFailedFeeRule
+		}
+		return ""
+	}
+}
 
 // Older native SOL orders have a single rate that also prices their network fee.
 func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
-	if r.AssetId == chainassets.SolanaDevnetUSDC {
+	if r.AssetId != chainassets.SolanaDevnetSOL {
 		return r.GasUsdPerCoin.Decimal
 	}
 	return r.UsdPerCoin
@@ -38,7 +53,7 @@ func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
 // For A05 only. The original USD account supports cents. Truncating a positive
 // fee ensures both actual cost and the amount authorized bound the user debit.
 func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
-	if (r.FailureFeeRule != FailedFeeRule && r.FailureFeeRule != USDCFailedFeeRule) || !r.FailureFeeAtoms.Valid {
+	if (r.FailureFeeRule == "" || r.FailureFeeRule != failureRule(r.AssetId)) || !r.FailureFeeAtoms.Valid {
 		return decimal.Zero
 	}
 	return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-9).Mul(GasRate(r)).Truncate(2)

@@ -38,7 +38,7 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 	if err != nil {
 		return nil, err
 	}
-	if (assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.SolanaDevnetUSDC) || r.AssetId != assetID || r.Recipient != expectedRecipient || r.TotalUsd.StringFixed(2) != expectedUSD {
+	if failureRule(assetID) == "" || r.AssetId != assetID || r.Recipient != expectedRecipient || r.TotalUsd.StringFixed(2) != expectedUSD {
 		return nil, chainsend.ErrConflict
 	}
 	if r.Status == Executing || r.Status == Completed {
@@ -55,7 +55,7 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 	}
 	terms, err := s.channel.QuoteWithdrawal(ctx, r.UserId, r.AssetId, r.Sender, r.Recipient, r.TotalUsd)
 	var appErr *apperror.Error
-	missingAccount := errors.As(err, &appErr) && appErr.Code == apperror.WithdrawalUsdcAccountRequired
+	missingAccount := errors.As(err, &appErr) && (appErr.Code == apperror.WithdrawalUsdcAccountRequired || appErr.Code == apperror.WithdrawalTestUsdtAccountRequired)
 	if err != nil && !missingAccount {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 		if !missingAccount && !time.Now().Before(terms.ExpiresAt) {
 			return apperror.New(apperror.Conflict, fmt.Errorf("execution quote expired"))
 		}
-		if missingAccount || !row.UsdPerCoin.Equal(terms.Rate) || !row.NetAtoms.Equal(terms.NetAtoms) || !row.FeeAtoms.Equal(terms.FeeAtoms) || (row.AssetId == chainassets.SolanaDevnetUSDC && !row.GasUsdPerCoin.Decimal.Equal(terms.GasRate)) || row.RateSource != terms.RateSource {
+		if missingAccount || !row.UsdPerCoin.Equal(terms.Rate) || !row.NetAtoms.Equal(terms.NetAtoms) || !row.FeeAtoms.Equal(terms.FeeAtoms) || (row.AssetId != chainassets.SolanaDevnetSOL && !row.GasUsdPerCoin.Decimal.Equal(terms.GasRate)) || row.RateSource != terms.RateSource {
 			if _, err = s.ledger.Release(ctx, tx, row.HoldId.Int64, accounts.HoldNotExecuted); err != nil {
 				return err
 			}
@@ -124,14 +124,11 @@ func matchesWithdrawalAsset(r *model.UsdWithdrawal, p *sendmodel.SolanaPayout) b
 	if r.AssetId != p.AssetId || p.CreateAta != 0 {
 		return false
 	}
-	switch r.AssetId {
-	case chainassets.SolanaDevnetSOL:
+	if r.AssetId == chainassets.SolanaDevnetSOL {
 		return p.Lamports == r.NetAtoms.String() && p.Mint == ""
-	case chainassets.SolanaDevnetUSDC:
-		return p.Mint == chainassets.DevnetUSDCMint && p.Lamports == "0" && p.TokenAtoms == r.NetAtoms.String()
-	default:
-		return false
 	}
+	mint, ok := chainassets.SolanaTokenMint(r.AssetId)
+	return ok && p.Mint == mint && p.Lamports == "0" && p.TokenAtoms == r.NetAtoms.String()
 }
 
 // SettleSolana is invoked by the payout verifier after it has persisted finalized evidence.
@@ -144,12 +141,12 @@ func (s *Service) SettleSolana(ctx context.Context, p *sendmodel.SolanaPayout, p
 		}
 		t, e := proof.Transaction, proof.Event
 		program := chainreceipt.SystemProgram
-		if r.AssetId == chainassets.SolanaDevnetUSDC {
+		if r.AssetId != chainassets.SolanaDevnetSOL {
 			program = chainreceipt.TokenProgram
 		}
 		if !r.HoldId.Valid || p.RequestKey != chainsend.SolanaWithdrawalKey(r.Id) || p.Signature != r.TxSignature || p.Sender != r.Sender || p.Recipient != r.Recipient || !matchesWithdrawalAsset(&r, p) ||
 			t.Network != chainassets.SolanaDevnet || t.Signature != p.Signature || t.FeePayer != r.Sender || t.FeeAtoms != r.FeeAtoms.String() || t.Slot <= 0 ||
-			e.AssetID != r.AssetId || e.Kind != chainreceipt.SolanaInstruction || e.Instruction != 0 || e.ProgramID != program || e.SourceOwner != r.Sender || e.RecipientOwner != r.Recipient || e.Atoms != r.NetAtoms.String() {
+			e.AssetID != r.AssetId || e.Mint != p.Mint || e.Kind != chainreceipt.SolanaInstruction || e.Instruction != 0 || e.ProgramID != program || e.SourceOwner != r.Sender || e.RecipientOwner != r.Recipient || e.Atoms != r.NetAtoms.String() {
 			return fmt.Errorf("%w: finalized evidence differs from withdrawal %d", chainsend.ErrConflict, r.Id)
 		}
 		if r.Status == Completed {

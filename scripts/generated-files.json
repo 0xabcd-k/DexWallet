@@ -1,8 +1,8 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "322c9cb569379381956138afeba4149f2726b591a9d249ecba65282092c1da4a",
-    "backend/api/internal/types/types.go": "fa79c840b0d68742eb322e1d5c808be7ed9438022d49cd2d31c1bddfe7f22db6",
-    "backend/apperror/codes_gen.go": "5c18539782d6ac18229d05fe235053800b33a9c8286a785b7092e9a421cfeaf4",
+    "backend/api/internal/types/types.go": "56611b01ec28034467ad57c706451d3461a978d17c4e5ef87d7afbf4f0b8e169",
+    "backend/apperror/codes_gen.go": "f826df8a4891ef5d592c1c54e75300983b7da1e9996ba822ca353c788c7ae425",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
     "backend/model/account/ledger_voucher_model_gen.go": "10ab96993cfac0c5fa598d9fe7ec83b7301b2c2c76b4a502c00c74eff3e3f60a",
@@ -52,7 +52,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "1a556f3bc09c93cb54242e83c51caa796cbe6bfe83a3026f7dcab7c34e033388"
+    "frontend/packages/api-contract/src/platform.ts": "47e664cffabd36220a9944daa4aa968dc0c3fc090e32a6df1f1e1c78870d36cb"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",

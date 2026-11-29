@@ -13,7 +13,7 @@ export function isSolanaBeneficiaryAsset(asset: ChainAsset) {
       asset.id === solanaTestUSDTPrefix + asset.contract && !!depositTokenMint(asset.id);
 }
 
-export function beneficiaryAssetSymbol(assetId?: string) {
+export function solanaAssetSymbol(assetId?: string) {
   if (assetId === solanaDepositSOL) return 'SOL';
   if (assetId === solanaDepositUSDC) return 'USDC';
   if (assetId && depositTokenMint(assetId)) return 'USDT';

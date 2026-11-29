@@ -14,14 +14,21 @@ import (
 )
 
 func TestUSDCWithdrawalPricesExistingATA(t *testing.T) {
+	checkWithdrawalATA(t, SolanaDevnetUSDC, DevnetUSDCMint, apperror.WithdrawalUsdcAccountRequired)
+}
+func TestTestUSDTWithdrawalPricesExistingATA(t *testing.T) {
+	checkWithdrawalATA(t, SolanaDevnetTestUSDTPrefix+depositTestUSDTMint, depositTestUSDTMint, apperror.WithdrawalTestUsdtAccountRequired)
+}
+func checkWithdrawalATA(t *testing.T, assetID, mint string, missingCode apperror.Code) {
+	t.Helper()
 	for _, existing := range []bool{true, false} {
 		t.Run(map[bool]string{true: "existing", false: "missing"}[existing], func(t *testing.T) {
-			transfer, err := solanaspl.New(devnetFeePayer, solOwner, DevnetUSDCMint, "1", false)
+			transfer, err := solanaspl.New(devnetFeePayer, solOwner, mint, "1", false)
 			if err != nil {
 				t.Fatal(err)
 			}
 			token := func(owner, atoms string) any {
-				return map[string]any{"owner": solanaspl.Program, "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": DevnetUSDCMint, "state": "initialized", "tokenAmount": map[string]any{"amount": atoms, "decimals": 6}}}}}
+				return map[string]any{"owner": solanaspl.Program, "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": mint, "state": "initialized", "tokenAmount": map[string]any{"amount": atoms, "decimals": 6}}}}}
 			}
 			fees := 0
 			s := service(t, SolanaDevnet, func(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +73,7 @@ func TestUSDCWithdrawalPricesExistingATA(t *testing.T) {
 					}
 					want, _ := exact.Message(depositBlockhash)
 					if err := json.Unmarshal(p[0], &msg); err != nil || !bytes.Equal(msg, want) {
-						t.Error("wrong USDC amount or unexpected extra instruction")
+						t.Error("wrong token amount or unexpected extra instruction")
 					}
 					fees++
 					reply(5000)
@@ -74,13 +81,16 @@ func TestUSDCWithdrawalPricesExistingATA(t *testing.T) {
 					t.Error(method)
 				}
 			}, func(c *Config) {
+				if assetID != SolanaDevnetUSDC {
+					c.Networks[0].TestUSDTContract = mint
+				}
 				c.DepositQuotes = solanaQuoteSheet()
-				c.DepositQuotes.Assets = append(c.DepositQuotes.Assets, DepositQuoteRate{SolanaDevnetUSDC, "0.98", "0"})
+				c.DepositQuotes.Assets = append(c.DepositQuotes.Assets, DepositQuoteRate{assetID, "0.98", "0"})
 			})
-			q, err := s.QuoteWithdrawal(context.Background(), 1, SolanaDevnetUSDC, devnetFeePayer, solOwner, decimal.NewFromInt(5))
+			q, err := s.QuoteWithdrawal(context.Background(), 1, assetID, devnetFeePayer, solOwner, decimal.NewFromInt(5))
 			if !existing {
 				var ae *apperror.Error
-				if !errors.As(err, &ae) || ae.Code != apperror.WithdrawalUsdcAccountRequired || fees != 0 {
+				if !errors.As(err, &ae) || ae.Code != missingCode || fees != 0 {
 					t.Fatal("missing ATA", err, fees)
 				}
 				return

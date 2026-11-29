@@ -76,7 +76,15 @@ func TestAuthorizedATAAlreadyCreatedHasZeroFunding(t *testing.T) {
 
 // Replay the exact finalized A05 transfer with the original asset and fee payer.
 func TestRecordedUSDCWithdrawal(t *testing.T) {
-	raw, err := os.ReadFile("testdata/usdc-withdrawal-devnet.json")
+	checkRecordedWithdrawal(t, "usdc-withdrawal-devnet", chainassets.SolanaDevnetUSDC, "5fThzVe3dkPRh5BYMYAKJD55sA2jV7TkfR6y2Z3jA3qMRS8FFzPZBEnW2x7KVsmQWG4ZqWdwHAhT3UsC6A5meism", "4a1Wt2GxXTnibs3ZsD85RtyDj12sPExxoDVDzGnyTL9m", "4999500", 527610532)
+}
+func TestRecordedTestUSDTWithdrawal(t *testing.T) {
+	const id = chainassets.SolanaDevnetTestUSDTPrefix + "2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5"
+	checkRecordedWithdrawal(t, "test-usdt-withdrawal-devnet", id, "5sMSWe4t3fxGiHKSEP8yBfF46dQK8TP23eQ8PqPvYE4CPn7Jg2doFj4Xu2mBCsvufFHfSSYUxe2Gh5wLu8rAxY67", "Cr7LerGv3VGtyfseALfr2rih464NBC2w4dLhsaWZM5p8", "5101530", 527615772)
+}
+func checkRecordedWithdrawal(t *testing.T, file, id, signature, blockhash, atoms string, slot int64) {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/" + file + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,17 +93,21 @@ func TestRecordedUSDCWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	const sender = "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf"
-	r := Request{AssetID: chainassets.SolanaDevnetUSDC, Network: chainassets.SolanaDevnet, Signature: "5fThzVe3dkPRh5BYMYAKJD55sA2jV7TkfR6y2Z3jA3qMRS8FFzPZBEnW2x7KVsmQWG4ZqWdwHAhT3UsC6A5meism", Recipient: "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN", Atoms: "4999500"}
-	asset := chainassets.Asset{ID: r.AssetID, Contract: chainassets.DevnetUSDCMint, Decimals: solanaspl.Decimals}
+	r := Request{AssetID: id, Network: chainassets.SolanaDevnet, Signature: signature, Recipient: "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN", Atoms: atoms}
+	mint, ok := chainassets.SolanaTokenMint(id)
+	if !ok {
+		t.Fatal("invalid test token", id)
+	}
+	asset := chainassets.Asset{ID: id, Contract: mint, Decimals: solanaspl.Decimals}
 	proof, err := verify(r, asset, evidence)
-	if err != nil || proof.Transaction.Slot != 527610532 || proof.Transaction.FeeAtoms != "5000" {
+	if err != nil || proof.Transaction.Slot != slot || proof.Transaction.FeeAtoms != "5000" {
 		t.Fatal(proof.Transaction, err)
 	}
-	transfer, err := solanaspl.New(sender, r.Recipient, asset.Contract, r.Atoms, false)
+	transfer, err := solanaspl.New(sender, r.Recipient, mint, atoms, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	funding, err := verifySPLPayout(transfer, proof, "4a1Wt2GxXTnibs3ZsD85RtyDj12sPExxoDVDzGnyTL9m", evidence.Transaction)
+	funding, err := verifySPLPayout(transfer, proof, blockhash, evidence.Transaction)
 	if err != nil || funding != 0 {
 		t.Fatal(funding, err)
 	}

@@ -28,7 +28,7 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 		status = withdrawal.Expired
 	}
 	decimals := int32(9)
-	if r.AssetId == chainassets.SolanaDevnetUSDC {
+	if r.AssetId != chainassets.SolanaDevnetSOL {
 		decimals = 6
 	}
 	gasRate := withdrawal.GasRate(r)

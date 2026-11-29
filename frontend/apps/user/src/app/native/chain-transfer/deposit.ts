@@ -1,7 +1,7 @@
 import { decodeData } from '@dexwallet/api-client';
 import type { ChainAsset, ConfirmedDepositQuoteData, DepositQuoteData } from '@dexwallet/api-contract/platform';
 import { userRequest } from '../../../api/account';
-import { depositTokenMint, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaDepositUSDC, solanaTestUSDTPrefix } from './sol-deposit-asset';
+import { depositTokenMint, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaDepositUSDC, solanaTestUSDTPrefix } from '../../../api/solana-assets';
 import { baseDepositETH, baseDepositUSDC, isBaseDepositETH, isBaseDepositUSDC } from './base-deposit-asset';
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX, nileDepositUSDT } from './tron-deposit-asset';
 import { atomicAmount } from './api';

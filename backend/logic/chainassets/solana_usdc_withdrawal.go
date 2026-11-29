@@ -17,7 +17,8 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 		return s.QuoteSolWithdrawal(ctx, user, sender, recipient, total)
 	}
 	var empty WithdrawalTerms
-	if assetID != SolanaDevnetUSDC || sender == recipient || !total.IsPositive() {
+	mint, ok := SolanaTokenMint(assetID)
+	if !ok || (assetID != SolanaDevnetUSDC && mint != s.endpoints[SolanaDevnet].TestUSDTContract) || sender == recipient || !total.IsPositive() {
 		return empty, badTarget("unsupported withdrawal")
 	}
 	if _, err := depositKey(recipient, true); err != nil {
@@ -44,7 +45,7 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 		return empty, err
 	}
 	n := s.quotes.assets[assetID].network
-	t, err := solanaspl.New(sender, recipient, DevnetUSDCMint, "1", false)
+	t, err := solanaspl.New(sender, recipient, mint, "1", false)
 	if err != nil {
 		return empty, badTarget(err.Error())
 	}
@@ -57,13 +58,17 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 		return empty, err
 	}
 	if snapshot.Context.Slot == 0 || len(snapshot.Value) != 2 {
-		return empty, invalid("incomplete USDC withdrawal accounts")
+		return empty, invalid("incomplete token withdrawal accounts")
 	}
 	if string(snapshot.Value[1]) == "null" {
-		return empty, apperror.New(apperror.WithdrawalUsdcAccountRequired, nil)
+		code := apperror.WithdrawalUsdcAccountRequired
+		if assetID != SolanaDevnetUSDC {
+			code = apperror.WithdrawalTestUsdtAccountRequired
+		}
+		return empty, apperror.New(code, nil)
 	}
 	if _, err = solanaTokenBalance(snapshot.Value[1], recipient, t.Mint); err != nil {
-		return empty, badTarget("recipient USDC account is unusable")
+		return empty, badTarget("recipient token account is unusable")
 	}
 	balance, err := solanaTokenBalance(snapshot.Value[0], sender, t.Mint)
 	if err != nil {
@@ -83,18 +88,18 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 	cost := decimal.NewFromUint64(fee).Shift(-9).Mul(prices.native)
 	net, _ := total.Sub(cost).Shift(solanaspl.Decimals).QuoRem(prices.pay, 0)
 	if fee == 0 || !net.IsPositive() || !net.BigInt().IsUint64() {
-		return empty, apperror.New(apperror.Unprocessable, errors.New("unsupported USDC amount after network fee"))
+		return empty, apperror.New(apperror.Unprocessable, errors.New("unsupported token amount after network fee"))
 	}
 	t.Amount = net.BigInt().Uint64()
 	if t.Amount > balance {
-		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("insufficient platform USDC"))
+		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("insufficient platform token balance"))
 	}
 	exact, err := feeFor(t)
 	if err != nil {
 		return empty, err
 	}
 	if exact != fee {
-		return empty, apperror.New(apperror.Conflict, errors.New("USDC transfer fee changed"))
+		return empty, apperror.New(apperror.Conflict, errors.New("token transfer fee changed"))
 	}
 	if err = s.withdrawalNativeFunds(ctx, n, sender, recipient, fee, 0); err != nil {
 		return empty, err
@@ -104,7 +109,7 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 		expires = prices.until
 	}
 	if !time.Now().Before(expires) {
-		return empty, apperror.New(apperror.Conflict, errors.New("expired USDC withdrawal quote"))
+		return empty, apperror.New(apperror.Conflict, errors.New("expired token withdrawal quote"))
 	}
 	return WithdrawalTerms{Rate: prices.pay, GasRate: prices.native, NetAtoms: net, FeeAtoms: decimal.NewFromUint64(fee), RateSource: prices.source, RateVersion: prices.version, ExpiresAt: expires.UTC().Truncate(time.Millisecond), Block: block}, nil
 }

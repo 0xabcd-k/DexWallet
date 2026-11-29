@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { WithdrawalData } from '@dexwallet/api-contract/platform';
-import { withdrawalHistory, withdrawalUSDC } from '../../api/withdrawals';
+import { withdrawalHistory } from '../../api/withdrawals';
+import { solanaAssetSymbol, solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { Failure } from '../../auth/context';
 
 export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
   const {t}=useTranslation();
-  const symbol = row.assetId === withdrawalUSDC ? 'USDC' : 'SOL';
+  const symbol = solanaAssetSymbol(row.assetId);
   const failed = row.status === 'failure_review' || row.status === 'failed';
   return <article><p>{t('wdNetwork', {symbol})} · {t('wd_' + row.status, {symbol})}</p>
     <dl><dt>{t('wdRecipient')}</dt><dd className="chain-address">{row.recipient}</dd>
@@ -22,7 +23,8 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
         {row.failureDecision && <><dt>{t('wdPlatformCost')}</dt><dd>${row.failurePlatformCostUsd}</dd><dt>{t('wdOutcome')}</dt><dd>{t('wd_' + row.failureDecision)}</dd></>}
       </>}
       <dt>{t('depositRate')}</dt><dd>1 {symbol} = ${row.usdPerCoin} · {t(row.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
-      {symbol === 'USDC' && <><dt>{t('wdGasRate')}</dt><dd>1 SOL = ${row.gasUsdPerCoin}</dd></>}
+      {symbol === 'USDT' && <><dt>{t('solTokenMint')}</dt><dd className="chain-address">{row.assetId.slice(solanaTestUSDTPrefix.length)}</dd></>}
+      {symbol !== 'SOL' && <><dt>{t('wdGasRate')}</dt><dd>1 SOL = ${row.gasUsdPerCoin}</dd></>}
       <dt>{t('wdOrder')}</dt><dd>{row.idx}</dd>
       {row.txSignature && <><dt>{t('wdSignature')}</dt><dd className="chain-address"><a href={'https://explorer.solana.com/tx/' + row.txSignature + '?cluster=devnet'} target="_blank" rel="noreferrer">{row.txSignature}</a></dd></>}</dl>
     {row.failureFeeRule && row.status === 'quoted' && <p>{t('wdFailureTerms', {cap: row.feeQuantity, usd: row.feeUsd})}</p>}

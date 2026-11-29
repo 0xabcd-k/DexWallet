@@ -50,6 +50,7 @@ export const common = {
 };
 export const errors = {
   en: {
+    "WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED": "Use a wallet with an existing associated account for this Solana Devnet test USDT mint.",
     "WITHDRAWAL_USDC_ACCOUNT_REQUIRED": "This receiving wallet needs an existing USDC associated token account on Solana Devnet.",
     "PAYMENT_RESTRICTED": "Payments are restricted after identity replacement. Check the restriction end time.",
     "TRANSFER_AMOUNT_LIMIT": "Amount is outside your per-transfer limits.",
@@ -99,6 +100,7 @@ export const errors = {
     IDENTITY_ALREADY_BOUND: 'This sign-in method is already linked. Use the replacement option.',
   },
   'zh-CN': {
+    "WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED": "请使用已开通该 Solana Devnet 测试 USDT 关联账户的收款钱包。",
     "WITHDRAWAL_USDC_ACCOUNT_REQUIRED": "收款钱包尚未开通 Solana Devnet USDC 关联账户，请使用已开户的收款钱包。",
     "PAYMENT_RESTRICTED": "换绑后付款暂时受限，请查看限制到期时间。",
     "TRANSFER_AMOUNT_LIMIT": "金额不符合当前单笔限额。",

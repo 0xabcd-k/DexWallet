@@ -94,27 +94,49 @@ it('shows the amount actually returned and the fee borne by the platform after a
   expect(screen.getByText('Cost borne by the platform (USD)').nextElementSibling).toHaveTextContent('$0.02');
   expect(screen.queryByRole('button', { name: 'Cancel and release USD' })).toBeNull();
 });
-it('quotes only the selected USDC asset and distinguishes the USDC conversion from the SOL network fee', async () => {
+it.each([
+  ['USDC', 'solana-devnet:usdc', 'a05_usdc_failure_v1'],
+  ['USDT', 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5', 'a05_test_usdt_failure_v1'],
+])('quotes the selected %s asset and distinguishes its price from the SOL network fee', async (symbol, assetId, rule) => {
   vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
-  const assetId = 'solana-devnet:usdc';
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
-    decode({ data: url.endsWith('/withdrawal-channel') ? { available: true, usdcEnabled: true, minUsd: '5', maxUsd: '25' } : {
-      idx, assetId, recipient, failureFeeRule: 'a05_usdc_failure_v1', netQuantity: '5.10153', totalUsd: '5.00',
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: true, usdcEnabled: symbol === 'USDC', testUsdtAssetId: symbol === 'USDT' ? assetId : undefined, minUsd: '5', maxUsd: '25' } : {
+      idx, assetId, recipient, failureFeeRule: rule, netQuantity: '5.10153', totalUsd: '5.00',
       feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '0.98', gasUsdPerCoin: '100', rateSource: 'test_sheet',
       status: url.endsWith('/confirm') ? 'ready' : 'quoted', expiresAt: Date.now() + 30_000,
     } }));
   await open();
   fireEvent.change(await screen.findByLabelText('Withdrawal asset'), { target: { value: assetId } });
-  expect(screen.getByText(/existing Solana Devnet USDC associated token account/)).toBeVisible();
+  expect(screen.getByText(new RegExp('existing Solana Devnet ' + symbol + ' associated token account'))).toBeVisible();
   fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: recipient } });
   fireEvent.change(screen.getByLabelText('Total USD to hold'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
-  expect(await screen.findByText('5.10153 USDC')).toBeVisible();
-  expect(screen.getByText(/1 USDC = \$0.98/)).toBeVisible();
+  expect(await screen.findByText('5.10153 ' + symbol)).toBeVisible();
+  expect(screen.getByText('1 ' + symbol + ' = $0.98', {exact:false})).toBeVisible();
+  if (symbol === 'USDT') expect(screen.getByText(assetId.slice('solana-devnet:usdt:'.length))).toBeVisible();
   expect(screen.getByText('1 SOL = $100')).toBeVisible();
   expect(screen.getByText('0.000005 SOL · $0.0005')).toBeVisible();
   expect(request.mock.calls.find(x => x[0].endsWith('/quote'))?.[2]?.body).toEqual({ assetId, recipient, totalUsd: '5' });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm and hold USD' }));
   expect(await screen.findByText(/awaiting execution/)).toBeVisible();
-  expect(request.mock.calls.find(x => x[0].endsWith('/confirm'))?.[2]?.body).toEqual({ failureFeeRule: 'a05_usdc_failure_v1' });
+  expect(request.mock.calls.find(x => x[0].endsWith('/confirm'))?.[2]?.body).toEqual({ failureFeeRule: rule });
+});
+
+it('rejects a quote for a different test USDT mint before allowing confirmation', async () => {
+  const assetId = 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: true, minUsd: '5', maxUsd: '5', testUsdtAssetId: assetId } : {
+      idx, recipient, assetId: 'solana-devnet:usdt:' + recipient, failureFeeRule: 'a05_test_usdt_failure_v1',
+      netQuantity: '5.10153', totalUsd: '5.00', feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '0.98',
+      gasUsdPerCoin: '100', rateSource: 'test_sheet', status: 'quoted', expiresAt: Date.now() + 30_000,
+    } }));
+  await open();
+  fireEvent.change(await screen.findByLabelText('Withdrawal asset'), { target: { value: assetId } });
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: recipient } });
+  fireEvent.change(screen.getByLabelText('Total USD to hold'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
+  expect(request.mock.calls.filter(x => x[2]?.method === 'POST')).toHaveLength(1);
 });

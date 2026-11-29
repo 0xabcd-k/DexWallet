@@ -10,7 +10,7 @@ import { userRequest } from '../../../api/account';
 import { DERIVATION, WalletError } from '../local-wallet/crypto';
 import { atomicAmount } from './api';
 
-import { beneficiaryAssetSymbol, depositTokenMint, solanaDepositSOL as sol } from './sol-deposit-asset';
+import { solanaAssetSymbol, depositTokenMint, solanaDepositSOL as sol } from '../../../api/solana-assets';
 
 const tokenProgram = base58.decode('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const ataProgram = base58.decode('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
@@ -23,7 +23,7 @@ export const lastSolQuoteKey = (userIdx: string, forOther = false) =>
 
 function orderData(value: unknown, idx: string) {
   const o = decodeData<SolDepositOrderData>(value);
-  if ((o.beneficiaryIdx !== undefined && (!/^0\d{16,19}$/.test(o.beneficiaryIdx) || !beneficiaryAssetSymbol(o.assetId))) || o.quoteIdx !== idx || !idxFormat.test(o.orderIdx) || typeof o.messageBase64 !== 'string' || o.messageBase64.length > 1024 ||
+  if ((o.beneficiaryIdx !== undefined && (!/^0\d{16,19}$/.test(o.beneficiaryIdx) || !solanaAssetSymbol(o.assetId))) || o.quoteIdx !== idx || !idxFormat.test(o.orderIdx) || typeof o.messageBase64 !== 'string' || o.messageBase64.length > 1024 ||
     !/^[a-f0-9]{64}$/.test(o.messageSha256) || !Number.isSafeInteger(o.lastValidBlockHeight) || o.lastValidBlockHeight <= 0 ||
     !Number.isSafeInteger(o.quoteExpiresAt) || !Number.isSafeInteger(o.reviewAfter) || o.reviewAfter <= o.quoteExpiresAt ||
     !(o.state === 'awaiting_signature' && o.acceptedAt === undefined ||

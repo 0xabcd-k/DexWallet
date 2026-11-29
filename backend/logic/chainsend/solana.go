@@ -273,7 +273,11 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	} else {
 		req.Atoms = row.TokenAtoms
 		req.Instruction = int(row.CreateAta)
-		proof, funding, err = s.receipts.RecordSolanaTokenPayout(ctx, req, s.sender, row.Blockhash, row.Mint)
+		record := s.receipts.RecordSolanaTokenPayout
+		if bound {
+			record = s.receipts.RecordWithdrawalTokenPayout
+		}
+		proof, funding, err = record(ctx, req, s.sender, row.Blockhash, row.Mint)
 	}
 	if err == nil && bound {
 		if err = s.settleWithdrawal(ctx, row, proof.Receipt); err != nil {

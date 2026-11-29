@@ -36,18 +36,18 @@ func (r *SolanaRecovery) WithWithdrawalSettlement(settle SettleWithdrawal, faile
 }
 
 func WithdrawalMessage(assetID, sender, recipient, atoms, blockhash string) ([]byte, error) {
-	switch assetID {
-	case chainassets.SolanaDevnetSOL:
+	if assetID == chainassets.SolanaDevnetSOL {
 		return SolanaPayoutMessage(sender, recipient, atoms, blockhash)
-	case chainassets.SolanaDevnetUSDC:
-		t, e := solanaspl.New(sender, recipient, chainassets.DevnetUSDCMint, atoms, false)
-		if e != nil {
-			return nil, e
-		}
-		return t.Message(blockhash)
-	default:
+	}
+	mint, ok := chainassets.SolanaTokenMint(assetID)
+	if !ok {
 		return nil, ErrSolanaIntent
 	}
+	t, err := solanaspl.New(sender, recipient, mint, atoms, false)
+	if err != nil {
+		return nil, err
+	}
+	return t.Message(blockhash)
 }
 
 // InsertSignedWithdrawal joins the business order's transaction. The scanner cannot
@@ -60,8 +60,8 @@ func (s *Solana) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, or
 		return 0, ErrSolanaIntent
 	}
 	row := &model.SolanaPayout{RequestKey: SolanaWithdrawalKey(orderID), AssetId: assetID, Sender: sender, Recipient: recipient, Lamports: atoms, Blockhash: block.Blockhash}
-	if assetID == chainassets.SolanaDevnetUSDC {
-		row.Mint = chainassets.DevnetUSDCMint
+	if mint, ok := chainassets.SolanaTokenMint(assetID); ok {
+		row.Mint = mint
 		row.TokenAtoms = atoms
 		row.Lamports = "0"
 	} else if assetID != chainassets.SolanaDevnetSOL {

@@ -18,6 +18,8 @@ func TestWithdrawalConfigurationRequiresExplicitLocalLimitsAndRisk(t *testing.T)
 		func(c *Config) { c.MinUSD = "0" },
 		func(c *Config) { c.MaxUSD = "4.99" },
 		func(c *Config) { c.MaxUSD = "25.001" },
+		func(c *Config) { c.TestUSDTMint = "invalid" },
+		func(c *Config) { c.TestUSDTMint = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" },
 		func(c *Config) { c.Treasury = "invalid" },
 		func(c *Config) { c.Risk = risk.Config{} },
 	} {

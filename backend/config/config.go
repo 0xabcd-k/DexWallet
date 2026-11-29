@@ -127,14 +127,20 @@ func (c Config) Check() error {
 		}
 	}
 	if c.Withdrawal != nil {
-		enabled, priced, usdcPriced := false, false, false
+		enabled, priced, usdcPriced, testUSDTPriced := false, false, false, false
 		for _, e := range c.ChainAssets.Networks {
 			if e.Network == chainassets.SolanaDevnet && e.URL != "" {
 				enabled = true
+				if c.Withdrawal.TestUSDTMint != "" && c.Withdrawal.TestUSDTMint != e.TestUSDTContract {
+					return fmt.Errorf("withdrawal test USDT mint differs from the Devnet catalog")
+				}
 			}
 		}
 		if c.ChainAssets.DepositQuotes != nil {
 			for _, r := range c.ChainAssets.DepositQuotes.Assets {
+				if r.AssetID == c.Withdrawal.TestUSDTAssetID() {
+					testUSDTPriced = true
+				}
 				if r.AssetID == chainassets.SolanaDevnetUSDC {
 					usdcPriced = true
 				}
@@ -142,6 +148,9 @@ func (c Config) Check() error {
 					priced = true
 				}
 			}
+		}
+		if c.Withdrawal.TestUSDTMint != "" && !testUSDTPriced {
+			return fmt.Errorf("test USDT withdrawals require a rate for the exact configured mint")
 		}
 		if c.Withdrawal.EnableUSDC && !usdcPriced {
 			return fmt.Errorf("USDC withdrawals require a USDC/USD rate")

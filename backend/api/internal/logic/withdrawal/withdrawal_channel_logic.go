@@ -35,6 +35,7 @@ func (l *WithdrawalChannelLogic) WithdrawalChannel() (resp *types.WithdrawalChan
 	if cfg := l.svcCtx.Config.Withdrawal; cfg != nil {
 		d.Available = true
 		d.UsdcEnabled = cfg.EnableUSDC
+		d.TestUsdtAssetId = cfg.TestUSDTAssetID()
 		d.MinUsd = cfg.MinUSD
 		d.MaxUsd = cfg.MaxUSD
 	}

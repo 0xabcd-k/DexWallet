@@ -2,7 +2,7 @@ import { decodeData } from '@dexwallet/api-client';
 import type { BeneficiaryPaymentsData } from '@dexwallet/api-contract/platform';
 import { userRequest } from '../../../api/account';
 import { atomicAmount } from './api';
-import { beneficiaryAssetSymbol, solanaDepositSOL as sol, solanaTestUSDTPrefix } from './sol-deposit-asset';
+import { solanaAssetSymbol, solanaDepositSOL as sol, solanaTestUSDTPrefix } from '../../../api/solana-assets';
 import { baseDepositETH, baseDepositUSDC } from './base-deposit-asset';
 import { nileDepositTRX, nileDepositUSDT, nileDepositUSDTContract } from './tron-deposit-asset';
 import { nativeTonAsset, testJettonAsset, testJettonMaster } from './ton-deposit-asset';
@@ -27,7 +27,7 @@ export function paymentAsset(network: BeneficiaryNetwork, assetId?: string): Pay
     if (assetId === baseDepositUSDC) return { symbol: 'USDC', decimals: 6 };
     return;
   }
-  const symbol = beneficiaryAssetSymbol(assetId === undefined ? sol : assetId);
+  const symbol = solanaAssetSymbol(assetId === undefined ? sol : assetId);
   if (symbol === 'USDT' && assetId) return { symbol, decimals: 6, contract: assetId.slice(solanaTestUSDTPrefix.length) };
   if (symbol) return { symbol, decimals: symbol === 'SOL' ? 9 : 6 };
 }

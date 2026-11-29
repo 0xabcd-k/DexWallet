@@ -245,7 +245,7 @@ func newDepositBook(c *DepositQuoteConfig, networks []Network, testMint, tonMast
 	routes := map[string]*SolanaDepositFeeConfig{SolanaDevnetSOL: c.SolanaSOL, SolanaDevnetUSDC: c.SolanaUSDC}
 	if c.SolanaTestUSDT != nil {
 		id := SolanaDevnetTestUSDTPrefix + testMint
-		if _, valid := SolanaDepositTokenMint(id); !valid {
+		if _, valid := SolanaTokenMint(id); !valid {
 			return book, fmt.Errorf("Solana test USDT wallet fee preview requires a dedicated Devnet TestUSDTContract")
 		}
 		routes[id] = c.SolanaTestUSDT
