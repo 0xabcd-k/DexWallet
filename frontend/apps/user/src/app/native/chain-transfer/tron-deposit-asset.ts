@@ -8,3 +8,7 @@ export const nileDepositEnergyLimitSun = 15_000_000;
 export function isNileDepositTRX(asset: ChainAsset) {
   return asset.id === nileDepositTRX && asset.symbol === 'TRX' && asset.decimals === 6 && asset.origin === 'native' && asset.contract === '';
 }
+
+export function isNileDepositUSDT(asset: ChainAsset) {
+  return asset.id === nileDepositUSDT && asset.contract === nileDepositUSDTContract && asset.symbol === 'USDT' && asset.decimals === 6 && asset.origin === 'test_fixture';
+}

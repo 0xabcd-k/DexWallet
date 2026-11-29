@@ -265,24 +265,29 @@ func testNileQuotes(t *testing.T, path, assetID string, cases []nileQuoteCase) {
 	}
 }
 
-func TestNileTRXBeneficiaryRequiresExplicitExecution(t *testing.T) {
+func TestNileBeneficiaryRequiresAssetExecution(t *testing.T) {
 	now := time.Now().Unix()
-	q := &DepositQuoteConfig{Version: "nile", AsOf: now - 1, ValidUntil: now + 60, TRONTRX: &TRONDepositFeeConfig{nileResourceOwner, nileResourceOwner}, Assets: []DepositQuoteRate{{TRONNileTRX, "10", "0"}}}
-	cfg := Config{Networks: []Endpoint{{Network: TRONNile, URL: "http://127.0.0.1:1"}}, DepositQuotes: q}
-	q.TRONTRXBeneficiary = true
-	if _, err := New(cfg, nil); err == nil {
-		t.Fatal("beneficiary accepted without TRX execution")
-	}
-	q.TRONTRXExecution = true
-	for _, enabled := range []bool{false, true} {
-		q.TRONTRXBeneficiary = enabled
+	route := &TRONDepositFeeConfig{nileResourceOwner, nileResourceOwner}
+	q := &DepositQuoteConfig{Version: "nile", AsOf: now - 1, ValidUntil: now + 60, TRONTRX: route, TRONTestUSDT: route,
+		Assets: []DepositQuoteRate{{TRONNileTRX, "10", "0"}, {nileDepositUSDTID, "1", "0"}}}
+	cfg := Config{Networks: []Endpoint{{Network: TRONNile, URL: "http://127.0.0.1:1", TestUSDTContract: NileDepositUSDTContract}}, DepositQuotes: q}
+	for _, tc := range []struct{ trx, usdt bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+		q.TRONTRXBeneficiary, q.TRONTestUSDTBeneficiary = tc.trx, tc.usdt
+		q.TRONTRXExecution, q.TRONTestUSDTExecution = !tc.trx, !tc.usdt
+		if tc.trx || tc.usdt {
+			if _, err := New(cfg, nil); err == nil {
+				t.Fatal("beneficiary accepted without matching execution", tc)
+			}
+		}
+		q.TRONTRXExecution, q.TRONTestUSDTExecution = true, true
 		s, err := New(cfg, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.SupportsBeneficiaryDeposit(TRONNileTRX) != enabled || s.SupportsBeneficiaryDeposit(nileDepositUSDTID) {
-			t.Fatal("wrong Nile beneficiary asset")
+		if s.SupportsBeneficiaryDeposit(TRONNileTRX) != tc.trx || s.SupportsBeneficiaryDeposit(nileDepositUSDTID) != tc.usdt {
+			t.Fatal("unexpected Nile beneficiary route", tc)
 		}
 		s.Close()
 	}
+
 }

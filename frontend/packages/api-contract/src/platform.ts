@@ -1305,6 +1305,7 @@ export interface TransferTargetResponse {
 export interface TronBeneficiaryPaymentsRequest {
 }
 export interface TronBeneficiaryPaymentsRequestParams {
+	includeFixtures?: boolean
 	before?: string
 }
 

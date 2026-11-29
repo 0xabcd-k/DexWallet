@@ -14,22 +14,24 @@ import (
 // The chain signature is public and covers no off-chain beneficiary. Bind it
 // separately to the authenticated user's immutable quote without a paid memo.
 func NileDepositOrderDigest(idx, txID string) [32]byte {
-	return sha256.Sum256([]byte("DexWallet/1/tron-nile/trx/self-deposit/" + idx + "/" + txID))
+	return (DepositPreview{AssetID: TRONNileTRX, QuoteIdx: idx, MessageSHA256: txID}).NileDepositOrderDigest()
 }
 
 func (q DepositPreview) NileDepositOrderDigest() [32]byte {
-	if q.Beneficiary != nil {
-		return sha256.Sum256([]byte("DexWallet/1/tron-nile/trx/beneficiary-deposit/" + q.QuoteIdx + "/" + q.Beneficiary.Idx + "/" + q.MessageSHA256))
+	asset := q.AssetID
+	if asset == TRONNileTRX {
+		asset = "tron-nile/trx" // Preserve the signed domain of existing native orders.
 	}
-	if q.AssetID == TRONNileTRX {
-		return NileDepositOrderDigest(q.QuoteIdx, q.MessageSHA256)
+	scope := "self-deposit/" + q.QuoteIdx
+	if b := q.Beneficiary; b != nil {
+		scope = "beneficiary-deposit/" + q.QuoteIdx + "/" + b.Idx
 	}
-	return sha256.Sum256([]byte("DexWallet/1/" + q.AssetID + "/self-deposit/" + q.QuoteIdx + "/" + q.MessageSHA256))
+	return sha256.Sum256([]byte("DexWallet/1/" + asset + "/" + scope + "/" + q.MessageSHA256))
 }
 
 func (q DepositPreview) NileDepositTransfer() (tronnative.Transfer, error) {
 	var t tronnative.Transfer
-	if b := q.Beneficiary; b != nil && (q.AssetID != TRONNileTRX || b.UserID <= 0 || b.Idx == "") {
+	if b := q.Beneficiary; b != nil && (b.UserID <= 0 || b.Idx == "") {
 		return t, errors.New("invalid Nile deposit beneficiary")
 	}
 	if q.PayDecimals != 6 || q.GasDecimals != 6 || q.GasAssetID != TRONNileTRX || !q.WalletFeePreview || q.TRONReference == nil || q.EstimatedGas != "0" || q.MaxGas != "0" || !rateSyntax.MatchString(q.PayQuantity) {

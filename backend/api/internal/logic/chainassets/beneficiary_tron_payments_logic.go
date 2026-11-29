@@ -36,7 +36,7 @@ func (l *BeneficiaryTronPaymentsLogic) BeneficiaryTronPayments(req *types.TronBe
 	if l.svcCtx.TronDepositOrders == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	rows, next, err := l.svcCtx.TronDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before)
+	rows, next, err := l.svcCtx.TronDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before, req.IncludeFixtures)
 	if err != nil {
 		return nil, err
 	}

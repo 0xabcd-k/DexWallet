@@ -97,16 +97,19 @@ func checkBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, bene
 	t.Helper()
 	now := time.Now().Unix()
 	const usdc = "base-sepolia:usdc"
+	nileUSDT := chainassets.NileUSDT(chainassets.NileDepositUSDTContract).ID
+	nileRoute := &chainassets.TRONDepositFeeConfig{Recipient: "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH", ResourceOwner: "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH"}
 	quotes := &chainassets.DepositQuoteConfig{Version: "beneficiary-test", AsOf: now - 10, ValidUntil: now + 300,
 		BaseUSDC:               &chainassets.BaseDepositFeeConfig{FeePayer: "0x1111111111111111111111111111111111111111", Recipient: "0x2222222222222222222222222222222222222222"},
 		BaseETH:                &chainassets.BaseDepositFeeConfig{FeePayer: "0x1111111111111111111111111111111111111111", Recipient: "0x1111111111111111111111111111111111111111"},
 		BaseETHExecutionWindow: time.Minute, BaseETHBeneficiary: true,
 		TRONTRXExecution: true, TRONTRXBeneficiary: true,
-		TRONTRX:                 &chainassets.TRONDepositFeeConfig{Recipient: "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH", ResourceOwner: "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH"},
+		TRONTestUSDTExecution: true, TRONTestUSDTBeneficiary: true, TRONTestUSDT: nileRoute,
+		TRONTRX:                 nileRoute,
 		BaseUSDCExecutionWindow: time.Minute, BaseUSDCBeneficiary: true, Assets: []chainassets.DepositQuoteRate{
-			{AssetID: chainassets.TRONNileTRX, USDPerCoin: "10", EstimatedGas: "0"}, {AssetID: usdc, USDPerCoin: "1", EstimatedGas: "0.000001"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0.000001"},
+			{AssetID: chainassets.TRONNileTRX, USDPerCoin: "10", EstimatedGas: "0"}, {AssetID: nileUSDT, USDPerCoin: "0.98", EstimatedGas: "0"}, {AssetID: usdc, USDPerCoin: "1", EstimatedGas: "0.000001"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0.000001"},
 		}}
-	service, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: "http://127.0.0.1:1"}, {Network: chainassets.TRONNile, URL: "http://127.0.0.1:1"}}, DepositQuotes: quotes}, nil)
+	service, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: "http://127.0.0.1:1"}, {Network: chainassets.TRONNile, URL: "http://127.0.0.1:1", TestUSDTContract: chainassets.NileDepositUSDTContract}}, DepositQuotes: quotes}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +136,13 @@ func checkBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, bene
 	if err := json.Unmarshal(raw, &trx); err != nil || trx.AssetId != req.AssetId || trx.BeneficiaryIdx != beneficiaryIdx || trx.PayQuantity != "0.1" || trx.NetUsd != "1.00" || trx.GasUsd != "0" {
 		t.Fatal("Nile TRX beneficiary estimate", trx, err)
 	}
+	req.AssetId = nileUSDT
+	_, raw = call("POST", path, token, req, 200, "OK")
+	var nileToken types.DepositQuoteData
+	if err := json.Unmarshal(raw, &nileToken); err != nil || nileToken.AssetId != req.AssetId || nileToken.BeneficiaryIdx != beneficiaryIdx || nileToken.PayQuantity != "1.020409" || nileToken.NetUsd != "1.00" || nileToken.GasUsd != "0" {
+		t.Fatal("Nile USDT beneficiary estimate", nileToken, err)
+	}
+	call("GET", "/v1/user/tron-beneficiary-payments?includeFixtures=true", token, nil, 200, "OK")
 	call("GET", "/v1/user/tron-beneficiary-payments", token, nil, 200, "OK")
 	call("GET", "/v1/user/tron-beneficiary-payments?before=bad", token, nil, 400, "INVALID_ARGUMENT")
 	_, raw = call("GET", "/v1/user/base-beneficiary-payments", token, nil, 200, "OK")

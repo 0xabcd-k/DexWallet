@@ -12,7 +12,7 @@ import { BaseDepositOrder, LastBaseDeposit } from './base-deposit';
 import { BeneficiaryPaymentHistory } from './beneficiary-payments';
 import { SolDepositAuthorization, LastSolDeposit } from './sol-deposit';
 import { Link } from 'react-router';
-import { isNileDepositTRX } from '../../app/native/chain-transfer/tron-deposit-asset';
+import { isNileDepositTRX, isNileDepositUSDT, nileDepositUSDT } from '../../app/native/chain-transfer/tron-deposit-asset';
 import { isBaseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
 import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../app/native/chain-transfer/sol-deposit-asset';
 import { useChainCatalog } from './sources';
@@ -48,7 +48,9 @@ export function BeneficiaryDeposit({ userIdx, beneficiaryIdx, target, selected, 
     if (!network.enabled || !network.testnet) return [];
     if (network.id === 'tron-nile') {
       const trx = network.assets.find(isNileDepositTRX);
-      return trx?.beneficiaryDeposit ? [{ network, native: trx, asset: trx }] : [];
+      if (!trx) return [];
+      return network.assets.filter(a => a.beneficiaryDeposit && (isNileDepositTRX(a) || isNileDepositUSDT(a)))
+        .map(asset => ({ network, native: trx, asset }));
     }
     const solana = network.id === 'solana-devnet';
     if (!solana && network.id !== 'base-sepolia') return [];
@@ -170,7 +172,7 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
     finally { if (!request.signal.aborted) setBusy(false); }
   }
   return <>
-    {beneficiaryIdx && asset.origin === 'test_fixture' && <p className="chain-address">{t('solTokenMint')} · {asset.contract}</p>}
+    {beneficiaryIdx && asset.origin === 'test_fixture' && <p className="chain-address">{t(asset.id === nileDepositUSDT ? 'tronTokenContract' : 'solTokenMint')} · {asset.contract}</p>}
     <Button block color="primary" disabled={!validDepositTarget(target) || busy} loading={busy} onClick={() => void estimate()}>{t(walletAddress ? 'depositGetWalletFee' : 'depositGetEstimate')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {quote && (expired && confirmedAt === undefined ? <p role="status">{t('depositExpired')}</p> : <dl aria-live="polite">

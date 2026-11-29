@@ -1,0 +1,175 @@
+{
+  "quote": {
+    "Beneficiary": {
+      "UserID": 2,
+      "Idx": "01234567890123456"
+    },
+    "TRONReference": {
+      "ID": "00000000045bf70493c691c0e4cc2d95a2ebc3560677f915652fb923ee485bda",
+      "Height": 73135876,
+      "Timestamp": 1795952352000
+    },
+    "BaseValidBefore": 0,
+    "SolOrderIdx": "",
+    "SolMessage": "",
+    "SolLastValidHeight": 0,
+    "SolReviewAt": 0,
+    "QuoteIdx": "0c73617bd3fc2932bf6b926a8f392a9a",
+    "MaxGas": "0",
+    "Recipient": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+    "FeePayer": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+    "GasUSDPerCoin": "10",
+    "RuleVersion": "nile-beneficiary-test",
+    "PayDecimals": 6,
+    "GasDecimals": 6,
+    "EmulatedMessageHash": "",
+    "RelayAttached": "",
+    "RelaySurplus": "",
+    "JettonExcess": "",
+    "DelegatedEnergy": 14650,
+    "DelegatedBandwidth": 345,
+    "AssetID": "tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn",
+    "TargetUSD": "0.01",
+    "USDPerCoin": "1",
+    "PayQuantity": "0.01",
+    "GasAssetID": "tron-nile:trx",
+    "EstimatedGas": "0",
+    "GasUSD": "0",
+    "NetUSD": "0.01",
+    "AccountFunding": "",
+    "AccountFundingUSD": "",
+    "WalletFeePreview": true,
+    "WalletAddress": "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio",
+    "MessageSHA256": "b3b187ca5201644d1301dad8b7d996dd88f8665050db3d1ef1121eed97ebd899",
+    "FeeBlockHash": "",
+    "Version": "nile-beneficiary-test",
+    "RateSource": "test_sheet",
+    "AsOf": 1795952343000,
+    "QuotedAt": 1795952353641,
+    "ExpiresAt": 1795952382000
+  },
+  "userSignature": "73ab90f48c2238e275de8f6e2539a52d9c3706e3cd980faa932ce6be8ccad5b337584932960a497533653e4fbe4123c80320ce5eac57834d1bcac199243205c201",
+  "orderSignature": "7bcc2ff8088a812188d8132a7f1095c85d567d24062356bebde0b814f56335b024e147001de19511c754dff6322e352f16891216cd7fcfad03e13e176b02b80601",
+  "evidence": {
+    "genesis": {
+      "blockID": "0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc",
+      "block_header": {
+        "raw_data": {}
+      }
+    },
+    "transaction": {
+      "raw_data": {
+        "ref_block_bytes": "f704",
+        "ref_block_hash": "93c691c0e4cc2d95",
+        "expiration": 1795952952000,
+        "contract": [
+          {
+            "parameter": {
+              "value": {
+                "owner_address": "412461517cf642358c8c0650b2cbccee4c31e16d7d",
+                "contract_address": "41f4a3c077a1ccb67b13d58e4756f70a2098d5f2f5",
+                "data": "a9059cbb000000000000000000000000913e6da20b97589625ae499b6eb17941e59384050000000000000000000000000000000000000000000000000000000000002710"
+              },
+              "type_url": "type.googleapis.com/protocol.TriggerSmartContract"
+            },
+            "type": "TriggerSmartContract"
+          }
+        ],
+        "timestamp": 1795952352000,
+        "fee_limit": 15000000
+      },
+      "signature": [
+        "73ab90f48c2238e275de8f6e2539a52d9c3706e3cd980faa932ce6be8ccad5b337584932960a497533653e4fbe4123c80320ce5eac57834d1bcac199243205c201"
+      ],
+      "ret": [
+        {
+          "contractRet": "SUCCESS"
+        }
+      ],
+      "raw_data_hex": "0a02f704220893c691c0e4cc2d9540c0858db9a2345aae01081f12a9010a31747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e54726967676572536d617274436f6e747261637412740a15412461517cf642358c8c0650b2cbccee4c31e16d7d121541f4a3c077a1ccb67b13d58e4756f70a2098d5f2f52244a9059cbb000000000000000000000000913e6da20b97589625ae499b6eb17941e593840500000000000000000000000000000000000000000000000000000000000027107080b6e8b8a2349001c0c39307",
+      "txID": "b3b187ca5201644d1301dad8b7d996dd88f8665050db3d1ef1121eed97ebd899"
+    },
+    "info": {
+      "id": "b3b187ca5201644d1301dad8b7d996dd88f8665050db3d1ef1121eed97ebd899",
+      "blockNumber": 73135879,
+      "blockTimeStamp": 1795952361000,
+      "contractResult": [
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "contract_address": "41f4a3c077a1ccb67b13d58e4756f70a2098d5f2f5",
+      "receipt": {
+        "energy_usage": 14650,
+        "energy_usage_total": 14650,
+        "net_usage": 345,
+        "result": "SUCCESS"
+      },
+      "log": [
+        {
+          "address": "f4a3c077a1ccb67b13d58e4756f70a2098d5f2f5",
+          "topics": [
+            "ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0000000000000000000000002461517cf642358c8c0650b2cbccee4c31e16d7d",
+            "000000000000000000000000913e6da20b97589625ae499b6eb17941e5938405"
+          ],
+          "data": "0000000000000000000000000000000000000000000000000000000000002710"
+        }
+      ]
+    },
+    "solidHead": {
+      "blockID": "00000000045bf7080a415eb4e4b8f2427e981161ff624ee003c16951e72b23e7",
+      "block_header": {
+        "raw_data": {
+          "number": 73135880,
+          "timestamp": 1795952364000
+        }
+      }
+    },
+    "block": {
+      "blockID": "00000000045bf7077dad9a5f7b76cb89edb0a3819b2e35bd2320465cee2826f9",
+      "block_header": {
+        "raw_data": {
+          "number": 73135879,
+          "timestamp": 1795952361000
+        }
+      },
+      "transactions": [
+        {
+          "txID": "864f7de76e9ee7a38ec9ee3c3c94dc55639e4cc65f675d17937ab36386ac248b",
+          "raw_data_hex": "0a02f7052208f53c96e053e0da1240a3b79db9a2345a65080112610a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412300a1541720995e08008ce55da77e233eba1359f5e6e23a8121541876371e235deb87dba2525466ee02326b0fa0833180a70dfd2e8b8a234"
+        },
+        {
+          "txID": "f0f0fe592aafc34882d495c4478afc645f51884f89205195ec0385937e48bd5e",
+          "raw_data_hex": "0a02f7052208f53c96e053e0da1240829ac5b9a2345a65080112610a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412300a1541fe0df6a9a0a17d80ef296fd860bbff225d647cd9121541a78a8e409e3e5a83f814412a2d1e9d2683fa8410181e70dddee8b8a234"
+        },
+        {
+          "txID": "2b1e634f13e7f84e5b9e056faca5fbc778ee75c58eae099689baa181d773bf58",
+          "raw_data_hex": "0a02f6f4220865d7f3398ef1215f40a9a5fbb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb1890c20470a8e8d9fc80a5a0f618"
+        },
+        {
+          "txID": "e45495b2a5242f6ab7b23be89034a6c37a3f899c908ed0ee5e74ba2bd8519d85",
+          "raw_data_hex": "0a02f6f4220865d7f3398ef1215f4096a2fbb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18d0a024709cc988f7ffa4a0f618"
+        },
+        {
+          "txID": "1743356648889bee18bf3f1e0d507d259a3cb61c2e21db83021d7ea546cfe046",
+          "raw_data_hex": "0a02f6f4220865d7f3398ef1215f40d0b9ecb8a2345a76080212720a32747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e736665724173736574436f6e7472616374123c0a07313030373438381215414cc32adfc11b261dacc5c870b53396b8e8c764d91a15412cd016db3a4369a7a685229fc54bebddb37f8d1d20b8acb12a70cceae8b8a234"
+        },
+        {
+          "txID": "8490daf35092c77935cae18a4de955763e5c3feb26cc74b7c509c441d2f933dc",
+          "raw_data_hex": "0a02f6f4220865d7f3398ef1215f4086a0fbb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18f0863770b8bdc6b2fda4a0f618"
+        },
+        {
+          "txID": "be3764e018b063bed8a1f7f6d5a6e7838ab6ba1398a871f85367bd6cf08887da",
+          "raw_data_hex": "0a02f6f4220865d7f3398ef1215f40ef9afbb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18e0cb0670d4f9ca86fca4a0f618"
+        },
+        {
+          "txID": "b3b187ca5201644d1301dad8b7d996dd88f8665050db3d1ef1121eed97ebd899",
+          "raw_data_hex": "0a02f704220893c691c0e4cc2d9540c0858db9a2345aae01081f12a9010a31747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e54726967676572536d617274436f6e747261637412740a15412461517cf642358c8c0650b2cbccee4c31e16d7d121541f4a3c077a1ccb67b13d58e4756f70a2098d5f2f52244a9059cbb000000000000000000000000913e6da20b97589625ae499b6eb17941e593840500000000000000000000000000000000000000000000000000000000000027107080b6e8b8a2349001c0c39307"
+        },
+        {
+          "txID": "9aee14e66e687bd10745d3628d5f07d2ca103a1b60647a81f99a73065b8ce4c7",
+          "raw_data_hex": "0a02f6f322088b87dd37c70de6c1409b8efbb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18b0a51870e4b4b9c4f7a4a0f618"
+        }
+      ]
+    }
+  }
+}

@@ -144,6 +144,10 @@ func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 	return &TronOrder{o, q.Beneficiary.PublicIdx()}, nil
 }
 
-func (s *TronOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string) ([]model.BeneficiaryPayment, string, error) {
-	return beneficiaryPage(ctx, model.NewTronDepositOrderModel(s.conn), payer, before, []string{chainassets.TRONNileTRX})
+func (s *TronOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string, includeFixtures bool) ([]model.BeneficiaryPayment, string, error) {
+	assets := []string{chainassets.TRONNileTRX}
+	if includeFixtures {
+		assets = append(assets, chainassets.NileUSDT(chainassets.NileDepositUSDTContract).ID)
+	}
+	return beneficiaryPage(ctx, model.NewTronDepositOrderModel(s.conn), payer, before, assets)
 }

@@ -4,7 +4,6 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { BeneficiaryPaymentsData } from '@dexwallet/api-contract/platform';
 import { Failure } from '../../auth/context';
 import { getBeneficiaryPayments, paymentAsset, type BeneficiaryNetwork } from '../../app/native/chain-transfer/beneficiary-payments';
-import { solanaTestUSDTPrefix } from '../../app/native/chain-transfer/sol-deposit-asset';
 import { LastSolDeposit, SolDepositLookup } from './sol-deposit';
 import { LastBaseDeposit, BaseDepositOrder } from './base-deposit';
 import { LastTronDeposit, TronDepositOrder } from './tron-deposit';
@@ -50,9 +49,12 @@ function PaymentPage({ userIdx, network }: { userIdx: string; network: Beneficia
     {error !== undefined && <><Failure error={error}/><Button onClick={() => void load(items?.length ? next : '')}>{t('common:retry')}</Button></>}
     {items?.length === 0 && <p role="status">{t(empty)}</p>}
     {items && <Last userIdx={userIdx} payments={items}/>}
-    {items?.map(p => <article key={p.quoteIdx}><p>{t('recipientIdx')} · {p.beneficiaryIdx}</p>
-      <p>{p.payQuantity} {paymentAsset(network, p.assetId)?.symbol}{p.assetId?.startsWith(solanaTestUSDTPrefix) && ` · ${t('chainFixture')}`} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
-      {p.assetId?.startsWith(solanaTestUSDTPrefix) && <p className="chain-address">{t('solTokenMint')} · {p.assetId.slice(solanaTestUSDTPrefix.length)}</p>}
-      <Order idx={p.quoteIdx}/></article>)}
+    {items?.map(p => {
+      const asset = paymentAsset(network, p.assetId);
+      return <article key={p.quoteIdx}><p>{t('recipientIdx')} · {p.beneficiaryIdx}</p>
+        <p>{p.payQuantity} {asset?.symbol}{asset?.contract && ` · ${t('chainFixture')}`} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
+        {asset?.contract && <p className="chain-address">{t(network === 'tron' ? 'tronTokenContract' : 'solTokenMint')} · {asset.contract}</p>}
+        <Order idx={p.quoteIdx}/></article>;
+    })}
     {next && <Button disabled={busy} onClick={() => void load(next)}>{t('loadMoreRecords')}</Button>}</>;
 }

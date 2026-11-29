@@ -359,7 +359,7 @@ it.each([
 
 it.each([
   { token: false, beneficiaryIdx: undefined }, { token: true, beneficiaryIdx: undefined },
-  { token: false, beneficiaryIdx: '01234567890123456' },
+  { token: false, beneficiaryIdx: '01234567890123456' }, { token: true, beneficiaryIdx: '01234567890123456' },
 ])('shows Nile signing terms and credited resources (token $token, recipient $beneficiaryIdx)', async ({ token, beneficiaryIdx }) => {
   const beneficiary = beneficiaryIdx ? { beneficiaryIdx } : {};
   const txId = 'a'.repeat(64);
@@ -368,7 +368,7 @@ it.each([
   const contract = 'TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
   const asset = token ? { id: 'tron-nile:usdt:' + contract, symbol: 'USDT', origin: 'test_fixture' as const, decimals: 6, contract } : trx;
   const label = token ? 'Test USDT' : 'TRX';
-  const signLabel = beneficiaryIdx ? `Authorize TRX deposit for ${beneficiaryIdx}` : `Authorize ${label} deposit`;
+  const signLabel = beneficiaryIdx ? `Authorize ${label} deposit for ${beneficiaryIdx}` : `Authorize ${label} deposit`;
   const terms = { ...quote(), ...beneficiary, quoteIdx: 'd'.repeat(32), assetId: asset.id, gasAssetId: trx.id, targetUsd: '0.01', netUsd: '0.01',
     usdPerCoin: token ? '1' : '10', payQuantity: token ? '0.01' : '0.001', estimatedGas: '0', maxGas: '0', gasUsd: '0', walletFeePreview: true,
     walletAddress: wallet, messageSha256: txId, delegatedBandwidth: token ? 345 : 266, delegatedEnergy: token ? 14650 : undefined, tronRefBlock: '1'.repeat(64), tronRefTime: Date.now() - 2000,
@@ -524,24 +524,28 @@ it('switches payment history to Base and shows the credited recipient on the ori
   expect(screen.queryByRole('link')).toBeNull();
 });
 
-it('shows the TRX payer history and the credited Nile recipient after reopening the order', async () => {
-  const idx = 'c'.repeat(32), beneficiaryIdx = '01234567890123456', assetId = 'tron-nile:trx';
+it('shows native and test token payments in the Nile payer history and the credited Nile recipient after reopening the order', async () => {
+  const idx = 'c'.repeat(32), beneficiaryIdx = '01234567890123456', contract = 'TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn', assetId = 'tron-nile:usdt:' + contract;
   vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
     if (path.startsWith('/v1/user/sol-beneficiary-payments?')) return decode({ data: { items: [] } });
-    if (path === '/v1/user/tron-beneficiary-payments') return decode({ data: { items: [
-      { quoteIdx: idx, beneficiaryIdx, assetId, payQuantity: '0.001', targetUsd: '0.01', acceptedAt: Date.now() },
+    if (path === '/v1/user/tron-beneficiary-payments?includeFixtures=true') return decode({ data: { items: [
+      { quoteIdx: 'd'.repeat(32), beneficiaryIdx, assetId: 'tron-nile:trx', payQuantity: '0.001', targetUsd: '0.01', acceptedAt: Date.now() },
+      { quoteIdx: idx, beneficiaryIdx, assetId, payQuantity: '0.01', targetUsd: '0.01', acceptedAt: Date.now() },
     ] } });
     expect(path).toBe('/v1/user/tron-deposit-orders/' + idx);
     return decode({ data: { quoteIdx: idx, beneficiaryIdx, assetId, state: 'credited',
-      txId: 'a'.repeat(64), actualFeeSun: '0', actualBandwidth: 266, creditedUsd: '0.01' } });
+      txId: 'a'.repeat(64), actualFeeSun: '0', actualBandwidth: 345, actualEnergy: 14650, creditedUsd: '0.01' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BeneficiaryPaymentHistory userIdx="payer"/></I18nextProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Blockchain payments to other users' }));
   fireEvent.change(screen.getByLabelText('Network'), { target: { value: 'tron' } });
   expect(await screen.findByText(/^0\.001 TRX/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: i18n.t('tronLookup') }));
+  expect(screen.getByText('TRC-20 contract · ' + contract)).toBeInTheDocument();
+  const row = screen.getByText(/^0\.01 USDT · Test substitute token/).closest('article')!;
+  fireEvent.click(within(row).getByRole('button', { name: i18n.t('tronLookup') }));
   expect(await screen.findByText('Order ' + idx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
+  expect(screen.getByText('14650')).toBeInTheDocument();
   expect(screen.getByText('0 sun')).toBeInTheDocument();
   expect(screen.queryByRole('link')).toBeNull();
 });

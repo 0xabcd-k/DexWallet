@@ -1260,7 +1260,8 @@ type TransferTargetResponse struct {
 }
 
 type TronBeneficiaryPaymentsRequest struct {
-	Before string `form:"before,optional"`
+	IncludeFixtures bool   `form:"includeFixtures,optional"`
+	Before          string `form:"before,optional"`
 }
 
 type TronDepositAuthorizeRequest struct {

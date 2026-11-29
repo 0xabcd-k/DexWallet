@@ -61,6 +61,12 @@ func TestNileTRXSelfDepositLive(t *testing.T) {
 	}
 	testNileDepositLive(t, false, false)
 }
+func TestNileUSDTBeneficiaryDepositLive(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_NILE_USDT_BENEFICIARY_EXECUTE") != "1" {
+		t.Skip("requires an explicit Nile test USDT beneficiary transfer")
+	}
+	testNileDepositLive(t, true, true)
+}
 func TestNileTRXBeneficiaryDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_NILE_TRX_BENEFICIARY_EXECUTE") != "1" {
 		t.Skip("requires an explicit Nile TRX beneficiary test transfer")
@@ -95,7 +101,7 @@ func testNileDepositLive(t *testing.T, token, forOther bool) {
 	now := time.Now().Unix()
 	route := &chainassets.TRONDepositFeeConfig{Recipient: platform, ResourceOwner: platform}
 	cfg := chainassets.DepositQuoteConfig{Version: "nile-self-test", AsOf: now - 10, ValidUntil: now + 3600, TRONTRXExecution: true, TRONTRX: route, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TRONNileTRX, USDPerCoin: "10", EstimatedGas: "0"}}}
-	cfg.TRONTRXBeneficiary = forOther
+	cfg.TRONTRXBeneficiary = forOther && !token
 	if forOther {
 		cfg.Version = "nile-beneficiary-test"
 	}
@@ -103,6 +109,7 @@ func testNileDepositLive(t *testing.T, token, forOther bool) {
 	if token {
 		assetID = chainassets.NileUSDT(chainassets.NileDepositUSDTContract).ID
 		cfg.TRONTestUSDTExecution = true
+		cfg.TRONTestUSDTBeneficiary = forOther
 		cfg.TRONTestUSDT = route
 		cfg.Assets = append(cfg.Assets, chainassets.DepositQuoteRate{AssetID: assetID, USDPerCoin: "1", EstimatedGas: "0"})
 	}

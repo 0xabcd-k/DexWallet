@@ -1308,6 +1308,7 @@ type TronDepositAuthorizeRequest {
     OrderSignature string `json:"orderSignature"`
 }
 type TronBeneficiaryPaymentsRequest {
+    IncludeFixtures bool `form:"includeFixtures,optional"`
     Before string `form:"before,optional"`
 }
 type TronDepositOrderData {

@@ -41,7 +41,7 @@ function numberField(field: number, value: bigint) {
 // Reconstruct the only Nile contract call that this quote authorizes.
 export function nileDepositDigests(q: DepositQuoteData) {
   const token = q.assetId === nileDepositUSDT;
-  if (q.beneficiaryIdx !== undefined && (token || !beneficiaryID.test(q.beneficiaryIdx))) throw new TypeError('Invalid Nile beneficiary');
+  if (q.beneficiaryIdx !== undefined && !beneficiaryID.test(q.beneficiaryIdx)) throw new TypeError('Invalid Nile beneficiary');
   const amount = atomicAmount(q.payQuantity, 6);
   if (!q.quoteIdx || !id.test(q.quoteIdx) || !q.messageSha256 || !hash.test(q.messageSha256) ||
       (!token && q.assetId !== nileDepositTRX) || q.gasAssetId !== nileDepositTRX || !q.walletFeePreview ||
@@ -74,7 +74,7 @@ function orderData(value: unknown, idx: string) {
   // TRX orders served before business 46 had no asset field.
   const o = raw.assetId === undefined ? { ...raw, assetId: nileDepositTRX } : raw;
   const waiting = o.state === 'awaiting_signature' || o.state === 'expired';
-  if ((o.beneficiaryIdx !== undefined && (raw.assetId !== nileDepositTRX || !beneficiaryID.test(o.beneficiaryIdx))) ||
+  if ((o.beneficiaryIdx !== undefined && (raw.assetId === undefined || !beneficiaryID.test(o.beneficiaryIdx))) ||
       (o.assetId !== nileDepositUSDT && o.assetId !== nileDepositTRX) || o.quoteIdx !== idx || !['awaiting_signature','expired','signed','review','credited'].includes(o.state) ||
       (waiting ? o.txId !== undefined : typeof o.txId !== 'string' || !hash.test(o.txId)) ||
       (o.actualFeeSun !== undefined && (typeof o.actualFeeSun !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(o.actualFeeSun))) ||

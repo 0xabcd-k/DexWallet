@@ -67,6 +67,9 @@ func (n *delayedNileReceipt) ReadTRONEvidence(ctx context.Context, network, hash
 }
 func TestNileTRXDepositRecovery(t *testing.T)  { testNileDepositRecovery(t, "trx", "self") }
 func TestNileUSDTDepositRecovery(t *testing.T) { testNileDepositRecovery(t, "usdt", "self") }
+func TestNileUSDTBeneficiaryDepositRecovery(t *testing.T) {
+	testNileDepositRecovery(t, "usdt", "beneficiary")
+}
 func TestNileTRXBeneficiaryDepositRecovery(t *testing.T) {
 	testNileDepositRecovery(t, "trx", "beneficiary")
 }
@@ -82,7 +85,7 @@ func testNileDepositRecovery(t *testing.T, asset, mode string) {
 	}
 	q := f.Quote
 	n := &nileHistory{e: f.Evidence, hash: q.MessageSHA256}
-	name, dsn, db, err := testRun.NewDatabase(ctx, "nile_history_"+asset+"_"+mode)
+	name, dsn, db, err := testRun.NewDatabase(ctx, "nile_"+asset+"_"+mode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,15 +143,19 @@ func testNileDepositRecovery(t *testing.T, asset, mode string) {
 				t.Fatal("same signatures authorized another beneficiary")
 			}
 		}
-		history, _, err := orders.BeneficiaryPayments(ctx, 1, "")
-		if err != nil || len(history) != 1 || history[0].QuoteIdx != q.QuoteIdx || history[0].BeneficiaryIdx != q.Beneficiary.Idx || history[0].PayQuantity != q.PayQuantity || history[0].AssetID != chainassets.TRONNileTRX {
+		history, _, err := orders.BeneficiaryPayments(ctx, 1, "", true)
+		if err != nil || len(history) != 1 || history[0].QuoteIdx != q.QuoteIdx || history[0].BeneficiaryIdx != q.Beneficiary.Idx || history[0].PayQuantity != q.PayQuantity || history[0].AssetID != q.AssetID {
 			t.Fatal("payer history", history, err)
 		}
-		next, _, err := orders.BeneficiaryPayments(ctx, 1, q.QuoteIdx)
+		legacy, _, err := orders.BeneficiaryPayments(ctx, 1, "", false)
+		if err != nil || (asset == "trx" && len(legacy) != 1) || (asset == "usdt" && len(legacy) != 0) {
+			t.Fatal("native-only payment history", legacy, err)
+		}
+		next, _, err := orders.BeneficiaryPayments(ctx, 1, q.QuoteIdx, true)
 		if err != nil || len(next) != 0 {
 			t.Fatal("payer cursor repeated order", err)
 		}
-		other, _, err := orders.BeneficiaryPayments(ctx, creditUser, "")
+		other, _, err := orders.BeneficiaryPayments(ctx, creditUser, "", true)
 		if err != nil || len(other) != 0 {
 			t.Fatal("recipient read payer history", err)
 		}
