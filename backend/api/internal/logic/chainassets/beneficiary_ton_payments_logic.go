@@ -36,7 +36,7 @@ func (l *BeneficiaryTonPaymentsLogic) BeneficiaryTonPayments(req *types.TonBenef
 	if l.svcCtx.TonDepositOrders == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	rows, next, err := l.svcCtx.TonDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before)
+	rows, next, err := l.svcCtx.TonDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before, req.IncludeFixtures)
 	if err != nil {
 		return nil, err
 	}

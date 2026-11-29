@@ -38,6 +38,7 @@ func NewTonOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service,
 type TonOrder struct {
 	*model.TonDepositOrder
 	BeneficiaryIdx string
+	AssetID        string
 }
 
 func (s *TonOrders) Get(ctx context.Context, owner int64, idx string) (*TonOrder, error) {
@@ -58,7 +59,7 @@ func (s *TonOrders) Get(ctx context.Context, owner int64, idx string) (*TonOrder
 	} else if err != nil {
 		return nil, err
 	}
-	return &TonOrder{o, record.Quote.Beneficiary.PublicIdx()}, nil
+	return &TonOrder{o, record.Quote.Beneficiary.PublicIdx(), record.Quote.AssetID}, nil
 }
 
 func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, orderSig string) (*TonOrder, error) {
@@ -85,7 +86,7 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 		if o.UserSignature != signature || o.OrderSignature != orderSig {
 			return nil, apperror.New(apperror.Conflict, errors.New("order already authorized"))
 		}
-		return &TonOrder{o, q.Beneficiary.PublicIdx()}, nil
+		return &TonOrder{o, q.Beneficiary.PublicIdx(), q.AssetID}, nil
 	}
 	if o, err := rows.FindOneByQuoteIdx(ctx, idx); err == nil {
 		return replay(o)
@@ -145,9 +146,13 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 	if err != nil {
 		return nil, err
 	}
-	return &TonOrder{o, q.Beneficiary.PublicIdx()}, nil
+	return &TonOrder{o, q.Beneficiary.PublicIdx(), q.AssetID}, nil
 }
 
-func (s *TonOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string) ([]model.BeneficiaryPayment, string, error) {
-	return beneficiaryPage(ctx, model.NewTonDepositOrderModel(s.conn), payer, before, []string{chainassets.TONTestnet + ":ton"})
+func (s *TonOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string, includeFixtures bool) ([]model.BeneficiaryPayment, string, error) {
+	assets := []string{chainassets.TONTestnet + ":ton"}
+	if includeFixtures {
+		assets = append(assets, chainassets.TONDepositTestUSDT)
+	}
+	return beneficiaryPage(ctx, model.NewTonDepositOrderModel(s.conn), payer, before, assets)
 }

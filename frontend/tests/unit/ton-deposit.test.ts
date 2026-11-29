@@ -3,6 +3,7 @@ import { createPublicKey, verify } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DepositQuoteData } from '../../packages/api-contract/src/platform';
 import proof from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-credit.json';
+import jettonBeneficiary from '../../../backend/logic/chainreceipt/testdata/ton-jetton-beneficiary-deposit.json';
 import beneficiary from '../../../backend/logic/chainreceipt/testdata/ton-beneficiary-deposit.json';
 import jetton from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-jetton-repeat.json';
 import { authorizeTonDeposit, tonDepositDigests } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
@@ -34,21 +35,28 @@ it('rebuilds the Testnet W5 payload and checks both actual signatures against th
   expect(verify(null, other.order, pub, Buffer.from(proof.OrderSignature, 'hex'))).toBe(false);
 });
 
-it('verifies the captured native TON payment and binds the order signature to the quoted beneficiary', async () => {
-  const q = beneficiary.Quote;
+it.each([['TON', beneficiary], ['test USDT', jettonBeneficiary]] as const)('verifies the captured %s transaction and binds the order to its beneficiary', async (_, fixture) => {
+  const q = fixture.Quote;
   const original = { ...terms, assetId: q.AssetID, quoteIdx: q.QuoteIdx, walletAddress: q.WalletAddress,
     beneficiaryIdx: q.Beneficiary.Idx, tonRecipient: q.Recipient, payQuantity: q.PayQuantity, estimatedGas: q.EstimatedGas,
+    relayAttached: q.RelayAttached, ...('JettonWalletCode' in q.TON ? { tonJettonWalletCode: q.TON.JettonWalletCode } : {}),
     maxGas: q.MaxGas, tonValidUntil: q.TON.ValidUntil, tonUserSeqno: q.TON.UserSeqno, tonAuthorizationHash: q.TON.AuthorizationHash, expiresAt: q.ExpiresAt };
   const pub = createPublicKey({ key: Buffer.from('302a300506032b6570032100' + q.TON.UserKey, 'hex'), type: 'spki', format: 'der' });
   const digest = tonDepositDigests(original);
-  expect(verify(null, digest.user, pub, Buffer.from(beneficiary.UserSignature, 'hex'))).toBe(true);
-  const signature = Buffer.from(beneficiary.OrderSignature, 'hex');
+  expect(verify(null, digest.user, pub, Buffer.from(fixture.UserSignature, 'hex'))).toBe(true);
+  const signature = Buffer.from(fixture.OrderSignature, 'hex');
   expect(verify(null, digest.order, pub, signature)).toBe(true);
-  const { beneficiaryIdx: _, ...unbound } = original;
+  const { beneficiaryIdx: _recipient, ...unbound } = original;
   for (const beneficiaryIdx of [undefined, '09876543210987654']) {
     expect(verify(null, tonDepositDigests(beneficiaryIdx ? { ...unbound, beneficiaryIdx } : unbound).order, pub, signature)).toBe(false);
     vi.mocked(client.userRequest).mockImplementation(async (_path, decode) => decode({ data: { quoteIdx: q.QuoteIdx, state: 'accepted', beneficiaryIdx } }));
     await expect(authorizeTonDeposit('user', 'local', original, q.ExpiresAt, new AbortController().signal)).rejects.toThrow('Unexpected TON order beneficiary');
+  }
+  if ('JettonWalletCode' in q.TON) {
+    for (const assetId of [undefined, 'ton-testnet:ton']) {
+      vi.mocked(client.userRequest).mockImplementation(async (_path, decode) => decode({ data: { quoteIdx: q.QuoteIdx, beneficiaryIdx: q.Beneficiary.Idx, assetId, state: 'accepted' } }));
+      await expect(authorizeTonDeposit('user', 'local', original, q.ExpiresAt, new AbortController().signal)).rejects.toThrow('Unexpected TON order asset');
+    }
   }
   expect(vault.get).not.toHaveBeenCalled();
 });

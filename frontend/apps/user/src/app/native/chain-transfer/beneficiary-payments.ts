@@ -5,14 +5,18 @@ import { atomicAmount } from './api';
 import { beneficiaryAssetSymbol, solanaDepositSOL as sol, solanaTestUSDTPrefix } from './sol-deposit-asset';
 import { baseDepositETH, baseDepositUSDC } from './base-deposit-asset';
 import { nileDepositTRX, nileDepositUSDT, nileDepositUSDTContract } from './tron-deposit-asset';
-import { nativeTonAsset } from './ton-deposit-asset';
+import { nativeTonAsset, testJettonAsset, testJettonMaster } from './ton-deposit-asset';
 
 export type BeneficiaryNetwork = 'solana' | 'base' | 'tron' | 'ton';
 
 type PaymentAsset = { symbol: string; decimals: number; contract?: string };
 
 export function paymentAsset(network: BeneficiaryNetwork, assetId?: string): PaymentAsset | undefined {
-  if (network === 'ton') return assetId === nativeTonAsset ? { symbol: 'TON', decimals: 9 } : undefined;
+  if (network === 'ton') {
+    if (assetId === nativeTonAsset) return { symbol: 'TON', decimals: 9 };
+    if (assetId === testJettonAsset) return { symbol: 'USDT', decimals: 6, contract: testJettonMaster };
+    return;
+  }
   if (network === 'tron') {
     if (assetId === nileDepositTRX) return { symbol: 'TRX', decimals: 6 };
     if (assetId === nileDepositUSDT) return { symbol: 'USDT', decimals: 6, contract: nileDepositUSDTContract };
@@ -31,7 +35,7 @@ export function paymentAsset(network: BeneficiaryNetwork, assetId?: string): Pay
 export function getBeneficiaryPayments(network: BeneficiaryNetwork, before: string, signal: AbortSignal) {
   const params = new URLSearchParams();
   if (network === 'solana') params.set('includeTokens', 'true');
-  if (network === 'solana' || network === 'tron') params.set('includeFixtures', 'true');
+  if (network === 'solana' || network === 'tron' || network === 'ton') params.set('includeFixtures', 'true');
   if (network === 'base') params.set('includeNative', 'true');
   if (before) params.set('before', before);
   const path = '/v1/user/' + (network === 'solana' ? 'sol' : network) + '-beneficiary-payments';

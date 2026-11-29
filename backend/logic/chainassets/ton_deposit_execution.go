@@ -76,8 +76,8 @@ func tonQuotedWallet(raw, key string, seq uint32) (tonW5Account, error) {
 // authenticate the exact same W5 payload before its wire or body hash is used.
 func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, error) {
 	var r TONDepositRelay
-	if b := q.Beneficiary; b != nil && (q.AssetID != tonDepositAsset || b.UserID <= 0 || b.Idx == "") {
-		return r, errors.New("invalid native TON deposit beneficiary")
+	if b := q.Beneficiary; b != nil && (b.UserID <= 0 || b.Idx == "") {
+		return r, errors.New("invalid TON deposit beneficiary")
 	}
 	t := q.TON
 	scale, attached := 9, int64(TONDepositAttachmentNano)

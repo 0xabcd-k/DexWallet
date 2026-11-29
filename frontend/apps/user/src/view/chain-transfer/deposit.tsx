@@ -12,7 +12,7 @@ import { BaseDepositOrder, LastBaseDeposit } from './base-deposit';
 import { BeneficiaryPaymentHistory } from './beneficiary-payments';
 import { SolDepositAuthorization, LastSolDeposit } from './sol-deposit';
 import { Link } from 'react-router';
-import { isNativeTon } from '../../app/native/chain-transfer/ton-deposit-asset';
+import { isNativeTon, isTestUSDTJetton, testJettonAsset } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositUSDT } from '../../app/native/chain-transfer/tron-deposit-asset';
 import { isBaseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
 import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../app/native/chain-transfer/sol-deposit-asset';
@@ -48,8 +48,10 @@ export function BeneficiaryDeposit({ userIdx, beneficiaryIdx, target, selected, 
   const choices = catalog.networks.flatMap(network => {
     if (!network.enabled || !network.testnet) return [];
     if (network.id === 'ton-testnet') {
-      const asset = network.assets.find(isNativeTon);
-      return asset?.beneficiaryDeposit ? [{ network, native: asset, asset }] : [];
+      const native = network.assets.find(isNativeTon);
+      if (!native) return [];
+      return network.assets.filter(a => a.beneficiaryDeposit && (isNativeTon(a) || isTestUSDTJetton(a)))
+        .map(asset => ({ network, native, asset }));
     }
     if (network.id === 'tron-nile') {
       const trx = network.assets.find(isNileDepositTRX);
@@ -178,7 +180,7 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
     finally { if (!request.signal.aborted) setBusy(false); }
   }
   return <>
-    {beneficiaryIdx && asset.origin === 'test_fixture' && <p className="chain-address">{t(asset.id === nileDepositUSDT ? 'tronTokenContract' : 'solTokenMint')} · {asset.contract}</p>}
+    {beneficiaryIdx && asset.origin === 'test_fixture' && <p className="chain-address">{t(asset.id === nileDepositUSDT ? 'tronTokenContract' : asset.id === testJettonAsset ? 'tonJettonMaster' : 'solTokenMint')} · {asset.contract}</p>}
     <Button block color="primary" disabled={!validDepositTarget(target) || busy} loading={busy} onClick={() => void estimate()}>{t(walletAddress ? 'depositGetWalletFee' : 'depositGetEstimate')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {quote && (expired && confirmedAt === undefined ? <p role="status">{t('depositExpired')}</p> : <dl aria-live="polite">

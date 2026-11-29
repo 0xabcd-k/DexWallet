@@ -7,6 +7,8 @@ export const appResources = {
     "tonActualExcess": "TON returned to the platform before the receiving fee",
     "tonActualReserve": "TON added to the receiving token wallet reserve",
     "tonActualSurplus": "Relay funds remaining in the paying wallet",
+    "tonJettonMaster": "Jetton master",
+    "tonSignJettonBeneficiary": "Authorize test USDT deposit for {{beneficiary}}",
     "tonSignBeneficiary": "Authorize TON deposit for {{beneficiary}}",
     "tonBeneficiaryEmpty": "No TON payments to other users yet.",
     "tonSignDeposit": "Authorize TON deposit",
@@ -485,6 +487,8 @@ export const appResources = {
 
   },
   "zh-CN": {
+    "tonJettonMaster": "Jetton 主合约",
+    "tonSignJettonBeneficiary": "授权使用测试 USDT 为 {{beneficiary}} 充值",
     "tonSignBeneficiary": "授权使用 TON 为 {{beneficiary}} 充值",
     "tonBeneficiaryEmpty": "还没有用 TON 为他人充值的记录。",
     "tonSignDeposit": "授权 TON 本人充值",

@@ -192,15 +192,15 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 				if e != nil || len(payerPage.Entries) != 0 {
 					t.Fatal("payer received ledger entry", e)
 				}
-				history, _, e := orders.BeneficiaryPayments(ctx, 1, "")
+				history, _, e := orders.BeneficiaryPayments(ctx, 1, "", false)
 				if e != nil || len(history) != 1 || history[0].QuoteIdx != q.QuoteIdx || history[0].BeneficiaryIdx != q.Beneficiary.Idx || history[0].AssetID != q.AssetID || history[0].PayQuantity != q.PayQuantity {
 					t.Fatal("payer history", e)
 				}
-				next, _, e := orders.BeneficiaryPayments(ctx, 1, q.QuoteIdx)
+				next, _, e := orders.BeneficiaryPayments(ctx, 1, q.QuoteIdx, false)
 				if e != nil || len(next) != 0 {
 					t.Fatal("cursor repeated order", e)
 				}
-				foreign, _, e := orders.BeneficiaryPayments(ctx, creditUser, "")
+				foreign, _, e := orders.BeneficiaryPayments(ctx, creditUser, "", false)
 				if e != nil || len(foreign) != 0 {
 					t.Fatal("beneficiary accessed payer history", e)
 				}

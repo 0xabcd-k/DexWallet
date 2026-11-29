@@ -4,12 +4,13 @@ import { Link } from 'react-router';
 import type { BeneficiaryPaymentsData, DepositQuoteData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { authorizeTonDeposit, getTonOrder, lastTonQuoteKey } from '../../app/native/chain-transfer/ton-deposit';
+import { testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { Failure } from '../../auth/context';
 
 const states = { awaiting_signature: 'basePending', accepted: 'tonAccepted', signed: 'tonSigned', expired: 'baseExpired', review: 'solDepositReview', credited: 'solDepositCredited' } as const;
-export function TonDepositOrder({ idx, local, quote, expired }: {
-  idx: string; local?: { userIdx: string; walletId: string }; quote?: DepositQuoteData & { deadline: number }; expired?: boolean;
+export function TonDepositOrder({ idx, local, quote, expired, payment }: {
+  idx: string; payment?: BeneficiaryPaymentsData['items'][number]; local?: { userIdx: string; walletId: string }; quote?: DepositQuoteData & { deadline: number }; expired?: boolean;
 }) {
   const { t } = useTranslation();
   const [order, setOrder] = useState<TonDepositOrderData>(), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
@@ -23,17 +24,18 @@ export function TonDepositOrder({ idx, local, quote, expired }: {
       if (sign && quote && local) {
         await nativeCatalog.set({ key: lastTonQuoteKey(local.userIdx, !!quote.beneficiaryIdx), value: idx });
         result = await authorizeTonDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal);
-      } else result = await getTonOrder(idx, request.signal);
-      if (quote && result.beneficiaryIdx !== quote.beneficiaryIdx) throw new TypeError('Unexpected TON order beneficiary');
+      } else result = await getTonOrder(idx, request.signal, quote ?? payment);
       if (!request.signal.aborted) setOrder(result);
     } catch (e) { if (!request.signal.aborted) setError(e); }
     finally { if (!request.signal.aborted) setBusy(false); }
   }
+  const jetton = (quote?.assetId ?? order?.assetId) === testJettonAsset;
   return <>
+    {!quote && !payment && jetton && <p className="chain-address">USDT · {t('chainFixture')} · {t('tonJettonMaster')} · {testJettonMaster}</p>}
     {quote && <dl><dt>{t('tonRelayRecipient')}</dt><dd className="chain-address">{quote.tonRecipient}</dd>
       <dt>{t('tonSigningUntil')}</dt><dd>{new Date(quote.tonValidUntil! * 1000).toLocaleString()}</dd></dl>}
     {quote && local && (!order || order.state === 'awaiting_signature') &&
-      <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote.beneficiaryIdx ? 'tonSignBeneficiary' : quote.tonJettonWalletCode ? 'tonSignJettonDeposit' : 'tonSignDeposit', { beneficiary: quote.beneficiaryIdx })}</Button>}
+      <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote.beneficiaryIdx ? (jetton ? 'tonSignJettonBeneficiary' : 'tonSignBeneficiary') : quote.tonJettonWalletCode ? 'tonSignJettonDeposit' : 'tonSignDeposit', { beneficiary: quote.beneficiaryIdx })}</Button>}
     <Button disabled={busy} onClick={() => void run(false)}>{t('tonOrderLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {order?.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}

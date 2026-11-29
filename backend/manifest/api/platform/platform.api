@@ -1284,9 +1284,11 @@ type TonDepositAuthorizeRequest {
     OrderSignature string `json:"orderSignature"`
 }
 type TonBeneficiaryPaymentsRequest {
+    IncludeFixtures bool `form:"includeFixtures,optional"`
     Before string `form:"before,optional"`
 }
 type TonDepositOrderData {
+    AssetId string `json:"assetId"`
     BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
     QuoteIdx string `json:"quoteIdx"`
     State string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`

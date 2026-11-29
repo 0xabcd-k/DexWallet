@@ -23,7 +23,15 @@ import (
 )
 
 func TestTONJettonDepositRecovery(t *testing.T) {
-	data, err := os.ReadFile("../../logic/chainreceipt/testdata/ton-self-deposit-jetton.json")
+	testTONJettonRecovery(t, "ton-self-deposit-jetton", false)
+}
+
+func TestTONJettonBeneficiaryDepositRecovery(t *testing.T) {
+	testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", true)
+}
+
+func testTONJettonRecovery(t *testing.T, fixture string, forOther bool) {
+	data, err := os.ReadFile("../../logic/chainreceipt/testdata/" + fixture + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,11 +47,31 @@ func TestTONJettonDepositRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	receipt, fee, costs, err := chainreceipt.VerifyTONJettonDeposit(proof.Evidence, relay)
-	if err != nil || receipt.Event.Atoms != "17640" || fee.Int64() != 3643213 || costs.Excess != 47758913 || costs.Surplus != 2526573 || costs.Reserve != 6283 || costs.SenderPaid != 75086 {
+	label := "jetton_credit"
+	creditUser := int64(1)
+	atoms, total := "17640", int64(3643213)
+	expected := chainreceipt.TONJettonCosts{Excess: 47758913, Surplus: 2526573, Reserve: 6283, SenderPaid: 75086}
+	if forOther {
+		label = "jetton_other"
+		creditUser = 2
+		atoms, total = "17456", 3553306
+		expected = chainreceipt.TONJettonCosts{Excess: 47783160, Surplus: 2526619, Reserve: 0, SenderPaid: 3235}
+		if q.Beneficiary == nil || q.Beneficiary.UserID != creditUser {
+			t.Fatal("unexpected quoted beneficiary")
+		}
+		for _, b := range []*chainassets.DepositBeneficiary{nil, {UserID: 3, Idx: "09876543210987654"}} {
+			changed := q
+			changed.Beneficiary = b
+			if _, e := changed.BindTONDeposit(proof.UserSignature, proof.OrderSignature); e == nil {
+				t.Fatal("signature accepted for a different beneficiary")
+			}
+		}
+	}
+	if err != nil || receipt.Event.Atoms != atoms || fee.Int64() != total || costs == nil || *costs != expected {
 		t.Fatal("actual TON fees and token amounts", err, costs)
 	}
 	ctx := context.Background()
-	name, dsn, db, err := testRun.NewDatabase(ctx, "jetton_credit")
+	name, dsn, db, err := testRun.NewDatabase(ctx, label)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,10 +144,37 @@ func TestTONJettonDepositRecovery(t *testing.T) {
 		}
 	}
 	row, err := worker.Step(ctx, q.QuoteIdx, deposit.TonBudget{}, nil)
-	if err != nil || row.State != deposit.TonCredited || row.ActualFeeNano.Int64 != fee.Int64() || row.JettonSenderFeeNano.Int64 != 75086 || row.RelaySurplusNano.Int64 != costs.Surplus || row.JettonExcessNano.Int64 != costs.Excess || row.JettonReserveNano.Int64 != costs.Reserve {
+	if err != nil || row.State != deposit.TonCredited || row.ActualFeeNano.Int64 != fee.Int64() || row.JettonSenderFeeNano.Int64 != costs.SenderPaid || row.RelaySurplusNano.Int64 != costs.Surplus || row.JettonExcessNano.Int64 != costs.Excess || row.JettonReserveNano.Int64 != costs.Reserve {
 		t.Fatal("replayed Jetton funds", row, err)
 	}
-	page, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+	if forOther {
+		quotes := deposit.NewConfirmations(conn, nil, "")
+		orders := deposit.NewTonOrders(conn, quotes, nil, nil, nil)
+		payer, e := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+		if e != nil || len(payer.Entries) != 0 {
+			t.Fatal("payer statement", e)
+		}
+		history, _, e := orders.BeneficiaryPayments(ctx, 1, "", true)
+		if e != nil || len(history) != 1 || history[0].AssetID != q.AssetID || history[0].BeneficiaryIdx != q.Beneficiary.Idx || history[0].PayQuantity != q.PayQuantity {
+			t.Fatal("Jetton payment history", e)
+		}
+		legacy, _, e := orders.BeneficiaryPayments(ctx, 1, "", false)
+		if e != nil || len(legacy) != 0 {
+			t.Fatal("Jetton leaked into native history", e)
+		}
+		next, _, e := orders.BeneficiaryPayments(ctx, 1, q.QuoteIdx, true)
+		if e != nil || len(next) != 0 {
+			t.Fatal("repeated page", e)
+		}
+		other, _, e := orders.BeneficiaryPayments(ctx, creditUser, "", true)
+		if e != nil || len(other) != 0 {
+			t.Fatal("foreign payer history", e)
+		}
+		if _, e = orders.Get(ctx, creditUser, q.QuoteIdx); e == nil {
+			t.Fatal("beneficiary accessed payer order")
+		}
+	}
+	page, err := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
 	if err != nil || len(page.Entries) != 1 || page.Entries[0].Action != "credit_ton_test_usdt" || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
 		t.Fatal("incorrect Jetton statement", page, err)
 	}

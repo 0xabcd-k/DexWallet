@@ -1172,7 +1172,8 @@ type TokenResponse struct {
 }
 
 type TonBeneficiaryPaymentsRequest struct {
-	Before string `form:"before,optional"`
+	IncludeFixtures bool   `form:"includeFixtures,optional"`
+	Before          string `form:"before,optional"`
 }
 
 type TonDepositAuthorizeRequest struct {
@@ -1182,6 +1183,7 @@ type TonDepositAuthorizeRequest struct {
 }
 
 type TonDepositOrderData struct {
+	AssetId             string `json:"assetId"`
 	BeneficiaryIdx      string `json:"beneficiaryIdx,optional,omitempty"`
 	QuoteIdx            string `json:"quoteIdx"`
 	State               string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`

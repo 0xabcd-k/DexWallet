@@ -11,7 +11,7 @@ import { Buffer } from '../local-wallet/buffer';
 import { DERIVATION, WalletError, type WalletMaterial } from '../local-wallet/crypto';
 import { userRequest } from '../../../api/account';
 import { atomicAmount } from './api';
-import { testJettonAsset, testJettonMaster } from './ton-deposit-asset';
+import { nativeTonAsset, testJettonAsset, testJettonMaster } from './ton-deposit-asset';
 import { signWithMaterial } from './sign-with-seed';
 
 const path = '/v1/user/ton-deposit-orders/';
@@ -24,7 +24,7 @@ const network = { networkGlobalId: -3, context: { walletVersion: 'v5r1' as const
 
 export function tonDepositDigests(q: DepositQuoteData) {
   const token = q.assetId === testJettonAsset;
-  if (q.beneficiaryIdx !== undefined && (token || !beneficiaryID.test(q.beneficiaryIdx))) throw new TypeError('Invalid native TON beneficiary');
+  if (q.beneficiaryIdx !== undefined && !beneficiaryID.test(q.beneficiaryIdx)) throw new TypeError('Invalid TON beneficiary');
   const atoms = atomicAmount(q.payQuantity, token ? 6 : 9);
   if (!q.quoteIdx || !idxPattern.test(q.quoteIdx) || (!token && q.assetId !== 'ton-testnet:ton') || q.gasAssetId !== 'ton-testnet:ton' ||
       !q.walletFeePreview || !q.walletAddress || !q.tonRecipient || !/^0:[a-f0-9]{64}$/.test(q.tonRecipient) ||
@@ -70,11 +70,19 @@ async function tonKey(material: WalletMaterial) {
     for (const k of [root, child]) { k.privateKey.fill(0); k.chainCode.fill(0); }
   }
 }
-function orderData(value: unknown, idx: string) {
+function orderData(value: unknown, idx: string, quote?: Pick<DepositQuoteData, 'assetId' | 'beneficiaryIdx'>) {
   const o = decodeData<TonDepositOrderData>(value);
+  if (o.assetId !== undefined && o.assetId !== nativeTonAsset && o.assetId !== testJettonAsset) throw new TypeError('Unknown TON deposit asset');
+  if (quote) {
+    if (o.beneficiaryIdx !== quote.beneficiaryIdx) throw new TypeError('Unexpected TON order beneficiary');
+    // Earlier servers omitted the asset on self and native TON orders.
+    if ((o.assetId !== undefined || (quote.beneficiaryIdx && quote.assetId === testJettonAsset)) && o.assetId !== quote.assetId)
+      throw new TypeError('Unexpected TON order asset');
+  }
   const costs = [o.jettonSenderFeeNano, o.recoverableFeeNano, o.jettonExcessNano, o.jettonReserveNano, o.relaySurplusNano];
-  if (costs.some(v => v !== undefined) && (!o.receiveTxHash || !o.actualFeeNano || o.jettonExcessNano === '0' ||
+  if (costs.some(v => v !== undefined) && (o.assetId === nativeTonAsset || !o.receiveTxHash || !o.actualFeeNano || o.jettonExcessNano === '0' ||
       costs.some(v => typeof v !== 'string' || !/^(0|[1-9]\d*)$/.test(v)))) throw new TypeError('Invalid Jetton accounting');
+  if (o.assetId === testJettonAsset && o.state === 'credited' && o.recoverableFeeNano === undefined) throw new TypeError('Missing Jetton accounting');
   if (o.recoverableFeeNano !== undefined && (!o.actualFeeNano || !/^[1-9]\d*$/.test(o.actualFeeNano) ||
       BigInt(o.recoverableFeeNano) + BigInt(o.jettonSenderFeeNano!) !== BigInt(o.actualFeeNano))) throw new TypeError('Inconsistent Jetton network fee');
   if ((o.beneficiaryIdx !== undefined && !beneficiaryID.test(o.beneficiaryIdx)) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','credited','review'].includes(o.state) ||
@@ -85,14 +93,13 @@ function orderData(value: unknown, idx: string) {
     throw new TypeError('Invalid TON deposit order');
   return o;
 }
-export function getTonOrder(idx: string, signal: AbortSignal) {
+export function getTonOrder(idx: string, signal: AbortSignal, quote?: Pick<DepositQuoteData, 'assetId' | 'beneficiaryIdx'>) {
   if (!idxPattern.test(idx)) throw new TypeError('Invalid TON quote ID');
-  return userRequest(path + idx, v => orderData(v, idx), { signal });
+  return userRequest(path + idx, v => orderData(v, idx, quote), { signal });
 }
 export async function authorizeTonDeposit(user: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
   const d = tonDepositDigests(q), idx = q.quoteIdx!;
-  const original = await getTonOrder(idx, signal);
-  if (original.beneficiaryIdx !== q.beneficiaryIdx) throw new TypeError('Unexpected TON order beneficiary');
+  const original = await getTonOrder(idx, signal, q);
   if (original.state !== 'awaiting_signature') return original;
   const check = () => {
     signal.throwIfAborted();
@@ -108,7 +115,7 @@ export async function authorizeTonDeposit(user: string, walletId: string, q: Dep
     } finally { key.secretKey.fill(0); }
   });
   check();
-  const o = await userRequest(path + 'authorize', v => orderData(v, idx), { method: 'POST', body, signal });
-  if (o.beneficiaryIdx !== q.beneficiaryIdx || o.state === 'awaiting_signature' || o.state === 'expired') throw new TypeError('Missing TON authorization');
+  const o = await userRequest(path + 'authorize', v => orderData(v, idx, q), { method: 'POST', body, signal });
+  if (o.state === 'awaiting_signature' || o.state === 'expired') throw new TypeError('Missing TON authorization');
   return o;
 }

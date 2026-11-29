@@ -240,24 +240,29 @@ func TestTONJettonDepositRequiresVerifiedMaster(t *testing.T) {
 	}
 }
 
-func TestTONBeneficiaryRequiresNativeExecution(t *testing.T) {
+func TestTONBeneficiaryRequiresMatchingAssetExecution(t *testing.T) {
 	route := &TONDepositFeeConfig{PlatformWallet: tonDepositPlatform, TonAPIURL: "https://testnet.tonapi.io"}
-	for _, tc := range []struct{ enable, execute bool }{{false, true}, {true, false}, {true, true}} {
-		cfg := Config{Networks: []Endpoint{{Network: TONTestnet, URL: route.TonAPIURL}},
-			DepositQuotes: &DepositQuoteConfig{Version: "w5", AsOf: 1, ValidUntil: 100, TONNative: route, TONNativeExecution: tc.execute, TONNativeBeneficiary: tc.enable, Assets: []DepositQuoteRate{{tonDepositAsset, "1", "0.001"}}}}
-		s, err := New(cfg, nil)
-		if tc.enable && !tc.execute {
+	for _, tc := range []struct{ native, jetton, nativeExecution, jettonExecution bool }{
+		{false, false, true, true}, {true, false, true, false}, {false, true, false, true}, {true, true, true, true},
+		{true, false, false, true}, {false, true, true, false},
+	} {
+		c := Config{Networks: []Endpoint{{Network: TONTestnet, URL: route.TonAPIURL, TestUSDTContract: TONDepositTestMaster}},
+			DepositQuotes: &DepositQuoteConfig{Version: "w5", AsOf: 1, ValidUntil: 100, TONNative: route, TONTestUSDT: route,
+				TONNativeBeneficiary: tc.native, TONTestUSDTBeneficiary: tc.jetton, TONNativeExecution: tc.nativeExecution, TONTestUSDTExecution: tc.jettonExecution,
+				Assets: []DepositQuoteRate{{tonDepositAsset, "1", "0.001"}, {TONDepositTestUSDT, "0.98", "0.004"}}}}
+		s, err := New(c, nil)
+		if (tc.native && !tc.nativeExecution) || (tc.jetton && !tc.jettonExecution) {
 			if err == nil {
 				s.Close()
-				t.Fatal("enabled beneficiary deposits without relay execution")
+				t.Fatal("accepted beneficiary route without matching execution", tc)
 			}
 			continue
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.SupportsBeneficiaryDeposit(tonDepositAsset) != tc.enable || s.SupportsBeneficiaryDeposit(TONDepositTestUSDT) {
-			t.Fatal("unexpected TON beneficiary routes")
+		if s.SupportsBeneficiaryDeposit(tonDepositAsset) != tc.native || s.SupportsBeneficiaryDeposit(TONDepositTestUSDT) != tc.jetton {
+			t.Fatal("unexpected beneficiary assets", tc)
 		}
 		s.Close()
 	}

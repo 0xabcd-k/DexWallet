@@ -1215,6 +1215,7 @@ export interface TokenResponse {
 export interface TonBeneficiaryPaymentsRequest {
 }
 export interface TonBeneficiaryPaymentsRequestParams {
+	includeFixtures?: boolean
 	before?: string
 }
 
@@ -1225,6 +1226,7 @@ export interface TonDepositAuthorizeRequest {
 }
 
 export interface TonDepositOrderData {
+	assetId: string
 	beneficiaryIdx?: string
 	quoteIdx: string
 	state: 'awaiting_signature' | 'expired' | 'accepted' | 'signed' | 'review' | 'credited'

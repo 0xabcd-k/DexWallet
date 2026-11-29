@@ -24,11 +24,13 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['idx', 'USDT', 'solana-devnet'], ['scan', 'USDC', 'base-sepolia'], ['idx', 'ETH', 'base-sepolia'], ['scan', 'TRX', 'tron-nile'], ['idx', 'USDT', 'tron-nile'], ['scan', 'USDT', 'tron-nile'], ['idx', 'TON', 'ton-testnet'], ['scan', 'TON', 'ton-testnet']])('opens the %s payment flow and quotes %s on %s even with zero USD balance', async (mode, symbol, network) => {
+it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['idx', 'USDT', 'solana-devnet'], ['scan', 'USDC', 'base-sepolia'], ['idx', 'ETH', 'base-sepolia'], ['scan', 'TRX', 'tron-nile'], ['idx', 'USDT', 'tron-nile'], ['scan', 'USDT', 'tron-nile'], ['idx', 'TON', 'ton-testnet'], ['scan', 'TON', 'ton-testnet'], ['idx', 'USDT', 'ton-testnet'], ['scan', 'USDT', 'ton-testnet']])('opens the %s payment flow and quotes %s on %s even with zero USD balance', async (mode, symbol, network) => {
   const mint = '2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5';
   const nileContract = 'TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
+  const master = '0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e';
+  const ton = network === 'ton-testnet';
   const nile = network === 'tron-nile';
-  const assetId = symbol === 'USDT' ? network + ':usdt:' + (nile ? nileContract : mint) : network + ':' + symbol.toLowerCase();
+  const assetId = symbol === 'USDT' ? network + ':usdt:' + (ton ? master : nile ? nileContract : mint) : network + ':' + symbol.toLowerCase();
   const quantity = symbol === 'TON' ? '10.00001' : symbol === 'TRX' ? '1' : symbol === 'SOL' ? '0.10001' : symbol === 'ETH' ? '0.00501' : symbol === 'USDC' ? '10.001' : nile ? '10.204082' : '10.205103';
   const target = mode === 'idx' ? { recipientIdx: recipient } : { receiveCode };
   vi.spyOn(catalog, 'getCatalog').mockResolvedValue([{ id: 'solana-devnet', family: 'solana', enabled: true, testnet: true,
@@ -37,6 +39,8 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
       { id: 'solana-devnet:usdt:' + mint, symbol: 'USDT', contract: mint, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true },
       { id: 'solana-devnet:usdt:wrong', symbol: 'USDT', contract: mint, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true }] },
     { id: 'ton-testnet', family: 'ton', enabled: true, testnet: true, assets: [
+      { id: 'ton-testnet:usdt:' + master, symbol: 'USDT', contract: master, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true },
+      { id: 'ton-testnet:usdt:other', symbol: 'USDT', contract: master, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true },
       { id: 'ton-testnet:ton', symbol: 'TON', contract: '', decimals: 9, origin: 'native', beneficiaryDeposit: true },
     ] },
     { id: 'tron-nile', family: 'tron', enabled: true, testnet: true, assets: [
@@ -48,7 +52,7 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
       { id: 'base-sepolia:eth', symbol: 'ETH', contract: '', decimals: 18, origin: 'native', beneficiaryDeposit: true },
       { id: 'base-sepolia:usdc', symbol: 'USDC', contract: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', decimals: 6, origin: 'issuer', beneficiaryDeposit: true },
     ] }]);
-  if (symbol === 'TON') {
+  if (ton) {
     const accounts = [{ network: 'ton-testnet', address: '0:' + '1'.repeat(64) }];
     vi.spyOn(wallets, 'useViewingWallets').mockReturnValue({ wallets: [
       { id: 'v4', name: 'Old wallet', source: 'local', tonVersion: 'v4r2', accounts },
@@ -68,7 +72,7 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
       remainingToday: '0', plan: { minAmount: '0.01', maxAmount: '100', dailyOutgoingLimit: '100' } } });
     if (path.endsWith('/deposit-quotes/preview')) {
       const now = Date.now();
-      return decode({ data: { assetId, gasAssetId: symbol === 'TON' ? assetId : network === 'tron-nile' ? 'tron-nile:trx' : network === 'base-sepolia' ? 'base-sepolia:eth' : 'solana-devnet:sol', beneficiaryIdx: recipient,
+      return decode({ data: { assetId, gasAssetId: ton ? 'ton-testnet:ton' : network === 'tron-nile' ? 'tron-nile:trx' : network === 'base-sepolia' ? 'base-sepolia:eth' : 'solana-devnet:sol', beneficiaryIdx: recipient,
         targetUsd: '10', netUsd: '10.00', usdPerCoin: symbol === 'TON' ? '1' : symbol === 'TRX' ? '10' : symbol === 'SOL' ? '100' : symbol === 'ETH' ? '2000' : symbol === 'USDC' ? '1' : '0.98', payQuantity: quantity, estimatedGas: nile ? '0' : '0.00001', gasUsd: symbol === 'TON' ? '0.00001' : nile ? '0' : symbol === 'ETH' ? '0.02' : '0.001',
         asOf: now - 1000, quotedAt: now, expiresAt: now + 30000, rateVersion: 'test', walletFeePreview: true, canSubmit: false } });
     }
@@ -86,13 +90,13 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
   expect(screen.getByText(recipient)).toBeInTheDocument();
   fireEvent.change(await screen.findByLabelText('Asset'), { target: { value: assetId } });
   if (symbol === 'USDT') {
-    expect(screen.getAllByRole('option', { name: /USDT.*Test substitute token/ })).toHaveLength(2);
-    expect(screen.getByText(nile ? 'TRC-20 contract · ' + nileContract : 'Token mint · ' + mint)).toBeInTheDocument();
+    expect(screen.getAllByRole('option', { name: /USDT.*Test substitute token/ })).toHaveLength(3);
+    expect(screen.getByText(ton ? 'Jetton master · ' + master : nile ? 'TRC-20 contract · ' + nileContract : 'Token mint · ' + mint)).toBeInTheDocument();
   }
   fireEvent.click(await screen.findByRole('button', { name: 'Get estimate' }));
   expect(await screen.findByText(quantity + ' ' + symbol)).toBeInTheDocument();
   expect(requests.mock.calls.at(-1)?.[2]?.body).toMatchObject({ beneficiaryIdx: recipient, assetId, targetUsd: '10' });
-  if (symbol === 'TON') {
+  if (ton) {
     fireEvent.click(await screen.findByRole('button', { name: i18n.t('chainChooseWallet') }));
     expect(await screen.findByRole('button', { name: /W5 wallet/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Old wallet|External wallet/ })).toBeNull();

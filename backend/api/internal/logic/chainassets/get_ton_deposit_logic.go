@@ -45,7 +45,7 @@ func (l *GetTonDepositLogic) GetTonDeposit(req *types.DepositQuoteLookupRequest)
 }
 
 func tonOrderResponse(ctx context.Context, o *deposit.TonOrder) *types.TonDepositOrderResponse {
-	data := types.TonDepositOrderData{BeneficiaryIdx: o.BeneficiaryIdx, QuoteIdx: o.QuoteIdx, State: o.State, DispatchBodyHash: o.DispatchHash.String, ReceiveTxHash: o.ReceiveHash.String}
+	data := types.TonDepositOrderData{AssetId: o.AssetID, BeneficiaryIdx: o.BeneficiaryIdx, QuoteIdx: o.QuoteIdx, State: o.State, DispatchBodyHash: o.DispatchHash.String, ReceiveTxHash: o.ReceiveHash.String}
 	if o.ActualFeeNano.Valid {
 		data.ActualFeeNano = strconv.FormatInt(o.ActualFeeNano.Int64, 10)
 	}
