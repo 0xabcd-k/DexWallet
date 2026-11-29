@@ -1,8 +1,10 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '@dexwallet/api-contract/platform';
+import type { BaseEthWithdrawalPreviewData, WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '@dexwallet/api-contract/platform';
 import { solanaAssetSymbol, solanaDepositSOL, solanaDepositUSDC } from './solana-assets';
 import { userRequest } from './account';
 
+const basePreviewTimeoutMs = 30_000;
+export const withdrawalBaseETH = 'base-sepolia:eth';
 export const withdrawalPath = '/v1/user/withdrawals';
 export { solanaDepositSOL as withdrawalSOL, solanaDepositUSDC as withdrawalUSDC };
 const withdrawalFailureRule = 'a05_sol_failure_v1';
@@ -45,8 +47,21 @@ export function withdrawalHistory(before: string, signal: AbortSignal) {
 export function readWithdrawalChannel(signal:AbortSignal) {
   return userRequest('/v1/user/withdrawal-channel', raw=>{
     const c=decodeData<WithdrawalChannelData>(raw);
-    if(typeof c.available!=='boolean' || (c.available && (!c.minUsd || !c.maxUsd || !amount.test(c.minUsd) || !amount.test(c.maxUsd)))) throw new TypeError('Invalid withdrawal limits');
+    if(typeof c.available!=='boolean' || (c.baseEthPreviewEnabled !== undefined && typeof c.baseEthPreviewEnabled !== 'boolean') || ((c.available || c.baseEthPreviewEnabled) && (!c.minUsd || !c.maxUsd || !amount.test(c.minUsd) || !amount.test(c.maxUsd)))) throw new TypeError('Invalid withdrawal limits');
     if (c.testUsdtAssetId !== undefined && solanaAssetSymbol(c.testUsdtAssetId) !== 'USDT') throw new TypeError('Invalid test USDT mint');
     return c;
   },{signal});
+}
+
+export function previewBaseETH(recipient: string, totalUsd: string, signal: AbortSignal) {
+  return userRequest(withdrawalPath + '/base-eth-preview', raw => {
+    const q = decodeData<BaseEthWithdrawalPreviewData>(raw);
+    const [whole, fraction = ''] = totalUsd.split('.');
+    if (q.recipient !== recipient.toLowerCase() || !/^0x[0-9a-f]{40}$/.test(q.recipient) ||
+        q.totalUsd !== whole + '.' + fraction.padEnd(2, '0') || !usd.test(q.estimatedDebitUsd) ||
+        ![q.netEth, q.estimatedFeeEth, q.feeBudgetEth].every(x => typeof x === 'string' && /^(0|[1-9]\d*)(\.\d{1,18})?$/.test(x) && /[1-9]/.test(x)) ||
+        typeof q.usdPerEth !== 'string' || !amount.test(q.usdPerEth) || !/[1-9]/.test(q.usdPerEth) || !['test_sheet', 'kraken'].includes(q.rateSource) ||
+        !Number.isSafeInteger(q.expiresAt)) throw new TypeError('Invalid Base ETH preview');
+    return q;
+  }, { method: 'POST', body: { recipient, totalUsd }, signal, timeoutMs: basePreviewTimeoutMs });
 }

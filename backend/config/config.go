@@ -126,7 +126,7 @@ func (c Config) Check() error {
 			return fmt.Errorf("CORSOrigins must contain explicit HTTPS origins")
 		}
 	}
-	if c.Withdrawal != nil {
+	if c.Withdrawal != nil && c.Withdrawal.Treasury != "" {
 		enabled, priced, usdcPriced, testUSDTPriced := false, false, false, false
 		for _, e := range c.ChainAssets.Networks {
 			if e.Network == chainassets.SolanaDevnet && e.URL != "" {
@@ -157,6 +157,24 @@ func (c Config) Check() error {
 		}
 		if !enabled || !priced {
 			return fmt.Errorf("withdrawals require a Devnet endpoint and a SOL/USD rate")
+		}
+	}
+	if c.Withdrawal != nil && c.Withdrawal.BaseETHPreviewTreasury != "" {
+		endpoint, priced := false, false
+		for _, e := range c.ChainAssets.Networks {
+			if e.Network == chainassets.BaseSepolia && e.URL != "" {
+				endpoint = true
+			}
+		}
+		if q := c.ChainAssets.DepositQuotes; q != nil {
+			for _, a := range q.Assets {
+				if a.AssetID == chainassets.BaseSepoliaETH {
+					priced = true
+				}
+			}
+		}
+		if !endpoint || !priced {
+			return fmt.Errorf("Base ETH withdrawal preview requires a Base Sepolia endpoint and ETH/USD rate")
 		}
 	}
 	if err := c.Withdrawal.Check(c.Environment, c.Mode); err != nil {

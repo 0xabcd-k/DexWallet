@@ -146,3 +146,32 @@ func TestWithdrawalPinsDevnetTestMintAndPrices(t *testing.T) {
 		t.Fatal("USDC price accepted for test USDT")
 	}
 }
+
+func TestIndependentBaseETHWithdrawalPreview(t *testing.T) {
+	t.Setenv("DEXWALLET_ID_SECRET", "test-only-key123")
+	t.Setenv("DEXWALLET_MYSQL_DSN", "test@tcp(localhost:3306)/test")
+	c, err := Load("../api/etc/platform.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Withdrawal = &withdrawal.Config{BaseETHPreviewTreasury: "0xa59C992Aa84657df4EbFF6F04E11a1632f6DB1FA", MinUSD: "5", MaxUSD: "25"}
+	c.ChainAssets.Networks = []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: "http://127.0.0.1:1"}}
+	c.ChainAssets.DepositQuotes = &chainassets.DepositQuoteConfig{Version: "test-fees", AsOf: 100, ValidUntil: 200, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"}}}
+	if err = c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Withdrawal.EnableUSDC = true
+	if c.Check() == nil {
+		t.Fatal("Solana token enabled without a treasury")
+	}
+	c.Withdrawal.EnableUSDC = false
+	c.Withdrawal.BaseETHPreviewTreasury = "0x0000000000000000000000000000000000000000"
+	if c.Check() == nil {
+		t.Fatal("zero Base treasury accepted")
+	}
+	c.Withdrawal.BaseETHPreviewTreasury = "0xa59C992Aa84657df4EbFF6F04E11a1632f6DB1FA"
+	c.ChainAssets.DepositQuotes = nil
+	if c.Check() == nil {
+		t.Fatal("Base preview enabled without ETH/USD")
+	}
+}

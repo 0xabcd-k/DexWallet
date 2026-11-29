@@ -74,14 +74,22 @@ type baseFeeHistory struct {
 	Reward        [][]*hexutil.Big
 }
 
-func (h baseFeeHistory) executionEstimate(block baseFeeBlock, referenceGas int64) (*big.Int, error) {
+func (h baseFeeHistory) prices(block baseFeeBlock) (*big.Int, *big.Int, error) {
 	if h.OldestBlock != block.Number || len(h.BaseFeePerGas) != 2 || h.BaseFeePerGas[0] == nil || h.BaseFeePerGas[1] == nil || len(h.Reward) != 1 || len(h.Reward[0]) != 1 || h.Reward[0][0] == nil {
-		return nil, invalid("incomplete Base fee history")
+		return nil, nil, invalid("incomplete Base fee history")
 	}
 	if h.BaseFeePerGas[0].ToInt().Cmp(block.BaseFeePerGas.ToInt()) != 0 || h.BaseFeePerGas[1].ToInt().Sign() == 0 {
-		return nil, invalid("Base fee history differs from fee block or lacks next base fee")
+		return nil, nil, invalid("Base fee history differs from fee block or lacks next base fee")
 	}
-	price := new(big.Int).Add(h.BaseFeePerGas[1].ToInt(), h.Reward[0][0].ToInt())
+	return h.BaseFeePerGas[1].ToInt(), h.Reward[0][0].ToInt(), nil
+}
+
+func (h baseFeeHistory) executionEstimate(block baseFeeBlock, referenceGas int64) (*big.Int, error) {
+	next, priority, err := h.prices(block)
+	if err != nil {
+		return nil, err
+	}
+	price := new(big.Int).Add(next, priority)
 	return price.Mul(price, big.NewInt(referenceGas)), nil
 }
 
@@ -150,28 +158,54 @@ func (s *Service) previewBaseDeposit(ctx context.Context, user int64, assetID, t
 	return q, nil
 }
 
-// The user has not yet authorized the transfer. Read prices and balances
-// only; exact execution simulation requires the user's later signed calldata.
-func (s *Service) baseDepositEstimate(ctx context.Context, entry depositAsset, route *baseDepositRoute, wallet string) (baseDepositBudget, error) {
-	var b baseDepositBudget
+type baseFeeSnapshot struct {
+	block baseFeeBlock
+	tag   map[string]any
+	rpc   func(string, any, any) error
+}
+
+func (s *Service) currentBaseFeeBlock(ctx context.Context, network Network) (baseFeeSnapshot, error) {
+	var node baseFeeSnapshot
 	endpoint := s.endpoints[BaseSepolia]
-	if err := s.checkNetwork(ctx, entry.network, endpoint); err != nil {
-		return b, apperror.New(apperror.ServiceUnavailable, err)
+	if err := s.checkNetwork(ctx, network, endpoint); err != nil {
+		return node, apperror.New(apperror.ServiceUnavailable, err)
 	}
 	rpc := func(method string, params any, out any) error {
-		if err := s.rpc(ctx, entry.network, endpoint, method, params, out); err != nil {
+		if err := s.rpc(ctx, network, endpoint, method, params, out); err != nil {
 			return apperror.New(apperror.ServiceUnavailable, err)
 		}
 		return nil
 	}
-	if err := rpc("eth_getBlockByNumber", []any{"latest", false}, &b.block); err != nil {
-		return b, err
+	if err := rpc("eth_getBlockByNumber", []any{"latest", false}, &node.block); err != nil {
+		return node, err
 	}
 	now := time.Now()
-	if b.block.Hash == (common.Hash{}) || b.block.Number == 0 || b.block.BaseFeePerGas == nil || uint64(b.block.Timestamp) > uint64(now.Unix()) || !b.block.expiresAt().After(now) {
-		return b, apperror.New(apperror.ServiceUnavailable, invalid("invalid or stale Base fee block"))
+	if node.block.Hash == (common.Hash{}) || node.block.Number == 0 || node.block.BaseFeePerGas == nil || uint64(node.block.Timestamp) > uint64(now.Unix()) || !node.block.expiresAt().After(now) {
+		return node, apperror.New(apperror.ServiceUnavailable, invalid("invalid or stale Base fee block"))
 	}
-	tag := map[string]any{"blockHash": b.block.Hash.Hex(), "requireCanonical": true}
+	node.tag = map[string]any{"blockHash": node.block.Hash.Hex(), "requireCanonical": true}
+	node.rpc = rpc
+	return node, nil
+}
+
+func (node baseFeeSnapshot) readWord(to, data string) (*big.Int, error) {
+	var word common.Hash // Each ABI uint256 must occupy exactly 32 bytes.
+	if err := node.rpc("eth_call", []any{map[string]string{"to": to, "data": data}, node.tag}, &word); err != nil {
+		return nil, err
+	}
+	return word.Big(), nil
+}
+
+// The user has not yet authorized the transfer. Read prices and balances
+// only; exact execution simulation requires the user's later signed calldata.
+func (s *Service) baseDepositEstimate(ctx context.Context, entry depositAsset, route *baseDepositRoute, wallet string) (baseDepositBudget, error) {
+	var b baseDepositBudget
+	node, err := s.currentBaseFeeBlock(ctx, entry.network)
+	if err != nil {
+		return b, err
+	}
+	b.block = node.block
+	rpc, tag := node.rpc, node.tag
 	var code hexutil.Bytes
 	if err := rpc("eth_getCode", []any{wallet, tag}, &code); err != nil {
 		return b, err
@@ -196,33 +230,25 @@ func (s *Service) baseDepositEstimate(ctx context.Context, entry depositAsset, r
 	if err := rpc("eth_feeHistory", []any{"0x1", b.block.Number.String(), []int{50}}, &history); err != nil {
 		return b, err
 	}
-	var err error
 	b.execution, err = history.executionEstimate(b.block, route.referenceGas)
 	if err != nil {
 		return b, apperror.New(apperror.ServiceUnavailable, err)
-	}
-	readWord := func(to, data string) (*big.Int, error) {
-		var word common.Hash // Each ABI uint256 must occupy exactly 32 bytes.
-		if err := rpc("eth_call", []any{map[string]string{"to": to, "data": data}, tag}, &word); err != nil {
-			return nil, err
-		}
-		return word.Big(), nil
 	}
 	if native {
 		var balance hexutil.Big
 		err = rpc("eth_getBalance", []any{wallet, tag}, &balance)
 		b.balance = balance.ToInt()
 	} else {
-		b.balance, err = readWord(entry.asset.Contract, "0x"+balanceOfSelector+strings.Repeat("0", 24)+wallet[2:])
+		b.balance, err = node.readWord(entry.asset.Contract, "0x"+balanceOfSelector+strings.Repeat("0", 24)+wallet[2:])
 	}
 	if err != nil {
 		return b, err
 	}
-	b.dataFee, err = readWord(BaseGasPriceOracle, baseOracleCall("getL1FeeUpperBound(uint256)", big.NewInt(route.unsignedSize)))
+	b.dataFee, err = node.readWord(BaseGasPriceOracle, baseOracleCall("getL1FeeUpperBound(uint256)", big.NewInt(route.unsignedSize)))
 	if err != nil {
 		return b, err
 	}
-	b.operator, err = readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", big.NewInt(route.referenceGas)))
+	b.operator, err = node.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", big.NewInt(route.referenceGas)))
 	return b, err
 }
 

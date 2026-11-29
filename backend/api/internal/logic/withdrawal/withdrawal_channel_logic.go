@@ -33,7 +33,8 @@ func (l *WithdrawalChannelLogic) WithdrawalChannel() (resp *types.WithdrawalChan
 	}
 	d := types.WithdrawalChannelData{}
 	if cfg := l.svcCtx.Config.Withdrawal; cfg != nil {
-		d.Available = true
+		d.Available = cfg.Treasury != ""
+		d.BaseEthPreviewEnabled = cfg.BaseETHPreviewTreasury != ""
 		d.UsdcEnabled = cfg.EnableUSDC
 		d.TestUsdtAssetId = cfg.TestUSDTAssetID()
 		d.MinUsd = cfg.MinUSD

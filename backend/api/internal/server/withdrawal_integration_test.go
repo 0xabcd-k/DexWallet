@@ -61,6 +61,7 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	if e != nil {
 		t.Fatal(e)
 	}
+	checkBaseETHPreviewHTTP(t, s, payer, origin, call)
 	const path = "/v1/user/withdrawals"
 	req := map[string]string{"totalUsd": "5", "recipient": "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf"}
 	*origin = "https://mini.example.test"

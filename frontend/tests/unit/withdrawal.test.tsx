@@ -140,3 +140,26 @@ it('rejects a quote for a different test USDT mint before allowing confirmation'
   expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
   expect(request.mock.calls.filter(x => x[2]?.method === 'POST')).toHaveLength(1);
 });
+
+it('previews Base ETH independently of Solana, without confirming or saving a withdrawal', async () => {
+  const wallet = '0xecd14f7586f5053cecae148ae26309c2277d86a8';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: false, baseEthPreviewEnabled: true, minUsd: '5', maxUsd: '25' } : {
+      recipient: wallet, totalUsd: '5.00', netEth: '0.000499735020113648', estimatedFeeEth: '0.000000158879886352',
+      feeBudgetEth: '0.000000264979886352', estimatedDebitUsd: '4.99', usdPerEth: '10000', rateSource: 'test_sheet', expiresAt: Date.now() + 15000,
+    } }));
+  await open();
+  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('base-sepolia:eth');
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview ETH withdrawal' }));
+  expect(await screen.findByText('0.000499735020113648 ETH')).toBeVisible();
+  expect(screen.getByText('Estimated total debit').nextElementSibling).toHaveTextContent('$4.99');
+  expect(screen.getByText('Network fee budget').nextElementSibling).toHaveTextContent('0.000000264979886352 ETH');
+  expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
+  expect(nativeCatalog.set).not.toHaveBeenCalled();
+  expect(request.mock.calls.filter(call => call[2]?.method === 'POST').map(call => call[0])).toEqual(['/v1/user/withdrawals/base-eth-preview']);
+  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '6' } });
+  expect(screen.queryByText('Estimated total debit')).toBeNull();
+});

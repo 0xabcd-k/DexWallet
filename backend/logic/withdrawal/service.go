@@ -37,12 +37,13 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
-	TestUSDTMint string `json:",optional"`
-	EnableUSDC   bool   `json:",optional"`
-	Treasury     string
-	MinUSD       string `json:",default=5"`
-	MaxUSD       string
-	Risk         risk.Config
+	BaseETHPreviewTreasury string `json:",optional"`
+	TestUSDTMint           string `json:",optional"`
+	EnableUSDC             bool   `json:",optional"`
+	Treasury               string `json:",optional"`
+	MinUSD                 string `json:",default=5"`
+	MaxUSD                 string
+	Risk                   risk.Config `json:",optional"`
 }
 
 // TestUSDTAssetID pins one token in the Devnet catalog for new withdrawals.
@@ -57,19 +58,31 @@ func (c *Config) Check(env, mode string) error {
 	if c == nil {
 		return nil
 	}
-	if env != "local" || mode != "dev" || c.Risk.Mode != risk.ModeMock {
-		return fmt.Errorf("withdrawals require local development and explicit mock risk")
+	if env != "local" || mode != "dev" {
+		return fmt.Errorf("withdrawals require local development")
 	}
-	if err := c.Risk.Check(env, mode); err != nil {
-		return err
+	if c.BaseETHPreviewTreasury != "" {
+		if err := chainassets.CheckBaseWithdrawalTreasury(c.BaseETHPreviewTreasury); err != nil {
+			return err
+		}
+	}
+	if c.Treasury != "" {
+		if c.Risk.Mode != risk.ModeMock {
+			return fmt.Errorf("Solana withdrawals require explicit mock risk")
+		}
+		if err := c.Risk.Check(env, mode); err != nil {
+			return err
+		}
+		if err := chainassets.CheckSolWithdrawalTreasury(c.Treasury); err != nil {
+			return err
+		}
+	} else if c.EnableUSDC || c.TestUSDTMint != "" || c.BaseETHPreviewTreasury == "" {
+		return fmt.Errorf("withdrawal treasury required")
 	}
 	if c.TestUSDTMint != "" {
 		if _, ok := chainassets.SolanaTokenMint(c.TestUSDTAssetID()); !ok {
 			return fmt.Errorf("invalid withdrawal test USDT mint")
 		}
-	}
-	if err := chainassets.CheckSolWithdrawalTreasury(c.Treasury); err != nil {
-		return err
 	}
 	min, _ := decimal.NewFromString(c.MinUSD)
 	max, _ := decimal.NewFromString(c.MaxUSD)
@@ -103,15 +116,30 @@ func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
 	if assetID == "" || (assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.SolanaDevnetUSDC && assetID != s.cfg.TestUSDTAssetID()) {
 		return apperror.New(apperror.InvalidArgument, nil)
 	}
-	if s.cfg == nil || (assetID == chainassets.SolanaDevnetUSDC && !s.cfg.EnableUSDC) {
+	if s.cfg == nil || s.cfg.Treasury == "" || (assetID == chainassets.SolanaDevnetUSDC && !s.cfg.EnableUSDC) {
 		return apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	min, _ := decimal.NewFromString(s.cfg.MinUSD)
-	max, _ := decimal.NewFromString(s.cfg.MaxUSD)
+	return s.cfg.checkAmount(amount)
+}
+
+func (c *Config) checkAmount(amount decimal.Decimal) error {
+	min, _ := decimal.NewFromString(c.MinUSD)
+	max, _ := decimal.NewFromString(c.MaxUSD)
 	if amount.LessThan(min) || amount.GreaterThan(max) {
 		return apperror.New(apperror.InvalidArgument, fmt.Errorf("outside withdrawal limits"))
 	}
 	return nil
+}
+
+func (c *Config) BaseETHPreviewAmount(raw string) (decimal.Decimal, error) {
+	if c == nil || c.BaseETHPreviewTreasury == "" {
+		return decimal.Zero, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if !usdSyntax.MatchString(raw) {
+		return decimal.Zero, apperror.New(apperror.InvalidArgument, nil)
+	}
+	amount, _ := decimal.NewFromString(raw)
+	return amount, c.checkAmount(amount)
 }
 func (s *Service) Quote(ctx context.Context, a user.Actor, address, raw string) (*model.UsdWithdrawal, error) {
 	return s.QuoteAsset(ctx, a, chainassets.SolanaDevnetSOL, address, raw)

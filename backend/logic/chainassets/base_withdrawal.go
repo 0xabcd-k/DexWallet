@@ -1,0 +1,242 @@
+package chainassets
+
+import (
+	"context"
+	"fmt"
+	"math/big"
+	"strings"
+	"time"
+
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/params"
+	"github.com/ethereum/go-ethereum/rlp"
+	"github.com/shopspring/decimal"
+)
+
+// BaseETHWithdrawalQuote describes an unsigned direct transfer on Base Sepolia.
+// The fee budget caps what the user authorizes, not the cost charged by the chain.
+type BaseETHWithdrawalQuote struct {
+	Sender            string          `json:"sender"`
+	Recipient         string          `json:"recipient"`
+	TotalUSD          decimal.Decimal `json:"totalUsd"`
+	USDPerETH         decimal.Decimal `json:"usdPerEth"`
+	NetWei            decimal.Decimal `json:"netWei"`
+	EstimatedFeeWei   decimal.Decimal `json:"estimatedFeeWei"`
+	FeeBudgetWei      decimal.Decimal `json:"feeBudgetWei"`
+	L2EstimateWei     decimal.Decimal `json:"l2EstimateWei"`
+	L1EstimateWei     decimal.Decimal `json:"l1EstimateWei"`
+	L1BudgetWei       decimal.Decimal `json:"l1BudgetWei"`
+	OperatorWei       decimal.Decimal `json:"operatorWei"`
+	MaxFeePerGas      decimal.Decimal `json:"maxFeePerGas"`
+	PriorityFeePerGas decimal.Decimal `json:"priorityFeePerGas"`
+	GasLimit          uint64          `json:"gasLimit"`
+	BlockNumber       uint64          `json:"blockNumber"`
+	BlockHash         string          `json:"blockHash"`
+	RateSource        string          `json:"rateSource"`
+	RateVersion       string          `json:"rateVersion"`
+	ExpiresAt         time.Time       `json:"expiresAt"`
+}
+
+func CheckBaseWithdrawalTreasury(sender string) error {
+	from, err := NormalizeBaseAddress(sender)
+	if err != nil || common.HexToAddress(from) == (common.Address{}) {
+		return badTarget("invalid Base treasury")
+	}
+	return nil
+}
+
+// QuoteBaseETHWithdrawal simulates the quoted value with the same empty calldata,
+// access list and fee caps as the type-2 payout. It never reserves a nonce.
+func (s *Service) QuoteBaseETHWithdrawal(ctx context.Context, user int64, sender, recipient string, totalUSD decimal.Decimal) (BaseETHWithdrawalQuote, error) {
+	var empty BaseETHWithdrawalQuote
+	if err := CheckBaseWithdrawalTreasury(sender); err != nil {
+		return empty, err
+	}
+	from := strings.ToLower(sender)
+	to, err := NormalizeBaseAddress(recipient)
+	if err != nil || common.HexToAddress(to) == (common.Address{}) || to == from {
+		return empty, badTarget("expected a different Base receiving wallet")
+	}
+	if !totalUSD.IsPositive() || !totalUSD.Truncate(2).Equal(totalUSD) {
+		return empty, badTarget("expected positive USD to cents")
+	}
+	if s.limiter == nil {
+		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("withdrawal quote limiter not configured"))
+	}
+	if err = s.limiter.Allow(ctx, user); err != nil {
+		return empty, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	prices, err := s.depositPrices(ctx, BaseSepoliaETH, time.Now())
+	if err != nil {
+		return empty, err
+	}
+	gross, _ := totalUSD.Shift(18).QuoRem(prices.pay, 0)
+	if !gross.IsPositive() || gross.BigInt().BitLen() > 256 {
+		return empty, badTarget("unsupported ETH withdrawal amount")
+	}
+	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[BaseSepoliaETH].network)
+	if err != nil {
+		return empty, err
+	}
+	if err := n.checkWithdrawalWallets(from, to, gross.BigInt()); err != nil {
+		return empty, err
+	}
+	tx, next, err := n.withdrawalEnvelope(from, to)
+	if err != nil {
+		return empty, err
+	}
+	gas, err := n.estimateWithdrawalGas(from, tx)
+	if err != nil {
+		return empty, err
+	}
+	tx.Gas = gas
+	tx.Value = gross.BigInt()
+	raw, err := unsignedBaseWithdrawal(tx)
+	if err != nil {
+		return empty, err
+	}
+	l1Budget, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getL1FeeUpperBound(uint256)", big.NewInt(int64(len(raw)))))
+	if err != nil {
+		return empty, err
+	}
+	gasUnits := new(big.Int).SetUint64(gas)
+	operator, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", gasUnits))
+	if err != nil {
+		return empty, err
+	}
+	budget := new(big.Int).Mul(tx.GasFeeCap, gasUnits)
+	budget.Add(budget, l1Budget).Add(budget, operator)
+	tx.Value = new(big.Int).Sub(gross.BigInt(), budget)
+	if tx.Value.Sign() <= 0 {
+		return empty, apperror.New(apperror.Unprocessable, fmt.Errorf("network fee budget exhausts the ETH withdrawal"))
+	}
+	exact, err := n.estimateWithdrawalGas(from, tx)
+	if err != nil {
+		return empty, err
+	}
+	if exact != gas {
+		return empty, apperror.New(apperror.Conflict, fmt.Errorf("recipient gas estimate changes at quoted value"))
+	}
+	raw, err = unsignedBaseWithdrawal(tx)
+	if err != nil {
+		return empty, err
+	}
+	data, err := baseL1FeeInput(raw)
+	if err != nil {
+		return empty, err
+	}
+	l1Estimate, err := n.readWord(BaseGasPriceOracle, data)
+	if err != nil {
+		return empty, err
+	}
+	if l1Estimate.Cmp(l1Budget) > 0 {
+		return empty, apperror.New(apperror.Conflict, fmt.Errorf("L1 data estimate exceeds budget"))
+	}
+	l2Estimate := new(big.Int).Add(next, tx.GasTipCap)
+	l2Estimate.Mul(l2Estimate, gasUnits)
+	estimated := new(big.Int).Add(l2Estimate, l1Estimate)
+	estimated.Add(estimated, operator)
+	expires := n.block.expiresAt()
+	if prices.until.Before(expires) {
+		expires = prices.until
+	}
+	if !expires.After(time.Now()) {
+		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("expired Base withdrawal quote"))
+	}
+	wei := func(v *big.Int) decimal.Decimal { return decimal.NewFromBigInt(v, 0) }
+	return BaseETHWithdrawalQuote{
+		Sender: from, Recipient: to, TotalUSD: totalUSD, USDPerETH: prices.pay, NetWei: wei(tx.Value),
+		EstimatedFeeWei: wei(estimated), FeeBudgetWei: wei(budget),
+		L2EstimateWei: wei(l2Estimate), L1EstimateWei: wei(l1Estimate), L1BudgetWei: wei(l1Budget), OperatorWei: wei(operator),
+		GasLimit: gas, MaxFeePerGas: wei(tx.GasFeeCap), PriorityFeePerGas: wei(tx.GasTipCap),
+		BlockNumber: uint64(n.block.Number), BlockHash: n.block.Hash.Hex(), RateSource: prices.source, RateVersion: prices.version, ExpiresAt: expires.UTC(),
+	}, nil
+}
+
+func (n baseFeeSnapshot) checkWithdrawalWallets(from, to string, gross *big.Int) error {
+	var balance hexutil.Big
+	if err := n.rpc("eth_getBalance", []any{from, n.tag}, &balance); err != nil {
+		return err
+	}
+	if balance.ToInt().Cmp(gross) < 0 {
+		return apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Base treasury cannot cover payout and fee budget"))
+	}
+	var payerCode, receiverCode hexutil.Bytes
+	if err := n.rpc("eth_getCode", []any{from, n.tag}, &payerCode); err != nil {
+		return err
+	}
+	if len(payerCode) != 0 {
+		return apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Base treasury must be an EOA"))
+	}
+	if err := n.rpc("eth_getCode", []any{to, n.tag}, &receiverCode); err != nil {
+		return err
+	}
+	if len(receiverCode) != 0 && receiverCode.String() != baseTestedDelegation {
+		return badTarget("unverified Base recipient code")
+	}
+	return nil
+}
+
+func (n baseFeeSnapshot) withdrawalEnvelope(from, to string) (*types.DynamicFeeTx, *big.Int, error) {
+	var history baseFeeHistory
+	if err := n.rpc("eth_feeHistory", []any{"0x1", n.block.Number.String(), []int{50}}, &history); err != nil {
+		return nil, nil, err
+	}
+	next, priority, err := history.prices(n.block)
+	if err != nil {
+		return nil, nil, apperror.New(apperror.ServiceUnavailable, err)
+	}
+	// A local test quotation allows another base fee of headroom before re-quotation.
+	cap := new(big.Int).Add(new(big.Int).Lsh(next, 1), priority)
+	if cap.BitLen() > 256 {
+		return nil, nil, apperror.New(apperror.ServiceUnavailable, invalid("Base fee cap overflow"))
+	}
+	var nonce hexutil.Uint64
+	if err := n.rpc("eth_getTransactionCount", []any{from, n.tag}, &nonce); err != nil {
+		return nil, nil, err
+	}
+	destination := common.HexToAddress(to)
+	tx := &types.DynamicFeeTx{ChainID: big.NewInt(BaseSepoliaChainID), Nonce: uint64(nonce), GasFeeCap: cap, GasTipCap: priority, To: &destination, Value: big.NewInt(1)}
+	return tx, next, nil
+}
+
+func (n baseFeeSnapshot) estimateWithdrawalGas(from string, tx *types.DynamicFeeTx) (uint64, error) {
+	var gas hexutil.Uint64
+	msg := map[string]string{"from": from, "to": tx.To.Hex(), "value": hexutil.EncodeBig(tx.Value), "maxFeePerGas": hexutil.EncodeBig(tx.GasFeeCap), "maxPriorityFeePerGas": hexutil.EncodeBig(tx.GasTipCap), "data": "0x"}
+	if tx.Gas > 0 {
+		msg["gas"] = hexutil.EncodeUint64(tx.Gas)
+	}
+	if err := n.rpc("eth_estimateGas", []any{msg, n.tag}, &gas); err != nil {
+		return 0, err
+	}
+	if uint64(gas) < params.TxGas {
+		return 0, apperror.New(apperror.ServiceUnavailable, invalid("incomplete Base native transfer gas estimate"))
+	}
+	return uint64(gas), nil
+}
+
+func unsignedBaseWithdrawal(tx *types.DynamicFeeTx) ([]byte, error) {
+	encoded, err := rlp.EncodeToBytes([]any{tx.ChainID, tx.Nonce, tx.GasTipCap, tx.GasFeeCap, tx.Gas, tx.To, tx.Value, tx.Data, tx.AccessList})
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte{types.DynamicFeeTxType}, encoded...), nil
+}
+func baseL1FeeInput(unsigned []byte) (string, error) {
+	bytesType, err := abi.NewType("bytes", "", nil)
+	if err != nil {
+		return "", err
+	}
+	args, err := (abi.Arguments{{Type: bytesType}}).Pack(unsigned)
+	if err != nil {
+		return "", err
+	}
+	return hexutil.Encode(append(crypto.Keccak256([]byte("getL1Fee(bytes)"))[:4], args...)), nil
+}

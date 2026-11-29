@@ -713,6 +713,20 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
 			[]rest.Route{
 				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/withdrawals/base-eth-preview",
+					Handler: withdrawal.BaseEthWithdrawalPreviewHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithTimeout(30000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Route{
+				{
 					Method:  http.MethodGet,
 					Path:    "/v1/user/withdrawal-channel",
 					Handler: withdrawal.WithdrawalChannelHandler(serverCtx),

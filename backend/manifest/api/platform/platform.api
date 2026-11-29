@@ -1445,6 +1445,7 @@ service platform {
 
 type (
  WithdrawalChannelData {
+    BaseEthPreviewEnabled bool `json:"baseEthPreviewEnabled,optional,omitempty"`
     TestUsdtAssetId string `json:"testUsdtAssetId,optional,omitempty"`
     UsdcEnabled bool `json:"usdcEnabled,optional,omitempty"`
     Available bool `json:"available"`
@@ -1456,6 +1457,27 @@ type (
     Message string `json:"message"`
     TraceId string `json:"traceId"`
     Data WithdrawalChannelData `json:"data"`
+ }
+ BaseEthWithdrawalPreviewRequest {
+    Recipient string `json:"recipient"`
+    TotalUsd string `json:"totalUsd"`
+ }
+ BaseEthWithdrawalPreviewData {
+    Recipient string `json:"recipient"`
+    TotalUsd string `json:"totalUsd"`
+    NetEth string `json:"netEth"`
+    EstimatedFeeEth string `json:"estimatedFeeEth"`
+    FeeBudgetEth string `json:"feeBudgetEth"`
+    EstimatedDebitUsd string `json:"estimatedDebitUsd"`
+    UsdPerEth string `json:"usdPerEth"`
+    RateSource string `json:"rateSource"`
+    ExpiresAt int64 `json:"expiresAt"`
+ }
+ BaseEthWithdrawalPreviewResponse {
+    Code string `json:"code"`
+    Message string `json:"message"`
+    TraceId string `json:"traceId"`
+    Data BaseEthWithdrawalPreviewData `json:"data"`
  }
  WithdrawalConfirmRequest {
     Idx string `path:"idx"`
@@ -1529,6 +1551,15 @@ type (
     Data WithdrawalQueueData `json:"data"`
  }
 )
+@server (
+    group: withdrawal
+    timeout: 30s
+    middleware: AuthTransport,UserAuth
+)
+service platform {
+ @handler baseEthWithdrawalPreview
+ post /v1/user/withdrawals/base-eth-preview (BaseEthWithdrawalPreviewRequest) returns (BaseEthWithdrawalPreviewResponse)
+}
 @server(group: withdrawal middleware: AuthTransport,UserAuth)
 service platform {
  @handler withdrawalChannel

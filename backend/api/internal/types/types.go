@@ -219,6 +219,30 @@ type BaseDepositOrderResponse struct {
 	Data    BaseDepositOrderData `json:"data"`
 }
 
+type BaseEthWithdrawalPreviewData struct {
+	Recipient         string `json:"recipient"`
+	TotalUsd          string `json:"totalUsd"`
+	NetEth            string `json:"netEth"`
+	EstimatedFeeEth   string `json:"estimatedFeeEth"`
+	FeeBudgetEth      string `json:"feeBudgetEth"`
+	EstimatedDebitUsd string `json:"estimatedDebitUsd"`
+	UsdPerEth         string `json:"usdPerEth"`
+	RateSource        string `json:"rateSource"`
+	ExpiresAt         int64  `json:"expiresAt"`
+}
+
+type BaseEthWithdrawalPreviewRequest struct {
+	Recipient string `json:"recipient"`
+	TotalUsd  string `json:"totalUsd"`
+}
+
+type BaseEthWithdrawalPreviewResponse struct {
+	Code    string                       `json:"code"`
+	Message string                       `json:"message"`
+	TraceId string                       `json:"traceId"`
+	Data    BaseEthWithdrawalPreviewData `json:"data"`
+}
+
 type BeneficiaryPayment struct {
 	AssetId        string `json:"assetId"`
 	QuoteIdx       string `json:"quoteIdx"`
@@ -1309,11 +1333,12 @@ type UserLimitPlanRequest struct {
 }
 
 type WithdrawalChannelData struct {
-	TestUsdtAssetId string `json:"testUsdtAssetId,optional,omitempty"`
-	UsdcEnabled     bool   `json:"usdcEnabled,optional,omitempty"`
-	Available       bool   `json:"available"`
-	MinUsd          string `json:"minUsd,optional,omitempty"`
-	MaxUsd          string `json:"maxUsd,optional,omitempty"`
+	BaseEthPreviewEnabled bool   `json:"baseEthPreviewEnabled,optional,omitempty"`
+	TestUsdtAssetId       string `json:"testUsdtAssetId,optional,omitempty"`
+	UsdcEnabled           bool   `json:"usdcEnabled,optional,omitempty"`
+	Available             bool   `json:"available"`
+	MinUsd                string `json:"minUsd,optional,omitempty"`
+	MaxUsd                string `json:"maxUsd,optional,omitempty"`
 }
 
 type WithdrawalChannelResponse struct {

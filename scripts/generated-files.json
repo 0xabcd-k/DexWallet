@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "322c9cb569379381956138afeba4149f2726b591a9d249ecba65282092c1da4a",
-    "backend/api/internal/types/types.go": "56611b01ec28034467ad57c706451d3461a978d17c4e5ef87d7afbf4f0b8e169",
+    "backend/api/internal/handler/routes.go": "f075b6e29891b9d179130014c02e41c7d1fa3e85f16a3c0971deba14251a7dd9",
+    "backend/api/internal/types/types.go": "5613e18b2d834c0235dea1fb4b7ce6715ce6a00ccecd31da18a9ef061570731a",
     "backend/apperror/codes_gen.go": "f826df8a4891ef5d592c1c54e75300983b7da1e9996ba822ca353c788c7ae425",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -52,7 +52,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "47e664cffabd36220a9944daa4aa968dc0c3fc090e32a6df1f1e1c78870d36cb"
+    "frontend/packages/api-contract/src/platform.ts": "36071bd712b2d1b96f433ba01b148aee4f9a3f1df1db244a146d25486b102e59"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -153,6 +153,7 @@
     "backend/api/internal/handler/transfer/transfer_detail_handler.go",
     "backend/api/internal/handler/transfer/transfer_policy_handler.go",
     "backend/api/internal/handler/transfer/transfer_target_handler.go",
+    "backend/api/internal/handler/withdrawal/base_eth_withdrawal_preview_handler.go",
     "backend/api/internal/handler/withdrawal/withdrawal_cancel_handler.go",
     "backend/api/internal/handler/withdrawal/withdrawal_channel_handler.go",
     "backend/api/internal/handler/withdrawal/withdrawal_confirm_handler.go",
@@ -256,6 +257,7 @@
     "backend/api/internal/logic/transfer/transfer_detail_logic.go",
     "backend/api/internal/logic/transfer/transfer_policy_logic.go",
     "backend/api/internal/logic/transfer/transfer_target_logic.go",
+    "backend/api/internal/logic/withdrawal/base_eth_withdrawal_preview_logic.go",
     "backend/api/internal/logic/withdrawal/withdrawal_cancel_logic.go",
     "backend/api/internal/logic/withdrawal/withdrawal_channel_logic.go",
     "backend/api/internal/logic/withdrawal/withdrawal_confirm_logic.go",
