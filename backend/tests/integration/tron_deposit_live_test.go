@@ -53,15 +53,21 @@ func TestNileUSDTSelfDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_NILE_USDT_DEPOSIT_EXECUTE") != "1" {
 		t.Skip("requires explicit Nile fixture transfer")
 	}
-	testNileDepositLive(t, true)
+	testNileDepositLive(t, true, false)
 }
 func TestNileTRXSelfDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_NILE_TRX_DEPOSIT_EXECUTE") != "1" {
 		t.Skip("requires explicit Nile test TRX transfer")
 	}
-	testNileDepositLive(t, false)
+	testNileDepositLive(t, false, false)
 }
-func testNileDepositLive(t *testing.T, token bool) {
+func TestNileTRXBeneficiaryDepositLive(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_NILE_TRX_BENEFICIARY_EXECUTE") != "1" {
+		t.Skip("requires an explicit Nile TRX beneficiary test transfer")
+	}
+	testNileDepositLive(t, false, true)
+}
+func testNileDepositLive(t *testing.T, token, forOther bool) {
 	const payer = "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio"
 	const platform = "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH"
 	raw, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_NILE_DEPOSIT_KEY_FILE"))
@@ -82,13 +88,17 @@ func testNileDepositLive(t *testing.T, token bool) {
 		scope = "nile_usdt_live"
 	}
 	db, users := userDatabase(t, scope)
-	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'nile-dev')")
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'nile-dev'),(2,'beneficiary')")
 	client := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
 	defer client.Close()
 	ns := testRun.Name("redis", scope)
 	now := time.Now().Unix()
 	route := &chainassets.TRONDepositFeeConfig{Recipient: platform, ResourceOwner: platform}
 	cfg := chainassets.DepositQuoteConfig{Version: "nile-self-test", AsOf: now - 10, ValidUntil: now + 3600, TRONTRXExecution: true, TRONTRX: route, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TRONNileTRX, USDPerCoin: "10", EstimatedGas: "0"}}}
+	cfg.TRONTRXBeneficiary = forOther
+	if forOther {
+		cfg.Version = "nile-beneficiary-test"
+	}
 	assetID := chainassets.TRONNileTRX
 	if token {
 		assetID = chainassets.NileUSDT(chainassets.NileDepositUSDTContract).ID
@@ -107,7 +117,14 @@ func testNileDepositLive(t *testing.T, token bool) {
 	quotes := deposit.NewConfirmations(conn, client, ns)
 	orders := deposit.NewTronOrders(conn, quotes, users, runner, chain)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
-	q, err := chain.PreviewWalletDeposit(ctx, 1, assetID, "0.01", payer)
+	creditUser := int64(1)
+	var q chainassets.DepositPreview
+	if forOther {
+		creditUser = 2
+		q, err = chain.PreviewBeneficiaryDeposit(ctx, 1, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, assetID, "0.01", payer)
+	} else {
+		q, err = chain.PreviewWalletDeposit(ctx, 1, assetID, "0.01", payer)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,10 +151,11 @@ func testNileDepositLive(t *testing.T, token bool) {
 	}
 	proof := nileDepositProof{Quote: q, UserSignature: hex.EncodeToString(sig), OrderSignature: hex.EncodeToString(bound)}
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
-	o, err := orders.Authorize(ctx, actor, q.QuoteIdx, proof.UserSignature, proof.OrderSignature)
-	if err != nil || o.State != deposit.TronSigned {
+	accepted, err := orders.Authorize(ctx, actor, q.QuoteIdx, proof.UserSignature, proof.OrderSignature)
+	if err != nil || accepted.State != deposit.TronSigned || accepted.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("admit", err)
 	}
+	o := accepted.TronDepositOrder
 	t.Logf("signed order=%s tx=%s reserved_bandwidth=%d", o.QuoteIdx, o.TxId, q.DelegatedBandwidth)
 	worker := deposit.NewTronExecution(conn, runner, ledger, nileLostAck{chain})
 	if _, err = worker.Step(ctx, q.QuoteIdx); !errors.Is(err, errNileAckLost) {
@@ -161,7 +179,13 @@ func testNileDepositLive(t *testing.T, token bool) {
 		if err != nil || (token && (o.ActualEnergy.Int64 <= 0 || o.ActualEnergy.Int64 > q.DelegatedEnergy)) || again.CreditVoucherId != o.CreditVoucherId || o.ActualFeeSun.Int64 != 0 || o.ActualBandwidth.Int64 != int64(q.DelegatedBandwidth) {
 			t.Fatal("resource use or replay", err)
 		}
-		page, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+		if forOther {
+			payerEntries, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+			if err != nil || len(payerEntries.Entries) != 0 {
+				t.Fatal("payer USD changed", err)
+			}
+		}
+		page, err := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
 		if err != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
 			t.Fatal("statement", err)
 		}

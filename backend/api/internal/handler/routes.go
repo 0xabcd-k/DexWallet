@@ -417,6 +417,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/user/tron-beneficiary-payments",
+					Handler: chainassets.BeneficiaryTronPaymentsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/user/tron-deposit-orders/:quoteIdx",
 					Handler: chainassets.GetTronDepositHandler(serverCtx),
 				},

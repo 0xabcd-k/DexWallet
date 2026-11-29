@@ -1259,6 +1259,10 @@ type TransferTargetResponse struct {
 	TraceId string          `json:"traceId"`
 }
 
+type TronBeneficiaryPaymentsRequest struct {
+	Before string `form:"before,optional"`
+}
+
 type TronDepositAuthorizeRequest struct {
 	QuoteIdx       string `json:"quoteIdx"`
 	UserSignature  string `json:"userSignature"`
@@ -1266,6 +1270,7 @@ type TronDepositAuthorizeRequest struct {
 }
 
 type TronDepositOrderData struct {
+	BeneficiaryIdx  string `json:"beneficiaryIdx,optional,omitempty"`
 	AssetId         string `json:"assetId"`
 	ActualEnergy    int64  `json:"actualEnergy,optional,omitempty"`
 	QuoteIdx        string `json:"quoteIdx"`

@@ -65,11 +65,14 @@ func (n *delayedNileReceipt) ReadTRONEvidence(ctx context.Context, network, hash
 		return e, ctx.Err()
 	}
 }
-func TestNileTRXDepositRecovery(t *testing.T)  { testNileDepositRecovery(t, "trx") }
-func TestNileUSDTDepositRecovery(t *testing.T) { testNileDepositRecovery(t, "usdt") }
-func testNileDepositRecovery(t *testing.T, asset string) {
+func TestNileTRXDepositRecovery(t *testing.T)  { testNileDepositRecovery(t, "trx", "self") }
+func TestNileUSDTDepositRecovery(t *testing.T) { testNileDepositRecovery(t, "usdt", "self") }
+func TestNileTRXBeneficiaryDepositRecovery(t *testing.T) {
+	testNileDepositRecovery(t, "trx", "beneficiary")
+}
+func testNileDepositRecovery(t *testing.T, asset, mode string) {
 	ctx := context.Background()
-	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/tron-" + asset + "-self-deposit.json")
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/tron-" + asset + "-" + mode + "-deposit.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +82,7 @@ func testNileDepositRecovery(t *testing.T, asset string) {
 	}
 	q := f.Quote
 	n := &nileHistory{e: f.Evidence, hash: q.MessageSHA256}
-	name, dsn, db, err := testRun.NewDatabase(ctx, "nile_history_"+asset)
+	name, dsn, db, err := testRun.NewDatabase(ctx, "nile_history_"+asset+"_"+mode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,12 +106,12 @@ func testNileDepositRecovery(t *testing.T, asset string) {
 	snapshot, _ := json.Marshal(q)
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'nile'),(2,'other')")
 	mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", q.QuoteIdx, snapshot, time.UnixMilli(q.ExpiresAt).UTC(), at)
-	if o, e := orders.Get(ctx, 1, q.QuoteIdx); e != nil || o.State != deposit.TronExpired {
+	if o, e := orders.Get(ctx, 1, q.QuoteIdx); e != nil || o.State != deposit.TronExpired || o.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("unsigned expiry", e)
 	}
 	mustExec(t, db, "INSERT INTO tron_deposit_order(asset_id,quote_idx,tx_id,user_signature,order_signature,accepted_at,state) VALUES(?,?,?,?,?,?,'signed')", q.AssetID, q.QuoteIdx, q.MessageSHA256, f.UserSignature, f.OrderSignature, at)
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
-	if _, e := orders.Authorize(ctx, actor, q.QuoteIdx, f.UserSignature, f.OrderSignature); e != nil {
+	if replay, e := orders.Authorize(ctx, actor, q.QuoteIdx, f.UserSignature, f.OrderSignature); e != nil || replay.BeneficiaryIdx != q.Beneficiary.PublicIdx() || replay.TxId != q.MessageSHA256 {
 		t.Fatal("signed replay", e)
 	}
 	if _, e := orders.Get(ctx, 2, q.QuoteIdx); e == nil {
@@ -121,6 +124,34 @@ func testNileDepositRecovery(t *testing.T, asset string) {
 	}
 	if _, e := orders.Authorize(ctx, actor, q.QuoteIdx, f.UserSignature, f.UserSignature); e == nil {
 		t.Fatal("chain signature substituted for order proof")
+	}
+	creditUser := int64(1)
+	if mode == "beneficiary" {
+		if q.Beneficiary == nil || q.Beneficiary.UserID != 2 {
+			t.Fatal("wrong archived beneficiary")
+		}
+		creditUser = q.Beneficiary.UserID
+		replacement := *q.Beneficiary
+		replacement.Idx = "09876543210987654"
+		for _, b := range []*chainassets.DepositBeneficiary{&replacement, nil} {
+			changed := q
+			changed.Beneficiary = b
+			if _, err := changed.BindNileDeposit(f.UserSignature, f.OrderSignature); err == nil {
+				t.Fatal("same signatures authorized another beneficiary")
+			}
+		}
+		history, _, err := orders.BeneficiaryPayments(ctx, 1, "")
+		if err != nil || len(history) != 1 || history[0].QuoteIdx != q.QuoteIdx || history[0].BeneficiaryIdx != q.Beneficiary.Idx || history[0].PayQuantity != q.PayQuantity || history[0].AssetID != chainassets.TRONNileTRX {
+			t.Fatal("payer history", history, err)
+		}
+		next, _, err := orders.BeneficiaryPayments(ctx, 1, q.QuoteIdx)
+		if err != nil || len(next) != 0 {
+			t.Fatal("payer cursor repeated order", err)
+		}
+		other, _, err := orders.BeneficiaryPayments(ctx, creditUser, "")
+		if err != nil || len(other) != 0 {
+			t.Fatal("recipient read payer history", err)
+		}
 	}
 	trx := chainreceipt.TRONRequest{Network: chainassets.TRONNile, Hash: n.hash, AssetID: q.AssetID, Recipient: q.Recipient, Atoms: "1000"}
 	k := chainreceipt.EventKey{Network: chainassets.TRONNile, Signature: n.hash, Kind: chainreceipt.TRONTransfer}
@@ -210,7 +241,7 @@ func testNileDepositRecovery(t *testing.T, asset string) {
 		t.Fatal("stale worker", e)
 	}
 	mustExec(t, db, "UPDATE tron_deposit_order SET state='review',finalized_height=NULL,actual_fee_sun=NULL,actual_bandwidth=NULL,actual_energy=NULL")
-	page, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+	page, err := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
 	if err != nil || len(page.Entries) != 0 {
 		t.Fatal("unverified funds posted", err)
 	}
@@ -224,9 +255,15 @@ func testNileDepositRecovery(t *testing.T, asset string) {
 			t.Fatal(err)
 		}
 	}
-	page, err = ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+	page, err = ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
 	if err != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].Action != "credit_tron_"+asset || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
 		t.Fatal("original statement", err)
+	}
+	if q.Beneficiary != nil {
+		payerEntries, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+		if err != nil || len(payerEntries.Entries) != 0 {
+			t.Fatal("payer USD changed", err)
+		}
 	}
 	cmd := exec.Command("go", "run", "./tools/tron_deposit_nile", "-quote", q.QuoteIdx, "-rpc", "http://127.0.0.1:1")
 	cmd.Dir = "../.."

@@ -1307,7 +1307,11 @@ type TronDepositAuthorizeRequest {
     UserSignature string `json:"userSignature"`
     OrderSignature string `json:"orderSignature"`
 }
+type TronBeneficiaryPaymentsRequest {
+    Before string `form:"before,optional"`
+}
 type TronDepositOrderData {
+    BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
     AssetId string `json:"assetId"`
     ActualEnergy int64 `json:"actualEnergy,optional,omitempty"`
     QuoteIdx string `json:"quoteIdx"`
@@ -1412,6 +1416,8 @@ service platform {
     post /v1/user/tron-deposit-orders/authorize (TronDepositAuthorizeRequest) returns (TronDepositOrderResponse)
     @handler getTronDeposit
     get /v1/user/tron-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (TronDepositOrderResponse)
+    @handler beneficiaryTronPayments
+    get /v1/user/tron-beneficiary-payments (TronBeneficiaryPaymentsRequest) returns (BeneficiaryPaymentsResponse)
     @handler authorizeBaseDeposit
     post /v1/user/base-deposit-orders/authorize (BaseDepositAuthorizeRequest) returns (BaseDepositOrderResponse)
     @handler getBaseDeposit

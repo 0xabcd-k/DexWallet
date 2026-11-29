@@ -34,7 +34,13 @@ type TronOrders struct {
 func NewTronOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain *chainassets.Service) *TronOrders {
 	return &TronOrders{conn, quotes, users, tx, chain}
 }
-func (s *TronOrders) Get(ctx context.Context, owner int64, idx string) (*model.TronDepositOrder, error) {
+
+type TronOrder struct {
+	*model.TronDepositOrder
+	BeneficiaryIdx string
+}
+
+func (s *TronOrders) Get(ctx context.Context, owner int64, idx string) (*TronOrder, error) {
 	record, err := s.quotes.Get(ctx, owner, idx)
 	if err != nil {
 		return nil, err
@@ -48,12 +54,14 @@ func (s *TronOrders) Get(ctx context.Context, owner int64, idx string) (*model.T
 		if time.Now().UnixMilli() >= record.Quote.ExpiresAt {
 			state = TronExpired
 		}
-		return &model.TronDepositOrder{QuoteIdx: idx, AssetId: record.Quote.AssetID, State: state}, nil
+		o = &model.TronDepositOrder{QuoteIdx: idx, AssetId: record.Quote.AssetID, State: state}
+	} else if err != nil {
+		return nil, err
 	}
-	return o, err
+	return &TronOrder{o, record.Quote.Beneficiary.PublicIdx()}, nil
 }
 
-func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, orderSig string) (*model.TronDepositOrder, error) {
+func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, orderSig string) (*TronOrder, error) {
 	if len(signature) != 130 || len(orderSig) != 130 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -73,11 +81,11 @@ func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		return nil, apperror.New(apperror.InvalidArgument, err)
 	}
 	rows := model.NewTronDepositOrderModel(s.conn)
-	replay := func(o *model.TronDepositOrder) (*model.TronDepositOrder, error) {
+	replay := func(o *model.TronDepositOrder) (*TronOrder, error) {
 		if o.UserSignature != signature || o.OrderSignature != orderSig {
 			return nil, apperror.New(apperror.Conflict, errors.New("order already authorized"))
 		}
-		return o, nil
+		return &TronOrder{o, q.Beneficiary.PublicIdx()}, nil
 	}
 	if o, err := rows.FindOneByQuoteIdx(ctx, idx); err == nil {
 		return replay(o)
@@ -95,7 +103,8 @@ func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		if err != nil {
 			return err
 		}
-		lockedRows := model.NewTronDepositOrderModel(sqlx.NewSqlConnFromSession(session))
+		conn := sqlx.NewSqlConnFromSession(session)
+		lockedRows := model.NewTronDepositOrderModel(conn)
 		if o, err := lockedRows.FindOneByQuoteIdx(ctx, idx); err == nil {
 			_, err = replay(o)
 			return err
@@ -115,6 +124,9 @@ func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}
+		if err := checkDepositBeneficiary(ctx, conn, q.Beneficiary); err != nil {
+			return err
+		}
 		_, err = lockedRows.Insert(ctx, &model.TronDepositOrder{QuoteIdx: idx, AssetId: q.AssetID, TxId: q.MessageSHA256, UserSignature: signature, OrderSignature: orderSig, State: TronSigned, AcceptedAt: now})
 		var duplicate *mysql.MySQLError
 		if errors.As(err, &duplicate) && duplicate.Number == 1062 {
@@ -125,5 +137,13 @@ func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 	if err != nil {
 		return nil, err
 	}
-	return rows.FindOneByQuoteIdx(ctx, idx)
+	o, err := rows.FindOneByQuoteIdx(ctx, idx)
+	if err != nil {
+		return nil, err
+	}
+	return &TronOrder{o, q.Beneficiary.PublicIdx()}, nil
+}
+
+func (s *TronOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string) ([]model.BeneficiaryPayment, string, error) {
+	return beneficiaryPage(ctx, model.NewTronDepositOrderModel(s.conn), payer, before, []string{chainassets.TRONNileTRX})
 }

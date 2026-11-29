@@ -93,18 +93,20 @@ func checkDepositConfirmationHTTP(t *testing.T, s *shared.ServiceContext, token 
 	call("POST", confirm, token, types.DepositQuoteConfirmRequest{QuoteIdx: late}, 404, "NOT_FOUND")
 }
 
-func checkBaseBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, beneficiaryIdx string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+func checkBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, beneficiaryIdx string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
 	now := time.Now().Unix()
 	const usdc = "base-sepolia:usdc"
-	quotes := &chainassets.DepositQuoteConfig{Version: "base-other", AsOf: now - 10, ValidUntil: now + 300,
+	quotes := &chainassets.DepositQuoteConfig{Version: "beneficiary-test", AsOf: now - 10, ValidUntil: now + 300,
 		BaseUSDC:               &chainassets.BaseDepositFeeConfig{FeePayer: "0x1111111111111111111111111111111111111111", Recipient: "0x2222222222222222222222222222222222222222"},
 		BaseETH:                &chainassets.BaseDepositFeeConfig{FeePayer: "0x1111111111111111111111111111111111111111", Recipient: "0x1111111111111111111111111111111111111111"},
 		BaseETHExecutionWindow: time.Minute, BaseETHBeneficiary: true,
+		TRONTRXExecution: true, TRONTRXBeneficiary: true,
+		TRONTRX:                 &chainassets.TRONDepositFeeConfig{Recipient: "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH", ResourceOwner: "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH"},
 		BaseUSDCExecutionWindow: time.Minute, BaseUSDCBeneficiary: true, Assets: []chainassets.DepositQuoteRate{
-			{AssetID: usdc, USDPerCoin: "1", EstimatedGas: "0.000001"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0.000001"},
+			{AssetID: chainassets.TRONNileTRX, USDPerCoin: "10", EstimatedGas: "0"}, {AssetID: usdc, USDPerCoin: "1", EstimatedGas: "0.000001"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0.000001"},
 		}}
-	service, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: "http://127.0.0.1:1"}}, DepositQuotes: quotes}, nil)
+	service, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: "http://127.0.0.1:1"}, {Network: chainassets.TRONNile, URL: "http://127.0.0.1:1"}}, DepositQuotes: quotes}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +127,14 @@ func checkBaseBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, 
 	if err := json.Unmarshal(raw, &eth); err != nil || eth.AssetId != req.AssetId || eth.BeneficiaryIdx != beneficiaryIdx || eth.PayQuantity != "0.000501" || eth.NetUsd != "1.00" {
 		t.Fatal("Base ETH beneficiary estimate", eth, err)
 	}
+	req.AssetId = chainassets.TRONNileTRX
+	_, raw = call("POST", path, token, req, 200, "OK")
+	var trx types.DepositQuoteData
+	if err := json.Unmarshal(raw, &trx); err != nil || trx.AssetId != req.AssetId || trx.BeneficiaryIdx != beneficiaryIdx || trx.PayQuantity != "0.1" || trx.NetUsd != "1.00" || trx.GasUsd != "0" {
+		t.Fatal("Nile TRX beneficiary estimate", trx, err)
+	}
+	call("GET", "/v1/user/tron-beneficiary-payments", token, nil, 200, "OK")
+	call("GET", "/v1/user/tron-beneficiary-payments?before=bad", token, nil, 400, "INVALID_ARGUMENT")
 	_, raw = call("GET", "/v1/user/base-beneficiary-payments", token, nil, 200, "OK")
 	var page types.BeneficiaryPaymentsData
 	if err := json.Unmarshal(raw, &page); err != nil || page.Items == nil || len(page.Items) != 0 {

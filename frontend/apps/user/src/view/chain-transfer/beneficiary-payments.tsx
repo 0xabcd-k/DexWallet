@@ -7,19 +7,27 @@ import { getBeneficiaryPayments, paymentAsset, type BeneficiaryNetwork } from '.
 import { solanaTestUSDTPrefix } from '../../app/native/chain-transfer/sol-deposit-asset';
 import { LastSolDeposit, SolDepositLookup } from './sol-deposit';
 import { LastBaseDeposit, BaseDepositOrder } from './base-deposit';
+import { LastTronDeposit, TronDepositOrder } from './tron-deposit';
+
+const historyViews = {
+  solana: { Last: LastSolDeposit, Order: SolDepositLookup, empty: 'beneficiaryEmpty' },
+  base: { Last: LastBaseDeposit, Order: BaseDepositOrder, empty: 'baseBeneficiaryEmpty' },
+  tron: { Last: LastTronDeposit, Order: TronDepositOrder, empty: 'tronBeneficiaryEmpty' },
+} as const;
 
 export function BeneficiaryPaymentHistory({ userIdx }: { userIdx: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false), [network, setNetwork] = useState<BeneficiaryNetwork>('solana');
   return <><Button block aria-expanded={open} onClick={() => setOpen(!open)}>{t('beneficiaryPayments')}</Button>
-    {open && <><label>{t('nativeNetwork')}<select value={network} onChange={e => setNetwork(e.target.value === 'base' ? 'base' : 'solana')}>
-      <option value="solana">{t('chainNetwork_solana-devnet')}</option><option value="base">{t('chainNetwork_base-sepolia')}</option>
+    {open && <><label>{t('nativeNetwork')}<select value={network} onChange={e => setNetwork(e.target.value as BeneficiaryNetwork)}>
+      <option value="solana">{t('chainNetwork_solana-devnet')}</option><option value="base">{t('chainNetwork_base-sepolia')}</option><option value="tron">{t('chainNetwork_tron-nile')}</option>
     </select></label>
       <PaymentPage key={userIdx + ':' + network} userIdx={userIdx} network={network}/></>}</>;
 }
 
 function PaymentPage({ userIdx, network }: { userIdx: string; network: BeneficiaryNetwork }) {
   const { t } = useTranslation();
+  const { Last, Order, empty } = historyViews[network];
   const [items, setItems] = useState<BeneficiaryPaymentsData['items']>(), [next, setNext] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const active = useRef<AbortController>();
@@ -40,11 +48,11 @@ function PaymentPage({ userIdx, network }: { userIdx: string; network: Beneficia
   return <>
     {busy && <p role="status">{t('common:loading')}</p>}
     {error !== undefined && <><Failure error={error}/><Button onClick={() => void load(items?.length ? next : '')}>{t('common:retry')}</Button></>}
-    {items?.length === 0 && <p role="status">{t(network === 'base' ? 'baseBeneficiaryEmpty' : 'beneficiaryEmpty')}</p>}
-    {items && (network === 'base' ? <LastBaseDeposit userIdx={userIdx} payments={items}/> : <LastSolDeposit userIdx={userIdx} payments={items}/>)}
+    {items?.length === 0 && <p role="status">{t(empty)}</p>}
+    {items && <Last userIdx={userIdx} payments={items}/>}
     {items?.map(p => <article key={p.quoteIdx}><p>{t('recipientIdx')} · {p.beneficiaryIdx}</p>
       <p>{p.payQuantity} {paymentAsset(network, p.assetId)?.symbol}{p.assetId?.startsWith(solanaTestUSDTPrefix) && ` · ${t('chainFixture')}`} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
       {p.assetId?.startsWith(solanaTestUSDTPrefix) && <p className="chain-address">{t('solTokenMint')} · {p.assetId.slice(solanaTestUSDTPrefix.length)}</p>}
-      {network === 'base' ? <BaseDepositOrder idx={p.quoteIdx}/> : <SolDepositLookup idx={p.quoteIdx}/>}</article>)}
+      <Order idx={p.quoteIdx}/></article>)}
     {next && <Button disabled={busy} onClick={() => void load(next)}>{t('loadMoreRecords')}</Button>}</>;
 }

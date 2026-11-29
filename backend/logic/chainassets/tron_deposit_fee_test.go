@@ -264,3 +264,25 @@ func testNileQuotes(t *testing.T, path, assetID string, cases []nileQuoteCase) {
 		})
 	}
 }
+
+func TestNileTRXBeneficiaryRequiresExplicitExecution(t *testing.T) {
+	now := time.Now().Unix()
+	q := &DepositQuoteConfig{Version: "nile", AsOf: now - 1, ValidUntil: now + 60, TRONTRX: &TRONDepositFeeConfig{nileResourceOwner, nileResourceOwner}, Assets: []DepositQuoteRate{{TRONNileTRX, "10", "0"}}}
+	cfg := Config{Networks: []Endpoint{{Network: TRONNile, URL: "http://127.0.0.1:1"}}, DepositQuotes: q}
+	q.TRONTRXBeneficiary = true
+	if _, err := New(cfg, nil); err == nil {
+		t.Fatal("beneficiary accepted without TRX execution")
+	}
+	q.TRONTRXExecution = true
+	for _, enabled := range []bool{false, true} {
+		q.TRONTRXBeneficiary = enabled
+		s, err := New(cfg, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.SupportsBeneficiaryDeposit(TRONNileTRX) != enabled || s.SupportsBeneficiaryDeposit(nileDepositUSDTID) {
+			t.Fatal("wrong Nile beneficiary asset")
+		}
+		s.Close()
+	}
+}

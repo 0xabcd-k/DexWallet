@@ -1302,6 +1302,12 @@ export interface TransferTargetResponse {
 	traceId: string
 }
 
+export interface TronBeneficiaryPaymentsRequest {
+}
+export interface TronBeneficiaryPaymentsRequestParams {
+	before?: string
+}
+
 export interface TronDepositAuthorizeRequest {
 	quoteIdx: string
 	userSignature: string
@@ -1309,6 +1315,7 @@ export interface TronDepositAuthorizeRequest {
 }
 
 export interface TronDepositOrderData {
+	beneficiaryIdx?: string
 	assetId: string
 	actualEnergy?: number
 	quoteIdx: string

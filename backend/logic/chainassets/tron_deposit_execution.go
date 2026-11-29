@@ -18,6 +18,9 @@ func NileDepositOrderDigest(idx, txID string) [32]byte {
 }
 
 func (q DepositPreview) NileDepositOrderDigest() [32]byte {
+	if q.Beneficiary != nil {
+		return sha256.Sum256([]byte("DexWallet/1/tron-nile/trx/beneficiary-deposit/" + q.QuoteIdx + "/" + q.Beneficiary.Idx + "/" + q.MessageSHA256))
+	}
 	if q.AssetID == TRONNileTRX {
 		return NileDepositOrderDigest(q.QuoteIdx, q.MessageSHA256)
 	}
@@ -26,6 +29,9 @@ func (q DepositPreview) NileDepositOrderDigest() [32]byte {
 
 func (q DepositPreview) NileDepositTransfer() (tronnative.Transfer, error) {
 	var t tronnative.Transfer
+	if b := q.Beneficiary; b != nil && (q.AssetID != TRONNileTRX || b.UserID <= 0 || b.Idx == "") {
+		return t, errors.New("invalid Nile deposit beneficiary")
+	}
 	if q.PayDecimals != 6 || q.GasDecimals != 6 || q.GasAssetID != TRONNileTRX || !q.WalletFeePreview || q.TRONReference == nil || q.EstimatedGas != "0" || q.MaxGas != "0" || !rateSyntax.MatchString(q.PayQuantity) {
 		return t, errors.New("signed Nile wallet quote required")
 	}
@@ -73,7 +79,7 @@ func (q DepositPreview) BindNileDeposit(userSig, orderSig string) (tronnative.Si
 
 func (s *Service) AdmitNileDeposit(ctx context.Context, user int64, q DepositPreview) error {
 	r := s.quotes.tron[q.AssetID]
-	if !s.quotes.tronExecution[q.AssetID] || r == nil || r.resourceOwner != q.FeePayer || r.recipient != q.Recipient {
+	if (q.Beneficiary != nil && !s.SupportsBeneficiaryDeposit(q.AssetID)) || !s.quotes.tronExecution[q.AssetID] || r == nil || r.resourceOwner != q.FeePayer || r.recipient != q.Recipient {
 		return apperror.New(apperror.Unprocessable, errors.New("Nile deposit route disabled or changed"))
 	}
 	if s.limiter == nil {

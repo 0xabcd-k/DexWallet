@@ -73,7 +73,11 @@ func (s *TronExecution) Step(ctx context.Context, idx string) (*model.TronDeposi
 	receipt, usage, err := chainreceipt.VerifyNileDeposit(evidence, q, o.UserSignature)
 	switch {
 	case err == nil || errors.Is(err, chainreceipt.ErrExecutionFailed):
-		if err = s.settle(ctx, o, record.UserId, q, receipt, usage, err == nil); err != nil {
+		creditUser := record.UserId
+		if q.Beneficiary != nil {
+			creditUser = q.Beneficiary.UserID
+		}
+		if err = s.settle(ctx, o, creditUser, q, receipt, usage, err == nil); err != nil {
 			return o, err
 		}
 		return rows.FindOne(ctx, o.Id)

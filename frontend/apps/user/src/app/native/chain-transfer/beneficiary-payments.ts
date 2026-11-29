@@ -4,10 +4,12 @@ import { userRequest } from '../../../api/account';
 import { atomicAmount } from './api';
 import { beneficiaryAssetSymbol, solanaDepositSOL as sol } from './sol-deposit-asset';
 import { baseDepositETH, baseDepositUSDC } from './base-deposit-asset';
+import { nileDepositTRX } from './tron-deposit-asset';
 
-export type BeneficiaryNetwork = 'solana' | 'base';
+export type BeneficiaryNetwork = 'solana' | 'base' | 'tron';
 
 export function paymentAsset(network: BeneficiaryNetwork, assetId?: string) {
+  if (network === 'tron') return assetId === nileDepositTRX ? { symbol: 'TRX', decimals: 6 } : undefined;
   if (network === 'base') {
     if (assetId === baseDepositETH) return { symbol: 'ETH', decimals: 18 };
     if (assetId === baseDepositUSDC) return { symbol: 'USDC', decimals: 6 };
@@ -18,10 +20,9 @@ export function paymentAsset(network: BeneficiaryNetwork, assetId?: string) {
 }
 
 export function getBeneficiaryPayments(network: BeneficiaryNetwork, before: string, signal: AbortSignal) {
-  const solana = network === 'solana';
-  const params = new URLSearchParams(solana ? { includeTokens: 'true', includeFixtures: 'true' } : { includeNative: 'true' });
+  const params = new URLSearchParams(network === 'solana' ? { includeTokens: 'true', includeFixtures: 'true' } : network === 'base' ? { includeNative: 'true' } : {});
   if (before) params.set('before', before);
-  const path = solana ? '/v1/user/sol-beneficiary-payments' : '/v1/user/base-beneficiary-payments';
+  const path = '/v1/user/' + (network === 'solana' ? 'sol' : network) + '-beneficiary-payments';
   return userRequest(path + (params.size ? '?' + params : ''), value => {
     const page = decodeData<BeneficiaryPaymentsData>(value);
     if (!Array.isArray(page.items) || page.items.some(p => {

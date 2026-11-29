@@ -1,0 +1,159 @@
+{
+  "quote": {
+    "Beneficiary": {
+      "UserID": 2,
+      "Idx": "01234567890123456"
+    },
+    "TRONReference": {
+      "ID": "00000000045bf607c4661c84fe9b90c892ca5df801f5e50c4d56a11f28551846",
+      "Height": 73135623,
+      "Timestamp": 1795951593000
+    },
+    "BaseValidBefore": 0,
+    "SolOrderIdx": "",
+    "SolMessage": "",
+    "SolLastValidHeight": 0,
+    "SolReviewAt": 0,
+    "QuoteIdx": "ecdd6539381468f390ccd7dfdfb7ffb6",
+    "MaxGas": "0",
+    "Recipient": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+    "FeePayer": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+    "GasUSDPerCoin": "10",
+    "RuleVersion": "nile-beneficiary-test",
+    "PayDecimals": 6,
+    "GasDecimals": 6,
+    "EmulatedMessageHash": "",
+    "RelayAttached": "",
+    "RelaySurplus": "",
+    "JettonExcess": "",
+    "DelegatedEnergy": 0,
+    "DelegatedBandwidth": 266,
+    "AssetID": "tron-nile:trx",
+    "TargetUSD": "0.01",
+    "USDPerCoin": "10",
+    "PayQuantity": "0.001",
+    "GasAssetID": "tron-nile:trx",
+    "EstimatedGas": "0",
+    "GasUSD": "0",
+    "NetUSD": "0.01",
+    "AccountFunding": "",
+    "AccountFundingUSD": "",
+    "WalletFeePreview": true,
+    "WalletAddress": "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio",
+    "MessageSHA256": "c1b82785b47079706de4f2db0aedf5764ea9e89de3c58c75e408eb39c5359779",
+    "FeeBlockHash": "",
+    "Version": "nile-beneficiary-test",
+    "RateSource": "test_sheet",
+    "AsOf": 1795951585000,
+    "QuotedAt": 1795951595948,
+    "ExpiresAt": 1795951623000
+  },
+  "userSignature": "be5297cd0e7c0e83f08757b9db17131783b27e240ca302651cfeaa438d9a58f36a21650a2503449e6a6894646f78a3547fde7a2b9e76b529685874a770c740eb01",
+  "orderSignature": "3f8492f8899f6401c614af905bd28c37f4238b7fda82626f3f726d94d7ee0c1f6a8b5fee47b2e3f305e730ff480048c5502b5769e6733149a2c5846821a0339f01",
+  "evidence": {
+    "genesis": {
+      "blockID": "0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc",
+      "block_header": {
+        "raw_data": {}
+      }
+    },
+    "transaction": {
+      "raw_data": {
+        "ref_block_bytes": "f607",
+        "ref_block_hash": "c4661c84fe9b90c8",
+        "expiration": 1795952193000,
+        "contract": [
+          {
+            "parameter": {
+              "value": {
+                "owner_address": "412461517cf642358c8c0650b2cbccee4c31e16d7d",
+                "to_address": "41913e6da20b97589625ae499b6eb17941e5938405",
+                "amount": 1000
+              },
+              "type_url": "type.googleapis.com/protocol.TransferContract"
+            },
+            "type": "TransferContract"
+          }
+        ],
+        "timestamp": 1795951593000
+      },
+      "signature": [
+        "be5297cd0e7c0e83f08757b9db17131783b27e240ca302651cfeaa438d9a58f36a21650a2503449e6a6894646f78a3547fde7a2b9e76b529685874a770c740eb01"
+      ],
+      "ret": [
+        {
+          "contractRet": "SUCCESS"
+        }
+      ],
+      "raw_data_hex": "0a02f6072208c4661c84fe9b90c840e8dbdeb8a2345a66080112620a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412310a15412461517cf642358c8c0650b2cbccee4c31e16d7d121541913e6da20b97589625ae499b6eb17941e593840518e80770a88cbab8a234",
+      "txID": "c1b82785b47079706de4f2db0aedf5764ea9e89de3c58c75e408eb39c5359779"
+    },
+    "info": {
+      "id": "c1b82785b47079706de4f2db0aedf5764ea9e89de3c58c75e408eb39c5359779",
+      "blockNumber": 73135626,
+      "blockTimeStamp": 1795951602000,
+      "contractResult": [
+        ""
+      ],
+      "receipt": {
+        "net_usage": 266
+      }
+    },
+    "solidHead": {
+      "blockID": "00000000045bf60b75a1f32c7f00daff6cb1c1118fc0a992a3face8402c37e61",
+      "block_header": {
+        "raw_data": {
+          "number": 73135627,
+          "timestamp": 1795951605000
+        }
+      }
+    },
+    "block": {
+      "blockID": "00000000045bf60aac4246f7450b5ba7f92db5376bf93b331f805fd548d7dbf7",
+      "block_header": {
+        "raw_data": {
+          "number": 73135626,
+          "timestamp": 1795951602000
+        }
+      },
+      "transactions": [
+        {
+          "txID": "b2871095f7026c5d77b0a4292272f817066d96b44e426038c129b25fc61d7130",
+          "raw_data_hex": "0a02f60822085be73c1002aefc9e409ea890b9a2345a66080112620a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412310a154195a7dad3ea6735fda050993748844fcfcb1cc0be121541aad72dabb8e39c460ebe91fbd3321b02708c4f6418f40870babbbab8a234"
+        },
+        {
+          "txID": "2a210c2d2fcaac8363bde2eb973087d92689b8a602d4d56e4a56c95a53d7218a",
+          "raw_data_hex": "0a02f60822085be73c1002aefc9e40c2bedfb8a2345a65080112610a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412300a1541db79ff5509c90fbd00ccdfd6b3987f29fa219c84121541d571b1d26b72da4a74188834e1ee296ccde6a734181470eab3bab8a234"
+        },
+        {
+          "txID": "c697b1d08caef0737e753bac311ff6aded67fa1f836809bc3ff949d4b9e76858",
+          "raw_data_hex": "0a02f60822085be73c1002aefc9e4097c7e8b8a2345a65080112610a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412300a1541c65698e29d6a4d8d4cfcadd156413f727a31765e12154188695e4fc2c4b0cf5f9f5208ed1a53a8becc33d7180a70cab7bab8a234"
+        },
+        {
+          "txID": "28182e1c457de1c5f566de2769bcdf7bd28a6f7ae8e0293abcafefb84d73eede",
+          "raw_data_hex": "0a02f5f72208006eeca2272ce52540aefdccb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18d0a0247084c98e84f68ea0f618"
+        },
+        {
+          "txID": "891af5e075ee20854e92a80148ab44a65b99b67e8c66e24a22873649d15fbc64",
+          "raw_data_hex": "0a02f5f72208006eeca2272ce5254086efccb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18e0ad1070f8c3fbadf08ea0f618"
+        },
+        {
+          "txID": "c1b82785b47079706de4f2db0aedf5764ea9e89de3c58c75e408eb39c5359779",
+          "raw_data_hex": "0a02f6072208c4661c84fe9b90c840e8dbdeb8a2345a66080112620a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412310a15412461517cf642358c8c0650b2cbccee4c31e16d7d121541913e6da20b97589625ae499b6eb17941e593840518e80770a88cbab8a234"
+        },
+        {
+          "txID": "a32d3536f76e25f9c487f0d376050a2b63b9907cfeb09d9738c48acbe8a09ad9",
+          "raw_data_hex": "0a02f5f72208006eeca2272ce5254083ecccb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18c885207088ac84b4ee8ea0f618"
+        },
+        {
+          "txID": "1a8cc6a2e9629ca4132f8802c539a3b3363cf3d2323264df6e16a94e0bad6222",
+          "raw_data_hex": "0a02f5f72208006eeca2272ce52540bcedccb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18e0b00f70d497b984ef8ea0f618"
+        },
+        {
+          "txID": "85d8e694611465ebf5b2f950fbddbbe0b207a68c53d8a1a7c4f0af90d4cbaaba",
+          "raw_data_hex": "0a02f5f72208006eeca2272ce52540dffeccb8a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541ba324bde91f75574cf1cc7093f28a9fca6a204091215416046f7ec9d8eebd997c0f3870f1e20196de522eb18c0b20470f0f898c8f68ea0f618"
+        }
+      ]
+    }
+  }
+}

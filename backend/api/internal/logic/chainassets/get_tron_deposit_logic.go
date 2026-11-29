@@ -11,7 +11,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -44,8 +44,8 @@ func (l *GetTronDepositLogic) GetTronDeposit(req *types.DepositQuoteLookupReques
 	return tronOrderResponse(l.ctx, order), nil
 }
 
-func tronOrderResponse(ctx context.Context, o *model.TronDepositOrder) *types.TronDepositOrderResponse {
-	data := types.TronDepositOrderData{QuoteIdx: o.QuoteIdx, AssetId: o.AssetId, ActualEnergy: o.ActualEnergy.Int64, State: o.State, TxId: o.TxId, ActualBandwidth: o.ActualBandwidth.Int64}
+func tronOrderResponse(ctx context.Context, o *deposit.TronOrder) *types.TronDepositOrderResponse {
+	data := types.TronDepositOrderData{BeneficiaryIdx: o.BeneficiaryIdx, QuoteIdx: o.QuoteIdx, AssetId: o.AssetId, ActualEnergy: o.ActualEnergy.Int64, State: o.State, TxId: o.TxId, ActualBandwidth: o.ActualBandwidth.Int64}
 	if o.ActualFeeSun.Valid {
 		data.ActualFeeSun = strconv.FormatInt(o.ActualFeeSun.Int64, 10)
 	}

@@ -17,7 +17,9 @@ const id = /^[a-f0-9]{32}$/;
 const hash = /^[a-f0-9]{64}$/;
 const text = new TextEncoder();
 export const nileTransferLifetime = 600_000;
-export const lastTronQuoteKey = (userIdx: string) => 'dexwallet:tron-deposit:last:' + userIdx;
+export const lastTronQuoteKey = (userIdx: string, forOther = false) =>
+  (forOther ? 'dexwallet:tron-deposit:last-beneficiary:' : 'dexwallet:tron-deposit:last:') + userIdx;
+const beneficiaryID = /^0\d{16,19}$/;
 function address(value: string | undefined) {
   if (!value || value.length !== 34) throw new TypeError('Invalid Nile address');
   const raw = base58check(sha256).decode(value);
@@ -39,6 +41,7 @@ function numberField(field: number, value: bigint) {
 // Reconstruct the only Nile contract call that this quote authorizes.
 export function nileDepositDigests(q: DepositQuoteData) {
   const token = q.assetId === nileDepositUSDT;
+  if (q.beneficiaryIdx !== undefined && (token || !beneficiaryID.test(q.beneficiaryIdx))) throw new TypeError('Invalid Nile beneficiary');
   const amount = atomicAmount(q.payQuantity, 6);
   if (!q.quoteIdx || !id.test(q.quoteIdx) || !q.messageSha256 || !hash.test(q.messageSha256) ||
       (!token && q.assetId !== nileDepositTRX) || q.gasAssetId !== nileDepositTRX || !q.walletFeePreview ||
@@ -62,7 +65,8 @@ export function nileDepositDigests(q: DepositQuoteData) {
   const tx = sha256(raw);
   const points = bytesField(1, raw).length + bytesField(2, new Uint8Array(65)).length + 64;
   if (bytesToHex(tx) !== q.messageSha256 || points !== q.delegatedBandwidth) throw new TypeError('Nile transfer differs from quote');
-  return { tx, order: sha256(text.encode('DexWallet/1/' + (token ? nileDepositUSDT : 'tron-nile/trx') + '/self-deposit/' + q.quoteIdx + '/' + q.messageSha256)) };
+  const scope = q.beneficiaryIdx ? 'beneficiary-deposit/' + q.quoteIdx + '/' + q.beneficiaryIdx : 'self-deposit/' + q.quoteIdx;
+  return { tx, order: sha256(text.encode('DexWallet/1/' + (token ? nileDepositUSDT : 'tron-nile/trx') + '/' + scope + '/' + q.messageSha256)) };
 }
 
 function orderData(value: unknown, idx: string) {
@@ -70,7 +74,8 @@ function orderData(value: unknown, idx: string) {
   // TRX orders served before business 46 had no asset field.
   const o = raw.assetId === undefined ? { ...raw, assetId: nileDepositTRX } : raw;
   const waiting = o.state === 'awaiting_signature' || o.state === 'expired';
-  if ((o.assetId !== nileDepositUSDT && o.assetId !== nileDepositTRX) || o.quoteIdx !== idx || !['awaiting_signature','expired','signed','review','credited'].includes(o.state) ||
+  if ((o.beneficiaryIdx !== undefined && (raw.assetId !== nileDepositTRX || !beneficiaryID.test(o.beneficiaryIdx))) ||
+      (o.assetId !== nileDepositUSDT && o.assetId !== nileDepositTRX) || o.quoteIdx !== idx || !['awaiting_signature','expired','signed','review','credited'].includes(o.state) ||
       (waiting ? o.txId !== undefined : typeof o.txId !== 'string' || !hash.test(o.txId)) ||
       (o.actualFeeSun !== undefined && (typeof o.actualFeeSun !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(o.actualFeeSun))) ||
       (o.actualBandwidth !== undefined && (!Number.isSafeInteger(o.actualBandwidth) || o.actualBandwidth <= 0)) ||
@@ -87,7 +92,7 @@ export function getTronOrder(idx: string, signal: AbortSignal) {
 export async function authorizeTronDeposit(userIdx: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
   const { tx, order } = nileDepositDigests(q), idx = q.quoteIdx!;
   const original = await getTronOrder(idx, signal);
-  if (original.assetId !== q.assetId || (original.txId && original.txId !== q.messageSha256)) throw new TypeError('Unexpected Nile order transaction');
+  if (original.assetId !== q.assetId || original.beneficiaryIdx !== q.beneficiaryIdx || (original.txId && original.txId !== q.messageSha256)) throw new TypeError('Unexpected Nile order transaction');
   if (original.state !== 'awaiting_signature') return original;
   const check = () => { signal.throwIfAborted(); if (Date.now() >= deadline) throw new Error('Quote expired'); };
   check();
@@ -107,6 +112,6 @@ export async function authorizeTronDeposit(userIdx: string, walletId: string, q:
   });
   check();
   const accepted = await userRequest(orders + 'authorize', v => orderData(v, idx), { method: 'POST', body, signal });
-  if (accepted.assetId !== q.assetId || accepted.txId !== q.messageSha256) throw new TypeError('Missing Nile deposit authorization');
+  if (accepted.assetId !== q.assetId || accepted.beneficiaryIdx !== q.beneficiaryIdx || accepted.txId !== q.messageSha256) throw new TypeError('Missing Nile deposit authorization');
   return accepted;
 }

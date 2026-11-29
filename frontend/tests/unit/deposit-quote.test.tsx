@@ -357,36 +357,44 @@ it.each([
   }
 });
 
-it.each([false,true])('shows Nile signing terms and credited resources (token %s)', async token => {
+it.each([
+  { token: false, beneficiaryIdx: undefined }, { token: true, beneficiaryIdx: undefined },
+  { token: false, beneficiaryIdx: '01234567890123456' },
+])('shows Nile signing terms and credited resources (token $token, recipient $beneficiaryIdx)', async ({ token, beneficiaryIdx }) => {
+  const beneficiary = beneficiaryIdx ? { beneficiaryIdx } : {};
   const txId = 'a'.repeat(64);
   const trx = { id: 'tron-nile:trx', symbol: 'TRX', origin: 'native' as const, contract: '', decimals: 6 };
   const owner = 'TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH', wallet = 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio';
   const contract = 'TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
   const asset = token ? { id: 'tron-nile:usdt:' + contract, symbol: 'USDT', origin: 'test_fixture' as const, decimals: 6, contract } : trx;
   const label = token ? 'Test USDT' : 'TRX';
-  const terms = { ...quote(), quoteIdx: 'd'.repeat(32), assetId: asset.id, gasAssetId: trx.id, targetUsd: '0.01', netUsd: '0.01',
+  const signLabel = beneficiaryIdx ? `Authorize TRX deposit for ${beneficiaryIdx}` : `Authorize ${label} deposit`;
+  const terms = { ...quote(), ...beneficiary, quoteIdx: 'd'.repeat(32), assetId: asset.id, gasAssetId: trx.id, targetUsd: '0.01', netUsd: '0.01',
     usdPerCoin: token ? '1' : '10', payQuantity: token ? '0.01' : '0.001', estimatedGas: '0', maxGas: '0', gasUsd: '0', walletFeePreview: true,
     walletAddress: wallet, messageSha256: txId, delegatedBandwidth: token ? 345 : 266, delegatedEnergy: token ? 14650 : undefined, tronRefBlock: '1'.repeat(64), tronRefTime: Date.now() - 2000,
     tronRecipient: owner, tronResourceOwner: owner };
   vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
     if (path.endsWith('/preview')) return decode({ data: terms });
     if (path.endsWith('/confirm')) return decode({ data: { quote: terms, confirmedAt: terms.quotedAt + 1 } });
-    return decode({ data: { assetId: asset.id, quoteIdx: terms.quoteIdx, txId, actualFeeSun: '0', actualEnergy: terms.delegatedEnergy, actualBandwidth: terms.delegatedBandwidth, state: 'credited', creditedUsd: '0.01' } });
+    return decode({ data: { ...beneficiary, assetId: asset.id, quoteIdx: terms.quoteIdx, txId, actualFeeSun: '0', actualEnergy: terms.delegatedEnergy, actualBandwidth: terms.delegatedBandwidth, state: 'credited', creditedUsd: '0.01' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={trx} target="0.01"
-    walletAddress={wallet} local={{ userIdx: 'self', walletId: 'nile' }}/></I18nextProvider></MemoryRouter>);
+    walletAddress={wallet} {...beneficiary} local={{ userIdx: 'self', walletId: 'nile' }}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
-  expect(screen.queryByRole('button', { name: `Authorize ${label} deposit` })).toBeNull();
+  expect(screen.queryByRole('button', { name: signLabel })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm quote' }));
-  expect(await screen.findByRole('button', { name: `Authorize ${label} deposit` })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: signLabel })).toBeEnabled();
   expect(screen.getAllByText(owner)).toHaveLength(2);
   if (token) { expect(screen.getByText(contract)).toBeInTheDocument(); expect(screen.getByText('15 TRX')).toBeInTheDocument(); }
   else expect(screen.getByText(/TRON may burn TRX from your wallet/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: `Check ${label} deposit status` }));
   expect(await screen.findByText(txId)).toBeInTheDocument();
   expect(screen.getByText('0 sun')).toBeInTheDocument();
-  expect(screen.getByRole('link')).toHaveAttribute('href', '/records?kind=usd_balance');
+  if (beneficiaryIdx) {
+    expect(screen.getByText('Order ' + terms.quoteIdx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  } else expect(screen.getByRole('link')).toHaveAttribute('href', '/records?kind=usd_balance');
 });
 
 it('shows the W5 fee limit before confirmation and the final trace fee on the credited order', async () => {
@@ -513,5 +521,27 @@ it('switches payment history to Base and shows the credited recipient on the ori
   const ethRow = screen.getByText(/^0\.000010025614436343 ETH/).closest('article')!;
   fireEvent.click(within(ethRow).getByRole('button', { name: i18n.t('baseLookup') }));
   expect(await screen.findByText('Order ' + idx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('shows the TRX payer history and the credited Nile recipient after reopening the order', async () => {
+  const idx = 'c'.repeat(32), beneficiaryIdx = '01234567890123456', assetId = 'tron-nile:trx';
+  vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.startsWith('/v1/user/sol-beneficiary-payments?')) return decode({ data: { items: [] } });
+    if (path === '/v1/user/tron-beneficiary-payments') return decode({ data: { items: [
+      { quoteIdx: idx, beneficiaryIdx, assetId, payQuantity: '0.001', targetUsd: '0.01', acceptedAt: Date.now() },
+    ] } });
+    expect(path).toBe('/v1/user/tron-deposit-orders/' + idx);
+    return decode({ data: { quoteIdx: idx, beneficiaryIdx, assetId, state: 'credited',
+      txId: 'a'.repeat(64), actualFeeSun: '0', actualBandwidth: 266, creditedUsd: '0.01' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BeneficiaryPaymentHistory userIdx="payer"/></I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Blockchain payments to other users' }));
+  fireEvent.change(screen.getByLabelText('Network'), { target: { value: 'tron' } });
+  expect(await screen.findByText(/^0\.001 TRX/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('tronLookup') }));
+  expect(await screen.findByText('Order ' + idx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
+  expect(screen.getByText('0 sun')).toBeInTheDocument();
   expect(screen.queryByRole('link')).toBeNull();
 });
