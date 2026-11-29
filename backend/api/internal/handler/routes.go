@@ -372,6 +372,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Route{
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/user/base-beneficiary-payments",
+					Handler: chainassets.BeneficiaryBasePaymentsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/user/base-deposit-orders/:quoteIdx",
 					Handler: chainassets.GetBaseDepositHandler(serverCtx),
 				},

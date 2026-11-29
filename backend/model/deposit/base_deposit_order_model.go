@@ -1,6 +1,10 @@
 package deposit
 
-import "github.com/zeromicro/go-zero/core/stores/sqlx"
+import (
+	"context"
+
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
 
 var _ BaseDepositOrderModel = (*customBaseDepositOrderModel)(nil)
 
@@ -9,6 +13,7 @@ type (
 	// and implement the added methods in customBaseDepositOrderModel.
 	BaseDepositOrderModel interface {
 		baseDepositOrderModel
+		ListBeneficiaryPayments(context.Context, int64, string, []string, int) ([]BeneficiaryPayment, error)
 		withSession(session sqlx.Session) BaseDepositOrderModel
 	}
 
@@ -26,4 +31,8 @@ func NewBaseDepositOrderModel(conn sqlx.SqlConn) BaseDepositOrderModel {
 
 func (m *customBaseDepositOrderModel) withSession(session sqlx.Session) BaseDepositOrderModel {
 	return NewBaseDepositOrderModel(sqlx.NewSqlConnFromSession(session))
+}
+
+func (m *customBaseDepositOrderModel) ListBeneficiaryPayments(ctx context.Context, payer int64, before string, assets []string, limit int) ([]BeneficiaryPayment, error) {
+	return listBeneficiaryPayments(ctx, m.conn, m.table, payer, before, assets, limit)
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -40,9 +41,13 @@ func (l *BeneficiarySolPaymentsLogic) BeneficiarySolPayments(req *types.Benefici
 	if err != nil {
 		return nil, err
 	}
+	return beneficiaryPaymentsResponse(l.ctx, rows, next), nil
+}
+
+func beneficiaryPaymentsResponse(ctx context.Context, rows []model.BeneficiaryPayment, next string) *types.BeneficiaryPaymentsResponse {
 	data := types.BeneficiaryPaymentsData{Items: make([]types.BeneficiaryPayment, 0, len(rows)), NextCursor: next}
 	for _, r := range rows {
 		data.Items = append(data.Items, types.BeneficiaryPayment{AssetId: r.AssetID, QuoteIdx: r.QuoteIdx, BeneficiaryIdx: r.BeneficiaryIdx, PayQuantity: r.PayQuantity, TargetUsd: r.TargetUSD, AcceptedAt: r.AcceptedAt.UnixMilli()})
 	}
-	return &types.BeneficiaryPaymentsResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+	return &types.BeneficiaryPaymentsResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}
 }

@@ -156,7 +156,11 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 	r, err := chainreceipt.VerifyBaseDeposit(e, &tx, q, o.UserSignature)
 	switch {
 	case err == nil:
-		if err = s.credit(ctx, o, record.UserId, q, r); err != nil {
+		creditUser := record.UserId
+		if q.Beneficiary != nil {
+			creditUser = q.Beneficiary.UserID
+		}
+		if err = s.credit(ctx, o, creditUser, q, r); err != nil {
 			return o, err
 		}
 		return rows.FindOne(ctx, o.Id)

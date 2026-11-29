@@ -1,3 +1,4 @@
+import beneficiaryFixture from '../../../backend/logic/chainreceipt/testdata/base-usdc-beneficiary-deposit.json';
 import { afterEach, expect, it, vi } from 'vitest';
 import nativeFixture from '../../../backend/logic/chainreceipt/testdata/base-eth-self-deposit.json';
 import fixture from '../../../backend/logic/chainreceipt/testdata/base-usdc-self-deposit.json';
@@ -43,7 +44,13 @@ it('matches the native redemption digest and binds its allowance, order, dates a
   expect(() => baseDepositDigest({ ...nativeQuote, baseFeePayer: '0x' + '1'.repeat(40) })).toThrow();
 });
 
+const b = beneficiaryFixture.quote;
+const beneficiaryQuote = { ...quote, beneficiaryIdx: b.Beneficiary.Idx, quoteIdx: b.QuoteIdx, walletAddress: b.WalletAddress,
+    baseRecipient: b.Recipient, baseFeePayer: b.FeePayer, payQuantity: b.PayQuantity, baseValidBefore: b.BaseValidBefore,
+    quotedAt: b.QuotedAt, expiresAt: b.ExpiresAt, maxGas: b.MaxGas, estimatedGas: b.EstimatedGas };
+
 it.each([
+  { terms: beneficiaryQuote, signature: '0x4c39faf17f95eaba87dba3ff223aada44e3ba99f7209143f6c66cbfc41c2bc7a7983d39ec2e3adac40796bba2d1afe23e927dba8c8e169e4798f471652efebbd1b' },
   { terms: nativeQuote, signature: '0x1ec7c79b95ff1cccc2e50b1c163d991a912101b4fb54245b44f30bc6f0f097396e25bc38b5701443592ab5f128f58740a1ec874d88307b67884eab4c2a33617c1b' },
   { terms: quote, signature: '0xe1aa297a7f04fd94ae78fae7a065d95037da305f7c7f69afcb2d2f710c4bcf2f6156f16f3e79f0f5572f1f2234864a13ecd4fc27417a68bc03002ecd9e6a8ca91b' },
 ])('signs the independent $terms.assetId test vector after device unlock', async ({ terms, signature }) => {
@@ -53,10 +60,10 @@ it.each([
   vault.addListener.mockResolvedValue({ remove: vi.fn() });
   vault.get.mockResolvedValue({ secret: JSON.stringify({ version: 1, scheme: 'bip39', tonVersion: 'v5r1', words: mnemonic }) });
   const api = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode, options) => {
-    if (path.endsWith(idx)) return decode({ data: { quoteIdx: idx, assetId: terms.assetId, state: 'awaiting_signature' } });
+    if (path.endsWith(idx)) return decode({ data: { quoteIdx: idx, assetId: terms.assetId, beneficiaryIdx: terms.beneficiaryIdx, state: 'awaiting_signature' } });
     expect(path).toBe('/v1/user/base-deposit-orders/authorize');
     expect(options?.body).toEqual({ quoteIdx: idx, userSignature: signature });
-    return decode({ data: { quoteIdx: idx, assetId: terms.assetId, state: 'accepted' } });
+    return decode({ data: { quoteIdx: idx, assetId: terms.assetId, beneficiaryIdx: terms.beneficiaryIdx, state: 'accepted' } });
   });
   const deadline = Date.now() + 30000;
   await expect(authorizeBaseDeposit('user','wallet',terms,deadline,signal)).rejects.toThrow('LOCAL_VIEW_CLOSED');
@@ -73,5 +80,22 @@ it('recovers an accepted or credited order after expiry without unlocking the wa
   expect(await authorizeBaseDeposit('user','wallet',quote,0,signal)).toEqual(data);
   data.creditedUsd = '0.00';
   await expect(getBaseOrder(idx,signal)).rejects.toThrow();
+  expect(vault.get).not.toHaveBeenCalled();
+});
+
+it('binds the Base USDC beneficiary before signing and recovers the exact accepted order', async () => {
+  const q = beneficiaryQuote;
+  expect('0x' + Buffer.from(baseDepositDigest(q)).toString('hex')).toBe(beneficiaryFixture.digest);
+  const { beneficiaryIdx: _b, ...self } = q;
+  expect(baseDepositDigest(self)).not.toEqual(baseDepositDigest(q));
+  expect(baseDepositDigest({ ...q, beneficiaryIdx: '09876543210987654' })).not.toEqual(baseDepositDigest(q));
+  expect(() => baseDepositDigest({ ...nativeQuote, beneficiaryIdx: q.beneficiaryIdx })).toThrow();
+  const order = { assetId: q.assetId, quoteIdx: q.quoteIdx, state: 'accepted' };
+  const api = vi.spyOn(client, 'userRequest').mockImplementationOnce(async (_, decode) => decode({ data: order }))
+    .mockImplementationOnce(async (_, decode) => decode({ data: { ...order, beneficiaryIdx: q.beneficiaryIdx } }));
+  const signal = new AbortController().signal;
+  await expect(authorizeBaseDeposit('A', 'wallet', q, 0, signal)).rejects.toThrow('Deposit order differs');
+  expect((await authorizeBaseDeposit('A', 'wallet', q, 0, signal)).beneficiaryIdx).toBe(q.beneficiaryIdx);
+  expect(api).toHaveBeenCalledTimes(2);
   expect(vault.get).not.toHaveBeenCalled();
 });

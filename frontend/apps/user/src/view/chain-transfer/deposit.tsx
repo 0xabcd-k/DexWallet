@@ -9,8 +9,10 @@ import { useViewingWallets } from '../../app/native/chain-assets/use-wallets';
 import { TonDepositOrder, LastTonDeposit } from './ton-deposit';
 import { TronDepositOrder, LastTronDeposit } from './tron-deposit';
 import { BaseDepositOrder, LastBaseDeposit } from './base-deposit';
-import { BeneficiaryPaymentHistory, SolDepositAuthorization, LastSolDeposit } from './sol-deposit';
+import { BeneficiaryPaymentHistory } from './beneficiary-payments';
+import { SolDepositAuthorization, LastSolDeposit } from './sol-deposit';
 import { Link } from 'react-router';
+import { baseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
 import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../app/native/chain-transfer/sol-deposit-asset';
 import { useChainCatalog } from './sources';
 
@@ -41,16 +43,24 @@ export function BeneficiaryDeposit({ userIdx, beneficiaryIdx, target, selected, 
   const [assetID, setAssetID] = useState(solanaDepositSOL);
   if (catalog.loading) return <p role="status">{t('common:loading')}</p>;
   if (catalog.error !== undefined) return <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>;
-  const network = catalog.networks.find(n => n.id === 'solana-devnet' && n.testnet && n.enabled);
-  const native = network?.assets.find(a => a.id === solanaDepositSOL && isSolanaBeneficiaryAsset(a));
-  const choices = network?.assets.filter(a => a.beneficiaryDeposit && isSolanaBeneficiaryAsset(a)) ?? [];
-  const asset = choices.find(a => a.id === assetID) ?? choices[0];
-  if (!network || !native || !asset) return <p role="status">{t('beneficiaryUnavailable')}</p>;
-  if (!selected) return <Button block disabled={disabled} onClick={onSelect}>{t('beneficiaryPaySol')}</Button>;
-  return <><p>{t('depositTestNote')} · {t('chainNetwork_solana-devnet')}</p>
+  const choices = catalog.networks.flatMap(network => {
+    if (!network.enabled || !network.testnet) return [];
+    const solana = network.id === 'solana-devnet';
+    if (!solana && network.id !== 'base-sepolia') return [];
+    const native = network.assets.find(a => solana ? a.id === solanaDepositSOL && isSolanaBeneficiaryAsset(a) :
+      a.id === baseDepositETH && a.origin === 'native' && a.symbol === 'ETH' && a.decimals === 18 && !a.contract);
+    if (!native) return [];
+    return network.assets.filter(a => a.beneficiaryDeposit && (solana ? isSolanaBeneficiaryAsset(a) : isBaseDepositUSDC(a)))
+      .map(asset => ({ network, native, asset }));
+  });
+  const choice = choices.find(c => c.asset.id === assetID) ?? choices[0];
+  if (!choice) return <p role="status">{t('beneficiaryUnavailable')}</p>;
+  if (!selected) return <Button block disabled={disabled} onClick={onSelect}>{t('beneficiaryPayWallet')}</Button>;
+  const { asset, network, native } = choice;
+  return <><p>{t('depositTestNote')}</p>
     <DepositSteps key={asset.id} network={network} asset={asset} native={native} target={target} userIdx={userIdx} beneficiaryIdx={beneficiaryIdx}>
       <label>{t('chainToken')}<select value={asset.id} onChange={e => setAssetID(e.target.value)}>
-        {choices.map(a => <option key={a.id} value={a.id}>{a.symbol}{a.origin === 'test_fixture' && ` · ${t('chainFixture')}`}</option>)}
+        {choices.map(({ asset: a, network: n }) => <option key={a.id} value={a.id}>{t(`chainNetwork_${n.id}`)} · {a.symbol}{a.origin === 'test_fixture' && ` · ${t('chainFixture')}`}</option>)}
       </select></label>
     </DepositSteps></>;
 }

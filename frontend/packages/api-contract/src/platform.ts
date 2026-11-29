@@ -202,12 +202,19 @@ export interface BackofficeStatusRequest {
 	reason: string
 }
 
+export interface BaseBeneficiaryPaymentsRequest {
+}
+export interface BaseBeneficiaryPaymentsRequestParams {
+	before?: string
+}
+
 export interface BaseDepositAuthorizeRequest {
 	quoteIdx: string
 	userSignature: string
 }
 
 export interface BaseDepositOrderData {
+	beneficiaryIdx?: string
 	assetId: string
 	quoteIdx: string
 	state: 'awaiting_signature' | 'expired' | 'accepted' | 'signed' | 'review' | 'credited'

@@ -9,17 +9,16 @@ import { DERIVATION, WalletError } from '../local-wallet/crypto';
 import { signWithSeed } from './sign-with-seed';
 import { atomicAmount } from './api';
 
-const contract = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
+import { baseDepositETH as ethAsset, baseDepositUSDC, baseUSDCContract } from './base-deposit-asset';
 const idFormat = /^[0-9a-f]{32}$/;
 const orders = '/v1/user/base-deposit-orders/';
 const hashText = (s: string) => keccak_256(new TextEncoder().encode(s));
 const word = (hex: string) => hexToBytes(hex.padStart(64, '0'));
-const ethAsset = 'base-sepolia:eth';
 const domainType = hashText('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)');
 function domain(name: string, version: string, verifyingContract: string) {
   return keccak_256(concatBytes(domainType, hashText(name), hashText(version), word((84532).toString(16)), word(verifyingContract.slice(2))));
 }
-const usdcDomain = domain('USDC', '2', contract);
+const usdcDomain = domain('USDC', '2', baseUSDCContract);
 const ethDomain = domain('DelegationManager', '1', '0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3');
 const caveatType = 'Caveat(address enforcer,bytes terms)';
 const grantType = hashText('Delegation(address delegate,address delegator,bytes32 authority,Caveat[] caveats,uint256 salt)' + caveatType);
@@ -47,20 +46,23 @@ function ethGrant(owner: string, payer: string, amount: bigint, start: number, e
   return keccak_256(concatBytes(grantType, word(payer.slice(2)), word(owner.slice(2)), unlimited, caveats, salt));
 }
 const transferType = hashText('TransferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)');
-const noncePrefix = hashText('dexwallet:deposit:base-sepolia:').slice(0, 16);
+const nonceDomain = 'dexwallet:deposit:base-sepolia:';
 const address = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v) && !/^0x0{40}$/.test(v);
-export const lastBaseQuoteKey = (userIdx: string) => 'dexwallet:base-deposit:last:' + userIdx;
+export const lastBaseQuoteKey = (userIdx: string, forOther = false) =>
+  (forOther ? 'dexwallet:base-deposit:last-beneficiary:' : 'dexwallet:base-deposit:last:') + userIdx;
 
 export function baseDepositDigest(q: DepositQuoteData) {
   const isETH = q.assetId === ethAsset;
-  if ((!isETH && q.assetId !== 'base-sepolia:usdc') || q.gasAssetId !== ethAsset || !q.walletFeePreview ||
+  if ((!isETH && q.assetId !== baseDepositUSDC) || q.gasAssetId !== ethAsset || !q.walletFeePreview ||
     !q.quoteIdx || !idFormat.test(q.quoteIdx) || !address(q.walletAddress) || !address(q.baseRecipient) || !address(q.baseFeePayer) ||
     [q.baseRecipient,q.baseFeePayer].some(addr => addr.toLowerCase() === q.walletAddress!.toLowerCase()) ||
     !Number.isSafeInteger(q.baseValidBefore) || q.baseValidBefore! <= Math.floor(q.expiresAt / 1000) ||
     !q.maxGas || q.maxGas !== q.estimatedGas || (atomicAmount(q.maxGas, 18) ?? 0n) <= 0n) throw new TypeError('Invalid Base signing terms');
   const atoms = atomicAmount(q.payQuantity, isETH ? 18 : 6);
   if (!atoms || atoms >= 1n << 256n) throw new TypeError('Invalid Base deposit quantity');
-  const salt = concatBytes(noncePrefix, hexToBytes(q.quoteIdx));
+  if (q.beneficiaryIdx !== undefined && (isETH || !/^0\d{16,19}$/.test(q.beneficiaryIdx))) throw new TypeError('Invalid Base beneficiary');
+  const tag = hashText(q.beneficiaryIdx ? nonceDomain + 'beneficiary:' + q.quoteIdx + ':' + q.beneficiaryIdx : nonceDomain);
+  const salt = concatBytes(tag.slice(0, 16), hexToBytes(q.quoteIdx));
   if (isETH && (q.baseRecipient.toLowerCase() !== q.baseFeePayer.toLowerCase() || !Number.isSafeInteger(q.quotedAt) || q.quotedAt <= 0 || q.quotedAt >= q.expiresAt)) throw new TypeError('Invalid native ETH permission');
   const message = isETH ? ethGrant(q.walletAddress, q.baseFeePayer, atoms, Math.floor(q.quotedAt / 1000), q.baseValidBefore!, salt)
     : keccak_256(concatBytes(transferType, word(q.walletAddress.slice(2)), word(q.baseRecipient.slice(2)),
@@ -71,8 +73,8 @@ export function baseDepositDigest(q: DepositQuoteData) {
 function orderData(value: unknown, idx: string) {
   const o = decodeData<BaseDepositOrderData>(value);
   // Servers before business 44 returned only USDC orders.
-  const assetId = o.assetId === undefined ? 'base-sepolia:usdc' : o.assetId;
-  if (![ethAsset, 'base-sepolia:usdc'].includes(assetId) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','review','credited'].includes(o.state) ||
+  const assetId = o.assetId === undefined ? baseDepositUSDC : o.assetId;
+  if ((o.beneficiaryIdx !== undefined && (o.assetId !== baseDepositUSDC || !/^0\d{16,19}$/.test(o.beneficiaryIdx))) || ![ethAsset, baseDepositUSDC].includes(assetId) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','review','credited'].includes(o.state) ||
     (o.txHash !== undefined && !/^0x[a-f0-9]{64}$/.test(o.txHash)) ||
     (['signed','credited'].includes(o.state) && !o.txHash) ||
     (['awaiting_signature','expired','accepted'].includes(o.state) && o.txHash !== undefined) ||
@@ -89,7 +91,7 @@ export function getBaseOrder(idx: string, signal: AbortSignal) {
 export async function authorizeBaseDeposit(userIdx: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
   const digest = baseDepositDigest(q), idx = q.quoteIdx!;
   const original = await getBaseOrder(idx, signal);
-  if (original.assetId !== q.assetId) throw new TypeError('Deposit order asset differs from quote');
+  if (original.assetId !== q.assetId || original.beneficiaryIdx !== q.beneficiaryIdx) throw new TypeError('Deposit order differs from quote');
   if (original.state !== 'awaiting_signature') return original;
   const check = () => { signal.throwIfAborted(); if (Date.now() >= deadline) throw new Error('Quote expired'); };
   check();
@@ -106,6 +108,6 @@ export async function authorizeBaseDeposit(userIdx: string, walletId: string, q:
   });
   check();
   const accepted = await userRequest(orders + 'authorize', v => orderData(v, idx), { method: 'POST', body: { quoteIdx: idx, userSignature: signature }, signal });
-  if (accepted.assetId !== q.assetId || ['awaiting_signature','expired'].includes(accepted.state)) throw new TypeError('Missing Base deposit authorization');
+  if (accepted.assetId !== q.assetId || accepted.beneficiaryIdx !== q.beneficiaryIdx || ['awaiting_signature','expired'].includes(accepted.state)) throw new TypeError('Missing Base deposit authorization');
   return accepted;
 }

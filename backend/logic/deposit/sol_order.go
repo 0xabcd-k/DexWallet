@@ -14,7 +14,6 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
-	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/mr-tron/base58"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -143,14 +142,8 @@ func (s *SolOrders) persist(ctx context.Context, actor user.Actor, record Confir
 		if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}
-		if b := q.Beneficiary; b != nil {
-			target, err := usermodel.NewUserModel(conn).FindOne(ctx, b.UserID)
-			if errors.Is(err, usermodel.ErrNotFound) || err == nil && target.Status != usermodel.StatusActive {
-				return apperror.New(apperror.TransferRecipientUnavailable, nil)
-			}
-			if err != nil {
-				return err
-			}
+		if err := checkDepositBeneficiary(ctx, conn, q.Beneficiary); err != nil {
+			return err
 		}
 		if signature != "" {
 			if existing == nil {
@@ -180,10 +173,6 @@ func solReplay(row *model.SolDepositOrder, q chainassets.DepositPreview, signatu
 }
 
 func (s *SolOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string, includeTokens, includeFixtures bool) ([]model.BeneficiaryPayment, string, error) {
-	if before != "" && !idxSyntax.MatchString(before) {
-		return nil, "", apperror.New(apperror.InvalidArgument, nil)
-	}
-	const pageSize = 20
 	// Restrict older clients to the currencies they can label, even after newer orders exist.
 	var assets []string
 	if !includeTokens {
@@ -191,12 +180,5 @@ func (s *SolOrders) BeneficiaryPayments(ctx context.Context, payer int64, before
 	} else if !includeFixtures {
 		assets = []string{chainassets.SolanaDevnetSOL, chainassets.SolanaDevnetUSDC}
 	}
-	rows, err := s.rows.ListBeneficiaryPayments(ctx, payer, before, assets, pageSize+1)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(rows) > pageSize {
-		return rows[:pageSize], rows[pageSize-1].QuoteIdx, nil
-	}
-	return rows, "", nil
+	return beneficiaryPage(ctx, s.rows, payer, before, assets)
 }

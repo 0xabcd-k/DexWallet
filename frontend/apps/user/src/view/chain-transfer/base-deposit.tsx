@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { Link } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
-import type { BaseDepositOrderData, DepositQuoteData } from '@dexwallet/api-contract/platform';
+import type { BaseDepositOrderData, DepositQuoteData, BeneficiaryPaymentsData } from '@dexwallet/api-contract/platform';
 import { authorizeBaseDeposit, getBaseOrder, lastBaseQuoteKey } from '../../app/native/chain-transfer/base-deposit';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { Failure } from '../../auth/context';
@@ -24,9 +24,10 @@ export function BaseDepositOrder({ idx, local, quote, expired }: {
     try {
       let result;
       if (sign && quote && local) {
-        await nativeCatalog.set({ key: lastBaseQuoteKey(local.userIdx), value: idx });
+        await nativeCatalog.set({ key: lastBaseQuoteKey(local.userIdx, !!quote.beneficiaryIdx), value: idx });
         result = await authorizeBaseDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal);
       } else result = await getBaseOrder(idx, request.signal);
+      if (quote && (result.assetId !== quote.assetId || result.beneficiaryIdx !== quote.beneficiaryIdx)) throw new TypeError('Base order differs from quote');
       if (!request.signal.aborted) setOrder(result);
     } catch (e) { if (!request.signal.aborted) setError(e); }
     finally { if (!request.signal.aborted) setBusy(false); }
@@ -38,20 +39,22 @@ export function BaseDepositOrder({ idx, local, quote, expired }: {
     {local && (!order || order.state === 'awaiting_signature') && <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t('baseSign', { asset })}</Button>}
     <Button disabled={busy} onClick={() => void run(false)}>{t('baseLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
-    {order && <p role="status">{t(labels[order.state as keyof typeof labels], { idx, amount: order.creditedUsd })}</p>}
+    {order?.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
+    {order && <p role="status">{t(order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : labels[order.state as keyof typeof labels], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
     {order?.txHash && <dl><dt>{t('chainToken')}</dt><dd>{asset}</dd><dt>{t('baseTx')}</dt><dd className="chain-address">{order.txHash}</dd>
       {order.actualFeeWei !== undefined && <><dt>{t('solDepositActualFee')}</dt><dd>{order.actualFeeWei} wei</dd></>}</dl>}
-    {order?.state === 'credited' && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
+    {order?.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
   </>;
 }
-export function LastBaseDeposit({ userIdx }: { userIdx: string }) {
+export function LastBaseDeposit({ userIdx, payments }: { userIdx: string; payments?: BeneficiaryPaymentsData['items'] }) {
   const [idx, setIdx] = useState<string>();
+  const forOther = payments !== undefined;
   useEffect(() => {
     let open = true;
-    void nativeCatalog.get({ key: lastBaseQuoteKey(userIdx) }).then(({ value }) => {
+    void nativeCatalog.get({ key: lastBaseQuoteKey(userIdx, forOther) }).then(({ value }) => {
       if (open && value && /^[a-f0-9]{32}$/.test(value)) setIdx(value);
     }).catch(() => {});
     return () => { open = false; };
-  }, [userIdx]);
-  return idx ? <BaseDepositOrder key={idx} idx={idx}/> : null;
+  }, [userIdx, forOther]);
+  return idx && !payments?.some(p => p.quoteIdx === idx) ? <BaseDepositOrder key={idx} idx={idx}/> : null;
 }

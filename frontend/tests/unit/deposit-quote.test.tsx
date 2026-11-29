@@ -10,7 +10,8 @@ import * as walletSource from '../../apps/user/src/app/native/chain-assets/use-w
 import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/deposit';
 import DepositButton, { BeneficiaryDeposit, DepositEstimate } from '../../apps/user/src/view/chain-transfer/deposit';
 import { LastBaseDeposit } from '../../apps/user/src/view/chain-transfer/base-deposit';
-import { BeneficiaryPaymentHistory, LastSolDeposit } from '../../apps/user/src/view/chain-transfer/sol-deposit';
+import { BeneficiaryPaymentHistory } from '../../apps/user/src/view/chain-transfer/beneficiary-payments';
+import { LastSolDeposit } from '../../apps/user/src/view/chain-transfer/sol-deposit';
 import { nativeCatalog } from '../../apps/user/src/app/native/local-wallet/bridge';
 import { appResources } from '../../apps/user/src/locales';
 
@@ -473,9 +474,31 @@ it('labels the quantity of each beneficiary payment with its own asset, includin
   ] } }));
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BeneficiaryPaymentHistory userIdx="payer"/></I18nextProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Payments to other users from Solana' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Blockchain payments to other users' }));
   expect(await screen.findByText(/^0\.011 USDC/)).toBeInTheDocument();
   expect(screen.getByText(/^0\.00011 SOL/)).toBeInTheDocument();
   expect(screen.getByText(/^0\.011225 USDT · Test substitute token/)).toBeInTheDocument();
   expect(request.mock.calls[0]?.[0]).toBe('/v1/user/sol-beneficiary-payments?includeTokens=true&includeFixtures=true');
+});
+
+it('switches payment history to Base and shows the credited recipient on the original order', async () => {
+  const idx = 'd'.repeat(32), beneficiaryIdx = '01234567890123456';
+  vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.startsWith('/v1/user/sol-beneficiary-payments?')) return decode({ data: { items: [] } });
+    if (path === '/v1/user/base-beneficiary-payments') return decode({ data: { items: [
+      { quoteIdx: idx, beneficiaryIdx, assetId: 'base-sepolia:usdc', payQuantity: '0.012883', targetUsd: '0.01', acceptedAt: Date.now() },
+    ] } });
+    expect(path).toBe('/v1/user/base-deposit-orders/' + idx);
+    return decode({ data: { quoteIdx: idx, beneficiaryIdx, assetId: 'base-sepolia:usdc', state: 'credited',
+      txHash: '0x' + 'b'.repeat(64), actualFeeWei: '864249394174', creditedUsd: '0.01' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BeneficiaryPaymentHistory userIdx="payer"/></I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Blockchain payments to other users' }));
+  expect(await screen.findByText('No Solana payments to other users yet.')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Network'), { target: { value: 'base' } });
+  expect(await screen.findByText(/^0\.012883 USDC/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('baseLookup') }));
+  expect(await screen.findByText('Order ' + idx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
+  expect(screen.queryByRole('link')).toBeNull();
 });

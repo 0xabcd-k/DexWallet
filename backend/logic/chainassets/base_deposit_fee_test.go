@@ -192,3 +192,24 @@ func checkBaseDepositBudget(t *testing.T, assetID, fixture string) {
 		})
 	}
 }
+
+func TestBaseUSDCBeneficiaryNeedsExecutionWindow(t *testing.T) {
+	now := time.Now().Unix()
+	quotes := &DepositQuoteConfig{Version: "base-other", AsOf: now - 1, ValidUntil: now + 60,
+		BaseUSDC: &BaseDepositFeeConfig{FeePayer: depositFeePayer, Recipient: depositFeePayer},
+		Assets:   []DepositQuoteRate{{BaseSepoliaETH, "2000", "0"}, {baseusdc.AssetID, "1", "0"}},
+	}
+	cfg := Config{Networks: []Endpoint{{Network: BaseSepolia, URL: "http://127.0.0.1:1"}}, DepositQuotes: quotes}
+	chain, err := New(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer chain.Close()
+	if chain.SupportsBeneficiaryDeposit(baseusdc.AssetID) {
+		t.Fatal("self-deposit enabled beneficiary route")
+	}
+	quotes.BaseUSDCBeneficiary = true
+	if _, err = New(cfg, nil); err == nil {
+		t.Fatal("beneficiary enabled without USDC execution")
+	}
+}

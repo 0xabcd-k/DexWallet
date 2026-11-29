@@ -49,18 +49,21 @@ func (n *historicalBaseDeposit) Catalog() []chainassets.Network {
 	return []chainassets.Network{{ID: chainassets.BaseSepolia, Family: chainassets.Base, Assets: []chainassets.Asset{{ID: baseusdc.AssetID, Origin: chainassets.Issuer, Decimals: 6, Contract: baseusdc.SepoliaContract}, {ID: chainassets.BaseSepoliaETH, Origin: chainassets.Native, Decimals: 18}}}}
 }
 func TestBaseUSDCDepositRecovery(t *testing.T) {
-	checkBaseDepositRecovery(t, "usdc", "credit_base_usdc", 42, "base_deposit_rollback_guard")
+	checkBaseDepositRecovery(t, "usdc-self", "credit_base_usdc", 42, "base_deposit_rollback_guard")
 }
 func TestBaseETHDepositRecovery(t *testing.T) {
-	checkBaseDepositRecovery(t, "eth", "credit_base_eth", 43, "base_eth_deposit_rollback_guard")
+	checkBaseDepositRecovery(t, "eth-self", "credit_base_eth", 43, "base_eth_deposit_rollback_guard")
 }
-func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uint, guard string) {
+func TestBaseUSDCBeneficiaryDepositRecovery(t *testing.T) {
+	checkBaseDepositRecovery(t, "usdc-beneficiary", "credit_base_usdc", 42, "base_deposit_rollback_guard")
+}
+func checkBaseDepositRecovery(t *testing.T, fixture, action string, downgrade uint, guard string) {
 	var f struct {
 		Quote               chainassets.DepositPreview
 		Wire, UserSignature string
 		Evidence            chainassets.BaseEvidence
 	}
-	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/base-" + symbol + "-self-deposit.json")
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/base-" + fixture + "-deposit.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +79,7 @@ func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uin
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	name, dsn, db, err := testRun.NewDatabase(ctx, "base_history_"+symbol)
+	name, dsn, db, err := testRun.NewDatabase(ctx, "base_"+strings.ReplaceAll(fixture, "-", "_"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,14 +95,14 @@ func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uin
 	q := f.Quote
 	snap, _ := json.Marshal(q)
 	at := time.UnixMilli(q.QuotedAt).UTC()
-	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'base-dev')")
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'base-dev'),(2,'recipient')")
 	mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", q.QuoteIdx, snap, time.UnixMilli(q.ExpiresAt).UTC(), at)
 	conn := sqlx.NewSqlConnFromDB(db)
 	runner := transaction.New(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
 	orders := deposit.NewBaseOrders(conn, deposit.NewConfirmations(conn, nil, ""), nil, nil, nil)
-	o, err := orders.Get(ctx, 1, q.QuoteIdx)
-	if err != nil || o.State != deposit.BaseQuoteExpired {
+	pending, err := orders.Get(ctx, 1, q.QuoteIdx)
+	if err != nil || pending.State != deposit.BaseQuoteExpired || pending.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("unadmitted historical quote", err)
 	}
 	if _, err = orders.Get(ctx, 2, q.QuoteIdx); err == nil {
@@ -112,7 +115,7 @@ func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uin
 	}
 	pos := verified.Event.Instruction
 	request := chainreceipt.BaseRequest{Network: chainassets.BaseSepolia, AssetID: q.AssetID, Hash: n.hash, Recipient: q.Recipient, Atoms: verified.Event.Atoms}
-	if symbol == "eth" {
+	if q.AssetID == chainassets.BaseSepoliaETH {
 		request.CallIndex = &pos
 	} else {
 		request.LogIndex = &pos
@@ -130,8 +133,10 @@ func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uin
 			t.Fatal("merchant claimed a deposit", err)
 		}
 	}
-	if symbol == "usdc" {
-		assertReserved()
+	if q.AssetID == baseusdc.AssetID {
+		assertReserved() // also before any sponsor transaction hash is stored
+	}
+	if fixture == "usdc-self" {
 		if err = m.Migrate(43); err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +150,7 @@ func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uin
 	assertReserved()
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	replayed, err := orders.Authorize(ctx, actor, q.QuoteIdx, f.UserSignature)
-	if err != nil || replayed.TxHash.String != n.hash {
+	if err != nil || replayed.TxHash.String != n.hash || replayed.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("replay after quote expired", err)
 	}
 	if _, err = orders.Authorize(ctx, user.Actor{UserID: 2, AuthVersion: 1}, q.QuoteIdx, f.UserSignature); err == nil {
@@ -160,7 +165,23 @@ func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uin
 	if err = step(); err != nil {
 		t.Fatal(err)
 	}
-	page, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+	creditUser := int64(1)
+	if q.Beneficiary != nil {
+		creditUser = q.Beneficiary.UserID
+		history, _, err := orders.BeneficiaryPayments(ctx, 1, "")
+		if err != nil || len(history) != 1 || history[0].AssetID != q.AssetID || history[0].BeneficiaryIdx != q.Beneficiary.Idx || history[0].QuoteIdx != q.QuoteIdx || history[0].PayQuantity != q.PayQuantity {
+			t.Fatal("payer history", history, err)
+		}
+		other, _, err := orders.BeneficiaryPayments(ctx, creditUser, "")
+		if err != nil || len(other) != 0 {
+			t.Fatal("beneficiary saw payer history", err)
+		}
+		next, _, err := orders.BeneficiaryPayments(ctx, 1, history[0].QuoteIdx)
+		if err != nil || len(next) != 0 {
+			t.Fatal("payer history cursor repeated order", err)
+		}
+	}
+	page, err := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
 	if err != nil || len(page.Entries) != 0 {
 		t.Fatal("credit before finality", err)
 	}
@@ -171,7 +192,7 @@ func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uin
 	}
 	mustExec(t, db, "UPDATE chain_receive_request SET matched_event_id=NULL")
 	n.e.OperatorFee = json.RawMessage(`"0x` + strings.Repeat("0", 48) + `ffffffffffffffff"`)
-	o, err = w.Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil)
+	o, err := w.Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil)
 	if err != nil || o.State != deposit.BaseReview || o.ActualFeeWei == "" || o.CreditVoucherId.Valid {
 		t.Fatal("over-cap review", err)
 	}
@@ -187,7 +208,13 @@ func checkBaseDepositRecovery(t *testing.T, symbol, action string, downgrade uin
 			t.Fatal(err)
 		}
 	}
-	page, err = ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+	if q.Beneficiary != nil {
+		payer, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+		if err != nil || len(payer.Entries) != 0 {
+			t.Fatal("payer USD changed on settlement", err)
+		}
+	}
+	page, err = ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
 	if err != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].Action != action || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
 		t.Fatal("owner statement", err, page)
 	}

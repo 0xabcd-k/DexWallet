@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
 	"github.com/go-sql-driver/mysql"
@@ -518,8 +518,8 @@ func (a *Attribution) checkBaseDepositReservation(ctx context.Context, raw, sour
 	if err := json.Unmarshal([]byte(raw), &evidence); err != nil {
 		return err
 	}
-	ids, err := baseDepositReferences(evidence.Receipt, source)
-	if err != nil || len(ids) == 0 {
+	nonces, err := baseAuthorizationNonces(evidence.Receipt, source)
+	if err != nil || len(nonces) == 0 {
 		return err
 	}
 	var version int
@@ -529,16 +529,26 @@ func (a *Attribution) checkBaseDepositReservation(ctx context.Context, raw, sour
 	if version < 43 {
 		return nil
 	}
-	for _, id := range ids {
-		var reserved bool
-		if err := a.conn.QueryRowCtx(ctx, &reserved, `SELECT EXISTS(SELECT 1 FROM deposit_quote_confirmation WHERE quote_idx=?
+	for _, nonce := range nonces {
+		// The last 16 bytes locate a candidate. Only the complete signed nonce reserves it.
+		id := hex.EncodeToString(nonce[16:])
+		var beneficiary string
+		err := a.conn.QueryRowCtx(ctx, &beneficiary, `SELECT COALESCE(snapshot_json->>'$.Beneficiary.Idx','') FROM deposit_quote_confirmation WHERE quote_idx=?
 			AND JSON_UNQUOTE(JSON_EXTRACT(snapshot_json,'$.AssetID'))=?
 			AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(snapshot_json,'$.WalletAddress')))=?
 			AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(snapshot_json,'$.Recipient')))=?
-			AND JSON_EXTRACT(snapshot_json,'$.BaseValidBefore')>0)`, id, baseusdc.AssetID, source, recipient); err != nil {
+			AND JSON_EXTRACT(snapshot_json,'$.BaseValidBefore')>0`, id, baseusdc.AssetID, source, recipient)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
-		if reserved {
+		expected, err := baseusdc.OrderNonce(id, beneficiary)
+		if err != nil {
+			return err
+		}
+		if nonce == expected {
 			return ErrReceiveConflict
 		}
 	}

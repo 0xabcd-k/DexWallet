@@ -10,7 +10,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -43,8 +43,8 @@ func (l *GetBaseDepositLogic) GetBaseDeposit(req *types.DepositQuoteLookupReques
 	return baseOrderResponse(l.ctx, order), nil
 }
 
-func baseOrderResponse(ctx context.Context, o *model.BaseDepositOrder) *types.BaseDepositOrderResponse {
-	data := types.BaseDepositOrderData{AssetId: o.AssetId, QuoteIdx: o.QuoteIdx, State: o.State, TxHash: o.TxHash.String, ActualFeeWei: o.ActualFeeWei}
+func baseOrderResponse(ctx context.Context, o *deposit.BaseOrder) *types.BaseDepositOrderResponse {
+	data := types.BaseDepositOrderData{BeneficiaryIdx: o.BeneficiaryIdx, AssetId: o.AssetId, QuoteIdx: o.QuoteIdx, State: o.State, TxHash: o.TxHash.String, ActualFeeWei: o.ActualFeeWei}
 	if o.CreditedUsd.Valid {
 		data.CreditedUsd = o.CreditedUsd.Decimal.StringFixed(2)
 	}

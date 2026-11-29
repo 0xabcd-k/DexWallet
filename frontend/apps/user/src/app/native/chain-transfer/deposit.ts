@@ -2,6 +2,7 @@ import { decodeData } from '@dexwallet/api-client';
 import type { ChainAsset, ConfirmedDepositQuoteData, DepositQuoteData } from '@dexwallet/api-contract/platform';
 import { userRequest } from '../../../api/account';
 import { depositTokenMint, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaDepositUSDC, solanaTestUSDTPrefix } from './sol-deposit-asset';
+import { baseDepositETH, baseDepositUSDC, isBaseDepositUSDC } from './base-deposit-asset';
 import { nileDepositUSDT } from './tron-deposit-asset';
 import { atomicAmount } from './api';
 
@@ -53,8 +54,8 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
         (asset.origin === 'test_fixture' && asset.decimals === 6 && asset.id === solanaTestUSDTPrefix + asset.contract && !!depositTokenMint(asset.id))) && !!walletAddress && !!q.quoteIdx && typeof q.solOrderIdx === 'string' && /^[a-f0-9]{32}$/.test(q.solOrderIdx) &&
       [q.solFeePayer, q.solRecipient].every(v => typeof v === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v));
     const hasBaseTerms = q.baseValidBefore !== undefined || q.baseRecipient !== undefined || q.baseFeePayer !== undefined;
-    const baseAssetMatches = asset.id === 'base-sepolia:usdc'
-      ? asset.origin === 'issuer' && asset.contract.toLowerCase() === '0x036cbd53842c5426634e7929541ec2318f3dcf7e' && asset.decimals === 6
+    const baseAssetMatches = asset.id === baseDepositUSDC
+      ? isBaseDepositUSDC(asset)
       : asset.id === 'base-sepolia:eth' && asset.origin === 'native' && asset.contract === '' && asset.decimals === 18 &&
         typeof q.baseFeePayer === 'string' && q.baseFeePayer.toLowerCase() === q.baseRecipient?.toLowerCase();
     const validBase = !hasBaseTerms || (baseAssetMatches && !!walletAddress && !!q.quoteIdx && Number.isSafeInteger(q.baseValidBefore) && q.baseValidBefore! > Math.floor(q.expiresAt / 1000) &&
@@ -74,7 +75,10 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       typeof q.tonRecipient === 'string' && /^0:[a-f0-9]{64}$/.test(q.tonRecipient) &&
       typeof q.tonAuthorizationHash === 'string' && /^[a-f0-9]{64}$/.test(q.tonAuthorizationHash) &&
       (units(q.tonSimulatedGas, 9) ?? 0n) > 0n && units(q.tonSimulatedGas, 9)! <= (units(q.maxGas, 9) ?? 0n));
-    if (q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && (!isSolanaBeneficiaryAsset(asset) || native.id !== solanaDepositSOL || (!!walletAddress && !q.solOrderIdx))) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !targetCents || units(q.targetUsd, 2) !== targetCents ||
+    const beneficiaryRoute = native.id === baseDepositETH
+      ? isBaseDepositUSDC(asset) && (!walletAddress || !!q.baseValidBefore)
+      : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || !!q.solOrderIdx);
+    if (q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !targetCents || units(q.targetUsd, 2) !== targetCents ||
       net === undefined || net < targetCents || (units(q.payQuantity, asset.decimals) ?? 0n) <= 0n || (units(q.usdPerCoin, 18) ?? 0n) <= 0n ||
       units(q.estimatedGas, native.decimals) === undefined || units(q.gasUsd, native.decimals + 18) === undefined ||
       (q.rateSource !== undefined && q.rateSource !== 'test_sheet' && q.rateSource !== 'kraken') ||

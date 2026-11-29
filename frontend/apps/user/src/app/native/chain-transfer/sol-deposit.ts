@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { BeneficiaryPaymentsData, DepositQuoteData, SolDepositOrderData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, SolDepositOrderData } from '@dexwallet/api-contract/platform';
 import { base58, base64 } from '@scure/base';
 import { bytesToHex, concatBytes } from '@noble/hashes/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -20,19 +20,6 @@ const idxFormat = /^[a-f0-9]{32}$/;
 const memoProgram = base58.decode('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
 export const lastSolQuoteKey = (userIdx: string, forOther = false) =>
   (forOther ? 'dexwallet:sol-deposit:last-beneficiary:' : 'dexwallet:sol-deposit:last:') + userIdx;
-
-export function getBeneficiaryPayments(before: string, signal: AbortSignal) {
-  return userRequest('/v1/user/sol-beneficiary-payments?includeTokens=true&includeFixtures=true' + (before ? '&before=' + encodeURIComponent(before) : ''), value => {
-    const page = decodeData<BeneficiaryPaymentsData>(value);
-    if (!Array.isArray(page.items) || page.items.some(p => !p || !idxFormat.test(p.quoteIdx) ||
-      !/^0\d{16,19}$/.test(p.beneficiaryIdx) || (p.assetId !== undefined && !beneficiaryAssetSymbol(p.assetId)) ||
-      (atomicAmount(p.payQuantity, (p.assetId ?? sol) === sol ? 9 : 6) ?? 0n) <= 0n ||
-      (atomicAmount(p.targetUsd, 2) ?? 0n) <= 0n || !Number.isSafeInteger(p.acceptedAt) || p.acceptedAt <= 0) ||
-      (page.nextCursor !== undefined && page.nextCursor !== page.items.at(-1)?.quoteIdx)) throw new TypeError('Invalid SOL payment history');
-    // Earlier servers only returned SOL and omitted the asset ID.
-    return { ...page, items: page.items.map(p => ({ ...p, assetId: p.assetId ?? sol })) };
-  }, { signal });
-}
 
 function orderData(value: unknown, idx: string) {
   const o = decodeData<SolDepositOrderData>(value);

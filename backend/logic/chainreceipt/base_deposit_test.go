@@ -13,12 +13,23 @@ import (
 )
 
 func TestBaseDepositFinalEvidence(t *testing.T) {
+	for _, tc := range []struct{ file, atoms, fee string }{
+		{"base-usdc-self-deposit", "11787", "558417902115"},
+		{"base-usdc-beneficiary-deposit", "12883", "864249394174"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			checkBaseDepositFinalEvidence(t, tc.file, tc.atoms, tc.fee)
+		})
+	}
+}
+
+func checkBaseDepositFinalEvidence(t *testing.T, file, atoms, fee string) {
 	var f struct {
 		Quote                       chainassets.DepositPreview
 		Wire, UserSignature, Digest string
 		Evidence                    chainassets.BaseEvidence
 	}
-	raw, err := os.ReadFile("testdata/base-usdc-self-deposit.json")
+	raw, err := os.ReadFile("testdata/" + file + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,14 +49,22 @@ func TestBaseDepositFinalEvidence(t *testing.T) {
 		t.Fatal("authorization digest", err)
 	}
 	checked, err := VerifyBaseDeposit(f.Evidence, &tx, f.Quote, f.UserSignature)
-	if err != nil || checked.Event.Atoms != "11787" || checked.Transaction.FeeAtoms != "558417902115" {
+	if err != nil || checked.Event.Atoms != atoms || checked.Transaction.FeeAtoms != fee {
 		t.Fatal("finalized receipt", err, checked.Transaction.FeeAtoms)
 	}
-	for _, field := range []string{"order", "amount", "payer", "recipient", "expiry", "fee"} {
+	for _, field := range []string{"order", "beneficiary", "other beneficiary", "amount", "payer", "recipient", "expiry", "fee"} {
 		q := f.Quote
 		switch field {
 		case "order":
 			q.QuoteIdx = strings.Repeat("1", 32)
+		case "beneficiary":
+			if q.Beneficiary == nil {
+				q.Beneficiary = &chainassets.DepositBeneficiary{UserID: 2, Idx: "01234567890123456"}
+			} else {
+				q.Beneficiary = nil
+			}
+		case "other beneficiary":
+			q.Beneficiary = &chainassets.DepositBeneficiary{UserID: 3, Idx: "09876543210987654"}
 		case "amount":
 			q.PayQuantity = "0.01"
 		case "payer":
@@ -74,7 +93,7 @@ func TestBaseDepositFinalEvidence(t *testing.T) {
 		want := ErrInvalidEvidence
 		switch field {
 		case "nonce":
-			auth["topics"].([]any)[2] = "0x" + strings.Repeat("0", 64)
+			auth["topics"].([]any)[2] = "0x" + strings.Repeat("0", 32) + f.Quote.QuoteIdx
 		case "source":
 			auth["topics"].([]any)[1] = "0x" + strings.Repeat("1", 64)
 		case "missing":

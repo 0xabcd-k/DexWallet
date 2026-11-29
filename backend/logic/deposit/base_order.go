@@ -33,7 +33,13 @@ type BaseOrders struct {
 func NewBaseOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain *chainassets.Service) *BaseOrders {
 	return &BaseOrders{conn, quotes, users, tx, chain}
 }
-func (s *BaseOrders) Get(ctx context.Context, owner int64, idx string) (*model.BaseDepositOrder, error) {
+
+type BaseOrder struct {
+	*model.BaseDepositOrder
+	BeneficiaryIdx string
+}
+
+func (s *BaseOrders) Get(ctx context.Context, owner int64, idx string) (*BaseOrder, error) {
 	record, err := s.quotes.Get(ctx, owner, idx)
 	if err != nil {
 		return nil, err
@@ -47,12 +53,14 @@ func (s *BaseOrders) Get(ctx context.Context, owner int64, idx string) (*model.B
 		if time.Now().UnixMilli() >= record.Quote.ExpiresAt {
 			state = BaseQuoteExpired
 		}
-		return &model.BaseDepositOrder{QuoteIdx: idx, AssetId: record.Quote.AssetID, State: state}, nil
+		o = &model.BaseDepositOrder{QuoteIdx: idx, AssetId: record.Quote.AssetID, State: state}
+	} else if err != nil {
+		return nil, err
 	}
-	return o, err
+	return &BaseOrder{o, record.Quote.Beneficiary.PublicIdx()}, nil
 }
 
-func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature string) (*model.BaseDepositOrder, error) {
+func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature string) (*BaseOrder, error) {
 	if len(signature) != 132 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -71,11 +79,11 @@ func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		return nil, apperror.New(apperror.InvalidArgument, err)
 	}
 	rows := model.NewBaseDepositOrderModel(s.conn)
-	replay := func(o *model.BaseDepositOrder) (*model.BaseDepositOrder, error) {
+	replay := func(o *model.BaseDepositOrder) (*BaseOrder, error) {
 		if o.UserSignature != signature {
 			return nil, apperror.New(apperror.Conflict, errors.New("order already authorized"))
 		}
-		return o, nil
+		return &BaseOrder{o, q.Beneficiary.PublicIdx()}, nil
 	}
 	if o, err := rows.FindOneByQuoteIdx(ctx, idx); err == nil {
 		return replay(o)
@@ -93,7 +101,8 @@ func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		if err != nil {
 			return err
 		}
-		lockedRows := model.NewBaseDepositOrderModel(sqlx.NewSqlConnFromSession(session))
+		conn := sqlx.NewSqlConnFromSession(session)
+		lockedRows := model.NewBaseDepositOrderModel(conn)
 		if o, err := lockedRows.FindOneByQuoteIdx(ctx, idx); err == nil {
 			_, err = replay(o)
 			return err
@@ -113,11 +122,22 @@ func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}
+		if err := checkDepositBeneficiary(ctx, conn, q.Beneficiary); err != nil {
+			return err
+		}
 		_, err = lockedRows.Insert(ctx, &model.BaseDepositOrder{QuoteIdx: idx, AssetId: q.AssetID, UserSignature: signature, State: Accepted, Sponsor: strings.ToLower(q.FeePayer), AcceptedAt: now})
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return rows.FindOneByQuoteIdx(ctx, idx)
+	o, err := rows.FindOneByQuoteIdx(ctx, idx)
+	if err != nil {
+		return nil, err
+	}
+	return &BaseOrder{o, q.Beneficiary.PublicIdx()}, nil
+}
+
+func (s *BaseOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string) ([]model.BeneficiaryPayment, string, error) {
+	return beneficiaryPage(ctx, model.NewBaseDepositOrderModel(s.conn), payer, before, nil)
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
@@ -90,4 +91,38 @@ func checkDepositConfirmationHTTP(t *testing.T, s *shared.ServiceContext, token 
 	}
 	call("GET", "/v1/user/deposit-quotes/"+late, token, nil, 404, "NOT_FOUND")
 	call("POST", confirm, token, types.DepositQuoteConfirmRequest{QuoteIdx: late}, 404, "NOT_FOUND")
+}
+
+func checkBaseBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, beneficiaryIdx string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+	t.Helper()
+	now := time.Now().Unix()
+	const usdc = "base-sepolia:usdc"
+	quotes := &chainassets.DepositQuoteConfig{Version: "base-other", AsOf: now - 10, ValidUntil: now + 300,
+		BaseUSDC:                &chainassets.BaseDepositFeeConfig{FeePayer: "0x1111111111111111111111111111111111111111", Recipient: "0x2222222222222222222222222222222222222222"},
+		BaseUSDCExecutionWindow: time.Minute, BaseUSDCBeneficiary: true, Assets: []chainassets.DepositQuoteRate{
+			{AssetID: usdc, USDPerCoin: "1", EstimatedGas: "0.000001"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"},
+		}}
+	service, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: "http://127.0.0.1:1"}}, DepositQuotes: quotes}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	original := s.ChainAssets
+	s.ChainAssets = service
+	defer func() { s.ChainAssets = original }()
+	const path = "/v1/user/deposit-quotes/preview"
+	req := types.DepositQuoteRequest{AssetId: usdc, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}
+	_, raw := call("POST", path, token, req, 200, "OK")
+	var q types.DepositQuoteData
+	if err := json.Unmarshal(raw, &q); err != nil || q.AssetId != usdc || q.BeneficiaryIdx != beneficiaryIdx || q.PayQuantity != "1.002" || q.NetUsd != "1.00" {
+		t.Fatal("Base USDC beneficiary estimate", q, err)
+	}
+	req.AssetId = chainassets.BaseSepoliaETH
+	call("POST", path, token, req, 400, "INVALID_ARGUMENT")
+	_, raw = call("GET", "/v1/user/base-beneficiary-payments", token, nil, 200, "OK")
+	var page types.BeneficiaryPaymentsData
+	if err := json.Unmarshal(raw, &page); err != nil || page.Items == nil || len(page.Items) != 0 {
+		t.Fatal("empty Base payer history", page, err)
+	}
+	call("GET", "/v1/user/base-beneficiary-payments?before=bad", token, nil, 400, "INVALID_ARGUMENT")
 }

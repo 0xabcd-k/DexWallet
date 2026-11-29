@@ -192,18 +192,23 @@ type BackofficeStatusRequest struct {
 	Reason string `json:"reason"`
 }
 
+type BaseBeneficiaryPaymentsRequest struct {
+	Before string `form:"before,optional"`
+}
+
 type BaseDepositAuthorizeRequest struct {
 	QuoteIdx      string `json:"quoteIdx"`
 	UserSignature string `json:"userSignature"`
 }
 
 type BaseDepositOrderData struct {
-	AssetId      string `json:"assetId"`
-	QuoteIdx     string `json:"quoteIdx"`
-	State        string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`
-	TxHash       string `json:"txHash,optional,omitempty"`
-	ActualFeeWei string `json:"actualFeeWei,optional,omitempty"`
-	CreditedUsd  string `json:"creditedUsd,optional,omitempty"`
+	BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
+	AssetId        string `json:"assetId"`
+	QuoteIdx       string `json:"quoteIdx"`
+	State          string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`
+	TxHash         string `json:"txHash,optional,omitempty"`
+	ActualFeeWei   string `json:"actualFeeWei,optional,omitempty"`
+	CreditedUsd    string `json:"creditedUsd,optional,omitempty"`
 }
 
 type BaseDepositOrderResponse struct {

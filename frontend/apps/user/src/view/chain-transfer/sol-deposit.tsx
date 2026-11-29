@@ -5,8 +5,7 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { BeneficiaryPaymentsData, DepositQuoteData, SolDepositOrderData } from '@dexwallet/api-contract/platform';
 import { Failure } from '../../auth/context';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
-import { beneficiaryAssetSymbol, solanaTestUSDTPrefix } from '../../app/native/chain-transfer/sol-deposit-asset';
-import { authorizeSolDeposit, getBeneficiaryPayments, getSolOrder, lastSolQuoteKey } from '../../app/native/chain-transfer/sol-deposit';
+import { authorizeSolDeposit, getSolOrder, lastSolQuoteKey } from '../../app/native/chain-transfer/sol-deposit';
 
 function OrderStatus({ order }: { order: SolDepositOrderData }) {
   const { t } = useTranslation();
@@ -22,7 +21,7 @@ function OrderStatus({ order }: { order: SolDepositOrderData }) {
       {order.actualFundingLamports !== undefined && <><dt>{t('solDepositFunding')}</dt><dd>{order.actualFundingLamports} lamports</dd></>}</dl>}</>;
 }
 
-function Lookup({ idx, initial }: { idx: string; initial?: SolDepositOrderData }) {
+export function SolDepositLookup({ idx, initial }: { idx: string; initial?: SolDepositOrderData }) {
   const { t } = useTranslation();
   const [order, setOrder] = useState(initial), [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
   const active = useRef<AbortController>();
@@ -51,7 +50,7 @@ export function LastSolDeposit({ userIdx, payments }: { userIdx: string; payment
     }).catch(() => {});
     return () => { active = false; };
   }, [userIdx, forOther]);
-  return idx && !payments?.some(p => p.quoteIdx === idx) ? <Lookup key={idx} idx={idx}/> : null;
+  return idx && !payments?.some(p => p.quoteIdx === idx) ? <SolDepositLookup key={idx} idx={idx}/> : null;
 }
 
 export function SolDepositAuthorization({ local, quote, expired }: {
@@ -73,39 +72,9 @@ export function SolDepositAuthorization({ local, quote, expired }: {
     } catch (e) { if (!request.signal.aborted) setError(e); }
     finally { if (!request.signal.aborted) setBusy(false); }
   }
-  if (order) return <Lookup idx={order.quoteIdx} initial={order}/>;
+  if (order) return <SolDepositLookup idx={order.quoteIdx} initial={order}/>;
   return <><dl><dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.solRecipient}</dd>
     <dt>{t('solDepositSponsor')}</dt><dd className="chain-address">{quote.solFeePayer}</dd></dl>
     <Button color="primary" block disabled={busy || expired} onClick={() => void sign()}>{t('solDepositSign')}</Button>
-    {error !== undefined && <><Failure error={error}/><Lookup idx={quote.quoteIdx!}/></>}</>;
-}
-
-export function BeneficiaryPaymentHistory({ userIdx }: { userIdx: string }) {
-  const { t } = useTranslation();
-  const [items, setItems] = useState<BeneficiaryPaymentsData['items']>(), [next, setNext] = useState('');
-  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  const active = useRef<AbortController>();
-  useEffect(() => () => active.current?.abort(), []);
-  async function load(before = '') {
-    active.current?.abort();
-    const request = new AbortController(); active.current = request;
-    setBusy(true); setError(undefined);
-    try {
-      const data = await getBeneficiaryPayments(before, request.signal);
-      if (!request.signal.aborted) {
-        setItems(prev => before ? [...(prev ?? []), ...data.items] : data.items);
-        setNext(data.nextCursor ?? '');
-      }
-    } catch (e) { if (!request.signal.aborted) setError(e); }
-    finally { if (!request.signal.aborted) setBusy(false); }
-  }
-  return <><Button block disabled={busy} onClick={() => void load()}>{t('beneficiaryPayments')}</Button>
-    {error !== undefined && <Failure error={error}/>}
-    {items?.length === 0 && <p role="status">{t('beneficiaryEmpty')}</p>}
-    {items && <LastSolDeposit userIdx={userIdx} payments={items}/>}
-    {items?.map(p => <article key={p.quoteIdx}><p>{t('recipientIdx')} · {p.beneficiaryIdx}</p>
-      <p>{p.payQuantity} {beneficiaryAssetSymbol(p.assetId)}{p.assetId?.startsWith(solanaTestUSDTPrefix) && ` · ${t('chainFixture')}`} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
-      {p.assetId?.startsWith(solanaTestUSDTPrefix) && <p className="chain-address">{t('solTokenMint')} · {p.assetId.slice(solanaTestUSDTPrefix.length)}</p>}
-      <Lookup idx={p.quoteIdx}/></article>)}
-    {next && <Button disabled={busy} onClick={() => void load(next)}>{t('loadMoreRecords')}</Button>}</>;
+    {error !== undefined && <><Failure error={error}/><SolDepositLookup idx={quote.quoteIdx!}/></>}</>;
 }

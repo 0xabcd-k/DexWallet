@@ -19,22 +19,19 @@ const OrderNoncePrefix = "dexwallet:deposit:base-sepolia:"
 var orderTag = crypto.Keccak256([]byte(OrderNoncePrefix))[:16]
 var AuthorizationUsedTopic = crypto.Keccak256Hash([]byte("AuthorizationUsed(address,bytes32)"))
 
-func OrderNonce(idx string) (common.Hash, error) {
+func OrderNonce(idx, beneficiaryIdx string) (common.Hash, error) {
 	var nonce common.Hash
 	id, err := hex.DecodeString(idx)
 	if err != nil || len(id) != 16 {
 		return nonce, errors.New("invalid Base deposit order ID")
 	}
-	copy(nonce[:16], orderTag)
+	tag := orderTag
+	if beneficiaryIdx != "" {
+		tag = crypto.Keccak256([]byte(OrderNoncePrefix + "beneficiary:" + idx + ":" + beneficiaryIdx))[:16]
+	}
+	copy(nonce[:16], tag)
 	copy(nonce[16:], id)
 	return nonce, nil
-}
-
-func DepositIdx(nonce common.Hash) (string, bool) {
-	if !bytes.Equal(nonce[:16], orderTag) {
-		return "", false
-	}
-	return hex.EncodeToString(nonce[16:]), true
 }
 
 type Authorization struct {

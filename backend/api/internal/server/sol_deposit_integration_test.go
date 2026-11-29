@@ -342,6 +342,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	const preview = "/v1/user/deposit-quotes/preview"
 	call("POST", preview, token, types.DepositQuoteRequest{AssetId: q.AssetId, TargetUsd: "1", BeneficiaryIdx: self}, 400, "INVALID_ARGUMENT")
 	call("POST", preview, token, types.DepositQuoteRequest{AssetId: "base-sepolia:usdc", TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
+	checkBaseBeneficiaryPreview(t, s, token, beneficiaryIdx, call)
 	_, estimate := call("POST", preview, token, types.DepositQuoteRequest{AssetId: chainassets.SolanaDevnetUSDC, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
 	var tokenQuote types.DepositQuoteData
 	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != chainassets.SolanaDevnetUSDC || tokenQuote.PayQuantity != "1.001" || tokenQuote.NetUsd != "1.00" {

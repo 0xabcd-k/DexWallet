@@ -52,7 +52,10 @@ func (q DepositPreview) BaseAuthorization() (BaseDepositAuthorization, error) {
 	if len(q.QuoteIdx) != 32 || q.GasAssetID != BaseSepoliaETH || !q.WalletFeePreview || q.BaseValidBefore <= q.ExpiresAt/1000 || q.MaxGas != q.EstimatedGas {
 		return a, errors.New("confirmed Base authorization required")
 	}
-	nonce, err := baseusdc.OrderNonce(q.QuoteIdx)
+	if b := q.Beneficiary; b != nil && (q.AssetID != baseusdc.AssetID || b.UserID <= 0 || b.Idx == "") {
+		return a, errors.New("invalid Base deposit beneficiary")
+	}
+	nonce, err := baseusdc.OrderNonce(q.QuoteIdx, q.Beneficiary.PublicIdx())
 	if err != nil {
 		return a, err
 	}
@@ -86,7 +89,7 @@ func (q DepositPreview) BaseAuthorization() (BaseDepositAuthorization, error) {
 
 func (s *Service) AdmitBaseDeposit(ctx context.Context, user int64, q DepositPreview, data []byte) error {
 	route := s.quotes.base[q.AssetID]
-	if route == nil || s.quotes.baseExecutionWindow(q.AssetID) == 0 || q.Recipient != route.Recipient || q.FeePayer != route.FeePayer {
+	if (q.Beneficiary != nil && !s.SupportsBeneficiaryDeposit(q.AssetID)) || route == nil || s.quotes.baseExecutionWindow(q.AssetID) == 0 || q.Recipient != route.Recipient || q.FeePayer != route.FeePayer {
 		return apperror.New(apperror.Unprocessable, errors.New("Base authorization disabled for this route"))
 	}
 	if s.limiter == nil {

@@ -110,22 +110,6 @@ func (s *Service) messageFee(ctx context.Context, n Network, msg []byte) (uint64
 	return *response.Value, nil
 }
 
-func (s *Service) SupportsBeneficiaryDeposit(assetID string) bool {
-	return s.quotes.solBeneficiary[assetID]
-}
-
-func (s *Service) PreviewBeneficiaryDeposit(ctx context.Context, user int64, b DepositBeneficiary, assetID, targetUSD, address string) (DepositPreview, error) {
-	if !s.SupportsBeneficiaryDeposit(assetID) || b.UserID <= 0 || b.UserID == user || b.Idx == "" {
-		return DepositPreview{}, badTarget("unsupported beneficiary deposit")
-	}
-	if address == "" {
-		q, err := s.PreviewDepositContext(ctx, assetID, targetUSD, time.Now())
-		q.Beneficiary = &b
-		return q, err
-	}
-	return s.previewSolanaDeposit(ctx, user, assetID, targetUSD, address, &b)
-}
-
 // Include the order in the commitment so two payments to one user have different memos.
 func solMemoReference(orderIdx string, b *DepositBeneficiary) string {
 	if b == nil {

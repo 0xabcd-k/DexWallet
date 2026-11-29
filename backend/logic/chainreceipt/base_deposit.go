@@ -66,17 +66,17 @@ func VerifyBaseDeposit(e chainassets.BaseEvidence, tx *types.Transaction, q chai
 	if isETH {
 		return out, verifyRedemptionEvent(receipt, native, signature)
 	}
-	ids, err := baseDepositReferences(receipt, q.WalletAddress)
-	if err != nil || len(ids) != 1 || ids[0] != q.QuoteIdx {
+	nonces, err := baseAuthorizationNonces(receipt, q.WalletAddress)
+	if err != nil || len(nonces) != 1 || nonces[0] != a.BaseProof.(baseusdc.Authorization).Nonce {
 		return out, bad("missing exact USDC AuthorizationUsed event")
 	}
 	return out, nil
 }
-func baseDepositReferences(receipt baseReceipt, owner string) ([]string, error) {
+func baseAuthorizationNonces(receipt baseReceipt, owner string) ([]common.Hash, error) {
 	if receipt.Logs == nil {
 		return nil, errors.New("missing Base deposit logs")
 	}
-	var ids []string
+	var nonces []common.Hash
 	for _, l := range *receipt.Logs {
 		if !strings.EqualFold(l.Address, baseusdc.SepoliaContract) || len(l.Topics) != 3 || !strings.EqualFold(l.Topics[0], baseusdc.AuthorizationUsedTopic.Hex()) || !strings.EqualFold(l.Topics[1], common.BytesToHash(common.HexToAddress(owner).Bytes()).Hex()) {
 			continue
@@ -84,9 +84,7 @@ func baseDepositReferences(receipt baseReceipt, owner string) ([]string, error) 
 		if !hexData(strings.ToLower(l.Topics[2]), 32) || l.Data != "0x" {
 			return nil, bad("malformed Base authorization nonce")
 		}
-		if idx, ok := baseusdc.DepositIdx(common.HexToHash(l.Topics[2])); ok {
-			ids = append(ids, idx)
-		}
+		nonces = append(nonces, common.HexToHash(l.Topics[2]))
 	}
-	return ids, nil
+	return nonces, nil
 }
