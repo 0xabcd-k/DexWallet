@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -34,24 +36,47 @@ func (q *baseWithdrawalQuoter) CheckBaseETHWithdrawal(context.Context, int64, ch
 	return q.live, q.err
 }
 
+func (q *baseWithdrawalQuoter) CheckBaseUSDCWithdrawal(_ context.Context, _ int64, original chainassets.BaseUSDCWithdrawalQuote) (chainassets.BaseUSDCWithdrawalQuote, error) {
+	original.GasLimit, original.MaxFeePerGas, original.PriorityFeePerGas = 50000, q.live.MaxFeePerGas, q.live.PriorityFeePerGas
+	original.ExpiresAt = q.live.ExpiresAt
+	return original, q.err
+}
+
 func TestBaseWithdrawalSettlement(t *testing.T) {
+	for _, asset := range []string{chainassets.BaseSepoliaETH, baseusdc.AssetID} {
+		t.Run(asset, func(t *testing.T) { checkBaseWithdrawalSettlement(t, asset) })
+	}
+}
+
+func checkBaseWithdrawalSettlement(t *testing.T, asset string) {
+	t.Helper()
 	for _, tc := range []struct{ name, decision, returned string }{
 		{"success", "", "0.03"}, {"ordinary", wd.OrdinaryFailure, "4.98"}, {"platform", wd.PlatformFault, "5.00"},
 	} {
+		token := asset == baseusdc.AssetID
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			db, _ := userDatabase(t, "wd_base_"+tc.name)
+			rule, fixture, actual := wd.BaseETHFeeRule, "base-payout-eth", "2100000000000"
+			if token {
+				rule, fixture, actual = wd.BaseUSDCFeeRule, "base-payout-usdc", "2250000000000"
+			}
+			db, _ := userDatabase(t, "wd_"+strings.TrimPrefix(asset, "base-sepolia:")+"_"+tc.name)
 			key, err := crypto.GenerateKey()
 			if err != nil {
 				t.Fatal(err)
 			}
 			sender := strings.ToLower(crypto.PubkeyToAddress(key.PublicKey).Hex())
-			req, src := baseReceiptFixture(t, "base-payout-eth")
+			req, src := baseReceiptFixture(t, fixture)
 			original := src.proof
 			q := &baseWithdrawalQuoter{}
 			q.terms = chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(10000), NetAtoms: decimal.NewFromInt(495000000000000), FeeAtoms: decimal.NewFromInt(5000000000000), EstimatedFeeAtoms: decimal.NewFromInt(2500000000000), RateSource: "test_sheet", RateVersion: "test", ExpiresAt: time.Now().Add(time.Minute)}
 			q.live = chainassets.BaseETHWithdrawalQuote{Sender: sender, Recipient: req.Recipient, USDPerETH: q.terms.Rate, NetWei: q.terms.NetAtoms, FeeBudgetWei: q.terms.FeeAtoms, MaxFeePerGas: decimal.NewFromInt(200000000), PriorityFeePerGas: decimal.NewFromInt(1), RateSource: q.terms.RateSource, ExpiresAt: q.terms.ExpiresAt, GasLimit: 21000}
-			cfg := &wd.Config{EnableBaseETH: true, BaseETHPreviewTreasury: sender, MinUSD: "5", MaxUSD: "5", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
+			if token {
+				q.terms.Rate = decimal.RequireFromString("0.99")
+				q.terms.GasRate = decimal.NewFromInt(10000)
+				q.terms.NetAtoms = decimal.NewFromInt(5000000)
+			}
+			cfg := &wd.Config{EnableBaseETH: !token, EnableBaseUSDC: token, BaseETHPreviewTreasury: sender, MinUSD: "5", MaxUSD: "5", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
 			svc, tx := fundedWithdrawalService(t, db, q, cfg)
 			actor := user.Actor{UserID: 1, AuthVersion: 1}
 			conn := sqlx.NewSqlConnFromDB(db)
@@ -70,7 +95,7 @@ func TestBaseWithdrawalSettlement(t *testing.T) {
 			}
 			newOrder := func() int64 {
 				t.Helper()
-				r, e := svc.QuoteAsset(ctx, actor, chainassets.BaseSepoliaETH, req.Recipient, "5")
+				r, e := svc.QuoteAsset(ctx, actor, asset, req.Recipient, "5")
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -79,7 +104,7 @@ func TestBaseWithdrawalSettlement(t *testing.T) {
 				}
 				balances("5.00", "0.00")
 				for range 2 {
-					if _, e = svc.Confirm(ctx, actor, r.Id, wd.BaseETHFeeRule); e != nil {
+					if _, e = svc.Confirm(ctx, actor, r.Id, rule); e != nil {
 						t.Fatal(e)
 					}
 				}
@@ -89,7 +114,7 @@ func TestBaseWithdrawalSettlement(t *testing.T) {
 			if tc.name == "success" {
 				id := newOrder()
 				q.err = chainassets.ErrBaseWithdrawalTermsChanged
-				r, e := svc.AuthorizeBaseETH(ctx, id, req.Recipient, "5.00", key, payout)
+				r, e := svc.AuthorizeBase(ctx, id, asset, req.Recipient, "5.00", key, payout)
 				if e != nil || r.Status != wd.Requote || r.BasePayoutId.Valid {
 					t.Fatal(r, e)
 				}
@@ -97,11 +122,11 @@ func TestBaseWithdrawalSettlement(t *testing.T) {
 				q.err = nil
 			}
 			id := newOrder()
-			r, e := svc.AuthorizeBaseETH(ctx, id, req.Recipient, "5.00", key, payout)
+			r, e := svc.AuthorizeBase(ctx, id, asset, req.Recipient, "5.00", key, payout)
 			if e != nil {
 				t.Fatal(e)
 			}
-			again, e := svc.AuthorizeBaseETH(ctx, id, req.Recipient, "5.00", key, payout)
+			again, e := svc.AuthorizeBase(ctx, id, asset, req.Recipient, "5.00", key, payout)
 			if e != nil || again.TxSignature != r.TxSignature {
 				t.Fatal("duplicate authorization", e)
 			}
@@ -116,7 +141,7 @@ func TestBaseWithdrawalSettlement(t *testing.T) {
 			if _, e = payout.Step(ctx, k); !errors.Is(e, chainsend.ErrConflict) {
 				t.Fatal("dispatched without settlement handler", e)
 			}
-			payout.WithWithdrawalSettlement(svc.SettleBaseETH)
+			payout.WithWithdrawalSettlement(svc.SettleBase)
 			var signed types.Transaction
 			if e = signed.UnmarshalBinary(hexutil.MustDecode(p.SignedTx)); e != nil {
 				t.Fatal(e)
@@ -142,7 +167,18 @@ func TestBaseWithdrawalSettlement(t *testing.T) {
 				m["gasUsed"] = "0x5208"
 				m["effectiveGasPrice"] = "0x5f5e100"
 				m["l1Fee"] = "0x0"
-				m["logs"] = []any{}
+				if token {
+					m["gasUsed"] = "0xafc8"
+					m["effectiveGasPrice"] = "0x2faf080"
+				}
+				if token && tc.decision == "" {
+					log := m["logs"].([]any)[0].(map[string]any)
+					log["transactionHash"] = p.TxHash
+					log["topics"].([]any)[1] = "0x" + strings.Repeat("0", 24) + sender[2:]
+					log["data"] = fmt.Sprintf("0x%064x", q.terms.NetAtoms.BigInt())
+				} else {
+					m["logs"] = []any{}
+				}
 				if tc.decision != "" {
 					m["status"] = "0x0"
 				}
@@ -155,6 +191,16 @@ func TestBaseWithdrawalSettlement(t *testing.T) {
 			}
 			balances("0.00", "5.00")
 			src.proof = original
+			if token && tc.decision == "" {
+				editBaseJSON(t, &src.proof.Receipt, func(m map[string]any) {
+					m["logs"].([]any)[0].(map[string]any)["data"] = fmt.Sprintf("0x%064x", 1)
+				})
+				if _, e = payout.Step(ctx, k); !errors.Is(e, chainreceipt.ErrInvalidEvidence) {
+					t.Fatal("accepted wrong USDC amount", e)
+				}
+				balances("0.00", "5.00")
+				src.proof = original
+			}
 			if tc.decision != "" {
 				editBaseJSON(t, &src.proof.Finalized, func(m map[string]any) { m["number"] = "0x1" })
 				if _, e = payout.Step(ctx, k); !errors.Is(e, chainreceipt.ErrUnconfirmed) {
@@ -193,7 +239,7 @@ func TestBaseWithdrawalSettlement(t *testing.T) {
 						t.Fatal(e)
 					}
 				}
-			} else if r.Status != wd.Completed || r.ActualFeeAtoms.Decimal.String() != "2100000000000" {
+			} else if r.Status != wd.Completed || r.ActualFeeAtoms.Decimal.String() != actual {
 				t.Fatal(r.Status, r.ActualFeeAtoms)
 			}
 			balances(tc.returned, "0.00")
@@ -222,7 +268,7 @@ func TestBaseWithdrawalMigrationPreservesOrders(t *testing.T) {
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'legacy')")
 	const insert = "INSERT INTO usd_withdrawal(user_id,asset_id,sender,recipient,total_usd,usd_per_coin,net_atoms,fee_atoms,rate_source,rate_version,expires_at,status,failure_fee_rule,estimated_fee_atoms) VALUES (1,?,'sender','recipient',5,10000,499730000000000,270000000000,'test_sheet','old',UTC_TIMESTAMP(3),'quoted',?,?)"
 	mustExec(t, db, "INSERT INTO usd_withdrawal(user_id,asset_id,sender,recipient,total_usd,usd_per_coin,net_atoms,fee_atoms,rate_source,rate_version,expires_at,status) VALUES(1,'solana-devnet:sol','sender','recipient',5,100,49995000,5000,'test_sheet','old',UTC_TIMESTAMP(3),'quoted')")
-	for _, version := range []uint{54, 53, 54} {
+	for _, version := range []uint{54, 53, 55, 54} {
 		if err = m.Migrate(version); err != nil {
 			t.Fatal(err)
 		}
@@ -233,6 +279,31 @@ func TestBaseWithdrawalMigrationPreservesOrders(t *testing.T) {
 	}
 	var count int
 	if err = db.QueryRow("SELECT COUNT(*) FROM usd_withdrawal WHERE (asset_id='solana-devnet:sol' AND net_atoms=49995000 AND estimated_fee_atoms IS NULL) OR (asset_id='base-sepolia:eth' AND estimated_fee_atoms=160000000000)").Scan(&count); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+}
+
+func TestBaseUSDCDowngradePreservesQuote(t *testing.T) {
+	name, dsn, db, err := testRun.NewDatabase(context.Background(), "wd_usdc_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(55); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'token')")
+	mustExec(t, db, "INSERT INTO usd_withdrawal(user_id,asset_id,sender,recipient,total_usd,usd_per_coin,gas_usd_per_coin,net_atoms,fee_atoms,estimated_fee_atoms,rate_source,rate_version,expires_at,status,failure_fee_rule) VALUES (1,?,'sender','receiver',5,0.99,10000,5000000,5000000000000,2500000000000,'test_sheet','v1',UTC_TIMESTAMP(3),'quoted',?)", baseusdc.AssetID, wd.BaseUSDCFeeRule)
+	if err = m.Migrate(54); err == nil {
+		t.Fatal("downgrade accepted a Base USDC quote")
+	}
+	var count int
+	if err = db.QueryRow("SELECT COUNT(*) FROM usd_withdrawal WHERE asset_id=? AND net_atoms=5000000 AND fee_atoms=5000000000000 AND gas_usd_per_coin=10000", baseusdc.AssetID).Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
 }

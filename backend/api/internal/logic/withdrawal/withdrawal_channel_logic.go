@@ -5,11 +5,10 @@ package withdrawal
 
 import (
 	"context"
-	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
-
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -34,7 +33,8 @@ func (l *WithdrawalChannelLogic) WithdrawalChannel() (resp *types.WithdrawalChan
 	d := types.WithdrawalChannelData{}
 	if cfg := l.svcCtx.Config.Withdrawal; cfg != nil {
 		d.Available = cfg.Treasury != ""
-		d.BaseUsdcPreviewEnabled = cfg.EnableBaseUSDCPreview
+		d.BaseUsdcEnabled = cfg.EnableBaseUSDC
+		d.BaseUsdcPreviewEnabled = cfg.EnableBaseUSDCPreview || cfg.EnableBaseUSDC
 		d.BaseEthEnabled = cfg.EnableBaseETH
 		d.BaseEthPreviewEnabled = cfg.BaseETHPreviewTreasury != ""
 		d.UsdcEnabled = cfg.EnableUSDC

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -18,6 +19,7 @@ import (
 )
 
 const (
+	BaseUSDCFeeRule       = "a05_base_usdc_v1"
 	BaseETHFeeRule        = "a05_base_eth_v1"
 	TestUSDTFailedFeeRule = "a05_test_usdt_failure_v1"
 	USDCFailedFeeRule     = "a05_usdc_failure_v1"
@@ -31,6 +33,8 @@ const (
 
 func failureRule(assetID string) string {
 	switch assetID {
+	case baseusdc.AssetID:
+		return BaseUSDCFeeRule
 	case chainassets.BaseSepoliaETH:
 		return BaseETHFeeRule
 	case chainassets.SolanaDevnetSOL:
@@ -59,8 +63,8 @@ func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
 	if (r.FailureFeeRule == "" || r.FailureFeeRule != failureRule(r.AssetId)) || !r.FailureFeeAtoms.Valid {
 		return decimal.Zero
 	}
-	if r.AssetId == chainassets.BaseSepoliaETH {
-		return decimal.Min(r.TotalUsd, baseFeeUSD(r.FailureFeeAtoms.Decimal, r.FeeAtoms, r.UsdPerCoin)).Truncate(2)
+	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
+		return decimal.Min(r.TotalUsd, baseFeeUSD(r.FailureFeeAtoms.Decimal, r.FeeAtoms, GasRate(r))).Truncate(2)
 	}
 	return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-9).Mul(GasRate(r)).Truncate(2)
 }

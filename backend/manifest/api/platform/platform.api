@@ -1445,6 +1445,7 @@ service platform {
 
 type (
  WithdrawalChannelData {
+    BaseUsdcEnabled bool `json:"baseUsdcEnabled,optional,omitempty"`
     BaseEthEnabled bool `json:"baseEthEnabled,optional,omitempty"`
     BaseUsdcPreviewEnabled bool `json:"baseUsdcPreviewEnabled,optional,omitempty"`
     BaseEthPreviewEnabled bool `json:"baseEthPreviewEnabled,optional,omitempty"`

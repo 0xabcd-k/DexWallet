@@ -10,7 +10,9 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -213,7 +215,7 @@ func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.Bas
 	if receipt.Status == "0x0" && !failedPayout {
 		return out, ErrExecutionFailed
 	}
-	if (!failedPayout && receipt.Status != "0x1") || (failedPayout && (receipt.Status != "0x0" || asset.ID != chainassets.BaseSepoliaETH || receipt.Logs == nil || len(*receipt.Logs) != 0)) {
+	if (!failedPayout && receipt.Status != "0x1") || (failedPayout && (receipt.Status != "0x0" || !chainassets.IsBaseWithdrawalAsset(asset.ID) || receipt.Logs == nil || len(*receipt.Logs) != 0)) {
 		return out, bad("invalid execution status")
 	}
 	value, err := quantity(tx.Value)
@@ -258,6 +260,37 @@ func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.Bas
 	}
 	if receipt.Logs == nil {
 		return out, bad("missing receipt logs")
+	}
+	// Exclude the moving finalized head; retain transaction, receipt and exact
+	// historical fee facts. These typed structures contain no floating values.
+	normalized, _ := json.Marshal(struct {
+		Transaction baseTransaction
+		Receipt     baseReceipt
+		Operator    string
+	}{tx, receipt, operator.String()})
+	digest := sha256.Sum256(normalized)
+	facts := Transaction{Network: r.Network, Signature: r.Hash, Slot: height.Int64(), FeePayer: tx.From, FeeAtoms: total.String(), Fingerprint: fmt.Sprintf("%x", digest), BlockHash: tx.BlockHash, ExecutionFeeAtoms: execution.String(), L1FeeAtoms: l1.String(), OperatorFeeAtoms: operator.String()}
+	if failedPayout {
+		// No transfer event can survive a reverted transaction. Bind its attempted
+		// value or calldata to the order before returning only the verified cost.
+		if tx.From == r.Recipient {
+			return out, bad("failed self transfer")
+		}
+		if asset.ID == chainassets.BaseSepoliaETH {
+			if tx.Input != "0x" || tx.To != r.Recipient || value.Sign() <= 0 || value.String() != r.Atoms {
+				return out, bad("wrong failed ETH payout")
+			}
+		} else {
+			var signed types.Transaction
+			if json.Unmarshal(e.Transaction, &signed) != nil {
+				return out, bad("invalid failed token transaction")
+			}
+			to, atoms, ok := baseusdc.ParseTransfer(&signed)
+			if !ok || !strings.EqualFold(to.Hex(), r.Recipient) || atoms.String() != r.Atoms {
+				return out, bad("wrong failed USDC payout")
+			}
+		}
+		return Receipt{Transaction: facts}, nil
 	}
 	seen := map[int]bool{}
 	var selected *baseLog
@@ -330,15 +363,8 @@ func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.Bas
 	if event.SourceOwner == zeroEVMAddress || event.SourceOwner == event.RecipientOwner || event.RecipientOwner != r.Recipient || event.Atoms != r.Atoms {
 		return out, bad("amount/recipient differs or mint/self transfer")
 	}
-	// Exclude the moving finalized head; retain transaction, receipt and exact
-	// historical fee facts. These typed structures contain no floating values.
-	normalized, _ := json.Marshal(struct {
-		Transaction baseTransaction
-		Receipt     baseReceipt
-		Operator    string
-	}{tx, receipt, operator.String()})
-	digest := sha256.Sum256(normalized)
-	out = Receipt{Transaction: Transaction{Network: r.Network, Signature: r.Hash, Slot: height.Int64(), FeePayer: tx.From, FeeAtoms: total.String(), Fingerprint: fmt.Sprintf("%x", digest), BlockHash: tx.BlockHash, ExecutionFeeAtoms: execution.String(), L1FeeAtoms: l1.String(), OperatorFeeAtoms: operator.String()}, Event: event, evidence: e, traceFingerprint: traceFingerprint, callTrace: e.CallTrace}
+	out.Transaction = facts
+	out.Event, out.evidence, out.traceFingerprint, out.callTrace = event, e, traceFingerprint, e.CallTrace
 	return out, nil
 }
 

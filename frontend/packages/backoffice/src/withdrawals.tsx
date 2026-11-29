@@ -9,7 +9,7 @@ const testUSDTPrefix = 'solana-devnet:usdt:';
 function payoutSymbol(order: WithdrawalData) {
   if (order.assetId === 'base-sepolia:eth') return 'ETH';
   if (order.assetId?.startsWith(testUSDTPrefix)) return 'USDT';
-  if (order.assetId === 'solana-devnet:usdc') return 'USDC';
+  if (order.assetId === 'solana-devnet:usdc' || order.assetId === 'base-sepolia:usdc') return 'USDC';
   return !order.assetId || order.assetId === 'solana-devnet:sol' ? 'SOL' : order.assetId;
 }
 
@@ -49,7 +49,7 @@ export function Withdrawals() {
     finally { setBusy(false); }
   }
 
-  const base = selected?.order.assetId === 'base-sepolia:eth';
+  const base = selected?.order.assetId === 'base-sepolia:eth' || selected?.order.assetId === 'base-sepolia:usdc';
   const gas = base ? 'ETH' : 'SOL';
   const failed = selected?.order.status === 'failure_review';
   return <section className="desktop-page">

@@ -109,3 +109,29 @@ func TestBaseUSDCRecordedPayoutCost(t *testing.T) {
 		t.Fatal("pending transfer treated as settled")
 	}
 }
+
+func TestBaseUSDCFinalWithdrawalReceipt(t *testing.T) {
+	b, err := os.ReadFile("../chainreceipt/testdata/base-usdc-withdrawal-sepolia.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c capturedBaseWithdrawal
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	r, err := chainreceipt.NewBaseVerifier(c).Verify(context.Background(), c.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Event.Kind != chainreceipt.EVMLog || r.Event.Instruction != 1 || r.Event.Atoms != "49950" || r.Transaction.Slot != 65229619 || r.Transaction.FeeAtoms != "290888869415" {
+		t.Fatal("unexpected finalized payout", r.Event, r.Transaction)
+	}
+	q := chainassets.BaseUSDCWithdrawalQuote{
+		TotalUSD: decimal.RequireFromString("0.05"), USDPerUSDC: decimal.RequireFromString("0.98"), USDPerETH: decimal.NewFromInt(2000),
+		NetAtoms: decimal.RequireFromString(r.Event.Atoms), FeeBudgetWei: decimal.NewFromInt(524152373977),
+	}
+	debit, err := BaseUSDCDebitUSD(q, decimal.RequireFromString(r.Transaction.FeeAtoms), Completed)
+	if err != nil || debit.StringFixed(2) != "0.04" || q.TotalUSD.Sub(debit).StringFixed(2) != "0.01" {
+		t.Fatal(debit, err)
+	}
+}

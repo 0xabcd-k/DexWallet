@@ -14,6 +14,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/config"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
@@ -75,6 +76,9 @@ func Run(defaultAsset string) error {
 	if err != nil {
 		return err
 	}
+	if r.AssetId == baseusdc.AssetID && version < 55 {
+		return errors.New("Base USDC requires business schema >=55")
+	}
 	if *action == "authorize" && r.AssetId != *assetID {
 		return chainsend.ErrConflict
 	}
@@ -85,12 +89,12 @@ func Run(defaultAsset string) error {
 	} else if *keyFile != "" || !r.SolanaPayoutId.Valid && !r.BasePayoutId.Valid {
 		return errors.New("step requires a previously signed withdrawal and no key")
 	}
-	if r.AssetId == chainassets.BaseSepoliaETH {
+	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		payout, e := chainsend.NewBase(conn, r.Sender, s.ChainAssets, s.BaseReceipts)
 		if e != nil {
 			return e
 		}
-		payout.WithWithdrawalSettlement(s.Withdrawals.SettleBaseETH)
+		payout.WithWithdrawalSettlement(s.Withdrawals.SettleBase)
 		if *action == "authorize" {
 			raw, e := os.ReadFile(*keyFile)
 			if e != nil {
@@ -106,7 +110,7 @@ func Run(defaultAsset string) error {
 				return errors.New("invalid Base test key")
 			}
 			defer key.D.SetInt64(0)
-			_, err = s.Withdrawals.AuthorizeBaseETH(ctx, id, *recipient, *total, key, payout)
+			_, err = s.Withdrawals.AuthorizeBase(ctx, id, *assetID, *recipient, *total, key, payout)
 		} else {
 			_, err = payout.Step(ctx, chainsend.BaseWithdrawalKey(id))
 		}
@@ -140,7 +144,7 @@ func Run(defaultAsset string) error {
 		return err
 	}
 	feeLabel := "fee_lamports"
-	if r.AssetId == chainassets.BaseSepoliaETH {
+	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		feeLabel = "fee_budget_wei"
 	}
 	fmt.Printf("order=%s status=%s usd=%s asset=%s net_atoms=%s %s=%s signature=%s\n", *idx, r.Status, r.TotalUsd.StringFixed(2), r.AssetId, r.NetAtoms, feeLabel, r.FeeAtoms, r.TxSignature)

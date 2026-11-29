@@ -164,15 +164,16 @@ it('previews Base ETH independently of Solana, without confirming or saving a wi
   expect(screen.queryByText('Estimated total debit')).toBeNull();
 });
 
-it('confirms Base ETH terms and reopens the original transaction with the USD refund', async () => {
+it.each(['ETH', 'USDC'])('confirms Base %s terms and reopens the original transaction with the USD refund', async symbol => {
+  const token = symbol === 'USDC';
   const wallet = '0xecd14f7586f5053cecae148ae26309c2277d86a8';
   const hash = '0x' + 'cd'.repeat(32);
-  const quote = { idx, assetId: 'base-sepolia:eth', recipient: wallet, totalUsd: '5.00', netQuantity: '0.00049973',
+  const quote = { idx, assetId: token ? 'base-sepolia:usdc' : 'base-sepolia:eth', recipient: wallet, totalUsd: '5.00', netQuantity: token ? '5.096429' : '0.00049973',
     feeQuantity: '0.00000027', estimatedFeeQuantity: '0.00000016', estimatedDebitUsd: '4.99', feeUsd: '0.0027',
-    usdPerCoin: '10000', rateSource: 'test_sheet', failureFeeRule: 'a05_base_eth_v1', expiresAt: Date.now() + 30_000 };
+    usdPerCoin: token ? '0.98' : '10000', gasUsdPerCoin: '10000', rateSource: 'test_sheet', failureFeeRule: token ? 'a05_base_usdc_v1' : 'a05_base_eth_v1', expiresAt: Date.now() + 30_000 };
   vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
-    if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: false, baseEthPreviewEnabled: true, baseEthEnabled: true, minUsd: '5', maxUsd: '5' } });
+    if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: false, baseEthPreviewEnabled: true, baseEthEnabled: !token, baseUsdcPreviewEnabled: token, baseUsdcEnabled: token, minUsd: '5', maxUsd: '5' } });
     if (url.endsWith('/quote')) return decode({ data: { ...quote, status: 'quoted' } });
     if (url.endsWith('/confirm')) return decode({ data: { ...quote, status: 'ready' } });
     return decode({ data: { ...quote, status: 'completed', txSignature: hash, actualFeeQuantity: '0.00000015', chargedUsd: '4.99', returnedUsd: '0.01' } });
@@ -182,6 +183,10 @@ it('confirms Base ETH terms and reopens the original transaction with the USD re
   fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   expect(await screen.findByText(/ordinary failure costs only the actual fee/)).toBeVisible();
+  if (token) {
+    expect(screen.getByText('1 ETH = $10000')).toBeVisible();
+    expect(screen.getByText(/quoted USDC on success/)).toBeVisible();
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Confirm and hold USD' }));
   await screen.findByText(/USD held · awaiting execution/);
   expect(request.mock.calls.find(x => x[0].endsWith('/confirm'))?.[2]?.body).toEqual({ failureFeeRule: quote.failureFeeRule });

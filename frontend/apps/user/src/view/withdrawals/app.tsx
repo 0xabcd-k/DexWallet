@@ -45,6 +45,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         setAsset(prior => {
           if (prior === withdrawalBaseUSDC && c.baseUsdcPreviewEnabled) return prior;
           if (!c.available) {
+            if (c.baseUsdcEnabled && !c.baseEthEnabled) return withdrawalBaseUSDC;
             if (c.baseEthPreviewEnabled) return withdrawalBaseETH;
             return c.baseUsdcPreviewEnabled ? withdrawalBaseUSDC : withdrawalSOL;
           }
@@ -67,7 +68,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   }, [row, preview]);
 
   const base = asset === withdrawalBaseETH || asset === withdrawalBaseUSDC;
-  const previewOnly = asset === withdrawalBaseUSDC || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
+  const previewOnly = asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
   const baseSymbol = asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
 
   async function run(action: Action, idx = row?.idx ?? saved) {
@@ -88,7 +89,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       if (action === 'quote') {
         result = await withdrawalOrder('/quote', signal, { assetId: asset, recipient: address, totalUsd: total });
         const [dollars, cents = ''] = total.split('.');
-        if (result.status !== 'quoted' || result.assetId !== asset || result.recipient !== (asset === withdrawalBaseETH ? address.toLowerCase() : address) || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
+        if (result.status !== 'quoted' || result.assetId !== asset || result.recipient !== (base ? address.toLowerCase() : address) || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
           throw new TypeError('Unexpected withdrawal quote');
         }
         if (signal.aborted) return;
@@ -154,7 +155,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         <WithdrawalReceipt row={row}/>
         {row.status === 'quoted' && <>
           <p>{t('wdExpiry')} · {new Date(row.expiresAt).toLocaleTimeString()}</p>
-          <Button color="primary" disabled={busy || !(row.assetId === withdrawalBaseETH ? channel?.baseEthEnabled : channel?.available) || (row.assetId === withdrawalUSDC && !channel?.usdcEnabled) || (row.assetId.startsWith(solanaTestUSDTPrefix) && row.assetId !== channel?.testUsdtAssetId) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
+          <Button color="primary" disabled={busy || !(row.assetId === withdrawalBaseUSDC ? channel?.baseUsdcEnabled : row.assetId === withdrawalBaseETH ? channel?.baseEthEnabled : channel?.available) || (row.assetId === withdrawalUSDC && !channel?.usdcEnabled) || (row.assetId.startsWith(solanaTestUSDTPrefix) && row.assetId !== channel?.testUsdtAssetId) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
         </>}
         {['ready', 'pending_review'].includes(row.status) && <Button disabled={busy} onClick={() => void run('cancel')}>{t('wdCancel')}</Button>}
         {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}

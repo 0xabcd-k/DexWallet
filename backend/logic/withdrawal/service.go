@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/risk"
@@ -38,6 +39,7 @@ var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
 	EnableBaseUSDCPreview  bool   `json:",optional"`
+	EnableBaseUSDC         bool   `json:",optional"`
 	EnableBaseETH          bool   `json:",optional"`
 	BaseETHPreviewTreasury string `json:",optional"`
 	TestUSDTMint           string `json:",optional"`
@@ -68,10 +70,10 @@ func (c *Config) Check(env, mode string) error {
 			return err
 		}
 	}
-	if (c.EnableBaseETH || c.EnableBaseUSDCPreview) && c.BaseETHPreviewTreasury == "" {
+	if (c.EnableBaseETH || c.EnableBaseUSDC || c.EnableBaseUSDCPreview) && c.BaseETHPreviewTreasury == "" {
 		return fmt.Errorf("Base withdrawals require the Base treasury")
 	}
-	if c.EnableBaseETH || c.Treasury != "" {
+	if c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
 		if c.Risk.Mode != risk.ModeMock {
 			return fmt.Errorf("withdrawals require explicit mock risk")
 		}
@@ -120,14 +122,14 @@ func New(conn sqlx.SqlConn, db *transaction.Runner, users *user.Service, ledger 
 	return s
 }
 func (c *Config) sender(assetID string) string {
-	if assetID == chainassets.BaseSepoliaETH {
+	if chainassets.IsBaseWithdrawalAsset(assetID) {
 		return strings.ToLower(c.BaseETHPreviewTreasury)
 	}
 	return c.Treasury
 }
 func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
-	if assetID == chainassets.BaseSepoliaETH {
-		if s.cfg == nil || !s.cfg.EnableBaseETH {
+	if chainassets.IsBaseWithdrawalAsset(assetID) {
+		if s.cfg == nil || (assetID == chainassets.BaseSepoliaETH && !s.cfg.EnableBaseETH) || (assetID == baseusdc.AssetID && !s.cfg.EnableBaseUSDC) {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		return s.cfg.checkAmount(amount)
@@ -180,10 +182,11 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 		return nil, err
 	}
 	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: sender, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: failureRule(assetID)}
-	if assetID == chainassets.BaseSepoliaETH {
+	if chainassets.IsBaseWithdrawalAsset(assetID) {
 		row.Recipient = strings.ToLower(address)
 		row.EstimatedFeeAtoms = decimal.NewNullDecimal(terms.EstimatedFeeAtoms)
-	} else if assetID != chainassets.SolanaDevnetSOL {
+	}
+	if assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.BaseSepoliaETH {
 		row.GasUsdPerCoin = decimal.NewNullDecimal(terms.GasRate)
 	}
 	result, err := model.NewUsdWithdrawalModel(s.conn).Insert(ctx, row)

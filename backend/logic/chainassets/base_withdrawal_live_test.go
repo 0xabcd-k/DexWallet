@@ -101,7 +101,7 @@ func TestLiveBaseUSDCWithdrawalPreview(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		q, err := node.quoteUSDCWithdrawal(from, recipient, decimal.RequireFromString("0.05"), prices)
+		q, err := node.quoteUSDCWithdrawal(from, recipient, decimal.RequireFromString("0.05"), prices, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

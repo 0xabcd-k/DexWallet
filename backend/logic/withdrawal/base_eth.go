@@ -3,6 +3,7 @@ package withdrawal
 import (
 	"fmt"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/withdrawal"
 	"github.com/shopspring/decimal"
@@ -38,7 +39,10 @@ func baseDebitUSD(total, principalUSD, usdPerETH, budgetWei, feeWei decimal.Deci
 	}
 }
 
-func BaseETHOrderDebit(r *model.UsdWithdrawal, feeWei decimal.Decimal) (decimal.Decimal, error) {
+func BaseOrderDebit(r *model.UsdWithdrawal, feeWei decimal.Decimal) (decimal.Decimal, error) {
+	if r.AssetId == baseusdc.AssetID {
+		return BaseUSDCDebitUSD(baseUSDCOrderTerms(r), feeWei, Completed)
+	}
 	return BaseETHDebitUSD(baseOrderTerms(r), feeWei, Completed)
 }
 

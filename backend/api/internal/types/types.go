@@ -1353,6 +1353,7 @@ type UserLimitPlanRequest struct {
 }
 
 type WithdrawalChannelData struct {
+	BaseUsdcEnabled        bool   `json:"baseUsdcEnabled,optional,omitempty"`
 	BaseEthEnabled         bool   `json:"baseEthEnabled,optional,omitempty"`
 	BaseUsdcPreviewEnabled bool   `json:"baseUsdcPreviewEnabled,optional,omitempty"`
 	BaseEthPreviewEnabled  bool   `json:"baseEthPreviewEnabled,optional,omitempty"`

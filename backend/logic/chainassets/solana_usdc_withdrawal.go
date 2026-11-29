@@ -7,12 +7,20 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 	"github.com/shopspring/decimal"
 )
 
 // QuoteWithdrawal uses the exact one-signer message and never creates an ATA.
 func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, sender, recipient string, total decimal.Decimal) (WithdrawalTerms, error) {
+	if assetID == baseusdc.AssetID {
+		q, err := s.QuoteBaseUSDCWithdrawal(ctx, user, sender, recipient, total)
+		if err != nil {
+			return WithdrawalTerms{}, err
+		}
+		return WithdrawalTerms{Rate: q.USDPerUSDC, GasRate: q.USDPerETH, NetAtoms: q.NetAtoms, FeeAtoms: q.FeeBudgetWei, EstimatedFeeAtoms: q.EstimatedFeeWei, RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt}, nil
+	}
 	if assetID == BaseSepoliaETH {
 		q, err := s.QuoteBaseETHWithdrawal(ctx, user, sender, recipient, total)
 		if err != nil {

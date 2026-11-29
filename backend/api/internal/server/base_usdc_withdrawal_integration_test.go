@@ -3,7 +3,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +20,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
+	"github.com/shopspring/decimal"
 )
 
 func checkBaseUSDCPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
@@ -123,6 +126,20 @@ func checkBaseUSDCPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer stri
 			t.Fatal(got, err)
 		}
 	}
+	// A changed rate or a budget that cannot cover the original calldata requires new consent.
+	for _, change := range []func(*chainassets.BaseUSDCWithdrawalQuote){
+		func(q *chainassets.BaseUSDCWithdrawalQuote) { q.USDPerUSDC = decimal.NewFromInt(1) },
+		func(q *chainassets.BaseUSDCWithdrawalQuote) { q.USDPerETH = q.USDPerETH.Add(decimal.NewFromInt(1)) },
+		func(q *chainassets.BaseUSDCWithdrawalQuote) {
+			q.FeeBudgetWei = q.EstimatedFeeWei.Sub(decimal.NewFromInt(1))
+		},
+	} {
+		original := q
+		change(&original)
+		if _, err := chain.CheckBaseUSDCWithdrawal(context.Background(), 1, original); !errors.Is(err, chainassets.ErrBaseWithdrawalTermsChanged) {
+			t.Fatal("changed Base USDC authorization accepted", err)
+		}
+	}
 	fault.Store("treasury ETH")
 	call("POST", path, payer, req, 503, "SERVICE_UNAVAILABLE")
 	fault.Store("transfer returned false")
@@ -131,7 +148,7 @@ func checkBaseUSDCPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer stri
 	req["totalUsd"] = "5"
 	call("POST", path, payer, req, 503, "SERVICE_UNAVAILABLE") // USDC inventory too low.
 	req["assetId"] = baseusdc.AssetID
-	call("POST", "/v1/user/withdrawals/quote", payer, req, 400, "INVALID_ARGUMENT")
+	call("POST", "/v1/user/withdrawals/quote", payer, req, 503, "SERVICE_UNAVAILABLE")
 	if finalOrders, finalHolds := count(); finalOrders != orders || finalHolds != holds {
 		t.Fatal("preview changed ledger state")
 	}

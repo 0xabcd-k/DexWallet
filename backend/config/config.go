@@ -177,7 +177,7 @@ func (c Config) Check() error {
 				}
 			}
 		}
-		if c.Withdrawal.EnableBaseUSDCPreview && !usdcPriced {
+		if (c.Withdrawal.EnableBaseUSDCPreview || c.Withdrawal.EnableBaseUSDC) && !usdcPriced {
 			return fmt.Errorf("Base USDC withdrawal preview requires the USDC/USD rate")
 		}
 		if !endpoint || !priced {

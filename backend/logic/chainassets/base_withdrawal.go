@@ -60,7 +60,7 @@ func (s *Service) QuoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 
 var errBaseWithdrawalRecipientCode = errors.New("unverified Base recipient code")
 
-var ErrBaseWithdrawalTermsChanged = errors.New("Base ETH withdrawal needs a new quote")
+var ErrBaseWithdrawalTermsChanged = errors.New("Base withdrawal needs a new quote")
 
 // CheckBaseETHWithdrawal simulates the exact original net amount before signing.
 func (s *Service) CheckBaseETHWithdrawal(ctx context.Context, user int64, original BaseETHWithdrawalQuote) (BaseETHWithdrawalQuote, error) {
@@ -136,15 +136,8 @@ func (s *Service) quoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 		return empty, err
 	}
 	if original != nil {
-		// Reserve L1 and operator fees first, then cap the execution price at the remaining authorized wei per gas.
-		available := new(big.Int).Sub(original.FeeBudgetWei.BigInt(), l1Budget)
-		available.Sub(available, operator)
-		affordable := new(big.Int).Quo(available, gasUnits)
-		if affordable.Cmp(new(big.Int).Add(next, tx.GasTipCap)) < 0 {
-			return empty, ErrBaseWithdrawalTermsChanged
-		}
-		if affordable.Cmp(tx.GasFeeCap) < 0 {
-			tx.GasFeeCap = affordable
+		if err := limitBaseWithdrawalFee(tx, next, l1Budget, operator, original.FeeBudgetWei); err != nil {
+			return empty, err
 		}
 	}
 	budget := new(big.Int).Mul(tx.GasFeeCap, gasUnits)
@@ -305,4 +298,18 @@ func baseL1FeeInput(unsigned []byte) (string, error) {
 		return "", err
 	}
 	return hexutil.Encode(append(crypto.Keccak256([]byte("getL1Fee(bytes)"))[:4], args...)), nil
+}
+
+// Reserve L1 and operator costs before assigning the affordable execution fee cap.
+func limitBaseWithdrawalFee(tx *types.DynamicFeeTx, next, l1Budget, operator *big.Int, budget decimal.Decimal) error {
+	available := new(big.Int).Sub(budget.BigInt(), l1Budget)
+	available.Sub(available, operator)
+	affordable := new(big.Int).Quo(available, new(big.Int).SetUint64(tx.Gas))
+	if affordable.Cmp(new(big.Int).Add(next, tx.GasTipCap)) < 0 {
+		return ErrBaseWithdrawalTermsChanged
+	}
+	if affordable.Cmp(tx.GasFeeCap) < 0 {
+		tx.GasFeeCap = affordable
+	}
+	return nil
 }

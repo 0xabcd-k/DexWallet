@@ -33,13 +33,16 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	}
 	gasDecimals := int32(9)
 	if r.AssetId == chainassets.BaseSepoliaETH {
-		decimals, gasDecimals = 18, 18
+		decimals = 18
+	}
+	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
+		gasDecimals = 18
 	}
 	gasRate := withdrawal.GasRate(r)
 	d := types.WithdrawalData{GasUsdPerCoin: gasRate.String(), FailureFeeRule: r.FailureFeeRule, Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-decimals).String(), FeeQuantity: r.FeeAtoms.Shift(-gasDecimals).String(), FeeUsd: r.FeeAtoms.Shift(-gasDecimals).Mul(gasRate).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}
 	if r.EstimatedFeeAtoms.Valid {
 		d.EstimatedFeeQuantity = r.EstimatedFeeAtoms.Decimal.Shift(-gasDecimals).String()
-		debit, e := withdrawal.BaseETHOrderDebit(r, r.EstimatedFeeAtoms.Decimal)
+		debit, e := withdrawal.BaseOrderDebit(r, r.EstimatedFeeAtoms.Decimal)
 		if e != nil {
 			return types.WithdrawalData{}, e
 		}
@@ -47,7 +50,7 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	}
 	if r.ActualFeeAtoms.Valid {
 		d.ActualFeeQuantity = r.ActualFeeAtoms.Decimal.Shift(-gasDecimals).String()
-		debit, err := withdrawal.BaseETHOrderDebit(r, r.ActualFeeAtoms.Decimal)
+		debit, err := withdrawal.BaseOrderDebit(r, r.ActualFeeAtoms.Decimal)
 		if err != nil {
 			return types.WithdrawalData{}, err
 		}

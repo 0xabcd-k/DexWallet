@@ -14,7 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
-// BasePayoutFailure is constructed only for the original signed native transaction
+// BasePayoutFailure is constructed only for the original signed direct payout
 // after canonical finality, status zero, reverted value and historical gas verification.
 type BasePayoutFailure struct {
 	transaction Transaction
@@ -33,15 +33,20 @@ var ErrBaseHashAbsent = errors.New("Base transaction and receipt both absent")
 
 func (s *BaseService) RecordNativePayout(ctx context.Context, hash, sender, recipient, wei string) (Stored, error) {
 	asset := chainassets.Asset{ID: chainassets.BaseSepoliaETH, Origin: chainassets.Native, Decimals: 18}
-	return s.recordBasePayout(ctx, hash, sender, recipient, wei, asset)
+	return s.recordBasePayout(ctx, hash, sender, recipient, wei, asset, true)
 }
 
 func (s *BaseService) RecordUSDCPayout(ctx context.Context, hash, sender, recipient, atoms string) (Stored, error) {
-	asset := chainassets.Asset{ID: baseusdc.AssetID, Contract: baseusdc.SepoliaContract, Origin: chainassets.Issuer, Decimals: 6}
-	return s.recordBasePayout(ctx, hash, sender, recipient, atoms, asset)
+	return s.RecordUSDCPayoutOutcome(ctx, hash, sender, recipient, atoms, false)
 }
 
-func (s *BaseService) recordBasePayout(ctx context.Context, hash, sender, recipient, atoms string, asset chainassets.Asset) (Stored, error) {
+// Only an order with failure-fee consent needs proof of the exact cost of a revert.
+func (s *BaseService) RecordUSDCPayoutOutcome(ctx context.Context, hash, sender, recipient, atoms string, verifyFailedCost bool) (Stored, error) {
+	asset := chainassets.Asset{ID: baseusdc.AssetID, Contract: baseusdc.SepoliaContract, Origin: chainassets.Issuer, Decimals: 6}
+	return s.recordBasePayout(ctx, hash, sender, recipient, atoms, asset, verifyFailedCost)
+}
+
+func (s *BaseService) recordBasePayout(ctx context.Context, hash, sender, recipient, atoms string, asset chainassets.Asset, verifyFailedCost bool) (Stored, error) {
 	const network = chainassets.BaseSepolia
 	hash, recipient = strings.ToLower(hash), strings.ToLower(recipient)
 	r := BaseRequest{Network: network, Hash: hash, AssetID: asset.ID, Recipient: recipient, Atoms: atoms}
@@ -91,12 +96,12 @@ func (s *BaseService) recordBasePayout(ctx context.Context, hash, sender, recipi
 	if err != nil || price.Cmp(tx.GasFeeCap()) > 0 {
 		return Stored{}, bad("unexpected Base execution price")
 	}
-	failed := execution.Status == "0x0" && asset.ID == chainassets.BaseSepoliaETH
+	failed := verifyFailedCost && execution.Status == "0x0"
 	receipt, err := verifyBaseOutcome(r, asset, evidence, failed)
 	if err != nil {
 		return Stored{}, err
 	}
-	if !strings.EqualFold(receipt.Event.SourceOwner, sender) || !strings.EqualFold(receipt.Transaction.FeePayer, sender) {
+	if (!failed && !strings.EqualFold(receipt.Event.SourceOwner, sender)) || !strings.EqualFold(receipt.Transaction.FeePayer, sender) {
 		return Stored{}, bad("Base payout sender differs from authorization")
 	}
 	if failed {

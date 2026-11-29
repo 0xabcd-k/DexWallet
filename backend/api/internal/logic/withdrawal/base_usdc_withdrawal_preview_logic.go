@@ -6,12 +6,11 @@ package withdrawal
 import (
 	"context"
 
-	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	wd "github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
-
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -35,7 +34,7 @@ func (l *BaseUsdcWithdrawalPreviewLogic) BaseUsdcWithdrawalPreview(req *types.Ba
 		return nil, err
 	}
 	cfg := l.svcCtx.Config.Withdrawal
-	if cfg == nil || !cfg.EnableBaseUSDCPreview {
+	if cfg == nil || (!cfg.EnableBaseUSDCPreview && !cfg.EnableBaseUSDC) {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
 	amount, err := cfg.BaseETHPreviewAmount(req.TotalUsd)

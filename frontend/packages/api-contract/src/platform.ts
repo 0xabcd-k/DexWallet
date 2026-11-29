@@ -1401,6 +1401,7 @@ export interface UserLimitPlanRequestParams {
 }
 
 export interface WithdrawalChannelData {
+	baseUsdcEnabled?: boolean
 	baseEthEnabled?: boolean
 	baseUsdcPreviewEnabled?: boolean
 	baseEthPreviewEnabled?: boolean

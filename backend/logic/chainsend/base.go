@@ -280,7 +280,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	var logIndex sql.NullInt64
 	var stored chainreceipt.Stored
 	if row.AssetId == baseusdc.AssetID {
-		stored, err = s.receipts.RecordUSDCPayout(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms)
+		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound)
 		if err == nil {
 			logIndex = sql.NullInt64{Valid: true, Int64: int64(stored.Receipt.Event.Instruction)}
 		}

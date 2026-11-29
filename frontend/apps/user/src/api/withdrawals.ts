@@ -11,12 +11,14 @@ export const withdrawalPath = '/v1/user/withdrawals';
 export { solanaDepositSOL as withdrawalSOL, solanaDepositUSDC as withdrawalUSDC };
 const withdrawalFailureRule = 'a05_sol_failure_v1';
 const baseFeeRule = 'a05_base_eth_v1';
+const baseUSDCFeeRule = 'a05_base_usdc_v1';
 const tokenFeeRules = { USDC: 'a05_usdc_failure_v1', USDT: 'a05_test_usdt_failure_v1' } as const;
 const usd = /^(0|[1-9]\d*)\.\d{2}$/;
 const amount = /^(0|[1-9]\d*)(\.\d+)?$/;
 function checked(row: WithdrawalData) {
-  const base = row?.assetId === withdrawalBaseETH;
-  const symbol = base ? 'ETH' : solanaAssetSymbol(row?.assetId);
+  const token = row?.assetId === withdrawalBaseUSDC;
+  const base = token || row?.assetId === withdrawalBaseETH;
+  const symbol = token ? 'USDC' : base ? 'ETH' : solanaAssetSymbol(row?.assetId);
   const address = base ? /^0x[0-9a-f]{40}$/ : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
   const quantity = base ? /^(0|[1-9]\d*)(\.\d{1,18})?$/ : /^(0|[1-9]\d*)(\.\d{1,9})?$/;
   if (!row || !/^0[0-9]{16,19}$/.test(row.idx) || !['test_sheet', 'kraken'].includes(row.rateSource) || !symbol || !address.test(row.recipient) ||
@@ -24,10 +26,11 @@ function checked(row: WithdrawalData) {
       !/^\d+\.\d{2}$/.test(row.totalUsd) || ![row.feeQuantity, row.netQuantity].every(x => quantity.test(x)) ||
       !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected','executing','completed','requote','failure_review','failed'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
   const failed = row.status === 'failure_review' || row.status === 'failed';
+  const expectedRule = token ? baseUSDCFeeRule : symbol === 'ETH' ? baseFeeRule : symbol === 'SOL' ? withdrawalFailureRule : tokenFeeRules[symbol];
   if (symbol !== 'SOL' && symbol !== 'ETH' && (!row.gasUsdPerCoin || !amount.test(row.gasUsdPerCoin) || !/[1-9]/.test(row.gasUsdPerCoin) ||
-      !/^(0|[1-9]\d*)(\.\d{1,6})?$/.test(row.netQuantity) || row.failureFeeRule !== tokenFeeRules[symbol])) throw new TypeError('Invalid token withdrawal terms');
-  if (row.failureFeeRule && row.failureFeeRule !== (symbol === 'ETH' ? baseFeeRule : symbol === 'SOL' ? withdrawalFailureRule : tokenFeeRules[symbol])) throw new TypeError('Unknown withdrawal fee terms');
-  if (base && (row.failureFeeRule !== baseFeeRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
+      !/^(0|[1-9]\d*)(\.\d{1,6})?$/.test(row.netQuantity) || row.failureFeeRule !== expectedRule)) throw new TypeError('Invalid token withdrawal terms');
+  if (row.failureFeeRule && row.failureFeeRule !== expectedRule) throw new TypeError('Unknown withdrawal fee terms');
+  if (base && (row.failureFeeRule !== expectedRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
       (row.status === 'completed' && (!quantity.test(row.actualFeeQuantity ?? '') || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))))) throw new TypeError('Invalid Base ETH terms');
   if (base && row.status === 'completed') {
     const charged = cents(row.chargedUsd!), returned = cents(row.returnedUsd!);
@@ -60,6 +63,7 @@ export function withdrawalHistory(before: string, signal: AbortSignal) {
 export function readWithdrawalChannel(signal:AbortSignal) {
   return userRequest('/v1/user/withdrawal-channel', raw=>{
     const c=decodeData<WithdrawalChannelData>(raw);
+    if (c.baseUsdcEnabled !== undefined && (typeof c.baseUsdcEnabled !== 'boolean' || c.baseUsdcEnabled && !c.baseUsdcPreviewEnabled)) throw new TypeError('Invalid Base USDC channel');
     if (c.baseUsdcPreviewEnabled !== undefined && typeof c.baseUsdcPreviewEnabled !== 'boolean') throw new TypeError('Invalid Base USDC channel');
     if(typeof c.available!=='boolean' || (c.baseEthEnabled !== undefined && (typeof c.baseEthEnabled !== 'boolean' || c.baseEthEnabled && !c.baseEthPreviewEnabled)) || (c.baseEthPreviewEnabled !== undefined && typeof c.baseEthPreviewEnabled !== 'boolean') || ((c.available || c.baseEthPreviewEnabled || c.baseUsdcPreviewEnabled) && (!c.minUsd || !c.maxUsd || !amount.test(c.minUsd) || !amount.test(c.maxUsd)))) throw new TypeError('Invalid withdrawal limits');
     if (c.testUsdtAssetId !== undefined && solanaAssetSymbol(c.testUsdtAssetId) !== 'USDT') throw new TypeError('Invalid test USDT mint');

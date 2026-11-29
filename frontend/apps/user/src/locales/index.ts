@@ -2,7 +2,7 @@ export const appResources = {
   "en": {
     "wdUnavailable": "Blockchain withdrawals are currently unavailable.",
     "wdCharged": "USD charged",
-    "wdBaseConsent": "Your receiving wallet gets the quoted ETH on success. Unused fees return to your USD balance. An ordinary failure costs only the actual fee, up to {{cap}} ETH (${{usd}}). The platform covers failures it causes.",
+    "wdBaseConsent": "Your receiving wallet gets the quoted {{symbol}} on success. Unused fees return to your USD balance. An ordinary failure costs only the actual fee, up to {{cap}} ETH (${{usd}}). The platform covers failures it causes.",
     "wdBaseNetwork": "Base Sepolia · Test ETH",
     "wdBaseUsdcNetwork": "Base Sepolia · Test USDC",
     "wdAssetRate": "Payout asset rate",
@@ -551,7 +551,7 @@ export const appResources = {
     "tonSignDeposit": "授权 TON 本人充值",
     "wdUnavailable": "当前未开放链上提现。",
     "wdCharged": "实际扣款",
-    "wdBaseConsent": "成功时按本单 ETH 净额到账，未用费用退回美元余额。普通失败只扣实际网络费，上限 {{cap}} ETH（${{usd}}）。平台原因导致失败时全额退回。",
+    "wdBaseConsent": "成功时按本单 {{symbol}} 净额到账，未用费用退回美元余额。普通失败只扣实际网络费，上限 {{cap}} ETH（${{usd}}）。平台原因导致失败时全额退回。",
     "wdBaseNetwork": "Base Sepolia · 测试 ETH",
     "wdBaseUsdcNetwork": "Base Sepolia · 测试 USDC",
     "wdAssetRate": "到账资产汇率",

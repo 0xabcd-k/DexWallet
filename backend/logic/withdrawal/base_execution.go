@@ -3,12 +3,14 @@ package withdrawal
 import (
 	"context"
 	"crypto/ecdsa"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -23,21 +25,70 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-type baseExecutionQuoter interface {
+type baseETHExecutionQuoter interface {
 	CheckBaseETHWithdrawal(context.Context, int64, chainassets.BaseETHWithdrawalQuote) (chainassets.BaseETHWithdrawalQuote, error)
+}
+
+type baseUSDCExecutionQuoter interface {
+	CheckBaseUSDCWithdrawal(context.Context, int64, chainassets.BaseUSDCWithdrawalQuote) (chainassets.BaseUSDCWithdrawalQuote, error)
 }
 
 func baseOrderTerms(r *model.UsdWithdrawal) chainassets.BaseETHWithdrawalQuote {
 	return chainassets.BaseETHWithdrawalQuote{Sender: r.Sender, Recipient: r.Recipient, TotalUSD: r.TotalUsd, NetWei: r.NetAtoms, FeeBudgetWei: r.FeeAtoms, USDPerETH: r.UsdPerCoin, RateSource: r.RateSource}
 }
-func (s *Service) AuthorizeBaseETH(ctx context.Context, id int64, expectedRecipient, expectedUSD string, key *ecdsa.PrivateKey, executor *chainsend.Base) (*model.UsdWithdrawal, error) {
+func baseUSDCOrderTerms(r *model.UsdWithdrawal) chainassets.BaseUSDCWithdrawalQuote {
+	return chainassets.BaseUSDCWithdrawalQuote{Sender: r.Sender, Recipient: r.Recipient, TotalUSD: r.TotalUsd, NetAtoms: r.NetAtoms, FeeBudgetWei: r.FeeAtoms, USDPerUSDC: r.UsdPerCoin, USDPerETH: GasRate(r), RateSource: r.RateSource}
+}
+
+func (s *Service) checkBaseSigning(ctx context.Context, r *model.UsdWithdrawal) (chainsend.BaseWithdrawalSigning, error) {
+	var result chainsend.BaseWithdrawalSigning
+	if r.AssetId == baseusdc.AssetID {
+		quoter, ok := s.channel.(baseUSDCExecutionQuoter)
+		if !ok {
+			return result, apperror.New(apperror.ServiceUnavailable, nil)
+		}
+		q, err := quoter.CheckBaseUSDCWithdrawal(ctx, r.UserId, baseUSDCOrderTerms(r))
+		if err != nil {
+			return result, err
+		}
+		if q.Sender != r.Sender || q.Recipient != r.Recipient || !q.NetAtoms.Equal(r.NetAtoms) ||
+			q.FeeBudgetWei.GreaterThan(r.FeeAtoms) || !q.USDPerUSDC.Equal(r.UsdPerCoin) ||
+			!q.USDPerETH.Equal(GasRate(r)) || q.RateSource != r.RateSource {
+			return result, chainsend.ErrConflict
+		}
+		return chainsend.BaseWithdrawalSigning{
+			BaseTransfer: chainsend.BaseTransfer{AssetID: r.AssetId, Recipient: r.Recipient, WeiAmount: "0", TokenAtoms: r.NetAtoms.String()},
+			Sender:       r.Sender, Nonce: q.Nonce, GasLimit: q.GasLimit,
+			MaxFeePerGas: q.MaxFeePerGas, PriorityFeePerGas: q.PriorityFeePerGas, ExpiresAt: q.ExpiresAt,
+		}, nil
+	}
+	quoter, ok := s.channel.(baseETHExecutionQuoter)
+	if !ok {
+		return result, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	q, err := quoter.CheckBaseETHWithdrawal(ctx, r.UserId, baseOrderTerms(r))
+	if err != nil {
+		return result, err
+	}
+	if q.Sender != r.Sender || q.Recipient != r.Recipient || !q.NetWei.Equal(r.NetAtoms) ||
+		q.FeeBudgetWei.GreaterThan(r.FeeAtoms) || !q.USDPerETH.Equal(r.UsdPerCoin) || q.RateSource != r.RateSource {
+		return result, chainsend.ErrConflict
+	}
+	return chainsend.BaseWithdrawalSigning{
+		BaseTransfer: chainsend.BaseTransfer{AssetID: r.AssetId, Recipient: r.Recipient, WeiAmount: r.NetAtoms.String()},
+		Sender:       r.Sender, Nonce: q.Nonce, GasLimit: q.GasLimit,
+		MaxFeePerGas: q.MaxFeePerGas, PriorityFeePerGas: q.PriorityFeePerGas, ExpiresAt: q.ExpiresAt,
+	}, nil
+}
+
+func (s *Service) AuthorizeBase(ctx context.Context, id int64, assetID, expectedRecipient, expectedUSD string, key *ecdsa.PrivateKey, executor *chainsend.Base) (*model.UsdWithdrawal, error) {
 	store := model.NewUsdWithdrawalModel(s.conn)
 	r, err := store.FindOne(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	recipient, err := chainassets.NormalizeBaseAddress(expectedRecipient)
-	if err != nil || r.AssetId != chainassets.BaseSepoliaETH || r.Recipient != recipient || r.TotalUsd.StringFixed(2) != expectedUSD || r.FailureFeeRule != BaseETHFeeRule {
+	if err != nil || !chainassets.IsBaseWithdrawalAsset(assetID) || r.AssetId != assetID || r.Recipient != recipient || r.TotalUsd.StringFixed(2) != expectedUSD || r.FailureFeeRule != failureRule(assetID) {
 		return nil, chainsend.ErrConflict
 	}
 	if r.BasePayoutId.Valid {
@@ -52,20 +103,13 @@ func (s *Service) AuthorizeBaseETH(ctx context.Context, id int64, expectedRecipi
 	if r.Sender != s.cfg.sender(r.AssetId) || key == nil || !strings.EqualFold(crypto.PubkeyToAddress(key.PublicKey).Hex(), r.Sender) {
 		return nil, chainsend.ErrInvalidSignature
 	}
-	quoter, ok := s.channel.(baseExecutionQuoter)
-	if !ok {
-		return nil, apperror.New(apperror.ServiceUnavailable, nil)
-	}
-	q, err := quoter.CheckBaseETHWithdrawal(ctx, r.UserId, baseOrderTerms(r))
+	q, err := s.checkBaseSigning(ctx, r)
 	requote := errors.Is(err, chainassets.ErrBaseWithdrawalTermsChanged)
 	if err != nil && !requote {
 		return nil, err
 	}
 	var decision risk.Decision
 	if !requote {
-		if q.Sender != r.Sender || q.Recipient != r.Recipient || !q.NetWei.Equal(r.NetAtoms) || q.FeeBudgetWei.GreaterThan(r.FeeAtoms) || !q.USDPerETH.Equal(r.UsdPerCoin) || q.RateSource != r.RateSource {
-			return nil, chainsend.ErrConflict
-		}
 		decision, err = s.assessor.Assess(ctx, risk.Request{UserID: r.UserId, Amount: r.TotalUsd})
 		if err != nil {
 			return nil, err
@@ -116,15 +160,31 @@ func (s *Service) AuthorizeBaseETH(ctx context.Context, id int64, expectedRecipi
 	return store.FindOne(ctx, id)
 }
 
-// SettleBaseETH posts the original frozen dollars and marks the payout final in
+// SettleBase posts the original frozen dollars and marks the payout final in
 // one database transaction. A missing receipt never enters this path.
-func (s *Service) SettleBaseETH(ctx context.Context, p *sendmodel.BasePayout, stored chainreceipt.Stored, failed *chainreceipt.BasePayoutFailure) error {
+func (s *Service) SettleBase(ctx context.Context, p *sendmodel.BasePayout, stored chainreceipt.Stored, failed *chainreceipt.BasePayoutFailure) error {
+	net := p.WeiAmount
+	token := p.AssetId == baseusdc.AssetID
+	var logIndex sql.NullInt64
+	if token {
+		net = p.TokenAtoms
+	} else if p.AssetId != chainassets.BaseSepoliaETH {
+		return chainsend.ErrConflict
+	}
 	proof := stored.Receipt.Transaction
 	if failed != nil {
 		proof = failed.Transaction()
 	} else {
 		ev := stored.Receipt.Event
-		if ev.Kind != chainreceipt.EVMValue || ev.AssetID != chainassets.BaseSepoliaETH || ev.SourceOwner != p.Sender || ev.RecipientOwner != p.Recipient || ev.Atoms != p.WeiAmount {
+		if token {
+			if ev.Kind != chainreceipt.EVMLog || !strings.EqualFold(ev.ProgramID, baseusdc.SepoliaContract) || ev.Instruction < 0 {
+				return chainsend.ErrConflict
+			}
+			logIndex = sql.NullInt64{Valid: true, Int64: int64(ev.Instruction)}
+		} else if ev.Kind != chainreceipt.EVMValue {
+			return chainsend.ErrConflict
+		}
+		if ev.AssetID != p.AssetId || ev.SourceOwner != p.Sender || ev.RecipientOwner != p.Recipient || ev.Atoms != net {
 			return chainsend.ErrConflict
 		}
 	}
@@ -137,7 +197,7 @@ func (s *Service) SettleBaseETH(ctx context.Context, p *sendmodel.BasePayout, st
 		if err := tx.QueryRowCtx(ctx, &r, "SELECT * FROM usd_withdrawal WHERE base_payout_id=? FOR UPDATE", p.Id); err != nil {
 			return err
 		}
-		if !r.HoldId.Valid || r.AssetId != chainassets.BaseSepoliaETH || r.AssetId != p.AssetId || r.Sender != p.Sender || r.Recipient != p.Recipient || r.NetAtoms.String() != p.WeiAmount || r.TxSignature != p.TxHash || p.RequestKey != chainsend.BaseWithdrawalKey(r.Id) {
+		if !r.HoldId.Valid || r.AssetId != p.AssetId || r.Sender != p.Sender || r.Recipient != p.Recipient || r.NetAtoms.String() != net || r.TxSignature != p.TxHash || p.RequestKey != chainsend.BaseWithdrawalKey(r.Id) {
 			return chainsend.ErrConflict
 		}
 		if failed == nil && r.Status == Completed && r.ActualFeeAtoms.Valid && r.ActualFeeAtoms.Decimal.Equal(actual) {
@@ -156,7 +216,7 @@ func (s *Service) SettleBaseETH(ctx context.Context, p *sendmodel.BasePayout, st
 			}
 			state, recovery = chainsend.BaseFailed, chainsend.RecoveryFailed
 		} else {
-			debit, err := BaseETHDebitUSD(baseOrderTerms(&r), actual, Completed)
+			debit, err := BaseOrderDebit(&r, actual)
 			if err != nil {
 				return err
 			}
@@ -171,7 +231,7 @@ func (s *Service) SettleBaseETH(ctx context.Context, p *sendmodel.BasePayout, st
 				return err
 			}
 		}
-		res, err := tx.ExecCtx(ctx, "UPDATE base_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND tx_hash=? AND state IN (?,?)", state, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
+		res, err := tx.ExecCtx(ctx, "UPDATE base_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND tx_hash=? AND state IN (?,?)", state, logIndex, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
 		if err != nil {
 			return err
 		}

@@ -12,6 +12,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/risk"
@@ -25,6 +26,9 @@ import (
 type wdChannel struct{}
 
 func (wdChannel) QuoteWithdrawal(_ context.Context, _ int64, assetID, _, recipient string, _ decimal.Decimal) (chainassets.WithdrawalTerms, error) {
+	if assetID == baseusdc.AssetID {
+		return chainassets.WithdrawalTerms{Rate: decimal.RequireFromString("0.99"), GasRate: decimal.NewFromInt(10000), NetAtoms: decimal.NewFromInt(5000000), FeeAtoms: decimal.NewFromInt(5000000000000), EstimatedFeeAtoms: decimal.NewFromInt(2500000000000), RateSource: "test_sheet", RateVersion: "proxy", ExpiresAt: time.Now().Add(time.Minute)}, nil
+	}
 	if assetID == chainassets.BaseSepoliaETH {
 		return chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(10000), NetAtoms: decimal.NewFromInt(499730000000000), FeeAtoms: decimal.NewFromInt(270000000000), EstimatedFeeAtoms: decimal.NewFromInt(160000000000), RateSource: "test_sheet", RateVersion: "fixed", ExpiresAt: time.Now().Add(time.Minute)}, nil
 	}
@@ -83,6 +87,18 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	call("POST", basePath+"/confirm", payer, map[string]any{"failureFeeRule": withdrawal.BaseETHFeeRule}, 200, "OK")
 	call("POST", basePath+"/cancel", payer, nil, 200, "OK")
 	cfg.EnableBaseETH = false
+	cfg.EnableBaseUSDC = true
+	baseReq["assetId"] = baseusdc.AssetID
+	_, baseRaw = call("POST", "/v1/user/withdrawals/quote", payer, baseReq, 200, "OK")
+	var tokenOrder types.WithdrawalData
+	if err := json.Unmarshal(baseRaw, &tokenOrder); err != nil || tokenOrder.NetQuantity != "5" || tokenOrder.GasUsdPerCoin != "10000" || tokenOrder.UsdPerCoin != "0.99" || tokenOrder.EstimatedDebitUsd != "4.97" || tokenOrder.FailureFeeRule != withdrawal.BaseUSDCFeeRule {
+		t.Fatal(tokenOrder, err)
+	}
+	tokenPath := "/v1/user/withdrawals/" + tokenOrder.Idx
+	call("POST", tokenPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.USDCFailedFeeRule}, 409, "CONFLICT")
+	call("POST", tokenPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.BaseUSDCFeeRule}, 200, "OK")
+	call("POST", tokenPath+"/cancel", payer, nil, 200, "OK")
+	cfg.EnableBaseUSDC = false
 	cfg.BaseETHPreviewTreasury = ""
 
 	const path = "/v1/user/withdrawals"

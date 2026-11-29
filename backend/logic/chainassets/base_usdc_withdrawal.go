@@ -2,6 +2,7 @@ package chainassets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -19,6 +20,8 @@ type BaseUSDCWithdrawalQuote struct {
 	TotalUSD, USDPerUSDC, USDPerETH                        decimal.Decimal
 	NetAtoms, EstimatedFeeWei, FeeBudgetWei                decimal.Decimal
 	L2EstimateWei, L1EstimateWei, L1BudgetWei, OperatorWei decimal.Decimal
+	MaxFeePerGas, PriorityFeePerGas                        decimal.Decimal
+	Nonce                                                  uint64
 	GasLimit                                               uint64
 	BlockHash                                              string
 	BlockNumber                                            uint64
@@ -27,6 +30,16 @@ type BaseUSDCWithdrawalQuote struct {
 }
 
 func (s *Service) QuoteBaseUSDCWithdrawal(ctx context.Context, user int64, sender, recipient string, totalUSD decimal.Decimal) (BaseUSDCWithdrawalQuote, error) {
+	return s.baseUSDCWithdrawal(ctx, user, sender, recipient, totalUSD, nil)
+}
+
+func IsBaseWithdrawalAsset(id string) bool { return id == BaseSepoliaETH || id == baseusdc.AssetID }
+
+func (s *Service) CheckBaseUSDCWithdrawal(ctx context.Context, user int64, original BaseUSDCWithdrawalQuote) (BaseUSDCWithdrawalQuote, error) {
+	return s.baseUSDCWithdrawal(ctx, user, original.Sender, original.Recipient, original.TotalUSD, &original)
+}
+
+func (s *Service) baseUSDCWithdrawal(ctx context.Context, user int64, sender, recipient string, totalUSD decimal.Decimal, original *BaseUSDCWithdrawalQuote) (BaseUSDCWithdrawalQuote, error) {
 	var empty BaseUSDCWithdrawalQuote
 	from, to, err := s.baseWithdrawalAddresses(ctx, user, sender, recipient, totalUSD)
 	if err != nil {
@@ -38,18 +51,32 @@ func (s *Service) QuoteBaseUSDCWithdrawal(ctx context.Context, user int64, sende
 	if err != nil {
 		return empty, err
 	}
+	if original != nil && (!original.USDPerUSDC.Equal(prices.pay) || !original.USDPerETH.Equal(prices.native) || original.RateSource != prices.source) {
+		return empty, ErrBaseWithdrawalTermsChanged
+	}
 	node, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[baseusdc.AssetID].network)
 	if err != nil {
 		return empty, err
 	}
-	return node.quoteUSDCWithdrawal(from, to, totalUSD, prices)
+	q, err := node.quoteUSDCWithdrawal(from, to, totalUSD, prices, original)
+	if err != nil || original == nil {
+		return q, err
+	}
+	pending, err := s.PendingBaseNonce(ctx, from)
+	if err != nil {
+		return empty, err
+	}
+	if pending != q.Nonce {
+		return empty, apperror.New(apperror.Conflict, fmt.Errorf("Base treasury has a pending transaction"))
+	}
+	return q, nil
 }
 
 func (n baseFeeSnapshot) usdcBalance(wallet string) (*big.Int, error) {
 	return n.readWord(baseusdc.SepoliaContract, "0x"+balanceOfSelector+strings.Repeat("0", 24)+wallet[2:])
 }
 
-func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Decimal, prices depositPrices) (BaseUSDCWithdrawalQuote, error) {
+func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Decimal, prices depositPrices, original *BaseUSDCWithdrawalQuote) (BaseUSDCWithdrawalQuote, error) {
 	var empty BaseUSDCWithdrawalQuote
 	inventory, err := n.usdcBalance(from)
 	if err != nil {
@@ -65,7 +92,14 @@ func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Deci
 	}
 	target := common.HexToAddress(to)
 	tx.Value = new(big.Int)
-	tx.Data = baseusdc.TransferData(target, big.NewInt(1))
+	probe := big.NewInt(1)
+	if original != nil {
+		probe = original.NetAtoms.BigInt()
+		if probe.Sign() <= 0 || probe.Cmp(inventory) > 0 {
+			return empty, unavailable
+		}
+	}
+	tx.Data = baseusdc.TransferData(target, probe)
 	gas, err := n.estimateWithdrawalGas(from, tx)
 	if err != nil {
 		return empty, err
@@ -84,10 +118,20 @@ func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Deci
 		if err != nil {
 			return empty, err
 		}
+		if original != nil {
+			if err := limitBaseWithdrawalFee(tx, next, l1Cap, operator, original.FeeBudgetWei); err != nil {
+				return empty, err
+			}
+		}
 		feeCap := new(big.Int).Mul(units, tx.GasFeeCap)
 		feeCap.Add(feeCap, l1Cap).Add(feeCap, operator)
-		remaining := total.Sub(decimal.NewFromBigInt(feeCap, -18).Mul(prices.native))
-		net, _ := remaining.Shift(6).QuoRem(prices.pay, 0)
+		var net decimal.Decimal
+		if original != nil {
+			net = original.NetAtoms
+		} else {
+			remaining := total.Sub(decimal.NewFromBigInt(feeCap, -18).Mul(prices.native))
+			net, _ = remaining.Shift(6).QuoRem(prices.pay, 0)
+		}
 		if !net.IsPositive() {
 			return empty, apperror.New(apperror.Unprocessable, fmt.Errorf("network fee budget exhausts USDC withdrawal"))
 		}
@@ -106,6 +150,9 @@ func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Deci
 		}
 		tx.Gas = gas
 		if err := n.checkWithdrawalWallets(from, to, feeCap); err != nil {
+			if original != nil && errors.Is(err, errBaseWithdrawalRecipientCode) {
+				return empty, ErrBaseWithdrawalTermsChanged
+			}
 			return empty, err
 		}
 		var success common.Hash
@@ -145,7 +192,7 @@ func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Deci
 		wei := func(v *big.Int) decimal.Decimal { return decimal.NewFromBigInt(v, 0) }
 		return BaseUSDCWithdrawalQuote{
 			Sender: from, Recipient: to, TotalUSD: total, USDPerUSDC: prices.pay, USDPerETH: prices.native,
-			NetAtoms: net, FeeBudgetWei: wei(feeCap), EstimatedFeeWei: wei(estimate), L2EstimateWei: wei(l2), L1EstimateWei: wei(l1),
+			Nonce: tx.Nonce, MaxFeePerGas: wei(tx.GasFeeCap), PriorityFeePerGas: wei(tx.GasTipCap), NetAtoms: net, FeeBudgetWei: wei(feeCap), EstimatedFeeWei: wei(estimate), L2EstimateWei: wei(l2), L1EstimateWei: wei(l1),
 			L1BudgetWei: wei(l1Cap), OperatorWei: wei(operatorEstimate), GasLimit: gas, BlockHash: n.block.Hash.Hex(),
 			BlockNumber: uint64(n.block.Number), RateSource: prices.source, RateVersion: prices.version, ExpiresAt: until.UTC(),
 		}, nil

@@ -65,6 +65,10 @@ func fundedWithdrawalService(t *testing.T, db *sql.DB, q wd.Quoter, cfg *wd.Conf
 
 func originalWithdrawal(t *testing.T, db *sql.DB, s *wd.Service, assetID, recipient, rule string) int64 {
 	t.Helper()
+	return originalWithdrawalAmount(t, db, s, assetID, recipient, rule, "5.00")
+}
+func originalWithdrawalAmount(t *testing.T, db *sql.DB, s *wd.Service, assetID, recipient, rule, amount string) int64 {
+	t.Helper()
 	ctx := context.Background()
 	a := user.Actor{UserID: 1, AuthVersion: 1}
 	var id sql.NullInt64
@@ -72,7 +76,7 @@ func originalWithdrawal(t *testing.T, db *sql.DB, s *wd.Service, assetID, recipi
 		t.Fatal(err)
 	}
 	if !id.Valid {
-		r, e := s.QuoteAsset(ctx, a, assetID, recipient, "5.00")
+		r, e := s.QuoteAsset(ctx, a, assetID, recipient, amount)
 		if e != nil {
 			t.Fatal(e)
 		}

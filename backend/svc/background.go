@@ -77,7 +77,7 @@ func (d *ServiceContext) startBaseRecovery(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	d.BaseRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleBaseETH))
+	d.BaseRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleBase))
 	return d.BaseRecovery.Start(ctx)
 }
 func (d *ServiceContext) startSolanaRecovery(ctx context.Context) error {

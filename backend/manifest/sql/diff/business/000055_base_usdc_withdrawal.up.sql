@@ -1,0 +1,7 @@
+ALTER TABLE `usd_withdrawal`
+    DROP CHECK `ck_withdrawal_gas_rate`,
+    DROP CHECK `ck_withdrawal_dispatch`,
+    DROP CHECK `ck_withdrawal_base_cost`,
+    ADD CONSTRAINT `ck_withdrawal_gas_rate` CHECK ((`asset_id` IN ('solana-devnet:sol','base-sepolia:eth') AND `gas_usd_per_coin` IS NULL) OR ((`asset_id` IN ('solana-devnet:usdc','base-sepolia:usdc') OR REGEXP_LIKE(`asset_id`, '^solana-devnet:usdt:[1-9A-HJ-NP-Za-km-z]{32,44}$', 'c')) AND `gas_usd_per_coin` IS NOT NULL AND `gas_usd_per_coin`>0)),
+    ADD CONSTRAINT `ck_withdrawal_dispatch` CHECK ((`status` IN ('executing','completed','failure_review','failed') AND ((`asset_id` IN ('base-sepolia:eth','base-sepolia:usdc') AND `base_payout_id` IS NOT NULL AND `solana_payout_id` IS NULL) OR (`asset_id` NOT IN ('base-sepolia:eth','base-sepolia:usdc') AND `solana_payout_id` IS NOT NULL AND `base_payout_id` IS NULL)) AND `tx_signature` <> '') OR (`status` NOT IN ('executing','completed','failure_review','failed') AND `solana_payout_id` IS NULL AND `base_payout_id` IS NULL AND `tx_signature` = '')),
+    ADD CONSTRAINT `ck_withdrawal_base_cost` CHECK (IF(`asset_id` IN ('base-sepolia:eth','base-sepolia:usdc'), `estimated_fee_atoms` IS NOT NULL AND `estimated_fee_atoms`>0 AND `estimated_fee_atoms`<=`fee_atoms` AND `failure_fee_rule`=IF(`asset_id`='base-sepolia:eth','a05_base_eth_v1','a05_base_usdc_v1') AND ((`status`='completed')=(`actual_fee_atoms` IS NOT NULL)) AND (`actual_fee_atoms` IS NULL OR `actual_fee_atoms`>=0), `estimated_fee_atoms` IS NULL AND `actual_fee_atoms` IS NULL)=1);

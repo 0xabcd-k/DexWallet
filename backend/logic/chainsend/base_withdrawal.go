@@ -16,6 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -27,15 +28,24 @@ func (s *Base) WithWithdrawalSettlement(settle BaseWithdrawalSettlement) *Base {
 }
 func BaseWithdrawalKey(id int64) string { return withdrawalPrefix + strconv.FormatInt(id, 10) }
 
+// BaseWithdrawalSigning binds the simulated asset, amount and fee envelope to the payout.
+type BaseWithdrawalSigning struct {
+	BaseTransfer
+	Sender                          string
+	Nonce, GasLimit                 uint64
+	MaxFeePerGas, PriorityFeePerGas decimal.Decimal
+	ExpiresAt                       time.Time
+}
+
 // The nonce and hash become visible to recovery only when the order link commits.
-func (s *Base) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id int64, q chainassets.BaseETHWithdrawalQuote, key *ecdsa.PrivateKey) (int64, string, error) {
+func (s *Base) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id int64, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, "", err
 	}
 	if key == nil || id <= 0 || q.Sender != s.sender || !time.Now().Before(q.ExpiresAt) || q.GasLimit > math.MaxInt64 {
 		return 0, "", ErrInvalidRequest
 	}
-	row := &model.BasePayout{RequestKey: BaseWithdrawalKey(id), ChainId: chainassets.BaseSepoliaChainID, AssetId: chainassets.BaseSepoliaETH, Sender: s.sender, Recipient: q.Recipient, WeiAmount: q.NetWei.String(), Nonce: strconv.FormatUint(q.Nonce, 10), GasLimit: int64(q.GasLimit), FeeCap: q.MaxFeePerGas.String(), TipCap: q.PriorityFeePerGas.String()}
+	row := &model.BasePayout{RequestKey: BaseWithdrawalKey(id), ChainId: chainassets.BaseSepoliaChainID, AssetId: q.AssetID, Sender: s.sender, Recipient: q.Recipient, WeiAmount: q.WeiAmount, TokenAtoms: q.TokenAtoms, Nonce: strconv.FormatUint(q.Nonce, 10), GasLimit: int64(q.GasLimit), FeeCap: q.MaxFeePerGas.String(), TipCap: q.PriorityFeePerGas.String()}
 	unsigned, err := baseUnsigned(row)
 	if err != nil {
 		return 0, "", err
@@ -52,7 +62,7 @@ func (s *Base) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id i
 		return 0, "", err
 	}
 	hash := signed.Hash().Hex()
-	res, err := tx.ExecCtx(ctx, "INSERT INTO base_payout(request_key,chain_id,sender,recipient,asset_id,wei_amount,nonce,gas_limit,fee_cap,tip_cap,signing_hash,signed_tx,tx_hash,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row.RequestKey, row.ChainId, row.Sender, row.Recipient, row.AssetId, row.WeiAmount, row.Nonce, row.GasLimit, row.FeeCap, row.TipCap, baseSigner.Hash(unsigned).Hex(), hexutil.Encode(raw), hash, Signed)
+	res, err := tx.ExecCtx(ctx, "INSERT INTO base_payout(request_key,chain_id,sender,recipient,asset_id,wei_amount,token_atoms,nonce,gas_limit,fee_cap,tip_cap,signing_hash,signed_tx,tx_hash,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row.RequestKey, row.ChainId, row.Sender, row.Recipient, row.AssetId, row.WeiAmount, row.TokenAtoms, row.Nonce, row.GasLimit, row.FeeCap, row.TipCap, baseSigner.Hash(unsigned).Hex(), hexutil.Encode(raw), hash, Signed)
 	if err != nil {
 		return 0, "", fmt.Errorf("reserve Base withdrawal nonce %s: %w", row.Nonce, err)
 	}
