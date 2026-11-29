@@ -17,6 +17,7 @@ import (
 	rewardtransfer "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/rewardtransfer"
 	task "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/task"
 	transfer "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/transfer"
+	withdrawal "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/withdrawal"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 
 	"github.com/zeromicro/go-zero/rest"
@@ -301,6 +302,24 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/admin/tasks/:idx/status",
 					Handler: backoffice.SetTaskStatusHandler(serverCtx),
+				},
+			}...,
+		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.BackofficeTransport, serverCtx.AdminAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/withdrawals",
+					Handler: backoffice.WithdrawalQueueHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/withdrawals/:idx/review",
+					Handler: backoffice.WithdrawalReviewHandler(serverCtx),
 				},
 			}...,
 		),
@@ -684,6 +703,44 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/v1/user/transfers/by-request/:requestKey",
 					Handler: transfer.TransferByRequestHandler(serverCtx),
+				},
+			}...,
+		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/withdrawal-channel",
+					Handler: withdrawal.WithdrawalChannelHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/withdrawals",
+					Handler: withdrawal.WithdrawalListHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/withdrawals/:idx",
+					Handler: withdrawal.WithdrawalDetailHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/withdrawals/:idx/cancel",
+					Handler: withdrawal.WithdrawalCancelHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/withdrawals/:idx/confirm",
+					Handler: withdrawal.WithdrawalConfirmHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/withdrawals/quote",
+					Handler: withdrawal.WithdrawalQuoteHandler(serverCtx),
 				},
 			}...,
 		),

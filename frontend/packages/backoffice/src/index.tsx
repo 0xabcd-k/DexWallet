@@ -42,6 +42,7 @@ export function createBackofficeRouter(
           { path: '/accounts', labelKey: 'boAccounts' },
           { path: '/users', labelKey: 'boUsers' },
           { path: '/limits', labelKey: 'boLimits' },
+          { path: '/withdrawals', labelKey: 'boWd' },
  { path: '/reward-transfers', labelKey: 'boRewardTransfers' },
           { path: '/audits', labelKey: 'boAudits' },
         ]
@@ -76,6 +77,7 @@ export function createBackofficeRouter(
                       },
                       { path: '/draw-versions', lazy: async () => ({ Component: (await import('./draw-versions')).DrawVersions }),
                       },
+                      { path:'/withdrawals', lazy: async () => ({ Component: (await import('./withdrawals')).Withdrawals }) },
                       {
                         path: '/reward-transfers', lazy: async () => ({ Component: (await import('./reward-transfers')).RewardTransfers }),
  },

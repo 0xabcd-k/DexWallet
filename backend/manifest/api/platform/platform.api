@@ -1442,3 +1442,89 @@ service platform {
     @handler getSolDeposit
     get /v1/user/sol-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (SolDepositOrderResponse)
 }
+
+type (
+ WithdrawalChannelData {
+    Available bool `json:"available"`
+    MinUsd string `json:"minUsd,optional,omitempty"`
+    MaxUsd string `json:"maxUsd,optional,omitempty"`
+ }
+ WithdrawalChannelResponse {
+    Code string `json:"code"`
+    Message string `json:"message"`
+    TraceId string `json:"traceId"`
+    Data WithdrawalChannelData `json:"data"`
+ }
+ WithdrawalQuoteRequest {
+    Recipient string `json:"recipient"`
+    TotalUsd string `json:"totalUsd"`
+ }
+ WithdrawalData {
+    Idx string `json:"idx"`
+    AssetId string `json:"assetId"`
+    Recipient string `json:"recipient"`
+    TotalUsd string `json:"totalUsd"`
+    NetQuantity string `json:"netQuantity"`
+    FeeQuantity string `json:"feeQuantity"`
+    FeeUsd string `json:"feeUsd"`
+    UsdPerCoin string `json:"usdPerCoin"`
+    RateSource string `json:"rateSource"`
+    ExpiresAt int64 `json:"expiresAt"`
+    Status string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired"`
+    ReviewReason string `json:"reviewReason,optional,omitempty"`
+ }
+ WithdrawalResponse {
+    Code string `json:"code"`
+    Message string `json:"message"`
+    TraceId string `json:"traceId"`
+    Data WithdrawalData `json:"data"`
+ }
+ WithdrawalListData {
+    Items []WithdrawalData `json:"items"`
+    NextCursor string `json:"nextCursor,optional,omitempty"`
+ }
+ WithdrawalListResponse {
+    Code string `json:"code"`
+    Message string `json:"message"`
+    TraceId string `json:"traceId"`
+    Data WithdrawalListData `json:"data"`
+ }
+ WithdrawalQueueItem {
+    Order WithdrawalData `json:"order"`
+    UserIdx string `json:"userIdx"`
+    RiskVersion string `json:"riskVersion"`
+    RiskReason string `json:"riskReason"`
+ }
+ WithdrawalQueueData {
+    Items []WithdrawalQueueItem `json:"items"`
+    NextCursor string `json:"nextCursor,optional,omitempty"`
+ }
+ WithdrawalQueueResponse {
+    Code string `json:"code"`
+    Message string `json:"message"`
+    TraceId string `json:"traceId"`
+    Data WithdrawalQueueData `json:"data"`
+ }
+)
+@server(group: withdrawal middleware: AuthTransport,UserAuth)
+service platform {
+ @handler withdrawalChannel
+ get /v1/user/withdrawal-channel returns (WithdrawalChannelResponse)
+ @handler withdrawalQuote
+ post /v1/user/withdrawals/quote (WithdrawalQuoteRequest) returns (WithdrawalResponse)
+ @handler withdrawalConfirm
+ post /v1/user/withdrawals/:idx/confirm (TaskRequest) returns (WithdrawalResponse)
+ @handler withdrawalCancel
+ post /v1/user/withdrawals/:idx/cancel (TaskRequest) returns (WithdrawalResponse)
+ @handler withdrawalDetail
+ get /v1/user/withdrawals/:idx (TaskRequest) returns (WithdrawalResponse)
+ @handler withdrawalList
+ get /v1/user/withdrawals (DrawListRequest) returns (WithdrawalListResponse)
+}
+@server(group: backoffice middleware: BackofficeTransport,AdminAuth)
+service platform {
+ @handler withdrawalQueue
+ get /v1/admin/withdrawals (DrawListRequest) returns (WithdrawalQueueResponse)
+ @handler withdrawalReview
+ post /v1/admin/withdrawals/:idx/review (RewardTransferReviewRequest) returns (WithdrawalResponse)
+}

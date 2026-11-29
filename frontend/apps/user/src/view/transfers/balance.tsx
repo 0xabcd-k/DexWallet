@@ -1,20 +1,28 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useReducer } from 'react';
 import { Button, Dialog } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import Balances from '../balances';
 import Records from '../records';
 import { useAuth } from '../../auth/context';
 
+import { WithdrawalHistory } from '../withdrawals/history';
+
+const NativeWithdrawal = import.meta.env.NATIVE_APP ? lazy(() => import('../withdrawals/app')) : undefined;
 const NativeDeposit = import.meta.env.NATIVE_APP ? lazy(() => import('../chain-transfer/deposit')) : undefined;
 
 export default function BalanceDetail() {
   const { t } = useTranslation(), { launch, session } = useAuth();
+  const [revision, refresh] = useReducer((value: number) => value + 1, 0);
   const userIdx = session.credential!.idx;
   return <section className="transfer-page">
     <h1>{t('usdBalance')}</h1>
     {NativeDeposit
       ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeDeposit key={userIdx} userIdx={userIdx}/></Suspense>
       : <Button block onClick={() => { void Dialog.alert({ title: t('deposit'), content: t(launch.mode === 'telegram' ? 'chainRequiresApp' : 'chainPending'), confirmText: t('confirm') }); }}>{t('deposit')}</Button>}
-    <Balances section="wallet"/><h2>{t('accountEntries')}</h2><Records/>
+    {NativeWithdrawal
+      ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeWithdrawal key={userIdx} userIdx={userIdx} onChanged={refresh}/></Suspense>
+      : <><Button block onClick={() => { void Dialog.alert({ title: t('wdTitle'), content: t('chainRequiresApp'), confirmText: t('confirm') }); }}>{t('wdTitle')}</Button>
+        <WithdrawalHistory key={userIdx}/></>}
+    <Balances key={'balances-' + revision} section="wallet"/><h2>{t('accountEntries')}</h2><Records key={'records-' + revision}/>
   </section>;
 }

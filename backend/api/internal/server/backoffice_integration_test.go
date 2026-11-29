@@ -130,6 +130,7 @@ func TestBackofficeHTTP(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	origin := ""
 	call := func(method, path, token string, input any, wantStatus int, wantCode string) (http.Header, json.RawMessage) {
 		t.Helper()
 		var body []byte
@@ -144,6 +145,9 @@ func TestBackofficeHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -280,6 +284,7 @@ func TestBackofficeHTTP(t *testing.T) {
 	call("GET", "/v1/admin/user?idx="+productIdx, token, nil, 200, "OK")
 	checkTransferPlanHTTP(t, s, token, productToken, mt, productIdx, call)
 	checkRewardTransferHTTP(t, s, token, productToken, mt, productIdx, call)
+	checkWithdrawalHTTP(t, s, token, productToken, mt, productIdx, &origin, call)
 	checkRewardOperationsHTTP(t, s, token, productToken, mt, call)
 	for _, status := range []string{"disabled", "active"} {
 		call("POST", "/v1/admin/user/status", token, map[string]string{"idx": productIdx, "status": status, "reason": "product status check"}, 200, "OK")

@@ -1355,3 +1355,74 @@ export interface UserLimitPlanRequest {
 }
 export interface UserLimitPlanRequestParams {
 }
+
+export interface WithdrawalChannelData {
+	available: boolean
+	minUsd?: string
+	maxUsd?: string
+}
+
+export interface WithdrawalChannelResponse {
+	code: string
+	message: string
+	traceId: string
+	data: WithdrawalChannelData
+}
+
+export interface WithdrawalData {
+	idx: string
+	assetId: string
+	recipient: string
+	totalUsd: string
+	netQuantity: string
+	feeQuantity: string
+	feeUsd: string
+	usdPerCoin: string
+	rateSource: string
+	expiresAt: number
+	status: 'quoted' | 'pending_review' | 'ready' | 'rejected' | 'cancelled' | 'expired'
+	reviewReason?: string
+}
+
+export interface WithdrawalListData {
+	items: Array<WithdrawalData>
+	nextCursor?: string
+}
+
+export interface WithdrawalListResponse {
+	code: string
+	message: string
+	traceId: string
+	data: WithdrawalListData
+}
+
+export interface WithdrawalQueueData {
+	items: Array<WithdrawalQueueItem>
+	nextCursor?: string
+}
+
+export interface WithdrawalQueueItem {
+	order: WithdrawalData
+	userIdx: string
+	riskVersion: string
+	riskReason: string
+}
+
+export interface WithdrawalQueueResponse {
+	code: string
+	message: string
+	traceId: string
+	data: WithdrawalQueueData
+}
+
+export interface WithdrawalQuoteRequest {
+	recipient: string
+	totalUsd: string
+}
+
+export interface WithdrawalResponse {
+	code: string
+	message: string
+	traceId: string
+	data: WithdrawalData
+}

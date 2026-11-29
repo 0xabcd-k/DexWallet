@@ -27,6 +27,7 @@ import (
 	tasklogic "github.com/0xabcd-k/DexWallet/backend/logic/task"
 	transferlogic "github.com/0xabcd-k/DexWallet/backend/logic/transfer"
 	userlogic "github.com/0xabcd-k/DexWallet/backend/logic/user"
+	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	accountmodel "github.com/0xabcd-k/DexWallet/backend/model/account"
 	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
 	"github.com/0xabcd-k/DexWallet/backend/session"
@@ -82,6 +83,7 @@ type ServiceContext struct {
 	Users                 *userlogic.Service
 	Accounts              *accountlogic.Service
 	Transfers             *transferlogic.Service
+	Withdrawals           *withdrawal.Service
 	RewardTransfers       *rewardtransfer.Service
 	Draws                 *drawlogic.Service
 	Tasks                 *tasklogic.Service
@@ -207,6 +209,7 @@ func NewServiceContext(ctx context.Context, c config.Config) (d *ServiceContext,
 	d.TONReceipts = chainreceipt.NewTON(conn, d.Tx, d.ChainAssets)
 	d.TONSendIntents = chainsend.NewStore(conn, d.Tx)
 	d.Users = userlogic.New(d.ModelUser, d.ModelEmailIdentity, d.ModelTelegramIdentity, d.Tx, c.Transfer.DefaultLimitPlanID)
+	d.Withdrawals = withdrawal.New(conn, d.Tx, d.Users, d.Accounts, d.ChainAssets, c.Withdrawal)
 	d.TonDepositOrders = deposit.NewTonOrders(conn, d.DepositConfirmations, d.Users, d.Tx, d.ChainAssets)
 	d.TronDepositOrders = deposit.NewTronOrders(conn, d.DepositConfirmations, d.Users, d.Tx, d.ChainAssets)
 	d.BaseDepositOrders = deposit.NewBaseOrders(conn, d.DepositConfirmations, d.Users, d.Tx, d.ChainAssets)

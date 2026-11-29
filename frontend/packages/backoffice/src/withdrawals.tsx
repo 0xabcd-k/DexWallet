@@ -1,0 +1,67 @@
+import { useEffect, useState } from 'react';
+import { Button } from 'antd';
+import { decodeData } from '@dexwallet/api-client';
+import type { WithdrawalData, WithdrawalQueueData, WithdrawalQueueItem } from '@dexwallet/api-contract/platform';
+import { useTranslation } from '@dexwallet/i18n';
+import { Failure, useAuth } from './auth';
+
+export function Withdrawals() {
+  const { client } = useAuth();
+  const { t } = useTranslation();
+  const [page, setPage] = useState<WithdrawalQueueData>();
+  const [before, setBefore] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState<WithdrawalQueueItem>();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const [result, setResult] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setPage(undefined);
+    setSelected(undefined);
+    setReason('');
+    setError(undefined);
+    client.request('/withdrawals?before=' + encodeURIComponent(before), decodeData<WithdrawalQueueData>, { signal: controller.signal })
+      .then(p => { if (!controller.signal.aborted) setPage(p); }, e => { if (!controller.signal.aborted) setError(e); });
+    return () => controller.abort();
+  }, [client, before, revision]);
+
+  async function review(decision: 'approve' | 'reject') {
+    if (!selected || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const path = '/withdrawals/' + encodeURIComponent(selected.order.idx) + '/review';
+      const r = await client.request(path, decodeData<WithdrawalData>, { method: 'POST', body: { decision, reason } });
+      setResult(r.idx + ' · ' + t('boWd_' + r.status));
+      setRevision(n => n + 1);
+    } catch (e) { setError(e); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="desktop-page">
+    <h1>{t('boWd')}</h1>
+    {page?.items.map(r => <article key={r.order.idx}>
+      <strong>{r.order.idx}</strong> · {r.userIdx} · ${r.order.totalUsd} · {r.order.netQuantity} SOL
+      <Button disabled={busy} onClick={() => { setSelected(r); setReason(''); setResult(''); }}>{t('boRewardOpen')}</Button>
+    </article>)}
+    {page?.items.length === 0 && <p>{t('boRewardEmpty')}</p>}
+    {page?.nextCursor && <Button disabled={busy} onClick={() => setBefore(page.nextCursor!)}>{t('boNext')}</Button>}
+    {before && <Button disabled={busy} onClick={() => setBefore('')}>{t('boRewardFirst')}</Button>}
+    <Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('boRewardRefresh')}</Button>
+    {selected && <section>
+      <h2>{selected.order.idx}</h2>
+      <p>Solana Devnet · {selected.order.recipient}</p>
+      <p>{t('boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {selected.order.netQuantity} SOL</p>
+      <p>{t('boWdFee')} · {selected.order.feeQuantity} SOL · ${selected.order.feeUsd}</p>
+      <p>{selected.riskVersion} · {selected.riskReason}</p>
+      <label>{t('boWdReason')}<input maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/></label>
+      <Button disabled={busy || !reason.trim()} onClick={() => void review('approve')}>{t('boWdApprove')}</Button>
+      <Button disabled={busy || !reason.trim()} onClick={() => void review('reject')}>{t('boWdReject')}</Button>
+    </section>}
+    {result && <p role="status">{result}</p>}
+    {error !== undefined && <Failure error={error}/>}
+  </section>;
+}

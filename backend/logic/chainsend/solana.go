@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -80,16 +79,7 @@ func SolanaPayoutMessage(sender, recipient, lamports, blockhash string) ([]byte,
 	if err != nil || n == 0 || strconv.FormatUint(n, 10) != lamports || sender == recipient {
 		return nil, ErrSolanaIntent
 	}
-	// Header: one writable signer, one read-only unsigned program, three account keys.
-	msg := []byte{1, 0, 1, 3}
-	msg = append(msg, payer...)
-	msg = append(msg, dest...)
-	msg = append(msg, make([]byte, 32)...)
-	msg = append(msg, hash...)
-	// One instruction, program #2, accounts #0 and #1, 12 data bytes.
-	msg = append(msg, 1, 2, 2, 0, 1, 12)
-	msg = binary.LittleEndian.AppendUint32(msg, 2) // SystemInstruction::Transfer
-	return binary.LittleEndian.AppendUint64(msg, n), nil
+	return solanaspl.NativeMessage(payer, dest, hash, n), nil
 }
 func solanaDigest(msg []byte) string { sum := sha256.Sum256(msg); return hex.EncodeToString(sum[:]) }
 

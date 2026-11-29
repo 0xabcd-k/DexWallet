@@ -172,3 +172,17 @@ func (t Transfer) compile(blockhash, payer string, keys []string, signers, reado
 	}
 	return msg, nil
 }
+
+// NativeMessage serializes one SystemProgram transfer for fee estimation and execution.
+func NativeMessage(payer, dest, hash []byte, n uint64) []byte {
+	// Header: one writable signer, one read-only unsigned program, three account keys.
+	msg := []byte{1, 0, 1, 3}
+	msg = append(msg, payer...)
+	msg = append(msg, dest...)
+	msg = append(msg, make([]byte, 32)...)
+	msg = append(msg, hash...)
+	// One instruction, program #2, accounts #0 and #1, 12 data bytes.
+	msg = append(msg, 1, 2, 2, 0, 1, 12)
+	msg = binary.LittleEndian.AppendUint32(msg, 2) // SystemInstruction::Transfer
+	return binary.LittleEndian.AppendUint64(msg, n)
+}

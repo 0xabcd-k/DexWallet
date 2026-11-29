@@ -1,0 +1,35 @@
+import { decodeData } from '@dexwallet/api-client';
+import type { WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '@dexwallet/api-contract/platform';
+import { userRequest } from './account';
+
+export const withdrawalPath = '/v1/user/withdrawals';
+const amount = /^(0|[1-9]\d*)(\.\d+)?$/;
+function checked(row: WithdrawalData) {
+  if (!row || !/^0[0-9]{16,19}$/.test(row.idx) || !['test_sheet', 'kraken'].includes(row.rateSource) || row.assetId !== 'solana-devnet:sol' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(row.recipient) ||
+      ![row.netQuantity,row.feeQuantity,row.totalUsd,row.feeUsd,row.usdPerCoin].every(x => typeof x === 'string' && amount.test(x) && /[1-9]/.test(x)) ||
+      !/^\d+\.\d{2}$/.test(row.totalUsd) || ![row.feeQuantity, row.netQuantity].every(x => /^(0|[1-9]\d*)(\.\d{1,9})?$/.test(x)) ||
+      !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
+  return row;
+}
+export function withdrawalOrder(path: string, signal: AbortSignal, post?: object, expected?: string) {
+  return userRequest(withdrawalPath + path, raw => {
+    const row = checked(decodeData<WithdrawalData>(raw));
+    if (expected && row.idx !== expected) throw new TypeError('Unexpected withdrawal');
+    return row;
+  }, post === undefined ? { signal } : { method: 'POST', body: post, signal });
+}
+export function withdrawalHistory(before: string, signal: AbortSignal) {
+  return userRequest(withdrawalPath + (before ? '?before=' + encodeURIComponent(before) : ''), raw => {
+    const data = decodeData<WithdrawalListData>(raw);
+    if (!Array.isArray(data.items) || (data.nextCursor && data.nextCursor !== data.items.at(-1)?.idx)) throw new TypeError('Invalid withdrawal history');
+    return { ...data, items: data.items.map(checked) };
+  }, {signal});
+}
+
+export function readWithdrawalChannel(signal:AbortSignal) {
+  return userRequest('/v1/user/withdrawal-channel', raw=>{
+    const c=decodeData<WithdrawalChannelData>(raw);
+    if(typeof c.available!=='boolean' || (c.available && (!c.minUsd || !c.maxUsd || !amount.test(c.minUsd) || !amount.test(c.maxUsd)))) throw new TypeError('Invalid withdrawal limits');
+    return c;
+  },{signal});
+}

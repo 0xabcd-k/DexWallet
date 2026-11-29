@@ -20,6 +20,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/risk"
 	"github.com/0xabcd-k/DexWallet/backend/logic/task"
 	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
+	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	"github.com/0xabcd-k/DexWallet/backend/session"
 	"github.com/go-sql-driver/mysql"
 	"github.com/zeromicro/go-zero/core/conf"
@@ -28,6 +29,7 @@ import (
 )
 
 type Config struct {
+	Withdrawal            *withdrawal.Config                 `json:",optional"`
 	TRONReceiptListener   *chainreceipt.TRONListenerConfig   `json:",optional"`
 	BaseReceiptListener   *chainreceipt.BaseListenerConfig   `json:",optional"`
 	SolanaReceiptListener *chainreceipt.SolanaListenerConfig `json:",optional"`
@@ -123,6 +125,27 @@ func (c Config) Check() error {
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || strings.Contains(u.Host, "*") {
 			return fmt.Errorf("CORSOrigins must contain explicit HTTPS origins")
 		}
+	}
+	if c.Withdrawal != nil {
+		enabled, priced := false, false
+		for _, e := range c.ChainAssets.Networks {
+			if e.Network == chainassets.SolanaDevnet && e.URL != "" {
+				enabled = true
+			}
+		}
+		if c.ChainAssets.DepositQuotes != nil {
+			for _, r := range c.ChainAssets.DepositQuotes.Assets {
+				if r.AssetID == chainassets.SolanaDevnetSOL {
+					priced = true
+				}
+			}
+		}
+		if !enabled || !priced {
+			return fmt.Errorf("withdrawals require a Devnet endpoint and a SOL/USD rate")
+		}
+	}
+	if err := c.Withdrawal.Check(c.Environment, c.Mode); err != nil {
+		return err
 	}
 	if err := c.RewardRisk.Check(c.Environment, c.Mode); err != nil {
 		return err

@@ -1,0 +1,33 @@
+import { useEffect, useState } from 'react';
+import { Button } from 'antd-mobile';
+import { useTranslation } from '@dexwallet/i18n';
+import type { WithdrawalData } from '@dexwallet/api-contract/platform';
+import { withdrawalHistory } from '../../api/withdrawals';
+import { Failure } from '../../auth/context';
+
+export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
+  const {t}=useTranslation();
+  return <article><p>{t('wdNetwork')} · {t('wd_' + row.status)}</p>
+    <dl><dt>{t('wdRecipient')}</dt><dd className="chain-address">{row.recipient}</dd>
+      <dt>{t('wdTotal')}</dt><dd>${row.totalUsd}</dd>
+      <dt>{t('wdFee')}</dt><dd>{row.feeQuantity} SOL · ${row.feeUsd}</dd>
+      <dt>{t('wdNet')}</dt><dd>{row.netQuantity} SOL</dd>
+      <dt>{t('depositRate')}</dt><dd>1 SOL = ${row.usdPerCoin} · {t(row.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
+      <dt>{t('wdOrder')}</dt><dd>{row.idx}</dd></dl>
+    {row.reviewReason && <p>{row.reviewReason}</p>}</article>;
+}
+export function WithdrawalHistory({onOpen,revision=0}:{onOpen?:(row:WithdrawalData)=>void;revision?:number}) {
+  const {t}=useTranslation(),[open,setOpen]=useState(false),[before,setBefore]=useState(''),[rev,setRev]=useState(0);
+  const [page,setPage]=useState<Awaited<ReturnType<typeof withdrawalHistory>>>(),[error,setError]=useState<unknown>();
+  useEffect(()=>{if(!open)return;const c=new AbortController();setPage(undefined);setError(undefined);
+    withdrawalHistory(before,c.signal).then(p=>{if(!c.signal.aborted)setPage(p);},e=>{if(!c.signal.aborted)setError(e);});return ()=>c.abort();
+  },[open,before,rev,revision]);
+  return <><Button block onClick={()=>setOpen(!open)}>{t('wdHistory')}</Button>{open && <>
+    {page?.items.map(row=><div key={row.idx}><WithdrawalReceipt row={row}/>{onOpen && <Button onClick={()=>onOpen(row)}>{t('wdOpen')}</Button>}</div>)}
+    {page?.items.length===0 && <p>{t('wdEmpty')}</p>}
+    {error!==undefined && <Failure error={error}/>}
+    {page?.nextCursor && <Button onClick={()=>setBefore(page.nextCursor!)}>{t('loadMoreRecords')}</Button>}
+    {before && <Button onClick={()=>setBefore('')}>{t('wdFirst')}</Button>}
+    <Button onClick={()=>setRev(rev+1)}>{t('refreshBalances')}</Button>
+  </>}</>;
+}

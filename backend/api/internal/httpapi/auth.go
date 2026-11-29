@@ -17,6 +17,7 @@ type sourceKey struct{}
 // Authorization is request-scoped. Actor always comes from a verified JWT;
 // Current is populated once by ordinary authentication, never by request JSON.
 type Authorization struct {
+	Origin  string
 	Actor   userlogic.Actor
 	Claims  *session.Claims
 	Current *usermodel.User

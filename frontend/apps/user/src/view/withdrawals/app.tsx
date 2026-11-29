@@ -1,0 +1,121 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button } from 'antd-mobile';
+import { useTranslation } from '@dexwallet/i18n';
+import type { WithdrawalChannelData, WithdrawalData } from '@dexwallet/api-contract/platform';
+import { nativeCatalog } from '../../app/native/local-wallet/bridge';
+import { withdrawalOrder, readWithdrawalChannel } from '../../api/withdrawals';
+import { Failure } from '../../auth/context';
+import { WithdrawalReceipt, WithdrawalHistory } from './history';
+
+type Action = 'quote' | 'confirm' | 'cancel' | 'lookup';
+const validTotal = /^(0|[1-9]\d{0,17})(\.\d{1,2})?$/;
+
+export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string; onChanged: () => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [row, setRow] = useState<WithdrawalData>();
+  const [address, setAddress] = useState('');
+  const [total, setTotal] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [known, setKnown] = useState(false);
+  const [saved, setSaved] = useState('');
+  const [error, setError] = useState<unknown>();
+  const [channel, setChannel] = useState<WithdrawalChannelData>();
+  const [now, setNow] = useState(Date.now);
+  const [revision, setRevision] = useState(0);
+  const active = useRef<AbortController>();
+  const key = 'dexwallet:withdrawal:last:' + userIdx;
+
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError(undefined);
+    // Load recovery information even when the channel is currently disabled.
+    nativeCatalog.get({ key }).then(({ value }) => {
+      if (!signal.aborted) { setSaved(value ?? ''); setKnown(true); }
+    }, e => { if (!signal.aborted) setError(e); });
+    readWithdrawalChannel(signal).then(c => {
+      if (!signal.aborted) setChannel(c);
+    }, e => { if (!signal.aborted) setError(e); });
+    return () => controller.abort();
+  }, [key, open]);
+  useEffect(() => {
+    if (row?.status !== 'quoted') return;
+    const update = () => setNow(Date.now());
+    update();
+    const timer = setTimeout(update, Math.max(0, row.expiresAt - Date.now()));
+    document.addEventListener('visibilitychange', update);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', update); };
+  }, [row]);
+
+  async function run(action: Action, idx = row?.idx ?? saved) {
+    if (active.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    active.current = controller;
+    setBusy(true);
+    setError(undefined);
+    try {
+      let result: WithdrawalData;
+      if (action === 'quote') {
+        result = await withdrawalOrder('/quote', signal, { recipient: address, totalUsd: total });
+        const [dollars, cents = ''] = total.split('.');
+        if (result.status !== 'quoted' || result.recipient !== address || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
+          throw new TypeError('Unexpected withdrawal quote');
+        }
+        if (signal.aborted) return;
+        await nativeCatalog.set({ key, value: result.idx });
+        if (!signal.aborted) setSaved(result.idx);
+      } else {
+        const path = '/' + encodeURIComponent(idx);
+        result = action === 'lookup' ? await withdrawalOrder(path, signal, undefined, idx)
+          : await withdrawalOrder(path + '/' + action, signal, {}, idx);
+      }
+      if (signal.aborted) return;
+      setRow(result);
+      if (result.status !== 'quoted') {
+        onChanged();
+        setRevision(v => v + 1);
+      }
+    } catch (e) { if (!signal.aborted) setError(e); }
+    finally { if (!signal.aborted) setBusy(false); active.current = undefined; }
+  }
+
+  async function reset() {
+    setBusy(true);
+    try {
+      await nativeCatalog.set({ key, value: '' });
+      setRow(undefined);
+      setSaved('');
+      setError(undefined);
+    } catch (e) { setError(e); }
+    finally { setBusy(false); }
+  }
+
+  return <>
+    <Button block onClick={() => setOpen(!open)}>{t('wdTitle')}</Button>
+    {open && <section>
+      {error !== undefined && <Failure error={error}/>}
+      {channel && !channel.available && <p role="status">{t('wdUnavailable')}</p>}
+      {!row && !saved && channel?.available && <>
+        <p>{t('wdLimits', { min: channel.minUsd, max: channel.maxUsd })}</p><p>{t('wdNetwork')}</p>
+        <label>{t('wdRecipient')}<input value={address} disabled={busy} onChange={e => setAddress(e.target.value.trim())}/></label>
+        <label>{t('wdTotal')}<input inputMode="decimal" value={total} disabled={busy} onChange={e => setTotal(e.target.value)}/></label>
+        <Button disabled={busy || !known || !address || !validTotal.test(total)} onClick={() => void run('quote')}>{t('wdQuote')}</Button>
+      </>}
+      {row && <>
+        <WithdrawalReceipt row={row}/>
+        {row.status === 'quoted' && <>
+          <p>{t('wdExpiry')} · {new Date(row.expiresAt).toLocaleTimeString()}</p>
+          <Button color="primary" disabled={busy || !channel?.available || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
+        </>}
+        {['ready', 'pending_review'].includes(row.status) && <Button disabled={busy} onClick={() => void run('cancel')}>{t('wdCancel')}</Button>}
+        {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}
+      </>}
+      {(saved || row) && <Button disabled={busy} onClick={() => void run('lookup')}>{t('wdOpen')}</Button>}
+    </section>}
+    <WithdrawalHistory revision={revision} onOpen={r => { if (!busy) { setOpen(true); void run('lookup', r.idx); } }}/>
+  </>;
+}

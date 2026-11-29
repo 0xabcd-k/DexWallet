@@ -1,0 +1,42 @@
+package backoffice
+
+import (
+	"context"
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
+	model "github.com/0xabcd-k/DexWallet/backend/model/withdrawal"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const Withdrawal Realm = "withdrawal"
+const ActionReviewWithdrawal = "review_withdrawal"
+
+func (s *Service) WithdrawalQueue(ctx context.Context, a Actor, w *withdrawal.Service, before, limit int64) ([]model.UsdWithdrawal, int64, error) {
+	if a.Realm != Admin {
+		return nil, 0, apperror.New(apperror.PermissionDenied, nil)
+	}
+	if _, err := s.check(ctx, s.store, a, true, false); err != nil {
+		return nil, 0, err
+	}
+	return w.Page(ctx, 0, before, limit)
+}
+func (s *Service) ReviewWithdrawal(ctx context.Context, a Actor, w *withdrawal.Service, id int64, decision, reason string) (*model.UsdWithdrawal, error) {
+	if a.Realm != Admin {
+		return nil, apperror.New(apperror.PermissionDenied, nil)
+	}
+	var row *model.UsdWithdrawal
+	err := s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		m := s.store.session(tx)
+		if _, err := s.check(ctx, m, a, true, true); err != nil {
+			return err
+		}
+		var changed bool
+		var err error
+		row, changed, err = w.ReviewInSession(ctx, tx, id, a.ID, decision, reason)
+		if err != nil || !changed {
+			return err
+		}
+		return s.audit(ctx, m, a, ActionReviewWithdrawal, Withdrawal, &Account{Id: id}, withdrawal.PendingReview, row.Status, row.ReviewReason, ResultSuccess)
+	})
+	return row, err
+}

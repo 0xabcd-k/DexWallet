@@ -132,15 +132,20 @@ test('changing the scanned target discards an in-flight payment review', async (
   } finally { release(); }
 });
 
-test('Telegram USD deposit shows the App guidance without requesting a chain quote', async ({ page }) => {
+test('Telegram deposits and withdrawals show the App guidance without requesting a chain quote', async ({ page }) => {
   await fixture(page);
   let requests = 0;
-  page.on('request', r => { if (/\/user\/(chain-assets|deposit-quotes)/.test(r.url())) requests++; });
+  page.on('request', r => { if (/\/user\/(chain-assets|deposit-quotes|withdrawal-channel|withdrawals)/.test(r.url())) requests++; });
   await page.goto(`${base}/#${telegramLaunch()}`);
   await page.waitForURL('**/#/wallet');
   await page.evaluate(() => { location.hash = '/balance'; });
-  await page.getByRole('button', { name: 'Deposit', exact: true }).click();
-  await expect(page.getByText('On-chain features require the App and will be available when it launches.')).toBeVisible();
+  for (const name of ['Deposit', 'Withdraw to blockchain']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    const guidance = page.getByText('On-chain features require the App and will be available when it launches.');
+    await expect(guidance).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(guidance).toBeHidden();
+  }
   await expect(page.getByRole('button', { name: 'Get estimate' })).toHaveCount(0);
   expect(requests).toBe(0);
 });

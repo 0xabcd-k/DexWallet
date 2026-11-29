@@ -1307,3 +1307,74 @@ type UpdateProfileRequest struct {
 type UserLimitPlanRequest struct {
 	Idx string `path:"idx"`
 }
+
+type WithdrawalChannelData struct {
+	Available bool   `json:"available"`
+	MinUsd    string `json:"minUsd,optional,omitempty"`
+	MaxUsd    string `json:"maxUsd,optional,omitempty"`
+}
+
+type WithdrawalChannelResponse struct {
+	Code    string                `json:"code"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    WithdrawalChannelData `json:"data"`
+}
+
+type WithdrawalData struct {
+	Idx          string `json:"idx"`
+	AssetId      string `json:"assetId"`
+	Recipient    string `json:"recipient"`
+	TotalUsd     string `json:"totalUsd"`
+	NetQuantity  string `json:"netQuantity"`
+	FeeQuantity  string `json:"feeQuantity"`
+	FeeUsd       string `json:"feeUsd"`
+	UsdPerCoin   string `json:"usdPerCoin"`
+	RateSource   string `json:"rateSource"`
+	ExpiresAt    int64  `json:"expiresAt"`
+	Status       string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired"`
+	ReviewReason string `json:"reviewReason,optional,omitempty"`
+}
+
+type WithdrawalListData struct {
+	Items      []WithdrawalData `json:"items"`
+	NextCursor string           `json:"nextCursor,optional,omitempty"`
+}
+
+type WithdrawalListResponse struct {
+	Code    string             `json:"code"`
+	Message string             `json:"message"`
+	TraceId string             `json:"traceId"`
+	Data    WithdrawalListData `json:"data"`
+}
+
+type WithdrawalQueueData struct {
+	Items      []WithdrawalQueueItem `json:"items"`
+	NextCursor string                `json:"nextCursor,optional,omitempty"`
+}
+
+type WithdrawalQueueItem struct {
+	Order       WithdrawalData `json:"order"`
+	UserIdx     string         `json:"userIdx"`
+	RiskVersion string         `json:"riskVersion"`
+	RiskReason  string         `json:"riskReason"`
+}
+
+type WithdrawalQueueResponse struct {
+	Code    string              `json:"code"`
+	Message string              `json:"message"`
+	TraceId string              `json:"traceId"`
+	Data    WithdrawalQueueData `json:"data"`
+}
+
+type WithdrawalQuoteRequest struct {
+	Recipient string `json:"recipient"`
+	TotalUsd  string `json:"totalUsd"`
+}
+
+type WithdrawalResponse struct {
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	TraceId string         `json:"traceId"`
+	Data    WithdrawalData `json:"data"`
+}
