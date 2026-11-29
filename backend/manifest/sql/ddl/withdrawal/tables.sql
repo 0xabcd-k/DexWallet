@@ -13,6 +13,8 @@ CREATE TABLE `usd_withdrawal` (
     `expires_at` DATETIME(3) NOT NULL,
     `status` VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `hold_id` BIGINT NULL,
+    `solana_payout_id` BIGINT NULL,
+    `tx_signature` VARCHAR(88) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     `risk_decision` VARCHAR(24) NOT NULL DEFAULT '',
     `risk_version` VARCHAR(64) NOT NULL DEFAULT '',
     `risk_reason` VARCHAR(512) NOT NULL DEFAULT '',
@@ -21,6 +23,7 @@ CREATE TABLE `usd_withdrawal` (
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_withdrawal_hold` (`hold_id`),
+    UNIQUE KEY `uk_withdrawal_payout` (`solana_payout_id`),
     KEY `ix_withdrawal_user` (`user_id`,`id`),
     KEY `ix_withdrawal_review` (`status`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

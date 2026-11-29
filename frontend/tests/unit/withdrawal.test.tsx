@@ -58,3 +58,17 @@ it('recovers the original held order after losing the confirmation response and 
     '/v1/user/withdrawals/quote', '/v1/user/withdrawals/' + idx + '/confirm',
   ]);
 });
+it('links a finalized withdrawal to the original Devnet signature and removes the cancel action', async () => {
+  const signature = '48Ush92KgFSpkTe4NCRM1dFoqs6DPFx8JbeUnsV2BwiNjx9RzpXciwqAabeEXaqa6wbsKvTLSMGAMr5iDn4iCEyM';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: idx });
+  vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: false } : {
+      idx, assetId: 'solana-devnet:sol', recipient, totalUsd: '5.00', feeQuantity: '0.000005', netQuantity: '0.049995',
+      feeUsd: '0.0005', usdPerCoin: '100', rateSource: 'test_sheet', status: 'completed', txSignature: signature, expiresAt: Date.now() - 60_000,
+    } }));
+  await open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Check original withdrawal' }));
+  expect(await screen.findByText(/Completed · SOL delivered/)).toBeVisible();
+  expect(screen.getByRole('link', { name: signature })).toHaveAttribute('href', 'https://explorer.solana.com/tx/' + signature + '?cluster=devnet');
+  expect(screen.queryByRole('button', { name: 'Cancel and release USD' })).toBeNull();
+});

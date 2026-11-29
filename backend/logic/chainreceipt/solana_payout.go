@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -61,7 +62,11 @@ func (s *Service) RecordSolanaPayout(ctx context.Context, r Request, sender, blo
 		return Stored{}, err
 	}
 	var tx struct {
-		Version     json.RawMessage
+		Version json.RawMessage
+		Meta    struct {
+			PreBalances, PostBalances []uint64
+			Fee                       uint64
+		}
 		Transaction struct {
 			Signatures []string
 			Message    struct {
@@ -79,6 +84,14 @@ func (s *Service) RecordSolanaPayout(ctx context.Context, r Request, sender, blo
 		msg.RecentBlockhash != blockhash || msg.AccountKeys[1].Pubkey != r.Recipient || msg.AccountKeys[2].Pubkey != SystemProgram || msg.AccountKeys[2].Writable ||
 		receipt.Transaction.FeePayer != sender || receipt.Event.SourceOwner != sender {
 		return Stored{}, bad("finalized payout differs from signed single SOL transfer")
+	}
+	// For this single SystemProgram transfer the only changes are the recipient's
+	// credit and the sender's debit for that credit plus the actual network fee.
+	pre, post := tx.Meta.PreBalances, tx.Meta.PostBalances
+	amount, err := strconv.ParseUint(r.Atoms, 10, 64)
+	if err != nil || len(pre) != 3 || len(post) != 3 || post[0] > pre[0] || post[1] < pre[1] || post[1]-pre[1] != amount ||
+		pre[0]-post[0] < amount || pre[0]-post[0]-amount != tx.Meta.Fee || post[2] != pre[2] {
+		return Stored{}, bad("SOL payout balance changes differ from net transfer and network fee")
 	}
 	return s.record(ctx, receipt)
 }

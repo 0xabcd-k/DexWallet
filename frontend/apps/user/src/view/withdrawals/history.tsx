@@ -13,7 +13,8 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
       <dt>{t('wdFee')}</dt><dd>{row.feeQuantity} SOL · ${row.feeUsd}</dd>
       <dt>{t('wdNet')}</dt><dd>{row.netQuantity} SOL</dd>
       <dt>{t('depositRate')}</dt><dd>1 SOL = ${row.usdPerCoin} · {t(row.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
-      <dt>{t('wdOrder')}</dt><dd>{row.idx}</dd></dl>
+      <dt>{t('wdOrder')}</dt><dd>{row.idx}</dd>
+      {row.txSignature && <><dt>{t('wdSignature')}</dt><dd className="chain-address"><a href={'https://explorer.solana.com/tx/' + row.txSignature + '?cluster=devnet'} target="_blank" rel="noreferrer">{row.txSignature}</a></dd></>}</dl>
     {row.reviewReason && <p>{row.reviewReason}</p>}</article>;
 }
 export function WithdrawalHistory({onOpen,revision=0}:{onOpen?:(row:WithdrawalData)=>void;revision?:number}) {

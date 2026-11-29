@@ -1332,7 +1332,8 @@ type WithdrawalData struct {
 	UsdPerCoin   string `json:"usdPerCoin"`
 	RateSource   string `json:"rateSource"`
 	ExpiresAt    int64  `json:"expiresAt"`
-	Status       string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired"`
+	Status       string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired|executing|completed|requote"`
+	TxSignature  string `json:"txSignature,optional,omitempty"`
 	ReviewReason string `json:"reviewReason,optional,omitempty"`
 }
 

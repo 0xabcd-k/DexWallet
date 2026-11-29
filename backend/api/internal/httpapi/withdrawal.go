@@ -24,7 +24,7 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	if status == withdrawal.Quoted && !time.Now().Before(r.ExpiresAt) {
 		status = withdrawal.Expired
 	}
-	return types.WithdrawalData{Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-9).String(), FeeQuantity: r.FeeAtoms.Shift(-9).String(), FeeUsd: r.FeeAtoms.Shift(-9).Mul(r.UsdPerCoin).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, ReviewReason: r.ReviewReason}, err
+	return types.WithdrawalData{Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-9).String(), FeeQuantity: r.FeeAtoms.Shift(-9).String(), FeeUsd: r.FeeAtoms.Shift(-9).Mul(r.UsdPerCoin).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}, err
 }
 func WithdrawalReply(ctx context.Context, secret string, r *model.UsdWithdrawal, err error) (*types.WithdrawalResponse, error) {
 	if err != nil {

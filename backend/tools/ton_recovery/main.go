@@ -87,6 +87,7 @@ func run() (err error) {
 		if err != nil {
 			return err
 		}
+		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleSolana)
 		return runAction(ctx, recovery, *action, *state, *limit, *key, *reason)
 	}
 	w, err := ton.Wallet()

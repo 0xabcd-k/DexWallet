@@ -1,4 +1,4 @@
-// Package withdrawal handles USD holds before a platform payout has been dispatched.
+// Package withdrawal owns USD withdrawal orders, their holds and final settlement.
 package withdrawal
 
 import (
@@ -245,7 +245,13 @@ func (s *Service) ReviewInSession(ctx context.Context, tx sqlx.Session, id, admi
 		status = Ready
 	}
 	if r.Status != PendingReview {
-		if r.ReviewerId.Valid && r.ReviewerId.Int64 == admin && r.ReviewReason == reason && r.Status == status {
+		// An approved order can already have advanced by the time the same
+		// administrator retries a lost response. The original review is immutable.
+		priorDecision := Approve
+		if r.Status == Rejected {
+			priorDecision = Reject
+		}
+		if r.ReviewerId.Valid && r.ReviewerId.Int64 == admin && r.ReviewReason == reason && decision == priorDecision {
 			return r, false, nil
 		}
 		return nil, false, apperror.New(apperror.Conflict, nil)

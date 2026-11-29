@@ -1380,7 +1380,8 @@ export interface WithdrawalData {
 	usdPerCoin: string
 	rateSource: string
 	expiresAt: number
-	status: 'quoted' | 'pending_review' | 'ready' | 'rejected' | 'cancelled' | 'expired'
+	status: 'quoted' | 'pending_review' | 'ready' | 'rejected' | 'cancelled' | 'expired' | 'executing' | 'completed' | 'requote'
+	txSignature?: string
 	reviewReason?: string
 }
 

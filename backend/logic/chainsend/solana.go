@@ -31,12 +31,13 @@ type SolanaNode interface {
 	SubmitSolana(context.Context, []byte) error
 }
 type Solana struct {
-	conn     sqlx.SqlConn
-	rows     model.SolanaPayoutModel
-	sender   string
-	node     SolanaNode
-	tokens   solanaTokens
-	receipts *chainreceipt.Service
+	conn             sqlx.SqlConn
+	rows             model.SolanaPayoutModel
+	sender           string
+	node             SolanaNode
+	tokens           solanaTokens
+	receipts         *chainreceipt.Service
+	settleWithdrawal SettleWithdrawal
 }
 
 func solanaKey(s string) ([]byte, error) {
@@ -247,6 +248,13 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	if row.State == Prepared {
 		return row, ErrSolanaSignature
 	}
+	bound, err := s.boundWithdrawal(ctx, row)
+	if err != nil {
+		return row, err
+	}
+	if bound && s.settleWithdrawal == nil {
+		return row, fmt.Errorf("%w: withdrawal settlement required", ErrSolanaIntent)
+	}
 	wire, err := s.signedWire(row, row.Signature)
 	if err != nil {
 		return row, err
@@ -257,7 +265,13 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: row.AssetId, Signature: row.Signature, Recipient: row.Recipient, Atoms: row.Lamports}
 	var funding int64
 	if row.AssetId == solanaNativeAsset {
-		_, err = s.receipts.RecordSolanaPayout(ctx, req, s.sender, row.Blockhash)
+		var proof chainreceipt.Stored
+		proof, err = s.receipts.RecordSolanaPayout(ctx, req, s.sender, row.Blockhash)
+		if err == nil && bound {
+			if err = s.settleWithdrawal(ctx, row, proof.Receipt); err != nil {
+				return row, err
+			}
+		}
 	} else {
 		req.Atoms = row.TokenAtoms
 		req.Instruction = int(row.CreateAta)

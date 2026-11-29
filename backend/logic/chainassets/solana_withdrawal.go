@@ -15,6 +15,7 @@ type WithdrawalTerms struct {
 	Rate, NetAtoms, FeeAtoms decimal.Decimal
 	RateVersion, RateSource  string
 	ExpiresAt                time.Time
+	Block                    SolanaBlock
 }
 
 // QuoteSolWithdrawal prices the same single-signer transfer that the Devnet payout builder uses.
@@ -121,7 +122,7 @@ func (s *Service) QuoteSolWithdrawal(ctx context.Context, user int64, sender, re
 	if !time.Now().Before(expires) {
 		return empty, apperror.New(apperror.Conflict, fmt.Errorf("expired quote"))
 	}
-	return WithdrawalTerms{prices.pay, decimal.NewFromUint64(net), decimal.NewFromUint64(fee), prices.version, prices.source, expires.UTC().Truncate(time.Millisecond)}, nil
+	return WithdrawalTerms{prices.pay, decimal.NewFromUint64(net), decimal.NewFromUint64(fee), prices.version, prices.source, expires.UTC().Truncate(time.Millisecond), block}, nil
 }
 
 func CheckSolWithdrawalTreasury(publicAddress string) error {

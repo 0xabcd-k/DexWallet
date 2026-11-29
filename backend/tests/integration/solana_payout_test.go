@@ -71,6 +71,9 @@ func TestSolanaPayoutRecovery(t *testing.T) {
 	}
 	s := newService()
 	original := capture.Intent
+	// An operator-selected historical key can share the withdrawal naming pattern.
+	// Only a bound order may require settlement or produce a ledger entry.
+	original.RequestKey = chainsend.SolanaWithdrawalKey(999)
 	prepare := func(key, amount string) (*model.SolanaPayout, error) {
 		return s.Prepare(ctx, key, original.Recipient, amount)
 	}

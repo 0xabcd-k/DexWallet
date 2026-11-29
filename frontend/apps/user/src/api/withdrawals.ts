@@ -8,7 +8,9 @@ function checked(row: WithdrawalData) {
   if (!row || !/^0[0-9]{16,19}$/.test(row.idx) || !['test_sheet', 'kraken'].includes(row.rateSource) || row.assetId !== 'solana-devnet:sol' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(row.recipient) ||
       ![row.netQuantity,row.feeQuantity,row.totalUsd,row.feeUsd,row.usdPerCoin].every(x => typeof x === 'string' && amount.test(x) && /[1-9]/.test(x)) ||
       !/^\d+\.\d{2}$/.test(row.totalUsd) || ![row.feeQuantity, row.netQuantity].every(x => /^(0|[1-9]\d*)(\.\d{1,9})?$/.test(x)) ||
-      !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
+      !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected','executing','completed','requote'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
+  const signed = row.status === 'executing' || row.status === 'completed';
+  if (signed ? !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(row.txSignature ?? '') : !!row.txSignature) throw new TypeError('Invalid withdrawal signature');
   return row;
 }
 export function withdrawalOrder(path: string, signal: AbortSignal, post?: object, expected?: string) {

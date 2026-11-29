@@ -1,0 +1,70 @@
+package chainsend
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const withdrawalPrefix = "usd-withdrawal:"
+
+func SolanaWithdrawalKey(orderID int64) string {
+	return withdrawalPrefix + strconv.FormatInt(orderID, 10)
+}
+
+// SettleWithdrawal is called only with a finalized, verified, durably recorded receipt.
+type SettleWithdrawal func(context.Context, *model.SolanaPayout, chainreceipt.Receipt) error
+
+func (s *Solana) WithWithdrawalSettlement(settle SettleWithdrawal) *Solana {
+	s.settleWithdrawal = settle
+	return s
+}
+
+func (r *SolanaRecovery) WithWithdrawalSettlement(settle SettleWithdrawal) *SolanaRecovery {
+	r.executor.WithWithdrawalSettlement(settle)
+	return r
+}
+
+// InsertSignedWithdrawal joins the business order's transaction. The scanner cannot
+// see the signature until the corresponding hold becomes irrevocable in that same commit.
+func (s *Solana) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, orderID int64, sender, recipient, atoms string, block chainassets.SolanaBlock, sig string) (int64, error) {
+	if err := transaction.RequireSession(ctx, tx); err != nil {
+		return 0, err
+	}
+	if sender != s.sender || orderID <= 0 || block.LastValidBlockHeight <= 0 || s.settleWithdrawal == nil {
+		return 0, ErrSolanaIntent
+	}
+	row := &model.SolanaPayout{RequestKey: SolanaWithdrawalKey(orderID), AssetId: solanaNativeAsset, Sender: sender, Recipient: recipient, Lamports: atoms, Blockhash: block.Blockhash}
+	msg, err := payoutMessage(row)
+	if err != nil {
+		return 0, err
+	}
+	row.MessageHash = solanaDigest(msg)
+	if _, err = s.signedWire(row, sig); err != nil {
+		return 0, err
+	}
+	result, err := tx.ExecCtx(ctx, "INSERT INTO solana_payout (request_key,sender,recipient,lamports,blockhash,last_valid_height,message_hash,signature,state) VALUES (?,?,?,?,?,?,?,?,?)",
+		row.RequestKey, sender, recipient, atoms, block.Blockhash, block.LastValidBlockHeight, row.MessageHash, sig, Signed)
+	if err != nil {
+		return 0, fmt.Errorf("reserve signed withdrawal %d: %w", orderID, err)
+	}
+	return result.LastInsertId()
+}
+
+// Before withdrawals existed, operators could choose any valid request key.
+// Only the persisted order reference makes a matching key a financial withdrawal.
+func (s *Solana) boundWithdrawal(ctx context.Context, row *model.SolanaPayout) (bool, error) {
+	if !strings.HasPrefix(row.RequestKey, withdrawalPrefix) {
+		return false, nil
+	}
+	var bound bool
+	err := s.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE solana_payout_id=?)", row.Id)
+	return bound, err
+}
