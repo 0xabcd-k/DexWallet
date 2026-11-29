@@ -69,7 +69,7 @@ func (t SolDepositTerms) token(sender string) (solanaspl.Transfer, error) {
 // Reconstruct the quoted message independently of the stored wire.
 // Only the original recent blockhash comes from the signed bytes.
 func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([]byte, error) {
-	if q.Beneficiary != nil && (q.AssetID != solanaDepositAsset || q.Beneficiary.UserID <= 0 || q.Beneficiary.Idx == "") {
+	if q.Beneficiary != nil && ((q.AssetID != solanaDepositAsset && q.AssetID != SolanaDevnetUSDC) || q.Beneficiary.UserID <= 0 || q.Beneficiary.Idx == "") {
 		return nil, errors.New("invalid SOL deposit beneficiary")
 	}
 	if len(q.SolOrderIdx) != 32 || !t.Valid() || q.GasAssetID != solanaDepositAsset ||
@@ -92,6 +92,7 @@ func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(msg)) != q.MessageSHA256 {
 		return nil, errors.New("invalid deposit message hash")
 	}
+	reference := solMemoReference(q.SolOrderIdx, q.Beneficiary)
 	var expected []byte
 	if t.TokenAtoms > 0 {
 		if q.AssetID != t.TokenAssetID || decimal.NewFromBigInt(new(big.Int).SetUint64(t.TokenAtoms), -6).String() != q.PayQuantity || decimal.New(t.MaxFundingLamports, -9).String() != q.AccountFunding {
@@ -105,7 +106,7 @@ func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([
 		if len(msg) < offset+32 {
 			return nil, errors.New("truncated token deposit message")
 		}
-		expected, err = transfer.SponsoredMemoMessage(base58.Encode(msg[offset:offset+32]), payer, "dexwallet:deposit:"+q.SolOrderIdx)
+		expected, err = transfer.SponsoredMemoMessage(base58.Encode(msg[offset:offset+32]), payer, "dexwallet:deposit:"+reference)
 		if err != nil {
 			return nil, err
 		}
@@ -114,7 +115,7 @@ func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([
 		if q.AssetID != solanaDepositAsset || q.AccountFunding != "" || decimal.New(t.GrossLamports, -9).String() != q.PayQuantity || len(msg) < offset+32 {
 			return nil, errors.New("invalid SOL deposit terms")
 		}
-		expected = route.message(source, msg[offset:offset+32], uint64(t.GrossLamports), solMemoReference(q.SolOrderIdx, q.Beneficiary))
+		expected = route.message(source, msg[offset:offset+32], uint64(t.GrossLamports), reference)
 	}
 	if !bytes.Equal(expected, msg) {
 		return nil, errors.New("deposit instructions differ from authorization")

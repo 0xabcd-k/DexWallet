@@ -10,7 +10,7 @@ import { userRequest } from '../../../api/account';
 import { DERIVATION, WalletError } from '../local-wallet/crypto';
 import { atomicAmount } from './api';
 
-import { depositTokenMint, solanaDepositSOL as sol } from './sol-deposit-asset';
+import { depositTokenMint, solanaDepositSOL as sol, solanaDepositUSDC } from './sol-deposit-asset';
 
 const tokenProgram = base58.decode('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const ataProgram = base58.decode('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
@@ -22,19 +22,21 @@ export const lastSolQuoteKey = (userIdx: string, forOther = false) =>
   (forOther ? 'dexwallet:sol-deposit:last-beneficiary:' : 'dexwallet:sol-deposit:last:') + userIdx;
 
 export function getBeneficiaryPayments(before: string, signal: AbortSignal) {
-  return userRequest('/v1/user/sol-beneficiary-payments' + (before ? '?before=' + encodeURIComponent(before) : ''), value => {
+  return userRequest('/v1/user/sol-beneficiary-payments?includeTokens=true' + (before ? '&before=' + encodeURIComponent(before) : ''), value => {
     const page = decodeData<BeneficiaryPaymentsData>(value);
     if (!Array.isArray(page.items) || page.items.some(p => !p || !idxFormat.test(p.quoteIdx) ||
-      !/^0\d{16,19}$/.test(p.beneficiaryIdx) || (atomicAmount(p.payQuantity, 9) ?? 0n) <= 0n ||
+      !/^0\d{16,19}$/.test(p.beneficiaryIdx) || (p.assetId !== undefined && p.assetId !== sol && p.assetId !== solanaDepositUSDC) ||
+      (atomicAmount(p.payQuantity, p.assetId === solanaDepositUSDC ? 6 : 9) ?? 0n) <= 0n ||
       (atomicAmount(p.targetUsd, 2) ?? 0n) <= 0n || !Number.isSafeInteger(p.acceptedAt) || p.acceptedAt <= 0) ||
       (page.nextCursor !== undefined && page.nextCursor !== page.items.at(-1)?.quoteIdx)) throw new TypeError('Invalid SOL payment history');
-    return page;
+    // Earlier servers only returned SOL and omitted the asset ID.
+    return { ...page, items: page.items.map(p => ({ ...p, assetId: p.assetId ?? sol })) };
   }, { signal });
 }
 
 function orderData(value: unknown, idx: string) {
   const o = decodeData<SolDepositOrderData>(value);
-  if ((o.beneficiaryIdx !== undefined && (!/^0\d{16,19}$/.test(o.beneficiaryIdx) || o.assetId !== sol)) || o.quoteIdx !== idx || !idxFormat.test(o.orderIdx) || typeof o.messageBase64 !== 'string' || o.messageBase64.length > 1024 ||
+  if ((o.beneficiaryIdx !== undefined && (!/^0\d{16,19}$/.test(o.beneficiaryIdx) || (o.assetId !== sol && o.assetId !== solanaDepositUSDC))) || o.quoteIdx !== idx || !idxFormat.test(o.orderIdx) || typeof o.messageBase64 !== 'string' || o.messageBase64.length > 1024 ||
     !/^[a-f0-9]{64}$/.test(o.messageSha256) || !Number.isSafeInteger(o.lastValidBlockHeight) || o.lastValidBlockHeight <= 0 ||
     !Number.isSafeInteger(o.quoteExpiresAt) || !Number.isSafeInteger(o.reviewAfter) || o.reviewAfter <= o.quoteExpiresAt ||
     !(o.state === 'awaiting_signature' && o.acceptedAt === undefined ||

@@ -22,10 +22,12 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-it.each(['idx', 'scan'])('opens native SOL funding for the resolved %s even with zero USD balance', async mode => {
+it.each([['idx', 'SOL'], ['scan', 'USDC']])('opens the %s payment flow and quotes %s even with zero USD balance', async (mode, symbol) => {
+  const assetId = 'solana-devnet:' + symbol.toLowerCase(), quantity = symbol === 'USDC' ? '10.001' : '0.10001';
   const target = mode === 'idx' ? { recipientIdx: recipient } : { receiveCode };
   vi.spyOn(catalog, 'getCatalog').mockResolvedValue([{ id: 'solana-devnet', family: 'solana', enabled: true, testnet: true,
-    assets: [{ id: 'solana-devnet:sol', symbol: 'SOL', contract: '', decimals: 9, origin: 'native', depositPreview: true, beneficiaryDeposit: true }] }]);
+    assets: [{ id: 'solana-devnet:sol', symbol: 'SOL', contract: '', decimals: 9, origin: 'native', depositPreview: true, beneficiaryDeposit: true },
+      { id: 'solana-devnet:usdc', symbol: 'USDC', contract: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', decimals: 6, origin: 'issuer', beneficiaryDeposit: true }] }]);
   const requests = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode, options) => {
     if (path.endsWith('/resolve')) {
       expect(options?.body).toEqual(target);
@@ -38,8 +40,8 @@ it.each(['idx', 'scan'])('opens native SOL funding for the resolved %s even with
       remainingToday: '0', plan: { minAmount: '0.01', maxAmount: '100', dailyOutgoingLimit: '100' } } });
     if (path.endsWith('/deposit-quotes/preview')) {
       const now = Date.now();
-      return decode({ data: { assetId: 'solana-devnet:sol', gasAssetId: 'solana-devnet:sol', beneficiaryIdx: recipient,
-        targetUsd: '10', netUsd: '10.00', usdPerCoin: '100', payQuantity: '0.10001', estimatedGas: '0.00001', gasUsd: '0.001',
+      return decode({ data: { assetId, gasAssetId: 'solana-devnet:sol', beneficiaryIdx: recipient,
+        targetUsd: '10', netUsd: '10.00', usdPerCoin: symbol === 'USDC' ? '1' : '100', payQuantity: quantity, estimatedGas: '0.00001', gasUsd: '0.001',
         asOf: now - 1000, quotedAt: now, expiresAt: now + 30000, rateVersion: 'test', walletFeePreview: true, canSubmit: false } });
     }
     throw new Error('Unexpected request ' + path);
@@ -54,8 +56,9 @@ it.each(['idx', 'scan'])('opens native SOL funding for the resolved %s even with
   expect(screen.getByRole('button', { name: 'Confirm payment' })).toBeDisabled();
   fireEvent.click(await screen.findByRole('button', { name: 'Pay from a Solana wallet' }));
   expect(screen.getByText(recipient)).toBeInTheDocument();
+  fireEvent.change(await screen.findByLabelText('Asset'), { target: { value: assetId } });
   fireEvent.click(await screen.findByRole('button', { name: 'Get estimate' }));
-  expect(await screen.findByText('0.10001 SOL')).toBeInTheDocument();
-  expect(requests.mock.calls.at(-1)?.[2]?.body).toMatchObject({ beneficiaryIdx: recipient, assetId: 'solana-devnet:sol', targetUsd: '10' });
+  expect(await screen.findByText(quantity + ' ' + symbol)).toBeInTheDocument();
+  expect(requests.mock.calls.at(-1)?.[2]?.body).toMatchObject({ beneficiaryIdx: recipient, assetId, targetUsd: '10' });
   expect(requests.mock.calls.some(([path]) => path.endsWith('/transfers'))).toBe(false);
 });

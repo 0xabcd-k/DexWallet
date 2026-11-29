@@ -36,13 +36,13 @@ func (l *BeneficiarySolPaymentsLogic) BeneficiarySolPayments(req *types.Benefici
 	if l.svcCtx.SolDepositOrders == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	rows, next, err := l.svcCtx.SolDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before)
+	rows, next, err := l.svcCtx.SolDepositOrders.BeneficiaryPayments(l.ctx, auth.Actor.UserID, req.Before, req.IncludeTokens)
 	if err != nil {
 		return nil, err
 	}
 	data := types.BeneficiaryPaymentsData{Items: make([]types.BeneficiaryPayment, 0, len(rows)), NextCursor: next}
 	for _, r := range rows {
-		data.Items = append(data.Items, types.BeneficiaryPayment{QuoteIdx: r.QuoteIdx, BeneficiaryIdx: r.BeneficiaryIdx, PayQuantity: r.PayQuantity, TargetUsd: r.TargetUSD, AcceptedAt: r.AcceptedAt.UnixMilli()})
+		data.Items = append(data.Items, types.BeneficiaryPayment{AssetId: r.AssetID, QuoteIdx: r.QuoteIdx, BeneficiaryIdx: r.BeneficiaryIdx, PayQuantity: r.PayQuantity, TargetUsd: r.TargetUSD, AcceptedAt: r.AcceptedAt.UnixMilli()})
 	}
 	return &types.BeneficiaryPaymentsResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

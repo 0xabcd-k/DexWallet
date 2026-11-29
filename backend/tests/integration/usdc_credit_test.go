@@ -21,7 +21,7 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-// Recover USDC and test USDT orders into one isolated user's USD ledger without a signer.
+// Recover self and beneficiary orders together after a restart, without a signer.
 func TestSPLDepositCreditRecovery(t *testing.T) {
 	ctx := context.Background()
 	name, dsn, db, err := testRun.NewDatabase(ctx, "spl_credit")
@@ -37,11 +37,11 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 	if err = m.Up(); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'devnet')")
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'devnet'),(2,'beneficiary')")
 	conn := sqlx.NewSqlConnFromDB(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
 	tx := transaction.New(db)
-	orders := map[string]account.Action{}
+	selfOrders, beneficiaryOrders := map[string]account.Action{}, map[string]account.Action{}
 	for _, tc := range []struct {
 		name    string
 		funding int64
@@ -49,6 +49,8 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 	}{
 		{"usdc-self-deposit-create", 1488440, deposit.ActionCreditUSDC},
 		{"usdc-self-deposit-existing", 0, deposit.ActionCreditUSDC},
+		{"usdc-beneficiary-deposit-create", 1488440, deposit.ActionCreditUSDC},
+		{"usdc-beneficiary-deposit-existing", 0, deposit.ActionCreditUSDC},
 		{"test-usdt-self-deposit-create", 1488440, deposit.ActionCreditTestUSDT},
 		{"test-usdt-self-deposit-existing", 0, deposit.ActionCreditTestUSDT},
 	} {
@@ -88,19 +90,28 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 		if err != nil || !order.CreditVoucherId.Valid || replay.CreditVoucherId != order.CreditVoucherId {
 			t.Fatal("replayed token credit", err)
 		}
-		orders[q.SolOrderIdx] = tc.action
-	}
-	page, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 5)
-	if err != nil || len(page.Entries) != len(orders) || page.Entries[0].BalanceAfter.StringFixed(2) != "0.04" {
-		t.Fatal("USD statement", page, err)
-	}
-	for _, e := range page.Entries {
-		action, ok := orders[e.DepositOrderIdx]
-		if !ok || e.Amount.StringFixed(2) != "0.01" || e.Action != string(action) {
-			t.Fatal("unexpected token credit", e)
+		if q.Beneficiary != nil {
+			beneficiaryOrders[q.SolOrderIdx] = tc.action
+		} else {
+			selfOrders[q.SolOrderIdx] = tc.action
 		}
-		delete(orders, e.DepositOrderIdx)
 	}
+	checkBills := func(userID int64, balance string, orders map[string]account.Action) {
+		t.Helper()
+		page, err := ledger.Entries(ctx, userID, accounts.KindUSD, 0, 10)
+		if err != nil || len(page.Entries) == 0 || len(page.Entries) != len(orders) || page.Entries[0].BalanceAfter.StringFixed(2) != balance {
+			t.Fatal("USD statement", page, err)
+		}
+		for _, e := range page.Entries {
+			action, ok := orders[e.DepositOrderIdx]
+			if !ok || e.Amount.StringFixed(2) != "0.01" || e.Action != string(action) {
+				t.Fatal("unexpected token credit", e)
+			}
+			delete(orders, e.DepositOrderIdx)
+		}
+	}
+	checkBills(1, "0.04", selfOrders)
+	checkBills(2, "0.02", beneficiaryOrders)
 	if err = m.Migrate(41); err == nil || !strings.Contains(err.Error(), "sol_test_usdt_rollback_guard") {
 		t.Fatal("downgrade did not protect fixture orders", err)
 	}

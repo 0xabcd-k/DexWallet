@@ -224,6 +224,7 @@ export interface BaseDepositOrderResponse {
 }
 
 export interface BeneficiaryPayment {
+	assetId: string
 	quoteIdx: string
 	beneficiaryIdx: string
 	payQuantity: string
@@ -239,6 +240,7 @@ export interface BeneficiaryPaymentsData {
 export interface BeneficiaryPaymentsRequest {
 }
 export interface BeneficiaryPaymentsRequestParams {
+	includeTokens?: boolean
 	before?: string
 }
 

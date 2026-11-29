@@ -14,7 +14,7 @@ import (
 )
 
 // Replay signed orders for both Devnet deposit tokens independently of live RPC.
-func TestSelfDepositSPL(t *testing.T) {
+func TestSolanaDepositSPL(t *testing.T) {
 	for _, tc := range []struct {
 		fixture string
 		assetID string
@@ -23,6 +23,8 @@ func TestSelfDepositSPL(t *testing.T) {
 	}{
 		{"usdc-self-deposit-create", SolanaDevnetUSDC, 11000, 1488440},
 		{"usdc-self-deposit-existing", SolanaDevnetUSDC, 11000, 0},
+		{"usdc-beneficiary-deposit-create", SolanaDevnetUSDC, 11000, 1488440},
+		{"usdc-beneficiary-deposit-existing", SolanaDevnetUSDC, 11000, 0},
 		{"test-usdt-self-deposit-create", SolanaDevnetTestUSDTPrefix + depositTestUSDTMint, 11225, 1488440},
 		{"test-usdt-self-deposit-existing", SolanaDevnetTestUSDTPrefix + depositTestUSDTMint, 11225, 0},
 	} {
@@ -58,6 +60,15 @@ func TestSelfDepositSPL(t *testing.T) {
 			msg, err := terms.Check(q, q.FeePayer, sig)
 			if err != nil || !bytes.Equal(msg, wire[129:]) {
 				t.Fatal("signed terms", err)
+			}
+			if q.Beneficiary != nil {
+				altered := q
+				for _, b := range []*DepositBeneficiary{nil, {UserID: 3, Idx: "09876543210987654"}} {
+					altered.Beneficiary = b
+					if _, err := altered.FinalizedSolUSD(10000, tc.funding, sig); err == nil {
+						t.Fatal("reassigned beneficiary credited")
+					}
+				}
 			}
 			net, err := q.FinalizedSolUSD(10000, tc.funding, sig)
 			if err != nil || net.StringFixed(2) != "0.01" {

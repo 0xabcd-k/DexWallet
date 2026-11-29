@@ -90,6 +90,10 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	now := time.Now()
 	cfg := chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: rpc.URL}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "sign-test", AsOf: now.Unix() - 60, ValidUntil: now.Unix() + 300, SolanaSOLBeneficiary: true, SolanaSOLReviewAfter: time.Minute,
 		SolanaSOL: &chainassets.SolanaDepositFeeConfig{FeePayer: base58.Encode(payer), Recipient: "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"}, Assets: []chainassets.DepositQuoteRate{{AssetID: "solana-devnet:sol", USDPerCoin: "100", EstimatedGas: "0"}}}}
+	cfg.DepositQuotes.SolanaUSDC = cfg.DepositQuotes.SolanaSOL
+	cfg.DepositQuotes.SolanaUSDCReviewAfter = time.Minute
+	cfg.DepositQuotes.SolanaUSDCBeneficiary = true
+	cfg.DepositQuotes.Assets = append(cfg.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "1", EstimatedGas: "0.00001"})
 	chain, err := chainassets.New(cfg, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +334,12 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	}
 	const preview = "/v1/user/deposit-quotes/preview"
 	call("POST", preview, token, types.DepositQuoteRequest{AssetId: q.AssetId, TargetUsd: "1", BeneficiaryIdx: self}, 400, "INVALID_ARGUMENT")
-	call("POST", preview, token, types.DepositQuoteRequest{AssetId: "solana-devnet:usdc", TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
+	call("POST", preview, token, types.DepositQuoteRequest{AssetId: "base-sepolia:usdc", TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
+	_, estimate := call("POST", preview, token, types.DepositQuoteRequest{AssetId: chainassets.SolanaDevnetUSDC, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
+	var tokenQuote types.DepositQuoteData
+	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != chainassets.SolanaDevnetUSDC || tokenQuote.PayQuantity != "1.001" || tokenQuote.NetUsd != "1.00" {
+		t.Fatal("beneficiary USDC estimate", tokenQuote)
+	}
 	success := newQuote()
 	_, raw = call("POST", path+"prepare", token, types.DepositQuoteConfirmRequest{QuoteIdx: success.QuoteIdx}, 200, "OK")
 	if err = json.Unmarshal(raw, &order); err != nil {

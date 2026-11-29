@@ -214,6 +214,7 @@ type BaseDepositOrderResponse struct {
 }
 
 type BeneficiaryPayment struct {
+	AssetId        string `json:"assetId"`
 	QuoteIdx       string `json:"quoteIdx"`
 	BeneficiaryIdx string `json:"beneficiaryIdx"`
 	PayQuantity    string `json:"payQuantity"`
@@ -227,7 +228,8 @@ type BeneficiaryPaymentsData struct {
 }
 
 type BeneficiaryPaymentsRequest struct {
-	Before string `form:"before,optional"`
+	IncludeTokens bool   `form:"includeTokens,optional"`
+	Before        string `form:"before,optional"`
 }
 
 type BeneficiaryPaymentsResponse struct {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Popup } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { ChainAsset, ChainNetwork, DepositQuoteData } from '@dexwallet/api-contract/platform';
@@ -11,7 +11,7 @@ import { TronDepositOrder, LastTronDeposit } from './tron-deposit';
 import { BaseDepositOrder, LastBaseDeposit } from './base-deposit';
 import { BeneficiaryPaymentHistory, SolDepositAuthorization, LastSolDeposit } from './sol-deposit';
 import { Link } from 'react-router';
-import { solanaDepositSOL } from '../../app/native/chain-transfer/sol-deposit-asset';
+import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../app/native/chain-transfer/sol-deposit-asset';
 import { useChainCatalog } from './sources';
 
 export default function DepositButton({ userIdx }: { userIdx: string }) {
@@ -38,14 +38,21 @@ export function BeneficiaryDeposit({ userIdx, beneficiaryIdx, target, selected, 
   userIdx: string; beneficiaryIdx: string; target: string; selected: boolean; disabled: boolean; onSelect: () => void;
 }) {
   const { t } = useTranslation(), catalog = useChainCatalog();
+  const [assetID, setAssetID] = useState(solanaDepositSOL);
   if (catalog.loading) return <p role="status">{t('common:loading')}</p>;
   if (catalog.error !== undefined) return <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>;
-  const network = catalog.networks.find(n => n.id === 'solana-devnet' && n.testnet);
-  const asset = network?.assets.find(a => a.id === solanaDepositSOL && a.beneficiaryDeposit === true);
-  if (!network || !asset) return <p role="status">{t('beneficiaryUnavailable')}</p>;
+  const network = catalog.networks.find(n => n.id === 'solana-devnet' && n.testnet && n.enabled);
+  const native = network?.assets.find(a => a.id === solanaDepositSOL && isSolanaBeneficiaryAsset(a));
+  const choices = network?.assets.filter(a => a.beneficiaryDeposit && isSolanaBeneficiaryAsset(a)) ?? [];
+  const asset = choices.find(a => a.id === assetID) ?? choices[0];
+  if (!network || !native || !asset) return <p role="status">{t('beneficiaryUnavailable')}</p>;
   if (!selected) return <Button block disabled={disabled} onClick={onSelect}>{t('beneficiaryPaySol')}</Button>;
-  return <><p>{t('depositTestNote')} · {t('chainNetwork_solana-devnet')} · SOL</p>
-    <DepositSteps network={network} asset={asset} native={asset} target={target} userIdx={userIdx} beneficiaryIdx={beneficiaryIdx}/></>;
+  return <><p>{t('depositTestNote')} · {t('chainNetwork_solana-devnet')}</p>
+    <DepositSteps key={asset.id} network={network} asset={asset} native={native} target={target} userIdx={userIdx} beneficiaryIdx={beneficiaryIdx}>
+      <label>{t('chainToken')}<select value={asset.id} onChange={e => setAssetID(e.target.value)}>
+        {choices.map(a => <option key={a.id} value={a.id}>{a.symbol}</option>)}
+      </select></label>
+    </DepositSteps></>;
 }
 
 function DepositFields({ userIdx, assetID, setAssetID, target, setTarget }: {
@@ -70,11 +77,12 @@ function DepositFields({ userIdx, assetID, setAssetID, target, setTarget }: {
 
 type EstimateInput = { asset: ChainAsset; native: ChainAsset; target: string; beneficiaryIdx?: string };
 
-function DepositSteps({ userIdx, network, ...input }: EstimateInput & { userIdx: string; network: ChainNetwork }) {
+function DepositSteps({ userIdx, network, children, ...input }: EstimateInput & { userIdx: string; network: ChainNetwork; children?: ReactNode }) {
   const { t } = useTranslation();
   const [chooseWallet, setChooseWallet] = useState(false);
-  if (!chooseWallet) return <DepositEstimate {...input} onChooseWallet={() => setChooseWallet(true)}/>;
+  if (!chooseWallet) return <>{children}<DepositEstimate {...input} onChooseWallet={() => setChooseWallet(true)}/></>;
   return <>
+    {input.beneficiaryIdx && <p>{t('payAsset')} · {input.asset.symbol}</p>}
     <WalletEstimate {...input} userIdx={userIdx} network={network}/>
     <Button block onClick={() => setChooseWallet(false)}>{t('cancel')}</Button>
   </>;

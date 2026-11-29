@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import beneficiary from '../../../backend/logic/chainassets/testdata/sol-beneficiary-deposit.json';
+import otherCreated from '../../../backend/logic/chainassets/testdata/usdc-beneficiary-deposit-create.json';
+import otherExisting from '../../../backend/logic/chainassets/testdata/usdc-beneficiary-deposit-existing.json';
 import created from '../../../backend/logic/chainassets/testdata/usdc-self-deposit-create.json';
 import existing from '../../../backend/logic/chainassets/testdata/usdc-self-deposit-existing.json';
 import usdtCreated from '../../../backend/logic/chainassets/testdata/test-usdt-self-deposit-create.json';
 import usdtExisting from '../../../backend/logic/chainassets/testdata/test-usdt-self-deposit-existing.json';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DepositQuoteData, SolDepositOrderData } from '../../packages/api-contract/src/platform';
+import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/deposit';
 import { authorizeSolDeposit, checkedSolMessage } from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
 import { mnemonic } from './local-wallet-fixture';
 import * as client from '../../apps/user/src/api/account';
@@ -56,11 +59,30 @@ it('rejects changes to the transfer amount, accounts, and order memo before devi
   expect(vault.get).not.toHaveBeenCalled();
 });
 
-it.each([created.quote, existing.quote, usdtCreated.quote, usdtExisting.quote])('verifies the finalized $AssetID signing message with storage funding $AccountFunding', f => {
-  const q = { ...quote, assetId: f.AssetID, quoteIdx: f.QuoteIdx, solOrderIdx: f.SolOrderIdx, walletAddress: f.WalletAddress,
+const splQuotes: (typeof created.quote & { Beneficiary?: { Idx: string } })[] = [
+  created.quote, existing.quote, usdtCreated.quote, usdtExisting.quote, otherCreated.quote, otherExisting.quote,
+];
+it.each(splQuotes)('verifies the finalized $AssetID signing message with storage funding $AccountFunding', async f => {
+  const target = f.Beneficiary ? { beneficiaryIdx: f.Beneficiary.Idx } : {};
+  const q = { ...quote, ...target, assetId: f.AssetID, quoteIdx: f.QuoteIdx, solOrderIdx: f.SolOrderIdx, walletAddress: f.WalletAddress,
     solFeePayer: f.FeePayer, solRecipient: f.Recipient, payQuantity: f.PayQuantity, accountFunding: f.AccountFunding, messageSha256: f.MessageSHA256 };
-  const o = { ...order, assetId: q.assetId, quoteIdx: f.QuoteIdx, orderIdx: f.SolOrderIdx, messageBase64: f.SolMessage, messageSha256: f.MessageSHA256 };
+  const o = { ...order, ...target, assetId: q.assetId, quoteIdx: f.QuoteIdx, orderIdx: f.SolOrderIdx, messageBase64: f.SolMessage, messageSha256: f.MessageSHA256 };
   expect(checkedSolMessage(q, o).length).toBeGreaterThan(300);
+  if (q.beneficiaryIdx) {
+    const asset = { id: f.AssetID, symbol: 'USDC', origin: 'issuer' as const, contract: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', decimals: 6 };
+    const native = { id: f.GasAssetID, symbol: 'SOL', origin: 'native' as const, contract: '', decimals: 9 };
+    const terms = { ...q, usdPerCoin: f.USDPerCoin, gasUsd: f.GasUSD, walletFeePreview: true, accountFundingUsd: f.AccountFundingUSD };
+    const accepted = { ...o, state: 'accepted', acceptedAt: q.quotedAt + 1 };
+    const request = vi.spyOn(client, 'userRequest')
+      .mockImplementationOnce(async (_path, decode) => decode({ data: terms }))
+      .mockImplementationOnce(async (_path, decode) => decode({ data: accepted }));
+    const signal = new AbortController().signal;
+    const reviewed = await previewDeposit(asset, native, q.targetUsd, signal, q.walletAddress, q.beneficiaryIdx);
+    expect(await authorizeSolDeposit('payer', 'wallet', reviewed, q.expiresAt, signal)).toMatchObject(accepted);
+    expect(request).toHaveBeenCalledTimes(2);
+    const other = { beneficiaryIdx: '09876543210987654' };
+    expect(() => checkedSolMessage({ ...q, ...other }, { ...o, ...other })).toThrow();
+  }
   for (const changes of [{ payQuantity: '0.012' }, { solRecipient: quote.walletAddress! }, { accountFunding: f.AccountFunding === '0' ? '0.001' : '0' }]) {
     expect(() => checkedSolMessage({ ...q, ...changes }, o)).toThrow();
   }

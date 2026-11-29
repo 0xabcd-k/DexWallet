@@ -216,3 +216,23 @@ func TestSolanaTestUSDTDepositUsesConfiguredMint(t *testing.T) {
 		}
 	}
 }
+
+func TestUSDCBeneficiaryRequiresItsOwnSigningRoute(t *testing.T) {
+	sheet := solanaQuoteSheet()
+	sheet.SolanaSOLBeneficiary, sheet.SolanaSOLReviewAfter = true, time.Minute
+	sheet.SolanaUSDC = sheet.SolanaSOL
+	sheet.Assets = append(sheet.Assets, DepositQuoteRate{SolanaDevnetUSDC, "1", "0"})
+	cfg := Config{Networks: []Endpoint{{Network: SolanaDevnet, URL: "http://127.0.0.1:1"}}, DepositQuotes: sheet}
+	chain, err := New(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chain.SupportsBeneficiaryDeposit(SolanaDevnetUSDC) {
+		t.Fatal("native route enabled USDC")
+	}
+	chain.Close()
+	sheet.SolanaUSDCBeneficiary = true
+	if _, err = New(cfg, nil); err == nil {
+		t.Fatal("USDC beneficiary route enabled without a signing window")
+	}
+}

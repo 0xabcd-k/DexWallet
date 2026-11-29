@@ -179,12 +179,12 @@ func solReplay(row *model.SolDepositOrder, q chainassets.DepositPreview, signatu
 	return SolOrder{row, q.ExpiresAt, q.Beneficiary.PublicIdx()}, nil
 }
 
-func (s *SolOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string) ([]model.BeneficiaryPayment, string, error) {
+func (s *SolOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string, includeTokens bool) ([]model.BeneficiaryPayment, string, error) {
 	if before != "" && !idxSyntax.MatchString(before) {
 		return nil, "", apperror.New(apperror.InvalidArgument, nil)
 	}
 	const pageSize = 20
-	rows, err := s.rows.ListBeneficiaryPayments(ctx, payer, before, pageSize+1)
+	rows, err := s.rows.ListBeneficiaryPayments(ctx, payer, before, includeTokens, pageSize+1)
 	if err != nil {
 		return nil, "", err
 	}

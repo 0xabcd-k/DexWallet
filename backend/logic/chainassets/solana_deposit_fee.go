@@ -111,7 +111,7 @@ func (s *Service) messageFee(ctx context.Context, n Network, msg []byte) (uint64
 }
 
 func (s *Service) SupportsBeneficiaryDeposit(assetID string) bool {
-	return assetID == solanaDepositAsset && s.quotes.solBeneficiary
+	return s.quotes.solBeneficiary[assetID]
 }
 
 func (s *Service) PreviewBeneficiaryDeposit(ctx context.Context, user int64, b DepositBeneficiary, assetID, targetUSD, address string) (DepositPreview, error) {
@@ -247,9 +247,10 @@ func (d solanaDepositDraft) atoms(q DepositPreview) uint64 {
 
 func (d solanaDepositDraft) message(q DepositPreview) ([]byte, error) {
 	amount := d.atoms(q)
+	reference := solMemoReference(d.orderIdx, d.beneficiary)
 	if d.token == nil {
 		hash, _ := base58.Decode(d.blockhash) // LatestSolanaBlock validated the blockhash.
-		return d.route.message(d.source, hash, amount, solMemoReference(d.orderIdx, d.beneficiary)), nil
+		return d.route.message(d.source, hash, amount, reference), nil
 	}
 	if amount > d.token.balance {
 		return nil, apperror.New(apperror.InsufficientBalance, nil)
@@ -257,8 +258,8 @@ func (d solanaDepositDraft) message(q DepositPreview) ([]byte, error) {
 	transfer := d.token.transfer
 	transfer.Amount = amount
 	memo := ""
-	if d.orderIdx != "" {
-		memo = "dexwallet:deposit:" + d.orderIdx
+	if reference != "" {
+		memo = "dexwallet:deposit:" + reference
 	}
 	msg, err := transfer.SponsoredMemoMessage(d.blockhash, base58.Encode(d.route.payer[:]), memo)
 	if err != nil {

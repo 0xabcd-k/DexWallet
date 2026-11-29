@@ -10,7 +10,7 @@ import * as walletSource from '../../apps/user/src/app/native/chain-assets/use-w
 import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/deposit';
 import DepositButton, { BeneficiaryDeposit, DepositEstimate } from '../../apps/user/src/view/chain-transfer/deposit';
 import { LastBaseDeposit } from '../../apps/user/src/view/chain-transfer/base-deposit';
-import { LastSolDeposit } from '../../apps/user/src/view/chain-transfer/sol-deposit';
+import { BeneficiaryPaymentHistory, LastSolDeposit } from '../../apps/user/src/view/chain-transfer/sol-deposit';
 import { nativeCatalog } from '../../apps/user/src/app/native/local-wallet/bridge';
 import { appResources } from '../../apps/user/src/locales';
 
@@ -462,4 +462,18 @@ it('keeps the recipient fixed between the SOL estimate and wallet quote and reje
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(preview).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('button', { name: 'Confirm quote' })).toBeNull();
+});
+
+it('labels the quantity of each beneficiary payment with its own asset, including legacy SOL records', async () => {
+  const row = { beneficiaryIdx: '01234567890123456', targetUsd: '0.01', acceptedAt: Date.now() };
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (_path, decode) => decode({ data: { items: [
+    { ...row, quoteIdx: 'a'.repeat(32), payQuantity: '0.011', assetId: 'solana-devnet:usdc' },
+    { ...row, quoteIdx: 'b'.repeat(32), payQuantity: '0.00011' },
+  ] } }));
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BeneficiaryPaymentHistory userIdx="payer"/></I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Payments to other users from Solana' }));
+  expect(await screen.findByText(/^0\.011 USDC/)).toBeInTheDocument();
+  expect(screen.getByText(/^0\.00011 SOL/)).toBeInTheDocument();
+  expect(request.mock.calls[0]?.[0]).toBe('/v1/user/sol-beneficiary-payments?includeTokens=true');
 });
