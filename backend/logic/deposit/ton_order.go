@@ -34,7 +34,13 @@ type TonOrders struct {
 func NewTonOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain *chainassets.Service) *TonOrders {
 	return &TonOrders{conn, quotes, users, tx, chain}
 }
-func (s *TonOrders) Get(ctx context.Context, owner int64, idx string) (*model.TonDepositOrder, error) {
+
+type TonOrder struct {
+	*model.TonDepositOrder
+	BeneficiaryIdx string
+}
+
+func (s *TonOrders) Get(ctx context.Context, owner int64, idx string) (*TonOrder, error) {
 	record, err := s.quotes.Get(ctx, owner, idx)
 	if err != nil {
 		return nil, err
@@ -48,12 +54,14 @@ func (s *TonOrders) Get(ctx context.Context, owner int64, idx string) (*model.To
 		if time.Now().UnixMilli() >= record.Quote.ExpiresAt {
 			state = TonExpired
 		}
-		return &model.TonDepositOrder{QuoteIdx: idx, State: state}, nil
+		o = &model.TonDepositOrder{QuoteIdx: idx, State: state}
+	} else if err != nil {
+		return nil, err
 	}
-	return o, err
+	return &TonOrder{o, record.Quote.Beneficiary.PublicIdx()}, nil
 }
 
-func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, orderSig string) (*model.TonDepositOrder, error) {
+func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, orderSig string) (*TonOrder, error) {
 	if len(signature) != 128 || len(orderSig) != 128 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -73,11 +81,11 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 		return nil, apperror.New(apperror.InvalidArgument, err)
 	}
 	rows := model.NewTonDepositOrderModel(s.conn)
-	replay := func(o *model.TonDepositOrder) (*model.TonDepositOrder, error) {
+	replay := func(o *model.TonDepositOrder) (*TonOrder, error) {
 		if o.UserSignature != signature || o.OrderSignature != orderSig {
 			return nil, apperror.New(apperror.Conflict, errors.New("order already authorized"))
 		}
-		return o, nil
+		return &TonOrder{o, q.Beneficiary.PublicIdx()}, nil
 	}
 	if o, err := rows.FindOneByQuoteIdx(ctx, idx); err == nil {
 		return replay(o)
@@ -95,7 +103,8 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 		if err != nil {
 			return err
 		}
-		lockedRows := model.NewTonDepositOrderModel(sqlx.NewSqlConnFromSession(session))
+		conn := sqlx.NewSqlConnFromSession(session)
+		lockedRows := model.NewTonDepositOrderModel(conn)
 		if o, err := lockedRows.FindOneByQuoteIdx(ctx, idx); err == nil {
 			_, err = replay(o)
 			return err
@@ -115,6 +124,9 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 		if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}
+		if err := checkDepositBeneficiary(ctx, conn, q.Beneficiary); err != nil {
+			return err
+		}
 		var paymentKey sql.NullString
 		if relay.Jetton != nil {
 			paymentKey = sql.NullString{String: chainassets.TONJettonPaymentKey(relay.Sender, relay.Jetton.PaymentHash), Valid: true}
@@ -129,5 +141,13 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 	if err != nil {
 		return nil, err
 	}
-	return rows.FindOneByQuoteIdx(ctx, idx)
+	o, err := rows.FindOneByQuoteIdx(ctx, idx)
+	if err != nil {
+		return nil, err
+	}
+	return &TonOrder{o, q.Beneficiary.PublicIdx()}, nil
+}
+
+func (s *TonOrders) BeneficiaryPayments(ctx context.Context, payer int64, before string) ([]model.BeneficiaryPayment, string, error) {
+	return beneficiaryPage(ctx, model.NewTonDepositOrderModel(s.conn), payer, before, []string{chainassets.TONTestnet + ":ton"})
 }

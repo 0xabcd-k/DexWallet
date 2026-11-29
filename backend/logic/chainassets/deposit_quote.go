@@ -16,6 +16,7 @@ import (
 // Gas estimates are in the network's native coin. Rate inputs come either
 // from the static test sheet (Unix seconds) or from the shared market table.
 type DepositQuoteConfig struct {
+	TONNativeBeneficiary      bool                  `json:",optional"`
 	TRONTestUSDTBeneficiary   bool                  `json:",optional"`
 	TRONTRXBeneficiary        bool                  `json:",optional"`
 	BaseETHBeneficiary        bool                  `json:",optional"`
@@ -139,13 +140,16 @@ func newDepositBook(c *DepositQuoteConfig, networks []Network, testMint, tonMast
 	if c.TRONTestUSDTExecution && c.TRONTestUSDT == nil {
 		return book, fmt.Errorf("Nile USDT execution requires a delegated resource route")
 	}
+	if c.TONNativeBeneficiary && !c.TONNativeExecution {
+		return book, fmt.Errorf("TON native beneficiary deposits require native execution")
+	}
 	if c.TONNativeExecution && c.TONNative == nil {
 		return book, fmt.Errorf("TON execution requires a native testnet relay route")
 	}
 	if c.TONTestUSDTExecution && (c.TONTestUSDT == nil || tonMaster != TONDepositTestMaster) {
 		return book, fmt.Errorf("Jetton execution requires the canonical test USDT relay route")
 	}
-	book = depositBook{beneficiaryAssets: map[string]bool{nileDepositUSDTID: c.TRONTestUSDTBeneficiary, TRONNileTRX: c.TRONTRXBeneficiary, BaseSepoliaETH: c.BaseETHBeneficiary, baseusdc.AssetID: c.BaseUSDCBeneficiary, SolanaDevnetSOL: c.SolanaSOLBeneficiary, SolanaDevnetUSDC: c.SolanaUSDCBeneficiary}, tonExecution: map[string]bool{tonDepositAsset: c.TONNativeExecution, TONDepositTestUSDT: c.TONTestUSDTExecution}, tronExecution: map[string]bool{TRONNileTRX: c.TRONTRXExecution, nileDepositUSDTID: c.TRONTestUSDTExecution}, baseETHWindow: c.BaseETHExecutionWindow, baseUSDCWindow: c.BaseUSDCExecutionWindow, solReviewAfter: map[string]time.Duration{SolanaDevnetSOL: c.SolanaSOLReviewAfter, SolanaDevnetUSDC: c.SolanaUSDCReviewAfter}, market: c.Market, version: c.Version, asOf: c.AsOf, until: c.ValidUntil, assets: make(map[string]depositAsset)}
+	book = depositBook{beneficiaryAssets: map[string]bool{tonDepositAsset: c.TONNativeBeneficiary, nileDepositUSDTID: c.TRONTestUSDTBeneficiary, TRONNileTRX: c.TRONTRXBeneficiary, BaseSepoliaETH: c.BaseETHBeneficiary, baseusdc.AssetID: c.BaseUSDCBeneficiary, SolanaDevnetSOL: c.SolanaSOLBeneficiary, SolanaDevnetUSDC: c.SolanaUSDCBeneficiary}, tonExecution: map[string]bool{tonDepositAsset: c.TONNativeExecution, TONDepositTestUSDT: c.TONTestUSDTExecution}, tronExecution: map[string]bool{TRONNileTRX: c.TRONTRXExecution, nileDepositUSDTID: c.TRONTestUSDTExecution}, baseETHWindow: c.BaseETHExecutionWindow, baseUSDCWindow: c.BaseUSDCExecutionWindow, solReviewAfter: map[string]time.Duration{SolanaDevnetSOL: c.SolanaSOLReviewAfter, SolanaDevnetUSDC: c.SolanaUSDCReviewAfter}, market: c.Market, version: c.Version, asOf: c.AsOf, until: c.ValidUntil, assets: make(map[string]depositAsset)}
 	catalog := make(map[string]depositAsset)
 	for _, n := range networks {
 		if n.Testnet {
@@ -311,7 +315,7 @@ func (s *Service) PreviewBeneficiaryDeposit(ctx context.Context, user int64, b D
 		q.Beneficiary = &b
 		return q, err
 	}
-	if assetID == TRONNileTRX || assetID == nileDepositUSDTID || assetID == BaseSepoliaETH || assetID == baseusdc.AssetID {
+	if assetID == tonDepositAsset || assetID == TRONNileTRX || assetID == nileDepositUSDTID || assetID == BaseSepoliaETH || assetID == baseusdc.AssetID {
 		q, err := s.PreviewWalletDeposit(ctx, user, assetID, targetUSD, address)
 		q.Beneficiary = &b
 		return q, err

@@ -4,6 +4,7 @@ import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { appResources } from '../../apps/user/src/locales';
 import * as client from '../../apps/user/src/api/account';
+import * as wallets from '../../apps/user/src/app/native/chain-assets/use-wallets';
 import * as catalog from '../../apps/user/src/app/native/chain-assets/api';
 
 const recipient = '09876543210987654', receiveCode = 'https://app.test/pay?code=personal-fixture';
@@ -23,18 +24,21 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['idx', 'USDT', 'solana-devnet'], ['scan', 'USDC', 'base-sepolia'], ['idx', 'ETH', 'base-sepolia'], ['scan', 'TRX', 'tron-nile'], ['idx', 'USDT', 'tron-nile'], ['scan', 'USDT', 'tron-nile']])('opens the %s payment flow and quotes %s on %s even with zero USD balance', async (mode, symbol, network) => {
+it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['idx', 'USDT', 'solana-devnet'], ['scan', 'USDC', 'base-sepolia'], ['idx', 'ETH', 'base-sepolia'], ['scan', 'TRX', 'tron-nile'], ['idx', 'USDT', 'tron-nile'], ['scan', 'USDT', 'tron-nile'], ['idx', 'TON', 'ton-testnet'], ['scan', 'TON', 'ton-testnet']])('opens the %s payment flow and quotes %s on %s even with zero USD balance', async (mode, symbol, network) => {
   const mint = '2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5';
   const nileContract = 'TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
   const nile = network === 'tron-nile';
   const assetId = symbol === 'USDT' ? network + ':usdt:' + (nile ? nileContract : mint) : network + ':' + symbol.toLowerCase();
-  const quantity = symbol === 'TRX' ? '1' : symbol === 'SOL' ? '0.10001' : symbol === 'ETH' ? '0.00501' : symbol === 'USDC' ? '10.001' : nile ? '10.204082' : '10.205103';
+  const quantity = symbol === 'TON' ? '10.00001' : symbol === 'TRX' ? '1' : symbol === 'SOL' ? '0.10001' : symbol === 'ETH' ? '0.00501' : symbol === 'USDC' ? '10.001' : nile ? '10.204082' : '10.205103';
   const target = mode === 'idx' ? { recipientIdx: recipient } : { receiveCode };
   vi.spyOn(catalog, 'getCatalog').mockResolvedValue([{ id: 'solana-devnet', family: 'solana', enabled: true, testnet: true,
     assets: [{ id: 'solana-devnet:sol', symbol: 'SOL', contract: '', decimals: 9, origin: 'native', depositPreview: true, beneficiaryDeposit: true },
       { id: 'solana-devnet:usdc', symbol: 'USDC', contract: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', decimals: 6, origin: 'issuer', beneficiaryDeposit: true },
       { id: 'solana-devnet:usdt:' + mint, symbol: 'USDT', contract: mint, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true },
       { id: 'solana-devnet:usdt:wrong', symbol: 'USDT', contract: mint, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true }] },
+    { id: 'ton-testnet', family: 'ton', enabled: true, testnet: true, assets: [
+      { id: 'ton-testnet:ton', symbol: 'TON', contract: '', decimals: 9, origin: 'native', beneficiaryDeposit: true },
+    ] },
     { id: 'tron-nile', family: 'tron', enabled: true, testnet: true, assets: [
       { id: 'tron-nile:trx', symbol: 'TRX', contract: '', decimals: 6, origin: 'native', beneficiaryDeposit: true },
       { id: 'tron-nile:usdt:' + nileContract, symbol: 'USDT', contract: nileContract, decimals: 6, origin: 'test_fixture', beneficiaryDeposit: true },
@@ -44,6 +48,14 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
       { id: 'base-sepolia:eth', symbol: 'ETH', contract: '', decimals: 18, origin: 'native', beneficiaryDeposit: true },
       { id: 'base-sepolia:usdc', symbol: 'USDC', contract: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', decimals: 6, origin: 'issuer', beneficiaryDeposit: true },
     ] }]);
+  if (symbol === 'TON') {
+    const accounts = [{ network: 'ton-testnet', address: '0:' + '1'.repeat(64) }];
+    vi.spyOn(wallets, 'useViewingWallets').mockReturnValue({ wallets: [
+      { id: 'v4', name: 'Old wallet', source: 'local', tonVersion: 'v4r2', accounts },
+      { id: 'w5', name: 'W5 wallet', source: 'local', tonVersion: 'v5r1', accounts },
+      { id: 'remote', name: 'External wallet', source: 'external', accounts },
+    ], loading: false, error: undefined, connectionError: false, refresh: vi.fn() });
+  }
   const requests = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode, options) => {
     if (path.endsWith('/resolve')) {
       expect(options?.body).toEqual(target);
@@ -56,8 +68,8 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
       remainingToday: '0', plan: { minAmount: '0.01', maxAmount: '100', dailyOutgoingLimit: '100' } } });
     if (path.endsWith('/deposit-quotes/preview')) {
       const now = Date.now();
-      return decode({ data: { assetId, gasAssetId: network === 'tron-nile' ? 'tron-nile:trx' : network === 'base-sepolia' ? 'base-sepolia:eth' : 'solana-devnet:sol', beneficiaryIdx: recipient,
-        targetUsd: '10', netUsd: '10.00', usdPerCoin: symbol === 'TRX' ? '10' : symbol === 'SOL' ? '100' : symbol === 'ETH' ? '2000' : symbol === 'USDC' ? '1' : '0.98', payQuantity: quantity, estimatedGas: nile ? '0' : '0.00001', gasUsd: nile ? '0' : symbol === 'ETH' ? '0.02' : '0.001',
+      return decode({ data: { assetId, gasAssetId: symbol === 'TON' ? assetId : network === 'tron-nile' ? 'tron-nile:trx' : network === 'base-sepolia' ? 'base-sepolia:eth' : 'solana-devnet:sol', beneficiaryIdx: recipient,
+        targetUsd: '10', netUsd: '10.00', usdPerCoin: symbol === 'TON' ? '1' : symbol === 'TRX' ? '10' : symbol === 'SOL' ? '100' : symbol === 'ETH' ? '2000' : symbol === 'USDC' ? '1' : '0.98', payQuantity: quantity, estimatedGas: nile ? '0' : '0.00001', gasUsd: symbol === 'TON' ? '0.00001' : nile ? '0' : symbol === 'ETH' ? '0.02' : '0.001',
         asOf: now - 1000, quotedAt: now, expiresAt: now + 30000, rateVersion: 'test', walletFeePreview: true, canSubmit: false } });
     }
     throw new Error('Unexpected request ' + path);
@@ -80,5 +92,10 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
   fireEvent.click(await screen.findByRole('button', { name: 'Get estimate' }));
   expect(await screen.findByText(quantity + ' ' + symbol)).toBeInTheDocument();
   expect(requests.mock.calls.at(-1)?.[2]?.body).toMatchObject({ beneficiaryIdx: recipient, assetId, targetUsd: '10' });
+  if (symbol === 'TON') {
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('chainChooseWallet') }));
+    expect(await screen.findByRole('button', { name: /W5 wallet/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Old wallet|External wallet/ })).toBeNull();
+  }
   expect(requests.mock.calls.some(([path]) => path.endsWith('/transfers'))).toBe(false);
 });

@@ -139,7 +139,11 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	}
 	switch {
 	case err == nil || (errors.Is(err, chainreceipt.ErrExecutionFailed) && fee != nil):
-		if err = s.settle(ctx, o, record.UserId, q, received, fee, costs, cap, err == nil); err != nil {
+		creditUser := record.UserId
+		if q.Beneficiary != nil {
+			creditUser = q.Beneficiary.UserID
+		}
+		if err = s.settle(ctx, o, creditUser, q, received, fee, costs, cap, err == nil); err != nil {
 			return o, err
 		}
 		return rows.FindOne(ctx, o.Id)

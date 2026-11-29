@@ -1171,6 +1171,10 @@ type TokenResponse struct {
 	TraceId string    `json:"traceId"`
 }
 
+type TonBeneficiaryPaymentsRequest struct {
+	Before string `form:"before,optional"`
+}
+
 type TonDepositAuthorizeRequest struct {
 	QuoteIdx       string `json:"quoteIdx"`
 	UserSignature  string `json:"userSignature"`
@@ -1178,6 +1182,7 @@ type TonDepositAuthorizeRequest struct {
 }
 
 type TonDepositOrderData struct {
+	BeneficiaryIdx      string `json:"beneficiaryIdx,optional,omitempty"`
 	QuoteIdx            string `json:"quoteIdx"`
 	State               string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`
 	DispatchBodyHash    string `json:"dispatchBodyHash,optional,omitempty"`

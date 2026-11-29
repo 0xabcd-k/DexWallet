@@ -18,8 +18,8 @@ import (
 
 func checkTONDepositHTTP(t *testing.T, s *shared.ServiceContext, token string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
-	for _, proofName := range []string{"credit", "jetton-repeat"} {
-		raw, err := os.ReadFile("../../../logic/chainreceipt/testdata/ton-self-deposit-" + proofName + ".json")
+	for _, proofName := range []string{"ton-self-deposit-credit", "ton-self-deposit-jetton-repeat", "ton-beneficiary-deposit"} {
+		raw, err := os.ReadFile("../../../logic/chainreceipt/testdata/" + proofName + ".json")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,14 +41,14 @@ func checkTONDepositHTTP(t *testing.T, s *shared.ServiceContext, token string, c
 		}
 		_, saved := call("GET", "/v1/user/deposit-quotes/"+q.QuoteIdx, token, nil, 200, "OK")
 		var confirmed types.ConfirmedDepositQuoteData
-		if err = json.Unmarshal(saved, &confirmed); err != nil || confirmed.Quote.TonAuthorizationHash != q.TON.AuthorizationHash || confirmed.Quote.TonSimulatedGas != q.TON.SimulatedGas || confirmed.Quote.TonRecipient != q.Recipient || confirmed.Quote.TonJettonWalletCode != q.TON.JettonWalletCode || confirmed.Quote.TonSenderPaidGas != q.TON.SenderPaidGas {
+		if err = json.Unmarshal(saved, &confirmed); err != nil || confirmed.Quote.BeneficiaryIdx != q.Beneficiary.PublicIdx() || confirmed.Quote.TonAuthorizationHash != q.TON.AuthorizationHash || confirmed.Quote.TonSimulatedGas != q.TON.SimulatedGas || confirmed.Quote.TonRecipient != q.Recipient || confirmed.Quote.TonJettonWalletCode != q.TON.JettonWalletCode || confirmed.Quote.TonSenderPaidGas != q.TON.SenderPaidGas {
 			t.Fatal("TON DTO", err)
 		}
 		path := "/v1/user/ton-deposit-orders/" + q.QuoteIdx
 		call("GET", path, "", nil, 401, "UNAUTHENTICATED")
 		_, data := call("GET", path, token, nil, 200, "OK")
 		var order types.TonDepositOrderData
-		if err = json.Unmarshal(data, &order); err != nil || order.State != deposit.TonExpired {
+		if err = json.Unmarshal(data, &order); err != nil || order.BeneficiaryIdx != q.Beneficiary.PublicIdx() || order.State != deposit.TonExpired {
 			t.Fatal("expired TON order", err)
 		}
 		sig := types.TonDepositAuthorizeRequest{QuoteIdx: q.QuoteIdx, UserSignature: proof.UserSignature, OrderSignature: strings.Repeat("0", 128)}

@@ -397,11 +397,12 @@ it.each([
   } else expect(screen.getByRole('link')).toHaveAttribute('href', '/records?kind=usd_balance');
 });
 
-it('shows the W5 fee limit before confirmation and the final trace fee on the credited order', async () => {
+it.each([undefined, '09876543210987654'])('shows the W5 fee limit before confirmation and the final trace fee on the credited order for %s', async beneficiaryIdx => {
   const asset = { id: 'ton-testnet:ton', symbol: 'TON', origin: 'native' as const, contract: '', decimals: 9 };
+  const signLabel = beneficiaryIdx ? 'Authorize TON deposit for ' + beneficiaryIdx : 'Authorize TON deposit';
   const wallet = '0:' + '1'.repeat(64), receiveTxHash = 'f'.repeat(64);
   const now = Date.now();
-  const terms = { ...quote(now), assetId: asset.id, gasAssetId: asset.id, quoteIdx: 'a'.repeat(32), targetUsd: '0.01', netUsd: '0.01',
+  const terms = { ...quote(now), beneficiaryIdx, assetId: asset.id, gasAssetId: asset.id, quoteIdx: 'a'.repeat(32), targetUsd: '0.01', netUsd: '0.01',
     usdPerCoin: '1', payQuantity: '0.011163323', estimatedGas: '0.001163323', maxGas: '0.001163323', gasUsd: '0.001163323',
     walletAddress: wallet, walletFeePreview: true, emulatedMessageHash: 'b'.repeat(64), tonRecipient: '0:' + '2'.repeat(64),
     tonAuthorizationHash: 'c'.repeat(64), tonUserSeqno: 2, tonValidUntil: Math.floor(now / 1000) + 300, tonSimulatedGas: '0.001163294',
@@ -410,25 +411,28 @@ it('shows the W5 fee limit before confirmation and the final trace fee on the cr
     if (path.endsWith('/preview')) return decode({ data: terms });
     if (path.endsWith('/confirm')) return decode({ data: { quote: terms, confirmedAt: now + 1 } });
     expect(path).toBe('/v1/user/ton-deposit-orders/' + terms.quoteIdx);
-    return decode({ data: { quoteIdx: terms.quoteIdx, state: 'credited', dispatchBodyHash: 'd'.repeat(64), receiveTxHash,
+    return decode({ data: { beneficiaryIdx, quoteIdx: terms.quoteIdx, state: 'credited', dispatchBodyHash: 'd'.repeat(64), receiveTxHash,
       actualFeeNano: '1163296', creditedUsd: '0.01' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={asset} target="0.01"
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={asset} target="0.01" {...(beneficiaryIdx ? { beneficiaryIdx } : {})}
     walletAddress={wallet} local={{ userIdx: 'self', walletId: 'w5' }}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
   expect(await screen.findByText('Maximum network fee including storage until expiry')).toBeInTheDocument();
   expect(screen.getByText('0.001163323 TON · $0.001163323')).toBeInTheDocument();
   expect(screen.getByText('0.001163294 TON')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Authorize TON deposit' })).toBeNull();
+  expect(screen.queryByRole('button', { name: signLabel })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Confirm quote' }));
-  expect(await screen.findByRole('button', { name: 'Authorize TON deposit' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: signLabel })).toBeEnabled();
   expect(screen.getByText(terms.tonRecipient)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Check TON deposit' }));
   expect(await screen.findByText(receiveTxHash)).toBeInTheDocument();
   expect(screen.getByText('1163296 nanoTON')).toBeInTheDocument();
-  expect(screen.getByRole('link')).toHaveAttribute('href', '/records?kind=usd_balance');
-  expect(screen.queryByRole('button', { name: 'Authorize TON deposit' })).toBeNull();
+  if (beneficiaryIdx) {
+    expect(screen.getByText('Order ' + terms.quoteIdx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('link')).toBeNull();
+  } else expect(screen.getByRole('link')).toHaveAttribute('href', '/records?kind=usd_balance');
+  expect(screen.queryByRole('button', { name: signLabel })).toBeNull();
 });
 
 it('confirms a test Jetton quote and shows the existing wallet fee separately from the recoverable fee', async () => {
@@ -547,5 +551,26 @@ it('shows native and test token payments in the Nile payer history and the credi
   expect(await screen.findByText('Order ' + idx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
   expect(screen.getByText('14650')).toBeInTheDocument();
   expect(screen.getByText('0 sun')).toBeInTheDocument();
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('reopens a native TON payment from the payer history', async () => {
+  const idx = 'e'.repeat(32), beneficiaryIdx = '01234567890123456';
+  vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.startsWith('/v1/user/sol-beneficiary-payments?')) return decode({ data: { items: [] } });
+    if (path === '/v1/user/ton-beneficiary-payments') return decode({ data: { items: [
+      { quoteIdx: idx, beneficiaryIdx, assetId: 'ton-testnet:ton', payQuantity: '0.011171581', targetUsd: '0.01', acceptedAt: Date.now() },
+    ] } });
+    expect(path).toBe('/v1/user/ton-deposit-orders/' + idx);
+    return decode({ data: { quoteIdx: idx, beneficiaryIdx, state: 'credited', dispatchBodyHash: 'a'.repeat(64),
+      receiveTxHash: 'b'.repeat(64), actualFeeNano: '1171554', creditedUsd: '0.01' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BeneficiaryPaymentHistory userIdx="payer"/></I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Blockchain payments to other users' }));
+  fireEvent.change(screen.getByLabelText('Network'), { target: { value: 'ton' } });
+  const row = (await screen.findByText(/^0\.011171581 TON/)).closest('article')!;
+  fireEvent.click(within(row).getByRole('button', { name: i18n.t('tonOrderLookup') }));
+  expect(await screen.findByText('Order ' + idx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
   expect(screen.queryByRole('link')).toBeNull();
 });

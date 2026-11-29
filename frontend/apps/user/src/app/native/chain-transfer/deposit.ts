@@ -6,7 +6,7 @@ import { baseDepositETH, baseDepositUSDC, isBaseDepositETH, isBaseDepositUSDC } 
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX, nileDepositUSDT } from './tron-deposit-asset';
 import { atomicAmount } from './api';
 
-import { testJettonAsset } from './ton-deposit-asset';
+import { isNativeTon, testJettonAsset } from './ton-deposit-asset';
 
 const depositQuoteTTLms = 30_000;
 
@@ -77,6 +77,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       (units(q.tonSimulatedGas, 9) ?? 0n) > 0n && units(q.tonSimulatedGas, 9)! <= (units(q.maxGas, 9) ?? 0n));
     const beneficiaryRoute = native.id === baseDepositETH
       ? isBaseDepositETH(native) && (isBaseDepositUSDC(asset) || isBaseDepositETH(asset)) && (!walletAddress || !!q.baseValidBefore)
+      : isNativeTon(native) ? isNativeTon(asset) && (!walletAddress || !!q.tonAuthorizationHash)
       : native.id === nileDepositTRX ? isNileDepositTRX(native) && (isNileDepositTRX(asset) || isNileDepositUSDT(asset)) && (!walletAddress || !!q.tronRefBlock)
       : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || !!q.solOrderIdx);
     if (q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !targetCents || units(q.targetUsd, 2) !== targetCents ||

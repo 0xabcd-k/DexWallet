@@ -7,8 +7,10 @@ import { getBeneficiaryPayments, paymentAsset, type BeneficiaryNetwork } from '.
 import { LastSolDeposit, SolDepositLookup } from './sol-deposit';
 import { LastBaseDeposit, BaseDepositOrder } from './base-deposit';
 import { LastTronDeposit, TronDepositOrder } from './tron-deposit';
+import { LastTonDeposit, TonDepositOrder } from './ton-deposit';
 
 const historyViews = {
+  ton: { Last: LastTonDeposit, Order: TonDepositOrder, empty: 'tonBeneficiaryEmpty' },
   solana: { Last: LastSolDeposit, Order: SolDepositLookup, empty: 'beneficiaryEmpty' },
   base: { Last: LastBaseDeposit, Order: BaseDepositOrder, empty: 'baseBeneficiaryEmpty' },
   tron: { Last: LastTronDeposit, Order: TronDepositOrder, empty: 'tronBeneficiaryEmpty' },
@@ -20,6 +22,7 @@ export function BeneficiaryPaymentHistory({ userIdx }: { userIdx: string }) {
   return <><Button block aria-expanded={open} onClick={() => setOpen(!open)}>{t('beneficiaryPayments')}</Button>
     {open && <><label>{t('nativeNetwork')}<select value={network} onChange={e => setNetwork(e.target.value as BeneficiaryNetwork)}>
       <option value="solana">{t('chainNetwork_solana-devnet')}</option><option value="base">{t('chainNetwork_base-sepolia')}</option><option value="tron">{t('chainNetwork_tron-nile')}</option>
+      <option value="ton">{t('chainNetwork_ton-testnet')}</option>
     </select></label>
       <PaymentPage key={userIdx + ':' + network} userIdx={userIdx} network={network}/></>}</>;
 }

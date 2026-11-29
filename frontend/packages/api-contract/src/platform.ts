@@ -1212,6 +1212,12 @@ export interface TokenResponse {
 	traceId: string
 }
 
+export interface TonBeneficiaryPaymentsRequest {
+}
+export interface TonBeneficiaryPaymentsRequestParams {
+	before?: string
+}
+
 export interface TonDepositAuthorizeRequest {
 	quoteIdx: string
 	userSignature: string
@@ -1219,6 +1225,7 @@ export interface TonDepositAuthorizeRequest {
 }
 
 export interface TonDepositOrderData {
+	beneficiaryIdx?: string
 	quoteIdx: string
 	state: 'awaiting_signature' | 'expired' | 'accepted' | 'signed' | 'review' | 'credited'
 	dispatchBodyHash?: string

@@ -239,3 +239,26 @@ func TestTONJettonDepositRequiresVerifiedMaster(t *testing.T) {
 		}
 	}
 }
+
+func TestTONBeneficiaryRequiresNativeExecution(t *testing.T) {
+	route := &TONDepositFeeConfig{PlatformWallet: tonDepositPlatform, TonAPIURL: "https://testnet.tonapi.io"}
+	for _, tc := range []struct{ enable, execute bool }{{false, true}, {true, false}, {true, true}} {
+		cfg := Config{Networks: []Endpoint{{Network: TONTestnet, URL: route.TonAPIURL}},
+			DepositQuotes: &DepositQuoteConfig{Version: "w5", AsOf: 1, ValidUntil: 100, TONNative: route, TONNativeExecution: tc.execute, TONNativeBeneficiary: tc.enable, Assets: []DepositQuoteRate{{tonDepositAsset, "1", "0.001"}}}}
+		s, err := New(cfg, nil)
+		if tc.enable && !tc.execute {
+			if err == nil {
+				s.Close()
+				t.Fatal("enabled beneficiary deposits without relay execution")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.SupportsBeneficiaryDeposit(tonDepositAsset) != tc.enable || s.SupportsBeneficiaryDeposit(TONDepositTestUSDT) {
+			t.Fatal("unexpected TON beneficiary routes")
+		}
+		s.Close()
+	}
+}

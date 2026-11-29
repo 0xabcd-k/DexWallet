@@ -3,6 +3,7 @@ import { createPublicKey, verify } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DepositQuoteData } from '../../packages/api-contract/src/platform';
 import proof from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-credit.json';
+import beneficiary from '../../../backend/logic/chainreceipt/testdata/ton-beneficiary-deposit.json';
 import jetton from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-jetton-repeat.json';
 import { authorizeTonDeposit, tonDepositDigests } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
 import { deriveAccounts, importMaterial } from '../../apps/user/src/app/native/local-wallet/crypto';
@@ -31,6 +32,25 @@ it('rebuilds the Testnet W5 payload and checks both actual signatures against th
   }
   const other = tonDepositDigests({ ...terms, quoteIdx: '0'.repeat(32) });
   expect(verify(null, other.order, pub, Buffer.from(proof.OrderSignature, 'hex'))).toBe(false);
+});
+
+it('verifies the captured native TON payment and binds the order signature to the quoted beneficiary', async () => {
+  const q = beneficiary.Quote;
+  const original = { ...terms, assetId: q.AssetID, quoteIdx: q.QuoteIdx, walletAddress: q.WalletAddress,
+    beneficiaryIdx: q.Beneficiary.Idx, tonRecipient: q.Recipient, payQuantity: q.PayQuantity, estimatedGas: q.EstimatedGas,
+    maxGas: q.MaxGas, tonValidUntil: q.TON.ValidUntil, tonUserSeqno: q.TON.UserSeqno, tonAuthorizationHash: q.TON.AuthorizationHash, expiresAt: q.ExpiresAt };
+  const pub = createPublicKey({ key: Buffer.from('302a300506032b6570032100' + q.TON.UserKey, 'hex'), type: 'spki', format: 'der' });
+  const digest = tonDepositDigests(original);
+  expect(verify(null, digest.user, pub, Buffer.from(beneficiary.UserSignature, 'hex'))).toBe(true);
+  const signature = Buffer.from(beneficiary.OrderSignature, 'hex');
+  expect(verify(null, digest.order, pub, signature)).toBe(true);
+  const { beneficiaryIdx: _, ...unbound } = original;
+  for (const beneficiaryIdx of [undefined, '09876543210987654']) {
+    expect(verify(null, tonDepositDigests(beneficiaryIdx ? { ...unbound, beneficiaryIdx } : unbound).order, pub, signature)).toBe(false);
+    vi.mocked(client.userRequest).mockImplementation(async (_path, decode) => decode({ data: { quoteIdx: q.QuoteIdx, state: 'accepted', beneficiaryIdx } }));
+    await expect(authorizeTonDeposit('user', 'local', original, q.ExpiresAt, new AbortController().signal)).rejects.toThrow('Unexpected TON order beneficiary');
+  }
+  expect(vault.get).not.toHaveBeenCalled();
 });
 
 it.each(['bip39', 'ton'] as const)('authorizes only the selected %s W5 and resumes a credited order without unlocking again', async scheme => {

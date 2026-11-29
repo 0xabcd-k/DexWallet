@@ -43,11 +43,15 @@ type TONDepositRelay struct {
 }
 
 func (q DepositPreview) TONOrderDigest() [32]byte {
-	domain := "DexWallet/1/ton-testnet/ton/self-deposit/"
+	asset := "ton-testnet/ton"
 	if q.AssetID == TONDepositTestUSDT {
-		domain = "DexWallet/1/" + q.AssetID + "/self-deposit/"
+		asset = q.AssetID
 	}
-	return sha256.Sum256([]byte(domain + q.QuoteIdx + "/" + q.TON.AuthorizationHash))
+	scope := "self-deposit/" + q.QuoteIdx
+	if b := q.Beneficiary; b != nil {
+		scope = "beneficiary-deposit/" + q.QuoteIdx + "/" + b.Idx
+	}
+	return sha256.Sum256([]byte("DexWallet/1/" + asset + "/" + scope + "/" + q.TON.AuthorizationHash))
 }
 
 func tonQuotedWallet(raw, key string, seq uint32) (tonW5Account, error) {
@@ -72,6 +76,9 @@ func tonQuotedWallet(raw, key string, seq uint32) (tonW5Account, error) {
 // authenticate the exact same W5 payload before its wire or body hash is used.
 func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, error) {
 	var r TONDepositRelay
+	if b := q.Beneficiary; b != nil && (q.AssetID != tonDepositAsset || b.UserID <= 0 || b.Idx == "") {
+		return r, errors.New("invalid native TON deposit beneficiary")
+	}
 	t := q.TON
 	scale, attached := 9, int64(TONDepositAttachmentNano)
 	isToken := q.AssetID == TONDepositTestUSDT
@@ -255,6 +262,9 @@ func (q DepositPreview) BindTONDeposit(userSig, orderSig string) (TONDepositRela
 }
 
 func (s *Service) AdmitTONDeposit(ctx context.Context, user int64, q DepositPreview, signature string) error {
+	if q.Beneficiary != nil && !s.SupportsBeneficiaryDeposit(q.AssetID) {
+		return apperror.New(apperror.Unprocessable, errors.New("TON beneficiary deposit disabled"))
+	}
 	if s.limiter == nil {
 		return apperror.New(apperror.ServiceUnavailable, errors.New("TON deposit limiter missing"))
 	}

@@ -17,8 +17,8 @@ type BeneficiaryPayment struct {
 	AcceptedAt     time.Time `db:"accepted_at"`
 }
 
-func listBeneficiaryPayments(ctx context.Context, conn sqlx.SqlConn, table string, payer int64, before string, assets []string, limit int) ([]BeneficiaryPayment, error) {
-	query := `SELECT o.quote_idx, o.asset_id, q.snapshot_json->>'$.Beneficiary.Idx' AS beneficiary_idx,
+func listBeneficiaryPayments(ctx context.Context, conn sqlx.SqlConn, table, assetColumn string, payer int64, before string, assets []string, limit int) ([]BeneficiaryPayment, error) {
+	query := `SELECT o.quote_idx, ` + assetColumn + ` AS asset_id, q.snapshot_json->>'$.Beneficiary.Idx' AS beneficiary_idx,
      q.snapshot_json->>'$.PayQuantity' AS pay_quantity, q.snapshot_json->>'$.TargetUSD' AS target_usd, o.accepted_at
      FROM deposit_quote_confirmation q JOIN ` + table + ` o ON o.quote_idx=q.quote_idx
      WHERE q.user_id=? AND o.accepted_at IS NOT NULL AND q.snapshot_json->>'$.Beneficiary.Idx' IS NOT NULL`
@@ -29,7 +29,7 @@ func listBeneficiaryPayments(ctx context.Context, conn sqlx.SqlConn, table strin
 			placeholders[i] = "?"
 			args = append(args, asset)
 		}
-		query += " AND o.asset_id IN (" + strings.Join(placeholders, ",") + ")"
+		query += " AND " + assetColumn + " IN (" + strings.Join(placeholders, ",") + ")"
 	}
 	if before != "" {
 		query += ` AND o.id < (SELECT prev.id FROM ` + table + ` prev JOIN deposit_quote_confirmation owner ON owner.quote_idx=prev.quote_idx WHERE prev.quote_idx=? AND owner.user_id=?)`

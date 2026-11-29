@@ -11,7 +11,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -44,8 +44,8 @@ func (l *GetTonDepositLogic) GetTonDeposit(req *types.DepositQuoteLookupRequest)
 	return tonOrderResponse(l.ctx, order), nil
 }
 
-func tonOrderResponse(ctx context.Context, o *model.TonDepositOrder) *types.TonDepositOrderResponse {
-	data := types.TonDepositOrderData{QuoteIdx: o.QuoteIdx, State: o.State, DispatchBodyHash: o.DispatchHash.String, ReceiveTxHash: o.ReceiveHash.String}
+func tonOrderResponse(ctx context.Context, o *deposit.TonOrder) *types.TonDepositOrderResponse {
+	data := types.TonDepositOrderData{BeneficiaryIdx: o.BeneficiaryIdx, QuoteIdx: o.QuoteIdx, State: o.State, DispatchBodyHash: o.DispatchHash.String, ReceiveTxHash: o.ReceiveHash.String}
 	if o.ActualFeeNano.Valid {
 		data.ActualFeeNano = strconv.FormatInt(o.ActualFeeNano.Int64, 10)
 	}

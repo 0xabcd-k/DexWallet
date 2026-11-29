@@ -17,11 +17,14 @@ import { signWithMaterial } from './sign-with-seed';
 const path = '/v1/user/ton-deposit-orders/';
 const idxPattern = /^[a-f0-9]{32}$/;
 const hashPattern = /^[a-f0-9]{64}$/;
-export const lastTonQuoteKey = (user: string) => 'dexwallet:ton-deposit:last:' + user;
+export const lastTonQuoteKey = (user: string, forOther = false) =>
+  (forOther ? 'dexwallet:ton-deposit:last-beneficiary:' : 'dexwallet:ton-deposit:last:') + user;
+const beneficiaryID = /^0\d{16,19}$/;
 const network = { networkGlobalId: -3, context: { walletVersion: 'v5r1' as const, workchain: 0, subwalletNumber: 0 } };
 
 export function tonDepositDigests(q: DepositQuoteData) {
   const token = q.assetId === testJettonAsset;
+  if (q.beneficiaryIdx !== undefined && (token || !beneficiaryID.test(q.beneficiaryIdx))) throw new TypeError('Invalid native TON beneficiary');
   const atoms = atomicAmount(q.payQuantity, token ? 6 : 9);
   if (!q.quoteIdx || !idxPattern.test(q.quoteIdx) || (!token && q.assetId !== 'ton-testnet:ton') || q.gasAssetId !== 'ton-testnet:ton' ||
       !q.walletFeePreview || !q.walletAddress || !q.tonRecipient || !/^0:[a-f0-9]{64}$/.test(q.tonRecipient) ||
@@ -49,8 +52,9 @@ export function tonDepositDigests(q: DepositQuoteData) {
     .store(storeWalletIdV5R1(network)).storeUint(q.tonValidUntil!, 32).storeUint(q.tonUserSeqno!, 32)
     .store(storeOutListExtendedV5R1([{ type: 'sendMsg', mode: SendMode.PAY_GAS_SEPARATELY | SendMode.IGNORE_ERRORS, outMsg: msg }])).endCell();
   if (payload.hash().toString('hex') !== q.tonAuthorizationHash) throw new TypeError('TON payment differs from confirmed quote');
-  const domain = token ? 'DexWallet/1/' + testJettonAsset + '/self-deposit/' : 'DexWallet/1/ton-testnet/ton/self-deposit/';
-  const order = sha256(new TextEncoder().encode(domain + q.quoteIdx + '/' + q.tonAuthorizationHash));
+  const domain = token ? testJettonAsset : 'ton-testnet/ton';
+  const scope = q.beneficiaryIdx ? 'beneficiary-deposit/' + q.quoteIdx + '/' + q.beneficiaryIdx : 'self-deposit/' + q.quoteIdx;
+  const order = sha256(new TextEncoder().encode('DexWallet/1/' + domain + '/' + scope + '/' + q.tonAuthorizationHash));
   return { user: payload.hash(), order: Buffer.from(order), sender };
 }
 
@@ -73,7 +77,7 @@ function orderData(value: unknown, idx: string) {
       costs.some(v => typeof v !== 'string' || !/^(0|[1-9]\d*)$/.test(v)))) throw new TypeError('Invalid Jetton accounting');
   if (o.recoverableFeeNano !== undefined && (!o.actualFeeNano || !/^[1-9]\d*$/.test(o.actualFeeNano) ||
       BigInt(o.recoverableFeeNano) + BigInt(o.jettonSenderFeeNano!) !== BigInt(o.actualFeeNano))) throw new TypeError('Inconsistent Jetton network fee');
-  if (o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','credited','review'].includes(o.state) ||
+  if ((o.beneficiaryIdx !== undefined && !beneficiaryID.test(o.beneficiaryIdx)) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','credited','review'].includes(o.state) ||
       [o.dispatchBodyHash, o.receiveTxHash].some(h => h !== undefined && !hashPattern.test(h)) ||
       (o.actualFeeNano !== undefined && !/^[1-9]\d*$/.test(o.actualFeeNano)) ||
       (['signed','credited'].includes(o.state) && !o.dispatchBodyHash) ||
@@ -88,6 +92,7 @@ export function getTonOrder(idx: string, signal: AbortSignal) {
 export async function authorizeTonDeposit(user: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
   const d = tonDepositDigests(q), idx = q.quoteIdx!;
   const original = await getTonOrder(idx, signal);
+  if (original.beneficiaryIdx !== q.beneficiaryIdx) throw new TypeError('Unexpected TON order beneficiary');
   if (original.state !== 'awaiting_signature') return original;
   const check = () => {
     signal.throwIfAborted();
@@ -104,6 +109,6 @@ export async function authorizeTonDeposit(user: string, walletId: string, q: Dep
   });
   check();
   const o = await userRequest(path + 'authorize', v => orderData(v, idx), { method: 'POST', body, signal });
-  if (o.state === 'awaiting_signature' || o.state === 'expired') throw new TypeError('Missing TON authorization');
+  if (o.beneficiaryIdx !== q.beneficiaryIdx || o.state === 'awaiting_signature' || o.state === 'expired') throw new TypeError('Missing TON authorization');
   return o;
 }

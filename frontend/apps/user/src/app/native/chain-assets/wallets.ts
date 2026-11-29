@@ -1,8 +1,8 @@
 import type { ChainNetwork } from '@dexwallet/api-contract/platform';
 import type { CatalogPort, WalletRecord } from '../local-wallet/repository';
-export interface ViewingWallet { id: string; name: string; source: 'local' | 'external'; accounts: { network: string; address: string }[] }
+export interface ViewingWallet { id: string; name: string; source: 'local' | 'external'; tonVersion?: WalletRecord['tonVersion']; accounts: { network: string; address: string }[] }
 export function localWallets(records: (WalletRecord & { available: boolean })[]): ViewingWallet[] {
-  return records.filter(r => r.state === 'ready' && r.available).map(r => ({ id: r.walletId, name: r.name, source: 'local', accounts: r.accounts }));
+  return records.filter(r => r.state === 'ready' && r.available).map(r => ({ id: r.walletId, name: r.name, source: 'local', tonVersion: r.tonVersion, accounts: r.accounts }));
 }
 export function addressFor(wallet: ViewingWallet, network: ChainNetwork) {
   const name = network.family === 'ton' ? network.id : network.family;

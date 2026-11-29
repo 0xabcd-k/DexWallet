@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { Link } from 'react-router';
-import type { DepositQuoteData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
+import type { BeneficiaryPaymentsData, DepositQuoteData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { authorizeTonDeposit, getTonOrder, lastTonQuoteKey } from '../../app/native/chain-transfer/ton-deposit';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
@@ -21,9 +21,10 @@ export function TonDepositOrder({ idx, local, quote, expired }: {
     try {
       let result;
       if (sign && quote && local) {
-        await nativeCatalog.set({ key: lastTonQuoteKey(local.userIdx), value: idx });
+        await nativeCatalog.set({ key: lastTonQuoteKey(local.userIdx, !!quote.beneficiaryIdx), value: idx });
         result = await authorizeTonDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal);
       } else result = await getTonOrder(idx, request.signal);
+      if (quote && result.beneficiaryIdx !== quote.beneficiaryIdx) throw new TypeError('Unexpected TON order beneficiary');
       if (!request.signal.aborted) setOrder(result);
     } catch (e) { if (!request.signal.aborted) setError(e); }
     finally { if (!request.signal.aborted) setBusy(false); }
@@ -32,10 +33,11 @@ export function TonDepositOrder({ idx, local, quote, expired }: {
     {quote && <dl><dt>{t('tonRelayRecipient')}</dt><dd className="chain-address">{quote.tonRecipient}</dd>
       <dt>{t('tonSigningUntil')}</dt><dd>{new Date(quote.tonValidUntil! * 1000).toLocaleString()}</dd></dl>}
     {quote && local && (!order || order.state === 'awaiting_signature') &&
-      <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote.tonJettonWalletCode ? 'tonSignJettonDeposit' : 'tonSignDeposit')}</Button>}
+      <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote.beneficiaryIdx ? 'tonSignBeneficiary' : quote.tonJettonWalletCode ? 'tonSignJettonDeposit' : 'tonSignDeposit', { beneficiary: quote.beneficiaryIdx })}</Button>}
     <Button disabled={busy} onClick={() => void run(false)}>{t('tonOrderLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
-    {order && <p role="status">{t(states[order.state as keyof typeof states], { idx, amount: order.creditedUsd })}</p>}
+    {order?.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
+    {order && <p role="status">{t(order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : states[order.state as keyof typeof states], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
     {order?.dispatchBodyHash && <dl><dt>{t('tonDispatchBody')}</dt><dd className="chain-address">{order.dispatchBodyHash}</dd>
       {order.receiveTxHash && <><dt>{t('tonReceiveHash')}</dt><dd className="chain-address">{order.receiveTxHash}</dd></>}
       {order.actualFeeNano && <><dt>{t('tonActualTraceFee')}</dt><dd>{order.actualFeeNano} nanoTON</dd></>}</dl>}
@@ -46,17 +48,18 @@ export function TonDepositOrder({ idx, local, quote, expired }: {
       <dt>{t('tonActualReserve')}</dt><dd>{order.jettonReserveNano} nanoTON</dd>
       <dt>{t('tonActualSurplus')}</dt><dd>{order.relaySurplusNano} nanoTON</dd>
     </dl>}
-    {order?.state === 'credited'  && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
+    {order?.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
   </>;
 }
-export function LastTonDeposit({ userIdx }: { userIdx: string }) {
+export function LastTonDeposit({ userIdx, payments }: { userIdx: string; payments?: BeneficiaryPaymentsData['items'] }) {
   const [idx, setIdx] = useState<string>();
+  const forOther = payments !== undefined;
   useEffect(() => {
     let open = true;
-    void nativeCatalog.get({ key: lastTonQuoteKey(userIdx) }).then(({ value }) => {
+    void nativeCatalog.get({ key: lastTonQuoteKey(userIdx, forOther) }).then(({ value }) => {
       if (open && value && /^[a-f0-9]{32}$/.test(value)) setIdx(value);
     }).catch(() => {});
     return () => { open = false; };
-  }, [userIdx]);
-  return idx ? <TonDepositOrder key={idx} idx={idx}/> : null;
+  }, [userIdx, forOther]);
+  return idx && !payments?.some(p => p.quoteIdx === idx) ? <TonDepositOrder key={idx} idx={idx}/> : null;
 }

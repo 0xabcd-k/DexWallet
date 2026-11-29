@@ -56,15 +56,21 @@ func TestTONNativeSelfDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_TON_NATIVE_DEPOSIT_EXECUTE") != "1" {
 		t.Skip("requires explicit TON Testnet transfer")
 	}
-	runTONDepositLive(t, false)
+	runTONDepositLive(t, false, false)
 }
 func TestTONJettonSelfDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_TON_JETTON_DEPOSIT_EXECUTE") != "1" {
 		t.Skip("requires explicit test USDT transfer")
 	}
-	runTONDepositLive(t, true)
+	runTONDepositLive(t, true, false)
 }
-func runTONDepositLive(t *testing.T, token bool) {
+func TestTONNativeBeneficiaryDepositLive(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_TON_NATIVE_BENEFICIARY_EXECUTE") != "1" {
+		t.Skip("requires explicit test TON transfer for another user")
+	}
+	runTONDepositLive(t, false, true)
+}
+func runTONDepositLive(t *testing.T, token, forOther bool) {
 	raw, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_TON_USER_KEYS"))
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +100,7 @@ func runTONDepositLive(t *testing.T, token bool) {
 		label = "ton_jetton_live"
 	}
 	db, users := userDatabase(t, label)
-	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'ton-test')")
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'ton-test'),(2,'beneficiary')")
 	rdb := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
 	defer rdb.Close()
 	ns := testRun.Name("redis", label)
@@ -102,7 +108,7 @@ func runTONDepositLive(t *testing.T, token bool) {
 	route := &chainassets.TONDepositFeeConfig{PlatformWallet: tonSponsor, TonAPIURL: "https://testnet.tonapi.io"}
 	asset := "ton-testnet:ton"
 	node := chainassets.Endpoint{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com"}
-	config := &chainassets.DepositQuoteConfig{TONNativeExecution: !token, TONNative: route, Version: "w5-self-test", Assets: []chainassets.DepositQuoteRate{{AssetID: asset, USDPerCoin: "1", EstimatedGas: "0.001"}}, AsOf: now - 60, ValidUntil: now + 3600}
+	config := &chainassets.DepositQuoteConfig{TONNativeBeneficiary: forOther, TONNativeExecution: !token, TONNative: route, Version: "w5-self-test", Assets: []chainassets.DepositQuoteRate{{AssetID: asset, USDPerCoin: "1", EstimatedGas: "0.001"}}, AsOf: now - 60, ValidUntil: now + 3600}
 	b := deposit.TonBudget{Sender: tonPayer, Recipient: tonSponsor, MaxGrossNano: 13_000_000, MaxFeeNano: 3_000_000}
 	limit, attached := b.MaxGrossNano, "0.003"
 	if token {
@@ -129,7 +135,14 @@ func runTONDepositLive(t *testing.T, token bool) {
 	quotes := deposit.NewConfirmations(conn, rdb, ns)
 	orders := deposit.NewTonOrders(conn, quotes, users, runner, chain)
 	ctx := context.Background()
-	q, err := chain.PreviewWalletDeposit(ctx, 1, asset, "0.01", tonPayer)
+	creditUser := int64(1)
+	var q chainassets.DepositPreview
+	if forOther {
+		creditUser = 2
+		q, err = chain.PreviewBeneficiaryDeposit(ctx, 1, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, asset, "0.01", tonPayer)
+	} else {
+		q, err = chain.PreviewWalletDeposit(ctx, 1, asset, "0.01", tonPayer)
+	}
 	if err != nil {
 		t.Fatal("preview", err, errors.Unwrap(err))
 	}
@@ -147,10 +160,11 @@ func runTONDepositLive(t *testing.T, token bool) {
 	sig := ed25519.Sign(k, r.UserDigest)
 	digest := q.TONOrderDigest()
 	proof := tonDepositProof{Quote: q, UserSignature: hex.EncodeToString(sig), OrderSignature: hex.EncodeToString(ed25519.Sign(k, digest[:]))}
-	o, err := orders.Authorize(ctx, user.Actor{UserID: 1, AuthVersion: 1}, q.QuoteIdx, proof.UserSignature, proof.OrderSignature)
-	if err != nil || o.State != deposit.Accepted {
+	accepted, err := orders.Authorize(ctx, user.Actor{UserID: 1, AuthVersion: 1}, q.QuoteIdx, proof.UserSignature, proof.OrderSignature)
+	if err != nil || accepted.State != deposit.Accepted || accepted.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("admit", err)
 	}
+	o := accepted.TonDepositOrder
 	lost := &tonLostAck{Service: chain}
 	worker := deposit.NewTonExecution(conn, runner, ledger, lost)
 	for attempt := 0; attempt < 6; attempt++ {
@@ -218,7 +232,17 @@ func runTONDepositLive(t *testing.T, token bool) {
 			if e != nil || again.CreditVoucherId != o.CreditVoucherId {
 				t.Fatal("replay", e)
 			}
-			page, e := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+			if forOther {
+				payerPage, e := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+				if e != nil || len(payerPage.Entries) != 0 {
+					t.Fatal("payer statement", e)
+				}
+				rows, _, e := orders.BeneficiaryPayments(ctx, 1, "")
+				if e != nil || len(rows) != 1 || rows[0].QuoteIdx != q.QuoteIdx || rows[0].BeneficiaryIdx != q.Beneficiary.Idx || rows[0].AssetID != asset {
+					t.Fatal("payer history", e)
+				}
+			}
+			page, e := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
 			if e != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
 				t.Fatal("statement", e)
 			}

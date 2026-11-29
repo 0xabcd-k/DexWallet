@@ -1283,7 +1283,11 @@ type TonDepositAuthorizeRequest {
     UserSignature string `json:"userSignature"`
     OrderSignature string `json:"orderSignature"`
 }
+type TonBeneficiaryPaymentsRequest {
+    Before string `form:"before,optional"`
+}
 type TonDepositOrderData {
+    BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
     QuoteIdx string `json:"quoteIdx"`
     State string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`
     DispatchBodyHash string `json:"dispatchBodyHash,optional,omitempty"`
@@ -1413,6 +1417,8 @@ service platform {
     post /v1/user/ton-deposit-orders/authorize (TonDepositAuthorizeRequest) returns (TonDepositOrderResponse)
     @handler getTonDeposit
     get /v1/user/ton-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (TonDepositOrderResponse)
+    @handler beneficiaryTonPayments
+    get /v1/user/ton-beneficiary-payments (TonBeneficiaryPaymentsRequest) returns (BeneficiaryPaymentsResponse)
     @handler authorizeTronDeposit
     post /v1/user/tron-deposit-orders/authorize (TronDepositAuthorizeRequest) returns (TronDepositOrderResponse)
     @handler getTronDeposit

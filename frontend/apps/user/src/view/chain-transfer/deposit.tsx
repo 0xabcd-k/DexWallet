@@ -12,6 +12,7 @@ import { BaseDepositOrder, LastBaseDeposit } from './base-deposit';
 import { BeneficiaryPaymentHistory } from './beneficiary-payments';
 import { SolDepositAuthorization, LastSolDeposit } from './sol-deposit';
 import { Link } from 'react-router';
+import { isNativeTon } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositUSDT } from '../../app/native/chain-transfer/tron-deposit-asset';
 import { isBaseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
 import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../app/native/chain-transfer/sol-deposit-asset';
@@ -46,6 +47,10 @@ export function BeneficiaryDeposit({ userIdx, beneficiaryIdx, target, selected, 
   if (catalog.error !== undefined) return <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>;
   const choices = catalog.networks.flatMap(network => {
     if (!network.enabled || !network.testnet) return [];
+    if (network.id === 'ton-testnet') {
+      const asset = network.assets.find(isNativeTon);
+      return asset?.beneficiaryDeposit ? [{ network, native: asset, asset }] : [];
+    }
     if (network.id === 'tron-nile') {
       const trx = network.assets.find(isNileDepositTRX);
       if (!trx) return [];
@@ -108,7 +113,8 @@ function DepositSteps({ userIdx, network, children, ...input }: EstimateInput & 
 function WalletEstimate({ userIdx, network, ...input }: EstimateInput & { userIdx: string; network: ChainNetwork }) {
   const { t } = useTranslation(), source = useViewingWallets(userIdx);
   const [walletID, setWalletID] = useState(''), [search, setSearch] = useState('');
-  const compatible = source.wallets.filter(w => (!input.beneficiaryIdx || w.source === 'local') && addressFor(w, network));
+  const compatible = source.wallets.filter(w => addressFor(w, network) && (!input.beneficiaryIdx ||
+    (w.source === 'local' && (network.id !== 'ton-testnet' || w.tonVersion === 'v5r1'))));
   const wallet = compatible.find(w => w.id === walletID);
   const address = wallet && addressFor(wallet, network);
   return <>

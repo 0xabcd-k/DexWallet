@@ -70,5 +70,5 @@ func (m *customSolDepositOrderModel) MarkCredited(ctx context.Context, id, vouch
 }
 
 func (m *customSolDepositOrderModel) ListBeneficiaryPayments(ctx context.Context, payer int64, before string, assets []string, limit int) ([]BeneficiaryPayment, error) {
-	return listBeneficiaryPayments(ctx, m.conn, m.table, payer, before, assets, limit)
+	return listBeneficiaryPayments(ctx, m.conn, m.table, "o.asset_id", payer, before, assets, limit)
 }

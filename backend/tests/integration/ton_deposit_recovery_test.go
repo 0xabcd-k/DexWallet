@@ -52,10 +52,14 @@ func (n *tonDepositHistory) ReadTONEvidence(context.Context, string, string, str
 }
 
 func TestTONNativeDepositRecovery(t *testing.T) {
-	for _, caseName := range []string{"credit", "over-cap"} {
+	for _, caseName := range []string{"credit", "over-cap", "beneficiary"} {
 		t.Run(caseName, func(t *testing.T) {
 			ctx := context.Background()
-			raw, err := os.ReadFile("../../logic/chainreceipt/testdata/ton-self-deposit-" + caseName + ".json")
+			fixture := "ton-self-deposit-" + caseName
+			if caseName == "beneficiary" {
+				fixture = "ton-beneficiary-deposit"
+			}
+			raw, err := os.ReadFile("../../logic/chainreceipt/testdata/" + fixture + ".json")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -75,11 +79,25 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 			if _, err = other.BindTONDeposit(f.UserSignature, f.OrderSignature); err == nil {
 				t.Fatal("cross-order signature accepted")
 			}
+			creditUser := int64(1)
+			if caseName == "beneficiary" {
+				if q.Beneficiary == nil || q.Beneficiary.UserID != 2 {
+					t.Fatal("missing original beneficiary")
+				}
+				creditUser = 2
+				for _, b := range []*chainassets.DepositBeneficiary{nil, {UserID: 3, Idx: "09876543210987654"}} {
+					other = q
+					other.Beneficiary = b
+					if _, e := other.BindTONDeposit(f.UserSignature, f.OrderSignature); e == nil {
+						t.Fatal("changed beneficiary accepted")
+					}
+				}
+			}
 			receipt, fee, err := chainreceipt.VerifyTONDeposit(f.Evidence, r)
 			if err != nil {
 				t.Fatal(err)
 			}
-			label := "ton_credit"
+			label := "ton_" + caseName
 			if caseName == "over-cap" {
 				label = "ton_cap"
 			}
@@ -129,7 +147,7 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 				t.Fatal("merchant claimed relay", err)
 			}
 			mustExec(t, db, "UPDATE chain_receive_request SET matched_event_id=(SELECT id FROM chain_transfer_event LIMIT 1)")
-			if caseName == "credit" {
+			if caseName != "over-cap" {
 				if err = step(); !errors.Is(err, chainreceipt.ErrReceiveConflict) {
 					t.Fatal("credited allocated receipt", err)
 				}
@@ -166,10 +184,28 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 				}
 			}
 			o, err := orders.Get(ctx, 1, q.QuoteIdx)
-			if err != nil || o.ReceiveHash.String != req.Hash || o.ActualFeeNano.Int64 != fee.Int64() {
+			if err != nil || o.BeneficiaryIdx != q.Beneficiary.PublicIdx() || o.ReceiveHash.String != req.Hash || o.ActualFeeNano.Int64 != fee.Int64() {
 				t.Fatal("actual cost or receiving identity", err)
 			}
-			page, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+			if caseName == "beneficiary" {
+				payerPage, e := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
+				if e != nil || len(payerPage.Entries) != 0 {
+					t.Fatal("payer received ledger entry", e)
+				}
+				history, _, e := orders.BeneficiaryPayments(ctx, 1, "")
+				if e != nil || len(history) != 1 || history[0].QuoteIdx != q.QuoteIdx || history[0].BeneficiaryIdx != q.Beneficiary.Idx || history[0].AssetID != q.AssetID || history[0].PayQuantity != q.PayQuantity {
+					t.Fatal("payer history", e)
+				}
+				next, _, e := orders.BeneficiaryPayments(ctx, 1, q.QuoteIdx)
+				if e != nil || len(next) != 0 {
+					t.Fatal("cursor repeated order", e)
+				}
+				foreign, _, e := orders.BeneficiaryPayments(ctx, creditUser, "")
+				if e != nil || len(foreign) != 0 {
+					t.Fatal("beneficiary accessed payer history", e)
+				}
+			}
+			page, err := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +214,7 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 					t.Fatal("credited an over-cap order")
 				}
 			} else {
-				if o.State != deposit.TonCredited || len(page.Entries) != 1 || page.Entries[0].Action != "credit_ton_native" || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" || fee.Int64() != 1163296 {
+				if o.State != deposit.TonCredited || len(page.Entries) != 1 || page.Entries[0].Action != "credit_ton_native" || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" || (caseName == "credit" && fee.Int64() != 1163296) || (caseName == "beneficiary" && fee.Int64() != 1171554) {
 					t.Fatal("incorrect TON statement")
 				}
 				cli := exec.Command("go", "run", "./tools/ton_deposit_testnet", "-quote", q.QuoteIdx, "-rpc", "http://127.0.0.1:1")
