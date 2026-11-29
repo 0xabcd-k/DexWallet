@@ -32,7 +32,7 @@ it('recovers the original held order after losing the confirmation response and 
   let confirmed = false;
   vi.mocked(nativeCatalog.get).mockImplementation(async () => ({ value: saved }));
   vi.mocked(nativeCatalog.set).mockImplementation(async ({ value }) => { saved = value; });
-  const order = { idx, assetId: 'solana-devnet:sol', recipient, totalUsd: '5.00', netQuantity: '0.049995', feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '100', rateSource: 'test_sheet', expiresAt: Date.now() + 30_000 };
+  const order = { idx, failureFeeRule: 'a05_sol_failure_v1', assetId: 'solana-devnet:sol', recipient, totalUsd: '5.00', netQuantity: '0.049995', feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '100', rateSource: 'test_sheet', expiresAt: Date.now() + 30_000 };
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
     if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: true, minUsd: '5', maxUsd: '25' } });
     if (url.endsWith('/confirm')) {
@@ -48,8 +48,10 @@ it('recovers the original held order after losing the confirmation response and 
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   expect(await screen.findByText('0.049995 SOL')).toBeVisible();
   expect(screen.getByText('0.000005 SOL · $0.0005')).toBeVisible();
+  expect(screen.getByText(/ordinary failure is charged from this USD hold, up to 0.000005 SOL/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Confirm and hold USD' }));
   await screen.findByRole('alert');
+  expect(request.mock.calls.find(x => x[0].endsWith('/confirm'))?.[2]?.body).toEqual({ failureFeeRule: 'a05_sol_failure_v1' });
   view.unmount();
   await open();
   fireEvent.click(await screen.findByRole('button', { name: 'Check original withdrawal' }));
@@ -70,5 +72,25 @@ it('links a finalized withdrawal to the original Devnet signature and removes th
   fireEvent.click(await screen.findByRole('button', { name: 'Check original withdrawal' }));
   expect(await screen.findByText(/Completed · SOL delivered/)).toBeVisible();
   expect(screen.getByRole('link', { name: signature })).toHaveAttribute('href', 'https://explorer.solana.com/tx/' + signature + '?cluster=devnet');
+  expect(screen.queryByRole('button', { name: 'Cancel and release USD' })).toBeNull();
+});
+it('shows the amount actually returned and the fee borne by the platform after a failed withdrawal', async () => {
+  const signature = '4XiXjhvMfwj9v1TLZaheorDWX35DN12mhFYoa6sGKom2t9ptgkzw1ioQ2K5ayzFqsM9s3GfLZxyDZHGjFs4R2eWy';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: idx });
+  vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: false } : {
+      idx, assetId: 'solana-devnet:sol', recipient, totalUsd: '5.00', feeQuantity: '0.000005', netQuantity: '0.001245',
+      usdPerCoin: '4000', rateSource: 'test_sheet', feeUsd: '0.02', status: 'failed', txSignature: signature, expiresAt: 1,
+      failureFeeRule: 'a05_sol_failure_v1', failureSlot: 527602972, failureDecision: 'platform_fault',
+      failureActualFeeQuantity: '0.000005', failureActualFeeUsd: '0.02', failureUserFeeUsd: '0.00',
+      failureHeldUsd: '0.00', failurePlatformCostUsd: '0.02', failureReturnedUsd: '5.00',
+    } }));
+  await open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Check original withdrawal' }));
+  expect(await screen.findByText('Platform responsibility')).toBeVisible();
+  expect(screen.getByText('SOL received').nextElementSibling).toHaveTextContent('0 SOL');
+  expect(screen.getByText('Returned to USD balance').nextElementSibling).toHaveTextContent('$5.00');
+  expect(screen.getByText('Fee charged to you').nextElementSibling).toHaveTextContent('$0.00');
+  expect(screen.getByText('Cost borne by the platform (USD)').nextElementSibling).toHaveTextContent('$0.02');
   expect(screen.queryByRole('button', { name: 'Cancel and release USD' })).toBeNull();
 });

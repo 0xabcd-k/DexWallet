@@ -1455,6 +1455,15 @@ type (
     TraceId string `json:"traceId"`
     Data WithdrawalChannelData `json:"data"`
  }
+ WithdrawalConfirmRequest {
+    Idx string `path:"idx"`
+    FailureFeeRule string `json:"failureFeeRule,optional"`
+ }
+ WithdrawalReviewRequest {
+    Idx string `path:"idx"`
+    Decision string `json:"decision,options=approve|reject|ordinary_failure|platform_fault"`
+    Reason string `json:"reason"`
+ }
  WithdrawalQuoteRequest {
     Recipient string `json:"recipient"`
     TotalUsd string `json:"totalUsd"`
@@ -1470,8 +1479,17 @@ type (
     UsdPerCoin string `json:"usdPerCoin"`
     RateSource string `json:"rateSource"`
     ExpiresAt int64 `json:"expiresAt"`
-    Status string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired|executing|completed|requote"`
+    Status string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired|executing|completed|requote|failure_review|failed"`
     TxSignature string `json:"txSignature,optional,omitempty"`
+    FailureFeeRule string `json:"failureFeeRule,optional,omitempty"`
+    FailureActualFeeQuantity string `json:"failureActualFeeQuantity,optional,omitempty"`
+    FailureActualFeeUsd string `json:"failureActualFeeUsd,optional,omitempty"`
+    FailurePlatformCostUsd string `json:"failurePlatformCostUsd,optional,omitempty"`
+    FailureUserFeeUsd string `json:"failureUserFeeUsd,optional,omitempty"`
+    FailureHeldUsd string `json:"failureHeldUsd,optional,omitempty"`
+    FailureReturnedUsd string `json:"failureReturnedUsd,optional,omitempty"`
+    FailureDecision string `json:"failureDecision,optional,omitempty"`
+    FailureSlot int64 `json:"failureSlot,optional,omitempty"`
     ReviewReason string `json:"reviewReason,optional,omitempty"`
  }
  WithdrawalResponse {
@@ -1514,7 +1532,7 @@ service platform {
  @handler withdrawalQuote
  post /v1/user/withdrawals/quote (WithdrawalQuoteRequest) returns (WithdrawalResponse)
  @handler withdrawalConfirm
- post /v1/user/withdrawals/:idx/confirm (TaskRequest) returns (WithdrawalResponse)
+ post /v1/user/withdrawals/:idx/confirm (WithdrawalConfirmRequest) returns (WithdrawalResponse)
  @handler withdrawalCancel
  post /v1/user/withdrawals/:idx/cancel (TaskRequest) returns (WithdrawalResponse)
  @handler withdrawalDetail
@@ -1527,5 +1545,5 @@ service platform {
  @handler withdrawalQueue
  get /v1/admin/withdrawals (DrawListRequest) returns (WithdrawalQueueResponse)
  @handler withdrawalReview
- post /v1/admin/withdrawals/:idx/review (RewardTransferReviewRequest) returns (WithdrawalResponse)
+ post /v1/admin/withdrawals/:idx/review (WithdrawalReviewRequest) returns (WithdrawalResponse)
 }

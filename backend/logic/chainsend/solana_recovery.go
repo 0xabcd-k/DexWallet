@@ -66,6 +66,8 @@ func (r *SolanaRecovery) RunOne(ctx context.Context) (bool, error) {
 func (r *SolanaRecovery) observe(ctx context.Context, claim recoveryClaim) (string, string, error) {
 	row, err := r.executor.step(ctx, claim.Key, &claim)
 	switch {
+	case err == nil && row.State == SolanaFailed:
+		return RecoveryFailed, "", nil
 	case err == nil && row.State == SolanaConfirmed:
 		return RecoveryConfirmed, "", nil
 	case err == nil:

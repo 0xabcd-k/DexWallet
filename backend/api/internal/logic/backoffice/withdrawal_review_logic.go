@@ -29,7 +29,7 @@ func NewWithdrawalReviewLogic(ctx context.Context, svcCtx *svc.ServiceContext) *
 	}
 }
 
-func (l *WithdrawalReviewLogic) WithdrawalReview(req *types.RewardTransferReviewRequest) (resp *types.WithdrawalResponse, err error) {
+func (l *WithdrawalReviewLogic) WithdrawalReview(req *types.WithdrawalReviewRequest) (resp *types.WithdrawalResponse, err error) {
 	a, err := backoffice.Authorized(l.ctx)
 	if err != nil {
 		return nil, err

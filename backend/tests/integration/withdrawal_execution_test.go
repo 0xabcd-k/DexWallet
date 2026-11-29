@@ -73,7 +73,7 @@ func originalWithdrawal(t *testing.T, db *sql.DB, s *wd.Service, recipient strin
 		}
 		id.Int64 = r.Id
 	}
-	r, e := s.Confirm(ctx, a, id.Int64)
+	r, e := s.Confirm(ctx, a, id.Int64, wd.FailedFeeRule)
 	if e != nil || r.Recipient != recipient {
 		t.Fatal("original order", e)
 	}
@@ -106,7 +106,7 @@ func TestSolWithdrawalExecutionRecovery(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	engine.WithWithdrawalSettlement(s.SettleSolana)
+	engine.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
 	id := originalWithdrawal(t, db, s, capture.Intent.Recipient)
 	auth := func() error {
 		_, err := s.AuthorizeSolana(ctx, id, capture.Intent.Recipient, "5.00", key, engine)
@@ -135,7 +135,7 @@ func TestSolWithdrawalExecutionRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	id = row.Id
-	if _, e = s.Confirm(ctx, a, id); e != nil {
+	if _, e = s.Confirm(ctx, a, id, wd.FailedFeeRule); e != nil {
 		t.Fatal(e)
 	}
 	// Model a submitted order that risk routed to manual review.
@@ -196,7 +196,7 @@ func TestSolWithdrawalExecutionRecovery(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	engine.WithWithdrawalSettlement(s.SettleSolana)
+	engine.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
 	p, e := engine.Find(ctx, request)
 	if e != nil {
 		t.Fatal(e)
@@ -214,7 +214,7 @@ func TestSolWithdrawalExecutionRecovery(t *testing.T) {
 			return err
 		}
 		return stopAfterLedger
-	})
+	}, s.FailSolana)
 	if _, e = engine.Step(ctx, request); !errors.Is(e, stopAfterLedger) {
 		t.Fatal(e)
 	}
@@ -223,7 +223,7 @@ func TestSolWithdrawalExecutionRecovery(t *testing.T) {
 	if e != nil || p.State == chainsend.SolanaConfirmed {
 		t.Fatal(p, e)
 	}
-	engine.WithWithdrawalSettlement(s.SettleSolana)
+	engine.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
 	for range 2 {
 		if _, e = engine.Step(ctx, request); e != nil {
 			t.Fatal(e)
@@ -267,7 +267,7 @@ func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	payout.WithWithdrawalSettlement(s.SettleSolana)
+	payout.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
 	r, e := s.Detail(ctx, 1, id)
 	if e != nil {
 		t.Fatal(e)
@@ -299,7 +299,7 @@ func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	recovery.WithWithdrawalSettlement(s.SettleSolana)
+	recovery.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
 	for r.Status != wd.Completed {
 		_, e = recovery.RunOne(ctx)
 		if e != nil && !errors.Is(e, chainreceipt.ErrUnconfirmed) && !errors.Is(e, chainsend.ErrOutcomeUnknown) {
@@ -341,8 +341,17 @@ func TestSolWithdrawalDevnetRoundTrip(t *testing.T) {
 }
 
 func TestSolWithdrawalMigration(t *testing.T) {
+	t.Run("legacy_signed", func(t *testing.T) { withdrawalMigration(t, false) })
+	t.Run("accepted_failure_terms", func(t *testing.T) { withdrawalMigration(t, true) })
+}
+
+func withdrawalMigration(t *testing.T, newTerms bool) {
 	ctx := context.Background()
-	name, dsn, db, err := testRun.NewDatabase(ctx, "wd_sol_schema")
+	label := "wd_sol_schema"
+	if newTerms {
+		label = "wd_sol_schema_terms"
+	}
+	name, dsn, db, err := testRun.NewDatabase(ctx, label)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +361,7 @@ func TestSolWithdrawalMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, v := range []uint{49, 50, 49, 50} {
+	for _, v := range []uint{49, 50, 49, 50, 51, 50, 51} {
 		if err = m.Migrate(v); err != nil {
 			t.Fatal(v, err)
 		}
@@ -366,23 +375,50 @@ func TestSolWithdrawalMigration(t *testing.T) {
 	block := chainassets.SolanaBlock{Blockhash: intent.Blockhash, LastValidBlockHeight: intent.LastValidHeight}
 	q := &executionQuote{chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(100), NetAtoms: decimal.NewFromInt(49995000), FeeAtoms: decimal.NewFromInt(5000), RateSource: "test_sheet", RateVersion: "migration", ExpiresAt: time.Now().Add(time.Minute), Block: block}}
 	s, tx := withdrawalFixture(t, db, q, sender)
-	id := originalWithdrawal(t, db, s, wdRecipient)
+	actor := user.Actor{UserID: 1, AuthVersion: 1}
+	old, err := s.Quote(ctx, actor, wdRecipient, "5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := old.Id
+	if newTerms {
+		if _, err := s.Confirm(ctx, actor, id, wd.FailedFeeRule); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Migrate(50); err == nil {
+			t.Fatal("downgrade erased authorized failure terms")
+		}
+		row, err := s.Detail(ctx, 1, id)
+		if err != nil || row.FailureFeeRule != wd.FailedFeeRule || !row.HoldId.Valid {
+			t.Fatal("fee authorization or hold was lost", row, err)
+		}
+		return
+	}
+	mustExec(t, db, "UPDATE usd_withdrawal SET failure_fee_rule='' WHERE id=?", id)
+	if _, err = s.Confirm(ctx, actor, id, ""); err != nil {
+		t.Fatal(err)
+	}
 	conn := sqlx.NewSqlConnFromDB(db)
 	_, src := receiptFixtureSource(t, "sol")
 	engine, err := chainsend.NewSolana(conn, sender, &payoutRPC{block: block}, chainreceipt.New(conn, tx, src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.WithWithdrawalSettlement(s.SettleSolana)
+	engine.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
 	r, err := s.AuthorizeSolana(ctx, id, wdRecipient, "5.00", key, engine)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err = m.Migrate(50); err != nil {
+		t.Fatal("business 50 order lost on downgrade", err)
+	}
 	if err = m.Migrate(49); err == nil {
 		t.Fatal("downgrade erased signed withdrawal")
 	}
-	saved, err := s.Detail(ctx, 1, id)
-	if err != nil || saved.Status != wd.Executing || saved.TxSignature != r.TxSignature || !saved.SolanaPayoutId.Valid {
-		t.Fatal(saved, err)
+	var status, sig string
+	var payoutID int64
+	err = db.QueryRow("SELECT status,tx_signature,solana_payout_id FROM usd_withdrawal WHERE id=?", id).Scan(&status, &sig, &payoutID)
+	if err != nil || status != wd.Executing || sig != r.TxSignature || payoutID != r.SolanaPayoutId.Int64 {
+		t.Fatal(status, sig, payoutID, err)
 	}
 }

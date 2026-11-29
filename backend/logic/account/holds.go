@@ -42,7 +42,9 @@ func classifyWriteError(err error) error {
 	return err
 }
 
-func holdSource(t BusinessType) bool { return t == BusinessWithdrawal || t == BusinessPayment }
+func holdSource(t BusinessType) bool {
+	return t == BusinessWithdrawal || t == BusinessWithdrawalFee || t == BusinessPayment
+}
 
 type HoldRequest struct {
 	UserID       int64

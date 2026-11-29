@@ -1321,20 +1321,34 @@ type WithdrawalChannelResponse struct {
 	Data    WithdrawalChannelData `json:"data"`
 }
 
+type WithdrawalConfirmRequest struct {
+	Idx            string `path:"idx"`
+	FailureFeeRule string `json:"failureFeeRule,optional"`
+}
+
 type WithdrawalData struct {
-	Idx          string `json:"idx"`
-	AssetId      string `json:"assetId"`
-	Recipient    string `json:"recipient"`
-	TotalUsd     string `json:"totalUsd"`
-	NetQuantity  string `json:"netQuantity"`
-	FeeQuantity  string `json:"feeQuantity"`
-	FeeUsd       string `json:"feeUsd"`
-	UsdPerCoin   string `json:"usdPerCoin"`
-	RateSource   string `json:"rateSource"`
-	ExpiresAt    int64  `json:"expiresAt"`
-	Status       string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired|executing|completed|requote"`
-	TxSignature  string `json:"txSignature,optional,omitempty"`
-	ReviewReason string `json:"reviewReason,optional,omitempty"`
+	Idx                      string `json:"idx"`
+	AssetId                  string `json:"assetId"`
+	Recipient                string `json:"recipient"`
+	TotalUsd                 string `json:"totalUsd"`
+	NetQuantity              string `json:"netQuantity"`
+	FeeQuantity              string `json:"feeQuantity"`
+	FeeUsd                   string `json:"feeUsd"`
+	UsdPerCoin               string `json:"usdPerCoin"`
+	RateSource               string `json:"rateSource"`
+	ExpiresAt                int64  `json:"expiresAt"`
+	Status                   string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired|executing|completed|requote|failure_review|failed"`
+	TxSignature              string `json:"txSignature,optional,omitempty"`
+	FailureFeeRule           string `json:"failureFeeRule,optional,omitempty"`
+	FailureActualFeeQuantity string `json:"failureActualFeeQuantity,optional,omitempty"`
+	FailureActualFeeUsd      string `json:"failureActualFeeUsd,optional,omitempty"`
+	FailurePlatformCostUsd   string `json:"failurePlatformCostUsd,optional,omitempty"`
+	FailureUserFeeUsd        string `json:"failureUserFeeUsd,optional,omitempty"`
+	FailureHeldUsd           string `json:"failureHeldUsd,optional,omitempty"`
+	FailureReturnedUsd       string `json:"failureReturnedUsd,optional,omitempty"`
+	FailureDecision          string `json:"failureDecision,optional,omitempty"`
+	FailureSlot              int64  `json:"failureSlot,optional,omitempty"`
+	ReviewReason             string `json:"reviewReason,optional,omitempty"`
 }
 
 type WithdrawalListData struct {
@@ -1378,4 +1392,10 @@ type WithdrawalResponse struct {
 	Message string         `json:"message"`
 	TraceId string         `json:"traceId"`
 	Data    WithdrawalData `json:"data"`
+}
+
+type WithdrawalReviewRequest struct {
+	Idx      string `path:"idx"`
+	Decision string `json:"decision,options=approve|reject|ordinary_failure|platform_fault"`
+	Reason   string `json:"reason"`
 }

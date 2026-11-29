@@ -63,8 +63,8 @@ func run() error {
 	if err = s.DB.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations_business").Scan(&version, &dirty); err != nil {
 		return err
 	}
-	if dirty || version < 50 {
-		return errors.New("clean business schema >=50 required")
+	if dirty || version < 51 {
+		return errors.New("clean business schema >=51 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(s.DB)
 	orders := model.NewUsdWithdrawalModel(conn)
@@ -76,7 +76,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	payout.WithWithdrawalSettlement(s.Withdrawals.SettleSolana)
+	payout.WithWithdrawalSettlement(s.Withdrawals.SettleSolana, s.Withdrawals.FailSolana)
 	if *action == "authorize" {
 		if c.Withdrawal == nil || *recipient == "" || *total == "" || *keyFile == "" {
 			return errors.New("enabled withdrawal, expected recipient, total USD and test key file required")
@@ -96,7 +96,7 @@ func run() error {
 			return err
 		}
 	} else {
-		if *keyFile != "" || r.Status != withdrawal.Executing && r.Status != withdrawal.Completed {
+		if *keyFile != "" || r.Status != withdrawal.Executing && r.Status != withdrawal.Completed && r.Status != withdrawal.FailureReview && r.Status != withdrawal.Failed {
 			return errors.New("step requires a previously signed withdrawal and no key")
 		}
 		if _, err = payout.Step(ctx, chainsend.SolanaWithdrawalKey(id)); err != nil {

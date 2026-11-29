@@ -3,13 +3,21 @@ import type { WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '
 import { userRequest } from './account';
 
 export const withdrawalPath = '/v1/user/withdrawals';
+export const withdrawalFailureRule = 'a05_sol_failure_v1';
+const usd = /^(0|[1-9]\d*)\.\d{2}$/;
 const amount = /^(0|[1-9]\d*)(\.\d+)?$/;
 function checked(row: WithdrawalData) {
   if (!row || !/^0[0-9]{16,19}$/.test(row.idx) || !['test_sheet', 'kraken'].includes(row.rateSource) || row.assetId !== 'solana-devnet:sol' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(row.recipient) ||
       ![row.netQuantity,row.feeQuantity,row.totalUsd,row.feeUsd,row.usdPerCoin].every(x => typeof x === 'string' && amount.test(x) && /[1-9]/.test(x)) ||
       !/^\d+\.\d{2}$/.test(row.totalUsd) || ![row.feeQuantity, row.netQuantity].every(x => /^(0|[1-9]\d*)(\.\d{1,9})?$/.test(x)) ||
-      !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected','executing','completed','requote'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
-  const signed = row.status === 'executing' || row.status === 'completed';
+      !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected','executing','completed','requote','failure_review','failed'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
+  const failed = row.status === 'failure_review' || row.status === 'failed';
+  if (row.failureFeeRule && row.failureFeeRule !== withdrawalFailureRule) throw new TypeError('Unknown withdrawal fee terms');
+  if (failed && (!Number.isSafeInteger(row.failureSlot) || !(row.failureSlot! > 0) ||
+      ![row.failureActualFeeQuantity, row.failureActualFeeUsd].every(x => typeof x === 'string' && amount.test(x)) ||
+      ![row.failureUserFeeUsd, row.failureHeldUsd, row.failureReturnedUsd].every(x => typeof x === 'string' && usd.test(x)) ||
+      (row.status === 'failed' ? (typeof row.failurePlatformCostUsd !== 'string' || !amount.test(row.failurePlatformCostUsd)) || !['no_charge','ordinary_failure','platform_fault'].includes(row.failureDecision ?? '') : !!row.failureDecision))) throw new TypeError('Invalid failed withdrawal');
+  const signed = failed || row.status === 'executing' || row.status === 'completed';
   if (signed ? !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(row.txSignature ?? '') : !!row.txSignature) throw new TypeError('Invalid withdrawal signature');
   return row;
 }

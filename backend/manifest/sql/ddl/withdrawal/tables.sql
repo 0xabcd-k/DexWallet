@@ -15,6 +15,14 @@ CREATE TABLE `usd_withdrawal` (
     `hold_id` BIGINT NULL,
     `solana_payout_id` BIGINT NULL,
     `tx_signature` VARCHAR(88) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+    `failure_fee_rule` VARCHAR(48) NOT NULL DEFAULT '',
+    `failure_fee_atoms` DECIMAL(20,0) NULL,
+    `failure_slot` BIGINT NULL,
+    `failure_evidence` MEDIUMTEXT NULL,
+    `failure_fee_hold_id` BIGINT NULL,
+    `failure_decision` VARCHAR(24) NOT NULL DEFAULT '',
+    `failure_reviewer_id` BIGINT NULL,
+    `failure_reason` VARCHAR(512) NOT NULL DEFAULT '',
     `risk_decision` VARCHAR(24) NOT NULL DEFAULT '',
     `risk_version` VARCHAR(64) NOT NULL DEFAULT '',
     `risk_reason` VARCHAR(512) NOT NULL DEFAULT '',
@@ -24,6 +32,7 @@ CREATE TABLE `usd_withdrawal` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_withdrawal_hold` (`hold_id`),
     UNIQUE KEY `uk_withdrawal_payout` (`solana_payout_id`),
+    UNIQUE KEY `uk_withdrawal_fee_hold` (`failure_fee_hold_id`),
     KEY `ix_withdrawal_user` (`user_id`,`id`),
     KEY `ix_withdrawal_review` (`status`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

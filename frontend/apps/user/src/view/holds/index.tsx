@@ -37,7 +37,7 @@ function HoldList({ status }: { status: string }) {
   return <>
     {!state.loading && !state.error && !state.holds.length && <p className="records-empty">{t('noHolds')}</p>}
     <ol className="records-list" aria-label={t('holds')}>{state.holds.map(hold => <li key={hold.idx}><article>
-      <div className="record-title"><strong>{t(hold.businessType === 'withdrawal' ? 'entryWithdrawal' : 'entryPayment')}</strong><span>{t(statuses[hold.status]!)}</span></div>
+      <div className="record-title"><strong>{t(hold.businessType === 'withdrawal_fee' ? 'entryWithdrawalFee' : hold.businessType === 'withdrawal' ? 'entryWithdrawal' : 'entryPayment')}</strong><span>{t(statuses[hold.status]!)}</span></div>
       <p className="record-amount">{formatAmount(hold.amount, hold.unit)}</p>
       <dl><dt>{t('entryBusinessId')}</dt><dd>{hold.businessIdx}</dd><dt>{t('common:time')}</dt><dd><time dateTime={hold.createdAt}>{time(hold.createdAt)}</time></dd>
         {hold.reason && <><dt>{t('holdReason')}</dt><dd>{t(reasons[hold.reason]!)}</dd><dt>{t('holdResolvedAt')}</dt><dd><time dateTime={hold.resolvedAt}>{time(hold.resolvedAt)}</time></dd></>}

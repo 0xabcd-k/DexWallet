@@ -102,18 +102,18 @@ func TestWithdrawalApplicationAndReview(t *testing.T) {
 	}
 	id := offer()
 	funds("5", "0")
-	if _, e := service.Confirm(ctx, b, id); e == nil {
+	if _, e := service.Confirm(ctx, b, id, wd.FailedFeeRule); e == nil {
 		t.Fatal("foreign confirmation")
 	}
 	mustExec(t, db, "UPDATE user SET payment_restricted_until=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY) WHERE id=1")
-	if _, e := service.Confirm(ctx, a, id); e == nil {
+	if _, e := service.Confirm(ctx, a, id, wd.FailedFeeRule); e == nil {
 		t.Fatal("rebind restriction")
 	}
 	funds("5", "0")
 	mustExec(t, db, "UPDATE user SET payment_restricted_until=NULL WHERE id=1")
 	results := make(chan error, 2)
 	for range 2 {
-		go func() { _, e := service.Confirm(ctx, a, id); results <- e }()
+		go func() { _, e := service.Confirm(ctx, a, id, wd.FailedFeeRule); results <- e }()
 	}
 	for range 2 {
 		if e := <-results; e != nil {
@@ -121,7 +121,7 @@ func TestWithdrawalApplicationAndReview(t *testing.T) {
 		}
 	}
 	funds("0", "5")
-	if _, e := service.Confirm(ctx, a, offer()); e == nil {
+	if _, e := service.Confirm(ctx, a, offer(), wd.FailedFeeRule); e == nil {
 		t.Fatal("overspent held balance")
 	}
 	r, e := service.Detail(ctx, a.UserID, id)
@@ -138,7 +138,7 @@ func TestWithdrawalApplicationAndReview(t *testing.T) {
 		t.Fatal("conflicting review")
 	}
 	id = offer()
-	if _, e = service.Confirm(ctx, a, id); e != nil {
+	if _, e = service.Confirm(ctx, a, id, wd.FailedFeeRule); e != nil {
 		t.Fatal(e)
 	}
 	mustExec(t, db, "UPDATE usd_withdrawal SET expires_at=UTC_TIMESTAMP(3) WHERE id=?", id)
@@ -155,14 +155,14 @@ func TestWithdrawalApplicationAndReview(t *testing.T) {
 	funds("5", "0")
 	id = offer()
 	mustExec(t, db, "UPDATE usd_withdrawal SET expires_at=UTC_TIMESTAMP(3) WHERE id=?", id)
-	if _, e = service.Confirm(ctx, a, id); e == nil {
+	if _, e = service.Confirm(ctx, a, id, wd.FailedFeeRule); e == nil {
 		t.Fatal("expired quote accepted")
 	}
 	funds("5", "0")
 	cfg.Risk.DefaultDecision = risk.Allow
 	service = wd.New(conn, tx, users, ledger, withdrawalTestQuote{}, cfg)
 	id = offer()
-	r, e = service.Confirm(ctx, a, id)
+	r, e = service.Confirm(ctx, a, id, wd.FailedFeeRule)
 	if e != nil || r.Status != wd.Ready {
 		t.Fatal("risk allow", e)
 	}

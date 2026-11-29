@@ -58,6 +58,9 @@ func (s *Service) RecordSolanaPayout(ctx context.Context, r Request, sender, blo
 		return Stored{}, err
 	}
 	receipt, err := verify(r, asset, evidence)
+	if errors.Is(err, ErrExecutionFailed) {
+		return Stored{}, verifyFailedSolanaPayout(r, sender, blockhash, evidence)
+	}
 	if err != nil {
 		return Stored{}, err
 	}

@@ -88,7 +88,7 @@ func (d *ServiceContext) startSolanaRecovery(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	d.SolanaRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleSolana))
+	d.SolanaRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleSolana, d.Withdrawals.FailSolana))
 	return d.SolanaRecovery.Start(ctx)
 }
 func (d *ServiceContext) startTONRecovery(ctx context.Context) error {

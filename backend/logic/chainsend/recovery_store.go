@@ -16,6 +16,7 @@ import (
 const (
 	RecoveryReady     = "ready"
 	RecoveryRunning   = "running"
+	RecoveryFailed    = "failed"
 	RecoveryConfirmed = "confirmed" // A verified chain receipt, not a business settlement.
 	RecoveryReview    = "review"    // Stops automation; never implies failed payment or a refund.
 )
@@ -110,7 +111,7 @@ func (s *recoveryStore) finish(ctx context.Context, c recoveryClaim, state, rece
 	}
 	// The payout executors commit confirmation and clear the lease in
 	// one update. A verified receipt takes precedence over any observation lease.
-	if state == RecoveryConfirmed && s.network != chainassets.TONTestnet {
+	if state == RecoveryConfirmed && s.network != chainassets.TONTestnet || state == RecoveryFailed && s.network == chainassets.SolanaDevnet {
 		return nil
 	}
 	receiptSet := ""
@@ -138,6 +139,10 @@ func (s *recoveryStore) queryList(ctx context.Context, out any, columns, state s
 		return ErrInvalidRequest
 	}
 	switch state {
+	case RecoveryFailed:
+		if s.network != chainassets.SolanaDevnet {
+			return ErrInvalidRequest
+		}
 	case "", RecoveryReady, RecoveryRunning, RecoveryConfirmed, RecoveryReview:
 	default:
 		return ErrInvalidRequest

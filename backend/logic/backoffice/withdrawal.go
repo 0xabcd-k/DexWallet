@@ -10,6 +10,7 @@ import (
 
 const Withdrawal Realm = "withdrawal"
 const ActionReviewWithdrawal = "review_withdrawal"
+const ActionSettleWithdrawalFailure = "settle_withdrawal_failure"
 
 func (s *Service) WithdrawalQueue(ctx context.Context, a Actor, w *withdrawal.Service, before, limit int64) ([]model.UsdWithdrawal, int64, error) {
 	if a.Realm != Admin {
@@ -36,7 +37,11 @@ func (s *Service) ReviewWithdrawal(ctx context.Context, a Actor, w *withdrawal.S
 		if err != nil || !changed {
 			return err
 		}
-		return s.audit(ctx, m, a, ActionReviewWithdrawal, Withdrawal, &Account{Id: id}, withdrawal.PendingReview, row.Status, row.ReviewReason, ResultSuccess)
+		action, before, after, auditReason := ActionReviewWithdrawal, withdrawal.PendingReview, row.Status, row.ReviewReason
+		if decision == withdrawal.OrdinaryFailure || decision == withdrawal.PlatformFault {
+			action, before, after, auditReason = ActionSettleWithdrawalFailure, withdrawal.FailureReview, row.FailureDecision, row.FailureReason
+		}
+		return s.audit(ctx, m, a, action, Withdrawal, &Account{Id: id}, before, after, auditReason, ResultSuccess)
 	})
 	return row, err
 }

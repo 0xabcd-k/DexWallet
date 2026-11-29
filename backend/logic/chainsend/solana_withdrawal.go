@@ -22,13 +22,15 @@ func SolanaWithdrawalKey(orderID int64) string {
 // SettleWithdrawal is called only with a finalized, verified, durably recorded receipt.
 type SettleWithdrawal func(context.Context, *model.SolanaPayout, chainreceipt.Receipt) error
 
-func (s *Solana) WithWithdrawalSettlement(settle SettleWithdrawal) *Solana {
-	s.settleWithdrawal = settle
+type FailWithdrawal func(context.Context, *model.SolanaPayout, *chainreceipt.SolanaPayoutFailure) error
+
+func (s *Solana) WithWithdrawalSettlement(settle SettleWithdrawal, failed FailWithdrawal) *Solana {
+	s.settleWithdrawal, s.failWithdrawal = settle, failed
 	return s
 }
 
-func (r *SolanaRecovery) WithWithdrawalSettlement(settle SettleWithdrawal) *SolanaRecovery {
-	r.executor.WithWithdrawalSettlement(settle)
+func (r *SolanaRecovery) WithWithdrawalSettlement(settle SettleWithdrawal, failed FailWithdrawal) *SolanaRecovery {
+	r.executor.WithWithdrawalSettlement(settle, failed)
 	return r
 }
 

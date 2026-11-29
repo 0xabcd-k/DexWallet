@@ -1369,6 +1369,12 @@ export interface WithdrawalChannelResponse {
 	data: WithdrawalChannelData
 }
 
+export interface WithdrawalConfirmRequest {
+	failureFeeRule?: string
+}
+export interface WithdrawalConfirmRequestParams {
+}
+
 export interface WithdrawalData {
 	idx: string
 	assetId: string
@@ -1380,8 +1386,17 @@ export interface WithdrawalData {
 	usdPerCoin: string
 	rateSource: string
 	expiresAt: number
-	status: 'quoted' | 'pending_review' | 'ready' | 'rejected' | 'cancelled' | 'expired' | 'executing' | 'completed' | 'requote'
+	status: 'quoted' | 'pending_review' | 'ready' | 'rejected' | 'cancelled' | 'expired' | 'executing' | 'completed' | 'requote' | 'failure_review' | 'failed'
 	txSignature?: string
+	failureFeeRule?: string
+	failureActualFeeQuantity?: string
+	failureActualFeeUsd?: string
+	failurePlatformCostUsd?: string
+	failureUserFeeUsd?: string
+	failureHeldUsd?: string
+	failureReturnedUsd?: string
+	failureDecision?: string
+	failureSlot?: number
 	reviewReason?: string
 }
 
@@ -1426,4 +1441,11 @@ export interface WithdrawalResponse {
 	message: string
 	traceId: string
 	data: WithdrawalData
+}
+
+export interface WithdrawalReviewRequest {
+	decision: 'approve' | 'reject' | 'ordinary_failure' | 'platform_fault'
+	reason: string
+}
+export interface WithdrawalReviewRequestParams {
 }

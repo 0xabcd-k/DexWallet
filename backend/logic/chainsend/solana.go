@@ -19,6 +19,7 @@ import (
 )
 
 const SolanaConfirmed = "confirmed"
+const SolanaFailed = "failed"
 const solanaNativeAsset = chainassets.SolanaDevnet + ":sol"
 
 var ErrSolanaIntent = errors.New("invalid Solana payout intent")
@@ -38,6 +39,7 @@ type Solana struct {
 	tokens           solanaTokens
 	receipts         *chainreceipt.Service
 	settleWithdrawal SettleWithdrawal
+	failWithdrawal   FailWithdrawal
 }
 
 func solanaKey(s string) ([]byte, error) {
@@ -252,14 +254,14 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	if err != nil {
 		return row, err
 	}
-	if bound && s.settleWithdrawal == nil {
+	if bound && (s.settleWithdrawal == nil || s.failWithdrawal == nil) {
 		return row, fmt.Errorf("%w: withdrawal settlement required", ErrSolanaIntent)
 	}
 	wire, err := s.signedWire(row, row.Signature)
 	if err != nil {
 		return row, err
 	}
-	if row.State == SolanaConfirmed {
+	if row.State == SolanaConfirmed || row.State == SolanaFailed {
 		return row, nil
 	}
 	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: row.AssetId, Signature: row.Signature, Recipient: row.Recipient, Atoms: row.Lamports}
@@ -281,6 +283,13 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 		_, err = s.conn.ExecCtx(ctx, "UPDATE solana_payout SET state=?,ata_funding_lamports=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND state IN (?,?)", SolanaConfirmed, funding, RecoveryConfirmed, row.Id, Signed, Submitted)
 		if err != nil {
 			return row, err
+		}
+		return s.Find(ctx, key)
+	}
+	var failure *chainreceipt.SolanaPayoutFailure
+	if bound && errors.As(err, &failure) {
+		if e := s.failWithdrawal(ctx, row, failure); e != nil {
+			return row, e
 		}
 		return s.Find(ctx, key)
 	}

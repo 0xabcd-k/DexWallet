@@ -1,7 +1,7 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "322c9cb569379381956138afeba4149f2726b591a9d249ecba65282092c1da4a",
-    "backend/api/internal/types/types.go": "27ca3d90a495d9c413bd62cb0726367c8e6b9d90a320288e0f3f21c8c3dd5fe1",
+    "backend/api/internal/types/types.go": "8b47b5cee683895219e4d1e76c6a52d8dcb3ff3d706d3f00f44ea9ca3f170db4",
     "backend/apperror/codes_gen.go": "4b434f65456f36b4553c690a4b0d84c9ab33875cf049055d91703314dd10c76a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -48,11 +48,11 @@
     "backend/model/user/email_identity_model_gen.go": "15743791b48062339242e267c54282a0125f1b7b7da612e30c65cd65d5435bac",
     "backend/model/user/telegram_identity_model_gen.go": "9565153c4794fa9f0a77b506231a650f7c4cc89d568e4eb8ac30c08a219e6965",
     "backend/model/user/user_model_gen.go": "0715e133a108e208e832f8e5a3c00ed3b7efc795a17e5dfd094b81f730f3ff73",
-    "backend/model/withdrawal/usd_withdrawal_model_gen.go": "def8c1ff34c825d4d83492505abe8b659a2eeb661892ddfc00527fa34c98796b",
+    "backend/model/withdrawal/usd_withdrawal_model_gen.go": "80c3238a6ac4dcb1ccfed127d18d3fefa371d7483c4c33bfe1bb0fedd9953329",
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "fe29e69a4b53df48e4b74b2bc2e0bb20378f0efab20aaa5e58e6c271945f8f81"
+    "frontend/packages/api-contract/src/platform.ts": "afcc9848cd32bf243d25f3c79e51a69e5a2003e1ec318595fcc939e85d2b533c"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",

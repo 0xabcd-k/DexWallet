@@ -1,0 +1,111 @@
+{
+  "transaction": {
+    "blockTime": 1795959128,
+    "meta": {
+      "computeUnitsConsumed": 150,
+      "costUnits": 1481,
+      "err": {
+        "InsufficientFundsForRent": {
+          "account_index": 1
+        }
+      },
+      "fee": 5000,
+      "innerInstructions": [],
+      "logMessages": [
+        "Program 11111111111111111111111111111111 invoke [1]",
+        "Program 11111111111111111111111111111111 success"
+      ],
+      "postBalances": [
+        4929271240,
+        0,
+        1
+      ],
+      "postTokenBalances": [],
+      "preBalances": [
+        4929276240,
+        0,
+        1
+      ],
+      "preTokenBalances": [],
+      "rewards": [],
+      "status": {
+        "Err": {
+          "InsufficientFundsForRent": {
+            "account_index": 1
+          }
+        }
+      }
+    },
+    "slot": 527602972,
+    "transaction": {
+      "message": {
+        "accountKeys": [
+          {
+            "pubkey": "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN",
+            "signer": true,
+            "source": "transaction",
+            "writable": true
+          },
+          {
+            "pubkey": "8TvEi1cXCtMdkYdTruvxUNQNqBXyCkeiUMcFBUZYbH9r",
+            "signer": false,
+            "source": "transaction",
+            "writable": true
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "signer": false,
+            "source": "transaction",
+            "writable": false
+          }
+        ],
+        "instructions": [
+          {
+            "parsed": {
+              "info": {
+                "destination": "8TvEi1cXCtMdkYdTruvxUNQNqBXyCkeiUMcFBUZYbH9r",
+                "lamports": 1,
+                "source": "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN"
+              },
+              "type": "transfer"
+            },
+            "program": "system",
+            "programId": "11111111111111111111111111111111",
+            "stackHeight": 1
+          }
+        ],
+        "recentBlockhash": "EounZ2RdTEvY6H4nmKW9XNyAwDUfnTHnPfmfTT66q2VZ"
+      },
+      "signatures": [
+        "4XiXjhvMfwj9v1TLZaheorDWX35DN12mhFYoa6sGKom2t9ptgkzw1ioQ2K5ayzFqsM9s3GfLZxyDZHGjFs4R2eWy"
+      ]
+    },
+    "transactionIndex": 1,
+    "version": "legacy"
+  },
+  "status": {
+    "context": {
+      "apiVersion": "4.5.0-beta.0",
+      "slot": 527602983
+    },
+    "value": [
+      {
+        "confirmationStatus": "finalized",
+        "confirmations": null,
+        "err": {
+          "InsufficientFundsForRent": {
+            "account_index": 1
+          }
+        },
+        "slot": 527602972,
+        "status": {
+          "Err": {
+            "InsufficientFundsForRent": {
+              "account_index": 1
+            }
+          }
+        }
+      }
+    ]
+  }
+}

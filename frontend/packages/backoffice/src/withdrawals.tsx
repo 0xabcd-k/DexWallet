@@ -28,7 +28,7 @@ export function Withdrawals() {
     return () => controller.abort();
   }, [client, before, revision]);
 
-  async function review(decision: 'approve' | 'reject') {
+  async function review(decision: 'approve' | 'reject' | 'ordinary_failure' | 'platform_fault') {
     if (!selected || busy) return;
     setBusy(true);
     setError(undefined);
@@ -41,10 +41,11 @@ export function Withdrawals() {
     finally { setBusy(false); }
   }
 
+  const failed = selected?.order.status === 'failure_review';
   return <section className="desktop-page">
     <h1>{t('boWd')}</h1>
     {page?.items.map(r => <article key={r.order.idx}>
-      <strong>{r.order.idx}</strong> · {r.userIdx} · ${r.order.totalUsd} · {r.order.netQuantity} SOL
+      <strong>{r.order.idx}</strong> · {r.userIdx} · ${r.order.totalUsd} · {r.order.status === 'failure_review' ? t('boWdFailureReview') : r.order.netQuantity + ' SOL'}
       <Button disabled={busy} onClick={() => { setSelected(r); setReason(''); setResult(''); }}>{t('boRewardOpen')}</Button>
     </article>)}
     {page?.items.length === 0 && <p>{t('boRewardEmpty')}</p>}
@@ -54,12 +55,15 @@ export function Withdrawals() {
     {selected && <section>
       <h2>{selected.order.idx}</h2>
       <p>Solana Devnet · {selected.order.recipient}</p>
-      <p>{t('boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {selected.order.netQuantity} SOL</p>
+      <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {failed ? '0' : selected.order.netQuantity} SOL</p>
       <p>{t('boWdFee')} · {selected.order.feeQuantity} SOL · ${selected.order.feeUsd}</p>
-      <p>{selected.riskVersion} · {selected.riskReason}</p>
+      {failed ? <><p>{t('boWdActualFee')} · {selected.order.failureActualFeeQuantity} SOL · ${selected.order.failureActualFeeUsd}</p>
+        <p>{t('boWdFeeHeld')} · ${selected.order.failureHeldUsd} · {t('boWdReturned')} · ${selected.order.failureReturnedUsd}</p>
+        <a href={'https://explorer.solana.com/tx/' + encodeURIComponent(selected.order.txSignature!) + '?cluster=devnet'} target="_blank" rel="noreferrer">{selected.order.txSignature}</a></> :
+        <p>{selected.riskVersion} · {selected.riskReason}</p>}
       <label>{t('boWdReason')}<input maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/></label>
-      <Button disabled={busy || !reason.trim()} onClick={() => void review('approve')}>{t('boWdApprove')}</Button>
-      <Button disabled={busy || !reason.trim()} onClick={() => void review('reject')}>{t('boWdReject')}</Button>
+      <Button disabled={busy || !reason.trim()} onClick={() => void review(failed ? 'ordinary_failure' : 'approve')}>{t(failed ? 'boWdOrdinary' : 'boWdApprove')}</Button>
+      <Button disabled={busy || !reason.trim()} onClick={() => void review(failed ? 'platform_fault' : 'reject')}>{t(failed ? 'boWdPlatform' : 'boWdReject')}</Button>
     </section>}
     {result && <p role="status">{result}</p>}
     {error !== undefined && <Failure error={error}/>}

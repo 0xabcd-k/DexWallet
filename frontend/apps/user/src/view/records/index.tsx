@@ -9,7 +9,7 @@ import { Failure, useAuth } from '../../auth/context';
 import './style.less';
 
 const kindNames: Record<string, string> = { [AccountKind.usd]: 'usdBalance', [AccountKind.reward]: 'rewardCash', [AccountKind.points]: 'taskPoints' };
-const sourceNames: Record<string, string> = { reward_transfer: 'rtTitle', point_draw: 'drawTitle', transfer: 'entryTransfer', deposit: 'entryDeposit', reward: 'entryReward', withdrawal: 'entryWithdrawal', payment: 'entryPayment' };
+const sourceNames: Record<string, string> = { reward_transfer: 'rtTitle', point_draw: 'drawTitle', transfer: 'entryTransfer', deposit: 'entryDeposit', reward: 'entryReward', withdrawal: 'entryWithdrawal', withdrawal_fee: 'entryWithdrawalFee', payment: 'entryPayment' };
 
 export default function Records() {
   const auth = useAuth(); const { t } = useTranslation();

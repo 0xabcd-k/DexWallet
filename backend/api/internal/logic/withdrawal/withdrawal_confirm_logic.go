@@ -28,7 +28,7 @@ func NewWithdrawalConfirmLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 	}
 }
 
-func (l *WithdrawalConfirmLogic) WithdrawalConfirm(req *types.TaskRequest) (resp *types.WithdrawalResponse, err error) {
+func (l *WithdrawalConfirmLogic) WithdrawalConfirm(req *types.WithdrawalConfirmRequest) (resp *types.WithdrawalResponse, err error) {
 	a, err := httpapi.WithdrawalAppActor(l.ctx)
 	if err != nil {
 		return nil, err
@@ -38,6 +38,6 @@ func (l *WithdrawalConfirmLogic) WithdrawalConfirm(req *types.TaskRequest) (resp
 	if err != nil {
 		return nil, err
 	}
-	row, err := l.svcCtx.Withdrawals.Confirm(l.ctx, a.Actor, id)
+	row, err := l.svcCtx.Withdrawals.Confirm(l.ctx, a.Actor, id, req.FailureFeeRule)
 	return httpapi.WithdrawalReply(l.ctx, secret, row, err)
 }

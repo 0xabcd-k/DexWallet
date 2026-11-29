@@ -65,8 +65,9 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	*origin = "https://mini.example.test"
 	call("POST", orderPath+"/confirm", payer, nil, 403, "PERMISSION_DENIED")
 	*origin = "https://localhost"
+	call("POST", orderPath+"/confirm", payer, nil, 409, "CONFLICT")
 	for range 2 {
-		_, raw = call("POST", orderPath+"/confirm", payer, nil, 200, "OK")
+		_, raw = call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.FailedFeeRule}, 200, "OK")
 		if e = json.Unmarshal(raw, &order); e != nil || order.Status != withdrawal.PendingReview {
 			t.Fatal(order, e)
 		}
@@ -91,4 +92,82 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	if e = s.DB.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='review_withdrawal'").Scan(&count); e != nil || count != 1 {
 		t.Fatal("admin audit", count, e)
 	}
+	// Seed the verified failure boundary in this HTTP database. The recovery
+	// integration suite verifies how actual chain evidence creates this state.
+	*origin = "https://localhost"
+	_, raw = call("POST", path+"/quote", payer, req, 200, "OK")
+	if e = json.Unmarshal(raw, &order); e != nil {
+		t.Fatal(e)
+	}
+	oc, _ := idcodec.New(s.Config.IDSecret, idcodec.Withdrawal)
+	orderID, e := oc.Decode(order.Idx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.DB.Exec("UPDATE usd_withdrawal SET usd_per_coin=4000,net_atoms=1245000 WHERE id=?", orderID); e != nil {
+		t.Fatal(e)
+	}
+	orderPath = path + "/" + order.Idx
+	call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.FailedFeeRule}, 200, "OK")
+	record, e := s.Withdrawals.Detail(context.Background(), id, orderID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	e = s.Tx.TransactCtx(context.Background(), func(ctx context.Context, tx sqlx.Session) error {
+		if _, e := s.Accounts.Release(ctx, tx, record.HoldId.Int64, accounts.HoldNotExecuted); e != nil {
+			return e
+		}
+		feeHold, e := s.Accounts.Hold(ctx, tx, account.HoldRequest{UserID: id, BusinessType: account.BusinessWithdrawalFee, BusinessID: orderID, Amount: decimal.RequireFromString("0.02")})
+		if e != nil {
+			return e
+		}
+		const sig = "4XiXjhvMfwj9v1TLZaheorDWX35DN12mhFYoa6sGKom2t9ptgkzw1ioQ2K5ayzFqsM9s3GfLZxyDZHGjFs4R2eWy"
+		p, e := tx.ExecCtx(ctx, "INSERT INTO solana_payout(request_key,sender,recipient,lamports,blockhash,last_valid_height,message_hash,signature,state,recovery_state) VALUES('http-failed-fixture',?,?,?,'test',1,REPEAT('a',64),?,'failed','failed')", record.Sender, record.Recipient, record.NetAtoms.String(), sig)
+		if e != nil {
+			return e
+		}
+		pid, e := p.LastInsertId()
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET solana_payout_id=?,tx_signature=?,status='failure_review',failure_slot=100,failure_fee_atoms=5000,failure_evidence='{}',failure_fee_hold_id=? WHERE id=?", pid, sig, feeHold, orderID)
+		return e
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	*origin = "https://mini.example.test"
+	_, raw = call("GET", orderPath, payer, nil, 200, "OK")
+	if e = json.Unmarshal(raw, &order); e != nil || order.FailureReturnedUsd != "4.98" || order.FailureHeldUsd != "0.02" || order.FailureUserFeeUsd != "0.00" {
+		t.Fatal(order, e)
+	}
+	_, raw = call("GET", queue, admin, nil, 200, "OK")
+	if e = json.Unmarshal(raw, &items); e != nil || len(items.Items) != 1 || items.Items[0].Order.Status != withdrawal.FailureReview {
+		t.Fatal(items, e)
+	}
+	resolve := queue + "/" + order.Idx + "/review"
+	decision := map[string]string{"decision": withdrawal.OrdinaryFailure, "reason": "checked original signature"}
+	call("POST", resolve, payer, decision, 401, "UNAUTHENTICATED")
+	call("POST", resolve, merchant, decision, 401, "UNAUTHENTICATED")
+	if _, e = s.DB.Exec("ALTER TABLE backoffice_audit ADD CONSTRAINT wd_failure_audit_fault CHECK (action <> 'settle_withdrawal_failure')"); e != nil {
+		t.Fatal(e)
+	}
+	call("POST", resolve, admin, decision, 500, "INTERNAL_ERROR")
+	_, raw = call("GET", orderPath, payer, nil, 200, "OK")
+	if e = json.Unmarshal(raw, &order); e != nil || order.Status != withdrawal.FailureReview || order.FailureHeldUsd != "0.02" {
+		t.Fatal(order, e)
+	}
+	if _, e = s.DB.Exec("ALTER TABLE backoffice_audit DROP CHECK wd_failure_audit_fault"); e != nil {
+		t.Fatal(e)
+	}
+	for range 2 {
+		_, raw = call("POST", resolve, admin, decision, 200, "OK")
+		if e = json.Unmarshal(raw, &order); e != nil || order.Status != withdrawal.Failed || order.FailureUserFeeUsd != "0.02" || order.FailurePlatformCostUsd != "0" || order.FailureHeldUsd != "0.00" {
+			t.Fatal(order, e)
+		}
+	}
+	if e = s.DB.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='settle_withdrawal_failure' AND after_value='ordinary_failure'").Scan(&count); e != nil || count != 1 {
+		t.Fatal("failure audit", count, e)
+	}
+
 }

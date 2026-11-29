@@ -71,7 +71,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       } else {
         const path = '/' + encodeURIComponent(idx);
         result = action === 'lookup' ? await withdrawalOrder(path, signal, undefined, idx)
-          : await withdrawalOrder(path + '/' + action, signal, {}, idx);
+          : await withdrawalOrder(path + '/' + action, signal, action === 'confirm' && row?.failureFeeRule ? { failureFeeRule: row.failureFeeRule } : {}, idx);
       }
       if (signal.aborted) return;
       setRow(result);

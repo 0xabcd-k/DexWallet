@@ -16,7 +16,7 @@ import (
 
 func WithdrawalReviewHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req types.RewardTransferReviewRequest
+		var req types.WithdrawalReviewRequest
 		if err := httpx.Parse(r, &req); err != nil {
 			httpapi.Error(r.Context(), w, apperror.New(apperror.InvalidArgument, err))
 			return

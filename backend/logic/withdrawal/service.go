@@ -107,7 +107,7 @@ func (s *Service) Quote(ctx context.Context, a user.Actor, address, raw string) 
 	if err != nil {
 		return nil, err
 	}
-	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: chainassets.SolanaDevnetSOL, Sender: s.cfg.Treasury, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted}
+	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: chainassets.SolanaDevnetSOL, Sender: s.cfg.Treasury, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: FailedFeeRule}
 	result, err := model.NewUsdWithdrawalModel(s.conn).Insert(ctx, row)
 	if err != nil {
 		return nil, err
@@ -130,13 +130,16 @@ func locked(ctx context.Context, tx sqlx.Session, id int64) (*model.UsdWithdrawa
 	}
 	return &row, err
 }
-func (s *Service) Confirm(ctx context.Context, a user.Actor, id int64) (*model.UsdWithdrawal, error) {
+func (s *Service) Confirm(ctx context.Context, a user.Actor, id int64, consent string) (*model.UsdWithdrawal, error) {
 	orig, err := s.Detail(ctx, a.UserID, id)
 	if err != nil {
 		return nil, err
 	}
 	if orig.Status != Quoted {
 		return orig, nil
+	}
+	if orig.FailureFeeRule != consent || consent != "" && consent != FailedFeeRule {
+		return nil, apperror.New(apperror.Conflict, fmt.Errorf("confirm the quoted failure fee terms"))
 	}
 	if err = s.allowed(orig.TotalUsd); err != nil {
 		return nil, err
@@ -233,12 +236,15 @@ func (s *Service) Cancel(ctx context.Context, a user.Actor, id int64) (*model.Us
 // ReviewInSession runs in the same transaction as administrator authorization and audit.
 func (s *Service) ReviewInSession(ctx context.Context, tx sqlx.Session, id, admin int64, decision, reason string) (*model.UsdWithdrawal, bool, error) {
 	reason = strings.TrimSpace(reason)
-	if (decision != Approve && decision != Reject) || reason == "" || utf8.RuneCountInString(reason) > 512 {
+	if (decision != Approve && decision != Reject && decision != OrdinaryFailure && decision != PlatformFault) || reason == "" || utf8.RuneCountInString(reason) > 512 {
 		return nil, false, apperror.New(apperror.InvalidArgument, nil)
 	}
 	r, err := locked(ctx, tx, id)
 	if err != nil {
 		return nil, false, err
+	}
+	if decision == OrdinaryFailure || decision == PlatformFault {
+		return s.reviewFailure(ctx, tx, r, admin, decision, reason)
 	}
 	status := Rejected
 	if decision == Approve {
@@ -284,8 +290,8 @@ func (s *Service) Page(ctx context.Context, owner, before, limit int64) ([]model
 	query := "SELECT * FROM usd_withdrawal WHERE "
 	args := []any{}
 	if owner == 0 {
-		query += "status=?"
-		args = append(args, PendingReview)
+		query += "status IN (?,?)"
+		args = append(args, PendingReview, FailureReview)
 	} else {
 		query += "user_id=? AND hold_id IS NOT NULL"
 		args = append(args, owner)
