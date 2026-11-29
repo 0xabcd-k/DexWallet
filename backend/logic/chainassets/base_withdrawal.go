@@ -66,23 +66,31 @@ var ErrBaseWithdrawalTermsChanged = errors.New("Base ETH withdrawal needs a new 
 func (s *Service) CheckBaseETHWithdrawal(ctx context.Context, user int64, original BaseETHWithdrawalQuote) (BaseETHWithdrawalQuote, error) {
 	return s.quoteBaseETHWithdrawal(ctx, user, original.Sender, original.Recipient, original.TotalUSD, &original)
 }
-func (s *Service) quoteBaseETHWithdrawal(ctx context.Context, user int64, sender, recipient string, totalUSD decimal.Decimal, original *BaseETHWithdrawalQuote) (BaseETHWithdrawalQuote, error) {
-	var empty BaseETHWithdrawalQuote
+func (s *Service) baseWithdrawalAddresses(ctx context.Context, user int64, sender, recipient string, totalUSD decimal.Decimal) (string, string, error) {
 	if err := CheckBaseWithdrawalTreasury(sender); err != nil {
-		return empty, err
+		return "", "", err
 	}
 	from := strings.ToLower(sender)
 	to, err := NormalizeBaseAddress(recipient)
 	if err != nil || common.HexToAddress(to) == (common.Address{}) || to == from {
-		return empty, badTarget("expected a different Base receiving wallet")
+		return "", "", badTarget("expected a different Base receiving wallet")
 	}
 	if !totalUSD.IsPositive() || !totalUSD.Truncate(2).Equal(totalUSD) {
-		return empty, badTarget("expected positive USD to cents")
+		return "", "", badTarget("expected positive USD to cents")
 	}
 	if s.limiter == nil {
-		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("withdrawal quote limiter not configured"))
+		return "", "", apperror.New(apperror.ServiceUnavailable, fmt.Errorf("withdrawal quote limiter not configured"))
 	}
 	if err = s.limiter.Allow(ctx, user); err != nil {
+		return "", "", err
+	}
+	return from, to, nil
+}
+
+func (s *Service) quoteBaseETHWithdrawal(ctx context.Context, user int64, sender, recipient string, totalUSD decimal.Decimal, original *BaseETHWithdrawalQuote) (BaseETHWithdrawalQuote, error) {
+	var empty BaseETHWithdrawalQuote
+	from, to, err := s.baseWithdrawalAddresses(ctx, user, sender, recipient, totalUSD)
+	if err != nil {
 		return empty, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
@@ -118,11 +126,7 @@ func (s *Service) quoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 	}
 	tx.Gas = gas
 	tx.Value = gross.BigInt()
-	raw, err := unsignedBaseWithdrawal(tx)
-	if err != nil {
-		return empty, err
-	}
-	l1Budget, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getL1FeeUpperBound(uint256)", big.NewInt(int64(len(raw)))))
+	l1Budget, err := n.withdrawalL1Budget(tx)
 	if err != nil {
 		return empty, err
 	}
@@ -159,15 +163,7 @@ func (s *Service) quoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 	if exact != gas {
 		return empty, apperror.New(apperror.Conflict, fmt.Errorf("recipient gas estimate changes at quoted value"))
 	}
-	raw, err = unsignedBaseWithdrawal(tx)
-	if err != nil {
-		return empty, err
-	}
-	data, err := baseL1FeeInput(raw)
-	if err != nil {
-		return empty, err
-	}
-	l1Estimate, err := n.readWord(BaseGasPriceOracle, data)
+	l1Estimate, err := n.withdrawalL1Estimate(tx)
 	if err != nil {
 		return empty, err
 	}
@@ -212,13 +208,14 @@ func (n baseFeeSnapshot) checkWithdrawalWallets(from, to string, gross *big.Int)
 	if balance.ToInt().Cmp(gross) < 0 {
 		return apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Base treasury cannot cover payout and fee budget"))
 	}
-	var payerCode, receiverCode hexutil.Bytes
+	var payerCode hexutil.Bytes
 	if err := n.rpc("eth_getCode", []any{from, n.tag}, &payerCode); err != nil {
 		return err
 	}
 	if len(payerCode) != 0 {
 		return apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Base treasury must be an EOA"))
 	}
+	var receiverCode hexutil.Bytes
 	if err := n.rpc("eth_getCode", []any{to, n.tag}, &receiverCode); err != nil {
 		return err
 	}
@@ -253,17 +250,42 @@ func (n baseFeeSnapshot) withdrawalEnvelope(from, to string) (*types.DynamicFeeT
 
 func (n baseFeeSnapshot) estimateWithdrawalGas(from string, tx *types.DynamicFeeTx) (uint64, error) {
 	var gas hexutil.Uint64
-	msg := map[string]string{"from": from, "to": tx.To.Hex(), "value": hexutil.EncodeBig(tx.Value), "maxFeePerGas": hexutil.EncodeBig(tx.GasFeeCap), "maxPriorityFeePerGas": hexutil.EncodeBig(tx.GasTipCap), "data": "0x"}
-	if tx.Gas > 0 {
-		msg["gas"] = hexutil.EncodeUint64(tx.Gas)
-	}
+	msg := withdrawalCall(from, tx)
 	if err := n.rpc("eth_estimateGas", []any{msg, n.tag}, &gas); err != nil {
 		return 0, err
 	}
 	if uint64(gas) < params.TxGas {
-		return 0, apperror.New(apperror.ServiceUnavailable, invalid("incomplete Base native transfer gas estimate"))
+		return 0, apperror.New(apperror.ServiceUnavailable, invalid("incomplete Base transfer gas estimate"))
 	}
 	return uint64(gas), nil
+}
+
+func withdrawalCall(from string, tx *types.DynamicFeeTx) map[string]string {
+	msg := map[string]string{"from": from, "to": tx.To.Hex(), "value": hexutil.EncodeBig(tx.Value), "maxFeePerGas": hexutil.EncodeBig(tx.GasFeeCap), "maxPriorityFeePerGas": hexutil.EncodeBig(tx.GasTipCap), "data": hexutil.Encode(tx.Data)}
+	if tx.Gas > 0 {
+		msg["gas"] = hexutil.EncodeUint64(tx.Gas)
+	}
+	return msg
+}
+
+func (n baseFeeSnapshot) withdrawalL1Budget(tx *types.DynamicFeeTx) (*big.Int, error) {
+	raw, err := unsignedBaseWithdrawal(tx)
+	if err != nil {
+		return nil, err
+	}
+	return n.readWord(BaseGasPriceOracle, baseOracleCall("getL1FeeUpperBound(uint256)", big.NewInt(int64(len(raw)))))
+}
+
+func (n baseFeeSnapshot) withdrawalL1Estimate(tx *types.DynamicFeeTx) (*big.Int, error) {
+	raw, err := unsignedBaseWithdrawal(tx)
+	if err != nil {
+		return nil, err
+	}
+	data, err := baseL1FeeInput(raw)
+	if err != nil {
+		return nil, err
+	}
+	return n.readWord(BaseGasPriceOracle, data)
 }
 
 func unsignedBaseWithdrawal(tx *types.DynamicFeeTx) ([]byte, error) {

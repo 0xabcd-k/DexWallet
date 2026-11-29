@@ -37,6 +37,7 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
+	EnableBaseUSDCPreview  bool   `json:",optional"`
 	EnableBaseETH          bool   `json:",optional"`
 	BaseETHPreviewTreasury string `json:",optional"`
 	TestUSDTMint           string `json:",optional"`
@@ -67,8 +68,8 @@ func (c *Config) Check(env, mode string) error {
 			return err
 		}
 	}
-	if c.EnableBaseETH && c.BaseETHPreviewTreasury == "" {
-		return fmt.Errorf("Base ETH withdrawals require the Base treasury")
+	if (c.EnableBaseETH || c.EnableBaseUSDCPreview) && c.BaseETHPreviewTreasury == "" {
+		return fmt.Errorf("Base withdrawals require the Base treasury")
 	}
 	if c.EnableBaseETH || c.Treasury != "" {
 		if c.Risk.Mode != risk.ModeMock {

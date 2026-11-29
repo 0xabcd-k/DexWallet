@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/shopspring/decimal"
@@ -17,7 +18,7 @@ type capturedBaseWithdrawal struct {
 }
 
 func (c capturedBaseWithdrawal) Catalog() []chainassets.Network {
-	return []chainassets.Network{{ID: chainassets.BaseSepolia, Family: chainassets.Base, Assets: []chainassets.Asset{{ID: chainassets.BaseSepoliaETH, Origin: chainassets.Native, Decimals: 18}}}}
+	return []chainassets.Network{{ID: chainassets.BaseSepolia, Family: chainassets.Base, Assets: []chainassets.Asset{{ID: chainassets.BaseSepoliaETH, Origin: chainassets.Native, Decimals: 18}, {ID: baseusdc.AssetID, Contract: baseusdc.SepoliaContract, Origin: chainassets.Issuer, Decimals: 6}}}}
 }
 func (c capturedBaseWithdrawal) ReadBaseEvidence(context.Context, string, string) (chainassets.BaseEvidence, error) {
 	return c.Evidence, nil
@@ -72,5 +73,39 @@ func TestBaseETHAuthorizedFeeAndRefund(t *testing.T) {
 		if _, err := BaseETHDebitUSD(q, decimal.RequireFromString(tc.fee), tc.outcome); err == nil {
 			t.Fatal("unverified cost accepted", tc)
 		}
+	}
+}
+
+func TestBaseUSDCRecordedPayoutCost(t *testing.T) {
+	b, err := os.ReadFile("../chainreceipt/testdata/base-payout-usdc.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c capturedBaseWithdrawal
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	r, err := chainreceipt.NewBaseVerifier(c).Verify(context.Background(), c.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, ev := r.Transaction, r.Event
+	if ev.Kind != chainreceipt.EVMLog || ev.AssetID != baseusdc.AssetID || ev.Atoms != "1000" || ev.RecipientOwner != c.Request.Recipient || tx.ExecutionFeeAtoms != "270282000000" || tx.L1FeeAtoms != "167" || tx.OperatorFeeAtoms != "0" || tx.FeeAtoms != "270282000167" {
+		t.Fatal("unexpected receipt", r)
+	}
+	// Historical transfer with synthetic rates: each term is sub-cent; together they cross one cent.
+	q := chainassets.BaseUSDCWithdrawalQuote{TotalUSD: decimal.RequireFromString("0.02"), NetAtoms: decimal.RequireFromString(ev.Atoms), USDPerUSDC: decimal.RequireFromString("0.98"), USDPerETH: decimal.NewFromInt(35000), FeeBudgetWei: decimal.NewFromInt(500000000000)}
+	for _, tc := range []struct{ outcome, fee, debit, refund string }{
+		{Completed, tx.FeeAtoms, "0.01", "0.01"}, {OrdinaryFailure, tx.FeeAtoms, "0.00", "0.02"},
+		{OrdinaryFailure, "300000000000", "0.01", "0.01"}, {OrdinaryFailure, "1000000000000", "0.01", "0.01"},
+		{Completed, "1000000000000", "0.01", "0.01"}, {PlatformFault, tx.FeeAtoms, "0.00", "0.02"},
+	} {
+		charged, err := BaseUSDCDebitUSD(q, decimal.RequireFromString(tc.fee), tc.outcome)
+		if err != nil || charged.StringFixed(2) != tc.debit || q.TotalUSD.Sub(charged).StringFixed(2) != tc.refund {
+			t.Fatal(tc, charged, err)
+		}
+	}
+	if _, err := BaseUSDCDebitUSD(q, decimal.RequireFromString(tx.FeeAtoms), Executing); err == nil {
+		t.Fatal("pending transfer treated as settled")
 	}
 }

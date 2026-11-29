@@ -60,7 +60,7 @@ func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
 		return decimal.Zero
 	}
 	if r.AssetId == chainassets.BaseSepoliaETH {
-		return baseChargeUSD(baseOrderTerms(r), decimal.Zero, r.FailureFeeAtoms.Decimal)
+		return decimal.Min(r.TotalUsd, baseFeeUSD(r.FailureFeeAtoms.Decimal, r.FeeAtoms, r.UsdPerCoin)).Truncate(2)
 	}
 	return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-9).Mul(GasRate(r)).Truncate(2)
 }

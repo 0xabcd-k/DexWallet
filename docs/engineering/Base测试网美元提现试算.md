@@ -1,4 +1,4 @@
-# Base Sepolia 本人 ETH 提现
+# Base Sepolia 本人 ETH 与 USDC 提现
 
 Android App 的余额提现页可以用美元总额试算 Base Sepolia 原生 ETH 的到账金额。本地测试环境可单独开放试算，也可以启用测试网建单、冻结及测试网出款。费用决议覆盖 A05 本人美元余额提 Base Sepolia ETH。[逐项审核记录](../design/链上资金费用逐项审核.md)
 
@@ -71,3 +71,29 @@ go test -count=1 -tags=integration -timeout=29m -run '^TestBaseETHWithdrawalSepo
 2026-11-29，测试用户在独立账本确认 $5.00，原单汇率为固定测试价 $10,000/ETH。收款钱包最终收到 0.000499733939978406 ETH。网络费用预算为 266,060,021,594 wei，实际使用 21,055 Gas，L2 执行费 105,275,000,000 wei，L1 数据费 32,640,021,594 wei，运营费为零。实际总费用为 137,915,021,594 wei，折合 $0.00137915021594。净额与实耗合计 $4.99871855，按美分向下取整，原单扣 $4.99，退回 $0.01。此价格仅用于验证报价和账本舍入。[Base Sepolia 交易](https://sepolia.basescan.org/tx/0x6c7b623b03f0069e01078a7987f1b4ee1fb3889f8520218d6254a8e918378f5f)
 
 出款进入区块 65215842 后重启恢复进程。新进程使用同一状态文件和原哈希，在无需私钥的情况下等到最终确认。复查得到广播一次、核销凭证一张、美元冻结归零。可用公开回执离线复验链上金额及费用分项。另在独立 MySQL 账本中模拟最终失败，普通责任扣 $0.02、退 $4.98，平台责任退回全部 $5.00。费用缺失和区块尚未最终确认时仍保留 $5.00 冻结。[公开回执与区块证据](../../backend/logic/chainreceipt/testdata/base-eth-withdrawal-sepolia.json)
+
+
+## 本人 USDC 提现试算
+
+App 可在余额提现页选择 Base Sepolia USDC，输入本人收款地址和美元总支出上限，查看 USDC 净到账、预计 ETH 网络费、ETH 费用上限、预计美元扣款和两项原单汇率。修改输入须重新试算。此阶段为只读，下一阶段接入订单、冻结、签名及按最终回执核销。[三条已审核规则](../design/链上资金费用逐项审核.md)
+
+在上文 local/dev Base 配置中设置 `Withdrawal.EnableBaseUSDCPreview: true`，配置平台 EOA、提现限额以及 `base-sepolia:usdc`、`base-sepolia:eth` 两个报价资产。USDC 开关默认为关闭。通道接口返回 `baseUsdcPreviewEnabled`。App 通过 `POST /v1/user/withdrawals/base-usdc-preview` 提交 `recipient`、`totalUsd`，返回 `netUsdc`、`estimatedFeeEth`、`feeBudgetEth`、`estimatedDebitUsd`、`usdPerUsdc`、`usdPerEth`、行情来源和过期时间。Mini App 维持下载引导。
+
+平台对 Base Sepolia 的 Circle USDC 合约模拟 `transfer(收款地址, 净额)`。收款资格沿用已验证的普通地址和委托钱包，支持当前 USDC 余额为零的地址。平台须同时持有足额 USDC 和支付网络费的 ETH。试算绑定同一区块，按实际 calldata 估算 Gas，验证转账返回成功，再计入 L2、L1 数据费和运营费。美元预算先扣除 ETH 费用上限的等值金额，再按 USDC/USD 换算净额并向下取到六位。成功时先按两项原单汇率合计已交付本金及授权内实耗，再将总额向下取到美分。普通失败仅计授权内实耗，平台原因用户扣款为零。[Circle 测试网 USDC 地址](https://developers.circle.com/stablecoins/usdc-contract-addresses) · [ERC-20 转账规范](https://eips.ethereum.org/EIPS/eip-20)
+
+### 同一区块的两种收款钱包
+
+2026-11-29 在 Base Sepolia 区块 65225076 做了两组只读验证。固定转 0.001 USDC 时，零余额地址比已有余额地址多估 17,549 Gas。随后分别以 $0.05 总上限重新试算，将各自的 ETH 预算扣除后得到下表中的不同净额。隔离测试价为 $0.98/USDC、$2,000/ETH，平台持有 0.053670 测试 USDC。对照地址仅用于模拟。[原始 RPC 与报价](../../backend/logic/chainassets/testdata/base-usdc-withdrawal-preview.json) · [测试网区块](https://sepolia.basescan.org/block/65225076)
+
+| 收款前 USDC | 固定转 0.001 USDC 的预计 Gas | $0.05 上限下的 USDC 净额 | 预计网络费（wei） | 费用上限（wei） |
+| --- | ---: | ---: | ---: | ---: |
+| 19.946330 | 45,427 | 0.050027 | 253,964,043,031 | 486,514,285,055 |
+| 0 | 62,976 | 0.049669 | 341,884,533,031 | 662,179,775,055 |
+
+两笔试算的预计美元扣款均为 $0.04，未冻结或转账。同额历史实转可用于独立核对计费单位。5.3 的已确认转账通过合约 `Transfer` 事件核对到账 0.001 USDC，平台实际支付 270,282,000,167 wei，其中 L2 为 270,282,000,000 wei、L1 为 167 wei、运营费为零。该回执用于重放核算，5.6 本人 USDC 提现订单的首次实转待接入。[原始回执](../../backend/logic/chainreceipt/testdata/base-payout-usdc.json) · [历史测试网交易](https://sepolia.basescan.org/tx/0x6462633a1df60849426a7e531510a798509811ebcac6ea1ec0d634ebd84d3a2d)
+
+在 backend 目录执行以下命令可复查两种收款地址，须保证平台持有足额测试 USDC 和 ETH。常规 HTTP 集成测试重放已保存的节点响应，涵盖资产库存不足、Gas 钱包余额不足、模拟返回 false、App 鉴权及只读保证。
+
+```bash
+DEXWALLET_TEST_BASE_USDC_WITHDRAWAL_PREVIEW=1 go test -count=1 -tags=integration -run '^TestLiveBaseUSDCWithdrawalPreview$' -v ./logic/chainassets
+```

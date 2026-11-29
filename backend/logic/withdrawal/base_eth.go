@@ -12,25 +12,36 @@ import (
 // budget. The caller supplies verified actual wei at settlement, or the fee
 // estimate when showing a preview. The USD account rounds down once.
 func BaseETHDebitUSD(q chainassets.BaseETHWithdrawalQuote, feeWei decimal.Decimal, outcome string) (decimal.Decimal, error) {
+	return baseDebitUSD(q.TotalUSD, q.NetWei.Shift(-18).Mul(q.USDPerETH), q.USDPerETH, q.FeeBudgetWei, feeWei, outcome)
+}
+
+// BaseUSDCDebitUSD values the delivered USDC and the authorized ETH fee at the
+// two rates in the original quote. Round only after adding the dollar values.
+func BaseUSDCDebitUSD(q chainassets.BaseUSDCWithdrawalQuote, feeWei decimal.Decimal, outcome string) (decimal.Decimal, error) {
+	return baseDebitUSD(q.TotalUSD, q.NetAtoms.Shift(-6).Mul(q.USDPerUSDC), q.USDPerETH, q.FeeBudgetWei, feeWei, outcome)
+}
+
+func baseDebitUSD(total, principalUSD, usdPerETH, budgetWei, feeWei decimal.Decimal, outcome string) (decimal.Decimal, error) {
 	if feeWei.IsNegative() || !feeWei.IsInteger() {
 		return decimal.Zero, fmt.Errorf("invalid Base network fee in wei")
 	}
+	feeUSD := baseFeeUSD(feeWei, budgetWei, usdPerETH)
 	switch outcome {
 	case Completed:
-		return baseChargeUSD(q, q.NetWei, feeWei), nil
+		return decimal.Min(total, principalUSD.Add(feeUSD)).Truncate(2), nil
 	case OrdinaryFailure:
-		return baseChargeUSD(q, decimal.Zero, feeWei), nil
+		return decimal.Min(total, feeUSD).Truncate(2), nil
 	case PlatformFault:
 		return decimal.Zero, nil
 	default:
 		return decimal.Zero, fmt.Errorf("unresolved Base withdrawal outcome %q", outcome)
 	}
 }
-func baseChargeUSD(q chainassets.BaseETHWithdrawalQuote, delivered, actualFee decimal.Decimal) decimal.Decimal {
-	atoms := delivered.Add(decimal.Min(actualFee, q.FeeBudgetWei))
-	return decimal.Min(q.TotalUSD, atoms.Shift(-18).Mul(q.USDPerETH)).Truncate(2)
-}
 
 func BaseETHOrderDebit(r *model.UsdWithdrawal, feeWei decimal.Decimal) (decimal.Decimal, error) {
 	return BaseETHDebitUSD(baseOrderTerms(r), feeWei, Completed)
+}
+
+func baseFeeUSD(actual, budget, usdPerETH decimal.Decimal) decimal.Decimal {
+	return decimal.Min(actual, budget).Shift(-18).Mul(usdPerETH)
 }

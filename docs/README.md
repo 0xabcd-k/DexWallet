@@ -10,7 +10,7 @@ DexWallet 提供美元账户与链上钱包协同的收付款能力，通过任�
 
 4.7 运行配置、接口和开放边界见 [奖励转入美元余额](engineering/奖励转入美元余额.md)。真实评分未接通，生产不默认放行。
 
-5.6 已接通 [Solana Devnet 美元提现、平台出款与冻结核销](engineering/测试网美元链上转出.md)。App 可提交并在签名前撤销，Mini App 可查本人记录；已验证原生 SOL 实转、原签名恢复及唯一核销。最终失败可先退回本金，再按责任结算已授权的实际 Gas。已验证[本人 USDC 提现至已开户的钱包](engineering/测试网美元链上转出.md#solana-devnet-本人-usdc-提现)及两个独立汇率下的费用计算。[本人项目测试 USDT 提现](engineering/测试网美元链上转出.md#solana-devnet-本人测试-usdt-提现)已验证指定 mint 到账、零开户支出与原签名恢复。 [Base Sepolia 本人 ETH 提现](engineering/Base测试网美元提现试算.md)已接入原单确认、冻结、平台签名和按最终实耗结算。
+5.6 已接通 [Solana Devnet 美元提现、平台出款与冻结核销](engineering/测试网美元链上转出.md)。App 可提交并在签名前撤销，Mini App 可查本人记录；已验证原生 SOL 实转、原签名恢复及唯一核销。最终失败可先退回本金，再按责任结算已授权的实际 Gas。已验证[本人 USDC 提现至已开户的钱包](engineering/测试网美元链上转出.md#solana-devnet-本人-usdc-提现)及两个独立汇率下的费用计算。[本人项目测试 USDT 提现](engineering/测试网美元链上转出.md#solana-devnet-本人测试-usdt-提现)已验证指定 mint 到账、零开户支出与原签名恢复。 [Base Sepolia 本人 ETH 提现](engineering/Base测试网美元提现试算.md)已接入原单确认、冻结、平台签名和按最终实耗结算。[Base Sepolia 本人 USDC 提现试算](engineering/Base测试网美元提现试算.md#本人-usdc-提现试算)已验证零余额和已有余额地址的 Gas 及双汇率报价。
 
 ## 阅读顺序
 

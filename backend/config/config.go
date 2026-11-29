@@ -12,6 +12,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/background"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/auth"
 	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -160,7 +161,7 @@ func (c Config) Check() error {
 		}
 	}
 	if c.Withdrawal != nil && c.Withdrawal.BaseETHPreviewTreasury != "" {
-		endpoint, priced := false, false
+		endpoint, priced, usdcPriced := false, false, false
 		for _, e := range c.ChainAssets.Networks {
 			if e.Network == chainassets.BaseSepolia && e.URL != "" {
 				endpoint = true
@@ -168,10 +169,16 @@ func (c Config) Check() error {
 		}
 		if q := c.ChainAssets.DepositQuotes; q != nil {
 			for _, a := range q.Assets {
+				if a.AssetID == baseusdc.AssetID {
+					usdcPriced = true
+				}
 				if a.AssetID == chainassets.BaseSepoliaETH {
 					priced = true
 				}
 			}
+		}
+		if c.Withdrawal.EnableBaseUSDCPreview && !usdcPriced {
+			return fmt.Errorf("Base USDC withdrawal preview requires the USDC/USD rate")
 		}
 		if !endpoint || !priced {
 			return fmt.Errorf("Base ETH withdrawal preview requires a Base Sepolia endpoint and ETH/USD rate")

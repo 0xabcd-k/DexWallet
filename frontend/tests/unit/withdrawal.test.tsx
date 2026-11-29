@@ -191,3 +191,25 @@ it('confirms Base ETH terms and reopens the original transaction with the USD re
   expect(screen.getByText('$0.01')).toBeVisible();
   expect(screen.getByRole('link', { name: hash })).toHaveAttribute('href', 'https://sepolia.basescan.org/tx/' + hash);
 });
+
+it('previews Base USDC to a zero-balance wallet with independent token and ETH rates', async () => {
+  const wallet = '0xecd14f7586f5053cecae148ae26309c2277d86a9';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: false, baseUsdcPreviewEnabled: true, minUsd: '0.05', maxUsd: '5' } : {
+      recipient: wallet, totalUsd: '0.05', netUsdc: '0.049669', estimatedFeeEth: '0.000000341884533031',
+      feeBudgetEth: '0.000000662179775055', estimatedDebitUsd: '0.04', usdPerEth: '2000', usdPerUsdc: '0.98', rateSource: 'test_sheet', expiresAt: Date.now() + 15000,
+    } }));
+  await open();
+  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('base-sepolia:usdc');
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '0.05' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview USDC withdrawal' }));
+  expect(await screen.findByText('0.049669 USDC')).toBeVisible();
+  expect(screen.getByText('1 USDC = $0.98')).toBeVisible();
+  expect(screen.getByText(/1 ETH = \$2000/)).toBeVisible();
+  expect(screen.getByText('Network fee budget').nextElementSibling).toHaveTextContent('0.000000662179775055 ETH');
+  expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
+  expect(nativeCatalog.set).not.toHaveBeenCalled();
+  expect(request.mock.calls.filter(call => call[2]?.method === 'POST').map(call => call[0])).toEqual(['/v1/user/withdrawals/base-usdc-preview']);
+});

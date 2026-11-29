@@ -160,6 +160,15 @@ func TestIndependentBaseETHWithdrawalPreview(t *testing.T) {
 	if err = c.Check(); err != nil {
 		t.Fatal(err)
 	}
+	c.Withdrawal.EnableBaseUSDCPreview = true
+	if c.Check() == nil {
+		t.Fatal("Base USDC preview enabled without USDC price")
+	}
+	c.ChainAssets.DepositQuotes.Assets = append(c.ChainAssets.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: "base-sepolia:usdc", USDPerCoin: "0.98", EstimatedGas: "0"})
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Withdrawal.EnableBaseUSDCPreview = false
 	c.Withdrawal.EnableBaseETH = true
 	if c.Check() == nil {
 		t.Fatal("Base payout enabled without an explicit risk policy")

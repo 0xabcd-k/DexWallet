@@ -255,6 +255,26 @@ export interface BaseEthWithdrawalPreviewResponse {
 	data: BaseEthWithdrawalPreviewData
 }
 
+export interface BaseUsdcWithdrawalPreviewData {
+	recipient: string
+	totalUsd: string
+	netUsdc: string
+	estimatedFeeEth: string
+	feeBudgetEth: string
+	estimatedDebitUsd: string
+	usdPerUsdc: string
+	usdPerEth: string
+	rateSource: string
+	expiresAt: number
+}
+
+export interface BaseUsdcWithdrawalPreviewResponse {
+	code: string
+	message: string
+	traceId: string
+	data: BaseUsdcWithdrawalPreviewData
+}
+
 export interface BeneficiaryPayment {
 	assetId: string
 	quoteIdx: string
@@ -1382,6 +1402,7 @@ export interface UserLimitPlanRequestParams {
 
 export interface WithdrawalChannelData {
 	baseEthEnabled?: boolean
+	baseUsdcPreviewEnabled?: boolean
 	baseEthPreviewEnabled?: boolean
 	testUsdtAssetId?: string
 	usdcEnabled?: boolean

@@ -243,6 +243,26 @@ type BaseEthWithdrawalPreviewResponse struct {
 	Data    BaseEthWithdrawalPreviewData `json:"data"`
 }
 
+type BaseUsdcWithdrawalPreviewData struct {
+	Recipient         string `json:"recipient"`
+	TotalUsd          string `json:"totalUsd"`
+	NetUsdc           string `json:"netUsdc"`
+	EstimatedFeeEth   string `json:"estimatedFeeEth"`
+	FeeBudgetEth      string `json:"feeBudgetEth"`
+	EstimatedDebitUsd string `json:"estimatedDebitUsd"`
+	UsdPerUsdc        string `json:"usdPerUsdc"`
+	UsdPerEth         string `json:"usdPerEth"`
+	RateSource        string `json:"rateSource"`
+	ExpiresAt         int64  `json:"expiresAt"`
+}
+
+type BaseUsdcWithdrawalPreviewResponse struct {
+	Code    string                        `json:"code"`
+	Message string                        `json:"message"`
+	TraceId string                        `json:"traceId"`
+	Data    BaseUsdcWithdrawalPreviewData `json:"data"`
+}
+
 type BeneficiaryPayment struct {
 	AssetId        string `json:"assetId"`
 	QuoteIdx       string `json:"quoteIdx"`
@@ -1333,13 +1353,14 @@ type UserLimitPlanRequest struct {
 }
 
 type WithdrawalChannelData struct {
-	BaseEthEnabled        bool   `json:"baseEthEnabled,optional,omitempty"`
-	BaseEthPreviewEnabled bool   `json:"baseEthPreviewEnabled,optional,omitempty"`
-	TestUsdtAssetId       string `json:"testUsdtAssetId,optional,omitempty"`
-	UsdcEnabled           bool   `json:"usdcEnabled,optional,omitempty"`
-	Available             bool   `json:"available"`
-	MinUsd                string `json:"minUsd,optional,omitempty"`
-	MaxUsd                string `json:"maxUsd,optional,omitempty"`
+	BaseEthEnabled         bool   `json:"baseEthEnabled,optional,omitempty"`
+	BaseUsdcPreviewEnabled bool   `json:"baseUsdcPreviewEnabled,optional,omitempty"`
+	BaseEthPreviewEnabled  bool   `json:"baseEthPreviewEnabled,optional,omitempty"`
+	TestUsdtAssetId        string `json:"testUsdtAssetId,optional,omitempty"`
+	UsdcEnabled            bool   `json:"usdcEnabled,optional,omitempty"`
+	Available              bool   `json:"available"`
+	MinUsd                 string `json:"minUsd,optional,omitempty"`
+	MaxUsd                 string `json:"maxUsd,optional,omitempty"`
 }
 
 type WithdrawalChannelResponse struct {
