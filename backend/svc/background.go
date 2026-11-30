@@ -104,6 +104,7 @@ func (d *ServiceContext) startTONRecovery(ctx context.Context) error {
 		return err
 	}
 	executor.WithWithdrawalSettlement(d.Withdrawals.SettleTON, d.Withdrawals.FailTON)
+	executor.WithJettonWithdrawalSettlement(d.Withdrawals.SettleTONUSDT)
 	recovery, err := chainsend.NewRecovery(d.DB, executor, d.TONReceipts, *d.Config.TONRecovery)
 	if err != nil {
 		return err

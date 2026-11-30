@@ -154,7 +154,7 @@ func TestTONUSDTWithdrawalOrderFunds(t *testing.T) {
 			t.Fatal(err)
 		}
 		orig, err := s.Detail(ctx, 1, q.Id)
-		if err != nil || orig.TonJettonReceipt != "existing" || orig.TonJettonFundingNano.Int64 != 2352 || !orig.GasUsdPerCoin.Decimal.Equal(decimal.NewFromInt(10)) || orig.TonStorageRule != wd.TONUSDTStorageRule || orig.HoldId.Valid {
+		if err != nil || orig.TonJettonReceipt != "existing" || orig.TonJettonFundingNano.Int64 != 2352 || !orig.GasUsdPerCoin.Decimal.Equal(decimal.NewFromInt(10)) || orig.TonStorageRule != wd.TONUSDTSuccessRule || orig.HoldId.Valid {
 			t.Fatal(orig, err)
 		}
 		ids[i] = q.Id
@@ -171,7 +171,7 @@ func TestTONUSDTWithdrawalOrderFunds(t *testing.T) {
 	}
 	results := make(chan result, 2)
 	for _, id := range ids {
-		go func() { _, err := s.ConfirmOrder(ctx, a, id, "", wd.TONUSDTStorageRule); results <- result{id, err} }()
+		go func() { _, err := s.ConfirmOrder(ctx, a, id, "", wd.TONUSDTSuccessRule); results <- result{id, err} }()
 	}
 	var heldID int64
 	var refused int
@@ -188,7 +188,7 @@ func TestTONUSDTWithdrawalOrderFunds(t *testing.T) {
 	if heldID == 0 || refused != 1 {
 		t.Fatal("expected exactly one hold and one insufficient balance")
 	}
-	held, err := s.ConfirmOrder(ctx, a, heldID, "", wd.TONUSDTStorageRule)
+	held, err := s.ConfirmOrder(ctx, a, heldID, "", wd.TONUSDTSuccessRule)
 	if err != nil || held.Status != wd.Ready || !held.HoldId.Valid {
 		t.Fatal(held, err)
 	}
@@ -220,7 +220,7 @@ func TestTONUSDTWithdrawalOrderFunds(t *testing.T) {
 		t.Fatal("downgrade discarded Jetton order terms")
 	}
 	row, err := s.Detail(ctx, 1, heldID)
-	if err != nil || row.TonJettonFundingNano.Int64 != 2352 || row.TonStorageRule != wd.TONUSDTStorageRule {
+	if err != nil || row.TonJettonFundingNano.Int64 != 2352 || row.TonStorageRule != wd.TONUSDTSuccessRule {
 		t.Fatal(row, err)
 	}
 }
@@ -236,7 +236,7 @@ func TestTONWithdrawalQuoteMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, version := range []uint{58, 59, 60, 61, 62, 61, 60, 59, 58, 59} {
+	for _, version := range []uint{58, 59, 60, 61, 62, 63, 62, 61, 60, 59, 58, 59} {
 		if err := m.Migrate(version); err != nil {
 			t.Fatalf("migrate to %d: %v", version, err)
 		}
@@ -336,5 +336,52 @@ func TestTONWithdrawalSigningRequiresOriginalHold(t *testing.T) {
 	var frozen decimal.Decimal
 	if err = db.QueryRow("SELECT (SELECT COUNT(*) FROM chain_send_intent), held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&sends, &frozen); err != nil || sends != 1 || frozen.String() != "0.11" {
 		t.Fatal(sends, frozen, err)
+	}
+}
+
+func TestJettonWithdrawalRequotesBeforeSigning(t *testing.T) {
+	ctx := context.Background()
+	db, _ := userDatabase(t, "jetton_requote")
+	cfg := &wd.Config{EnableTONUSDT: true, TONPreview: &chainassets.TONWithdrawalConfig{Treasury: "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212", TonAPIURL: "https://testnet.tonapi.io", FeeBudgetNano: 1000000, JettonFeeBudgetNano: 5000000}, MinUSD: "0.01", MaxUSD: "5", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
+	svc, _ := fundedWithdrawalService(t, db, jettonOrderQuote{}, cfg)
+	actor := user.Actor{UserID: 1, AuthVersion: 1}
+	dst := "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0"
+	for _, scenario := range []string{"storage-only authorization", "previously zero storage", "different original rate"} {
+		t.Run(scenario, func(t *testing.T) {
+			r, err := svc.QuoteAsset(ctx, actor, chainassets.TONDepositTestUSDT, dst, "1.00")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = svc.ConfirmOrder(ctx, actor, r.Id, "", wd.TONUSDTStorageRule); err == nil {
+				t.Fatal("storage-only consent accepted")
+			}
+			if _, err = svc.ConfirmOrder(ctx, actor, r.Id, "", wd.TONUSDTSuccessRule); err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "storage-only authorization":
+				// An already-held business 62 order has no success-fee terms.
+				mustExec(t, db, "UPDATE usd_withdrawal SET ton_storage_rule=? WHERE id=?", wd.TONUSDTStorageRule, r.Id)
+			case "previously zero storage":
+				mustExec(t, db, "UPDATE usd_withdrawal SET ton_jetton_funding_nano=0 WHERE id=?", r.Id)
+			case "different original rate":
+				mustExec(t, db, "UPDATE usd_withdrawal SET gas_usd_per_coin=9 WHERE id=?", r.Id)
+			}
+			got, err := svc.AuthorizeTONUSDT(ctx, r.Id, dst, "1.00", nil, nil)
+			if err != nil || got.Status != wd.Requote || got.TonIntentId.Valid || got.TxSignature != "" {
+				t.Fatal(got, err)
+			}
+			var available, held decimal.Decimal
+			if err = db.QueryRow("SELECT balance,held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); err != nil || !available.Equal(decimal.NewFromInt(5)) || !held.IsZero() {
+				t.Fatal(available, held, err)
+			}
+		})
+	}
+	down, err := os.ReadFile("../../manifest/sql/diff/business/000063_ton_usdt_withdrawal_execution.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(string(down)); err == nil {
+		t.Fatal("destructive downgrade accepted")
 	}
 }

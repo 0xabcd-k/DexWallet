@@ -1460,6 +1460,8 @@ type WithdrawalData struct {
 	StorageFundingRule       string `json:"storageFundingRule,optional,omitempty"`
 	JettonReceipt            string `json:"jettonReceipt,optional,omitempty"`
 	EstimatedStorageTon      string `json:"estimatedStorageTon,optional,omitempty"`
+	ActualStorageTon         string `json:"actualStorageTon,optional,omitempty"`
+	ActualStorageUsd         string `json:"actualStorageUsd,optional,omitempty"`
 	EstimatedStorageUsd      string `json:"estimatedStorageUsd,optional,omitempty"`
 	TonRecipientState        string `json:"tonRecipientState,optional,omitempty"`
 	EstimatedRecipientFeeTon string `json:"estimatedRecipientFeeTon,optional,omitempty"`

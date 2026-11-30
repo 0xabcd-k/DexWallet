@@ -6,7 +6,7 @@ import { solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { nativeTonAsset, testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { nileDepositUSDTContract } from '../../api/tron-assets';
-import { withdrawalOrder, readWithdrawalChannel, previewTonWithdrawal, previewTonUsdtWithdrawal, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalNileUSDT, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
+import { jettonSuccessRule, withdrawalOrder, readWithdrawalChannel, previewTonWithdrawal, previewTonUsdtWithdrawal, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalNileUSDT, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
 import { Failure } from '../../auth/context';
 import { WithdrawalReceipt, WithdrawalHistory } from './history';
 
@@ -214,7 +214,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         <WithdrawalReceipt row={row}/>
         {row.status === 'quoted' && <>
           <p>{t('wdExpiry')} · {new Date(row.expiresAt).toLocaleTimeString()}</p>
-          <Button color="primary" disabled={busy || !canConfirm(row.assetId, channel) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
+          <Button color="primary" disabled={busy || !canConfirm(row.assetId, channel) || (row.assetId === testJettonAsset && row.storageFundingRule !== jettonSuccessRule) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
         </>}
         {['ready', 'pending_review'].includes(row.status) && <Button disabled={busy} onClick={() => void run('cancel')}>{t('wdCancel')}</Button>}
         {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}

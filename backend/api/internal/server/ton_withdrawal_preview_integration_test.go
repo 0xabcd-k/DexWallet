@@ -178,7 +178,7 @@ func checkTONUSDTWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, payer st
 	*origin = "https://localhost"
 	_, raw = call("POST", quote, payer, req, 200, "OK")
 	var order types.WithdrawalData
-	if err = json.Unmarshal(raw, &order); err != nil || order.NetQuantity != "0.1" || order.FeeQuantity != "0.005" || order.JettonReceipt != "first" || order.TonRecipientState != "nonexist" || order.StorageFundingRule != withdrawal.TONUSDTStorageRule || order.FailureFeeRule != "" || order.Recipient != dst.StringRaw() {
+	if err = json.Unmarshal(raw, &order); err != nil || order.NetQuantity != "0.1" || order.FeeQuantity != "0.005" || order.JettonReceipt != "first" || order.TonRecipientState != "nonexist" || order.StorageFundingRule != withdrawal.TONUSDTSuccessRule || order.FailureFeeRule != "" || order.Recipient != dst.StringRaw() {
 		t.Fatal(string(raw), err)
 	}
 	funding := decimal.RequireFromString(order.EstimatedStorageTon)

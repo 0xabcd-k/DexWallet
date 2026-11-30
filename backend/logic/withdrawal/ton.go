@@ -19,6 +19,7 @@ import (
 
 const (
 	TONUSDTStorageRule    = "a05_ton_usdt_storage_v1"
+	TONUSDTSuccessRule    = "a05_ton_usdt_success_v1"
 	jettonFirstReceipt    = "first"
 	jettonExistingReceipt = "existing"
 )
@@ -27,13 +28,7 @@ func (s *Service) quoteTONUSDT(ctx context.Context, userID int64, request QuoteR
 	if err := s.ledger.CheckAvailableUSD(ctx, userID, total); err != nil {
 		return nil, err
 	}
-	channel, ok := s.channel.(interface {
-		PreviewTONUSDTWithdrawal(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONUSDTWithdrawalPreview, error)
-	})
-	if !ok {
-		return nil, apperror.New(apperror.ServiceUnavailable, nil)
-	}
-	q, err := channel.PreviewTONUSDTWithdrawal(ctx, userID, *s.cfg.TONPreview, request.Recipient, request.PublicKey, total)
+	q, err := s.previewTONUSDT(ctx, userID, request.Recipient, request.PublicKey, total)
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +42,18 @@ func (s *Service) quoteTONUSDT(ctx context.Context, userID int64, request QuoteR
 		TotalUsd: total, UsdPerCoin: q.USDPerUSDT, GasUsdPerCoin: decimal.NewNullDecimal(q.USDPerTON),
 		RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt,
 		NetAtoms: q.NetUSDT.Shift(6), FeeAtoms: q.Budget.Shift(9), EstimatedFeeAtoms: decimal.NewNullDecimal(q.NetworkFee.Shift(9)),
-		TonJettonReceipt: receipt, TonJettonFundingNano: sql.NullInt64{Int64: q.AccountFunding.Shift(9).IntPart(), Valid: true}, TonStorageRule: TONUSDTStorageRule,
+		TonJettonReceipt: receipt, TonJettonFundingNano: sql.NullInt64{Int64: q.AccountFunding.Shift(9).IntPart(), Valid: true}, TonStorageRule: TONUSDTSuccessRule,
 	})
+}
+
+func (s *Service) previewTONUSDT(ctx context.Context, userID int64, recipient, key string, total decimal.Decimal) (chainassets.TONUSDTWithdrawalPreview, error) {
+	channel, ok := s.channel.(interface {
+		PreviewTONUSDTWithdrawal(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONUSDTWithdrawalPreview, error)
+	})
+	if !ok {
+		return chainassets.TONUSDTWithdrawalPreview{}, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	return channel.PreviewTONUSDTWithdrawal(ctx, userID, *s.cfg.TONPreview, recipient, key, total)
 }
 
 func (s *Service) quoteTON(ctx context.Context, userID int64, request QuoteRequest, total decimal.Decimal) (*model.UsdWithdrawal, error) {
@@ -144,15 +149,7 @@ func (s *Service) SettleTON(ctx context.Context, p *sendmodel.ChainSendIntent, c
 		if r.Status != Executing {
 			return chainsend.ErrConflict
 		}
-		debit, err := OrderDebit(&r, actual)
-		if err != nil {
-			return err
-		}
-		var credits []account.Entry
-		if debit.IsPositive() {
-			credits = []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: debit}}
-		}
-		if _, err = s.ledger.ConsumeWithReturn(ctx, tx, r.HoldId.Int64, credits, r.TotalUsd.Sub(debit)); err != nil {
+		if err := s.consumeTONWithdrawal(ctx, tx, &r, actual); err != nil {
 			return err
 		}
 		_, err = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,actual_fee_atoms=?,ton_receipt_hash=?,ton_actual_recipient_fee_nano=? WHERE id=?", Completed, actual, c.RecipientTx, fee, r.Id)
@@ -200,4 +197,17 @@ func (s *Service) FailTON(ctx context.Context, p *sendmodel.ChainSendIntent, f *
 		}
 		return err
 	})
+}
+
+func (s *Service) consumeTONWithdrawal(ctx context.Context, tx sqlx.Session, r *model.UsdWithdrawal, actual decimal.Decimal) error {
+	debit, err := OrderDebit(r, actual)
+	if err != nil {
+		return err
+	}
+	var credits []account.Entry
+	if debit.IsPositive() {
+		credits = []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: debit}}
+	}
+	_, err = s.ledger.ConsumeWithReturn(ctx, tx, r.HoldId.Int64, credits, r.TotalUsd.Sub(debit))
+	return err
 }

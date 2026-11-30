@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	model "github.com/0xabcd-k/DexWallet/backend/model/withdrawal"
 	"github.com/0xabcd-k/DexWallet/backend/svc"
@@ -28,6 +29,7 @@ func tonOrder(ctx context.Context, s *svc.ServiceContext, r *model.UsdWithdrawal
 		return err
 	}
 	out.WithWithdrawalSettlement(s.Withdrawals.SettleTON, s.Withdrawals.FailTON)
+	out.WithJettonWithdrawalSettlement(s.Withdrawals.SettleTONUSDT)
 	if action == "step" {
 		_, err = out.Step(ctx, chainsend.TONWithdrawalKey(r.Id), s.TONReceipts)
 		if errors.Is(err, chainsend.ErrTONWithdrawalFailed) {
@@ -40,6 +42,10 @@ func tonOrder(ctx context.Context, s *svc.ServiceContext, r *model.UsdWithdrawal
 		return err
 	}
 	defer clear(key)
+	if r.AssetId == chainassets.TONDepositTestUSDT {
+		_, err = s.Withdrawals.AuthorizeTONUSDT(ctx, r.Id, recipient, total, key, out)
+		return err
+	}
 	_, err = s.Withdrawals.AuthorizeTON(ctx, r.Id, recipient, total, key, out)
 	return err
 }

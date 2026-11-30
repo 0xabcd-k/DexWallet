@@ -14,6 +14,8 @@ export const withdrawalBaseETH = 'base-sepolia:eth';
 export const withdrawalPath = '/v1/user/withdrawals';
 export { solanaDepositSOL as withdrawalSOL, solanaDepositUSDC as withdrawalUSDC };
 const withdrawalFailureRule = 'a05_sol_failure_v1';
+export const jettonSuccessRule = 'a05_ton_usdt_success_v1';
+const jettonStorageRule = 'a05_ton_usdt_storage_v1';
 const nileFeeRule = 'a05_nile_trx_v1';
 const baseFeeRule = 'a05_base_eth_v1';
 const baseUSDCFeeRule = 'a05_base_usdc_v1';
@@ -45,13 +47,16 @@ function checked(row: WithdrawalData): WithdrawalData {
       !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected','executing','completed','requote','failure_review','failed'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
   const failed = row.status === 'failure_review' || row.status === 'failed';
   const expectedRule = jetton ? undefined : symbol === 'TON' ? 'a05_ton_native_v1' : nileToken ? 'a05_nile_usdt_v1' : symbol === 'TRX' ? nileFeeRule : token ? baseUSDCFeeRule : symbol === 'ETH' ? baseFeeRule : symbol === 'SOL' ? withdrawalFailureRule : tokenFeeRules[symbol];
-  if (jetton && (row.storageFundingRule !== 'a05_ton_usdt_storage_v1' || !['first', 'existing'].includes(row.jettonReceipt ?? '') ||
-      !['active', 'uninit', 'nonexist'].includes(row.tonRecipientState ?? '') || !['quoted','expired','pending_review','ready','cancelled','rejected'].includes(row.status) ||
+  if (jetton && (![jettonStorageRule, jettonSuccessRule].includes(row.storageFundingRule ?? '') || !['first', 'existing'].includes(row.jettonReceipt ?? '') ||
+      !['active', 'uninit', 'nonexist'].includes(row.tonRecipientState ?? '') || failed || (['completed','executing'].includes(row.status) && row.storageFundingRule !== jettonSuccessRule) ||
       !quantity.test(row.estimatedStorageTon ?? '') || !amount.test(row.estimatedStorageUsd ?? '') ||
       !quantity.test(row.estimatedFeeQuantity ?? '') || !/[1-9]/.test(row.estimatedFeeQuantity!) ||
       atomicUnits(row.estimatedStorageTon!, 9) + atomicUnits(row.estimatedFeeQuantity!, 9) > atomicUnits(row.feeQuantity, 9) ||
       /[1-9]/.test(row.estimatedStorageTon!) !== /[1-9]/.test(row.estimatedStorageUsd!) ||
       !usd.test(row.estimatedDebitUsd ?? '') || cents(row.estimatedDebitUsd!)! > cents(row.totalUsd)!)) throw new TypeError('Invalid TON USDT order terms');
+  if (jetton && row.status === 'completed' && (!/^[0-9a-f]{64}$/.test(row.tonReceiptHash ?? '') ||
+      !quantity.test(row.actualStorageTon ?? '') || !amount.test(row.actualStorageUsd ?? '') ||
+      /[1-9]/.test(row.actualStorageTon!) !== /[1-9]/.test(row.actualStorageUsd!))) throw new TypeError('Invalid finalized Jetton receipt');
   if (ton && (!['active','uninit','nonexist'].includes(row.tonRecipientState ?? '') ||
       !quantity.test(row.estimatedGainTon ?? '') || !quantity.test(row.estimatedRecipientFeeTon ?? '') ||
       !/[1-9]/.test(row.estimatedGainTon!) ||
@@ -64,11 +69,11 @@ function checked(row: WithdrawalData): WithdrawalData {
   if (!ton && symbol !== 'TRX' && symbol !== 'SOL' && symbol !== 'ETH' && (!row.gasUsdPerCoin || !amount.test(row.gasUsdPerCoin) || !/[1-9]/.test(row.gasUsdPerCoin) ||
       !/^(0|[1-9]\d*)(\.\d{1,6})?$/.test(row.netQuantity) || row.failureFeeRule !== expectedRule)) throw new TypeError('Invalid token withdrawal terms');
   if (row.failureFeeRule && row.failureFeeRule !== expectedRule) throw new TypeError('Unknown withdrawal fee terms');
-  if ((base || nile || ton) && (row.failureFeeRule !== expectedRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
+  if ((base || nile || ton || jetton) && (row.failureFeeRule !== expectedRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
       (row.status === 'completed' && (!quantity.test(row.actualFeeQuantity ?? '') || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))))) throw new TypeError('Invalid withdrawal fee terms');
   if (row.actualAtaFundingUsd !== undefined && (base || nile || symbol === 'SOL' || row.status !== 'completed' ||
       !amount.test(row.actualAtaFundingUsd) || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))) throw new TypeError('Invalid Solana account funding settlement');
-  if ((base || nile || ton || row.actualAtaFundingUsd !== undefined) && row.status === 'completed') {
+  if ((base || nile || ton || jetton || row.actualAtaFundingUsd !== undefined) && row.status === 'completed') {
     const charged = cents(row.chargedUsd!), returned = cents(row.returnedUsd!);
     if (charged === undefined || returned === undefined || charged + returned !== cents(row.totalUsd)) throw new TypeError('Inconsistent USD settlement');
   }
@@ -78,7 +83,7 @@ function checked(row: WithdrawalData): WithdrawalData {
       ![row.failureUserFeeUsd, row.failureHeldUsd, row.failureReturnedUsd].every(x => typeof x === 'string' && usd.test(x)) ||
       (row.status === 'failed' ? (typeof row.failurePlatformCostUsd !== 'string' || !amount.test(row.failurePlatformCostUsd)) || !['no_charge','ordinary_failure','platform_fault'].includes(row.failureDecision ?? '') : !!row.failureDecision))) throw new TypeError('Invalid failed withdrawal');
   const signed = failed || row.status === 'executing' || row.status === 'completed';
-  const signature = nile || ton ? /^[0-9a-f]{64}$/ : base ? /^0x[0-9a-f]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+  const signature = nile || ton || jetton ? /^[0-9a-f]{64}$/ : base ? /^0x[0-9a-f]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
   if (signed ? !signature.test(row.txSignature ?? '') : !!row.txSignature) throw new TypeError('Invalid withdrawal signature');
   const {firstReceiptFeeUsd, ...order} = row;
   const fee = firstReceiptFee(firstReceiptFeeUsd);

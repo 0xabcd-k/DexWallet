@@ -422,7 +422,7 @@ it.each([
   const master = '0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e';
   const assetId = 'ton-testnet:usdt:' + master;
   const wallet = '0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53';
-  const storageFundingRule = 'a05_ton_usdt_storage_v1';
+  const storageFundingRule = 'a05_ton_usdt_success_v1';
   vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
     if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: false, minUsd: '0.01', maxUsd: '5', tonPreviewEnabled: true, tonUsdtPreviewEnabled: true, tonUsdtEnabled: true } });
@@ -454,4 +454,25 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel and release USD' }));
   expect(await screen.findByText(/Cancelled.*USD released/i)).toBeVisible();
   expect(request.mock.calls.find(c => c[0].endsWith('/confirm'))?.[2]?.body).toEqual({ storageFundingRule });
+});
+
+it('restores a finalized Jetton withdrawal and shows the receipt, actual storage and returned USD', async () => {
+  const receipt = '2'.repeat(64);
+  vi.mocked(nativeCatalog.get).mockResolvedValue({value: idx});
+  vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({data: url.endsWith('/withdrawal-channel') ? {available: false} : {
+      idx, assetId: 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e', recipient: '0:' + '3'.repeat(64),
+      totalUsd: '0.07', feeQuantity: '0.005', netQuantity: '0.02', feeUsd: '0.05', usdPerCoin: '1', gasUsdPerCoin: '10',
+      estimatedFeeQuantity: '0.002771941', estimatedStorageTon: '0.000974433', estimatedStorageUsd: '0.00974433', estimatedDebitUsd: '0.05',
+      jettonReceipt: 'first', tonRecipientState: 'nonexist', storageFundingRule: 'a05_ton_usdt_success_v1',
+      rateSource: 'test_sheet', status: 'completed', expiresAt: 1, txSignature: '1'.repeat(64), tonReceiptHash: receipt,
+      actualStorageTon: '0.000974433', actualStorageUsd: '0.00974433', actualFeeQuantity: '0.002769808', chargedUsd: '0.05', returnedUsd: '0.02',
+    }}));
+  await open();
+  fireEvent.click(await screen.findByRole('button', {name: 'Check original withdrawal'}));
+  expect(await screen.findByText('0.02 USDT')).toBeVisible();
+  expect(screen.getByText('TON added to the receiving token account').nextElementSibling).toHaveTextContent('0.000974433 TON');
+  expect(screen.getByText('Returned to USD balance').nextElementSibling).toHaveTextContent('$0.02');
+  expect(screen.getByRole('link', {name: receipt})).toHaveAttribute('href', 'https://testnet.tonviewer.com/transaction/' + receipt);
+  expect(screen.getAllByRole('link')).toHaveLength(1);
 });

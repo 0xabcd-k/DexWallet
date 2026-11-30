@@ -323,7 +323,7 @@ func (s *Service) ConfirmOrder(ctx context.Context, a user.Actor, id int64, cons
 	if orig.Status != Quoted {
 		return orig, nil
 	}
-	if storageRule != orig.TonStorageRule || (orig.AssetId == chainassets.TONDepositTestUSDT && storageRule != TONUSDTStorageRule) {
+	if storageRule != orig.TonStorageRule || (orig.AssetId == chainassets.TONDepositTestUSDT && storageRule != TONUSDTSuccessRule) {
 		return nil, apperror.New(apperror.Conflict, fmt.Errorf("confirm the quoted Jetton storage terms"))
 	}
 	legacySOL := orig.AssetId == chainassets.SolanaDevnetSOL && consent == ""

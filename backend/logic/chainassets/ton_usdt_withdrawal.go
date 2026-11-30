@@ -24,6 +24,8 @@ type TONUSDTWithdrawalPreview struct {
 	FirstReceipt                                                                 bool
 	Sender, Recipient, RecipientState, PublicKey, RateSource, RateVersion        string
 	ExpiresAt                                                                    time.Time
+	Seqno, Subwallet, ValidUntil                                                 uint32
+	JettonWallet, PayloadHash                                                    string
 }
 
 func (s *Service) PreviewTONUSDTWithdrawal(ctx context.Context, user int64, c TONWithdrawalConfig, recipient, publicKey string, total decimal.Decimal) (TONUSDTWithdrawalPreview, error) {
@@ -123,6 +125,8 @@ func (s *Service) previewTONUSDTWithdrawal(ctx context.Context, user int64, c TO
 	}
 	q.Sender, q.Recipient, q.RecipientState, q.PublicKey = route.platform, owner, dst.Status, hex.EncodeToString(key)
 	q.RateVersion = rates.version
+	q.Seqno, q.Subwallet, q.ValidUntil = seq, id, until
+	q.JettonWallet, q.PayloadHash = token.sender.StringRaw(), hex.EncodeToString(payload.Hash())
 	q.USDPerTON, q.USDPerUSDT, q.RateSource = rates.native, rates.pay, rates.source
 	q.DebitUSD = q.NetUSDT.Mul(rates.pay).Add(spent.Mul(rates.native)).Truncate(2)
 	q.ExpiresAt = head.Add(depositPreviewTTL)
@@ -182,7 +186,7 @@ func (token *tonDepositJetton) withdrawalCosts(tr tonDepositTrace, external, bod
 	if (recv.OrigStatus == tlb.AccountStatusActive) != token.receiverActive {
 		return b, invalid("Jetton wallet state changed")
 	}
-	internal, notify, excess := tonJettonReceiptBodies(query, atoms, from, from)
+	internal, notify, excess := TONJettonReceiptBodies(query, atoms, from, from)
 	in, err := linkedTONMessage(sender, recv, token.sender, token.receiver, true, internal)
 	if err != nil {
 		return b, err

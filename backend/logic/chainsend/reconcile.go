@@ -2,6 +2,7 @@ package chainsend
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,6 +25,8 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	}
 	var result chainreceipt.TONSentStored
 	var bound bool
+	j := view(r).Jetton
+	var jettonCost chainreceipt.TONJettonWithdrawalCost
 	if strings.HasPrefix(key, tonWithdrawalPrefix) {
 		if err = s.store.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE ton_intent_id=?)", r.Id); err != nil {
 			return result, err
@@ -31,12 +34,11 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		if bound && r.RecoveryState == RecoveryFailed {
 			return result, ErrTONWithdrawalFailed
 		}
-		if bound && (s.settleWithdrawal == nil || s.failWithdrawal == nil) {
+		if bound && ((j.Master == "" && (s.settleWithdrawal == nil || s.failWithdrawal == nil)) || (j.Master != "" && s.settleJetton == nil)) {
 			return result, fmt.Errorf("%w: TON withdrawal settlement unavailable", ErrConflict)
 		}
 	}
-	j := view(r).Jetton
-	if bound {
+	if bound && j.Master == "" {
 		result, err = receipts.RecordNativeWithdrawal(ctx, request, chainreceipt.TONWithdrawalWallet{PublicKey: s.wallet.PublicKey, Subwallet: s.wallet.SubwalletID, Seqno: uint32(r.Seqno), ValidUntil: uint32(r.ValidUntil)})
 		var failure *chainreceipt.TONWithdrawalFailure
 		if errors.As(err, &failure) {
@@ -48,13 +50,28 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	} else if j.Master == "" {
 		result, err = receipts.RecordSent(ctx, request)
 	} else {
-		result, err = receipts.RecordJettonSent(ctx, chainreceipt.TONJettonSentRequest{TONSentRequest: request, AssetID: r.AssetId, Master: j.Master, Wallet: j.Wallet, AttachTON: j.AttachTON, ForwardTON: j.ForwardTON, QueryID: j.QueryID})
+		jettonRequest := chainreceipt.TONJettonSentRequest{TONSentRequest: request, AssetID: r.AssetId, Master: j.Master, Wallet: j.Wallet, AttachTON: j.AttachTON, ForwardTON: j.ForwardTON, QueryID: j.QueryID}
+		if bound {
+			var archive string
+			err = s.store.conn.QueryRowCtx(ctx, &archive, "SELECT ton_jetton_evidence FROM usd_withdrawal WHERE ton_intent_id=? AND status='completed'", r.Id)
+			switch {
+			case err == nil:
+				result, jettonCost, err = receipts.StoredJettonWithdrawal(ctx, jettonRequest, archive)
+			case errors.Is(err, sql.ErrNoRows):
+				result, jettonCost, err = receipts.RecordJettonWithdrawal(ctx, jettonRequest)
+			}
+		} else {
+			result, err = receipts.RecordJettonSent(ctx, jettonRequest)
+		}
 	}
 	if err != nil {
 		return result, err
 	}
 	if err = s.store.broadcastResult(ctx, r.Id, true, ""); err != nil {
 		return result, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
+	}
+	if bound && j.Master != "" {
+		return result, s.settleJetton(ctx, r, jettonCost)
 	}
 	if bound {
 		cost, err := receipts.StoredNativeWithdrawalCost(ctx, request, result.Receipt.Transaction.Signature)

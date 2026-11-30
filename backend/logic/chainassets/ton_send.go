@@ -87,22 +87,35 @@ func (s *Service) SubmitTON(ctx context.Context, network string, boc []byte) err
 	return nil
 }
 
+type tonLookupKind int
+
+const (
+	tonSendLookup tonLookupKind = iota
+	tonDepositLookup
+	tonJettonWithdrawalLookup
+)
+
 // Lookup is by the signed BODY hash because indexers may normalize the external
 // envelope hash. It returns raw sender/recipient evidence; the receipt verifier
 // independently binds that body, addresses, amounts and finalized block facts.
 func (s *Service) ReadTONSendEvidence(ctx context.Context, network, bodyHash string) (TONEvidence, error) {
-	return s.readTONSendEvidence(ctx, network, bodyHash, "", "", false)
+	return s.readTONSendEvidence(ctx, network, bodyHash, "", "", tonSendLookup)
 }
 func (s *Service) ReadTONJettonSendEvidence(ctx context.Context, network, bodyHash, master, recipient string) (TONEvidence, error) {
 	if master == "" {
 		return TONEvidence{}, invalid("missing Jetton master")
 	}
-	return s.readTONSendEvidence(ctx, network, bodyHash, master, recipient, false)
+	return s.readTONSendEvidence(ctx, network, bodyHash, master, recipient, tonSendLookup)
+}
+
+// ReadTONJettonWithdrawalEvidence also retrieves the finalized refund and notification.
+func (s *Service) ReadTONJettonWithdrawalEvidence(ctx context.Context, bodyHash, recipient string) (TONEvidence, error) {
+	return s.readTONSendEvidence(ctx, TONTestnet, bodyHash, TONDepositTestMaster, recipient, tonJettonWithdrawalLookup)
 }
 func (s *Service) ReadTONDepositEvidence(ctx context.Context, bodyHash string) (TONEvidence, error) {
-	return s.readTONSendEvidence(ctx, TONTestnet, bodyHash, "", "", true)
+	return s.readTONSendEvidence(ctx, TONTestnet, bodyHash, "", "", tonDepositLookup)
 }
-func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, master, recipient string, relay bool) (TONEvidence, error) {
+func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, master, recipient string, kind tonLookupKind) (TONEvidence, error) {
 	var out TONEvidence
 	if network != TONTestnet || len(bodyHash) != 64 {
 		return out, fmt.Errorf("invalid TON send lookup")
@@ -144,14 +157,14 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 		return out, invalid("ambiguous TON send transactions")
 	}
 	if len(*sending.Transactions) == 0 {
-		if relay {
+		if kind == tonDepositLookup {
 			out.Dispatch, out.Parent = out.Parent, nil
 		}
 		return out, nil
 	}
 	// The transaction hash is used only as an indexer lookup hint.
 	senderTx := (*sending.Transactions)[0]
-	if master == "" && !relay && senderTx.Out != nil && len(*senderTx.Out) == 0 {
+	if master == "" && kind != tonDepositLookup && senderTx.Out != nil && len(*senderTx.Out) == 0 {
 		err = readTONSendBlock(read, senderTx.Block, &out.Block)
 		return out, err
 	}
@@ -159,7 +172,7 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 	if err = read("/api/v3/adjacentTransactions", url.Values{"hash": {hash}, "direction": {"out"}}, nil, &out.Transaction); err != nil {
 		return out, err
 	}
-	if master != "" || relay {
+	if master != "" || kind == tonDepositLookup {
 		out.Dispatch, out.Parent = out.Parent, out.Transaction
 		var intermediate struct {
 			Transactions *[]struct {
@@ -201,6 +214,9 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 		return out, nil
 	}
 	err = readTONSendBlock(read, (*received.Transactions)[0].Block, &out.Block)
+	if err == nil && kind == tonJettonWithdrawalLookup {
+		err = read("/api/v3/traces", url.Values{"trace_id": {senderTx.Hash}, "include_actions": {"false"}, "limit": {"2"}}, nil, &out.Trace)
+	}
 	return out, err
 }
 

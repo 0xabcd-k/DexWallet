@@ -359,6 +359,29 @@ App 登录后向 `POST /v1/user/withdrawals/ton-usdt-preview` 提交 `recipient`
 
 App 通过 `POST /v1/user/withdrawals/quote` 提交 `assetId`、`recipient`、`totalUsd`，收款人的普通钱包尚未部署时同时提交 `publicKey`。服务器核对收款人及两种资产的原单汇率，保存 USDT 到账量、TON 网络费、预计新增储备、合计预算和报价到期时间。订单响应中的 `jettonReceipt` 为 `first` 或 `existing`，分别表示首次部署代币账户或复用已有账户。两种情况下，预计补储 `estimatedStorageTon` 大于零才提示用户承担金额，并同时展示 `estimatedStorageUsd`。`estimatedFeeQuantity` 只含网络费，`feeQuantity` 是网络费与补储的合计上限，预计美元扣款只在合计后向下取到美分。
 
-用户确认时向原单的 `POST /v1/user/withdrawals/{idx}/confirm` 发送原单的 `storageFundingRule`，本版为 `a05_ton_usdt_storage_v1`。首次补储与已有账户补储均由提现人在美元上限内承担实际新增部分。报价前检查整个美元上限，确认时在同一事务内检查可用余额并冻结全额。余额不足拒绝，重复确认复用原冻结。审核前或待执行时可以撤销，全额恢复可用余额；关闭通道后仍可查询和撤销原单。
+用户确认时向原单的 `POST /v1/user/withdrawals/{idx}/confirm` 发送原单的 `storageFundingRule`，business 62 的补储授权为 `a05_ton_usdt_storage_v1`。首次补储与已有账户补储均由提现人在美元上限内承担实际新增部分。报价前检查整个美元上限，确认时在同一事务内检查可用余额并冻结全额。余额不足拒绝，重复确认复用原冻结。审核前或待执行时可以撤销，全额恢复可用余额；关闭通道后仍可查询和撤销原单。
 
-本批交付到确认与冻结。平台签名前须按原单复核实际可执行条件，后续接入 Jetton 签名、到账证据与实耗结算。成功网络费和最终失败的承担规则在费用审核表中单列。[冻结与撤销验证](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#business-62-测试-usdt-原单与冻结) · [费用审核](../design/链上资金费用逐项审核.md)
+本节记录 business 62 的原单与冻结。成功出款使用下节的新条款，失败承担规则在费用审核表中单列。[冻结与撤销验证](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#business-62-测试-usdt-原单与冻结) · [费用审核](../design/链上资金费用逐项审核.md)
+
+## App 本人测试 USDT 提现出款与成功结算
+
+Business 63 使用 `a05_ton_usdt_success_v1` 作为新订单的 `storageFundingRule`。用户确认固定的到账 USDT 数量、原单 USDT/USD 和 TON/USD 汇率以及合计费用上限。原来只确认补储的 `a05_ton_usdt_storage_v1` 订单可以查询，已冻结的可以撤销。对这种旧单执行签名步骤会释放待执行冻结并要求重新报价。
+
+**费用归属。** 用户在授权上限内承担本次实际网络费与实际新增收款代币账户储备。平台普通钱包及发送代币账户历次交易之间累积的存储费由平台承担。收款代币账户将 1 nanoton（0.000000001 TON）随到账通知转给收款人普通钱包，该金额也由平台承担。App 在预计补储为正时提示预计金额，成功账单在实际补储为正时展示最终金额。[TON 存储费用](https://docs.ton.org/tblkch.pdf) · [Jetton 转账与通知规范](https://github.com/ton-blockchain/TEPs/blob/master/text/0074-jettons-standard.md)
+
+本地 App 使用原有 `Withdrawal.EnableTONUSDT`、试算配置和 mock 风控，并在 `TONRecovery.JettonMaster` 指定项目测试 master。下面的命令从 `backend/` 执行，金额和地址须与原单一致。授权时重新模拟并核对原单条件与待签名消息。若原单预计补储为零，签名前发现需补储，系统释放冻结并要求重新确认。
+
+```bash
+go run ./tools/ton_withdrawal_testnet -f "$WITHDRAWAL_CONFIG" -action authorize -order "$ORDER_IDX" -asset "ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e" -recipient "$RECIPIENT_RAW" -total-usd 0.07 -sponsor-key-file "$TON_TEST_SEED_FILE"
+go run ./tools/ton_withdrawal_testnet -f "$WITHDRAWAL_CONFIG" -action step -order "$ORDER_IDX"
+```
+
+恢复器按原签名追踪平台钱包、发送代币账户、收款代币账户、收款通知和退回平台余款这五笔最终交易。确认同一笔 USDT 已到账、余款已退回，再以交易费用、消息金额及相关账户余额变化交叉核对。成功时按下式原子核销原冻结，只在最终美元合计上向下取到美分。订单保存完整证据，重复恢复可以在本地核验原签名、原收款交易及代币入账事件。
+
+```text
+实际扣款 = 向下取到美分(固定 USDT 数量 × 原单 USDT/USD
+          + min(实际网络费 TON + 实际补储 TON, 原单费用预算 TON) × 原单 TON/USD)
+退回可用美元 = 原冻结美元 − 实际扣款
+```
+
+结果未明时保留冻结并继续核验原签名。最终失败费用仍待逐条审核，本批实现成功结算。[实转与恢复记录](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#business-63-测试-usdt-出款与成功结算) · [费用审核表](../design/链上资金费用逐项审核.md)

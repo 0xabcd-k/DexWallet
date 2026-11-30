@@ -355,8 +355,10 @@ func tonSuccessful(t tonTransaction) error {
 	}
 	return nil
 }
-func nullOrAbsent(raw json.RawMessage) bool { return len(raw) == 0 || null(raw) }
-func tonNativeCredit(t tonTransaction) error {
+func nullOrAbsent(raw json.RawMessage) bool  { return len(raw) == 0 || null(raw) }
+func tonNativeCredit(t tonTransaction) error { return tonCredit(t, false) }
+
+func tonCredit(t tonTransaction, undeployedNotification bool) error {
 	d := t.Description
 	if len(*t.Out) != 0 || t.In.Init != nil {
 		return ErrUnsupported
@@ -374,7 +376,7 @@ func tonNativeCredit(t tonTransaction) error {
 				return ErrExecutionFailed
 			}
 		case "no_gas":
-			if t.EndStatus != "active" {
+			if t.EndStatus != "active" && !(undeployedNotification && t.EndStatus == "uninit" && t.In.Value == "1") {
 				return ErrExecutionFailed
 			}
 		default:

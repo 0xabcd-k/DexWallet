@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -19,6 +21,10 @@ const tonWithdrawalPrefix = "withdrawal-ton:"
 func TONWithdrawalKey(id int64) string { return tonWithdrawalPrefix + strconv.FormatInt(id, 10) }
 
 type TONWithdrawalSettlement func(context.Context, *model.ChainSendIntent, chainreceipt.TONNativeWithdrawalCost) error
+
+type TONJettonSettlement func(context.Context, *model.ChainSendIntent, chainreceipt.TONJettonWithdrawalCost) error
+
+func (s *TON) WithJettonWithdrawalSettlement(settle TONJettonSettlement) { s.settleJetton = settle }
 
 type TONFailureSettlement func(context.Context, *model.ChainSendIntent, *chainreceipt.TONWithdrawalFailure) error
 
@@ -36,11 +42,25 @@ func (s *TON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id in
 		return 0, "", ErrConflict
 	}
 	p := Proposal{Key: TONWithdrawalKey(id), Recipient: q.Recipient, Atoms: q.Sent.Shift(9).String(), Seqno: q.Seqno, ValidUntil: q.ValidUntil}
+	return s.insertWithdrawal(ctx, tx, p, q.Subwallet, q.ExpiresAt, "", key)
+}
+
+func (s *TON) InsertJettonWithdrawal(ctx context.Context, tx sqlx.Session, id int64, q chainassets.TONUSDTWithdrawalPreview, key ed25519.PrivateKey) (int64, string, error) {
+	if id <= 0 || s.sender != q.Sender || s.wallet.SubwalletID != q.Subwallet || s.wallet.JettonMaster != chainassets.TONDepositTestMaster || len(q.PayloadHash) != 64 {
+		return 0, "", ErrConflict
+	}
+	p := Proposal{Key: TONWithdrawalKey(id), Recipient: q.Recipient, Atoms: q.NetUSDT.Shift(6).String(), Seqno: q.Seqno, ValidUntil: q.ValidUntil, Jetton: JettonTransfer{Master: chainassets.TONDepositTestMaster, Wallet: q.JettonWallet, AttachTON: strconv.FormatInt(chainassets.TONJettonTransferNano, 10), ForwardTON: "1", QueryID: strconv.FormatUint(uint64(q.ValidUntil), 10)}}
+	return s.insertWithdrawal(ctx, tx, p, q.Subwallet, q.ExpiresAt, q.PayloadHash, key)
+}
+func (s *TON) insertWithdrawal(ctx context.Context, tx sqlx.Session, p Proposal, subwallet uint32, expires time.Time, expectedPayload string, key ed25519.PrivateKey) (int64, string, error) {
 	r, body, err := s.candidate(p)
 	if err != nil {
 		return 0, "", err
 	}
-	sig, err := SignTestnet(SigningRequest{View: view(r), PublicKey: r.PublicKey, SubwalletID: q.Subwallet, PayloadBOC: body.ToBOC()}, TestPolicy{Wallet: s.wallet, Proposal: p}, key)
+	if expectedPayload != "" && hex.EncodeToString(body.Hash()) != expectedPayload {
+		return 0, "", ErrConflict
+	}
+	sig, err := SignTestnet(SigningRequest{View: view(r), PublicKey: r.PublicKey, SubwalletID: subwallet, PayloadBOC: body.ToBOC()}, TestPolicy{Wallet: s.wallet, Proposal: p}, key)
 	if err != nil {
 		return 0, "", err
 	}
@@ -52,7 +72,7 @@ func (s *TON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id in
 		return 0, "", err
 	}
 	result, err := tx.ExecCtx(ctx, `INSERT INTO chain_send_intent(network,request_key,sender,recipient,asset_id,amount_atoms,jetton_json,public_key,subwallet_id,seqno,valid_until,payload_hash,signed_boc,message_hash,body_hash,state,last_error)
- SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'' FROM DUAL WHERE UTC_TIMESTAMP(3) < ? AND UNIX_TIMESTAMP() < ?`, r.Network, p.Key, r.Sender, r.Recipient, r.AssetId, r.AmountAtoms, r.JettonJson, r.PublicKey, r.SubwalletId, r.Seqno, r.ValidUntil, r.PayloadHash, base64.StdEncoding.EncodeToString(raw), msg, hash, Signed, q.ExpiresAt.UTC(), r.ValidUntil)
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'' FROM DUAL WHERE UTC_TIMESTAMP(3) < ? AND UNIX_TIMESTAMP() < ?`, r.Network, p.Key, r.Sender, r.Recipient, r.AssetId, r.AmountAtoms, r.JettonJson, r.PublicKey, r.SubwalletId, r.Seqno, r.ValidUntil, r.PayloadHash, base64.StdEncoding.EncodeToString(raw), msg, hash, Signed, expires.UTC(), r.ValidUntil)
 	if err != nil {
 		var duplicate *mysql.MySQLError
 		if errors.As(err, &duplicate) && duplicate.Number == 1062 {

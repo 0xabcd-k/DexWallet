@@ -23,6 +23,8 @@ CREATE TABLE `usd_withdrawal` (
     `ton_public_key` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     `ton_jetton_receipt` VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     `ton_jetton_funding_nano` BIGINT NULL,
+    `ton_actual_funding_nano` DECIMAL(65,0) NULL,
+    `ton_jetton_evidence` MEDIUMTEXT NULL,
     `ton_storage_rule` VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     `ton_recipient_fee_nano` BIGINT NULL,
     `energy_limit_sun` BIGINT NULL,

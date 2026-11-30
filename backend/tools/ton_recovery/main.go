@@ -101,6 +101,7 @@ func run() (err error) {
 		return err
 	}
 	executor.WithWithdrawalSettlement(s.Withdrawals.SettleTON, s.Withdrawals.FailTON)
+	executor.WithJettonWithdrawalSettlement(s.Withdrawals.SettleTONUSDT)
 	recovery, err := chainsend.NewRecovery(s.DB, executor, s.TONReceipts, *ton)
 	if err != nil {
 		return err

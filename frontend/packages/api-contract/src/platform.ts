@@ -1509,6 +1509,8 @@ export interface WithdrawalData {
 	storageFundingRule?: string
 	jettonReceipt?: string
 	estimatedStorageTon?: string
+	actualStorageTon?: string
+	actualStorageUsd?: string
 	estimatedStorageUsd?: string
 	tonRecipientState?: string
 	estimatedRecipientFeeTon?: string

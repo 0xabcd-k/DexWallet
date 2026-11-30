@@ -45,6 +45,12 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	d := types.WithdrawalData{GasUsdPerCoin: gasRate.String(), FailureFeeRule: r.FailureFeeRule, Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-decimals).String(), FeeQuantity: r.FeeAtoms.Shift(-gasDecimals).String(), FeeUsd: r.FeeAtoms.Shift(-gasDecimals).Mul(gasRate).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}
 	if r.AssetId == chainassets.TONDepositTestUSDT {
 		funding := decimal.New(r.TonJettonFundingNano.Int64, -9)
+		d.TonReceiptHash = r.TonReceiptHash
+		if r.TonActualFundingNano.Valid {
+			actual := r.TonActualFundingNano.Decimal.Shift(-9)
+			d.ActualStorageTon = actual.String()
+			d.ActualStorageUsd = actual.Mul(gasRate).String()
+		}
 		d.StorageFundingRule, d.JettonReceipt, d.TonRecipientState = r.TonStorageRule, r.TonJettonReceipt, r.TonRecipientState
 		d.EstimatedStorageTon, d.EstimatedStorageUsd = funding.String(), funding.Mul(gasRate).String()
 	}
@@ -88,7 +94,11 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	}
 	if r.ActualFeeAtoms.Valid {
 		d.ActualFeeQuantity = r.ActualFeeAtoms.Decimal.Shift(-gasDecimals).String()
-		debit, err := withdrawal.OrderDebit(r, r.ActualFeeAtoms.Decimal)
+		actual := r.ActualFeeAtoms.Decimal
+		if r.TonActualFundingNano.Valid {
+			actual = actual.Add(r.TonActualFundingNano.Decimal)
+		}
+		debit, err := withdrawal.OrderDebit(r, actual)
 		if err != nil {
 			return types.WithdrawalData{}, err
 		}
