@@ -11,16 +11,20 @@ ALTER TABLE `usd_withdrawal`
         ((`status`='completed')=(`ton_actual_recipient_fee_nano` IS NOT NULL)) AND (`ton_actual_recipient_fee_nano` IS NULL OR `ton_actual_recipient_fee_nano`>=0) AND
         ((`status` IN ('failure_review','failed'))=(`ton_failure_storage_nano` IS NOT NULL)) AND (`ton_failure_storage_nano` IS NULL OR `ton_failure_storage_nano`>=0) AND
         IF(`status` IN ('completed','failure_review','failed'),REGEXP_LIKE(`ton_receipt_hash`,'^[0-9a-f]{64}$','c'),`ton_receipt_hash`=''),
-        `ton_failure_storage_nano` IS NULL AND `ton_actual_recipient_fee_nano` IS NULL AND (`asset_id`='ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e' OR (`ton_receipt_hash`='' AND `ton_recipient_state`='' AND `ton_public_key`='')) AND `ton_recipient_fee_nano` IS NULL)=1),
+        `ton_actual_recipient_fee_nano` IS NULL AND (`asset_id`='ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e' OR (`ton_failure_storage_nano` IS NULL AND `ton_receipt_hash`='' AND `ton_recipient_state`='' AND `ton_public_key`='')) AND `ton_recipient_fee_nano` IS NULL)=1),
     ADD CONSTRAINT `ck_withdrawal_jetton_quote` CHECK (IF(`asset_id`='ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e',
         `ton_storage_rule` IN ('a05_ton_usdt_storage_v1','a05_ton_usdt_success_v1') AND `ton_jetton_receipt` IN ('first','existing') AND
         `ton_recipient_state` IN ('active','uninit','nonexist') AND
         ((`ton_public_key`='' AND `ton_recipient_state`='active') OR REGEXP_LIKE(`ton_public_key`,'^[0-9a-f]{64}$','c')) AND
         `estimated_fee_atoms` IS NOT NULL AND `estimated_fee_atoms`>0 AND `ton_jetton_funding_nano` IS NOT NULL AND `ton_jetton_funding_nano`>=0 AND
         `estimated_fee_atoms`+`ton_jetton_funding_nano`<=`fee_atoms` AND `first_receipt_fee_atoms`=0 AND
-        `status` IN ('quoted','ready','pending_review','cancelled','rejected','requote','executing','completed') AND `failure_fee_rule`='' AND
-        (`status` NOT IN ('executing','completed') OR `ton_storage_rule`='a05_ton_usdt_success_v1') AND
-        IF(`status`='completed',`actual_fee_atoms` IS NOT NULL AND `actual_fee_atoms`>0 AND `ton_actual_funding_nano` IS NOT NULL AND `ton_actual_funding_nano`>=0 AND `ton_jetton_evidence` IS NOT NULL AND REGEXP_LIKE(`ton_receipt_hash`,'^[0-9a-f]{64}$','c'), `actual_fee_atoms` IS NULL AND `ton_actual_funding_nano` IS NULL AND `ton_jetton_evidence` IS NULL AND `ton_receipt_hash`=''),
+        `status` IN ('quoted','ready','pending_review','cancelled','rejected','requote','executing','completed','failure_review','failed') AND
+        (`failure_fee_rule`='' OR (`failure_fee_rule`='a05_ton_usdt_failure_v1' AND `ton_storage_rule`='a05_ton_usdt_success_v1')) AND
+        (`failure_fee_rule`<>'' OR (`status`<>'failure_review' AND `failure_decision`<>'ordinary_failure')) AND
+        (`status` NOT IN ('executing','completed','failure_review','failed') OR `ton_storage_rule`='a05_ton_usdt_success_v1') AND
+        IF(`status`='completed',`actual_fee_atoms` IS NOT NULL AND `actual_fee_atoms`>0 AND `ton_actual_funding_nano` IS NOT NULL AND `ton_actual_funding_nano`>=0 AND `ton_jetton_evidence` IS NOT NULL, `actual_fee_atoms` IS NULL AND `ton_actual_funding_nano` IS NULL AND `ton_jetton_evidence` IS NULL) AND
+        ((`status` IN ('failure_review','failed'))=(`ton_failure_storage_nano` IS NOT NULL)) AND (`ton_failure_storage_nano` IS NULL OR `ton_failure_storage_nano`>=0) AND
+        IF(`status` IN ('completed','failure_review','failed'),REGEXP_LIKE(`ton_receipt_hash`,'^[0-9a-f]{64}$','c'),`ton_receipt_hash`=''),
         `ton_storage_rule`='' AND `ton_jetton_receipt`='' AND `ton_jetton_funding_nano` IS NULL AND `ton_actual_funding_nano` IS NULL AND `ton_jetton_evidence` IS NULL)=1),
     ADD CONSTRAINT `fk_usd_withdrawal_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`),
     ADD CONSTRAINT `fk_usd_withdrawal_hold` FOREIGN KEY (`hold_id`) REFERENCES `account_hold` (`id`),

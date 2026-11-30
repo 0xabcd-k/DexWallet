@@ -87,7 +87,7 @@ func originalWithdrawalRequest(t *testing.T, db *sql.DB, s *wd.Service, request 
 	}
 	failure, storage := rule, ""
 	if request.AssetID == chainassets.TONDepositTestUSDT {
-		failure, storage = "", rule
+		failure, storage = wd.TONUSDTFailureRule, rule
 	}
 	r, e := s.ConfirmOrder(ctx, a, id.Int64, failure, storage)
 	if e != nil || r.Recipient != request.Recipient || r.AssetId != request.AssetID || r.TotalUsd.StringFixed(2) != request.TotalUSD {

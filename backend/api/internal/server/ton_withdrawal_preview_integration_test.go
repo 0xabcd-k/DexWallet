@@ -178,7 +178,7 @@ func checkTONUSDTWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, payer st
 	*origin = "https://localhost"
 	_, raw = call("POST", quote, payer, req, 200, "OK")
 	var order types.WithdrawalData
-	if err = json.Unmarshal(raw, &order); err != nil || order.NetQuantity != "0.1" || order.FeeQuantity != "0.005" || order.JettonReceipt != "first" || order.TonRecipientState != "nonexist" || order.StorageFundingRule != withdrawal.TONUSDTSuccessRule || order.FailureFeeRule != "" || order.Recipient != dst.StringRaw() {
+	if err = json.Unmarshal(raw, &order); err != nil || order.NetQuantity != "0.1" || order.FeeQuantity != "0.005" || order.JettonReceipt != "first" || order.TonRecipientState != "nonexist" || order.StorageFundingRule != withdrawal.TONUSDTSuccessRule || order.FailureFeeRule != withdrawal.TONUSDTFailureRule || order.Recipient != dst.StringRaw() {
 		t.Fatal(string(raw), err)
 	}
 	funding := decimal.RequireFromString(order.EstimatedStorageTon)
@@ -190,7 +190,8 @@ func checkTONUSDTWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, payer st
 	orderPath := "/v1/user/withdrawals/" + order.Idx
 	call("POST", orderPath+"/confirm", payer, nil, 409, "CONFLICT")
 	call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.TONNativeFeeRule, "storageFundingRule": order.StorageFundingRule}, 409, "CONFLICT")
-	_, raw = call("POST", orderPath+"/confirm", payer, map[string]string{"storageFundingRule": order.StorageFundingRule}, 200, "OK")
+	call("POST", orderPath+"/confirm", payer, map[string]string{"storageFundingRule": order.StorageFundingRule}, 409, "CONFLICT")
+	_, raw = call("POST", orderPath+"/confirm", payer, map[string]string{"storageFundingRule": order.StorageFundingRule, "failureFeeRule": order.FailureFeeRule}, 200, "OK")
 	if json.Unmarshal(raw, &order) != nil || order.Status != withdrawal.PendingReview {
 		t.Fatal(string(raw))
 	}

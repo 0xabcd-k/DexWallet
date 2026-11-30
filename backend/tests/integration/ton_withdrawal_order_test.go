@@ -165,13 +165,19 @@ func TestTONUSDTWithdrawalOrderFunds(t *testing.T) {
 	if _, err := s.ConfirmOrder(ctx, a, ids[0], "", "unknown"); err == nil {
 		t.Fatal("accepted different storage rule")
 	}
+	if _, err := s.ConfirmOrder(ctx, a, ids[0], "", wd.TONUSDTSuccessRule); err == nil {
+		t.Fatal("missing failed-network-fee authorization")
+	}
 	type result struct {
 		id  int64
 		err error
 	}
 	results := make(chan result, 2)
 	for _, id := range ids {
-		go func() { _, err := s.ConfirmOrder(ctx, a, id, "", wd.TONUSDTSuccessRule); results <- result{id, err} }()
+		go func() {
+			_, err := s.ConfirmOrder(ctx, a, id, wd.TONUSDTFailureRule, wd.TONUSDTSuccessRule)
+			results <- result{id, err}
+		}()
 	}
 	var heldID int64
 	var refused int
@@ -188,7 +194,7 @@ func TestTONUSDTWithdrawalOrderFunds(t *testing.T) {
 	if heldID == 0 || refused != 1 {
 		t.Fatal("expected exactly one hold and one insufficient balance")
 	}
-	held, err := s.ConfirmOrder(ctx, a, heldID, "", wd.TONUSDTSuccessRule)
+	held, err := s.ConfirmOrder(ctx, a, heldID, wd.TONUSDTFailureRule, wd.TONUSDTSuccessRule)
 	if err != nil || held.Status != wd.Ready || !held.HoldId.Valid {
 		t.Fatal(held, err)
 	}
@@ -212,15 +218,17 @@ func TestTONUSDTWithdrawalOrderFunds(t *testing.T) {
 		t.Fatal(amount, heldAmount, holds, sends, err)
 	}
 	// Verify the downgrade fails atomically with real orders, retaining their original terms.
-	down, err := os.ReadFile("../../manifest/sql/diff/business/000062_ton_usdt_withdrawal_order.down.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = db.Exec(string(down)); err == nil {
-		t.Fatal("downgrade discarded Jetton order terms")
+	for _, name := range []string{"000064_ton_usdt_withdrawal_failure", "000062_ton_usdt_withdrawal_order"} {
+		down, err := os.ReadFile("../../manifest/sql/diff/business/" + name + ".down.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec(string(down)); err == nil {
+			t.Fatal("downgrade discarded Jetton order terms", name)
+		}
 	}
 	row, err := s.Detail(ctx, 1, heldID)
-	if err != nil || row.TonJettonFundingNano.Int64 != 2352 || row.TonStorageRule != wd.TONUSDTSuccessRule {
+	if err != nil || row.TonJettonFundingNano.Int64 != 2352 || row.TonStorageRule != wd.TONUSDTSuccessRule || row.FailureFeeRule != wd.TONUSDTFailureRule {
 		t.Fatal(row, err)
 	}
 }
@@ -236,7 +244,7 @@ func TestTONWithdrawalQuoteMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, version := range []uint{58, 59, 60, 61, 62, 63, 62, 61, 60, 59, 58, 59} {
+	for _, version := range []uint{58, 59, 60, 61, 62, 63, 64, 63, 62, 61, 60, 59, 58, 59} {
 		if err := m.Migrate(version); err != nil {
 			t.Fatalf("migrate to %d: %v", version, err)
 		}
@@ -355,13 +363,13 @@ func TestJettonWithdrawalRequotesBeforeSigning(t *testing.T) {
 			if _, err = svc.ConfirmOrder(ctx, actor, r.Id, "", wd.TONUSDTStorageRule); err == nil {
 				t.Fatal("storage-only consent accepted")
 			}
-			if _, err = svc.ConfirmOrder(ctx, actor, r.Id, "", wd.TONUSDTSuccessRule); err != nil {
+			if _, err = svc.ConfirmOrder(ctx, actor, r.Id, wd.TONUSDTFailureRule, wd.TONUSDTSuccessRule); err != nil {
 				t.Fatal(err)
 			}
 			switch scenario {
 			case "storage-only authorization":
 				// An already-held business 62 order has no success-fee terms.
-				mustExec(t, db, "UPDATE usd_withdrawal SET ton_storage_rule=? WHERE id=?", wd.TONUSDTStorageRule, r.Id)
+				mustExec(t, db, "UPDATE usd_withdrawal SET ton_storage_rule=?,failure_fee_rule='' WHERE id=?", wd.TONUSDTStorageRule, r.Id)
 			case "previously zero storage":
 				mustExec(t, db, "UPDATE usd_withdrawal SET ton_jetton_funding_nano=0 WHERE id=?", r.Id)
 			case "different original rate":

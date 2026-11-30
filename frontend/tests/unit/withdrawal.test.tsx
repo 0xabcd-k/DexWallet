@@ -423,6 +423,7 @@ it.each([
   const assetId = 'ton-testnet:usdt:' + master;
   const wallet = '0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53';
   const storageFundingRule = 'a05_ton_usdt_success_v1';
+  const failureFeeRule = 'a05_ton_usdt_failure_v1';
   vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
     if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: false, minUsd: '0.01', maxUsd: '5', tonPreviewEnabled: true, tonUsdtPreviewEnabled: true, tonUsdtEnabled: true } });
@@ -430,7 +431,7 @@ it.each([
       idx, assetId, recipient: wallet, totalUsd: '0.15', netQuantity: '0.1', feeQuantity: '0.005', feeUsd: '0.05',
       usdPerCoin: '1', gasUsdPerCoin: '10', rateSource: 'test_sheet', estimatedFeeQuantity: '0.00277',
       estimatedDebitUsd: funding === '0.000974433' ? '0.13' : '0.12', estimatedStorageTon: funding, estimatedStorageUsd: usd,
-      tonRecipientState: 'active', jettonReceipt: receipt, storageFundingRule, expiresAt: Date.now() + 30000,
+      tonRecipientState: 'active', jettonReceipt: receipt, storageFundingRule, failureFeeRule, expiresAt: Date.now() + 30000,
       status: url.endsWith('/confirm') ? 'ready' : url.endsWith('/cancel') ? 'cancelled' : 'quoted',
     } });
   });
@@ -450,10 +451,11 @@ it.each([
     expect(screen.getByText(label).nextElementSibling).toHaveTextContent(funding + ' TON · $' + usd);
     expect(screen.getByText(/Any TON actually added/)).toBeVisible();
   }
+  expect(screen.getByText(/An ordinary failure costs only the actual fee, up to 0.005 TON/)).toBeVisible();
   fireEvent.click(confirm);
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel and release USD' }));
   expect(await screen.findByText(/Cancelled.*USD released/i)).toBeVisible();
-  expect(request.mock.calls.find(c => c[0].endsWith('/confirm'))?.[2]?.body).toEqual({ storageFundingRule });
+  expect(request.mock.calls.find(c => c[0].endsWith('/confirm'))?.[2]?.body).toEqual({ storageFundingRule, failureFeeRule });
 });
 
 it('restores a finalized Jetton withdrawal and shows the receipt, actual storage and returned USD', async () => {
@@ -475,4 +477,26 @@ it('restores a finalized Jetton withdrawal and shows the receipt, actual storage
   expect(screen.getByText('Returned to USD balance').nextElementSibling).toHaveTextContent('$0.02');
   expect(screen.getByRole('link', {name: receipt})).toHaveAttribute('href', 'https://testnet.tonviewer.com/transaction/' + receipt);
   expect(screen.getAllByRole('link')).toHaveLength(1);
+});
+
+it('restores a legacy failed Jetton withdrawal with its full USD refund', async () => {
+  const hash = '4'.repeat(64);
+  vi.mocked(nativeCatalog.get).mockResolvedValue({value: idx});
+  vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({data: url.endsWith('/withdrawal-channel') ? {available: false} : {
+      idx, assetId: 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e',
+      recipient: '0:' + '3'.repeat(64), tonRecipientState: 'active', jettonReceipt: 'first', storageFundingRule: 'a05_ton_usdt_success_v1',
+      netQuantity: '0.02', estimatedFeeQuantity: '0.00037', estimatedStorageTon: '0.000002352', estimatedStorageUsd: '0.0002352',
+      totalUsd: '0.07', feeQuantity: '0.0005', feeUsd: '0.05', estimatedDebitUsd: '0.05', usdPerCoin: '1', gasUsdPerCoin: '100',
+      rateSource: 'test_sheet', expiresAt: 1, status: 'failed', txSignature: '1'.repeat(64), tonReceiptHash: hash,
+      failureSlot: 101318887, failureDecision: 'no_charge', failureActualFeeQuantity: '0.000374215', failureActualFeeUsd: '0.0374215',
+      failureUserFeeUsd: '0.00', failureHeldUsd: '0.00', failurePlatformCostUsd: '0.0374215', failureReturnedUsd: '0.07',
+    }}));
+  await open();
+  fireEvent.click(await screen.findByRole('button', {name: 'Check original withdrawal'}));
+  expect(await screen.findByText('0 USDT')).toBeVisible();
+  expect(screen.getByText('Returned to USD balance').nextElementSibling).toHaveTextContent('$0.07');
+  expect(screen.getByText('Fee charged to you').nextElementSibling).toHaveTextContent('$0.00');
+  expect(screen.getByRole('link', {name: hash})).toHaveAttribute('href', 'https://testnet.tonviewer.com/transaction/' + hash);
+  expect(screen.queryByText(/Additional TON stored/)).toBeNull();
 });

@@ -31,7 +31,7 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
       <dt>{t(ton ? 'wdTonSent' : failed || row.status === 'completed' ? 'wdActualNet' : 'wdNet', {symbol})}</dt><dd>{failed ? '0' : row.netQuantity} {symbol}</dd>
       {ton && !failed && <><dt>{t(row.status === 'completed' ? 'wdTonActualGain' : 'wdTonGain')}</dt><dd>{row.actualGainTon ?? row.estimatedGainTon} TON</dd>
         <dt>{t(row.status === 'completed' ? 'wdTonActualRecipientFee' : 'wdTonRecipientFee')}</dt><dd>{row.actualRecipientFeeTon ?? row.estimatedRecipientFeeTon} TON</dd></>}
-      {jetton && /[1-9]/.test(storageTon ?? '') && <><dt>{t(row.status === 'completed' ? 'wdJettonActualStorage' : row.jettonReceipt === 'first' ? 'wdJettonFirstFunding' : 'wdJettonFunding')}</dt>
+      {jetton && !failed && /[1-9]/.test(storageTon ?? '') && <><dt>{t(row.status === 'completed' ? 'wdJettonActualStorage' : row.jettonReceipt === 'first' ? 'wdJettonFirstFunding' : 'wdJettonFunding')}</dt>
         <dd>{storageTon} TON · ${storageUsd}</dd></>}
       {(base || nile || ton || jetton) && !failed && <><dt>{t(ton ? 'wdTonPlatformFee' : 'wdBaseEstimate')}</dt><dd>{row.estimatedFeeQuantity} {gas}</dd>
         {row.status === 'completed' ? <><dt>{t('wdActualFee')}</dt><dd>{row.actualFeeQuantity} {gas}</dd>
@@ -57,7 +57,7 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
       {!ton && !jetton && row.txSignature && <><dt>{t('wdSignature')}</dt><dd className="chain-address"><a href={nile ? 'https://nile.tronscan.org/#/transaction/' + row.txSignature : base ? 'https://sepolia.basescan.org/tx/' + row.txSignature : 'https://explorer.solana.com/tx/' + row.txSignature + '?cluster=devnet'} target="_blank" rel="noreferrer">{row.txSignature}</a></dd></>}</dl>
     {jetton && row.status === 'quoted' && <p>{t(row.storageFundingRule === jettonSuccessRule ? 'wdJettonSuccessConsent' : 'wdJettonRequote')}</p>}
     {jetton && row.storageFundingRule === jettonSuccessRule && row.status === 'quoted' && /[1-9]/.test(row.estimatedStorageTon ?? '') && <p>{t('wdJettonStorageConsent')}</p>}
-    {row.failureFeeRule && row.status === 'quoted' && <p>{t(ton ? 'wdTonConsent' : base || nile ? 'wdBaseConsent' : 'wdFailureTerms', {symbol, gas, cap: row.feeQuantity, usd: row.feeUsd})}</p>}
+    {row.failureFeeRule && row.status === 'quoted' && <p>{t(ton ? 'wdTonConsent' : base || nile || jetton ? 'wdBaseConsent' : 'wdFailureTerms', {symbol, gas, cap: row.feeQuantity, usd: row.feeUsd})}</p>}
     {ton && row.tonRecipientState !== 'active' && row.status === 'quoted' && <p>{t('wdTonDeploy')}</p>}
     {row.reviewReason && <p>{row.reviewReason}</p>}</article>;
 }

@@ -164,7 +164,17 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 	}
 	// The transaction hash is used only as an indexer lookup hint.
 	senderTx := (*sending.Transactions)[0]
-	if master == "" && kind != tonDepositLookup && senderTx.Out != nil && len(*senderTx.Out) == 0 {
+	if (kind == tonJettonWithdrawalLookup || (master == "" && kind == tonSendLookup)) && senderTx.Out != nil && len(*senderTx.Out) == 0 {
+		if kind == tonJettonWithdrawalLookup {
+			out.Dispatch, out.Parent = out.Parent, nil
+			sender, err := normalizeAddress(n, senderTx.Account)
+			if err != nil {
+				return out, err
+			}
+			if err = read("/api/v3/runGetMethod", nil, tonWalletQuery(master, sender), &out.SenderWallet); err != nil {
+				return out, err
+			}
+		}
 		err = readTONSendBlock(read, senderTx.Block, &out.Block)
 		return out, err
 	}

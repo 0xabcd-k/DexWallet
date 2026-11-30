@@ -42,7 +42,7 @@ func (s *Service) quoteTONUSDT(ctx context.Context, userID int64, request QuoteR
 		TotalUsd: total, UsdPerCoin: q.USDPerUSDT, GasUsdPerCoin: decimal.NewNullDecimal(q.USDPerTON),
 		RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt,
 		NetAtoms: q.NetUSDT.Shift(6), FeeAtoms: q.Budget.Shift(9), EstimatedFeeAtoms: decimal.NewNullDecimal(q.NetworkFee.Shift(9)),
-		TonJettonReceipt: receipt, TonJettonFundingNano: sql.NullInt64{Int64: q.AccountFunding.Shift(9).IntPart(), Valid: true}, TonStorageRule: TONUSDTSuccessRule,
+		TonJettonReceipt: receipt, TonJettonFundingNano: sql.NullInt64{Int64: q.AccountFunding.Shift(9).IntPart(), Valid: true}, TonStorageRule: TONUSDTSuccessRule, FailureFeeRule: TONUSDTFailureRule,
 	})
 }
 
@@ -161,7 +161,7 @@ func (s *Service) SettleTON(ctx context.Context, p *sendmodel.ChainSendIntent, c
 func (s *Service) FailTON(ctx context.Context, p *sendmodel.ChainSendIntent, f *chainreceipt.TONWithdrawalFailure) error {
 	req := f.Facts()
 	actual, err := decimal.NewFromString(req.FeeNano)
-	if err != nil || req.Sender != p.Sender || req.Recipient != p.Recipient || req.Atoms != p.AmountAtoms || req.BodyHash != p.BodyHash || p.Network != chainassets.TONTestnet || p.AssetId != chainassets.TONTestnetNative {
+	if err != nil || req.Sender != p.Sender || req.Recipient != p.Recipient || req.Atoms != p.AmountAtoms || req.BodyHash != p.BodyHash || p.Network != chainassets.TONTestnet || p.AssetId != req.AssetID {
 		return chainsend.ErrConflict
 	}
 	storage, err := decimal.NewFromString(req.StorageNano)

@@ -326,8 +326,8 @@ func (s *Service) ConfirmOrder(ctx context.Context, a user.Actor, id int64, cons
 	if storageRule != orig.TonStorageRule || (orig.AssetId == chainassets.TONDepositTestUSDT && storageRule != TONUSDTSuccessRule) {
 		return nil, apperror.New(apperror.Conflict, fmt.Errorf("confirm the quoted Jetton storage terms"))
 	}
-	legacySOL := orig.AssetId == chainassets.SolanaDevnetSOL && consent == ""
-	if orig.FailureFeeRule != consent || (!legacySOL && consent != failureRule(orig.AssetId)) {
+	legacyNoFee := consent == "" && (orig.AssetId == chainassets.SolanaDevnetSOL || orig.AssetId == chainassets.TONDepositTestUSDT)
+	if orig.FailureFeeRule != consent || (!legacyNoFee && consent != failureRule(orig.AssetId)) {
 		return nil, apperror.New(apperror.Conflict, fmt.Errorf("confirm the quoted failure fee terms"))
 	}
 	if err = s.allowed(orig.AssetId, orig.TotalUsd); err != nil {

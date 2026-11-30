@@ -17,7 +17,7 @@ const tonDepositMaster = TONDepositTestMaster
 const TONDepositTestUSDT = TONTestnet + ":usdt:" + TONDepositTestMaster
 const TONDepositTestMaster = "0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e"
 const tonJettonMasterCode = "GNW254D/C7RRJUwsdg0J1uSFY4zRQHq7lweHUsPBye4="
-const tonJettonWalletCode = "j0Utek39dAZraCNlF3JZ7QVzRDW+drX9S9XYryt8PWg="
+const TONTestUSDTWalletCode = "j0Utek39dAZraCNlF3JZ7QVzRDW+drX9S9XYryt8PWg="
 const (
 	tonJettonActionNano   = TONJettonTransferNano
 	TONJettonTransferNano = 50_000_000
@@ -80,7 +80,7 @@ func (s *Service) tonDepositJetton(ctx context.Context, n Network, e Endpoint, s
 	}
 	// The first reference in this master's storage holds the Jetton wallet code.
 	walletCode, err := data.BeginParse().LoadRefCell()
-	if err != nil || base64.StdEncoding.EncodeToString(walletCode.Hash()) != tonJettonWalletCode {
+	if err != nil || base64.StdEncoding.EncodeToString(walletCode.Hash()) != TONTestUSDTWalletCode {
 		return nil, apperror.New(apperror.ServiceUnavailable, invalid("unexpected test Jetton wallet code in master"))
 	}
 	token := &tonDepositJetton{code: walletCode, sender: jettonDepositAddress(source, master, walletCode), receiver: jettonDepositAddress(destination, master, walletCode)}

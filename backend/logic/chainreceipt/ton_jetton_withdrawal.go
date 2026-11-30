@@ -1,11 +1,11 @@
 package chainreceipt
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
-	"reflect"
 	"strconv"
 	"strings"
 
@@ -27,7 +27,7 @@ type jettonWithdrawalSource interface {
 }
 
 // RecordJettonWithdrawal verifies both delivery and the treasury refund before recording a credit.
-func (s *TONService) RecordJettonWithdrawal(ctx context.Context, r TONJettonSentRequest) (TONSentStored, TONJettonWithdrawalCost, error) {
+func (s *TONService) RecordJettonWithdrawal(ctx context.Context, r TONJettonSentRequest, wallet TONWithdrawalWallet) (TONSentStored, TONJettonWithdrawalCost, error) {
 	src, ok := s.verifier.source.(jettonWithdrawalSource)
 	if !ok {
 		return TONSentStored{}, TONJettonWithdrawalCost{}, ErrUnsupported
@@ -35,6 +35,16 @@ func (s *TONService) RecordJettonWithdrawal(ctx context.Context, r TONJettonSent
 	e, err := src.ReadTONJettonWithdrawalEvidence(ctx, r.BodyHash, r.Recipient)
 	if err != nil {
 		return TONSentStored{}, TONJettonWithdrawalCost{}, err
+	}
+	if len(e.Dispatch) > 0 && nullOrAbsent(e.Parent) {
+		sender, err := tonOneTransaction(e.Dispatch)
+		if err != nil {
+			return TONSentStored{}, TONJettonWithdrawalCost{}, err
+		}
+		if sender.Out != nil && len(*sender.Out) == 0 {
+			err = verifySkippedJetton(r, wallet, e, sender)
+			return TONSentStored{}, TONJettonWithdrawalCost{}, observedTONWithdrawal(err)
+		}
 	}
 	receipt, cost, msg, err := verifyJettonWithdrawal(r, e)
 	if err != nil {
@@ -119,7 +129,7 @@ func withdrawalTraceSteps(rawTrace json.RawMessage, rootHash string, head int64)
 		return nil, ErrUnconfirmed
 	}
 	traceID, err := tonHash(tr.ID)
-	if err != nil || traceID != rootHash || tr.Info.Count != 5 || len(tr.Transactions) != 5 {
+	if err != nil || traceID != rootHash || (tr.Info.Count != 5 && tr.Info.Count != 3) || len(tr.Transactions) != tr.Info.Count {
 		return nil, bad("unexpected Jetton withdrawal trace")
 	}
 	steps := map[string]jettonWithdrawalStep{}
@@ -153,7 +163,16 @@ func verifyJettonWithdrawal(r TONJettonSentRequest, e chainassets.TONEvidence) (
 	if r.AssetID != asset.ID || r.Master != asset.Contract || r.AttachTON != strconv.FormatInt(chainassets.TONJettonTransferNano, 10) || r.ForwardTON != "1" {
 		return Receipt{}, zero, "", ErrInvalidRequest
 	}
-	receipt, rootHash, msg, err := verifyTONJettonSent(r, asset, e)
+	// A downstream transaction can already be indexed while its bounce or
+	// refund is still pending. Wait for the full trace before classifying it.
+	if len(e.Dispatch) == 0 || len(e.Trace) == 0 {
+		return Receipt{}, zero, "", ErrUnconfirmed
+	}
+	dispatch, err := tonOneTransaction(e.Dispatch)
+	if err != nil {
+		return Receipt{}, zero, "", err
+	}
+	rootHash, err := tonHash(dispatch.Hash)
 	if err != nil {
 		return Receipt{}, zero, "", err
 	}
@@ -162,6 +181,19 @@ func verifyJettonWithdrawal(r TONJettonSentRequest, e chainassets.TONEvidence) (
 		return Receipt{}, zero, "", err
 	}
 	steps, err := withdrawalTraceSteps(e.Trace, rootHash, head)
+	if err != nil {
+		return Receipt{}, zero, "", err
+	}
+	if len(e.Parent) == 0 || len(e.Transaction) == 0 {
+		return Receipt{}, zero, "", ErrUnconfirmed
+	}
+	if err := matchJettonTracePages(e, steps); err != nil {
+		return Receipt{}, zero, "", err
+	}
+	if len(steps) == 3 {
+		return Receipt{}, zero, "", verifyJettonInventoryBounce(r, e, steps)
+	}
+	receipt, _, msg, err := verifyTONJettonSent(r, asset, e)
 	if err != nil {
 		return Receipt{}, zero, "", err
 	}
@@ -177,18 +209,6 @@ func verifyJettonWithdrawal(r TONJettonSentRequest, e chainassets.TONEvidence) (
 	if root.tx.In == nil || mid.tx.In == nil || recv.tx.In == nil || root.tx.Account != r.Sender || root.tx.In.Content.Hash != r.BodyHash || mid.tx.Account != r.Wallet || recv.tx.In.Hash != msg ||
 		len(*root.tx.Out) != 1 || len(*mid.tx.Out) != 1 || len(*recv.tx.Out) != 2 || !tonRelayChild(root.tx, mid.tx, true) || !tonRelayChild(mid.tx, recv.tx, true) {
 		return Receipt{}, zero, "", ErrConflict
-	}
-	for i, raw := range []json.RawMessage{e.Dispatch, e.Parent, e.Transaction} {
-		tx, err := tonOneTransaction(raw)
-		if err != nil {
-			return Receipt{}, zero, "", err
-		}
-		if err = normalizeTONTransaction(chainassets.TONTestnet, &tx, i == 0); err != nil {
-			return Receipt{}, zero, "", err
-		}
-		if !reflect.DeepEqual(tx, steps[tx.Hash].tx) {
-			return Receipt{}, zero, "", bad("trace differs from the verified transfer")
-		}
 	}
 	if recv.tx.In.Init == nil {
 		return Receipt{}, zero, "", bad("missing receiving Jetton StateInit")
@@ -257,39 +277,13 @@ func withdrawalJettonFees(root, mid, recv, refund jettonWithdrawalStep) (network
 			return nil, nil, nil, err
 		}
 	}
-	// TON Center can omit intermediate balances when both treasury steps are in one trace.
-	// Linked account states allow their combined delta to be checked against the two endpoints.
-	treasury := new(big.Int).Add(root.delta(), refund.delta())
-	if root.cost.After.Hash != "" && root.cost.After.Hash == refund.cost.Before.Hash {
-		if _, err := tonHash(root.cost.After.Hash); err != nil {
-			return nil, nil, nil, err
-		}
-		before, err := root.cost.Before.amount(root.cost.Original)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		after, err := refund.cost.After.amount(refund.cost.End)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if after.Sub(after, before).Cmp(treasury) != 0 {
-			return nil, nil, nil, bad("treasury net debit differs from trace")
-		}
-	} else {
-		for _, step := range []jettonWithdrawalStep{root, refund} {
-			if err := step.checkBalances(); err != nil {
-				return nil, nil, nil, err
-			}
-		}
+	treasury, err := treasuryWithdrawalDelta(root, refund)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	storage := new(big.Int)
-	for _, step := range []jettonWithdrawalStep{root, mid, refund} {
-		n, err := tonNumber(step.cost.Description.Storage.Collected, 120, false)
-		total, _ := tonNumber(step.tx.TotalFees, 120, false)
-		if err != nil || n.Cmp(total) > 0 || step.cost.Original != "active" || step.cost.End != "active" {
-			return nil, nil, nil, bad("invalid platform Jetton storage fee")
-		}
-		storage.Add(storage, n)
+	storage, err := withdrawalPlatformStorage(root, mid, refund)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	funding := recv.delta()
 	if funding.Sign() < 0 {
@@ -301,4 +295,71 @@ func withdrawalJettonFees(root, mid, recv, refund jettonWithdrawalStep) (network
 		return nil, nil, nil, bad("invalid Jetton withdrawal fee")
 	}
 	return fee, funding, storage, nil
+}
+
+func matchJettonTracePages(e chainassets.TONEvidence, steps map[string]jettonWithdrawalStep) error {
+	for i, raw := range []json.RawMessage{e.Dispatch, e.Parent, e.Transaction} {
+		tx, err := tonOneTransaction(raw)
+		if err != nil {
+			return err
+		}
+		if err = normalizeTONTransaction(chainassets.TONTestnet, &tx, i == 0); err != nil {
+			return err
+		}
+		// Marshaling also compacts the raw bounce phase of archived transactions.
+		page, err := json.Marshal(tx)
+		if err != nil {
+			return err
+		}
+		trace, err := json.Marshal(steps[tx.Hash].tx)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(page, trace) {
+			return bad("trace differs from the verified transfer")
+		}
+	}
+	return nil
+}
+
+func treasuryWithdrawalDelta(root, refund jettonWithdrawalStep) (*big.Int, error) {
+	// TON Center can omit intermediate balances when both treasury steps are in one trace.
+	// Linked account states allow their combined delta to be checked against the two endpoints.
+	treasury := new(big.Int).Add(root.delta(), refund.delta())
+	if root.cost.After.Hash != "" && root.cost.After.Hash == refund.cost.Before.Hash {
+		if _, err := tonHash(root.cost.After.Hash); err != nil {
+			return nil, err
+		}
+		before, err := root.cost.Before.amount(root.cost.Original)
+		if err != nil {
+			return nil, err
+		}
+		after, err := refund.cost.After.amount(refund.cost.End)
+		if err != nil {
+			return nil, err
+		}
+		if after.Sub(after, before).Cmp(treasury) != 0 {
+			return nil, bad("treasury net debit differs from trace")
+		}
+	} else {
+		for _, step := range []jettonWithdrawalStep{root, refund} {
+			if err := step.checkBalances(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return treasury, nil
+}
+
+func withdrawalPlatformStorage(steps ...jettonWithdrawalStep) (*big.Int, error) {
+	storage := new(big.Int)
+	for _, step := range steps {
+		n, err := tonNumber(step.cost.Description.Storage.Collected, 120, false)
+		total, _ := tonNumber(step.tx.TotalFees, 120, false)
+		if err != nil || n.Cmp(total) > 0 || step.cost.Original != "active" || step.cost.End != "active" {
+			return nil, bad("invalid platform Jetton storage fee")
+		}
+		storage.Add(storage, n)
+	}
+	return storage, nil
 }

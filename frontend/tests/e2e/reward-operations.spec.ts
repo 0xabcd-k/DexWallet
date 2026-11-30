@@ -137,13 +137,15 @@ test('draw version save stays paused until activation and stale control never re
     expect(active).toBe('');
 });
 
-for (const network of ['Solana', 'Nile']) {
-    test(`administrator can release the remaining ${network} withdrawal fee for a platform failure`, async ({ page }) => {
+for (const sample of [
+    {network: 'Solana', assetId: 'solana-devnet:sol', recipient: '8TvEi1cXCtMdkYdTruvxUNQNqBXyCkeiUMcFBUZYbH9r', signature: '4XiXjhvMfwj9v1TLZaheorDWX35DN12mhFYoa6sGKom2t9ptgkzw1ioQ2K5ayzFqsM9s3GfLZxyDZHGjFs4R2eWy', explorer: 'https://explorer.solana.com/tx/'},
+    {network: 'Nile', assetId: 'tron-nile:trx', recipient: 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio', signature: 'ab'.repeat(32), explorer: 'https://nile.tronscan.org/#/transaction/'},
+    {network: 'TON USDT', assetId: 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e', recipient: '0:' + '3'.repeat(64), signature: '12'.repeat(32), tonReceiptHash: '34'.repeat(32), explorer: 'https://testnet.tonviewer.com/transaction/'},
+]) {
+    test(`administrator can release the remaining ${sample.network} withdrawal fee for a platform failure`, async ({ page }) => {
         await adminSession(page);
-        const nile = network === 'Nile';
-        const signature = nile ? 'ab'.repeat(32) : '4XiXjhvMfwj9v1TLZaheorDWX35DN12mhFYoa6sGKom2t9ptgkzw1ioQ2K5ayzFqsM9s3GfLZxyDZHGjFs4R2eWy';
-        const order = { idx: taskIdx, assetId: nile ? 'tron-nile:trx' : 'solana-devnet:sol', status: 'failure_review', recipient: nile ? 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio' : '8TvEi1cXCtMdkYdTruvxUNQNqBXyCkeiUMcFBUZYbH9r',
-            totalUsd: '5.00', feeQuantity: '0.000005', feeUsd: '0.02', txSignature: signature,
+        const order = { idx: taskIdx, assetId: sample.assetId, status: 'failure_review', recipient: sample.recipient,
+            totalUsd: '5.00', feeQuantity: '0.000005', feeUsd: '0.02', txSignature: sample.signature, tonReceiptHash: sample.tonReceiptHash,
             failureActualFeeQuantity: '0.000005', failureActualFeeUsd: '0.02', failureHeldUsd: '0.02', failureReturnedUsd: '4.98' };
         const reviews: unknown[] = [];
         await page.route('**/api/v1/admin/**', route => {
@@ -158,8 +160,9 @@ for (const network of ['Solana', 'Nile']) {
         });
         await page.goto(admin + '/withdrawals');
         await page.getByRole('button', { name: 'Open application' }).click();
-        await expect(page.getByRole('link', { name: signature })).toHaveAttribute('href', nile ? 'https://nile.tronscan.org/#/transaction/' + signature : 'https://explorer.solana.com/tx/' + signature + '?cluster=devnet');
-        if (nile) {
+        const receipt = sample.tonReceiptHash ?? sample.signature;
+        await expect(page.getByRole('link', {name: receipt})).toHaveAttribute('href', sample.explorer + receipt + (sample.network === 'Solana' ? '?cluster=devnet' : ''));
+        if (sample.network === 'Nile') {
             await expect(page.getByText('TRON Nile · ' + order.recipient)).toBeVisible();
             await expect(page.getByText(/actual.*0.000005 TRX/i)).toBeVisible();
         }

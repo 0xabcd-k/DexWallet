@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strconv"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/tonnative"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/xssnick/tonutils-go/address"
+	"github.com/xssnick/tonutils-go/tlb"
 	"github.com/xssnick/tonutils-go/ton/wallet"
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
@@ -20,27 +22,71 @@ type TONWithdrawalWallet struct {
 	Subwallet, Seqno, ValidUntil uint32
 }
 
-// Only a finalized sender transaction which consumed this signature and sent
-// no messages can produce this proof. A missing recipient alone cannot.
+// A finalized skipped payment or fully returned Jetton rejection can produce
+// this proof. A missing recipient alone cannot.
 type TONWithdrawalFailure struct {
 	facts    TONWithdrawalFailureFacts
 	evidence string
 }
 type TONWithdrawalFailureFacts struct {
 	TONSentRequest
-	SenderTx, FeeNano, StorageNano string
-	MasterchainSeqno               int64
-	PlatformShortfall              bool
+	AssetID, SenderTx, FeeNano, StorageNano string
+	MasterchainSeqno                        int64
+	PlatformShortfall                       bool
 }
 
 func (f *TONWithdrawalFailure) Error() string {
-	return fmt.Sprintf("final TON withdrawal skipped sender=%s tx=%s", f.facts.Sender, f.facts.SenderTx)
+	return fmt.Sprintf("final TON withdrawal without delivery sender=%s tx=%s", f.facts.Sender, f.facts.SenderTx)
 }
 func (f *TONWithdrawalFailure) Unwrap() error                    { return ErrExecutionFailed }
 func (f *TONWithdrawalFailure) Facts() TONWithdrawalFailureFacts { return f.facts }
 func (f *TONWithdrawalFailure) EvidenceJSON() string             { return f.evidence }
 
 func verifyTONWithdrawalFailure(r TONSentRequest, w TONWithdrawalWallet, e chainassets.TONEvidence, tx tonTransaction) error {
+	to, err := address.ParseRawAddr(r.Recipient)
+	if err != nil {
+		return ErrInvalidRequest
+	}
+	atoms, err := tonNumber(r.Atoms, 120, true)
+	if err != nil {
+		return err
+	}
+	return verifySkippedWithdrawal(r, w, e, tx, e.Parent, chainassets.TONTestnetNative, tonnative.Transfer(to, atoms))
+}
+
+func verifySkippedJetton(r TONJettonSentRequest, w TONWithdrawalWallet, e chainassets.TONEvidence, tx tonTransaction) error {
+	if r.AssetID != chainassets.TONDepositTestUSDT || r.Master != chainassets.TONDepositTestMaster ||
+		r.AttachTON != strconv.FormatInt(chainassets.TONJettonTransferNano, 10) || r.ForwardTON != "1" || !nullOrAbsent(e.Parent) || !nullOrAbsent(e.Trace) {
+		return ErrConflict
+	}
+	derived, err := tonDerivedWallet(e.SenderWallet, chainassets.TONTestnet)
+	if err != nil || derived != r.Wallet {
+		return ErrConflict
+	}
+	from, err := address.ParseRawAddr(r.Sender)
+	if err != nil {
+		return ErrInvalidRequest
+	}
+	to, err := address.ParseRawAddr(r.Recipient)
+	if err != nil {
+		return ErrInvalidRequest
+	}
+	atoms, err := tonNumber(r.Atoms, 120, true)
+	if err != nil {
+		return err
+	}
+	query, err := strconv.ParseUint(r.QueryID, 10, 64)
+	if err != nil {
+		return ErrInvalidRequest
+	}
+	internal, err := tonnative.JettonTransfer(address.MustParseRawAddr(derived), to, from, atoms, big.NewInt(chainassets.TONJettonTransferNano), big.NewInt(1), query)
+	if err != nil {
+		return err
+	}
+	return verifySkippedWithdrawal(r.TONSentRequest, w, e, tx, e.Dispatch, r.AssetID, internal)
+}
+
+func verifySkippedWithdrawal(r TONSentRequest, w TONWithdrawalWallet, e chainassets.TONEvidence, tx tonTransaction, senderEvidence json.RawMessage, assetID string, payment *tlb.InternalMessage) error {
 	const network = chainassets.TONTestnet
 	if err := normalizeTONTransaction(network, &tx, true); err != nil {
 		return err
@@ -69,18 +115,14 @@ func verifyTONWithdrawalFailure(r TONSentRequest, w TONWithdrawalWallet, e chain
 	if a == nil || !isTrue(a.Success) || !isTrue(a.Valid) || !isFalse(a.NoFunds) || a.Result == nil || *a.Result != 0 || a.Skipped == nil || *a.Skipped != 1 || a.Messages == nil || *a.Messages != 0 {
 		return bad("TON payment action was not provably skipped")
 	}
-	payer, delta, err := tonCostDelta(e.Parent)
+	payer, delta, err := tonCostDelta(senderEvidence)
 	if err != nil {
 		return err
 	}
 	if payer.Original != "active" || payer.End != "active" || payer.Description.Action.Total == nil || *payer.Description.Action.Total != 1 || payer.Description.Action.Special == nil || *payer.Description.Action.Special != 0 {
 		return bad("unexpected TON wallet state or action count")
 	}
-	sent, err := tonNumber(r.Atoms, 120, true)
-	if err != nil {
-		return err
-	}
-	if err = verifySkippedWallet(r, w, tx, payer, sent); err != nil {
+	if err = verifySkippedWallet(r, w, tx, payer, payment); err != nil {
 		return err
 	}
 	total, _ := tonNumber(tx.TotalFees, 120, false)
@@ -93,11 +135,11 @@ func verifyTONWithdrawalFailure(r TONSentRequest, w TONWithdrawalWallet, e chain
 	if err != nil {
 		return err
 	}
-	return &TONWithdrawalFailure{facts: TONWithdrawalFailureFacts{TONSentRequest: r, SenderTx: tx.Hash, MasterchainSeqno: tx.MCSeqno,
-		FeeNano: new(big.Int).Sub(total, storage).String(), StorageNano: storage.String(), PlatformShortfall: remaining.Cmp(sent) < 0}, evidence: string(raw)}
+	return &TONWithdrawalFailure{facts: TONWithdrawalFailureFacts{TONSentRequest: r, AssetID: assetID, SenderTx: tx.Hash, MasterchainSeqno: tx.MCSeqno,
+		FeeNano: new(big.Int).Sub(total, storage).String(), StorageNano: storage.String(), PlatformShortfall: remaining.Cmp(payment.Amount.Nano()) < 0}, evidence: string(raw)}
 }
 
-func verifySkippedWallet(r TONSentRequest, w TONWithdrawalWallet, tx tonTransaction, payer tonCostTx, sent *big.Int) error {
+func verifySkippedWallet(r TONSentRequest, w TONWithdrawalWallet, tx tonTransaction, payer tonCostTx, payment *tlb.InternalMessage) error {
 	if len(w.PublicKey) != ed25519.PublicKeySize || w.Seqno == 0 || w.Seqno == math.MaxUint32 || tx.Now >= int64(w.ValidUntil) {
 		return ErrConflict
 	}
@@ -108,11 +150,7 @@ func verifySkippedWallet(r TONSentRequest, w TONWithdrawalWallet, tx tonTransact
 	if init.CalcAddress(0).StringRaw() != r.Sender {
 		return ErrConflict
 	}
-	to, err := address.ParseRawAddr(r.Recipient)
-	if err != nil {
-		return ErrInvalidRequest
-	}
-	payload, err := tonnative.Payload(w.Subwallet, w.ValidUntil, w.Seqno, tonnative.Transfer(to, sent))
+	payload, err := tonnative.Payload(w.Subwallet, w.ValidUntil, w.Seqno, payment)
 	if err != nil {
 		return err
 	}

@@ -82,3 +82,69 @@ func TestTONWithdrawalFailureEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestSkippedJettonRequiresOriginalTransfer(t *testing.T) {
+	var f struct {
+		Intent struct {
+			Sender, Recipient, Atoms, BodyHash, AssetID string
+			Seqno, ValidUntil                           uint32
+			Jetton                                      struct{ Master, Wallet, AttachTON, ForwardTON, QueryID string }
+		}
+		Wallet struct {
+			PublicKey   []byte
+			SubwalletID uint32
+		}
+		Evidence chainassets.TONEvidence
+	}
+	raw, err := os.ReadFile("testdata/ton-jetton-withdrawal-skipped.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	i := f.Intent
+	r := TONJettonSentRequest{TONSentRequest: TONSentRequest{i.Sender, i.Recipient, i.Atoms, i.BodyHash}, AssetID: i.AssetID, Master: i.Jetton.Master, Wallet: i.Jetton.Wallet, AttachTON: i.Jetton.AttachTON, ForwardTON: i.Jetton.ForwardTON, QueryID: i.Jetton.QueryID}
+	w := TONWithdrawalWallet{f.Wallet.PublicKey, f.Wallet.SubwalletID, i.Seqno, i.ValidUntil}
+	tx, err := tonOneTransaction(f.Evidence.Dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failure *TONWithdrawalFailure
+	if err := verifySkippedJetton(r, w, f.Evidence, tx); !errors.As(err, &failure) || failure.Facts().AssetID != r.AssetID {
+		t.Fatal(err)
+	}
+	for _, change := range []string{"query", "recipient", "amount", "wallet", "master", "attachment", "seqno", "child", "native payment"} {
+		t.Run(change, func(t *testing.T) {
+			q, k, e := r, w, f.Evidence
+			switch change {
+			case "query":
+				q.QueryID = "123"
+			case "recipient":
+				q.Recipient = q.Sender
+			case "amount":
+				q.Atoms = "1"
+			case "wallet":
+				q.Wallet = q.Recipient
+			case "master":
+				q.Master = q.Recipient
+			case "attachment":
+				q.AttachTON = "1"
+			case "seqno":
+				k.Seqno++
+			case "child":
+				e.Parent = e.Dispatch
+			case "native payment":
+				e.Parent = e.Dispatch
+				if err := verifyTONWithdrawalFailure(q.TONSentRequest, k, e, tx); errors.As(err, &failure) {
+					t.Fatal("Jetton signature accepted as native transfer")
+				}
+				return
+			}
+			err := verifySkippedJetton(q, k, e, tx)
+			if err == nil || errors.As(err, &failure) {
+				t.Fatal("mismatched proof", err)
+			}
+		})
+	}
+}

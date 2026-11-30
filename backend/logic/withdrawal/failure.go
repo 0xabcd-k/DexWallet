@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	TONUSDTFailureRule    = "a05_ton_usdt_failure_v1"
 	TONNativeFeeRule      = "a05_ton_native_v1"
 	NileUSDTFeeRule       = "a05_nile_usdt_v1"
 	NileTRXFeeRule        = "a05_nile_trx_v1"
@@ -36,6 +37,8 @@ const (
 
 func failureRule(assetID string) string {
 	switch assetID {
+	case chainassets.TONDepositTestUSDT:
+		return TONUSDTFailureRule
 	case chainassets.TONTestnetNative:
 		return TONNativeFeeRule
 	case chainassets.NileWithdrawalUSDT:

@@ -35,7 +35,11 @@ type tonCenterTrace struct {
 }
 
 func tonRelayChild(parent, child tonTransaction, bounce bool) bool {
-	if child.In.Source != parent.Account || child.TraceID != parent.TraceID || child.MCSeqno < parent.MCSeqno || *child.In.Bounce != bounce || *child.In.Bounced {
+	return *child.In.Bounce == bounce && !*child.In.Bounced && linkedTONChild(parent, child)
+}
+
+func linkedTONChild(parent, child tonTransaction) bool {
+	if child.In.Source != parent.Account || child.TraceID != parent.TraceID || child.MCSeqno < parent.MCSeqno {
 		return false
 	}
 	a, _ := tonNumber(parent.LT, 64, true)

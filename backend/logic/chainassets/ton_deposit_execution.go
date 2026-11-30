@@ -101,7 +101,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 	var token *tonDepositJetton
 	if isToken {
 		code, err := tonDepositCell(t.JettonWalletCode)
-		if err != nil || base64.StdEncoding.EncodeToString(code.Hash()) != tonJettonWalletCode {
+		if err != nil || base64.StdEncoding.EncodeToString(code.Hash()) != TONTestUSDTWalletCode {
 			return r, errors.New("invalid quoted test Jetton code")
 		}
 		master := address.MustParseRawAddr(TONDepositTestMaster)

@@ -25,3 +25,14 @@ func TestFailedTONWithdrawalIncludesStorageOnlyInPlatformCost(t *testing.T) {
 		t.Fatal(d, err)
 	}
 }
+
+func TestJettonFailureUsesOriginalGasRateAndCap(t *testing.T) {
+	r := model.UsdWithdrawal{Id: 1, AssetId: chainassets.TONDepositTestUSDT, Status: withdrawal.Failed, TotalUsd: decimal.New(7, -2),
+		UsdPerCoin: decimal.NewFromInt(1), GasUsdPerCoin: decimal.NewNullDecimal(decimal.NewFromInt(100)), FeeAtoms: decimal.NewFromInt(250000),
+		FailureFeeRule: withdrawal.TONUSDTFailureRule, FailureDecision: withdrawal.OrdinaryFailure, FailureFeeAtoms: decimal.NewNullDecimal(decimal.NewFromInt(374201)),
+		TonFailureStorageNano: decimal.NewNullDecimal(decimal.NewFromInt(14)), TonReceiptHash: strings.Repeat("b", 64)}
+	d, err := WithdrawalData(strings.Repeat("t", 32), &r)
+	if err != nil || d.FailureUserFeeUsd != "0.02" || d.FailureReturnedUsd != "0.05" || d.FailurePlatformCostUsd != "0.0174215" || d.FailureActualFeeQuantity != "0.000374215" {
+		t.Fatal(d, err)
+	}
+}

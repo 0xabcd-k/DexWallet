@@ -67,8 +67,8 @@ func Run(defaultAsset string) error {
 	if err = s.DB.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations_business").Scan(&version, &dirty); err != nil {
 		return err
 	}
-	if dirty || version < 63 {
-		return errors.New("clean business schema >=63 required")
+	if dirty || version < 64 {
+		return errors.New("clean business schema >=64 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(s.DB)
 	orders := model.NewUsdWithdrawalModel(conn)

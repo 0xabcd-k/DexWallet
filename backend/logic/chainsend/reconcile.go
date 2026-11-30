@@ -34,19 +34,13 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		if bound && r.RecoveryState == RecoveryFailed {
 			return result, ErrTONWithdrawalFailed
 		}
-		if bound && ((j.Master == "" && (s.settleWithdrawal == nil || s.failWithdrawal == nil)) || (j.Master != "" && s.settleJetton == nil)) {
+		if bound && (s.failWithdrawal == nil || (j.Master == "" && s.settleWithdrawal == nil) || (j.Master != "" && s.settleJetton == nil)) {
 			return result, fmt.Errorf("%w: TON withdrawal settlement unavailable", ErrConflict)
 		}
 	}
+	wallet := chainreceipt.TONWithdrawalWallet{PublicKey: s.wallet.PublicKey, Subwallet: s.wallet.SubwalletID, Seqno: uint32(r.Seqno), ValidUntil: uint32(r.ValidUntil)}
 	if bound && j.Master == "" {
-		result, err = receipts.RecordNativeWithdrawal(ctx, request, chainreceipt.TONWithdrawalWallet{PublicKey: s.wallet.PublicKey, Subwallet: s.wallet.SubwalletID, Seqno: uint32(r.Seqno), ValidUntil: uint32(r.ValidUntil)})
-		var failure *chainreceipt.TONWithdrawalFailure
-		if errors.As(err, &failure) {
-			if err = s.failWithdrawal(ctx, r, failure); err != nil {
-				return result, err
-			}
-			return result, ErrTONWithdrawalFailed
-		}
+		result, err = receipts.RecordNativeWithdrawal(ctx, request, wallet)
 	} else if j.Master == "" {
 		result, err = receipts.RecordSent(ctx, request)
 	} else {
@@ -58,11 +52,18 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 			case err == nil:
 				result, jettonCost, err = receipts.StoredJettonWithdrawal(ctx, jettonRequest, archive)
 			case errors.Is(err, sql.ErrNoRows):
-				result, jettonCost, err = receipts.RecordJettonWithdrawal(ctx, jettonRequest)
+				result, jettonCost, err = receipts.RecordJettonWithdrawal(ctx, jettonRequest, wallet)
 			}
 		} else {
 			result, err = receipts.RecordJettonSent(ctx, jettonRequest)
 		}
+	}
+	var failure *chainreceipt.TONWithdrawalFailure
+	if bound && errors.As(err, &failure) {
+		if err = s.failWithdrawal(ctx, r, failure); err != nil {
+			return result, err
+		}
+		return result, ErrTONWithdrawalFailed
 	}
 	if err != nil {
 		return result, err
