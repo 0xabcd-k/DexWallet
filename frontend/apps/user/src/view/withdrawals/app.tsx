@@ -73,7 +73,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   const base = asset === withdrawalBaseETH || asset === withdrawalBaseUSDC;
   const nile = asset === withdrawalNileTRX;
   const previewChannel = channel?.baseEthPreviewEnabled || channel?.baseUsdcPreviewEnabled || channel?.nileTrxPreviewEnabled;
-  const previewOnly = nile || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
+  const previewOnly = nile && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
   const payoutSymbol = nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
   const feeSymbol = nile ? 'TRX' : 'ETH';
 
@@ -164,7 +164,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         <WithdrawalReceipt row={row}/>
         {row.status === 'quoted' && <>
           <p>{t('wdExpiry')} · {new Date(row.expiresAt).toLocaleTimeString()}</p>
-          <Button color="primary" disabled={busy || !(row.assetId === withdrawalBaseUSDC ? channel?.baseUsdcEnabled : row.assetId === withdrawalBaseETH ? channel?.baseEthEnabled : channel?.available) || (row.assetId === withdrawalUSDC && !channel?.usdcEnabled) || (row.assetId.startsWith(solanaTestUSDTPrefix) && row.assetId !== channel?.testUsdtAssetId) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
+          <Button color="primary" disabled={busy || !(row.assetId === withdrawalNileTRX ? channel?.nileTrxEnabled : row.assetId === withdrawalBaseUSDC ? channel?.baseUsdcEnabled : row.assetId === withdrawalBaseETH ? channel?.baseEthEnabled : channel?.available) || (row.assetId === withdrawalUSDC && !channel?.usdcEnabled) || (row.assetId.startsWith(solanaTestUSDTPrefix) && row.assetId !== channel?.testUsdtAssetId) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
         </>}
         {['ready', 'pending_review'].includes(row.status) && <Button disabled={busy} onClick={() => void run('cancel')}>{t('wdCancel')}</Button>}
         {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}

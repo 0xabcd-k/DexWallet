@@ -1420,6 +1420,7 @@ export interface UserLimitPlanRequestParams {
 }
 
 export interface WithdrawalChannelData {
+	nileTrxEnabled?: boolean
 	nileTrxPreviewEnabled?: boolean
 	baseUsdcEnabled?: boolean
 	baseEthEnabled?: boolean

@@ -108,6 +108,20 @@ func (s *Service) AuthorizeBase(ctx context.Context, id int64, assetID, expected
 	if err != nil && !requote {
 		return nil, err
 	}
+	return s.authorizePayout(ctx, r, requote, func(ctx context.Context, tx sqlx.Session) error {
+		payout, hash, err := executor.InsertSignedWithdrawal(ctx, tx, id, q, key)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,base_payout_id=?,tx_signature=? WHERE id=?", Executing, payout, hash, id)
+		return err
+	})
+}
+
+// Recheck the user and lock the original order before linking a signed payout.
+func (s *Service) authorizePayout(ctx context.Context, r *model.UsdWithdrawal, requote bool, sign func(context.Context, sqlx.Session) error) (*model.UsdWithdrawal, error) {
+	id := r.Id
+	var err error
 	var decision risk.Decision
 	if !requote {
 		decision, err = s.assessor.Assess(ctx, risk.Request{UserID: r.UserId, Amount: r.TotalUsd})
@@ -127,7 +141,7 @@ func (s *Service) AuthorizeBase(ctx context.Context, id int64, assetID, expected
 		if err != nil {
 			return err
 		}
-		if row.BasePayoutId.Valid {
+		if row.BasePayoutId.Valid || row.TronPayoutId.Valid {
 			return nil
 		}
 		if row.Status != Ready || !row.HoldId.Valid {
@@ -147,17 +161,12 @@ func (s *Service) AuthorizeBase(ctx context.Context, id int64, assetID, expected
 			_, err = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,risk_decision=?,risk_version=?,risk_reason=? WHERE id=?", PendingReview, decision.Action, decision.Version, decision.Reason, id)
 			return err
 		}
-		payout, hash, err := executor.InsertSignedWithdrawal(ctx, tx, id, q, key)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,base_payout_id=?,tx_signature=? WHERE id=?", Executing, payout, hash, id)
-		return err
+		return sign(ctx, tx)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return store.FindOne(ctx, id)
+	return model.NewUsdWithdrawalModel(s.conn).FindOne(ctx, id)
 }
 
 // SettleBase posts the original frozen dollars and marks the payout final in
@@ -216,7 +225,7 @@ func (s *Service) SettleBase(ctx context.Context, p *sendmodel.BasePayout, store
 			}
 			state, recovery = chainsend.BaseFailed, chainsend.RecoveryFailed
 		} else {
-			debit, err := BaseOrderDebit(&r, actual)
+			debit, err := OrderDebit(&r, actual)
 			if err != nil {
 				return err
 			}

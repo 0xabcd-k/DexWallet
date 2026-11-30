@@ -3,6 +3,7 @@ package withdrawalprobe
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -14,7 +15,6 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/config"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
-	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
@@ -67,17 +67,14 @@ func Run(defaultAsset string) error {
 	if err = s.DB.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations_business").Scan(&version, &dirty); err != nil {
 		return err
 	}
-	if dirty || version < 54 {
-		return errors.New("clean business schema >=54 required")
+	if dirty || version < 56 {
+		return errors.New("clean business schema >=56 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(s.DB)
 	orders := model.NewUsdWithdrawalModel(conn)
 	r, err := orders.FindOne(ctx, id)
 	if err != nil {
 		return err
-	}
-	if r.AssetId == baseusdc.AssetID && version < 55 {
-		return errors.New("Base USDC requires business schema >=55")
 	}
 	if *action == "authorize" && r.AssetId != *assetID {
 		return chainsend.ErrConflict
@@ -86,28 +83,35 @@ func Run(defaultAsset string) error {
 		if c.Withdrawal == nil || *recipient == "" || *total == "" || *keyFile == "" {
 			return errors.New("enabled withdrawal, expected recipient, total USD and test key file required")
 		}
-	} else if *keyFile != "" || !r.SolanaPayoutId.Valid && !r.BasePayoutId.Valid {
+	} else if *keyFile != "" || !r.SolanaPayoutId.Valid && !r.BasePayoutId.Valid && !r.TronPayoutId.Valid {
 		return errors.New("step requires a previously signed withdrawal and no key")
 	}
-	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
+	if r.AssetId == chainassets.TRONNileTRX {
+		payout, e := chainsend.NewTRON(conn, r.Sender, s.ChainAssets, s.TRONReceipts)
+		if e != nil {
+			return e
+		}
+		payout.WithWithdrawalSettlement(s.Withdrawals.SettleNileTRX)
+		if *action == "authorize" {
+			key, e := testECDSAKey(*keyFile)
+			if e != nil {
+				return e
+			}
+			defer key.D.SetInt64(0)
+			_, err = s.Withdrawals.AuthorizeNileTRX(ctx, id, *recipient, *total, key, payout)
+		} else {
+			_, err = payout.Step(ctx, chainsend.TRONWithdrawalKey(id))
+		}
+	} else if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		payout, e := chainsend.NewBase(conn, r.Sender, s.ChainAssets, s.BaseReceipts)
 		if e != nil {
 			return e
 		}
 		payout.WithWithdrawalSettlement(s.Withdrawals.SettleBase)
 		if *action == "authorize" {
-			raw, e := os.ReadFile(*keyFile)
+			key, e := testECDSAKey(*keyFile)
 			if e != nil {
 				return e
-			}
-			defer clear(raw)
-			var h string
-			if json.Unmarshal(raw, &h) != nil {
-				return errors.New("invalid Base test key file")
-			}
-			key, e := crypto.HexToECDSA(strings.TrimPrefix(h, "0x"))
-			if e != nil {
-				return errors.New("invalid Base test key")
 			}
 			defer key.D.SetInt64(0)
 			_, err = s.Withdrawals.AuthorizeBase(ctx, id, *assetID, *recipient, *total, key, payout)
@@ -146,7 +150,26 @@ func Run(defaultAsset string) error {
 	feeLabel := "fee_lamports"
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		feeLabel = "fee_budget_wei"
+	} else if r.AssetId == chainassets.TRONNileTRX {
+		feeLabel = "fee_budget_sun"
 	}
 	fmt.Printf("order=%s status=%s usd=%s asset=%s net_atoms=%s %s=%s signature=%s\n", *idx, r.Status, r.TotalUsd.StringFixed(2), r.AssetId, r.NetAtoms, feeLabel, r.FeeAtoms, r.TxSignature)
 	return nil
+}
+
+func testECDSAKey(path string) (*ecdsa.PrivateKey, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(raw)
+	var h string
+	if json.Unmarshal(raw, &h) != nil {
+		return nil, errors.New("invalid test key file")
+	}
+	key, err := crypto.HexToECDSA(strings.TrimPrefix(h, "0x"))
+	if err != nil {
+		return nil, errors.New("invalid test key")
+	}
+	return key, nil
 }

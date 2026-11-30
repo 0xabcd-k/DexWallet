@@ -39,6 +39,7 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
+	EnableNileTRX          bool   `json:",optional"`
 	NileTRXPreviewTreasury string `json:",optional"`
 	EnableBaseUSDCPreview  bool   `json:",optional"`
 	EnableBaseUSDC         bool   `json:",optional"`
@@ -67,6 +68,9 @@ func (c *Config) Check(env, mode string) error {
 	if env != "local" || mode != "dev" {
 		return fmt.Errorf("withdrawals require local development")
 	}
+	if c.EnableNileTRX && c.NileTRXPreviewTreasury == "" {
+		return fmt.Errorf("Nile withdrawals require the platform treasury")
+	}
 	if c.NileTRXPreviewTreasury != "" {
 		if _, err := tronnative.AddressBytes(c.NileTRXPreviewTreasury); err != nil {
 			return fmt.Errorf("invalid Nile preview treasury: %w", err)
@@ -80,7 +84,7 @@ func (c *Config) Check(env, mode string) error {
 	if (c.EnableBaseETH || c.EnableBaseUSDC || c.EnableBaseUSDCPreview) && c.BaseETHPreviewTreasury == "" {
 		return fmt.Errorf("Base withdrawals require the Base treasury")
 	}
-	if c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
+	if c.EnableNileTRX || c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
 		if c.Risk.Mode != risk.ModeMock {
 			return fmt.Errorf("withdrawals require explicit mock risk")
 		}
@@ -129,12 +133,21 @@ func New(conn sqlx.SqlConn, db *transaction.Runner, users *user.Service, ledger 
 	return s
 }
 func (c *Config) sender(assetID string) string {
+	if assetID == chainassets.TRONNileTRX {
+		return c.NileTRXPreviewTreasury
+	}
 	if chainassets.IsBaseWithdrawalAsset(assetID) {
 		return strings.ToLower(c.BaseETHPreviewTreasury)
 	}
 	return c.Treasury
 }
 func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
+	if assetID == chainassets.TRONNileTRX {
+		if s.cfg == nil || !s.cfg.EnableNileTRX {
+			return apperror.New(apperror.ServiceUnavailable, nil)
+		}
+		return s.cfg.checkAmount(amount)
+	}
 	if chainassets.IsBaseWithdrawalAsset(assetID) {
 		if s.cfg == nil || (assetID == chainassets.BaseSepoliaETH && !s.cfg.EnableBaseETH) || (assetID == baseusdc.AssetID && !s.cfg.EnableBaseUSDC) {
 			return apperror.New(apperror.ServiceUnavailable, nil)
@@ -195,9 +208,11 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: sender, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: failureRule(assetID)}
 	if chainassets.IsBaseWithdrawalAsset(assetID) {
 		row.Recipient = strings.ToLower(address)
+	}
+	if chainassets.IsBaseWithdrawalAsset(assetID) || assetID == chainassets.TRONNileTRX {
 		row.EstimatedFeeAtoms = decimal.NewNullDecimal(terms.EstimatedFeeAtoms)
 	}
-	if assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.BaseSepoliaETH {
+	if assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.BaseSepoliaETH && assetID != chainassets.TRONNileTRX {
 		row.GasUsdPerCoin = decimal.NewNullDecimal(terms.GasRate)
 	}
 	result, err := model.NewUsdWithdrawalModel(s.conn).Insert(ctx, row)

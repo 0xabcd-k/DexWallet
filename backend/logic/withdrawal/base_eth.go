@@ -39,11 +39,17 @@ func baseDebitUSD(total, principalUSD, usdPerETH, budgetWei, feeWei decimal.Deci
 	}
 }
 
-func BaseOrderDebit(r *model.UsdWithdrawal, feeWei decimal.Decimal) (decimal.Decimal, error) {
-	if r.AssetId == baseusdc.AssetID {
-		return BaseUSDCDebitUSD(baseUSDCOrderTerms(r), feeWei, Completed)
+func OrderDebit(r *model.UsdWithdrawal, feeAtoms decimal.Decimal) (decimal.Decimal, error) {
+	if r.AssetId == chainassets.TRONNileTRX {
+		if feeAtoms.IsNegative() || !feeAtoms.IsInteger() {
+			return decimal.Zero, fmt.Errorf("invalid TRX network fee in sun")
+		}
+		return decimal.Min(r.TotalUsd, r.NetAtoms.Add(decimal.Min(feeAtoms, r.FeeAtoms)).Shift(-6).Mul(r.UsdPerCoin)).Truncate(2), nil
 	}
-	return BaseETHDebitUSD(baseOrderTerms(r), feeWei, Completed)
+	if r.AssetId == baseusdc.AssetID {
+		return BaseUSDCDebitUSD(baseUSDCOrderTerms(r), feeAtoms, Completed)
+	}
+	return BaseETHDebitUSD(baseOrderTerms(r), feeAtoms, Completed)
 }
 
 func baseFeeUSD(actual, budget, usdPerETH decimal.Decimal) decimal.Decimal {

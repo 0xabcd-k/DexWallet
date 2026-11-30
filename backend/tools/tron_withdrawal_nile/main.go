@@ -1,4 +1,4 @@
-// tron_withdrawal_nile reads the network cost of a single native Nile transfer.
+// tron_withdrawal_nile estimates a native Nile transfer or executes an existing test withdrawal.
 package main
 
 import (
@@ -9,10 +9,15 @@ import (
 	"os"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/withdrawalprobe"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 )
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "order" {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+		return withdrawalprobe.Run(chainassets.TRONNileTRX)
+	}
 	rpc := flag.String("rpc", "https://nile.trongrid.io", "Nile FullNode endpoint")
 	sender := flag.String("sender", "", "platform test wallet (Base58Check)")
 	recipient := flag.String("recipient", "", "receiving test wallet (Base58Check)")

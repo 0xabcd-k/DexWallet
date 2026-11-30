@@ -1372,6 +1372,7 @@ type UserLimitPlanRequest struct {
 }
 
 type WithdrawalChannelData struct {
+	NileTrxEnabled         bool   `json:"nileTrxEnabled,optional,omitempty"`
 	NileTrxPreviewEnabled  bool   `json:"nileTrxPreviewEnabled,optional,omitempty"`
 	BaseUsdcEnabled        bool   `json:"baseUsdcEnabled,optional,omitempty"`
 	BaseEthEnabled         bool   `json:"baseEthEnabled,optional,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -161,6 +162,8 @@ func (s *Service) NileTRXWithdrawalCost(ctx context.Context, sender, recipient s
 	return c, nil
 }
 
+var errNileRecipientType = errors.New("expected an ordinary Nile receiving account")
+
 func nileWithdrawalRecipientActive(read nileQuoteRead, recipientHex string) (bool, error) {
 	var destination map[string]json.RawMessage
 	if err := read("getaccount", map[string]any{"address": recipientHex}, &destination); err != nil {
@@ -173,8 +176,13 @@ func nileWithdrawalRecipientActive(read nileQuoteRead, recipientHex string) (boo
 	if json.Unmarshal(destination["address"], &address) != nil || !strings.EqualFold(address, recipientHex) {
 		return false, nileEstimateUnavailable("incorrect Nile recipient account response")
 	}
-	if val, ok := destination["type"]; ok && (json.Unmarshal(val, &kind) != nil || kind != "Normal") {
-		return false, badTarget("expected an ordinary Nile receiving account")
+	if val, ok := destination["type"]; ok {
+		if json.Unmarshal(val, &kind) != nil || (kind != "Normal" && kind != "AssetIssue" && kind != "Contract") {
+			return false, nileEstimateUnavailable("invalid Nile recipient account type")
+		}
+		if kind != "Normal" {
+			return false, apperror.New(apperror.InvalidArgument, errNileRecipientType)
+		}
 	}
 	return true, nil
 }

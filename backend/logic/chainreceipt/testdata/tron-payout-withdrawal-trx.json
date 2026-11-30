@@ -1,0 +1,199 @@
+{
+  "budgetSun": "267000",
+  "estimatedSun": "0",
+  "evidence": {
+    "genesis": {
+      "blockID": "0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc",
+      "block_header": {
+        "raw_data": {
+          "txTrieRoot": "6556a96828248d6b89cfd0487d4cef82b134b5544dc428c8a218beb2db85ab24",
+          "parentHash": "e58f33f9baf9305dc6f82b9f1934ea8f0ade2defb951258d50167028c780351f"
+        }
+      }
+    },
+    "transaction": {
+      "raw_data": {
+        "ref_block_bytes": "3e5d",
+        "ref_block_hash": "d5d52bf3b8a9a8cc",
+        "expiration": 1796007933000,
+        "contract": [
+          {
+            "parameter": {
+              "value": {
+                "owner_address": "41913e6da20b97589625ae499b6eb17941e5938405",
+                "to_address": "412461517cf642358c8c0650b2cbccee4c31e16d7d",
+                "amount": 733000
+              },
+              "type_url": "type.googleapis.com/protocol.TransferContract"
+            },
+            "type": "TransferContract"
+          }
+        ],
+        "timestamp": 1796007333000
+      },
+      "signature": [
+        "1b1f091fd68ba0811adeb7069c8cdf7d1dc8a2be736134a26fb86323e7f5f0ac044d4a6d9a680c3881de27559aa606690ab57a1f200f750e1881637ca7f303f901"
+      ],
+      "ret": [
+        {
+          "contractRet": "SUCCESS"
+        }
+      ],
+      "raw_data_hex": "0a023e5d2208d5d52bf3b8a9a8cc40c8e8a8d3a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541913e6da20b97589625ae499b6eb17941e59384051215412461517cf642358c8c0650b2cbccee4c31e16d7d18c8de2c70889984d3a234",
+      "txID": "257d12d3450fb5dbfede8dbb2e281fc3e33e8b01c4ca6eada2357c4c6a70bcde"
+    },
+    "info": {
+      "id": "257d12d3450fb5dbfede8dbb2e281fc3e33e8b01c4ca6eada2357c4c6a70bcde",
+      "blockNumber": 73154147,
+      "blockTimeStamp": 1796007351000,
+      "contractResult": [
+        ""
+      ],
+      "receipt": {
+        "net_usage": 267
+      }
+    },
+    "solidHead": {
+      "blockID": "00000000045c3e64ec8d375553b5f44171968bd5f36e8d6f29ad85befd1b9083",
+      "block_header": {
+        "raw_data": {
+          "number": 73154148,
+          "txTrieRoot": "11f5ddc56330319d6d39929637801a183e0eaf98def6e5d4d25be1beb4c6f722",
+          "parentHash": "00000000045c3e635dda8ab1b77ff1d5d08d28cfd6d5b1458dc2d533daac5900",
+          "timestamp": 1796007354000
+        }
+      }
+    },
+    "block": {
+      "blockID": "00000000045c3e635dda8ab1b77ff1d5d08d28cfd6d5b1458dc2d533daac5900",
+      "block_header": {
+        "raw_data": {
+          "timestamp": 1796007351000,
+          "txTrieRoot": "8443167ee47d61635d00b229782148b84b73600369c6a2013b68ca8b019f627f",
+          "parentHash": "00000000045c3e62dfdd5d5507463b92a9563f384791399f6f7a9fbb93eeee0a",
+          "number": 73154147
+        }
+      },
+      "transactions": [
+        {
+          "txID": "151085fa220d3c0ec88064def8e479f01aa7af18501b1624c3cc97d60b5ee7d3"
+        },
+        {
+          "txID": "37a664216ee08d15aa94fc5fc61ecbcc33e9fea67a4ab33f37d60771ec4f033c"
+        },
+        {
+          "txID": "6de6217ba428f121c2c0b9cb3d9535ea3cf6b6d78f4abe2f5db03f4da8bdeeda"
+        },
+        {
+          "txID": "b5fbc812817925f5446638baa407d837c37e4b32508687cf453e123f39e0c051"
+        },
+        {
+          "txID": "6b9b89315ff8cfc7c28a43e8adc780f2122ba91cb23b6f6fb03a275016811eab"
+        },
+        {
+          "txID": "397bccf065b99e9819cccac411bf91bc5de20220e95c2bda3cafaddb62cd71aa"
+        },
+        {
+          "txID": "f3f69299d9f4859abc47bb2f7e21206b34174928c2479bbf75a1af45d72f2833"
+        },
+        {
+          "txID": "f575d1a278fc0136d62b4195631f69c9e4795ccac55b712ba2d752685242acc1"
+        },
+        {
+          "txID": "83de2fffa255a6e0fadc2bcddfdc11276a914ca3dcb9912138ceeca5c83b94c7"
+        },
+        {
+          "txID": "bc2641174322249d8e44169ba235f15f3bb5f3aa83d33d0df76c62aec3cf6980"
+        },
+        {
+          "signature": [
+            "1b1f091fd68ba0811adeb7069c8cdf7d1dc8a2be736134a26fb86323e7f5f0ac044d4a6d9a680c3881de27559aa606690ab57a1f200f750e1881637ca7f303f901"
+          ],
+          "ret": [
+            {
+              "contractRet": "SUCCESS"
+            }
+          ],
+          "raw_data_hex": "0a023e5d2208d5d52bf3b8a9a8cc40c8e8a8d3a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541913e6da20b97589625ae499b6eb17941e59384051215412461517cf642358c8c0650b2cbccee4c31e16d7d18c8de2c70889984d3a234",
+          "txID": "257d12d3450fb5dbfede8dbb2e281fc3e33e8b01c4ca6eada2357c4c6a70bcde"
+        },
+        {
+          "txID": "ea3491b61970e9a0e6cd8cc1c7357fc3131fce29eda1aebd7bb9fd2a7f0b2e9b"
+        },
+        {
+          "txID": "920697c61a86382e3ae67a5637581bc612861011221e9cdb1818b2f955c6a9ef"
+        },
+        {
+          "txID": "ce693a47f2510abe5bdad73979212bb312a2a42d628d99baa4f50373b6712e70"
+        }
+      ]
+    }
+  },
+  "intent": {
+    "Id": 1,
+    "RequestKey": "usd-withdrawal:1",
+    "Network": "tron-nile",
+    "Sender": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+    "Recipient": "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio",
+    "Sun": 733000,
+    "AssetId": "tron-nile:trx",
+    "TokenContract": "",
+    "TokenAtoms": "",
+    "FeeLimitSun": 0,
+    "TransferLogIndex": {
+      "Int64": 0,
+      "Valid": false
+    },
+    "RefBlockId": "00000000045c3e5dd5d52bf3b8a9a8cc1ec2d293d0780407ac84413abacd37ad",
+    "RefHeight": 73154141,
+    "TimestampMs": 1796007333000,
+    "ExpirationMs": 1796007933000,
+    "RawHex": "0a023e5d2208d5d52bf3b8a9a8cc40c8e8a8d3a2345a67080112630a2d747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e5472616e73666572436f6e747261637412320a1541913e6da20b97589625ae499b6eb17941e59384051215412461517cf642358c8c0650b2cbccee4c31e16d7d18c8de2c70889984d3a234",
+    "TxId": "257d12d3450fb5dbfede8dbb2e281fc3e33e8b01c4ca6eada2357c4c6a70bcde",
+    "Signature": "1b1f091fd68ba0811adeb7069c8cdf7d1dc8a2be736134a26fb86323e7f5f0ac044d4a6d9a680c3881de27559aa606690ab57a1f200f750e1881637ca7f303f901",
+    "State": "confirmed",
+    "Attempts": 1,
+    "RecoveryState": "confirmed",
+    "RecoveryAttempts": 17,
+    "RecoveryGeneration": 17,
+    "RecoveryNextAt": "2026-11-30T02:56:52.489514Z",
+    "RecoveryLeaseUntil": {
+      "Time": "0001-01-01T00:00:00Z",
+      "Valid": false
+    },
+    "RecoveryCheckedAt": {
+      "Time": "2026-11-30T02:56:53.521839Z",
+      "Valid": true
+    },
+    "RecoveryError": "",
+    "RecoveryRetryNote": "",
+    "CreatedAt": "2026-11-30T02:55:36.313338Z",
+    "UpdatedAt": "2026-11-30T02:56:52.495262Z"
+  },
+  "receipt": {
+    "transaction": {
+      "network": "tron-nile",
+      "signature": "257d12d3450fb5dbfede8dbb2e281fc3e33e8b01c4ca6eada2357c4c6a70bcde",
+      "slot": 73154147,
+      "feePayer": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+      "feeAtoms": "0",
+      "fingerprint": "2d2a6eab7b70ab40ce964095614002dbd00e57f3d76aee6730bf46ad73c31dcd",
+      "blockHash": "00000000045c3e635dda8ab1b77ff1d5d08d28cfd6d5b1458dc2d533daac5900"
+    },
+    "event": {
+      "kind": "tron_transfer",
+      "instruction": 0,
+      "assetId": "tron-nile:trx",
+      "programId": "TransferContract",
+      "mint": "",
+      "decimals": 6,
+      "sourceAccount": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+      "sourceOwner": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+      "recipientAccount": "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio",
+      "recipientOwner": "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio",
+      "atoms": "733000"
+    }
+  },
+  "totalUSD": "0.30",
+  "usdPerTRX": "0.3"
+}

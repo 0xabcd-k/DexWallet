@@ -137,32 +137,39 @@ test('draw version save stays paused until activation and stale control never re
     expect(active).toBe('');
 });
 
-test('administrator can release the remaining withdrawal fee for a platform failure', async ({ page }) => {
-    await adminSession(page);
-    const signature = '4XiXjhvMfwj9v1TLZaheorDWX35DN12mhFYoa6sGKom2t9ptgkzw1ioQ2K5ayzFqsM9s3GfLZxyDZHGjFs4R2eWy';
-    const order = { idx: taskIdx, status: 'failure_review', recipient: '8TvEi1cXCtMdkYdTruvxUNQNqBXyCkeiUMcFBUZYbH9r',
-        totalUsd: '5.00', feeQuantity: '0.000005', feeUsd: '0.02', txSignature: signature,
-        failureActualFeeQuantity: '0.000005', failureActualFeeUsd: '0.02', failureHeldUsd: '0.02', failureReturnedUsd: '4.98' };
-    const reviews: unknown[] = [];
-    await page.route('**/api/v1/admin/**', route => {
-        const path = new URL(route.request().url()).pathname;
-        if (path.endsWith('/current')) return route.fulfill({ json: envelope(current) });
-        if (path.endsWith('/withdrawals')) return route.fulfill({ json: envelope({ items: reviews.length ? [] : [{ order, userIdx }], nextCursor: '' }) });
-        if (path.endsWith('/withdrawals/' + taskIdx + '/review') && route.request().method() === 'POST') {
-            reviews.push(route.request().postDataJSON());
-            return route.fulfill({ json: envelope({ ...order, status: 'failed' }) });
+for (const network of ['Solana', 'Nile']) {
+    test(`administrator can release the remaining ${network} withdrawal fee for a platform failure`, async ({ page }) => {
+        await adminSession(page);
+        const nile = network === 'Nile';
+        const signature = nile ? 'ab'.repeat(32) : '4XiXjhvMfwj9v1TLZaheorDWX35DN12mhFYoa6sGKom2t9ptgkzw1ioQ2K5ayzFqsM9s3GfLZxyDZHGjFs4R2eWy';
+        const order = { idx: taskIdx, assetId: nile ? 'tron-nile:trx' : 'solana-devnet:sol', status: 'failure_review', recipient: nile ? 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio' : '8TvEi1cXCtMdkYdTruvxUNQNqBXyCkeiUMcFBUZYbH9r',
+            totalUsd: '5.00', feeQuantity: '0.000005', feeUsd: '0.02', txSignature: signature,
+            failureActualFeeQuantity: '0.000005', failureActualFeeUsd: '0.02', failureHeldUsd: '0.02', failureReturnedUsd: '4.98' };
+        const reviews: unknown[] = [];
+        await page.route('**/api/v1/admin/**', route => {
+            const path = new URL(route.request().url()).pathname;
+            if (path.endsWith('/current')) return route.fulfill({ json: envelope(current) });
+            if (path.endsWith('/withdrawals')) return route.fulfill({ json: envelope({ items: reviews.length ? [] : [{ order, userIdx }], nextCursor: '' }) });
+            if (path.endsWith('/withdrawals/' + taskIdx + '/review') && route.request().method() === 'POST') {
+                reviews.push(route.request().postDataJSON());
+                return route.fulfill({ json: envelope({ ...order, status: 'failed' }) });
+            }
+            return route.abort();
+        });
+        await page.goto(admin + '/withdrawals');
+        await page.getByRole('button', { name: 'Open application' }).click();
+        await expect(page.getByRole('link', { name: signature })).toHaveAttribute('href', nile ? 'https://nile.tronscan.org/#/transaction/' + signature : 'https://explorer.solana.com/tx/' + signature + '?cluster=devnet');
+        if (nile) {
+            await expect(page.getByText('TRON Nile · ' + order.recipient)).toBeVisible();
+            await expect(page.getByText(/actual.*0.000005 TRX/i)).toBeVisible();
         }
-        return route.abort();
+        await expect(page.getByText(/\$0\.02.*\$4\.98/)).toBeVisible();
+        const release = page.getByRole('button', { name: 'Platform fault · release fee' });
+        await expect(release).toBeDisabled();
+        await page.getByLabel('Review reason').fill('Platform caused the transfer failure');
+        await release.click();
+        await expect(page.getByRole('status')).toContainText('Failed withdrawal settled');
+        expect(reviews).toEqual([{ decision: 'platform_fault', reason: 'Platform caused the transfer failure' }]);
+        await expect(page.getByRole('button', { name: 'Open application' })).toHaveCount(0);
     });
-    await page.goto(admin + '/withdrawals');
-    await page.getByRole('button', { name: 'Open application' }).click();
-    await expect(page.getByRole('link', { name: signature })).toHaveAttribute('href', 'https://explorer.solana.com/tx/' + signature + '?cluster=devnet');
-    await expect(page.getByText(/\$0\.02.*\$4\.98/)).toBeVisible();
-    const release = page.getByRole('button', { name: 'Platform fault · release fee' });
-    await expect(release).toBeDisabled();
-    await page.getByLabel('Review reason').fill('Platform caused the transfer failure');
-    await release.click();
-    await expect(page.getByRole('status')).toContainText('Failed withdrawal settled');
-    expect(reviews).toEqual([{ decision: 'platform_fault', reason: 'Platform caused the transfer failure' }]);
-    await expect(page.getByRole('button', { name: 'Open application' })).toHaveCount(0);
-});
+}

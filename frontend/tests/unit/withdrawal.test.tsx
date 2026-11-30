@@ -197,6 +197,35 @@ it.each(['ETH', 'USDC'])('confirms Base %s terms and reopens the original transa
   expect(screen.getByRole('link', { name: hash })).toHaveAttribute('href', 'https://sepolia.basescan.org/tx/' + hash);
 });
 
+it('confirms the Nile TRX cost cap and shows a zero-cost settlement from the same order', async () => {
+  const wallet = 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio';
+  const hash = '257d12d3450fb5dbfede8dbb2e281fc3e33e8b01c4ca6eada2357c4c6a70bcde';
+  const quote = { idx, assetId: 'tron-nile:trx', recipient: wallet, totalUsd: '0.30', netQuantity: '0.733',
+    feeQuantity: '0.267', estimatedFeeQuantity: '0', estimatedDebitUsd: '0.21', feeUsd: '0.0801',
+    usdPerCoin: '0.3', rateSource: 'test_sheet', failureFeeRule: 'a05_nile_trx_v1', expiresAt: Date.now() + 30_000 };
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
+    if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: false, nileTrxEnabled: true, nileTrxPreviewEnabled: true, minUsd: '0.30', maxUsd: '5' } });
+    if (url.endsWith('/quote')) return decode({ data: { ...quote, status: 'quoted' } });
+    if (url.endsWith('/confirm')) return decode({ data: { ...quote, status: 'ready' } });
+    return decode({ data: { ...quote, status: 'completed', txSignature: hash, actualFeeQuantity: '0', chargedUsd: '0.21', returnedUsd: '0.09' } });
+  });
+  await open();
+  fireEvent.change(await screen.findByLabelText('My receiving wallet address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '0.30' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
+  expect(await screen.findByText(/ordinary failure costs only the actual fee/)).toBeVisible();
+  expect(screen.getByText('Network fee budget').nextElementSibling).toHaveTextContent('0.267 TRX');
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm and hold USD' }));
+  await screen.findByText(/USD held · awaiting execution/);
+  expect(request.mock.calls.find(x => x[0].endsWith('/confirm'))?.[2]?.body).toEqual({ failureFeeRule: quote.failureFeeRule });
+  fireEvent.click(screen.getByRole('button', { name: 'Check original withdrawal' }));
+  expect(await screen.findByText('USD charged')).toBeVisible();
+  expect(screen.getByText('USD charged').nextElementSibling).toHaveTextContent('$0.21');
+  expect(screen.getByText('$0.09')).toBeVisible();
+  expect(screen.getByRole('link', { name: hash })).toHaveAttribute('href', 'https://nile.tronscan.org/#/transaction/' + hash);
+});
+
 it('previews Base USDC to a zero-balance wallet with independent token and ETH rates', async () => {
   const wallet = '0xecd14f7586f5053cecae148ae26309c2277d86a9';
   vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });

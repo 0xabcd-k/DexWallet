@@ -40,18 +40,19 @@ func (s *TRON) tokenNode(contract string) (tronTokenNode, error) {
 }
 
 type TRON struct {
-	conn     sqlx.SqlConn
-	rows     model.TronPayoutModel
-	sender   string
-	node     TRONNode
-	receipts *chainreceipt.TRONService
+	settleWithdrawal TRONWithdrawalSettlement
+	conn             sqlx.SqlConn
+	rows             model.TronPayoutModel
+	sender           string
+	node             TRONNode
+	receipts         *chainreceipt.TRONService
 }
 
 func NewTRON(conn sqlx.SqlConn, sender string, node TRONNode, receipts *chainreceipt.TRONService) (*TRON, error) {
 	if _, err := tronnative.AddressBytes(sender); err != nil || conn == nil || receipts == nil || node == nil {
 		return nil, ErrInvalidRequest
 	}
-	return &TRON{conn, model.NewTronPayoutModel(conn), sender, node, receipts}, nil
+	return &TRON{conn: conn, rows: model.NewTronPayoutModel(conn), sender: sender, node: node, receipts: receipts}, nil
 }
 func (s *TRON) Find(ctx context.Context, key string) (*model.TronPayout, error) {
 	if !requestKey.MatchString(key) {
@@ -208,10 +209,32 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	if err != nil {
 		return row, err
 	}
-	if row.State == TRONConfirmed {
+	if row.State == TRONConfirmed || row.State == TRONFailed {
 		return row, nil
 	}
-	logIndex, err := s.recordPayout(ctx, row)
+	var bound bool
+	if strings.HasPrefix(row.RequestKey, withdrawalPrefix) {
+		if err = s.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE tron_payout_id=?)", row.Id); err != nil {
+			return row, err
+		}
+	}
+	var logIndex sql.NullInt64
+	if bound {
+		if s.settleWithdrawal == nil || row.AssetId != chainassets.TRONNileTRX {
+			return row, ErrConflict
+		}
+		var stored chainreceipt.Stored
+		stored, err = s.receipts.RecordNileWithdrawal(ctx, row.TxId, row.Sender, row.Recipient, row.Sun, row.Signature)
+		var failed *chainreceipt.TRONPayoutFailure
+		if err == nil || errors.As(err, &failed) {
+			if err = s.settleWithdrawal(ctx, row, stored, failed); err != nil {
+				return row, err
+			}
+			return s.Find(ctx, key)
+		}
+	} else {
+		logIndex, err = s.recordPayout(ctx, row)
+	}
 	if err == nil {
 		_, err = s.conn.ExecCtx(ctx, "UPDATE tron_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_checked_at=UTC_TIMESTAMP(6),recovery_lease_until=NULL,recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND state IN (?,?)", TRONConfirmed, logIndex, RecoveryConfirmed, row.Id, Signed, Submitted)
 		if err != nil {
@@ -276,7 +299,7 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	}
 	if n == 0 {
 		current, err := s.Find(ctx, key)
-		if err != nil || current.State == TRONConfirmed {
+		if err != nil || current.State == TRONConfirmed || current.State == TRONFailed {
 			return current, err
 		}
 		if current.State == Submitted {

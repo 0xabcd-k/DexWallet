@@ -4,7 +4,8 @@ import { solanaAssetSymbol, solanaDepositSOL, solanaDepositUSDC } from './solana
 import { userRequest } from './account';
 import { cents } from './transfers';
 
-export { nileDepositTRX as withdrawalNileTRX } from './tron-assets';
+import { nileDepositTRX } from './tron-assets';
+export { nileDepositTRX as withdrawalNileTRX };
 
 const withdrawalPreviewTimeoutMs = 30_000;
 export const withdrawalBaseUSDC = 'base-sepolia:usdc';
@@ -12,38 +13,40 @@ export const withdrawalBaseETH = 'base-sepolia:eth';
 export const withdrawalPath = '/v1/user/withdrawals';
 export { solanaDepositSOL as withdrawalSOL, solanaDepositUSDC as withdrawalUSDC };
 const withdrawalFailureRule = 'a05_sol_failure_v1';
+const nileFeeRule = 'a05_nile_trx_v1';
 const baseFeeRule = 'a05_base_eth_v1';
 const baseUSDCFeeRule = 'a05_base_usdc_v1';
 const tokenFeeRules = { USDC: 'a05_usdc_failure_v1', USDT: 'a05_test_usdt_failure_v1' } as const;
 const usd = /^(0|[1-9]\d*)\.\d{2}$/;
 const amount = /^(0|[1-9]\d*)(\.\d+)?$/;
 function checked(row: WithdrawalData) {
+  const nile = row?.assetId === nileDepositTRX;
   const token = row?.assetId === withdrawalBaseUSDC;
   const base = token || row?.assetId === withdrawalBaseETH;
-  const symbol = token ? 'USDC' : base ? 'ETH' : solanaAssetSymbol(row?.assetId);
-  const address = base ? /^0x[0-9a-f]{40}$/ : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-  const quantity = base ? /^(0|[1-9]\d*)(\.\d{1,18})?$/ : /^(0|[1-9]\d*)(\.\d{1,9})?$/;
+  const symbol = nile ? 'TRX' : token ? 'USDC' : base ? 'ETH' : solanaAssetSymbol(row?.assetId);
+  const address = nile ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/ : base ? /^0x[0-9a-f]{40}$/ : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  const quantity = nile ? /^(0|[1-9]\d*)(\.\d{1,6})?$/ : base ? /^(0|[1-9]\d*)(\.\d{1,18})?$/ : /^(0|[1-9]\d*)(\.\d{1,9})?$/;
   if (!row || !/^0[0-9]{16,19}$/.test(row.idx) || !['test_sheet', 'kraken'].includes(row.rateSource) || !symbol || !address.test(row.recipient) ||
       ![row.netQuantity,row.feeQuantity,row.totalUsd,row.feeUsd,row.usdPerCoin].every(x => typeof x === 'string' && amount.test(x) && /[1-9]/.test(x)) ||
       !/^\d+\.\d{2}$/.test(row.totalUsd) || ![row.feeQuantity, row.netQuantity].every(x => quantity.test(x)) ||
       !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected','executing','completed','requote','failure_review','failed'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
   const failed = row.status === 'failure_review' || row.status === 'failed';
-  const expectedRule = token ? baseUSDCFeeRule : symbol === 'ETH' ? baseFeeRule : symbol === 'SOL' ? withdrawalFailureRule : tokenFeeRules[symbol];
-  if (symbol !== 'SOL' && symbol !== 'ETH' && (!row.gasUsdPerCoin || !amount.test(row.gasUsdPerCoin) || !/[1-9]/.test(row.gasUsdPerCoin) ||
+  const expectedRule = symbol === 'TRX' ? nileFeeRule : token ? baseUSDCFeeRule : symbol === 'ETH' ? baseFeeRule : symbol === 'SOL' ? withdrawalFailureRule : tokenFeeRules[symbol];
+  if (!nile && symbol !== 'SOL' && symbol !== 'ETH' && (!row.gasUsdPerCoin || !amount.test(row.gasUsdPerCoin) || !/[1-9]/.test(row.gasUsdPerCoin) ||
       !/^(0|[1-9]\d*)(\.\d{1,6})?$/.test(row.netQuantity) || row.failureFeeRule !== expectedRule)) throw new TypeError('Invalid token withdrawal terms');
   if (row.failureFeeRule && row.failureFeeRule !== expectedRule) throw new TypeError('Unknown withdrawal fee terms');
-  if (base && (row.failureFeeRule !== expectedRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
-      (row.status === 'completed' && (!quantity.test(row.actualFeeQuantity ?? '') || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))))) throw new TypeError('Invalid Base ETH terms');
-  if (base && row.status === 'completed') {
+  if ((base || nile) && (row.failureFeeRule !== expectedRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
+      (row.status === 'completed' && (!quantity.test(row.actualFeeQuantity ?? '') || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))))) throw new TypeError('Invalid withdrawal fee terms');
+  if ((base || nile) && row.status === 'completed') {
     const charged = cents(row.chargedUsd!), returned = cents(row.returnedUsd!);
-    if (charged === undefined || returned === undefined || charged + returned !== cents(row.totalUsd)) throw new TypeError('Inconsistent Base USD settlement');
+    if (charged === undefined || returned === undefined || charged + returned !== cents(row.totalUsd)) throw new TypeError('Inconsistent USD settlement');
   }
   if (failed && (!Number.isSafeInteger(row.failureSlot) || !(row.failureSlot! > 0) ||
       ![row.failureActualFeeQuantity, row.failureActualFeeUsd].every(x => typeof x === 'string' && amount.test(x)) ||
       ![row.failureUserFeeUsd, row.failureHeldUsd, row.failureReturnedUsd].every(x => typeof x === 'string' && usd.test(x)) ||
       (row.status === 'failed' ? (typeof row.failurePlatformCostUsd !== 'string' || !amount.test(row.failurePlatformCostUsd)) || !['no_charge','ordinary_failure','platform_fault'].includes(row.failureDecision ?? '') : !!row.failureDecision))) throw new TypeError('Invalid failed withdrawal');
   const signed = failed || row.status === 'executing' || row.status === 'completed';
-  const signature = base ? /^0x[0-9a-f]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+  const signature = nile ? /^[0-9a-f]{64}$/ : base ? /^0x[0-9a-f]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
   if (signed ? !signature.test(row.txSignature ?? '') : !!row.txSignature) throw new TypeError('Invalid withdrawal signature');
   return row;
 }
@@ -65,6 +68,7 @@ export function withdrawalHistory(before: string, signal: AbortSignal) {
 export function readWithdrawalChannel(signal:AbortSignal) {
   return userRequest('/v1/user/withdrawal-channel', raw=>{
     const c=decodeData<WithdrawalChannelData>(raw);
+    if (c.nileTrxEnabled !== undefined && (typeof c.nileTrxEnabled !== 'boolean' || c.nileTrxEnabled && !c.nileTrxPreviewEnabled)) throw new TypeError('Invalid Nile withdrawal channel');
     if (c.nileTrxPreviewEnabled !== undefined && typeof c.nileTrxPreviewEnabled !== 'boolean') throw new TypeError('Invalid Nile TRX channel');
     if (c.baseUsdcEnabled !== undefined && (typeof c.baseUsdcEnabled !== 'boolean' || c.baseUsdcEnabled && !c.baseUsdcPreviewEnabled)) throw new TypeError('Invalid Base USDC channel');
     if (c.baseUsdcPreviewEnabled !== undefined && typeof c.baseUsdcPreviewEnabled !== 'boolean') throw new TypeError('Invalid Base USDC channel');

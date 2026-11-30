@@ -145,11 +145,12 @@ type tronTransaction struct {
 	Raw    struct {
 		Contracts []tronContract `json:"contract"`
 	} `json:"raw_data"`
-	Ret []struct {
-		ContractRet string      `json:"contractRet"`
-		Ret         string      `json:"ret"`
-		Fee         tronCounter `json:"fee"`
-	} `json:"ret"`
+	Ret []tronResult `json:"ret"`
+}
+type tronResult struct {
+	ContractRet string      `json:"contractRet"`
+	Ret         string      `json:"ret"`
+	Fee         tronCounter `json:"fee"`
 }
 type tronResourceReceipt struct {
 	EnergyUsage        tronCounter `json:"energy_usage"`
@@ -186,8 +187,10 @@ type tronBlock struct {
 		} `json:"raw_data"`
 	} `json:"block_header"`
 	Transactions []struct {
-		ID     string `json:"txID"`
-		RawHex string `json:"raw_data_hex"`
+		ID        string       `json:"txID"`
+		RawHex    string       `json:"raw_data_hex"`
+		Ret       []tronResult `json:"ret"`
+		Signature []string     `json:"signature"`
 	} `json:"transactions"`
 }
 
@@ -229,6 +232,10 @@ func payoutTransferIndex(r TRONRequest, token string, c tronContract, logs []tro
 }
 
 func verifyTRON(r TRONRequest, asset chainassets.Asset, e chainassets.TRONEvidence) (Receipt, error) {
+	return verifyTRONOutcome(r, asset, e, "", "")
+}
+
+func verifyTRONOutcome(r TRONRequest, asset chainassets.Asset, e chainassets.TRONEvidence, withdrawalSender, signature string) (Receipt, error) {
 	var out Receipt
 	var genesis, head, block tronBlock
 	if json.Unmarshal(e.Genesis, &genesis) != nil || !genesis.valid() {
@@ -273,6 +280,9 @@ func verifyTRON(r TRONRequest, asset chainassets.Asset, e chainassets.TRONEviden
 	for _, member := range block.Transactions {
 		if member.ID == r.Hash {
 			matches++
+			if withdrawalSender != "" && (len(member.Ret) != 1 || member.Ret[0] != tx.Ret[0] || len(member.Signature) != 1 || !strings.EqualFold(member.Signature[0], signature)) {
+				return out, bad("solid block does not corroborate signed Nile withdrawal outcome")
+			}
 			if member.RawHex != tx.RawHex {
 				return out, bad("TRON block transaction differs")
 			}
@@ -289,6 +299,15 @@ func verifyTRON(r TRONRequest, asset chainassets.Asset, e chainassets.TRONEviden
 		return out, bad("TRON contract type differs")
 	}
 	resource := info.Receipt
+	if withdrawalSender != "" {
+		if asset.ID != chainassets.TRONNileTRX || contract.Type != tronTransferContract || len(info.Logs) != 0 ||
+			resource.NetFee != info.Fee || (tx.Ret[0].Fee != 0 && tx.Ret[0].Fee != info.Fee) || resource.EnergyFee != 0 || resource.EnergyUsageTotal != 0 || resource.EnergyUsage != 0 || resource.OriginEnergyUsage != 0 || resource.EnergyPenaltyTotal != 0 {
+			return out, bad("unexpected costs or effects for an activated single-owner TRX withdrawal")
+		}
+		if info.Result == "FAILED" {
+			return out, verifyNileWithdrawalFailure(r, e, withdrawalSender, signature, tx, info, block.ID, hash)
+		}
+	}
 	if tx.Ret[0].ContractRet != "SUCCESS" || tx.Ret[0].Ret == "FAILED" || info.Result == "FAILED" || (resource.Result != "" && resource.Result != "DEFAULT" && resource.Result != "SUCCESS") {
 		switch tx.Ret[0].ContractRet {
 		case "REVERT", "BAD_JUMP_DESTINATION", "OUT_OF_MEMORY", "PRECOMPILED_CONTRACT", "STACK_TOO_SMALL", "STACK_TOO_LARGE", "ILLEGAL_OPERATION", "STACK_OVERFLOW", "OUT_OF_ENERGY", "OUT_OF_TIME", "JVM_STACK_OVER_FLOW", "UNKNOWN", "TRANSFER_FAILED", "INVALID_CODE":

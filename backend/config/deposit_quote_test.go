@@ -219,6 +219,18 @@ func TestIndependentNileTRXWithdrawalPreview(t *testing.T) {
 	if err := c.Check(); err != nil {
 		t.Fatal(err)
 	}
+	c.Withdrawal.EnableNileTRX = true
+	if c.Check() == nil {
+		t.Fatal("Nile payout accepted without risk configuration")
+	}
+	c.Withdrawal.Risk = risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Withdrawal.NileTRXPreviewTreasury = ""
+	if c.Check() == nil {
+		t.Fatal("Nile payout accepted without a treasury")
+	}
 	c.Withdrawal.NileTRXPreviewTreasury = "not a wallet"
 	if c.Check() == nil {
 		t.Fatal("invalid Nile treasury accepted")

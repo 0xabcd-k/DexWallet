@@ -1,0 +1,58 @@
+package chainsend
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/sha256"
+	"encoding/hex"
+	"strconv"
+	"time"
+
+	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const TRONFailed = "failed"
+
+type TRONWithdrawalSettlement func(context.Context, *model.TronPayout, chainreceipt.Stored, *chainreceipt.TRONPayoutFailure) error
+
+func (s *TRON) WithWithdrawalSettlement(f TRONWithdrawalSettlement) *TRON {
+	s.settleWithdrawal = f
+	return s
+}
+func TRONWithdrawalKey(id int64) string { return withdrawalPrefix + strconv.FormatInt(id, 10) }
+
+// The signed request and its USD order link commit together before any broadcast.
+func (s *TRON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id int64, payment tronnative.Transfer, until time.Time, key *ecdsa.PrivateKey) (int64, string, error) {
+	if err := transaction.RequireSession(ctx, tx); err != nil {
+		return 0, "", err
+	}
+	if id <= 0 || key == nil || payment.Sender != s.sender || payment.TokenContract != "" || !time.Now().Before(until) {
+		return 0, "", ErrInvalidRequest
+	}
+	raw, err := payment.Raw()
+	if err != nil {
+		return 0, "", err
+	}
+	digest := sha256.Sum256(raw)
+	sig, err := crypto.Sign(digest[:], key)
+	if err != nil {
+		return 0, "", err
+	}
+	hash, rawHex, signature := hex.EncodeToString(digest[:]), hex.EncodeToString(raw), hex.EncodeToString(sig)
+	if _, err = payment.Bind(rawHex, hash, signature); err != nil {
+		return 0, "", ErrInvalidSignature
+	}
+	res, err := tx.ExecCtx(ctx, `INSERT INTO tron_payout(request_key,network,sender,recipient,sun,asset_id,ref_block_id,ref_height,timestamp_ms,expiration_ms,raw_hex,tx_id,signature,state)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, TRONWithdrawalKey(id), chainassets.TRONNile, s.sender, payment.Recipient, payment.Sun, chainassets.TRONNileTRX, payment.Reference.ID, payment.Reference.Height, payment.Reference.Timestamp, payment.Expiration, rawHex, hash, signature, Signed)
+	if err != nil {
+		return 0, "", err
+	}
+	payout, err := res.LastInsertId()
+	return payout, hash, err
+}

@@ -13,7 +13,9 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 func checkNileTRXPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
@@ -131,8 +133,34 @@ func checkNileTRXPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer strin
 	call("POST", path, payer, req, 400, "INVALID_ARGUMENT")
 	req["totalUsd"] = "5.00"
 	req["assetId"] = chainassets.TRONNileTRX
-	call("POST", "/v1/user/withdrawals/quote", payer, req, 400, "INVALID_ARGUMENT")
+	call("POST", "/v1/user/withdrawals/quote", payer, req, 503, "SERVICE_UNAVAILABLE")
 	if after := count(); before != after {
 		t.Fatalf("orders/holds changed from %v to %v", before, after)
 	}
+
+	original, enabled := s.Withdrawals, cfg.EnableNileTRX
+	defer func() { s.Withdrawals = original; cfg.EnableNileTRX = enabled }()
+	cfg.EnableNileTRX = true
+	s.Withdrawals = withdrawal.New(sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Users, s.Accounts, c, cfg)
+	exhausted.Store(false)
+	const quote = "/v1/user/withdrawals/quote"
+	*origin = "https://mini.example.test"
+	call("POST", quote, payer, req, 403, "PERMISSION_DENIED")
+	*origin = "https://localhost"
+	_, raw = call("GET", "/v1/user/withdrawal-channel", payer, nil, 200, "OK")
+	if err := json.Unmarshal(raw, &channel); err != nil || !channel.NileTrxEnabled {
+		t.Fatal(string(raw), err)
+	}
+	_, raw = call("POST", quote, payer, req, 200, "OK")
+	var order types.WithdrawalData
+	if err := json.Unmarshal(raw, &order); err != nil || order.NetQuantity != "16.398666" || order.EstimatedFeeQuantity != "0" || order.FeeQuantity != "0.268" || order.EstimatedDebitUsd != "4.91" || order.FailureFeeRule != withdrawal.NileTRXFeeRule {
+		t.Fatal(string(raw), err)
+	}
+	orderPath := "/v1/user/withdrawals/" + order.Idx
+	call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.BaseETHFeeRule}, 409, "CONFLICT")
+	_, raw = call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.NileTRXFeeRule}, 200, "OK")
+	if err := json.Unmarshal(raw, &order); err != nil || order.Status != withdrawal.PendingReview {
+		t.Fatal(string(raw), err)
+	}
+	call("POST", orderPath+"/cancel", payer, nil, 200, "OK")
 }

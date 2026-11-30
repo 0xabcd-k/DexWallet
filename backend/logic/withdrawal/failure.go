@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	NileTRXFeeRule        = "a05_nile_trx_v1"
 	BaseUSDCFeeRule       = "a05_base_usdc_v1"
 	BaseETHFeeRule        = "a05_base_eth_v1"
 	TestUSDTFailedFeeRule = "a05_test_usdt_failure_v1"
@@ -33,6 +34,8 @@ const (
 
 func failureRule(assetID string) string {
 	switch assetID {
+	case chainassets.TRONNileTRX:
+		return NileTRXFeeRule
 	case baseusdc.AssetID:
 		return BaseUSDCFeeRule
 	case chainassets.BaseSepoliaETH:
@@ -51,7 +54,7 @@ func failureRule(assetID string) string {
 
 // Native transfers use the payout exchange rate for their gas.
 func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
-	if r.AssetId != chainassets.SolanaDevnetSOL && r.AssetId != chainassets.BaseSepoliaETH {
+	if r.AssetId != chainassets.SolanaDevnetSOL && r.AssetId != chainassets.BaseSepoliaETH && r.AssetId != chainassets.TRONNileTRX {
 		return r.GasUsdPerCoin.Decimal
 	}
 	return r.UsdPerCoin
@@ -62,6 +65,9 @@ func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
 func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
 	if (r.FailureFeeRule == "" || r.FailureFeeRule != failureRule(r.AssetId)) || !r.FailureFeeAtoms.Valid {
 		return decimal.Zero
+	}
+	if r.AssetId == chainassets.TRONNileTRX {
+		return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-6).Mul(r.UsdPerCoin).Truncate(2)
 	}
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		return decimal.Min(r.TotalUsd, baseFeeUSD(r.FailureFeeAtoms.Decimal, r.FeeAtoms, GasRate(r))).Truncate(2)

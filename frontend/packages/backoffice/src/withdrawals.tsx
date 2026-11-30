@@ -5,8 +5,10 @@ import type { WithdrawalData, WithdrawalQueueData, WithdrawalQueueItem } from '@
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 
+const nileTRX = 'tron-nile:trx';
 const testUSDTPrefix = 'solana-devnet:usdt:';
 function payoutSymbol(order: WithdrawalData) {
+  if (order.assetId === nileTRX) return 'TRX';
   if (order.assetId === 'base-sepolia:eth') return 'ETH';
   if (order.assetId?.startsWith(testUSDTPrefix)) return 'USDT';
   if (order.assetId === 'solana-devnet:usdc' || order.assetId === 'base-sepolia:usdc') return 'USDC';
@@ -50,7 +52,8 @@ export function Withdrawals() {
   }
 
   const base = selected?.order.assetId === 'base-sepolia:eth' || selected?.order.assetId === 'base-sepolia:usdc';
-  const gas = base ? 'ETH' : 'SOL';
+  const nile = selected?.order.assetId === nileTRX;
+  const gas = nile ? 'TRX' : base ? 'ETH' : 'SOL';
   const failed = selected?.order.status === 'failure_review';
   return <section className="desktop-page">
     <h1>{t('boWd')}</h1>
@@ -64,13 +67,13 @@ export function Withdrawals() {
     <Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('boRewardRefresh')}</Button>
     {selected && <section>
       <h2>{selected.order.idx}</h2>
-      <p>{base ? 'Base Sepolia' : 'Solana Devnet'} · {selected.order.recipient}</p>
+      <p>{nile ? 'TRON Nile' : base ? 'Base Sepolia' : 'Solana Devnet'} · {selected.order.recipient}</p>
       {selected.order.assetId?.startsWith(testUSDTPrefix) && <p>{selected.order.assetId}</p>}
       <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {failed ? '0' : selected.order.netQuantity} {payoutSymbol(selected.order)}</p>
-      <p>{t(base ? 'boWdFeeCap' : 'boWdFee')} · {selected.order.feeQuantity} {gas} · ${selected.order.feeUsd}</p>
+      <p>{t(base || nile ? 'boWdFeeCap' : 'boWdFee')} · {selected.order.feeQuantity} {gas} · ${selected.order.feeUsd}</p>
       {failed ? <><p>{t('boWdActualFee')} · {selected.order.failureActualFeeQuantity} {gas} · ${selected.order.failureActualFeeUsd}</p>
         <p>{t('boWdFeeHeld')} · ${selected.order.failureHeldUsd} · {t('boWdReturned')} · ${selected.order.failureReturnedUsd}</p>
-        <a href={base ? 'https://sepolia.basescan.org/tx/' + selected.order.txSignature : 'https://explorer.solana.com/tx/' + encodeURIComponent(selected.order.txSignature!) + '?cluster=devnet'} target="_blank" rel="noreferrer">{selected.order.txSignature}</a></> :
+        <a href={nile ? 'https://nile.tronscan.org/#/transaction/' + selected.order.txSignature : base ? 'https://sepolia.basescan.org/tx/' + selected.order.txSignature : 'https://explorer.solana.com/tx/' + encodeURIComponent(selected.order.txSignature!) + '?cluster=devnet'} target="_blank" rel="noreferrer">{selected.order.txSignature}</a></> :
         <p>{selected.riskVersion} · {selected.riskReason}</p>}
       <label>{t('boWdReason')}<input maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/></label>
       <Button disabled={busy || !reason.trim()} onClick={() => void review(failed ? 'ordinary_failure' : 'approve')}>{t(failed ? 'boWdOrdinary' : 'boWdApprove')}</Button>

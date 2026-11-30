@@ -2,6 +2,7 @@ package chainassets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 type NileTRXWithdrawalPreview struct {
 	NetTRX, EstimatedFeeTRX, FeeBudgetTRX decimal.Decimal
 	EstimatedDebitUSD, USDPerTRX          decimal.Decimal
-	RateSource                            string
+	RateVersion, RateSource               string
 	ExpiresAt                             time.Time
 }
 
@@ -66,6 +67,7 @@ func (s *Service) PreviewNileTRXWithdrawal(ctx context.Context, user int64, send
 		FeeBudgetTRX:      decimal.New(capSun, -6),
 		EstimatedDebitUSD: decimal.New(net+estimated, -6).Mul(prices.pay).Truncate(2),
 		USDPerTRX:         prices.pay,
+		RateVersion:       prices.version,
 		RateSource:        prices.source,
 		ExpiresAt:         expires,
 	}, nil
@@ -98,3 +100,42 @@ func (c NileTRXTransferCost) fitNileWithdrawal(sender, recipient string) (net, b
 	}
 	return net, budget, bandwidth, nil
 }
+
+// CheckNileTRXWithdrawal reads a fresh head for the exact confirmed net amount.
+// Price feed outages leave the order ready for retry. A changed price, destination
+// activation, or an increased burn above the authorization requires a new quote.
+func (s *Service) CheckNileTRXWithdrawal(ctx context.Context, sender, recipient string, net, budget, rate decimal.Decimal, source string) (tronnative.Transfer, time.Time, error) {
+	var empty tronnative.Transfer
+	if !net.IsInteger() || !net.IsPositive() || !net.BigInt().IsInt64() {
+		return empty, time.Time{}, badTarget("invalid Nile order amount")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	prices, err := s.depositPrices(ctx, TRONNileTRX, time.Now())
+	if err != nil {
+		return empty, time.Time{}, err
+	}
+	if !prices.pay.Equal(rate) || prices.source != source {
+		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
+	}
+	c, err := s.NileTRXWithdrawalCost(ctx, sender, recipient, net.IntPart())
+	if errors.Is(err, errNileRecipientType) {
+		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
+	}
+	if err != nil {
+		return empty, time.Time{}, err
+	}
+	if !c.ActiveRecipient || decimal.NewFromInt(c.BurnWithoutBandwidthSun).GreaterThan(budget) {
+		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
+	}
+	if c.AmountSun > c.TreasuryBalanceSun || c.BurnWithoutBandwidthSun > c.TreasuryBalanceSun-c.AmountSun {
+		return empty, time.Time{}, nileEstimateUnavailable("insufficient Nile treasury balance")
+	}
+	until := time.UnixMilli(c.Reference.Timestamp).Add(depositPreviewTTL)
+	if prices.until.Before(until) {
+		until = prices.until
+	}
+	return tronnative.Transfer{Sender: sender, Recipient: recipient, Sun: c.AmountSun, Reference: c.Reference, Expiration: c.Reference.Timestamp + tronnative.Lifetime.Milliseconds()}, until, nil
+}
+
+var ErrNileWithdrawalTermsChanged = errors.New("Nile withdrawal terms changed")

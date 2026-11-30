@@ -2,7 +2,7 @@ export const appResources = {
   "en": {
     "wdUnavailable": "Blockchain withdrawals are currently unavailable.",
     "wdCharged": "USD charged",
-    "wdBaseConsent": "Your receiving wallet gets the quoted {{symbol}} on success. Unused fees return to your USD balance. An ordinary failure costs only the actual fee, up to {{cap}} ETH (${{usd}}). The platform covers failures it causes.",
+    "wdBaseConsent": "Your receiving wallet gets the quoted {{symbol}} on success. Unused fees return to your USD balance. An ordinary failure costs only the actual fee, up to {{cap}} {{gas}} (${{usd}}). The platform covers failures it causes.",
     "wdNileNetwork": "TRON Nile · Test TRX",
     "wdNileRecipient": "Enter an activated TRON Nile wallet address.",
     "wdNileTerms": "Preview only. Your USD stays available. The fee budget assumes the platform has no bandwidth left when the transfer is sent.",
@@ -554,7 +554,7 @@ export const appResources = {
     "tonSignDeposit": "授权 TON 本人充值",
     "wdUnavailable": "当前未开放链上提现。",
     "wdCharged": "实际扣款",
-    "wdBaseConsent": "成功时按本单 {{symbol}} 净额到账，未用费用退回美元余额。普通失败只扣实际网络费，上限 {{cap}} ETH（${{usd}}）。平台原因导致失败时全额退回。",
+    "wdBaseConsent": "成功时按本单 {{symbol}} 净额到账，未用费用退回美元余额。普通失败只扣实际网络费，上限 {{cap}} {{gas}}（${{usd}}）。平台原因导致失败时全额退回。",
     "wdNileNetwork": "TRON Nile · 测试 TRX",
     "wdNileRecipient": "请输入已激活的 TRON Nile 普通钱包地址。",
     "wdNileTerms": "当前仅试算，美元余额保持可用。费用上限按出款时平台带宽耗尽计算。",

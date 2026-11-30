@@ -66,7 +66,7 @@ func (d *ServiceContext) StartBackground(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	d.TRONRecovery = chainsend.NewRecoveryRuntime(recovery)
+	d.TRONRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleNileTRX))
 	return d.TRONRecovery.Start(ctx)
 }
 func (d *ServiceContext) startBaseRecovery(ctx context.Context) error {
