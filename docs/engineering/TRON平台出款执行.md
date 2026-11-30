@@ -83,3 +83,22 @@ go run ./tools/ton_recovery -network tron-nile -f /本机配置/nile.yaml -actio
 go run ./tools/ton_recovery -network tron-nile -f /本机配置/nile.yaml -action retry -key '<原请求键>' -reason '已核对原 txID 与固化进度'
 go run ./tools/ton_recovery -network tron-nile -f /本机配置/nile.yaml -action run-once
 ```
+
+## A05 本人美元余额提 TRX 的网络费用试算
+
+在 `backend/` 运行以下命令可查询平台向指定地址支付固定数量 TRX 的网络费用。输入和输出金额单位均为 sun，1 TRX 等于 1,000,000 sun。工具只读，不需要密钥或数据库。美元报价、订单冻结和收费规则另按 [A05 逐项审核](../design/链上资金费用逐项审核.md) 推进。
+
+```bash
+go run ./tools/tron_withdrawal_nile -sender TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH -recipient TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio -sun 1000
+```
+
+2026-11-30，在 Nile 头块 73153279 前后查询两个收款地址。平台有 214 点可用质押带宽、498 点可用免费带宽。按 0.001 TRX 的单签普通转账编码，整笔需 266 点带宽，节点费率为每点 1,000 sun。另让 Nile 节点为两个地址各构造一次未签名转账，两次原始交易体均为 132 字节，与单签及执行结果预留合计 266 点。资源、账户和链参数分别读取，最终计费以交易所在区块为准。
+
+| 收款地址状态 | 预计燃烧 | 带宽耗尽时的燃烧金额 | 费用构成 |
+| --- | ---: | ---: | --- |
+| 已激活的普通钱包 `TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio` | 0 TRX | 0.266 TRX | 质押带宽不足，单账户免费额度可覆盖整笔。若公共免费池也有足够额度，链上燃烧为零 |
+| 未激活的对照地址 `TPgApMcrhvJRXMsAVEGEV21mNzZWfCKHAi` | 1.1 TRX | 1.1 TRX | 开户费 1 TRX。开户带宽倍率为 1，质押带宽不足，另烧固定的 0.1 TRX。质押足够时只烧开户费 |
+
+已激活地址转账时，每种来源都须独立覆盖整笔带宽。质押和免费带宽都不够时，按整笔字节数烧 TRX。未激活地址采用另一套开户费率。以上数值随转账编码、平台资源和链参数变化，不能直接当作向用户扣款的金额。[TRON 资源模型](https://developers.tron.network/docs/resource-model) · [TRON 账户激活](https://developers.tron.network/docs/account) · [节点带宽处理规则](https://github.com/tronprotocol/java-tron/blob/develop/chainbase/src/main/java/org/tron/core/db/BandwidthProcessor.java)
+
+此前 5.3 平台实转向同一已激活钱包支付 0.001 TRX。本轮重新从固化节点读取该原单回执，区块 72903969 记录带宽 266 点，实际燃烧为零，与估算大小相符。这笔历史交易用于核对网络成本，本轮 A05 只读工具没有发起新的提现。[历史平台出款原始证据](../../backend/logic/chainreceipt/testdata/tron-payout-trx.json) · [Nile 链上回执](https://nile.tronscan.org/#/transaction/97c6aa874bd636ef07dea85a7996aa2740c9a10ca833329b2c561911242e3593)

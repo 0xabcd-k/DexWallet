@@ -60,6 +60,12 @@ type nileQuoteAccount struct {
 	} `json:"account_resource"`
 }
 
+func (a nileQuoteAccount) singleOwnerWallet(address string) bool {
+	p := a.Owner
+	return (a.Type == "" || a.Type == "Normal") && p.ID == 0 && p.Threshold > 0 &&
+		len(p.Keys) == 1 && strings.EqualFold(p.Keys[0].Address, address) && p.Keys[0].Weight >= p.Threshold
+}
+
 func (a nileQuoteAccount) hasOtherBandwidth() bool {
 	if a.LegacyIncoming != 0 {
 		return true
@@ -185,8 +191,7 @@ func estimateNileResources(read nileQuoteRead, wallet string, route *nileDeposit
 	if !strings.EqualFold(source.Address, wallet) || source.Balance < 0 {
 		return 0, apperror.New(apperror.ServiceUnavailable, invalid("incorrect Nile source account response"))
 	}
-	p := source.Owner
-	if (source.Type != "" && source.Type != "Normal") || p.ID != 0 || p.Threshold <= 0 || len(p.Keys) != 1 || !strings.EqualFold(p.Keys[0].Address, wallet) || p.Keys[0].Weight < p.Threshold {
+	if !source.singleOwnerWallet(wallet) {
 		return 0, badTarget("Nile preview requires a single owner signing key")
 	}
 	if source.Balance < tx.Sun {
