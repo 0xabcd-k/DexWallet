@@ -85,7 +85,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID, ta
 	balance := source.balance
 	attachmentNano := int64(TONDepositAttachmentNano)
 	if assetID != tonDepositAsset {
-		token, err = s.tonDepositJetton(ctx, n, route.emulator, source, platform)
+		token, err = s.tonDepositJetton(ctx, n, route.emulator, source.addr, platform.addr)
 		if err != nil {
 			return empty, err
 		}

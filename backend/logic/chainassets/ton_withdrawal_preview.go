@@ -25,10 +25,11 @@ import (
 type TONWithdrawalConfig struct {
 	Treasury, TonAPIURL string
 	FeeBudgetNano       int64
+	JettonFeeBudgetNano int64 `json:",optional"`
 }
 
 func (c TONWithdrawalConfig) Check() error {
-	if c.FeeBudgetNano <= 0 {
+	if c.FeeBudgetNano <= 0 || c.JettonFeeBudgetNano < 0 {
 		return fmt.Errorf("positive TON withdrawal fee budget required")
 	}
 	_, err := c.TreasuryAddress()
@@ -68,19 +69,9 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	if err != nil || c.FeeBudgetNano <= 0 || s.limiter == nil {
 		return q, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("invalid TON withdrawal configuration"))
 	}
-	owner, err := normalizeAddress(n, recipient)
-	if err != nil || !strings.HasPrefix(owner, "0:") || owner == route.platform || owner == "0:"+strings.Repeat("0", 64) {
-		return q, badTarget("invalid TON withdrawal recipient")
-	}
-	var key []byte
-	if publicKey != "" {
-		if len(publicKey) != ed25519.PublicKeySize*2 {
-			return q, badTarget("expected 32-byte TON public key")
-		}
-		key, err = hex.DecodeString(publicKey)
-		if err != nil {
-			return q, badTarget("expected TON wallet public key")
-		}
+	owner, key, err := tonWithdrawalRecipient(n, route.platform, recipient, publicKey)
+	if err != nil {
+		return q, err
 	}
 	if err = s.limiter.Allow(ctx, user); err != nil {
 		return q, err
@@ -166,6 +157,24 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 		return q, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON estimate expired"))
 	}
 	return q, nil
+}
+
+func tonWithdrawalRecipient(n Network, treasury, recipient, publicKey string) (string, []byte, error) {
+	owner, err := normalizeAddress(n, recipient)
+	if err != nil || !strings.HasPrefix(owner, "0:") || owner == treasury || owner == "0:"+strings.Repeat("0", 64) {
+		return "", nil, badTarget("invalid TON withdrawal recipient")
+	}
+	var key []byte
+	if publicKey != "" {
+		if len(publicKey) != ed25519.PublicKeySize*2 {
+			return "", nil, badTarget("expected 32-byte TON public key")
+		}
+		key, err = hex.DecodeString(publicKey)
+		if err != nil {
+			return "", nil, badTarget("expected TON wallet public key")
+		}
+	}
+	return owner, key, nil
 }
 
 // The native send executor uses V4R2. Recipient wallets may also be default Testnet W5R1.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+	"github.com/xssnick/tonutils-go/address"
 	"github.com/xssnick/tonutils-go/tlb"
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
@@ -38,7 +39,7 @@ func (t *tonDepositJetton) budget(b tonDepositBudget, tr tonDepositTrace, w5 tlb
 		return b, invalid("Jetton receiver state changed during estimate")
 	}
 	atoms := pay.Shift(tonJettonDecimals).BigInt()
-	internal, notify, excess := tonJettonReceiptBodies(m.queryID, atoms, user, platform)
+	internal, notify, excess := tonJettonReceiptBodies(m.queryID, atoms, user.addr, platform.addr)
 	in, err := linkedTONMessage(sender, receiver, t.sender, t.receiver, true, internal)
 	if err != nil {
 		return b, err
@@ -102,9 +103,9 @@ func (t *tonDepositJetton) budget(b tonDepositBudget, tr tonDepositTrace, w5 tlb
 	return b, nil
 }
 
-func tonJettonReceiptBodies(query uint64, atoms *big.Int, user, platform tonW5Account) (*cell.Cell, *cell.Cell, *cell.Cell) {
-	internal := cell.BeginCell().MustStoreUInt(tonJettonInternalTransfer, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(user.addr).MustStoreAddr(platform.addr).MustStoreCoins(tonJettonForwardNano).MustStoreBoolBit(false).EndCell()
-	notify := cell.BeginCell().MustStoreUInt(tonJettonNotification, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(user.addr).MustStoreBoolBit(false).EndCell()
+func tonJettonReceiptBodies(query uint64, atoms *big.Int, from, refund *address.Address) (*cell.Cell, *cell.Cell, *cell.Cell) {
+	internal := cell.BeginCell().MustStoreUInt(tonJettonInternalTransfer, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(from).MustStoreAddr(refund).MustStoreCoins(tonJettonForwardNano).MustStoreBoolBit(false).EndCell()
+	notify := cell.BeginCell().MustStoreUInt(tonJettonNotification, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(from).MustStoreBoolBit(false).EndCell()
 	excess := cell.BeginCell().MustStoreUInt(tonJettonExcess, 32).MustStoreUInt(query, 64).EndCell()
 	return internal, notify, excess
 }

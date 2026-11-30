@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { BaseEthWithdrawalPreviewData, BaseUsdcWithdrawalPreviewData, NileTrxWithdrawalPreviewData, TonWithdrawalPreviewData, WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '@dexwallet/api-contract/platform';
+import type { BaseEthWithdrawalPreviewData, BaseUsdcWithdrawalPreviewData, NileTrxWithdrawalPreviewData, TonUsdtWithdrawalPreviewData, TonWithdrawalPreviewData, WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '@dexwallet/api-contract/platform';
 import { solanaAssetSymbol, solanaDepositSOL, solanaDepositUSDC } from './solana-assets';
 import { userRequest } from './account';
 import { nativeTonAsset } from '../app/native/chain-transfer/ton-deposit-asset';
@@ -94,6 +94,7 @@ export function withdrawalHistory(before: string, signal: AbortSignal) {
 export function readWithdrawalChannel(signal:AbortSignal) {
   return userRequest('/v1/user/withdrawal-channel', raw=>{
     const c=decodeData<WithdrawalChannelData>(raw);
+    if (c.tonUsdtPreviewEnabled !== undefined && (typeof c.tonUsdtPreviewEnabled !== 'boolean' || c.tonUsdtPreviewEnabled && !c.tonPreviewEnabled)) throw new TypeError('Invalid TON USDT preview channel');
     if (c.tonEnabled !== undefined && (typeof c.tonEnabled !== 'boolean' || c.tonEnabled && !c.tonPreviewEnabled)) throw new TypeError('Invalid TON order channel');
     if (c.tonPreviewEnabled !== undefined && typeof c.tonPreviewEnabled !== 'boolean') throw new TypeError('Invalid TON preview channel');
     if (c.nileUsdtEnabled !== undefined && (typeof c.nileUsdtEnabled !== 'boolean' || c.nileUsdtEnabled && !c.nileTrxPreviewEnabled)) throw new TypeError('Invalid Nile USDT channel');
@@ -159,4 +160,25 @@ export function previewTonWithdrawal(recipient: string, totalUsd: string, public
       estimatedDebitUsd: q.estimatedDebitUsd, expiresAt: q.expiresAt, rateSource: q.rateSource,
       ton: { sent: q.sentTon, recipientFee: q.recipientFeeTon, state: q.recipientState } };
   }, { method: 'POST', body: { recipient, totalUsd, ...(publicKey ? { publicKey } : {}) }, signal, timeoutMs: withdrawalPreviewTimeoutMs });
+}
+
+export function previewTonUsdtWithdrawal(recipient: string, totalUsd: string, publicKey: string, signal: AbortSignal) {
+  return userRequest(withdrawalPath + '/ton-usdt-preview', raw => {
+    const q = decodeData<TonUsdtWithdrawalPreviewData>(raw);
+    const [whole, fraction = ''] = totalUsd.split('.');
+    const tonAmount = /^(0|[1-9]\d{0,18})(\.\d{1,9})?$/;
+    if (q.recipient !== recipient || q.totalUsd !== whole + '.' + fraction.padEnd(2, '0') ||
+        typeof q.firstReceipt !== 'boolean' || !usd.test(q.estimatedDebitUsd) || cents(q.estimatedDebitUsd)! > cents(q.totalUsd)! ||
+        typeof q.netUsdt !== 'string' || !/^(0|[1-9]\d*)(\.\d{1,6})?$/.test(q.netUsdt) || !/[1-9]/.test(q.netUsdt) ||
+        ![q.usdPerUsdt, q.usdPerTon].every(x => typeof x === 'string' && amount.test(x) && /[1-9]/.test(x)) ||
+        ![q.networkFeeTon, q.accountFundingTon, q.feeBudgetTon].every(x => typeof x === 'string' && tonAmount.test(x)) ||
+        typeof q.accountFundingUsd !== 'string' || !amount.test(q.accountFundingUsd) ||
+        !Number.isSafeInteger(q.expiresAt) || !['test_sheet', 'kraken'].includes(q.rateSource)) throw new TypeError('Invalid TON USDT estimate');
+    const network = atomicUnits(q.networkFeeTon, 9), funding = atomicUnits(q.accountFundingTon, 9);
+    if (network === 0n || network + funding > atomicUnits(q.feeBudgetTon, 9) ||
+        (funding > 0n) !== /[1-9]/.test(q.accountFundingUsd)) throw new TypeError('Inconsistent TON USDT fee budget');
+    return { firstReceiptFeeUsd: undefined, usdPerUsdc: undefined, net: q.netUsdt, fee: q.networkFeeTon, budget: q.feeBudgetTon,
+      nativeRate: q.usdPerTon, rateSource: q.rateSource, expiresAt: q.expiresAt, estimatedDebitUsd: q.estimatedDebitUsd,
+      jetton: {usdRate:q.usdPerUsdt, first:q.firstReceipt, funding:funding > 0n ? q.accountFundingTon : undefined, fundingUsd:q.accountFundingUsd} };
+  }, {method:'POST',body:{recipient, totalUsd, ...(publicKey ? {publicKey} : {})},signal,timeoutMs:withdrawalPreviewTimeoutMs});
 }

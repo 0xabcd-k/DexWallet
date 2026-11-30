@@ -168,6 +168,16 @@ func (c Config) Check() error {
 		if !hasNode || q == nil || !slices.ContainsFunc(q.Assets, func(r chainassets.DepositQuoteRate) bool { return r.AssetID == chainassets.TONTestnetNative }) {
 			return fmt.Errorf("TON withdrawal preview requires a testnet endpoint and TON/USD rate")
 		}
+		if c.Withdrawal.TONPreview.JettonFeeBudgetNano > 0 {
+			pinned := slices.ContainsFunc(c.ChainAssets.Networks, func(e chainassets.Endpoint) bool {
+				return e.Network == chainassets.TONTestnet && e.TestUSDTContract == chainassets.TONDepositTestMaster
+			})
+			priced := slices.ContainsFunc(q.Assets, func(r chainassets.DepositQuoteRate) bool { return r.AssetID == chainassets.TONDepositTestUSDT })
+			if !pinned || !priced {
+				return fmt.Errorf("TON USDT withdrawal preview requires the verified test master and its USDT/USD rate")
+			}
+		}
+
 	}
 	if c.Withdrawal != nil && c.Withdrawal.NileTRXPreviewTreasury != "" {
 		hasNile := slices.ContainsFunc(c.ChainAssets.Networks, func(e chainassets.Endpoint) bool {

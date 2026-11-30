@@ -1270,6 +1270,29 @@ type TonDepositOrderResponse struct {
 	Data    TonDepositOrderData `json:"data"`
 }
 
+type TonUsdtWithdrawalPreviewData struct {
+	Recipient         string `json:"recipient"`
+	TotalUsd          string `json:"totalUsd"`
+	NetUsdt           string `json:"netUsdt"`
+	NetworkFeeTon     string `json:"networkFeeTon"`
+	AccountFundingTon string `json:"accountFundingTon"`
+	AccountFundingUsd string `json:"accountFundingUsd"`
+	FirstReceipt      bool   `json:"firstReceipt"`
+	FeeBudgetTon      string `json:"feeBudgetTon"`
+	EstimatedDebitUsd string `json:"estimatedDebitUsd"`
+	UsdPerTon         string `json:"usdPerTon"`
+	UsdPerUsdt        string `json:"usdPerUsdt"`
+	RateSource        string `json:"rateSource"`
+	ExpiresAt         int64  `json:"expiresAt"`
+}
+
+type TonUsdtWithdrawalPreviewResponse struct {
+	Code    string                       `json:"code"`
+	Message string                       `json:"message"`
+	TraceId string                       `json:"traceId"`
+	Data    TonUsdtWithdrawalPreviewData `json:"data"`
+}
+
 type TonWithdrawalPreviewData struct {
 	Recipient         string `json:"recipient"`
 	RecipientState    string `json:"recipientState"`
@@ -1403,6 +1426,7 @@ type UserLimitPlanRequest struct {
 
 type WithdrawalChannelData struct {
 	TonEnabled             bool   `json:"tonEnabled,optional,omitempty"`
+	TonUsdtPreviewEnabled  bool   `json:"tonUsdtPreviewEnabled,optional,omitempty"`
 	TonPreviewEnabled      bool   `json:"tonPreviewEnabled,optional,omitempty"`
 	NileUsdtEnabled        bool   `json:"nileUsdtEnabled,optional,omitempty"`
 	NileTrxEnabled         bool   `json:"nileTrxEnabled,optional,omitempty"`

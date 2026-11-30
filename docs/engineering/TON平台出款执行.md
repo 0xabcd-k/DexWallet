@@ -331,3 +331,24 @@ Business 61 支持本地 App 的 A05 原生 TON 提现。V4R2 平台钱包使用
 | 已看到发送交易，但最终性、seqno 或收发结果尚未证实 | 保留冻结，继续查询或进入核查。单凭签名到期、超时或暂时缺少收款交易，无法确认本金的去向 |
 
 失败费用按发送交易的 `total_fees` 与钱包余额差核对。平台历史存储费单独保存，全额由平台承担。App 与审核页使用平台失败交易哈希打开浏览器，显示实际支付的总费用、已退美元及用户实际承担的金额。已证实失败时，后台恢复列表的 `failed` 表示链上结果；费用判责进度在美元原单的 `failure_review` 或 `failed` 状态中查看。已结案的消息可重查，同一签名和原冻结单只结算一次。升级前已进入恢复队列 `review` 的旧单，可对原请求执行 `ton_recovery -action retry` 并填写原因，再核验原交易。[测试网与账本记录](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#business-61-原生-ton-提现失败)
+
+## App 本人测试 USDT 提现试算
+
+Android App 的本人美元提现页可选择 TON Testnet 的项目测试 USDT。启用 `Withdrawal.TONPreview.JettonFeeBudgetNano` 后，`GET /v1/user/withdrawal-channel` 返回 `tonUsdtPreviewEnabled=true`。预算单位为 nanoton，默认零表示关闭。沿用原生 TON 的平台 V4R2、TonAPI 地址和美元限额。TON 端点须配置项目测试 master `0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e`，报价表须同时包含这枚 USDT 和原生 TON。两种美元汇率沿用行情配置与有效期。测试采用的 5,000,000 nanoton 上限仅用于验证。
+
+App 登录后向 `POST /v1/user/withdrawals/ton-usdt-preview` 提交 `recipient`、`totalUsd`，未部署的普通钱包还须提交可核对派生地址的 `publicKey`。Mini App 调用返回 403。服务端先检查用户可用美元能否覆盖整个支出上限，再按下式计算最多可发送的六位小数代币数量。费用预算占尽上限返回 `WITHDRAWAL_BUDGET_TOO_LOW`，可用美元不足返回 `INSUFFICIENT_BALANCE`。平台缺少 USDT 库存或缺少先行垫付的 TON、节点轨迹不完整、预计总费用超预算时，本次试算失败。
+
+```text
+固定 USDT 数量 = 向下取六位小数((美元总上限 − TON 预算 × TON/USD) ÷ USDT/USD)
+预计美元扣款 = 向下取美分(USDT 数量 × USDT/USD + (预计网络费 + 预计新增储备) × TON/USD)
+```
+
+| 返回字段 | App 展示与核对 |
+| --- | --- |
+| `netUsdt`、`usdPerUsdt`、`usdPerTon` | 分别展示预计到账的测试 USDT 数量和两种资产的美元汇率 |
+| `networkFeeTon` | 平台承担的本次发送网络成本。按平台普通钱包与平台代币钱包的合计净支出，扣除两者的历史存储费、收款所有者的 1 nanoton 通知款和新增代币账户储备计算 |
+| `accountFundingTon`、`accountFundingUsd` | 此笔实际预计补入收款代币账户的储备和等值美元，已计入预计总扣款。正数才展示，零则不显示该项。首次补入和已有账户补储分别说明 |
+| `firstReceipt` | 本次是否将部署该 USDT 的收款代币账户。独立于所有者普通钱包的部署状态和需要补入的金额 |
+| `feeBudgetTon`、`estimatedDebitUsd`、`expiresAt` | 网络费与补储的合计上限、预计美元扣款、报价到期时间 |
+
+服务端使用与测试网出款执行器相同的 Jetton 转账消息结构模拟，校验测试 master 与钱包代码、收款人、数量、query ID、退款地址及五笔交易之间的消息。平台转给自己代币钱包的 0.05 TON 是临时垫款。合约将余款退回平台，通知进入用户普通钱包，USDT 记在该用户的代币账户。本接口只读，保留 business 61。App 的提现原单、确认冻结、实耗结算和失败判责属于下一批。[首次、复用与预存对照](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#ton-testnet-本人测试-usdt-提现试算) · [费用审核](../design/链上资金费用逐项审核.md) · [Jetton 转账与退款规范](https://github.com/ton-blockchain/TEPs/blob/master/text/0074-jettons-standard.md)

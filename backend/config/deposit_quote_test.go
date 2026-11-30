@@ -295,6 +295,18 @@ Withdrawal:
 		t.Fatal("missing TON fee cap accepted")
 	}
 	c.Withdrawal.TONPreview.FeeBudgetNano = 1000000
+	c.Withdrawal.TONPreview.JettonFeeBudgetNano = 5000000
+	if c.Check() == nil {
+		t.Fatal("enabled test USDT withdrawal without the pinned test master")
+	}
+	c.ChainAssets.Networks[0].TestUSDTContract = chainassets.TONDepositTestMaster
+	if c.Check() == nil {
+		t.Fatal("enabled test USDT withdrawal without a USDT/USD rate")
+	}
+	c.ChainAssets.DepositQuotes.Assets = append(c.ChainAssets.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "2", EstimatedGas: "0"})
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
 	c.ChainAssets.DepositQuotes = nil
 	if c.Check() == nil {
 		t.Fatal("missing TON/USD rate accepted")

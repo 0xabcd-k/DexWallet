@@ -6,6 +6,7 @@ import (
 
 	"github.com/xssnick/tonutils-go/address"
 	"github.com/xssnick/tonutils-go/tlb"
+	"github.com/xssnick/tonutils-go/ton/jetton"
 	"github.com/xssnick/tonutils-go/ton/wallet"
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
@@ -33,4 +34,13 @@ func Envelope(sender *address.Address, payload *cell.Cell, signature []byte) (*c
 	signed := cell.BeginCell().MustStoreSlice(signature, 512).MustStoreBuilder(payload.ToBuilder()).EndCell()
 	external, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: sender, Body: signed})
 	return external, signed, err
+}
+
+// Set the query ID explicitly so quote, signature and recovery use the same transfer layout.
+func JettonTransfer(target, recipient, response *address.Address, atoms, attached, forward *big.Int, query uint64) (*tlb.InternalMessage, error) {
+	body, err := tlb.ToCell(jetton.TransferPayload{QueryID: query, Amount: tlb.FromNanoTON(atoms), Destination: recipient, ResponseDestination: response, ForwardTONAmount: tlb.FromNanoTON(forward), ForwardPayload: cell.BeginCell().EndCell()})
+	if err != nil {
+		return nil, err
+	}
+	return &tlb.InternalMessage{IHRDisabled: true, Bounce: true, DstAddr: target, Amount: tlb.FromNanoTON(attached), Body: body}, nil
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	model "github.com/0xabcd-k/DexWallet/backend/model/account"
+	"github.com/shopspring/decimal"
 )
 
 type Store interface {
@@ -61,4 +62,19 @@ func (s *Service) List(ctx context.Context, userID int64) ([]Balance, error) {
 		})
 	}
 	return result, nil
+}
+
+// CheckAvailableUSD checks the entire authorized budget for a read-only preview.
+// Confirmation must acquire the ledger hold against the then-available amount.
+func (s *Service) CheckAvailableUSD(ctx context.Context, userID int64, total decimal.Decimal) error {
+	rows, err := s.accounts.ListByUserID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.Kind == model.KindUSD && row.Balance.GreaterThanOrEqual(total) {
+			return nil
+		}
+	}
+	return apperror.New(apperror.InsufficientBalance, nil)
 }

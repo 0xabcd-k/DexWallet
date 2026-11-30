@@ -64,7 +64,7 @@ func jettonDepositWalletData(state tonQuoteAccount, owner, master *address.Addre
 	return out, nil
 }
 
-func (s *Service) tonDepositJetton(ctx context.Context, n Network, e Endpoint, user, platform tonW5Account) (*tonDepositJetton, error) {
+func (s *Service) tonDepositJetton(ctx context.Context, n Network, e Endpoint, source, destination *address.Address) (*tonDepositJetton, error) {
 	master := address.MustParseRawAddr(tonDepositMaster)
 	state, err := s.tonQuoteAccount(ctx, n, e, tonDepositMaster)
 	if err != nil {
@@ -83,7 +83,7 @@ func (s *Service) tonDepositJetton(ctx context.Context, n Network, e Endpoint, u
 	if err != nil || base64.StdEncoding.EncodeToString(walletCode.Hash()) != tonJettonWalletCode {
 		return nil, apperror.New(apperror.ServiceUnavailable, invalid("unexpected test Jetton wallet code in master"))
 	}
-	token := &tonDepositJetton{code: walletCode, sender: jettonDepositAddress(user.addr, master, walletCode), receiver: jettonDepositAddress(platform.addr, master, walletCode)}
+	token := &tonDepositJetton{code: walletCode, sender: jettonDepositAddress(source, master, walletCode), receiver: jettonDepositAddress(destination, master, walletCode)}
 	sender, err := s.tonQuoteAccount(ctx, n, e, token.sender.StringRaw())
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func (s *Service) tonDepositJetton(ctx context.Context, n Network, e Endpoint, u
 	if sender.Status == "nonexist" || sender.Status == "uninit" {
 		return nil, apperror.New(apperror.InsufficientBalance, nil)
 	}
-	sw, err := jettonDepositWalletData(sender, user.addr, master, walletCode)
+	sw, err := jettonDepositWalletData(sender, source, master, walletCode)
 	if err != nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, err)
 	}
@@ -107,7 +107,7 @@ func (s *Service) tonDepositJetton(ctx context.Context, n Network, e Endpoint, u
 	switch recv.Status {
 	case "nonexist", "uninit":
 	case "active":
-		rw, err := jettonDepositWalletData(recv, platform.addr, master, walletCode)
+		rw, err := jettonDepositWalletData(recv, destination, master, walletCode)
 		if err != nil {
 			return nil, apperror.New(apperror.ServiceUnavailable, err)
 		}

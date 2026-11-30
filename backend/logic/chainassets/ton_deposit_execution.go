@@ -142,7 +142,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 	}
 	var jr *TONJettonRelay
 	if token != nil {
-		internal, notice, excess := tonJettonReceiptBodies(m.queryID, nanos.BigInt(), user, sponsor)
+		internal, notice, excess := tonJettonReceiptBodies(m.queryID, nanos.BigInt(), user.addr, sponsor.addr)
 		jr = &TONJettonRelay{token.sender.StringRaw(), token.receiver.StringRaw(), hex.EncodeToString(m.paymentBody.Hash()), hex.EncodeToString(internal.Hash()), hex.EncodeToString(notice.Hash()), hex.EncodeToString(excess.Hash())}
 	}
 	return TONDepositRelay{Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt()}, nil
@@ -199,7 +199,7 @@ func (s *Service) checkTONRelay(ctx context.Context, q DepositPreview, userSig, 
 	balance := user.balance
 	var token *tonDepositJetton
 	if r.Jetton != nil {
-		token, err = s.tonDepositJetton(ctx, n, route.emulator, user, sponsor)
+		token, err = s.tonDepositJetton(ctx, n, route.emulator, user.addr, sponsor.addr)
 		if err != nil {
 			return err
 		}

@@ -4,9 +4,9 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { WithdrawalChannelData, WithdrawalData } from '@dexwallet/api-contract/platform';
 import { solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
-import { nativeTonAsset } from '../../app/native/chain-transfer/ton-deposit-asset';
+import { nativeTonAsset, testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { nileDepositUSDTContract } from '../../api/tron-assets';
-import { withdrawalOrder, readWithdrawalChannel, previewTonWithdrawal, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalNileUSDT, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
+import { withdrawalOrder, readWithdrawalChannel, previewTonWithdrawal, previewTonUsdtWithdrawal, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalNileUSDT, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
 import { Failure } from '../../auth/context';
 import { WithdrawalReceipt, WithdrawalHistory } from './history';
 
@@ -17,6 +17,7 @@ function canConfirm(asset: string, channel?: WithdrawalChannelData) {
   if (!channel) return false;
   switch (asset) {
     case nativeTonAsset: return channel.tonEnabled;
+    case testJettonAsset: return false;
     case withdrawalNileUSDT: return channel.nileUsdtEnabled;
     case withdrawalNileTRX: return channel.nileTrxEnabled;
     case withdrawalBaseUSDC: return channel.baseUsdcEnabled;
@@ -32,7 +33,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   const [open, setOpen] = useState(false);
   const [row, setRow] = useState<WithdrawalData>();
   const [asset, setAsset] = useState(withdrawalSOL);
-  type Preview = Awaited<ReturnType<typeof previewBaseWithdrawal>> & Partial<Pick<Awaited<ReturnType<typeof previewTonWithdrawal>>, 'ton'>>;
+  type Preview = Awaited<ReturnType<typeof previewBaseWithdrawal>> & Partial<Pick<Awaited<ReturnType<typeof previewTonWithdrawal>>, 'ton'>> & Partial<Pick<Awaited<ReturnType<typeof previewTonUsdtWithdrawal>>, 'jetton'>>;
   const [preview, setPreview] = useState<Preview>();
   const [publicKey, setPublicKey] = useState('');
   const [keyMismatch, setKeyMismatch] = useState(false);
@@ -63,7 +64,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         setChannel(c);
         setPreview(undefined);
         setAsset(prior => {
-          if (prior === nativeTonAsset && c.tonPreviewEnabled) return prior;
+          if (prior === nativeTonAsset && c.tonPreviewEnabled || prior === testJettonAsset && c.tonUsdtPreviewEnabled) return prior;
           if (prior === withdrawalNileUSDT && c.nileUsdtEnabled) return prior;
           if (prior === withdrawalNileTRX && c.nileTrxPreviewEnabled) return prior;
           if (prior === withdrawalBaseUSDC && c.baseUsdcPreviewEnabled) return prior;
@@ -75,7 +76,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
             if (c.nileTrxPreviewEnabled) return withdrawalNileTRX;
             return c.tonPreviewEnabled ? nativeTonAsset : withdrawalSOL;
           }
-          if (prior === nativeTonAsset || prior === withdrawalNileUSDT || prior === withdrawalNileTRX || prior === withdrawalBaseUSDC || prior === withdrawalBaseETH && !c.baseEthPreviewEnabled || prior === withdrawalUSDC && !c.usdcEnabled ||
+          if (prior === nativeTonAsset || prior === testJettonAsset || prior === withdrawalNileUSDT || prior === withdrawalNileTRX || prior === withdrawalBaseUSDC || prior === withdrawalBaseETH && !c.baseEthPreviewEnabled || prior === withdrawalUSDC && !c.usdcEnabled ||
               prior.startsWith(solanaTestUSDTPrefix) && prior !== c.testUsdtAssetId) return withdrawalSOL;
           return prior;
         });
@@ -96,10 +97,11 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   const base = asset === withdrawalBaseETH || asset === withdrawalBaseUSDC;
   const nileToken = asset === withdrawalNileUSDT;
   const nile = nileToken || asset === withdrawalNileTRX;
-  const ton = asset === nativeTonAsset;
+  const jetton = asset === testJettonAsset;
+  const ton = asset === nativeTonAsset || jetton;
   const previewChannel = channel?.tonPreviewEnabled || channel?.baseEthPreviewEnabled || channel?.baseUsdcPreviewEnabled || channel?.nileTrxPreviewEnabled;
-  const previewOnly = ton && !channel?.tonEnabled || asset === withdrawalNileTRX && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
-  const payoutSymbol = ton ? 'TON' : nileToken ? 'USDT' : nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
+  const previewOnly = jetton || ton && !channel?.tonEnabled || asset === withdrawalNileTRX && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
+  const payoutSymbol = jetton ? 'USDT' : ton ? 'TON' : nileToken ? 'USDT' : nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
   const feeSymbol = ton ? 'TON' : nile ? 'TRX' : 'ETH';
 
   async function run(action: Action, idx = row?.idx ?? saved) {
@@ -118,9 +120,10 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       }
       if (action === 'quote' && previewOnly) {
         setPreview(undefined);
-        const estimate = ton ? await previewTonWithdrawal(address, total, publicKey, signal)
-          : nile ? await previewNileWithdrawal(address, total, signal)
-          : await previewBaseWithdrawal(asset, address, total, signal);
+        const estimate = base ? await previewBaseWithdrawal(asset, address, total, signal)
+          : jetton ? await previewTonUsdtWithdrawal(address, total, publicKey, signal)
+          : ton ? await previewTonWithdrawal(address, total, publicKey, signal)
+          : await previewNileWithdrawal(address, total, signal);
         if (!signal.aborted) setPreview(estimate);
         return;
       }
@@ -169,6 +172,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         <p>{t('wdLimits', { min: channel.minUsd, max: channel.maxUsd })}</p>
         {channel.usdcEnabled || channel.testUsdtAssetId || previewChannel ? <label>{t('wdAsset')}<select value={asset} disabled={busy} onChange={e => { setPreview(undefined); setAsset(e.target.value); setPublicKey(''); setKeyMismatch(false); setError(undefined); }}>
           {channel.available && <option value={withdrawalSOL}>{t('wdNetwork', {symbol:'SOL'})}</option>}
+          {channel.tonUsdtPreviewEnabled && <option value={testJettonAsset}>{t('wdTonUSDTNetwork')}</option>}
           {channel.tonPreviewEnabled && <option value={nativeTonAsset}>{t('wdTonNetwork')}</option>}
           {channel.nileUsdtEnabled && <option value={withdrawalNileUSDT}>{t('wdNileUsdtNetwork')}</option>}
           {channel.nileTrxPreviewEnabled && <option value={withdrawalNileTRX}>{t('wdNileNetwork')}</option>}
@@ -177,6 +181,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
           {channel.usdcEnabled && <option value={withdrawalUSDC}>{t('wdNetwork', {symbol:'USDC'})}</option>}
           {channel.testUsdtAssetId && <option value={channel.testUsdtAssetId}>{t('wdNetwork', {symbol:'USDT'})}</option>}
         </select></label> : <p>{t('wdNetwork', {symbol:'SOL'})}</p>}
+        {jetton && <p>{t('wdTokenContract')} · {testJettonMaster}</p>}
         {nileToken && <p>{t('wdTokenContract')} · {nileDepositUSDTContract}</p>}
         {asset === channel.testUsdtAssetId && <p>{t('solTokenMint')} · {asset.slice(solanaTestUSDTPrefix.length)}</p>}
         <label>{t('wdRecipient')}<input value={address} disabled={busy} onChange={e => { setPreview(undefined); setAddress(e.target.value.trim()); setKeyMismatch(false); }}/></label>
@@ -193,15 +198,17 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
               <dt>{t('wdTonSent')}</dt><dd>{preview.ton.sent} TON</dd>
               <dt>{t('wdTonRecipientFee')}</dt><dd>{preview.ton.recipientFee} TON</dd>
             </>}
-            <dt>{t(ton ? 'wdTonGain' : 'wdNet', {symbol:payoutSymbol})}</dt><dd>{preview.net} {payoutSymbol}</dd>
-            <dt>{t(ton ? 'wdTonPlatformFee' : 'wdBaseEstimate')}</dt><dd>{preview.fee} {feeSymbol}</dd>
-            <dt>{t('wdBaseFeeCap')}</dt><dd>{preview.budget} {feeSymbol}</dd>
+            <dt>{t(ton && !jetton ? 'wdTonGain' : 'wdNet', {symbol:payoutSymbol})}</dt><dd>{preview.net} {payoutSymbol}</dd>
+            <dt>{t(ton && !jetton ? 'wdTonPlatformFee' : 'wdBaseEstimate')}</dt><dd>{preview.fee} {feeSymbol}</dd>
+            {preview.jetton?.funding && <><dt>{t(preview.jetton.first ? 'wdJettonFirstFunding' : 'wdJettonFunding')}</dt><dd>{preview.jetton.funding} TON · ${preview.jetton.fundingUsd}</dd></>}
+            <dt>{t(jetton ? 'wdJettonBudget' : 'wdBaseFeeCap')}</dt><dd>{preview.budget} {feeSymbol}</dd>
             <dt>{t('wdBaseDebit')}</dt><dd>${preview.estimatedDebitUsd}</dd>
+            {preview.jetton && <><dt>{t('wdAssetRate')}</dt><dd>1 USDT = ${preview.jetton.usdRate}</dd></>}
             {preview.usdPerUsdc && <><dt>{t('wdAssetRate')}</dt><dd>1 USDC = ${preview.usdPerUsdc}</dd></>}
             <dt>{t('depositRate')}</dt><dd>1 {feeSymbol} = ${preview.nativeRate} · {t(preview.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
           </dl>)}
         {preview?.ton && preview.ton.state !== 'active' && now < preview.expiresAt && <p>{t('wdTonDeploy')}</p>}
-        {previewOnly && <p>{t(ton ? 'wdTonTerms' : nile ? 'wdNileTerms' : 'wdBaseTerms', {symbol:payoutSymbol})}</p>}
+        {previewOnly && <p>{t(jetton ? 'wdJettonPreviewTerms' : ton ? 'wdTonTerms' : nile ? 'wdNileTerms' : 'wdBaseTerms', {symbol:payoutSymbol})}</p>}
       </>}
       {row && <>
         <WithdrawalReceipt row={row}/>

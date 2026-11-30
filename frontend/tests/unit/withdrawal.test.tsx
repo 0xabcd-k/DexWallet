@@ -390,3 +390,26 @@ it('shows the full USD refund and sender transaction when a TON payment was skip
   expect(screen.getByRole('link', {name: hash})).toHaveAttribute('href', 'https://testnet.tonviewer.com/transaction/' + hash);
   expect(screen.queryByText('Estimated wallet balance increase')).toBeNull();
 });
+
+it.each([[true, true], [true, false], [false, false]])('shows actual Jetton storage funding (first receipt %s, top-up %s)', async (first, funded) => {
+  const wallet = '0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53';
+  const master = '0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({value:null});
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => decode({data:
+    path.endsWith('/withdrawal-channel') ? {available:false,tonPreviewEnabled:true,tonUsdtPreviewEnabled:true,minUsd:'0.1',maxUsd:'10'} : {
+      recipient:wallet,totalUsd:'0.15',netUsdt:'0.1',networkFeeTon:'0.002771942',accountFundingTon:funded ? '0.000974433' : '0.000',
+      accountFundingUsd:funded ? '0.00974433' : '0',firstReceipt:first,feeBudgetTon:'0.005',estimatedDebitUsd:funded?'0.13':'0.12',usdPerTon:'10',usdPerUsdt:'1',rateSource:'test_sheet',expiresAt:Date.now()+30000,
+    }}));
+  await open();
+  fireEvent.change(await screen.findByLabelText('Withdrawal asset'), {target:{value:'ton-testnet:usdt:'+master}});
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), {target:{value:wallet}});
+  fireEvent.change(screen.getByLabelText('USD spending limit'), {target:{value:'0.15'}});
+  fireEvent.click(screen.getByRole('button',{name:'Preview USDT withdrawal'}));
+  expect(await screen.findByText('0.1 USDT')).toBeVisible();
+  expect(screen.getByText('Estimated network fee').nextElementSibling).toHaveTextContent('0.002771942 TON');
+  if (funded) expect(screen.getByText(/Additional TON stored/).nextElementSibling).toHaveTextContent('0.000974433 TON · $0.00974433');
+  else expect(screen.queryByText(/Additional TON stored/)).toBeNull();
+  expect(screen.getByText('1 USDT = $1')).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Confirm and hold USD'})).toBeNull();
+  expect(request.mock.calls.filter(c=>c[2]?.method==='POST').map(c=>c[0])).toEqual(['/v1/user/withdrawals/ton-usdt-preview']);
+});

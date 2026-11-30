@@ -24,10 +24,19 @@ const (
 	tonReceiveJettons
 	tonNotifyOwner
 	tonCreditUndeployed
+	tonNotifyUndeployed
 )
 
 // Read the transaction BoCs: trace JSON summaries can omit outbound messages.
 func (t tonDepositTrace) transaction(owner *address.Address, children int, head time.Time, step tonTraceStep) (tlb.Transaction, error) {
+	tx, err := t.readTransaction(children)
+	if err != nil {
+		return tx, err
+	}
+	return checkTONTraceStep(tx, owner, children, head, step)
+}
+
+func (t tonDepositTrace) readTransaction(children int) (tlb.Transaction, error) {
 	var tx tlb.Transaction
 	if !t.Emulated || len(t.Children) != children {
 		return tx, invalid("incomplete TON relay trace")
@@ -39,14 +48,22 @@ func (t tonDepositTrace) transaction(owner *address.Address, children int, head 
 	if err = tlb.LoadFromCell(&tx, raw.BeginParse()); err != nil {
 		return tx, err
 	}
+	return tx, nil
+}
+
+func checkTONTraceStep(tx tlb.Transaction, owner *address.Address, children int, head time.Time, step tonTraceStep) (tlb.Transaction, error) {
 	if !bytes.Equal(tx.AccountAddr, owner.Data()) || tx.IO.In == nil ||
 		int(tx.OutMsgCount) != children || time.Unix(int64(tx.Now), 0).Sub(head).Abs() >= depositPreviewTTL {
 		return tx, invalid("unexpected TON relay transaction or timestamp")
 	}
-	if step == tonCreditUndeployed {
+	if step == tonCreditUndeployed || step == tonNotifyUndeployed {
 		d, ok := tx.Description.(tlb.TransactionDescriptionOrdinary)
 		skip, skipped := d.ComputePhase.Phase.(tlb.ComputePhaseSkipped)
-		if !ok || !d.Aborted || d.Destroyed || d.ActionPhase != nil || d.BouncePhase != nil || !skipped || skip.Reason.Type != tlb.ComputeSkipReasonNoState ||
+		reasonOK := skipped && skip.Reason.Type == tlb.ComputeSkipReasonNoState
+		if step == tonNotifyUndeployed {
+			reasonOK = skipped && (reasonOK || skip.Reason.Type == tlb.ComputeSkipReasonNoGas) && d.CreditPhase != nil && d.CreditPhase.Credit.Coins.Nano().Cmp(big.NewInt(tonJettonForwardNano)) == 0
+		}
+		if !ok || !d.Aborted || d.Destroyed || d.ActionPhase != nil || d.BouncePhase != nil || !reasonOK ||
 			(tx.OrigStatus != tlb.AccountStatusNonExist && tx.OrigStatus != tlb.AccountStatusUninit) || tx.EndStatus != tlb.AccountStatusUninit {
 			return tx, invalid("unexpected undeployed TON credit")
 		}

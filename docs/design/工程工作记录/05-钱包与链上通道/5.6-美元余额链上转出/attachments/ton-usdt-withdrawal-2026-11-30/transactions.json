@@ -1,0 +1,324 @@
+[
+  {
+    "case": "first",
+    "network": "ton-testnet",
+    "testJettonMaster": "0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e",
+    "tokenAtoms": "100000",
+    "signedBodyHash": "f65b92195d48aa7a4afe33e01f44dd532a219411a9ee93ca845cbca443ab41bb",
+    "queryId": "2026113012",
+    "senderHash": "90e8d1074834c2847d39164fd29d672dea6d7fd001b953c6bd2a1d2850593cdd",
+    "recipientTokenHash": "7f92e4a46facfb5b19d8487bb31ef2ef6d9ac6d19f58380ef0aa874f901b1f5b",
+    "mcStart": "101305774",
+    "mcEnd": "101305774",
+    "transactions": [
+      {
+        "lt": "113103353000001",
+        "hash": "90e8d1074834c2847d39164fd29d672dea6d7fd001b953c6bd2a1d2850593cdd",
+        "owner": "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212",
+        "original": "active",
+        "end": "active",
+        "before": {
+          "hash": "ntKefRDg21DrdMhWKTiNgWKHE3OmKIpBdpcR1FBrRZA=",
+          "balance": "73859666"
+        },
+        "after": {
+          "hash": "iS/B9777sJY+ASf7+GTt9j6cXGJbDnm9auYT29eS25o=",
+          "balance": null
+        },
+        "totalFees": "412464",
+        "storage": "19",
+        "incoming": {
+          "hash": "bd5d77fafc49474cb743436aa79e56ab7de23617f9b386bca2509f29ca41a0ca",
+          "source": null,
+          "opcode": "0x6a8119e3",
+          "value": null
+        },
+        "outgoing": [
+          {
+            "hash": "363a6489bc8d97fb1838195a2999a268a5ff73e0c2b8c23fe94215ca68c9d2ff",
+            "to": "0:67E3CB5A0100716F20507FAC834C6A96B2F146C72411EC57EE7416A5BD8F1325",
+            "value": "50000000",
+            "forwardFee": "78757"
+          }
+        ]
+      },
+      {
+        "lt": "113103353000003",
+        "hash": "e6a6da8e72873fc63492362b241d02b86e2c30344d3cebc70b901382260c4d58",
+        "owner": "0:67e3cb5a0100716f20507fac834c6a96b2f146c72411ec57ee7416a5bd8f1325",
+        "original": "active",
+        "end": "active",
+        "before": {
+          "hash": "c+GOACwuTZ9wUt/NzbaKA90ZP7UDbjPXYpcL99yFGXw=",
+          "balance": "974433"
+        },
+        "after": {
+          "hash": "Mb2DkbZY0aZVhiTAz4aNMsvtBFy4ULLMP7KLgihp8YU=",
+          "balance": "974418"
+        },
+        "totalFees": "856212",
+        "storage": "15",
+        "incoming": {
+          "hash": "363a6489bc8d97fb1838195a2999a268a5ff73e0c2b8c23fe94215ca68c9d2ff",
+          "source": "0:946A8FAB314A8D2B92104DC2F3A8253BC6CCBDF7A964148AB895D6FAA6BF2212",
+          "opcode": "0x0f8a7ea5",
+          "value": "50000000"
+        },
+        "outgoing": [
+          {
+            "hash": "54b4e29619f13ba6d8d81ee9a7aac72bed18bd6e71e1aa7033d73430e587dc37",
+            "to": "0:712D23384BCAA62BDE496556CCF90BFF5534919006C487F5B7B51666AE8C7D70",
+            "value": "48634465",
+            "forwardFee": "509338"
+          }
+        ]
+      },
+      {
+        "lt": "113103353000005",
+        "hash": "7f92e4a46facfb5b19d8487bb31ef2ef6d9ac6d19f58380ef0aa874f901b1f5b",
+        "owner": "0:712d23384bcaa62bde496556ccf90bff5534919006c487f5b7b51666ae8c7d70",
+        "original": "nonexist",
+        "end": "active",
+        "before": {
+          "hash": "kK7Illr6uxbrw8ubQI665xthjXh4i8gNCYQ1k8rJjaQ=",
+          "balance": null
+        },
+        "after": {
+          "hash": "7C3ZUPU0LnfAkWR7h58GB0FTjW2SEwyzFX+4FDFzY/0=",
+          "balance": "974433"
+        },
+        "totalFees": "738377",
+        "storage": "0",
+        "incoming": {
+          "hash": "54b4e29619f13ba6d8d81ee9a7aac72bed18bd6e71e1aa7033d73430e587dc37",
+          "source": "0:67E3CB5A0100716F20507FAC834C6A96B2F146C72411EC57EE7416A5BD8F1325",
+          "opcode": "0x178d4519",
+          "value": "48634465"
+        },
+        "outgoing": [
+          {
+            "hash": "2e86a8df66d4881fc48aa3d05eeec37279ccd57fd855bf0e9fdf6a5e459208ba",
+            "to": "0:0A8AA130219132959F7FE5096918597273462B12D12A2C51175844263B285E53",
+            "value": "1",
+            "forwardFee": "66313"
+          },
+          {
+            "hash": "d2a7671f0b682e696c051da70a395858c2f92f4953456264545605ae7b281159",
+            "to": "0:946A8FAB314A8D2B92104DC2F3A8253BC6CCBDF7A964148AB895D6FAA6BF2212",
+            "value": "46810895",
+            "forwardFee": "44446"
+          }
+        ]
+      },
+      {
+        "lt": "113103353000008",
+        "hash": "192e78df77db90ce924a78fe1e7118d6e32501af1edc7396d289c9d3b4abd8fb",
+        "owner": "0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53",
+        "original": "uninit",
+        "end": "uninit",
+        "before": {
+          "hash": "EeiHsSg+kZmZDZpWSJAIQ8DbkyMbzNlhSTDis2QLTaU=",
+          "balance": "29999980"
+        },
+        "after": {
+          "hash": "mYtcmdNMaSrdLkxl6qvOlb4oAS3ub2VVBsUg3va6Wc0=",
+          "balance": "29999974"
+        },
+        "totalFees": "7",
+        "storage": "7",
+        "incoming": {
+          "hash": "2e86a8df66d4881fc48aa3d05eeec37279ccd57fd855bf0e9fdf6a5e459208ba",
+          "source": "0:712D23384BCAA62BDE496556CCF90BFF5534919006C487F5B7B51666AE8C7D70",
+          "opcode": "0x7362d09c",
+          "value": "1"
+        },
+        "outgoing": []
+      },
+      {
+        "lt": "113103353000008",
+        "hash": "94129c824f9c2a75de3ddb1b9bf1ab7cbf3c40167b372935072f933899253a45",
+        "owner": "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212",
+        "original": "active",
+        "end": "active",
+        "before": {
+          "hash": "iS/B9777sJY+ASf7+GTt9j6cXGJbDnm9auYT29eS25o=",
+          "balance": null
+        },
+        "after": {
+          "hash": "lxDNt4tuBNYWkbMl+6G9x9XYTTbhCep+xmJMR6O9EBk=",
+          "balance": "70113272"
+        },
+        "totalFees": "66068",
+        "storage": "0",
+        "incoming": {
+          "hash": "d2a7671f0b682e696c051da70a395858c2f92f4953456264545605ae7b281159",
+          "source": "0:712D23384BCAA62BDE496556CCF90BFF5534919006C487F5B7B51666AE8C7D70",
+          "opcode": "0xd53276db",
+          "value": "46810895"
+        },
+        "outgoing": []
+      }
+    ]
+  },
+  {
+    "case": "repeat",
+    "network": "ton-testnet",
+    "testJettonMaster": "0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e",
+    "tokenAtoms": "100000",
+    "signedBodyHash": "2cdfd9d85d2fcd1b5a173dc0a40f2460cebc5d50a3e2f1afcdb078326decd281",
+    "queryId": "2026113013",
+    "senderHash": "88fa20d931889eed3aedaccbf5737a1309e585a00ff97dceeeb21824f70b2809",
+    "recipientTokenHash": "1284559f97f357e2eaa12dd535495fcfec6213e0ab87d5e1c5c8b6e697b54ca6",
+    "mcStart": "101306572",
+    "mcEnd": "101306572",
+    "transactions": [
+      {
+        "lt": "113104151000001",
+        "hash": "88fa20d931889eed3aedaccbf5737a1309e585a00ff97dceeeb21824f70b2809",
+        "owner": "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212",
+        "original": "active",
+        "end": "active",
+        "before": {
+          "hash": "lxDNt4tuBNYWkbMl+6G9x9XYTTbhCep+xmJMR6O9EBk=",
+          "balance": "70113272"
+        },
+        "after": {
+          "hash": "k4D/HbvUGGl6NOeFE7bwo2hHsWmRNQIUOOqKf3pmu7k=",
+          "balance": null
+        },
+        "totalFees": "412460",
+        "storage": "15",
+        "incoming": {
+          "hash": "47e49c0387391f2b6047e04a58f91c349195f9561153aeec55f83e4873b726a4",
+          "source": null,
+          "opcode": "0xf3640e91",
+          "value": null
+        },
+        "outgoing": [
+          {
+            "hash": "72bddf7c4704dda0012e527b61b93bc9394c910437ae78f4917aa6c2b7667f33",
+            "to": "0:67E3CB5A0100716F20507FAC834C6A96B2F146C72411EC57EE7416A5BD8F1325",
+            "value": "50000000",
+            "forwardFee": "78757"
+          }
+        ]
+      },
+      {
+        "lt": "113104151000003",
+        "hash": "0d41f46ea82d666e8c0fb199b504ac9f7d1b6d3919ef72b949f8063e3ad511ce",
+        "owner": "0:67e3cb5a0100716f20507fac834c6a96b2f146c72411ec57ee7416a5bd8f1325",
+        "original": "active",
+        "end": "active",
+        "before": {
+          "hash": "Mb2DkbZY0aZVhiTAz4aNMsvtBFy4ULLMP7KLgihp8YU=",
+          "balance": "974418"
+        },
+        "after": {
+          "hash": "1aDlzM5kfYssynzl8olIyBmxAoXC7VfWPJRr+5dehOE=",
+          "balance": "974406"
+        },
+        "totalFees": "856209",
+        "storage": "12",
+        "incoming": {
+          "hash": "72bddf7c4704dda0012e527b61b93bc9394c910437ae78f4917aa6c2b7667f33",
+          "source": "0:946A8FAB314A8D2B92104DC2F3A8253BC6CCBDF7A964148AB895D6FAA6BF2212",
+          "opcode": "0x0f8a7ea5",
+          "value": "50000000"
+        },
+        "outgoing": [
+          {
+            "hash": "441147abc1448f5cacbf8791853b2000218264b367c878c522060a2641719e26",
+            "to": "0:712D23384BCAA62BDE496556CCF90BFF5534919006C487F5B7B51666AE8C7D70",
+            "value": "48634465",
+            "forwardFee": "509338"
+          }
+        ]
+      },
+      {
+        "lt": "113104151000005",
+        "hash": "1284559f97f357e2eaa12dd535495fcfec6213e0ab87d5e1c5c8b6e697b54ca6",
+        "owner": "0:712d23384bcaa62bde496556ccf90bff5534919006c487f5b7b51666ae8c7d70",
+        "original": "active",
+        "end": "active",
+        "before": {
+          "hash": "7C3ZUPU0LnfAkWR7h58GB0FTjW2SEwyzFX+4FDFzY/0=",
+          "balance": "974433"
+        },
+        "after": {
+          "hash": "1cJVg6qg4mIaJQAx2wjnqtff1/vFzem8iiTKE8iZ46Y=",
+          "balance": "974433"
+        },
+        "totalFees": "738389",
+        "storage": "12",
+        "incoming": {
+          "hash": "441147abc1448f5cacbf8791853b2000218264b367c878c522060a2641719e26",
+          "source": "0:67E3CB5A0100716F20507FAC834C6A96B2F146C72411EC57EE7416A5BD8F1325",
+          "opcode": "0x178d4519",
+          "value": "48634465"
+        },
+        "outgoing": [
+          {
+            "hash": "7e52fb497e714ccc367b4ca0d10bc0921a25218f7c6d921eab115f06b16cfba0",
+            "to": "0:0A8AA130219132959F7FE5096918597273462B12D12A2C51175844263B285E53",
+            "value": "1",
+            "forwardFee": "66313"
+          },
+          {
+            "hash": "d3845ea0a316ec18ee5997225d4003cb5e5d4cf6883ebda9632adf9873ad44fd",
+            "to": "0:946A8FAB314A8D2B92104DC2F3A8253BC6CCBDF7A964148AB895D6FAA6BF2212",
+            "value": "47785316",
+            "forwardFee": "44446"
+          }
+        ]
+      },
+      {
+        "lt": "113104151000008",
+        "hash": "79ba40c59c4be2d70390172d774f2ced1392ca784d2b655f2074d2e8f71af071",
+        "owner": "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212",
+        "original": "active",
+        "end": "active",
+        "before": {
+          "hash": "k4D/HbvUGGl6NOeFE7bwo2hHsWmRNQIUOOqKf3pmu7k=",
+          "balance": null
+        },
+        "after": {
+          "hash": "Mp2Ruoqn7+ULaeNyi+EA5UdriMeH4EV3Ge41fuwqf7I=",
+          "balance": "67341303"
+        },
+        "totalFees": "66068",
+        "storage": "0",
+        "incoming": {
+          "hash": "d3845ea0a316ec18ee5997225d4003cb5e5d4cf6883ebda9632adf9873ad44fd",
+          "source": "0:712D23384BCAA62BDE496556CCF90BFF5534919006C487F5B7B51666AE8C7D70",
+          "opcode": "0xd53276db",
+          "value": "47785316"
+        },
+        "outgoing": []
+      },
+      {
+        "lt": "113104151000008",
+        "hash": "c0d3231df09830fc8adb717df93df3a44175d0c7164ac1048fa6eb284e5e3532",
+        "owner": "0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53",
+        "original": "uninit",
+        "end": "uninit",
+        "before": {
+          "hash": "mYtcmdNMaSrdLkxl6qvOlb4oAS3ub2VVBsUg3va6Wc0=",
+          "balance": "29999974"
+        },
+        "after": {
+          "hash": "Vdg0RSmw/wDGCyBbaF7O5GiG1KxjzZR6gKIRb7A/LXA=",
+          "balance": "29999974"
+        },
+        "totalFees": "1",
+        "storage": "1",
+        "incoming": {
+          "hash": "7e52fb497e714ccc367b4ca0d10bc0921a25218f7c6d921eab115f06b16cfba0",
+          "source": "0:712D23384BCAA62BDE496556CCF90BFF5534919006C487F5B7B51666AE8C7D70",
+          "opcode": "0x7362d09c",
+          "value": "1"
+        },
+        "outgoing": []
+      }
+    ]
+  }
+]

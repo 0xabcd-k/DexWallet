@@ -70,6 +70,7 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	checkBaseUSDCPreviewHTTP(t, s, payer, origin, call)
 	checkNileTRXPreviewHTTP(t, s, payer, origin, call)
 	checkTONWithdrawalPreviewHTTP(t, s, payer, origin, call)
+	checkTONUSDTWithdrawalHTTP(t, s, payer, origin, call)
 	cfg.EnableBaseETH = true
 	cfg.BaseETHPreviewTreasury = "0xa59c992aa84657df4ebff6f04e11a1632f6db1fa"
 	baseReq := map[string]string{"assetId": chainassets.BaseSepoliaETH, "recipient": "0xecd14f7586f5053cecae148ae26309c2277d86a8", "totalUsd": "5.00"}

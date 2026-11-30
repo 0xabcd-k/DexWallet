@@ -6,11 +6,10 @@ import (
 	"math/big"
 	"strconv"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/tonnative"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/xssnick/tonutils-go/address"
 	"github.com/xssnick/tonutils-go/tlb"
-	"github.com/xssnick/tonutils-go/ton/jetton"
-	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
 // The principal is Proposal.Atoms. Attached/forwarded TON are separate budgets;
@@ -124,11 +123,5 @@ func jettonMessage(p Proposal, sender string) (*tlb.InternalMessage, error) {
 	attached, _ := coinAmount(p.Jetton.AttachTON, true)
 	forward, _ := coinAmount(p.Jetton.ForwardTON, false)
 	q, _ := strconv.ParseUint(p.Jetton.QueryID, 10, 64)
-	// The SDK convenience builder chooses a random query_id; explicit TL-B keeps
-	// this authorization deterministic across signing and process recovery.
-	body, err := tlb.ToCell(jetton.TransferPayload{QueryID: q, Amount: tlb.FromNanoTON(amount), Destination: to, ResponseDestination: response, ForwardTONAmount: tlb.FromNanoTON(forward), ForwardPayload: cell.BeginCell().EndCell()})
-	if err != nil {
-		return nil, err
-	}
-	return &tlb.InternalMessage{IHRDisabled: true, Bounce: true, DstAddr: target, Amount: tlb.FromNanoTON(attached), Body: body}, nil
+	return tonnative.JettonTransfer(target, to, response, amount, attached, forward, q)
 }

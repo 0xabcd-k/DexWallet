@@ -93,3 +93,56 @@ func checkTONWithdrawalPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer
 	}
 	t.Logf("App TON preview: sent=%s gain=%s platformFee=%s estimatedDebitUSD=%s", q.SentTon, q.EstimatedGainTon, q.PlatformFeeTon, q.EstimatedDebitUsd)
 }
+
+func checkTONUSDTWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+	t.Helper()
+	const path = "/v1/user/withdrawals/ton-usdt-preview"
+	const api = "https://testnet.tonapi.io"
+	cfg := s.Config.Withdrawal
+	saved, min, max := cfg.TONPreview, cfg.MinUSD, cfg.MaxUSD
+	defer func() { cfg.TONPreview, cfg.MinUSD, cfg.MaxUSD = saved, min, max }()
+	cfg.MinUSD, cfg.MaxUSD = "0.01", "10000"
+	cfg.TONPreview = &chainassets.TONWithdrawalConfig{Treasury: "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212", TonAPIURL: api, FeeBudgetNano: 1000000}
+	req := map[string]string{"recipient": "0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53", "publicKey": "ad717fcbf82906341200620945abcec7bfb2bb60a3b3da5f2990b5344a680fbe", "totalUsd": "0.15"}
+	*origin = "https://localhost"
+	call("POST", path, payer, req, 503, "SERVICE_UNAVAILABLE")
+	cfg.TONPreview.JettonFeeBudgetNano = 5000000
+	*origin = "https://mini.example.test"
+	call("POST", path, payer, req, 403, "PERMISSION_DENIED")
+	*origin = "https://localhost"
+	_, raw := call("GET", "/v1/user/withdrawal-channel", payer, nil, 200, "OK")
+	var channel types.WithdrawalChannelData
+	if json.Unmarshal(raw, &channel) != nil || !channel.TonUsdtPreviewEnabled {
+		t.Fatal("missing test USDT channel")
+	}
+	req["totalUsd"] = "10000"
+	call("POST", path, payer, req, 422, "INSUFFICIENT_BALANCE")
+	if os.Getenv("DEXWALLET_TEST_TON_USDT_WITHDRAWAL_PREVIEW") != "1" {
+		return
+	}
+	now := time.Now().Unix()
+	assets, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: api, TestUSDTContract: chainassets.TONDepositTestMaster}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "jetton-test", AsOf: now - 1, ValidUntil: now + 300, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "10", EstimatedGas: "0"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "1", EstimatedGas: "0"}}}}, solTestLimit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := s.ChainAssets
+	s.ChainAssets = assets
+	defer func() { s.ChainAssets = old; assets.Close() }()
+	snapshot := func() (counts [2]int) {
+		t.Helper()
+		if err := s.DB.QueryRow("SELECT (SELECT COUNT(*) FROM usd_withdrawal),(SELECT COUNT(*) FROM account_hold)").Scan(&counts[0], &counts[1]); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	before := snapshot()
+	req["totalUsd"] = "0.05"
+	call("POST", path, payer, req, 422, "WITHDRAWAL_BUDGET_TOO_LOW")
+	req["totalUsd"] = "0.15"
+	_, raw = call("POST", path, payer, req, 200, "OK")
+	var q types.TonUsdtWithdrawalPreviewData
+	if err = json.Unmarshal(raw, &q); err != nil || q.Recipient != req["recipient"] || q.NetUsdt != "0.1" || q.FeeBudgetTon != "0.005" || q.FirstReceipt || snapshot() != before {
+		t.Fatal("unexpected USDT quote", string(raw), err)
+	}
+	t.Logf("App TON USDT read-only quote net=%s fee=%s storage=%s USD=%s", q.NetUsdt, q.NetworkFeeTon, q.AccountFundingTon, q.EstimatedDebitUsd)
+}

@@ -34,6 +34,7 @@ func (l *WithdrawalChannelLogic) WithdrawalChannel() (resp *types.WithdrawalChan
 	if cfg := l.svcCtx.Config.Withdrawal; cfg != nil {
 		d.TonEnabled = cfg.EnableTON
 		d.TonPreviewEnabled = cfg.TONPreview != nil
+		d.TonUsdtPreviewEnabled = cfg.TONPreview != nil && cfg.TONPreview.JettonFeeBudgetNano > 0
 		d.Available = cfg.Treasury != ""
 		d.NileUsdtEnabled = cfg.NileUSDTEnergyLimitSun > 0
 		d.NileTrxEnabled = cfg.EnableNileTRX
