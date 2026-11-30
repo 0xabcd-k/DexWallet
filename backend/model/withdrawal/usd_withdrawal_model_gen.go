@@ -64,6 +64,9 @@ type (
 		Status               string              `db:"status"`
 		HoldId               sql.NullInt64       `db:"hold_id"`
 		EstimatedFeeAtoms    decimal.NullDecimal `db:"estimated_fee_atoms"`
+		TonRecipientState    string              `db:"ton_recipient_state"`
+		TonPublicKey         string              `db:"ton_public_key"`
+		TonRecipientFeeNano  sql.NullInt64       `db:"ton_recipient_fee_nano"`
 		EnergyLimitSun       sql.NullInt64       `db:"energy_limit_sun"`
 		EstimatedEnergySun   sql.NullInt64       `db:"estimated_energy_sun"`
 		ActualFeeAtoms       decimal.NullDecimal `db:"actual_fee_atoms"`
@@ -186,14 +189,14 @@ func (m *defaultUsdWithdrawalModel) FindOneByTronPayoutId(ctx context.Context, t
 }
 
 func (m *defaultUsdWithdrawalModel) Insert(ctx context.Context, data *UsdWithdrawal) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, usdWithdrawalRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UserId, data.AssetId, data.Sender, data.Recipient, data.TotalUsd, data.UsdPerCoin, data.GasUsdPerCoin, data.NetAtoms, data.FeeAtoms, data.FirstReceiptFeeAtoms, data.ActivationFeeSun, data.CreateAta, data.ActualAtaFunding, data.RateVersion, data.RateSource, data.ExpiresAt, data.Status, data.HoldId, data.EstimatedFeeAtoms, data.EnergyLimitSun, data.EstimatedEnergySun, data.ActualFeeAtoms, data.BasePayoutId, data.TronPayoutId, data.SolanaPayoutId, data.TxSignature, data.FailureFeeRule, data.FailureFeeAtoms, data.FailureSlot, data.FailureEvidence, data.FailureFeeHoldId, data.FailureDecision, data.FailureReviewerId, data.FailureReason, data.RiskDecision, data.RiskVersion, data.RiskReason, data.ReviewerId, data.ReviewReason)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, usdWithdrawalRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UserId, data.AssetId, data.Sender, data.Recipient, data.TotalUsd, data.UsdPerCoin, data.GasUsdPerCoin, data.NetAtoms, data.FeeAtoms, data.FirstReceiptFeeAtoms, data.ActivationFeeSun, data.CreateAta, data.ActualAtaFunding, data.RateVersion, data.RateSource, data.ExpiresAt, data.Status, data.HoldId, data.EstimatedFeeAtoms, data.TonRecipientState, data.TonPublicKey, data.TonRecipientFeeNano, data.EnergyLimitSun, data.EstimatedEnergySun, data.ActualFeeAtoms, data.BasePayoutId, data.TronPayoutId, data.SolanaPayoutId, data.TxSignature, data.FailureFeeRule, data.FailureFeeAtoms, data.FailureSlot, data.FailureEvidence, data.FailureFeeHoldId, data.FailureDecision, data.FailureReviewerId, data.FailureReason, data.RiskDecision, data.RiskVersion, data.RiskReason, data.ReviewerId, data.ReviewReason)
 	return ret, err
 }
 
 func (m *defaultUsdWithdrawalModel) Update(ctx context.Context, newData *UsdWithdrawal) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, usdWithdrawalRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.AssetId, newData.Sender, newData.Recipient, newData.TotalUsd, newData.UsdPerCoin, newData.GasUsdPerCoin, newData.NetAtoms, newData.FeeAtoms, newData.FirstReceiptFeeAtoms, newData.ActivationFeeSun, newData.CreateAta, newData.ActualAtaFunding, newData.RateVersion, newData.RateSource, newData.ExpiresAt, newData.Status, newData.HoldId, newData.EstimatedFeeAtoms, newData.EnergyLimitSun, newData.EstimatedEnergySun, newData.ActualFeeAtoms, newData.BasePayoutId, newData.TronPayoutId, newData.SolanaPayoutId, newData.TxSignature, newData.FailureFeeRule, newData.FailureFeeAtoms, newData.FailureSlot, newData.FailureEvidence, newData.FailureFeeHoldId, newData.FailureDecision, newData.FailureReviewerId, newData.FailureReason, newData.RiskDecision, newData.RiskVersion, newData.RiskReason, newData.ReviewerId, newData.ReviewReason, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.AssetId, newData.Sender, newData.Recipient, newData.TotalUsd, newData.UsdPerCoin, newData.GasUsdPerCoin, newData.NetAtoms, newData.FeeAtoms, newData.FirstReceiptFeeAtoms, newData.ActivationFeeSun, newData.CreateAta, newData.ActualAtaFunding, newData.RateVersion, newData.RateSource, newData.ExpiresAt, newData.Status, newData.HoldId, newData.EstimatedFeeAtoms, newData.TonRecipientState, newData.TonPublicKey, newData.TonRecipientFeeNano, newData.EnergyLimitSun, newData.EstimatedEnergySun, newData.ActualFeeAtoms, newData.BasePayoutId, newData.TronPayoutId, newData.SolanaPayoutId, newData.TxSignature, newData.FailureFeeRule, newData.FailureFeeAtoms, newData.FailureSlot, newData.FailureEvidence, newData.FailureFeeHoldId, newData.FailureDecision, newData.FailureReviewerId, newData.FailureReason, newData.RiskDecision, newData.RiskVersion, newData.RiskReason, newData.ReviewerId, newData.ReviewReason, newData.Id)
 	return err
 }
 

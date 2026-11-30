@@ -6,6 +6,7 @@ package withdrawal
 import (
 	"context"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
+	wd "github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -33,6 +34,6 @@ func (l *WithdrawalQuoteLogic) WithdrawalQuote(req *types.WithdrawalQuoteRequest
 		return nil, err
 	}
 	secret := l.svcCtx.Config.IDSecret
-	row, err := l.svcCtx.Withdrawals.QuoteAsset(l.ctx, a.Actor, req.AssetId, req.Recipient, req.TotalUsd)
+	row, err := l.svcCtx.Withdrawals.QuoteOrder(l.ctx, a.Actor, wd.QuoteRequest{AssetID: req.AssetId, Recipient: req.Recipient, TotalUSD: req.TotalUsd, PublicKey: req.PublicKey})
 	return httpapi.WithdrawalReply(l.ctx, secret, row, err)
 }

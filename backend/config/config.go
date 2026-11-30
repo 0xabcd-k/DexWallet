@@ -165,7 +165,7 @@ func (c Config) Check() error {
 		hasNode := slices.ContainsFunc(c.ChainAssets.Networks, func(e chainassets.Endpoint) bool {
 			return e.Network == chainassets.TONTestnet && e.URL != ""
 		})
-		if !hasNode || q == nil || !slices.ContainsFunc(q.Assets, func(r chainassets.DepositQuoteRate) bool { return r.AssetID == chainassets.TONTestnet+":ton" }) {
+		if !hasNode || q == nil || !slices.ContainsFunc(q.Assets, func(r chainassets.DepositQuoteRate) bool { return r.AssetID == chainassets.TONTestnetNative }) {
 			return fmt.Errorf("TON withdrawal preview requires a testnet endpoint and TON/USD rate")
 		}
 	}

@@ -15,6 +15,7 @@ const (
 	TRON                 Family = "tron"
 	TONMainnet                  = "ton-mainnet"
 	TONTestnet                  = "ton-testnet"
+	TONTestnetNative            = TONTestnet + ":ton"
 	BaseMainnet                 = "base-mainnet"
 	BaseSepolia                 = "base-sepolia"
 	BaseSepoliaETH              = BaseSepolia + ":eth"

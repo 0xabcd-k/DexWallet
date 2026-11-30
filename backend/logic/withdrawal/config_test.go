@@ -15,6 +15,7 @@ func TestWithdrawalConfigurationRequiresExplicitLocalLimitsAndRisk(t *testing.T)
 		t.Fatal("production enabled")
 	}
 	for _, change := range []func(*Config){
+		func(c *Config) { c.EnableTON = true },
 		func(c *Config) { c.MinUSD = "0" },
 		func(c *Config) { c.MaxUSD = "4.99" },
 		func(c *Config) { c.MaxUSD = "25.001" },

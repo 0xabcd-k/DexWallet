@@ -39,6 +39,7 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
+	EnableTON  bool                             `json:",optional"`
 	TONPreview *chainassets.TONWithdrawalConfig `json:",optional"`
 
 	NileUSDTEnergyLimitSun int64  `json:",optional"`
@@ -71,6 +72,9 @@ func (c *Config) Check(env, mode string) error {
 	if env != "local" || mode != "dev" {
 		return fmt.Errorf("withdrawals require local development")
 	}
+	if c.EnableTON && c.TONPreview == nil {
+		return fmt.Errorf("TON orders require TON preview configuration")
+	}
 	if c.TONPreview != nil {
 		if err := c.TONPreview.Check(); err != nil {
 			return err
@@ -95,7 +99,7 @@ func (c *Config) Check(env, mode string) error {
 	if (c.EnableBaseETH || c.EnableBaseUSDC || c.EnableBaseUSDCPreview) && c.BaseETHPreviewTreasury == "" {
 		return fmt.Errorf("Base withdrawals require the Base treasury")
 	}
-	if c.NileUSDTEnergyLimitSun > 0 || c.EnableNileTRX || c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
+	if c.EnableTON || c.NileUSDTEnergyLimitSun > 0 || c.EnableNileTRX || c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
 		if c.Risk.Mode != risk.ModeMock {
 			return fmt.Errorf("withdrawals require explicit mock risk")
 		}
@@ -144,6 +148,11 @@ func New(conn sqlx.SqlConn, db *transaction.Runner, users *user.Service, ledger 
 	return s
 }
 func (c *Config) sender(assetID string) string {
+	if assetID == chainassets.TONTestnetNative && c.TONPreview != nil {
+		// Invalid configuration cannot match the validated sender on a saved order.
+		address, _ := c.TONPreview.TreasuryAddress()
+		return address
+	}
 	if chainassets.IsNileWithdrawalAsset(assetID) {
 		return c.NileTRXPreviewTreasury
 	}
@@ -153,6 +162,12 @@ func (c *Config) sender(assetID string) string {
 	return c.Treasury
 }
 func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
+	if assetID == chainassets.TONTestnetNative {
+		if s.cfg == nil || !s.cfg.EnableTON || s.cfg.TONPreview == nil {
+			return apperror.New(apperror.ServiceUnavailable, nil)
+		}
+		return s.cfg.checkAmount(amount)
+	}
 	if chainassets.IsNileWithdrawalAsset(assetID) {
 		if s.cfg == nil || (assetID == chainassets.TRONNileTRX && !s.cfg.EnableNileTRX) || (assetID == chainassets.NileWithdrawalUSDT && s.cfg.NileUSDTEnergyLimitSun == 0) {
 			return apperror.New(apperror.ServiceUnavailable, nil)
@@ -201,6 +216,16 @@ func (s *Service) Quote(ctx context.Context, a user.Actor, address, raw string) 
 	return s.QuoteAsset(ctx, a, chainassets.SolanaDevnetSOL, address, raw)
 }
 func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address, raw string) (*model.UsdWithdrawal, error) {
+	return s.QuoteOrder(ctx, a, QuoteRequest{AssetID: assetID, Recipient: address, TotalUSD: raw})
+}
+
+type QuoteRequest struct{ AssetID, Recipient, TotalUSD, PublicKey string }
+
+func (s *Service) QuoteOrder(ctx context.Context, a user.Actor, request QuoteRequest) (*model.UsdWithdrawal, error) {
+	assetID, address, raw := request.AssetID, request.Recipient, request.TotalUSD
+	if request.PublicKey != "" && assetID != chainassets.TONTestnetNative {
+		return nil, apperror.New(apperror.InvalidArgument, nil)
+	}
 	if assetID == "" {
 		assetID = chainassets.SolanaDevnetSOL
 	}
@@ -210,6 +235,9 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 	total, _ := decimal.NewFromString(raw)
 	if err := s.allowed(assetID, total); err != nil {
 		return nil, err
+	}
+	if assetID == chainassets.TONTestnetNative {
+		return s.quoteTON(ctx, a.UserID, request, total)
 	}
 	sender := s.cfg.sender(assetID)
 	var err error
@@ -245,6 +273,9 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 	if assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.BaseSepoliaETH && assetID != chainassets.TRONNileTRX {
 		row.GasUsdPerCoin = decimal.NewNullDecimal(terms.GasRate)
 	}
+	return s.insertQuote(ctx, row)
+}
+func (s *Service) insertQuote(ctx context.Context, row *model.UsdWithdrawal) (*model.UsdWithdrawal, error) {
 	result, err := model.NewUsdWithdrawalModel(s.conn).Insert(ctx, row)
 	if err != nil {
 		return nil, err

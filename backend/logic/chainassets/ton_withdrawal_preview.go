@@ -30,15 +30,23 @@ func (c TONWithdrawalConfig) Check() error {
 	if c.FeeBudgetNano <= 0 {
 		return fmt.Errorf("positive TON withdrawal fee budget required")
 	}
-	_, err := newTONDepositRoute(TONDepositFeeConfig{c.Treasury, c.TonAPIURL}, Network{Family: TON, Testnet: true})
+	_, err := c.TreasuryAddress()
 	return err
 }
 
+func (c TONWithdrawalConfig) TreasuryAddress() (string, error) {
+	route, err := newTONDepositRoute(TONDepositFeeConfig{c.Treasury, c.TonAPIURL}, Network{Family: TON, Testnet: true})
+	if err != nil {
+		return "", err
+	}
+	return route.platform, nil
+}
+
 type TONWithdrawalPreview struct {
-	RecipientState                                            string
+	Sender, Recipient, RecipientState, PublicKey              string
 	Sent, EstimatedGain, RecipientFee, PlatformFee, FeeBudget decimal.Decimal
 	EstimatedDebitUSD, USDPerTON                              decimal.Decimal
-	RateSource                                                string
+	RateVersion, RateSource                                   string
 	ExpiresAt                                                 time.Time
 }
 
@@ -128,6 +136,7 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	if err != nil {
 		return q, apperror.New(apperror.ServiceUnavailable, err)
 	}
+	q.Sender, q.Recipient, q.PublicKey = route.platform, owner, hex.EncodeToString(key)
 	q.RecipientState = dst.Status
 	q.FeeBudget = decimal.New(c.FeeBudgetNano, -9)
 	q.PlatformFee = fees.sender.Sub(fees.storage)
@@ -139,7 +148,7 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	if !q.EstimatedGain.IsPositive() {
 		return q, apperror.New(apperror.WithdrawalBudgetTooLow, fmt.Errorf("recipient fees consume TON transfer"))
 	}
-	q.USDPerTON, q.RateSource = rates.pay, rates.source
+	q.USDPerTON, q.RateSource, q.RateVersion = rates.pay, rates.source, rates.version
 	q.EstimatedDebitUSD = q.Sent.Add(q.PlatformFee).Mul(rates.pay).Truncate(2)
 	q.ExpiresAt = head.Add(depositPreviewTTL)
 	if rates.until.Before(q.ExpiresAt) {

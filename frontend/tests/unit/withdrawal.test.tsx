@@ -314,3 +314,35 @@ it('verifies an undeployed TON address before requesting a read-only preview and
   expect(writes.map(r => r[0])).toEqual(['/v1/user/withdrawals/ton-preview']);
   expect(writes[0]?.[2]?.body).toEqual({ recipient: wallet, totalUsd: '0.11', publicKey: pub });
 });
+
+it('confirms a TON quote for the same friendly address and can release the USD hold', async () => {
+  const friendly = '0QAKiqEwIZEylZ9_5QlpGFlyc0YrEtEqLFEXWEQmOyheU2UH';
+  const wallet = '0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53';
+  const publicKey = 'ad717fcbf82906341200620945abcec7bfb2bb60a3b3da5f2990b5344a680fbe';
+  const rule = 'a05_ton_native_v1';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({value: null});
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
+    if (url.endsWith('/withdrawal-channel')) return decode({data: {available: false, tonPreviewEnabled: true, tonEnabled: true, minUsd: '0.11', maxUsd: '5'}});
+    return decode({data: {idx, assetId: 'ton-testnet:ton', recipient: wallet, netQuantity: '0.01', tonRecipientState: 'uninit',
+      estimatedGainTon: '0.009999997', estimatedRecipientFeeTon: '0.000000003', estimatedFeeQuantity: '0.000387735',
+      totalUsd: '0.11', feeQuantity: '0.001', feeUsd: '0.01', estimatedDebitUsd: '0.10', usdPerCoin: '10',
+      rateSource: 'test_sheet', failureFeeRule: rule, expiresAt: Date.now() + 30_000,
+      status: url.endsWith('/confirm') ? 'ready' : url.endsWith('/cancel') ? 'cancelled' : 'quoted'}});
+  });
+  await open();
+  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('ton-testnet:ton');
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), {target:{value: friendly}});
+  fireEvent.change(screen.getByLabelText(/Wallet public key/), {target:{value: publicKey}});
+  fireEvent.change(screen.getByLabelText('USD spending limit'), {target:{value: '0.11'}});
+  fireEvent.click(screen.getByRole('button', {name:'Get withdrawal quote'}));
+  const confirm = await screen.findByRole('button', {name:'Confirm and hold USD'});
+  expect(confirm).toBeEnabled();
+  expect(screen.getByText('Amount sent by platform').nextElementSibling).toHaveTextContent('0.01 TON');
+  expect(screen.getByText('Estimated wallet balance increase').nextElementSibling).toHaveTextContent('0.009999997 TON');
+  expect(screen.queryByText(/additional network fee/i)).toBeNull();
+  expect(request.mock.calls.find(c => c[0].endsWith('/quote'))?.[2]?.body).toEqual({assetId:'ton-testnet:ton', recipient:friendly, totalUsd:'0.11', publicKey});
+  fireEvent.click(confirm);
+  fireEvent.click(await screen.findByRole('button',{name:'Cancel and release USD'}));
+  expect(await screen.findByText(/Cancelled.*USD released/i)).toBeVisible();
+  expect(request.mock.calls.find(c => c[0].endsWith('/confirm'))?.[2]?.body).toEqual({failureFeeRule:rule});
+});

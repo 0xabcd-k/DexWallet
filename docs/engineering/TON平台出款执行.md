@@ -282,4 +282,21 @@ DEXWALLET_TEST_TON_WITHDRAWAL_PREVIEW=1 go test -tags integration ./logic/chaina
 go run ./tools/ton_send_testnet -action withdrawal-cost -state "$STATE" -policy "$POLICY"
 ```
 
-三笔测试网出款（已部署、首次收款、未部署钱包再次收款）的可归属费用均为 387,735 nanoton。首次收款这笔的收款端费用为零。缺少两端交易余额、平台存储费或最终到账证明时，核验返回错误。App 仍提供只读试算，用户订单的冻结、出款与美元实扣尚待接入。[三笔原始交易证据](../../backend/logic/chainreceipt/testdata/ton-native-withdrawal-cost.json)
+三笔测试网出款（已部署、首次收款、未部署钱包再次收款）的可归属费用均为 387,735 nanoton。首次收款这笔的收款端费用为零。缺少两端交易余额、平台存储费或最终到账证明时，核验返回错误。该批验证成功回执。后续的报价和确认冻结见下节。[三笔原始交易证据](../../backend/logic/chainreceipt/testdata/ton-native-withdrawal-cost.json)
+
+## App 原生 TON 提现原单与美元冻结
+
+Business 59 支持在本地开发环境为 TON Testnet 原生 TON 建单。保留既有 `Withdrawal.TONPreview` 配置，仅在启用订单测试时设置 `Withdrawal.EnableTON: true`，并配置显式 mock 风控、美元限额和有效的 TON/USD 行情。通道接口的 `tonPreviewEnabled` 表示可试算，`tonEnabled` 表示可建单确认。测试通道目前开放到冻结、审核和撤销，App 在确认前说明进度。
+
+1. App 向 `POST /v1/user/withdrawals/quote` 提交 `assetId=ton-testnet:ton`、`recipient`、`totalUsd`。未部署钱包还须提交与地址匹配的 `publicKey`。服务端按原生 TON 消息模拟出款，保存规范化地址、钱包状态、已验证的公钥、发送量、两端预计费用、费用预算、汇率来源和版本。报价时美元仍可使用。
+2. 回执的 `netQuantity` 在此通道表示平台发送量。App 单列 `estimatedGainTon`（预计收款钱包净增）、`estimatedRecipientFeeTon`（收款钱包自付）和 `estimatedFeeQuantity`（可计费的平台发送费用）。美元预算覆盖发送本金和平台费用上限。新钱包没有额外收费时，确认页只说明之后转出时需要部署。
+3. 用户确认原单时调用 `POST /v1/user/withdrawals/{idx}/confirm`，回传 `failureFeeRule=a05_ton_native_v1`。按 `totalUsd` 一次性冻结美元。余额不足时返回 `INSUFFICIENT_BALANCE`，报价仍可在有效期内确认。报价过期须重新询价。风控通过后为 `ready`，需人工审核时为 `pending_review`。
+4. 签名前可调用原单的 `cancel` 全额释放美元。通道关闭后仍可撤销已冻结的订单。Mini App 可查询本人订单，建单、确认和撤销入口仅对 App 开放。
+
+开发验证使用隔离 MySQL 和新派生的 W5 地址。用 0.11 测试美元授权，在当时 $10/TON 的测试汇率下，平台拟发送 0.01 TON，预计接收端费用为零，预计平台费用 387,735 nanoton，上限 1,000,000 nanoton。账户只有 $0.10 时确认被拒绝，补足 $0.01 后两次并发确认只建立一笔 $0.11 冻结。关闭通道后重复撤销，可用金额恢复至 $0.11，链上出款意图为零。[验证记录](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md)
+
+从已配置隔离 MySQL 的开发环境进入 `backend/` 可复验。默认使用确定性模拟；以下命令启用 Testnet 在线模拟和本地测试账本。
+
+```bash
+DEXWALLET_TEST_TON_WITHDRAWAL_ORDER=1 go run ./tools/testenv run go test -tags=integration ./tests/integration -run '^TestTONWithdrawalOrderFunds$' -count=1 -v
+```

@@ -2,6 +2,7 @@ import { decodeData } from '@dexwallet/api-client';
 import type { BaseEthWithdrawalPreviewData, BaseUsdcWithdrawalPreviewData, NileTrxWithdrawalPreviewData, TonWithdrawalPreviewData, WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '@dexwallet/api-contract/platform';
 import { solanaAssetSymbol, solanaDepositSOL, solanaDepositUSDC } from './solana-assets';
 import { userRequest } from './account';
+import { nativeTonAsset } from '../app/native/chain-transfer/ton-deposit-asset';
 import { cents } from './transfers';
 
 import { nileDepositTRX, nileDepositUSDT } from './tron-assets';
@@ -19,9 +20,9 @@ const baseUSDCFeeRule = 'a05_base_usdc_v1';
 const tokenFeeRules = { USDC: 'a05_usdc_failure_v1', USDT: 'a05_test_usdt_failure_v1' } as const;
 const usd = /^(0|[1-9]\d*)\.\d{2}$/;
 const amount = /^(0|[1-9]\d*)(\.\d+)?$/;
-function trxSun(value: string) {
+function atomicUnits(value: string, decimals: number) {
   const [whole, fraction = ''] = value.split('.');
-  return BigInt(whole + fraction.padEnd(6, '0'));
+  return BigInt(whole + fraction.padEnd(decimals, '0'));
 }
 function firstReceiptFee(value: unknown) {
   if (value === undefined || value === '' || value === '0') return;
@@ -29,25 +30,30 @@ function firstReceiptFee(value: unknown) {
   return /[1-9]/.test(value) ? value : undefined;
 }
 function checked(row: WithdrawalData): WithdrawalData {
+  const ton = row?.assetId === nativeTonAsset;
   const nileToken = row?.assetId === nileDepositUSDT;
   const nile = nileToken || row?.assetId === nileDepositTRX;
   const token = row?.assetId === withdrawalBaseUSDC;
   const base = token || row?.assetId === withdrawalBaseETH;
-  const symbol = nileToken ? 'USDT' : nile ? 'TRX' : token ? 'USDC' : base ? 'ETH' : solanaAssetSymbol(row?.assetId);
-  const address = nile ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/ : base ? /^0x[0-9a-f]{40}$/ : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  const symbol = ton ? 'TON' : nileToken ? 'USDT' : nile ? 'TRX' : token ? 'USDC' : base ? 'ETH' : solanaAssetSymbol(row?.assetId);
+  const address = ton ? /^0:[0-9a-f]{64}$/ : nile ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/ : base ? /^0x[0-9a-f]{40}$/ : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
   const quantity = nile ? /^(0|[1-9]\d*)(\.\d{1,6})?$/ : base ? /^(0|[1-9]\d*)(\.\d{1,18})?$/ : /^(0|[1-9]\d*)(\.\d{1,9})?$/;
   if (!row || !/^0[0-9]{16,19}$/.test(row.idx) || !['test_sheet', 'kraken'].includes(row.rateSource) || !symbol || !address.test(row.recipient) ||
       ![row.netQuantity,row.feeQuantity,row.totalUsd,row.feeUsd,row.usdPerCoin].every(x => typeof x === 'string' && amount.test(x) && /[1-9]/.test(x)) ||
       !/^\d+\.\d{2}$/.test(row.totalUsd) || ![row.feeQuantity, row.netQuantity].every(x => quantity.test(x)) ||
       !Number.isSafeInteger(row.expiresAt) || !['quoted','pending_review','ready','expired','cancelled','rejected','executing','completed','requote','failure_review','failed'].includes(row.status)) throw new TypeError('Invalid withdrawal receipt');
   const failed = row.status === 'failure_review' || row.status === 'failed';
-  const expectedRule = nileToken ? 'a05_nile_usdt_v1' : symbol === 'TRX' ? nileFeeRule : token ? baseUSDCFeeRule : symbol === 'ETH' ? baseFeeRule : symbol === 'SOL' ? withdrawalFailureRule : tokenFeeRules[symbol];
+  const expectedRule = symbol === 'TON' ? 'a05_ton_native_v1' : nileToken ? 'a05_nile_usdt_v1' : symbol === 'TRX' ? nileFeeRule : token ? baseUSDCFeeRule : symbol === 'ETH' ? baseFeeRule : symbol === 'SOL' ? withdrawalFailureRule : tokenFeeRules[symbol];
+  if (ton && (!['active','uninit','nonexist'].includes(row.tonRecipientState ?? '') ||
+      !quantity.test(row.estimatedGainTon ?? '') || !quantity.test(row.estimatedRecipientFeeTon ?? '') ||
+      !/[1-9]/.test(row.estimatedGainTon!) ||
+      atomicUnits(row.estimatedGainTon!, 9) + atomicUnits(row.estimatedRecipientFeeTon!, 9) !== atomicUnits(row.netQuantity, 9))) throw new TypeError('Invalid TON receiving estimate');
   if (nileToken && (![row.estimatedEnergyTrx, row.estimatedBandwidthTrx, row.estimatedFeeQuantity].every(v => typeof v === 'string' && quantity.test(v)) ||
-      trxSun(row.estimatedEnergyTrx!) + trxSun(row.estimatedBandwidthTrx!) !== trxSun(row.estimatedFeeQuantity!))) throw new TypeError('Invalid Nile resource estimate');
-  if (symbol !== 'TRX' && symbol !== 'SOL' && symbol !== 'ETH' && (!row.gasUsdPerCoin || !amount.test(row.gasUsdPerCoin) || !/[1-9]/.test(row.gasUsdPerCoin) ||
+      atomicUnits(row.estimatedEnergyTrx!, 6) + atomicUnits(row.estimatedBandwidthTrx!, 6) !== atomicUnits(row.estimatedFeeQuantity!, 6))) throw new TypeError('Invalid Nile resource estimate');
+  if (!ton && symbol !== 'TRX' && symbol !== 'SOL' && symbol !== 'ETH' && (!row.gasUsdPerCoin || !amount.test(row.gasUsdPerCoin) || !/[1-9]/.test(row.gasUsdPerCoin) ||
       !/^(0|[1-9]\d*)(\.\d{1,6})?$/.test(row.netQuantity) || row.failureFeeRule !== expectedRule)) throw new TypeError('Invalid token withdrawal terms');
   if (row.failureFeeRule && row.failureFeeRule !== expectedRule) throw new TypeError('Unknown withdrawal fee terms');
-  if ((base || nile) && (row.failureFeeRule !== expectedRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
+  if ((base || nile || ton) && (row.failureFeeRule !== expectedRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
       (row.status === 'completed' && (!quantity.test(row.actualFeeQuantity ?? '') || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))))) throw new TypeError('Invalid withdrawal fee terms');
   if (row.actualAtaFundingUsd !== undefined && (base || nile || symbol === 'SOL' || row.status !== 'completed' ||
       !amount.test(row.actualAtaFundingUsd) || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))) throw new TypeError('Invalid Solana account funding settlement');
@@ -84,6 +90,7 @@ export function withdrawalHistory(before: string, signal: AbortSignal) {
 export function readWithdrawalChannel(signal:AbortSignal) {
   return userRequest('/v1/user/withdrawal-channel', raw=>{
     const c=decodeData<WithdrawalChannelData>(raw);
+    if (c.tonEnabled !== undefined && (typeof c.tonEnabled !== 'boolean' || c.tonEnabled && !c.tonPreviewEnabled)) throw new TypeError('Invalid TON order channel');
     if (c.tonPreviewEnabled !== undefined && typeof c.tonPreviewEnabled !== 'boolean') throw new TypeError('Invalid TON preview channel');
     if (c.nileUsdtEnabled !== undefined && (typeof c.nileUsdtEnabled !== 'boolean' || c.nileUsdtEnabled && !c.nileTrxPreviewEnabled)) throw new TypeError('Invalid Nile USDT channel');
     if (c.nileTrxEnabled !== undefined && (typeof c.nileTrxEnabled !== 'boolean' || c.nileTrxEnabled && !c.nileTrxPreviewEnabled)) throw new TypeError('Invalid Nile withdrawal channel');

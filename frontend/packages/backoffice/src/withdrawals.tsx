@@ -5,10 +5,12 @@ import type { WithdrawalData, WithdrawalQueueData, WithdrawalQueueItem } from '@
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 
+const tonNative = 'ton-testnet:ton';
 const nileUSDT = 'tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
 const nileTRX = 'tron-nile:trx';
 const testUSDTPrefix = 'solana-devnet:usdt:';
 function payoutSymbol(order: WithdrawalData) {
+  if (order.assetId === tonNative) return 'TON';
   if (order.assetId === nileUSDT) return 'USDT';
   if (order.assetId === nileTRX) return 'TRX';
   if (order.assetId === 'base-sepolia:eth') return 'ETH';
@@ -55,7 +57,8 @@ export function Withdrawals() {
 
   const base = selected?.order.assetId === 'base-sepolia:eth' || selected?.order.assetId === 'base-sepolia:usdc';
   const nile = selected?.order.assetId === nileTRX || selected?.order.assetId === nileUSDT;
-  const gas = nile ? 'TRX' : base ? 'ETH' : 'SOL';
+  const ton = selected?.order.assetId === tonNative;
+  const gas = ton ? 'TON' : nile ? 'TRX' : base ? 'ETH' : 'SOL';
   const failed = selected?.order.status === 'failure_review';
   return <section className="desktop-page">
     <h1>{t('boWd')}</h1>
@@ -69,10 +72,11 @@ export function Withdrawals() {
     <Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('boRewardRefresh')}</Button>
     {selected && <section>
       <h2>{selected.order.idx}</h2>
-      <p>{nile ? 'TRON Nile' : base ? 'Base Sepolia' : 'Solana Devnet'} · {selected.order.recipient}</p>
+      <p>{ton ? 'TON Testnet' : nile ? 'TRON Nile' : base ? 'Base Sepolia' : 'Solana Devnet'} · {selected.order.recipient}</p>
       {(selected.order.assetId === nileUSDT || selected.order.assetId?.startsWith(testUSDTPrefix)) && <p>{selected.order.assetId}</p>}
-      <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {failed ? '0' : selected.order.netQuantity} {payoutSymbol(selected.order)}</p>
-      <p>{t(base || nile ? 'boWdFeeCap' : 'boWdFee')} · {selected.order.feeQuantity} {gas} · ${selected.order.feeUsd}</p>
+      <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t(ton ? 'boWdTonSent' : 'boWdNet')} · {failed ? '0' : selected.order.netQuantity} {payoutSymbol(selected.order)}</p>
+      {ton && <p>{t('boWdTonGain')} · {selected.order.estimatedGainTon} TON</p>}
+      <p>{t(base || nile || ton ? 'boWdFeeCap' : 'boWdFee')} · {selected.order.feeQuantity} {gas} · ${selected.order.feeUsd}</p>
       {failed ? <><p>{t('boWdActualFee')} · {selected.order.failureActualFeeQuantity} {gas} · ${selected.order.failureActualFeeUsd}</p>
         <p>{t('boWdFeeHeld')} · ${selected.order.failureHeldUsd} · {t('boWdReturned')} · ${selected.order.failureReturnedUsd}</p>
         <a href={nile ? 'https://nile.tronscan.org/#/transaction/' + selected.order.txSignature : base ? 'https://sepolia.basescan.org/tx/' + selected.order.txSignature : 'https://explorer.solana.com/tx/' + encodeURIComponent(selected.order.txSignature!) + '?cluster=devnet'} target="_blank" rel="noreferrer">{selected.order.txSignature}</a></> :

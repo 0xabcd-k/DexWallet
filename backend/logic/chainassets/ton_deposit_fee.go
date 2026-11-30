@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	tonDepositAsset          = TONTestnet + ":ton"
+	tonDepositAsset          = TONTestnetNative
 	tonTestnetGlobalID       = -3
 	TONDepositAttachmentNano = 3_000_000 // Platform attachment used by the verified W5 native relay.
 	tonRelayValidity         = 5 * time.Minute

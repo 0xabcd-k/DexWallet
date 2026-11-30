@@ -16,6 +16,7 @@ const validTotal = /^(0|[1-9]\d{0,17})(\.\d{1,2})?$/;
 function canConfirm(asset: string, channel?: WithdrawalChannelData) {
   if (!channel) return false;
   switch (asset) {
+    case nativeTonAsset: return channel.tonEnabled;
     case withdrawalNileUSDT: return channel.nileUsdtEnabled;
     case withdrawalNileTRX: return channel.nileTrxEnabled;
     case withdrawalBaseUSDC: return channel.baseUsdcEnabled;
@@ -97,7 +98,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   const nile = nileToken || asset === withdrawalNileTRX;
   const ton = asset === nativeTonAsset;
   const previewChannel = channel?.tonPreviewEnabled || channel?.baseEthPreviewEnabled || channel?.baseUsdcPreviewEnabled || channel?.nileTrxPreviewEnabled;
-  const previewOnly = ton || asset === withdrawalNileTRX && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
+  const previewOnly = ton && !channel?.tonEnabled || asset === withdrawalNileTRX && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
   const payoutSymbol = ton ? 'TON' : nileToken ? 'USDT' : nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
   const feeSymbol = ton ? 'TON' : nile ? 'TRX' : 'ETH';
 
@@ -109,12 +110,14 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
     setBusy(true);
     setError(undefined);
     try {
+      let expectedRecipient = base ? address.toLowerCase() : address;
+      if (action === 'quote' && ton) {
+        const { matchesTonWithdrawalKey, rawTonWithdrawalAddress } = await import('../../app/native/chain-transfer/ton-withdrawal-address');
+        if (publicKey && !matchesTonWithdrawalKey(address, publicKey)) { if (!signal.aborted) setKeyMismatch(true); return; }
+        if (!previewOnly) expectedRecipient = rawTonWithdrawalAddress(address);
+      }
       if (action === 'quote' && previewOnly) {
         setPreview(undefined);
-        if (ton && publicKey) {
-          const { matchesTonWithdrawalKey } = await import('../../app/native/chain-transfer/ton-withdrawal-address');
-          if (!matchesTonWithdrawalKey(address, publicKey)) { if (!signal.aborted) setKeyMismatch(true); return; }
-        }
         const estimate = ton ? await previewTonWithdrawal(address, total, publicKey, signal)
           : nile ? await previewNileWithdrawal(address, total, signal)
           : await previewBaseWithdrawal(asset, address, total, signal);
@@ -123,9 +126,9 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       }
       let result: WithdrawalData;
       if (action === 'quote') {
-        result = await withdrawalOrder('/quote', signal, { assetId: asset, recipient: address, totalUsd: total });
+        result = await withdrawalOrder('/quote', signal, { assetId: asset, recipient: address, totalUsd: total, ...(ton && publicKey ? {publicKey} : {}) });
         const [dollars, cents = ''] = total.split('.');
-        if (result.status !== 'quoted' || result.assetId !== asset || result.recipient !== (base ? address.toLowerCase() : address) || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
+        if (result.status !== 'quoted' || result.assetId !== asset || result.recipient !== expectedRecipient || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
           throw new TypeError('Unexpected withdrawal quote');
         }
         if (signal.aborted) return;

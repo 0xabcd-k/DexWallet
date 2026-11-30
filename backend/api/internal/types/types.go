@@ -1402,6 +1402,7 @@ type UserLimitPlanRequest struct {
 }
 
 type WithdrawalChannelData struct {
+	TonEnabled             bool   `json:"tonEnabled,optional,omitempty"`
 	TonPreviewEnabled      bool   `json:"tonPreviewEnabled,optional,omitempty"`
 	NileUsdtEnabled        bool   `json:"nileUsdtEnabled,optional,omitempty"`
 	NileTrxEnabled         bool   `json:"nileTrxEnabled,optional,omitempty"`
@@ -1430,6 +1431,9 @@ type WithdrawalConfirmRequest struct {
 }
 
 type WithdrawalData struct {
+	TonRecipientState        string `json:"tonRecipientState,optional,omitempty"`
+	EstimatedRecipientFeeTon string `json:"estimatedRecipientFeeTon,optional,omitempty"`
+	EstimatedGainTon         string `json:"estimatedGainTon,optional,omitempty"`
 	ActualAtaFundingUsd      string `json:"actualAtaFundingUsd,optional,omitempty"`
 	FirstReceiptFeeUsd       string `json:"firstReceiptFeeUsd,optional,omitempty"`
 	EstimatedDebitUsd        string `json:"estimatedDebitUsd,optional,omitempty"`
@@ -1496,6 +1500,7 @@ type WithdrawalQueueResponse struct {
 }
 
 type WithdrawalQuoteRequest struct {
+	PublicKey string `json:"publicKey,optional"`
 	AssetId   string `json:"assetId,optional"`
 	Recipient string `json:"recipient"`
 	TotalUsd  string `json:"totalUsd"`

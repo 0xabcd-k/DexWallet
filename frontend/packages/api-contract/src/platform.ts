@@ -1450,6 +1450,7 @@ export interface UserLimitPlanRequestParams {
 }
 
 export interface WithdrawalChannelData {
+	tonEnabled?: boolean
 	tonPreviewEnabled?: boolean
 	nileUsdtEnabled?: boolean
 	nileTrxEnabled?: boolean
@@ -1479,6 +1480,9 @@ export interface WithdrawalConfirmRequestParams {
 }
 
 export interface WithdrawalData {
+	tonRecipientState?: string
+	estimatedRecipientFeeTon?: string
+	estimatedGainTon?: string
 	actualAtaFundingUsd?: string
 	firstReceiptFeeUsd?: string
 	estimatedDebitUsd?: string
@@ -1545,6 +1549,7 @@ export interface WithdrawalQueueResponse {
 }
 
 export interface WithdrawalQuoteRequest {
+	publicKey?: string
 	assetId?: string
 	recipient: string
 	totalUsd: string

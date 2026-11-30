@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	TONNativeFeeRule      = "a05_ton_native_v1"
 	NileUSDTFeeRule       = "a05_nile_usdt_v1"
 	NileTRXFeeRule        = "a05_nile_trx_v1"
 	BaseUSDCFeeRule       = "a05_base_usdc_v1"
@@ -35,6 +36,8 @@ const (
 
 func failureRule(assetID string) string {
 	switch assetID {
+	case chainassets.TONTestnetNative:
+		return TONNativeFeeRule
 	case chainassets.NileWithdrawalUSDT:
 		return NileUSDTFeeRule
 	case chainassets.TRONNileTRX:
@@ -57,7 +60,7 @@ func failureRule(assetID string) string {
 
 // Native transfers use the payout exchange rate for their gas.
 func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
-	if r.AssetId != chainassets.SolanaDevnetSOL && r.AssetId != chainassets.BaseSepoliaETH && r.AssetId != chainassets.TRONNileTRX {
+	if r.AssetId != chainassets.TONTestnetNative && r.AssetId != chainassets.SolanaDevnetSOL && r.AssetId != chainassets.BaseSepoliaETH && r.AssetId != chainassets.TRONNileTRX {
 		return r.GasUsdPerCoin.Decimal
 	}
 	return r.UsdPerCoin

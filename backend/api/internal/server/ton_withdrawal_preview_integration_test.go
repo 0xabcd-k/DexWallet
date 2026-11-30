@@ -3,7 +3,10 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
+	"github.com/shopspring/decimal"
 	"net/http"
 	"os"
 	"testing"
@@ -13,6 +16,10 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 )
+
+func (wdChannel) PreviewTONWithdrawal(_ context.Context, _ int64, cfg chainassets.TONWithdrawalConfig, recipient, publicKey string, total decimal.Decimal) (chainassets.TONWithdrawalPreview, error) {
+	return chainassets.TONWithdrawalPreview{Sender: cfg.Treasury, Recipient: recipient, PublicKey: publicKey, RecipientState: "active", Sent: total.Div(decimal.NewFromInt(1000)).Sub(decimal.New(1, -3)), FeeBudget: decimal.New(1, -3), RecipientFee: decimal.New(3, -9), PlatformFee: decimal.New(387735, -9), USDPerTON: decimal.NewFromInt(1000), RateVersion: "http-ton", RateSource: "test_sheet", ExpiresAt: time.Now().Add(time.Minute)}, nil
+}
 
 func checkTONWithdrawalPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
@@ -32,7 +39,27 @@ func checkTONWithdrawalPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer
 	if json.Unmarshal(tonChannelRaw, &tonChannel) != nil || !tonChannel.TonPreviewEnabled {
 		t.Fatal("TON preview unavailable", string(tonChannelRaw))
 	}
-	call("POST", "/v1/user/withdrawals/quote", payer, tonReq, 400, "INVALID_ARGUMENT")
+	call("POST", "/v1/user/withdrawals/quote", payer, tonReq, 503, "SERVICE_UNAVAILABLE")
+	cfg.EnableTON = true
+	_, rawOrder := call("POST", "/v1/user/withdrawals/quote", payer, tonReq, 200, "OK")
+	var order types.WithdrawalData
+	if err := json.Unmarshal(rawOrder, &order); err != nil || order.NetQuantity != "0.004" || order.EstimatedGainTon != "0.003999997" || order.EstimatedRecipientFeeTon != "0.000000003" || order.EstimatedDebitUsd != "4.38" || order.FailureFeeRule != withdrawal.TONNativeFeeRule {
+		t.Fatal(order, err)
+	}
+	path := "/v1/user/withdrawals/" + order.Idx
+	call("POST", path+"/confirm", payer, nil, 409, "CONFLICT")
+	*origin = "https://mini.example.test"
+	call("POST", path+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.TONNativeFeeRule}, 403, "PERMISSION_DENIED")
+	*origin = "https://localhost"
+	_, rawOrder = call("POST", path+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.TONNativeFeeRule}, 200, "OK")
+	if err := json.Unmarshal(rawOrder, &order); err != nil || order.Status != withdrawal.PendingReview {
+		t.Fatal(order, err)
+	}
+	*origin = "https://mini.example.test"
+	call("GET", path, payer, nil, 200, "OK")
+	*origin = "https://localhost"
+	cfg.EnableTON = false
+	call("POST", path+"/cancel", payer, nil, 200, "OK")
 	tonReq["totalUsd"] = "4.99"
 	call("POST", tonPreview, payer, tonReq, 400, "INVALID_ARGUMENT")
 

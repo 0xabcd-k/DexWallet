@@ -1,6 +1,10 @@
 import { Buffer } from '../local-wallet/buffer';
 import { Address, WalletContractV4, WalletContractV5R1 } from '@ton/ton';
 
+export function rawTonWithdrawalAddress(recipient: string) {
+  return Address.parse(recipient).toRawString();
+}
+
 // These are the same default receiving addresses derived by the App for Testnet.
 export function matchesTonWithdrawalKey(recipient: string, hex: string) {
   if (!/^[0-9a-f]{64}$/i.test(hex)) return false;

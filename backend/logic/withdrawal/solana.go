@@ -39,7 +39,8 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 	if err != nil {
 		return nil, err
 	}
-	if chainassets.IsNileWithdrawalAsset(assetID) || chainassets.IsBaseWithdrawalAsset(assetID) || failureRule(assetID) == "" || r.AssetId != assetID || r.Recipient != expectedRecipient || r.TotalUsd.StringFixed(2) != expectedUSD {
+	_, token := chainassets.SolanaTokenMint(assetID)
+	if (assetID != chainassets.SolanaDevnetSOL && !token) || r.AssetId != assetID || r.Recipient != expectedRecipient || r.TotalUsd.StringFixed(2) != expectedUSD {
 		return nil, chainsend.ErrConflict
 	}
 	if r.Status == Executing || r.Status == Completed {
