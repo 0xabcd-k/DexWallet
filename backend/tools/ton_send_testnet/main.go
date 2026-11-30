@@ -27,7 +27,8 @@ type report struct {
 }
 
 func run() error {
-	action := flag.String("action", "status", "prepare, execute, reconcile, status, cleanup")
+	action := flag.String("action", "status", "prepare, execute, reconcile, withdrawal-cost, status, cleanup")
+	recipientTx := flag.String("recipient-tx", "", "final recipient transaction hash for withdrawal-cost (defaults to the recovery receipt)")
 	state := flag.String("state", "", "local run reference JSON; retained on error")
 	policy := flag.String("policy", "", "pinned public test intent JSON")
 	seed := flag.String("seed-file", "", "private test seed passed only to the signing child")
@@ -39,7 +40,7 @@ func run() error {
 		return errors.New("state and policy are required")
 	}
 	switch *action {
-	case "prepare", "execute", "reconcile", "status", "cleanup":
+	case "prepare", "execute", "reconcile", "withdrawal-cost", "status", "cleanup":
 	default:
 		return errors.New("unsupported action")
 	}
@@ -66,13 +67,24 @@ func run() error {
 		return err
 	}
 	defer assets.Close()
-	executor, err := chainsend.NewTON(chainsend.NewStore(conn, tx), p.Wallet, chainsend.ProcessSigner{Executable: *signer, Args: []string{"--policy", *policy, "--seed-file", *seed}}, assets)
+	var signing chainsend.Signer
+	if *action == "execute" {
+		signing = chainsend.ProcessSigner{Executable: *signer, Args: []string{"--policy", *policy, "--seed-file", *seed}}
+	}
+	executor, err := chainsend.NewTON(chainsend.NewStore(conn, tx), p.Wallet, signing, assets)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
+	receipts := chainreceipt.NewTON(conn, tx, assets)
 	switch *action {
+	case "withdrawal-cost":
+		cost, err := executor.NativeWithdrawalCost(ctx, p.Proposal.Key, *recipientTx, receipts)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(cost)
 	case "prepare":
 		v, err := executor.Prepare(ctx, p.Proposal)
 		if err != nil {
@@ -92,7 +104,7 @@ func run() error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(v)
 	}
-	delivery, err := executor.Reconcile(ctx, p.Proposal.Key, chainreceipt.NewTON(conn, tx, assets))
+	delivery, err := executor.Reconcile(ctx, p.Proposal.Key, receipts)
 	if err != nil {
 		return err
 	}

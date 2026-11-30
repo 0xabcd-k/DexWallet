@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
 )
 
 // Reconcile works after expiry as well: expiry cannot disprove an earlier send.
@@ -15,17 +16,10 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	if err != nil {
 		return chainreceipt.TONSentStored{}, err
 	}
-	if r.State == Prepared {
-		return chainreceipt.TONSentStored{}, chainreceipt.ErrUnconfirmed
-	}
-	body, err := s.checkedPayload(r)
+	request, err := s.signedRequest(r)
 	if err != nil {
 		return chainreceipt.TONSentStored{}, err
 	}
-	if _, err = s.checkedArtifact(r, body); err != nil {
-		return chainreceipt.TONSentStored{}, err
-	}
-	request := chainreceipt.TONSentRequest{Sender: r.Sender, Recipient: r.Recipient, Atoms: r.AmountAtoms, BodyHash: r.BodyHash}
 	var result chainreceipt.TONSentStored
 	j := view(r).Jetton
 	if j.Master == "" {
@@ -40,4 +34,49 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		return result, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
 	}
 	return result, nil
+}
+
+// NativeWithdrawalCost reads a reconciled transaction without contacting the node.
+// The receive transaction hash is only a lookup hint. The signature, stored payload
+// and both chain transactions must belong to this particular payment.
+func (s *TON) NativeWithdrawalCost(ctx context.Context, key, recipientTx string, receipts *chainreceipt.TONService) (chainreceipt.TONNativeWithdrawalCost, error) {
+	r, err := s.store.load(ctx, key)
+	if err != nil {
+		return chainreceipt.TONNativeWithdrawalCost{}, err
+	}
+	request, err := s.signedRequest(r)
+	if err != nil {
+		return chainreceipt.TONNativeWithdrawalCost{}, err
+	}
+	if view(r).Jetton.Master != "" {
+		return chainreceipt.TONNativeWithdrawalCost{}, chainreceipt.ErrUnsupported
+	}
+	if recipientTx == "" {
+		recipientTx = r.RecoveryReceiptHash
+		if recipientTx == "" {
+			return chainreceipt.TONNativeWithdrawalCost{}, chainreceipt.ErrUnconfirmed
+		}
+	}
+	cost, err := receipts.StoredNativeWithdrawalCost(ctx, request, recipientTx)
+	if err != nil {
+		return chainreceipt.TONNativeWithdrawalCost{}, err
+	}
+	if r.RecoveryReceiptHash != "" && cost.RecipientTx != r.RecoveryReceiptHash {
+		return chainreceipt.TONNativeWithdrawalCost{}, chainreceipt.ErrConflict
+	}
+	return cost, nil
+}
+
+func (s *TON) signedRequest(r *model.ChainSendIntent) (chainreceipt.TONSentRequest, error) {
+	if r.State == Prepared {
+		return chainreceipt.TONSentRequest{}, chainreceipt.ErrUnconfirmed
+	}
+	body, err := s.checkedPayload(r)
+	if err != nil {
+		return chainreceipt.TONSentRequest{}, err
+	}
+	if _, err = s.checkedArtifact(r, body); err != nil {
+		return chainreceipt.TONSentRequest{}, err
+	}
+	return chainreceipt.TONSentRequest{Sender: r.Sender, Recipient: r.Recipient, Atoms: r.AmountAtoms, BodyHash: r.BodyHash}, nil
 }

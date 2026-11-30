@@ -263,3 +263,23 @@ App 身份通过 `GET /v1/user/withdrawal-channel` 读取 `tonPreviewEnabled`，
 go test ./logic/chainassets -run '^TestTONWithdrawalPreview$' -count=1
 DEXWALLET_TEST_TON_WITHDRAWAL_PREVIEW=1 go test -tags integration ./logic/chainassets -run '^TestLiveTONWithdrawalPreview$' -count=1 -v
 ```
+
+## 原生 TON 出款的最终费用核验
+
+后台恢复确认收款后，可以用原出款请求和已归档的收款回执复算这笔原生 TON 的实耗。执行器验证平台原签名、收发地址、发送数量和内部付款消息，再读取两笔最终交易各自的交易前后余额。收款交易哈希仅用于定位记录。相同地址和相同数量的另一笔付款不能用于本单。[TON 交易和费用字段](https://docs.ton.org/foundations/messages/overview)
+
+| 返回字段（整数 nanoton） | 含义 |
+| --- | --- |
+| `sentNano` | 平台发送的本金 |
+| `platformFeeNano` | 平台余额减少量扣除本金，须等于付款交易总费加出站消息剩余转发费 |
+| `platformStorageNano` | 本次在平台钱包收取的存储费，由平台承担 |
+| `chargeablePlatformFeeNano` | 平台总费减平台存储费，美元结算时还需应用用户在原单授权的费用上限 |
+| `recipientFeeNano`、`recipientGainNano` | 收款钱包自行支付的费用与实际余额增量，两者之和须等于发送本金 |
+
+在 `backend/` 下使用仍保留的隔离出款数据库和原公开策略。后台已确认的出款可直接执行下列命令。手动运行 `reconcile` 的出款需补传 `-recipient-tx`，值取其 `delivery.receipt.transaction.signature`。命令仅查本地数据库，须在 `cleanup` 前执行。
+
+```bash
+go run ./tools/ton_send_testnet -action withdrawal-cost -state "$STATE" -policy "$POLICY"
+```
+
+三笔测试网出款（已部署、首次收款、未部署钱包再次收款）的可归属费用均为 387,735 nanoton。首次收款这笔的收款端费用为零。缺少两端交易余额、平台存储费或最终到账证明时，核验返回错误。App 仍提供只读试算，用户订单的冻结、出款与美元实扣尚待接入。[三笔原始交易证据](../../backend/logic/chainreceipt/testdata/ton-native-withdrawal-cost.json)

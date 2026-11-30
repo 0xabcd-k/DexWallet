@@ -105,3 +105,38 @@ func TestTONSendReconcileRecoversBetweenReceiptAndAcceptance(t *testing.T) {
 		t.Fatal("borrowed receipt accepted")
 	}
 }
+
+func TestTONWithdrawalCostFromRecoveredIntent(t *testing.T) {
+	ctx := context.Background()
+	db, _ := userDatabase(t, "ton_withdrawal_cost")
+	f := recoverySample(t, "ton-v4-send")
+	restoreRecoveryFixture(t, db, f)
+	source := recoveryFixtureSource(t, f)
+	recovery := newRecovery(t, db, f.Wallet, source, tonSendBroadcast(tonNoBroadcast), recoveryConfig(f.Wallet))
+	if worked, err := recovery.RunOne(ctx); err != nil || !worked {
+		t.Fatal(worked, err)
+	}
+	row := recoveryRow(t, recovery, f.Intent.Key)
+	if row.State != chainsend.RecoveryConfirmed {
+		t.Fatal(row)
+	}
+
+	// Reopen with no receipt source or signing capability. The fee result must
+	// be reproducible from the confirmed recovery row and its stored evidence.
+	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
+	executor := tonSender(t, db, tx, f.Wallet, nil, tonSendBroadcast(tonNoBroadcast))
+	receipts := chainreceipt.NewTON(conn, tx, nil)
+	for _, hint := range []string{"", row.ReceiptHash} {
+		cost, err := executor.NativeWithdrawalCost(ctx, f.Intent.Key, hint, receipts)
+		if err != nil || cost.ChargeableNano != "387735" || cost.RecipientGainNano != "9963591" ||
+			cost.PlatformFeeNano != "387743" || cost.StorageNano != "8" || cost.RecipientFeeNano != "36409" {
+			t.Fatal(cost, err)
+		}
+	}
+	// Raw evidence from a listener may be missing a historical balance. It cannot
+	// authorize a fee, even when the transfer itself was finalized successfully.
+	mustExec(t, db, "UPDATE chain_observed_transaction SET evidence_json=JSON_REMOVE(evidence_json,'$.parent.transactions[0].account_state_before') WHERE signature=?", row.ReceiptHash)
+	if cost, err := executor.NativeWithdrawalCost(ctx, f.Intent.Key, row.ReceiptHash, receipts); !errors.Is(err, chainreceipt.ErrInvalidEvidence) || cost.ChargeableNano != "" {
+		t.Fatal(cost, err)
+	}
+}
