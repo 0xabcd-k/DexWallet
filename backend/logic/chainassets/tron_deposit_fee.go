@@ -207,11 +207,11 @@ func estimateNileResources(read nileQuoteRead, wallet string, route *nileDeposit
 			return 0, apperror.New(apperror.ServiceUnavailable, invalid("Nile TRX deposit recipient must be an active ordinary account"))
 		}
 	} else {
-		var err error
-		energy, err = estimateNileTokenEnergy(read, wallet, route.recipientHex, tx)
+		usage, err := estimateNileTokenEnergy(read, wallet, route.recipientHex, tx)
 		if err != nil {
 			return 0, err
 		}
+		energy = usage.Energy
 	}
 	if err := checkNileDelegation(read, wallet, route.ownerHex, source, bandwidth, energy); err != nil {
 		return 0, err

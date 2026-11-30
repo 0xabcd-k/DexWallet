@@ -141,3 +141,25 @@ go run ./tools/tron_withdrawal_nile order -f "$config" -action step -order "$idx
 2026-11-30 在 Nile 固化区块 **73154147** 实转 **0.733 TRX**。本单冻结 $0.30，使用隔离价表 $0.30/TRX，预算 0.267 TRX。实耗 0 TRX，按美分向下核销 $0.21，退还 $0.09。签名进程退出后，由无密钥进程按原 txID 广播、追踪并结算。第三个进程重跑后仍是一笔广播、一张核销凭证、冻结余额为零。[交易浏览器](https://nile.tronscan.org/#/transaction/257d12d3450fb5dbfede8dbb2e281fc3e33e8b01c4ca6eada2357c4c6a70bcde) · [原签名、固化区块及回执字段](../../backend/logic/chainreceipt/testdata/tron-payout-withdrawal-trx.json)
 
 隔离 MySQL 测试以该笔实转的公开字段为基准，模拟回执实耗 0.300 TRX，高于 0.267 TRX 的授权上限。成功时扣满 $0.30。普通最终失败仅扣 $0.08，平台原因全退 $0.30。回执费用与资源明细不符、或失败状态与包含该交易的区块不符时，仍保留原冻结。这些费用和失败案例均为回放。可通过 `go test -tags integration ./tests/integration -run '^TestNileTRXWithdrawal(Settlement|Migration|Requote)$'` 复验。
+
+## A05 本人提项目测试 USDT 的网络成本
+
+2026-11-30，在 Nile 参考块 **73154474** 对同一平台钱包、同一代币合约、同一转账数量做了两次只读模拟。合约为 `TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn`，六位精度，平台作为调用方承担 100% 的 Energy。水龙头的同名合约有不同的 Energy 分摊设置。本批工具限定项目测试合约，复用现有的运行代码校验、平台代币余额检查与模拟 `Transfer` 事件核对。[项目测试合约与部署者分摊](测试网充值报价.md#tron-nile-测试-usdt-的-energy-与带宽)
+
+| 向已激活普通钱包转入 0.001 测试 USDT | 模拟前的代币余额 | 所需 Energy | 预计 Energy 烧费 | 带宽及预计烧费 | 预计合计 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 项目收款钱包 | 19.971 USDT | 14,650 | 1.465 TRX | 345 点，0.345 TRX | **1.810 TRX** |
+| 零代币余额的对照钱包 | 0 USDT | 29,650 | 2.965 TRX | 345 点，0.345 TRX | **3.310 TRX** |
+
+两次模拟均取每点 Energy 100 sun、每点带宽 1,000 sun。当时平台可用 Energy 为零，质押带宽 214 点、免费带宽 244 点，各自都不足 345 点，所以预计全额燃烧带宽费用。有部分 Energy 时，只计算欠缺的点数。这两个数字用于解释此次价差。新订单须按其收款地址和合约状态重新模拟。[两组费用快照及参考块](../../backend/logic/chainassets/testdata/nile-usdt-withdrawal-cost.json) · [TRON 资源模型](https://developers.tron.network/docs/resource-model)
+
+本次比较显式输入了 **3 TRX** 的 `fee_limit`，仅用于限制调用方 Energy。以本次编码及带宽单价计算，加上全烧带宽 0.345 TRX，得到 **3.345 TRX** 的网络费预算。对照钱包若改用 2 TRX 的 Energy 上限，工具会拒绝给出估算。签名前需要针对同一收款地址、数量、合约及最新链参数重新试算。TRON 节点按请求分别读取资源与合约状态，最终成本取固化回执。[TRON 合约模拟](https://developers.tron.network/reference/triggerconstantcontract)
+
+本轮又从 Nile Solidity 节点查回同一平台、收款钱包、项目合约、数量及 `fee_limit` 的历史实转。区块 **72904289** 的成功回执记录 Energy 燃烧 **1.465 TRX**、带宽燃烧 **0.345 TRX**，总额 **1.810 TRX**，与本次第一组模拟一致。第二组只对公开地址做了模拟。TRON 账户尚未激活的第三个样本在试算入口返回 `WITHDRAWAL_NILE_ACCOUNT_REQUIRED`。本批没有建单、冻结美元、签名或广播。[历史实转](https://nile.tronscan.org/#/transaction/d99794d074889d307443087f42022df0ae6d40b0f9e14a4369eece9bd187d059) · [原单和固化回执](../../backend/logic/chainreceipt/testdata/tron-payout-usdt-fixture.json)
+
+在 `backend/` 执行以下只读命令可复验。两组分别使用 `TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio` 与 `TKGRE6oiU3rEzasue4MsB6sCXXSTx9BAe3` 作收款地址。结果随合约状态、链参数及平台资源余额变化。用户收费规则在[逐项审核表](../design/链上资金费用逐项审核.md)中单列。
+
+```bash
+go run ./tools/tron_withdrawal_nile usdt -sender TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH -recipient TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio -atoms 1000 -fee-limit-sun 3000000
+go test ./logic/chainassets -run '^TestNileUSDTWithdrawal' -count=1
+```

@@ -92,7 +92,11 @@ func checkNileTestUSDT(read nileQuoteRead, token string) error {
 	return nil
 }
 
-func checkNileEnergyCap(read nileQuoteRead, energy, capSun int64) error {
+type nileEnergyEstimate struct {
+	Energy, SunPerEnergy, SunPerBandwidth int64
+}
+
+func priceNileEnergy(read nileQuoteRead, energy, capSun int64) (nileEnergyEstimate, error) {
 	var params struct {
 		ChainParameter []struct {
 			Key   string
@@ -100,11 +104,13 @@ func checkNileEnergyCap(read nileQuoteRead, energy, capSun int64) error {
 		}
 	}
 	if err := read("getchainparameters", map[string]any{}, &params); err != nil {
-		return err
+		return nileEnergyEstimate{}, err
 	}
-	var price, maxCap int64
+	var price, bandwidthPrice, maxCap int64
 	for _, p := range params.ChainParameter {
 		switch p.Key {
+		case "getTransactionFee":
+			bandwidthPrice = p.Value
 		case "getEnergyFee":
 			price = p.Value
 		case "getMaxFeeLimit":
@@ -112,47 +118,44 @@ func checkNileEnergyCap(read nileQuoteRead, energy, capSun int64) error {
 		}
 	}
 	if price <= 0 || capSun > maxCap || energy > capSun/price {
-		return nileEstimateUnavailable("Nile fee limit cannot cover simulated Energy at current chain parameters")
+		return nileEnergyEstimate{}, nileEstimateUnavailable("Nile fee limit cannot cover simulated Energy at current chain parameters")
 	}
-	return nil
+	return nileEnergyEstimate{Energy: energy, SunPerEnergy: price, SunPerBandwidth: bandwidthPrice}, nil
 }
 
-func estimateNileTokenEnergy(read nileQuoteRead, wallet, recipient string, tx tronnative.Transfer) (int64, error) {
+func estimateNileTokenEnergy(read nileQuoteRead, wallet, recipient string, tx tronnative.Transfer) (nileEnergyEstimate, error) {
 	token, _ := tronnative.AddressBytes(tx.TokenContract) // Bound to the supported asset at service construction.
 	tokenHex := hex.EncodeToString(token)
 	if err := checkNileTestUSDT(read, tokenHex); err != nil {
-		return 0, err
+		return nileEnergyEstimate{}, err
 	}
 	ownerWord := strings.Repeat("0", 24) + wallet[2:]
 	call := nileTriggerValue{Owner: wallet, Contract: tokenHex, Data: balanceOfSelector + ownerWord}
 	_, balance, err := call.simulate(read)
 	if err != nil {
-		return 0, err
+		return nileEnergyEstimate{}, err
 	}
 	atoms, _ := new(big.Int).SetString(tx.TokenAtoms, 10)
 	if balance.Cmp(atoms) < 0 {
-		return 0, apperror.New(apperror.InsufficientBalance, nil)
+		return nileEnergyEstimate{}, apperror.New(apperror.InsufficientBalance, nil)
 	}
 	data, err := tronnative.TransferData(tx.Recipient, tx.TokenAtoms)
 	if err != nil {
-		return 0, err
+		return nileEnergyEstimate{}, err
 	}
 	call.Data = hex.EncodeToString(data)
 	result, word, err := call.simulate(read)
 	if err != nil {
-		return 0, err
+		return nileEnergyEstimate{}, err
 	}
 	// This specific Nile runtime returns a zero boolean on a successful transfer.
 	// Its emitted Transfer must prove the token, source, payee and full amount.
 	if word.BitLen() > 1 || result.Energy <= 0 || len(result.Logs) != 1 {
-		return 0, nileEstimateUnavailable("Nile USDT transfer simulation missing Energy or Transfer")
+		return nileEnergyEstimate{}, nileEstimateUnavailable("Nile USDT transfer simulation missing Energy or Transfer")
 	}
 	log := result.Logs[0]
 	if !strings.EqualFold(log.Address, tokenHex[2:]) || len(log.Topics) != 3 || !strings.EqualFold(log.Topics[0], trc20TransferTopic) || !strings.EqualFold(log.Topics[1], ownerWord) || !strings.EqualFold(log.Topics[2], strings.Repeat("0", 24)+recipient[2:]) || !strings.EqualFold(log.Data, fmt.Sprintf("%064x", atoms)) {
-		return 0, nileEstimateUnavailable("unexpected Nile USDT Transfer event")
+		return nileEnergyEstimate{}, nileEstimateUnavailable("unexpected Nile USDT Transfer event")
 	}
-	if err := checkNileEnergyCap(read, result.Energy, tx.FeeLimitSun); err != nil {
-		return 0, err
-	}
-	return result.Energy, nil
+	return priceNileEnergy(read, result.Energy, tx.FeeLimitSun)
 }

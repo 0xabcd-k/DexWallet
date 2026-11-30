@@ -53,7 +53,7 @@ func (s *Service) PreviewNileTRXWithdrawal(ctx context.Context, user int64, send
 	if c.TreasuryBalanceSun < net+capSun {
 		return empty, nileEstimateUnavailable("insufficient Nile treasury balance")
 	}
-	estimated := c.ordinaryBurn(required, capSun)
+	estimated := nileBandwidthBurn(required, capSun, c.StakedAvailable, c.FreeAvailable)
 	expires := time.UnixMilli(c.Reference.Timestamp).Add(depositPreviewTTL)
 	if prices.until.Before(expires) {
 		expires = prices.until

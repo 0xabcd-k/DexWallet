@@ -58,8 +58,8 @@ func readNileBandwidthTariffs(read nileQuoteRead) (nileBandwidthTariffs, error) 
 }
 
 // Free bandwidth also depends on the network-wide public pool at inclusion.
-func (c NileTRXTransferCost) ordinaryBurn(bandwidth, fullBurn int64) int64 {
-	if c.StakedAvailable >= bandwidth || c.FreeAvailable >= bandwidth {
+func nileBandwidthBurn(bandwidth, fullBurn, stakedAvailable, freeAvailable int64) int64 {
+	if stakedAvailable >= bandwidth || freeAvailable >= bandwidth {
 		return 0
 	}
 	return fullBurn
@@ -71,7 +71,7 @@ func (t nileBandwidthTariffs) apply(c *NileTRXTransferCost) error {
 			return nileEstimateUnavailable("Nile bandwidth cost overflows sun")
 		}
 		c.BurnWithoutBandwidthSun = c.Bandwidth * t.price
-		c.EstimatedBurnSun = c.ordinaryBurn(c.Bandwidth, c.BurnWithoutBandwidthSun)
+		c.EstimatedBurnSun = nileBandwidthBurn(c.Bandwidth, c.BurnWithoutBandwidthSun, c.StakedAvailable, c.FreeAvailable)
 		return nil
 	}
 	if c.Bandwidth > math.MaxInt64/t.creationMultiplier || t.creation > math.MaxInt64-t.creationFallback {
@@ -116,28 +116,18 @@ func (s *Service) NileTRXWithdrawalCost(ctx context.Context, sender, recipient s
 
 	read := s.nileQuoteReader(ctx, n, e)
 	fromHex, toHex := hex.EncodeToString(from), hex.EncodeToString(to)
-	account := map[string]any{"address": fromHex}
-	var treasury nileQuoteAccount
-	if err := read("getaccount", account, &treasury); err != nil {
+	treasury, err := readNileTreasury(read, fromHex)
+	if err != nil {
 		return zero, err
-	}
-	if !strings.EqualFold(treasury.Address, fromHex) || !treasury.singleOwnerWallet(fromHex) || treasury.Balance < 0 {
-		return zero, nileEstimateUnavailable("expected the configured single-owner Nile treasury")
 	}
 	active, err := nileWithdrawalRecipientActive(read, toHex)
 	if err != nil {
 		return zero, err
 	}
 
-	var resources struct {
-		NetLimit, NetUsed, FreeNetUsed int64
-		FreeNetLimit                   *int64
-	}
-	if err := read("getaccountresource", account, &resources); err != nil {
+	resources, err := readNileTreasuryResources(read, fromHex)
+	if err != nil {
 		return zero, err
-	}
-	if resources.FreeNetLimit == nil || *resources.FreeNetLimit < 0 || resources.FreeNetUsed < 0 || resources.NetLimit < 0 || resources.NetUsed < 0 {
-		return zero, nileEstimateUnavailable("invalid Nile bandwidth allowances")
 	}
 	tariffs, err := readNileBandwidthTariffs(read)
 	if err != nil {
@@ -185,4 +175,32 @@ func nileWithdrawalRecipientActive(read nileQuoteRead, recipientHex string) (boo
 		}
 	}
 	return true, nil
+}
+
+func readNileTreasury(read nileQuoteRead, address string) (nileQuoteAccount, error) {
+	var treasury nileQuoteAccount
+	if err := read("getaccount", map[string]any{"address": address}, &treasury); err != nil {
+		return treasury, err
+	}
+	if !strings.EqualFold(treasury.Address, address) || !treasury.singleOwnerWallet(address) || treasury.Balance < 0 {
+		return treasury, nileEstimateUnavailable("expected the configured single-owner Nile treasury")
+	}
+	return treasury, nil
+}
+
+type nileTreasuryResources struct {
+	NetLimit, NetUsed, FreeNetUsed int64
+	FreeNetLimit                   *int64
+	EnergyLimit, EnergyUsed        int64
+}
+
+func readNileTreasuryResources(read nileQuoteRead, address string) (nileTreasuryResources, error) {
+	var r nileTreasuryResources
+	if err := read("getaccountresource", map[string]any{"address": address}, &r); err != nil {
+		return r, err
+	}
+	if r.FreeNetLimit == nil || *r.FreeNetLimit < 0 || r.FreeNetUsed < 0 || r.NetLimit < 0 || r.NetUsed < 0 {
+		return r, nileEstimateUnavailable("invalid Nile bandwidth allowances")
+	}
+	return r, nil
 }
