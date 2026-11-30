@@ -110,14 +110,14 @@ func (s *Service) RecordSolanaTokenPayout(ctx context.Context, r Request, sender
 	if err != nil {
 		return Stored{}, 0, err
 	}
-	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset, r.AssetID == chainassets.SolanaDevnetUSDC)
+	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset, r.AssetID == chainassets.SolanaDevnetUSDC && r.Instruction == 0)
 }
 
 // RecordWithdrawalTokenPayout verifies a previously signed order even when its
 // test mint was retired. The caller has checked the signature and its persisted order link.
 func (s *Service) RecordWithdrawalTokenPayout(ctx context.Context, r Request, sender, blockhash, mint string) (Stored, int64, error) {
 	expected, ok := chainassets.SolanaTokenMint(r.AssetID)
-	if !ok || mint != expected || r.Network != chainassets.SolanaDevnet || r.Instruction != 0 || !key(blockhash, 32) || !key(r.Signature, 64) {
+	if !ok || mint != expected || r.Network != chainassets.SolanaDevnet || (r.Instruction != 0 && r.Instruction != 1) || !key(blockhash, 32) || !key(r.Signature, 64) {
 		return Stored{}, 0, ErrInvalidRequest
 	}
 	asset := chainassets.Asset{ID: r.AssetID, Contract: mint, Decimals: solanaspl.Decimals}
@@ -136,7 +136,7 @@ func (s *Service) recordSolanaTokenPayout(ctx context.Context, r Request, sender
 		return Stored{}, 0, err
 	}
 	receipt, err := verify(r, asset, evidence)
-	if verifyFailure && !transfer.CreateATA && errors.Is(err, ErrExecutionFailed) {
+	if verifyFailure && errors.Is(err, ErrExecutionFailed) {
 		return Stored{}, 0, verifyFailedSolanaPayout(r, sender, blockhash, evidence)
 	}
 	if err != nil {

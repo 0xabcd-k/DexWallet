@@ -81,7 +81,10 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	}
 	gross, _ := totalUSD.Shift(9).QuoRem(rates.pay, 0)
 	nano := gross.Sub(decimal.NewFromInt(c.FeeBudgetNano))
-	if !nano.IsPositive() || !nano.BigInt().IsInt64() {
+	if !nano.IsPositive() {
+		return q, apperror.New(apperror.WithdrawalBudgetTooLow, fmt.Errorf("TON fee budget exhausts withdrawal"))
+	}
+	if !nano.BigInt().IsInt64() {
 		return q, apperror.New(apperror.Unprocessable, fmt.Errorf("TON amount outside payout range after fee budget"))
 	}
 	head, err := s.tonDepositHead(ctx, n, route.emulator, now)
@@ -134,7 +137,7 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 		return q, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON estimate exceeds fee or platform balance budget"))
 	}
 	if !q.EstimatedGain.IsPositive() {
-		return q, apperror.New(apperror.Unprocessable, fmt.Errorf("recipient fees consume TON transfer"))
+		return q, apperror.New(apperror.WithdrawalBudgetTooLow, fmt.Errorf("recipient fees consume TON transfer"))
 	}
 	q.USDPerTON, q.RateSource = rates.pay, rates.source
 	q.EstimatedDebitUSD = q.Sent.Add(q.PlatformFee).Mul(rates.pay).Truncate(2)

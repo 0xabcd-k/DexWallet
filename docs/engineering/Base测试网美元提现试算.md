@@ -100,7 +100,7 @@ DEXWALLET_TEST_BASE_USDC_WITHDRAWAL_PREVIEW=1 go test -count=1 -tags=integration
 
 ## 本人 USDC 提现与美元结算
 
-数据库先升级到 business 55。在已有 local/dev Base 平台地址、Base 节点、两项独立汇率和美元限额的基础上，设置 `Withdrawal.EnableBaseUSDC: true` 和显式的 `Withdrawal.Risk` mock 策略。该开关同时提供 USDC 试算。Base ETH 或 Solana 的出款开关可各自配置。降级至 business 54 要求库中没有 Base USDC 提现单，旧版表约束会拒绝带有这些订单的降级。
+数据库先升级到 business 58。在已有 local/dev Base 平台地址、Base 节点、两项独立汇率和美元限额的基础上，设置 `Withdrawal.EnableBaseUSDC: true` 和显式的 `Withdrawal.Risk` mock 策略。该开关同时提供 USDC 试算。Base ETH 或 Solana 的出款开关可各自配置。降级至 business 54 要求库中没有 Base USDC 提现单，旧版表约束会拒绝带有这些订单的降级。
 
 App 读取 `baseUsdcEnabled` 后，向 `POST /v1/user/withdrawals/quote` 传入 `assetId=base-sepolia:usdc`、本人收款地址和美元总上限。报价单固定 USDC 净到账、两项美元汇率、预计 ETH 费用及 ETH 费用上限。确认时回传本单的 `failureFeeRule=a05_base_usdc_v1`，随后冻结美元并按风控结果进入审核或待执行。用户可在签名前撤回。Mini App 提供下载引导并可查看本人账单。
 
@@ -135,3 +135,6 @@ go test -count=1 -tags=integration -timeout=29m -run '^TestBaseUSDCWithdrawalSep
 ```
 
 失败判责使用独立 MySQL 账本和模拟的最终失败回执验证。冻结 $5.00 时，普通失败扣 $0.02、退 $4.98，平台原因退全部 $5.00。回执金额被改动、费用证据缺失或区块尚未最终确认时，冻结保留。并发处理同一回执及重复判责均只记账一次。
+
+
+首次收取 USDC 时，服务在同一规范区块对完全相同的转账再次作只读模拟。对照模拟仅在状态覆盖中把收款人的 USDC 余额设为一个最小单位，并用 `balanceOf` 验证覆盖生效。两次模拟的执行 Gas 与运营费差额为正时，确认页显示折算后的额外美元，已包含在原网络费上限。原生 ETH 无需代币余额写入。试算节点须支持带状态覆盖的 `eth_call` 和 `eth_estimateGas`。[Base 节点 RPC](https://docs.base.org/base-chain/api-reference) · [接收规则](测试网美元链上转出.md#首次收款与美元支出上限)

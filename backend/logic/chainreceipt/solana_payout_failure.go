@@ -76,7 +76,7 @@ func verifyFailedSolanaPayout(r Request, sender, blockhash string, proof chainas
 		return bad("conflicting or incomplete Solana failure")
 	}
 	msg := tx.Transaction.Message
-	if string(tx.Version) != `"legacy"` || len(tx.Transaction.Signatures) != 1 || meta.Transaction.Message.RecentBlockhash != blockhash || len(msg.Instructions) != 1 || sender == r.Recipient {
+	if string(tx.Version) != `"legacy"` || len(tx.Transaction.Signatures) != 1 || meta.Transaction.Message.RecentBlockhash != blockhash || (r.Instruction != 0 && r.Instruction != 1) || len(msg.Instructions) != 1+r.Instruction || sender == r.Recipient {
 		return bad("failed transaction differs from original message")
 	}
 	pre, post := meta.Meta.PreBalances, meta.Meta.PostBalances
@@ -92,12 +92,12 @@ func verifyFailedSolanaPayout(r Request, sender, blockhash string, proof chainas
 		return bad("failed payout did not debit only the network fee")
 	}
 	var ix parsedTransfer
-	if json.Unmarshal(msg.Instructions[0].Parsed, &ix) != nil {
+	if json.Unmarshal(msg.Instructions[r.Instruction].Parsed, &ix) != nil {
 		return bad("invalid payout instruction")
 	}
 	switch r.AssetID {
 	case chainassets.SolanaDevnetSOL:
-		if len(msg.AccountKeys) != 3 || msg.AccountKeys[0] != (account{Pubkey: sender, Signer: true, Writable: true}) || msg.AccountKeys[1] != (account{Pubkey: r.Recipient, Writable: true}) || msg.AccountKeys[2] != (account{Pubkey: SystemProgram}) || msg.Instructions[0].ProgramID != SystemProgram || ix.Type != "transfer" || ix.Info.Source != sender || ix.Info.Destination != r.Recipient || ix.Info.Lamports == nil || strconv.FormatUint(*ix.Info.Lamports, 10) != r.Atoms {
+		if r.Instruction != 0 || len(msg.AccountKeys) != 3 || msg.AccountKeys[0] != (account{Pubkey: sender, Signer: true, Writable: true}) || msg.AccountKeys[1] != (account{Pubkey: r.Recipient, Writable: true}) || msg.AccountKeys[2] != (account{Pubkey: SystemProgram}) || msg.Instructions[0].ProgramID != SystemProgram || ix.Type != "transfer" || ix.Info.Source != sender || ix.Info.Destination != r.Recipient || ix.Info.Lamports == nil || strconv.FormatUint(*ix.Info.Lamports, 10) != r.Atoms {
 			return bad("failed native instruction differs from withdrawal")
 		}
 	default:
@@ -105,12 +105,15 @@ func verifyFailedSolanaPayout(r Request, sender, blockhash string, proof chainas
 		if !ok {
 			return ErrUnsupported
 		}
-		t, err := solanaspl.New(sender, r.Recipient, mint, r.Atoms, false)
+		t, err := solanaspl.New(sender, r.Recipient, mint, r.Atoms, r.Instruction == 1)
 		if err != nil {
 			return bad("invalid SPL token withdrawal identity")
 		}
+		if t.CreateATA && !validPayoutATACreation(t, msg.Instructions[0]) {
+			return bad("failed ATA instruction differs from withdrawal")
+		}
 		keys := t.Keys()
-		if len(msg.AccountKeys) != len(keys) || msg.Instructions[0].ProgramID != TokenProgram || ix.Type != "transferChecked" || ix.Info.Authority != sender || ix.Info.Source != t.SourceATA || ix.Info.Destination != t.DestinationATA || ix.Info.Mint != t.Mint || ix.Info.TokenAmount.Decimals != solanaspl.Decimals || ix.Info.TokenAmount.Amount != r.Atoms {
+		if len(msg.AccountKeys) != len(keys) || msg.Instructions[r.Instruction].ProgramID != TokenProgram || ix.Type != "transferChecked" || ix.Info.Authority != sender || ix.Info.Source != t.SourceATA || ix.Info.Destination != t.DestinationATA || ix.Info.Mint != t.Mint || ix.Info.TokenAmount.Decimals != solanaspl.Decimals || ix.Info.TokenAmount.Amount != r.Atoms {
 			return bad("failed SPL token instruction differs from withdrawal")
 		}
 		for i, k := range keys {
@@ -130,7 +133,7 @@ func verifyFailedSolanaPayout(r Request, sender, blockhash string, proof chainas
 }
 
 // A destination ATA may close between signing and execution. Its missing token
-// balance is evidence of absence only if its SOL balance is also zero.
+// balance may also belong to a pre-funded PDA in an authorized ATA creation.
 func unchangedWithdrawnTokens(t solanaspl.Transfer, lamports []*uint64, pre, post []tokenBalance) bool {
 	read := func(rows []tokenBalance) ([2]string, bool) {
 		var amounts [2]string
@@ -146,7 +149,7 @@ func unchangedWithdrawnTokens(t solanaspl.Transfer, lamports []*uint64, pre, pos
 				return amounts, false
 			}
 			owner := t.Sender
-			if i == 2 {
+			if i == 2-t.TransferIndex() {
 				owner = t.Recipient
 			}
 			raw := b.UITokenAmount.Amount
@@ -157,7 +160,7 @@ func unchangedWithdrawnTokens(t solanaspl.Transfer, lamports []*uint64, pre, pos
 			amounts[i-1] = raw
 		}
 		for i, amount := range amounts {
-			if amount == "" && *lamports[i+1] != 0 {
+			if amount == "" && *lamports[i+1] != 0 && !(t.CreateATA && i+1 == 2-t.TransferIndex()) {
 				return amounts, false
 			}
 		}

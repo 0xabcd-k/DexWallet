@@ -18,6 +18,9 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
   const failed = row.status === 'failure_review' || row.status === 'failed';
   return <article><p>{t(nileToken ? 'wdNileUsdtNetwork' : nile ? 'wdNileNetwork' : token ? 'wdBaseUsdcNetwork' : base ? 'wdBaseNetwork' : 'wdNetwork', {symbol})} · {t('wd_' + row.status, {symbol})}</p>
     <dl><dt>{t('wdRecipient')}</dt><dd className="chain-address">{row.recipient}</dd>
+      {row.firstReceiptFeeUsd && row.status === 'quoted' && <><dt>{t(!base && !nile ? 'wdFirstReceiptRent' : 'wdFirstReceiptGas')}</dt><dd>${row.firstReceiptFeeUsd}</dd></>}
+      {row.actualAtaFundingUsd !== undefined && <>{/[1-9]/.test(row.actualAtaFundingUsd) && <><dt>{t('wdActualRent')}</dt><dd>${row.actualAtaFundingUsd}</dd></>}
+        <dt>{t('wdCharged')}</dt><dd>${row.chargedUsd}</dd><dt>{t('wdReturned')}</dt><dd>${row.returnedUsd}</dd></>}
       <dt>{t('wdTotal')}</dt><dd>${row.totalUsd}</dd>
       <dt>{t(base || nile ? 'wdBaseFeeCap' : 'wdFee')}</dt><dd>{row.feeQuantity} {gas} · ${row.feeUsd}</dd>
       <dt>{t(failed || row.status === 'completed' ? 'wdActualNet' : 'wdNet', {symbol})}</dt><dd>{failed ? '0' : row.netQuantity} {symbol}</dd>

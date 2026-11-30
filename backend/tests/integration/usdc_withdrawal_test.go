@@ -14,6 +14,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
@@ -24,15 +25,6 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
-
-type tokenRequote struct {
-	terms chainassets.WithdrawalTerms
-	err   error
-}
-
-func (q *tokenRequote) QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error) {
-	return q.terms, q.err
-}
 
 // Start from an observed single TransferChecked. Substitute the test order's
 // signed identities and simulate finalized failure without moving either token balance.
@@ -87,12 +79,12 @@ func syntheticTokenFailure(t *testing.T, c payoutCapture, sender, sig, amount st
 }
 
 func TestUSDCWithdrawalSettlement(t *testing.T) {
-	checkTokenWithdrawalSettlement(t, "usdc", "spl-payout-usdc-existing", chainassets.SolanaDevnetUSDC, wd.USDCFailedFeeRule, apperror.WithdrawalUsdcAccountRequired)
+	checkTokenWithdrawalSettlement(t, "usdc", "spl-payout-usdc-existing", chainassets.SolanaDevnetUSDC, wd.USDCFailedFeeRule)
 }
 func TestSolanaTestUSDTWithdrawalSettlement(t *testing.T) {
-	checkTokenWithdrawalSettlement(t, "usdt", "spl-payout-usdt-fixture-existing", chainassets.SolanaDevnetTestUSDTPrefix+liveTestUSDTMint, wd.TestUSDTFailedFeeRule, apperror.WithdrawalTestUsdtAccountRequired)
+	checkTokenWithdrawalSettlement(t, "usdt", "spl-payout-usdt-fixture-existing", chainassets.SolanaDevnetTestUSDTPrefix+liveTestUSDTMint, wd.TestUSDTFailedFeeRule)
 }
-func checkTokenWithdrawalSettlement(t *testing.T, symbol, fixture, assetID, rule string, missingCode apperror.Code) {
+func checkTokenWithdrawalSettlement(t *testing.T, symbol, fixture, assetID, rule string) {
 	t.Helper()
 	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/" + fixture + ".json")
 	if err != nil {
@@ -114,7 +106,7 @@ func checkTokenWithdrawalSettlement(t *testing.T, symbol, fixture, assetID, rule
 			}
 			sender := base58.Encode(pub)
 			c := capture.Intent
-			q := &tokenRequote{terms: chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(1), GasRate: decimal.NewFromInt(4000), NetAtoms: decimal.NewFromInt(4980000), FeeAtoms: decimal.NewFromInt(5000), RateSource: "test_sheet", RateVersion: "token-withdrawal-test", ExpiresAt: time.Now().Add(time.Minute), Block: chainassets.SolanaBlock{Blockhash: c.Blockhash, LastValidBlockHeight: c.LastValidHeight}}}
+			q := &executionQuote{terms: chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(1), GasRate: decimal.NewFromInt(4000), NetAtoms: decimal.NewFromInt(4980000), FeeAtoms: decimal.NewFromInt(5000), RateSource: "test_sheet", RateVersion: "token-withdrawal-test", ExpiresAt: time.Now().Add(time.Minute), Block: chainassets.SolanaBlock{Blockhash: c.Blockhash, LastValidBlockHeight: c.LastValidHeight}}}
 			s, tx := withdrawalFixture(t, db, q, sender)
 			a := user.Actor{UserID: 1, AuthVersion: 1}
 			r, e := s.QuoteAsset(ctx, a, assetID, c.Recipient, "5")
@@ -141,7 +133,9 @@ func checkTokenWithdrawalSettlement(t *testing.T, symbol, fixture, assetID, rule
 			}
 			engine.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
 			if tc.name == "closed_before_sign" {
-				q.err = apperror.New(missingCode, nil)
+				q.terms.CreateATA = true
+				q.terms.FirstReceiptFeeAtoms = decimal.NewFromInt(100000)
+				q.terms.NetAtoms = decimal.NewFromInt(4580000)
 			}
 			if tc.name == "gas_repriced" {
 				q.terms.GasRate = decimal.NewFromInt(3999)
@@ -233,5 +227,70 @@ func TestRetiredTestUSDTWithdrawalReceipt(t *testing.T) {
 		if err != nil || receipt.Receipt.Event.AssetID != req.AssetID || funding != 0 {
 			t.Fatal("signed withdrawal after mint retirement", err)
 		}
+	}
+}
+
+// The user confirmed a $5 maximum including $0.20 of ATA funding. Another
+// transfer opens the ATA before signing. Deliver the original token amount and
+// release the entire unused $0.20 even if settlement runs again after a crash.
+func TestWithdrawalRefundWhenRecipientOpensATA(t *testing.T) {
+	ctx := context.Background()
+	db, _ := userDatabase(t, "wd_ata_refund")
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := base58.Encode(pub)
+	q := &executionQuote{terms: chainassets.WithdrawalTerms{
+		CreateATA: true, FirstReceiptFeeAtoms: decimal.NewFromInt(2000000), NetAtoms: decimal.NewFromInt(4799500),
+		Rate: decimal.NewFromInt(1), GasRate: decimal.NewFromInt(100), FeeAtoms: decimal.NewFromInt(5000),
+		RateVersion: "ata-test", RateSource: "test_sheet", ExpiresAt: time.Now().Add(time.Minute),
+		Block: chainassets.SolanaBlock{Blockhash: "FpKeFt8tSdJtu8ai2oraSLqGiHh1vzZ4oXPhXayGXKKE", LastValidBlockHeight: 511386479},
+	}}
+	s, tx := withdrawalFixture(t, db, q, sender)
+	id := originalWithdrawal(t, db, s, chainassets.SolanaDevnetUSDC, wdRecipient, wd.USDCFailedFeeRule)
+	actor := user.Actor{UserID: 1, AuthVersion: 1}
+	second, err := s.QuoteAsset(ctx, actor, chainassets.SolanaDevnetUSDC, wdRecipient, "5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Confirm(ctx, actor, second.Id, wd.USDCFailedFeeRule)
+	if !errors.Is(err, account.ErrInsufficientBalance) {
+		t.Fatal("second authorization while first holds USD", err)
+	}
+	q.terms.CreateATA = false
+	q.terms.FirstReceiptFeeAtoms = decimal.Zero
+	q.terms.NetAtoms = decimal.NewFromInt(4999500)
+	conn := sqlx.NewSqlConnFromDB(db)
+	_, src := receiptFixtureSource(t, "sol")
+	engine, err := chainsend.NewSolana(conn, sender, &payoutRPC{block: q.terms.Block}, chainreceipt.New(conn, tx, src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine.WithWithdrawalSettlement(s.SettleSolana, s.FailSolana)
+	row, err := s.AuthorizeAsset(ctx, id, chainassets.SolanaDevnetUSDC, wdRecipient, "5.00", key, engine)
+	if err != nil || row.Status != wd.Executing || row.NetAtoms.String() != "4799500" {
+		t.Fatal(row, err)
+	}
+	p, err := engine.Find(ctx, chainsend.SolanaWithdrawalKey(id))
+	if err != nil || p.CreateAta != 1 {
+		t.Fatal(p, err)
+	}
+	proof := chainreceipt.Receipt{
+		Transaction: chainreceipt.Transaction{Network: chainassets.SolanaDevnet, Signature: p.Signature, FeePayer: sender, Slot: 1, FeeAtoms: "5000"},
+		Event:       chainreceipt.Event{AssetID: p.AssetId, Mint: p.Mint, Kind: chainreceipt.SolanaInstruction, Instruction: 1, ProgramID: chainreceipt.TokenProgram, SourceOwner: sender, RecipientOwner: p.Recipient, Atoms: p.TokenAtoms},
+	}
+	for range 2 {
+		if err = s.SettleSolana(ctx, p, proof); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var available, held decimal.Decimal
+	if err = db.QueryRow("SELECT balance,held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); err != nil || available.StringFixed(2) != "0.20" || !held.IsZero() {
+		t.Fatal(available, held, err)
+	}
+	saved, err := s.Detail(ctx, 1, id)
+	if err != nil || saved.Status != wd.Completed || !saved.ActualAtaFunding.Valid || saved.ActualAtaFunding.Int64 != 0 {
+		t.Fatal(saved, err)
 	}
 }

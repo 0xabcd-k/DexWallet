@@ -101,17 +101,18 @@ it.each([
   vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
     decode({ data: url.endsWith('/withdrawal-channel') ? { available: true, usdcEnabled: symbol === 'USDC', testUsdtAssetId: symbol === 'USDT' ? assetId : undefined, minUsd: '5', maxUsd: '25' } : {
-      idx, assetId, recipient, failureFeeRule: rule, netQuantity: '5.10153', totalUsd: '5.00',
-      feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '0.98', gasUsdPerCoin: '100', rateSource: 'test_sheet',
+      idx, assetId, recipient, failureFeeRule: rule, netQuantity: symbol === 'USDC' ? '4.897448' : '5.10153', totalUsd: '5.00',
+      firstReceiptFeeUsd: symbol === 'USDC' ? '0.2' : '0.00', feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '0.98', gasUsdPerCoin: '100', rateSource: 'test_sheet',
       status: url.endsWith('/confirm') ? 'ready' : 'quoted', expiresAt: Date.now() + 30_000,
     } }));
   await open();
   fireEvent.change(await screen.findByLabelText('Withdrawal asset'), { target: { value: assetId } });
-  expect(screen.getByText(new RegExp('existing Solana Devnet ' + symbol + ' associated token account'))).toBeVisible();
+  expect(screen.queryByText(/Funding to open the receiving token account/)).toBeNull();
   fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: recipient } });
   fireEvent.change(screen.getByLabelText('Total USD to hold'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
-  expect(await screen.findByText('5.10153 ' + symbol)).toBeVisible();
+  expect(await screen.findByText((symbol === 'USDC' ? '4.897448 ' : '5.10153 ') + symbol)).toBeVisible();
+  expect(!!screen.queryByText(/Funding to open the receiving token account/)).toBe(symbol === 'USDC');
   expect(screen.getByText('1 ' + symbol + ' = $0.98', {exact:false})).toBeVisible();
   if (symbol === 'USDT') expect(screen.getByText(assetId.slice('solana-devnet:usdt:'.length))).toBeVisible();
   expect(screen.getByText('1 SOL = $100')).toBeVisible();

@@ -1,4 +1,5 @@
 ALTER TABLE `usd_withdrawal`
+    ADD CONSTRAINT `ck_withdrawal_first_receipt` CHECK (`first_receipt_fee_atoms` >= 0 AND `activation_fee_sun` >= 0 AND (`activation_fee_sun` = 0 OR (`asset_id` = 'tron-nile:trx' AND `activation_fee_sun` <= `fee_atoms`)) AND `create_ata` IN (0,1) AND (`create_ata` = 0 OR `asset_id` = 'solana-devnet:usdc' OR `asset_id` LIKE 'solana-devnet:usdt:%') AND ((`actual_ata_funding` IS NOT NULL) = (`create_ata` = 1 AND `status` = 'completed')) AND (`actual_ata_funding` IS NULL OR `actual_ata_funding` >= 0)),
     ADD CONSTRAINT `ck_withdrawal_gas_rate` CHECK ((`asset_id` IN ('solana-devnet:sol','base-sepolia:eth','tron-nile:trx') AND `gas_usd_per_coin` IS NULL) OR ((`asset_id` IN ('solana-devnet:usdc','base-sepolia:usdc','tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn') OR REGEXP_LIKE(`asset_id`, '^solana-devnet:usdt:[1-9A-HJ-NP-Za-km-z]{32,44}$', 'c')) AND `gas_usd_per_coin` IS NOT NULL AND `gas_usd_per_coin`>0)),
     ADD CONSTRAINT `fk_usd_withdrawal_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`),
     ADD CONSTRAINT `fk_usd_withdrawal_hold` FOREIGN KEY (`hold_id`) REFERENCES `account_hold` (`id`),

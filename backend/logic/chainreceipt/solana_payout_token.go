@@ -46,9 +46,7 @@ func verifySPLPayout(t solanaspl.Transfer, receipt Receipt, blockhash string, ra
 	source, dest := 1, 2
 	if t.CreateATA {
 		source, dest = 2, 1
-		var create ataCreation
-		ix := msg.Instructions[0]
-		if ix.ProgramID != solanaspl.AssociatedProgram || json.Unmarshal(ix.Parsed, &create) != nil || create.Type != "createIdempotent" || create.Info.Account != t.DestinationATA || create.Info.Wallet != t.Recipient || create.Info.Source != t.Sender || create.Info.Mint != t.Mint || create.Info.SystemProgram != SystemProgram || create.Info.TokenProgram != TokenProgram {
+		if !validPayoutATACreation(t, msg.Instructions[0]) {
 			return 0, bad("unexpected associated account creation")
 		}
 	}
@@ -78,4 +76,10 @@ func verifySPLPayout(t solanaspl.Transfer, receipt Receipt, blockhash string, ra
 		return 0, bad("fee and ATA funding do not reconcile with payer balance")
 	}
 	return int64(funding), nil
+}
+
+func validPayoutATACreation(t solanaspl.Transfer, ix instruction) bool {
+	var create ataCreation
+	return ix.ProgramID == solanaspl.AssociatedProgram && json.Unmarshal(ix.Parsed, &create) == nil && create.Type == "createIdempotent" &&
+		create.Info.Account == t.DestinationATA && create.Info.Wallet == t.Recipient && create.Info.Source == t.Sender && create.Info.Mint == t.Mint && create.Info.SystemProgram == SystemProgram && create.Info.TokenProgram == TokenProgram
 }

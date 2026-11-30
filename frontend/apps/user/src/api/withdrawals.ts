@@ -23,7 +23,12 @@ function trxSun(value: string) {
   const [whole, fraction = ''] = value.split('.');
   return BigInt(whole + fraction.padEnd(6, '0'));
 }
-function checked(row: WithdrawalData) {
+function firstReceiptFee(value: unknown) {
+  if (value === undefined || value === '' || value === '0') return;
+  if (typeof value !== 'string' || !amount.test(value)) throw new TypeError('Invalid first receipt fee');
+  return /[1-9]/.test(value) ? value : undefined;
+}
+function checked(row: WithdrawalData): WithdrawalData {
   const nileToken = row?.assetId === nileDepositUSDT;
   const nile = nileToken || row?.assetId === nileDepositTRX;
   const token = row?.assetId === withdrawalBaseUSDC;
@@ -44,7 +49,9 @@ function checked(row: WithdrawalData) {
   if (row.failureFeeRule && row.failureFeeRule !== expectedRule) throw new TypeError('Unknown withdrawal fee terms');
   if ((base || nile) && (row.failureFeeRule !== expectedRule || !quantity.test(row.estimatedFeeQuantity ?? '') || !usd.test(row.estimatedDebitUsd ?? '') ||
       (row.status === 'completed' && (!quantity.test(row.actualFeeQuantity ?? '') || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))))) throw new TypeError('Invalid withdrawal fee terms');
-  if ((base || nile) && row.status === 'completed') {
+  if (row.actualAtaFundingUsd !== undefined && (base || nile || symbol === 'SOL' || row.status !== 'completed' ||
+      !amount.test(row.actualAtaFundingUsd) || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))) throw new TypeError('Invalid Solana account funding settlement');
+  if ((base || nile || row.actualAtaFundingUsd !== undefined) && row.status === 'completed') {
     const charged = cents(row.chargedUsd!), returned = cents(row.returnedUsd!);
     if (charged === undefined || returned === undefined || charged + returned !== cents(row.totalUsd)) throw new TypeError('Inconsistent USD settlement');
   }
@@ -55,7 +62,9 @@ function checked(row: WithdrawalData) {
   const signed = failed || row.status === 'executing' || row.status === 'completed';
   const signature = nile ? /^[0-9a-f]{64}$/ : base ? /^0x[0-9a-f]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
   if (signed ? !signature.test(row.txSignature ?? '') : !!row.txSignature) throw new TypeError('Invalid withdrawal signature');
-  return row;
+  const {firstReceiptFeeUsd, ...order} = row;
+  const fee = firstReceiptFee(firstReceiptFeeUsd);
+  return fee ? {...order, firstReceiptFeeUsd: fee} : order;
 }
 export function withdrawalOrder(path: string, signal: AbortSignal, post?: object, expected?: string) {
   return userRequest(withdrawalPath + path, raw => {
@@ -101,7 +110,7 @@ export function previewBaseWithdrawal(asset: typeof withdrawalBaseETH | typeof w
         ![net, q.estimatedFeeEth, q.feeBudgetEth].every(x => typeof x === 'string' && /^(0|[1-9]\d*)(\.\d{1,18})?$/.test(x) && /[1-9]/.test(x)) ||
         typeof q.usdPerEth !== 'string' || !amount.test(q.usdPerEth) || !/[1-9]/.test(q.usdPerEth) || !['test_sheet', 'kraken'].includes(q.rateSource) ||
         !Number.isSafeInteger(q.expiresAt)) throw new TypeError('Invalid Base withdrawal preview');
-    return { net, usdPerUsdc, fee: q.estimatedFeeEth, budget: q.feeBudgetEth, nativeRate: q.usdPerEth,
+    return { firstReceiptFeeUsd: firstReceiptFee('firstReceiptFeeUsd' in q ? q.firstReceiptFeeUsd : undefined), net, usdPerUsdc, fee: q.estimatedFeeEth, budget: q.feeBudgetEth, nativeRate: q.usdPerEth,
       estimatedDebitUsd: q.estimatedDebitUsd, expiresAt: q.expiresAt, rateSource: q.rateSource };
   }, { method: 'POST', body: { recipient, totalUsd }, signal, timeoutMs: withdrawalPreviewTimeoutMs });
 }
@@ -117,7 +126,7 @@ export function previewNileWithdrawal(recipient: string, totalUsd: string, signa
         !/[1-9]/.test(q.netTrx) || !/[1-9]/.test(q.feeBudgetTrx) ||
         typeof q.usdPerTrx !== 'string' || !amount.test(q.usdPerTrx) || !/[1-9]/.test(q.usdPerTrx) ||
         !Number.isSafeInteger(q.expiresAt) || !['test_sheet', 'kraken'].includes(q.rateSource)) throw new TypeError('Invalid Nile withdrawal preview');
-    return { net: q.netTrx, usdPerUsdc: undefined, fee: q.estimatedFeeTrx, budget: q.feeBudgetTrx, nativeRate: q.usdPerTrx,
+    return { firstReceiptFeeUsd:firstReceiptFee(q.firstReceiptFeeUsd), net: q.netTrx, usdPerUsdc: undefined, fee: q.estimatedFeeTrx, budget: q.feeBudgetTrx, nativeRate: q.usdPerTrx,
       estimatedDebitUsd: q.estimatedDebitUsd, expiresAt: q.expiresAt, rateSource: q.rateSource };
   }, {method: 'POST', body: {recipient, totalUsd}, signal, timeoutMs: withdrawalPreviewTimeoutMs});
 }
@@ -135,7 +144,7 @@ export function previewTonWithdrawal(recipient: string, totalUsd: string, public
     const nano = (v: string) => { const [whole, part = ''] = v.split('.'); return BigInt(whole + part.padEnd(9, '0')); };
     if (nano(q.estimatedGainTon) <= 0n || nano(q.estimatedGainTon) + nano(q.recipientFeeTon) !== nano(q.sentTon) ||
         nano(q.platformFeeTon) > nano(q.feeBudgetTon)) throw new TypeError('Inconsistent TON fee estimate');
-    return { net: q.estimatedGainTon, usdPerUsdc: undefined, fee: q.platformFeeTon, budget: q.feeBudgetTon, nativeRate: q.usdPerTon,
+    return { firstReceiptFeeUsd:undefined, net: q.estimatedGainTon, usdPerUsdc: undefined, fee: q.platformFeeTon, budget: q.feeBudgetTon, nativeRate: q.usdPerTon,
       estimatedDebitUsd: q.estimatedDebitUsd, expiresAt: q.expiresAt, rateSource: q.rateSource,
       ton: { sent: q.sentTon, recipientFee: q.recipientFeeTon, state: q.recipientState } };
   }, { method: 'POST', body: { recipient, totalUsd, ...(publicKey ? { publicKey } : {}) }, signal, timeoutMs: withdrawalPreviewTimeoutMs });

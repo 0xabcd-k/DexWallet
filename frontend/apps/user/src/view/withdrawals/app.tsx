@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { WithdrawalChannelData, WithdrawalData } from '@dexwallet/api-contract/platform';
-import { solanaAssetSymbol, solanaTestUSDTPrefix } from '../../api/solana-assets';
+import { solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { nativeTonAsset } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { nileDepositUSDTContract } from '../../api/tron-assets';
@@ -174,9 +174,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
           {channel.usdcEnabled && <option value={withdrawalUSDC}>{t('wdNetwork', {symbol:'USDC'})}</option>}
           {channel.testUsdtAssetId && <option value={channel.testUsdtAssetId}>{t('wdNetwork', {symbol:'USDT'})}</option>}
         </select></label> : <p>{t('wdNetwork', {symbol:'SOL'})}</p>}
-        {nile && <p>{t('wdNileRecipient')}</p>}
         {nileToken && <p>{t('wdTokenContract')} · {nileDepositUSDTContract}</p>}
-        {!base && !nile && !ton && asset !== withdrawalSOL && <p>{t('wdExistingATA', {symbol: solanaAssetSymbol(asset)})}</p>}
         {asset === channel.testUsdtAssetId && <p>{t('solTokenMint')} · {asset.slice(solanaTestUSDTPrefix.length)}</p>}
         <label>{t('wdRecipient')}<input value={address} disabled={busy} onChange={e => { setPreview(undefined); setAddress(e.target.value.trim()); setKeyMismatch(false); }}/></label>
         {ton && <>
@@ -187,6 +185,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         <Button disabled={busy || (!previewOnly && !known) || !address || !validTotal.test(total)} onClick={() => void run('quote')}>{t(previewOnly ? 'wdBasePreview' : 'wdQuote', {symbol: payoutSymbol})}</Button>
         {(base || nile || ton) && preview && (now >= preview.expiresAt ? <p role="status">{t('wdBaseExpired')}</p> :
           <dl>
+            {preview.firstReceiptFeeUsd && <><dt>{t('wdFirstReceiptGas')}</dt><dd>${preview.firstReceiptFeeUsd}</dd></>}
             {preview.ton && <>
               <dt>{t('wdTonSent')}</dt><dd>{preview.ton.sent} TON</dd>
               <dt>{t('wdTonRecipientFee')}</dt><dd>{preview.ton.recipientFee} TON</dd>

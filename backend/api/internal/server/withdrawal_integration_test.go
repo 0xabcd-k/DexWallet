@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
-	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
@@ -23,6 +22,8 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+const wdFreshWallet = "8TvEi1cXCtMdkYdTruvxUNQNqBXyCkeiUMcFBUZYbH9r"
+
 type wdChannel struct{}
 
 func (wdChannel) QuoteWithdrawal(_ context.Context, _ int64, assetID, _, recipient string, _ decimal.Decimal) (chainassets.WithdrawalTerms, error) {
@@ -33,12 +34,8 @@ func (wdChannel) QuoteWithdrawal(_ context.Context, _ int64, assetID, _, recipie
 		return chainassets.WithdrawalTerms{Rate: decimal.NewFromInt(10000), NetAtoms: decimal.NewFromInt(499730000000000), FeeAtoms: decimal.NewFromInt(270000000000), EstimatedFeeAtoms: decimal.NewFromInt(160000000000), RateSource: "test_sheet", RateVersion: "fixed", ExpiresAt: time.Now().Add(time.Minute)}, nil
 	}
 	if _, ok := chainassets.SolanaTokenMint(assetID); ok {
-		if recipient == "missing" {
-			code := apperror.WithdrawalUsdcAccountRequired
-			if assetID != chainassets.SolanaDevnetUSDC {
-				code = apperror.WithdrawalTestUsdtAccountRequired
-			}
-			return chainassets.WithdrawalTerms{}, apperror.New(code, nil)
+		if recipient == wdFreshWallet {
+			return chainassets.WithdrawalTerms{Rate: decimal.RequireFromString("0.98"), GasRate: decimal.NewFromInt(100), NetAtoms: decimal.NewFromInt(4897448), FeeAtoms: decimal.NewFromInt(5000), CreateATA: true, FirstReceiptFeeAtoms: decimal.NewFromInt(2000000), RateVersion: "mock", RateSource: "test_sheet", ExpiresAt: time.Now().Add(time.Minute)}, nil
 		}
 		return chainassets.WithdrawalTerms{Rate: decimal.RequireFromString("0.98"), GasRate: decimal.NewFromInt(100), NetAtoms: decimal.NewFromInt(5101530), FeeAtoms: decimal.NewFromInt(5000), RateVersion: "mock", RateSource: "test_sheet", ExpiresAt: time.Now().Add(time.Minute)}, nil
 	}
@@ -124,16 +121,20 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	tokenReq["assetId"] = chainassets.SolanaDevnetTestUSDTPrefix + req["recipient"]
 	call("POST", path+"/quote", payer, tokenReq, 400, "INVALID_ARGUMENT")
 	cfg.EnableUSDC = true
-	for _, item := range []struct{ asset, missing, rule string }{
-		{chainassets.SolanaDevnetUSDC, "WITHDRAWAL_USDC_ACCOUNT_REQUIRED", withdrawal.USDCFailedFeeRule},
-		{testAsset, "WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED", withdrawal.TestUSDTFailedFeeRule},
+	for _, item := range []struct{ asset, rule string }{
+		{chainassets.SolanaDevnetUSDC, withdrawal.USDCFailedFeeRule},
+		{testAsset, withdrawal.TestUSDTFailedFeeRule},
 	} {
-		tokenReq["assetId"], tokenReq["recipient"] = item.asset, "missing"
-		call("POST", path+"/quote", payer, tokenReq, 422, item.missing)
+		tokenReq["assetId"], tokenReq["recipient"] = item.asset, wdFreshWallet
+		_, first := call("POST", path+"/quote", payer, tokenReq, 200, "OK")
+		var fresh types.WithdrawalData
+		if err := json.Unmarshal(first, &fresh); err != nil || fresh.FirstReceiptFeeUsd != "0.2" || fresh.NetQuantity != "4.897448" {
+			t.Fatal("incorrect first receipt terms", string(first), err)
+		}
 		tokenReq["recipient"] = req["recipient"]
 		_, quoted := call("POST", path+"/quote", payer, tokenReq, 200, "OK")
 		var tokenOrder types.WithdrawalData
-		if e = json.Unmarshal(quoted, &tokenOrder); e != nil || tokenOrder.AssetId != item.asset || tokenOrder.NetQuantity != "5.10153" || tokenOrder.FeeUsd != "0.0005" || tokenOrder.GasUsdPerCoin != "100" || tokenOrder.FailureFeeRule != item.rule {
+		if e = json.Unmarshal(quoted, &tokenOrder); e != nil || tokenOrder.AssetId != item.asset || tokenOrder.FirstReceiptFeeUsd != "" || tokenOrder.NetQuantity != "5.10153" || tokenOrder.FeeUsd != "0.0005" || tokenOrder.GasUsdPerCoin != "100" || tokenOrder.FailureFeeRule != item.rule {
 			t.Fatal(tokenOrder, e)
 		}
 		tokenPath := path + "/" + tokenOrder.Idx

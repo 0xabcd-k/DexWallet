@@ -54,5 +54,8 @@ func (l *BaseUsdcWithdrawalPreviewLogic) BaseUsdcWithdrawalPreview(req *types.Ba
 		EstimatedFeeEth: q.EstimatedFeeWei.Shift(-18).String(), FeeBudgetEth: q.FeeBudgetWei.Shift(-18).String(),
 		EstimatedDebitUsd: debit.StringFixed(2), UsdPerEth: q.USDPerETH.String(), RateSource: q.RateSource, ExpiresAt: q.ExpiresAt.UnixMilli(),
 	}
+	if extra := q.FirstReceiptFeeWei.Shift(-18).Mul(q.USDPerETH); extra.IsPositive() {
+		data.FirstReceiptFeeUsd = extra.String()
+	}
 	return &types.BaseUsdcWithdrawalPreviewResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

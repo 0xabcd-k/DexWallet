@@ -245,7 +245,7 @@ type nileSigningCheck struct {
 	err error
 }
 
-func (q *nileSigningCheck) CheckNileTRXWithdrawal(context.Context, string, string, decimal.Decimal, decimal.Decimal, decimal.Decimal, string) (tronnative.Transfer, time.Time, error) {
+func (q *nileSigningCheck) CheckNileTRXWithdrawal(context.Context, string, string, decimal.Decimal, decimal.Decimal, decimal.Decimal, string, int64, bool) (tronnative.Transfer, time.Time, error) {
 	return tronnative.Transfer{}, time.Time{}, q.err
 }
 

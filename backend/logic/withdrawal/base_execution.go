@@ -37,7 +37,7 @@ func baseOrderTerms(r *model.UsdWithdrawal) chainassets.BaseETHWithdrawalQuote {
 	return chainassets.BaseETHWithdrawalQuote{Sender: r.Sender, Recipient: r.Recipient, TotalUSD: r.TotalUsd, NetWei: r.NetAtoms, FeeBudgetWei: r.FeeAtoms, USDPerETH: r.UsdPerCoin, RateSource: r.RateSource}
 }
 func baseUSDCOrderTerms(r *model.UsdWithdrawal) chainassets.BaseUSDCWithdrawalQuote {
-	return chainassets.BaseUSDCWithdrawalQuote{Sender: r.Sender, Recipient: r.Recipient, TotalUSD: r.TotalUsd, NetAtoms: r.NetAtoms, FeeBudgetWei: r.FeeAtoms, USDPerUSDC: r.UsdPerCoin, USDPerETH: GasRate(r), RateSource: r.RateSource}
+	return chainassets.BaseUSDCWithdrawalQuote{FirstReceiptFeeWei: r.FirstReceiptFeeAtoms, Sender: r.Sender, Recipient: r.Recipient, TotalUSD: r.TotalUsd, NetAtoms: r.NetAtoms, FeeBudgetWei: r.FeeAtoms, USDPerUSDC: r.UsdPerCoin, USDPerETH: GasRate(r), RateSource: r.RateSource}
 }
 
 func (s *Service) checkBaseSigning(ctx context.Context, r *model.UsdWithdrawal) (chainsend.BaseWithdrawalSigning, error) {

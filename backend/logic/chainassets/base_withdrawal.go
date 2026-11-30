@@ -147,7 +147,7 @@ func (s *Service) quoteBaseETHWithdrawal(ctx context.Context, user int64, sender
 		tx.Value = original.NetWei.BigInt()
 	}
 	if tx.Value.Sign() <= 0 {
-		return empty, apperror.New(apperror.Unprocessable, fmt.Errorf("network fee budget exhausts the ETH withdrawal"))
+		return empty, apperror.New(apperror.WithdrawalBudgetTooLow, fmt.Errorf("network fee budget exhausts the ETH withdrawal"))
 	}
 	exact, err := n.estimateWithdrawalGas(from, tx)
 	if err != nil {

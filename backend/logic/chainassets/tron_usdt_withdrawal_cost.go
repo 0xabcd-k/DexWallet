@@ -16,6 +16,7 @@ import (
 // NileUSDTTransferCost describes network burn for a simulated single-signer
 // transfer at the sampled prices. The signed fee_limit only bounds Energy.
 type NileUSDTTransferCost struct {
+	FirstReceiptBurnSun                                              int64
 	Reference                                                        tronnative.Head
 	Contract, Sender, Recipient, TokenAtoms, RecipientBalanceAtoms   string
 	TreasuryBalanceSun                                               int64
@@ -87,12 +88,9 @@ func (s *Service) nileUSDTWithdrawalCost(ctx context.Context, sender, recipient,
 	if err != nil {
 		return empty, err
 	}
-	active, err := nileWithdrawalRecipientActive(read, toHex)
+	_, err = nileWithdrawalRecipientActive(read, toHex)
 	if err != nil {
 		return empty, err
-	}
-	if !active {
-		return empty, apperror.New(apperror.WithdrawalNileAccountRequired, nil)
 	}
 
 	tx := tronnative.Transfer{
@@ -119,7 +117,7 @@ func (s *Service) nileUSDTWithdrawalCost(ctx context.Context, sender, recipient,
 		remaining := spend.total.Sub(decimal.New(quotedBudget, -6).Mul(spend.prices.native))
 		net, _ := remaining.Shift(6).QuoRem(spend.prices.pay, 0)
 		if !net.IsPositive() {
-			return empty, apperror.New(apperror.Unprocessable, errors.New("network budget exceeds withdrawal"))
+			return empty, apperror.New(apperror.WithdrawalBudgetTooLow, errors.New("network budget exceeds withdrawal"))
 		}
 		tx.TokenAtoms = net.String()
 		if _, err = tronnative.TransferData(recipient, tx.TokenAtoms); err != nil {
@@ -151,6 +149,39 @@ func (s *Service) nileUSDTWithdrawalCost(ctx context.Context, sender, recipient,
 	}
 	if err = c.price(usage, resources); err != nil {
 		return empty, err
+	}
+	if balance.Sign() == 0 && c.ExpectedEnergyBurnSun > 0 {
+		// The reference is an existing holder of this exact Nile test contract.
+		// Only the actual payee can enter the signed transaction.
+		var compared bool
+		for _, wallet := range []string{"TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio", "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH"} {
+			if wallet == recipient || wallet == sender {
+				continue
+			}
+			ctrl, _ := tronnative.AddressBytes(wallet)
+			ctrlHex := hex.EncodeToString(ctrl)
+			balanceCall.Data = balanceOfSelector + strings.Repeat("0", 24) + ctrlHex[2:]
+			_, held, err := balanceCall.simulate(read)
+			if err != nil {
+				return empty, err
+			}
+			if held.Sign() == 0 {
+				continue
+			}
+			reference := tx
+			reference.Recipient = wallet
+			baseline, err := estimateNileTokenEnergy(read, fromHex, ctrlHex, reference)
+			if err != nil {
+				return empty, err
+			}
+			burn := max(0, baseline.Energy-c.AvailableEnergy) * c.SunPerEnergy
+			c.FirstReceiptBurnSun = max(0, c.ExpectedEnergyBurnSun-burn)
+			compared = true
+			break
+		}
+		if !compared {
+			return empty, nileEstimateUnavailable("no funded comparison holder for the Nile test token")
+		}
 	}
 	if spend != nil && c.BurnBudgetSun != quotedBudget {
 		return empty, nileEstimateUnavailable("Nile fee tariff changed during quote")
@@ -187,7 +218,7 @@ func (s *Service) QuoteNileUSDTWithdrawal(ctx context.Context, user int64, sende
 	if !time.Now().Before(until) || c.TreasuryBalanceSun < c.BurnBudgetSun {
 		return empty, nileEstimateUnavailable("expired quote or insufficient treasury TRX")
 	}
-	return WithdrawalTerms{Rate: prices.pay, GasRate: prices.native, NetAtoms: decimal.RequireFromString(c.TokenAtoms), FeeAtoms: decimal.NewFromInt(c.BurnBudgetSun), EstimatedFeeAtoms: decimal.NewFromInt(c.ExpectedBurnSun), EstimatedEnergySun: c.ExpectedEnergyBurnSun, RateVersion: prices.version, RateSource: prices.source, ExpiresAt: until}, nil
+	return WithdrawalTerms{FirstReceiptFeeAtoms: decimal.NewFromInt(c.FirstReceiptBurnSun), Rate: prices.pay, GasRate: prices.native, NetAtoms: decimal.RequireFromString(c.TokenAtoms), FeeAtoms: decimal.NewFromInt(c.BurnBudgetSun), EstimatedFeeAtoms: decimal.NewFromInt(c.ExpectedBurnSun), EstimatedEnergySun: c.ExpectedEnergyBurnSun, RateVersion: prices.version, RateSource: prices.source, ExpiresAt: until}, nil
 }
 
 func nileUSDTExpiry(c NileUSDTTransferCost, p depositPrices) time.Time {
@@ -208,14 +239,13 @@ func (s *Service) CheckNileUSDTWithdrawal(ctx context.Context, sender, recipient
 		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
 	}
 	c, err := s.NileUSDTWithdrawalCost(ctx, sender, recipient, original.NetAtoms.String(), limit)
-	var ae *apperror.Error
-	if errors.Is(err, errNileEnergyLimit) || errors.Is(err, errNileRecipientType) || errors.As(err, &ae) && ae.Code == apperror.WithdrawalNileAccountRequired {
+	if errors.Is(err, errNileEnergyLimit) || errors.Is(err, errNileRecipientType) {
 		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
 	}
 	if err != nil {
 		return empty, time.Time{}, err
 	}
-	if decimal.NewFromInt(c.BurnBudgetSun).GreaterThan(original.FeeAtoms) {
+	if (c.FirstReceiptBurnSun > 0 && original.FirstReceiptFeeAtoms.IsZero()) || decimal.NewFromInt(c.BurnBudgetSun).GreaterThan(original.FeeAtoms) {
 		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
 	}
 	if c.TreasuryBalanceSun < c.BurnBudgetSun {

@@ -228,7 +228,10 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 	if err != nil {
 		return nil, err
 	}
-	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: sender, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: failureRule(assetID)}
+	row := &model.UsdWithdrawal{UserId: a.UserID, AssetId: assetID, Sender: sender, Recipient: address, TotalUsd: total, UsdPerCoin: terms.Rate, NetAtoms: terms.NetAtoms, FeeAtoms: terms.FeeAtoms, FirstReceiptFeeAtoms: terms.FirstReceiptFeeAtoms, ActivationFeeSun: terms.ActivationFeeSun, RateVersion: terms.RateVersion, RateSource: terms.RateSource, ExpiresAt: terms.ExpiresAt, Status: Quoted, FailureFeeRule: failureRule(assetID)}
+	if terms.CreateATA {
+		row.CreateAta = 1
+	}
 	if chainassets.IsBaseWithdrawalAsset(assetID) {
 		row.Recipient = strings.ToLower(address)
 	}

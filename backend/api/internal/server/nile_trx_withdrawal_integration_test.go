@@ -124,12 +124,16 @@ func checkNileTRXPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer strin
 		}
 		_, raw := call("POST", path, payer, req, 200, "OK")
 		var q types.NileTrxWithdrawalPreviewData
-		if err := json.Unmarshal(raw, &q); err != nil || q.Recipient != recipient || q.NetTrx != "16.398666" || q.EstimatedFeeTrx != fee || q.FeeBudgetTrx != "0.268" || q.EstimatedDebitUsd != debit || q.ExpiresAt <= time.Now().UnixMilli() {
+		if err := json.Unmarshal(raw, &q); err != nil || q.Recipient != recipient || q.FirstReceiptFeeUsd != "" || q.NetTrx != "16.398666" || q.EstimatedFeeTrx != fee || q.FeeBudgetTrx != "0.268" || q.EstimatedDebitUsd != debit || q.ExpiresAt <= time.Now().UnixMilli() {
 			t.Fatal(string(raw), err)
 		}
 	}
 	req["recipient"] = "TPgApMcrhvJRXMsAVEGEV21mNzZWfCKHAi"
-	call("POST", path, payer, req, 422, "WITHDRAWAL_NILE_ACCOUNT_REQUIRED")
+	_, raw = call("POST", path, payer, req, 200, "OK")
+	var activation types.NileTrxWithdrawalPreviewData
+	if err := json.Unmarshal(raw, &activation); err != nil || activation.FirstReceiptFeeUsd == "" || activation.FeeBudgetTrx != "1.1" || activation.EstimatedFeeTrx != "1.1" {
+		t.Fatal("wrong activation quote", string(raw), err)
+	}
 	req["recipient"] = recipient
 	req["totalUsd"] = "4.99"
 	call("POST", path, payer, req, 400, "INVALID_ARGUMENT")

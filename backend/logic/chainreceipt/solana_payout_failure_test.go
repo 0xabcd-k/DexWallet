@@ -61,3 +61,55 @@ func TestFinalizedFailedSolanaTransfer(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedWithdrawalRollsBackATACreation(t *testing.T) {
+	raw, err := os.ReadFile("testdata/spl-payout-usdc-new.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sample struct {
+		Intent   struct{ Sender, Recipient, Signature, Blockhash, AssetID, TokenAtoms string }
+		Evidence chainassets.SolanaEvidence
+	}
+	if err = json.Unmarshal(raw, &sample); err != nil {
+		t.Fatal(err)
+	}
+	p := sample.Intent
+	var tx, status map[string]any
+	if err = json.Unmarshal(sample.Evidence.Transaction, &tx); err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(sample.Evidence.Status, &status); err != nil {
+		t.Fatal(err)
+	}
+	meta := tx["meta"].(map[string]any)
+	reverted := map[string]any{"InstructionError": []any{1, map[string]any{"Custom": 1}}}
+	meta["err"] = reverted
+	status["value"].([]any)[0].(map[string]any)["err"] = reverted
+	pre := meta["preBalances"].([]any)
+	pre[1] = float64(100) // Someone already sent SOL to the PDA before token initialization.
+	post := append([]any(nil), pre...)
+	post[0] = pre[0].(float64) - meta["fee"].(float64)
+	meta["postBalances"] = post
+	meta["postTokenBalances"] = meta["preTokenBalances"]
+	st, err := json.Marshal(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{Network: chainassets.SolanaDevnet, AssetID: p.AssetID, Signature: p.Signature, Recipient: p.Recipient, Atoms: p.TokenAtoms, Instruction: 1}
+	verify := func() error {
+		raw, err := json.Marshal(tx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verifyFailedSolanaPayout(req, p.Sender, p.Blockhash, chainassets.SolanaEvidence{Transaction: raw, Status: st})
+	}
+	var proof *SolanaPayoutFailure
+	if err := verify(); !errors.As(err, &proof) || proof.Facts().Fee != 5000 {
+		t.Fatal("missing evidence of gas-only loss", err)
+	}
+	post[1] = float64(101)
+	if err := verify(); !errors.Is(err, ErrInvalidEvidence) {
+		t.Fatal("accepted an unexplained SOL credit", err)
+	}
+}

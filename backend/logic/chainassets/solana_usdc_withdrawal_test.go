@@ -13,16 +13,25 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func TestUSDCWithdrawalPricesExistingATA(t *testing.T) {
-	checkWithdrawalATA(t, SolanaDevnetUSDC, DevnetUSDCMint, apperror.WithdrawalUsdcAccountRequired)
+func TestUSDCWithdrawalPricesReceivingATA(t *testing.T) {
+	checkWithdrawalATA(t, SolanaDevnetUSDC, DevnetUSDCMint)
 }
-func TestTestUSDTWithdrawalPricesExistingATA(t *testing.T) {
-	checkWithdrawalATA(t, SolanaDevnetTestUSDTPrefix+depositTestUSDTMint, depositTestUSDTMint, apperror.WithdrawalTestUsdtAccountRequired)
+func TestTestUSDTWithdrawalPricesReceivingATA(t *testing.T) {
+	checkWithdrawalATA(t, SolanaDevnetTestUSDTPrefix+depositTestUSDTMint, depositTestUSDTMint)
 }
-func checkWithdrawalATA(t *testing.T, assetID, mint string, missingCode apperror.Code) {
+func checkWithdrawalATA(t *testing.T, assetID, mint string) {
 	t.Helper()
-	for _, existing := range []bool{true, false} {
-		t.Run(map[bool]string{true: "existing", false: "missing"}[existing], func(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		existing         bool
+		prefund, funding uint64
+		net              uint64
+	}{
+		{"existing", true, 0, 0, 5101530}, {"missing", false, 0, 2000000, 4897448},
+		{"partially funded PDA", false, 1000000, 1000000, 4999489}, {"fully funded PDA", false, 2100000, 0, 5101530},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			existing := tc.existing
 			transfer, err := solanaspl.New(devnetFeePayer, solOwner, mint, "1", false)
 			if err != nil {
 				t.Fatal(err)
@@ -53,6 +62,8 @@ func checkWithdrawalATA(t *testing.T, assetID, mint string, missingCode apperror
 						var dest any
 						if existing {
 							dest = token(solOwner, "0")
+						} else if tc.prefund != 0 {
+							dest = map[string]any{"owner": solanaspl.SystemProgram, "executable": false, "space": 0, "lamports": tc.prefund}
 						}
 						reply([]any{token(devnetFeePayer, "6000000"), dest})
 					case devnetFeePayer:
@@ -61,15 +72,17 @@ func checkWithdrawalATA(t *testing.T, assetID, mint string, missingCode apperror
 						t.Error("unknown account query")
 					}
 				case "getMinimumBalanceForRentExemption":
-					if string(p[0]) != "0" {
-						t.Error("attempted to fund a token account")
+					if string(p[0]) == "165" {
+						rpcResult(w, 2000000)
+						return
 					}
 					rpcResult(w, 890880)
 				case "getFeeForMessage":
 					var msg []byte
 					exact := transfer
+					exact.CreateATA = !existing
 					if fees == 1 {
-						exact.Amount = 5101530
+						exact.Amount = tc.net
 					}
 					want, _ := exact.Message(depositBlockhash)
 					if err := json.Unmarshal(p[0], &msg); err != nil || !bytes.Equal(msg, want) {
@@ -88,15 +101,16 @@ func checkWithdrawalATA(t *testing.T, assetID, mint string, missingCode apperror
 				c.DepositQuotes.Assets = append(c.DepositQuotes.Assets, DepositQuoteRate{assetID, "0.98", "0"})
 			})
 			q, err := s.QuoteWithdrawal(context.Background(), 1, assetID, devnetFeePayer, solOwner, decimal.NewFromInt(5))
-			if !existing {
-				var ae *apperror.Error
-				if !errors.As(err, &ae) || ae.Code != missingCode || fees != 0 {
-					t.Fatal("missing ATA", err, fees)
-				}
-				return
-			}
-			if err != nil || fees != 2 || q.NetAtoms.String() != "5101530" || q.GasRate.String() != "100" || q.Rate.String() != "0.98" {
+			if err != nil || fees != 2 || q.CreateATA == existing || !q.FirstReceiptFeeAtoms.Equal(decimal.NewFromUint64(tc.funding)) || !q.NetAtoms.Equal(decimal.NewFromUint64(tc.net)) || q.GasRate.String() != "100" || q.Rate.String() != "0.98" {
 				t.Fatal(q, fees, err)
+			}
+			if tc.funding == 2000000 {
+				fees = 0
+				_, err = s.QuoteWithdrawal(context.Background(), 1, assetID, devnetFeePayer, solOwner, decimal.New(2, -1))
+				var ae *apperror.Error
+				if !errors.As(err, &ae) || ae.Code != apperror.WithdrawalBudgetTooLow {
+					t.Fatal("insufficient USD accepted", err)
+				}
 			}
 		})
 	}

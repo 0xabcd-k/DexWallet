@@ -12,6 +12,9 @@ import (
 )
 
 type WithdrawalTerms struct {
+	ActivationFeeSun           int64
+	CreateATA                  bool
+	FirstReceiptFeeAtoms       decimal.Decimal
 	EstimatedEnergySun         int64
 	Rate, NetAtoms, FeeAtoms   decimal.Decimal
 	GasRate, EstimatedFeeAtoms decimal.Decimal
@@ -62,8 +65,11 @@ func (s *Service) QuoteSolWithdrawal(ctx context.Context, user int64, sender, re
 	if err != nil {
 		return empty, err
 	}
-	if fee == 0 || fee >= budget {
-		return empty, apperror.New(apperror.Unprocessable, fmt.Errorf("fee exceeds withdrawal"))
+	if fee == 0 {
+		return empty, invalid("missing SOL withdrawal fee")
+	}
+	if fee >= budget {
+		return empty, apperror.New(apperror.WithdrawalBudgetTooLow, fmt.Errorf("fee exceeds withdrawal"))
 	}
 	net := budget - fee
 	exact, err := feeFor(net)

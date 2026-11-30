@@ -16,6 +16,7 @@ import (
 // NileTRXTransferCost describes the platform's single-signature transfer at current
 // Nile tariffs. Both burn amounts are network costs, prior to any user fee policy.
 type NileTRXTransferCost struct {
+	creationMultiplier                        int64
 	Reference                                 tronnative.Head
 	AmountSun, TreasuryBalanceSun             int64
 	ActiveRecipient                           bool
@@ -77,6 +78,7 @@ func (t nileBandwidthTariffs) apply(c *NileTRXTransferCost) error {
 	if c.Bandwidth > math.MaxInt64/t.creationMultiplier || t.creation > math.MaxInt64-t.creationFallback {
 		return nileEstimateUnavailable("Nile account creation cost overflow")
 	}
+	c.creationMultiplier = t.creationMultiplier
 	c.Bandwidth *= t.creationMultiplier
 	c.ActivationSun = t.creation
 	c.BurnWithoutBandwidthSun = t.creation + t.creationFallback

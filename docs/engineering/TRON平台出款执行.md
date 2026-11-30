@@ -105,11 +105,11 @@ go run ./tools/tron_withdrawal_nile -sender TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH -
 
 ## App 用美元金额试算本人 TRX 提现
 
-在 Android App 的余额提现页选择「TRON Nile · 测试 TRX」，输入已激活的普通钱包地址和美元支出上限。页面展示模拟到账 TRX、预计网络费、带宽耗尽时的网络费预算、预计美元支出、TRX/USD 汇率及来源。修改币种、金额或地址会清除旧试算，过期后需要重新试算。未激活的钱包会收到对应提示。
+在 Android App 的余额提现页选择「TRON Nile · 测试 TRX」，输入普通钱包地址和美元支出上限。页面展示模拟到账 TRX、预计网络费、带宽耗尽时的网络费预算、预计美元支出、TRX/USD 汇率及来源。修改币种、金额或地址会清除旧试算，过期后需要重新试算。按本笔交易预计新增的烧费显示美元提示，差额为零时省略。
 
 local/dev 服务可独立配置 `Withdrawal.NileTRXPreviewTreasury`、`Withdrawal.MinUSD` 和 `Withdrawal.MaxUSD`，并在 `ChainAssets.Networks` 配置 `tron-nile` 节点，在 `ChainAssets.DepositQuotes.Assets` 配置 `tron-nile:trx`。沿用 Kraken 新鲜行情或显式的隔离测试价表。省略平台地址时入口关闭。仅开启试算不需要出款密钥、风控判定或其他链的提现配置。[行情配置](测试网充值报价.md)
 
-App 使用 `GET /v1/user/withdrawal-channel` 的 `nileTrxPreviewEnabled` 发现该入口，再调用 `POST /v1/user/withdrawals/nile-trx-preview`，请求字段为 `recipient` 和 `totalUsd`。沿用已登录 App 身份、限额及链查询限流。该接口只读，Mini App 无权调用，建单和扣费由下文的独立开关控制。收款地址的激活状态不证明钱包归属。当前按已激活的普通钱包和全额燃烧预算试算，实际出款的开户、成功及失败收费规则见[逐项审核表](../design/链上资金费用逐项审核.md)。
+App 使用 `GET /v1/user/withdrawal-channel` 的 `nileTrxPreviewEnabled` 发现该入口，再调用 `POST /v1/user/withdrawals/nile-trx-preview`，请求字段为 `recipient` 和 `totalUsd`。沿用已登录 App 身份、限额及链查询限流。该接口只读，Mini App 无权调用，建单和扣费由下文的独立开关控制。收款地址的激活状态不证明钱包归属。当前按普通钱包的实际激活状态和对应最坏烧费预算试算，实际出款的开户、成功及失败收费规则见[逐项审核表](../design/链上资金费用逐项审核.md)。
 
 先将美元上限按本次汇率向下折成整数 sun，再使用相同 Nile 参考块和费率，按实际转账编码求出「净额 + 全额燃烧预算」可覆盖的最大到账量。费用预算以本次链参数计算。平台钱包余额须能覆盖净额及预算。预计美元支出按「净额 + 预计燃烧」乘本次汇率，向下取至美分。
 
@@ -123,12 +123,12 @@ DEXWALLET_TEST_NILE_TRX_WITHDRAWAL_PREVIEW=1 go test -tags integration ./logic/c
 
 ## App 本人 TRX 提现与实耗结算
 
-App 使用 `GET /v1/user/withdrawal-channel` 的 `nileTrxEnabled` 判断能否建单。开启需将数据库升级至 business 56，在上述 local/dev 配置中设置 `Withdrawal.EnableNileTRX: true` 和显式 mock 风控。仅配置 `NileTRXPreviewTreasury` 仍可只读试算。后台恢复使用同一平台地址的 `TRONRecovery.Sender`。Mini App 只能查询本人的订单和账单。
+App 使用 `GET /v1/user/withdrawal-channel` 的 `nileTrxEnabled` 判断能否建单。开启需将数据库升级至 business 58，在上述 local/dev 配置中设置 `Withdrawal.EnableNileTRX: true` 和显式 mock 风控。仅配置 `NileTRXPreviewTreasury` 仍可只读试算。后台恢复使用同一平台地址的 `TRONRecovery.Sender`。Mini App 只能查询本人的订单和账单。
 
-1. App 调用 `POST /v1/user/withdrawals/quote`，提交 `assetId=tron-nile:trx`、自己的收款地址及美元支出上限。节点须返回已激活的普通账户。确认页显示固定到账 TRX、当前预计网络费、最坏情况下的带宽烧费预算、预计美元扣款与原单汇率。
+1. App 调用 `POST /v1/user/withdrawals/quote`，提交 `assetId=tron-nile:trx`、自己的收款地址及美元支出上限。已激活地址按普通带宽计价；未激活地址预留实时开户费和开户带宽费用。确认页显示固定到账 TRX、当前预计网络费、最坏情况下的带宽烧费预算、预计美元扣款与原单汇率。
 2. 用户调用 `POST /v1/user/withdrawals/{idx}/confirm` 并接受 `failureFeeRule=a05_nile_trx_v1`。服务冻结美元上限，按风控结果进入待执行或人工审核。已冻结且尚未签名的原单支持撤销。
 3. 签名前再次核对收款地址、固定净额、费率、可用资金和原单的 TRX/USD 汇率。需要提高用户预算、收款地址不再合格或汇率变化时，释放原冻结，提示重新报价。节点暂时不可用时保留原单供重试。签名后的标准 TransferContract、txID 与订单关系在一次数据库事务中保存，再按原交易广播。
-4. 固化交易、回执和所在区块须对应同一份原签名、收付款地址及金额。仅用实际燃烧的 sun 计网络费，免费或质押带宽按零计。成功扣款为「固定净额 + 授权内实际烧费」按原单汇率换算后向下取到美分。一次核销同时退还未用美元。交易过期、节点超时或证据不一致时继续追踪原 txID。
+4. 固化交易、回执和所在区块须对应同一份原签名、收付款地址及金额。固化回执的 fee 含开户固定烧费，net_fee 为带宽烧费，差额须与原单开户费率一致或为零。仅用实际燃烧的 sun 计网络费，免费或质押带宽按零计。成功扣款为「固定净额 + 授权内实际烧费」按原单汇率换算后向下取到美分。一次核销同时退还未用美元。交易过期、节点超时或证据不一致时继续追踪原 txID。
 5. 原生转账有一致的固化失败证据后，释放本金，仅为授权范围内可收取的实际费用保留美元。普通失败按实耗扣取，超出预算的成本由平台承担。平台原因退回全部冻结金额。可扣费用为零时直接全退。人工判责沿用管理端提现审核并保留审计记录。[逐项审核](../design/链上资金费用逐项审核.md)
 
 从 `backend/` 执行以下命令。使用隔离配置、相同的公开订单 idx 和原单金额。签名工具读取测试私钥的本地 JSON 文件，后续恢复进程仅需原单。
@@ -155,7 +155,7 @@ go run ./tools/tron_withdrawal_nile order -f "$config" -action step -order "$idx
 
 本次比较显式输入了 **3 TRX** 的 `fee_limit`，仅用于限制调用方 Energy。以本次编码及带宽单价计算，加上全烧带宽 0.345 TRX，得到 **3.345 TRX** 的网络费预算。对照钱包若改用 2 TRX 的 Energy 上限，工具会拒绝给出估算。签名前需要针对同一收款地址、数量、合约及最新链参数重新试算。TRON 节点按请求分别读取资源与合约状态，最终成本取固化回执。[TRON 合约模拟](https://developers.tron.network/reference/triggerconstantcontract)
 
-本轮又从 Nile Solidity 节点查回同一平台、收款钱包、项目合约、数量及 `fee_limit` 的历史实转。区块 **72904289** 的成功回执记录 Energy 燃烧 **1.465 TRX**、带宽燃烧 **0.345 TRX**，总额 **1.810 TRX**，与本次第一组模拟一致。第二组只对公开地址做了模拟。TRON 账户尚未激活的第三个样本在试算入口返回 `WITHDRAWAL_NILE_ACCOUNT_REQUIRED`。本批没有建单、冻结美元、签名或广播。[历史实转](https://nile.tronscan.org/#/transaction/d99794d074889d307443087f42022df0ae6d40b0f9e14a4369eece9bd187d059) · [原单和固化回执](../../backend/logic/chainreceipt/testdata/tron-payout-usdt-fixture.json)
+本轮又从 Nile Solidity 节点查回同一平台、收款钱包、项目合约、数量及 `fee_limit` 的历史实转。区块 **72904289** 的成功回执记录 Energy 燃烧 **1.465 TRX**、带宽燃烧 **0.345 TRX**，总额 **1.810 TRX**，与本次第一组模拟一致。第二组只对公开地址做了模拟。TRON 账户尚未激活的第三个样本在当时版本的试算入口返回 `WITHDRAWAL_NILE_ACCOUNT_REQUIRED`。本批没有建单、冻结美元、签名或广播。[历史实转](https://nile.tronscan.org/#/transaction/d99794d074889d307443087f42022df0ae6d40b0f9e14a4369eece9bd187d059) · [原单和固化回执](../../backend/logic/chainreceipt/testdata/tron-payout-usdt-fixture.json)
 
 在 `backend/` 执行以下只读命令可复验。两组分别使用 `TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio` 与 `TKGRE6oiU3rEzasue4MsB6sCXXSTx9BAe3` 作收款地址。结果随合约状态、链参数及平台资源余额变化。用户收费规则在[逐项审核表](../design/链上资金费用逐项审核.md)中单列。
 
@@ -166,13 +166,13 @@ go test ./logic/chainassets -run '^TestNileUSDTWithdrawal' -count=1
 
 ## App 本人项目测试 USDT 提现
 
-App 支持将本人美元余额提至已激活的 Nile 普通钱包，收款地址可以持有零个项目测试 USDT。报价与签名前分别用原收款地址和实际转账数量模拟合约。App 确认页列出代币合约、固定到账量、USDT/USD 和 TRX/USD 汇率、预计 Energy 烧费、预计带宽烧费及两项合计的授权上限。资源覆盖部分计零。用户确认原单费用规则 `a05_nile_usdt_v1` 后冻结美元。Mini App 可查询本人账单。[逐项审核结论](../design/链上资金费用逐项审核.md)
+App 支持将本人美元余额提至 Nile 普通钱包，包括未激活地址，收款地址可以持有零个项目测试 USDT。报价与签名前分别用原收款地址和实际转账数量模拟合约。App 确认页列出代币合约、固定到账量、USDT/USD 和 TRX/USD 汇率、预计 Energy 烧费、预计带宽烧费及两项合计的授权上限。资源覆盖部分计零。用户确认原单费用规则 `a05_nile_usdt_v1` 后冻结美元。Mini App 可查询本人账单。[逐项审核结论](../design/链上资金费用逐项审核.md)
 
 美元消费上限先减去网络费用预算的美元值，再按原单 USDT/USD 换算成收款数量，向下取至六位小数。网络费用预算等于签名中的 Energy 上限加上该单签交易耗尽带宽时的费用。签名前重新核对收款资格、两条汇率、合约、代币持仓和网络费预算。报价条件超出原授权时释放冻结，订单进入重新报价。平台资金不足或节点暂时不可用时保留原单供重试。
 
 固化节点返回原签名、区块和回执后，成功到账须匹配原合约的唯一 `Transfer`、付款方、收款方及数量。原单保存日志序号。回执总费用须等于实际燃烧的 Energy 和带宽之和。成功扣款为原单本金美元值加上授权内实际网络费的美元值，总额向下取到美分，余款返回可用余额。原交易固化失败时先退本金及超出可计网络费的冻结额，普通失败仅收授权内实耗，平台原因全退。结果未知继续查原 txID。[TRON 固化交易回执](https://developers.tron.network/reference/gettransactioninfobyid)
 
-**本地接入。** 数据库升至 business 57 后，在 local/dev 的 `Withdrawal` 配置里设置已有的 `NileTRXPreviewTreasury`、美元限额、mock 风控，以及正数 `NileUSDTEnergyLimitSun`。后者为零时关闭新测试 USDT 提现。本次实转显式使用 3,000,000 sun。Nile 节点须配置项目测试合约和同一报价源的两条资产汇率。USDT 提现可与 TRX 提现独立开启。平台签名工具沿用 App 原单，资产示例和无密钥恢复命令如下，均在 `backend/` 执行。
+**本地接入。** 数据库升至 business 58 后，在 local/dev 的 `Withdrawal` 配置里设置已有的 `NileTRXPreviewTreasury`、美元限额、mock 风控，以及正数 `NileUSDTEnergyLimitSun`。后者为零时关闭新测试 USDT 提现。本次实转显式使用 3,000,000 sun。Nile 节点须配置项目测试合约和同一报价源的两条资产汇率。USDT 提现可与 TRX 提现独立开启。平台签名工具沿用 App 原单，资产示例和无密钥恢复命令如下，均在 `backend/` 执行。
 
 ```bash
 asset='tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn'

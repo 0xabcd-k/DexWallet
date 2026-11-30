@@ -35,15 +35,18 @@ func (r *SolanaRecovery) WithWithdrawalSettlement(settle SettleWithdrawal, faile
 	return r
 }
 
-func WithdrawalMessage(assetID, sender, recipient, atoms, blockhash string) ([]byte, error) {
+func WithdrawalMessage(assetID, sender, recipient, atoms, blockhash string, createATA bool) ([]byte, error) {
 	if assetID == chainassets.SolanaDevnetSOL {
+		if createATA {
+			return nil, ErrSolanaIntent
+		}
 		return SolanaPayoutMessage(sender, recipient, atoms, blockhash)
 	}
 	mint, ok := chainassets.SolanaTokenMint(assetID)
 	if !ok {
 		return nil, ErrSolanaIntent
 	}
-	t, err := solanaspl.New(sender, recipient, mint, atoms, false)
+	t, err := solanaspl.New(sender, recipient, mint, atoms, createATA)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +55,7 @@ func WithdrawalMessage(assetID, sender, recipient, atoms, blockhash string) ([]b
 
 // InsertSignedWithdrawal joins the business order's transaction. The scanner cannot
 // see the signature until the corresponding hold becomes irrevocable in that same commit.
-func (s *Solana) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, orderID int64, assetID, sender, recipient, atoms string, block chainassets.SolanaBlock, sig string) (int64, error) {
+func (s *Solana) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, orderID int64, assetID, sender, recipient, atoms string, block chainassets.SolanaBlock, sig string, createATA bool) (int64, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, err
 	}
@@ -61,10 +64,13 @@ func (s *Solana) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, or
 	}
 	row := &model.SolanaPayout{RequestKey: SolanaWithdrawalKey(orderID), AssetId: assetID, Sender: sender, Recipient: recipient, Lamports: atoms, Blockhash: block.Blockhash}
 	if mint, ok := chainassets.SolanaTokenMint(assetID); ok {
+		if createATA {
+			row.CreateAta = 1
+		}
 		row.Mint = mint
 		row.TokenAtoms = atoms
 		row.Lamports = "0"
-	} else if assetID != chainassets.SolanaDevnetSOL {
+	} else if assetID != chainassets.SolanaDevnetSOL || createATA {
 		return 0, ErrSolanaIntent
 	}
 	msg, err := payoutMessage(row)
@@ -75,8 +81,8 @@ func (s *Solana) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, or
 	if _, err = s.signedWire(row, sig); err != nil {
 		return 0, err
 	}
-	result, err := tx.ExecCtx(ctx, "INSERT INTO solana_payout (request_key,sender,recipient,lamports,asset_id,mint,token_atoms,blockhash,last_valid_height,message_hash,signature,state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-		row.RequestKey, sender, recipient, row.Lamports, row.AssetId, row.Mint, row.TokenAtoms, block.Blockhash, block.LastValidBlockHeight, row.MessageHash, sig, Signed)
+	result, err := tx.ExecCtx(ctx, "INSERT INTO solana_payout (request_key,sender,recipient,lamports,asset_id,mint,token_atoms,create_ata,blockhash,last_valid_height,message_hash,signature,state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		row.RequestKey, sender, recipient, row.Lamports, row.AssetId, row.Mint, row.TokenAtoms, row.CreateAta, block.Blockhash, block.LastValidBlockHeight, row.MessageHash, sig, Signed)
 	if err != nil {
 		return 0, fmt.Errorf("reserve signed withdrawal %d: %w", orderID, err)
 	}

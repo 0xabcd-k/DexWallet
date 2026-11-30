@@ -46,6 +46,14 @@ func checkNileWithdrawalRoundTrip(t *testing.T, token bool) {
 	if state == "" {
 		t.Skip("explicit Nile testnet withdrawal")
 	}
+	recipient := nileWithdrawalRecipient
+	first := os.Getenv(strings.TrimSuffix(stateVar, "_STATE") + "_FIRST_RECEIPT_RECIPIENT")
+	if first != "" {
+		recipient = first
+		if !token {
+			total = "0.60"
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	db, err := sendprobe.OpenSendDatabase(state, label, true)
@@ -64,7 +72,7 @@ func checkNileWithdrawalRoundTrip(t *testing.T, token bool) {
 		cfg.NileUSDTEnergyLimitSun = 3000000
 	}
 	s, tx := fundedWithdrawalService(t, db.DB, chain, cfg)
-	id := originalWithdrawalAmount(t, db.DB, s, asset, nileWithdrawalRecipient, rule, total)
+	id := originalWithdrawalAmount(t, db.DB, s, asset, recipient, rule, total)
 	conn := sqlx.NewSqlConnFromDB(db.DB)
 	rc := chainreceipt.NewTRON(conn, tx, chain)
 	out, err := chainsend.NewTRON(conn, nileWithdrawalSender, chain, rc)
@@ -79,8 +87,11 @@ func checkNileWithdrawalRoundTrip(t *testing.T, token bool) {
 	if token && (r.NetAtoms.String() != "6632" || r.FeeAtoms.String() != "3345000" || r.EnergyLimitSun.Int64 != 3000000 || !r.UsdPerCoin.Equal(decimal.RequireFromString("0.98")) || !wd.GasRate(r).Equal(decimal.RequireFromString("0.30"))) {
 		t.Fatal("unexpected original token terms")
 	}
-	if r.Sender != nileWithdrawalSender || r.TotalUsd.StringFixed(2) != total || (!token && (!r.UsdPerCoin.Equal(decimal.RequireFromString("0.30")) || r.NetAtoms.Add(r.FeeAtoms).GreaterThan(decimal.NewFromInt(1_000_000)))) {
+	if r.Sender != nileWithdrawalSender || r.TotalUsd.StringFixed(2) != total || (!token && (!r.UsdPerCoin.Equal(decimal.RequireFromString("0.30")) || r.NetAtoms.Add(r.FeeAtoms).Shift(-6).Mul(r.UsdPerCoin).GreaterThan(r.TotalUsd))) {
 		t.Fatal("unexpected original test terms")
+	}
+	if !token && first != "" && !r.FirstReceiptFeeAtoms.IsPositive() {
+		t.Fatal("missing activation estimate")
 	}
 	if r.Status == wd.Ready {
 		raw, e := os.ReadFile(os.Getenv("DEXWALLET_TEST_NILE_WITHDRAWAL_KEY_FILE"))
@@ -97,7 +108,7 @@ func checkNileWithdrawalRoundTrip(t *testing.T, token bool) {
 			t.Fatal("invalid test signing key")
 		}
 		defer key.D.SetInt64(0)
-		r, err = s.AuthorizeNile(ctx, id, asset, nileWithdrawalRecipient, total, key, out)
+		r, err = s.AuthorizeNile(ctx, id, asset, recipient, total, key, out)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,6 +125,11 @@ func checkNileWithdrawalRoundTrip(t *testing.T, token bool) {
 		t.Fatal(err)
 	}
 	recovery.WithWithdrawalSettlement(s.SettleNile)
+	if note := os.Getenv("DEXWALLET_TEST_NILE_WITHDRAWAL_RETRY_NOTE"); note != "" && r.Status == wd.Executing {
+		if err := recovery.Retry(ctx, chainsend.TRONWithdrawalKey(id), "testnet operator", note); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for r.Status == wd.Executing {
 		_, err = recovery.RunOne(ctx)
 		if err != nil && !errors.Is(err, chainreceipt.ErrUnconfirmed) && !errors.Is(err, chainsend.ErrOutcomeUnknown) {
@@ -145,7 +161,7 @@ func checkNileWithdrawalRoundTrip(t *testing.T, token bool) {
 			t.Fatal("wrong original transfer event")
 		}
 	} else {
-		stored, err = rc.RecordNileWithdrawal(ctx, p.TxId, r.Sender, r.Recipient, p.Sun, p.Signature)
+		stored, err = rc.RecordNileWithdrawal(ctx, p.TxId, r.Sender, r.Recipient, p.Sun, p.Signature, r.ActivationFeeSun)
 	}
 	if err != nil || !stored.Reused {
 		t.Fatal("receipt reuse", err)

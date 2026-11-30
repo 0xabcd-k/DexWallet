@@ -21,7 +21,7 @@ import (
 )
 
 type nileWithdrawalChecker interface {
-	CheckNileTRXWithdrawal(context.Context, string, string, decimal.Decimal, decimal.Decimal, decimal.Decimal, string) (tronnative.Transfer, time.Time, error)
+	CheckNileTRXWithdrawal(context.Context, string, string, decimal.Decimal, decimal.Decimal, decimal.Decimal, string, int64, bool) (tronnative.Transfer, time.Time, error)
 }
 
 func (s *Service) AuthorizeNileTRX(ctx context.Context, id int64, recipient, total string, key *ecdsa.PrivateKey, out *chainsend.TRON) (*model.UsdWithdrawal, error) {
@@ -58,7 +58,7 @@ func (s *Service) AuthorizeNile(ctx context.Context, id int64, asset, recipient,
 		if !ok || !r.EnergyLimitSun.Valid {
 			return nil, chainsend.ErrInvalidRequest
 		}
-		terms := chainassets.WithdrawalTerms{Rate: r.UsdPerCoin, GasRate: GasRate(r), FeeAtoms: r.FeeAtoms, NetAtoms: r.NetAtoms, RateSource: r.RateSource}
+		terms := chainassets.WithdrawalTerms{Rate: r.UsdPerCoin, GasRate: GasRate(r), FeeAtoms: r.FeeAtoms, FirstReceiptFeeAtoms: r.FirstReceiptFeeAtoms, NetAtoms: r.NetAtoms, RateSource: r.RateSource}
 		if r.EnergyLimitSun.Int64 > s.cfg.NileUSDTEnergyLimitSun {
 			err = chainassets.ErrNileWithdrawalTermsChanged
 		} else {
@@ -72,7 +72,7 @@ func (s *Service) AuthorizeNile(ctx context.Context, id int64, asset, recipient,
 		if !ok {
 			return nil, chainsend.ErrInvalidRequest
 		}
-		payment, until, err = checker.CheckNileTRXWithdrawal(ctx, r.Sender, r.Recipient, r.NetAtoms, r.FeeAtoms, r.UsdPerCoin, r.RateSource)
+		payment, until, err = checker.CheckNileTRXWithdrawal(ctx, r.Sender, r.Recipient, r.NetAtoms, r.FeeAtoms, r.UsdPerCoin, r.RateSource, r.ActivationFeeSun, r.FirstReceiptFeeAtoms.IsPositive())
 		if err == nil && (payment.TokenContract != "" || !decimal.NewFromInt(payment.Sun).Equal(r.NetAtoms)) {
 			return nil, chainsend.ErrConflict
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
@@ -12,21 +13,21 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// QuoteWithdrawal uses the exact one-signer message and never creates an ATA.
+// QuoteWithdrawal includes the recipient-specific cost of the exact payout.
 func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, sender, recipient string, total decimal.Decimal) (WithdrawalTerms, error) {
 	if assetID == TRONNileTRX {
 		q, err := s.PreviewNileTRXWithdrawal(ctx, user, sender, recipient, total)
 		if err != nil {
 			return WithdrawalTerms{}, err
 		}
-		return WithdrawalTerms{Rate: q.USDPerTRX, NetAtoms: q.NetTRX.Shift(6), FeeAtoms: q.FeeBudgetTRX.Shift(6), EstimatedFeeAtoms: q.EstimatedFeeTRX.Shift(6), RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt}, nil
+		return WithdrawalTerms{ActivationFeeSun: q.ActivationFeeSun, Rate: q.USDPerTRX, NetAtoms: q.NetTRX.Shift(6), FeeAtoms: q.FeeBudgetTRX.Shift(6), FirstReceiptFeeAtoms: q.FirstReceiptFeeTRX.Shift(6), EstimatedFeeAtoms: q.EstimatedFeeTRX.Shift(6), RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt}, nil
 	}
 	if assetID == baseusdc.AssetID {
 		q, err := s.QuoteBaseUSDCWithdrawal(ctx, user, sender, recipient, total)
 		if err != nil {
 			return WithdrawalTerms{}, err
 		}
-		return WithdrawalTerms{Rate: q.USDPerUSDC, GasRate: q.USDPerETH, NetAtoms: q.NetAtoms, FeeAtoms: q.FeeBudgetWei, EstimatedFeeAtoms: q.EstimatedFeeWei, RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt}, nil
+		return WithdrawalTerms{Rate: q.USDPerUSDC, GasRate: q.USDPerETH, NetAtoms: q.NetAtoms, FeeAtoms: q.FeeBudgetWei, FirstReceiptFeeAtoms: q.FirstReceiptFeeWei, EstimatedFeeAtoms: q.EstimatedFeeWei, RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt}, nil
 	}
 	if assetID == BaseSepoliaETH {
 		q, err := s.QuoteBaseETHWithdrawal(ctx, user, sender, recipient, total)
@@ -71,7 +72,6 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 	if err != nil {
 		return empty, badTarget(err.Error())
 	}
-	// Observe both derived ATAs in one slot. A missing destination is a user-actionable rejection.
 	var snapshot struct {
 		Context struct{ Slot uint64 }
 		Value   []json.RawMessage
@@ -82,16 +82,23 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 	if snapshot.Context.Slot == 0 || len(snapshot.Value) != 2 {
 		return empty, invalid("incomplete token withdrawal accounts")
 	}
-	if string(snapshot.Value[1]) == "null" {
-		code := apperror.WithdrawalUsdcAccountRequired
-		if assetID != SolanaDevnetUSDC {
-			code = apperror.WithdrawalTestUsdtAccountRequired
+	var funding uint64
+	var prefund uint64
+	t.CreateATA, prefund, err = withdrawalATAState(snapshot.Value[1], recipient, t.Mint)
+	if err != nil {
+		return empty, err
+	}
+	if t.CreateATA {
+		err = s.rpc(ctx, n, s.endpoints[n.ID], "getMinimumBalanceForRentExemption", []any{legacyTokenAccountSize, map[string]string{"commitment": "confirmed"}}, &funding)
+		if err != nil {
+			return empty, err
 		}
-		return empty, apperror.New(code, nil)
+		if funding == 0 || funding > math.MaxInt64 {
+			return empty, invalid("invalid withdrawal ATA rent")
+		}
+		funding -= min(funding, prefund)
 	}
-	if _, err = solanaTokenBalance(snapshot.Value[1], recipient, t.Mint); err != nil {
-		return empty, badTarget("recipient token account is unusable")
-	}
+
 	balance, err := solanaTokenBalance(snapshot.Value[0], sender, t.Mint)
 	if err != nil {
 		return empty, apperror.New(apperror.ServiceUnavailable, err)
@@ -107,9 +114,18 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 	if err != nil {
 		return empty, err
 	}
-	cost := decimal.NewFromUint64(fee).Shift(-9).Mul(prices.native)
+	if fee == 0 {
+		return empty, invalid("missing SPL withdrawal fee")
+	}
+	if fee > math.MaxUint64-funding {
+		return empty, invalid("SPL withdrawal costs overflow")
+	}
+	cost := decimal.NewFromUint64(fee + funding).Shift(-9).Mul(prices.native)
 	net, _ := total.Sub(cost).Shift(solanaspl.Decimals).QuoRem(prices.pay, 0)
-	if fee == 0 || !net.IsPositive() || !net.BigInt().IsUint64() {
+	if !net.IsPositive() {
+		return empty, apperror.New(apperror.WithdrawalBudgetTooLow, errors.New("SPL network and ATA costs exhaust withdrawal"))
+	}
+	if !net.BigInt().IsUint64() {
 		return empty, apperror.New(apperror.Unprocessable, errors.New("unsupported token amount after network fee"))
 	}
 	t.Amount = net.BigInt().Uint64()
@@ -123,7 +139,7 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 	if exact != fee {
 		return empty, apperror.New(apperror.Conflict, errors.New("token transfer fee changed"))
 	}
-	if err = s.withdrawalNativeFunds(ctx, n, sender, recipient, fee, 0); err != nil {
+	if err = s.withdrawalNativeFunds(ctx, n, sender, recipient, fee+funding, 0); err != nil {
 		return empty, err
 	}
 	expires := now.Add(depositPreviewTTL)
@@ -133,5 +149,27 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 	if !time.Now().Before(expires) {
 		return empty, apperror.New(apperror.Conflict, errors.New("expired token withdrawal quote"))
 	}
-	return WithdrawalTerms{Rate: prices.pay, GasRate: prices.native, NetAtoms: net, FeeAtoms: decimal.NewFromUint64(fee), RateSource: prices.source, RateVersion: prices.version, ExpiresAt: expires.UTC().Truncate(time.Millisecond), Block: block}, nil
+	return WithdrawalTerms{Rate: prices.pay, GasRate: prices.native, NetAtoms: net, FeeAtoms: decimal.NewFromUint64(fee), CreateATA: t.CreateATA, FirstReceiptFeeAtoms: decimal.NewFromUint64(funding), RateSource: prices.source, RateVersion: prices.version, ExpiresAt: expires.UTC().Truncate(time.Millisecond), Block: block}, nil
+}
+
+// An ATA address may already contain SOL before the token account is initialized.
+func withdrawalATAState(raw json.RawMessage, owner, mint string) (bool, uint64, error) {
+	if string(raw) == "null" {
+		return true, 0, nil
+	}
+	var a struct {
+		Owner           string
+		Executable      *bool
+		Space, Lamports *uint64
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return false, 0, invalid("invalid ATA account")
+	}
+	if a.Owner == solanaspl.SystemProgram && a.Executable != nil && !*a.Executable && a.Space != nil && *a.Space == 0 && a.Lamports != nil {
+		return true, *a.Lamports, nil
+	}
+	if _, err := solanaTokenBalance(raw, owner, mint); err != nil {
+		return false, 0, badTarget("recipient token account is unusable")
+	}
+	return false, 0, nil
 }

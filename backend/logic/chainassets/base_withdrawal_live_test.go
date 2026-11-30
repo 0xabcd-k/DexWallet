@@ -81,6 +81,9 @@ func TestLiveBaseUSDCWithdrawalPreview(t *testing.T) {
 	}
 	var observations []observation
 	from := strings.ToLower(depositFeePayer)
+	if wallet := os.Getenv("DEXWALLET_TEST_BASE_USDC_WITHDRAWAL_PREVIEW_SENDER"); wallet != "" {
+		from = strings.ToLower(wallet)
+	}
 	treasury, err := node.usdcBalance(from)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +109,7 @@ func TestLiveBaseUSDCWithdrawalPreview(t *testing.T) {
 			t.Fatal(err)
 		}
 		atCap := q.NetAtoms.Shift(-6).Mul(q.USDPerUSDC).Add(q.FeeBudgetWei.Shift(-18).Mul(q.USDPerETH))
-		if !q.NetAtoms.IsPositive() || q.FeeBudgetWei.LessThan(q.EstimatedFeeWei) || atCap.GreaterThan(q.TotalUSD) || q.TotalUSD.Sub(atCap).GreaterThanOrEqual(q.USDPerUSDC.Shift(-6)) {
+		if q.FirstReceiptFeeWei.IsPositive() != (balance.Sign() == 0) || !q.NetAtoms.IsPositive() || q.FeeBudgetWei.LessThan(q.EstimatedFeeWei) || atCap.GreaterThan(q.TotalUSD) || q.TotalUSD.Sub(atCap).GreaterThanOrEqual(q.USDPerUSDC.Shift(-6)) {
 			t.Fatal("invalid token amount or fee budget", q)
 		}
 		observations = append(observations, observation{q, balance.String(), compare})

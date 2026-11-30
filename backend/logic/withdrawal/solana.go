@@ -18,6 +18,7 @@ import (
 	users "github.com/0xabcd-k/DexWallet/backend/model/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/withdrawal"
 	"github.com/mr-tron/base58"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -55,12 +56,12 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 	}
 	terms, err := s.channel.QuoteWithdrawal(ctx, r.UserId, r.AssetId, r.Sender, r.Recipient, r.TotalUsd)
 	var appErr *apperror.Error
-	missingAccount := errors.As(err, &appErr) && (appErr.Code == apperror.WithdrawalUsdcAccountRequired || appErr.Code == apperror.WithdrawalTestUsdtAccountRequired)
-	if err != nil && !missingAccount {
+	requiresRequote := errors.As(err, &appErr) && (appErr.Code == apperror.InvalidArgument || appErr.Code == apperror.WithdrawalBudgetTooLow)
+	if err != nil && !requiresRequote {
 		return nil, err
 	}
 	var decision risk.Decision
-	if !missingAccount {
+	if !requiresRequote {
 		decision, err = s.assessor.Assess(ctx, risk.Request{UserID: r.UserId, Amount: r.TotalUsd})
 		if err != nil {
 			return nil, err
@@ -85,13 +86,18 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 		if row.Status != Ready || !row.HoldId.Valid {
 			return apperror.New(apperror.Conflict, nil)
 		}
-		if !missingAccount && (u.Status != users.StatusActive || u.PaymentRestrictedUntil.Valid && time.Now().Before(u.PaymentRestrictedUntil.Time)) {
+		if !requiresRequote && (u.Status != users.StatusActive || u.PaymentRestrictedUntil.Valid && time.Now().Before(u.PaymentRestrictedUntil.Time)) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}
-		if !missingAccount && !time.Now().Before(terms.ExpiresAt) {
+		if !requiresRequote && !time.Now().Before(terms.ExpiresAt) {
 			return apperror.New(apperror.Conflict, fmt.Errorf("execution quote expired"))
 		}
-		if missingAccount || !row.UsdPerCoin.Equal(terms.Rate) || !row.NetAtoms.Equal(terms.NetAtoms) || !row.FeeAtoms.Equal(terms.FeeAtoms) || (row.AssetId != chainassets.SolanaDevnetSOL && !row.GasUsdPerCoin.Decimal.Equal(terms.GasRate)) || row.RateSource != terms.RateSource {
+		// A recipient may have opened their ATA since confirmation. Keep the fixed
+		// token amount; the idempotent creation then costs zero at settlement.
+		createATA := row.CreateAta == 1
+		fundingFits := (!terms.CreateATA || createATA) && terms.FirstReceiptFeeAtoms.LessThanOrEqual(row.FirstReceiptFeeAtoms)
+		amountFits := row.NetAtoms.Equal(terms.NetAtoms) || createATA && fundingFits && terms.NetAtoms.GreaterThan(row.NetAtoms)
+		if requiresRequote || !fundingFits || !row.UsdPerCoin.Equal(terms.Rate) || !amountFits || !row.FeeAtoms.Equal(terms.FeeAtoms) || (row.AssetId != chainassets.SolanaDevnetSOL && !row.GasUsdPerCoin.Decimal.Equal(terms.GasRate)) || row.RateSource != terms.RateSource {
 			if _, err = s.ledger.Release(ctx, tx, row.HoldId.Int64, accounts.HoldNotExecuted); err != nil {
 				return err
 			}
@@ -102,12 +108,12 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 			_, err = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,risk_decision=?,risk_version=?,risk_reason=? WHERE id=?", PendingReview, decision.Action, decision.Version, decision.Reason, id)
 			return err
 		}
-		msg, err := chainsend.WithdrawalMessage(row.AssetId, row.Sender, row.Recipient, row.NetAtoms.String(), terms.Block.Blockhash)
+		msg, err := chainsend.WithdrawalMessage(row.AssetId, row.Sender, row.Recipient, row.NetAtoms.String(), terms.Block.Blockhash, createATA)
 		if err != nil {
 			return err
 		}
 		sig := base58.Encode(ed25519.Sign(key, msg))
-		payout, err := executor.InsertSignedWithdrawal(ctx, tx, id, row.AssetId, row.Sender, row.Recipient, row.NetAtoms.String(), terms.Block, sig)
+		payout, err := executor.InsertSignedWithdrawal(ctx, tx, id, row.AssetId, row.Sender, row.Recipient, row.NetAtoms.String(), terms.Block, sig, createATA)
 		if err != nil {
 			return err
 		}
@@ -121,7 +127,7 @@ func (s *Service) AuthorizeAsset(ctx context.Context, id int64, assetID, expecte
 }
 
 func matchesWithdrawalAsset(r *model.UsdWithdrawal, p *sendmodel.SolanaPayout) bool {
-	if r.AssetId != p.AssetId || p.CreateAta != 0 {
+	if r.AssetId != p.AssetId || p.CreateAta != r.CreateAta || (p.CreateAta != 0 && p.CreateAta != 1) {
 		return false
 	}
 	if r.AssetId == chainassets.SolanaDevnetSOL {
@@ -146,14 +152,32 @@ func (s *Service) SettleSolana(ctx context.Context, p *sendmodel.SolanaPayout, p
 		}
 		if !r.HoldId.Valid || p.RequestKey != chainsend.SolanaWithdrawalKey(r.Id) || p.Signature != r.TxSignature || p.Sender != r.Sender || p.Recipient != r.Recipient || !matchesWithdrawalAsset(&r, p) ||
 			t.Network != chainassets.SolanaDevnet || t.Signature != p.Signature || t.FeePayer != r.Sender || t.FeeAtoms != r.FeeAtoms.String() || t.Slot <= 0 ||
-			e.AssetID != r.AssetId || e.Mint != p.Mint || e.Kind != chainreceipt.SolanaInstruction || e.Instruction != 0 || e.ProgramID != program || e.SourceOwner != r.Sender || e.RecipientOwner != r.Recipient || e.Atoms != r.NetAtoms.String() {
+			e.AssetID != r.AssetId || e.Mint != p.Mint || e.Kind != chainreceipt.SolanaInstruction || e.Instruction != int(p.CreateAta) || e.ProgramID != program || e.SourceOwner != r.Sender || e.RecipientOwner != r.Recipient || e.Atoms != r.NetAtoms.String() {
 			return fmt.Errorf("%w: finalized evidence differs from withdrawal %d", chainsend.ErrConflict, r.Id)
 		}
+		if p.AtaFundingLamports < 0 || (p.CreateAta == 0 && p.AtaFundingLamports != 0) {
+			return chainsend.ErrConflict
+		}
 		if r.Status == Completed {
+			if p.CreateAta == 1 && (!r.ActualAtaFunding.Valid || r.ActualAtaFunding.Int64 != p.AtaFundingLamports) {
+				return chainsend.ErrConflict
+			}
 			return nil
 		}
 		if r.Status != Executing {
 			return chainsend.ErrConflict
+		}
+		if p.CreateAta == 1 {
+			debit := SolTokenFundedDebit(&r, p.AtaFundingLamports)
+			var credits []account.Entry
+			if debit.IsPositive() {
+				credits = []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: debit}}
+			}
+			if _, err := s.ledger.ConsumeWithReturn(ctx, tx, r.HoldId.Int64, credits, r.TotalUsd.Sub(debit)); err != nil {
+				return err
+			}
+			_, err := tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,actual_ata_funding=? WHERE id=?", Completed, p.AtaFundingLamports, r.Id)
+			return err
 		}
 		_, err := s.ledger.Consume(ctx, tx, r.HoldId.Int64, []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: r.TotalUsd}})
 		if err != nil {
@@ -162,4 +186,10 @@ func (s *Service) SettleSolana(ctx context.Context, p *sendmodel.SolanaPayout, p
 		_, err = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=? WHERE id=?", Completed, r.Id)
 		return err
 	})
+}
+
+func SolTokenFundedDebit(r *model.UsdWithdrawal, actual int64) decimal.Decimal {
+	billable := decimal.Min(decimal.NewFromInt(actual), r.FirstReceiptFeeAtoms)
+	principal := r.NetAtoms.Shift(-6).Mul(r.UsdPerCoin)
+	return decimal.Min(r.TotalUsd, principal.Add(r.FeeAtoms.Add(billable).Shift(-9).Mul(GasRate(r)))).Truncate(2)
 }

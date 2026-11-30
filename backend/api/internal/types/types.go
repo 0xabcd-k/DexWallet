@@ -244,16 +244,17 @@ type BaseEthWithdrawalPreviewResponse struct {
 }
 
 type BaseUsdcWithdrawalPreviewData struct {
-	Recipient         string `json:"recipient"`
-	TotalUsd          string `json:"totalUsd"`
-	NetUsdc           string `json:"netUsdc"`
-	EstimatedFeeEth   string `json:"estimatedFeeEth"`
-	FeeBudgetEth      string `json:"feeBudgetEth"`
-	EstimatedDebitUsd string `json:"estimatedDebitUsd"`
-	UsdPerUsdc        string `json:"usdPerUsdc"`
-	UsdPerEth         string `json:"usdPerEth"`
-	RateSource        string `json:"rateSource"`
-	ExpiresAt         int64  `json:"expiresAt"`
+	FirstReceiptFeeUsd string `json:"firstReceiptFeeUsd,optional,omitempty"`
+	Recipient          string `json:"recipient"`
+	TotalUsd           string `json:"totalUsd"`
+	NetUsdc            string `json:"netUsdc"`
+	EstimatedFeeEth    string `json:"estimatedFeeEth"`
+	FeeBudgetEth       string `json:"feeBudgetEth"`
+	EstimatedDebitUsd  string `json:"estimatedDebitUsd"`
+	UsdPerUsdc         string `json:"usdPerUsdc"`
+	UsdPerEth          string `json:"usdPerEth"`
+	RateSource         string `json:"rateSource"`
+	ExpiresAt          int64  `json:"expiresAt"`
 }
 
 type BaseUsdcWithdrawalPreviewResponse struct {
@@ -612,7 +613,7 @@ type EmailLoginRequest struct {
 }
 
 type ErrorResponse struct {
-	Code    string `json:"code,options=INVALID_ARGUMENT|UNAUTHENTICATED|PERMISSION_DENIED|NOT_FOUND|METHOD_NOT_ALLOWED|CONFLICT|UNPROCESSABLE|RATE_LIMITED|INTERNAL_ERROR|SERVICE_UNAVAILABLE|REQUEST_TIMEOUT|PAYLOAD_TOO_LARGE|AUTH_PROOF_INVALID|IDENTITY_OCCUPIED|ANOTHER_IDENTITY_REQUIRED|IDENTITY_ALREADY_BOUND|PAYMENT_RESTRICTED|TRANSFER_AMOUNT_LIMIT|TRANSFER_DAILY_LIMIT|INSUFFICIENT_BALANCE|TRANSFER_REQUEST_CONFLICT|TRANSFER_OUTCOME_UNKNOWN|TRANSFER_BUSY|TRANSFER_RECIPIENT_UNAVAILABLE|IDENTITY_HISTORY_UNKNOWN|TASK_TELEGRAM_REQUIRED|TASK_UNAVAILABLE|TASK_ALREADY_COMPLETED|TASK_BINDING_CHANGED|TASK_VERIFICATION_UNAVAILABLE|TASK_NOT_MEMBER|TASK_CONTEXT_CHANGED|TASK_INVITATION_INVALID|TASK_INVITATION_REQUIRED_FIRST|TASK_REQUEST_CONFLICT|TASK_OUTCOME_UNKNOWN|TASK_BUSY|TASK_HISTORY_UNKNOWN|DRAW_UNAVAILABLE|DRAW_VERSION_CHANGED|DRAW_REQUEST_CONFLICT|DRAW_OUTCOME_UNKNOWN|DRAW_BUSY|REWARD_TRANSFER_PRO_REQUIRED|REWARD_TRANSFER_MINIMUM|REWARD_TRANSFER_REQUEST_CONFLICT|REWARD_TRANSFER_OUTCOME_UNKNOWN|REWARD_RISK_UNAVAILABLE|WITHDRAWAL_NILE_ACCOUNT_REQUIRED|WITHDRAWAL_USDC_ACCOUNT_REQUIRED|WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED"`
+	Code    string `json:"code,options=INVALID_ARGUMENT|UNAUTHENTICATED|PERMISSION_DENIED|NOT_FOUND|METHOD_NOT_ALLOWED|CONFLICT|UNPROCESSABLE|RATE_LIMITED|INTERNAL_ERROR|SERVICE_UNAVAILABLE|REQUEST_TIMEOUT|PAYLOAD_TOO_LARGE|AUTH_PROOF_INVALID|IDENTITY_OCCUPIED|ANOTHER_IDENTITY_REQUIRED|IDENTITY_ALREADY_BOUND|PAYMENT_RESTRICTED|TRANSFER_AMOUNT_LIMIT|TRANSFER_DAILY_LIMIT|INSUFFICIENT_BALANCE|TRANSFER_REQUEST_CONFLICT|TRANSFER_OUTCOME_UNKNOWN|TRANSFER_BUSY|TRANSFER_RECIPIENT_UNAVAILABLE|IDENTITY_HISTORY_UNKNOWN|TASK_TELEGRAM_REQUIRED|TASK_UNAVAILABLE|TASK_ALREADY_COMPLETED|TASK_BINDING_CHANGED|TASK_VERIFICATION_UNAVAILABLE|TASK_NOT_MEMBER|TASK_CONTEXT_CHANGED|TASK_INVITATION_INVALID|TASK_INVITATION_REQUIRED_FIRST|TASK_REQUEST_CONFLICT|TASK_OUTCOME_UNKNOWN|TASK_BUSY|TASK_HISTORY_UNKNOWN|DRAW_UNAVAILABLE|DRAW_VERSION_CHANGED|DRAW_REQUEST_CONFLICT|DRAW_OUTCOME_UNKNOWN|DRAW_BUSY|REWARD_TRANSFER_PRO_REQUIRED|REWARD_TRANSFER_MINIMUM|REWARD_TRANSFER_REQUEST_CONFLICT|REWARD_TRANSFER_OUTCOME_UNKNOWN|REWARD_RISK_UNAVAILABLE|WITHDRAWAL_BUDGET_TOO_LOW|WITHDRAWAL_NILE_ACCOUNT_REQUIRED|WITHDRAWAL_USDC_ACCOUNT_REQUIRED|WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED"`
 	Message string `json:"message"`
 	TraceId string `json:"traceId"`
 }
@@ -846,15 +847,16 @@ type ManagedUserStatusRequest struct {
 }
 
 type NileTrxWithdrawalPreviewData struct {
-	Recipient         string `json:"recipient"`
-	TotalUsd          string `json:"totalUsd"`
-	NetTrx            string `json:"netTrx"`
-	EstimatedFeeTrx   string `json:"estimatedFeeTrx"`
-	FeeBudgetTrx      string `json:"feeBudgetTrx"`
-	EstimatedDebitUsd string `json:"estimatedDebitUsd"`
-	UsdPerTrx         string `json:"usdPerTrx"`
-	RateSource        string `json:"rateSource"`
-	ExpiresAt         int64  `json:"expiresAt"`
+	FirstReceiptFeeUsd string `json:"firstReceiptFeeUsd,optional,omitempty"`
+	Recipient          string `json:"recipient"`
+	TotalUsd           string `json:"totalUsd"`
+	NetTrx             string `json:"netTrx"`
+	EstimatedFeeTrx    string `json:"estimatedFeeTrx"`
+	FeeBudgetTrx       string `json:"feeBudgetTrx"`
+	EstimatedDebitUsd  string `json:"estimatedDebitUsd"`
+	UsdPerTrx          string `json:"usdPerTrx"`
+	RateSource         string `json:"rateSource"`
+	ExpiresAt          int64  `json:"expiresAt"`
 }
 
 type NileTrxWithdrawalPreviewResponse struct {
@@ -1428,6 +1430,8 @@ type WithdrawalConfirmRequest struct {
 }
 
 type WithdrawalData struct {
+	ActualAtaFundingUsd      string `json:"actualAtaFundingUsd,optional,omitempty"`
+	FirstReceiptFeeUsd       string `json:"firstReceiptFeeUsd,optional,omitempty"`
 	EstimatedDebitUsd        string `json:"estimatedDebitUsd,optional,omitempty"`
 	EstimatedEnergyTrx       string `json:"estimatedEnergyTrx,optional,omitempty"`
 	EstimatedBandwidthTrx    string `json:"estimatedBandwidthTrx,optional,omitempty"`

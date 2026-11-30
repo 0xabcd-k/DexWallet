@@ -51,5 +51,8 @@ func (l *NileTrxWithdrawalPreviewLogic) NileTrxWithdrawalPreview(req *types.Base
 		EstimatedDebitUsd: q.EstimatedDebitUSD.StringFixed(2), UsdPerTrx: q.USDPerTRX.String(),
 		RateSource: q.RateSource, ExpiresAt: q.ExpiresAt.UnixMilli(),
 	}
+	if extra := q.FirstReceiptFeeTRX.Mul(q.USDPerTRX); extra.IsPositive() {
+		data.FirstReceiptFeeUsd = extra.String()
+	}
 	return &types.NileTrxWithdrawalPreviewResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

@@ -11,11 +11,16 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/params"
 	"github.com/shopspring/decimal"
 )
 
 // BaseUSDCWithdrawalQuote uses token atoms for delivery and wei for all network costs.
 type BaseUSDCWithdrawalQuote struct {
+	FirstReceiptFeeWei                                     decimal.Decimal
 	Sender, Recipient                                      string
 	TotalUSD, USDPerUSDC, USDPerETH                        decimal.Decimal
 	NetAtoms, EstimatedFeeWei, FeeBudgetWei                decimal.Decimal
@@ -133,7 +138,7 @@ func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Deci
 			net, _ = remaining.Shift(6).QuoRem(prices.pay, 0)
 		}
 		if !net.IsPositive() {
-			return empty, apperror.New(apperror.Unprocessable, fmt.Errorf("network fee budget exhausts USDC withdrawal"))
+			return empty, apperror.New(apperror.WithdrawalBudgetTooLow, fmt.Errorf("network fee budget exhausts USDC withdrawal"))
 		}
 		if net.BigInt().Cmp(inventory) > 0 {
 			return empty, unavailable
@@ -182,6 +187,13 @@ func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Deci
 		if estimate.Cmp(feeCap) > 0 {
 			return empty, apperror.New(apperror.Conflict, fmt.Errorf("estimated USDC network cost exceeds budget"))
 		}
+		premium, err := n.usdcFirstReceiptFee(from, to, tx, exact, new(big.Int).Add(next, tx.GasTipCap), operatorEstimate)
+		if err != nil {
+			return empty, err
+		}
+		if original != nil && premium.IsPositive() && !original.FirstReceiptFeeWei.IsPositive() {
+			return empty, ErrBaseWithdrawalTermsChanged
+		}
 		until := n.block.expiresAt()
 		if prices.until.Before(until) {
 			until = prices.until
@@ -191,11 +203,54 @@ func (n baseFeeSnapshot) quoteUSDCWithdrawal(from, to string, total decimal.Deci
 		}
 		wei := func(v *big.Int) decimal.Decimal { return decimal.NewFromBigInt(v, 0) }
 		return BaseUSDCWithdrawalQuote{
-			Sender: from, Recipient: to, TotalUSD: total, USDPerUSDC: prices.pay, USDPerETH: prices.native,
+			FirstReceiptFeeWei: premium, Sender: from, Recipient: to, TotalUSD: total, USDPerUSDC: prices.pay, USDPerETH: prices.native,
 			Nonce: tx.Nonce, MaxFeePerGas: wei(tx.GasFeeCap), PriorityFeePerGas: wei(tx.GasTipCap), NetAtoms: net, FeeBudgetWei: wei(feeCap), EstimatedFeeWei: wei(estimate), L2EstimateWei: wei(l2), L1EstimateWei: wei(l1),
 			L1BudgetWei: wei(l1Cap), OperatorWei: wei(operatorEstimate), GasLimit: gas, BlockHash: n.block.Hash.Hex(),
 			BlockNumber: uint64(n.block.Number), RateSource: prices.source, RateVersion: prices.version, ExpiresAt: until.UTC(),
 		}, nil
 	}
 	return empty, apperror.New(apperror.Conflict, fmt.Errorf("USDC gas estimate changed repeatedly"))
+}
+
+// Simulate the identical calldata and block with one unit already in the
+// recipient's USDC balance. Check the proxy's balanceOf view under the override
+// before using the gas difference. Neither simulation changes chain state.
+func (n baseFeeSnapshot) usdcFirstReceiptFee(from, to string, tx *types.DynamicFeeTx, actual uint64, price, operator *big.Int) (decimal.Decimal, error) {
+	balance, err := n.usdcBalance(to)
+	if err != nil || balance.Sign() != 0 {
+		return decimal.Zero, err
+	}
+	const sepoliaUSDCBalanceSlot = 9
+	addrWord := common.HexToHash(to)
+	slotWord := common.BigToHash(big.NewInt(sepoliaUSDCBalanceSlot))
+	key := crypto.Keccak256Hash(addrWord[:], slotWord[:])
+	unit := common.BigToHash(big.NewInt(1))
+	override := map[string]any{baseusdc.SepoliaContract: map[string]any{"stateDiff": map[string]common.Hash{key.Hex(): unit}}}
+	read := map[string]string{"to": baseusdc.SepoliaContract, "data": "0x" + balanceOfSelector + addrWord.Hex()[2:]}
+	var observed common.Hash
+	if err := n.rpc("eth_call", []any{read, n.tag, override}, &observed); err != nil {
+		return decimal.Zero, err
+	}
+	if observed != unit {
+		return decimal.Zero, invalid("Base USDC comparison balance does not match the simulated storage slot")
+	}
+	control := *tx
+	control.Gas = 0
+	var standard hexutil.Uint64
+	if err := n.rpc("eth_estimateGas", []any{withdrawalCall(from, &control), n.tag, override}, &standard); err != nil {
+		return decimal.Zero, err
+	}
+	if uint64(standard) < params.TxGas {
+		return decimal.Zero, invalid("incomplete Base USDC comparison gas")
+	}
+	if uint64(standard) >= actual {
+		return decimal.Zero, nil
+	}
+	ordinaryOperator, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", new(big.Int).SetUint64(uint64(standard))))
+	if err != nil {
+		return decimal.Zero, err
+	}
+	delta := new(big.Int).Mul(new(big.Int).SetUint64(actual-uint64(standard)), price)
+	delta.Add(delta, operator).Sub(delta, ordinaryOperator)
+	return decimal.Max(decimal.Zero, decimal.NewFromBigInt(delta, 0)), nil
 }

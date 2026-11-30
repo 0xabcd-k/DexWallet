@@ -73,3 +73,22 @@ func TestNileWithdrawalFitsNetAcrossAmountEncodingBoundary(t *testing.T) {
 		t.Fatal("expected insufficient budget even for one sun")
 	}
 }
+
+func TestNileActivationOnlyWarnsForAdditionalBurn(t *testing.T) {
+	c := NileTRXTransferCost{SunPerBandwidth: 1000, ActivationSun: 50000, BurnWithoutBandwidthSun: 60000, creationMultiplier: 1}
+	// With exhausted ordinary bandwidth the same regular transfer would cost
+	// more than this activation. The fee is budgeted but there is no surcharge.
+	extra, estimated, err := c.activationPremium(267)
+	if err != nil || extra != 0 || estimated != 60000 {
+		t.Fatal(extra, estimated, err)
+	}
+	c.FreeAvailable = 267
+	extra, estimated, err = c.activationPremium(267)
+	if err != nil || extra != 60000 || estimated != 60000 {
+		t.Fatal(extra, estimated, err)
+	}
+	c.AmountSun = c.BurnWithoutBandwidthSun
+	if _, _, _, _, err = c.withdrawalBudget(nileResourceOwner, tronOwner); err == nil {
+		t.Fatal("accepted zero payout after activation")
+	}
+}

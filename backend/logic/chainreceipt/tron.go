@@ -31,6 +31,7 @@ type TRONRequest struct {
 	AssetID              string `json:"assetId"`
 	Recipient            string `json:"recipient"`
 	Atoms                string `json:"atoms"`
+	activationFeeSun     int64  // Original Nile account-creation tariff, zero on existing-wallet orders.
 	signedEnergyLimitSun int64  // From the locally bound withdrawal, never from the caller.
 }
 type TRONSource interface {
@@ -313,8 +314,8 @@ func verifyTRONOutcome(r TRONRequest, asset chainassets.Asset, e chainassets.TRO
 				return out, err
 			}
 		} else if asset.ID != chainassets.TRONNileTRX || contract.Type != tronTransferContract || len(info.Logs) != 0 ||
-			resource.NetFee != info.Fee || (tx.Ret[0].Fee != 0 && tx.Ret[0].Fee != info.Fee) || resource.EnergyFee != 0 || resource.EnergyUsageTotal != 0 || resource.EnergyUsage != 0 || resource.OriginEnergyUsage != 0 || resource.EnergyPenaltyTotal != 0 {
-			return out, bad("unexpected costs or effects for an activated single-owner TRX withdrawal")
+			!validNativeWithdrawalFee(info, tx.Ret[0].Fee, r.activationFeeSun) || resource.EnergyFee != 0 || resource.EnergyUsageTotal != 0 || resource.EnergyUsage != 0 || resource.OriginEnergyUsage != 0 || resource.EnergyPenaltyTotal != 0 {
+			return out, bad("unexpected costs or effects for a single-owner TRX withdrawal")
 		}
 		if info.Result == "FAILED" {
 			return out, verifyNileWithdrawalFailure(r, e, withdrawalSender, signature, tx, info, block.ID, hash)
@@ -416,4 +417,15 @@ func tronTokenEvent(log tronEventLog, index int, asset chainassets.Asset) (Event
 	amount, _ := new(big.Int).SetString(log.Data, 16)
 	event.Atoms = amount.String()
 	return event, nil
+}
+
+// On Nile the fixed account-creation burn appears in the receipt total, while
+// net_fee reports only bandwidth. A normal transfer has no such difference.
+func validNativeWithdrawalFee(info tronInfo, resultFee tronCounter, activation int64) bool {
+	total, bandwidth := info.Fee, info.Receipt.NetFee
+	if bandwidth > total || (resultFee != 0 && resultFee != total) {
+		return false
+	}
+	difference := int64(total - bandwidth)
+	return difference == 0 || (activation > 0 && difference == activation)
 }

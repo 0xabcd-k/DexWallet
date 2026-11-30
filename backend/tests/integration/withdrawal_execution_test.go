@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	"github.com/0xabcd-k/DexWallet/backend/internal/sendprobe"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
@@ -262,7 +261,6 @@ func TestSolanaTestUSDTWithdrawalDevnetRoundTrip(t *testing.T) {
 func runDevnetWithdrawal(t *testing.T, assetID string) {
 	prefix, label, rule, sender, recipient, net := "DEXWALLET_TEST_SOL_WITHDRAWAL", "wd_sol_live", wd.FailedFeeRule, wdTreasury, wdRecipient, "49995000"
 	mint, token := chainassets.SolanaTokenMint(assetID)
-	missingCode := apperror.WithdrawalUsdcAccountRequired
 	var fixtureMint string
 	rates := []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "100", EstimatedGas: "0.000005"}}
 	switch assetID {
@@ -271,7 +269,7 @@ func runDevnetWithdrawal(t *testing.T, assetID string) {
 		rates = append(rates, chainassets.DepositQuoteRate{AssetID: assetID, USDPerCoin: "1", EstimatedGas: "0"})
 	case chainassets.SolanaDevnetTestUSDTPrefix + liveTestUSDTMint:
 		prefix, label, rule, sender, recipient, net = "DEXWALLET_TEST_USDT_WITHDRAWAL", "wd_usdt_live", wd.TestUSDTFailedFeeRule, wdRecipient, wdTreasury, "5101530"
-		fixtureMint, missingCode = liveTestUSDTMint, apperror.WithdrawalTestUsdtAccountRequired
+		fixtureMint = liveTestUSDTMint
 		rates = append(rates, chainassets.DepositQuoteRate{AssetID: assetID, USDPerCoin: "0.98", EstimatedGas: "0"})
 	case chainassets.SolanaDevnetSOL:
 	default:
@@ -295,17 +293,9 @@ func runDevnetWithdrawal(t *testing.T, assetID string) {
 	}
 	defer chain.Close()
 	s, tx := withdrawalFixture(t, isolated.DB, chain, sender)
-	if token {
-		pub, _, err := ed25519.GenerateKey(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = s.QuoteAsset(ctx, user.Actor{UserID: 1, AuthVersion: 1}, assetID, base58.Encode(pub), "5.00")
-		var ae *apperror.Error
-		if !errors.As(err, &ae) || ae.Code != missingCode {
-			t.Fatal("fresh receiving wallet", err)
-		}
-		t.Logf("Devnet rejected a fresh wallet without the required ATA for %s before creating a quote", assetID)
+	newRecipient := os.Getenv(prefix + "_FIRST_RECEIPT_RECIPIENT")
+	if token && newRecipient != "" {
+		recipient = newRecipient
 	}
 	id := originalWithdrawal(t, isolated.DB, s, assetID, recipient, rule)
 	conn := sqlx.NewSqlConnFromDB(isolated.DB)
@@ -318,6 +308,14 @@ func runDevnetWithdrawal(t *testing.T, assetID string) {
 	r, e := s.Detail(ctx, 1, id)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if token && newRecipient != "" {
+		if r.CreateAta != 1 || !r.FirstReceiptFeeAtoms.IsPositive() {
+			t.Fatal("expected a first-receipt authorization")
+		}
+		dollars := decimal.NewFromInt(5).Sub(r.FeeAtoms.Add(r.FirstReceiptFeeAtoms).Shift(-9).Mul(wd.GasRate(r)))
+		quoted, _ := dollars.Shift(6).QuoRem(r.UsdPerCoin, 0)
+		net = quoted.String()
 	}
 	if r.Status == wd.Ready {
 		if r.NetAtoms.String() != net || r.FeeAtoms.String() != "5000" {
@@ -372,8 +370,9 @@ func runDevnetWithdrawal(t *testing.T, assetID string) {
 	var stored chainreceipt.Stored
 	if token {
 		var funding int64
-		stored, funding, e = rc.RecordSolanaTokenPayout(ctx, req, sender, p.Blockhash, mint)
-		if funding != 0 || p.CreateAta != 0 {
+		req.Instruction = int(p.CreateAta)
+		stored, funding, e = rc.RecordWithdrawalTokenPayout(ctx, req, sender, p.Blockhash, mint)
+		if funding != p.AtaFundingLamports || (r.CreateAta == 1 && (!r.ActualAtaFunding.Valid || funding != r.ActualAtaFunding.Int64)) || (r.CreateAta == 0 && funding != 0) {
 			t.Fatal("unexpected ATA funding")
 		}
 	} else {
@@ -401,7 +400,12 @@ func runDevnetWithdrawal(t *testing.T, assetID string) {
 	if e = isolated.DB.QueryRow("SELECT balance,held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); e != nil {
 		t.Fatal(e)
 	}
-	if vouchers != 1 || !available.IsZero() || !held.IsZero() || proof.Event.Atoms != net || proof.Transaction.FeeAtoms != "5000" || p.Signature != r.TxSignature || p.State != chainsend.SolanaConfirmed {
+	expectedReturn := decimal.Zero
+	if r.CreateAta == 1 {
+		expectedReturn = r.TotalUsd.Sub(wd.SolTokenFundedDebit(r, p.AtaFundingLamports))
+		t.Logf("ATA funding lamports=%d authorized=%s returned USD=%s", p.AtaFundingLamports, r.FirstReceiptFeeAtoms, expectedReturn)
+	}
+	if vouchers != 1 || !available.Equal(expectedReturn) || !held.IsZero() || proof.Event.Atoms != net || proof.Transaction.FeeAtoms != "5000" || p.Signature != r.TxSignature || p.State != chainsend.SolanaConfirmed {
 		t.Fatal("final ledger and receipt differ")
 	}
 	t.Logf("finalized slot=%d net_atoms=%s fee_lamports=%s signature=%s send_attempts=%d consume_vouchers=%d available=%s held=%s", proof.Transaction.Slot, proof.Event.Atoms, proof.Transaction.FeeAtoms, p.Signature, p.Attempts, vouchers, available, held)

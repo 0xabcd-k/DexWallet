@@ -280,6 +280,7 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 		proof, funding, err = record(ctx, req, s.sender, row.Blockhash, row.Mint)
 	}
 	if err == nil && bound {
+		row.AtaFundingLamports = funding // Reconciled payer and recipient deltas for this signature.
 		if err = s.settleWithdrawal(ctx, row, proof.Receipt); err != nil {
 			return row, err
 		}

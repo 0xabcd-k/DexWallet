@@ -122,7 +122,7 @@ func checkBaseUSDCPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer stri
 		req["recipient"] = q.Recipient
 		_, data := call("POST", path, payer, req, 200, "OK")
 		var got types.BaseUsdcWithdrawalPreviewData
-		if err := json.Unmarshal(data, &got); err != nil || got.Recipient != q.Recipient || got.NetUsdc != q.NetAtoms.Shift(-6).String() || got.UsdPerUsdc != "0.98" || got.UsdPerEth != "2000" || got.EstimatedFeeEth != q.EstimatedFeeWei.Shift(-18).String() || got.FeeBudgetEth != q.FeeBudgetWei.Shift(-18).String() || got.EstimatedDebitUsd != "0.04" || got.ExpiresAt <= time.Now().UnixMilli() {
+		if err := json.Unmarshal(data, &got); err != nil || (got.FirstReceiptFeeUsd != "") != (q.Recipient == fixture.Observations[1].Quote.Recipient) || got.Recipient != q.Recipient || got.NetUsdc != q.NetAtoms.Shift(-6).String() || got.UsdPerUsdc != "0.98" || got.UsdPerEth != "2000" || got.EstimatedFeeEth != q.EstimatedFeeWei.Shift(-18).String() || got.FeeBudgetEth != q.FeeBudgetWei.Shift(-18).String() || got.EstimatedDebitUsd != "0.04" || got.ExpiresAt <= time.Now().UnixMilli() {
 			t.Fatal(got, err)
 		}
 	}

@@ -212,9 +212,12 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	if row.State == TRONConfirmed || row.State == TRONFailed {
 		return row, nil
 	}
+	var activationFeeSun int64
 	var bound bool
 	if strings.HasPrefix(row.RequestKey, withdrawalPrefix) {
-		if err = s.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE tron_payout_id=?)", row.Id); err != nil {
+		err = s.conn.QueryRowCtx(ctx, &activationFeeSun, "SELECT activation_fee_sun FROM usd_withdrawal WHERE tron_payout_id=?", row.Id)
+		bound = err == nil
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return row, err
 		}
 	}
@@ -227,7 +230,7 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 		if row.AssetId == chainassets.NileWithdrawalUSDT {
 			stored, err = s.receipts.RecordNileUSDTWithdrawal(ctx, row.TxId, row.Sender, row.Recipient, row.TokenContract, row.TokenAtoms, row.Signature, row.FeeLimitSun)
 		} else {
-			stored, err = s.receipts.RecordNileWithdrawal(ctx, row.TxId, row.Sender, row.Recipient, row.Sun, row.Signature)
+			stored, err = s.receipts.RecordNileWithdrawal(ctx, row.TxId, row.Sender, row.Recipient, row.Sun, row.Signature, activationFeeSun)
 		}
 		var failed *chainreceipt.TRONPayoutFailure
 		if err == nil || errors.As(err, &failed) {

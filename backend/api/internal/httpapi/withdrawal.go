@@ -43,6 +43,15 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	}
 	gasRate := withdrawal.GasRate(r)
 	d := types.WithdrawalData{GasUsdPerCoin: gasRate.String(), FailureFeeRule: r.FailureFeeRule, Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-decimals).String(), FeeQuantity: r.FeeAtoms.Shift(-gasDecimals).String(), FeeUsd: r.FeeAtoms.Shift(-gasDecimals).Mul(gasRate).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}
+	if r.FirstReceiptFeeAtoms.IsPositive() {
+		d.FirstReceiptFeeUsd = r.FirstReceiptFeeAtoms.Shift(-gasDecimals).Mul(gasRate).String()
+	}
+	if r.ActualAtaFunding.Valid {
+		d.ActualAtaFundingUsd = decimal.Min(r.FirstReceiptFeeAtoms, decimal.NewFromInt(r.ActualAtaFunding.Int64)).Shift(-9).Mul(gasRate).String()
+		debit := withdrawal.SolTokenFundedDebit(r, r.ActualAtaFunding.Int64)
+		d.ChargedUsd = debit.StringFixed(2)
+		d.ReturnedUsd = r.TotalUsd.Sub(debit).StringFixed(2)
+	}
 	if r.EstimatedEnergySun.Valid {
 		energy := decimal.NewFromInt(r.EstimatedEnergySun.Int64)
 		d.EstimatedEnergyTrx = energy.Shift(-6).String()
