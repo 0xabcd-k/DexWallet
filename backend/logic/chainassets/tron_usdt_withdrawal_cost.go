@@ -3,12 +3,14 @@ package chainassets
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"math"
 	"strings"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
+	"github.com/shopspring/decimal"
 )
 
 // NileUSDTTransferCost describes network burn for a simulated single-signer
@@ -45,6 +47,15 @@ func (c *NileUSDTTransferCost) price(usage nileEnergyEstimate, r nileTreasuryRes
 // NileUSDTWithdrawalCost only simulates the verified project token. It has no
 // order, ledger, private key or broadcast dependency.
 func (s *Service) NileUSDTWithdrawalCost(ctx context.Context, sender, recipient, atoms string, feeLimitSun int64) (NileUSDTTransferCost, error) {
+	return s.nileUSDTWithdrawalCost(ctx, sender, recipient, atoms, feeLimitSun, nil)
+}
+
+type nileWithdrawalSpend struct {
+	total  decimal.Decimal
+	prices depositPrices
+}
+
+func (s *Service) nileUSDTWithdrawalCost(ctx context.Context, sender, recipient, atoms string, feeLimitSun int64, spend *nileWithdrawalSpend) (NileUSDTTransferCost, error) {
 	var empty NileUSDTTransferCost
 	if s.NileUSDTContract() != NileDepositUSDTContract {
 		return empty, nileEstimateUnavailable("configure the verified Nile test USDT contract")
@@ -92,7 +103,34 @@ func (s *Service) NileUSDTWithdrawalCost(ctx context.Context, sender, recipient,
 	if err != nil {
 		return empty, err
 	}
+	// ABI transfer amounts always occupy 32 bytes. Price the template size first,
+	// then simulate the exact net amount that fits the user's dollar limit.
+	var quotedBudget int64
+	if spend != nil {
+		rates, err := priceNileEnergy(read, 0, feeLimitSun)
+		if err != nil {
+			return empty, err
+		}
+		bw := int64(tronnative.SingleSignatureBandwidth(raw))
+		if rates.SunPerBandwidth <= 0 || bw > (math.MaxInt64-feeLimitSun)/rates.SunPerBandwidth {
+			return empty, nileEstimateUnavailable("invalid Nile bandwidth budget")
+		}
+		quotedBudget = feeLimitSun + bw*rates.SunPerBandwidth
+		remaining := spend.total.Sub(decimal.New(quotedBudget, -6).Mul(spend.prices.native))
+		net, _ := remaining.Shift(6).QuoRem(spend.prices.pay, 0)
+		if !net.IsPositive() {
+			return empty, apperror.New(apperror.Unprocessable, errors.New("network budget exceeds withdrawal"))
+		}
+		tx.TokenAtoms = net.String()
+		if _, err = tronnative.TransferData(recipient, tx.TokenAtoms); err != nil {
+			return empty, badTarget("unsupported Nile token amount")
+		}
+	}
 	usage, err := estimateNileTokenEnergy(read, fromHex, toHex, tx)
+	var ae *apperror.Error
+	if errors.As(err, &ae) && ae.Code == apperror.InsufficientBalance {
+		return empty, nileEstimateUnavailable("insufficient treasury test USDT")
+	}
 	if err != nil {
 		return empty, err
 	}
@@ -108,14 +146,80 @@ func (s *Service) NileUSDTWithdrawalCost(ctx context.Context, sender, recipient,
 	}
 	c := NileUSDTTransferCost{
 		Reference: head, Contract: tx.TokenContract, Sender: sender, Recipient: recipient,
-		TokenAtoms: atoms, RecipientBalanceAtoms: balance.String(), TreasuryBalanceSun: treasury.Balance,
+		TokenAtoms: tx.TokenAtoms, RecipientBalanceAtoms: balance.String(), TreasuryBalanceSun: treasury.Balance,
 		Bandwidth: int64(tronnative.SingleSignatureBandwidth(raw)), EnergyFeeLimitSun: feeLimitSun,
 	}
 	if err = c.price(usage, resources); err != nil {
 		return empty, err
 	}
+	if spend != nil && c.BurnBudgetSun != quotedBudget {
+		return empty, nileEstimateUnavailable("Nile fee tariff changed during quote")
+	}
 	if time.Now().UnixMilli() >= head.Timestamp+depositPreviewTTL.Milliseconds() {
 		return empty, nileEstimateUnavailable("Nile USDT cost snapshot expired")
 	}
 	return c, nil
+}
+
+var errNileEnergyLimit = errors.New("Nile fee limit cannot cover simulated Energy at current chain parameters")
+
+func IsNileWithdrawalAsset(asset string) bool {
+	return asset == TRONNileTRX || asset == NileWithdrawalUSDT
+}
+
+func (s *Service) QuoteNileUSDTWithdrawal(ctx context.Context, user int64, sender, recipient string, total decimal.Decimal, limit int64) (WithdrawalTerms, error) {
+	var empty WithdrawalTerms
+	if s.limiter == nil {
+		return empty, nileEstimateUnavailable("withdrawal quote limiter missing")
+	}
+	if err := s.limiter.Allow(ctx, user); err != nil {
+		return empty, err
+	}
+	prices, err := s.depositPrices(ctx, NileWithdrawalUSDT, time.Now())
+	if err != nil {
+		return empty, err
+	}
+	c, err := s.nileUSDTWithdrawalCost(ctx, sender, recipient, "1", limit, &nileWithdrawalSpend{total, prices})
+	if err != nil {
+		return empty, err
+	}
+	until := nileUSDTExpiry(c, prices)
+	if !time.Now().Before(until) || c.TreasuryBalanceSun < c.BurnBudgetSun {
+		return empty, nileEstimateUnavailable("expired quote or insufficient treasury TRX")
+	}
+	return WithdrawalTerms{Rate: prices.pay, GasRate: prices.native, NetAtoms: decimal.RequireFromString(c.TokenAtoms), FeeAtoms: decimal.NewFromInt(c.BurnBudgetSun), EstimatedFeeAtoms: decimal.NewFromInt(c.ExpectedBurnSun), EstimatedEnergySun: c.ExpectedEnergyBurnSun, RateVersion: prices.version, RateSource: prices.source, ExpiresAt: until}, nil
+}
+
+func nileUSDTExpiry(c NileUSDTTransferCost, p depositPrices) time.Time {
+	until := time.UnixMilli(c.Reference.Timestamp).Add(depositPreviewTTL)
+	if p.until.Before(until) {
+		return p.until
+	}
+	return until
+}
+
+func (s *Service) CheckNileUSDTWithdrawal(ctx context.Context, sender, recipient string, original WithdrawalTerms, limit int64) (tronnative.Transfer, time.Time, error) {
+	var empty tronnative.Transfer
+	prices, err := s.depositPrices(ctx, NileWithdrawalUSDT, time.Now())
+	if err != nil {
+		return empty, time.Time{}, err
+	}
+	if prices.source != original.RateSource || !prices.pay.Equal(original.Rate) || !prices.native.Equal(original.GasRate) {
+		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
+	}
+	c, err := s.NileUSDTWithdrawalCost(ctx, sender, recipient, original.NetAtoms.String(), limit)
+	var ae *apperror.Error
+	if errors.Is(err, errNileEnergyLimit) || errors.Is(err, errNileRecipientType) || errors.As(err, &ae) && ae.Code == apperror.WithdrawalNileAccountRequired {
+		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
+	}
+	if err != nil {
+		return empty, time.Time{}, err
+	}
+	if decimal.NewFromInt(c.BurnBudgetSun).GreaterThan(original.FeeAtoms) {
+		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
+	}
+	if c.TreasuryBalanceSun < c.BurnBudgetSun {
+		return empty, time.Time{}, nileEstimateUnavailable("insufficient treasury TRX")
+	}
+	return tronnative.Transfer{Sender: sender, Recipient: recipient, Reference: c.Reference, Expiration: c.Reference.Timestamp + tronnative.Lifetime.Milliseconds(), TokenContract: c.Contract, TokenAtoms: c.TokenAtoms, FeeLimitSun: limit}, nileUSDTExpiry(c, prices), nil
 }

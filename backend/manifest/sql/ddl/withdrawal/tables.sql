@@ -15,6 +15,8 @@ CREATE TABLE `usd_withdrawal` (
     `status` VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `hold_id` BIGINT NULL,
     `estimated_fee_atoms` DECIMAL(65,0) NULL,
+    `energy_limit_sun` BIGINT NULL,
+    `estimated_energy_sun` BIGINT NULL,
     `actual_fee_atoms` DECIMAL(65,0) NULL,
     `base_payout_id` BIGINT NULL,
     `tron_payout_id` BIGINT NULL,

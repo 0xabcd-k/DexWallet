@@ -67,8 +67,8 @@ func Run(defaultAsset string) error {
 	if err = s.DB.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations_business").Scan(&version, &dirty); err != nil {
 		return err
 	}
-	if dirty || version < 56 {
-		return errors.New("clean business schema >=56 required")
+	if dirty || version < 57 {
+		return errors.New("clean business schema >=57 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(s.DB)
 	orders := model.NewUsdWithdrawalModel(conn)
@@ -86,19 +86,19 @@ func Run(defaultAsset string) error {
 	} else if *keyFile != "" || !r.SolanaPayoutId.Valid && !r.BasePayoutId.Valid && !r.TronPayoutId.Valid {
 		return errors.New("step requires a previously signed withdrawal and no key")
 	}
-	if r.AssetId == chainassets.TRONNileTRX {
+	if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 		payout, e := chainsend.NewTRON(conn, r.Sender, s.ChainAssets, s.TRONReceipts)
 		if e != nil {
 			return e
 		}
-		payout.WithWithdrawalSettlement(s.Withdrawals.SettleNileTRX)
+		payout.WithWithdrawalSettlement(s.Withdrawals.SettleNile)
 		if *action == "authorize" {
 			key, e := testECDSAKey(*keyFile)
 			if e != nil {
 				return e
 			}
 			defer key.D.SetInt64(0)
-			_, err = s.Withdrawals.AuthorizeNileTRX(ctx, id, *recipient, *total, key, payout)
+			_, err = s.Withdrawals.AuthorizeNile(ctx, id, *assetID, *recipient, *total, key, payout)
 		} else {
 			_, err = payout.Step(ctx, chainsend.TRONWithdrawalKey(id))
 		}
@@ -150,7 +150,7 @@ func Run(defaultAsset string) error {
 	feeLabel := "fee_lamports"
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		feeLabel = "fee_budget_wei"
-	} else if r.AssetId == chainassets.TRONNileTRX {
+	} else if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 		feeLabel = "fee_budget_sun"
 	}
 	fmt.Printf("order=%s status=%s usd=%s asset=%s net_atoms=%s %s=%s signature=%s\n", *idx, r.Status, r.TotalUsd.StringFixed(2), r.AssetId, r.NetAtoms, feeLabel, r.FeeAtoms, r.TxSignature)

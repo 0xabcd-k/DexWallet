@@ -1372,6 +1372,7 @@ type UserLimitPlanRequest struct {
 }
 
 type WithdrawalChannelData struct {
+	NileUsdtEnabled        bool   `json:"nileUsdtEnabled,optional,omitempty"`
 	NileTrxEnabled         bool   `json:"nileTrxEnabled,optional,omitempty"`
 	NileTrxPreviewEnabled  bool   `json:"nileTrxPreviewEnabled,optional,omitempty"`
 	BaseUsdcEnabled        bool   `json:"baseUsdcEnabled,optional,omitempty"`
@@ -1399,6 +1400,8 @@ type WithdrawalConfirmRequest struct {
 
 type WithdrawalData struct {
 	EstimatedDebitUsd        string `json:"estimatedDebitUsd,optional,omitempty"`
+	EstimatedEnergyTrx       string `json:"estimatedEnergyTrx,optional,omitempty"`
+	EstimatedBandwidthTrx    string `json:"estimatedBandwidthTrx,optional,omitempty"`
 	EstimatedFeeQuantity     string `json:"estimatedFeeQuantity,optional,omitempty"`
 	ActualFeeQuantity        string `json:"actualFeeQuantity,optional,omitempty"`
 	ChargedUsd               string `json:"chargedUsd,optional,omitempty"`

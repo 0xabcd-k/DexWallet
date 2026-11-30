@@ -73,7 +73,7 @@ func run() (err error) {
 		if err != nil {
 			return err
 		}
-		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleNileTRX)
+		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleNile)
 		return runAction(ctx, recovery, *action, *state, *limit, *key, *reason)
 	}
 	if *network == chainassets.BaseSepolia {

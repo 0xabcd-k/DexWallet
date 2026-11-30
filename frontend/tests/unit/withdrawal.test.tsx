@@ -197,32 +197,42 @@ it.each(['ETH', 'USDC'])('confirms Base %s terms and reopens the original transa
   expect(screen.getByRole('link', { name: hash })).toHaveAttribute('href', 'https://sepolia.basescan.org/tx/' + hash);
 });
 
-it('confirms the Nile TRX cost cap and shows a zero-cost settlement from the same order', async () => {
+it.each([false, true])('confirms Nile terms and reopens the original settlement (project USDT: %s)', async token => {
+  const contract = 'TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
+  const totalUsd = token ? '1.01' : '0.30';
   const wallet = 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio';
   const hash = '257d12d3450fb5dbfede8dbb2e281fc3e33e8b01c4ca6eada2357c4c6a70bcde';
-  const quote = { idx, assetId: 'tron-nile:trx', recipient: wallet, totalUsd: '0.30', netQuantity: '0.733',
-    feeQuantity: '0.267', estimatedFeeQuantity: '0', estimatedDebitUsd: '0.21', feeUsd: '0.0801',
-    usdPerCoin: '0.3', rateSource: 'test_sheet', failureFeeRule: 'a05_nile_trx_v1', expiresAt: Date.now() + 30_000 };
+  const quote = { idx, assetId: token ? 'tron-nile:usdt:' + contract : 'tron-nile:trx', recipient: wallet, totalUsd, netQuantity: token ? '0.006632' : '0.733',
+    feeQuantity: token ? '3.345' : '0.267', estimatedFeeQuantity: token ? '1.465' : '0', estimatedDebitUsd: token ? '0.44' : '0.21', feeUsd: token ? '1.0035' : '0.0801',
+    ...(token && { estimatedEnergyTrx: '1.465', estimatedBandwidthTrx: '0', gasUsdPerCoin: '0.3' }),
+    usdPerCoin: token ? '0.98' : '0.3', rateSource: 'test_sheet', failureFeeRule: token ? 'a05_nile_usdt_v1' : 'a05_nile_trx_v1', expiresAt: Date.now() + 30_000 };
   vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
-    if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: false, nileTrxEnabled: true, nileTrxPreviewEnabled: true, minUsd: '0.30', maxUsd: '5' } });
+    if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: false, nileTrxEnabled: !token, nileUsdtEnabled: token, nileTrxPreviewEnabled: true, minUsd: '0.30', maxUsd: '5' } });
     if (url.endsWith('/quote')) return decode({ data: { ...quote, status: 'quoted' } });
     if (url.endsWith('/confirm')) return decode({ data: { ...quote, status: 'ready' } });
-    return decode({ data: { ...quote, status: 'completed', txSignature: hash, actualFeeQuantity: '0', chargedUsd: '0.21', returnedUsd: '0.09' } });
+    return decode({ data: { ...quote, status: 'completed', txSignature: hash, actualFeeQuantity: token ? '1.81' : '0', chargedUsd: token ? '0.54' : '0.21', returnedUsd: token ? '0.47' : '0.09' } });
   });
   await open();
   fireEvent.change(await screen.findByLabelText('My receiving wallet address'), { target: { value: wallet } });
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '0.30' } });
+  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: totalUsd } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   expect(await screen.findByText(/ordinary failure costs only the actual fee/)).toBeVisible();
-  expect(screen.getByText('Network fee budget').nextElementSibling).toHaveTextContent('0.267 TRX');
+  expect(screen.getByText('Network fee budget').nextElementSibling).toHaveTextContent(token ? '3.345 TRX' : '0.267 TRX');
+  if (token) {
+    expect(screen.getByText('Estimated Energy fee').nextElementSibling).toHaveTextContent('1.465 TRX');
+    expect(screen.getByText('Estimated bandwidth fee').nextElementSibling).toHaveTextContent('0 TRX');
+    expect(screen.getByText('Token contract').nextElementSibling).toHaveTextContent(contract);
+    expect(screen.getByText('1 TRX = $0.3')).toBeVisible();
+    expect(screen.getByText('0.006632 USDT')).toBeVisible();
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Confirm and hold USD' }));
   await screen.findByText(/USD held · awaiting execution/);
   expect(request.mock.calls.find(x => x[0].endsWith('/confirm'))?.[2]?.body).toEqual({ failureFeeRule: quote.failureFeeRule });
   fireEvent.click(screen.getByRole('button', { name: 'Check original withdrawal' }));
   expect(await screen.findByText('USD charged')).toBeVisible();
-  expect(screen.getByText('USD charged').nextElementSibling).toHaveTextContent('$0.21');
-  expect(screen.getByText('$0.09')).toBeVisible();
+  expect(screen.getByText('USD charged').nextElementSibling).toHaveTextContent(token ? '$0.54' : '$0.21');
+  expect(screen.getByText(token ? '$0.47' : '$0.09')).toBeVisible();
   expect(screen.getByRole('link', { name: hash })).toHaveAttribute('href', 'https://nile.tronscan.org/#/transaction/' + hash);
 });
 

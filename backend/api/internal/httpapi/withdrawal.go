@@ -38,11 +38,16 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		gasDecimals = 18
 	}
-	if r.AssetId == chainassets.TRONNileTRX {
+	if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 		gasDecimals = 6
 	}
 	gasRate := withdrawal.GasRate(r)
 	d := types.WithdrawalData{GasUsdPerCoin: gasRate.String(), FailureFeeRule: r.FailureFeeRule, Idx: idx, AssetId: r.AssetId, Recipient: r.Recipient, TotalUsd: r.TotalUsd.StringFixed(2), NetQuantity: r.NetAtoms.Shift(-decimals).String(), FeeQuantity: r.FeeAtoms.Shift(-gasDecimals).String(), FeeUsd: r.FeeAtoms.Shift(-gasDecimals).Mul(gasRate).String(), UsdPerCoin: r.UsdPerCoin.String(), RateSource: r.RateSource, ExpiresAt: r.ExpiresAt.UnixMilli(), Status: status, TxSignature: r.TxSignature, ReviewReason: r.ReviewReason}
+	if r.EstimatedEnergySun.Valid {
+		energy := decimal.NewFromInt(r.EstimatedEnergySun.Int64)
+		d.EstimatedEnergyTrx = energy.Shift(-6).String()
+		d.EstimatedBandwidthTrx = r.EstimatedFeeAtoms.Decimal.Sub(energy).Shift(-6).String()
+	}
 	if r.EstimatedFeeAtoms.Valid {
 		d.EstimatedFeeQuantity = r.EstimatedFeeAtoms.Decimal.Shift(-gasDecimals).String()
 		debit, e := withdrawal.OrderDebit(r, r.EstimatedFeeAtoms.Decimal)

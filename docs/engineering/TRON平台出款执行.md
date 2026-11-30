@@ -1,6 +1,6 @@
 # TRON Nile 平台出款
 
-5.3 第十六至十八批接通内部执行器 `chainsend.NewTRON`。平台测试账户使用单个 owner 权限签名，可向指定地址发送原生 TRX 或显式配置的 Nile 测试 USDT。显式执行工具为 `backend/tools/tron_payout_nile`。后台可接手已签名原单，在重启后继续确认 TRX 和测试 USDT。5.6 已接入本人美元余额提原生 TRX 的订单和实耗结算。生产签名与测试 USDT 的用户提现仍待接入。
+5.3 第十六至十八批接通内部执行器 `chainsend.NewTRON`。平台测试账户使用单个 owner 权限签名，可向指定地址发送原生 TRX 或显式配置的 Nile 测试 USDT。显式执行工具为 `backend/tools/tron_payout_nile`。后台可接手已签名原单，在重启后继续确认 TRX 和测试 USDT。5.6 已接入本人美元余额提原生 TRX 和项目测试 USDT 的订单、固化回执和美元结算。生产签名待接入。
 
 ## 原单与签名
 
@@ -163,3 +163,21 @@ go run ./tools/tron_withdrawal_nile order -f "$config" -action step -order "$idx
 go run ./tools/tron_withdrawal_nile usdt -sender TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH -recipient TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio -atoms 1000 -fee-limit-sun 3000000
 go test ./logic/chainassets -run '^TestNileUSDTWithdrawal' -count=1
 ```
+
+## App 本人项目测试 USDT 提现
+
+App 支持将本人美元余额提至已激活的 Nile 普通钱包，收款地址可以持有零个项目测试 USDT。报价与签名前分别用原收款地址和实际转账数量模拟合约。App 确认页列出代币合约、固定到账量、USDT/USD 和 TRX/USD 汇率、预计 Energy 烧费、预计带宽烧费及两项合计的授权上限。资源覆盖部分计零。用户确认原单费用规则 `a05_nile_usdt_v1` 后冻结美元。Mini App 可查询本人账单。[逐项审核结论](../design/链上资金费用逐项审核.md)
+
+美元消费上限先减去网络费用预算的美元值，再按原单 USDT/USD 换算成收款数量，向下取至六位小数。网络费用预算等于签名中的 Energy 上限加上该单签交易耗尽带宽时的费用。签名前重新核对收款资格、两条汇率、合约、代币持仓和网络费预算。报价条件超出原授权时释放冻结，订单进入重新报价。平台资金不足或节点暂时不可用时保留原单供重试。
+
+固化节点返回原签名、区块和回执后，成功到账须匹配原合约的唯一 `Transfer`、付款方、收款方及数量。原单保存日志序号。回执总费用须等于实际燃烧的 Energy 和带宽之和。成功扣款为原单本金美元值加上授权内实际网络费的美元值，总额向下取到美分，余款返回可用余额。原交易固化失败时先退本金及超出可计网络费的冻结额，普通失败仅收授权内实耗，平台原因全退。结果未知继续查原 txID。[TRON 固化交易回执](https://developers.tron.network/reference/gettransactioninfobyid)
+
+**本地接入。** 数据库升至 business 57 后，在 local/dev 的 `Withdrawal` 配置里设置已有的 `NileTRXPreviewTreasury`、美元限额、mock 风控，以及正数 `NileUSDTEnergyLimitSun`。后者为零时关闭新测试 USDT 提现。本次实转显式使用 3,000,000 sun。Nile 节点须配置项目测试合约和同一报价源的两条资产汇率。USDT 提现可与 TRX 提现独立开启。平台签名工具沿用 App 原单，资产示例和无密钥恢复命令如下，均在 `backend/` 执行。
+
+```bash
+asset='tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn'
+go run ./tools/tron_withdrawal_nile order -f "$config" -action authorize -order "$order_idx" -asset "$asset" -recipient "$recipient" -total-usd "$total_usd" -sponsor-key-file "$test_key_file"
+go run ./tools/tron_withdrawal_nile order -f "$config" -action step -order "$order_idx"
+```
+
+**2026-11-30 真实测试网验证。** 在项目控制的收款钱包收到 **0.006632 测试 USDT**，固化区块 **73154911**，转账日志序号 **0**。原测试报价每 USDT 为 $0.98、每 TRX 为 $0.30，美元冻结 $1.01，网络费预算 3.345 TRX。实际 Energy 烧掉 1.465 TRX，带宽烧掉 0.345 TRX，总费用 1.810 TRX。账本扣 $0.54，退回 $0.47，冻结归零。独立的无密钥进程接手续办和重读原单，保持一笔广播和一张核销凭证。零代币余额地址只做模拟。固化失败、费用超限、证据矛盾及并发判责使用隔离数据库回放验证。[链上交易](https://nile.tronscan.org/#/transaction/fbde939ab214ee213ea328422cca1a7a035fb6d7ebf69e00fa7a04f0d60ddcc1) · [用于复验的原单和固化证据](../../backend/logic/chainreceipt/testdata/tron-payout-withdrawal-usdt.json)

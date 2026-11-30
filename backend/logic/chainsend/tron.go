@@ -220,11 +220,15 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	}
 	var logIndex sql.NullInt64
 	if bound {
-		if s.settleWithdrawal == nil || row.AssetId != chainassets.TRONNileTRX {
+		if s.settleWithdrawal == nil || !chainassets.IsNileWithdrawalAsset(row.AssetId) {
 			return row, ErrConflict
 		}
 		var stored chainreceipt.Stored
-		stored, err = s.receipts.RecordNileWithdrawal(ctx, row.TxId, row.Sender, row.Recipient, row.Sun, row.Signature)
+		if row.AssetId == chainassets.NileWithdrawalUSDT {
+			stored, err = s.receipts.RecordNileUSDTWithdrawal(ctx, row.TxId, row.Sender, row.Recipient, row.TokenContract, row.TokenAtoms, row.Signature, row.FeeLimitSun)
+		} else {
+			stored, err = s.receipts.RecordNileWithdrawal(ctx, row.TxId, row.Sender, row.Recipient, row.Sun, row.Signature)
+		}
 		var failed *chainreceipt.TRONPayoutFailure
 		if err == nil || errors.As(err, &failed) {
 			if err = s.settleWithdrawal(ctx, row, stored, failed); err != nil {

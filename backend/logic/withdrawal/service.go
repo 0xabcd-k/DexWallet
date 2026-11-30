@@ -39,6 +39,7 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
+	NileUSDTEnergyLimitSun int64  `json:",optional"`
 	EnableNileTRX          bool   `json:",optional"`
 	NileTRXPreviewTreasury string `json:",optional"`
 	EnableBaseUSDCPreview  bool   `json:",optional"`
@@ -68,7 +69,10 @@ func (c *Config) Check(env, mode string) error {
 	if env != "local" || mode != "dev" {
 		return fmt.Errorf("withdrawals require local development")
 	}
-	if c.EnableNileTRX && c.NileTRXPreviewTreasury == "" {
+	if c.NileUSDTEnergyLimitSun < 0 {
+		return fmt.Errorf("invalid Nile USDT Energy fee limit")
+	}
+	if (c.EnableNileTRX || c.NileUSDTEnergyLimitSun > 0) && c.NileTRXPreviewTreasury == "" {
 		return fmt.Errorf("Nile withdrawals require the platform treasury")
 	}
 	if c.NileTRXPreviewTreasury != "" {
@@ -84,7 +88,7 @@ func (c *Config) Check(env, mode string) error {
 	if (c.EnableBaseETH || c.EnableBaseUSDC || c.EnableBaseUSDCPreview) && c.BaseETHPreviewTreasury == "" {
 		return fmt.Errorf("Base withdrawals require the Base treasury")
 	}
-	if c.EnableNileTRX || c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
+	if c.NileUSDTEnergyLimitSun > 0 || c.EnableNileTRX || c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
 		if c.Risk.Mode != risk.ModeMock {
 			return fmt.Errorf("withdrawals require explicit mock risk")
 		}
@@ -133,7 +137,7 @@ func New(conn sqlx.SqlConn, db *transaction.Runner, users *user.Service, ledger 
 	return s
 }
 func (c *Config) sender(assetID string) string {
-	if assetID == chainassets.TRONNileTRX {
+	if chainassets.IsNileWithdrawalAsset(assetID) {
 		return c.NileTRXPreviewTreasury
 	}
 	if chainassets.IsBaseWithdrawalAsset(assetID) {
@@ -142,8 +146,8 @@ func (c *Config) sender(assetID string) string {
 	return c.Treasury
 }
 func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
-	if assetID == chainassets.TRONNileTRX {
-		if s.cfg == nil || !s.cfg.EnableNileTRX {
+	if chainassets.IsNileWithdrawalAsset(assetID) {
+		if s.cfg == nil || (assetID == chainassets.TRONNileTRX && !s.cfg.EnableNileTRX) || (assetID == chainassets.NileWithdrawalUSDT && s.cfg.NileUSDTEnergyLimitSun == 0) {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		return s.cfg.checkAmount(amount)
@@ -201,7 +205,19 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 		return nil, err
 	}
 	sender := s.cfg.sender(assetID)
-	terms, err := s.channel.QuoteWithdrawal(ctx, a.UserID, assetID, sender, address, total)
+	var err error
+	var terms chainassets.WithdrawalTerms
+	if assetID == chainassets.NileWithdrawalUSDT {
+		channel, ok := s.channel.(interface {
+			QuoteNileUSDTWithdrawal(context.Context, int64, string, string, decimal.Decimal, int64) (chainassets.WithdrawalTerms, error)
+		})
+		if !ok {
+			return nil, apperror.New(apperror.ServiceUnavailable, nil)
+		}
+		terms, err = channel.QuoteNileUSDTWithdrawal(ctx, a.UserID, sender, address, total, s.cfg.NileUSDTEnergyLimitSun)
+	} else {
+		terms, err = s.channel.QuoteWithdrawal(ctx, a.UserID, assetID, sender, address, total)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +225,11 @@ func (s *Service) QuoteAsset(ctx context.Context, a user.Actor, assetID, address
 	if chainassets.IsBaseWithdrawalAsset(assetID) {
 		row.Recipient = strings.ToLower(address)
 	}
-	if chainassets.IsBaseWithdrawalAsset(assetID) || assetID == chainassets.TRONNileTRX {
+	if assetID == chainassets.NileWithdrawalUSDT {
+		row.EnergyLimitSun = sql.NullInt64{Int64: s.cfg.NileUSDTEnergyLimitSun, Valid: true}
+		row.EstimatedEnergySun = sql.NullInt64{Int64: terms.EstimatedEnergySun, Valid: true}
+	}
+	if chainassets.IsBaseWithdrawalAsset(assetID) || chainassets.IsNileWithdrawalAsset(assetID) {
 		row.EstimatedFeeAtoms = decimal.NewNullDecimal(terms.EstimatedFeeAtoms)
 	}
 	if assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.BaseSepoliaETH && assetID != chainassets.TRONNileTRX {

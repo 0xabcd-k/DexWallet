@@ -171,6 +171,13 @@ func (c Config) Check() error {
 			return fmt.Errorf("Nile TRX withdrawal preview requires a Nile endpoint and TRX/USD rate")
 		}
 	}
+	if c.Withdrawal != nil && c.Withdrawal.NileUSDTEnergyLimitSun > 0 {
+		if c.ChainAssets.DepositQuotes == nil || !slices.ContainsFunc(c.ChainAssets.Networks, func(e chainassets.Endpoint) bool {
+			return e.Network == chainassets.TRONNile && e.TestUSDTContract == chainassets.NileDepositUSDTContract
+		}) || !slices.ContainsFunc(c.ChainAssets.DepositQuotes.Assets, func(q chainassets.DepositQuoteRate) bool { return q.AssetID == chainassets.NileWithdrawalUSDT }) {
+			return fmt.Errorf("Nile USDT withdrawals require the verified test contract and a USDT/USD rate")
+		}
+	}
 	if c.Withdrawal != nil && c.Withdrawal.BaseETHPreviewTreasury != "" {
 		endpoint, priced, usdcPriced := false, false, false
 		for _, e := range c.ChainAssets.Networks {

@@ -5,9 +5,11 @@ import type { WithdrawalData, WithdrawalQueueData, WithdrawalQueueItem } from '@
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 
+const nileUSDT = 'tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
 const nileTRX = 'tron-nile:trx';
 const testUSDTPrefix = 'solana-devnet:usdt:';
 function payoutSymbol(order: WithdrawalData) {
+  if (order.assetId === nileUSDT) return 'USDT';
   if (order.assetId === nileTRX) return 'TRX';
   if (order.assetId === 'base-sepolia:eth') return 'ETH';
   if (order.assetId?.startsWith(testUSDTPrefix)) return 'USDT';
@@ -52,7 +54,7 @@ export function Withdrawals() {
   }
 
   const base = selected?.order.assetId === 'base-sepolia:eth' || selected?.order.assetId === 'base-sepolia:usdc';
-  const nile = selected?.order.assetId === nileTRX;
+  const nile = selected?.order.assetId === nileTRX || selected?.order.assetId === nileUSDT;
   const gas = nile ? 'TRX' : base ? 'ETH' : 'SOL';
   const failed = selected?.order.status === 'failure_review';
   return <section className="desktop-page">
@@ -68,7 +70,7 @@ export function Withdrawals() {
     {selected && <section>
       <h2>{selected.order.idx}</h2>
       <p>{nile ? 'TRON Nile' : base ? 'Base Sepolia' : 'Solana Devnet'} · {selected.order.recipient}</p>
-      {selected.order.assetId?.startsWith(testUSDTPrefix) && <p>{selected.order.assetId}</p>}
+      {(selected.order.assetId === nileUSDT || selected.order.assetId?.startsWith(testUSDTPrefix)) && <p>{selected.order.assetId}</p>}
       <p>{t(failed ? 'boWdOriginal' : 'boWdHeld')} · ${selected.order.totalUsd} · {t('boWdNet')} · {failed ? '0' : selected.order.netQuantity} {payoutSymbol(selected.order)}</p>
       <p>{t(base || nile ? 'boWdFeeCap' : 'boWdFee')} · {selected.order.feeQuantity} {gas} · ${selected.order.feeUsd}</p>
       {failed ? <><p>{t('boWdActualFee')} · {selected.order.failureActualFeeQuantity} {gas} · ${selected.order.failureActualFeeUsd}</p>

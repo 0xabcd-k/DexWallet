@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	NileUSDTFeeRule       = "a05_nile_usdt_v1"
 	NileTRXFeeRule        = "a05_nile_trx_v1"
 	BaseUSDCFeeRule       = "a05_base_usdc_v1"
 	BaseETHFeeRule        = "a05_base_eth_v1"
@@ -34,6 +35,8 @@ const (
 
 func failureRule(assetID string) string {
 	switch assetID {
+	case chainassets.NileWithdrawalUSDT:
+		return NileUSDTFeeRule
 	case chainassets.TRONNileTRX:
 		return NileTRXFeeRule
 	case baseusdc.AssetID:
@@ -66,8 +69,8 @@ func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
 	if (r.FailureFeeRule == "" || r.FailureFeeRule != failureRule(r.AssetId)) || !r.FailureFeeAtoms.Valid {
 		return decimal.Zero
 	}
-	if r.AssetId == chainassets.TRONNileTRX {
-		return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-6).Mul(r.UsdPerCoin).Truncate(2)
+	if chainassets.IsNileWithdrawalAsset(r.AssetId) {
+		return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-6).Mul(GasRate(r)).Truncate(2)
 	}
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		return decimal.Min(r.TotalUsd, baseFeeUSD(r.FailureFeeAtoms.Decimal, r.FeeAtoms, GasRate(r))).Truncate(2)

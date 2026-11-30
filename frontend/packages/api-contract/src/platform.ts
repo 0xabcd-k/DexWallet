@@ -1420,6 +1420,7 @@ export interface UserLimitPlanRequestParams {
 }
 
 export interface WithdrawalChannelData {
+	nileUsdtEnabled?: boolean
 	nileTrxEnabled?: boolean
 	nileTrxPreviewEnabled?: boolean
 	baseUsdcEnabled?: boolean
@@ -1448,6 +1449,8 @@ export interface WithdrawalConfirmRequestParams {
 
 export interface WithdrawalData {
 	estimatedDebitUsd?: string
+	estimatedEnergyTrx?: string
+	estimatedBandwidthTrx?: string
 	estimatedFeeQuantity?: string
 	actualFeeQuantity?: string
 	chargedUsd?: string

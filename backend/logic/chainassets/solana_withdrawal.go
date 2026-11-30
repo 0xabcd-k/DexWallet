@@ -12,6 +12,7 @@ import (
 )
 
 type WithdrawalTerms struct {
+	EstimatedEnergySun         int64
 	Rate, NetAtoms, FeeAtoms   decimal.Decimal
 	GasRate, EstimatedFeeAtoms decimal.Decimal
 	RateVersion, RateSource    string

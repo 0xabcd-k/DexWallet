@@ -28,38 +28,58 @@ const nileWithdrawalRecipient = "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio"
 // The same state file resumes precisely one USD order in a registered test database.
 // A separate invocation with no key observes and settles the original signature.
 func TestNileTRXWithdrawalRoundTrip(t *testing.T) {
-	state := os.Getenv("DEXWALLET_TEST_NILE_WITHDRAWAL_STATE")
+	checkNileWithdrawalRoundTrip(t, false)
+}
+func TestNileUSDTWithdrawalRoundTrip(t *testing.T) { checkNileWithdrawalRoundTrip(t, true) }
+
+func checkNileWithdrawalRoundTrip(t *testing.T, token bool) {
+	t.Helper()
+	stateVar, label, total, asset, rule := "DEXWALLET_TEST_NILE_WITHDRAWAL_STATE", "wd_nile_trx", "0.30", chainassets.TRONNileTRX, wd.NileTRXFeeRule
+	contract := ""
+	rates := []chainassets.DepositQuoteRate{{AssetID: chainassets.TRONNileTRX, USDPerCoin: "0.30", EstimatedGas: "0"}}
+	if token {
+		stateVar, label, total, asset, rule = "DEXWALLET_TEST_NILE_USDT_WITHDRAWAL_STATE", "wd_nile_usdt", "1.01", chainassets.NileWithdrawalUSDT, wd.NileUSDTFeeRule
+		contract = chainassets.NileDepositUSDTContract
+		rates = append(rates, chainassets.DepositQuoteRate{AssetID: asset, USDPerCoin: "0.98", EstimatedGas: "0"})
+	}
+	state := os.Getenv(stateVar)
 	if state == "" {
 		t.Skip("explicit Nile testnet withdrawal")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	db, err := sendprobe.OpenSendDatabase(state, "wd_nile_trx", true)
+	db, err := sendprobe.OpenSendDatabase(state, label, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	now := time.Now().Unix()
-	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TRONNile, URL: "https://nile.trongrid.io"}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "nile-withdrawal-live", AsOf: now - 5, ValidUntil: now + 600, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TRONNileTRX, USDPerCoin: "0.30", EstimatedGas: "0"}}}}, wdTestLimiter{})
+	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TRONNile, URL: "https://nile.trongrid.io", TestUSDTContract: contract}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "nile-withdrawal-live", AsOf: now - 5, ValidUntil: now + 600, Assets: rates}}, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer chain.Close()
-	const total = "0.30"
-	s, tx := fundedWithdrawalService(t, db.DB, chain, &wd.Config{EnableNileTRX: true, NileTRXPreviewTreasury: nileWithdrawalSender, MinUSD: total, MaxUSD: total, Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}})
-	id := originalWithdrawalAmount(t, db.DB, s, chainassets.TRONNileTRX, nileWithdrawalRecipient, wd.NileTRXFeeRule, total)
+	cfg := &wd.Config{EnableNileTRX: !token, NileTRXPreviewTreasury: nileWithdrawalSender, MinUSD: total, MaxUSD: total, Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
+	if token {
+		cfg.NileUSDTEnergyLimitSun = 3000000
+	}
+	s, tx := fundedWithdrawalService(t, db.DB, chain, cfg)
+	id := originalWithdrawalAmount(t, db.DB, s, asset, nileWithdrawalRecipient, rule, total)
 	conn := sqlx.NewSqlConnFromDB(db.DB)
 	rc := chainreceipt.NewTRON(conn, tx, chain)
 	out, err := chainsend.NewTRON(conn, nileWithdrawalSender, chain, rc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out.WithWithdrawalSettlement(s.SettleNileTRX)
+	out.WithWithdrawalSettlement(s.SettleNile)
 	r, err := s.Detail(ctx, 1, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Sender != nileWithdrawalSender || r.TotalUsd.StringFixed(2) != total || !r.UsdPerCoin.Equal(decimal.RequireFromString("0.30")) || r.NetAtoms.Add(r.FeeAtoms).GreaterThan(decimal.NewFromInt(1_000_000)) {
+	if token && (r.NetAtoms.String() != "6632" || r.FeeAtoms.String() != "3345000" || r.EnergyLimitSun.Int64 != 3000000 || !r.UsdPerCoin.Equal(decimal.RequireFromString("0.98")) || !wd.GasRate(r).Equal(decimal.RequireFromString("0.30"))) {
+		t.Fatal("unexpected original token terms")
+	}
+	if r.Sender != nileWithdrawalSender || r.TotalUsd.StringFixed(2) != total || (!token && (!r.UsdPerCoin.Equal(decimal.RequireFromString("0.30")) || r.NetAtoms.Add(r.FeeAtoms).GreaterThan(decimal.NewFromInt(1_000_000)))) {
 		t.Fatal("unexpected original test terms")
 	}
 	if r.Status == wd.Ready {
@@ -77,7 +97,7 @@ func TestNileTRXWithdrawalRoundTrip(t *testing.T) {
 			t.Fatal("invalid test signing key")
 		}
 		defer key.D.SetInt64(0)
-		r, err = s.AuthorizeNileTRX(ctx, id, nileWithdrawalRecipient, total, key, out)
+		r, err = s.AuthorizeNile(ctx, id, asset, nileWithdrawalRecipient, total, key, out)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +105,7 @@ func TestNileTRXWithdrawalRoundTrip(t *testing.T) {
 	if r.Status != wd.Executing && r.Status != wd.Completed {
 		t.Fatal(r.Status)
 	}
-	t.Logf("order=%d status=%s txID=%s netSun=%s budgetSun=%s estimatedSun=%s", id, r.Status, r.TxSignature, r.NetAtoms, r.FeeAtoms, r.EstimatedFeeAtoms.Decimal)
+	t.Logf("order=%d status=%s txID=%s netAtoms=%s budgetSun=%s estimatedSun=%s", id, r.Status, r.TxSignature, r.NetAtoms, r.FeeAtoms, r.EstimatedFeeAtoms.Decimal)
 	if os.Getenv("DEXWALLET_TEST_NILE_WITHDRAWAL_SIGN_ONLY") == "1" {
 		return
 	}
@@ -93,7 +113,7 @@ func TestNileTRXWithdrawalRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recovery.WithWithdrawalSettlement(s.SettleNileTRX)
+	recovery.WithWithdrawalSettlement(s.SettleNile)
 	for r.Status == wd.Executing {
 		_, err = recovery.RunOne(ctx)
 		if err != nil && !errors.Is(err, chainreceipt.ErrUnconfirmed) && !errors.Is(err, chainsend.ErrOutcomeUnknown) {
@@ -118,18 +138,26 @@ func TestNileTRXWithdrawalRoundTrip(t *testing.T) {
 	if err != nil || p.Attempts != 1 {
 		t.Fatal("replay", err)
 	}
-	stored, err := rc.RecordNileWithdrawal(ctx, p.TxId, r.Sender, r.Recipient, p.Sun, p.Signature)
+	var stored chainreceipt.Stored
+	if token {
+		stored, err = rc.RecordNileUSDTWithdrawal(ctx, p.TxId, r.Sender, r.Recipient, p.TokenContract, p.TokenAtoms, p.Signature, p.FeeLimitSun)
+		if err == nil && (!p.TransferLogIndex.Valid || int(p.TransferLogIndex.Int64) != stored.Receipt.Event.Instruction || stored.Receipt.Event.Atoms != r.NetAtoms.String()) {
+			t.Fatal("wrong original transfer event")
+		}
+	} else {
+		stored, err = rc.RecordNileWithdrawal(ctx, p.TxId, r.Sender, r.Recipient, p.Sun, p.Signature)
+	}
 	if err != nil || !stored.Reused {
 		t.Fatal("receipt reuse", err)
 	}
-	if err = s.SettleNileTRX(ctx, p, stored, nil); err != nil {
+	if err = s.SettleNile(ctx, p, stored, nil); err != nil {
 		t.Fatal(err)
 	}
 	cost, err := decimal.NewFromString(stored.Receipt.Transaction.FeeAtoms)
 	if err != nil || !r.ActualFeeAtoms.Valid || !cost.Equal(r.ActualFeeAtoms.Decimal) {
 		t.Fatal("fee differs")
 	}
-	debit := r.NetAtoms.Add(decimal.Min(cost, r.FeeAtoms)).Shift(-6).Mul(r.UsdPerCoin).Truncate(2)
+	debit := r.NetAtoms.Shift(-6).Mul(r.UsdPerCoin).Add(decimal.Min(cost, r.FeeAtoms).Shift(-6).Mul(wd.GasRate(r))).Truncate(2)
 	var available, held decimal.Decimal
 	var vouchers int
 	if err = db.DB.QueryRow("SELECT balance,held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); err != nil {
@@ -147,7 +175,7 @@ func TestNileTRXWithdrawalRoundTrip(t *testing.T) {
 		if err = db.DB.QueryRow("SELECT evidence_json FROM chain_observed_transaction WHERE network=? AND signature=?", chainassets.TRONNile, p.TxId).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
-		b, err := json.MarshalIndent(map[string]any{"intent": p, "receipt": stored.Receipt, "evidence": raw, "totalUSD": total, "usdPerTRX": r.UsdPerCoin, "budgetSun": r.FeeAtoms, "estimatedSun": r.EstimatedFeeAtoms.Decimal}, "", "  ")
+		b, err := json.MarshalIndent(map[string]any{"intent": p, "receipt": stored.Receipt, "evidence": raw, "totalUSD": total, "usdPerTRX": wd.GasRate(r), "usdPerCoin": r.UsdPerCoin, "budgetSun": r.FeeAtoms, "estimatedSun": r.EstimatedFeeAtoms.Decimal}, "", "  ")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -163,4 +165,37 @@ func checkNileTRXPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer strin
 		t.Fatal(string(raw), err)
 	}
 	call("POST", orderPath+"/cancel", payer, nil, 200, "OK")
+
+	req["assetId"] = chainassets.NileWithdrawalUSDT
+	call("POST", quote, payer, req, 503, "SERVICE_UNAVAILABLE")
+	savedLimit := cfg.NileUSDTEnergyLimitSun
+	defer func() { cfg.NileUSDTEnergyLimitSun = savedLimit }()
+	cfg.NileUSDTEnergyLimitSun = 3000000
+	cfg.EnableNileTRX = false
+	s.Withdrawals = withdrawal.New(sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Users, s.Accounts, nileUSDTHTTPChannel{}, cfg)
+	*origin = "https://mini.example.test"
+	call("POST", quote, payer, req, 403, "PERMISSION_DENIED")
+	*origin = "https://localhost"
+	_, raw = call("GET", "/v1/user/withdrawal-channel", payer, nil, 200, "OK")
+	channel = types.WithdrawalChannelData{}
+	if json.Unmarshal(raw, &channel) != nil || !channel.NileUsdtEnabled || channel.NileTrxEnabled {
+		t.Fatal(string(raw))
+	}
+	_, raw = call("POST", quote, payer, req, 200, "OK")
+	if json.Unmarshal(raw, &order) != nil || order.NetQuantity != "4.078061" || order.FeeQuantity != "3.345" || order.EstimatedEnergyTrx != "1.465" || order.EstimatedBandwidthTrx != "0" || order.GasUsdPerCoin != "0.3" || order.UsdPerCoin != "0.98" || order.FailureFeeRule != withdrawal.NileUSDTFeeRule {
+		t.Fatal(string(raw))
+	}
+	orderPath = "/v1/user/withdrawals/" + order.Idx
+	call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.NileTRXFeeRule}, 409, "CONFLICT")
+	_, raw = call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.NileUSDTFeeRule}, 200, "OK")
+	if json.Unmarshal(raw, &order) != nil || order.Status != withdrawal.PendingReview {
+		t.Fatal(string(raw))
+	}
+	call("POST", orderPath+"/cancel", payer, nil, 200, "OK")
+}
+
+type nileUSDTHTTPChannel struct{ wdChannel }
+
+func (nileUSDTHTTPChannel) QuoteNileUSDTWithdrawal(context.Context, int64, string, string, decimal.Decimal, int64) (chainassets.WithdrawalTerms, error) {
+	return chainassets.WithdrawalTerms{Rate: decimal.RequireFromString("0.98"), GasRate: decimal.RequireFromString("0.30"), NetAtoms: decimal.NewFromInt(4078061), FeeAtoms: decimal.NewFromInt(3345000), EstimatedFeeAtoms: decimal.NewFromInt(1465000), EstimatedEnergySun: 1465000, RateSource: "test_sheet", RateVersion: "nile-http", ExpiresAt: time.Now().Add(time.Minute)}, nil
 }

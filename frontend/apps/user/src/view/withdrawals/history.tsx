@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { WithdrawalData } from '@dexwallet/api-contract/platform';
-import { withdrawalNileTRX, withdrawalBaseETH, withdrawalBaseUSDC, withdrawalHistory } from '../../api/withdrawals';
+import { nileDepositUSDTContract } from '../../api/tron-assets';
+import { withdrawalNileUSDT, withdrawalNileTRX, withdrawalBaseETH, withdrawalBaseUSDC, withdrawalHistory } from '../../api/withdrawals';
 import { solanaAssetSymbol, solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { Failure } from '../../auth/context';
 
 export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
   const {t}=useTranslation();
-  const nile = row.assetId === withdrawalNileTRX;
+  const nileToken = row.assetId === withdrawalNileUSDT;
+  const nile = nileToken || row.assetId === withdrawalNileTRX;
   const token = row.assetId === withdrawalBaseUSDC;
   const base = token || row.assetId === withdrawalBaseETH;
-  const symbol = nile ? 'TRX' : token ? 'USDC' : base ? 'ETH' : solanaAssetSymbol(row.assetId);
+  const symbol = nileToken ? 'USDT' : nile ? 'TRX' : token ? 'USDC' : base ? 'ETH' : solanaAssetSymbol(row.assetId);
   const gas = nile ? 'TRX' : base ? 'ETH' : 'SOL';
   const failed = row.status === 'failure_review' || row.status === 'failed';
-  return <article><p>{t(nile ? 'wdNileNetwork' : token ? 'wdBaseUsdcNetwork' : base ? 'wdBaseNetwork' : 'wdNetwork', {symbol})} · {t('wd_' + row.status, {symbol})}</p>
+  return <article><p>{t(nileToken ? 'wdNileUsdtNetwork' : nile ? 'wdNileNetwork' : token ? 'wdBaseUsdcNetwork' : base ? 'wdBaseNetwork' : 'wdNetwork', {symbol})} · {t('wd_' + row.status, {symbol})}</p>
     <dl><dt>{t('wdRecipient')}</dt><dd className="chain-address">{row.recipient}</dd>
       <dt>{t('wdTotal')}</dt><dd>${row.totalUsd}</dd>
       <dt>{t(base || nile ? 'wdBaseFeeCap' : 'wdFee')}</dt><dd>{row.feeQuantity} {gas} · ${row.feeUsd}</dd>
@@ -31,8 +33,11 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
         {row.failureDecision && <><dt>{t('wdPlatformCost')}</dt><dd>${row.failurePlatformCostUsd}</dd><dt>{t('wdOutcome')}</dt><dd>{t('wd_' + row.failureDecision)}</dd></>}
       </>}
       <dt>{t('depositRate')}</dt><dd>1 {symbol} = ${row.usdPerCoin} · {t(row.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
-      {symbol === 'USDT' && <><dt>{t('solTokenMint')}</dt><dd className="chain-address">{row.assetId.slice(solanaTestUSDTPrefix.length)}</dd></>}
-      {!nile && symbol !== 'ETH' && symbol !== 'SOL' && <><dt>{t('wdGasRate')}</dt><dd>1 {gas} = ${row.gasUsdPerCoin}</dd></>}
+      {nileToken && <><dt>{t('wdTokenContract')}</dt><dd className="chain-address">{nileDepositUSDTContract}</dd>
+        <dt>{t('wdEstimatedEnergy')}</dt><dd>{row.estimatedEnergyTrx} TRX</dd>
+        <dt>{t('wdEstimatedBandwidth')}</dt><dd>{row.estimatedBandwidthTrx} TRX</dd></>}
+      {!nile && symbol === 'USDT' && <><dt>{t('solTokenMint')}</dt><dd className="chain-address">{row.assetId.slice(solanaTestUSDTPrefix.length)}</dd></>}
+      {symbol !== 'TRX' && symbol !== 'ETH' && symbol !== 'SOL' && <><dt>{t('wdGasRate')}</dt><dd>1 {gas} = ${row.gasUsdPerCoin}</dd></>}
       <dt>{t('wdOrder')}</dt><dd>{row.idx}</dd>
       {row.txSignature && <><dt>{t('wdSignature')}</dt><dd className="chain-address"><a href={nile ? 'https://nile.tronscan.org/#/transaction/' + row.txSignature : base ? 'https://sepolia.basescan.org/tx/' + row.txSignature : 'https://explorer.solana.com/tx/' + row.txSignature + '?cluster=devnet'} target="_blank" rel="noreferrer">{row.txSignature}</a></dd></>}</dl>
     {row.failureFeeRule && row.status === 'quoted' && <p>{t(base || nile ? 'wdBaseConsent' : 'wdFailureTerms', {symbol, gas, cap: row.feeQuantity, usd: row.feeUsd})}</p>}

@@ -4,12 +4,26 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { WithdrawalChannelData, WithdrawalData } from '@dexwallet/api-contract/platform';
 import { solanaAssetSymbol, solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
-import { withdrawalOrder, readWithdrawalChannel, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
+import { nileDepositUSDTContract } from '../../api/tron-assets';
+import { withdrawalOrder, readWithdrawalChannel, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalNileUSDT, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
 import { Failure } from '../../auth/context';
 import { WithdrawalReceipt, WithdrawalHistory } from './history';
 
 type Action = 'quote' | 'confirm' | 'cancel' | 'lookup';
 const validTotal = /^(0|[1-9]\d{0,17})(\.\d{1,2})?$/;
+
+function canConfirm(asset: string, channel?: WithdrawalChannelData) {
+  if (!channel) return false;
+  switch (asset) {
+    case withdrawalNileUSDT: return channel.nileUsdtEnabled;
+    case withdrawalNileTRX: return channel.nileTrxEnabled;
+    case withdrawalBaseUSDC: return channel.baseUsdcEnabled;
+    case withdrawalBaseETH: return channel.baseEthEnabled;
+    case withdrawalSOL: return channel.available;
+    case withdrawalUSDC: return channel.available && channel.usdcEnabled;
+    default: return channel.available && asset === channel.testUsdtAssetId;
+  }
+}
 
 export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string; onChanged: () => void }) {
   const { t } = useTranslation();
@@ -44,15 +58,17 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         setChannel(c);
         setPreview(undefined);
         setAsset(prior => {
+          if (prior === withdrawalNileUSDT && c.nileUsdtEnabled) return prior;
           if (prior === withdrawalNileTRX && c.nileTrxPreviewEnabled) return prior;
           if (prior === withdrawalBaseUSDC && c.baseUsdcPreviewEnabled) return prior;
           if (!c.available) {
             if (c.baseUsdcEnabled && !c.baseEthEnabled) return withdrawalBaseUSDC;
+            if (c.nileUsdtEnabled && !c.baseEthEnabled && !c.nileTrxEnabled) return withdrawalNileUSDT;
             if (c.baseEthPreviewEnabled) return withdrawalBaseETH;
             if (c.baseUsdcPreviewEnabled) return withdrawalBaseUSDC;
             return c.nileTrxPreviewEnabled ? withdrawalNileTRX : withdrawalSOL;
           }
-          if (prior === withdrawalNileTRX || prior === withdrawalBaseUSDC || prior === withdrawalBaseETH && !c.baseEthPreviewEnabled || prior === withdrawalUSDC && !c.usdcEnabled ||
+          if (prior === withdrawalNileUSDT || prior === withdrawalNileTRX || prior === withdrawalBaseUSDC || prior === withdrawalBaseETH && !c.baseEthPreviewEnabled || prior === withdrawalUSDC && !c.usdcEnabled ||
               prior.startsWith(solanaTestUSDTPrefix) && prior !== c.testUsdtAssetId) return withdrawalSOL;
           return prior;
         });
@@ -71,10 +87,11 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   }, [row, preview]);
 
   const base = asset === withdrawalBaseETH || asset === withdrawalBaseUSDC;
-  const nile = asset === withdrawalNileTRX;
+  const nileToken = asset === withdrawalNileUSDT;
+  const nile = nileToken || asset === withdrawalNileTRX;
   const previewChannel = channel?.baseEthPreviewEnabled || channel?.baseUsdcPreviewEnabled || channel?.nileTrxPreviewEnabled;
-  const previewOnly = nile && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
-  const payoutSymbol = nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
+  const previewOnly = asset === withdrawalNileTRX && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
+  const payoutSymbol = nileToken ? 'USDT' : nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
   const feeSymbol = nile ? 'TRX' : 'ETH';
 
   async function run(action: Action, idx = row?.idx ?? saved) {
@@ -137,6 +154,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         <p>{t('wdLimits', { min: channel.minUsd, max: channel.maxUsd })}</p>
         {channel.usdcEnabled || channel.testUsdtAssetId || previewChannel ? <label>{t('wdAsset')}<select value={asset} disabled={busy} onChange={e => { setPreview(undefined); setAsset(e.target.value); setError(undefined); }}>
           {channel.available && <option value={withdrawalSOL}>{t('wdNetwork', {symbol:'SOL'})}</option>}
+          {channel.nileUsdtEnabled && <option value={withdrawalNileUSDT}>{t('wdNileUsdtNetwork')}</option>}
           {channel.nileTrxPreviewEnabled && <option value={withdrawalNileTRX}>{t('wdNileNetwork')}</option>}
           {channel.baseEthPreviewEnabled && <option value={withdrawalBaseETH}>{t('wdBaseNetwork')}</option>}
           {channel.baseUsdcPreviewEnabled && <option value={withdrawalBaseUSDC}>{t('wdBaseUsdcNetwork')}</option>}
@@ -144,6 +162,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
           {channel.testUsdtAssetId && <option value={channel.testUsdtAssetId}>{t('wdNetwork', {symbol:'USDT'})}</option>}
         </select></label> : <p>{t('wdNetwork', {symbol:'SOL'})}</p>}
         {nile && <p>{t('wdNileRecipient')}</p>}
+        {nileToken && <p>{t('wdTokenContract')} · {nileDepositUSDTContract}</p>}
         {!base && !nile && asset !== withdrawalSOL && <p>{t('wdExistingATA', {symbol: solanaAssetSymbol(asset)})}</p>}
         {asset === channel.testUsdtAssetId && <p>{t('solTokenMint')} · {asset.slice(solanaTestUSDTPrefix.length)}</p>}
         <label>{t('wdRecipient')}<input value={address} disabled={busy} onChange={e => { setPreview(undefined); setAddress(e.target.value.trim()); }}/></label>
@@ -164,7 +183,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         <WithdrawalReceipt row={row}/>
         {row.status === 'quoted' && <>
           <p>{t('wdExpiry')} · {new Date(row.expiresAt).toLocaleTimeString()}</p>
-          <Button color="primary" disabled={busy || !(row.assetId === withdrawalNileTRX ? channel?.nileTrxEnabled : row.assetId === withdrawalBaseUSDC ? channel?.baseUsdcEnabled : row.assetId === withdrawalBaseETH ? channel?.baseEthEnabled : channel?.available) || (row.assetId === withdrawalUSDC && !channel?.usdcEnabled) || (row.assetId.startsWith(solanaTestUSDTPrefix) && row.assetId !== channel?.testUsdtAssetId) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
+          <Button color="primary" disabled={busy || !canConfirm(row.assetId, channel) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
         </>}
         {['ready', 'pending_review'].includes(row.status) && <Button disabled={busy} onClick={() => void run('cancel')}>{t('wdCancel')}</Button>}
         {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}

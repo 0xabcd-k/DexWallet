@@ -20,7 +20,7 @@ func (s *TRONService) RecordNativePayout(ctx context.Context, hash, sender, reci
 		return Stored{}, ErrInvalidRequest
 	}
 	asset := chainassets.Asset{ID: chainassets.TRONNile + ":trx", Origin: chainassets.Native, Decimals: 6}
-	return s.recordPayout(ctx, hash, sender, recipient, strconv.FormatInt(sun, 10), signature, asset, false)
+	return s.recordPayout(ctx, hash, sender, recipient, strconv.FormatInt(sun, 10), signature, asset, false, 0)
 }
 
 // RecordUSDTPayout reconciles a previously authorized direct transfer of this exact contract.
@@ -28,10 +28,10 @@ func (s *TRONService) RecordUSDTPayout(ctx context.Context, hash, sender, recipi
 	if !tronUserAddress(contract) || !decimal256(atoms) {
 		return Stored{}, ErrInvalidRequest
 	}
-	return s.recordPayout(ctx, hash, sender, recipient, atoms, signature, chainassets.NileUSDT(contract), false)
+	return s.recordPayout(ctx, hash, sender, recipient, atoms, signature, chainassets.NileUSDT(contract), false, 0)
 }
 
-func (s *TRONService) recordPayout(ctx context.Context, hash, sender, recipient, atoms, signature string, asset chainassets.Asset, withdrawal bool) (Stored, error) {
+func (s *TRONService) recordPayout(ctx context.Context, hash, sender, recipient, atoms, signature string, asset chainassets.Asset, withdrawal bool, energyLimitSun int64) (Stored, error) {
 	const network = chainassets.TRONNile
 	if !tronHex(hash, 32) || !tronUserAddress(sender) || !tronUserAddress(recipient) || !tronHex(signature, 65) {
 		return Stored{}, ErrInvalidRequest
@@ -56,7 +56,7 @@ func (s *TRONService) recordPayout(ctx context.Context, hash, sender, recipient,
 	if err != nil {
 		return Stored{}, err
 	}
-	r := TRONRequest{Network: network, Hash: hash, AssetID: asset.ID, Recipient: recipient, Atoms: atoms}
+	r := TRONRequest{Network: network, Hash: hash, AssetID: asset.ID, Recipient: recipient, Atoms: atoms, signedEnergyLimitSun: energyLimitSun}
 	expectedSender := ""
 	if withdrawal {
 		expectedSender = sender
@@ -80,5 +80,12 @@ func (s *TRONService) RecordNileWithdrawal(ctx context.Context, hash, sender, re
 		return Stored{}, ErrInvalidRequest
 	}
 	asset := chainassets.Asset{ID: chainassets.TRONNileTRX, Origin: chainassets.Native, Decimals: 6}
-	return s.recordPayout(ctx, hash, sender, recipient, strconv.FormatInt(sun, 10), signature, asset, true)
+	return s.recordPayout(ctx, hash, sender, recipient, strconv.FormatInt(sun, 10), signature, asset, true, 0)
+}
+
+func (s *TRONService) RecordNileUSDTWithdrawal(ctx context.Context, hash, sender, recipient, contract, atoms, signature string, signedEnergyLimitSun int64) (Stored, error) {
+	if signedEnergyLimitSun <= 0 || contract != chainassets.NileDepositUSDTContract || !decimal256(atoms) {
+		return Stored{}, ErrInvalidRequest
+	}
+	return s.recordPayout(ctx, hash, sender, recipient, atoms, signature, chainassets.NileUSDT(contract), true, signedEnergyLimitSun)
 }

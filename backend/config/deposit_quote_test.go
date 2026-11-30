@@ -227,6 +227,19 @@ func TestIndependentNileTRXWithdrawalPreview(t *testing.T) {
 	if err := c.Check(); err != nil {
 		t.Fatal(err)
 	}
+	c.Withdrawal.EnableNileTRX = false
+	c.Withdrawal.NileUSDTEnergyLimitSun = 3000000
+	if c.Check() == nil {
+		t.Fatal("token enabled without matching contract or rate")
+	}
+	c.ChainAssets.Networks[0].TestUSDTContract = chainassets.NileDepositUSDTContract
+	if c.Check() == nil {
+		t.Fatal("token enabled without its own dollar rate")
+	}
+	c.ChainAssets.DepositQuotes.Assets = append(c.ChainAssets.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.NileWithdrawalUSDT, USDPerCoin: "0.98", EstimatedGas: "0"})
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
 	c.Withdrawal.NileTRXPreviewTreasury = ""
 	if c.Check() == nil {
 		t.Fatal("Nile payout accepted without a treasury")

@@ -44,41 +44,43 @@ type (
 	}
 
 	UsdWithdrawal struct {
-		Id                int64               `db:"id"`
-		UserId            int64               `db:"user_id"`
-		AssetId           string              `db:"asset_id"`
-		Sender            string              `db:"sender"`
-		Recipient         string              `db:"recipient"`
-		TotalUsd          decimal.Decimal     `db:"total_usd"`
-		UsdPerCoin        decimal.Decimal     `db:"usd_per_coin"`
-		GasUsdPerCoin     decimal.NullDecimal `db:"gas_usd_per_coin"`
-		NetAtoms          decimal.Decimal     `db:"net_atoms"`
-		FeeAtoms          decimal.Decimal     `db:"fee_atoms"`
-		RateVersion       string              `db:"rate_version"`
-		RateSource        string              `db:"rate_source"`
-		ExpiresAt         time.Time           `db:"expires_at"`
-		Status            string              `db:"status"`
-		HoldId            sql.NullInt64       `db:"hold_id"`
-		EstimatedFeeAtoms decimal.NullDecimal `db:"estimated_fee_atoms"`
-		ActualFeeAtoms    decimal.NullDecimal `db:"actual_fee_atoms"`
-		BasePayoutId      sql.NullInt64       `db:"base_payout_id"`
-		TronPayoutId      sql.NullInt64       `db:"tron_payout_id"`
-		SolanaPayoutId    sql.NullInt64       `db:"solana_payout_id"`
-		TxSignature       string              `db:"tx_signature"`
-		FailureFeeRule    string              `db:"failure_fee_rule"`
-		FailureFeeAtoms   decimal.NullDecimal `db:"failure_fee_atoms"`
-		FailureSlot       sql.NullInt64       `db:"failure_slot"`
-		FailureEvidence   sql.NullString      `db:"failure_evidence"`
-		FailureFeeHoldId  sql.NullInt64       `db:"failure_fee_hold_id"`
-		FailureDecision   string              `db:"failure_decision"`
-		FailureReviewerId sql.NullInt64       `db:"failure_reviewer_id"`
-		FailureReason     string              `db:"failure_reason"`
-		RiskDecision      string              `db:"risk_decision"`
-		RiskVersion       string              `db:"risk_version"`
-		RiskReason        string              `db:"risk_reason"`
-		ReviewerId        sql.NullInt64       `db:"reviewer_id"`
-		ReviewReason      string              `db:"review_reason"`
-		CreatedAt         time.Time           `db:"created_at"`
+		Id                 int64               `db:"id"`
+		UserId             int64               `db:"user_id"`
+		AssetId            string              `db:"asset_id"`
+		Sender             string              `db:"sender"`
+		Recipient          string              `db:"recipient"`
+		TotalUsd           decimal.Decimal     `db:"total_usd"`
+		UsdPerCoin         decimal.Decimal     `db:"usd_per_coin"`
+		GasUsdPerCoin      decimal.NullDecimal `db:"gas_usd_per_coin"`
+		NetAtoms           decimal.Decimal     `db:"net_atoms"`
+		FeeAtoms           decimal.Decimal     `db:"fee_atoms"`
+		RateVersion        string              `db:"rate_version"`
+		RateSource         string              `db:"rate_source"`
+		ExpiresAt          time.Time           `db:"expires_at"`
+		Status             string              `db:"status"`
+		HoldId             sql.NullInt64       `db:"hold_id"`
+		EstimatedFeeAtoms  decimal.NullDecimal `db:"estimated_fee_atoms"`
+		EnergyLimitSun     sql.NullInt64       `db:"energy_limit_sun"`
+		EstimatedEnergySun sql.NullInt64       `db:"estimated_energy_sun"`
+		ActualFeeAtoms     decimal.NullDecimal `db:"actual_fee_atoms"`
+		BasePayoutId       sql.NullInt64       `db:"base_payout_id"`
+		TronPayoutId       sql.NullInt64       `db:"tron_payout_id"`
+		SolanaPayoutId     sql.NullInt64       `db:"solana_payout_id"`
+		TxSignature        string              `db:"tx_signature"`
+		FailureFeeRule     string              `db:"failure_fee_rule"`
+		FailureFeeAtoms    decimal.NullDecimal `db:"failure_fee_atoms"`
+		FailureSlot        sql.NullInt64       `db:"failure_slot"`
+		FailureEvidence    sql.NullString      `db:"failure_evidence"`
+		FailureFeeHoldId   sql.NullInt64       `db:"failure_fee_hold_id"`
+		FailureDecision    string              `db:"failure_decision"`
+		FailureReviewerId  sql.NullInt64       `db:"failure_reviewer_id"`
+		FailureReason      string              `db:"failure_reason"`
+		RiskDecision       string              `db:"risk_decision"`
+		RiskVersion        string              `db:"risk_version"`
+		RiskReason         string              `db:"risk_reason"`
+		ReviewerId         sql.NullInt64       `db:"reviewer_id"`
+		ReviewReason       string              `db:"review_reason"`
+		CreatedAt          time.Time           `db:"created_at"`
 	}
 )
 
@@ -180,14 +182,14 @@ func (m *defaultUsdWithdrawalModel) FindOneByTronPayoutId(ctx context.Context, t
 }
 
 func (m *defaultUsdWithdrawalModel) Insert(ctx context.Context, data *UsdWithdrawal) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, usdWithdrawalRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UserId, data.AssetId, data.Sender, data.Recipient, data.TotalUsd, data.UsdPerCoin, data.GasUsdPerCoin, data.NetAtoms, data.FeeAtoms, data.RateVersion, data.RateSource, data.ExpiresAt, data.Status, data.HoldId, data.EstimatedFeeAtoms, data.ActualFeeAtoms, data.BasePayoutId, data.TronPayoutId, data.SolanaPayoutId, data.TxSignature, data.FailureFeeRule, data.FailureFeeAtoms, data.FailureSlot, data.FailureEvidence, data.FailureFeeHoldId, data.FailureDecision, data.FailureReviewerId, data.FailureReason, data.RiskDecision, data.RiskVersion, data.RiskReason, data.ReviewerId, data.ReviewReason)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, usdWithdrawalRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UserId, data.AssetId, data.Sender, data.Recipient, data.TotalUsd, data.UsdPerCoin, data.GasUsdPerCoin, data.NetAtoms, data.FeeAtoms, data.RateVersion, data.RateSource, data.ExpiresAt, data.Status, data.HoldId, data.EstimatedFeeAtoms, data.EnergyLimitSun, data.EstimatedEnergySun, data.ActualFeeAtoms, data.BasePayoutId, data.TronPayoutId, data.SolanaPayoutId, data.TxSignature, data.FailureFeeRule, data.FailureFeeAtoms, data.FailureSlot, data.FailureEvidence, data.FailureFeeHoldId, data.FailureDecision, data.FailureReviewerId, data.FailureReason, data.RiskDecision, data.RiskVersion, data.RiskReason, data.ReviewerId, data.ReviewReason)
 	return ret, err
 }
 
 func (m *defaultUsdWithdrawalModel) Update(ctx context.Context, newData *UsdWithdrawal) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, usdWithdrawalRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.AssetId, newData.Sender, newData.Recipient, newData.TotalUsd, newData.UsdPerCoin, newData.GasUsdPerCoin, newData.NetAtoms, newData.FeeAtoms, newData.RateVersion, newData.RateSource, newData.ExpiresAt, newData.Status, newData.HoldId, newData.EstimatedFeeAtoms, newData.ActualFeeAtoms, newData.BasePayoutId, newData.TronPayoutId, newData.SolanaPayoutId, newData.TxSignature, newData.FailureFeeRule, newData.FailureFeeAtoms, newData.FailureSlot, newData.FailureEvidence, newData.FailureFeeHoldId, newData.FailureDecision, newData.FailureReviewerId, newData.FailureReason, newData.RiskDecision, newData.RiskVersion, newData.RiskReason, newData.ReviewerId, newData.ReviewReason, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.AssetId, newData.Sender, newData.Recipient, newData.TotalUsd, newData.UsdPerCoin, newData.GasUsdPerCoin, newData.NetAtoms, newData.FeeAtoms, newData.RateVersion, newData.RateSource, newData.ExpiresAt, newData.Status, newData.HoldId, newData.EstimatedFeeAtoms, newData.EnergyLimitSun, newData.EstimatedEnergySun, newData.ActualFeeAtoms, newData.BasePayoutId, newData.TronPayoutId, newData.SolanaPayoutId, newData.TxSignature, newData.FailureFeeRule, newData.FailureFeeAtoms, newData.FailureSlot, newData.FailureEvidence, newData.FailureFeeHoldId, newData.FailureDecision, newData.FailureReviewerId, newData.FailureReason, newData.RiskDecision, newData.RiskVersion, newData.RiskReason, newData.ReviewerId, newData.ReviewReason, newData.Id)
 	return err
 }
 

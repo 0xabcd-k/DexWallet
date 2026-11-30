@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	NileWithdrawalUSDT      = "tron-nile:usdt:" + NileDepositUSDTContract
 	NileDepositUSDTContract = "TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn"
 	nileUSDTRuntimeSHA256   = "7ae2015d27ec7aec7c057f4a3dd026dfc224a0b9ee4017eccfa569ae167cbb2b"
 	nileUSDTFeeLimitSun     = 15_000_000 // Cap used by the verified single-signature test payment.
@@ -118,7 +119,10 @@ func priceNileEnergy(read nileQuoteRead, energy, capSun int64) (nileEnergyEstima
 		}
 	}
 	if price <= 0 || capSun > maxCap || energy > capSun/price {
-		return nileEnergyEstimate{}, nileEstimateUnavailable("Nile fee limit cannot cover simulated Energy at current chain parameters")
+		if price > 0 && maxCap > 0 {
+			return nileEnergyEstimate{}, apperror.New(apperror.ServiceUnavailable, errNileEnergyLimit)
+		}
+		return nileEnergyEstimate{}, nileEstimateUnavailable("invalid Nile Energy tariff")
 	}
 	return nileEnergyEstimate{Energy: energy, SunPerEnergy: price, SunPerBandwidth: bandwidthPrice}, nil
 }

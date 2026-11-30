@@ -32,8 +32,18 @@ func (s *TRON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id i
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, "", err
 	}
-	if id <= 0 || key == nil || payment.Sender != s.sender || payment.TokenContract != "" || !time.Now().Before(until) {
+	if id <= 0 || key == nil || payment.Sender != s.sender || !time.Now().Before(until) {
 		return 0, "", ErrInvalidRequest
+	}
+	asset := chainassets.TRONNileTRX
+	if payment.TokenContract != "" {
+		if payment.TokenContract != chainassets.NileDepositUSDTContract {
+			return 0, "", ErrInvalidRequest
+		}
+		if _, err := s.tokenNode(payment.TokenContract); err != nil {
+			return 0, "", err
+		}
+		asset = chainassets.NileWithdrawalUSDT
 	}
 	raw, err := payment.Raw()
 	if err != nil {
@@ -48,8 +58,8 @@ func (s *TRON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id i
 	if _, err = payment.Bind(rawHex, hash, signature); err != nil {
 		return 0, "", ErrInvalidSignature
 	}
-	res, err := tx.ExecCtx(ctx, `INSERT INTO tron_payout(request_key,network,sender,recipient,sun,asset_id,ref_block_id,ref_height,timestamp_ms,expiration_ms,raw_hex,tx_id,signature,state)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, TRONWithdrawalKey(id), chainassets.TRONNile, s.sender, payment.Recipient, payment.Sun, chainassets.TRONNileTRX, payment.Reference.ID, payment.Reference.Height, payment.Reference.Timestamp, payment.Expiration, rawHex, hash, signature, Signed)
+	res, err := tx.ExecCtx(ctx, `INSERT INTO tron_payout(request_key,network,sender,recipient,sun,asset_id,token_contract,token_atoms,fee_limit_sun,ref_block_id,ref_height,timestamp_ms,expiration_ms,raw_hex,tx_id,signature,state)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, TRONWithdrawalKey(id), chainassets.TRONNile, s.sender, payment.Recipient, payment.Sun, asset, payment.TokenContract, payment.TokenAtoms, payment.FeeLimitSun, payment.Reference.ID, payment.Reference.Height, payment.Reference.Timestamp, payment.Expiration, rawHex, hash, signature, Signed)
 	if err != nil {
 		return 0, "", err
 	}

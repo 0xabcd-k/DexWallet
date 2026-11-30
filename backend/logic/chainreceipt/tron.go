@@ -25,12 +25,13 @@ const tronTriggerContract = "TriggerSmartContract"
 const tronAddressPrefix byte = 0x41
 
 type TRONRequest struct {
-	Network   string `json:"network"`
-	Hash      string `json:"hash"`
-	LogIndex  *int   `json:"logIndex,omitempty"`
-	AssetID   string `json:"assetId"`
-	Recipient string `json:"recipient"`
-	Atoms     string `json:"atoms"`
+	Network              string `json:"network"`
+	Hash                 string `json:"hash"`
+	LogIndex             *int   `json:"logIndex,omitempty"`
+	AssetID              string `json:"assetId"`
+	Recipient            string `json:"recipient"`
+	Atoms                string `json:"atoms"`
+	signedEnergyLimitSun int64  // From the locally bound withdrawal, never from the caller.
 }
 type TRONSource interface {
 	Catalog() []chainassets.Network
@@ -207,12 +208,19 @@ func tronEmptyObject(raw json.RawMessage) bool {
 }
 
 // Direct platform payouts bind the signed call as well as its single emitted Transfer.
-func payoutTransferIndex(r TRONRequest, token string, c tronContract, logs []tronEventLog) (int, error) {
+func checkPayoutCall(r TRONRequest, token string, c tronContract) error {
 	v := c.Parameter.Value
 	destination, err := tronAddress(v.Contract)
 	data, dataErr := tronnative.TransferData(r.Recipient, r.Atoms)
 	if err != nil || destination != token || dataErr != nil || !strings.EqualFold(v.Data, hex.EncodeToString(data)) || v.CallValue != 0 || v.CallTokenValue != 0 || v.TokenID != 0 {
-		return 0, bad("TRC-20 payout call differs from authorization")
+		return bad("TRC-20 payout call differs from authorization")
+	}
+	return nil
+}
+
+func payoutTransferIndex(r TRONRequest, token string, c tronContract, logs []tronEventLog) (int, error) {
+	if err := checkPayoutCall(r, token, c); err != nil {
+		return 0, err
 	}
 	index := -1
 	for i, log := range logs {
@@ -300,7 +308,11 @@ func verifyTRONOutcome(r TRONRequest, asset chainassets.Asset, e chainassets.TRO
 	}
 	resource := info.Receipt
 	if withdrawalSender != "" {
-		if asset.ID != chainassets.TRONNileTRX || contract.Type != tronTransferContract || len(info.Logs) != 0 ||
+		if asset.ID == chainassets.NileWithdrawalUSDT {
+			if err := checkNileWithdrawalToken(r, tx, info, e.Transaction); err != nil {
+				return out, err
+			}
+		} else if asset.ID != chainassets.TRONNileTRX || contract.Type != tronTransferContract || len(info.Logs) != 0 ||
 			resource.NetFee != info.Fee || (tx.Ret[0].Fee != 0 && tx.Ret[0].Fee != info.Fee) || resource.EnergyFee != 0 || resource.EnergyUsageTotal != 0 || resource.EnergyUsage != 0 || resource.OriginEnergyUsage != 0 || resource.EnergyPenaltyTotal != 0 {
 			return out, bad("unexpected costs or effects for an activated single-owner TRX withdrawal")
 		}

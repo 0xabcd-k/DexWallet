@@ -1,0 +1,199 @@
+{
+  "budgetSun": "3345000",
+  "estimatedSun": "1810000",
+  "evidence": {
+    "genesis": {
+      "blockID": "0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc",
+      "block_header": {
+        "raw_data": {
+          "txTrieRoot": "6556a96828248d6b89cfd0487d4cef82b134b5544dc428c8a218beb2db85ab24",
+          "parentHash": "e58f33f9baf9305dc6f82b9f1934ea8f0ade2defb951258d50167028c780351f"
+        }
+      }
+    },
+    "transaction": {
+      "raw_data": {
+        "ref_block_bytes": "415b",
+        "ref_block_hash": "cd930d226c71ce9e",
+        "expiration": 1796010237000,
+        "contract": [
+          {
+            "parameter": {
+              "value": {
+                "owner_address": "41913e6da20b97589625ae499b6eb17941e5938405",
+                "contract_address": "41f4a3c077a1ccb67b13d58e4756f70a2098d5f2f5",
+                "data": "a9059cbb0000000000000000000000002461517cf642358c8c0650b2cbccee4c31e16d7d00000000000000000000000000000000000000000000000000000000000019e8"
+              },
+              "type_url": "type.googleapis.com/protocol.TriggerSmartContract"
+            },
+            "type": "TriggerSmartContract"
+          }
+        ],
+        "timestamp": 1796009637000,
+        "fee_limit": 3000000
+      },
+      "signature": [
+        "3ce3895bfc2569f82a929a61fdbee9715319378d5b5b6a0269a2baa44ae17f91056bdb9faf4f3e433e73914b3bc51bc15a92dfff845575089d86f4a5ef94414f01"
+      ],
+      "ret": [
+        {
+          "contractRet": "SUCCESS"
+        }
+      ],
+      "raw_data_hex": "0a02415b2208cd930d226c71ce9e40c8b8b5d4a2345aae01081f12a9010a31747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e54726967676572536d617274436f6e747261637412740a1541913e6da20b97589625ae499b6eb17941e5938405121541f4a3c077a1ccb67b13d58e4756f70a2098d5f2f52244a9059cbb0000000000000000000000002461517cf642358c8c0650b2cbccee4c31e16d7d00000000000000000000000000000000000000000000000000000000000019e87088e990d4a2349001c08db701",
+      "txID": "fbde939ab214ee213ea328422cca1a7a035fb6d7ebf69e00fa7a04f0d60ddcc1"
+    },
+    "info": {
+      "id": "fbde939ab214ee213ea328422cca1a7a035fb6d7ebf69e00fa7a04f0d60ddcc1",
+      "fee": 1810000,
+      "blockNumber": 73154911,
+      "blockTimeStamp": 1796009649000,
+      "contractResult": [
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "contract_address": "41f4a3c077a1ccb67b13d58e4756f70a2098d5f2f5",
+      "receipt": {
+        "energy_fee": 1465000,
+        "energy_usage_total": 14650,
+        "net_fee": 345000,
+        "result": "SUCCESS"
+      },
+      "log": [
+        {
+          "address": "f4a3c077a1ccb67b13d58e4756f70a2098d5f2f5",
+          "topics": [
+            "ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "000000000000000000000000913e6da20b97589625ae499b6eb17941e5938405",
+            "0000000000000000000000002461517cf642358c8c0650b2cbccee4c31e16d7d"
+          ],
+          "data": "00000000000000000000000000000000000000000000000000000000000019e8"
+        }
+      ]
+    },
+    "solidHead": {
+      "blockID": "00000000045c415fff321b53bfbe81ca659096128fcb42fad3e5767f88689928",
+      "block_header": {
+        "raw_data": {
+          "number": 73154911,
+          "txTrieRoot": "d207616641303060b99844dd0ef9fd7c1d3a1faa5b62c87db4da465eabeb0dfc",
+          "parentHash": "00000000045c415e47ab86e730587d69a7464117bc9d6f621bb7228d7a80547d",
+          "timestamp": 1796009649000
+        }
+      }
+    },
+    "block": {
+      "blockID": "00000000045c415fff321b53bfbe81ca659096128fcb42fad3e5767f88689928",
+      "block_header": {
+        "raw_data": {
+          "number": 73154911,
+          "txTrieRoot": "d207616641303060b99844dd0ef9fd7c1d3a1faa5b62c87db4da465eabeb0dfc",
+          "parentHash": "00000000045c415e47ab86e730587d69a7464117bc9d6f621bb7228d7a80547d",
+          "timestamp": 1796009649000
+        }
+      },
+      "transactions": [
+        {
+          "txID": "fbde939ab214ee213ea328422cca1a7a035fb6d7ebf69e00fa7a04f0d60ddcc1",
+          "raw_data_hex": "0a02415b2208cd930d226c71ce9e40c8b8b5d4a2345aae01081f12a9010a31747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e54726967676572536d617274436f6e747261637412740a1541913e6da20b97589625ae499b6eb17941e5938405121541f4a3c077a1ccb67b13d58e4756f70a2098d5f2f52244a9059cbb0000000000000000000000002461517cf642358c8c0650b2cbccee4c31e16d7d00000000000000000000000000000000000000000000000000000000000019e87088e990d4a2349001c08db701",
+          "ret": [
+            {
+              "contractRet": "SUCCESS"
+            }
+          ],
+          "signature": [
+            "3ce3895bfc2569f82a929a61fdbee9715319378d5b5b6a0269a2baa44ae17f91056bdb9faf4f3e433e73914b3bc51bc15a92dfff845575089d86f4a5ef94414f01"
+          ]
+        },
+        {
+          "txID": "a4307416435c4ae763387dec11f33ef2c5da175c34d520b06270767b6081bb86"
+        },
+        {
+          "txID": "28a0050552fb68640c853deabd7eea7db5eafff24b7c3c91f25c438b79762da1"
+        },
+        {
+          "txID": "edf1b0985128001f2044167347d37ba59b3279b7d82cd804274db4ef53303c14"
+        },
+        {
+          "txID": "45f96ed4236c7a77040ea9cd0e30f6ba52267f3282551cb2d514be11b93da89f"
+        },
+        {
+          "txID": "76ee304f3e1503b8d570b12f1f210571ff77265fa45dcce7179182cc03be86d7"
+        },
+        {
+          "txID": "2f95e5679f5c32643de7a1d60bd3bcb9b0315e2924c88d203c2f0aad8affb884"
+        },
+        {
+          "txID": "5b75e32885e6c7f05cae94a0b7a0eca6b607968ac728d1016e689f36e05cdd77"
+        }
+      ]
+    }
+  },
+  "intent": {
+    "Id": 1,
+    "RequestKey": "usd-withdrawal:1",
+    "Network": "tron-nile",
+    "Sender": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+    "Recipient": "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio",
+    "Sun": 0,
+    "AssetId": "tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn",
+    "TokenContract": "TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn",
+    "TokenAtoms": "6632",
+    "FeeLimitSun": 3000000,
+    "TransferLogIndex": {
+      "Int64": 0,
+      "Valid": true
+    },
+    "RefBlockId": "00000000045c415bcd930d226c71ce9ef53280f06b2874ad2b8d8085dfe5cc02",
+    "RefHeight": 73154907,
+    "TimestampMs": 1796009637000,
+    "ExpirationMs": 1796010237000,
+    "RawHex": "0a02415b2208cd930d226c71ce9e40c8b8b5d4a2345aae01081f12a9010a31747970652e676f6f676c65617069732e636f6d2f70726f746f636f6c2e54726967676572536d617274436f6e747261637412740a1541913e6da20b97589625ae499b6eb17941e5938405121541f4a3c077a1ccb67b13d58e4756f70a2098d5f2f52244a9059cbb0000000000000000000000002461517cf642358c8c0650b2cbccee4c31e16d7d00000000000000000000000000000000000000000000000000000000000019e87088e990d4a2349001c08db701",
+    "TxId": "fbde939ab214ee213ea328422cca1a7a035fb6d7ebf69e00fa7a04f0d60ddcc1",
+    "Signature": "3ce3895bfc2569f82a929a61fdbee9715319378d5b5b6a0269a2baa44ae17f91056bdb9faf4f3e433e73914b3bc51bc15a92dfff845575089d86f4a5ef94414f01",
+    "State": "confirmed",
+    "Attempts": 1,
+    "RecoveryState": "confirmed",
+    "RecoveryAttempts": 17,
+    "RecoveryGeneration": 17,
+    "RecoveryNextAt": "2026-11-30T03:35:10.207023Z",
+    "RecoveryLeaseUntil": {
+      "Time": "0001-01-01T00:00:00Z",
+      "Valid": false
+    },
+    "RecoveryCheckedAt": {
+      "Time": "2026-11-30T03:35:11.285307Z",
+      "Valid": true
+    },
+    "RecoveryError": "",
+    "RecoveryRetryNote": "",
+    "CreatedAt": "2026-11-30T03:34:03.857489Z",
+    "UpdatedAt": "2026-11-30T03:35:10.215111Z"
+  },
+  "receipt": {
+    "transaction": {
+      "network": "tron-nile",
+      "signature": "fbde939ab214ee213ea328422cca1a7a035fb6d7ebf69e00fa7a04f0d60ddcc1",
+      "slot": 73154911,
+      "feePayer": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+      "feeAtoms": "1810000",
+      "fingerprint": "aeb2723c3673502094b058cc5152ed62bffd52bbc3477398730505ad27c3c6d8",
+      "blockHash": "00000000045c415fff321b53bfbe81ca659096128fcb42fad3e5767f88689928"
+    },
+    "event": {
+      "kind": "tron_log",
+      "instruction": 0,
+      "assetId": "tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn",
+      "programId": "TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn",
+      "mint": "TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn",
+      "decimals": 6,
+      "sourceAccount": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+      "sourceOwner": "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH",
+      "recipientAccount": "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio",
+      "recipientOwner": "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio",
+      "atoms": "6632"
+    }
+  },
+  "totalUSD": "1.01",
+  "usdPerCoin": "0.98",
+  "usdPerTRX": "0.3"
+}

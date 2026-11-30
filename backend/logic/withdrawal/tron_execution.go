@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -24,11 +25,15 @@ type nileWithdrawalChecker interface {
 }
 
 func (s *Service) AuthorizeNileTRX(ctx context.Context, id int64, recipient, total string, key *ecdsa.PrivateKey, out *chainsend.TRON) (*model.UsdWithdrawal, error) {
+	return s.AuthorizeNile(ctx, id, chainassets.TRONNileTRX, recipient, total, key, out)
+}
+
+func (s *Service) AuthorizeNile(ctx context.Context, id int64, asset, recipient, total string, key *ecdsa.PrivateKey, out *chainsend.TRON) (*model.UsdWithdrawal, error) {
 	r, err := model.NewUsdWithdrawalModel(s.conn).FindOne(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if r.AssetId != chainassets.TRONNileTRX || r.Recipient != recipient || r.TotalUsd.StringFixed(2) != total || r.FailureFeeRule != NileTRXFeeRule {
+	if !chainassets.IsNileWithdrawalAsset(asset) || r.AssetId != asset || r.Recipient != recipient || r.TotalUsd.StringFixed(2) != total || r.FailureFeeRule != failureRule(r.AssetId) {
 		return nil, chainsend.ErrConflict
 	}
 	if r.TronPayoutId.Valid {
@@ -44,16 +49,39 @@ func (s *Service) AuthorizeNileTRX(ctx context.Context, id int64, recipient, tot
 	if err != nil || r.Sender != s.cfg.sender(r.AssetId) || key == nil || !bytes.Equal(sender[1:], crypto.PubkeyToAddress(key.PublicKey).Bytes()) {
 		return nil, chainsend.ErrInvalidSignature
 	}
-	checker, ok := s.channel.(nileWithdrawalChecker)
-	if !ok {
-		return nil, chainsend.ErrInvalidRequest
+	var payment tronnative.Transfer
+	var until time.Time
+	if asset == chainassets.NileWithdrawalUSDT {
+		checker, ok := s.channel.(interface {
+			CheckNileUSDTWithdrawal(context.Context, string, string, chainassets.WithdrawalTerms, int64) (tronnative.Transfer, time.Time, error)
+		})
+		if !ok || !r.EnergyLimitSun.Valid {
+			return nil, chainsend.ErrInvalidRequest
+		}
+		terms := chainassets.WithdrawalTerms{Rate: r.UsdPerCoin, GasRate: GasRate(r), FeeAtoms: r.FeeAtoms, NetAtoms: r.NetAtoms, RateSource: r.RateSource}
+		if r.EnergyLimitSun.Int64 > s.cfg.NileUSDTEnergyLimitSun {
+			err = chainassets.ErrNileWithdrawalTermsChanged
+		} else {
+			payment, until, err = checker.CheckNileUSDTWithdrawal(ctx, r.Sender, r.Recipient, terms, r.EnergyLimitSun.Int64)
+		}
+		if err == nil && (payment.Sun != 0 || payment.TokenContract != chainassets.NileDepositUSDTContract || payment.TokenAtoms != r.NetAtoms.String() || payment.FeeLimitSun != r.EnergyLimitSun.Int64) {
+			return nil, chainsend.ErrConflict
+		}
+	} else {
+		checker, ok := s.channel.(nileWithdrawalChecker)
+		if !ok {
+			return nil, chainsend.ErrInvalidRequest
+		}
+		payment, until, err = checker.CheckNileTRXWithdrawal(ctx, r.Sender, r.Recipient, r.NetAtoms, r.FeeAtoms, r.UsdPerCoin, r.RateSource)
+		if err == nil && (payment.TokenContract != "" || !decimal.NewFromInt(payment.Sun).Equal(r.NetAtoms)) {
+			return nil, chainsend.ErrConflict
+		}
 	}
-	payment, until, err := checker.CheckNileTRXWithdrawal(ctx, r.Sender, r.Recipient, r.NetAtoms, r.FeeAtoms, r.UsdPerCoin, r.RateSource)
 	requote := errors.Is(err, chainassets.ErrNileWithdrawalTermsChanged)
 	if err != nil && !requote {
 		return nil, err
 	}
-	if !requote && (payment.Sender != r.Sender || payment.Recipient != r.Recipient || payment.TokenContract != "" || !decimal.NewFromInt(payment.Sun).Equal(r.NetAtoms)) {
+	if !requote && (payment.Sender != r.Sender || payment.Recipient != r.Recipient) {
 		return nil, chainsend.ErrConflict
 	}
 	return s.authorizePayout(ctx, r, requote, func(ctx context.Context, tx sqlx.Session) error {
@@ -67,12 +95,35 @@ func (s *Service) AuthorizeNileTRX(ctx context.Context, id int64, recipient, tot
 }
 
 func (s *Service) SettleNileTRX(ctx context.Context, p *sendmodel.TronPayout, stored chainreceipt.Stored, failed *chainreceipt.TRONPayoutFailure) error {
+	return s.SettleNile(ctx, p, stored, failed)
+}
+
+func (s *Service) SettleNile(ctx context.Context, p *sendmodel.TronPayout, stored chainreceipt.Stored, failed *chainreceipt.TRONPayoutFailure) error {
+	token := p.AssetId == chainassets.NileWithdrawalUSDT
+	atoms := decimal.NewFromInt(p.Sun).String()
+	if token {
+		if p.TokenContract != chainassets.NileDepositUSDTContract || p.Sun != 0 {
+			return chainsend.ErrConflict
+		}
+		atoms = p.TokenAtoms
+	} else if p.AssetId != chainassets.TRONNileTRX {
+		return chainsend.ErrConflict
+	}
+	var logIndex sql.NullInt64
 	proof := stored.Receipt.Transaction
 	if failed != nil {
 		proof = failed.Transaction()
 	} else {
 		e := stored.Receipt.Event
-		if e.Kind != chainreceipt.TRONTransfer || e.Instruction != 0 || e.AssetID != chainassets.TRONNileTRX || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != decimal.NewFromInt(p.Sun).String() {
+		if token {
+			if e.Kind != chainreceipt.TRONLog || e.Mint != p.TokenContract || e.ProgramID != p.TokenContract || e.Instruction < 0 {
+				return chainsend.ErrConflict
+			}
+			logIndex = sql.NullInt64{Int64: int64(e.Instruction), Valid: true}
+		} else if e.Kind != chainreceipt.TRONTransfer || e.Instruction != 0 {
+			return chainsend.ErrConflict
+		}
+		if e.AssetID != p.AssetId || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != atoms {
 			return chainsend.ErrConflict
 		}
 	}
@@ -85,7 +136,7 @@ func (s *Service) SettleNileTRX(ctx context.Context, p *sendmodel.TronPayout, st
 		if err := tx.QueryRowCtx(ctx, &r, "SELECT * FROM usd_withdrawal WHERE tron_payout_id=? FOR UPDATE", p.Id); err != nil {
 			return err
 		}
-		if !r.HoldId.Valid || r.FailureFeeRule != NileTRXFeeRule || r.AssetId != chainassets.TRONNileTRX || p.AssetId != r.AssetId || r.Sender != p.Sender || r.Recipient != p.Recipient || !decimal.NewFromInt(p.Sun).Equal(r.NetAtoms) || r.TxSignature != p.TxId || p.RequestKey != chainsend.TRONWithdrawalKey(r.Id) {
+		if !r.HoldId.Valid || r.FailureFeeRule != failureRule(r.AssetId) || p.AssetId != r.AssetId || (token && (!r.EnergyLimitSun.Valid || r.EnergyLimitSun.Int64 != p.FeeLimitSun)) || r.Sender != p.Sender || r.Recipient != p.Recipient || r.NetAtoms.String() != atoms || r.TxSignature != p.TxId || p.RequestKey != chainsend.TRONWithdrawalKey(r.Id) {
 			return chainsend.ErrConflict
 		}
 		if failed == nil && r.Status == Completed && r.ActualFeeAtoms.Valid && r.ActualFeeAtoms.Decimal.Equal(cost) {
@@ -119,7 +170,7 @@ func (s *Service) SettleNileTRX(ctx context.Context, p *sendmodel.TronPayout, st
 				return err
 			}
 		}
-		res, err := tx.ExecCtx(ctx, "UPDATE tron_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_error='',recovery_checked_at=UTC_TIMESTAMP(6) WHERE id=? AND tx_id=? AND state IN (?,?)", state, recovery, p.Id, p.TxId, chainsend.Signed, chainsend.Submitted)
+		res, err := tx.ExecCtx(ctx, "UPDATE tron_payout SET state=?,recovery_state=?,transfer_log_index=?,recovery_lease_until=NULL,recovery_error='',recovery_checked_at=UTC_TIMESTAMP(6) WHERE id=? AND tx_id=? AND state IN (?,?)", state, recovery, logIndex, p.Id, p.TxId, chainsend.Signed, chainsend.Submitted)
 		if err != nil {
 			return err
 		}
