@@ -54,3 +54,16 @@ func TestLiveTONHistoricalReceipts(t *testing.T) {
 		})
 	}
 }
+
+// Re-read the same completed payouts by their original signed body hashes.
+func TestLiveTONNativeWithdrawalCosts(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_TON_RECEIPTS_LIVE") != "1" {
+		t.Skip("explicit read-only live opt-in required")
+	}
+	source, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	checkTONWithdrawalSamples(t, source)
+}

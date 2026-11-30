@@ -212,3 +212,29 @@ retry 仅接受 review，保留最后一次 OS 操作者和原因，重置本轮
 business 22 新增调度字段、两个索引与状态/租约/计数/确认 hash 约束。空库和未签名、未调度的 prepared 历史可回退；存在已签名请求或恢复历史时拒绝 22 → 21，避免丢失待恢复付款或核验结果。迁移失败按既有流程保留 dirty 与诊断，不删除付款来解除保护。
 
 本批已通过真实隔离数据库的并发、租约、故障和停机验证，并对之前已消费且过期的 TON / USDT 历史消息完成真实节点只读恢复。未读取私钥、未新增链上交易；证据见 [第九批验证记录](../design/工程工作记录/05-钱包与链上通道/5.3-平台链上收付基础/04验证记录.md)。生产签名隔离、prepared 请求的业务授权调度、充值归属/订单入账、其他链出款及正式用户开放仍待实施。
+
+## A05 本人提原生 TON 的到账与费用
+
+2026-11-30，项目在 TON Testnet 用同一已部署 V4R2 平台钱包向两个自控地址分三次发送，每笔 0.01 TON。第一笔发往已部署的 W5，第二笔发往由本机专用测试密钥派生、此前没有交易或余额的 W5 地址。第三笔发给第二笔的同一地址，其间该钱包保持未部署。三笔都没有附带 StateInit，采用现有原生出款执行器的空消息体、non-bounce 和 mode 3。本批验证出款通道与费用口径，美元提现报价和结算仍待接入。[完整交易证据与原签名消息哈希](../../backend/logic/chainreceipt/testdata/ton-native-withdrawal-cost.json)
+
+| 测试网实测，单位 TON | 已部署 W5 | 新钱包首次收款 | 同一钱包再次收款，仍未部署 |
+| --- | ---: | ---: | ---: |
+| 内部消息金额 | 0.010000000 | 0.010000000 | 0.010000000 |
+| 收款钱包余额实际增加 | **0.009961093** | **0.010000000** | **0.009999999** |
+| 收款端本次费用 | 0.000038907 | 0 | 0.000000001 |
+| 平台实际费用（平台余额减少额减去消息金额） | 0.000421875 | 0.000387736 | 0.000387747 |
+| 其中平台钱包本次收取的存储费 | 0.000034140 | 0.000000001 | 0.000000012 |
+| 平台实际费用扣除平台钱包存储费 | 0.000387735 | 0.000387735 | 0.000387735 |
+| 收款前后状态 | active → active | nonexist → uninit | uninit → uninit |
+| 最终收款交易所在主链高度 | 101275063 | 101275113 | 101275745 |
+
+已部署 W5 收款时支付 36,401 nanoton 执行费和 2,506 nanoton 存储费，合计 38,907 nanoton。首次收款地址的计算阶段报告 `aborted / no_state`，该笔无退回消息，入账阶段（credit_ph）记入 10,000,000 nanoton，交易后余额也是 10,000,000 nanoton。钱包保持未部署，持有人之后使用资金时仍需部署钱包。第三笔实际扣了 1 nanoton 存储费，余额从 10,000,000 增至 19,999,999 nanoton。[已部署钱包的收款交易](https://testnet.tonviewer.com/transaction/5890b8ec2711b7f82f4a8ea873782946b903737ad8e0f5530365ec586dab34d8) · [首次收款交易](https://testnet.tonviewer.com/transaction/a61e565ca3fb4623635900fcb033d8538161b9e64cec8fa8f8b462880483b318) · [同一钱包第二次收款](https://testnet.tonviewer.com/transaction/22f002d374f2f78a56bdd7e7cc7d6ac9195d9a16b59cf8718945f8fd9caa5554) · [TON 钱包与余额](https://docs.ton.org/standard/wallets/how-it-works)
+
+平台侧用付款交易自身的余额前后值核对实耗。第一笔平台减少 10,421,875 nanoton，扣除本金后为 421,875，恰等于付款交易的 `total_fees` 377,429 加出站消息剩余转发费 44,446。第二笔同样有 343,290 + 44,446 = 387,736。第三笔为 343,301 + 44,446 = 387,747。三笔的平台费用差额来自平台钱包自身累积的存储费。收款端余额增量单独用收款交易的前后状态核对。三笔各广播一次，以原签名消息体哈希重复对账均复用原收款事件。上述数值为已完成交易的实耗，未来报价应随链费和钱包状态试算。[已部署场景的付款交易](https://testnet.tonviewer.com/transaction/fa442a73a57c689c070a02146d3b9bad4f83e98d4632b3805ea3cf621dc1a119) · [首次收款场景的付款交易](https://testnet.tonviewer.com/transaction/062486a7296251b383aa8187f2cda029f2704b6396c061f6752755e531ac9906) · [费用逐项审核](../design/链上资金费用逐项审核.md)
+
+在 `backend/` 运行以下检查。第一条重放已保存的三份证据，第二条从测试网重查原交易。两条都只读取交易，不需要私钥。
+
+```bash
+go test ./logic/chainreceipt -run '^TestTONNativeWithdrawalCosts$' -count=1 -v
+DEXWALLET_TEST_TON_RECEIPTS_LIVE=1 go test -tags integration ./logic/chainreceipt -run '^TestLiveTONNativeWithdrawalCosts$' -count=1 -v
+```
