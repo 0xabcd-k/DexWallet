@@ -32,6 +32,7 @@ func (l *WithdrawalChannelLogic) WithdrawalChannel() (resp *types.WithdrawalChan
 	}
 	d := types.WithdrawalChannelData{}
 	if cfg := l.svcCtx.Config.Withdrawal; cfg != nil {
+		d.TonUsdtEnabled = cfg.EnableTONUSDT
 		d.TonEnabled = cfg.EnableTON
 		d.TonPreviewEnabled = cfg.TONPreview != nil
 		d.TonUsdtPreviewEnabled = cfg.TONPreview != nil && cfg.TONPreview.JettonFeeBudgetNano > 0

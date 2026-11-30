@@ -17,7 +17,7 @@ function canConfirm(asset: string, channel?: WithdrawalChannelData) {
   if (!channel) return false;
   switch (asset) {
     case nativeTonAsset: return channel.tonEnabled;
-    case testJettonAsset: return false;
+    case testJettonAsset: return channel.tonUsdtEnabled;
     case withdrawalNileUSDT: return channel.nileUsdtEnabled;
     case withdrawalNileTRX: return channel.nileTrxEnabled;
     case withdrawalBaseUSDC: return channel.baseUsdcEnabled;
@@ -100,7 +100,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   const jetton = asset === testJettonAsset;
   const ton = asset === nativeTonAsset || jetton;
   const previewChannel = channel?.tonPreviewEnabled || channel?.baseEthPreviewEnabled || channel?.baseUsdcPreviewEnabled || channel?.nileTrxPreviewEnabled;
-  const previewOnly = jetton || ton && !channel?.tonEnabled || asset === withdrawalNileTRX && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
+  const previewOnly = (jetton ? !channel?.tonUsdtEnabled : ton && !channel?.tonEnabled) || asset === withdrawalNileTRX && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
   const payoutSymbol = jetton ? 'USDT' : ton ? 'TON' : nileToken ? 'USDT' : nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
   const feeSymbol = ton ? 'TON' : nile ? 'TRX' : 'ETH';
 
@@ -140,7 +140,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       } else {
         const path = '/' + encodeURIComponent(idx);
         result = action === 'lookup' ? await withdrawalOrder(path, signal, undefined, idx)
-          : await withdrawalOrder(path + '/' + action, signal, action === 'confirm' && row?.failureFeeRule ? { failureFeeRule: row.failureFeeRule } : {}, idx);
+          : await withdrawalOrder(path + '/' + action, signal, action === 'confirm' ? { failureFeeRule: row?.failureFeeRule, storageFundingRule: row?.storageFundingRule } : {}, idx);
       }
       if (signal.aborted) return;
       setRow(result);

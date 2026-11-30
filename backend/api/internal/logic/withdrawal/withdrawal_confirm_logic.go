@@ -38,6 +38,6 @@ func (l *WithdrawalConfirmLogic) WithdrawalConfirm(req *types.WithdrawalConfirmR
 	if err != nil {
 		return nil, err
 	}
-	row, err := l.svcCtx.Withdrawals.Confirm(l.ctx, a.Actor, id, req.FailureFeeRule)
+	row, err := l.svcCtx.Withdrawals.ConfirmOrder(l.ctx, a.Actor, id, req.FailureFeeRule, req.StorageFundingRule)
 	return httpapi.WithdrawalReply(l.ctx, secret, row, err)
 }

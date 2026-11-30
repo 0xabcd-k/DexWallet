@@ -1426,6 +1426,7 @@ type UserLimitPlanRequest struct {
 
 type WithdrawalChannelData struct {
 	TonEnabled             bool   `json:"tonEnabled,optional,omitempty"`
+	TonUsdtEnabled         bool   `json:"tonUsdtEnabled,optional,omitempty"`
 	TonUsdtPreviewEnabled  bool   `json:"tonUsdtPreviewEnabled,optional,omitempty"`
 	TonPreviewEnabled      bool   `json:"tonPreviewEnabled,optional,omitempty"`
 	NileUsdtEnabled        bool   `json:"nileUsdtEnabled,optional,omitempty"`
@@ -1450,11 +1451,16 @@ type WithdrawalChannelResponse struct {
 }
 
 type WithdrawalConfirmRequest struct {
-	Idx            string `path:"idx"`
-	FailureFeeRule string `json:"failureFeeRule,optional"`
+	StorageFundingRule string `json:"storageFundingRule,optional"`
+	Idx                string `path:"idx"`
+	FailureFeeRule     string `json:"failureFeeRule,optional"`
 }
 
 type WithdrawalData struct {
+	StorageFundingRule       string `json:"storageFundingRule,optional,omitempty"`
+	JettonReceipt            string `json:"jettonReceipt,optional,omitempty"`
+	EstimatedStorageTon      string `json:"estimatedStorageTon,optional,omitempty"`
+	EstimatedStorageUsd      string `json:"estimatedStorageUsd,optional,omitempty"`
 	TonRecipientState        string `json:"tonRecipientState,optional,omitempty"`
 	EstimatedRecipientFeeTon string `json:"estimatedRecipientFeeTon,optional,omitempty"`
 	TonReceiptHash           string `json:"tonReceiptHash,optional,omitempty"`

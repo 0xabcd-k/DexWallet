@@ -4,9 +4,9 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
-	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
-	"github.com/shopspring/decimal"
 	"net/http"
 	"os"
 	"testing"
@@ -14,7 +14,11 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
+	"github.com/shopspring/decimal"
+	"github.com/xssnick/tonutils-go/ton/wallet"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 func (wdChannel) PreviewTONWithdrawal(_ context.Context, _ int64, cfg chainassets.TONWithdrawalConfig, recipient, publicKey string, total decimal.Decimal) (chainassets.TONWithdrawalPreview, error) {
@@ -94,6 +98,12 @@ func checkTONWithdrawalPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer
 	t.Logf("App TON preview: sent=%s gain=%s platformFee=%s estimatedDebitUSD=%s", q.SentTon, q.EstimatedGainTon, q.PlatformFeeTon, q.EstimatedDebitUsd)
 }
 
+func (wdChannel) PreviewTONUSDTWithdrawal(_ context.Context, _ int64, cfg chainassets.TONWithdrawalConfig, recipient, key string, _ decimal.Decimal) (chainassets.TONUSDTWithdrawalPreview, error) {
+	return chainassets.TONUSDTWithdrawalPreview{Sender: cfg.Treasury, Recipient: recipient, RecipientState: "nonexist", PublicKey: key, FirstReceipt: true,
+		NetUSDT: decimal.New(1, -1), Budget: decimal.New(5, -3), NetworkFee: decimal.New(277, -5), AccountFunding: decimal.New(974433, -9),
+		USDPerTON: decimal.NewFromInt(10), USDPerUSDT: decimal.NewFromInt(1), RateVersion: "http-test", RateSource: "test_sheet", ExpiresAt: time.Now().Add(time.Minute)}, nil
+}
+
 func checkTONUSDTWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
 	const path = "/v1/user/withdrawals/ton-usdt-preview"
@@ -117,32 +127,80 @@ func checkTONUSDTWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, payer st
 	}
 	req["totalUsd"] = "10000"
 	call("POST", path, payer, req, 422, "INSUFFICIENT_BALANCE")
-	if os.Getenv("DEXWALLET_TEST_TON_USDT_WITHDRAWAL_PREVIEW") != "1" {
-		return
+	if os.Getenv("DEXWALLET_TEST_TON_USDT_WITHDRAWAL_PREVIEW") == "1" {
+		now := time.Now().Unix()
+		assets, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: api, TestUSDTContract: chainassets.TONDepositTestMaster}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "jetton-test", AsOf: now - 1, ValidUntil: now + 300, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "10", EstimatedGas: "0"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "1", EstimatedGas: "0"}}}}, solTestLimit{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := s.ChainAssets
+		s.ChainAssets = assets
+		oldOrders := s.Withdrawals
+		s.Withdrawals = withdrawal.New(sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Users, s.Accounts, assets, cfg)
+		defer func() { s.Withdrawals = oldOrders; s.ChainAssets = old; assets.Close() }()
+		snapshot := func() (counts [2]int) {
+			t.Helper()
+			if err := s.DB.QueryRow("SELECT (SELECT COUNT(*) FROM usd_withdrawal),(SELECT COUNT(*) FROM account_hold)").Scan(&counts[0], &counts[1]); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		before := snapshot()
+		req["totalUsd"] = "0.05"
+		call("POST", path, payer, req, 422, "WITHDRAWAL_BUDGET_TOO_LOW")
+		req["totalUsd"] = "0.15"
+		_, raw = call("POST", path, payer, req, 200, "OK")
+		var q types.TonUsdtWithdrawalPreviewData
+		if err = json.Unmarshal(raw, &q); err != nil || q.Recipient != req["recipient"] || q.NetUsdt != "0.1" || q.FeeBudgetTon != "0.005" || q.FirstReceipt || snapshot() != before {
+			t.Fatal("unexpected USDT quote", string(raw), err)
+		}
+		t.Logf("App TON USDT read-only quote net=%s fee=%s storage=%s USD=%s", q.NetUsdt, q.NetworkFeeTon, q.AccountFundingTon, q.EstimatedDebitUsd)
 	}
-	now := time.Now().Unix()
-	assets, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: api, TestUSDTContract: chainassets.TONDepositTestMaster}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "jetton-test", AsOf: now - 1, ValidUntil: now + 300, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "10", EstimatedGas: "0"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "1", EstimatedGas: "0"}}}}, solTestLimit{})
+	// A fresh W5 owner has neither a deployed wallet nor pre-funded Jetton storage.
+	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := s.ChainAssets
-	s.ChainAssets = assets
-	defer func() { s.ChainAssets = old; assets.Close() }()
-	snapshot := func() (counts [2]int) {
-		t.Helper()
-		if err := s.DB.QueryRow("SELECT (SELECT COUNT(*) FROM usd_withdrawal),(SELECT COUNT(*) FROM account_hold)").Scan(&counts[0], &counts[1]); err != nil {
-			t.Fatal(err)
-		}
-		return
+	dst, err := wallet.AddressFromPubKey(pub, wallet.ConfigV5R1Final{NetworkGlobalID: -3}, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	before := snapshot()
-	req["totalUsd"] = "0.05"
-	call("POST", path, payer, req, 422, "WITHDRAWAL_BUDGET_TOO_LOW")
+	req = map[string]string{"assetId": chainassets.TONDepositTestUSDT, "totalUsd": "0.15", "recipient": dst.StringRaw(), "publicKey": hex.EncodeToString(pub)}
+	const quote = "/v1/user/withdrawals/quote"
+	call("POST", quote, payer, req, 503, "SERVICE_UNAVAILABLE")
+	cfg.EnableTONUSDT = true
+	defer func() { cfg.EnableTONUSDT = false }()
+	req["totalUsd"] = "10000"
+	call("POST", quote, payer, req, 422, "INSUFFICIENT_BALANCE")
 	req["totalUsd"] = "0.15"
-	_, raw = call("POST", path, payer, req, 200, "OK")
-	var q types.TonUsdtWithdrawalPreviewData
-	if err = json.Unmarshal(raw, &q); err != nil || q.Recipient != req["recipient"] || q.NetUsdt != "0.1" || q.FeeBudgetTon != "0.005" || q.FirstReceipt || snapshot() != before {
-		t.Fatal("unexpected USDT quote", string(raw), err)
+	*origin = "https://mini.example.test"
+	call("POST", quote, payer, req, 403, "PERMISSION_DENIED")
+	*origin = "https://localhost"
+	_, raw = call("POST", quote, payer, req, 200, "OK")
+	var order types.WithdrawalData
+	if err = json.Unmarshal(raw, &order); err != nil || order.NetQuantity != "0.1" || order.FeeQuantity != "0.005" || order.JettonReceipt != "first" || order.TonRecipientState != "nonexist" || order.StorageFundingRule != withdrawal.TONUSDTStorageRule || order.FailureFeeRule != "" || order.Recipient != dst.StringRaw() {
+		t.Fatal(string(raw), err)
 	}
-	t.Logf("App TON USDT read-only quote net=%s fee=%s storage=%s USD=%s", q.NetUsdt, q.NetworkFeeTon, q.AccountFundingTon, q.EstimatedDebitUsd)
+	funding := decimal.RequireFromString(order.EstimatedStorageTon)
+	gas := decimal.RequireFromString(order.EstimatedFeeQuantity)
+	spent := decimal.New(1, -1).Add(gas.Add(funding).Mul(decimal.NewFromInt(10))).Truncate(2)
+	if !funding.IsPositive() || !gas.IsPositive() || order.EstimatedStorageUsd != funding.Mul(decimal.NewFromInt(10)).String() || order.EstimatedDebitUsd != spent.StringFixed(2) {
+		t.Fatal("incorrect order estimates", string(raw))
+	}
+	orderPath := "/v1/user/withdrawals/" + order.Idx
+	call("POST", orderPath+"/confirm", payer, nil, 409, "CONFLICT")
+	call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.TONNativeFeeRule, "storageFundingRule": order.StorageFundingRule}, 409, "CONFLICT")
+	_, raw = call("POST", orderPath+"/confirm", payer, map[string]string{"storageFundingRule": order.StorageFundingRule}, 200, "OK")
+	if json.Unmarshal(raw, &order) != nil || order.Status != withdrawal.PendingReview {
+		t.Fatal(string(raw))
+	}
+	cfg.EnableTONUSDT = false
+	*origin = "https://mini.example.test"
+	call("GET", orderPath, payer, nil, 200, "OK")
+	*origin = "https://localhost"
+	_, raw = call("POST", orderPath+"/cancel", payer, nil, 200, "OK")
+	if json.Unmarshal(raw, &order) != nil || order.Status != withdrawal.Cancelled {
+		t.Fatal(string(raw))
+	}
+	t.Logf("USDT first receipt order: net %s USDT, network %s TON, storage %s TON, estimate $%s; $%s held then released", order.NetQuantity, gas, funding, order.EstimatedDebitUsd, order.TotalUsd)
 }

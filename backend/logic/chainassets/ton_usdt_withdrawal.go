@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"net/url"
@@ -21,7 +22,7 @@ import (
 type TONUSDTWithdrawalPreview struct {
 	NetUSDT, NetworkFee, AccountFunding, Budget, DebitUSD, USDPerTON, USDPerUSDT decimal.Decimal
 	FirstReceipt                                                                 bool
-	RateSource                                                                   string
+	Sender, Recipient, RecipientState, PublicKey, RateSource, RateVersion        string
 	ExpiresAt                                                                    time.Time
 }
 
@@ -120,6 +121,8 @@ func (s *Service) previewTONUSDTWithdrawal(ctx context.Context, user int64, c TO
 	if spent.GreaterThan(q.Budget) {
 		return q, apperror.New(apperror.ServiceUnavailable, ErrTONWithdrawalFeeBudget)
 	}
+	q.Sender, q.Recipient, q.RecipientState, q.PublicKey = route.platform, owner, dst.Status, hex.EncodeToString(key)
+	q.RateVersion = rates.version
 	q.USDPerTON, q.USDPerUSDT, q.RateSource = rates.native, rates.pay, rates.source
 	q.DebitUSD = q.NetUSDT.Mul(rates.pay).Add(spent.Mul(rates.native)).Truncate(2)
 	q.ExpiresAt = head.Add(depositPreviewTTL)

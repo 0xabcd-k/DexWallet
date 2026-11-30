@@ -17,6 +17,40 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+const (
+	TONUSDTStorageRule    = "a05_ton_usdt_storage_v1"
+	jettonFirstReceipt    = "first"
+	jettonExistingReceipt = "existing"
+)
+
+func (s *Service) quoteTONUSDT(ctx context.Context, userID int64, request QuoteRequest, total decimal.Decimal) (*model.UsdWithdrawal, error) {
+	if err := s.ledger.CheckAvailableUSD(ctx, userID, total); err != nil {
+		return nil, err
+	}
+	channel, ok := s.channel.(interface {
+		PreviewTONUSDTWithdrawal(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONUSDTWithdrawalPreview, error)
+	})
+	if !ok {
+		return nil, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	q, err := channel.PreviewTONUSDTWithdrawal(ctx, userID, *s.cfg.TONPreview, request.Recipient, request.PublicKey, total)
+	if err != nil {
+		return nil, err
+	}
+	receipt := jettonExistingReceipt
+	if q.FirstReceipt {
+		receipt = jettonFirstReceipt
+	}
+	return s.insertQuote(ctx, &model.UsdWithdrawal{
+		UserId: userID, AssetId: chainassets.TONDepositTestUSDT, Status: Quoted,
+		Sender: q.Sender, Recipient: q.Recipient, TonRecipientState: q.RecipientState, TonPublicKey: q.PublicKey,
+		TotalUsd: total, UsdPerCoin: q.USDPerUSDT, GasUsdPerCoin: decimal.NewNullDecimal(q.USDPerTON),
+		RateVersion: q.RateVersion, RateSource: q.RateSource, ExpiresAt: q.ExpiresAt,
+		NetAtoms: q.NetUSDT.Shift(6), FeeAtoms: q.Budget.Shift(9), EstimatedFeeAtoms: decimal.NewNullDecimal(q.NetworkFee.Shift(9)),
+		TonJettonReceipt: receipt, TonJettonFundingNano: sql.NullInt64{Int64: q.AccountFunding.Shift(9).IntPart(), Valid: true}, TonStorageRule: TONUSDTStorageRule,
+	})
+}
+
 func (s *Service) quoteTON(ctx context.Context, userID int64, request QuoteRequest, total decimal.Decimal) (*model.UsdWithdrawal, error) {
 	q, err := s.previewTON(ctx, userID, request.Recipient, request.PublicKey, total)
 	if err != nil {

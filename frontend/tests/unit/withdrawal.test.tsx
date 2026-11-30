@@ -413,3 +413,45 @@ it.each([[true, true], [true, false], [false, false]])('shows actual Jetton stor
   expect(screen.queryByRole('button',{name:'Confirm and hold USD'})).toBeNull();
   expect(request.mock.calls.filter(c=>c[2]?.method==='POST').map(c=>c[0])).toEqual(['/v1/user/withdrawals/ton-usdt-preview']);
 });
+
+it.each([
+  { receipt: 'first', funding: '0.000974433', usd: '0.00974433', label: /Additional TON stored/ },
+  { receipt: 'existing', funding: '0.000002352', usd: '0.00002352', label: /TON added to the receiving/ },
+  { receipt: 'first', funding: '0', usd: '0', label: /Additional TON stored/ },
+])('reserves the USD budget for a Jetton order with $receipt receipt and $funding TON funding', async ({receipt, funding, usd, label}) => {
+  const master = '0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e';
+  const assetId = 'ton-testnet:usdt:' + master;
+  const wallet = '0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53';
+  const storageFundingRule = 'a05_ton_usdt_storage_v1';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
+    if (url.endsWith('/withdrawal-channel')) return decode({ data: { available: false, minUsd: '0.01', maxUsd: '5', tonPreviewEnabled: true, tonUsdtPreviewEnabled: true, tonUsdtEnabled: true } });
+    return decode({ data: {
+      idx, assetId, recipient: wallet, totalUsd: '0.15', netQuantity: '0.1', feeQuantity: '0.005', feeUsd: '0.05',
+      usdPerCoin: '1', gasUsdPerCoin: '10', rateSource: 'test_sheet', estimatedFeeQuantity: '0.00277',
+      estimatedDebitUsd: funding === '0.000974433' ? '0.13' : '0.12', estimatedStorageTon: funding, estimatedStorageUsd: usd,
+      tonRecipientState: 'active', jettonReceipt: receipt, storageFundingRule, expiresAt: Date.now() + 30000,
+      status: url.endsWith('/confirm') ? 'ready' : url.endsWith('/cancel') ? 'cancelled' : 'quoted',
+    } });
+  });
+  await open();
+  fireEvent.change(await screen.findByLabelText('Withdrawal asset'), { target: { value: assetId } });
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '0.15' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm and hold USD' });
+  expect(screen.getByText('0.1 USDT')).toBeVisible();
+  expect(screen.getByText('0.00277 TON')).toBeVisible();
+  expect(screen.getByText(master)).toBeVisible();
+  if (funding === '0') {
+    expect(screen.queryByText(label)).toBeNull();
+    expect(screen.queryByText(/Any TON actually added/)).toBeNull();
+  } else {
+    expect(screen.getByText(label).nextElementSibling).toHaveTextContent(funding + ' TON · $' + usd);
+    expect(screen.getByText(/Any TON actually added/)).toBeVisible();
+  }
+  fireEvent.click(confirm);
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel and release USD' }));
+  expect(await screen.findByText(/Cancelled.*USD released/i)).toBeVisible();
+  expect(request.mock.calls.find(c => c[0].endsWith('/confirm'))?.[2]?.body).toEqual({ storageFundingRule });
+});

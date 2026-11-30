@@ -39,8 +39,9 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
-	EnableTON  bool                             `json:",optional"`
-	TONPreview *chainassets.TONWithdrawalConfig `json:",optional"`
+	EnableTONUSDT bool                             `json:",optional"`
+	EnableTON     bool                             `json:",optional"`
+	TONPreview    *chainassets.TONWithdrawalConfig `json:",optional"`
 
 	NileUSDTEnergyLimitSun int64  `json:",optional"`
 	EnableNileTRX          bool   `json:",optional"`
@@ -72,6 +73,9 @@ func (c *Config) Check(env, mode string) error {
 	if env != "local" || mode != "dev" {
 		return fmt.Errorf("withdrawals require local development")
 	}
+	if c.EnableTONUSDT && (c.TONPreview == nil || c.TONPreview.JettonFeeBudgetNano <= 0) {
+		return fmt.Errorf("TON USDT orders require a positive Jetton fee budget")
+	}
 	if c.EnableTON && c.TONPreview == nil {
 		return fmt.Errorf("TON orders require TON preview configuration")
 	}
@@ -99,7 +103,7 @@ func (c *Config) Check(env, mode string) error {
 	if (c.EnableBaseETH || c.EnableBaseUSDC || c.EnableBaseUSDCPreview) && c.BaseETHPreviewTreasury == "" {
 		return fmt.Errorf("Base withdrawals require the Base treasury")
 	}
-	if c.EnableTON || c.NileUSDTEnergyLimitSun > 0 || c.EnableNileTRX || c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
+	if c.EnableTON || c.EnableTONUSDT || c.NileUSDTEnergyLimitSun > 0 || c.EnableNileTRX || c.EnableBaseETH || c.EnableBaseUSDC || c.Treasury != "" {
 		if c.Risk.Mode != risk.ModeMock {
 			return fmt.Errorf("withdrawals require explicit mock risk")
 		}
@@ -148,7 +152,7 @@ func New(conn sqlx.SqlConn, db *transaction.Runner, users *user.Service, ledger 
 	return s
 }
 func (c *Config) sender(assetID string) string {
-	if assetID == chainassets.TONTestnetNative && c.TONPreview != nil {
+	if (assetID == chainassets.TONTestnetNative || assetID == chainassets.TONDepositTestUSDT) && c.TONPreview != nil {
 		// Invalid configuration cannot match the validated sender on a saved order.
 		address, _ := c.TONPreview.TreasuryAddress()
 		return address
@@ -162,6 +166,12 @@ func (c *Config) sender(assetID string) string {
 	return c.Treasury
 }
 func (s *Service) allowed(assetID string, amount decimal.Decimal) error {
+	if assetID == chainassets.TONDepositTestUSDT {
+		if s.cfg == nil || !s.cfg.EnableTONUSDT || s.cfg.TONPreview == nil || s.cfg.TONPreview.JettonFeeBudgetNano <= 0 {
+			return apperror.New(apperror.ServiceUnavailable, nil)
+		}
+		return s.cfg.checkAmount(amount)
+	}
 	if assetID == chainassets.TONTestnetNative {
 		if s.cfg == nil || !s.cfg.EnableTON || s.cfg.TONPreview == nil {
 			return apperror.New(apperror.ServiceUnavailable, nil)
@@ -223,7 +233,7 @@ type QuoteRequest struct{ AssetID, Recipient, TotalUSD, PublicKey string }
 
 func (s *Service) QuoteOrder(ctx context.Context, a user.Actor, request QuoteRequest) (*model.UsdWithdrawal, error) {
 	assetID, address, raw := request.AssetID, request.Recipient, request.TotalUSD
-	if request.PublicKey != "" && assetID != chainassets.TONTestnetNative {
+	if request.PublicKey != "" && assetID != chainassets.TONTestnetNative && assetID != chainassets.TONDepositTestUSDT {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
 	if assetID == "" {
@@ -238,6 +248,9 @@ func (s *Service) QuoteOrder(ctx context.Context, a user.Actor, request QuoteReq
 	}
 	if assetID == chainassets.TONTestnetNative {
 		return s.quoteTON(ctx, a.UserID, request, total)
+	}
+	if assetID == chainassets.TONDepositTestUSDT {
+		return s.quoteTONUSDT(ctx, a.UserID, request, total)
 	}
 	sender := s.cfg.sender(assetID)
 	var err error
@@ -299,12 +312,19 @@ func locked(ctx context.Context, tx sqlx.Session, id int64) (*model.UsdWithdrawa
 	return &row, err
 }
 func (s *Service) Confirm(ctx context.Context, a user.Actor, id int64, consent string) (*model.UsdWithdrawal, error) {
+	return s.ConfirmOrder(ctx, a, id, consent, "")
+}
+
+func (s *Service) ConfirmOrder(ctx context.Context, a user.Actor, id int64, consent, storageRule string) (*model.UsdWithdrawal, error) {
 	orig, err := s.Detail(ctx, a.UserID, id)
 	if err != nil {
 		return nil, err
 	}
 	if orig.Status != Quoted {
 		return orig, nil
+	}
+	if storageRule != orig.TonStorageRule || (orig.AssetId == chainassets.TONDepositTestUSDT && storageRule != TONUSDTStorageRule) {
+		return nil, apperror.New(apperror.Conflict, fmt.Errorf("confirm the quoted Jetton storage terms"))
 	}
 	legacySOL := orig.AssetId == chainassets.SolanaDevnetSOL && consent == ""
 	if orig.FailureFeeRule != consent || (!legacySOL && consent != failureRule(orig.AssetId)) {

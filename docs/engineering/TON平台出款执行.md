@@ -351,4 +351,14 @@ App 登录后向 `POST /v1/user/withdrawals/ton-usdt-preview` 提交 `recipient`
 | `firstReceipt` | 本次是否将部署该 USDT 的收款代币账户。独立于所有者普通钱包的部署状态和需要补入的金额 |
 | `feeBudgetTon`、`estimatedDebitUsd`、`expiresAt` | 网络费与补储的合计上限、预计美元扣款、报价到期时间 |
 
-服务端使用与测试网出款执行器相同的 Jetton 转账消息结构模拟，校验测试 master 与钱包代码、收款人、数量、query ID、退款地址及五笔交易之间的消息。平台转给自己代币钱包的 0.05 TON 是临时垫款。合约将余款退回平台，通知进入用户普通钱包，USDT 记在该用户的代币账户。本接口只读，保留 business 61。App 的提现原单、确认冻结、实耗结算和失败判责属于下一批。[首次、复用与预存对照](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#ton-testnet-本人测试-usdt-提现试算) · [费用审核](../design/链上资金费用逐项审核.md) · [Jetton 转账与退款规范](https://github.com/ton-blockchain/TEPs/blob/master/text/0074-jettons-standard.md)
+服务端使用与测试网出款执行器相同的 Jetton 转账消息结构模拟，校验测试 master 与钱包代码、收款人、数量、query ID、退款地址及五笔交易之间的消息。平台转给自己代币钱包的 0.05 TON 是临时垫款。合约将余款退回平台，通知进入用户普通钱包，USDT 记在该用户的代币账户。本试算接口不写单。原单与冻结见下节。[首次、复用与预存对照](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#ton-testnet-本人测试-usdt-提现试算) · [费用审核](../design/链上资金费用逐项审核.md) · [Jetton 转账与退款规范](https://github.com/ton-blockchain/TEPs/blob/master/text/0074-jettons-standard.md)
+
+## App 本人测试 USDT 提现原单与美元冻结
+
+升级到 business 62，配置本地开发环境的 mock 风控，在已有 Jetton 试算配置上启用 `Withdrawal.EnableTONUSDT`。通道响应的 `tonUsdtEnabled` 表示 App 可创建并确认订单。此开关独立于原生 TON。仅开启试算时仍可查询费用。收款代币账户属于项目测试 USDT 的指定 master。
+
+App 通过 `POST /v1/user/withdrawals/quote` 提交 `assetId`、`recipient`、`totalUsd`，收款人的普通钱包尚未部署时同时提交 `publicKey`。服务器核对收款人及两种资产的原单汇率，保存 USDT 到账量、TON 网络费、预计新增储备、合计预算和报价到期时间。订单响应中的 `jettonReceipt` 为 `first` 或 `existing`，分别表示首次部署代币账户或复用已有账户。两种情况下，预计补储 `estimatedStorageTon` 大于零才提示用户承担金额，并同时展示 `estimatedStorageUsd`。`estimatedFeeQuantity` 只含网络费，`feeQuantity` 是网络费与补储的合计上限，预计美元扣款只在合计后向下取到美分。
+
+用户确认时向原单的 `POST /v1/user/withdrawals/{idx}/confirm` 发送原单的 `storageFundingRule`，本版为 `a05_ton_usdt_storage_v1`。首次补储与已有账户补储均由提现人在美元上限内承担实际新增部分。报价前检查整个美元上限，确认时在同一事务内检查可用余额并冻结全额。余额不足拒绝，重复确认复用原冻结。审核前或待执行时可以撤销，全额恢复可用余额；关闭通道后仍可查询和撤销原单。
+
+本批交付到确认与冻结。平台签名前须按原单复核实际可执行条件，后续接入 Jetton 签名、到账证据与实耗结算。成功网络费和最终失败的承担规则在费用审核表中单列。[冻结与撤销验证](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#business-62-测试-usdt-原单与冻结) · [费用审核](../design/链上资金费用逐项审核.md)

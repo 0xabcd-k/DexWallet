@@ -40,7 +40,7 @@ func baseDebitUSD(total, principalUSD, usdPerETH, budgetWei, feeWei decimal.Deci
 }
 
 func OrderDebit(r *model.UsdWithdrawal, feeAtoms decimal.Decimal) (decimal.Decimal, error) {
-	if chainassets.IsNileWithdrawalAsset(r.AssetId) || r.AssetId == chainassets.TONTestnetNative {
+	if chainassets.IsNileWithdrawalAsset(r.AssetId) || r.AssetId == chainassets.TONTestnetNative || r.AssetId == chainassets.TONDepositTestUSDT {
 		places := int32(-6)
 		if r.AssetId == chainassets.TONTestnetNative {
 			places = -9
@@ -49,7 +49,11 @@ func OrderDebit(r *model.UsdWithdrawal, feeAtoms decimal.Decimal) (decimal.Decim
 			return decimal.Zero, fmt.Errorf("invalid network fee in atomic units for %s", r.AssetId)
 		}
 		principal := r.NetAtoms.Shift(places).Mul(r.UsdPerCoin)
-		fee := decimal.Min(feeAtoms, r.FeeAtoms).Shift(places).Mul(GasRate(r))
+		gasPlaces := places
+		if r.AssetId == chainassets.TONDepositTestUSDT {
+			gasPlaces = -9
+		}
+		fee := decimal.Min(feeAtoms, r.FeeAtoms).Shift(gasPlaces).Mul(GasRate(r))
 		return decimal.Min(r.TotalUsd, principal.Add(fee)).Truncate(2), nil
 	}
 	if r.AssetId == baseusdc.AssetID {

@@ -1474,6 +1474,7 @@ export interface UserLimitPlanRequestParams {
 
 export interface WithdrawalChannelData {
 	tonEnabled?: boolean
+	tonUsdtEnabled?: boolean
 	tonUsdtPreviewEnabled?: boolean
 	tonPreviewEnabled?: boolean
 	nileUsdtEnabled?: boolean
@@ -1498,12 +1499,17 @@ export interface WithdrawalChannelResponse {
 }
 
 export interface WithdrawalConfirmRequest {
+	storageFundingRule?: string
 	failureFeeRule?: string
 }
 export interface WithdrawalConfirmRequestParams {
 }
 
 export interface WithdrawalData {
+	storageFundingRule?: string
+	jettonReceipt?: string
+	estimatedStorageTon?: string
+	estimatedStorageUsd?: string
 	tonRecipientState?: string
 	estimatedRecipientFeeTon?: string
 	tonReceiptHash?: string
