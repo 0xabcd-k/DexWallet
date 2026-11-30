@@ -129,7 +129,7 @@ func withdrawalTraceSteps(rawTrace json.RawMessage, rootHash string, head int64)
 		return nil, ErrUnconfirmed
 	}
 	traceID, err := tonHash(tr.ID)
-	if err != nil || traceID != rootHash || (tr.Info.Count != 5 && tr.Info.Count != 3) || len(tr.Transactions) != tr.Info.Count {
+	if err != nil || traceID != rootHash || (tr.Info.Count < 3 || tr.Info.Count > 5) || len(tr.Transactions) != tr.Info.Count {
 		return nil, bad("unexpected Jetton withdrawal trace")
 	}
 	steps := map[string]jettonWithdrawalStep{}
@@ -158,8 +158,12 @@ func withdrawalTraceSteps(rawTrace json.RawMessage, rootHash string, head int64)
 }
 
 func verifyJettonWithdrawal(r TONJettonSentRequest, e chainassets.TONEvidence) (Receipt, TONJettonWithdrawalCost, string, error) {
-	var zero TONJettonWithdrawalCost
 	asset := chainassets.Asset{ID: chainassets.TONDepositTestUSDT, Contract: chainassets.TONDepositTestMaster, Origin: chainassets.TestFixture, Decimals: 6}
+	return verifyJettonWithdrawalEvidence(r, asset, e)
+}
+
+func verifyJettonWithdrawalEvidence(r TONJettonSentRequest, asset chainassets.Asset, e chainassets.TONEvidence) (Receipt, TONJettonWithdrawalCost, string, error) {
+	var zero TONJettonWithdrawalCost
 	if r.AssetID != asset.ID || r.Master != asset.Contract || r.AttachTON != strconv.FormatInt(chainassets.TONJettonTransferNano, 10) || r.ForwardTON != "1" {
 		return Receipt{}, zero, "", ErrInvalidRequest
 	}
@@ -190,8 +194,11 @@ func verifyJettonWithdrawal(r TONJettonSentRequest, e chainassets.TONEvidence) (
 	if err := matchJettonTracePages(e, steps); err != nil {
 		return Receipt{}, zero, "", err
 	}
-	if len(steps) == 3 {
+	switch len(steps) {
+	case 3:
 		return Receipt{}, zero, "", verifyJettonInventoryBounce(r, e, steps)
+	case 4:
+		return Receipt{}, zero, "", verifyJettonRecipientBounce(r, e, steps)
 	}
 	receipt, _, msg, err := verifyTONJettonSent(r, asset, e)
 	if err != nil {

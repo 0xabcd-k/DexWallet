@@ -43,7 +43,7 @@ func verifyJettonInventoryBounce(r TONJettonSentRequest, e chainassets.TONEviden
 	if err = tonNativeCredit(refund.tx); err != nil {
 		return err
 	}
-	if err = verifyJettonBalanceRejection(mid, r.AttachTON); err != nil {
+	if err = verifyJettonRejection(mid, r.AttachTON, jettonBalanceError); err != nil {
 		return err
 	}
 	if err = verifyReturnedTransferBody(rejected.In, refund.tx.In); err != nil {
@@ -75,35 +75,39 @@ func verifyJettonInventoryBounce(r TONJettonSentRequest, e chainassets.TONEviden
 		FeeNano: net.Sub(net, storage).String(), StorageNano: storage.String(), MasterchainSeqno: refund.tx.MCSeqno, PlatformShortfall: true}, evidence: string(raw)}
 }
 
-func verifyJettonBalanceRejection(mid jettonWithdrawalStep, attachment string) error {
+func verifyJettonRejection(mid jettonWithdrawalStep, attachment string, exitCode int) error {
 	rejected := mid.tx
 	d := rejected.Description
 	var bounce struct{ Type string }
 	if d.Type != "ord" || !isTrue(d.Aborted) || !isFalse(d.Destroyed) || d.Compute == nil || !isFalse(d.Compute.Skipped) ||
-		!isFalse(d.Compute.Success) || d.Compute.ExitCode == nil || *d.Compute.ExitCode != jettonBalanceError || d.Action != nil ||
+		!isFalse(d.Compute.Success) || d.Compute.ExitCode == nil || *d.Compute.ExitCode != exitCode || d.Action != nil ||
 		json.Unmarshal(d.Bounce, &bounce) != nil || bounce.Type != "ok" {
 		return bad("unrecognized Jetton wallet failure")
 	}
 	if d.Credit == nil || d.Credit.Credit != attachment || len(d.Credit.Extra) != 0 {
 		return bad("unexpected Jetton attachment credit")
 	}
-	// Only this wallet implementation's exit code can establish platform fault.
+	return verifyRestoredJettonData(mid.cost.Before, mid.cost.After)
+}
+
+func verifyRestoredJettonData(initial, final tonCostState) error {
+	// The pinned code stores status, owner, master and token balance in this data.
 	code, _ := tonHash(chainassets.TONTestUSDTWalletCode)
-	before, err := tonHash(mid.cost.Before.CodeHash)
+	before, err := tonHash(initial.CodeHash)
 	if err != nil || before != code {
 		return ErrConflict
 	}
-	after, err := tonHash(mid.cost.After.CodeHash)
+	after, err := tonHash(final.CodeHash)
 	if err != nil || after != code {
 		return ErrConflict
 	}
-	before, err = tonHash(mid.cost.Before.DataHash)
+	before, err = tonHash(initial.DataHash)
 	if err != nil {
 		return err
 	}
-	after, err = tonHash(mid.cost.After.DataHash)
+	after, err = tonHash(final.DataHash)
 	if err != nil || before != after {
-		return bad("Jetton wallet data changed after rejection")
+		return bad("original Jetton wallet data not restored")
 	}
 	return nil
 }

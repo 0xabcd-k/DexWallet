@@ -42,7 +42,8 @@ type tonJettonWalletData struct {
 	Master *address.Address `tlb:"addr"`
 }
 
-func jettonDepositAddress(owner, master *address.Address, code *cell.Cell) *address.Address {
+// TONStablecoinWalletAddress derives the wallet from the stablecoin contract's initial storage.
+func TONStablecoinWalletAddress(owner, master *address.Address, code *cell.Cell) *address.Address {
 	data := cell.BeginCell().MustStoreUInt(0, 4).MustStoreCoins(0).MustStoreAddr(owner).MustStoreAddr(master).EndCell()
 	return (tlb.StateInit{Code: code, Data: data}).CalcAddress(0)
 }
@@ -83,7 +84,7 @@ func (s *Service) tonDepositJetton(ctx context.Context, n Network, e Endpoint, s
 	if err != nil || base64.StdEncoding.EncodeToString(walletCode.Hash()) != TONTestUSDTWalletCode {
 		return nil, apperror.New(apperror.ServiceUnavailable, invalid("unexpected test Jetton wallet code in master"))
 	}
-	token := &tonDepositJetton{code: walletCode, sender: jettonDepositAddress(source, master, walletCode), receiver: jettonDepositAddress(destination, master, walletCode)}
+	token := &tonDepositJetton{code: walletCode, sender: TONStablecoinWalletAddress(source, master, walletCode), receiver: TONStablecoinWalletAddress(destination, master, walletCode)}
 	sender, err := s.tonQuoteAccount(ctx, n, e, token.sender.StringRaw())
 	if err != nil {
 		return nil, err
