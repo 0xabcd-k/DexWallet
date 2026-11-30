@@ -39,6 +39,8 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
+	TONPreview *chainassets.TONWithdrawalConfig `json:",optional"`
+
 	NileUSDTEnergyLimitSun int64  `json:",optional"`
 	EnableNileTRX          bool   `json:",optional"`
 	NileTRXPreviewTreasury string `json:",optional"`
@@ -68,6 +70,11 @@ func (c *Config) Check(env, mode string) error {
 	}
 	if env != "local" || mode != "dev" {
 		return fmt.Errorf("withdrawals require local development")
+	}
+	if c.TONPreview != nil {
+		if err := c.TONPreview.Check(); err != nil {
+			return err
+		}
 	}
 	if c.NileUSDTEnergyLimitSun < 0 {
 		return fmt.Errorf("invalid Nile USDT Energy fee limit")
@@ -100,7 +107,7 @@ func (c *Config) Check(env, mode string) error {
 		if err := chainassets.CheckSolWithdrawalTreasury(c.Treasury); err != nil {
 			return err
 		}
-	} else if c.EnableUSDC || c.TestUSDTMint != "" || (c.BaseETHPreviewTreasury == "" && c.NileTRXPreviewTreasury == "") {
+	} else if c.EnableUSDC || c.TestUSDTMint != "" || (c.BaseETHPreviewTreasury == "" && c.NileTRXPreviewTreasury == "" && c.TONPreview == nil) {
 		return fmt.Errorf("withdrawal treasury required")
 	}
 	if c.TestUSDTMint != "" {

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/tonnative"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
 	"github.com/xssnick/tonutils-go/address"
@@ -24,12 +25,11 @@ import (
 )
 
 const (
-	Prepared             = "prepared"
-	Signed               = "signed"
-	BroadcastUnknown     = "broadcast_unknown"
-	Submitted            = "submitted" // Node acceptance only, never recipient delivery.
-	tonAsset             = chainassets.TONTestnet + ":ton"
-	tonTransferOperation = 0
+	Prepared         = "prepared"
+	Signed           = "signed"
+	BroadcastUnknown = "broadcast_unknown"
+	Submitted        = "submitted" // Node acceptance only, never recipient delivery.
+	tonAsset         = chainassets.TONTestnet + ":ton"
 )
 
 var (
@@ -153,18 +153,14 @@ func payload(p Proposal, subwallet uint32, sender string) (*cell.Cell, error) {
 	if !ok {
 		return nil, ErrInvalidRequest
 	}
-	internal := &tlb.InternalMessage{IHRDisabled: true, Bounce: false, DstAddr: a, Amount: tlb.FromNanoTON(n), Body: cell.BeginCell().EndCell()}
+	internal := tonnative.Transfer(a, n)
 	if p.Jetton.Master != "" {
 		internal, err = jettonMessage(p, sender)
 		if err != nil {
 			return nil, err
 		}
 	}
-	msg, err := tlb.ToCell(internal)
-	if err != nil {
-		return nil, err
-	}
-	return cell.BeginCell().MustStoreUInt(uint64(subwallet), 32).MustStoreUInt(uint64(p.ValidUntil), 32).MustStoreUInt(uint64(p.Seqno), 32).MustStoreUInt(tonTransferOperation, 8).MustStoreUInt(wallet.PayGasSeparately|wallet.IgnoreErrors, 8).MustStoreRef(msg).EndCell(), nil
+	return tonnative.Payload(subwallet, p.ValidUntil, p.Seqno, internal)
 }
 func (s *TON) Prepare(ctx context.Context, p Proposal) (View, error) {
 	p, err := canonicalProposal(p, s.sender)
@@ -214,12 +210,11 @@ func (s *TON) checkedPayload(r *model.ChainSendIntent) (*cell.Cell, error) {
 	return c, nil
 }
 func envelope(sender string, body *cell.Cell, signature []byte) ([]byte, string, string, error) {
-	signed := cell.BeginCell().MustStoreSlice(signature, 512).MustStoreBuilder(body.ToBuilder()).EndCell()
 	a, err := address.ParseRawAddr(sender)
 	if err != nil {
 		return nil, "", "", err
 	}
-	external, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: a, Body: signed})
+	external, signed, err := tonnative.Envelope(a, body, signature)
 	if err != nil {
 		return nil, "", "", err
 	}

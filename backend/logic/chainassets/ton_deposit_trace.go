@@ -23,6 +23,7 @@ const (
 	tonSendStep tonTraceStep = iota
 	tonReceiveJettons
 	tonNotifyOwner
+	tonCreditUndeployed
 )
 
 // Read the transaction BoCs: trace JSON summaries can omit outbound messages.
@@ -39,9 +40,20 @@ func (t tonDepositTrace) transaction(owner *address.Address, children int, head 
 		return tx, err
 	}
 	if !bytes.Equal(tx.AccountAddr, owner.Data()) || tx.IO.In == nil ||
-		tx.EndStatus != tlb.AccountStatusActive ||
 		int(tx.OutMsgCount) != children || time.Unix(int64(tx.Now), 0).Sub(head).Abs() >= depositPreviewTTL {
 		return tx, invalid("unexpected TON relay transaction or timestamp")
+	}
+	if step == tonCreditUndeployed {
+		d, ok := tx.Description.(tlb.TransactionDescriptionOrdinary)
+		skip, skipped := d.ComputePhase.Phase.(tlb.ComputePhaseSkipped)
+		if !ok || !d.Aborted || d.Destroyed || d.ActionPhase != nil || d.BouncePhase != nil || !skipped || skip.Reason.Type != tlb.ComputeSkipReasonNoState ||
+			(tx.OrigStatus != tlb.AccountStatusNonExist && tx.OrigStatus != tlb.AccountStatusUninit) || tx.EndStatus != tlb.AccountStatusUninit {
+			return tx, invalid("unexpected undeployed TON credit")
+		}
+		return tx, nil
+	}
+	if tx.EndStatus != tlb.AccountStatusActive {
+		return tx, invalid("expected active TON recipient or sender")
 	}
 	if tx.OrigStatus != tlb.AccountStatusActive && !(step == tonReceiveJettons && (tx.OrigStatus == tlb.AccountStatusNonExist || tx.OrigStatus == tlb.AccountStatusUninit)) {
 		return tx, invalid("unexpected TON relay account activation")

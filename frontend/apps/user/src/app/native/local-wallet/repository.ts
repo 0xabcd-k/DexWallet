@@ -25,7 +25,8 @@ function validRecord(value: unknown): value is WalletRecord {
     typeof value.backedUp !== 'boolean' || !['bip39', 'ton'].includes(String(value.scheme)) || !['v5r1', 'v4r2'].includes(String(value.tonVersion)) ||
     !Array.isArray(value.accounts) || value.accounts.length === 0) return false;
   return value.accounts.every(a => isRecord(a) && typeof a.network === 'string' && networks.has(a.network) &&
-    typeof a.address === 'string' && a.address.length > 0 && a.address.length <= 128 && typeof a.path === 'string');
+    typeof a.address === 'string' && a.address.length > 0 && a.address.length <= 128 && typeof a.path === 'string' &&
+    (a.tonPublicKey === undefined || a.network === 'ton-testnet' && typeof a.tonPublicKey === 'string' && /^[0-9a-f]{64}$/.test(a.tonPublicKey)));
 }
 function parseCatalog(value: string | null): WalletRecord[] {
   if (value === null) return [];
@@ -77,7 +78,8 @@ export function createWalletRepository(userIdx: string, viewToken: string, catal
         scheme: material.scheme, tonVersion: material.tonVersion, accounts };
       await edit(items => {
         if (items.some(r => r.scheme === material.scheme && r.tonVersion === material.tonVersion &&
-          JSON.stringify(r.accounts) === JSON.stringify(accounts))) throw new WalletError('LOCAL_DUPLICATE');
+          r.accounts.length === accounts.length && r.accounts.every((a, i) =>
+            a.network === accounts[i]?.network && a.address === accounts[i]?.address && a.path === accounts[i]?.path))) throw new WalletError('LOCAL_DUPLICATE');
         return [...items, record];
       });
       try { await vault.put({ ...identity(walletId), secret: JSON.stringify(material) }); }

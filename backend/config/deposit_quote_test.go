@@ -249,3 +249,54 @@ func TestIndependentNileTRXWithdrawalPreview(t *testing.T) {
 		t.Fatal("invalid Nile treasury accepted")
 	}
 }
+
+func TestTONWithdrawalPreviewConfiguration(t *testing.T) {
+	t.Setenv("DEXWALLET_ID_SECRET", "test-only-key123")
+	t.Setenv("DEXWALLET_MYSQL_DSN", "test@tcp(localhost:3306)/test")
+	base, err := os.ReadFile("../api/etc/platform.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := append(base, []byte(`
+ChainAssets:
+  Networks:
+    - Network: ton-testnet
+      URL: "http://127.0.0.1:1"
+  Timeout: 25s
+  DepositQuotes:
+    Version: ton-preview-test
+    AsOf: 100
+    ValidUntil: 200
+    Assets:
+      - AssetID: ton-testnet:ton
+        USDPerCoin: "10"
+        EstimatedGas: "0"
+Withdrawal:
+  MinUSD: "0.11"
+  MaxUSD: "5.00"
+  TONPreview:
+    Treasury: "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212"
+    TonAPIURL: "https://testnet.tonapi.io"
+    FeeBudgetNano: 1000000
+`)...)
+	path := filepath.Join(t.TempDir(), "preview.yaml")
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Withdrawal.TONPreview == nil || c.Withdrawal.TONPreview.FeeBudgetNano != 1000000 || c.Withdrawal.Treasury != "" {
+		t.Fatal("invalid preview-only configuration")
+	}
+	c.Withdrawal.TONPreview.FeeBudgetNano = 0
+	if c.Check() == nil {
+		t.Fatal("missing TON fee cap accepted")
+	}
+	c.Withdrawal.TONPreview.FeeBudgetNano = 1000000
+	c.ChainAssets.DepositQuotes = nil
+	if c.Check() == nil {
+		t.Fatal("missing TON/USD rate accepted")
+	}
+}

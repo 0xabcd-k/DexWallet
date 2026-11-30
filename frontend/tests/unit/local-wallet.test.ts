@@ -53,6 +53,18 @@ describe('local wallet persistence and recovery', () => {
     expect([...f.metadata.values()].join()).not.toContain(mnemonic);
     await expect(a.save('Duplicate', material, accounts)).rejects.toMatchObject({ code: 'LOCAL_DUPLICATE' });
   });
+  it('recovers a legacy wallet’s TON public key without allowing a duplicate import', async () => {
+    const f = boundaries(), { material, accounts } = await fixture();
+    const repo = createWalletRepository('owner', 'view', f.catalog, f.vault);
+    await repo.save('Original', material, accounts.map(({ tonPublicKey: _key, ...a }) => a));
+    await expect(repo.save('Duplicate', material, accounts)).rejects.toMatchObject({ code: 'LOCAL_DUPLICATE' });
+    const [old] = await repo.list();
+    const { accounts: recovered } = await repo.unlock(old!);
+    const ton = recovered.find(a => a.network === 'ton-testnet')!;
+    const { matchesTonWithdrawalKey } = await import('../../apps/user/src/app/native/chain-transfer/ton-withdrawal-address');
+    expect(matchesTonWithdrawalKey(ton.address, ton.tonPublicKey!)).toBe(true);
+    expect((await repo.list())[0]?.accounts).toEqual(recovered);
+  });
   it('does not write a secret when device protection or catalog persistence is unavailable', async () => {
     const f = boundaries(), { material, accounts } = await fixture(), repo = createWalletRepository('a', 'view', f.catalog, f.vault);
     f.control.secure = false;

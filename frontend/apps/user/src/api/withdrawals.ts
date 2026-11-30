@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { BaseEthWithdrawalPreviewData, BaseUsdcWithdrawalPreviewData, NileTrxWithdrawalPreviewData, WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '@dexwallet/api-contract/platform';
+import type { BaseEthWithdrawalPreviewData, BaseUsdcWithdrawalPreviewData, NileTrxWithdrawalPreviewData, TonWithdrawalPreviewData, WithdrawalChannelData, WithdrawalData, WithdrawalListData } from '@dexwallet/api-contract/platform';
 import { solanaAssetSymbol, solanaDepositSOL, solanaDepositUSDC } from './solana-assets';
 import { userRequest } from './account';
 import { cents } from './transfers';
@@ -75,12 +75,13 @@ export function withdrawalHistory(before: string, signal: AbortSignal) {
 export function readWithdrawalChannel(signal:AbortSignal) {
   return userRequest('/v1/user/withdrawal-channel', raw=>{
     const c=decodeData<WithdrawalChannelData>(raw);
+    if (c.tonPreviewEnabled !== undefined && typeof c.tonPreviewEnabled !== 'boolean') throw new TypeError('Invalid TON preview channel');
     if (c.nileUsdtEnabled !== undefined && (typeof c.nileUsdtEnabled !== 'boolean' || c.nileUsdtEnabled && !c.nileTrxPreviewEnabled)) throw new TypeError('Invalid Nile USDT channel');
     if (c.nileTrxEnabled !== undefined && (typeof c.nileTrxEnabled !== 'boolean' || c.nileTrxEnabled && !c.nileTrxPreviewEnabled)) throw new TypeError('Invalid Nile withdrawal channel');
     if (c.nileTrxPreviewEnabled !== undefined && typeof c.nileTrxPreviewEnabled !== 'boolean') throw new TypeError('Invalid Nile TRX channel');
     if (c.baseUsdcEnabled !== undefined && (typeof c.baseUsdcEnabled !== 'boolean' || c.baseUsdcEnabled && !c.baseUsdcPreviewEnabled)) throw new TypeError('Invalid Base USDC channel');
     if (c.baseUsdcPreviewEnabled !== undefined && typeof c.baseUsdcPreviewEnabled !== 'boolean') throw new TypeError('Invalid Base USDC channel');
-    if(typeof c.available!=='boolean' || (c.baseEthEnabled !== undefined && (typeof c.baseEthEnabled !== 'boolean' || c.baseEthEnabled && !c.baseEthPreviewEnabled)) || (c.baseEthPreviewEnabled !== undefined && typeof c.baseEthPreviewEnabled !== 'boolean') || ((c.available || c.baseEthPreviewEnabled || c.baseUsdcPreviewEnabled || c.nileTrxPreviewEnabled) && (!c.minUsd || !c.maxUsd || !amount.test(c.minUsd) || !amount.test(c.maxUsd)))) throw new TypeError('Invalid withdrawal limits');
+    if(typeof c.available!=='boolean' || (c.baseEthEnabled !== undefined && (typeof c.baseEthEnabled !== 'boolean' || c.baseEthEnabled && !c.baseEthPreviewEnabled)) || (c.baseEthPreviewEnabled !== undefined && typeof c.baseEthPreviewEnabled !== 'boolean') || ((c.available || c.tonPreviewEnabled || c.baseEthPreviewEnabled || c.baseUsdcPreviewEnabled || c.nileTrxPreviewEnabled) && (!c.minUsd || !c.maxUsd || !amount.test(c.minUsd) || !amount.test(c.maxUsd)))) throw new TypeError('Invalid withdrawal limits');
     if (c.testUsdtAssetId !== undefined && solanaAssetSymbol(c.testUsdtAssetId) !== 'USDT') throw new TypeError('Invalid test USDT mint');
     return c;
   },{signal});
@@ -119,4 +120,23 @@ export function previewNileWithdrawal(recipient: string, totalUsd: string, signa
     return { net: q.netTrx, usdPerUsdc: undefined, fee: q.estimatedFeeTrx, budget: q.feeBudgetTrx, nativeRate: q.usdPerTrx,
       estimatedDebitUsd: q.estimatedDebitUsd, expiresAt: q.expiresAt, rateSource: q.rateSource };
   }, {method: 'POST', body: {recipient, totalUsd}, signal, timeoutMs: withdrawalPreviewTimeoutMs});
+}
+
+export function previewTonWithdrawal(recipient: string, totalUsd: string, publicKey: string, signal: AbortSignal) {
+  return userRequest(withdrawalPath + '/ton-preview', raw => {
+    const q = decodeData<TonWithdrawalPreviewData>(raw);
+    const [whole, fraction = ''] = totalUsd.split('.');
+    const quantities = [q.sentTon, q.estimatedGainTon, q.recipientFeeTon, q.platformFeeTon, q.feeBudgetTon];
+    if (q.recipient !== recipient || !['active', 'uninit', 'nonexist'].includes(q.recipientState) || (q.recipientState !== 'active' && !publicKey) ||
+        q.totalUsd !== whole + '.' + fraction.padEnd(2, '0') || !usd.test(q.estimatedDebitUsd) || cents(q.estimatedDebitUsd)! > cents(q.totalUsd)! ||
+        !quantities.every(v => typeof v === 'string' && /^(0|[1-9]\d{0,18})(\.\d{1,9})?$/.test(v)) ||
+        typeof q.usdPerTon !== 'string' || !amount.test(q.usdPerTon) || !/[1-9]/.test(q.usdPerTon) ||
+        !Number.isSafeInteger(q.expiresAt) || !['test_sheet', 'kraken'].includes(q.rateSource)) throw new TypeError('Invalid TON withdrawal preview');
+    const nano = (v: string) => { const [whole, part = ''] = v.split('.'); return BigInt(whole + part.padEnd(9, '0')); };
+    if (nano(q.estimatedGainTon) <= 0n || nano(q.estimatedGainTon) + nano(q.recipientFeeTon) !== nano(q.sentTon) ||
+        nano(q.platformFeeTon) > nano(q.feeBudgetTon)) throw new TypeError('Inconsistent TON fee estimate');
+    return { net: q.estimatedGainTon, usdPerUsdc: undefined, fee: q.platformFeeTon, budget: q.feeBudgetTon, nativeRate: q.usdPerTon,
+      estimatedDebitUsd: q.estimatedDebitUsd, expiresAt: q.expiresAt, rateSource: q.rateSource,
+      ton: { sent: q.sentTon, recipientFee: q.recipientFeeTon, state: q.recipientState } };
+  }, { method: 'POST', body: { recipient, totalUsd, ...(publicKey ? { publicKey } : {}) }, signal, timeoutMs: withdrawalPreviewTimeoutMs });
 }

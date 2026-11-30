@@ -280,3 +280,36 @@ it('shows a zero estimated TRX fee and the full burn budget without starting a w
   fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: '' } });
   expect(screen.queryByText('16.398666 TRX')).toBeNull();
 });
+
+it('verifies an undeployed TON address before requesting a read-only preview and splits both wallets’ costs', async () => {
+  const wallet = '0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53';
+  const pub = 'ad717fcbf82906341200620945abcec7bfb2bb60a3b3da5f2990b5344a680fbe';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: false, tonPreviewEnabled: true, minUsd: '0.11', maxUsd: '5' } : {
+      recipient: wallet, publicKey: pub, recipientState: 'uninit', totalUsd: '0.11', sentTon: '0.01', estimatedGainTon: '0.009999997',
+      recipientFeeTon: '0.000000003', platformFeeTon: '0.000387735', feeBudgetTon: '0.001', estimatedDebitUsd: '0.10', usdPerTon: '10',
+      rateSource: 'test_sheet', expiresAt: Date.now() + 15000,
+    } }));
+  await open();
+  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('ton-testnet:ton');
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '0.11' } });
+  const key = screen.getByLabelText(/Wallet public key/);
+  fireEvent.change(key, { target: { value: '00'.repeat(32) } });
+  const submit = screen.getByRole('button', { name: 'Preview TON withdrawal' });
+  fireEvent.click(submit);
+  expect(await screen.findByRole('alert')).toHaveTextContent('public key must derive');
+  expect(request.mock.calls.filter(r => r[2]?.method === 'POST')).toHaveLength(0);
+  fireEvent.change(key, { target: { value: pub } });
+  fireEvent.click(submit);
+  expect(await screen.findByText('0.009999997 TON')).toBeVisible();
+  expect(screen.getByText('Amount sent by platform').nextElementSibling).toHaveTextContent('0.01 TON');
+  expect(screen.getByText('Estimated total debit').nextElementSibling).toHaveTextContent('$0.10');
+  expect(screen.getByText(/Deploy this wallet before spending/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
+  expect(nativeCatalog.set).not.toHaveBeenCalled();
+  const writes = request.mock.calls.filter(r => r[2]?.method === 'POST');
+  expect(writes.map(r => r[0])).toEqual(['/v1/user/withdrawals/ton-preview']);
+  expect(writes[0]?.[2]?.body).toEqual({ recipient: wallet, totalUsd: '0.11', publicKey: pub });
+});

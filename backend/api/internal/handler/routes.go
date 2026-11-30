@@ -732,6 +732,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/user/withdrawals/quote",
 					Handler: withdrawal.WithdrawalQuoteHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/withdrawals/ton-preview",
+					Handler: withdrawal.TonWithdrawalPreviewHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithTimeout(30000*time.Millisecond),

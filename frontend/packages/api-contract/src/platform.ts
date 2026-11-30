@@ -1311,6 +1311,34 @@ export interface TonDepositOrderResponse {
 	data: TonDepositOrderData
 }
 
+export interface TonWithdrawalPreviewData {
+	recipient: string
+	recipientState: string
+	totalUsd: string
+	sentTon: string
+	estimatedGainTon: string
+	recipientFeeTon: string
+	platformFeeTon: string
+	feeBudgetTon: string
+	estimatedDebitUsd: string
+	usdPerTon: string
+	rateSource: string
+	expiresAt: number
+}
+
+export interface TonWithdrawalPreviewRequest {
+	recipient: string
+	publicKey?: string
+	totalUsd: string
+}
+
+export interface TonWithdrawalPreviewResponse {
+	code: string
+	message: string
+	traceId: string
+	data: TonWithdrawalPreviewData
+}
+
 export interface TransferByRequestRequest {
 }
 export interface TransferByRequestRequestParams {
@@ -1420,6 +1448,7 @@ export interface UserLimitPlanRequestParams {
 }
 
 export interface WithdrawalChannelData {
+	tonPreviewEnabled?: boolean
 	nileUsdtEnabled?: boolean
 	nileTrxEnabled?: boolean
 	nileTrxPreviewEnabled?: boolean

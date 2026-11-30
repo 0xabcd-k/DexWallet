@@ -110,7 +110,7 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
     const state = await App.getState();
     if (!state.isActive || !shown(epoch)) throw new WalletError('LOCAL_VIEW_CLOSED');
     if (reveal) setBackup({ ...data, record, phase: 'reveal', positions: [] });
-    else setNotice('localRecovered');
+    else setNotice(record.state === 'pending' ? 'localRecovered' : undefined);
   }
   function startCheck() {
     if (!backup) return;
@@ -157,6 +157,8 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
         {wallets.map(record => <article className="wallet-panel" key={record.walletId}><h2>{record.name}</h2>
           <p>{t(!record.available ? 'localMissing' : record.state === 'pending' ? 'localPending' : record.backedUp ? 'localBackedUp' : 'localNeedsBackup')}</p>
           <p>{t(record.scheme === 'bip39' ? 'localBip39' : 'localTonNative')} · TON {record.tonVersion.toUpperCase()}</p><Accounts accounts={record.accounts}/>
+          {record.available && record.state === 'ready' && !record.accounts.find(a => a.network === 'ton-testnet')?.tonPublicKey &&
+            <Button disabled={busy} onClick={() => { void run(() => unlock(record, false)); }}>{t('localShowTonKey')}</Button>}
           <div className="local-actions">{record.available && <Button disabled={busy} onClick={() => { void run(() => unlock(record, record.state === 'ready')); }}>{t(record.state === 'pending' ? 'localRecover' : 'localBackup')}</Button>}
             <Button disabled={busy} onClick={() => { setRemoval(record); setRemoveAccepted(false); }}>{t('localRemove')}</Button></div>
           {removal?.walletId === record.walletId && <div className="remove-wallet"><p>{t('localRemoveWarning')}</p><label><input type="checkbox" checked={removeAccepted} onChange={e => setRemoveAccepted(e.target.checked)}/>{t('localRemoveAccept')}</label>
@@ -169,7 +171,9 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
 }
 function Accounts({ accounts }: { accounts: WalletAccount[] }) {
   const { t } = useTranslation();
-  return <dl className="local-addresses">{accounts.map(account => <div key={account.network}><dt>{t(`localNetwork_${account.network}`)}</dt><dd data-testid={`address-${account.network}`}>{account.address}</dd><dd className="muted">{account.path === 'ton-native' ? t('localTonDerivation') : account.path}</dd></div>)}</dl>;
+  return <dl className="local-addresses">{accounts.map(account => <div key={account.network}><dt>{t(`localNetwork_${account.network}`)}</dt><dd data-testid={`address-${account.network}`}>{account.address}</dd><dd className="muted">{account.path === 'ton-native' ? t('localTonDerivation') : account.path}</dd>
+    {account.tonPublicKey && <><dt>{t('localTonPublicKey')}</dt><dd>{account.tonPublicKey}</dd></>}
+  </div>)}</dl>;
 }
 export function localErrorKey(code: string): string {
   if (code === 'VAULT_CANCELLED') return 'localCancelled';

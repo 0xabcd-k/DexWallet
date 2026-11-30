@@ -160,6 +160,15 @@ func (c Config) Check() error {
 			return fmt.Errorf("withdrawals require a Devnet endpoint and a SOL/USD rate")
 		}
 	}
+	if c.Withdrawal != nil && c.Withdrawal.TONPreview != nil {
+		q := c.ChainAssets.DepositQuotes
+		hasNode := slices.ContainsFunc(c.ChainAssets.Networks, func(e chainassets.Endpoint) bool {
+			return e.Network == chainassets.TONTestnet && e.URL != ""
+		})
+		if !hasNode || q == nil || !slices.ContainsFunc(q.Assets, func(r chainassets.DepositQuoteRate) bool { return r.AssetID == chainassets.TONTestnet+":ton" }) {
+			return fmt.Errorf("TON withdrawal preview requires a testnet endpoint and TON/USD rate")
+		}
+	}
 	if c.Withdrawal != nil && c.Withdrawal.NileTRXPreviewTreasury != "" {
 		hasNile := slices.ContainsFunc(c.ChainAssets.Networks, func(e chainassets.Endpoint) bool {
 			return e.Network == chainassets.TRONNile && e.URL != ""

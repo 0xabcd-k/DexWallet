@@ -238,3 +238,28 @@ business 22 新增调度字段、两个索引与状态/租约/计数/确认 hash
 go test ./logic/chainreceipt -run '^TestTONNativeWithdrawalCosts$' -count=1 -v
 DEXWALLET_TEST_TON_RECEIPTS_LIVE=1 go test -tags integration ./logic/chainreceipt -run '^TestLiveTONNativeWithdrawalCosts$' -count=1 -v
 ```
+
+## App 本人原生 TON 提现试算
+
+Android App 在美元余额的提现页选择 TON 测试网，输入收款地址和美元总支出上限。已部署的普通 V4R2 和默认 Testnet W5R1 钱包按合约代码、钱包数据、公钥和地址核对。未部署的地址需提供 32 字节的十六进制钱包公钥，App 与服务端各自派生默认 V4R2 和 Testnet W5R1 地址并核对。内置钱包的地址列表提供测试网公钥，旧钱包可点「查看 TON 公钥」完成本机解锁并补齐公钥。收款后首次支出时须部署钱包。四项 A05 决议已通过逐项审核。[费用审核表](../design/链上资金费用逐项审核.md)
+
+App 身份通过 `GET /v1/user/withdrawal-channel` 读取 `tonPreviewEnabled`，再调用 `POST /v1/user/withdrawals/ton-preview`。请求传入 `recipient`、`totalUsd`，未部署钱包附带 `publicKey`。响应含 `sentTon`、`estimatedGainTon`、`recipientFeeTon`、`platformFeeTon`、`feeBudgetTon`、`estimatedDebitUsd`、原汇率、来源、钱包状态及过期时间。该接口只读，Mini App 身份调用返回 403。本批交付到试算，订单确认、冻结、广播及美元结算在后续批次接入。已用已登录 App 身份访问该接口，对比前后提现单及冻结记录数相同。
+
+本地开发服务须配置 TON Testnet 节点、Redis 查询限速、`ton-testnet:ton` 的有效美元报价和提现限额。设置 `Withdrawal.TONPreview.Treasury` 为已部署的 V4R2 平台钱包，`TonAPIURL` 为提供模拟的测试网 TonAPI，`FeeBudgetNano` 为每次发送的平台费用上限（整数 nanoton）。省略 `TONPreview` 即关闭该通道。公共 TonAPI 在连续试算时曾返回 HTTP 429，此时接口返回暂不可用，可稍后重新试算。本次使用 `ChainAssets.Timeout: 25s`。TON/USD 复用现有有效行情来源，支持新鲜 Kraken 行情和显式的本地测试价表。[行情配置](测试网充值报价.md)
+
+平台发送量按「美元上限 ÷ TON/USD」向下取整至 nanoton，再减去费用上限。服务端检查测试网区块头，以当前平台钱包 seqno 模拟与原生出款执行器同格式的 non-bounce 消息。模拟须核对原外部消息、唯一的内部付款消息及收款交易实际记入的金额。收款钱包预计净增等于发送量减去收款端费用。平台本次可计费金额等于平台交易总费用加出站消息剩余转发费，再减平台钱包自身存储费。预计美元扣款只折算发送量和可计费金额，合计向下取到美分。模拟缺失、平台余额不足或估算超出授权预算时须重新询价。
+
+2026-11-30 的只读在线验证采用隔离测试价 **$10/TON**、美元上限 **$0.11**、平台费用上限 **0.001 TON**。这些是复验参数。模拟值会随钱包状态和区块费用变化。[三份模拟交易原文与钱包状态](../../backend/logic/chainassets/testdata/ton-withdrawal-emulation.json)
+
+| 收款钱包状态 | 平台发送 TON | 预计钱包净增 TON | 收款端费用 TON | 可计费的平台费用 TON | 预计美元扣款 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 已部署 | 0.01 | 0.009963532 | 0.000036468 | 0.000387735 | $0.10 |
+| 已收过款，仍未部署 | 0.01 | 0.009999997 | 0.000000003 | 0.000387735 | $0.10 |
+| 全新派生地址 | 0.01 | 0.01 | 0 | 0.000387735 | $0.10 |
+
+在 `backend/` 运行以下命令可离线重放或重新在线试算。在线验证使用公开地址和无效签名做模拟。
+
+```bash
+go test ./logic/chainassets -run '^TestTONWithdrawalPreview$' -count=1
+DEXWALLET_TEST_TON_WITHDRAWAL_PREVIEW=1 go test -tags integration ./logic/chainassets -run '^TestLiveTONWithdrawalPreview$' -count=1 -v
+```
