@@ -1482,6 +1482,9 @@ export interface WithdrawalConfirmRequestParams {
 export interface WithdrawalData {
 	tonRecipientState?: string
 	estimatedRecipientFeeTon?: string
+	tonReceiptHash?: string
+	actualRecipientFeeTon?: string
+	actualGainTon?: string
 	estimatedGainTon?: string
 	actualAtaFundingUsd?: string
 	firstReceiptFeeUsd?: string

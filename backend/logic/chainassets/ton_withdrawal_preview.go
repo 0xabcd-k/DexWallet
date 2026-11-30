@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -42,7 +43,10 @@ func (c TONWithdrawalConfig) TreasuryAddress() (string, error) {
 	return route.platform, nil
 }
 
+var ErrTONWithdrawalFeeBudget = errors.New("TON sending fee exceeds the authorized budget")
+
 type TONWithdrawalPreview struct {
+	Seqno, Subwallet, ValidUntil                              uint32
 	Sender, Recipient, RecipientState, PublicKey              string
 	Sent, EstimatedGain, RecipientFee, PlatformFee, FeeBudget decimal.Decimal
 	EstimatedDebitUSD, USDPerTON                              decimal.Decimal
@@ -117,7 +121,8 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	from, _ := address.ParseRawAddr(src.Address)
 	to, _ := address.ParseRawAddr(owner)
 	transfer := tonnative.Transfer(to, nano.BigInt())
-	payload, err := tonnative.Payload(subwallet, uint32(head.Add(tonRelayValidity).Unix()), seqno, transfer)
+	q.Seqno, q.Subwallet, q.ValidUntil = seqno, subwallet, uint32(head.Add(tonRelayValidity).Unix())
+	payload, err := tonnative.Payload(subwallet, q.ValidUntil, seqno, transfer)
 	if err != nil {
 		return q, err
 	}
@@ -142,7 +147,10 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	q.PlatformFee = fees.sender.Sub(fees.storage)
 	q.RecipientFee = fees.recipient
 	q.EstimatedGain = q.Sent.Sub(fees.recipient)
-	if q.PlatformFee.IsNegative() || q.PlatformFee.GreaterThan(q.FeeBudget) || q.Sent.Add(fees.sender).GreaterThan(decimal.New(*src.Balance, -9)) {
+	if q.PlatformFee.GreaterThan(q.FeeBudget) {
+		return q, apperror.New(apperror.ServiceUnavailable, ErrTONWithdrawalFeeBudget)
+	}
+	if q.PlatformFee.IsNegative() || q.Sent.Add(fees.sender).GreaterThan(decimal.New(*src.Balance, -9)) {
 		return q, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON estimate exceeds fee or platform balance budget"))
 	}
 	if !q.EstimatedGain.IsPositive() {

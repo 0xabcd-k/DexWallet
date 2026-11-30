@@ -68,6 +68,10 @@ func originalWithdrawal(t *testing.T, db *sql.DB, s *wd.Service, assetID, recipi
 }
 func originalWithdrawalAmount(t *testing.T, db *sql.DB, s *wd.Service, assetID, recipient, rule, amount string) int64 {
 	t.Helper()
+	return originalWithdrawalRequest(t, db, s, wd.QuoteRequest{AssetID: assetID, Recipient: recipient, TotalUSD: amount}, rule)
+}
+func originalWithdrawalRequest(t *testing.T, db *sql.DB, s *wd.Service, request wd.QuoteRequest, rule string) int64 {
+	t.Helper()
 	ctx := context.Background()
 	a := user.Actor{UserID: 1, AuthVersion: 1}
 	var id sql.NullInt64
@@ -75,14 +79,14 @@ func originalWithdrawalAmount(t *testing.T, db *sql.DB, s *wd.Service, assetID, 
 		t.Fatal(err)
 	}
 	if !id.Valid {
-		r, e := s.QuoteAsset(ctx, a, assetID, recipient, amount)
+		r, e := s.QuoteOrder(ctx, a, request)
 		if e != nil {
 			t.Fatal(e)
 		}
 		id.Int64 = r.Id
 	}
 	r, e := s.Confirm(ctx, a, id.Int64, rule)
-	if e != nil || r.Recipient != recipient || r.AssetId != assetID {
+	if e != nil || r.Recipient != request.Recipient || r.AssetId != request.AssetID || r.TotalUsd.StringFixed(2) != request.TotalUSD {
 		t.Fatal("original order", e)
 	}
 	return id.Int64

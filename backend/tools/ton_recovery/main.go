@@ -100,6 +100,7 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
+	executor.WithWithdrawalSettlement(s.Withdrawals.SettleTON)
 	recovery, err := chainsend.NewRecovery(s.DB, executor, s.TONReceipts, *ton)
 	if err != nil {
 		return err

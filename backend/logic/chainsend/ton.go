@@ -89,12 +89,13 @@ type Broadcaster interface {
 	SubmitTON(context.Context, string, []byte) error
 }
 type TON struct {
-	store       *Store
-	wallet      Wallet
-	sender      string
-	signer      Signer
-	broadcaster Broadcaster
-	now         func() time.Time
+	store            *Store
+	wallet           Wallet
+	sender           string
+	signer           Signer
+	broadcaster      Broadcaster
+	now              func() time.Time
+	settleWithdrawal TONWithdrawalSettlement
 }
 
 func NewTON(store *Store, w Wallet, signer Signer, broadcaster Broadcaster) (*TON, error) {
@@ -113,7 +114,7 @@ func NewTON(store *Store, w Wallet, signer Signer, broadcaster Broadcaster) (*TO
 	if err != nil {
 		return nil, err
 	}
-	return &TON{store, w, a.StringRaw(), signer, broadcaster, time.Now}, nil
+	return &TON{store: store, wallet: w, sender: a.StringRaw(), signer: signer, broadcaster: broadcaster, now: time.Now}, nil
 }
 func canonicalProposal(p Proposal, sender string) (Proposal, error) {
 	if !requestKey.MatchString(p.Key) || p.Seqno == 0 || p.ValidUntil == 0 || len(p.Atoms) > 39 || strings.TrimSpace(p.Recipient) != p.Recipient {
@@ -162,16 +163,27 @@ func payload(p Proposal, subwallet uint32, sender string) (*cell.Cell, error) {
 	}
 	return tonnative.Payload(subwallet, p.ValidUntil, p.Seqno, internal)
 }
-func (s *TON) Prepare(ctx context.Context, p Proposal) (View, error) {
+func (s *TON) candidate(p Proposal) (*model.ChainSendIntent, *cell.Cell, error) {
 	p, err := canonicalProposal(p, s.sender)
 	if err != nil {
-		return View{}, err
+		return nil, nil, err
 	}
 	body, err := payload(p, s.wallet.SubwalletID, s.sender)
 	if err != nil {
-		return View{}, err
+		return nil, nil, err
 	}
 	row := &model.ChainSendIntent{Network: chainassets.TONTestnet, RequestKey: p.Key, Sender: s.sender, Recipient: p.Recipient, AssetId: proposalAsset(p), AmountAtoms: p.Atoms, JettonJson: jettonJSON(p.Jetton), PublicKey: hex.EncodeToString(s.wallet.PublicKey), SubwalletId: int64(s.wallet.SubwalletID), Seqno: int64(p.Seqno), ValidUntil: int64(p.ValidUntil), PayloadHash: hex.EncodeToString(body.Hash()), State: Prepared}
+	return row, body, nil
+}
+func (s *TON) Prepare(ctx context.Context, p Proposal) (View, error) {
+	if strings.HasPrefix(p.Key, tonWithdrawalPrefix) {
+		return View{}, ErrInvalidRequest
+	}
+	row, _, err := s.candidate(p)
+	if err != nil {
+		return View{}, err
+	}
+	p = view(row).Proposal
 	if err = s.checkJetton(ctx, p); err != nil {
 		return View{}, err
 	}

@@ -54,9 +54,14 @@ func (s *Service) request(ctx context.Context, n Network, e Endpoint, path strin
 		}
 		req.Header.Set(header, e.APIKey)
 	}
-	// Public TonAPI applies its quota across quote, admission and pre-broadcast requests.
+	// Both public providers apply their own quota across reads and broadcasts.
 	if req.URL.Hostname() == "testnet.tonapi.io" && e.APIKey == "" {
 		if err := s.publicTonAPI.Wait(ctx); err != nil {
+			return err
+		}
+	}
+	if req.URL.Hostname() == "testnet.toncenter.com" && e.APIKey == "" {
+		if err := s.publicTONCenter.Wait(ctx); err != nil {
 			return err
 		}
 	}

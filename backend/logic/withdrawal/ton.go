@@ -2,22 +2,23 @@ package withdrawal
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
+	"errors"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
+	sendmodel "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
 	model "github.com/0xabcd-k/DexWallet/backend/model/withdrawal"
 	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 func (s *Service) quoteTON(ctx context.Context, userID int64, request QuoteRequest, total decimal.Decimal) (*model.UsdWithdrawal, error) {
-	channel, ok := s.channel.(interface {
-		PreviewTONWithdrawal(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONWithdrawalPreview, error)
-	})
-	if !ok {
-		return nil, apperror.New(apperror.ServiceUnavailable, nil)
-	}
-	q, err := channel.PreviewTONWithdrawal(ctx, userID, *s.cfg.TONPreview, request.Recipient, request.PublicKey, total)
+	q, err := s.previewTON(ctx, userID, request.Recipient, request.PublicKey, total)
 	if err != nil {
 		return nil, err
 	}
@@ -29,5 +30,98 @@ func (s *Service) quoteTON(ctx context.Context, userID int64, request QuoteReque
 		EstimatedFeeAtoms:   decimal.NewNullDecimal(q.PlatformFee.Shift(9)),
 		TonRecipientFeeNano: sql.NullInt64{Int64: q.RecipientFee.Shift(9).IntPart(), Valid: true},
 		FailureFeeRule:      TONNativeFeeRule,
+	})
+}
+
+func (s *Service) previewTON(ctx context.Context, user int64, recipient, key string, total decimal.Decimal) (chainassets.TONWithdrawalPreview, error) {
+	channel, ok := s.channel.(interface {
+		PreviewTONWithdrawal(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONWithdrawalPreview, error)
+	})
+	if !ok {
+		return chainassets.TONWithdrawalPreview{}, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	return channel.PreviewTONWithdrawal(ctx, user, *s.cfg.TONPreview, recipient, key, total)
+}
+
+func (s *Service) AuthorizeTON(ctx context.Context, id int64, recipient, total string, key ed25519.PrivateKey, executor *chainsend.TON) (*model.UsdWithdrawal, error) {
+	r, err := model.NewUsdWithdrawalModel(s.conn).FindOne(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if r.AssetId != chainassets.TONTestnetNative || r.Recipient != recipient || r.TotalUsd.StringFixed(2) != total || r.FailureFeeRule != TONNativeFeeRule {
+		return nil, chainsend.ErrConflict
+	}
+	if r.TonIntentId.Valid {
+		return r, nil
+	}
+	if r.Status != Ready || !r.HoldId.Valid {
+		return nil, chainsend.ErrConflict
+	}
+	if err = s.allowed(r.AssetId, r.TotalUsd); err != nil {
+		return nil, err
+	}
+	if r.Sender != s.cfg.sender(r.AssetId) {
+		return nil, chainsend.ErrConflict
+	}
+	q, err := s.previewTON(ctx, r.UserId, r.Recipient, r.TonPublicKey, r.TotalUsd)
+	var appErr *apperror.Error
+	requote := errors.Is(err, chainassets.ErrTONWithdrawalFeeBudget) || errors.As(err, &appErr) && (appErr.Code == apperror.WithdrawalBudgetTooLow || appErr.Code == apperror.InvalidArgument)
+	if err != nil && !requote {
+		return nil, err
+	}
+	if err == nil {
+		if q.Sender != r.Sender || q.Recipient != r.Recipient || q.PublicKey != r.TonPublicKey {
+			return nil, chainsend.ErrConflict
+		}
+		requote = !q.Sent.Shift(9).Equal(r.NetAtoms) || !q.USDPerTON.Equal(r.UsdPerCoin) || q.RateSource != r.RateSource || q.FeeBudget.Shift(9).GreaterThan(r.FeeAtoms)
+	}
+	return s.authorizePayout(ctx, r, requote, func(ctx context.Context, tx sqlx.Session) error {
+		intent, hash, err := executor.InsertSignedWithdrawal(ctx, tx, id, q, key)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,ton_intent_id=?,tx_signature=? WHERE id=?", Executing, intent, hash, id)
+		return err
+	})
+}
+
+// SettleTON consumes the original hold using verified sender costs and records the
+// recipient's separate on-chain fee for display. A second observation is idempotent.
+func (s *Service) SettleTON(ctx context.Context, p *sendmodel.ChainSendIntent, c chainreceipt.TONNativeWithdrawalCost) error {
+	actual, err := decimal.NewFromString(c.ChargeableNano)
+	if err != nil || !actual.IsInteger() || actual.IsNegative() {
+		return chainsend.ErrConflict
+	}
+	fee, err := decimal.NewFromString(c.RecipientFeeNano)
+	if err != nil || !fee.IsInteger() || fee.IsNegative() || p.Network != chainassets.TONTestnet || p.AssetId != chainassets.TONTestnetNative || c.SentNano != p.AmountAtoms {
+		return chainsend.ErrConflict
+	}
+	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		var r model.UsdWithdrawal
+		if err := tx.QueryRowCtx(ctx, &r, "SELECT * FROM usd_withdrawal WHERE ton_intent_id=? FOR UPDATE", p.Id); err != nil {
+			return err
+		}
+		if !r.HoldId.Valid || r.AssetId != p.AssetId || r.Sender != p.Sender || r.Recipient != p.Recipient || r.NetAtoms.String() != c.SentNano || r.TxSignature != p.BodyHash || p.RequestKey != chainsend.TONWithdrawalKey(r.Id) {
+			return chainsend.ErrConflict
+		}
+		if r.Status == Completed && r.ActualFeeAtoms.Valid && r.ActualFeeAtoms.Decimal.Equal(actual) && r.TonReceiptHash == c.RecipientTx && r.TonActualRecipientFeeNano.Valid && r.TonActualRecipientFeeNano.Decimal.Equal(fee) {
+			return nil
+		}
+		if r.Status != Executing {
+			return chainsend.ErrConflict
+		}
+		debit, err := OrderDebit(&r, actual)
+		if err != nil {
+			return err
+		}
+		var credits []account.Entry
+		if debit.IsPositive() {
+			credits = []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: debit}}
+		}
+		if _, err = s.ledger.ConsumeWithReturn(ctx, tx, r.HoldId.Int64, credits, r.TotalUsd.Sub(debit)); err != nil {
+			return err
+		}
+		_, err = tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,actual_fee_atoms=?,ton_receipt_hash=?,ton_actual_recipient_fee_nano=? WHERE id=?", Completed, actual, c.RecipientTx, fee, r.Id)
+		return err
 	})
 }

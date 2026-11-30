@@ -14,6 +14,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/risk"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	wd "github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
@@ -139,7 +140,7 @@ func TestTONWithdrawalQuoteMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, version := range []uint{58, 59, 58, 59} {
+	for _, version := range []uint{58, 59, 60, 59, 58, 59} {
 		if err := m.Migrate(version); err != nil {
 			t.Fatalf("migrate to %d: %v", version, err)
 		}
@@ -152,5 +153,92 @@ func TestTONWithdrawalQuoteMigration(t *testing.T) {
 	var fee int64
 	if err := db.QueryRow("SELECT ton_recipient_fee_nano FROM usd_withdrawal WHERE asset_id=?", chainassets.TONTestnetNative).Scan(&fee); err != nil || fee != 38907 {
 		t.Fatal(fee, err)
+	}
+}
+
+type tonSigningQuote struct {
+	tonHoldQuoter
+	rate decimal.Decimal
+}
+
+func (q *tonSigningQuote) PreviewTONWithdrawal(ctx context.Context, user int64, cfg chainassets.TONWithdrawalConfig, recipient, key string, total decimal.Decimal) (chainassets.TONWithdrawalPreview, error) {
+	result, err := q.tonHoldQuoter.PreviewTONWithdrawal(ctx, user, cfg, recipient, key, total)
+	result.Seqno, result.Subwallet, result.ValidUntil = 11, wallet.DefaultSubwallet, uint32(time.Now().Add(4*time.Minute).Unix())
+	result.USDPerTON = q.rate
+	result.RecipientState = "active"
+	return result, err
+}
+
+func TestTONWithdrawalSigningRequiresOriginalHold(t *testing.T) {
+	ctx := context.Background()
+	db, _ := userDatabase(t, "ton_order_sign")
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, err := wallet.AddressFromPubKey(pub, wallet.V4R2, wallet.DefaultSubwallet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &wd.Config{EnableTON: true, TONPreview: &chainassets.TONWithdrawalConfig{Treasury: address.StringRaw(), TonAPIURL: "https://testnet.tonapi.io", FeeBudgetNano: 1000000}, MinUSD: "0.11", MaxUSD: "0.11", Risk: risk.Config{Mode: risk.ModeMock, DefaultDecision: risk.Allow}}
+	q := &tonSigningQuote{rate: decimal.NewFromInt(10)}
+	s, tx := fundedWithdrawalService(t, db, q, cfg)
+	actor := user.Actor{UserID: 1, AuthVersion: 1}
+	recipient := tonProposal("unused", 11).Recipient
+	newOrder := func() int64 {
+		t.Helper()
+		row, e := s.QuoteAsset(ctx, actor, chainassets.TONTestnetNative, recipient, "0.11")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = s.Confirm(ctx, actor, row.Id, wd.TONNativeFeeRule); e != nil {
+			t.Fatal(e)
+		}
+		return row.Id
+	}
+	out := tonSender(t, db, tx, chainsend.Wallet{PublicKey: pub, SubwalletID: wallet.DefaultSubwallet}, nil, tonSendBroadcast(tonNoBroadcast))
+	original := newOrder()
+	auth := func(id int64, k ed25519.PrivateKey) error {
+		_, e := s.AuthorizeTON(ctx, id, recipient, "0.11", k, out)
+		return e
+	}
+	if err = auth(original, nil); !errors.Is(err, chainsend.ErrInvalidSignature) {
+		t.Fatal("signer mismatch", err)
+	}
+	if _, err = s.AuthorizeTON(ctx, original, recipient, "0.12", key, out); !errors.Is(err, chainsend.ErrConflict) {
+		t.Fatal("changed original terms", err)
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- auth(original, key) }()
+	}
+	for range 2 {
+		if err = <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.Cancel(ctx, actor, original); err == nil {
+		t.Fatal("cancelled signed order")
+	}
+	other := newOrder()
+	if err = auth(other, key); !errors.Is(err, chainsend.ErrSeqnoReserved) {
+		t.Fatal("shared signing seqno", err)
+	}
+	row, err := s.Detail(ctx, 1, other)
+	if err != nil || row.Status != wd.Ready || row.TonIntentId.Valid {
+		t.Fatal("seqno conflict changed second order", err)
+	}
+	q.rate = decimal.NewFromInt(11)
+	if err = auth(other, key); err != nil {
+		t.Fatal(err)
+	}
+	row, err = s.Detail(ctx, 1, other)
+	if err != nil || row.Status != wd.Requote {
+		t.Fatal("price change", err)
+	}
+	var sends int
+	var frozen decimal.Decimal
+	if err = db.QueryRow("SELECT (SELECT COUNT(*) FROM chain_send_intent), held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&sends, &frozen); err != nil || sends != 1 || frozen.String() != "0.11" {
+		t.Fatal(sends, frozen, err)
 	}
 }

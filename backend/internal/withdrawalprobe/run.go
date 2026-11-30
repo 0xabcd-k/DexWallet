@@ -67,8 +67,8 @@ func Run(defaultAsset string) error {
 	if err = s.DB.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations_business").Scan(&version, &dirty); err != nil {
 		return err
 	}
-	if dirty || version < 59 {
-		return errors.New("clean business schema >=59 required")
+	if dirty || version < 60 {
+		return errors.New("clean business schema >=60 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(s.DB)
 	orders := model.NewUsdWithdrawalModel(conn)
@@ -83,10 +83,12 @@ func Run(defaultAsset string) error {
 		if c.Withdrawal == nil || *recipient == "" || *total == "" || *keyFile == "" {
 			return errors.New("enabled withdrawal, expected recipient, total USD and test key file required")
 		}
-	} else if *keyFile != "" || !r.SolanaPayoutId.Valid && !r.BasePayoutId.Valid && !r.TronPayoutId.Valid {
+	} else if *keyFile != "" || !r.SolanaPayoutId.Valid && !r.BasePayoutId.Valid && !r.TronPayoutId.Valid && !r.TonIntentId.Valid {
 		return errors.New("step requires a previously signed withdrawal and no key")
 	}
-	if chainassets.IsNileWithdrawalAsset(r.AssetId) {
+	if r.AssetId == chainassets.TONTestnetNative {
+		err = tonOrder(ctx, s, r, *action, *recipient, *total, *keyFile)
+	} else if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 		payout, e := chainsend.NewTRON(conn, r.Sender, s.ChainAssets, s.TRONReceipts)
 		if e != nil {
 			return e
@@ -148,7 +150,9 @@ func Run(defaultAsset string) error {
 		return err
 	}
 	feeLabel := "fee_lamports"
-	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
+	if r.AssetId == chainassets.TONTestnetNative {
+		feeLabel = "fee_budget_nanoton"
+	} else if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		feeLabel = "fee_budget_wei"
 	} else if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 		feeLabel = "fee_budget_sun"

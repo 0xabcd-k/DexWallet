@@ -141,7 +141,7 @@ func (s *Service) authorizePayout(ctx context.Context, r *model.UsdWithdrawal, r
 		if err != nil {
 			return err
 		}
-		if row.BasePayoutId.Valid || row.TronPayoutId.Valid {
+		if row.BasePayoutId.Valid || row.TronPayoutId.Valid || row.TonIntentId.Valid {
 			return nil
 		}
 		if row.Status != Ready || !row.HoldId.Valid {

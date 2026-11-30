@@ -76,7 +76,8 @@ test('receive page renders a reusable QR without amount and personal links rejec
 test('Mini App recognizes a chain code without resolving a USD payee or creating a payment', async ({ page }) => {
   await fixture(page); let resolutions = 0, submissions = 0;
   page.on('request', r => {
-    if (r.url().includes('/transfer-targets/') || r.url().includes('/chain-transfer')) resolutions++;
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/api/v1/user/transfer-targets/') || path.startsWith('/api/v1/user/chain-transfer')) resolutions++;
     if (r.url().endsWith('/user/transfers') && r.method() === 'POST') submissions++;
   });
   await page.goto(`${base}/#/pay?manual=1`);

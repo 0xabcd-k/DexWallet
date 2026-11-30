@@ -46,6 +46,12 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	if r.AssetId == chainassets.TONTestnetNative {
 		fee := decimal.NewFromInt(r.TonRecipientFeeNano.Int64)
 		d.TonRecipientState = r.TonRecipientState
+		if r.TonActualRecipientFeeNano.Valid {
+			actualFee := r.TonActualRecipientFeeNano.Decimal
+			d.ActualRecipientFeeTon = actualFee.Shift(-9).String()
+			d.ActualGainTon = r.NetAtoms.Sub(actualFee).Shift(-9).String()
+			d.TonReceiptHash = r.TonReceiptHash
+		}
 		d.EstimatedRecipientFeeTon = fee.Shift(-9).String()
 		d.EstimatedGainTon = r.NetAtoms.Sub(fee).Shift(-9).String()
 	}

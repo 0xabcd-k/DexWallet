@@ -346,3 +346,24 @@ it('confirms a TON quote for the same friendly address and can release the USD h
   expect(await screen.findByText(/Cancelled.*USD released/i)).toBeVisible();
   expect(request.mock.calls.find(c => c[0].endsWith('/confirm'))?.[2]?.body).toEqual({failureFeeRule:rule});
 });
+
+it('shows the finalized TON wallet change and links to the receiving transaction', async () => {
+  const bodyHash = '1'.repeat(64), receipt = '2'.repeat(64);
+  vi.mocked(nativeCatalog.get).mockResolvedValue({value: idx});
+  vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({data: url.endsWith('/withdrawal-channel') ? {available: false} : {
+      idx, assetId: 'ton-testnet:ton', recipient: '0:' + '3'.repeat(64), tonRecipientState: 'uninit',
+      netQuantity: '0.01', estimatedGainTon: '0.01', estimatedRecipientFeeTon: '0', estimatedFeeQuantity: '0.00039',
+      totalUsd: '0.11', feeQuantity: '0.001', feeUsd: '0.01', estimatedDebitUsd: '0.10', usdPerCoin: '10',
+      rateSource: 'test_sheet', failureFeeRule: 'a05_ton_native_v1', expiresAt: Date.now() - 60000, status: 'completed',
+      actualGainTon: '0.009999997', actualRecipientFeeTon: '0.000000003', actualFeeQuantity: '0.000387735',
+      chargedUsd: '0.10', returnedUsd: '0.01', txSignature: bodyHash, tonReceiptHash: receipt,
+    }}));
+  await open();
+  fireEvent.click(await screen.findByRole('button', {name: 'Check original withdrawal'}));
+  expect(await screen.findByText('Receiving wallet balance change')).toBeVisible();
+  expect(screen.getByText('Receiving wallet balance change').nextElementSibling).toHaveTextContent('0.009999997 TON');
+  expect(screen.getByText('Fee paid by receiving wallet').nextElementSibling).toHaveTextContent('0.000000003 TON');
+  expect(screen.getByRole('link', {name: receipt})).toHaveAttribute('href', 'https://testnet.tonviewer.com/transaction/' + receipt);
+  expect(screen.queryByRole('link', {name: bodyHash})).toBeNull();
+});

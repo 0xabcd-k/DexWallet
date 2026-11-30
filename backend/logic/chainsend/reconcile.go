@@ -3,6 +3,7 @@ package chainsend
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
@@ -21,6 +22,15 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		return chainreceipt.TONSentStored{}, err
 	}
 	var result chainreceipt.TONSentStored
+	var bound bool
+	if strings.HasPrefix(key, tonWithdrawalPrefix) {
+		if err = s.store.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE ton_intent_id=?)", r.Id); err != nil {
+			return result, err
+		}
+		if bound && s.settleWithdrawal == nil {
+			return result, fmt.Errorf("%w: TON withdrawal settlement unavailable", ErrConflict)
+		}
+	}
 	j := view(r).Jetton
 	if j.Master == "" {
 		result, err = receipts.RecordSent(ctx, request)
@@ -32,6 +42,15 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	}
 	if err = s.store.broadcastResult(ctx, r.Id, true, ""); err != nil {
 		return result, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
+	}
+	if bound {
+		cost, err := receipts.StoredNativeWithdrawalCost(ctx, request, result.Receipt.Transaction.Signature)
+		if err != nil {
+			return result, err
+		}
+		if err = s.settleWithdrawal(ctx, r, cost); err != nil {
+			return result, err
+		}
 	}
 	return result, nil
 }

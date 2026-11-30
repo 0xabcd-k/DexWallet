@@ -286,7 +286,7 @@ go run ./tools/ton_send_testnet -action withdrawal-cost -state "$STATE" -policy 
 
 ## App 原生 TON 提现原单与美元冻结
 
-Business 59 支持在本地开发环境为 TON Testnet 原生 TON 建单。保留既有 `Withdrawal.TONPreview` 配置，仅在启用订单测试时设置 `Withdrawal.EnableTON: true`，并配置显式 mock 风控、美元限额和有效的 TON/USD 行情。通道接口的 `tonPreviewEnabled` 表示可试算，`tonEnabled` 表示可建单确认。测试通道目前开放到冻结、审核和撤销，App 在确认前说明进度。
+Business 59 支持在本地开发环境为 TON Testnet 原生 TON 建单。保留既有 `Withdrawal.TONPreview` 配置，仅在启用订单测试时设置 `Withdrawal.EnableTON: true`，并配置显式 mock 风控、美元限额和有效的 TON/USD 行情。通道接口的 `tonPreviewEnabled` 表示可试算，`tonEnabled` 表示可建单确认。通过审核或风控放行后可按原单发起测试网出款。
 
 1. App 向 `POST /v1/user/withdrawals/quote` 提交 `assetId=ton-testnet:ton`、`recipient`、`totalUsd`。未部署钱包还须提交与地址匹配的 `publicKey`。服务端按原生 TON 消息模拟出款，保存规范化地址、钱包状态、已验证的公钥、发送量、两端预计费用、费用预算、汇率来源和版本。报价时美元仍可使用。
 2. 回执的 `netQuantity` 在此通道表示平台发送量。App 单列 `estimatedGainTon`（预计收款钱包净增）、`estimatedRecipientFeeTon`（收款钱包自付）和 `estimatedFeeQuantity`（可计费的平台发送费用）。美元预算覆盖发送本金和平台费用上限。新钱包没有额外收费时，确认页只说明之后转出时需要部署。
@@ -300,3 +300,20 @@ Business 59 支持在本地开发环境为 TON Testnet 原生 TON 建单。保�
 ```bash
 DEXWALLET_TEST_TON_WITHDRAWAL_ORDER=1 go run ./tools/testenv run go test -tags=integration ./tests/integration -run '^TestTONWithdrawalOrderFunds$' -count=1 -v
 ```
+
+## App 原生 TON 提现出款与成功结算
+
+Business 60 将每笔已冻结的美元原单与一条 V4R2 平台签名关联。local/dev 环境启用 `Withdrawal.EnableTON`，`TONRecovery` 配置对应平台钱包的测试网公钥与 subwallet。平台测试私钥仅由单次授权命令读取。审批、换绑限制、付款条件和账户状态在签名前复核。签名复用刚模拟过的发送量、收款人、seqno 和有效期。汇率、来源、发送量改变或平台费用超过预算时，需重新报价并释放原冻结。
+
+在 `backend/` 下使用指向隔离测试库的配置。授权参数中的地址使用原单的规范地址，美元总额保留两位小数。
+
+```bash
+go run ./tools/ton_withdrawal_testnet -f "$WITHDRAWAL_CONFIG" -action authorize -order "$ORDER_IDX" -recipient "$RECIPIENT_RAW" -total-usd 0.11 -sponsor-key-file "$TON_TEST_SEED_FILE"
+go run ./tools/ton_withdrawal_testnet -f "$WITHDRAWAL_CONFIG" -action step -order "$ORDER_IDX"
+```
+
+授权事务同时写入签名和订单关联。后台恢复或手动 `step` 先查原签名，再按需广播同一条有效消息。节点限流、广播结果未知或缺少最终证据时，美元继续冻结。发送窗口关闭后仍可追踪原消息。重复授权可查回原签名。`step` 返回待确认时，可稍后用相同订单再查。
+
+核销使用最终发送与收款两笔交易的归档证据。可扣平台费用为该笔发送成本扣除平台历史存储费用，封顶于原单授权。发送本金和可扣费用按原单 TON/USD 汇率折算，总扣款向下取到美分。未用美元与本金核销同事务入账。收款钱包自付费用体现在链上余额变动。App 订单展示实际净增、实际收款费用、美元实扣和退回金额；收款交易哈希链接到测试网浏览器。
+
+已签名订单的资金与交易关联受迁移保护。链上最终失败的自动判责和释放仍待实现。实际金额及恢复记录见[验证记录](../design/工程工作记录/05-钱包与链上通道/5.6-美元余额链上转出/04验证记录.md#business-60-原生-ton-提现出款与成功结算)。

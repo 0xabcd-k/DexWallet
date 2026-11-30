@@ -1433,6 +1433,9 @@ type WithdrawalConfirmRequest struct {
 type WithdrawalData struct {
 	TonRecipientState        string `json:"tonRecipientState,optional,omitempty"`
 	EstimatedRecipientFeeTon string `json:"estimatedRecipientFeeTon,optional,omitempty"`
+	TonReceiptHash           string `json:"tonReceiptHash,optional,omitempty"`
+	ActualRecipientFeeTon    string `json:"actualRecipientFeeTon,optional,omitempty"`
+	ActualGainTon            string `json:"actualGainTon,optional,omitempty"`
 	EstimatedGainTon         string `json:"estimatedGainTon,optional,omitempty"`
 	ActualAtaFundingUsd      string `json:"actualAtaFundingUsd,optional,omitempty"`
 	FirstReceiptFeeUsd       string `json:"firstReceiptFeeUsd,optional,omitempty"`

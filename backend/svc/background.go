@@ -103,6 +103,7 @@ func (d *ServiceContext) startTONRecovery(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	executor.WithWithdrawalSettlement(d.Withdrawals.SettleTON)
 	recovery, err := chainsend.NewRecovery(d.DB, executor, d.TONReceipts, *d.Config.TONRecovery)
 	if err != nil {
 		return err

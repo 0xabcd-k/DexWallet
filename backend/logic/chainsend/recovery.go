@@ -52,41 +52,41 @@ func reviewRecovery(err error) bool {
 	return false
 }
 func (r *Recovery) observe(ctx context.Context, claim recoveryClaim) (string, string, error) {
-	key := claim.Key
-	v, err := r.executor.store.Find(ctx, key)
-	if err != nil {
-		if reviewRecovery(err) {
-			return RecoveryReview, "", err
-		}
-		return RecoveryReady, "", err
-	}
-	if v.State == Prepared {
-		return RecoveryReview, "", ErrSigningUnavailable
-	}
-	received, err := r.executor.Reconcile(ctx, key, r.receipts)
+
+	receipt, err := r.executor.Step(ctx, claim.Key, r.receipts)
 	if err == nil {
-		return RecoveryConfirmed, received.Receipt.Transaction.Signature, nil
+		return RecoveryConfirmed, receipt, nil
 	}
 	if reviewRecovery(err) {
 		return RecoveryReview, "", err
 	}
-	if !errors.Is(err, chainreceipt.ErrUnconfirmed) {
-		return RecoveryReady, "", err
-	}
-	// Always query before replay. An RPC outage, malformed/failed proof, an expired
-	// authorization or an already accepted request must not trigger another send.
-	if v.State != Submitted {
-		if r.executor.now().Unix() >= int64(v.ValidUntil) {
-			return RecoveryReady, "", errors.Join(err, ErrExpired)
-		}
-		if _, sendErr := r.executor.Execute(ctx, key); sendErr != nil {
-			if reviewRecovery(sendErr) {
-				return RecoveryReview, "", sendErr
-			}
-			return RecoveryReady, "", sendErr
-		}
-	}
 	return RecoveryReady, "", err
+}
+
+// Step checks for final delivery before replaying the original signed message.
+// A pending return can also mean that this invocation submitted the message.
+func (s *TON) Step(ctx context.Context, key string, receipts *chainreceipt.TONService) (string, error) {
+	v, err := s.store.Find(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	if v.State == Prepared {
+		return "", ErrSigningUnavailable
+	}
+	received, err := s.Reconcile(ctx, key, receipts)
+	if err == nil {
+		return received.Receipt.Transaction.Signature, nil
+	}
+	if received.Receipt.Transaction.Signature != "" || reviewRecovery(err) || !errors.Is(err, chainreceipt.ErrUnconfirmed) || v.State == Submitted {
+		return "", err
+	}
+	if s.now().Unix() >= int64(v.ValidUntil) {
+		return "", errors.Join(err, ErrExpired)
+	}
+	if _, sendErr := s.Execute(ctx, key); sendErr != nil {
+		return "", sendErr
+	}
+	return "", err
 }
 
 // RunOne is an explicit one-shot operation. Daemon admission/draining is owned by

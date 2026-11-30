@@ -48,6 +48,9 @@ function checked(row: WithdrawalData): WithdrawalData {
       !quantity.test(row.estimatedGainTon ?? '') || !quantity.test(row.estimatedRecipientFeeTon ?? '') ||
       !/[1-9]/.test(row.estimatedGainTon!) ||
       atomicUnits(row.estimatedGainTon!, 9) + atomicUnits(row.estimatedRecipientFeeTon!, 9) !== atomicUnits(row.netQuantity, 9))) throw new TypeError('Invalid TON receiving estimate');
+  if (ton && row.status === 'completed' && (!/^[0-9a-f]{64}$/.test(row.tonReceiptHash ?? '') ||
+      !quantity.test(row.actualRecipientFeeTon ?? '') || !/^-?(0|[1-9]\d*)(\.\d{1,9})?$/.test(row.actualGainTon ?? '') ||
+      atomicUnits(row.actualGainTon!, 9) + atomicUnits(row.actualRecipientFeeTon!, 9) !== atomicUnits(row.netQuantity, 9))) throw new TypeError('Invalid finalized TON receipt');
   if (nileToken && (![row.estimatedEnergyTrx, row.estimatedBandwidthTrx, row.estimatedFeeQuantity].every(v => typeof v === 'string' && quantity.test(v)) ||
       atomicUnits(row.estimatedEnergyTrx!, 6) + atomicUnits(row.estimatedBandwidthTrx!, 6) !== atomicUnits(row.estimatedFeeQuantity!, 6))) throw new TypeError('Invalid Nile resource estimate');
   if (!ton && symbol !== 'TRX' && symbol !== 'SOL' && symbol !== 'ETH' && (!row.gasUsdPerCoin || !amount.test(row.gasUsdPerCoin) || !/[1-9]/.test(row.gasUsdPerCoin) ||
@@ -57,7 +60,7 @@ function checked(row: WithdrawalData): WithdrawalData {
       (row.status === 'completed' && (!quantity.test(row.actualFeeQuantity ?? '') || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))))) throw new TypeError('Invalid withdrawal fee terms');
   if (row.actualAtaFundingUsd !== undefined && (base || nile || symbol === 'SOL' || row.status !== 'completed' ||
       !amount.test(row.actualAtaFundingUsd) || !usd.test(row.chargedUsd ?? '') || !usd.test(row.returnedUsd ?? ''))) throw new TypeError('Invalid Solana account funding settlement');
-  if ((base || nile || row.actualAtaFundingUsd !== undefined) && row.status === 'completed') {
+  if ((base || nile || ton || row.actualAtaFundingUsd !== undefined) && row.status === 'completed') {
     const charged = cents(row.chargedUsd!), returned = cents(row.returnedUsd!);
     if (charged === undefined || returned === undefined || charged + returned !== cents(row.totalUsd)) throw new TypeError('Inconsistent USD settlement');
   }
@@ -66,7 +69,7 @@ function checked(row: WithdrawalData): WithdrawalData {
       ![row.failureUserFeeUsd, row.failureHeldUsd, row.failureReturnedUsd].every(x => typeof x === 'string' && usd.test(x)) ||
       (row.status === 'failed' ? (typeof row.failurePlatformCostUsd !== 'string' || !amount.test(row.failurePlatformCostUsd)) || !['no_charge','ordinary_failure','platform_fault'].includes(row.failureDecision ?? '') : !!row.failureDecision))) throw new TypeError('Invalid failed withdrawal');
   const signed = failed || row.status === 'executing' || row.status === 'completed';
-  const signature = nile ? /^[0-9a-f]{64}$/ : base ? /^0x[0-9a-f]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+  const signature = nile || ton ? /^[0-9a-f]{64}$/ : base ? /^0x[0-9a-f]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
   if (signed ? !signature.test(row.txSignature ?? '') : !!row.txSignature) throw new TypeError('Invalid withdrawal signature');
   const {firstReceiptFeeUsd, ...order} = row;
   const fee = firstReceiptFee(firstReceiptFeeUsd);
