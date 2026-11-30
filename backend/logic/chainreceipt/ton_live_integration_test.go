@@ -5,6 +5,7 @@ package chainreceipt
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -99,4 +100,34 @@ func TestLiveTONJettonWithdrawalCost(t *testing.T) {
 		t.Fatal(c.FundingNano, c.NetworkNano, err)
 	}
 	t.Logf("first-receipt credit tx=%s, network=%s, new storage=%s, platform storage=%s nanoton", c.RecipientTx, c.NetworkNano, c.FundingNano, c.PlatformStorageNano)
+}
+
+func TestLiveTONInterleavedRefundHistory(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_TON_RECEIPTS_LIVE") != "1" {
+		t.Skip("explicit read-only live opt-in required")
+	}
+	endpoint := os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_RPC_URL")
+	if endpoint == "" {
+		t.Fatal("explicit testnet endpoint required")
+	}
+	source, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: endpoint, APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	f := loadInterleavedWallet(t)
+	sent, refund := walletSampleStep(t, f.Debit), walletSampleStep(t, f.Refund)
+	_, err = verifyJettonRefundBalance(f.Request, sent, refund, nil)
+	var gap *jettonRefundHistoryNeeded
+	if !errors.As(err, &gap) {
+		t.Fatal("expected history range", err)
+	}
+	h, err := source.ReadTONJettonWalletHistory(context.Background(), f.Request.Wallet, gap.start, gap.end, gap.mcBefore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net, err := verifyJettonRefundBalance(f.Request, sent, refund, h)
+	if err != nil || net.String() != "48308790" {
+		t.Fatal(net, err)
+	}
 }

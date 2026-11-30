@@ -62,18 +62,27 @@ func verifyJettonRecipientBounce(r TONJettonSentRequest, e chainassets.TONEviden
 		return err
 	}
 
-	// No intervening transaction may account for the apparent restoration.
-	// The same contract code and persistent data include the exact original token balance.
-	link, err := tonHash(mid.cost.After.Hash)
-	next, nextErr := tonHash(refund.cost.Before.Hash)
-	if err != nil || nextErr != nil || link != next {
-		return ErrConflict
+	// All four original transactions are already accounted for. A fifth row
+	// claiming the same trace contradicts that complete single-order trace.
+	if e.JettonHistory != nil {
+		for _, raw := range e.JettonHistory.Transactions {
+			var row struct {
+				TraceID string `json:"trace_id"`
+			}
+			if json.Unmarshal(raw, &row) != nil {
+				return ErrConflict
+			}
+			id, err := tonHash(row.TraceID)
+			if err != nil || id == dispatch.Hash {
+				return ErrConflict
+			}
+		}
 	}
-	if err = verifyRestoredJettonData(mid.cost.Before, refund.cost.After); err != nil {
+	tokenWallet, err := verifyJettonRefundBalance(r, mid, refund, e.JettonHistory)
+	if err != nil {
 		return err
 	}
-
-	fee, storage, err := recipientBounceCost(root, mid, recv, refund)
+	fee, storage, err := recipientBounceCost(root, mid, recv, refund, tokenWallet)
 	if err != nil {
 		return err
 	}
@@ -133,15 +142,11 @@ func verifyRecipientTransfer(r TONJettonSentRequest, e chainassets.TONEvidence, 
 	return nil
 }
 
-func recipientBounceCost(root, mid, recv, refund jettonWithdrawalStep) (*big.Int, *big.Int, error) {
+func recipientBounceCost(root, mid, recv, refund jettonWithdrawalStep, tokenWallet *big.Int) (*big.Int, *big.Int, error) {
 	if err := root.checkBalances(); err != nil {
 		return nil, nil, err
 	}
 	if err := recv.checkBalances(); err != nil {
-		return nil, nil, err
-	}
-	tokenWallet, err := treasuryWithdrawalDelta(mid, refund)
-	if err != nil {
 		return nil, nil, err
 	}
 	platformStorage, err := withdrawalPlatformStorage(root, mid, refund)

@@ -35,7 +35,8 @@ type tonDepositJetton struct {
 	storage          []*tonStorageUsed
 }
 
-type tonJettonWalletData struct {
+// TONStablecoinWalletData is the persistent data of the pinned stablecoin wallet.
+type TONStablecoinWalletData struct {
 	Status uint8            `tlb:"## 4"`
 	Tokens tlb.Coins        `tlb:"."`
 	Owner  *address.Address `tlb:"addr"`
@@ -48,8 +49,8 @@ func TONStablecoinWalletAddress(owner, master *address.Address, code *cell.Cell)
 	return (tlb.StateInit{Code: code, Data: data}).CalcAddress(0)
 }
 
-func jettonDepositWalletData(state tonQuoteAccount, owner, master *address.Address, code *cell.Cell) (tonJettonWalletData, error) {
-	var out tonJettonWalletData
+func jettonDepositWalletData(state tonQuoteAccount, owner, master *address.Address, code *cell.Cell) (TONStablecoinWalletData, error) {
+	var out TONStablecoinWalletData
 	observed, err := tonDepositCell(state.Code)
 	if err != nil || !bytes.Equal(observed.Hash(), code.Hash()) {
 		return out, invalid("unexpected test Jetton wallet code")

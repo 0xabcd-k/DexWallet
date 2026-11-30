@@ -84,12 +84,14 @@ func (s tonCostState) amount(status string) (*big.Int, error) {
 }
 
 type tonCostTx struct {
-	Before      tonCostState `json:"account_state_before"`
-	After       tonCostState `json:"account_state_after"`
-	Original    string       `json:"orig_status"`
-	End         string       `json:"end_status"`
-	TotalFees   string       `json:"total_fees"`
-	Description struct {
+	PreviousHash string       `json:"prev_trans_hash"`
+	PreviousLT   string       `json:"prev_trans_lt"`
+	Before       tonCostState `json:"account_state_before"`
+	After        tonCostState `json:"account_state_after"`
+	Original     string       `json:"orig_status"`
+	End          string       `json:"end_status"`
+	TotalFees    string       `json:"total_fees"`
+	Description  struct {
 		Action struct {
 			Total   *int `json:"tot_actions"`
 			Special *int `json:"spec_actions"`

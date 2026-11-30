@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"strconv"
 	"strings"
@@ -47,6 +48,19 @@ func (s *TONService) RecordJettonWithdrawal(ctx context.Context, r TONJettonSent
 		}
 	}
 	receipt, cost, msg, err := verifyJettonWithdrawal(r, e)
+	var gap *jettonRefundHistoryNeeded
+	if errors.As(err, &gap) {
+		history, ok := s.verifier.source.(interface {
+			ReadTONJettonWalletHistory(context.Context, string, uint64, uint64, int64) (*chainassets.TONJettonWalletHistory, error)
+		})
+		if ok {
+			e.JettonHistory, err = history.ReadTONJettonWalletHistory(ctx, r.Wallet, gap.start, gap.end, gap.mcBefore)
+			if err == nil {
+				receipt, cost, msg, err = verifyJettonWithdrawal(r, e)
+			}
+		}
+	}
+
 	if err != nil {
 		if len(e.Dispatch) > 0 {
 			err = observedTONWithdrawal(err)

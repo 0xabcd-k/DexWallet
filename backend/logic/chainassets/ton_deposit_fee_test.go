@@ -68,7 +68,7 @@ func TestTONJettonDeposit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var v tonJettonWalletData
+			var v TONStablecoinWalletData
 			if err := tlb.LoadFromCell(&v, cell.BeginParse()); err != nil {
 				t.Fatal(err)
 			}

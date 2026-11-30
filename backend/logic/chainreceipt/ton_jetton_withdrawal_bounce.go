@@ -11,6 +11,8 @@ import (
 // The pinned stablecoin wallet checks its token balance before creating the
 // recipient transfer. Exit 47 with a finalized bounce is a treasury shortfall.
 const jettonBalanceError = 47
+const tonBouncePrefix = 0xffffffff
+const tonJettonTransferOpcode = 0x0f8a7ea5
 
 func verifyJettonInventoryBounce(r TONJettonSentRequest, e chainassets.TONEvidence, steps map[string]jettonWithdrawalStep) error {
 	dispatch, rejected, err := verifyJettonDispatch(r, e)
@@ -122,9 +124,8 @@ func verifyReturnedTransferBody(transfer, bounce *tonMessage) error {
 		return err
 	}
 	bits := returned.BeginParse()
-	const bouncePrefix = 0xffffffff
 	tag, err := bits.LoadUInt(32)
-	if err != nil || tag != bouncePrefix || bits.BitsLeft() != 256 || bits.RefsNum() != 0 {
+	if err != nil || tag != tonBouncePrefix || bits.BitsLeft() != 256 || bits.RefsNum() != 0 {
 		return ErrConflict
 	}
 	prefix, err := original.BeginParse().LoadSlice(256)
