@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
 )
 
@@ -55,16 +56,21 @@ func readNileBandwidthTariffs(read nileQuoteRead) (nileBandwidthTariffs, error) 
 	return t, nil
 }
 
+// Free bandwidth also depends on the network-wide public pool at inclusion.
+func (c NileTRXTransferCost) ordinaryBurn(bandwidth, fullBurn int64) int64 {
+	if c.StakedAvailable >= bandwidth || c.FreeAvailable >= bandwidth {
+		return 0
+	}
+	return fullBurn
+}
+
 func (t nileBandwidthTariffs) apply(c *NileTRXTransferCost) error {
 	if c.ActiveRecipient {
 		if c.Bandwidth > math.MaxInt64/t.price {
 			return nileEstimateUnavailable("Nile bandwidth cost overflows sun")
 		}
 		c.BurnWithoutBandwidthSun = c.Bandwidth * t.price
-		// The free allowance also depends on the network-wide public pool at inclusion.
-		if c.StakedAvailable < c.Bandwidth && c.FreeAvailable < c.Bandwidth {
-			c.EstimatedBurnSun = c.BurnWithoutBandwidthSun
-		}
+		c.EstimatedBurnSun = c.ordinaryBurn(c.Bandwidth, c.BurnWithoutBandwidthSun)
 		return nil
 	}
 	if c.Bandwidth > math.MaxInt64/t.creationMultiplier || t.creation > math.MaxInt64-t.creationFallback {
@@ -95,7 +101,7 @@ func (s *Service) NileTRXWithdrawalCost(ctx context.Context, sender, recipient s
 	defer cancel()
 	n, e, err := s.nileFull(ctx)
 	if err != nil {
-		return zero, err
+		return zero, apperror.New(apperror.ServiceUnavailable, err)
 	}
 	head, err := s.nileDepositHead(ctx, n, e)
 	if err != nil {

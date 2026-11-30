@@ -1,0 +1,59 @@
+{
+  "genesis": {
+    "blockID": "0000000000000000d698d4192c56cb6be724a558448e2684802de4d6cd8690dc"
+  },
+  "head": {
+    "blockID": "00000000045c3cbae15acd520458cde6c1cc60a86e3db9549feed00ea95bf282",
+    "block_header": {
+      "raw_data": {
+        "number": 73153722,
+        "timestamp": 1796006070000
+      }
+    }
+  },
+  "accounts": {
+    "41913e6da20b97589625ae499b6eb17941e5938405": {
+      "address": "41913e6da20b97589625ae499b6eb17941e5938405",
+      "balance": 93868500,
+      "owner_permission": {
+        "permission_name": "owner",
+        "threshold": 1,
+        "keys": [
+          {
+            "address": "41913e6da20b97589625ae499b6eb17941e5938405",
+            "weight": 1
+          }
+        ]
+      }
+    },
+    "412461517cf642358c8c0650b2cbccee4c31e16d7d": {
+      "address": "412461517cf642358c8c0650b2cbccee4c31e16d7d"
+    },
+    "419658ddb6b78d6592b050857b36a363a8268e0d50": {}
+  },
+  "resources": {
+    "freeNetUsed": 98,
+    "freeNetLimit": 600,
+    "NetLimit": 214
+  },
+  "tariffs": {
+    "chainParameter": [
+      {
+        "key": "getCreateAccountFee",
+        "value": 100000
+      },
+      {
+        "key": "getTransactionFee",
+        "value": 1000
+      },
+      {
+        "key": "getCreateNewAccountFeeInSystemContract",
+        "value": 1000000
+      },
+      {
+        "key": "getCreateNewAccountBandwidthRate",
+        "value": 1
+      }
+    ]
+  }
+}

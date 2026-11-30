@@ -102,3 +102,21 @@ go run ./tools/tron_withdrawal_nile -sender TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH -
 已激活地址转账时，每种来源都须独立覆盖整笔带宽。质押和免费带宽都不够时，按整笔字节数烧 TRX。未激活地址采用另一套开户费率。以上数值随转账编码、平台资源和链参数变化，不能直接当作向用户扣款的金额。[TRON 资源模型](https://developers.tron.network/docs/resource-model) · [TRON 账户激活](https://developers.tron.network/docs/account) · [节点带宽处理规则](https://github.com/tronprotocol/java-tron/blob/develop/chainbase/src/main/java/org/tron/core/db/BandwidthProcessor.java)
 
 此前 5.3 平台实转向同一已激活钱包支付 0.001 TRX。本轮重新从固化节点读取该原单回执，区块 72903969 记录带宽 266 点，实际燃烧为零，与估算大小相符。这笔历史交易用于核对网络成本，本轮 A05 只读工具没有发起新的提现。[历史平台出款原始证据](../../backend/logic/chainreceipt/testdata/tron-payout-trx.json) · [Nile 链上回执](https://nile.tronscan.org/#/transaction/97c6aa874bd636ef07dea85a7996aa2740c9a10ca833329b2c561911242e3593)
+
+## App 用美元金额试算本人 TRX 提现
+
+在 Android App 的余额提现页选择「TRON Nile · 测试 TRX」，输入已激活的普通钱包地址和美元支出上限。页面展示模拟到账 TRX、预计网络费、带宽耗尽时的网络费预算、预计美元支出、TRX/USD 汇率及来源。修改币种、金额或地址会清除旧试算，过期后需要重新试算。未激活的钱包会收到对应提示。
+
+local/dev 服务可独立配置 `Withdrawal.NileTRXPreviewTreasury`、`Withdrawal.MinUSD` 和 `Withdrawal.MaxUSD`，并在 `ChainAssets.Networks` 配置 `tron-nile` 节点，在 `ChainAssets.DepositQuotes.Assets` 配置 `tron-nile:trx`。沿用 Kraken 新鲜行情或显式的隔离测试价表。省略平台地址时入口关闭。仅开启试算不需要出款密钥、风控判定或其他链的提现配置。[行情配置](测试网充值报价.md)
+
+App 使用 `GET /v1/user/withdrawal-channel` 的 `nileTrxPreviewEnabled` 发现该入口，再调用 `POST /v1/user/withdrawals/nile-trx-preview`，请求字段为 `recipient` 和 `totalUsd`。沿用已登录 App 身份、限额及链查询限流。该接口只读，Mini App 无权调用，TRX 建单和确认扣费仍待独立接入。收款地址的激活状态不证明钱包归属。当前按已激活的普通钱包和全额燃烧预算试算，实际出款的开户、成功及失败收费规则见[逐项审核表](../design/链上资金费用逐项审核.md)。
+
+先将美元上限按本次汇率向下折成整数 sun，再使用相同 Nile 参考块和费率，按实际转账编码求出「净额 + 全额燃烧预算」可覆盖的最大到账量。费用预算以本次链参数计算。平台钱包余额须能覆盖净额及预算。预计美元支出按「净额 + 预计燃烧」乘本次汇率，向下取至美分。
+
+2026-11-30 线上只读试算，使用固定测试价 $0.30/TRX 和 $5.00 上限，得到 **16.398666 TRX**。本笔需 268 点带宽，当前预计烧费为零，预算 **0.268 TRX**，预计支出 **$4.91**。另外采集了 Nile 头块 73153722 附近的节点返回字段。在隔离 HTTP 测试中回放这些字段并耗尽带宽，同额试算的预计费用变为 0.268 TRX，预计支出 $4.99。两种情况下订单数和冻结数均保持原值。[Nile 节点观测](../../backend/logic/chainassets/testdata/nile-trx-withdrawal-preview.json)
+
+在 `backend/` 运行以下命令，用实时 Nile 参数和上述固定测试汇率复验。
+
+```bash
+DEXWALLET_TEST_NILE_TRX_WITHDRAWAL_PREVIEW=1 go test -tags integration ./logic/chainassets -run '^TestLiveNileTRXWithdrawalPreview$' -count=1 -v
+```

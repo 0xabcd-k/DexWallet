@@ -60,6 +60,7 @@ var descriptions = map[apperror.Code]description{
 	apperror.TaskBindingChanged:                {409, "Identity changed; check the task again"},
 	apperror.TaskVerificationUnavailable:       {503, "Unable to verify channel membership"},
 	apperror.WithdrawalTestUsdtAccountRequired: {422, "Receiving wallet needs an existing associated account for this test USDT mint"},
+	apperror.WithdrawalNileAccountRequired:     {422, "TRX preview requires an activated receiving wallet on Nile"},
 	apperror.WithdrawalUsdcAccountRequired:     {422, "Receiving wallet needs an existing USDC associated token account"},
 	apperror.PaymentRestricted:                 {423, "Payments temporarily restricted"},
 	apperror.TransferAmountLimit:               {422, "Transfer amount outside plan limits"},

@@ -218,3 +218,26 @@ it('previews Base USDC to a zero-balance wallet with independent token and ETH r
   expect(nativeCatalog.set).not.toHaveBeenCalled();
   expect(request.mock.calls.filter(call => call[2]?.method === 'POST').map(call => call[0])).toEqual(['/v1/user/withdrawals/base-usdc-preview']);
 });
+
+it('shows a zero estimated TRX fee and the full burn budget without starting a withdrawal', async () => {
+  const wallet = 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio';
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({ data: url.endsWith('/withdrawal-channel') ? { available: false, nileTrxPreviewEnabled: true, minUsd: '5', maxUsd: '25' } : {
+      recipient: wallet, totalUsd: '5.00', netTrx: '16.398666', estimatedFeeTrx: '0', feeBudgetTrx: '0.268',
+      estimatedDebitUsd: '4.91', usdPerTrx: '0.3', rateSource: 'test_sheet', expiresAt: Date.now() + 15000,
+    } }));
+  await open();
+  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('tron-nile:trx');
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview TRX withdrawal' }));
+  expect(await screen.findByText('16.398666 TRX')).toBeVisible();
+  expect(screen.getByText('Estimated network fee').nextElementSibling).toHaveTextContent('0 TRX');
+  expect(screen.getByText('Network fee budget').nextElementSibling).toHaveTextContent('0.268 TRX');
+  expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
+  expect(nativeCatalog.set).not.toHaveBeenCalled();
+  expect(request.mock.calls.filter(call => call[2]?.method === 'POST').map(call => call[0])).toEqual(['/v1/user/withdrawals/nile-trx-preview']);
+  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: '' } });
+  expect(screen.queryByText('16.398666 TRX')).toBeNull();
+});

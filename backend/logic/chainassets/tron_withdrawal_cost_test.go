@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"testing"
+
+	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
 )
 
 func TestNileTRXWithdrawalResourceCost(t *testing.T) {
@@ -54,5 +56,20 @@ func TestNileWithdrawalDistinguishesUnactivatedFromBadResponse(t *testing.T) {
 		if active != tc.active || (err != nil) != tc.wantErr {
 			t.Errorf("%s: active=%v, error=%v", tc.body, active, err)
 		}
+	}
+}
+
+func TestNileWithdrawalFitsNetAcrossAmountEncodingBoundary(t *testing.T) {
+	head := tronnative.Head{ID: "00000000045c3affcb99659f53f5a973d97a5bc7d71730874276ddace5d8b29d", Height: 73153279, Timestamp: 1796004741000}
+	// 16,383 sun takes two varint bytes. The next sun needs three bytes,
+	// raising the burn budget by 1,000 sun.
+	c := NileTRXTransferCost{Reference: head, AmountSun: 16384 + 266000, SunPerBandwidth: 1000}
+	net, budget, bandwidth, err := c.fitNileWithdrawal(nileResourceOwner, tronOwner)
+	if err != nil || net != 16383 || budget != 266000 || bandwidth != 266 {
+		t.Fatalf("boundary quote: net=%d budget=%d bandwidth=%d err=%v", net, budget, bandwidth, err)
+	}
+	c.AmountSun = 265000
+	if _, _, _, err := c.fitNileWithdrawal(nileResourceOwner, tronOwner); err == nil {
+		t.Fatal("expected insufficient budget even for one sun")
 	}
 }

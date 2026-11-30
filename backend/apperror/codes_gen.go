@@ -52,6 +52,7 @@ const (
 	RewardTransferRequestConflict     Code = "REWARD_TRANSFER_REQUEST_CONFLICT"
 	RewardTransferOutcomeUnknown      Code = "REWARD_TRANSFER_OUTCOME_UNKNOWN"
 	RewardRiskUnavailable             Code = "REWARD_RISK_UNAVAILABLE"
+	WithdrawalNileAccountRequired     Code = "WITHDRAWAL_NILE_ACCOUNT_REQUIRED"
 	WithdrawalUsdcAccountRequired     Code = "WITHDRAWAL_USDC_ACCOUNT_REQUIRED"
 	WithdrawalTestUsdtAccountRequired Code = "WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED"
 )

@@ -4,7 +4,7 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { WithdrawalChannelData, WithdrawalData } from '@dexwallet/api-contract/platform';
 import { solanaAssetSymbol, solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
-import { withdrawalOrder, readWithdrawalChannel, previewBaseWithdrawal, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
+import { withdrawalOrder, readWithdrawalChannel, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
 import { Failure } from '../../auth/context';
 import { WithdrawalReceipt, WithdrawalHistory } from './history';
 
@@ -42,14 +42,17 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
     readWithdrawalChannel(signal).then(c => {
       if (!signal.aborted) {
         setChannel(c);
+        setPreview(undefined);
         setAsset(prior => {
+          if (prior === withdrawalNileTRX && c.nileTrxPreviewEnabled) return prior;
           if (prior === withdrawalBaseUSDC && c.baseUsdcPreviewEnabled) return prior;
           if (!c.available) {
             if (c.baseUsdcEnabled && !c.baseEthEnabled) return withdrawalBaseUSDC;
             if (c.baseEthPreviewEnabled) return withdrawalBaseETH;
-            return c.baseUsdcPreviewEnabled ? withdrawalBaseUSDC : withdrawalSOL;
+            if (c.baseUsdcPreviewEnabled) return withdrawalBaseUSDC;
+            return c.nileTrxPreviewEnabled ? withdrawalNileTRX : withdrawalSOL;
           }
-          if (prior === withdrawalBaseUSDC || prior === withdrawalBaseETH && !c.baseEthPreviewEnabled || prior === withdrawalUSDC && !c.usdcEnabled ||
+          if (prior === withdrawalNileTRX || prior === withdrawalBaseUSDC || prior === withdrawalBaseETH && !c.baseEthPreviewEnabled || prior === withdrawalUSDC && !c.usdcEnabled ||
               prior.startsWith(solanaTestUSDTPrefix) && prior !== c.testUsdtAssetId) return withdrawalSOL;
           return prior;
         });
@@ -68,8 +71,11 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   }, [row, preview]);
 
   const base = asset === withdrawalBaseETH || asset === withdrawalBaseUSDC;
-  const previewOnly = asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
-  const baseSymbol = asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
+  const nile = asset === withdrawalNileTRX;
+  const previewChannel = channel?.baseEthPreviewEnabled || channel?.baseUsdcPreviewEnabled || channel?.nileTrxPreviewEnabled;
+  const previewOnly = nile || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
+  const payoutSymbol = nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
+  const feeSymbol = nile ? 'TRX' : 'ETH';
 
   async function run(action: Action, idx = row?.idx ?? saved) {
     if (active.current) return;
@@ -81,7 +87,8 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
     try {
       if (action === 'quote' && previewOnly) {
         setPreview(undefined);
-        const estimate = await previewBaseWithdrawal(asset, address, total, signal);
+        const estimate = nile ? await previewNileWithdrawal(address, total, signal)
+          : await previewBaseWithdrawal(asset, address, total, signal);
         if (!signal.aborted) setPreview(estimate);
         return;
       }
@@ -125,31 +132,33 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
     <Button block onClick={() => setOpen(!open)}>{t('wdTitle')}</Button>
     {open && <section>
       {error !== undefined && <Failure error={error}/>}
-      {channel && !channel.available && !channel.baseEthPreviewEnabled && !channel.baseUsdcPreviewEnabled && <p role="status">{t('wdUnavailable')}</p>}
-      {!row && !saved && channel && (channel.available || channel.baseEthPreviewEnabled || channel.baseUsdcPreviewEnabled) && <>
+      {channel && !channel.available && !previewChannel && <p role="status">{t('wdUnavailable')}</p>}
+      {!row && !saved && channel && (channel.available || previewChannel) && <>
         <p>{t('wdLimits', { min: channel.minUsd, max: channel.maxUsd })}</p>
-        {channel.usdcEnabled || channel.testUsdtAssetId || channel.baseEthPreviewEnabled || channel.baseUsdcPreviewEnabled ? <label>{t('wdAsset')}<select value={asset} disabled={busy} onChange={e => { setPreview(undefined); setAsset(e.target.value); setError(undefined); }}>
+        {channel.usdcEnabled || channel.testUsdtAssetId || previewChannel ? <label>{t('wdAsset')}<select value={asset} disabled={busy} onChange={e => { setPreview(undefined); setAsset(e.target.value); setError(undefined); }}>
           {channel.available && <option value={withdrawalSOL}>{t('wdNetwork', {symbol:'SOL'})}</option>}
+          {channel.nileTrxPreviewEnabled && <option value={withdrawalNileTRX}>{t('wdNileNetwork')}</option>}
           {channel.baseEthPreviewEnabled && <option value={withdrawalBaseETH}>{t('wdBaseNetwork')}</option>}
           {channel.baseUsdcPreviewEnabled && <option value={withdrawalBaseUSDC}>{t('wdBaseUsdcNetwork')}</option>}
           {channel.usdcEnabled && <option value={withdrawalUSDC}>{t('wdNetwork', {symbol:'USDC'})}</option>}
           {channel.testUsdtAssetId && <option value={channel.testUsdtAssetId}>{t('wdNetwork', {symbol:'USDT'})}</option>}
         </select></label> : <p>{t('wdNetwork', {symbol:'SOL'})}</p>}
-        {!base && asset !== withdrawalSOL && <p>{t('wdExistingATA', {symbol: solanaAssetSymbol(asset)})}</p>}
+        {nile && <p>{t('wdNileRecipient')}</p>}
+        {!base && !nile && asset !== withdrawalSOL && <p>{t('wdExistingATA', {symbol: solanaAssetSymbol(asset)})}</p>}
         {asset === channel.testUsdtAssetId && <p>{t('solTokenMint')} · {asset.slice(solanaTestUSDTPrefix.length)}</p>}
         <label>{t('wdRecipient')}<input value={address} disabled={busy} onChange={e => { setPreview(undefined); setAddress(e.target.value.trim()); }}/></label>
-        <label>{t(base ? 'wdBaseTotal' : 'wdTotal')}<input inputMode="decimal" value={total} disabled={busy} onChange={e => { setPreview(undefined); setTotal(e.target.value); }}/></label>
-        <Button disabled={busy || (!previewOnly && !known) || !address || !validTotal.test(total)} onClick={() => void run('quote')}>{t(previewOnly ? 'wdBasePreview' : 'wdQuote', {symbol: baseSymbol})}</Button>
-        {base && preview && (now >= preview.expiresAt ? <p role="status">{t('wdBaseExpired')}</p> :
+        <label>{t(base || nile ? 'wdBaseTotal' : 'wdTotal')}<input inputMode="decimal" value={total} disabled={busy} onChange={e => { setPreview(undefined); setTotal(e.target.value); }}/></label>
+        <Button disabled={busy || (!previewOnly && !known) || !address || !validTotal.test(total)} onClick={() => void run('quote')}>{t(previewOnly ? 'wdBasePreview' : 'wdQuote', {symbol: payoutSymbol})}</Button>
+        {(base || nile) && preview && (now >= preview.expiresAt ? <p role="status">{t('wdBaseExpired')}</p> :
           <dl>
-            <dt>{t('wdNet', {symbol:baseSymbol})}</dt><dd>{preview.net} {baseSymbol}</dd>
-            <dt>{t('wdBaseEstimate')}</dt><dd>{preview.estimatedFeeEth} ETH</dd>
-            <dt>{t('wdBaseFeeCap')}</dt><dd>{preview.feeBudgetEth} ETH</dd>
+            <dt>{t('wdNet', {symbol:payoutSymbol})}</dt><dd>{preview.net} {payoutSymbol}</dd>
+            <dt>{t('wdBaseEstimate')}</dt><dd>{preview.fee} {feeSymbol}</dd>
+            <dt>{t('wdBaseFeeCap')}</dt><dd>{preview.budget} {feeSymbol}</dd>
             <dt>{t('wdBaseDebit')}</dt><dd>${preview.estimatedDebitUsd}</dd>
             {preview.usdPerUsdc && <><dt>{t('wdAssetRate')}</dt><dd>1 USDC = ${preview.usdPerUsdc}</dd></>}
-            <dt>{t('depositRate')}</dt><dd>1 ETH = ${preview.usdPerEth} · {t(preview.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
+            <dt>{t('depositRate')}</dt><dd>1 {feeSymbol} = ${preview.nativeRate} · {t(preview.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
           </dl>)}
-        {previewOnly && <p>{t('wdBaseTerms', {symbol:baseSymbol})}</p>}
+        {previewOnly && <p>{t(nile ? 'wdNileTerms' : 'wdBaseTerms', {symbol:payoutSymbol})}</p>}
       </>}
       {row && <>
         <WithdrawalReceipt row={row}/>

@@ -9,7 +9,7 @@ import { base58check } from '@scure/base';
 import { userRequest } from '../../../api/account';
 import { DERIVATION, WalletError } from '../local-wallet/crypto';
 import { atomicAmount } from './api';
-import { nileDepositTRX, nileDepositUSDT, nileDepositUSDTContract, nileDepositEnergyLimitSun } from './tron-deposit-asset';
+import { nileDepositTRX, nileDepositUSDT, nileDepositUSDTContract, nileDepositEnergyLimitSun } from '../../../api/tron-assets';
 import { signWithSeed } from './sign-with-seed';
 
 const orders = '/v1/user/tron-deposit-orders/';

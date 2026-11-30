@@ -202,3 +202,25 @@ func TestIndependentBaseETHWithdrawalPreview(t *testing.T) {
 		t.Fatal("Base preview enabled without ETH/USD")
 	}
 }
+
+func TestIndependentNileTRXWithdrawalPreview(t *testing.T) {
+	t.Setenv("DEXWALLET_ID_SECRET", "test-only-key123")
+	t.Setenv("DEXWALLET_MYSQL_DSN", "test@tcp(localhost:3306)/test")
+	c, err := Load("../api/etc/platform.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Withdrawal = &withdrawal.Config{NileTRXPreviewTreasury: "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH", MinUSD: "5", MaxUSD: "25"}
+	c.ChainAssets.Networks = []chainassets.Endpoint{{Network: chainassets.TRONNile, URL: "http://127.0.0.1:1"}}
+	if c.Check() == nil {
+		t.Fatal("Nile preview enabled without a TRX/USD rate")
+	}
+	c.ChainAssets.DepositQuotes = &chainassets.DepositQuoteConfig{Version: "test-fees", AsOf: 100, ValidUntil: 200, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TRONNileTRX, USDPerCoin: "0.30", EstimatedGas: "0"}}}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Withdrawal.NileTRXPreviewTreasury = "not a wallet"
+	if c.Check() == nil {
+		t.Fatal("invalid Nile treasury accepted")
+	}
+}

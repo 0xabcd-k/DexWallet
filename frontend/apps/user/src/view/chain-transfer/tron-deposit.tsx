@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
 import type { TronDepositOrderData, DepositQuoteData, BeneficiaryPaymentsData } from '@dexwallet/api-contract/platform';
 import { nileTransferLifetime, authorizeTronDeposit, getTronOrder, lastTronQuoteKey } from '../../app/native/chain-transfer/tron-deposit';
-import { nileDepositUSDT, nileDepositUSDTContract, nileDepositEnergyLimitSun } from '../../app/native/chain-transfer/tron-deposit-asset';
+import { nileDepositUSDT, nileDepositUSDTContract, nileDepositEnergyLimitSun } from '../../api/tron-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { Failure } from '../../auth/context';
 

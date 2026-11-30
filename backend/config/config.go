@@ -160,6 +160,17 @@ func (c Config) Check() error {
 			return fmt.Errorf("withdrawals require a Devnet endpoint and a SOL/USD rate")
 		}
 	}
+	if c.Withdrawal != nil && c.Withdrawal.NileTRXPreviewTreasury != "" {
+		hasNile := slices.ContainsFunc(c.ChainAssets.Networks, func(e chainassets.Endpoint) bool {
+			return e.Network == chainassets.TRONNile && e.URL != ""
+		})
+		quotes := c.ChainAssets.DepositQuotes
+		if !hasNile || quotes == nil || !slices.ContainsFunc(quotes.Assets, func(r chainassets.DepositQuoteRate) bool {
+			return r.AssetID == chainassets.TRONNileTRX
+		}) {
+			return fmt.Errorf("Nile TRX withdrawal preview requires a Nile endpoint and TRX/USD rate")
+		}
+	}
 	if c.Withdrawal != nil && c.Withdrawal.BaseETHPreviewTreasury != "" {
 		endpoint, priced, usdcPriced := false, false, false
 		for _, e := range c.ChainAssets.Networks {

@@ -3,7 +3,7 @@ import type { ChainAsset, ConfirmedDepositQuoteData, DepositQuoteData } from '@d
 import { userRequest } from '../../../api/account';
 import { depositTokenMint, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaDepositUSDC, solanaTestUSDTPrefix } from '../../../api/solana-assets';
 import { baseDepositETH, baseDepositUSDC, isBaseDepositETH, isBaseDepositUSDC } from './base-deposit-asset';
-import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX, nileDepositUSDT } from './tron-deposit-asset';
+import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX, nileDepositUSDT } from '../../../api/tron-assets';
 import { atomicAmount } from './api';
 
 import { isNativeTon, isTestUSDTJetton } from './ton-deposit-asset';

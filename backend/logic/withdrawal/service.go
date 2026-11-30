@@ -13,6 +13,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
+	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/risk"
@@ -38,6 +39,7 @@ const (
 var usdSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,17})(\.[0-9]{1,2})?$`)
 
 type Config struct {
+	NileTRXPreviewTreasury string `json:",optional"`
 	EnableBaseUSDCPreview  bool   `json:",optional"`
 	EnableBaseUSDC         bool   `json:",optional"`
 	EnableBaseETH          bool   `json:",optional"`
@@ -65,6 +67,11 @@ func (c *Config) Check(env, mode string) error {
 	if env != "local" || mode != "dev" {
 		return fmt.Errorf("withdrawals require local development")
 	}
+	if c.NileTRXPreviewTreasury != "" {
+		if _, err := tronnative.AddressBytes(c.NileTRXPreviewTreasury); err != nil {
+			return fmt.Errorf("invalid Nile preview treasury: %w", err)
+		}
+	}
 	if c.BaseETHPreviewTreasury != "" {
 		if err := chainassets.CheckBaseWithdrawalTreasury(c.BaseETHPreviewTreasury); err != nil {
 			return err
@@ -85,7 +92,7 @@ func (c *Config) Check(env, mode string) error {
 		if err := chainassets.CheckSolWithdrawalTreasury(c.Treasury); err != nil {
 			return err
 		}
-	} else if c.EnableUSDC || c.TestUSDTMint != "" || c.BaseETHPreviewTreasury == "" {
+	} else if c.EnableUSDC || c.TestUSDTMint != "" || (c.BaseETHPreviewTreasury == "" && c.NileTRXPreviewTreasury == "") {
 		return fmt.Errorf("withdrawal treasury required")
 	}
 	if c.TestUSDTMint != "" {
@@ -156,6 +163,10 @@ func (c *Config) BaseETHPreviewAmount(raw string) (decimal.Decimal, error) {
 	if c == nil || c.BaseETHPreviewTreasury == "" {
 		return decimal.Zero, apperror.New(apperror.ServiceUnavailable, nil)
 	}
+	return c.PreviewAmount(raw)
+}
+
+func (c *Config) PreviewAmount(raw string) (decimal.Decimal, error) {
 	if !usdSyntax.MatchString(raw) {
 		return decimal.Zero, apperror.New(apperror.InvalidArgument, nil)
 	}

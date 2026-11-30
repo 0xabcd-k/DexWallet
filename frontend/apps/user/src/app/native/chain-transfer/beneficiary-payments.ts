@@ -4,7 +4,7 @@ import { userRequest } from '../../../api/account';
 import { atomicAmount } from './api';
 import { solanaAssetSymbol, solanaDepositSOL as sol, solanaTestUSDTPrefix } from '../../../api/solana-assets';
 import { baseDepositETH, baseDepositUSDC } from './base-deposit-asset';
-import { nileDepositTRX, nileDepositUSDT, nileDepositUSDTContract } from './tron-deposit-asset';
+import { nileDepositTRX, nileDepositUSDT, nileDepositUSDTContract } from '../../../api/tron-assets';
 import { nativeTonAsset, testJettonAsset, testJettonMaster } from './ton-deposit-asset';
 
 export type BeneficiaryNetwork = 'solana' | 'base' | 'tron' | 'ton';
