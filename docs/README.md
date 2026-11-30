@@ -12,7 +12,7 @@ DexWallet 提供美元账户与链上钱包协同的收付款能力，通过任�
 
 5.6 已接通 [Solana Devnet 美元提现、平台出款与冻结核销](engineering/测试网美元链上转出.md)。App 可提交并在签名前撤销，Mini App 可查本人记录；已验证原生 SOL 实转、原签名恢复及唯一核销。最终失败可先退回本金，再按责任结算已授权的实际 Gas。已验证[本人 USDC 提现至已开户的钱包](engineering/测试网美元链上转出.md#solana-devnet-本人-usdc-提现)及两个独立汇率下的费用计算。[本人项目测试 USDT 提现](engineering/测试网美元链上转出.md#solana-devnet-本人测试-usdt-提现)已验证指定 mint 到账、零开户支出与原签名恢复。 [Base Sepolia 本人 ETH 提现](engineering/Base测试网美元提现试算.md)已接入原单确认、冻结、平台签名和按最终实耗结算。[Base Sepolia 本人 USDC 提现](engineering/Base测试网美元提现试算.md#本人-usdc-提现与美元结算)已接入双汇率建单、原交易恢复和美元核销，保留按收款地址只读试算的入口。 [本人 Nile TRX 提现](engineering/TRON平台出款执行.md#app-本人-trx-提现与实耗结算)已验证已激活普通钱包真实到账、带宽覆盖时费用为零，以及按原交易恢复与核销。 [Nile 项目测试 USDT 提现网络费用](engineering/TRON平台出款执行.md#a05-本人提项目测试-usdt-的网络成本)已按两种收款地址试算，并与历史实转核对。 [本人 Nile 项目测试 USDT 提现](engineering/TRON平台出款执行.md#app-本人项目测试-usdt-提现)已验证按原单到账、Energy 和带宽实耗结算及重复恢复。 TON Testnet 已对[原生 TON 发往已部署和未部署钱包的实际到账与费用](engineering/TON平台出款执行.md#a05-本人提原生-ton-的到账与费用)完成同额实转对照。
 
-5.6 已在 business 60 接通 [TON Testnet 本人原生 TON 提现、原单签名与成功结算](engineering/TON平台出款执行.md#app-原生-ton-提现出款与成功结算)，已验证未部署钱包实际到账、美元退款和重复恢复。链上最终失败判责待接入。
+5.6 已在 business 60 接通 [TON Testnet 本人原生 TON 提现、原单签名与成功结算](engineering/TON平台出款执行.md#app-原生-ton-提现出款与成功结算)，已验证未部署钱包实际到账、美元退款和重复恢复。Business 61 已接通[原生 TON 跳过付款时的退款和判责](engineering/TON平台出款执行.md#原生-ton-提现失败结算)。
 
 ## 阅读顺序
 

@@ -140,7 +140,7 @@ func TestTONWithdrawalQuoteMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, version := range []uint{58, 59, 60, 59, 58, 59} {
+	for _, version := range []uint{58, 59, 60, 61, 60, 59, 58, 59} {
 		if err := m.Migrate(version); err != nil {
 			t.Fatalf("migrate to %d: %v", version, err)
 		}

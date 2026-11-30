@@ -111,7 +111,7 @@ func (s *recoveryStore) finish(ctx context.Context, c recoveryClaim, state, rece
 	}
 	// The payout executors commit confirmation and clear the lease in
 	// one update. A verified receipt takes precedence over any observation lease.
-	if state == RecoveryConfirmed && s.network != chainassets.TONTestnet || state == RecoveryFailed && (s.network == chainassets.SolanaDevnet || s.network == chainassets.BaseSepolia || s.network == chainassets.TRONNile) {
+	if state == RecoveryConfirmed && s.network != chainassets.TONTestnet || state == RecoveryFailed {
 		return nil
 	}
 	receiptSet := ""
@@ -139,11 +139,7 @@ func (s *recoveryStore) queryList(ctx context.Context, out any, columns, state s
 		return ErrInvalidRequest
 	}
 	switch state {
-	case RecoveryFailed:
-		if s.network != chainassets.SolanaDevnet && s.network != chainassets.BaseSepolia && s.network != chainassets.TRONNile {
-			return ErrInvalidRequest
-		}
-	case "", RecoveryReady, RecoveryRunning, RecoveryConfirmed, RecoveryReview:
+	case "", RecoveryReady, RecoveryRunning, RecoveryConfirmed, RecoveryReview, RecoveryFailed:
 	default:
 		return ErrInvalidRequest
 	}

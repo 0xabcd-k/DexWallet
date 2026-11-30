@@ -60,9 +60,11 @@ func (s *TONService) StoredNativeWithdrawalCost(ctx context.Context, r TONSentRe
 // Keep the costing fields separate from tonTransaction. That struct also defines the
 // fingerprint of previously recorded receipts, including receipts from other channels.
 type tonCostState struct {
-	Status  *string           `json:"account_status"`
-	Balance json.RawMessage   `json:"balance"`
-	Extra   map[string]string `json:"extra_currencies"`
+	CodeHash string            `json:"code_hash"`
+	DataHash string            `json:"data_hash"`
+	Status   *string           `json:"account_status"`
+	Balance  json.RawMessage   `json:"balance"`
+	Extra    map[string]string `json:"extra_currencies"`
 }
 
 func (s tonCostState) amount(status string) (*big.Int, error) {
@@ -87,6 +89,10 @@ type tonCostTx struct {
 	End         string       `json:"end_status"`
 	TotalFees   string       `json:"total_fees"`
 	Description struct {
+		Action struct {
+			Total   *int `json:"tot_actions"`
+			Special *int `json:"spec_actions"`
+		} `json:"action"`
 		Storage struct {
 			Collected string `json:"storage_fees_collected"`
 		} `json:"storage_ph"`

@@ -2,6 +2,7 @@ package chainsend
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -27,12 +28,24 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		if err = s.store.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE ton_intent_id=?)", r.Id); err != nil {
 			return result, err
 		}
-		if bound && s.settleWithdrawal == nil {
+		if bound && r.RecoveryState == RecoveryFailed {
+			return result, ErrTONWithdrawalFailed
+		}
+		if bound && (s.settleWithdrawal == nil || s.failWithdrawal == nil) {
 			return result, fmt.Errorf("%w: TON withdrawal settlement unavailable", ErrConflict)
 		}
 	}
 	j := view(r).Jetton
-	if j.Master == "" {
+	if bound {
+		result, err = receipts.RecordNativeWithdrawal(ctx, request, chainreceipt.TONWithdrawalWallet{PublicKey: s.wallet.PublicKey, Subwallet: s.wallet.SubwalletID, Seqno: uint32(r.Seqno), ValidUntil: uint32(r.ValidUntil)})
+		var failure *chainreceipt.TONWithdrawalFailure
+		if errors.As(err, &failure) {
+			if err = s.failWithdrawal(ctx, r, failure); err != nil {
+				return result, err
+			}
+			return result, ErrTONWithdrawalFailed
+		}
+	} else if j.Master == "" {
 		result, err = receipts.RecordSent(ctx, request)
 	} else {
 		result, err = receipts.RecordJettonSent(ctx, chainreceipt.TONJettonSentRequest{TONSentRequest: request, AssetID: r.AssetId, Master: j.Master, Wallet: j.Wallet, AttachTON: j.AttachTON, ForwardTON: j.ForwardTON, QueryID: j.QueryID})
@@ -66,6 +79,9 @@ func (s *TON) NativeWithdrawalCost(ctx context.Context, key, recipientTx string,
 	request, err := s.signedRequest(r)
 	if err != nil {
 		return chainreceipt.TONNativeWithdrawalCost{}, err
+	}
+	if r.RecoveryState == RecoveryFailed {
+		return chainreceipt.TONNativeWithdrawalCost{}, ErrTONWithdrawalFailed
 	}
 	if view(r).Jetton.Master != "" {
 		return chainreceipt.TONNativeWithdrawalCost{}, chainreceipt.ErrUnsupported

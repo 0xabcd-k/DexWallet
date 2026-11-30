@@ -48,7 +48,7 @@
     "backend/model/user/email_identity_model_gen.go": "15743791b48062339242e267c54282a0125f1b7b7da612e30c65cd65d5435bac",
     "backend/model/user/telegram_identity_model_gen.go": "9565153c4794fa9f0a77b506231a650f7c4cc89d568e4eb8ac30c08a219e6965",
     "backend/model/user/user_model_gen.go": "0715e133a108e208e832f8e5a3c00ed3b7efc795a17e5dfd094b81f730f3ff73",
-    "backend/model/withdrawal/usd_withdrawal_model_gen.go": "e3b8921b4823ea588becbd332ce770028f0e0e72b05052606638ace015b88315",
+    "backend/model/withdrawal/usd_withdrawal_model_gen.go": "5ad19da22fc21bcb333cfcb108296109aa780876412627cb0513e3c6bbceb210",
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",

@@ -27,9 +27,12 @@ func tonOrder(ctx context.Context, s *svc.ServiceContext, r *model.UsdWithdrawal
 	if err != nil {
 		return err
 	}
-	out.WithWithdrawalSettlement(s.Withdrawals.SettleTON)
+	out.WithWithdrawalSettlement(s.Withdrawals.SettleTON, s.Withdrawals.FailTON)
 	if action == "step" {
 		_, err = out.Step(ctx, chainsend.TONWithdrawalKey(r.Id), s.TONReceipts)
+		if errors.Is(err, chainsend.ErrTONWithdrawalFailed) {
+			return nil
+		}
 		return err
 	}
 	key, err := ReadTONTestKey(keyFile)

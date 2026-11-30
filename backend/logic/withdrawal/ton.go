@@ -125,3 +125,45 @@ func (s *Service) SettleTON(ctx context.Context, p *sendmodel.ChainSendIntent, c
 		return err
 	})
 }
+
+// FailTON atomically closes the original send and releases the undisputed dollars.
+func (s *Service) FailTON(ctx context.Context, p *sendmodel.ChainSendIntent, f *chainreceipt.TONWithdrawalFailure) error {
+	req := f.Facts()
+	actual, err := decimal.NewFromString(req.FeeNano)
+	if err != nil || req.Sender != p.Sender || req.Recipient != p.Recipient || req.Atoms != p.AmountAtoms || req.BodyHash != p.BodyHash || p.Network != chainassets.TONTestnet || p.AssetId != chainassets.TONTestnetNative {
+		return chainsend.ErrConflict
+	}
+	storage, err := decimal.NewFromString(req.StorageNano)
+	if err != nil {
+		return chainsend.ErrConflict
+	}
+	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		var r model.UsdWithdrawal
+		if err := tx.QueryRowCtx(ctx, &r, "SELECT * FROM usd_withdrawal WHERE ton_intent_id=? FOR UPDATE", p.Id); err != nil {
+			return err
+		}
+		if !r.HoldId.Valid || r.AssetId != p.AssetId || r.Sender != req.Sender || r.Recipient != req.Recipient || r.NetAtoms.String() != req.Atoms || r.TxSignature != req.BodyHash || p.RequestKey != chainsend.TONWithdrawalKey(r.Id) {
+			return chainsend.ErrConflict
+		}
+		if (r.Status == FailureReview || r.Status == Failed) && r.TonReceiptHash == req.SenderTx && r.FailureSlot.Int64 == req.MasterchainSeqno && r.FailureFeeAtoms.Valid && r.FailureFeeAtoms.Decimal.Equal(actual) && r.TonFailureStorageNano.Valid && r.TonFailureStorageNano.Decimal.Equal(storage) {
+			return nil
+		}
+		if r.Status != Executing {
+			return chainsend.ErrConflict
+		}
+		r.TonReceiptHash = req.SenderTx
+		r.TonFailureStorageNano = decimal.NewNullDecimal(storage)
+		if err := s.recordFailedCost(ctx, tx, &r, actual, req.MasterchainSeqno, f.EvidenceJSON(), req.PlatformShortfall); err != nil {
+			return err
+		}
+		res, err := tx.ExecCtx(ctx, "UPDATE chain_send_intent SET state=?,recovery_state=?,recovery_receipt_hash=?,recovery_checked_at=UTC_TIMESTAMP(6),recovery_lease_until=NULL,recovery_error='',last_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND body_hash=? AND state IN (?,?,?) AND recovery_state<>?", chainsend.Submitted, chainsend.RecoveryFailed, req.SenderTx, p.Id, p.BodyHash, chainsend.Signed, chainsend.BroadcastUnknown, chainsend.Submitted, chainsend.RecoveryConfirmed)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err == nil && n != 1 {
+			return chainsend.ErrConflict
+		}
+		return err
+	})
+}

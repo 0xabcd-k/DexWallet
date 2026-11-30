@@ -26,7 +26,7 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
       <dt>{t('wdTotal')}</dt><dd>${row.totalUsd}</dd>
       <dt>{t(base || nile || ton ? 'wdBaseFeeCap' : 'wdFee')}</dt><dd>{row.feeQuantity} {gas} · ${row.feeUsd}</dd>
       <dt>{t(ton ? 'wdTonSent' : failed || row.status === 'completed' ? 'wdActualNet' : 'wdNet', {symbol})}</dt><dd>{failed ? '0' : row.netQuantity} {symbol}</dd>
-      {ton && <><dt>{t(row.status === 'completed' ? 'wdTonActualGain' : 'wdTonGain')}</dt><dd>{row.actualGainTon ?? row.estimatedGainTon} TON</dd>
+      {ton && !failed && <><dt>{t(row.status === 'completed' ? 'wdTonActualGain' : 'wdTonGain')}</dt><dd>{row.actualGainTon ?? row.estimatedGainTon} TON</dd>
         <dt>{t(row.status === 'completed' ? 'wdTonActualRecipientFee' : 'wdTonRecipientFee')}</dt><dd>{row.actualRecipientFeeTon ?? row.estimatedRecipientFeeTon} TON</dd></>}
       {(base || nile || ton) && !failed && <><dt>{t(ton ? 'wdTonPlatformFee' : 'wdBaseEstimate')}</dt><dd>{row.estimatedFeeQuantity} {gas}</dd>
         {row.status === 'completed' ? <><dt>{t('wdActualFee')}</dt><dd>{row.actualFeeQuantity} {gas}</dd>
@@ -46,7 +46,7 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
       {!nile && symbol === 'USDT' && <><dt>{t('solTokenMint')}</dt><dd className="chain-address">{row.assetId.slice(solanaTestUSDTPrefix.length)}</dd></>}
       {!ton && symbol !== 'TRX' && symbol !== 'ETH' && symbol !== 'SOL' && <><dt>{t('wdGasRate')}</dt><dd>1 {gas} = ${row.gasUsdPerCoin}</dd></>}
       <dt>{t('wdOrder')}</dt><dd>{row.idx}</dd>
-      {ton && row.tonReceiptHash && <><dt>{t('wdTonReceipt')}</dt><dd className="chain-address"><a href={'https://testnet.tonviewer.com/transaction/' + row.tonReceiptHash} target="_blank" rel="noreferrer">{row.tonReceiptHash}</a></dd></>}
+      {ton && row.tonReceiptHash && <><dt>{t(failed ? 'wdTonFailedTx' : 'wdTonReceipt')}</dt><dd className="chain-address"><a href={'https://testnet.tonviewer.com/transaction/' + row.tonReceiptHash} target="_blank" rel="noreferrer">{row.tonReceiptHash}</a></dd></>}
       {ton && row.txSignature && <><dt>{t('wdTonBodyHash')}</dt><dd className="chain-address">{row.txSignature}</dd></>}
       {!ton && row.txSignature && <><dt>{t('wdSignature')}</dt><dd className="chain-address"><a href={nile ? 'https://nile.tronscan.org/#/transaction/' + row.txSignature : base ? 'https://sepolia.basescan.org/tx/' + row.txSignature : 'https://explorer.solana.com/tx/' + row.txSignature + '?cluster=devnet'} target="_blank" rel="noreferrer">{row.txSignature}</a></dd></>}</dl>
     {row.failureFeeRule && row.status === 'quoted' && <p>{t(ton ? 'wdTonConsent' : base || nile ? 'wdBaseConsent' : 'wdFailureTerms', {symbol, gas, cap: row.feeQuantity, usd: row.feeUsd})}</p>}

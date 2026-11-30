@@ -96,6 +96,7 @@ type TON struct {
 	broadcaster      Broadcaster
 	now              func() time.Time
 	settleWithdrawal TONWithdrawalSettlement
+	failWithdrawal   TONFailureSettlement
 }
 
 func NewTON(store *Store, w Wallet, signer Signer, broadcaster Broadcaster) (*TON, error) {

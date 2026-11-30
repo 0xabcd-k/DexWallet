@@ -3,10 +3,14 @@ package chainreceipt
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 )
+
+// A sender transaction is visible. Continue observation without another broadcast.
+var ErrTONWithdrawalObserved = errors.New("TON withdrawal sender transaction observed")
 
 type TONSentRequest struct{ Sender, Recipient, Atoms, BodyHash string }
 type TONSentStored struct {
@@ -21,6 +25,12 @@ type tonSendSource interface {
 // RecordSent binds the saved signed request to one finalized native TON receipt.
 // It persists chain facts only, not an order allocation or a ledger settlement.
 func (s *TONService) RecordSent(ctx context.Context, r TONSentRequest) (TONSentStored, error) {
+	return s.recordNativeSent(ctx, r, nil)
+}
+func (s *TONService) RecordNativeWithdrawal(ctx context.Context, r TONSentRequest, w TONWithdrawalWallet) (TONSentStored, error) {
+	return s.recordNativeSent(ctx, r, &w)
+}
+func (s *TONService) recordNativeSent(ctx context.Context, r TONSentRequest, w *TONWithdrawalWallet) (TONSentStored, error) {
 	source, ok := s.verifier.source.(tonSendSource)
 	if !ok {
 		return TONSentStored{}, ErrUnsupported
@@ -45,8 +55,18 @@ func (s *TONService) RecordSent(ctx context.Context, r TONSentRequest) (TONSentS
 	if err != nil {
 		return TONSentStored{}, err
 	}
-	receipt, sender, message, err := verifyTONSent(r, evidence)
+	parent, err := tonOneTransaction(evidence.Parent)
 	if err != nil {
+		return TONSentStored{}, err
+	}
+	if w != nil && parent.Out != nil && len(*parent.Out) == 0 {
+		return TONSentStored{}, observedTONWithdrawal(verifyTONWithdrawalFailure(r, *w, evidence, parent))
+	}
+	receipt, sender, message, err := verifyTONSentParent(r, evidence, parent)
+	if err != nil {
+		if w != nil {
+			err = observedTONWithdrawal(err)
+		}
 		return TONSentStored{}, err
 	}
 	stored, err := s.store.record(ctx, receipt)
@@ -57,10 +77,13 @@ func verifyTONSent(r TONSentRequest, e chainassets.TONEvidence) (Receipt, string
 	if err != nil {
 		return Receipt{}, "", "", err
 	}
-	if err = normalizeTONTransaction(chainassets.TONTestnet, &parent, true); err != nil {
+	return verifyTONSentParent(r, e, parent)
+}
+func verifyTONSentParent(r TONSentRequest, e chainassets.TONEvidence, parent tonTransaction) (Receipt, string, string, error) {
+	if err := normalizeTONTransaction(chainassets.TONTestnet, &parent, true); err != nil {
 		return Receipt{}, "", "", err
 	}
-	if err = tonSuccessful(parent); err != nil {
+	if err := tonSuccessful(parent); err != nil {
 		return Receipt{}, "", "", err
 	}
 	body, err := tonBody(parent.In)
@@ -98,4 +121,11 @@ func verifyTONSent(r TONSentRequest, e chainassets.TONEvidence) (Receipt, string
 		return Receipt{}, "", "", ErrConflict
 	}
 	return receipt, parent.Hash, (*parent.Out)[0].Hash, nil
+}
+
+func observedTONWithdrawal(err error) error {
+	if errors.Is(err, ErrUnconfirmed) {
+		return errors.Join(err, ErrTONWithdrawalObserved)
+	}
+	return err
 }

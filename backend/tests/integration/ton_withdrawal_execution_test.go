@@ -64,7 +64,7 @@ func TestTONWithdrawalTestnetRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	receipts := chainreceipt.NewTON(conn, tx, chain)
-	out.WithWithdrawalSettlement(s.SettleTON)
+	out.WithWithdrawalSettlement(s.SettleTON, s.FailTON)
 	r, err := s.Detail(ctx, 1, id)
 	if err != nil {
 		t.Fatal(err)

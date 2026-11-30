@@ -150,7 +150,7 @@ func (s *Service) SettleNile(ctx context.Context, p *sendmodel.TronPayout, store
 		}
 		state, recovery := chainsend.TRONConfirmed, chainsend.RecoveryConfirmed
 		if failed != nil {
-			if err := s.recordFailedCost(ctx, tx, &r, cost, proof.Slot, failed.EvidenceJSON()); err != nil {
+			if err := s.recordFailedCost(ctx, tx, &r, cost, proof.Slot, failed.EvidenceJSON(), false); err != nil {
 				return err
 			}
 			state, recovery = chainsend.TRONFailed, chainsend.RecoveryFailed

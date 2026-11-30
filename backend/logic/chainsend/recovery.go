@@ -54,6 +54,9 @@ func reviewRecovery(err error) bool {
 func (r *Recovery) observe(ctx context.Context, claim recoveryClaim) (string, string, error) {
 
 	receipt, err := r.executor.Step(ctx, claim.Key, r.receipts)
+	if errors.Is(err, ErrTONWithdrawalFailed) {
+		return RecoveryFailed, "", nil
+	}
 	if err == nil {
 		return RecoveryConfirmed, receipt, nil
 	}
@@ -77,7 +80,7 @@ func (s *TON) Step(ctx context.Context, key string, receipts *chainreceipt.TONSe
 	if err == nil {
 		return received.Receipt.Transaction.Signature, nil
 	}
-	if received.Receipt.Transaction.Signature != "" || reviewRecovery(err) || !errors.Is(err, chainreceipt.ErrUnconfirmed) || v.State == Submitted {
+	if received.Receipt.Transaction.Signature != "" || reviewRecovery(err) || errors.Is(err, chainreceipt.ErrTONWithdrawalObserved) || !errors.Is(err, chainreceipt.ErrUnconfirmed) || v.State == Submitted {
 		return "", err
 	}
 	if s.now().Unix() >= int64(v.ValidUntil) {

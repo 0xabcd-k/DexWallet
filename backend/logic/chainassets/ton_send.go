@@ -134,8 +134,10 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 	}
 	var sending struct {
 		Transactions *[]struct {
-			Hash    string `json:"hash"`
-			Account string `json:"account"`
+			Hash    string             `json:"hash"`
+			Account string             `json:"account"`
+			Out     *[]json.RawMessage `json:"out_msgs"`
+			Block   tonSendBlockRef    `json:"block_ref"`
 		} `json:"transactions"`
 	}
 	if json.Unmarshal(out.Parent, &sending) != nil || sending.Transactions == nil || len(*sending.Transactions) > 1 {
@@ -148,7 +150,12 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 		return out, nil
 	}
 	// The transaction hash is used only as an indexer lookup hint.
-	hash := (*sending.Transactions)[0].Hash
+	senderTx := (*sending.Transactions)[0]
+	if master == "" && !relay && senderTx.Out != nil && len(*senderTx.Out) == 0 {
+		err = readTONSendBlock(read, senderTx.Block, &out.Block)
+		return out, err
+	}
+	hash := senderTx.Hash
 	if err = read("/api/v3/adjacentTransactions", url.Values{"hash": {hash}, "direction": {"out"}}, nil, &out.Transaction); err != nil {
 		return out, err
 	}
@@ -184,11 +191,7 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 	}
 	var received struct {
 		Transactions *[]struct {
-			Block struct {
-				Workchain *int   `json:"workchain"`
-				Shard     string `json:"shard"`
-				Seqno     int64  `json:"seqno"`
-			} `json:"block_ref"`
+			Block tonSendBlockRef `json:"block_ref"`
 		} `json:"transactions"`
 	}
 	if json.Unmarshal(out.Transaction, &received) != nil || received.Transactions == nil || len(*received.Transactions) > 1 {
@@ -197,13 +200,22 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 	if len(*received.Transactions) == 0 {
 		return out, nil
 	}
-	b := (*received.Transactions)[0].Block
-	if b.Workchain == nil || *b.Workchain != 0 || len(b.Shard) != 16 || b.Seqno <= 0 {
-		return out, invalid("invalid TON recipient block")
-	}
-	if _, err = hex.DecodeString(b.Shard); err != nil {
-		return out, invalid("invalid TON recipient shard")
-	}
-	err = read("/api/v3/blocks", url.Values{"workchain": {strconv.Itoa(*b.Workchain)}, "shard": {b.Shard}, "seqno": {strconv.FormatInt(b.Seqno, 10)}, "limit": {"2"}}, nil, &out.Block)
+	err = readTONSendBlock(read, (*received.Transactions)[0].Block, &out.Block)
 	return out, err
+}
+
+type tonSendBlockRef struct {
+	Workchain *int   `json:"workchain"`
+	Shard     string `json:"shard"`
+	Seqno     int64  `json:"seqno"`
+}
+
+func readTONSendBlock(read func(string, url.Values, any, *json.RawMessage) error, b tonSendBlockRef, out *json.RawMessage) error {
+	if b.Workchain == nil || *b.Workchain != 0 || len(b.Shard) != 16 || b.Seqno <= 0 {
+		return invalid("invalid TON send block")
+	}
+	if _, err := hex.DecodeString(b.Shard); err != nil {
+		return invalid("invalid TON send shard")
+	}
+	return read("/api/v3/blocks", url.Values{"workchain": {strconv.Itoa(*b.Workchain)}, "shard": {b.Shard}, "seqno": {strconv.FormatInt(b.Seqno, 10)}, "limit": {"2"}}, nil, out)
 }

@@ -367,3 +367,26 @@ it('shows the finalized TON wallet change and links to the receiving transaction
   expect(screen.getByRole('link', {name: receipt})).toHaveAttribute('href', 'https://testnet.tonviewer.com/transaction/' + receipt);
   expect(screen.queryByRole('link', {name: bodyHash})).toBeNull();
 });
+
+it('shows the full USD refund and sender transaction when a TON payment was skipped', async () => {
+  const hash = '4'.repeat(64);
+  vi.mocked(nativeCatalog.get).mockResolvedValue({value: idx});
+  vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) =>
+    decode({data: url.endsWith('/withdrawal-channel') ? {available: false} : {
+      idx, assetId: 'ton-testnet:ton', recipient: '0:' + '3'.repeat(64), tonRecipientState: 'active',
+      netQuantity: '0.05', estimatedGainTon: '0.04999', estimatedRecipientFeeTon: '0.00001', estimatedFeeQuantity: '0.00039',
+      totalUsd: '2.55', feeQuantity: '0.001', feeUsd: '0.05', estimatedDebitUsd: '2.51', usdPerCoin: '50',
+      rateSource: 'test_sheet', failureFeeRule: 'a05_ton_native_v1', expiresAt: 1, status: 'failed',
+      txSignature: '1'.repeat(64), tonReceiptHash: hash, failureSlot: 101300805, failureDecision: 'platform_fault',
+      failureActualFeeQuantity: '0.000321653', failureActualFeeUsd: '0.01608265', failureUserFeeUsd: '0.00',
+      failureHeldUsd: '0.00', failurePlatformCostUsd: '0.01608265', failureReturnedUsd: '2.55',
+    }}));
+  await open();
+  fireEvent.click(await screen.findByRole('button', {name: 'Check original withdrawal'}));
+  expect(await screen.findByText('Platform responsibility')).toBeVisible();
+  expect(screen.getByText('Returned to USD balance').nextElementSibling).toHaveTextContent('$2.55');
+  expect(screen.getByText('Fee charged to you').nextElementSibling).toHaveTextContent('$0.00');
+  expect(screen.getByText('Amount sent by platform').nextElementSibling).toHaveTextContent('0 TON');
+  expect(screen.getByRole('link', {name: hash})).toHaveAttribute('href', 'https://testnet.tonviewer.com/transaction/' + hash);
+  expect(screen.queryByText('Estimated wallet balance increase')).toBeNull();
+});

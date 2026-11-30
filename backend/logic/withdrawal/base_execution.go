@@ -220,7 +220,7 @@ func (s *Service) SettleBase(ctx context.Context, p *sendmodel.BasePayout, store
 		}
 		state, recovery := chainsend.BaseConfirmed, chainsend.RecoveryConfirmed
 		if failed != nil {
-			if err := s.recordFailedCost(ctx, tx, &r, actual, proof.Slot, failed.EvidenceJSON()); err != nil {
+			if err := s.recordFailedCost(ctx, tx, &r, actual, proof.Slot, failed.EvidenceJSON(), false); err != nil {
 				return err
 			}
 			state, recovery = chainsend.BaseFailed, chainsend.RecoveryFailed

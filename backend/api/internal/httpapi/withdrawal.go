@@ -46,11 +46,11 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 	if r.AssetId == chainassets.TONTestnetNative {
 		fee := decimal.NewFromInt(r.TonRecipientFeeNano.Int64)
 		d.TonRecipientState = r.TonRecipientState
+		d.TonReceiptHash = r.TonReceiptHash
 		if r.TonActualRecipientFeeNano.Valid {
 			actualFee := r.TonActualRecipientFeeNano.Decimal
 			d.ActualRecipientFeeTon = actualFee.Shift(-9).String()
 			d.ActualGainTon = r.NetAtoms.Sub(actualFee).Shift(-9).String()
-			d.TonReceiptHash = r.TonReceiptHash
 		}
 		d.EstimatedRecipientFeeTon = fee.Shift(-9).String()
 		d.EstimatedGainTon = r.NetAtoms.Sub(fee).Shift(-9).String()
@@ -87,7 +87,11 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 		d.ReturnedUsd = r.TotalUsd.Sub(debit).StringFixed(2)
 	}
 	if r.FailureFeeAtoms.Valid {
-		actual := r.FailureFeeAtoms.Decimal.Shift(-gasDecimals)
+		actualAtoms := r.FailureFeeAtoms.Decimal
+		if r.TonFailureStorageNano.Valid {
+			actualAtoms = actualAtoms.Add(r.TonFailureStorageNano.Decimal)
+		}
+		actual := actualAtoms.Shift(-gasDecimals)
 		held, charged := decimal.Zero, decimal.Zero
 		if status == withdrawal.FailureReview {
 			held = withdrawal.FailureBillableUSD(r)

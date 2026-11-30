@@ -20,7 +20,14 @@ func TONWithdrawalKey(id int64) string { return tonWithdrawalPrefix + strconv.Fo
 
 type TONWithdrawalSettlement func(context.Context, *model.ChainSendIntent, chainreceipt.TONNativeWithdrawalCost) error
 
-func (s *TON) WithWithdrawalSettlement(settle TONWithdrawalSettlement) { s.settleWithdrawal = settle }
+type TONFailureSettlement func(context.Context, *model.ChainSendIntent, *chainreceipt.TONWithdrawalFailure) error
+
+var ErrTONWithdrawalFailed = errors.New("TON withdrawal finalized without delivery")
+
+func (s *TON) WithWithdrawalSettlement(settle TONWithdrawalSettlement, fail TONFailureSettlement) {
+	s.settleWithdrawal = settle
+	s.failWithdrawal = fail
+}
 
 // InsertSignedWithdrawal stores the exact emulated payment in the order's transaction.
 // The key is only supplied by the explicitly invoked local testnet signing tool.

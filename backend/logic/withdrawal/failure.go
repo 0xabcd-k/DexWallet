@@ -103,7 +103,7 @@ func (s *Service) FailSolana(ctx context.Context, p *sendmodel.SolanaPayout, pro
 		if r.Status != Executing {
 			return chainsend.ErrConflict
 		}
-		if err := s.recordFailedCost(ctx, tx, &r, actual, f.Slot, proof.EvidenceJSON()); err != nil {
+		if err := s.recordFailedCost(ctx, tx, &r, actual, f.Slot, proof.EvidenceJSON(), false); err != nil {
 			return err
 		}
 		result, err := tx.ExecCtx(ctx, "UPDATE solana_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND signature=? AND state IN (?,?)",
@@ -142,7 +142,7 @@ func (s *Service) reviewFailure(ctx context.Context, tx sqlx.Session, r *model.U
 	return r, true, err
 }
 
-func (s *Service) recordFailedCost(ctx context.Context, tx sqlx.Session, r *model.UsdWithdrawal, actual decimal.Decimal, slot int64, evidence string) error {
+func (s *Service) recordFailedCost(ctx context.Context, tx sqlx.Session, r *model.UsdWithdrawal, actual decimal.Decimal, slot int64, evidence string, platformFault bool) error {
 	r.FailureFeeAtoms = decimal.NewNullDecimal(actual)
 	billable := FailureBillableUSD(r)
 	if billable.GreaterThan(r.TotalUsd) {
@@ -155,7 +155,9 @@ func (s *Service) recordFailedCost(ctx context.Context, tx sqlx.Session, r *mode
 	}
 	var feeHold sql.NullInt64
 	status, decision := Failed, NoCharge
-	if billable.IsPositive() {
+	if platformFault {
+		decision = PlatformFault
+	} else if billable.IsPositive() {
 		id, err := s.ledger.Hold(ctx, tx, account.HoldRequest{UserID: r.UserId, BusinessType: account.BusinessWithdrawalFee, BusinessID: r.Id, Amount: billable})
 		if err != nil {
 			return err
@@ -163,6 +165,6 @@ func (s *Service) recordFailedCost(ctx context.Context, tx sqlx.Session, r *mode
 		feeHold = sql.NullInt64{Int64: id, Valid: true}
 		status, decision = FailureReview, ""
 	}
-	_, err := tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,failure_fee_atoms=?,failure_slot=?,failure_evidence=?,failure_fee_hold_id=?,failure_decision=? WHERE id=?", status, actual, slot, evidence, feeHold, decision, r.Id)
+	_, err := tx.ExecCtx(ctx, "UPDATE usd_withdrawal SET status=?,ton_receipt_hash=?,ton_failure_storage_nano=?,failure_fee_atoms=?,failure_slot=?,failure_evidence=?,failure_fee_hold_id=?,failure_decision=? WHERE id=?", status, r.TonReceiptHash, r.TonFailureStorageNano, actual, slot, evidence, feeHold, decision, r.Id)
 	return err
 }

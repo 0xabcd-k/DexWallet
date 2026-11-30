@@ -432,29 +432,8 @@ func tonDerivedWallet(raw json.RawMessage, network string) (string, error) {
 }
 func verifyTON(r TONRequest, asset chainassets.Asset, e chainassets.TONEvidence) (Receipt, error) {
 	var out Receipt
-	var head struct {
-		OK     bool `json:"ok"`
-		Result struct {
-			Init struct {
-				Root      string `json:"root_hash"`
-				Seqno     int64  `json:"seqno"`
-				Workchain *int   `json:"workchain"`
-			} `json:"init"`
-			Last struct {
-				Seqno     int64  `json:"seqno"`
-				Workchain *int   `json:"workchain"`
-				Root      string `json:"root_hash"`
-			} `json:"last"`
-		} `json:"result"`
-	}
-	want := chainassets.TONMainnetZeroState
-	if r.Network == chainassets.TONTestnet {
-		want = chainassets.TONTestnetZeroState
-	}
-	if json.Unmarshal(e.Masterchain, &head) != nil || !head.OK || head.Result.Init.Root != want || head.Result.Init.Seqno != 0 || head.Result.Init.Workchain == nil || *head.Result.Init.Workchain != -1 || head.Result.Last.Workchain == nil || *head.Result.Last.Workchain != -1 {
-		return out, bad("wrong TON network/head")
-	}
-	if _, err := tonHash(head.Result.Last.Root); err != nil {
+	head, err := tonFinalHead(r.Network, e.Masterchain)
+	if err != nil {
 		return out, err
 	}
 	tx, err := tonOneTransaction(e.Transaction)
@@ -474,7 +453,7 @@ func verifyTON(r TONRequest, asset chainassets.Asset, e chainassets.TONEvidence)
 	if tx.Hash != r.Hash || tx.Hash == parent.Hash || tx.TraceID != parent.TraceID || parent.Account != tx.In.Source || isTrue(tx.In.Bounced) {
 		return out, bad("wrong TON transaction/message identity")
 	}
-	if tx.MCSeqno > head.Result.Last.Seqno || parent.MCSeqno > head.Result.Last.Seqno {
+	if tx.MCSeqno > head || parent.MCSeqno > head {
 		return out, ErrUnconfirmed
 	}
 	if parent.MCSeqno > tx.MCSeqno {
@@ -503,39 +482,9 @@ func verifyTON(r TONRequest, asset chainassets.Asset, e chainassets.TONEvidence)
 	if matches != 1 {
 		return out, bad("TON message absent or duplicated at sender")
 	}
-	var blocks struct {
-		Blocks *[]struct {
-			tonBlockRef
-			Root     string      `json:"root_hash"`
-			GlobalID *int        `json:"global_id"`
-			Time     string      `json:"gen_utime"`
-			StartLT  string      `json:"start_lt"`
-			EndLT    string      `json:"end_lt"`
-			Master   tonBlockRef `json:"masterchain_block_ref"`
-		} `json:"blocks"`
-	}
-	if json.Unmarshal(e.Block, &blocks) != nil || blocks.Blocks == nil || len(*blocks.Blocks) != 1 {
-		return out, bad("missing/ambiguous TON block")
-	}
-	block := (*blocks.Blocks)[0]
-	networkID := -239
-	if r.Network == chainassets.TONTestnet {
-		networkID = -3
-	}
-	if !block.tonBlockRef.equal(tx.Block) || block.GlobalID == nil || *block.GlobalID != networkID || !block.Master.valid() || *block.Master.Workchain != -1 || block.Master.Seqno != tx.MCSeqno || block.Time != strconv.FormatInt(tx.Now, 10) {
-		return out, bad("TON shard/masterchain block differs")
-	}
-	root, err := tonHash(block.Root)
+	root, err := tonFinalBlock(r.Network, tx, e.Block)
 	if err != nil {
 		return out, err
-	}
-	start, err := tonNumber(block.StartLT, 64, true)
-	if err != nil {
-		return out, err
-	}
-	end, err := tonNumber(block.EndLT, 64, true)
-	if err != nil || start.Cmp(txLT) > 0 || end.Cmp(txLT) <= 0 {
-		return out, bad("TON LT outside block")
 	}
 	body, err := tonBody(tx.In)
 	if err != nil {
@@ -621,4 +570,72 @@ func verifyTON(r TONRequest, asset chainassets.Asset, e chainassets.TONEvidence)
 	digest := sha256.Sum256(normalized)
 	out = Receipt{Transaction: Transaction{Network: r.Network, Signature: r.Hash, Slot: tx.MCSeqno, FeePayer: tx.Account, FeeAtoms: fee.String(), BlockHash: root, Fingerprint: hex.EncodeToString(digest[:])}, Event: event, evidence: e}
 	return out, nil
+}
+
+func tonFinalHead(network string, raw json.RawMessage) (int64, error) {
+	var head struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Init struct {
+				Root      string `json:"root_hash"`
+				Seqno     int64  `json:"seqno"`
+				Workchain *int   `json:"workchain"`
+			} `json:"init"`
+			Last struct {
+				Seqno     int64  `json:"seqno"`
+				Workchain *int   `json:"workchain"`
+				Root      string `json:"root_hash"`
+			} `json:"last"`
+		} `json:"result"`
+	}
+	want := chainassets.TONMainnetZeroState
+	if network == chainassets.TONTestnet {
+		want = chainassets.TONTestnetZeroState
+	}
+	if json.Unmarshal(raw, &head) != nil || !head.OK || head.Result.Init.Root != want || head.Result.Init.Seqno != 0 || head.Result.Init.Workchain == nil || *head.Result.Init.Workchain != -1 || head.Result.Last.Workchain == nil || *head.Result.Last.Workchain != -1 {
+		return 0, bad("wrong TON network/head")
+	}
+	if _, err := tonHash(head.Result.Last.Root); err != nil {
+		return 0, err
+	}
+	return head.Result.Last.Seqno, nil
+}
+
+func tonFinalBlock(network string, tx tonTransaction, raw json.RawMessage) (string, error) {
+	var blocks struct {
+		Blocks *[]struct {
+			tonBlockRef
+			Root     string      `json:"root_hash"`
+			GlobalID *int        `json:"global_id"`
+			Time     string      `json:"gen_utime"`
+			StartLT  string      `json:"start_lt"`
+			EndLT    string      `json:"end_lt"`
+			Master   tonBlockRef `json:"masterchain_block_ref"`
+		} `json:"blocks"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil || blocks.Blocks == nil || len(*blocks.Blocks) != 1 {
+		return "", bad("missing/ambiguous TON block")
+	}
+	block := (*blocks.Blocks)[0]
+	networkID := -239
+	if network == chainassets.TONTestnet {
+		networkID = -3
+	}
+	if !block.tonBlockRef.equal(tx.Block) || block.GlobalID == nil || *block.GlobalID != networkID || !block.Master.valid() || *block.Master.Workchain != -1 || block.Master.Seqno != tx.MCSeqno || block.Time != strconv.FormatInt(tx.Now, 10) {
+		return "", bad("TON shard/masterchain block differs")
+	}
+	root, err := tonHash(block.Root)
+	if err != nil {
+		return "", err
+	}
+	txLT, _ := tonNumber(tx.LT, 64, true)
+	start, err := tonNumber(block.StartLT, 64, true)
+	if err != nil {
+		return "", err
+	}
+	end, err := tonNumber(block.EndLT, 64, true)
+	if err != nil || start.Cmp(txLT) > 0 || end.Cmp(txLT) <= 0 {
+		return "", bad("TON LT outside block")
+	}
+	return root, nil
 }

@@ -64,6 +64,7 @@ function checked(row: WithdrawalData): WithdrawalData {
     const charged = cents(row.chargedUsd!), returned = cents(row.returnedUsd!);
     if (charged === undefined || returned === undefined || charged + returned !== cents(row.totalUsd)) throw new TypeError('Inconsistent USD settlement');
   }
+  if (ton && failed && !/^[0-9a-f]{64}$/.test(row.tonReceiptHash ?? '')) throw new TypeError('Missing failed TON transaction');
   if (failed && (!Number.isSafeInteger(row.failureSlot) || !(row.failureSlot! > 0) ||
       ![row.failureActualFeeQuantity, row.failureActualFeeUsd].every(x => typeof x === 'string' && amount.test(x)) ||
       ![row.failureUserFeeUsd, row.failureHeldUsd, row.failureReturnedUsd].every(x => typeof x === 'string' && usd.test(x)) ||

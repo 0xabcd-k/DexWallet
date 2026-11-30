@@ -32,6 +32,7 @@ CREATE TABLE `usd_withdrawal` (
     `ton_intent_id` BIGINT NULL,
     `ton_receipt_hash` VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     `ton_actual_recipient_fee_nano` DECIMAL(65,0) NULL,
+    `ton_failure_storage_nano` DECIMAL(65,0) NULL,
     `failure_fee_rule` VARCHAR(48) NOT NULL DEFAULT '',
     `failure_fee_atoms` DECIMAL(65,0) NULL,
     `failure_slot` BIGINT NULL,
