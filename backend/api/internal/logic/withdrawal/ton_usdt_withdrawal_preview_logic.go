@@ -29,7 +29,7 @@ func NewTonUsdtWithdrawalPreviewLogic(ctx context.Context, svcCtx *svc.ServiceCo
 }
 
 func (l *TonUsdtWithdrawalPreviewLogic) TonUsdtWithdrawalPreview(req *types.TonWithdrawalPreviewRequest) (resp *types.TonUsdtWithdrawalPreviewResponse, err error) {
-	a, err := httpapi.WithdrawalAppActor(l.ctx)
+	a, err := httpapi.Authorized(l.ctx)
 	if err != nil {
 		return nil, err
 	}

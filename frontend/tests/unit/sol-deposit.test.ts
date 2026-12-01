@@ -52,6 +52,9 @@ it('opens the order before device unlock and submits only the user signature', a
 
 it('rejects changes to the transfer amount, accounts, and order memo before device unlock', () => {
   expect(checkedSolMessage(quote, order).byteLength).toBeGreaterThan(200);
+  const statusOnly = { ...order };
+  delete statusOnly.messageBase64;
+  expect(() => checkedSolMessage(quote, statusOnly)).toThrow();
   for (const q of [{ ...quote, payQuantity: '0.00012' }, { ...quote, solRecipient: quote.walletAddress! },
     { ...quote, solFeePayer: quote.solRecipient! }, { ...quote, maxGas: '0.1' }]) {
     expect(() => checkedSolMessage(q, order)).toThrow();

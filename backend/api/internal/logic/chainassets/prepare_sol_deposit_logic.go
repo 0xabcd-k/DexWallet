@@ -41,5 +41,5 @@ func (l *PrepareSolDepositLogic) PrepareSolDeposit(req *types.DepositQuoteConfir
 	if err != nil {
 		return nil, err
 	}
-	return solOrderResponse(l.ctx, order), nil
+	return solOrderResponse(l.ctx, order, true), nil
 }

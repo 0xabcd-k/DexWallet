@@ -27,7 +27,7 @@ const (
 )
 
 // The router, login/session and Redis limiter are real; only the public RPC is a fake.
-func checkChainAssetsHTTP(t *testing.T, s *shared.ServiceContext, token string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+func checkChainAssetsHTTP(t *testing.T, s *shared.ServiceContext, token, central string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
 	defer func() {
 		ctx := context.Background()
@@ -232,7 +232,7 @@ func checkChainAssetsHTTP(t *testing.T, s *shared.ServiceContext, token string, 
 	}
 	call("POST", "/v1/user/chain-assets/balances", token, request, 429, "RATE_LIMITED")
 	call("POST", depositPath, token, sol, 429, "RATE_LIMITED")
-	checkMarketRatesHTTP(t, s, token, upstream.URL, call)
-	checkTONDepositHTTP(t, s, token, call)
+	checkMarketRatesHTTP(t, s, token, central, upstream.URL, call)
+	checkTONDepositHTTP(t, s, token, central, call)
 	checkDepositConfirmationHTTP(t, s, token, walletQuote, call)
 }

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
-	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
@@ -13,14 +12,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// The isolated App build uses Capacitor's HTTPS origin. This browser boundary is not device attestation.
-func WithdrawalAppActor(ctx context.Context) (Authorization, error) {
-	a, err := Authorized(ctx)
-	if err == nil && a.Origin != "https://localhost" {
-		err = apperror.New(apperror.PermissionDenied, nil)
-	}
-	return a, err
-}
 func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData, error) {
 	idx, err := EncodeIdx(secret, idcodec.Withdrawal, r.Id)
 	status := r.Status

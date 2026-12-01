@@ -111,7 +111,12 @@ func TestBackofficeHTTP(t *testing.T) {
 			}
 		}
 	}
+	// The local App transport uses a dev origin; data, cache keys and token
+	// issuer keep the isolated namespace already assembled for this run.
+	s.Config.CORSOrigins = []string{httpapi.TestAppOrigin}
+	s.Config.Environment = "local"
 	app, rt, err := Build(s)
+	s.Config.Environment = c.Environment
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +280,7 @@ func TestBackofficeHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	productIdx, _ := s.UserIdx.Encode(product.User.Id)
-	productToken, _, err := s.Tokens.Issue(product.User.Id, product.User.AuthVersion)
+	productToken, _, err := s.Tokens.IssueForClient(product.User.Id, product.User.AuthVersion, session.TestAppClient)
 	if err != nil {
 		t.Fatal(err)
 	}

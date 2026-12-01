@@ -47,6 +47,7 @@ func Build(s *svc.ServiceContext) (*rest.Server, *httpapi.Runtime, error) {
 	}))
 	app.Use(rt.Work)
 	s.AuthTransport = middleware.NewAuthTransportMiddleware(s).Handle
+	s.AppChain = middleware.RequireAppChain
 	s.UserAuth = middleware.NewUserAuthMiddleware(s).Handle
 	s.BackofficeTransport = middleware.NewBackofficeTransportMiddleware(s).Handle
 	s.AdminAuth = middleware.NewAdminAuthMiddleware(s).Handle

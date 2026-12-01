@@ -109,7 +109,12 @@ func TestProductSessionHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The local App transport uses a dev origin; data, cache keys and token
+	// issuer keep the isolated namespace already assembled for this run.
+	s.Config.CORSOrigins = []string{httpapi.TestAppOrigin}
+	s.Config.Environment = "local"
 	app, rt, err := Build(s)
+	s.Config.Environment = c.Environment
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +133,7 @@ func TestProductSessionHTTP(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	origin := ""
 	call := func(method, path, token string, input any, wantStatus int, wantCode string) (http.Header, json.RawMessage) {
 		t.Helper()
 		var body []byte
@@ -142,6 +148,9 @@ func TestProductSessionHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -246,8 +255,8 @@ func TestProductSessionHTTP(t *testing.T) {
 	h, b := call("POST", "/v1/user/auth/email/login", "", input, 200, "OK")
 	token := decodeToken(h, b)
 	claims, id, err := s.Tokens.Parse(token)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || claims.Client != session.CentralClient {
+		t.Fatal("ordinary email login client", err)
 	}
 	h, b = call("GET", "/v1/user/current", token, nil, 200, "OK")
 	var current types.CurrentUserData
@@ -295,9 +304,15 @@ func TestProductSessionHTTP(t *testing.T) {
 		t.Fatal("HTTP renewal", err)
 	}
 
+	origin = httpapi.TestAppOrigin
 	bind := map[string]any{"purpose": "bind", "initData": tg(100, 1), "expectedRevision": 1, "expectedReplacement": false}
 	h, b = call("POST", "/v1/user/identities/telegram/verify", token, bind, 200, "OK")
 	token = decodeToken(h, b)
+	boundClaims, _, err := s.Tokens.Parse(token)
+	if err != nil || boundClaims.Client != session.CentralClient {
+		t.Fatal("identity binding upgraded central session", err)
+	}
+	origin = ""
 	replacement := map[string]any{"expectedRevision": 2, "expectedReplacement": true, "purpose": "replace", "email": "new@example.com", "challenge": send("new@example.com", token, "replace"), "code": mail.code("new@example.com")}
 	h, b = call("POST", "/v1/user/identities/email/verify", token, replacement, 200, "OK")
 	changed := decodeToken(h, b)
@@ -345,21 +360,49 @@ func TestProductSessionHTTP(t *testing.T) {
 	call("GET", "/v1/user/current", unbound, nil, 401, "UNAUTHENTICATED")
 	call("POST", "/v1/user/identities/unbind", changed, unbind, 401, "UNAUTHENTICATED")
 
-	// TG-only silent login creates an independent product user.
+	// A first Telegram-only login still creates an independent product user.
+	h, b = call("POST", "/v1/user/auth/telegram/login", "", map[string]string{"initData": tg(201, 1)}, 200, "OK")
+	firstTelegram := decodeToken(h, b)
+	firstClaims, firstID, err := s.Tokens.Parse(firstTelegram)
+	if err != nil || firstID == id || firstClaims.Client != session.CentralClient {
+		t.Fatal("Telegram-only login", err)
+	}
+	call("GET", "/v1/user/accounts", firstTelegram, nil, 200, "OK")
+
+	// Use two genuine logins for the same product account. Linking a TG
+	// identity on App keeps the email-authenticated App session's scope.
+	origin = httpapi.TestAppOrigin
+	email := "chain-payer@example.com"
+	challenge := send(email, "", "")
+	h, b = call("POST", "/v1/user/auth/email/login", "", map[string]string{"email": email, "challenge": challenge, "code": mail.code(email)}, 200, "OK")
+	appToken := decodeToken(h, b)
+	h, b = call("POST", "/v1/user/identities/telegram/verify", appToken, map[string]any{"purpose": "bind", "initData": tg(200, 3), "expectedRevision": 1, "expectedReplacement": false}, 200, "OK")
+	appToken = decodeToken(h, b)
+	appClaims, appUser, err := s.Tokens.Parse(appToken)
+	if err != nil || appClaims.Client != session.TestAppClient {
+		t.Fatal("App identity update lost App session", err)
+	}
+	// Even when delivered through the App origin, Mini App initData authenticates a central session.
 	h, b = call("POST", "/v1/user/auth/telegram/login", "", map[string]string{"initData": tg(200, 2)}, 200, "OK")
 	tgToken := decodeToken(h, b)
 	tgClaims, tgID, err := s.Tokens.Parse(tgToken)
-	if err != nil || tgID == id {
-		t.Fatal("TG user not independent", err)
+	if err != nil || tgID == id || tgID != appUser || tgClaims.Client != session.CentralClient {
+		t.Fatal("Mini App login must resolve to the bound App account with central scope", err)
 	}
 	call("GET", "/v1/user/current", tgToken, nil, 200, "OK")
 	_, b = call("GET", "/v1/user/accounts", tgToken, nil, 200, "OK")
 	if err = json.Unmarshal(b, &balances); err != nil || balances.Accounts[0].Balance != "0.00" {
 		t.Fatal("TG user saw another user's funds", balances, err)
 	}
-	// An external write without invalidation leaves an accepted short cache window.
-	checkChainAssetsHTTP(t, s, tgToken, call)
-	checkSolOrderHTTP(t, s, tgToken, call)
+	checkMiniChainAccessHTTP(t, tgToken, call)
+	origin = "https://mini.example.test"
+	checkMiniChainAccessHTTP(t, tgToken, call)
+	call("GET", "/v1/user/chain-assets", appToken, nil, 403, "PERMISSION_DENIED")
+	origin = httpapi.TestAppOrigin
+	checkChainAssetsHTTP(t, s, appToken, tgToken, call)
+	checkBaseDepositStatusHTTP(t, s, tgToken, firstTelegram, call)
+	checkSolOrderHTTP(t, s, appToken, tgToken, call)
+	origin = "https://mini.example.test"
 	checkLedgerHTTP(t, s, tgID, id, tgToken, call)
 	checkHoldsHTTP(t, s, tgID, id, tgToken, call)
 	checkPublicTransferHTTP(t, s, call)

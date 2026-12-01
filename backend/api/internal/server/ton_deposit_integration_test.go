@@ -16,7 +16,7 @@ import (
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 )
 
-func checkTONDepositHTTP(t *testing.T, s *shared.ServiceContext, token string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+func checkTONDepositHTTP(t *testing.T, s *shared.ServiceContext, token, central string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
 	for _, proofName := range []string{"ton-self-deposit-credit", "ton-self-deposit-jetton-repeat", "ton-beneficiary-deposit", "ton-jetton-beneficiary-deposit"} {
 		raw, err := os.ReadFile("../../../logic/chainreceipt/testdata/" + proofName + ".json")
@@ -46,7 +46,7 @@ func checkTONDepositHTTP(t *testing.T, s *shared.ServiceContext, token string, c
 		}
 		path := "/v1/user/ton-deposit-orders/" + q.QuoteIdx
 		call("GET", path, "", nil, 401, "UNAUTHENTICATED")
-		_, data := call("GET", path, token, nil, 200, "OK")
+		_, data := call("GET", path, central, nil, 200, "OK")
 		var order types.TonDepositOrderData
 		if err = json.Unmarshal(data, &order); err != nil || order.AssetId != q.AssetID || order.BeneficiaryIdx != q.Beneficiary.PublicIdx() || order.State != deposit.TonExpired {
 			t.Fatal("expired TON order", err)

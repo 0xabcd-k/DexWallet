@@ -41,5 +41,5 @@ func (l *AuthorizeSolDepositLogic) AuthorizeSolDeposit(req *types.SolDepositAuth
 	if err != nil {
 		return nil, err
 	}
-	return solOrderResponse(l.ctx, order), nil
+	return solOrderResponse(l.ctx, order, true), nil
 }

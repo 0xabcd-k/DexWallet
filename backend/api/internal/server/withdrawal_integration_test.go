@@ -150,8 +150,22 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 		t.Fatal(order, e)
 	}
 	orderPath := path + "/" + order.Idx
+	payerClaims, _, e := s.Tokens.Parse(payer)
+	if e != nil {
+		t.Fatal(e)
+	}
+	central, _, e := s.Tokens.Issue(id, payerClaims.AuthVersion)
+	if e != nil {
+		t.Fatal(e)
+	}
 	*origin = "https://mini.example.test"
-	call("POST", orderPath+"/confirm", payer, nil, 403, "PERMISSION_DENIED")
+	call("POST", orderPath+"/confirm", central, map[string]string{"failureFeeRule": withdrawal.FailedFeeRule}, 403, "PERMISSION_DENIED")
+	call("POST", orderPath+"/cancel", central, nil, 403, "PERMISSION_DENIED")
+	_, raw = call("GET", orderPath, central, nil, 200, "OK")
+	if e = json.Unmarshal(raw, &order); e != nil || order.Status != withdrawal.Quoted {
+		t.Fatal("central request changed quoted withdrawal", e)
+	}
+
 	*origin = "https://localhost"
 	call("POST", orderPath+"/confirm", payer, nil, 409, "CONFLICT")
 	for range 2 {
@@ -161,8 +175,12 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 		}
 	}
 	*origin = "https://mini.example.test"
-	call("GET", orderPath, payer, nil, 200, "OK")
-	call("GET", path, payer, nil, 200, "OK")
+	call("POST", orderPath+"/cancel", central, nil, 403, "PERMISSION_DENIED")
+	_, raw = call("GET", orderPath, central, nil, 200, "OK")
+	if e = json.Unmarshal(raw, &order); e != nil || order.Status != withdrawal.PendingReview {
+		t.Fatal("central request released pending withdrawal", e)
+	}
+	call("GET", path, central, nil, 200, "OK")
 	const queue = "/v1/admin/withdrawals"
 	call("GET", queue, merchant, nil, 401, "UNAUTHENTICATED")
 	_, raw = call("GET", queue, admin, nil, 200, "OK")
@@ -225,13 +243,13 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 		t.Fatal(e)
 	}
 	*origin = "https://mini.example.test"
-	_, raw = call("GET", orderPath, payer, nil, 200, "OK")
+	_, raw = call("GET", orderPath, central, nil, 200, "OK")
 	if e = json.Unmarshal(raw, &order); e != nil || order.FailureReturnedUsd != "4.98" || order.FailureHeldUsd != "0.02" || order.FailureUserFeeUsd != "0.00" {
 		t.Fatal(order, e)
 	}
 	// The business ID exposed by each ledger view must resolve to this same
 	// owner-scoped withdrawal, even when the fee has its own hold and voucher.
-	_, raw = call("GET", "/v1/user/account-entries?kind=usd_balance", payer, nil, 200, "OK")
+	_, raw = call("GET", "/v1/user/account-entries?kind=usd_balance", central, nil, 200, "OK")
 	var entries types.AccountEntriesData
 	if e = json.Unmarshal(raw, &entries); e != nil {
 		t.Fatal(e)
@@ -243,7 +261,7 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 			t.Fatalf("missing %s statement reference to %s", business, order.Idx)
 		}
 	}
-	_, raw = call("GET", "/v1/user/account-holds?status=held", payer, nil, 200, "OK")
+	_, raw = call("GET", "/v1/user/account-holds?status=held", central, nil, 200, "OK")
 	var holds types.AccountHoldsData
 	if e = json.Unmarshal(raw, &holds); e != nil {
 		t.Fatal(e)

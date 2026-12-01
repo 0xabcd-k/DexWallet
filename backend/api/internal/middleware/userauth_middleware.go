@@ -38,7 +38,6 @@ func (m *UserAuthMiddleware) Handle(next http.HandlerFunc) http.HandlerFunc {
 			err = userlogic.ErrStaleSession
 		}
 		if err == nil {
-			a.Origin = r.Header.Get("Origin")
 			a.Current = u
 			a.Renewal, err = m.svc.Tokens.Renewal(a.Claims, a.Actor.UserID)
 		}

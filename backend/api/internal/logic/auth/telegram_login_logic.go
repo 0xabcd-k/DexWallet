@@ -11,6 +11,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	authlogic "github.com/0xabcd-k/DexWallet/backend/logic/auth"
 	userlogic "github.com/0xabcd-k/DexWallet/backend/logic/user"
+	"github.com/0xabcd-k/DexWallet/backend/session"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -31,5 +32,5 @@ func NewTelegramLoginLogic(ctx context.Context, svcCtx *svc.ServiceContext) *Tel
 
 func (l *TelegramLoginLogic) TelegramLogin(req *types.TelegramLoginRequest) (resp *types.TokenResponse, err error) {
 	result, err := l.svcCtx.Auth.VerifyTelegram(l.ctx, req.InitData, httpapi.Source(l.ctx), authlogic.Intent{Purpose: userlogic.Login})
-	return httpapi.TokenReply(l.ctx, l.svcCtx.Tokens, result, err)
+	return httpapi.TokenReply(l.ctx, l.svcCtx.Tokens, session.CentralClient, result, err)
 }

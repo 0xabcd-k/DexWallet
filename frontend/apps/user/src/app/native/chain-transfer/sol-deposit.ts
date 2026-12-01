@@ -23,7 +23,7 @@ export const lastSolQuoteKey = (userIdx: string, forOther = false) =>
 
 function orderData(value: unknown, idx: string) {
   const o = decodeData<SolDepositOrderData>(value);
-  if ((o.beneficiaryIdx !== undefined && (!/^0\d{16,19}$/.test(o.beneficiaryIdx) || !solanaAssetSymbol(o.assetId))) || o.quoteIdx !== idx || !idxFormat.test(o.orderIdx) || typeof o.messageBase64 !== 'string' || o.messageBase64.length > 1024 ||
+  if ((o.beneficiaryIdx !== undefined && (!/^0\d{16,19}$/.test(o.beneficiaryIdx) || !solanaAssetSymbol(o.assetId))) || o.quoteIdx !== idx || !idxFormat.test(o.orderIdx) || (o.messageBase64 !== undefined && (typeof o.messageBase64 !== 'string' || o.messageBase64.length > 1024)) ||
     !/^[a-f0-9]{64}$/.test(o.messageSha256) || !Number.isSafeInteger(o.lastValidBlockHeight) || o.lastValidBlockHeight <= 0 ||
     !Number.isSafeInteger(o.quoteExpiresAt) || !Number.isSafeInteger(o.reviewAfter) || o.reviewAfter <= o.quoteExpiresAt ||
     !(o.state === 'awaiting_signature' && o.acceptedAt === undefined ||
@@ -83,7 +83,7 @@ function tokenDepositMessage(msg: Uint8Array, mint: Uint8Array, payer: Uint8Arra
 // Rebuild the signed transfer, optional ATA creation and order memo before unlocking the wallet.
 export function checkedSolMessage(q: DepositQuoteData, o: SolDepositOrderData) {
   const mint = depositTokenMint(q.assetId);
-  if (q.beneficiaryIdx !== o.beneficiaryIdx || !q.quoteIdx || q.quoteIdx !== o.quoteIdx || !q.solOrderIdx || !idxFormat.test(q.solOrderIdx) || q.solOrderIdx !== o.orderIdx ||
+  if (!o.messageBase64 || q.beneficiaryIdx !== o.beneficiaryIdx || !q.quoteIdx || q.quoteIdx !== o.quoteIdx || !q.solOrderIdx || !idxFormat.test(q.solOrderIdx) || q.solOrderIdx !== o.orderIdx ||
     q.expiresAt !== o.quoteExpiresAt || (q.assetId !== sol && !mint) || q.assetId !== (o.assetId ?? sol) || q.gasAssetId !== sol ||
     !q.walletAddress || !q.solFeePayer || !q.solRecipient || new Set([q.walletAddress,q.solFeePayer,q.solRecipient]).size !== 3 ||
     q.estimatedGas !== q.maxGas || q.messageSha256 !== o.messageSha256) throw new TypeError('SOL order differs from wallet quote');

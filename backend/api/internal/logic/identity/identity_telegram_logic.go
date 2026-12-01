@@ -35,5 +35,5 @@ func (l *IdentityTelegramLogic) IdentityTelegram(req *types.IdentityTelegramRequ
 		return nil, err
 	}
 	result, err := l.svcCtx.Auth.VerifyTelegram(l.ctx, req.InitData, httpapi.Source(l.ctx), authlogic.Intent{Purpose: userlogic.Purpose(req.Purpose), Actor: a.Actor, Approval: &userlogic.IdentityApproval{Revision: req.ExpectedRevision, Replacement: req.ExpectedReplacement}})
-	return httpapi.TokenReply(l.ctx, l.svcCtx.Tokens, result, err)
+	return httpapi.TokenReply(l.ctx, l.svcCtx.Tokens, a.Claims.Client, result, err)
 }

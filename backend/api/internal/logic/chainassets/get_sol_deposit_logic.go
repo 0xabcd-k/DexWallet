@@ -42,11 +42,14 @@ func (l *GetSolDepositLogic) GetSolDeposit(req *types.DepositQuoteLookupRequest)
 	if err != nil {
 		return nil, err
 	}
-	return solOrderResponse(l.ctx, order), nil
+	return solOrderResponse(l.ctx, order, auth.CanUseAppChain(l.ctx)), nil
 }
 
-func solOrderResponse(ctx context.Context, o deposit.SolOrder) *types.SolDepositOrderResponse {
-	data := types.SolDepositOrderData{BeneficiaryIdx: o.BeneficiaryIdx, AssetId: o.AssetId, ExecutionState: o.ExecutionState, TxSignature: o.TxSignature.String, ActualFeeLamports: o.ActualLamportsFee, QuoteIdx: o.QuoteIdx, OrderIdx: o.OrderIdx, State: deposit.AwaitingSignature, MessageBase64: o.MessageBase64, MessageSha256: o.MessageSha256, LastValidBlockHeight: o.LastValidHeight, QuoteExpiresAt: o.QuoteExpiresAt, ReviewAfter: o.ReviewAfter.UnixMilli()}
+func solOrderResponse(ctx context.Context, o deposit.SolOrder, includeMessage bool) *types.SolDepositOrderResponse {
+	data := types.SolDepositOrderData{BeneficiaryIdx: o.BeneficiaryIdx, AssetId: o.AssetId, ExecutionState: o.ExecutionState, TxSignature: o.TxSignature.String, ActualFeeLamports: o.ActualLamportsFee, QuoteIdx: o.QuoteIdx, OrderIdx: o.OrderIdx, State: deposit.AwaitingSignature, MessageSha256: o.MessageSha256, LastValidBlockHeight: o.LastValidHeight, QuoteExpiresAt: o.QuoteExpiresAt, ReviewAfter: o.ReviewAfter.UnixMilli()}
+	if includeMessage {
+		data.MessageBase64 = o.MessageBase64
+	}
 	if _, isToken := chainlogic.SolanaTokenMint(o.AssetId); isToken && (o.ExecutionState == deposit.SolFinalized || o.ExecutionState == deposit.SolFailed) {
 		data.ActualFundingLamports = strconv.FormatInt(o.ActualFundingLamports, 10)
 	}

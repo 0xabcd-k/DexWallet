@@ -13,15 +13,30 @@ import (
 
 type authKey struct{}
 type sourceKey struct{}
+type testAppKey struct{}
+
+const TestAppOrigin = "https://localhost"
+
+func WithTestAppOrigin(ctx context.Context) context.Context {
+	return context.WithValue(ctx, testAppKey{}, session.TestAppClient)
+}
+
+func RequestClient(ctx context.Context) session.Client {
+	client, _ := ctx.Value(testAppKey{}).(session.Client)
+	return client
+}
 
 // Authorization is request-scoped. Actor always comes from a verified JWT;
 // Current is populated once by ordinary authentication, never by request JSON.
 type Authorization struct {
-	Origin  string
 	Actor   userlogic.Actor
 	Claims  *session.Claims
 	Current *usermodel.User
 	Renewal string
+}
+
+func (a Authorization) CanUseAppChain(ctx context.Context) bool {
+	return a.Claims != nil && a.Claims.Client == session.TestAppClient && RequestClient(ctx) == session.TestAppClient
 }
 
 func WithAuthorization(ctx context.Context, a Authorization) context.Context {
@@ -46,12 +61,12 @@ func ChallengeReply(ctx context.Context, c *authlogic.Challenge, err error) (*ty
 	return &types.ChallengeResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: types.ChallengeData{Challenge: c.Token, ExpiresAt: c.ExpiresAt.Unix()}}, nil
 }
 
-func TokenReply(ctx context.Context, tokens *session.Tokens, r *authlogic.Result, err error) (*types.TokenResponse, error) {
+func TokenReply(ctx context.Context, tokens *session.Tokens, client session.Client, r *authlogic.Result, err error) (*types.TokenResponse, error) {
 	if err != nil {
 		return nil, err
 	}
 	// Issue from the completed business operation, not a cached user.
-	raw, claims, err := tokens.Issue(r.User.Id, r.User.AuthVersion)
+	raw, claims, err := tokens.IssueForClient(r.User.Id, r.User.AuthVersion, client)
 	if err != nil {
 		return nil, err
 	}

@@ -6,16 +6,24 @@ package middleware
 import (
 	"net"
 	"net/http"
+	"slices"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/zeromicro/go-zero/core/service"
 )
 
-type AuthTransportMiddleware struct{ svc *svc.ServiceContext }
+type AuthTransportMiddleware struct {
+	svc            *svc.ServiceContext
+	testAppEnabled bool
+}
 
 func NewAuthTransportMiddleware(s *svc.ServiceContext) *AuthTransportMiddleware {
-	return &AuthTransportMiddleware{svc: s}
+	c := s.Config
+	// Only the isolated test deployment grants App access from the WebView origin.
+	enabled := (c.Environment == "local" || c.Environment == "dev") && c.Mode == service.DevMode && slices.Contains(c.CORSOrigins, httpapi.TestAppOrigin)
+	return &AuthTransportMiddleware{svc: s, testAppEnabled: enabled}
 }
 func (m *AuthTransportMiddleware) Handle(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +39,10 @@ func (m *AuthTransportMiddleware) Handle(next http.HandlerFunc) http.HandlerFunc
 			httpapi.Error(r.Context(), w, apperror.New(apperror.InvalidArgument, err))
 			return
 		}
-		next(w, r.WithContext(httpapi.WithSource(r.Context(), host)))
+		ctx := httpapi.WithSource(r.Context(), host)
+		if origins := r.Header.Values("Origin"); m.testAppEnabled && len(origins) == 1 && origins[0] == httpapi.TestAppOrigin {
+			ctx = httpapi.WithTestAppOrigin(ctx)
+		}
+		next(w, r.WithContext(ctx))
 	}
 }

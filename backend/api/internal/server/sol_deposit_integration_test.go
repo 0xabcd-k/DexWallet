@@ -21,6 +21,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
+	"github.com/0xabcd-k/DexWallet/backend/session"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 	"github.com/mr-tron/base58"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -30,7 +31,7 @@ type solTestLimit struct{}
 
 func (solTestLimit) Allow(context.Context, int64) error { return nil }
 
-func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
 	pub, sk, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -134,10 +135,17 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	call("POST", path+"prepare", token, req, 422, "UNPROCESSABLE")
 	simFail.Store(false)
 	call("GET", path+q.QuoteIdx, token, nil, 404, "NOT_FOUND")
+	call("POST", path+"prepare", central, req, 403, "PERMISSION_DENIED")
+	call("GET", path+req.QuoteIdx, token, nil, 404, "NOT_FOUND")
 	_, raw := call("POST", path+"prepare", token, req, 200, "OK")
 	var order types.SolDepositOrderData
 	if err = json.Unmarshal(raw, &order); err != nil || order.State != deposit.AwaitingSignature || order.MessageSha256 != q.MessageSha256 || order.OrderIdx != q.SolOrderIdx || order.LastValidBlockHeight != 120 || order.ReviewAfter != q.ExpiresAt+60000 {
 		t.Fatal(order, err)
+	}
+	_, progress := call("GET", path+q.QuoteIdx, central, nil, 200, "OK")
+	var centralOrder types.SolDepositOrderData
+	if err = json.Unmarshal(progress, &centralOrder); err != nil || centralOrder.OrderIdx != order.OrderIdx || centralOrder.State != deposit.AwaitingSignature || bytes.Contains(progress, []byte(`"messageBase64"`)) {
+		t.Fatal("central client must see the original progress without the signing message", err)
 	}
 	msg, _ := base64.StdEncoding.DecodeString(order.MessageBase64)
 	if !bytes.HasSuffix(msg, []byte("dexwallet:deposit:"+order.OrderIdx)) {
@@ -159,7 +167,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	if err := s.DB.QueryRow("SELECT id,auth_version FROM user WHERE id<>? AND status='active' LIMIT 1", uid).Scan(&otherID, &otherVersion); err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := s.Tokens.Issue(otherID, otherVersion)
+	other, _, err := s.Tokens.IssueForClient(otherID, otherVersion, session.TestAppClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +179,12 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	call("POST", path+"authorize", token, sigReq, 423, "PAYMENT_RESTRICTED")
 	if _, err := s.DB.Exec("UPDATE user SET payment_restricted_until=NULL WHERE id=?", uid); err != nil {
 		t.Fatal(err)
+	}
+	call("POST", path+"authorize", central, sigReq, 403, "PERMISSION_DENIED")
+	_, beforeAccept := call("GET", path+sigReq.QuoteIdx, token, nil, 200, "OK")
+	var before types.SolDepositOrderData
+	if err = json.Unmarshal(beforeAccept, &before); err != nil || before.State != deposit.AwaitingSignature || before.AcceptedAt != 0 {
+		t.Fatal("central request changed unsigned deposit order", err)
 	}
 	actor := user.Actor{UserID: uid, AuthVersion: claims.AuthVersion}
 	type outcome struct {
@@ -314,7 +328,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 		t.Fatal(err)
 	}
 	viewer := token
-	token, _, err = s.Tokens.Issue(owner, 1)
+	token, _, err = s.Tokens.IssueForClient(owner, 1, session.TestAppClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +345,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token string, cal
 	if err != nil {
 		t.Fatal(err)
 	}
-	receiver, _, err := s.Tokens.Issue(beneficiary, 1)
+	receiver, _, err := s.Tokens.IssueForClient(beneficiary, 1, session.TestAppClient)
 	if err != nil {
 		t.Fatal(err)
 	}

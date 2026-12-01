@@ -29,7 +29,7 @@ func NewWithdrawalCancelLogic(ctx context.Context, svcCtx *svc.ServiceContext) *
 }
 
 func (l *WithdrawalCancelLogic) WithdrawalCancel(req *types.TaskRequest) (resp *types.WithdrawalResponse, err error) {
-	a, err := httpapi.WithdrawalAppActor(l.ctx)
+	a, err := httpapi.Authorized(l.ctx)
 	if err != nil {
 		return nil, err
 	}

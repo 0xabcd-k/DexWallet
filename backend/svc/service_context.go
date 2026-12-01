@@ -90,6 +90,7 @@ type ServiceContext struct {
 	Auth                  *authlogic.Service
 	Tokens                *session.Tokens
 	AuthTransport         rest.Middleware
+	AppChain              rest.Middleware
 	UserAuth              rest.Middleware
 	ModelUser             usermodel.UserModel
 	ModelUserAccount      accountmodel.UserAccountModel

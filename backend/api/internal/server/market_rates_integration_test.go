@@ -28,7 +28,7 @@ type exchangeTransport func(*http.Request) (*http.Response, error)
 
 func (f exchangeTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, rpcURL string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, central, rpcURL string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
 	ctx := context.Background()
 	store := marketdata.NewStore(s.Redis, s.Namespace)
@@ -124,7 +124,7 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, rpcURL 
 	call("POST", "/v1/user/deposit-quotes/confirm", token, types.DepositQuoteConfirmRequest{QuoteIdx: nile.QuoteIdx}, 200, "OK")
 	lookup := "/v1/user/tron-deposit-orders/" + nile.QuoteIdx
 	call("GET", lookup, "", nil, 401, "UNAUTHENTICATED")
-	_, pending := call("GET", lookup, token, nil, 200, "OK")
+	_, pending := call("GET", lookup, central, nil, 200, "OK")
 	var order types.TronDepositOrderData
 	if err := json.Unmarshal(pending, &order); err != nil || order.State != deposit.AwaitingSignature || order.TxId != "" || order.QuoteIdx != nile.QuoteIdx {
 		t.Fatal("unsigned order", order, err)
@@ -138,7 +138,7 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, rpcURL 
 		t.Fatal(estimate, err)
 	}
 	call("POST", "/v1/user/deposit-quotes/confirm", token, types.DepositQuoteConfirmRequest{QuoteIdx: estimate.QuoteIdx}, 200, "OK")
-	_, pending = call("GET", "/v1/user/tron-deposit-orders/"+estimate.QuoteIdx, token, nil, 200, "OK")
+	_, pending = call("GET", "/v1/user/tron-deposit-orders/"+estimate.QuoteIdx, central, nil, 200, "OK")
 	if err := json.Unmarshal(pending, &order); err != nil || order.AssetId != usdt.AssetId || order.State != deposit.AwaitingSignature {
 		t.Fatal("unsigned USDT order", order, err)
 	}

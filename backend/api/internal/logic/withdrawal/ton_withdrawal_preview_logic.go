@@ -28,7 +28,7 @@ func NewTonWithdrawalPreviewLogic(ctx context.Context, svcCtx *svc.ServiceContex
 }
 
 func (l *TonWithdrawalPreviewLogic) TonWithdrawalPreview(req *types.TonWithdrawalPreviewRequest) (resp *types.TonWithdrawalPreviewResponse, err error) {
-	a, err := httpapi.WithdrawalAppActor(l.ctx)
+	a, err := httpapi.Authorized(l.ctx)
 	if err != nil {
 		return nil, err
 	}

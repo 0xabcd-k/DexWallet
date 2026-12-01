@@ -29,7 +29,7 @@ func NewWithdrawalQuoteLogic(ctx context.Context, svcCtx *svc.ServiceContext) *W
 }
 
 func (l *WithdrawalQuoteLogic) WithdrawalQuote(req *types.WithdrawalQuoteRequest) (resp *types.WithdrawalResponse, err error) {
-	a, err := httpapi.WithdrawalAppActor(l.ctx)
+	a, err := httpapi.Authorized(l.ctx)
 	if err != nil {
 		return nil, err
 	}

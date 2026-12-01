@@ -27,9 +27,6 @@ func NewWithdrawalChannelLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 }
 
 func (l *WithdrawalChannelLogic) WithdrawalChannel() (resp *types.WithdrawalChannelResponse, err error) {
-	if _, err := httpapi.WithdrawalAppActor(l.ctx); err != nil {
-		return nil, err
-	}
 	d := types.WithdrawalChannelData{}
 	if cfg := l.svcCtx.Config.Withdrawal; cfg != nil {
 		d.TonUsdtEnabled = cfg.EnableTONUSDT

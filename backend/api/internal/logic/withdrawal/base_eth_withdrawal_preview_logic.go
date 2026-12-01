@@ -29,7 +29,7 @@ func NewBaseEthWithdrawalPreviewLogic(ctx context.Context, svcCtx *svc.ServiceCo
 }
 
 func (l *BaseEthWithdrawalPreviewLogic) BaseEthWithdrawalPreview(req *types.BaseEthWithdrawalPreviewRequest) (resp *types.BaseEthWithdrawalPreviewResponse, err error) {
-	a, err := httpapi.WithdrawalAppActor(l.ctx)
+	a, err := httpapi.Authorized(l.ctx)
 	if err != nil {
 		return nil, err
 	}

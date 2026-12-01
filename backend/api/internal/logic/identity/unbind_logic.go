@@ -34,5 +34,5 @@ func (l *UnbindLogic) Unbind(req *types.UnbindRequest) (resp *types.TokenRespons
 		return nil, err
 	}
 	result, err := l.svcCtx.Auth.Unbind(l.ctx, a.Actor, usermodel.IdentityType(req.Identity))
-	return httpapi.TokenReply(l.ctx, l.svcCtx.Tokens, result, err)
+	return httpapi.TokenReply(l.ctx, l.svcCtx.Tokens, a.Claims.Client, result, err)
 }

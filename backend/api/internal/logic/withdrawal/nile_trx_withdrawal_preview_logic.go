@@ -29,7 +29,7 @@ func NewNileTrxWithdrawalPreviewLogic(ctx context.Context, svcCtx *svc.ServiceCo
 }
 
 func (l *NileTrxWithdrawalPreviewLogic) NileTrxWithdrawalPreview(req *types.BaseEthWithdrawalPreviewRequest) (resp *types.NileTrxWithdrawalPreviewResponse, err error) {
-	a, err := httpapi.WithdrawalAppActor(l.ctx)
+	a, err := httpapi.Authorized(l.ctx)
 	if err != nil {
 		return nil, err
 	}

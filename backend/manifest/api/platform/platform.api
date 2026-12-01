@@ -1133,7 +1133,7 @@ type (
         Data ChainBalancesData `json:"data"`
     }
 )
-@server(group: chainassets middleware: AuthTransport,UserAuth)
+@server(group: chainassets middleware: AuthTransport,UserAuth,AppChain)
 service platform {
     @handler chainAssetCatalog
     get /v1/user/chain-assets returns (ChainAssetCatalogResponse)
@@ -1180,7 +1180,7 @@ type ChainTransferPreviewResponse {
 }
 @server (
     group: chainassets
-    middleware: AuthTransport,UserAuth
+    middleware: AuthTransport,UserAuth,AppChain
 )
 service platform {
     @handler chainTarget
@@ -1269,7 +1269,7 @@ type ConfirmedDepositQuoteResponse {
 @server (
     group: chainassets
     timeout: 30s
-    middleware: AuthTransport,UserAuth
+    middleware: AuthTransport,UserAuth,AppChain
 )
 service platform {
     @handler depositQuotePreview
@@ -1375,7 +1375,7 @@ type SolDepositOrderData {
     ActualFeeLamports int64 `json:"actualFeeLamports,optional,omitempty"`
     CreditedUsd string `json:"creditedUsd,optional,omitempty"`
     CreditedAt int64 `json:"creditedAt,optional,omitempty"`
-    MessageBase64 string `json:"messageBase64"`
+    MessageBase64 string `json:"messageBase64,optional,omitempty"`
     MessageSha256 string `json:"messageSha256"`
     LastValidBlockHeight int64 `json:"lastValidBlockHeight"`
     QuoteExpiresAt int64 `json:"quoteExpiresAt"`
@@ -1414,25 +1414,19 @@ type SolDepositOrderResponse {
 @server (
     group: chainassets
     timeout: 30s
-    middleware: AuthTransport,UserAuth
+    middleware: AuthTransport,UserAuth,AppChain
 )
 service platform {
     @handler authorizeTonDeposit
     post /v1/user/ton-deposit-orders/authorize (TonDepositAuthorizeRequest) returns (TonDepositOrderResponse)
-    @handler getTonDeposit
-    get /v1/user/ton-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (TonDepositOrderResponse)
     @handler beneficiaryTonPayments
     get /v1/user/ton-beneficiary-payments (TonBeneficiaryPaymentsRequest) returns (BeneficiaryPaymentsResponse)
     @handler authorizeTronDeposit
     post /v1/user/tron-deposit-orders/authorize (TronDepositAuthorizeRequest) returns (TronDepositOrderResponse)
-    @handler getTronDeposit
-    get /v1/user/tron-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (TronDepositOrderResponse)
     @handler beneficiaryTronPayments
     get /v1/user/tron-beneficiary-payments (TronBeneficiaryPaymentsRequest) returns (BeneficiaryPaymentsResponse)
     @handler authorizeBaseDeposit
     post /v1/user/base-deposit-orders/authorize (BaseDepositAuthorizeRequest) returns (BaseDepositOrderResponse)
-    @handler getBaseDeposit
-    get /v1/user/base-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (BaseDepositOrderResponse)
     @handler beneficiaryBasePayments
     get /v1/user/base-beneficiary-payments (BaseBeneficiaryPaymentsRequest) returns (BeneficiaryPaymentsResponse)
     @handler beneficiarySolPayments
@@ -1441,6 +1435,21 @@ service platform {
     post /v1/user/sol-deposit-orders/prepare (DepositQuoteConfirmRequest) returns (SolDepositOrderResponse)
     @handler authorizeSolDeposit
     post /v1/user/sol-deposit-orders/authorize (SolDepositAuthorizeRequest) returns (SolDepositOrderResponse)
+}
+
+// Shared payer-owned status. Solana signing material is returned only to the App.
+@server (
+    group: chainassets
+    timeout: 30s
+    middleware: AuthTransport,UserAuth
+)
+service platform {
+    @handler getTonDeposit
+    get /v1/user/ton-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (TonDepositOrderResponse)
+    @handler getTronDeposit
+    get /v1/user/tron-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (TronDepositOrderResponse)
+    @handler getBaseDeposit
+    get /v1/user/base-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (BaseDepositOrderResponse)
     @handler getSolDeposit
     get /v1/user/sol-deposit-orders/:quoteIdx (DepositQuoteLookupRequest) returns (SolDepositOrderResponse)
 }
@@ -1672,7 +1681,7 @@ type (
 @server (
     group: withdrawal
     timeout: 30s
-    middleware: AuthTransport,UserAuth
+    middleware: AuthTransport,UserAuth,AppChain
 )
 service platform {
  @handler withdrawalQuote
@@ -1688,7 +1697,7 @@ service platform {
  @handler baseEthWithdrawalPreview
  post /v1/user/withdrawals/base-eth-preview (BaseEthWithdrawalPreviewRequest) returns (BaseEthWithdrawalPreviewResponse)
 }
-@server(group: withdrawal middleware: AuthTransport,UserAuth)
+@server(group: withdrawal middleware: AuthTransport,UserAuth,AppChain)
 service platform {
  @handler withdrawalChannel
  get /v1/user/withdrawal-channel returns (WithdrawalChannelResponse)
@@ -1697,6 +1706,9 @@ service platform {
  post /v1/user/withdrawals/:idx/confirm (WithdrawalConfirmRequest) returns (WithdrawalResponse)
  @handler withdrawalCancel
  post /v1/user/withdrawals/:idx/cancel (TaskRequest) returns (WithdrawalResponse)
+}
+@server(group: withdrawal middleware: AuthTransport,UserAuth)
+service platform {
  @handler withdrawalDetail
  get /v1/user/withdrawals/:idx (TaskRequest) returns (WithdrawalResponse)
  @handler withdrawalList

@@ -327,7 +327,7 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 
 	server.AddRoutes(
 		rest.WithMiddlewares(
-			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
 			[]rest.Route{
 				{
 					Method:  http.MethodGet,
@@ -345,7 +345,7 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 
 	server.AddRoutes(
 		rest.WithMiddlewares(
-			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
 			[]rest.Route{
 				{
 					Method:  http.MethodPost,
@@ -363,7 +363,7 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 
 	server.AddRoutes(
 		rest.WithMiddlewares(
-			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
 			[]rest.Route{
 				{
 					Method:  http.MethodGet,
@@ -387,17 +387,12 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 
 	server.AddRoutes(
 		rest.WithMiddlewares(
-			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
 			[]rest.Route{
 				{
 					Method:  http.MethodGet,
 					Path:    "/v1/user/base-beneficiary-payments",
 					Handler: chainassets.BeneficiaryBasePaymentsHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/v1/user/base-deposit-orders/:quoteIdx",
-					Handler: chainassets.GetBaseDepositHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -408,11 +403,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/v1/user/sol-beneficiary-payments",
 					Handler: chainassets.BeneficiarySolPaymentsHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/v1/user/sol-deposit-orders/:quoteIdx",
-					Handler: chainassets.GetSolDepositHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -430,11 +420,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: chainassets.BeneficiaryTonPaymentsHandler(serverCtx),
 				},
 				{
-					Method:  http.MethodGet,
-					Path:    "/v1/user/ton-deposit-orders/:quoteIdx",
-					Handler: chainassets.GetTonDepositHandler(serverCtx),
-				},
-				{
 					Method:  http.MethodPost,
 					Path:    "/v1/user/ton-deposit-orders/authorize",
 					Handler: chainassets.AuthorizeTonDepositHandler(serverCtx),
@@ -445,14 +430,38 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: chainassets.BeneficiaryTronPaymentsHandler(serverCtx),
 				},
 				{
-					Method:  http.MethodGet,
-					Path:    "/v1/user/tron-deposit-orders/:quoteIdx",
-					Handler: chainassets.GetTronDepositHandler(serverCtx),
-				},
-				{
 					Method:  http.MethodPost,
 					Path:    "/v1/user/tron-deposit-orders/authorize",
 					Handler: chainassets.AuthorizeTronDepositHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithTimeout(30000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/base-deposit-orders/:quoteIdx",
+					Handler: chainassets.GetBaseDepositHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/sol-deposit-orders/:quoteIdx",
+					Handler: chainassets.GetSolDepositHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/ton-deposit-orders/:quoteIdx",
+					Handler: chainassets.GetTonDepositHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/tron-deposit-orders/:quoteIdx",
+					Handler: chainassets.GetTronDepositHandler(serverCtx),
 				},
 			}...,
 		),
@@ -710,7 +719,7 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 
 	server.AddRoutes(
 		rest.WithMiddlewares(
-			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
 			[]rest.Route{
 				{
 					Method:  http.MethodPost,
@@ -749,22 +758,12 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 
 	server.AddRoutes(
 		rest.WithMiddlewares(
-			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
 			[]rest.Route{
 				{
 					Method:  http.MethodGet,
 					Path:    "/v1/user/withdrawal-channel",
 					Handler: withdrawal.WithdrawalChannelHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/v1/user/withdrawals",
-					Handler: withdrawal.WithdrawalListHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodGet,
-					Path:    "/v1/user/withdrawals/:idx",
-					Handler: withdrawal.WithdrawalDetailHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -775,6 +774,24 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/withdrawals/:idx/confirm",
 					Handler: withdrawal.WithdrawalConfirmHandler(serverCtx),
+				},
+			}...,
+		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/withdrawals",
+					Handler: withdrawal.WithdrawalListHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/withdrawals/:idx",
+					Handler: withdrawal.WithdrawalDetailHandler(serverCtx),
 				},
 			}...,
 		),

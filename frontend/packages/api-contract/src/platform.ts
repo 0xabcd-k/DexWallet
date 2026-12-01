@@ -1110,7 +1110,7 @@ export interface SolDepositOrderData {
 	actualFeeLamports?: number
 	creditedUsd?: string
 	creditedAt?: number
-	messageBase64: string
+	messageBase64?: string
 	messageSha256: string
 	lastValidBlockHeight: number
 	quoteExpiresAt: number

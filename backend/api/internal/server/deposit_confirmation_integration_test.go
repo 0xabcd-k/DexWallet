@@ -13,6 +13,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/0xabcd-k/DexWallet/backend/session"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
@@ -25,7 +26,7 @@ func checkDepositConfirmationHTTP(t *testing.T, s *shared.ServiceContext, token 
 	if len(quote.QuoteIdx) != 32 || quote.MaxGas != quote.EstimatedGas {
 		t.Fatal(quote)
 	}
-	_, user, err := s.Tokens.Parse(token)
+	claims, user, err := s.Tokens.Parse(token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,11 +34,16 @@ func checkDepositConfirmationHTTP(t *testing.T, s *shared.ServiceContext, token 
 	if err := s.DB.QueryRow("SELECT id,auth_version FROM user WHERE id<>? AND status='active' LIMIT 1", user).Scan(&otherUser, &version); err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := s.Tokens.Issue(otherUser, version)
+	other, _, err := s.Tokens.IssueForClient(otherUser, version, session.TestAppClient)
 	if err != nil {
 		t.Fatal(err)
 	}
 	call("POST", confirm, "", input, 401, "UNAUTHENTICATED")
+	central, _, err := s.Tokens.Issue(user, claims.AuthVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("POST", confirm, central, input, 403, "PERMISSION_DENIED")
 	call("GET", lookup, token, nil, 404, "NOT_FOUND")
 	call("POST", confirm, other, input, 404, "NOT_FOUND")
 	call("POST", confirm, token, types.DepositQuoteConfirmRequest{QuoteIdx: "bad"}, 400, "INVALID_ARGUMENT")

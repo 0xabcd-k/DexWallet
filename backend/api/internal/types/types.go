@@ -1075,7 +1075,7 @@ type SolDepositOrderData struct {
 	ActualFeeLamports     int64  `json:"actualFeeLamports,optional,omitempty"`
 	CreditedUsd           string `json:"creditedUsd,optional,omitempty"`
 	CreditedAt            int64  `json:"creditedAt,optional,omitempty"`
-	MessageBase64         string `json:"messageBase64"`
+	MessageBase64         string `json:"messageBase64,optional,omitempty"`
 	MessageSha256         string `json:"messageSha256"`
 	LastValidBlockHeight  int64  `json:"lastValidBlockHeight"`
 	QuoteExpiresAt        int64  `json:"quoteExpiresAt"`

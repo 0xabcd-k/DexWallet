@@ -32,9 +32,22 @@ func (c Config) Check() error {
 	return nil
 }
 
+// The empty client is the ordinary product session and is compatible with older tokens.
+type Client string
+
+const (
+	CentralClient Client = ""
+	TestAppClient Client = "test_app"
+)
+
+func (c Client) validFor(audience string) bool {
+	return c == CentralClient || (c == TestAppClient && audience == Audience)
+}
+
 type Claims struct {
 	jwt.RegisteredClaims
-	AuthVersion int64 `json:"auth_version"`
+	AuthVersion int64  `json:"auth_version"`
+	Client      Client `json:"client,omitempty"`
 }
 
 type Tokens struct {
@@ -63,7 +76,11 @@ func NewForAudience(c Config, issuer string, idx *idcodec.Codec, audience string
 }
 
 func (s *Tokens) Issue(id, version int64) (string, *Claims, error) {
-	if version <= 0 {
+	return s.IssueForClient(id, version, CentralClient)
+}
+
+func (s *Tokens) IssueForClient(id, version int64, client Client) (string, *Claims, error) {
+	if version <= 0 || !client.validFor(s.audience) {
 		return "", nil, ErrInvalid
 	}
 	idx, err := s.idx.Encode(id)
@@ -72,7 +89,7 @@ func (s *Tokens) Issue(id, version int64) (string, *Claims, error) {
 	}
 	now := s.now().Truncate(time.Second)
 	c := &Claims{RegisteredClaims: jwt.RegisteredClaims{Issuer: s.issuer, Subject: idx,
-		Audience: jwt.ClaimStrings{s.audience}, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(Lifetime))}, AuthVersion: version}
+		Audience: jwt.ClaimStrings{s.audience}, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(Lifetime))}, AuthVersion: version, Client: client}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(s.secret)
 	return token, c, err
 }
@@ -90,7 +107,7 @@ func (s *Tokens) Parse(raw string) (*Claims, int64, error) {
 		return nil, 0, ErrInvalid
 	}
 	now := s.now()
-	if c.Issuer != s.issuer || len(c.Audience) != 1 || c.Audience[0] != s.audience || c.AuthVersion <= 0 ||
+	if !c.Client.validFor(s.audience) || c.Issuer != s.issuer || len(c.Audience) != 1 || c.Audience[0] != s.audience || c.AuthVersion <= 0 ||
 		c.IssuedAt == nil || c.ExpiresAt == nil || c.IssuedAt.Unix() <= 0 || c.IssuedAt.After(now) ||
 		!now.Before(c.ExpiresAt.Time) || c.ExpiresAt.Sub(c.IssuedAt.Time) != Lifetime ||
 		(c.NotBefore != nil && now.Before(c.NotBefore.Time)) {
@@ -113,6 +130,6 @@ func (s *Tokens) Renewal(c *Claims, id int64) (string, error) {
 	if c.ExpiresAt.Sub(now) >= RenewBefore {
 		return "", nil
 	}
-	token, _, err := s.Issue(id, c.AuthVersion)
+	token, _, err := s.IssueForClient(id, c.AuthVersion, c.Client)
 	return token, err
 }

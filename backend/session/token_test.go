@@ -82,6 +82,7 @@ func TestRejectInvalidClaimsAndSigningScope(t *testing.T) {
 		{name: "merchant", change: func(c *Claims) { c.Audience = jwt.ClaimStrings{"merchant"} }},
 		{name: "admin", change: func(c *Claims) { c.Audience = jwt.ClaimStrings{"admin"} }},
 		{name: "multiple audiences", change: func(c *Claims) { c.Audience = append(c.Audience, "admin") }},
+		{name: "unknown client", change: func(c *Claims) { c.Client = "unknown" }},
 		{name: "other environment", change: func(c *Claims) { c.Issuer = "production" }},
 		{name: "numeric subject", change: func(c *Claims) { c.Subject = "12" }},
 		{name: "missing version", change: func(c *Claims) { c.AuthVersion = 0 }},
@@ -147,6 +148,29 @@ func TestAudienceIsolation(t *testing.T) {
 			if (err == nil) != (i == j) {
 				t.Fatalf("issuer %d verifier %d: %v", i, j, err)
 			}
+		}
+	}
+}
+
+func TestRenewalPreservesClientScope(t *testing.T) {
+	for _, client := range []Client{CentralClient, TestAppClient} {
+		s, now := fixture(t)
+		raw, _, err := s.IssueForClient(12, 7, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claims, id, err := s.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(RenewBefore + time.Second)
+		renewed, err := s.Renewal(claims, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, _, err := s.Parse(renewed)
+		if err != nil || next.Client != client {
+			t.Fatal("changed renewal scope", client, err)
 		}
 	}
 }
