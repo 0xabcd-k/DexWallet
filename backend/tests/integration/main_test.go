@@ -12,7 +12,7 @@ import (
 
 var testRun *testenv.Run
 
-const businessSchemaVersion = 65
+const businessSchemaVersion = 66
 
 func TestMain(m *testing.M) {
 	var err error

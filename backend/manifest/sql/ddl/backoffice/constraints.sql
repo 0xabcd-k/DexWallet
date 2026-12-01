@@ -5,3 +5,7 @@ ALTER TABLE `merchant_profile`
   ADD CONSTRAINT `ck_merchant_state` CHECK (`state` IN ('draft','pending','returned','active','paused') AND `revision`>0);
 ALTER TABLE `merchant_application`
   ADD CONSTRAINT `fk_merchant_application` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`);
+
+ALTER TABLE `merchant_settlement_address`
+  ADD CONSTRAINT `fk_settlement_address_merchant` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`),
+  ADD CONSTRAINT `ck_settlement_address_state` CHECK (`version`>0 AND `state` IN ('pending','approved','returned'));

@@ -896,6 +896,22 @@ type MerchantOnboardingResponse struct {
 	Data    MerchantOnboardingData `json:"data"`
 }
 
+type MerchantSettlementAddressesData struct {
+	MerchantIdx    string                     `json:"merchantIdx"`
+	CanSubmit      bool                       `json:"canSubmit"`
+	CurrentVersion int64                      `json:"currentVersion"`
+	LatestVersion  int64                      `json:"latestVersion"`
+	Versions       []SettlementAddressVersion `json:"versions"`
+	Assets         []SettlementAssetOption    `json:"assets"`
+}
+
+type MerchantSettlementAddressesResponse struct {
+	Code    string                          `json:"code,options=OK"`
+	Message string                          `json:"message"`
+	TraceId string                          `json:"traceId"`
+	Data    MerchantSettlementAddressesData `json:"data"`
+}
+
 type NileTrxWithdrawalPreviewData struct {
 	FirstReceiptFeeUsd string `json:"firstReceiptFeeUsd,optional,omitempty"`
 	Recipient          string `json:"recipient"`
@@ -941,6 +957,17 @@ type PendingDepositsResponse struct {
 	Data    PendingDepositsData `json:"data"`
 }
 
+type PendingSettlementAddressesData struct {
+	Items []SettlementAddressVersion `json:"items"`
+}
+
+type PendingSettlementAddressesResponse struct {
+	Code    string                         `json:"code,options=OK"`
+	Message string                         `json:"message"`
+	TraceId string                         `json:"traceId"`
+	Data    PendingSettlementAddressesData `json:"data"`
+}
+
 type ReceiveCodeData struct {
 	User        CurrentUserData `json:"user"`
 	Code        string          `json:"code"`
@@ -977,6 +1004,13 @@ type ReviewMerchantApplicationRequest struct {
 	MerchantIdx string `path:"merchantIdx"`
 	Revision    int64  `json:"revision"`
 	Decision    string `json:"decision,options=approve|return|pause|resume"`
+	Reason      string `json:"reason"`
+}
+
+type ReviewSettlementAddressRequest struct {
+	MerchantIdx string `path:"merchantIdx"`
+	Version     int64  `path:"version"`
+	Decision    string `json:"decision,options=approve|return"`
 	Reason      string `json:"reason"`
 }
 
@@ -1145,6 +1179,33 @@ type SetDrawControlRequest struct {
 	Reason           string `json:"reason"`
 }
 
+type SettlementAddressResponse struct {
+	Code    string                   `json:"code,options=OK"`
+	Message string                   `json:"message"`
+	TraceId string                   `json:"traceId"`
+	Data    SettlementAddressVersion `json:"data"`
+}
+
+type SettlementAddressVersion struct {
+	MerchantIdx string `json:"merchantIdx"`
+	Version     int64  `json:"version"`
+	Network     string `json:"network"`
+	AssetId     string `json:"assetId"`
+	Address     string `json:"address"`
+	State       string `json:"state,options=pending|approved|returned"`
+	Reason      string `json:"reason"`
+}
+
+type SettlementAddressVersionRequest struct {
+	Version int64 `path:"version"`
+}
+
+type SettlementAssetOption struct {
+	Network string `json:"network"`
+	AssetId string `json:"assetId"`
+	Symbol  string `json:"symbol"`
+}
+
 type SolDepositAuthorizeRequest struct {
 	QuoteIdx      string `json:"quoteIdx"`
 	UserSignature string `json:"userSignature"`
@@ -1175,6 +1236,14 @@ type SolDepositOrderResponse struct {
 	Message string              `json:"message"`
 	TraceId string              `json:"traceId"`
 	Data    SolDepositOrderData `json:"data"`
+}
+
+type SubmitSettlementAddressRequest struct {
+	MerchantIdx     string `json:"merchantIdx"`
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Network         string `json:"network"`
+	AssetId         string `json:"assetId"`
+	Address         string `json:"address"`
 }
 
 type SubmitTransferRequest struct {

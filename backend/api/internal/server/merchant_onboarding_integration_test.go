@@ -130,6 +130,11 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 		t.Fatal("concurrent approval", approved, stale, active)
 	}
 	paused := read("POST", reviewPath, admin, types.ReviewMerchantApplicationRequest{Decision: bo.Pause, Revision: active.Revision, Reason: "pause new orders"})
+	_, pausedAddressRaw := call("GET", "/v1/merchant/settlement-addresses", merchant, nil, 200, "OK")
+	var pausedAddresses types.MerchantSettlementAddressesData
+	if err := json.Unmarshal(pausedAddressRaw, &pausedAddresses); err != nil || !pausedAddresses.CanSubmit {
+		t.Fatal("pause for new payments blocked settlement address maintenance", pausedAddresses, err)
+	}
 	resumed := read("POST", reviewPath, admin, types.ReviewMerchantApplicationRequest{Decision: bo.Resume, Revision: paused.Revision, Reason: "restored"})
 	if paused.State != bo.Paused || resumed.State != bo.Active || resumed.Details != input.Details {
 		t.Fatal("pause/resume", resumed)
@@ -195,4 +200,5 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 	if still := read("GET", own, otherToken, nil); still.State != bo.Pending || still.Revision != duplicate.Revision {
 		t.Fatal("duplicate approval changed state", still)
 	}
+	checkSettlementAddresses(t, s, admin, merchant, otherToken, resumed.MerchantIdx, duplicate.MerchantIdx, call)
 }

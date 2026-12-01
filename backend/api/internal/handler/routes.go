@@ -176,6 +176,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/merchant/password",
 					Handler: backoffice.MerchantPasswordHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant/settlement-addresses",
+					Handler: backoffice.OwnSettlementAddressesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/settlement-addresses",
+					Handler: backoffice.SubmitSettlementAddressHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant/settlement-addresses/:version",
+					Handler: backoffice.OwnSettlementAddressVersionHandler(serverCtx),
+				},
 			}...,
 		),
 	)
@@ -223,6 +238,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/admin/merchants",
 					Handler: backoffice.CreateMerchantHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/settlement-addresses",
+					Handler: backoffice.PendingSettlementAddressesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/settlement-addresses/:merchantIdx/:version/review",
+					Handler: backoffice.ReviewSettlementAddressHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodGet,

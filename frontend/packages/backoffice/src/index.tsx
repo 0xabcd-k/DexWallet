@@ -47,6 +47,7 @@ export function createBackofficeRouter(
           { path: '/audits', labelKey: 'boAudits' },
         ]
       : [{ path: '/onboarding', labelKey: 'moTitle' }]),
+    { path: '/settlement-addresses', labelKey: realm === 'admin' ? 'saQueue' : 'saTitle' },
     { path: '/settings', labelKey: 'common:settings' },
   ];
   return createBrowserRouter([
@@ -70,6 +71,10 @@ export function createBackofficeRouter(
                     Component: (await import('./settings')).Settings,
                   }),
                 },
+                { path: '/settlement-addresses', lazy: async () => {
+                  const pages = await import('./settlement-addresses');
+                  return { Component: realm === 'admin' ? pages.SettlementAddressQueue : pages.MerchantSettlementAddresses };
+                } },
                 ...(realm === 'admin'
                   ? [
                       {

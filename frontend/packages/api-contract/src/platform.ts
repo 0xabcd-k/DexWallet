@@ -930,6 +930,22 @@ export interface MerchantOnboardingResponse {
 	data: MerchantOnboardingData
 }
 
+export interface MerchantSettlementAddressesData {
+	merchantIdx: string
+	canSubmit: boolean
+	currentVersion: number
+	latestVersion: number
+	versions: Array<SettlementAddressVersion>
+	assets: Array<SettlementAssetOption>
+}
+
+export interface MerchantSettlementAddressesResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantSettlementAddressesData
+}
+
 export interface NileTrxWithdrawalPreviewData {
 	firstReceiptFeeUsd?: string
 	recipient: string
@@ -977,6 +993,17 @@ export interface PendingDepositsResponse {
 	data: PendingDepositsData
 }
 
+export interface PendingSettlementAddressesData {
+	items: Array<SettlementAddressVersion>
+}
+
+export interface PendingSettlementAddressesResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: PendingSettlementAddressesData
+}
+
 export interface ReceiveCodeData {
 	user: CurrentUserData
 	code: string
@@ -1015,6 +1042,13 @@ export interface ReviewMerchantApplicationRequest {
 	reason: string
 }
 export interface ReviewMerchantApplicationRequestParams {
+}
+
+export interface ReviewSettlementAddressRequest {
+	decision: 'approve' | 'return'
+	reason: string
+}
+export interface ReviewSettlementAddressRequestParams {
 }
 
 export interface RewardGrantData {
@@ -1185,6 +1219,34 @@ export interface SetDrawControlRequest {
 	reason: string
 }
 
+export interface SettlementAddressResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: SettlementAddressVersion
+}
+
+export interface SettlementAddressVersion {
+	merchantIdx: string
+	version: number
+	network: string
+	assetId: string
+	address: string
+	state: 'pending' | 'approved' | 'returned'
+	reason: string
+}
+
+export interface SettlementAddressVersionRequest {
+}
+export interface SettlementAddressVersionRequestParams {
+}
+
+export interface SettlementAssetOption {
+	network: string
+	assetId: string
+	symbol: string
+}
+
 export interface SolDepositAuthorizeRequest {
 	quoteIdx: string
 	userSignature: string
@@ -1215,6 +1277,14 @@ export interface SolDepositOrderResponse {
 	message: string
 	traceId: string
 	data: SolDepositOrderData
+}
+
+export interface SubmitSettlementAddressRequest {
+	merchantIdx: string
+	expectedVersion: number
+	network: string
+	assetId: string
+	address: string
 }
 
 export interface SubmitTransferRequest {

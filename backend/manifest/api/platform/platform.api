@@ -337,6 +337,65 @@ type (
 )
 
 type (
+    SettlementAddressVersion {
+        MerchantIdx string `json:"merchantIdx"`
+        Version int64 `json:"version"`
+        Network string `json:"network"`
+        AssetId string `json:"assetId"`
+        Address string `json:"address"`
+        State string `json:"state,options=pending|approved|returned"`
+        Reason string `json:"reason"`
+    }
+    SettlementAssetOption {
+        Network string `json:"network"`
+        AssetId string `json:"assetId"`
+        Symbol string `json:"symbol"`
+    }
+    MerchantSettlementAddressesData {
+        MerchantIdx string `json:"merchantIdx"`
+        CanSubmit bool `json:"canSubmit"`
+        CurrentVersion int64 `json:"currentVersion"`
+        LatestVersion int64 `json:"latestVersion"`
+        Versions []SettlementAddressVersion `json:"versions"`
+        Assets []SettlementAssetOption `json:"assets"`
+    }
+    MerchantSettlementAddressesResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantSettlementAddressesData `json:"data"`
+    }
+    SettlementAddressResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data SettlementAddressVersion `json:"data"`
+    }
+    PendingSettlementAddressesData {
+        Items []SettlementAddressVersion `json:"items"`
+    }
+    PendingSettlementAddressesResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data PendingSettlementAddressesData `json:"data"`
+    }
+    SubmitSettlementAddressRequest {
+        MerchantIdx string `json:"merchantIdx"`
+        ExpectedVersion int64 `json:"expectedVersion"`
+        Network string `json:"network"`
+        AssetId string `json:"assetId"`
+        Address string `json:"address"`
+    }
+    SettlementAddressVersionRequest {
+        Version int64 `path:"version"`
+    }
+    ReviewSettlementAddressRequest {
+        MerchantIdx string `path:"merchantIdx"`
+        Version int64 `path:"version"`
+        Decision string `json:"decision,options=approve|return"`
+        Reason string `json:"reason"`
+    }
     MerchantDetails {
         LegalName string `json:"legalName,optional"`
         Region string `json:"region,optional"`
@@ -415,6 +474,12 @@ service platform {
 }
 @server(group: backoffice middleware: BackofficeTransport,MerchantAuth)
 service platform {
+    @handler ownSettlementAddresses
+    get /v1/merchant/settlement-addresses returns (MerchantSettlementAddressesResponse)
+    @handler submitSettlementAddress
+    post /v1/merchant/settlement-addresses (SubmitSettlementAddressRequest) returns (SettlementAddressResponse)
+    @handler ownSettlementAddressVersion
+    get /v1/merchant/settlement-addresses/:version (SettlementAddressVersionRequest) returns (SettlementAddressResponse)
     @handler ownMerchantOnboarding
     get /v1/merchant/onboarding returns (MerchantOnboardingResponse)
     @handler saveMerchantApplication
@@ -427,6 +492,10 @@ service platform {
 
 @server(group: backoffice middleware: BackofficeTransport,AdminAuth)
 service platform {
+    @handler pendingSettlementAddresses
+    get /v1/admin/settlement-addresses (MerchantApplicationListRequest) returns (PendingSettlementAddressesResponse)
+    @handler reviewSettlementAddress
+    post /v1/admin/settlement-addresses/:merchantIdx/:version/review (ReviewSettlementAddressRequest) returns (SettlementAddressResponse)
     @handler bindEnterprise
     post /v1/admin/enterprise-bindings (BindEnterpriseRequest) returns (MerchantOnboardingResponse)
     @handler merchantApplications

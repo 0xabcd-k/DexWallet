@@ -64,3 +64,58 @@ func TestMerchantOnboardingMigration(t *testing.T) {
 		t.Fatal("binding lost after guarded rollback", bindings, err)
 	}
 }
+
+func TestSettlementAddressMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "settlement_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(65); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "INSERT INTO merchant_user(email,password_hash) VALUES('old@example.com','unused')")
+	mustExec(t, db, "INSERT INTO merchant_enterprise(main_account_id) VALUES(1)")
+	mustExec(t, db, "INSERT INTO merchant_profile(enterprise_id,state,revision,details_json) VALUES(1,'active',1,'{}')")
+	for _, v := range []uint{66, 65, 66} {
+		if err = m.Migrate(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, full, err := testRun.NewDatabase(ctx, "settlement_ddl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer full.Close()
+	for _, f := range []string{"tables.sql", "constraints.sql"} {
+		raw, err := os.ReadFile("../../manifest/sql/ddl/backoffice/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, full, string(raw))
+	}
+	var table, fromMigration, fromDDL string
+	if err = db.QueryRow("SHOW CREATE TABLE merchant_settlement_address").Scan(&table, &fromMigration); err != nil {
+		t.Fatal(err)
+	}
+	if err = full.QueryRow("SHOW CREATE TABLE merchant_settlement_address").Scan(&table, &fromDDL); err != nil || fromMigration != fromDDL {
+		t.Fatal("schema mismatch", err)
+	}
+	var count int
+	if err = db.QueryRow("SELECT COUNT(*) FROM merchant_settlement_address").Scan(&count); err != nil || count != 0 {
+		t.Fatal("unexpected automatic setup", count, err)
+	}
+	mustExec(t, db, "INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state) VALUES(1,1,'base-sepolia','base-sepolia:eth','0x1111111111111111111111111111111111111111','approved')")
+	if err = m.Migrate(65); err == nil {
+		t.Fatal("rollback erased address history")
+	}
+	if err = db.QueryRow("SELECT COUNT(*) FROM merchant_settlement_address WHERE merchant_id=1 AND version=1 AND state='approved'").Scan(&count); err != nil || count != 1 {
+		t.Fatal("lost address", count, err)
+	}
+}

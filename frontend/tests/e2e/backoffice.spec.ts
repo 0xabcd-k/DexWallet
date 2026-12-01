@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import type { MerchantOnboardingData } from '../../packages/api-contract/src/platform';
+import type { MerchantOnboardingData, SettlementAddressVersion } from '../../packages/api-contract/src/platform';
 import { envelope, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -352,4 +352,57 @@ test('enterprise binding, merchant application and platform review share the sam
   await page.goto(merchantUrl);
   await expect(page.getByText('Enabled', {exact:true})).toBeVisible();
   await expect(page.getByText(row.merchantIdx)).toBeVisible();
+});
+
+test('settlement review switches the effective address and preserves the earlier version', async ({ page }) => {
+  for (const realm of ['admin', 'merchant']) {
+    const state = await mockBackoffice(page, realm);
+    state.mustChangePassword = false;
+    await page.addInitScript(({ realm, raw }) => localStorage.setItem('dexwallet:' + realm + ':session',
+      JSON.stringify({ generation: 'settlement-test', token: raw })), { realm, raw: token(realm, 1) });
+  }
+  const network = 'base-sepolia', assetId = network + ':usdc', merchantIdx = userIdx;
+  const first = '0x1111111111111111111111111111111111111111', second = '0x2222222222222222222222222222222222222222';
+  const versions: SettlementAddressVersion[] = [{ merchantIdx, network, assetId, address: first, version: 1, state: 'approved', reason: 'Verified' }];
+  await page.route('**/api/v1/merchant/settlement-addresses', route => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({ merchantIdx, expectedVersion: 1, network, assetId, address: second });
+      const row: SettlementAddressVersion = { merchantIdx, network, assetId, address: second, version: 2, state: 'pending', reason: '' };
+      versions.push(row);
+      return route.fulfill({ json: envelope(row) });
+    }
+    const latest = versions[versions.length - 1]!, current = versions.filter(v => v.state === 'approved').at(-1)!;
+    return route.fulfill({ json: envelope({ merchantIdx, latestVersion: latest.version, currentVersion: current.version,
+      versions: latest === current ? [latest] : [latest, current], canSubmit: latest.state !== 'pending', assets: [{ network, assetId, symbol: 'USDC' }] }) });
+  });
+  await page.route('**/api/v1/merchant/settlement-addresses/1', route => route.fulfill({ json: envelope(versions[0]) }));
+  await page.route('**/api/v1/admin/settlement-addresses?*', route => route.fulfill({ json: envelope({ items: versions.filter(v => v.state === 'pending') }) }));
+  await page.route('**/api/v1/admin/settlement-addresses/*/2/review', route => {
+    expect(route.request().postDataJSON()).toEqual({ decision: 'approve', reason: 'Verified new recipient' });
+    const row = versions[1]!;
+    row.state = 'approved'; row.reason = 'Verified new recipient';
+    return route.fulfill({ json: envelope(row) });
+  });
+  const merchant = 'http://127.0.0.1:5174/settlement-addresses';
+  await page.goto(merchant);
+  await expect(page.getByText(first, { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Network', exact: true }).selectOption(network);
+  await page.getByRole('combobox', { name: 'Asset', exact: true }).selectOption(assetId);
+  await page.getByLabel('Destination address', { exact: true }).fill(second);
+  await page.getByRole('button', { name: 'Submit address for review' }).click();
+  await expect(page.getByText('Awaiting review', { exact: true })).toBeVisible();
+  await expect(page.getByText(first, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Submit address for review' })).toHaveCount(0);
+  await page.goto('http://127.0.0.1:5175/settlement-addresses');
+  await expect(page.getByText(second, { exact: true })).toBeVisible();
+  await expect(page.getByText(assetId, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Approve address' })).toBeDisabled();
+  await page.getByLabel('Decision reason').fill('Verified new recipient');
+  await page.getByRole('button', { name: 'Approve address' }).click();
+  await expect(page.getByText('No addresses awaiting review')).toBeVisible();
+  await page.goto(merchant);
+  await expect(page.getByText(second, { exact: true })).toBeVisible();
+  await expect(page.getByText(first, { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText(first, { exact: true })).toBeVisible();
 });
