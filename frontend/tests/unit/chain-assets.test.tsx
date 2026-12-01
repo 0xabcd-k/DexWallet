@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import type { ChainNetwork, ChainAssetBalance } from '../../packages/api-contract/src/platform';
@@ -22,7 +23,7 @@ async function setup(quantities: (n: ChainNetwork, address: string, signal: Abor
   const f = boundaries(), favorites = favoritesStore('user-a', f.catalog);
   const i18n = await createAppI18n('user', appResources, 'en');
   const catalog = vi.fn(async () => [base, testnet]);
-  render(<I18nextProvider i18n={i18n}><AssetBrowser wallets={wallets} favorites={favorites} quantities={quantities} catalog={catalog}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><MemoryRouter><AssetBrowser wallets={wallets} favorites={favorites} quantities={quantities} catalog={catalog}/></MemoryRouter></I18nextProvider>);
   await screen.findByRole('combobox', { name: 'Network' });
   return { ...f, quantities, favorites };
 }
@@ -60,6 +61,22 @@ describe('asset browsing', () => {
     await screen.findByRole('button', { name: 'Unfavorite USDC' }); expect(await f.favorites.read()).toEqual(['base-mainnet:usdc']);
     fireEvent.change(screen.getByLabelText('Search asset, network or token address'), { target: { value: '' } });
     expect(screen.getAllByRole('listitem')[0]).toHaveAttribute('data-testid', 'asset-base-mainnet:usdc');
+  });
+  it('links from the expanded asset using the selected wallet, network and complete asset ID', async () => {
+    await setup();
+    fireEvent.change(screen.getByLabelText('Viewing wallet'), { target: { value: 'b' } });
+    fireEvent.change(screen.getByLabelText('Network'), { target: { value: testnet.id } });
+    const token = testnet.assets[1]!;
+    const card = within(screen.getByTestId('asset-' + token.id));
+    fireEvent.click(card.getByText('Asset details'));
+    for (const link of card.getAllByRole('link')) {
+      const url = new URL(link.getAttribute('href')!, 'https://localhost');
+      expect(url.searchParams.get('wallet')).toBe('b');
+      expect(url.searchParams.get('network')).toBe(testnet.id);
+      expect(url.searchParams.get('asset')).toBe(token.id);
+      expect(url.searchParams.has('address')).toBe(false);
+    }
+    expect(card.getAllByRole('link').map(link => new URL(link.getAttribute('href')!, 'https://localhost').pathname)).toEqual(['/receive', '/chain-transfer']);
   });
   it('clears previous holdings immediately and discards late results when switching wallet and network', async () => {
     const pending: { network: ChainNetwork; address: string; signal: AbortSignal; resolve: (items: ChainAssetBalance[]) => void }[] = [];

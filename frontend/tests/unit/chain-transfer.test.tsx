@@ -8,6 +8,8 @@ import { appResources } from '../../apps/user/src/locales';
 import { receiveFields, isChainInput, chainPreparationRoute } from '../../apps/user/src/app/chain-intent';
 import { installNativeLifecycle, nativeDestination } from '../../apps/user/src/app/native/lifecycle';
 import { decodePreview } from '../../apps/user/src/app/native/chain-transfer/api';
+import { assetRoute, assetSelection, selectionAvailable } from '../../apps/user/src/app/native/chain-assets/selection';
+import { AssetActionBoundary } from '../../apps/user/src/view/chain-transfer/sources';
 import { ChainReceiveForm } from '../../apps/user/src/view/chain-transfer/receive';
 import { PreparationForm } from '../../apps/user/src/view/chain-transfer';
 import type { ViewingWallet } from '../../apps/user/src/app/native/chain-assets/wallets';
@@ -111,5 +113,60 @@ describe('chain receive and review', () => {
     fireEvent.change(screen.getByLabelText('Amount to send (ETH)'), { target: { value: '2' } });
     await act(async () => complete(result('1')));
     expect(screen.queryByRole('button', { name: 'Choose payment wallet' })).toBeNull();
+  });
+});
+
+describe('asset detail actions', () => {
+  const token = network.assets[1]!.id;
+  const second: ViewingWallet = { ...wallets[0]!, id: 'second', name: 'Second',
+    accounts: [{ network: 'base', address: '0x0000000000000000000000000000000000000002' }] };
+  const initial = { wallet: second.id, network: network.id, asset: token };
+
+  it('only accepts one complete asset selection and resolves it against the current wallet and catalog', () => {
+    for (const [path, page] of [['/receive', 'receive'], ['/chain-transfer', 'transfer']] as const) {
+      const query = new URL(assetRoute(path, initial), 'https://localhost').search;
+      expect(assetSelection(new URLSearchParams(query), page)).toEqual(initial);
+      for (const extra of ['&wallet=local', '&request=recipient', '&amount=1']) {
+        expect(assetSelection(new URLSearchParams(query + extra), page)).toBeNull();
+      }
+      expect(assetSelection(new URLSearchParams('wallet=local&asset=' + token), page)).toBeNull();
+    }
+    expect(selectionAvailable(initial, [second], networks)).toBe(true);
+    expect(selectionAvailable(initial, wallets, networks)).toBe(false);
+    expect(selectionAvailable(initial, [second], [{ ...network, assets: [network.assets[0]!] }])).toBe(false);
+    expect(selectionAvailable({ ...initial, wallet: 'external' }, wallets, networks)).toBe(false);
+  });
+
+  it('never renders a default receive code while restoring or after the selected wallet disappears', async () => {
+    const source = { wallets, error: undefined, connectionError: false, refresh: vi.fn(), loading: true };
+    const catalog = { networks, error: undefined, retry: vi.fn(), loading: false };
+    const resolve = vi.fn(async () => target());
+    const view = (loading: boolean) => <AssetActionBoundary selection={initial} source={{ ...source, loading }} catalog={catalog}>
+      <ChainReceiveForm wallets={wallets} networks={networks} tabs={null} initial={initial} resolve={resolve}/>
+    </AssetActionBoundary>;
+    const i18n = await createAppI18n('user', appResources, 'en');
+    const wrapped = (loading: boolean) => <I18nextProvider i18n={i18n}><MemoryRouter>{view(loading)}</MemoryRouter></I18nextProvider>;
+    const rendered = render(wrapped(true));
+    expect(screen.queryByRole('alert')).toBeNull();
+    rendered.rerender(wrapped(false));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('prepares the chosen token without using the source wallet as the recipient and allows an explicit wallet change', async () => {
+    const preview = vi.fn(async () => ({ ...result('1.25'), target: target(token) }));
+    await setup(<PreparationForm wallets={[wallets[0]!, second]} initial={initial} networks={networks} request="" preview={preview}/>);
+    expect(screen.getByLabelText('Asset')).toHaveValue(token);
+    expect(screen.getByLabelText('Recipient address')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: address } });
+    fireEvent.change(screen.getByLabelText('Amount to send (USDC)'), { target: { value: '1.25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
+    expect(screen.getByRole('button', { name: 'Second · Built-in' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Primary · Built-in' }));
+    expect(screen.getByRole('button', { name: 'Second · Built-in' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Confirm payment' })).toBeDisabled();
+    expect(preview.mock.calls[0]).toEqual([{network: network.id, assetId: token, amount: '1.25', address}, networks, expect.any(AbortSignal)]);
   });
 });

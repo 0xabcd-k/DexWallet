@@ -7,8 +7,9 @@ import { Failure, RequireAuth, useAuth } from '../../auth/context';
 import { CHAIN_RECEIVE_PREFIX, chainPreparationRoute, receiveFields } from '../../app/chain-intent';
 import { useViewingWallets } from '../../app/native/chain-assets/use-wallets';
 import { addressFor, type ViewingWallet } from '../../app/native/chain-assets/wallets';
+import { assetSelection, type AssetSelection } from '../../app/native/chain-assets/selection';
 import { atomicAmount, previewChainTransfer, resolveChainTarget } from '../../app/native/chain-transfer/api';
-import { useChainCatalog, WalletSourceStatus } from './sources';
+import { AssetActionBoundary, useChainCatalog, WalletSourceStatus } from './sources';
 import { readPending } from '../transfers/pending';
 import './style.less';
 
@@ -21,29 +22,32 @@ function PreparationPage({ userIdx }: { userIdx: string }) {
   const source = useViewingWallets(userIdx), catalog = useChainCatalog();
   const [pending, setPending] = useState(false), [storageError, setStorageError] = useState(false);
   useEffect(() => { try { setPending(!!readPending(localStorage, `${auth.session.credential!.issuer}:${userIdx}`)); } catch { setStorageError(true); } }, [auth.session.credential, userIdx]);
-  const invalid = [...params.keys()].some(k => k !== 'request') || params.getAll('request').length > 1;
+  const selection = assetSelection(params, 'transfer');
   return <section className="transfer-page chain-prepare"><h1>{t('transferChain')}</h1><p>{t('chainPreparationScope')}</p>
     {pending || storageError ? <><p role="alert">{t(storageError ? 'paymentStorageUnavailable' : 'chainExistingPayment')}</p><Link to="/pay?manual=1">{t('recoverTransfer')}</Link></> : <>
       {catalog.loading && <p role="status">{t('common:loading')}</p>}
       {catalog.error !== undefined && <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>}
-      {invalid ? <p role="alert">{t('invalidReceiveLink')}</p> : <PreparationForm key={params.get('request') ?? ''} networks={catalog.networks} wallets={source.wallets} request={params.get('request') ?? ''}/>}
+      <AssetActionBoundary selection={selection} source={source} catalog={catalog}>
+        <PreparationForm key={params.toString()} initial={selection ?? undefined} networks={catalog.networks} wallets={source.wallets} request={params.get('request') ?? ''}/>
+      </AssetActionBoundary>
       <WalletSourceStatus source={source} returnTo={`/chain-transfer${params.size ? `?${params}` : ''}`}/>
     </>}
   </section>;
 }
-export function PreparationForm({ networks, wallets, request, resolve = resolveChainTarget, preview = previewChainTransfer }: {
-  networks: ChainNetwork[]; wallets: ViewingWallet[]; request: string; resolve?: typeof resolveChainTarget; preview?: typeof previewChainTransfer;
+export function PreparationForm({ networks, wallets, request, initial, resolve = resolveChainTarget, preview = previewChainTransfer }: {
+  networks: ChainNetwork[]; wallets: ViewingWallet[]; request: string; initial?: AssetSelection | undefined; resolve?: typeof resolveChainTarget; preview?: typeof previewChainTransfer;
 }) {
   const { t } = useTranslation();
   const isCode = request.startsWith(CHAIN_RECEIVE_PREFIX), code = receiveFields(request);
-  const [networkID, setNetworkID] = useState(''), [assetID, setAssetID] = useState(''), [address, setAddress] = useState(isCode ? '' : request);
+  const [networkID, setNetworkID] = useState(initial?.network ?? ''), [assetID, setAssetID] = useState(initial?.asset ?? ''), [address, setAddress] = useState(isCode ? '' : request);
   const [amount, setAmount] = useState(''), [review, setReview] = useState<ChainTransferPreviewData>(), [walletStep, setWalletStep] = useState(false);
   const [walletID, setWalletID] = useState(''), [search, setSearch] = useState(''), [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
   const [resolved, setResolved] = useState(!isCode), [revision, setRevision] = useState(0);
   const attempt = useRef<{ version: number; controller?: AbortController }>({ version: 0 });
   const network = networks.find(n => n.id === networkID), asset = network?.assets.find(a => a.id === assetID);
   const compatible = review ? wallets.filter(w => addressFor(w, network!)) : [];
-  const wallet = compatible.find(w => w.id === walletID);
+  const selectedWallet = walletID || (initial?.network === networkID && initial.asset === assetID ? initial.wallet : '');
+  const wallet = compatible.find(w => w.id === selectedWallet);
   function invalidate() { attempt.current.version++; attempt.current.controller?.abort(); setBusy(false); setReview(undefined); setWalletStep(false); setWalletID(''); setError(undefined); }
   useEffect(() => {
     if (!isCode || !networks.length || !code) return;
@@ -84,7 +88,7 @@ export function PreparationForm({ networks, wallets, request, resolve = resolveC
         <strong>{review.amount} {asset.symbol}</strong><p>{t('chainSameAsset')}</p><p>{t('chainNoQuote')}</p>
         {!walletStep ? <Button block color="primary" onClick={() => setWalletStep(true)}>{t('chainChooseWallet')}</Button> : <>
           <label htmlFor="chain-wallet-search">{t('nativeSearch')}</label><Input id="chain-wallet-search" value={search} onChange={setSearch}/>
-          {compatible.filter(w => `${w.name} ${addressFor(w, network)}`.toLowerCase().includes(search.toLowerCase())).map(w => <Button key={w.id} block aria-pressed={w.id === walletID} onClick={() => setWalletID(w.id)}>{w.name} · {t(w.source === 'local' ? 'chainLocal' : 'chainExternal')}</Button>)}
+          {compatible.filter(w => `${w.name} ${addressFor(w, network)}`.toLowerCase().includes(search.toLowerCase())).map(w => <Button key={w.id} block aria-pressed={w.id === selectedWallet} onClick={() => setWalletID(w.id)}>{w.name} · {t(w.source === 'local' ? 'chainLocal' : 'chainExternal')}</Button>)}
           {!compatible.length && <p>{t('chainNoCompatibleWallet')}</p>}
           {wallet && <p className="chain-address">{t('chainFromAddress')}: {addressFor(wallet, network)}</p>}
           <p><Link to="/wallet-connections" state={{ from: chainPreparationRoute(review.target.receiveCode) }}>{t('nativeWallets')}</Link></p>

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { ChainNetwork } from '@dexwallet/api-contract/platform';
 import { Failure } from '../../auth/context';
 import { getCatalog } from '../../app/native/chain-assets/api';
+import { selectionAvailable, type AssetSelection } from '../../app/native/chain-assets/selection';
 import type { useViewingWallets } from '../../app/native/chain-assets/use-wallets';
 export function useChainCatalog() {
   const [networks, setNetworks] = useState<ChainNetwork[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState<unknown>();
@@ -15,6 +16,20 @@ export function useChainCatalog() {
     return () => { active = false; controller.abort(); };
   }, [revision]);
   return { networks, loading, error, retry: () => setRevision(n => n + 1) };
+}
+// Explicit asset links must never resolve against a temporary default wallet during restore.
+export function AssetActionBoundary({ selection, source, catalog, fallback, children }: {
+  selection: AssetSelection | null | undefined; source: ReturnType<typeof useViewingWallets>;
+  catalog: ReturnType<typeof useChainCatalog>; fallback?: ReactNode; children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  if (selection && (source.loading || catalog.loading)) return <>{fallback}</>;
+  if (selection === null || (selection && !selectionAvailable(selection, source.wallets, catalog.networks))) {
+    if (selection && (catalog.error !== undefined || source.error !== undefined || source.connectionError)) return <>{fallback}</>;
+    return <>{fallback}<p role="alert">{t(selection === null ? 'invalidReceiveLink' : 'chainSelectionUnavailable')}</p>
+      <Link to="/chain-assets">{t('chainAssets')}</Link></>;
+  }
+  return <>{children}</>;
 }
 export function WalletSourceStatus({ source, returnTo }: { source: ReturnType<typeof useViewingWallets>; returnTo?: string }) {
   const { t } = useTranslation();

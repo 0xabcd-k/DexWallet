@@ -4,14 +4,21 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { ReceiveCodeData } from '@dexwallet/api-contract/platform';
 import { getReceiveCode } from '../../api/transfers';
 import { Failure, useAuth } from '../../auth/context';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import './style.less';
 const NativeReceive = import.meta.env.NATIVE_APP ? lazy(() => import('../chain-transfer/receive')) : undefined;
 export default function Receive() {
-  const { t } = useTranslation(), { launch } = useAuth(), [params, setParams] = useSearchParams();
+  const { t } = useTranslation(), { launch, session } = useAuth(), [params, setParams] = useSearchParams();
+  const location = useLocation();
   const tab = params.get('tab') === 'chain' ? 'chain' : 'balance';
-  const tabs = <Tabs activeKey={tab} onChange={key => setParams(key === 'chain' ? { tab: 'chain' } : {})}><Tabs.Tab title={t('receiveBalance')} key="balance"/><Tabs.Tab title={t('receiveChain')} key="chain"/></Tabs>;
-  return <section className="transfer-page"><h1>{t('receive')}</h1>{tab === 'balance' ? <BalanceReceive tabs={tabs}/> : NativeReceive ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeReceive tabs={tabs}/></Suspense> : <>{tabs}<p>{t(launch.mode === 'telegram' ? 'chainRequiresApp' : 'chainPending')}</p></>}</section>;
+  function selectTab(key: string) {
+    const next = new URLSearchParams(params);
+    if (key === 'chain') next.set('tab', 'chain');
+    else next.delete('tab');
+    setParams(next, { state: location.state });
+  }
+  const tabs = <Tabs activeKey={tab} onChange={selectTab}><Tabs.Tab title={t('receiveBalance')} key="balance"/><Tabs.Tab title={t('receiveChain')} key="chain"/></Tabs>;
+  return <section className="transfer-page"><h1>{t('receive')}</h1>{tab === 'balance' ? <BalanceReceive tabs={tabs}/> : NativeReceive ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeReceive key={session.generation} tabs={tabs}/></Suspense> : <>{tabs}<p>{t(launch.mode === 'telegram' ? 'chainRequiresApp' : 'chainPending')}</p></>}</section>;
 }
 function BalanceReceive({ tabs }: { tabs: ReactNode }) {
   const { t } = useTranslation(); const { launch, session } = useAuth();
