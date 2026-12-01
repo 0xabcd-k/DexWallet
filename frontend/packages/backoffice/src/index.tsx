@@ -46,7 +46,7 @@ export function createBackofficeRouter(
  { path: '/reward-transfers', labelKey: 'boRewardTransfers' },
           { path: '/audits', labelKey: 'boAudits' },
         ]
-      : [{ path: '/onboarding', labelKey: 'moTitle' }]),
+      : [{ path: '/onboarding', labelKey: 'moTitle' }, { path: '/api-credential', labelKey: 'mcTitle' }]),
     { path: '/settlement-addresses', labelKey: realm === 'admin' ? 'saQueue' : 'saTitle' },
     { path: '/settings', labelKey: 'common:settings' },
   ];
@@ -111,7 +111,8 @@ export function createBackofficeRouter(
                         }),
                       },
                     ]
-                  : [{ path: '/onboarding', lazy: async () => ({ Component: (await import('./merchant-onboarding')).MerchantOnboarding }) }]),
+                  : [{ path: '/api-credential', lazy: async () => ({ Component: (await import('./merchant-credential')).MerchantCredential }) },
+                     { path: '/onboarding', lazy: async () => ({ Component: (await import('./merchant-onboarding')).MerchantOnboarding }) }]),
               ],
             },
           ],

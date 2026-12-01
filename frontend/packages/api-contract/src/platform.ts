@@ -422,6 +422,14 @@ export interface ChallengeResponse {
 	traceId: string
 }
 
+export interface ChangeMerchantCredentialRequest {
+	merchantIdx: string
+	expectedVersion: number
+	operation: 'register' | 'revoke'
+	publicKey?: string
+	reason: string
+}
+
 export interface ClaimPreviewData {
 	task: TaskData
 	mode: 'self' | 'help'
@@ -886,6 +894,22 @@ export interface ManagedUserStatusRequest {
 	reason: string
 }
 
+export interface MerchantAPICredentialData {
+	merchantIdx: string
+	canManage: boolean
+	version: number
+	state: 'none' | 'active' | 'revoked'
+	fingerprint: string
+	audience: string
+}
+
+export interface MerchantAPICredentialResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantAPICredentialData
+}
+
 export interface MerchantApplicationListRequest {
 }
 export interface MerchantApplicationListRequestParams {
@@ -911,6 +935,24 @@ export interface MerchantDetails {
 	contactEmail?: string
 	displayName?: string
 	purpose?: string
+}
+
+export interface MerchantIdentityCheckData {
+	merchantIdx: string
+	merchantState: 'active' | 'paused'
+	credentialVersion: number
+	challenge: string
+}
+
+export interface MerchantIdentityCheckRequest {
+	challenge: string
+}
+
+export interface MerchantIdentityCheckResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantIdentityCheckData
 }
 
 export interface MerchantOnboardingData {

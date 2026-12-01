@@ -14,6 +14,7 @@ import (
 	draw "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/draw"
 	health "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/health"
 	identity "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/identity"
+	merchantapi "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/merchantapi"
 	rewardtransfer "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/rewardtransfer"
 	task "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/task"
 	transfer "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/transfer"
@@ -156,6 +157,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 		rest.WithMiddlewares(
 			[]rest.Middleware{serverCtx.BackofficeTransport, serverCtx.MerchantAuth},
 			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant/api-credential",
+					Handler: backoffice.OwnMerchantCredentialHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/api-credential",
+					Handler: backoffice.ChangeMerchantCredentialHandler(serverCtx),
+				},
 				{
 					Method:  http.MethodGet,
 					Path:    "/v1/merchant/current",
@@ -602,6 +613,19 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/identities/impact",
 					Handler: identity.IdentityImpactHandler(serverCtx),
+				},
+			}...,
+		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.MerchantRequestAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant-api/identity",
+					Handler: merchantapi.MerchantIdentityCheckHandler(serverCtx),
 				},
 			}...,
 		),

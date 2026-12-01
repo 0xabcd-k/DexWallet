@@ -79,6 +79,7 @@ type ServiceContext struct {
 	BackofficeTransport   rest.Middleware
 	AdminAuth             rest.Middleware
 	MerchantAuth          rest.Middleware
+	MerchantRequestAuth   rest.Middleware
 	UserIdx               *idcodec.Codec
 	Users                 *userlogic.Service
 	Accounts              *accountlogic.Service

@@ -72,16 +72,18 @@ func Authorized(ctx context.Context) (Authorization, error) {
 }
 
 type Service struct {
-	store   *store
-	tx      *transaction.Runner
-	users   *userlogic.Service
-	UserIdx *idcodec.Codec
-	codecs  map[Realm]*idcodec.Codec
-	tokens  map[Realm]*session.Tokens
-	mail    auth.Mailer
-	limits  map[Realm]auth.Limiter
-	proofs  *auth.Proofs
-	dummy   []byte
+	merchantAudience string
+	requestNonces    *redis.Client
+	store            *store
+	tx               *transaction.Runner
+	users            *userlogic.Service
+	UserIdx          *idcodec.Codec
+	codecs           map[Realm]*idcodec.Codec
+	tokens           map[Realm]*session.Tokens
+	mail             auth.Mailer
+	limits           map[Realm]auth.Limiter
+	proofs           *auth.Proofs
+	dummy            []byte
 }
 
 func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, users *userlogic.Service, userIdx *idcodec.Codec, client *redis.Client, namespace, idSecret string, mail auth.Mailer) (*Service, error) {
@@ -91,7 +93,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	if client == nil || tx == nil {
 		return nil, auth.ErrUnavailable
 	}
-	s := &Service{store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
+	s := &Service{merchantAudience: namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
 	for _, r := range []Realm{Admin, Merchant} {
 		kind, secret, aud := idcodec.Admin, c.AdminSecret, session.AdminAudience
 		if r == Merchant {

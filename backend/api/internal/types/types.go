@@ -408,6 +408,14 @@ type ChallengeResponse struct {
 	TraceId string        `json:"traceId"`
 }
 
+type ChangeMerchantCredentialRequest struct {
+	MerchantIdx     string `json:"merchantIdx"`
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Operation       string `json:"operation,options=register|revoke"`
+	PublicKey       string `json:"publicKey,optional"`
+	Reason          string `json:"reason"`
+}
+
 type ClaimPreviewData struct {
 	Task             TaskData `json:"task"`
 	Mode             string   `json:"mode,options=self|help"`
@@ -854,6 +862,22 @@ type ManagedUserStatusRequest struct {
 	Reason string `json:"reason"`
 }
 
+type MerchantAPICredentialData struct {
+	MerchantIdx string `json:"merchantIdx"`
+	CanManage   bool   `json:"canManage"`
+	Version     int64  `json:"version"`
+	State       string `json:"state,options=none|active|revoked"`
+	Fingerprint string `json:"fingerprint"`
+	Audience    string `json:"audience"`
+}
+
+type MerchantAPICredentialResponse struct {
+	Code    string                    `json:"code,options=OK"`
+	Message string                    `json:"message"`
+	TraceId string                    `json:"traceId"`
+	Data    MerchantAPICredentialData `json:"data"`
+}
+
 type MerchantApplicationListRequest struct {
 	Page int64 `form:"page,default=1"`
 }
@@ -877,6 +901,24 @@ type MerchantDetails struct {
 	ContactEmail       string `json:"contactEmail,optional"`
 	DisplayName        string `json:"displayName,optional"`
 	Purpose            string `json:"purpose,optional"`
+}
+
+type MerchantIdentityCheckData struct {
+	MerchantIdx       string `json:"merchantIdx"`
+	MerchantState     string `json:"merchantState,options=active|paused"`
+	CredentialVersion int64  `json:"credentialVersion"`
+	Challenge         string `json:"challenge"`
+}
+
+type MerchantIdentityCheckRequest struct {
+	Challenge string `json:"challenge"`
+}
+
+type MerchantIdentityCheckResponse struct {
+	Code    string                    `json:"code,options=OK"`
+	Message string                    `json:"message"`
+	TraceId string                    `json:"traceId"`
+	Data    MerchantIdentityCheckData `json:"data"`
 }
 
 type MerchantOnboardingData struct {

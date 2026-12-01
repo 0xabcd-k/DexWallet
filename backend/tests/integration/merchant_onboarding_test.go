@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 
@@ -66,8 +67,17 @@ func TestMerchantOnboardingMigration(t *testing.T) {
 }
 
 func TestSettlementAddressMigration(t *testing.T) {
+	checkMerchantVersionMigration(t, 66, "merchant_settlement_address", "INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state) VALUES(1,1,'base-sepolia','base-sepolia:eth','0x1111111111111111111111111111111111111111','approved')")
+}
+
+func TestMerchantCredentialMigration(t *testing.T) {
+	checkMerchantVersionMigration(t, 67, "merchant_api_credential", "INSERT INTO merchant_api_credential(merchant_id,version,public_key) VALUES(1,1,NULL)")
+}
+
+func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert string) {
+	t.Helper()
 	ctx := context.Background()
-	name, dsn, db, err := testRun.NewDatabase(ctx, "settlement_upgrade")
+	name, dsn, db, err := testRun.NewDatabase(ctx, fmt.Sprintf("merchant_v%d_up", version))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,18 +87,18 @@ func TestSettlementAddressMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	if err = m.Migrate(65); err != nil {
+	if err = m.Migrate(version - 1); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, db, "INSERT INTO merchant_user(email,password_hash) VALUES('old@example.com','unused')")
 	mustExec(t, db, "INSERT INTO merchant_enterprise(main_account_id) VALUES(1)")
 	mustExec(t, db, "INSERT INTO merchant_profile(enterprise_id,state,revision,details_json) VALUES(1,'active',1,'{}')")
-	for _, v := range []uint{66, 65, 66} {
+	for _, v := range []uint{version, version - 1, version} {
 		if err = m.Migrate(v); err != nil {
 			t.Fatal(err)
 		}
 	}
-	_, _, full, err := testRun.NewDatabase(ctx, "settlement_ddl")
+	_, _, full, err := testRun.NewDatabase(ctx, fmt.Sprintf("merchant_v%d_ddl", version))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,21 +111,21 @@ func TestSettlementAddressMigration(t *testing.T) {
 		mustExec(t, full, string(raw))
 	}
 	var table, fromMigration, fromDDL string
-	if err = db.QueryRow("SHOW CREATE TABLE merchant_settlement_address").Scan(&table, &fromMigration); err != nil {
+	if err = db.QueryRow("SHOW CREATE TABLE "+tableName).Scan(&table, &fromMigration); err != nil {
 		t.Fatal(err)
 	}
-	if err = full.QueryRow("SHOW CREATE TABLE merchant_settlement_address").Scan(&table, &fromDDL); err != nil || fromMigration != fromDDL {
+	if err = full.QueryRow("SHOW CREATE TABLE "+tableName).Scan(&table, &fromDDL); err != nil || fromMigration != fromDDL {
 		t.Fatal("schema mismatch", err)
 	}
 	var count int
-	if err = db.QueryRow("SELECT COUNT(*) FROM merchant_settlement_address").Scan(&count); err != nil || count != 0 {
+	if err = db.QueryRow("SELECT COUNT(*) FROM " + tableName).Scan(&count); err != nil || count != 0 {
 		t.Fatal("unexpected automatic setup", count, err)
 	}
-	mustExec(t, db, "INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state) VALUES(1,1,'base-sepolia','base-sepolia:eth','0x1111111111111111111111111111111111111111','approved')")
-	if err = m.Migrate(65); err == nil {
-		t.Fatal("rollback erased address history")
+	mustExec(t, db, insert)
+	if err = m.Migrate(version - 1); err == nil {
+		t.Fatal("rollback erased merchant history")
 	}
-	if err = db.QueryRow("SELECT COUNT(*) FROM merchant_settlement_address WHERE merchant_id=1 AND version=1 AND state='approved'").Scan(&count); err != nil || count != 1 {
-		t.Fatal("lost address", count, err)
+	if err = db.QueryRow("SELECT COUNT(*) FROM " + tableName + " WHERE merchant_id=1 AND version=1").Scan(&count); err != nil || count != 1 {
+		t.Fatal("lost merchant version", count, err)
 	}
 }

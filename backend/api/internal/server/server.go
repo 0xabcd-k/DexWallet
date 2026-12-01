@@ -52,6 +52,7 @@ func Build(s *svc.ServiceContext) (*rest.Server, *httpapi.Runtime, error) {
 	s.BackofficeTransport = middleware.NewBackofficeTransportMiddleware(s).Handle
 	s.AdminAuth = middleware.NewAdminAuthMiddleware(s).Handle
 	s.MerchantAuth = middleware.NewMerchantAuthMiddleware(s).Handle
+	s.MerchantRequestAuth = middleware.NewMerchantRequestAuthMiddleware(s).Handle
 	handler.RegisterHandlers(app, s)
 	return app, rt, nil
 }

@@ -1,5 +1,6 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
-import type { MerchantOnboardingData, SettlementAddressVersion } from '../../packages/api-contract/src/platform';
+import type { MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData } from '../../packages/api-contract/src/platform';
 import { envelope, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -337,7 +338,7 @@ test('enterprise binding, merchant application and platform review share the sam
   await page.getByRole('button', { name: /expand row/i }).click();
   await page.getByLabel('Decision reason').fill('Add the category');
   await page.getByRole('button', { name: 'Return for changes' }).click();
-  await expect(page.getByText('Returned for changes', {exact:true})).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Returned for changes', exact: true })).toBeVisible();
   await page.goto(merchantUrl);
   await expect(page.getByText('Add the category')).toBeVisible();
   await page.getByLabel('Business purpose').fill('Books and magazines');
@@ -348,7 +349,7 @@ test('enterprise binding, merchant application and platform review share the sam
   await expect(page.getByText('Books and magazines')).toBeVisible();
   await page.getByLabel('Decision reason').fill('Details checked');
   await page.getByRole('button', { name: 'Approve application' }).click();
-  await expect(page.getByText('Enabled', {exact:true})).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Enabled', exact: true })).toBeVisible();
   await page.goto(merchantUrl);
   await expect(page.getByText('Enabled', {exact:true})).toBeVisible();
   await expect(page.getByText(row.merchantIdx)).toBeVisible();
@@ -405,4 +406,60 @@ test('settlement review switches the effective address and preserves the earlier
   await expect(page.getByText(first, { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByText(first, { exact: true })).toBeVisible();
+});
+
+test('merchant registers only a public key and confirms credential rotation and revocation', async ({ page }) => {
+  const merchant = await mockBackoffice(page, 'merchant');
+  merchant.mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'keys', token: raw })), token('merchant', 1));
+  const keys = Array.from({ length: 2 }, () => generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'pem' }).toString().trim());
+  let row: MerchantAPICredentialData = { merchantIdx: userIdx, audience: 'local_merchant_api', version: 0, canManage: true, state: 'none', fingerprint: '' };
+  let changes = 0;
+  await page.route('**/api/v1/merchant/api-credential', route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      expect(body.merchantIdx).toBe(userIdx);
+      expect(body.expectedVersion).toBe(row.version);
+      expect(body.reason).toBe('integration');
+      if (body.operation === 'register') expect(body.publicKey).toBe(keys[changes]);
+      else { expect(body.operation).toBe('revoke'); expect(body.publicKey).toBeUndefined(); }
+      changes++;
+      row = { ...row, version: changes, state: body.operation === 'register' ? 'active' : 'revoked',
+        fingerprint: body.operation === 'register' ? 'fingerprint-' + changes : '' };
+    }
+    return route.fulfill({ json: envelope(row) });
+  });
+  await page.goto('http://127.0.0.1:5174/overview');
+  await page.getByRole('link', { name: 'Merchant API credential' }).click();
+  await expect(page.getByText('No key registered')).toBeVisible();
+  const input = page.getByLabel('Enterprise public key (PEM)');
+  await input.fill('-----BEGIN PRIVATE KEY-----');
+  await expect(input).toHaveValue('');
+  await expect(page.getByRole('alert')).toContainText('PUBLIC KEY');
+  expect(changes).toBe(0);
+  await input.fill(keys[0]!);
+  await page.getByLabel('Reason', { exact: true }).fill('integration');
+  await page.getByRole('button', { name: 'Register public key' }).click();
+  await expect(page.getByText('fingerprint-1')).toBeVisible();
+  await page.getByText('Enterprise server integration', { exact: true }).click();
+  const sample = page.getByRole('link', { name: 'Download the signed request example' });
+  await expect(sample).toHaveAttribute('download', 'merchant_api_check.mjs');
+  const response = await page.request.get(new URL((await sample.getAttribute('href'))!, page.url()).href);
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain("from 'node:crypto'");
+  await expect(page.locator('pre')).toContainText(userIdx + ' 1 ' + row.audience);
+  await input.fill(keys[1]!);
+  await page.getByLabel('Reason', { exact: true }).fill('integration');
+  await expect(page.getByRole('button', { name: 'Rotate key' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /version 1/ }).check();
+  await page.getByRole('button', { name: 'Rotate key' }).click();
+  await expect(page.getByText('fingerprint-2')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Credential action' }).selectOption('revoke');
+  await page.getByLabel('Reason', { exact: true }).fill('integration');
+  await page.getByRole('checkbox', { name: /version 2/ }).check();
+  await page.getByRole('button', { name: 'Revoke credential' }).click();
+  await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
+  expect(changes).toBe(3);
 });

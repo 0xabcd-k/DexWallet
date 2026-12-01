@@ -337,6 +337,42 @@ type (
 )
 
 type (
+    MerchantAPICredentialData {
+        MerchantIdx string `json:"merchantIdx"`
+        CanManage bool `json:"canManage"`
+        Version int64 `json:"version"`
+        State string `json:"state,options=none|active|revoked"`
+        Fingerprint string `json:"fingerprint"`
+        Audience string `json:"audience"`
+    }
+    MerchantAPICredentialResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantAPICredentialData `json:"data"`
+    }
+    ChangeMerchantCredentialRequest {
+        MerchantIdx string `json:"merchantIdx"`
+        ExpectedVersion int64 `json:"expectedVersion"`
+        Operation string `json:"operation,options=register|revoke"`
+        PublicKey string `json:"publicKey,optional"`
+        Reason string `json:"reason"`
+    }
+    MerchantIdentityCheckRequest {
+        Challenge string `json:"challenge"`
+    }
+    MerchantIdentityCheckData {
+        MerchantIdx string `json:"merchantIdx"`
+        MerchantState string `json:"merchantState,options=active|paused"`
+        CredentialVersion int64 `json:"credentialVersion"`
+        Challenge string `json:"challenge"`
+    }
+    MerchantIdentityCheckResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantIdentityCheckData `json:"data"`
+    }
     SettlementAddressVersion {
         MerchantIdx string `json:"merchantIdx"`
         Version int64 `json:"version"`
@@ -474,6 +510,10 @@ service platform {
 }
 @server(group: backoffice middleware: BackofficeTransport,MerchantAuth)
 service platform {
+    @handler ownMerchantCredential
+    get /v1/merchant/api-credential returns (MerchantAPICredentialResponse)
+    @handler changeMerchantCredential
+    post /v1/merchant/api-credential (ChangeMerchantCredentialRequest) returns (MerchantAPICredentialResponse)
     @handler ownSettlementAddresses
     get /v1/merchant/settlement-addresses returns (MerchantSettlementAddressesResponse)
     @handler submitSettlementAddress
@@ -1878,4 +1918,11 @@ service platform {
  get /v1/admin/withdrawals (DrawListRequest) returns (WithdrawalQueueResponse)
  @handler withdrawalReview
  post /v1/admin/withdrawals/:idx/review (WithdrawalReviewRequest) returns (WithdrawalResponse)
+}
+
+
+@server(group: merchantapi middleware: MerchantRequestAuth)
+service platform {
+    @handler merchantIdentityCheck
+    post /v1/merchant-api/identity (MerchantIdentityCheckRequest) returns (MerchantIdentityCheckResponse)
 }

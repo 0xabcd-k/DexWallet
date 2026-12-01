@@ -16,7 +16,7 @@ import (
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 )
 
-func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merchant string, account types.BackofficeAccount, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merchant string, account types.BackofficeAccount, call func(string, string, string, any, int, string) (http.Header, json.RawMessage), api http.Handler) {
 	t.Helper()
 	const own = "/v1/merchant/onboarding"
 	const bind = "/v1/admin/enterprise-bindings"
@@ -201,4 +201,5 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 		t.Fatal("duplicate approval changed state", still)
 	}
 	checkSettlementAddresses(t, s, admin, merchant, otherToken, resumed.MerchantIdx, duplicate.MerchantIdx, call)
+	checkMerchantAPI(t, s, admin, merchant, otherToken, resumed, duplicate, call, api)
 }

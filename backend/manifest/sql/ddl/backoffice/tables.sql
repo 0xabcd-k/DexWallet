@@ -83,3 +83,13 @@ CREATE TABLE `merchant_settlement_address` (
   KEY `idx_settlement_address_current` (`merchant_id`,`state`,`version`),
   KEY `idx_settlement_address_queue` (`state`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_api_credential` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `merchant_id` bigint NOT NULL,
+  `version` bigint NOT NULL,
+  `public_key` varchar(128) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_merchant_credential_version` (`merchant_id`,`version`),
+  UNIQUE KEY `uk_merchant_credential_key` (`merchant_id`,`public_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
