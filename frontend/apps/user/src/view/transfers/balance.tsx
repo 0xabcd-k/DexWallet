@@ -1,6 +1,8 @@
 import { lazy, Suspense, useReducer } from 'react';
 import { Button, Dialog } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
+import { Link } from 'react-router';
+import { appDownloadPath } from './app-download';
 import Balances from '../balances';
 import Records from '../records';
 import { useAuth } from '../../auth/context';
@@ -16,13 +18,20 @@ export default function BalanceDetail() {
   const userIdx = session.credential!.idx;
   return <section className="transfer-page">
     <h1>{t('usdBalance')}</h1>
-    {NativeDeposit
-      ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeDeposit key={userIdx} userIdx={userIdx}/></Suspense>
-      : <Button block onClick={() => { void Dialog.alert({ title: t('deposit'), content: t(launch.mode === 'telegram' ? 'chainRequiresApp' : 'chainPending'), confirmText: t('confirm') }); }}>{t('deposit')}</Button>}
-    {NativeWithdrawal
-      ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeWithdrawal key={userIdx} userIdx={userIdx} onChanged={refresh}/></Suspense>
-      : <><Button block onClick={() => { void Dialog.alert({ title: t('wdTitle'), content: t('chainRequiresApp'), confirmText: t('confirm') }); }}>{t('wdTitle')}</Button>
-        <WithdrawalHistory key={userIdx}/></>}
+    {NativeDeposit && NativeWithdrawal ? <>
+      <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeDeposit key={userIdx} userIdx={userIdx}/></Suspense>
+      <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeWithdrawal key={userIdx} userIdx={userIdx} onChanged={refresh}/></Suspense>
+    </> : <>
+      {launch.mode === 'telegram' ? <nav className="balance-actions">
+        <Link to="/receive" state={{ from: '/balance' }}>{t('receiveBalance')}</Link>
+        <Link to={appDownloadPath} state={{ from: '/balance' }}>{t('deposit')}</Link>
+        <Link to={appDownloadPath} state={{ from: '/balance' }}>{t('wdTitle')}</Link>
+      </nav> : <>
+        <Button block onClick={() => { void Dialog.alert({ title: t('deposit'), content: t('chainPending'), confirmText: t('confirm') }); }}>{t('deposit')}</Button>
+        <Button block onClick={() => { void Dialog.alert({ title: t('wdTitle'), content: t('chainRequiresApp'), confirmText: t('confirm') }); }}>{t('wdTitle')}</Button>
+      </>}
+      <WithdrawalHistory key={userIdx}/>
+    </>}
     <Balances key={'balances-' + revision} section="wallet"/><h2>{t('accountEntries')}</h2><Records key={'records-' + revision} usdOnly/>
   </section>;
 }

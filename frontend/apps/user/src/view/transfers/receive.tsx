@@ -4,7 +4,8 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { ReceiveCodeData } from '@dexwallet/api-contract/platform';
 import { getReceiveCode } from '../../api/transfers';
 import { Failure, useAuth } from '../../auth/context';
-import { useLocation, useSearchParams } from 'react-router';
+import { appDownloadPath } from './app-download';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import './style.less';
 const NativeReceive = import.meta.env.NATIVE_APP ? lazy(() => import('../chain-transfer/receive')) : undefined;
 export default function Receive() {
@@ -17,10 +18,16 @@ export default function Receive() {
     else next.delete('tab');
     setParams(next, { state: location.state });
   }
+  if (!NativeReceive && launch.mode === 'telegram') {
+    if (tab === 'chain') return <Navigate replace to={appDownloadPath} state={{ from: '/receive' }}/>;
+    return <section className="transfer-page"><h1>{t('receiveBalance')}</h1><BalanceReceive/>
+      <Link to={appDownloadPath} state={{ from: '/receive' }}>{t('receiveChainInApp')}</Link>
+    </section>;
+  }
   const tabs = <Tabs activeKey={tab} onChange={selectTab}><Tabs.Tab title={t('receiveBalance')} key="balance"/><Tabs.Tab title={t('receiveChain')} key="chain"/></Tabs>;
-  return <section className="transfer-page"><h1>{t('receive')}</h1>{tab === 'balance' ? <BalanceReceive tabs={tabs}/> : NativeReceive ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeReceive key={session.generation} tabs={tabs}/></Suspense> : <>{tabs}<p>{t(launch.mode === 'telegram' ? 'chainRequiresApp' : 'chainPending')}</p></>}</section>;
+  return <section className="transfer-page"><h1>{t('receive')}</h1>{tab === 'balance' ? <BalanceReceive tabs={tabs}/> : NativeReceive ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeReceive key={session.generation} tabs={tabs}/></Suspense> : <>{tabs}<p>{t('chainPending')}</p></>}</section>;
 }
-function BalanceReceive({ tabs }: { tabs: ReactNode }) {
+function BalanceReceive({ tabs }: { tabs?: ReactNode }) {
   const { t } = useTranslation(); const { launch, session } = useAuth();
   const [data, setData] = useState<ReceiveCodeData>(); const [image, setImage] = useState('');
   const [error, setError] = useState<unknown>(); const [copied, setCopied] = useState(false); const [revision, setRevision] = useState(0);

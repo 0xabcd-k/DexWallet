@@ -73,23 +73,39 @@ test('receive page renders a reusable QR without amount and personal links rejec
   await page.goto(`${base}/#/pay?code=sample-code&amount=10`); await expect(page.getByRole('alert')).toContainText('Personal codes do not support fixed amounts');
 });
 
-test('Mini App recognizes a chain code without resolving a USD payee or creating a payment', async ({ page }) => {
-  await fixture(page); let resolutions = 0, submissions = 0;
-  page.on('request', r => {
-    const path = new URL(r.url()).pathname;
-    if (path.startsWith('/api/v1/user/transfer-targets/') || path.startsWith('/api/v1/user/chain-transfer')) resolutions++;
-    if (r.url().endsWith('/user/transfers') && r.method() === 'POST') submissions++;
+const chainCode = 'com.dexwallet.app://chain-transfer?address=0x0000000000000000000000000000000000000001&asset=base-sepolia%3Aeth&network=base-sepolia&v=1';
+async function openMiniApp(page: Page) {
+  await fixture(page);
+  await page.goto(`${base}/#${telegramLaunch()}`);
+  await page.waitForURL('**/#/wallet');
+}
+function financialRequests(page: Page) {
+  const paths: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/v1/user/') && !path.includes('/auth/') &&
+        (request.method() !== 'GET' || /chain-assets|deposit-quote|withdrawal|transfer-policy/.test(path))) {
+      paths.push(request.method() + ' ' + path);
+    }
   });
-  await page.goto(`${base}/#/pay?manual=1`);
+  return paths;
+}
+test('Mini App routes pasted chain codes and raw address links to the guide before any payment', async ({ page }) => {
+  await openMiniApp(page);
+  const requests = financialRequests(page);
+  await page.evaluate(() => { location.hash = '/pay?manual=1'; });
+  await expect(page.getByRole('tab')).toHaveCount(0);
   await page.getByRole('button', { name: 'Enter receive link or code' }).click();
-  await page.getByLabel('Receive link or code').fill('com.dexwallet.app://chain-transfer?address=0x0000000000000000000000000000000000000001&asset=base-sepolia%3Aeth&network=base-sepolia&v=1');
-  await page.getByLabel('Transfer amount (USD)').fill('10');
-  await page.getByRole('button', { name: 'Review payment', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('App');
+  await page.getByLabel('Receive link or code').fill(chainCode);
+  await expect(page.getByLabel('Transfer amount (USD)')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Send crypto in the App' }).click();
+  await expect(page).toHaveURL(base + '/#/download-app');
+  await page.getByRole('link', { name: 'Back' }).click();
   await expect(page.getByLabel('Recipient ID', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Transfer amount (USD)')).toHaveValue('');
-  await expect(page.getByRole('button', { name: 'Confirm payment' })).toHaveCount(0);
-  expect(resolutions).toBe(0); expect(submissions).toBe(0);
+  await page.evaluate(() => { location.hash = '/pay?code=0x0000000000000000000000000000000000000001'; });
+  await expect(page.getByRole('heading', { name: 'On-chain payments in the App' })).toBeVisible();
+  expect(requests).toEqual([]);
 });
 test('replacement warning can be cancelled without sending identity mutation', async ({ page }) => {
   const state = await mockAccount(page); state.telegram = true; await seedSession(page); let mutations = 0;
@@ -133,20 +149,94 @@ test('changing the scanned target discards an in-flight payment review', async (
   } finally { release(); }
 });
 
-test('Telegram deposits and withdrawals show the App guidance without requesting a chain quote', async ({ page }) => {
-  await fixture(page);
-  let requests = 0;
-  page.on('request', r => { if (/\/user\/(chain-assets|deposit-quotes|withdrawal-channel|withdrawals)/.test(r.url())) requests++; });
-  await page.goto(`${base}/#${telegramLaunch()}`);
-  await page.waitForURL('**/#/wallet');
+test('Mini App download and return preserve USD receive and only open the configured official link on click', async ({ page }) => {
+  await openMiniApp(page);
+  const requests = financialRequests(page);
+  const events: unknown[] = [];
+  await page.exposeFunction('recordBridgeEvent', (name: string, payload: string) => events.push([name, JSON.parse(payload)]));
+  await page.evaluate(() => { Object.assign(window, { TelegramWebviewProxy: { postEvent: Reflect.get(window, 'recordBridgeEvent') } }); });
+  let codes = 0;
+  await page.route('**/user/receive-code', route => {
+    codes++;
+    return route.fulfill({ json: envelope({ user: result.counterparty, code: 'sample-code', url: 'https://wallet.example/#/pay?code=sample-code', telegramUrl: '' }) });
+  });
+  await page.evaluate(() => { location.hash = '/receive?tab=chain'; });
+  await expect(page).toHaveURL(base + '/#/download-app');
+  expect(codes).toBe(0);
+  await page.getByRole('link', { name: 'Back' }).click();
+  await expect(page.getByRole('img', { name: 'Personal receive QR code' })).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Receive crypto in the App' }).click();
+  await expect(page).toHaveURL(base + '/#/download-app');
+  for (const path of ['/chain-assets', '/chain-transfer?request=old-order', '/local-wallets', '/wallet-connections']) {
+    await page.evaluate(value => { location.hash = value; }, path);
+    await expect(page).toHaveURL(base + '/#/download-app');
+    await expect(page.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '#/wallet');
+  }
   await page.evaluate(() => { location.hash = '/balance'; });
   for (const name of ['Deposit', 'Withdraw to blockchain']) {
-    await page.getByRole('button', { name, exact: true }).click();
-    const guidance = page.getByText('On-chain features require the App and will be available when it launches.');
-    await expect(guidance).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await expect(guidance).toBeHidden();
+    await page.getByRole('link', { name, exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'On-chain payments in the App' })).toBeVisible();
+    await page.getByRole('link', { name: 'Back' }).click();
+    await expect(page).toHaveURL(base + '/#/balance');
   }
-  await expect(page.getByRole('button', { name: 'Get estimate' })).toHaveCount(0);
-  expect(requests).toBe(0);
+  await page.getByRole('link', { name: 'Deposit', exact: true }).click();
+  const download = page.getByRole('link', { name: 'Download the DexWallet App' });
+  const url = process.env.DEXWALLET_APP_DOWNLOAD_URL;
+  expect(events).toEqual([]);
+  if (url) {
+    await expect(download).toHaveAttribute('href', new URL(url).href);
+    await download.click();
+    await expect.poll(() => events).toEqual([['web_app_open_link', { url: new URL(url).href }]]);
+    await expect(page).toHaveURL(base + '/#/download-app');
+  } else {
+    await expect(page.getByRole('status')).toHaveText('The official App download is not available yet.');
+    await expect(download).toHaveCount(0);
+  }
+  await page.getByRole('link', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'Receive to balance' }).click();
+  await expect(page.getByRole('img', { name: 'Personal receive QR code' })).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test('Mini App switching away after a lost payment response recovers the original transfer exactly once', async ({ page, browser }) => {
+  await openMiniApp(page);
+  let key = '';
+  const writes: string[] = [], recovered: string[] = [];
+  await page.route('**/api/v1/user/transfers', route => {
+    key = route.request().postDataJSON().requestKey;
+    writes.push(key);
+    return route.abort();
+  });
+  await page.route('**/user/transfers/by-request/*', route => {
+    recovered.push(new URL(route.request().url()).pathname.split('/').pop()!);
+    return route.fulfill({ json: envelope(result) });
+  });
+  await page.evaluate(() => { location.hash = '/pay?manual=1'; });
+  await page.getByLabel('Recipient ID', { exact: true }).fill(recipientIdx);
+  await page.getByLabel('Transfer amount (USD)').fill('10');
+  await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(page.getByText('Payment awaiting confirmation')).toBeVisible();
+  await page.evaluate(() => { location.hash = '/balance'; });
+  await page.getByRole('link', { name: 'Withdraw to blockchain' }).click();
+  await expect(page).toHaveURL(base + '/#/download-app');
+
+  const other = await browser.newPage();
+  try {
+    await fixture(other);
+    const requests = financialRequests(other);
+    await other.route('**/user/transfers/' + result.idx, route => route.fulfill({ json: envelope(result) }));
+    await other.goto(base + '/#/transfers/' + result.idx);
+    await expect(other.getByRole('heading', { name: 'Transfer completed' })).toBeVisible();
+    expect(requests).toEqual([]);
+  } finally { await other.close(); }
+
+  await page.getByRole('link', { name: 'Back' }).click();
+  await page.evaluate(code => { location.hash = '/pay?code=' + encodeURIComponent(code); }, chainCode);
+  await expect(page.getByText('Transfer completed')).toBeVisible();
+  await expect(page.getByText(result.idx)).toBeVisible();
+  expect(key).not.toBe('');
+  expect(writes).toEqual([key]);
+  expect(recovered).toEqual([key]);
 });

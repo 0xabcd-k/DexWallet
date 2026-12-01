@@ -67,3 +67,9 @@ Keeper Android 26.10.4 未声明目录中的 `tonkeeper-tc://`，本批根据 AP
 原生状态落盘依据：[SharedPreferences.Editor.commit](https://developer.android.com/reference/android/content/SharedPreferences.Editor#commit())。该保护不涵盖卸载、手动清除 App 数据或损坏的设备存储。
 
 本地模拟器 37.2.12 曾伴随图形错误退出；本轮隔离安装 37.1.11 后完成对照验证。版本来源、校验值和启动命令见 [续验环境](../design/工程工作记录/08-发布与多端扩展/8.4-独立App工程/04验证记录.md#模拟器问题与可复用环境)，不要求覆盖开发者的 SDK。
+
+## 小程序中的 App 下载入口
+
+在用户端 Web 构建环境设置 `DEXWALLET_APP_DOWNLOAD_URL` 为已发布的官方 HTTPS 页面或商店地址，再构建小程序前端。留空会显示「App 官方下载暂未开放」。构建会拒绝 HTTP 或带用户名、密码的地址。配置为公开信息，同一个构建的所有用户使用同一地址。
+
+用户点击下载后，小程序将配置的 URL 交给 Telegram 打开，旧客户端或桥接不可用时走 HTTPS 链接。扫码内容、收款人、订单、金额和会话凭据均不参与拼接。安装后使用同一账户查看账单，新的链上操作需在 App 重新核对并确认。[Telegram 打开外链说明](https://core.telegram.org/bots/webapps#initializing-mini-apps)

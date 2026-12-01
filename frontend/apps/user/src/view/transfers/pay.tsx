@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { Button, Input, Popup, Tabs } from 'antd-mobile';
 import { ApiError } from '@dexwallet/api-client';
 import { formatAmount, useTranslation } from '@dexwallet/i18n';
@@ -11,6 +11,7 @@ import { session, type Session } from '../../auth/session';
 import { clearPending, preparePending, readPending, type PendingTransfer } from './pending';
 import { Scanner } from './scanner';
 import { TransferResult } from './detail';
+import { appDownloadPath } from './app-download';
 import { chainPreparationRoute, isChainInput } from '../../app/chain-intent';
 import './style.less';
 const BeneficiaryDeposit = import.meta.env.NATIVE_APP ? lazy(() => import('../chain-transfer/deposit').then(m => ({ default: m.BeneficiaryDeposit }))) : undefined;
@@ -21,6 +22,7 @@ const definiteRejections = new Set(['PAYMENT_RESTRICTED', 'TRANSFER_AMOUNT_LIMIT
 export default function Pay() { const auth = useAuth(); return <Payment key={auth.session.generation} />; }
 function Payment() {
   const auth = useAuth(); const { t, i18n } = useTranslation(); const navigate = useNavigate(); const [chainHint, setChainHint] = useState(false); const [params, setParams] = useSearchParams();
+  const miniApp = !import.meta.env.NATIVE_APP && auth.launch.mode === 'telegram';
   const code = params.get('code') ?? '';
   const invalidLink = [...params.keys()].some(k => k !== 'code' && k !== 'manual') || params.getAll('code').length > 1;
   const owner = `${auth.session.credential!.issuer}:${auth.session.credential!.idx}`;
@@ -31,12 +33,14 @@ function Payment() {
   const [review, setReview] = useState<Review>(); const [pending, setPending] = useState<PendingTransfer>();
   const [result, setResult] = useState<TransferData>(); const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false); const [storageError, setStorageError] = useState(false);
+  const [checkedPending, setCheckedPending] = useState(false);
   const [unknown, setUnknown] = useState(false); const [now, setNow] = useState(Date.now());
   const active = useRef(true); const running = useRef(false); const targetVersion = useRef(0);
   useEffect(() => {
     active.current = true;
     try { const saved = readPending(localStorage, owner); if (saved) { setPending(saved); setScanning(false); void recover(saved); } }
     catch { setStorageError(true); setScanning(false); }
+    setCheckedPending(true);
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => { active.current = false; clearInterval(timer); };
   }, []);
@@ -57,7 +61,9 @@ function Payment() {
     setReview(undefined); setScanning(false); setChainHint(false);
     if (isChainInput(value)) {
       setRaw(''); setRecipient(''); setAmount(''); setManual(true); setError(undefined);
-      if (import.meta.env.NATIVE_APP) void navigate(chainPreparationRoute(value)); else setChainHint(true);
+      if (miniApp) void navigate(appDownloadPath, { state: { from: '/pay?manual=1' }, replace: true });
+      else if (import.meta.env.NATIVE_APP) void navigate(chainPreparationRoute(value));
+      else setChainHint(true);
       return;
     }
     setRaw(value); setManual(false);
@@ -105,6 +111,24 @@ function Payment() {
       if (active.current) { setReview(undefined); setError(e); }
     } finally { running.current = false; if (active.current) setBusy(false); }
   }
+  const chainTarget = miniApp && !manual && isChainInput(raw.trim());
+  const balanceForm = (
+    <form onSubmit={e => { e.preventDefault(); void preview(); }}>
+      <label htmlFor="transfer-target">{t(manual ? 'recipientIdx' : 'receiveLink')}</label>
+      <Input id="transfer-target" value={manual ? recipient : raw} onChange={v => { if (manual) setRecipient(v); else setRaw(v); setReview(undefined); }} maxLength={manual ? 20 : 2048} disabled={busy}/>
+      <Button size="small" disabled={busy} onClick={() => { setManual(v => !v); setReview(undefined); }}>{t(manual ? 'useReceiveLink' : 'useRecipientIdx')}</Button>
+      {chainTarget ? <Button type="submit" disabled={busy || storageError}>{t('sendChainInApp')}</Button> : <>
+        <label htmlFor="transfer-amount">{t('transferAmount')}</label>
+        <Input id="transfer-amount" inputMode="decimal" value={amount} onChange={v => { setAmount(v); setReview(undefined); }} disabled={busy} maxLength={21}/>
+        <Button type="submit" color="primary" disabled={busy || storageError || (cents(amount) ?? 0n) <= 0n || !(manual ? recipient : raw).trim()}>{t('reviewPayment')}</Button>
+      </>}
+    </form>
+  );
+  if (miniApp && !invalidLink && isChainInput(code) && !result && !pending) {
+    if (!checkedPending) return <p role="status">{t('common:loading')}</p>;
+    if (storageError) return <p role="alert">{t('paymentStorageUnavailable')}</p>;
+    return <Navigate replace to={appDownloadPath} state={{ from: '/pay?manual=1' }}/>;
+  }
   return <section className="transfer-page"><h1>{t('pay')}</h1>
     {result ? <><TransferResult data={result} /><Link to={`/transfers/${result.idx}`}>{t('transferDetail')}</Link><Button onClick={() => { setResult(undefined); setAmount(''); setRecipient(''); setRaw(''); setParams({ manual: '1' }); setManual(true); }}>{t('anotherTransfer')}</Button></> : pending ? <div className="transfer-pending"><h2>{t('pendingTransfer')}</h2>
       <p>{t('recipient')}: {pending.recipientIdx}</p><p>{formatAmount(pending.amount, 'USD')}</p>
@@ -115,15 +139,9 @@ function Payment() {
       {scanning ? <><Scanner onScan={scanned} />
         <Button onClick={() => { setScanning(false); setManual(true); }}>{t('manualTransfer')}</Button></> : <>
         <Button disabled={busy} onClick={() => { setScanning(true); setReview(undefined); }}>{t('scanReceive')}</Button>
-        <Tabs onChange={() => setReview(undefined)}><Tabs.Tab title={t('transferBalance')} key="balance" disabled={busy}>
-          <form onSubmit={e => { e.preventDefault(); void preview(); }}>
-            <label htmlFor="transfer-target">{t(manual ? 'recipientIdx' : 'receiveLink')}</label>
-            <Input id="transfer-target" value={manual ? recipient : raw} onChange={v => { if (manual) setRecipient(v); else setRaw(v); setReview(undefined); }} maxLength={manual ? 20 : 2048} disabled={busy} />
-            <Button size="small" disabled={busy} onClick={() => { setManual(v => !v); setReview(undefined); }}>{t(manual ? 'useReceiveLink' : 'useRecipientIdx')}</Button>
-            <label htmlFor="transfer-amount">{t('transferAmount')}</label><Input id="transfer-amount" inputMode="decimal" value={amount} onChange={v => { setAmount(v); setReview(undefined); }} disabled={busy} maxLength={21} />
-            <Button type="submit" color="primary" disabled={busy || storageError || (cents(amount) ?? 0n) <= 0n || !(manual ? recipient : raw).trim()}>{t('reviewPayment')}</Button>
-          </form>
-        </Tabs.Tab><Tabs.Tab title={t('transferChain')} key="chain" disabled={busy}><p>{import.meta.env.NATIVE_APP ? <Link to="/chain-transfer">{t('chainPrepare')}</Link> : t(auth.launch.mode === 'telegram' ? 'chainRequiresApp' : 'chainPending')}</p></Tabs.Tab></Tabs>
+        {miniApp ? <>{balanceForm}{!chainTarget && <Link to={appDownloadPath} state={{ from: '/pay?manual=1' }}>{t('sendChainInApp')}</Link>}</> : <Tabs onChange={() => setReview(undefined)}><Tabs.Tab title={t('transferBalance')} key="balance" disabled={busy}>
+          {balanceForm}
+        </Tabs.Tab><Tabs.Tab title={t('transferChain')} key="chain" disabled={busy}><p>{import.meta.env.NATIVE_APP ? <Link to="/chain-transfer">{t('chainPrepare')}</Link> : t('chainPending')}</p></Tabs.Tab></Tabs>}
       </>}
     </>}
     {chainHint && <p role="status">{t('chainRequiresApp')}</p>}
