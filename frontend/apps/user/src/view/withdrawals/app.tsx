@@ -6,7 +6,7 @@ import { solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { nativeTonAsset, testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { nileDepositUSDTContract } from '../../api/tron-assets';
-import { jettonSuccessRule, withdrawalOrder, readWithdrawalChannel, previewTonWithdrawal, previewTonUsdtWithdrawal, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalNileUSDT, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
+import { jettonSuccessRule, getWithdrawal, withdrawalOrder, readWithdrawalChannel, previewTonWithdrawal, previewTonUsdtWithdrawal, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalNileUSDT, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
 import { Failure } from '../../auth/context';
 import { WithdrawalReceipt, WithdrawalHistory } from './history';
 
@@ -139,7 +139,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         if (!signal.aborted) setSaved(result.idx);
       } else {
         const path = '/' + encodeURIComponent(idx);
-        result = action === 'lookup' ? await withdrawalOrder(path, signal, undefined, idx)
+        result = action === 'lookup' ? await getWithdrawal(idx, signal)
           : await withdrawalOrder(path + '/' + action, signal, action === 'confirm' ? { failureFeeRule: row?.failureFeeRule, storageFundingRule: row?.storageFundingRule } : {}, idx);
       }
       if (signal.aborted) return;

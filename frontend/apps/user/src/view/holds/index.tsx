@@ -5,6 +5,7 @@ import { formatAmount, formatTime, useTranslation } from '@dexwallet/i18n';
 import type { AccountHold } from '@dexwallet/api-contract/platform';
 import { getHolds } from '../../api/holds';
 import { Failure, useAuth } from '../../auth/context';
+import { BusinessReference } from '../records/business-reference';
 import '../records/style.less';
 
 const statuses: Record<string, string> = { held: 'holdHeld', consumed: 'holdConsumed', released: 'holdReleased' };
@@ -39,7 +40,7 @@ function HoldList({ status }: { status: string }) {
     <ol className="records-list" aria-label={t('holds')}>{state.holds.map(hold => <li key={hold.idx}><article>
       <div className="record-title"><strong>{t(hold.businessType === 'withdrawal_fee' ? 'entryWithdrawalFee' : hold.businessType === 'withdrawal' ? 'entryWithdrawal' : 'entryPayment')}</strong><span>{t(statuses[hold.status]!)}</span></div>
       <p className="record-amount">{formatAmount(hold.amount, hold.unit)}</p>
-      <dl><dt>{t('entryBusinessId')}</dt><dd>{hold.businessIdx}</dd><dt>{t('common:time')}</dt><dd><time dateTime={hold.createdAt}>{time(hold.createdAt)}</time></dd>
+      <dl><dt>{t('entryBusinessId')}</dt><dd><BusinessReference type={hold.businessType} idx={hold.businessIdx} /></dd><dt>{t('common:time')}</dt><dd><time dateTime={hold.createdAt}>{time(hold.createdAt)}</time></dd>
         {hold.reason && <><dt>{t('holdReason')}</dt><dd>{t(reasons[hold.reason]!)}</dd><dt>{t('holdResolvedAt')}</dt><dd><time dateTime={hold.resolvedAt}>{time(hold.resolvedAt)}</time></dd></>}
       </dl></article></li>)}</ol>
     {state.loading && <p role="status">{t('common:loading')}</p>}

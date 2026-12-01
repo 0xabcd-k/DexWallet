@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -228,6 +229,39 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	if e = json.Unmarshal(raw, &order); e != nil || order.FailureReturnedUsd != "4.98" || order.FailureHeldUsd != "0.02" || order.FailureUserFeeUsd != "0.00" {
 		t.Fatal(order, e)
 	}
+	// The business ID exposed by each ledger view must resolve to this same
+	// owner-scoped withdrawal, even when the fee has its own hold and voucher.
+	_, raw = call("GET", "/v1/user/account-entries?kind=usd_balance", payer, nil, 200, "OK")
+	var entries types.AccountEntriesData
+	if e = json.Unmarshal(raw, &entries); e != nil {
+		t.Fatal(e)
+	}
+	for _, business := range []account.BusinessType{account.BusinessWithdrawal, account.BusinessWithdrawalFee} {
+		if !slices.ContainsFunc(entries.Entries, func(entry types.AccountEntry) bool {
+			return entry.BusinessType == string(business) && entry.BusinessIdx == order.Idx
+		}) {
+			t.Fatalf("missing %s statement reference to %s", business, order.Idx)
+		}
+	}
+	_, raw = call("GET", "/v1/user/account-holds?status=held", payer, nil, 200, "OK")
+	var holds types.AccountHoldsData
+	if e = json.Unmarshal(raw, &holds); e != nil {
+		t.Fatal(e)
+	}
+	if !slices.ContainsFunc(holds.Holds, func(hold types.AccountHold) bool {
+		return hold.BusinessType == string(account.BusinessWithdrawalFee) && hold.BusinessIdx == order.Idx
+	}) {
+		t.Fatal("missing withdrawal fee hold reference")
+	}
+	otherUser, e := s.Users.ResolveOrCreateVerifiedEmail(context.Background(), normalizedEmail(t, "withdrawal-observer@example.test"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	otherToken, _, e := s.Tokens.Issue(otherUser.User.Id, otherUser.User.AuthVersion)
+	if e != nil {
+		t.Fatal(e)
+	}
+	call("GET", path+"/"+order.Idx, otherToken, nil, 404, "NOT_FOUND")
 	_, raw = call("GET", queue, admin, nil, 200, "OK")
 	if e = json.Unmarshal(raw, &items); e != nil || len(items.Items) != 1 || items.Items[0].Order.Status != withdrawal.FailureReview {
 		t.Fatal(items, e)

@@ -98,6 +98,11 @@ export function withdrawalOrder(path: string, signal: AbortSignal, post?: object
     return row;
   }, post === undefined ? { signal } : { method: 'POST', body: post, signal, ...(path === '/quote' ? { timeoutMs: withdrawalPreviewTimeoutMs } : {}) });
 }
+export function getWithdrawal(idx: string, signal: AbortSignal) {
+  if (!/^0\d{16,19}$/.test(idx)) return Promise.reject<WithdrawalData>(new TypeError('Invalid withdrawal ID'));
+  return withdrawalOrder('/' + idx, signal, undefined, idx);
+}
+
 export function withdrawalHistory(before: string, signal: AbortSignal) {
   return userRequest(withdrawalPath + (before ? '?before=' + encodeURIComponent(before) : ''), raw => {
     const data = decodeData<WithdrawalListData>(raw);

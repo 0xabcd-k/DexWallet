@@ -16,6 +16,7 @@ import Holds from '../view/holds';
 import Receive from '../view/transfers/receive';
 import Pay from '../view/transfers/pay';
 import TransferDetail from '../view/transfers/detail';
+import WithdrawalDetail from '../view/withdrawals/detail';
 import BalanceDetail from '../view/transfers/balance';
 import { AuthProvider, RequireAuth } from '../auth/context';
 import type { LaunchContext } from './telegram/bootstrap';
@@ -35,8 +36,8 @@ function MainLayout() {
 }
 function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
-  const fallback = location.pathname === '/identities' || location.pathname === '/login' ? '/settings' : '/wallet';
-  return <><header className="mobile-header"><Link to={safeReturn(location.state, fallback)} replace>{t('back')}</Link><strong>{t(location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname === '/invitations' ? 'inviteResults' : location.pathname.startsWith('/reward-transfer') ? 'rtTitle' : location.pathname.startsWith('/draw') ? 'drawTitle' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance' ? 'usdBalance' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
+  const fallback = location.pathname.startsWith('/withdrawals/') ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' ? '/settings' : '/wallet';
+  return <><header className="mobile-header"><Link to={safeReturn(location.state, fallback)} replace>{t('back')}</Link><strong>{t(location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname === '/invitations' ? 'inviteResults' : location.pathname.startsWith('/reward-transfer') ? 'rtTitle' : location.pathname.startsWith('/draw') ? 'drawTitle' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance' ? 'usdBalance' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
 }
 function IdentityRedirect() {
   const location = useLocation();
@@ -69,6 +70,7 @@ export function createUserRouter(launch: LaunchContext) {
       { path: '/receive', element: <RequireAuth><Receive /></RequireAuth> },
       { path: '/pay', element: <RequireAuth><Pay /></RequireAuth> },
       { path: '/balance', element: <RequireAuth><BalanceDetail /></RequireAuth> },
+      { path: '/withdrawals/:idx', element: <RequireAuth><WithdrawalDetail /></RequireAuth> },
       { path: '/transfers/:idx', element: <RequireAuth><TransferDetail /></RequireAuth> },
       { path: '/holds', element: <RequireAuth><Holds /></RequireAuth> },
       { path: '/login', element: <Login /> },

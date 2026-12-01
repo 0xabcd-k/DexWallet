@@ -6,15 +6,16 @@ import type { AccountEntry } from '@dexwallet/api-contract/platform';
 import { AccountKind } from '../../api/balances';
 import { getEntries } from '../../api/entries';
 import { Failure, useAuth } from '../../auth/context';
+import { BusinessReference } from './business-reference';
 import './style.less';
 
 const kindNames: Record<string, string> = { [AccountKind.usd]: 'usdBalance', [AccountKind.reward]: 'rewardCash', [AccountKind.points]: 'taskPoints' };
 const sourceNames: Record<string, string> = { reward_transfer: 'rtTitle', point_draw: 'drawTitle', transfer: 'entryTransfer', deposit: 'entryDeposit', reward: 'entryReward', withdrawal: 'entryWithdrawal', withdrawal_fee: 'entryWithdrawalFee', payment: 'entryPayment' };
 
-export default function Records() {
+export default function Records({ usdOnly = false }: { usdOnly?: boolean }) {
   const auth = useAuth(); const { t } = useTranslation();
   const [search, setSearch] = useSearchParams();
-  const selected = search.get('kind') ?? '';
+  const selected = usdOnly ? AccountKind.usd : search.get('kind') ?? '';
   const kind = Object.hasOwn(kindNames, selected) ? selected : '';
   const [revision, setRevision] = useState(0);
   if (!auth.session.credential) return <div className="balance-sign-in"><p>{t('signInRecords')}</p>
@@ -22,10 +23,10 @@ export default function Records() {
   if (auth.loading) return <p role="status">{t('common:loading')}</p>;
   if (auth.error) return <><Failure error={auth.error} /><Button onClick={auth.refresh}>{t('common:retry')}</Button></>;
   return <div className="account-records">
-    <div className="records-controls"><label>{t('recordAccount')}<select value={kind} onChange={event => setSearch(event.target.value ? { kind: event.target.value } : {})}>
+    <div className="records-controls">{!usdOnly && <label>{t('recordAccount')}<select value={kind} onChange={event => setSearch(event.target.value ? { kind: event.target.value } : {})}>
       <option value="">{t('allAccounts')}</option>
       {Object.entries(kindNames).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
-    </select></label><Button size="small" onClick={() => setRevision(value => value + 1)}>{t('refreshRecords')}</Button></div>
+    </select></label>}<Button size="small" onClick={() => setRevision(value => value + 1)}>{t('refreshRecords')}</Button></div>
     <p className="records-note">{t('recordsScope')}</p><Link to="/holds">{t('viewHolds')}</Link>
     <Statement key={`${auth.session.generation}:${kind}:${revision}`} kind={kind} />
   </div>;
@@ -56,7 +57,7 @@ function Statement({ kind }: { kind: string }) {
           <div className="record-title"><strong>{t(sourceNames[entry.businessType] ?? 'entryChange')}</strong><span>{t(kindNames[entry.kind]!)}</span></div>
           <p className={`record-amount record-${reserved ? 'hold' : entry.direction}`}><span>{t(activityLabel)}</span> {reserved ? '' : entry.direction === 'in' ? '+' : '−'}{formatAmount(entry.amount, unit)}</p>
           <dl><dt>{t(entry.balancePart === 'held' ? 'entryHeldAfter' : 'entryBalanceAfter')}</dt><dd>{formatAmount(entry.balanceAfter, unit)}</dd>
-            <dt>{t('entryBusinessId')}</dt><dd>{entry.businessType === 'reward_transfer' ? <Link to={`/reward-transfers/${entry.businessIdx}`}>{entry.businessIdx}</Link> : entry.businessType === 'transfer' ? <Link to={`/transfers/${entry.businessIdx}`}>{entry.businessIdx}</Link> : entry.businessType === 'point_draw' ? <Link to={`/draws/${entry.businessIdx}`}>{entry.businessIdx}</Link> : entry.businessType === 'reward' ? <Link to={`/reward-grants/${entry.businessIdx}`}>{entry.businessIdx}</Link> : entry.businessIdx}</dd>
+            <dt>{t('entryBusinessId')}</dt><dd><BusinessReference type={entry.businessType} idx={entry.businessIdx} /></dd>
             <dt>{t('common:time')}</dt><dd><time dateTime={entry.createdAt}>{formatTime(Date.parse(entry.createdAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')}</time></dd></dl>
         </article></li>;
       })}

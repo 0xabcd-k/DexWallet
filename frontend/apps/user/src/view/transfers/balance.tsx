@@ -23,6 +23,6 @@ export default function BalanceDetail() {
       ? <Suspense fallback={<p role="status">{t('common:loading')}</p>}><NativeWithdrawal key={userIdx} userIdx={userIdx} onChanged={refresh}/></Suspense>
       : <><Button block onClick={() => { void Dialog.alert({ title: t('wdTitle'), content: t('chainRequiresApp'), confirmText: t('confirm') }); }}>{t('wdTitle')}</Button>
         <WithdrawalHistory key={userIdx}/></>}
-    <Balances key={'balances-' + revision} section="wallet"/><h2>{t('accountEntries')}</h2><Records key={'records-' + revision}/>
+    <Balances key={'balances-' + revision} section="wallet"/><h2>{t('accountEntries')}</h2><Records key={'records-' + revision} usdOnly/>
   </section>;
 }

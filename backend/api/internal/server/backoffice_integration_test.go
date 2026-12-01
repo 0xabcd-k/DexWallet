@@ -156,7 +156,7 @@ func TestBackofficeHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer res.Body.Close()
-		if wantStatus == http.StatusNotFound {
+		if wantStatus == http.StatusNotFound && wantCode == "" {
 			if res.StatusCode != wantStatus || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/plain") || len(res.Header.Get(httpapi.TraceHeader)) != 32 || res.Header.Get(session.TokenHeader) != "" {
 				t.Fatal("fallback HTTP contract", res.Status, res.Header)
 			}
@@ -176,8 +176,7 @@ func TestBackofficeHTTP(t *testing.T) {
 		if envelope.TraceId != res.Header.Get(httpapi.TraceHeader) || len(envelope.TraceId) != 32 {
 			t.Fatal("trace contract lost")
 		}
-		// Removed routes use the common 404 handler, outside AuthTransport.
-		if wantStatus != http.StatusNotFound && res.Header.Get("Cache-Control") != "no-store" {
+		if res.Header.Get("Cache-Control") != "no-store" {
 			t.Fatal("authentication response cacheable")
 		}
 		if wantStatus != 200 && res.Header.Get(session.TokenHeader) != "" {
@@ -241,8 +240,8 @@ func TestBackofficeHTTP(t *testing.T) {
 	token := decodeToken(h, b)
 	call("GET", "/v1/admin/current", temporary, nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/admin/accounts", token, nil, 200, "OK")
-	call("POST", "/v1/admin/admins", token, map[string]string{}, 404, "NOT_FOUND")
-	call("POST", "/v1/admin/logout-all", token, nil, 404, "NOT_FOUND")
+	call("POST", "/v1/admin/admins", token, map[string]string{}, 404, "")
+	call("POST", "/v1/admin/logout-all", token, nil, 404, "")
 	adminIdx, _ := s.Backoffice.Idx(backoffice.Admin, admin.Id)
 	call("POST", "/v1/admin/accounts/status", token, map[string]string{"realm": "admin", "idx": adminIdx, "status": "disabled", "reason": "last administrator"}, 409, "CONFLICT")
 	_, b = call("POST", "/v1/admin/merchants", token, map[string]string{"email": "merchant@example.com", "password": initial, "reason": "onboard"}, 200, "OK")
