@@ -178,7 +178,7 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	if err := closed.Close(); err != nil {
 		t.Fatal(err)
 	}
-	unavailable, err := bo.New(*s.Config.Backoffice, *s.Config.Auth, sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Users, s.UserIdx, closed, s.Namespace, s.Config.IDSecret, nil)
+	unavailable, err := bo.New(*s.Config.Backoffice, *s.Config.Auth, sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Users, s.UserIdx, closed, s.Namespace, s.Config.IDSecret, nil, s.Accounts, false)
 	if err != nil {
 		t.Fatal(err)
 	}

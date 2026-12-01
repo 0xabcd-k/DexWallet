@@ -41,21 +41,22 @@ type AccountEntriesResponse struct {
 }
 
 type AccountEntry struct {
-	Idx            string `json:"idx"`
-	VoucherIdx     string `json:"voucherIdx"`
-	BusinessType   string `json:"businessType"`
-	BusinessIdx    string `json:"businessIdx"`
-	Action         string `json:"action"`
-	Kind           string `json:"kind"`
-	Unit           string `json:"unit"`
-	Direction      string `json:"direction,options=in|out"`
-	Amount         string `json:"amount"`
-	BalanceAfter   string `json:"balanceAfter"`
-	DepositAssetId string `json:"depositAssetId,optional,omitempty"`
-	DepositSource  string `json:"depositSource,optional,omitempty,options=self|from_other"`
-	BalancePart    string `json:"balancePart,options=available|held"`
-	Activity       string `json:"activity,options=posted|held|consumed|released"`
-	CreatedAt      string `json:"createdAt"`
+	Idx                string `json:"idx"`
+	VoucherIdx         string `json:"voucherIdx"`
+	BusinessType       string `json:"businessType"`
+	BusinessIdx        string `json:"businessIdx"`
+	Action             string `json:"action"`
+	Kind               string `json:"kind"`
+	Unit               string `json:"unit"`
+	Direction          string `json:"direction,options=in|out"`
+	Amount             string `json:"amount"`
+	BalanceAfter       string `json:"balanceAfter"`
+	MerchantOrderToken string `json:"merchantOrderToken,optional,omitempty"`
+	DepositAssetId     string `json:"depositAssetId,optional,omitempty"`
+	DepositSource      string `json:"depositSource,optional,omitempty,options=self|from_other"`
+	BalancePart        string `json:"balancePart,options=available|held"`
+	Activity           string `json:"activity,options=posted|held|consumed|released"`
+	CreatedAt          string `json:"createdAt"`
 }
 
 type AccountHold struct {
@@ -903,14 +904,19 @@ type MerchantApplicationsResponse struct {
 }
 
 type MerchantCheckoutData struct {
-	Idx          string   `json:"idx"`
-	MerchantName string   `json:"merchantName"`
-	Title        string   `json:"title"`
-	AmountUsd    string   `json:"amountUsd"`
-	Methods      []string `json:"methods"`
-	State        string   `json:"state,options=open|closed|expired"`
-	ExpiresAt    int64    `json:"expiresAt"`
-	ShareToken   string   `json:"shareToken"`
+	BalancePaymentAvailable bool     `json:"balancePaymentAvailable,optional"`
+	PaymentIdx              string   `json:"paymentIdx,optional"`
+	PaidMethod              string   `json:"paidMethod,optional"`
+	FeeUsd                  string   `json:"feeUsd,optional"`
+	PaidAt                  int64    `json:"paidAt,optional"`
+	Idx                     string   `json:"idx"`
+	MerchantName            string   `json:"merchantName"`
+	Title                   string   `json:"title"`
+	AmountUsd               string   `json:"amountUsd"`
+	Methods                 []string `json:"methods"`
+	State                   string   `json:"state,options=open|closed|expired|paid"`
+	ExpiresAt               int64    `json:"expiresAt"`
+	ShareToken              string   `json:"shareToken"`
 }
 
 type MerchantCheckoutRequest struct {
@@ -975,11 +981,14 @@ type MerchantOrderData struct {
 	Title        string   `json:"title"`
 	AmountUsd    string   `json:"amountUsd"`
 	Methods      []string `json:"methods"`
-	State        string   `json:"state,options=open|closed|expired"`
+	State        string   `json:"state,options=open|closed|expired|paid"`
 	ExpiresAt    int64    `json:"expiresAt"`
 	OrderNo      string   `json:"orderNo"`
 	Note         string   `json:"note"`
 	ValidMinutes int64    `json:"validMinutes"`
+	PaymentIdx   string   `json:"paymentIdx,optional"`
+	PaidMethod   string   `json:"paidMethod,optional"`
+	FeeUsd       string   `json:"feeUsd,optional"`
 	PayUrl       string   `json:"payUrl"`
 	TelegramUrl  string   `json:"telegramUrl"`
 	CreatedAt    int64    `json:"createdAt"`
@@ -1041,6 +1050,12 @@ type NileTrxWithdrawalPreviewResponse struct {
 	Message string                       `json:"message"`
 	TraceId string                       `json:"traceId"`
 	Data    NileTrxWithdrawalPreviewData `json:"data"`
+}
+
+type PayMerchantBalanceRequest struct {
+	ShareToken string `json:"shareToken"`
+	OrderIdx   string `json:"orderIdx"`
+	AmountUsd  string `json:"amountUsd"`
 }
 
 type PendingDeposit struct {

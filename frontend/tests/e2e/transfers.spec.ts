@@ -270,3 +270,48 @@ test('a merchant link resumes its fixed order after sign-in and respects Telegra
   await expect(page.getByText('Balance and on-chain payment', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Send crypto in the App' })).toBeVisible();
 });
+
+test('merchant balance checkout shows zero fee, requires available USD and recovers a lost reply by reading', async ({ page }) => {
+  await fixture(page);
+  const shareToken = '0123456789abcdef0123456789abcdef';
+  const order = { idx: '02222222222222222', shareToken, merchantName: 'Paper Shop', title: 'Sketchbook',
+    amountUsd: '25.00', methods: ['balance'], expiresAt: Date.now() + 900000, state: 'open', balancePaymentAvailable: true, paymentIdx: '', paidAt: 0 };
+  let writes = 0;
+  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope(order) }));
+  await page.route('**/api/v1/user/merchant-checkout/pay-balance', route => {
+    expect(route.request().postDataJSON()).toEqual({ shareToken, orderIdx: order.idx, amountUsd: '25.00' });
+    writes++;
+    Object.assign(order, { state: 'paid', balancePaymentAvailable: false, paymentIdx: '03333333333333333', paidMethod: 'balance', feeUsd: '0.00', paidAt: Date.now() });
+    return route.abort();
+  });
+  await page.goto(base + '/#/checkout/' + shareToken);
+  const confirm = page.getByRole('button', { name: 'Confirm payment', exact: true });
+  await expect(page.getByText('Fee · 0.00 USD')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Insufficient balance');
+  await expect(confirm).toBeDisabled();
+  await page.route('**/api/v1/user/accounts', route => route.fulfill({ json: envelope({ accounts: [
+    { kind: 'usd_balance', unit: 'USD', balance: '25.00', heldBalance: '1.00', totalBalance: '26.00' },
+    { kind: 'reward_usd', unit: 'USD', balance: '0.00', heldBalance: '0.00', totalBalance: '0.00' },
+    { kind: 'task_points', unit: 'POINT', balance: '0', heldBalance: '0', totalBalance: '0' },
+  ] }) }));
+  await page.getByRole('button', { name: 'Check order status' }).click();
+  await expect(confirm).toBeEnabled();
+  expect(writes).toBe(0);
+  await confirm.click();
+  await expect(page.getByText('Check the order status before confirming again.')).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check order status' }).click();
+  await expect(page.getByText('Order paid', { exact: true })).toBeVisible();
+  await expect(page.getByText('Payment ID · 03333333333333333', { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Order paid', { exact: true })).toBeVisible();
+  await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({ entries: [{
+    idx: '04444444444444444', voucherIdx: '05555555555555555', businessType: 'payment', businessIdx: order.paymentIdx,
+    merchantOrderToken: shareToken, action: 'post', kind: 'usd_balance', unit: 'USD', direction: 'out', amount: '25.00',
+    balanceAfter: '0.00', balancePart: 'available', activity: 'posted', createdAt: new Date(order.paidAt).toISOString(),
+  }], nextCursor: '' }) }));
+  await page.getByRole('link', { name: 'View USD statement' }).click();
+  await page.getByRole('link', { name: order.paymentIdx }).click();
+  await expect(page.getByText('Order paid', { exact: true })).toBeVisible();
+  expect(writes).toBe(1);
+});

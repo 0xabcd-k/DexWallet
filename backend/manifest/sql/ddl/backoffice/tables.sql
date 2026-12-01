@@ -115,3 +115,21 @@ CREATE TABLE `merchant_order` (
   UNIQUE KEY `uk_merchant_order_share` (`share_token`),
   KEY `idx_merchant_orders` (`merchant_id`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_balance_payment` (
+  `id` bigint NOT NULL COMMENT 'Settled merchant order ID',
+  `payer_id` bigint NOT NULL,
+  `voucher_id` bigint NOT NULL,
+  `limit_plan_id` bigint NOT NULL,
+  `amount_usd` decimal(20,2) NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_merchant_payment_voucher` (`voucher_id`),
+  KEY `idx_payment_payer_day` (`payer_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_payable` (
+  `merchant_id` bigint NOT NULL,
+  `balance_usd` decimal(20,2) NOT NULL,
+  PRIMARY KEY (`merchant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

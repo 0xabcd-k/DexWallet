@@ -564,6 +564,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/user/merchant-checkout",
 					Handler: checkout.MerchantCheckoutHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/pay-balance",
+					Handler: checkout.PayMerchantBalanceHandler(serverCtx),
+				},
 			}...,
 		),
 	)

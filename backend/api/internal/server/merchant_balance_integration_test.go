@@ -1,0 +1,240 @@
+//go:build integration
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
+	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
+	userlogic "github.com/0xabcd-k/DexWallet/backend/logic/user"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
+	shared "github.com/0xabcd-k/DexWallet/backend/svc"
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchant string, call orderHTTPCall) {
+	t.Helper()
+	ctx := context.Background()
+	const checkout = "/v1/user/merchant-checkout"
+	const pay = checkout + "/pay-balance"
+	var actors [2]userlogic.Actor
+	var tokens [2]string
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, email := range []string{"order-payer-a@example.com", "order-payer-b@example.com"} {
+		user, err := s.Users.ResolveOrCreateVerifiedEmail(ctx, normalizedEmail(t, email))
+		if err != nil {
+			t.Fatal(err)
+		}
+		actors[i] = userlogic.Actor{UserID: user.User.Id, AuthVersion: user.User.AuthVersion}
+		tokens[i], _, err = s.Tokens.Issue(user.User.Id, user.User.AuthVersion)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = testRun.Record("redis", s.RedisKey("user", strconv.FormatInt(user.User.Id, 10))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newOrder := func(no, amount string, methods ...string) types.PayMerchantBalanceRequest {
+		t.Helper()
+		in := orderFixture(no)
+		in.AmountUsd = amount
+		in.Methods = methods
+		_, raw := call("POST", "/v1/merchant/orders", merchant, in, 200, "OK")
+		var order types.MerchantOrderData
+		if err := json.Unmarshal(raw, &order); err != nil {
+			t.Fatal(err)
+		}
+		_, share, ok := strings.Cut(order.PayUrl, "#/checkout/")
+		if !ok {
+			t.Fatal(order)
+		}
+		return types.PayMerchantBalanceRequest{ShareToken: share, OrderIdx: order.Idx, AmountUsd: order.AmountUsd}
+	}
+	read := func(body types.PayMerchantBalanceRequest, token string) types.MerchantCheckoutData {
+		t.Helper()
+		_, raw := call("POST", checkout, token, map[string]string{"code": body.ShareToken}, 200, "OK")
+		var v types.MerchantCheckoutData
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	in := newOrder("paid-book", "12.50", bo.OrderBalance)
+	if !read(in, tokens[0]).BalancePaymentAvailable {
+		t.Fatal("eligible order unavailable")
+	}
+	call("POST", pay, "", in, 401, "UNAUTHENTICATED")
+	call("POST", pay, tokens[0], in, 422, "INSUFFICIENT_BALANCE")
+	for i, a := range actors {
+		err := s.Tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+			amount := decimal.NewFromInt(80)
+			_, err := s.Accounts.Post(ctx, tx, account.Posting{Source: account.Source{Type: account.BusinessDeposit, ID: int64(700001 + i), Action: account.ActionPost}, Entries: []account.Entry{account.Credit(a.UserID, am.KindUSD, amount), {System: account.SystemUSDClearing, Side: account.SideDebit, Amount: amount}}})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	off, err := bo.New(*s.Config.Backoffice, *s.Config.Auth, sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Users, s.UserIdx, s.Redis, s.Namespace, s.Config.IDSecret, nil, s.Accounts, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = off.PayBalance(ctx, actors[0], in.ShareToken, in.OrderIdx, in.AmountUsd); err == nil {
+		t.Fatal("disabled service accepted payment")
+	}
+	_, rawProfile := call("GET", "/v1/merchant/onboarding", merchant, nil, 200, "OK")
+	var profile types.MerchantOnboardingData
+	if err = json.Unmarshal(rawProfile, &profile); err != nil {
+		t.Fatal(err)
+	}
+	review := "/v1/admin/merchant-applications/" + profile.MerchantIdx + "/review"
+	call("POST", review, admin, types.ReviewMerchantApplicationRequest{Revision: profile.Revision, Decision: bo.Pause, Reason: "pause receipts"}, 200, "OK")
+	if read(in, tokens[0]).BalancePaymentAvailable {
+		t.Fatal("paused checkout enabled")
+	}
+	call("POST", pay, tokens[0], in, 403, "PERMISSION_DENIED")
+	call("POST", review, admin, types.ReviewMerchantApplicationRequest{Revision: profile.Revision + 1, Decision: bo.Resume, Reason: "resume receipts"}, 200, "OK")
+	changed := in
+	changed.AmountUsd = "0.01"
+	call("POST", pay, tokens[0], changed, 409, "CONFLICT")
+	chain := newOrder("chain-only", "1", bo.OrderChain)
+	call("POST", pay, tokens[0], chain, 409, "CONFLICT")
+	exec("UPDATE user SET payment_restricted_until=TIMESTAMPADD(HOUR,1,UTC_TIMESTAMP()) WHERE id=?", actors[0].UserID)
+	call("POST", pay, tokens[0], in, 423, "PAYMENT_RESTRICTED")
+	exec("UPDATE user SET payment_restricted_until=NULL WHERE id=?", actors[0].UserID)
+	exec("ALTER TABLE event_outbox ADD CONSTRAINT test_payment_event_fault CHECK (kind<>'merchant.balance_paid')")
+	call("POST", pay, tokens[0], in, 500, "INTERNAL_ERROR")
+	if read(in, tokens[0]).State != bo.OrderOpen {
+		t.Fatal("event failure committed order")
+	}
+	exec("ALTER TABLE event_outbox DROP CHECK test_payment_event_fault")
+	type attempt struct {
+		which int
+		err   error
+	}
+	race := func(body types.PayMerchantBalanceRequest, contenders ...int) []int {
+		t.Helper()
+		start := make(chan struct{})
+		done := make(chan attempt, len(contenders))
+		for _, i := range contenders {
+			go func() {
+				<-start
+				_, err := s.Backoffice.PayBalance(ctx, actors[i], body.ShareToken, body.OrderIdx, body.AmountUsd)
+				done <- attempt{i, err}
+			}()
+		}
+		close(start)
+		var winners []int
+		for range contenders {
+			r := <-done
+			if r.err == nil {
+				winners = append(winners, r.which)
+			} else {
+				var failure *apperror.Error
+				if !errors.As(r.err, &failure) || failure.Code != apperror.Conflict {
+					t.Fatal("unexpected competing payment error", r.err)
+				}
+			}
+		}
+		return winners
+	}
+	if winners := race(in, 0, 0); len(winners) != 2 {
+		t.Fatal("same payer replay", winners)
+	}
+	_, raw := call("POST", pay, tokens[0], in, 200, "OK")
+	var paid types.MerchantCheckoutData
+	if err := json.Unmarshal(raw, &paid); err != nil || paid.PaymentIdx == "" || paid.PaidAt == 0 || paid.FeeUsd != "0.00" || paid.PaidMethod != bo.OrderBalance || paid.State != bo.OrderPaid || paid.BalancePaymentAvailable {
+		t.Fatal("receipt", paid, err)
+	}
+	if read(in, tokens[0]).PaymentIdx != paid.PaymentIdx || read(in, tokens[1]).PaymentIdx != "" {
+		t.Fatal("receipt recovery or privacy")
+	}
+	if _, err = off.PayBalance(ctx, actors[0], in.ShareToken, in.OrderIdx, in.AmountUsd); err != nil {
+		t.Fatal("disabled channel lost receipt", err)
+	}
+	_, entries := call("GET", "/v1/user/account-entries", tokens[0], nil, 200, "OK")
+	if !strings.Contains(string(entries), paid.PaymentIdx) || !strings.Contains(string(entries), in.ShareToken) {
+		t.Fatal("missing payment in payer statement")
+	}
+	call("POST", pay, tokens[1], in, 409, "CONFLICT")
+	_, raw = call("POST", "/v1/merchant/orders/paid-book/close", merchant, nil, 200, "OK")
+	var detail types.MerchantOrderData
+	if err := json.Unmarshal(raw, &detail); err != nil || detail.State != bo.OrderPaid || detail.PaymentIdx != paid.PaymentIdx {
+		t.Fatal("merchant receipt", detail, err)
+	}
+	var amount, payable string
+	var vouchers, events int
+	if err := s.DB.QueryRow(`SELECT a.balance,m.balance_usd,(SELECT COUNT(*) FROM ledger_voucher WHERE business_type='payment'),(SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.balance_paid') FROM user_account a JOIN merchant_payable m WHERE a.kind='usd_balance' AND a.user_id=?`, actors[0].UserID).Scan(&amount, &payable, &vouchers, &events); err != nil || !decimal.RequireFromString(amount).Equal(decimal.RequireFromString("67.50")) || payable != "12.50" || vouchers != 1 || events != 1 {
+		t.Fatal("accounting", amount, payable, vouchers, events, err)
+	}
+
+	// $12.50 merchant + $7.50 personal consumes the entire $20 UTC budget.
+	exec("INSERT INTO transfer_limit_plan(name,min_amount,max_amount,daily_outgoing_limit,creator_id,request_key) VALUES('Order test',0.01,20,20,0,'merchant-balance-test')")
+	exec("UPDATE user SET transfer_limit_plan_id=(SELECT id FROM transfer_limit_plan WHERE request_key='merchant-balance-test') WHERE id=?", actors[0].UserID)
+	recipient, _ := s.UserIdx.Encode(actors[1].UserID)
+	person := map[string]string{"recipientIdx": recipient, "amount": "8.00", "requestKey": "merchant_daily_test_01"}
+	call("POST", "/v1/user/transfers", tokens[0], person, 422, "TRANSFER_DAILY_LIMIT")
+	competing := newOrder("daily-race", "7.50", bo.OrderBalance)
+	personalDone := make(chan error, 1)
+	go func() {
+		_, e := s.Transfers.Submit(ctx, actors[0], transfer.Request{Key: "merchant_daily_race_01", RecipientID: actors[1].UserID, Amount: decimal.RequireFromString("7.50")})
+		personalDone <- e
+	}()
+	_, checkoutErr := s.Backoffice.PayBalance(ctx, actors[0], competing.ShareToken, competing.OrderIdx, competing.AmountUsd)
+	personalErr := <-personalDone
+	if (checkoutErr == nil) == (personalErr == nil) || !errors.Is(errors.Join(checkoutErr, personalErr), transfer.ErrDailyLimit) {
+		t.Fatal("shared budget race", checkoutErr, personalErr)
+	}
+	_, raw = call("GET", "/v1/user/transfer-policy", tokens[0], nil, 200, "OK")
+	var policy types.TransferPolicyData
+	if err = json.Unmarshal(raw, &policy); err != nil || policy.UsedToday != "20.00" || policy.RemainingToday != "0.00" {
+		t.Fatal(policy, err)
+	}
+	person["amount"] = "0.01"
+	call("POST", "/v1/user/transfers", tokens[0], person, 422, "TRANSFER_DAILY_LIMIT")
+	next := newOrder("joint-budget", "0.01", bo.OrderBalance)
+	call("POST", pay, tokens[0], next, 422, "TRANSFER_DAILY_LIMIT")
+	exec("UPDATE user SET transfer_limit_plan_id=1 WHERE id=?", actors[0].UserID)
+	two := newOrder("two-payers", "2.00", bo.OrderBalance)
+	if winners := race(two, 0, 1); len(winners) != 1 {
+		t.Fatal("competing payers", winners)
+	}
+	stale := actors[0]
+	stale.AuthVersion++
+	if _, err := s.Backoffice.PayBalance(ctx, stale, next.ShareToken, next.OrderIdx, next.AmountUsd); err == nil {
+		t.Fatal("stale auth")
+	}
+	exp := newOrder("expired-pay", "1.00", bo.OrderBalance)
+	exec("UPDATE merchant_order SET created_at=TIMESTAMPADD(MINUTE,-1,UTC_TIMESTAMP(3)),expires_at=UTC_TIMESTAMP(3) WHERE order_no='expired-pay'")
+	call("POST", pay, tokens[0], exp, 409, "CONFLICT")
+	closed := newOrder("close-race", "1", bo.OrderBalance)
+	auth, err := s.Backoffice.Authenticate(ctx, bo.Merchant, merchant, "order-close-race")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, e := s.Backoffice.CloseOrder(bo.WithAuthorization(ctx, auth), "close-race"); done <- e }()
+	_, payErr := s.Backoffice.PayBalance(ctx, actors[1], closed.ShareToken, closed.OrderIdx, closed.AmountUsd)
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	end := read(closed, tokens[1])
+	if (payErr == nil && end.State != bo.OrderPaid) || (payErr != nil && end.State != bo.OrderClosed) {
+		t.Fatal("pay versus close", payErr, end)
+	}
+}

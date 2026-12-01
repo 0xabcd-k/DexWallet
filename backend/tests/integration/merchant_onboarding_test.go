@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"testing"
@@ -37,13 +38,7 @@ func TestMerchantOnboardingMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer full.Close()
-	for _, file := range []string{"tables.sql", "constraints.sql"} {
-		raw, err := os.ReadFile("../../manifest/sql/ddl/backoffice/" + file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		mustExec(t, full, string(raw))
-	}
+	loadMerchantDDL(t, full)
 	for _, table := range []string{"merchant_enterprise", "merchant_profile", "merchant_application"} {
 		var name, a, b string
 		if err := db.QueryRow("SHOW CREATE TABLE "+table).Scan(&name, &a); err != nil {
@@ -107,13 +102,12 @@ func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert
 		t.Fatal(err)
 	}
 	defer full.Close()
-	for _, f := range []string{"tables.sql", "constraints.sql"} {
-		raw, err := os.ReadFile("../../manifest/sql/ddl/backoffice/" + f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		mustExec(t, full, string(raw))
+	loadMerchantDDL(t, full)
+	// Compare against the current schema, including later constraints on merchant orders.
+	if err = m.Migrate(businessSchemaVersion); err != nil {
+		t.Fatal(err)
 	}
+
 	var table, fromMigration, fromDDL string
 	if err = db.QueryRow("SHOW CREATE TABLE "+tableName).Scan(&table, &fromMigration); err != nil {
 		t.Fatal(err)
@@ -131,5 +125,69 @@ func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert
 	}
 	if err = db.QueryRow("SELECT COUNT(*) FROM " + tableName + " WHERE merchant_id=1 AND " + predicate).Scan(&count); err != nil || count != 1 {
 		t.Fatal("lost merchant version", count, err)
+	}
+}
+
+func loadMerchantDDL(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, file := range []string{"user/tables.sql", "account/tables.sql", "transfer/tables.sql", "backoffice/tables.sql", "backoffice/constraints.sql"} {
+		raw, err := os.ReadFile("../../manifest/sql/ddl/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, db, string(raw))
+	}
+}
+
+func TestMerchantBalancePaymentMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "merchant_balance_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(68); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "INSERT INTO merchant_user(email,password_hash) VALUES('upgrade@example.com','old')")
+	mustExec(t, db, "INSERT INTO merchant_enterprise(main_account_id) VALUES(1)")
+	mustExec(t, db, "INSERT INTO merchant_profile(enterprise_id,state,revision,details_json) VALUES(1,'active',1,'{}')")
+	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) VALUES(1,'old','Shop','Book',5,15,'balance','0123456789abcdef0123456789abcdef','https://example.test','open',TIMESTAMPADD(MINUTE,15,UTC_TIMESTAMP(3)))`)
+	for _, v := range []uint{69, 68, 69} {
+		if err = m.Migrate(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, full, err := testRun.NewDatabase(ctx, "merchant_payment_ddl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer full.Close()
+	loadMerchantDDL(t, full)
+	for _, table := range []string{"merchant_balance_payment", "merchant_payable"} {
+		var key, a, b string
+		if err = db.QueryRow("SHOW CREATE TABLE "+table).Scan(&key, &a); err != nil {
+			t.Fatal(err)
+		}
+		if err = full.QueryRow("SHOW CREATE TABLE "+table).Scan(&key, &b); err != nil || a != b {
+			t.Fatal("schema mismatch", table, err)
+		}
+	}
+	var state string
+	if err = db.QueryRow("SELECT state FROM merchant_order WHERE order_no='old'").Scan(&state); err != nil || state != "open" {
+		t.Fatal("original order", state, err)
+	}
+	mustExec(t, db, "INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(1,5)")
+	if err = m.Migrate(68); err == nil {
+		t.Fatal("rollback accepted financial history")
+	}
+	var balance string
+	if err = db.QueryRow("SELECT balance_usd FROM merchant_payable WHERE merchant_id=1").Scan(&balance); err != nil || balance != "5.00" {
+		t.Fatal("lost payable", balance, err)
 	}
 }

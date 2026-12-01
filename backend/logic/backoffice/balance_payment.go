@@ -1,0 +1,157 @@
+package backoffice
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/event"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
+	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
+	userlogic "github.com/0xabcd-k/DexWallet/backend/logic/user"
+	accountmodel "github.com/0xabcd-k/DexWallet/backend/model/account"
+	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const PaymentRealm Realm = "merchant_payment"
+const OrderPaid = "paid"
+
+type BalanceCheckout struct {
+	Available  bool
+	PaymentIdx string
+	PaidAt     int64
+}
+
+func (s *Service) BalanceCheckout(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (BalanceCheckout, error) {
+	var result BalanceCheckout
+	if row.State == OrderPaid {
+		p, err := model.NewMerchantBalancePaymentModel(s.store.conn).FindOne(ctx, row.Id)
+		if err != nil {
+			return result, err
+		}
+		if p.PayerId == actor.UserID {
+			result.PaymentIdx, err = s.Idx(PaymentRealm, p.Id)
+			result.PaidAt = p.CreatedAt.UnixMilli()
+		}
+		return result, err
+	}
+	if s.balancePaymentsEnabled && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderBalance) {
+		err := s.store.conn.QueryRowCtx(ctx, &result.Available, `SELECT EXISTS(SELECT 1 FROM merchant_profile p JOIN merchant_enterprise e ON e.id=p.enterprise_id JOIN merchant_user u ON u.id=e.main_account_id WHERE p.id=? AND p.state=? AND u.status=?)`, row.MerchantId, Active, usermodel.StatusActive)
+		return result, err
+	}
+	return result, nil
+}
+
+// The immutable order is the payment's idempotency key. Lock the payer before any
+// snapshot read so personal transfers and merchant payments share a daily budget.
+func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, orderIdx, amountUSD string) (row model.MerchantOrder, err error) {
+	if !orderToken.MatchString(token) {
+		return row, apperror.New(apperror.InvalidArgument, nil)
+	}
+	orderID, err := s.Decode(OrderRealm, orderIdx)
+	if err != nil || orderID <= 0 {
+		return row, apperror.New(apperror.InvalidArgument, err)
+	}
+	amount, err := transfer.ParseAmount(amountUSD)
+	if err != nil {
+		return row, apperror.New(apperror.InvalidArgument, err)
+	}
+	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		u, err := s.users.CheckActorInSession(ctx, tx, actor)
+		if err != nil {
+			return err
+		}
+		conn := sqlx.NewSqlConnFromSession(tx)
+		var merchantActive bool
+		row, merchantActive, err = lockOrderForPayment(ctx, conn, orderID, token)
+		if err != nil {
+			return err
+		}
+		if !row.AmountUsd.Equal(amount) {
+			return apperror.New(apperror.Conflict, nil)
+		}
+		if row.State == OrderPaid {
+			// Current read: a different payer may have committed after our ownership lookup.
+			var payerID int64
+			if err = conn.QueryRowCtx(ctx, &payerID, "SELECT payer_id FROM merchant_balance_payment WHERE id=? FOR SHARE", orderID); err != nil {
+				return err
+			}
+			if payerID != actor.UserID {
+				return apperror.New(apperror.Conflict, nil)
+			}
+			return nil
+		}
+		if !s.balancePaymentsEnabled {
+			return apperror.New(apperror.ServiceUnavailable, nil)
+		}
+		if !merchantActive {
+			return apperror.New(apperror.PermissionDenied, nil)
+		}
+		if row.State != OrderOpen || !slices.Contains(strings.Split(row.Methods, ","), OrderBalance) {
+			return apperror.New(apperror.Conflict, nil)
+		}
+		policy, now, err := transfer.ReadPolicy(ctx, conn, u)
+		if err != nil {
+			return err
+		}
+		if !now.Before(row.ExpiresAt) {
+			return apperror.New(apperror.Conflict, nil)
+		}
+		if err = policy.CheckOutgoing(amount); err != nil {
+			return err
+		}
+		voucher, err := s.accounts.Post(ctx, tx, account.Posting{
+			Source: account.Source{Type: account.BusinessPayment, ID: orderID, Action: account.ActionPost},
+			Entries: []account.Entry{
+				account.Debit(u.Id, accountmodel.KindUSD, amount),
+				{System: account.SystemMerchantPayable, Side: account.SideCredit, Amount: amount},
+			},
+		})
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecCtx(ctx, `INSERT INTO merchant_balance_payment(id,payer_id,voucher_id,limit_plan_id,amount_usd,created_at) VALUES(?,?,?,?,?,?)`, orderID, u.Id, voucher, policy.Plan.Id, amount, now); err != nil {
+			return err
+		}
+		if _, err = tx.ExecCtx(ctx, `INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(?,?) ON DUPLICATE KEY UPDATE balance_usd=balance_usd+?`, row.MerchantId, amount, amount); err != nil {
+			return err
+		}
+		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=? WHERE id=?", OrderPaid, orderID); err != nil {
+			return err
+		}
+		row.State = OrderPaid
+		return event.Append(ctx, tx, event.MerchantBalancePaid, orderID, event.MerchantBalancePaidVersion, event.MerchantPayment{MerchantID: row.MerchantId, PayerID: u.Id, VoucherID: voucher, AmountUSD: amount.StringFixed(2)})
+	})
+	return row, err
+}
+
+// Discover immutable ownership before taking the same merchant lock order as
+// close and pause. Shared merchant locks allow different orders to be inspected concurrently.
+func lockOrderForPayment(ctx context.Context, conn sqlx.SqlConn, id int64, token string) (row model.MerchantOrder, active bool, err error) {
+	var owner struct {
+		MainID     int64 `db:"main_id"`
+		MerchantID int64 `db:"merchant_id"`
+	}
+	err = conn.QueryRowCtx(ctx, &owner, `SELECT e.main_account_id AS main_id,p.id AS merchant_id
+		FROM merchant_order o JOIN merchant_profile p ON p.id=o.merchant_id
+		JOIN merchant_enterprise e ON e.id=p.enterprise_id WHERE o.id=? AND o.share_token=?`, id, token)
+	if errors.Is(err, sqlx.ErrNotFound) {
+		return row, false, apperror.New(apperror.NotFound, err)
+	}
+	if err != nil {
+		return row, false, err
+	}
+	var status, state string
+	if err = conn.QueryRowCtx(ctx, &status, "SELECT status FROM merchant_user WHERE id=? FOR SHARE", owner.MainID); err != nil {
+		return row, false, err
+	}
+	if err = conn.QueryRowCtx(ctx, &state, "SELECT state FROM merchant_profile WHERE id=? FOR SHARE", owner.MerchantID); err != nil {
+		return row, false, err
+	}
+	err = conn.QueryRowCtx(ctx, &row, orderSelect+" WHERE id=? FOR UPDATE", id)
+	return row, state == Active && status == usermodel.StatusActive, err
+}

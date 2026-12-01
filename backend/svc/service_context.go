@@ -230,7 +230,7 @@ func NewServiceContext(ctx context.Context, c config.Config) (d *ServiceContext,
 		}
 	}
 	if c.Backoffice != nil {
-		d.Backoffice, err = backoffice.New(*c.Backoffice, *c.Auth, conn, d.Tx, d.Users, d.UserIdx, d.Redis, d.Namespace, c.IDSecret, sender)
+		d.Backoffice, err = backoffice.New(*c.Backoffice, *c.Auth, conn, d.Tx, d.Users, d.UserIdx, d.Redis, d.Namespace, c.IDSecret, sender, d.Accounts, c.Environment == "local" && c.Mode == "dev")
 		if err != nil {
 			return d, err
 		}

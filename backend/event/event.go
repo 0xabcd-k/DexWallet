@@ -15,7 +15,17 @@ type Kind string
 const TransferCompleted Kind = "transfer.completed"
 const TransferVersion int64 = 1
 
+const MerchantBalancePaid Kind = "merchant.balance_paid"
+const MerchantBalancePaidVersion int64 = 1
+
 // Integer identities are internal; the MQ envelope carries the event's public idx.
+type MerchantPayment struct {
+	MerchantID int64  `json:"merchantId,string"`
+	PayerID    int64  `json:"payerId,string"`
+	VoucherID  int64  `json:"voucherId,string"`
+	AmountUSD  string `json:"amountUsd"`
+}
+
 type Transfer struct {
 	SenderID    int64  `json:"senderId,string"`
 	RecipientID int64  `json:"recipientId,string"`

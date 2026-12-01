@@ -114,6 +114,7 @@ type (
         Direction string `json:"direction,options=in|out"`
         Amount string `json:"amount"`
         BalanceAfter string `json:"balanceAfter"`
+        MerchantOrderToken string `json:"merchantOrderToken,optional,omitempty"`
         DepositAssetId string `json:"depositAssetId,optional,omitempty"`
         DepositSource string `json:"depositSource,optional,omitempty,options=self|from_other"`
         BalancePart string `json:"balancePart,options=available|held"`
@@ -343,11 +344,14 @@ type (
         Title string `json:"title"`
         AmountUsd string `json:"amountUsd"`
         Methods []string `json:"methods"`
-        State string `json:"state,options=open|closed|expired"`
+        State string `json:"state,options=open|closed|expired|paid"`
         ExpiresAt int64 `json:"expiresAt"`
         OrderNo string `json:"orderNo"`
         Note string `json:"note"`
         ValidMinutes int64 `json:"validMinutes"`
+        PaymentIdx string `json:"paymentIdx,optional"`
+        PaidMethod string `json:"paidMethod,optional"`
+        FeeUsd string `json:"feeUsd,optional"`
         PayUrl string `json:"payUrl"`
         TelegramUrl string `json:"telegramUrl"`
         CreatedAt int64 `json:"createdAt"`
@@ -381,13 +385,23 @@ type (
     MerchantCheckoutRequest {
         Code string `json:"code"`
     }
+    PayMerchantBalanceRequest {
+        ShareToken string `json:"shareToken"`
+        OrderIdx string `json:"orderIdx"`
+        AmountUsd string `json:"amountUsd"`
+    }
     MerchantCheckoutData {
+        BalancePaymentAvailable bool `json:"balancePaymentAvailable,optional"`
+        PaymentIdx string `json:"paymentIdx,optional"`
+        PaidMethod string `json:"paidMethod,optional"`
+        FeeUsd string `json:"feeUsd,optional"`
+        PaidAt int64 `json:"paidAt,optional"`
         Idx string `json:"idx"`
         MerchantName string `json:"merchantName"`
         Title string `json:"title"`
         AmountUsd string `json:"amountUsd"`
         Methods []string `json:"methods"`
-        State string `json:"state,options=open|closed|expired"`
+        State string `json:"state,options=open|closed|expired|paid"`
         ExpiresAt int64 `json:"expiresAt"`
         ShareToken string `json:"shareToken"`
     }
@@ -2004,6 +2018,8 @@ service platform {
 
 @server(group: checkout middleware: AuthTransport,UserAuth)
 service platform {
+    @handler payMerchantBalance
+    post /v1/user/merchant-checkout/pay-balance (PayMerchantBalanceRequest) returns (MerchantCheckoutResponse)
     @handler merchantCheckout
     post /v1/user/merchant-checkout (MerchantCheckoutRequest) returns (MerchantCheckoutResponse)
 }

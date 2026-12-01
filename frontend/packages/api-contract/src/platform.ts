@@ -51,6 +51,7 @@ export interface AccountEntry {
 	direction: 'in' | 'out'
 	amount: string
 	balanceAfter: string
+	merchantOrderToken?: string
 	depositAssetId?: string
 	depositSource?: 'self' | 'from_other'
 	balancePart: 'available' | 'held'
@@ -937,12 +938,17 @@ export interface MerchantApplicationsResponse {
 }
 
 export interface MerchantCheckoutData {
+	balancePaymentAvailable?: boolean
+	paymentIdx?: string
+	paidMethod?: string
+	feeUsd?: string
+	paidAt?: number
 	idx: string
 	merchantName: string
 	title: string
 	amountUsd: string
 	methods: Array<string>
-	state: 'open' | 'closed' | 'expired'
+	state: 'open' | 'closed' | 'expired' | 'paid'
 	expiresAt: number
 	shareToken: string
 }
@@ -1009,11 +1015,14 @@ export interface MerchantOrderData {
 	title: string
 	amountUsd: string
 	methods: Array<string>
-	state: 'open' | 'closed' | 'expired'
+	state: 'open' | 'closed' | 'expired' | 'paid'
 	expiresAt: number
 	orderNo: string
 	note: string
 	validMinutes: number
+	paymentIdx?: string
+	paidMethod?: string
+	feeUsd?: string
 	payUrl: string
 	telegramUrl: string
 	createdAt: number
@@ -1076,6 +1085,12 @@ export interface NileTrxWithdrawalPreviewResponse {
 	message: string
 	traceId: string
 	data: NileTrxWithdrawalPreviewData
+}
+
+export interface PayMerchantBalanceRequest {
+	shareToken: string
+	orderIdx: string
+	amountUsd: string
 }
 
 export interface PendingDeposit {

@@ -74,7 +74,9 @@ func ReadPolicy(ctx context.Context, conn sqlx.SqlConn, u *usermodel.User) (*Pol
 	var total struct {
 		Used decimal.Decimal `db:"used"`
 	}
-	if err = conn.QueryRowCtx(ctx, &total, "SELECT COALESCE(SUM(amount),0) AS used FROM transfer_order WHERE sender_id=? AND created_at>=? AND created_at<? AND voucher_id IS NOT NULL", u.Id, start, end); err != nil {
+	if err = conn.QueryRowCtx(ctx, &total, `SELECT
+	(SELECT COALESCE(SUM(amount),0) FROM transfer_order WHERE sender_id=? AND created_at>=? AND created_at<? AND voucher_id IS NOT NULL) +
+	(SELECT COALESCE(SUM(amount_usd),0) FROM merchant_balance_payment WHERE payer_id=? AND created_at>=? AND created_at<?) AS used`, u.Id, start, end, u.Id, start, end); err != nil {
 		return nil, now, err
 	}
 	used := total.Used
@@ -125,4 +127,18 @@ func (s *Service) Detail(ctx context.Context, actor userlogic.Actor, id int64) (
 		return nil, err
 	}
 	return row, completed(row)
+}
+
+// CheckOutgoing applies the payer's restrictions and remaining UTC day budget.
+func (p *Policy) CheckOutgoing(amount decimal.Decimal) error {
+	if !p.RestrictedUntil.IsZero() {
+		return ErrRestricted
+	}
+	if amount.LessThan(p.Plan.MinAmount) || amount.GreaterThan(p.Plan.MaxAmount) {
+		return ErrAmountLimit
+	}
+	if amount.GreaterThan(p.Remaining) {
+		return ErrDailyLimit
+	}
+	return nil
 }

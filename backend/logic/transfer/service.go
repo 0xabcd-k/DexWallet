@@ -190,14 +190,8 @@ func (s *Service) submit(ctx context.Context, session sqlx.Session, actor userlo
 	if err != nil {
 		return nil, err
 	}
-	if !policy.RestrictedUntil.IsZero() {
-		return nil, ErrRestricted
-	}
-	if request.Amount.LessThan(policy.Plan.MinAmount) || request.Amount.GreaterThan(policy.Plan.MaxAmount) {
-		return nil, ErrAmountLimit
-	}
-	if request.Amount.GreaterThan(policy.Remaining) {
-		return nil, ErrDailyLimit
+	if err := policy.CheckOutgoing(request.Amount); err != nil {
+		return nil, err
 	}
 	order := &model.TransferOrder{SenderId: actor.UserID, RecipientId: request.RecipientID, RequestKey: request.Key, Amount: request.Amount, LimitPlanId: sql.NullInt64{Int64: policy.Plan.Id, Valid: true}, SenderNickname: sender.Nickname, RecipientNickname: recipient.Nickname}
 	inserted, err := orders.InsertAt(ctx, order, now)

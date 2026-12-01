@@ -107,7 +107,7 @@ export function MerchantOrderDetail() {
     <Space><Button onClick={() => setRefresh(n => n + 1)}>{t('opRefresh')}</Button><Link to="/orders/new">{t('orCreate')}</Link></Space>
     {error !== undefined && <Failure error={error}/>}
     {row?.orderNo === orderNo ? <><dl className="merchant-summary">{[
-      ['orNo', row.orderNo], ['orPlatform', row.idx], ['orState', t('or_' + row.state)], ['orTitle', row.title],
+      ['orNo', row.orderNo], ['orPlatform', row.idx], ['orReceipt', row.paymentIdx ?? ''], ['orPaidVia', row.paidMethod && t('or_' + row.paidMethod)], ['orFee', row.feeUsd], ['orState', t('or_' + row.state)], ['orTitle', row.title],
       ['orAmount', row.amountUsd], ['orMethods', row.methods.map(v => t('or_' + v)).join(' / ')],
       ['orExpires', new Date(row.expiresAt).toLocaleString()], ['orNote', row.note],
     ].filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{t(key!)}</dt><dd>{value}</dd></div>)}</dl>

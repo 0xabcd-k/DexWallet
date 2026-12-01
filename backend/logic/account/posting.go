@@ -67,6 +67,7 @@ const ActionPost Action = "post"
 type SystemCode string
 
 const (
+	SystemMerchantPayable  SystemCode = "merchant_payable"
 	SystemRewardTransit    SystemCode = "reward_transit"
 	SystemPointConsumption SystemCode = "point_consumption"
 	SystemUSDClearing      SystemCode = "usd_clearing"
@@ -76,7 +77,7 @@ const (
 
 func (s SystemCode) definition() (model.Definition, bool) {
 	switch s {
-	case SystemUSDClearing, SystemRewardExpense, SystemRewardTransit:
+	case SystemUSDClearing, SystemRewardExpense, SystemRewardTransit, SystemMerchantPayable:
 		return model.Lookup(model.KindUSD)
 	case SystemPointIssuance, SystemPointConsumption:
 		return model.Lookup(model.KindTaskPoints)

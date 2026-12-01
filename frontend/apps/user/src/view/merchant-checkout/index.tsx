@@ -1,43 +1,99 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { Link, useLocation, useParams } from 'react-router';
 import { decodeData } from '@dexwallet/api-client';
-import type { MerchantCheckoutData } from '@dexwallet/api-contract/platform';
+import type { MerchantCheckoutData, TransferPolicyData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
+import { getBalances, AccountKind } from '../../api/balances';
+import { cents, getTransferPolicy } from '../../api/transfers';
 import { Failure, useAuth } from '../../auth/context';
+import { session } from '../../auth/session';
 import { appDownloadPath } from '../transfers/app-download';
 
+type Budget = { balance: string; policy: TransferPolicyData };
+function paymentProblem(amount: string, { balance, policy }: Budget) {
+  const value = cents(amount), min = cents(policy.plan.minAmount), max = cents(policy.plan.maxAmount);
+  const remaining = cents(policy.remainingToday), available = cents(balance);
+  if (value === undefined || min === undefined || max === undefined || remaining === undefined || available === undefined || value <= 0n) return 'invalidTransferAmount';
+  if (Date.parse(policy.restrictedUntil) > Date.now()) return 'transferRestricted';
+  if (value < min || value > max) return 'transferAmountLimit';
+  if (value > remaining) return 'transferDailyLimit';
+  if (value > available) return 'transferInsufficient';
+  return '';
+}
+
 export default function MerchantCheckout() {
-  const { token } = useParams(), location = useLocation(), { t } = useTranslation(), { launch, session } = useAuth();
+  const { token = '' } = useParams(), location = useLocation(), auth = useAuth();
   const scanned: unknown = location.state?.orderCode;
   const code = typeof scanned === 'string' ? scanned : token;
-  const [row, setRow] = useState<MerchantCheckoutData>(), [error, setError] = useState<unknown>(), [refresh, setRefresh] = useState(0);
+  return <Checkout key={JSON.stringify([auth.session.generation, token, code])} token={token} code={code}/>;
+}
+
+function Checkout({ token, code }: { token: string; code: string }) {
+  const { t } = useTranslation(), { launch } = useAuth();
+  const [row, setRow] = useState<MerchantCheckoutData>(), [budget, setBudget] = useState<Budget>();
+  const [error, setError] = useState<unknown>(), [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false);
+  const [checkResult, setCheckResult] = useState(false);
+  const running = useRef(false);
   useEffect(() => {
-    const c = new AbortController();
-    setRow(undefined); setError(undefined);
-    void userRequest('/v1/user/merchant-checkout', decodeData<MerchantCheckoutData>, { method: 'POST', body: { code }, signal: c.signal }).then(
-      v => { if (!c.signal.aborted) { if (v.shareToken === token) setRow(v); else setError(new Error('Order link mismatch')); } },
-      e => { if (!c.signal.aborted) setError(e); });
-    return () => c.abort();
-  }, [code, token, refresh, session.generation]);
+    const controller = new AbortController(), ticket = session.capture();
+    const { signal } = controller;
+    setRow(undefined); setBudget(undefined); setError(undefined);
+    async function read() {
+      const v = await userRequest('/v1/user/merchant-checkout', decodeData<MerchantCheckoutData>, { method: 'POST', body: { code }, signal }, ticket);
+      if (signal.aborted) return;
+      if (v.shareToken !== token) throw new Error('Order link mismatch');
+      setRow(v); setCheckResult(false);
+      if (v.state === 'open' && v.balancePaymentAvailable) {
+        const [accounts, policy] = await Promise.all([getBalances(signal), getTransferPolicy(ticket)]);
+        if (!signal.aborted) setBudget({ balance: accounts.find(a => a.kind === AccountKind.usd)!.balance, policy });
+      }
+    }
+    void read().catch(e => { if (!signal.aborted) setError(e); });
+    return () => controller.abort();
+  }, [code, token, refresh]);
+
   useEffect(() => {
-    if (row?.state !== 'open') return;
-    const id = setTimeout(() => setRefresh(n => n + 1), Math.max(1000, row.expiresAt - Date.now() + 1));
+    if (row?.state !== 'open' || busy || checkResult) return;
+    const resets = [row.expiresAt, Date.parse(budget?.policy.resetAt ?? ''), Date.parse(budget?.policy.restrictedUntil ?? '')];
+    const next = Math.min(row.expiresAt, ...resets.filter(at => at > Date.now()));
+    const id = setTimeout(() => setRefresh(n => n + 1), Math.max(1000, next - Date.now() + 1));
     return () => clearTimeout(id);
-  }, [row]);
+  }, [row, budget, busy, checkResult]);
   const mini = !import.meta.env.NATIVE_APP && launch.mode === 'telegram';
+  const problem = row && budget ? paymentProblem(row.amountUsd, budget) : '';
+  async function confirm() {
+    if (running.current || !row?.balancePaymentAvailable || row.state !== 'open' || checkResult || !budget || paymentProblem(row.amountUsd, budget) || row.expiresAt <= Date.now()) return;
+    running.current = true; setBusy(true); setError(undefined);
+    try {
+      const paid = await userRequest('/v1/user/merchant-checkout/pay-balance', decodeData<MerchantCheckoutData>, {
+        method: 'POST', body: { orderIdx: row.idx, amountUsd: row.amountUsd, shareToken: token },
+      });
+      if (paid.idx !== row.idx || paid.shareToken !== token || paid.amountUsd !== row.amountUsd || paid.state !== 'paid' || !paid.paymentIdx || paid.paidMethod !== 'balance' || paid.feeUsd !== '0.00') throw new Error('Unexpected payment receipt');
+      setRow(paid); setBudget(undefined);
+    } catch (e) { setError(e); setCheckResult(true); }
+    finally { running.current = false; setBusy(false); }
+  }
   return <section className="transfer-page"><h1>{t('orderCheckout')}</h1>
-    {error !== undefined ? <Failure error={error}/> : row?.shareToken === token && row ? <>
+    {error !== undefined && <Failure error={error}/>}
+    {row ? <>
       <h2>{row.title}</h2><p>{t('orderMerchant')} · {row.merchantName}</p>
       <strong>{row.amountUsd} USD</strong><p>{t('order_' + row.state)}</p>
-      <p>{t('orderDeadline')} · {new Date(row.expiresAt).toLocaleString()}</p>
+      {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p><Link to="/balance">{t('orderBill')}</Link></>
+        : <p>{t('orderDeadline')} · {new Date(row.expiresAt).toLocaleString()}</p>}
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}
-        <p>{t('orderReadOnly')}</p>
+        {row.balancePaymentAvailable ? <>
+          <p>{t('transferFee')} · 0.00 USD</p>
+          {budget && <p>{t('orderAvailable')} · {budget.balance} USD</p>}
+          {problem && <p role="alert">{t(problem)} {problem === 'transferRestricted' && new Date(budget!.policy.restrictedUntil).toLocaleString()}</p>}
+          {checkResult ? <p>{t('orderCheckResult')}</p> :
+            <Button color="primary" disabled={busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t('confirmPayment')}</Button>}
+        </> : <p>{t('orderReadOnly')}</p>}
       </>}
-    </> : <p role="status">{t('common:loading')}</p>}
-    <Button onClick={() => setRefresh(n => n + 1)}>{t('common:retry')}</Button>
+    </> : error === undefined && <p role="status">{t('common:loading')}</p>}
+    <Button disabled={busy} onClick={() => setRefresh(n => n + 1)}>{t('orderRefresh')}</Button>
   </section>;
 }

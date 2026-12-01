@@ -9,6 +9,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	auth "github.com/0xabcd-k/DexWallet/backend/logic/auth"
 	userlogic "github.com/0xabcd-k/DexWallet/backend/logic/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
@@ -72,28 +73,30 @@ func Authorized(ctx context.Context) (Authorization, error) {
 }
 
 type Service struct {
-	merchantAudience string
-	requestNonces    *redis.Client
-	store            *store
-	tx               *transaction.Runner
-	users            *userlogic.Service
-	UserIdx          *idcodec.Codec
-	codecs           map[Realm]*idcodec.Codec
-	tokens           map[Realm]*session.Tokens
-	mail             auth.Mailer
-	limits           map[Realm]auth.Limiter
-	proofs           *auth.Proofs
-	dummy            []byte
+	accounts               *account.Service
+	balancePaymentsEnabled bool
+	merchantAudience       string
+	requestNonces          *redis.Client
+	store                  *store
+	tx                     *transaction.Runner
+	users                  *userlogic.Service
+	UserIdx                *idcodec.Codec
+	codecs                 map[Realm]*idcodec.Codec
+	tokens                 map[Realm]*session.Tokens
+	mail                   auth.Mailer
+	limits                 map[Realm]auth.Limiter
+	proofs                 *auth.Proofs
+	dummy                  []byte
 }
 
-func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, users *userlogic.Service, userIdx *idcodec.Codec, client *redis.Client, namespace, idSecret string, mail auth.Mailer) (*Service, error) {
+func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, users *userlogic.Service, userIdx *idcodec.Codec, client *redis.Client, namespace, idSecret string, mail auth.Mailer, accounts *account.Service, balancePaymentsEnabled bool) (*Service, error) {
 	if err := c.Check(); err != nil {
 		return nil, err
 	}
 	if client == nil || tx == nil {
 		return nil, auth.ErrUnavailable
 	}
-	s := &Service{merchantAudience: namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
+	s := &Service{accounts: accounts, balancePaymentsEnabled: balancePaymentsEnabled, merchantAudience: namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
 	for _, r := range []Realm{Admin, Merchant} {
 		kind, secret, aud := idcodec.Admin, c.AdminSecret, session.AdminAudience
 		if r == Merchant {
@@ -123,7 +126,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	if err != nil {
 		return nil, err
 	}
-	for realm, kind := range map[Realm]idcodec.Kind{Task: idcodec.Task, DrawVersion: idcodec.DrawVersion, Enterprise: idcodec.Enterprise, MerchantProfile: idcodec.MerchantProfile, OrderRealm: idcodec.MerchantOrder} {
+	for realm, kind := range map[Realm]idcodec.Kind{Task: idcodec.Task, DrawVersion: idcodec.DrawVersion, Enterprise: idcodec.Enterprise, MerchantProfile: idcodec.MerchantProfile, OrderRealm: idcodec.MerchantOrder, PaymentRealm: idcodec.Payment} {
 		s.codecs[realm], err = idcodec.New(idSecret, kind)
 		if err != nil {
 			return nil, err
