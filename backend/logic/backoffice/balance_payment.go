@@ -2,7 +2,11 @@ package backoffice
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
+	dm "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/shopspring/decimal"
 	"slices"
 	"strings"
 
@@ -18,17 +22,35 @@ import (
 )
 
 const PaymentRealm Realm = "merchant_payment"
-const OrderPaid = "paid"
+const OrderPaid = model.OrderPaid
 
-type BalanceCheckout struct {
-	Available  bool
-	PaymentIdx string
-	PaidAt     int64
+type CheckoutStatus struct {
+	ActiveMerchant                                  bool
+	SolAttemptStatus, SolTxSignature, SolNetworkFee string
+	Available                                       bool
+	PaymentIdx                                      string
+	PaidAt                                          int64
 }
 
-func (s *Service) BalanceCheckout(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (BalanceCheckout, error) {
-	var result BalanceCheckout
-	if row.State == OrderPaid {
+func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (CheckoutStatus, error) {
+	var result CheckoutStatus
+	if row.SolQuoteIdx.Valid && row.SolPayerId.Int64 == actor.UserID {
+		attempt, err := dm.NewSolDepositOrderModel(s.store.conn).FindOneByQuoteIdx(ctx, row.SolQuoteIdx.String)
+		if err != nil {
+			return result, err
+		}
+		result.SolAttemptStatus = attempt.ExecutionState
+		result.SolTxSignature = attempt.TxSignature.String
+		if attempt.ExecutionState == deposit.SolFailed || attempt.ExecutionState == deposit.SolFinalized {
+			result.SolNetworkFee = decimal.New(attempt.ActualLamportsFee, -9).String()
+		}
+		if row.State == OrderPaid {
+			result.PaymentIdx, err = s.Idx(PaymentRealm, row.Id)
+			result.PaidAt = attempt.CreditedAt.Time.UnixMilli()
+			return result, err
+		}
+	}
+	if row.State == OrderPaid && !row.SolQuoteIdx.Valid {
 		p, err := model.NewMerchantBalancePaymentModel(s.store.conn).FindOne(ctx, row.Id)
 		if err != nil {
 			return result, err
@@ -39,11 +61,19 @@ func (s *Service) BalanceCheckout(ctx context.Context, row model.MerchantOrder, 
 		}
 		return result, err
 	}
-	if s.balancePaymentsEnabled && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderBalance) {
-		err := s.store.conn.QueryRowCtx(ctx, &result.Available, `SELECT EXISTS(SELECT 1 FROM merchant_profile p JOIN merchant_enterprise e ON e.id=p.enterprise_id JOIN merchant_user u ON u.id=e.main_account_id WHERE p.id=? AND p.state=? AND u.status=?)`, row.MerchantId, Active, usermodel.StatusActive)
+	if s.localPaymentsEnabled && row.State == OrderOpen {
+		active, err := s.merchantAcceptsPayments(ctx, row.MerchantId)
+		result.ActiveMerchant = active
+		result.Available = active && slices.Contains(strings.Split(row.Methods, ","), OrderBalance)
 		return result, err
 	}
 	return result, nil
+}
+
+func (s *Service) merchantAcceptsPayments(ctx context.Context, id int64) (bool, error) {
+	var active bool
+	err := s.store.conn.QueryRowCtx(ctx, &active, `SELECT EXISTS(SELECT 1 FROM merchant_profile p JOIN merchant_enterprise e ON e.id=p.enterprise_id JOIN merchant_user u ON u.id=e.main_account_id WHERE p.id=? AND p.state=? AND u.status=?)`, id, Active, usermodel.StatusActive)
+	return active, err
 }
 
 // The immutable order is the payment's idempotency key. Lock the payer before any
@@ -75,6 +105,9 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if row.State == OrderPaid {
+			if row.SolQuoteIdx.Valid {
+				return apperror.New(apperror.Conflict, nil)
+			}
 			// Current read: a different payer may have committed after our ownership lookup.
 			var payerID int64
 			if err = conn.QueryRowCtx(ctx, &payerID, "SELECT payer_id FROM merchant_balance_payment WHERE id=? FOR SHARE", orderID); err != nil {
@@ -85,7 +118,7 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 			}
 			return nil
 		}
-		if !s.balancePaymentsEnabled {
+		if !s.localPaymentsEnabled {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		if !merchantActive {
@@ -120,10 +153,13 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 		if _, err = tx.ExecCtx(ctx, `INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(?,?) ON DUPLICATE KEY UPDATE balance_usd=balance_usd+?`, row.MerchantId, amount, amount); err != nil {
 			return err
 		}
-		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=? WHERE id=?", OrderPaid, orderID); err != nil {
+		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE id=?", OrderPaid, orderID); err != nil {
 			return err
 		}
 		row.State = OrderPaid
+		row.SolQuoteIdx = sql.NullString{}
+		row.SolPayerId = sql.NullInt64{}
+		row.SolAcceptedAt = sql.NullTime{}
 		return event.Append(ctx, tx, event.MerchantBalancePaid, orderID, event.MerchantBalancePaidVersion, event.MerchantPayment{MerchantID: row.MerchantId, PayerID: u.Id, VoucherID: voucher, AmountUSD: amount.StringFixed(2)})
 	})
 	return row, err

@@ -38,5 +38,5 @@ func (l *PayMerchantBalanceLogic) PayMerchantBalance(req *types.PayMerchantBalan
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
 	row, err := s.PayBalance(l.ctx, a.Actor, req.ShareToken, req.OrderIdx, req.AmountUsd)
-	return httpapi.CheckoutReply(l.ctx, s, a, row, err)
+	return httpapi.CheckoutReply(l.ctx, s, l.svcCtx.ChainAssets, a, row, err)
 }

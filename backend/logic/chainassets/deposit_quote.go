@@ -283,6 +283,7 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	MerchantOrderIdx                string              `json:",omitempty"`
 	Beneficiary                     *DepositBeneficiary `json:",omitempty"`
 	TON                             *TONDepositTerms    `json:",omitempty"`
 	TRONReference                   *tronnative.Head    `json:",omitempty"`
@@ -324,7 +325,7 @@ func (s *Service) PreviewBeneficiaryDeposit(ctx context.Context, user int64, b D
 		q.Beneficiary = &b
 		return q, err
 	}
-	return s.previewSolanaDeposit(ctx, user, assetID, targetUSD, address, &b)
+	return s.previewSolanaDeposit(ctx, user, assetID, targetUSD, address, &b, "")
 }
 
 func (s *Service) PreviewWalletDeposit(ctx context.Context, user int64, assetID, targetUSD, address string) (DepositPreview, error) {
@@ -337,7 +338,7 @@ func (s *Service) PreviewWalletDeposit(ctx context.Context, user int64, assetID,
 	if assetID == BaseSepoliaETH || assetID == baseusdc.AssetID {
 		return s.previewBaseDeposit(ctx, user, assetID, targetUSD, address)
 	}
-	return s.previewSolanaDeposit(ctx, user, assetID, targetUSD, address, nil)
+	return s.previewSolanaDeposit(ctx, user, assetID, targetUSD, address, nil, "")
 }
 
 func (s *Service) PreviewDeposit(assetID, targetUSD string, now time.Time) (DepositPreview, error) {

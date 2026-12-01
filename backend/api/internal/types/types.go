@@ -98,6 +98,12 @@ type AssignLimitPlanRequest struct {
 	Reason          string `json:"reason"`
 }
 
+type AuthorizeMerchantSolRequest struct {
+	ShareToken    string `json:"shareToken"`
+	QuoteIdx      string `json:"quoteIdx"`
+	UserSignature string `json:"userSignature"`
+}
+
 type BackofficeAccount struct {
 	EnterpriseIdx      string `json:"enterpriseIdx,optional,omitempty"`
 	Idx                string `json:"idx"`
@@ -904,6 +910,10 @@ type MerchantApplicationsResponse struct {
 }
 
 type MerchantCheckoutData struct {
+	SolAttemptStatus        string   `json:"solAttemptStatus,optional"`
+	SolTxSignature          string   `json:"solTxSignature,optional"`
+	SolNetworkFee           string   `json:"solNetworkFee,optional"`
+	SolPaymentAvailable     bool     `json:"solPaymentAvailable,optional"`
 	BalancePaymentAvailable bool     `json:"balancePaymentAvailable,optional"`
 	PaymentIdx              string   `json:"paymentIdx,optional"`
 	PaidMethod              string   `json:"paidMethod,optional"`
@@ -914,7 +924,7 @@ type MerchantCheckoutData struct {
 	Title                   string   `json:"title"`
 	AmountUsd               string   `json:"amountUsd"`
 	Methods                 []string `json:"methods"`
-	State                   string   `json:"state,options=open|closed|expired|paid"`
+	State                   string   `json:"state,options=open|closed|expired|paid|processing"`
 	ExpiresAt               int64    `json:"expiresAt"`
 	ShareToken              string   `json:"shareToken"`
 }
@@ -981,7 +991,7 @@ type MerchantOrderData struct {
 	Title        string   `json:"title"`
 	AmountUsd    string   `json:"amountUsd"`
 	Methods      []string `json:"methods"`
-	State        string   `json:"state,options=open|closed|expired|paid"`
+	State        string   `json:"state,options=open|closed|expired|paid|processing"`
 	ExpiresAt    int64    `json:"expiresAt"`
 	OrderNo      string   `json:"orderNo"`
 	Note         string   `json:"note"`
@@ -1030,6 +1040,34 @@ type MerchantSettlementAddressesResponse struct {
 	Message string                          `json:"message"`
 	TraceId string                          `json:"traceId"`
 	Data    MerchantSettlementAddressesData `json:"data"`
+}
+
+type MerchantSolQuoteData struct {
+	OrderIdx      string `json:"orderIdx"`
+	QuoteIdx      string `json:"quoteIdx"`
+	WalletAddress string `json:"walletAddress"`
+	Recipient     string `json:"recipient"`
+	FeePayer      string `json:"feePayer"`
+	AmountUsd     string `json:"amountUsd"`
+	UsdPerSol     string `json:"usdPerSol"`
+	PrincipalSol  string `json:"principalSol"`
+	FeeSol        string `json:"feeSol"`
+	TotalSol      string `json:"totalSol"`
+	MessageBase64 string `json:"messageBase64"`
+	MessageSha256 string `json:"messageSha256"`
+	ExpiresAt     int64  `json:"expiresAt"`
+}
+
+type MerchantSolQuoteRequest struct {
+	ShareToken    string `json:"shareToken"`
+	WalletAddress string `json:"walletAddress"`
+}
+
+type MerchantSolQuoteResponse struct {
+	Code    string               `json:"code,options=OK"`
+	Message string               `json:"message"`
+	TraceId string               `json:"traceId"`
+	Data    MerchantSolQuoteData `json:"data"`
 }
 
 type NileTrxWithdrawalPreviewData struct {

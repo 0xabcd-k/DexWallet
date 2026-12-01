@@ -25,6 +25,7 @@ import (
 
 func run() error {
 	idx := flag.String("quote", "", "single accepted Solana quote idx")
+	merchant := flag.String("merchant-order", "", "settle only the specified Devnet merchant order")
 	recipient := flag.String("recipient", "", "expected Devnet collection address")
 	gross := flag.Int64("gross-lamports", 0, "exact gross transfer authorized for this order")
 	usdc := flag.Uint64("usdc-atoms", 0, "exact gross Devnet USDC in millionths, mutually exclusive with gross-lamports")
@@ -55,11 +56,17 @@ func run() error {
 	if err = db.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations_business").Scan(&version, &dirty); err != nil {
 		return err
 	}
+	if *merchant != "" && version < 70 {
+		return errors.New("merchant settlement requires business 70")
+	}
 	if dirty || version < 42 {
 		return errors.New("clean business schema >=42 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(db)
 	credit := func() error {
+		if *merchant != "" {
+			return deposit.SettleMerchantSol(ctx, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), *idx, *merchant)
+		}
 		row, err := deposit.CreditSol(ctx, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), *idx)
 		if err != nil {
 			return err
@@ -70,7 +77,7 @@ func run() error {
 	if *settleOnly {
 		return credit()
 	}
-	terms := chainassets.SolDepositTerms{Recipient: *recipient, GrossLamports: *gross, FeeLamports: *fee, MaxFundingLamports: *funding}
+	terms := chainassets.SolDepositTerms{MerchantOrderIdx: *merchant, Recipient: *recipient, GrossLamports: *gross, FeeLamports: *fee, MaxFundingLamports: *funding}
 	if *usdc > 0 {
 		terms.TokenAssetID, terms.TokenAtoms = chainassets.SolanaDevnetUSDC, *usdc
 	}
@@ -120,6 +127,9 @@ func run() error {
 		case deposit.SolFinalized:
 			return credit()
 		case deposit.SolFailed, deposit.SolReview:
+			if *merchant != "" && (row.ExecutionState == deposit.SolFailed || !row.TxSignature.Valid) {
+				return credit()
+			}
 			return fmt.Errorf("order requires inspection: %s", row.ExecutionState)
 		}
 		select {

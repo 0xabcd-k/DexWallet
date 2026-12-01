@@ -1,0 +1,186 @@
+package backoffice
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
+	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
+	"github.com/0xabcd-k/DexWallet/backend/logic/user"
+	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	dm "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/mr-tron/base58"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const OrderProcessing = model.OrderProcessing
+
+func (s *Service) CanQuoteSol(row model.MerchantOrder, chain *chainassets.Service) bool {
+	return s.localPaymentsEnabled && chain.SupportsMerchantSol() && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderChain)
+}
+
+func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (chainassets.DepositPreview, error) {
+	var empty chainassets.DepositPreview
+	row, err := s.Checkout(ctx, token)
+	if err != nil {
+		return empty, err
+	}
+	if !s.CanQuoteSol(row, chain) {
+		return empty, apperror.New(apperror.Unprocessable, nil)
+	}
+	active, err := s.merchantAcceptsPayments(ctx, row.MerchantId)
+	if err != nil {
+		return empty, err
+	}
+	if !active {
+		return empty, apperror.New(apperror.PermissionDenied, nil)
+	}
+	// Give the payer a usable confirmation screen. Admission rechecks the same
+	// budget under the payer lock because another payment can win meanwhile.
+	u, err := s.users.FindUserByID(ctx, actor.UserID)
+	if err != nil {
+		return empty, err
+	}
+	policy, _, err := transfer.ReadPolicy(ctx, s.store.conn, u)
+	if err != nil {
+		return empty, err
+	}
+	if err = policy.CheckOutgoing(row.AmountUsd); err != nil {
+		return empty, err
+	}
+	idx, err := s.Idx(OrderRealm, row.Id)
+	if err != nil {
+		return empty, err
+	}
+	q, err := chain.PreviewMerchantSol(ctx, actor.UserID, idx, row.AmountUsd.StringFixed(2), wallet)
+	if err != nil {
+		return empty, err
+	}
+	q.ExpiresAt = min(q.ExpiresAt, row.ExpiresAt.UnixMilli())
+	message, err := base64.StdEncoding.DecodeString(q.SolMessage)
+	if err != nil {
+		return empty, err
+	}
+	if err = chain.CheckSolDeposit(ctx, actor.UserID, q, message, nil); err != nil {
+		return empty, err
+	}
+	snapshot, err := json.Marshal(q)
+	if err != nil {
+		return empty, err
+	}
+	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at)
+ SELECT ?,?,?,? FROM DUAL WHERE UTC_TIMESTAMP(3) < ?`, q.QuoteIdx, actor.UserID, string(snapshot), time.UnixMilli(q.ExpiresAt).UTC(), time.UnixMilli(q.ExpiresAt).UTC())
+	if err != nil {
+		return empty, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return empty, err
+	}
+	if n != 1 {
+		return empty, apperror.New(apperror.Conflict, nil)
+	}
+	return q, nil
+}
+
+func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string) (row model.MerchantOrder, err error) {
+	if !orderToken.MatchString(quoteIdx) || !orderToken.MatchString(token) || len(signature) > 88 {
+		return row, apperror.New(apperror.InvalidArgument, nil)
+	}
+	rec, err := dm.NewDepositQuoteConfirmationModel(s.store.conn).FindOne(ctx, quoteIdx)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && rec.UserId != actor.UserID {
+		return row, apperror.New(apperror.NotFound, nil)
+	}
+	if err != nil {
+		return row, err
+	}
+	var q chainassets.DepositPreview
+	if err = json.Unmarshal([]byte(rec.SnapshotJson), &q); err != nil {
+		return row, err
+	}
+	if q.MerchantOrderIdx == "" || q.QuoteIdx != quoteIdx {
+		return row, apperror.New(apperror.NotFound, nil)
+	}
+	id, err := s.Decode(OrderRealm, q.MerchantOrderIdx)
+	if err != nil {
+		return row, err
+	}
+	terms, err := q.MerchantSolTerms()
+	if err != nil {
+		return row, err
+	}
+	msg, err := terms.Check(q, q.FeePayer, signature)
+	if err != nil {
+		return row, apperror.New(apperror.InvalidArgument, err)
+	}
+	row, err = s.Checkout(ctx, token)
+	if err != nil {
+		return row, err
+	}
+	if row.Id != id {
+		return row, apperror.New(apperror.Conflict, nil)
+	}
+	if row.SolQuoteIdx.String == quoteIdx {
+		return row, nil
+	}
+	if !s.CanQuoteSol(row, chain) {
+		return row, apperror.New(apperror.Conflict, nil)
+	}
+	sig, _ := base58.Decode(signature)
+	if err = chain.CheckSolDeposit(ctx, actor.UserID, q, msg, sig); err != nil {
+		return row, err
+	}
+	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		u, err := s.users.CheckActorInSession(ctx, tx, actor)
+		if err != nil {
+			return err
+		}
+		conn := sqlx.NewSqlConnFromSession(tx)
+		var active bool
+		row, active, err = lockOrderForPayment(ctx, conn, id, token)
+		if err != nil {
+			return err
+		}
+		if row.SolQuoteIdx.String == quoteIdx {
+			return nil
+		}
+		if !active {
+			return apperror.New(apperror.PermissionDenied, nil)
+		}
+		if !s.CanQuoteSol(row, chain) || row.AmountUsd.StringFixed(2) != q.TargetUSD {
+			return apperror.New(apperror.Conflict, nil)
+		}
+		policy, now, err := transfer.ReadPolicy(ctx, conn, u)
+		if err != nil {
+			return err
+		}
+		if now.UnixMilli() >= q.ExpiresAt || now.Before(rec.ConfirmedAt) || !now.Before(row.ExpiresAt) {
+			return apperror.New(apperror.Conflict, nil)
+		}
+		if err = policy.CheckOutgoing(row.AmountUsd); err != nil {
+			return err
+		}
+		accepted := sql.NullTime{Time: now.Truncate(time.Millisecond), Valid: true}
+		_, err = dm.NewSolDepositOrderModel(conn).Insert(ctx, &dm.SolDepositOrder{QuoteIdx: quoteIdx, OrderIdx: q.SolOrderIdx, AssetId: q.AssetID, MessageBase64: q.SolMessage, MessageSha256: q.MessageSHA256, LastValidHeight: q.SolLastValidHeight, ReviewAfter: time.UnixMilli(q.SolReviewAt).UTC(), AcceptedAt: accepted, UserSignature: signature, ExecutionState: deposit.SolWaiting})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,sol_quote_idx=?,sol_payer_id=?,sol_accepted_at=? WHERE id=?", OrderProcessing, quoteIdx, u.Id, accepted, id)
+		if err == nil {
+			row.State = OrderProcessing
+			row.SolQuoteIdx = sql.NullString{String: quoteIdx, Valid: true}
+			row.SolPayerId = sql.NullInt64{Int64: u.Id, Valid: true}
+			row.SolAcceptedAt = accepted
+		}
+		return err
+	})
+	return row, err
+}

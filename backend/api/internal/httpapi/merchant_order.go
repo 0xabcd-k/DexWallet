@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -21,13 +22,20 @@ func OrderData(s *backoffice.Service, r model.MerchantOrder) (types.MerchantOrde
 	var paymentIdx, method, fee string
 	if r.State == backoffice.OrderPaid {
 		paymentIdx, err = s.Idx(backoffice.PaymentRealm, r.Id)
-		method, fee = backoffice.OrderBalance, "0.00"
+		method, fee = paidMethod(r), r.PaidFeeUsd
 	}
 	return types.MerchantOrderData{
 		PaymentIdx: paymentIdx, PaidMethod: method, FeeUsd: fee, Idx: idx, MerchantName: r.MerchantName, Title: r.Title, AmountUsd: r.AmountUsd.StringFixed(2), Methods: strings.Split(r.Methods, ","),
 		State: r.State, ExpiresAt: r.ExpiresAt.UnixMilli(), OrderNo: r.OrderNo, Note: r.Note, ValidMinutes: r.ValidMinutes,
 		PayUrl: r.PayUrl, TelegramUrl: r.TelegramUrl, CreatedAt: r.CreatedAt.UnixMilli(),
 	}, err
+}
+
+func paidMethod(r model.MerchantOrder) string {
+	if r.SolQuoteIdx.Valid {
+		return backoffice.OrderChain
+	}
+	return backoffice.OrderBalance
 }
 
 func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOrder, err error) (*types.MerchantOrderResponse, error) {
@@ -41,7 +49,7 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 	return &types.MerchantOrderResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: data}, nil
 }
 
-func CheckoutReply(ctx context.Context, s *backoffice.Service, a Authorization, row model.MerchantOrder, err error) (*types.MerchantCheckoutResponse, error) {
+func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainassets.Service, a Authorization, row model.MerchantOrder, err error) (*types.MerchantCheckoutResponse, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -49,18 +57,21 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, a Authorization, 
 	if err != nil {
 		return nil, err
 	}
-	balance, err := s.BalanceCheckout(ctx, row, a.Actor)
+	status, err := s.CheckoutStatus(ctx, row, a.Actor)
 	if err != nil {
 		return nil, err
 	}
 	data := types.MerchantCheckoutData{
 		Idx: idx, MerchantName: row.MerchantName, Title: row.Title, AmountUsd: row.AmountUsd.StringFixed(2),
 		Methods: strings.Split(row.Methods, ","), State: row.State, ExpiresAt: row.ExpiresAt.UnixMilli(), ShareToken: row.ShareToken,
-		BalancePaymentAvailable: balance.Available, PaymentIdx: balance.PaymentIdx, PaidAt: balance.PaidAt,
+		SolPaymentAvailable: a.CanUseAppChain(ctx) && status.ActiveMerchant && s.CanQuoteSol(row, chain), BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
 	}
-	if balance.PaymentIdx != "" {
-		data.PaidMethod = backoffice.OrderBalance
-		data.FeeUsd = "0.00"
+	if a.CanUseAppChain(ctx) {
+		data.SolAttemptStatus, data.SolTxSignature, data.SolNetworkFee = status.SolAttemptStatus, status.SolTxSignature, status.SolNetworkFee
+	}
+	if status.PaymentIdx != "" {
+		data.PaidMethod = paidMethod(row)
+		data.FeeUsd = row.PaidFeeUsd
 	}
 	return &types.MerchantCheckoutResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: data}, nil
 }

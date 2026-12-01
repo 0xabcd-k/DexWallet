@@ -14,6 +14,10 @@ import (
 	"github.com/mr-tron/base58"
 )
 
+func (r solanaDepositRoute) message(source [32]byte, blockhash []byte, lamports uint64, orderRef string) []byte {
+	return r.nativeMessage(source, blockhash, lamports, solPaymentMemo(orderRef, ""))
+}
+
 func TestSolDepositSponsorVerifiesSignedInstructions(t *testing.T) {
 	source, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

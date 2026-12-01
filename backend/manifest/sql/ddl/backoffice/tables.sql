@@ -110,10 +110,16 @@ CREATE TABLE `merchant_order` (
   `state` varchar(16) NOT NULL,
   `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `expires_at` datetime(3) NOT NULL,
+  `sol_quote_idx` char(32) DEFAULT NULL,
+  `sol_payer_id` bigint DEFAULT NULL,
+  `sol_accepted_at` datetime(3) DEFAULT NULL,
+  `paid_fee_usd` varchar(80) NOT NULL DEFAULT '0.00',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_merchant_order_no` (`merchant_id`,`order_no`),
   UNIQUE KEY `uk_merchant_order_share` (`share_token`),
-  KEY `idx_merchant_orders` (`merchant_id`,`id`)
+  KEY `idx_merchant_orders` (`merchant_id`,`id`),
+  UNIQUE KEY `uk_order_sol_quote` (`sol_quote_idx`),
+  KEY `idx_order_sol_payer_day` (`sol_payer_id`,`sol_accepted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_balance_payment` (

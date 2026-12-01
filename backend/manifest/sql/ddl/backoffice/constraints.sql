@@ -17,7 +17,7 @@ ALTER TABLE `merchant_api_credential`
 ALTER TABLE `merchant_order`
   ADD CONSTRAINT `fk_order_merchant` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`),
   ADD CONSTRAINT `ck_order_amount` CHECK (`amount_usd`>0 AND `valid_minutes` BETWEEN 1 AND 1440 AND `expires_at`>`created_at`),
-  ADD CONSTRAINT `ck_merchant_order_state` CHECK (`state` IN ('open','closed','paid'));
+  ADD CONSTRAINT `ck_merchant_order_state` CHECK (`state` IN ('open','closed','paid','processing'));
 
 ALTER TABLE `merchant_balance_payment`
   ADD CONSTRAINT `fk_merchant_payment_order` FOREIGN KEY (`id`) REFERENCES `merchant_order` (`id`),

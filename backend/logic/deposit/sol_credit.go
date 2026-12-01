@@ -41,10 +41,6 @@ func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Serv
 		if order.ExecutionState != SolFinalized || order.SponsorPolicy != devnetSponsorPolicy {
 			return ErrSolNotFinalized
 		}
-		if order.CreditVoucherId.Valid {
-			result = order
-			return nil
-		}
 		quote, err := model.NewDepositQuoteConfirmationModel(conn).FindOne(ctx, quoteIdx)
 		if err != nil {
 			return err
@@ -52,6 +48,13 @@ func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Serv
 		var q chainassets.DepositPreview
 		if err = json.Unmarshal([]byte(quote.SnapshotJson), &q); err != nil {
 			return err
+		}
+		if q.MerchantOrderIdx != "" {
+			return errors.New("merchant payment is reserved for the merchant order")
+		}
+		if order.CreditVoucherId.Valid {
+			result = order
+			return nil
 		}
 		if q.AssetID != order.AssetId || q.QuoteIdx != order.QuoteIdx || q.SolOrderIdx != order.OrderIdx || q.MessageSHA256 != order.MessageSha256 || q.SolMessage != order.MessageBase64 {
 			return errors.New("finalized order differs from confirmed SOL quote")
@@ -62,16 +65,8 @@ func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Serv
 		}
 		// A business-39 receipt may already have been assigned by the general
 		// collection listener. Leave that case for reconciliation.
-		var assigned bool
-		err = session.QueryRowCtx(ctx, &assigned, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction t
-			JOIN chain_transfer_event e ON e.transaction_id=t.id JOIN chain_receive_request r ON r.matched_event_id=e.id
-			WHERE t.network=? AND t.signature=? AND e.event_kind=?)`,
-			chainassets.SolanaDevnet, order.TxSignature.String, chainreceipt.SolanaInstruction)
-		if err != nil {
+		if err = checkSolReceiptAvailable(ctx, session, order); err != nil {
 			return err
-		}
-		if assigned {
-			return fmt.Errorf("SOL deposit %s: %w", order.OrderIdx, chainreceipt.ErrReceiveConflict)
 		}
 		action := ActionCreditSol
 		switch {
@@ -101,4 +96,19 @@ func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Serv
 		return nil, err
 	}
 	return result, nil
+}
+
+func checkSolReceiptAvailable(ctx context.Context, session sqlx.Session, order *model.SolDepositOrder) error {
+	var assigned bool
+	err := session.QueryRowCtx(ctx, &assigned, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction t
+			JOIN chain_transfer_event e ON e.transaction_id=t.id JOIN chain_receive_request r ON r.matched_event_id=e.id
+			WHERE t.network=? AND t.signature=? AND e.event_kind=?)`,
+		chainassets.SolanaDevnet, order.TxSignature.String, chainreceipt.SolanaInstruction)
+	if err != nil {
+		return err
+	}
+	if assigned {
+		return fmt.Errorf("SOL deposit %s: %w", order.OrderIdx, chainreceipt.ErrReceiveConflict)
+	}
+	return nil
 }

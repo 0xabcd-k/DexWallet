@@ -45,6 +45,6 @@ func (m *customDepositQuoteConfirmationModel) ConfirmBeforeExpiry(ctx context.Co
 
 func (m *customDepositQuoteConfirmationModel) ForUser(ctx context.Context, idx string, user int64) (*DepositQuoteConfirmation, error) {
 	var row DepositQuoteConfirmation
-	err := m.conn.QueryRowCtx(ctx, &row, "SELECT "+depositQuoteConfirmationRows+" FROM deposit_quote_confirmation WHERE quote_idx=? AND user_id=?", idx, user)
+	err := m.conn.QueryRowCtx(ctx, &row, "SELECT "+depositQuoteConfirmationRows+" FROM deposit_quote_confirmation WHERE quote_idx=? AND user_id=? AND JSON_EXTRACT(snapshot_json,'$.MerchantOrderIdx') IS NULL", idx, user)
 	return &row, err
 }

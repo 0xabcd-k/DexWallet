@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, SolDepositOrderData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, MerchantSolQuoteData, SolDepositOrderData } from '@dexwallet/api-contract/platform';
 import { base58, base64 } from '@scure/base';
 import { bytesToHex, concatBytes } from '@noble/hashes/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -96,20 +96,48 @@ export function checkedSolMessage(q: DepositQuoteData, o: SolDepositOrderData) {
   const memo = encoder.encode('dexwallet:deposit:' + o.orderIdx + suffix);
   const keys = [q.solFeePayer, q.walletAddress, q.solRecipient].map(s => base58.decode(s));
   if (keys.some(k => k.length !== 32)) throw new TypeError('Invalid SOL account');
-  const header = Uint8Array.of(2, 0, 2, 5);
-  const blockStart = header.length + 5 * 32;
-  const expected = mint ? tokenDepositMessage(msg, mint, keys[0]!, keys[1]!, keys[2]!, quantity, memo, q.accountFunding) : concatBytes(header, ...keys, new Uint8Array(32), memoProgram, msg.slice(blockStart, blockStart + 32),
-    Uint8Array.of(2, 3, 2, 1, 2, 12, 2, 0, 0, 0), quantity, Uint8Array.of(4, 0, memo.length), memo);
+  const expected = mint ? tokenDepositMessage(msg, mint, keys[0]!, keys[1]!, keys[2]!, quantity, memo, q.accountFunding) : nativeSolMessage(msg, keys, quantity, memo);
   if (expected.length !== msg.length || !expected.every((b, i) => b === msg[i]) || bytesToHex(sha256(msg)) !== q.messageSha256) throw new TypeError('Unexpected SOL signing message');
   return msg;
 }
 
+function nativeSolMessage(msg: Uint8Array, keys: Uint8Array[], quantity: Uint8Array, memo: Uint8Array) {
+  const header = Uint8Array.of(2, 0, 2, 5);
+  const blockStart = header.length + 5 * 32;
+  return concatBytes(header, ...keys, new Uint8Array(32), memoProgram, msg.slice(blockStart, blockStart + 32),
+    Uint8Array.of(2, 3, 2, 1, 2, 12, 2, 0, 0, 0), quantity, Uint8Array.of(4, 0, memo.length), memo);
+}
+
+export function checkedMerchantSolMessage(q: MerchantSolQuoteData, orderIdx: string, amountUsd: string, wallet: string) {
+  if (q.orderIdx !== orderIdx || !idxFormat.test(q.quoteIdx) || q.amountUsd !== amountUsd || q.walletAddress !== wallet ||
+      !Number.isSafeInteger(q.expiresAt) || q.expiresAt <= Date.now() || q.messageBase64.length > 1024) throw new TypeError('Merchant SOL quote mismatch');
+  const principal = atomicAmount(q.principalSol, 9), fee = atomicAmount(q.feeSol, 9), total = atomicAmount(q.totalSol, 9);
+  const usd = atomicAmount(amountUsd, 2), rate = atomicAmount(q.usdPerSol, 18);
+  if (!usd || !rate || !principal || !fee || !total || total !== principal + fee || total > 0x7fffffffffffffffn ||
+      principal !== (usd * (10n ** 25n) + rate - 1n) / rate) throw new TypeError('Merchant SOL principal or fee mismatch');
+  const addresses = [q.feePayer, wallet, q.recipient], keys = addresses.map(k => base58.decode(k));
+  if (new Set(addresses).size !== 3 || keys.some(k => k.length !== 32)) throw new TypeError('Invalid SOL accounts');
+  const msg = base64.decode(q.messageBase64), quantity = new Uint8Array(8);
+  new DataView(quantity.buffer).setBigUint64(0, total, true);
+  const memo = encoder.encode('dexwallet:merchant:' + orderIdx + ':' + q.quoteIdx);
+  const expected = nativeSolMessage(msg, keys, quantity, memo);
+  if (expected.length !== msg.length || !expected.every((b, i) => b === msg[i]) || bytesToHex(sha256(msg)) !== q.messageSha256) throw new TypeError('Unexpected merchant SOL message');
+  return msg;
+}
+
+export function signLocalMerchantSol(userIdx: string, walletId: string, q: MerchantSolQuoteData, orderIdx: string, amountUsd: string, wallet: string, signal: AbortSignal) {
+  return signLocalSolMessage(userIdx, walletId, wallet, checkedMerchantSolMessage(q, orderIdx, amountUsd, wallet), signal);
+}
+
 export async function signLocalSolDeposit(userIdx: string, walletId: string, q: DepositQuoteData, o: SolDepositOrderData, signal: AbortSignal) {
-  const msg = checkedSolMessage(q, o);
+  return signLocalSolMessage(userIdx, walletId, q.walletAddress!, checkedSolMessage(q, o), signal);
+}
+
+function signLocalSolMessage(userIdx: string, walletId: string, address: string, msg: Uint8Array, signal: AbortSignal) {
   return signWithSeed(userIdx, walletId, signal, seed => {
     const root = HDKey.fromMasterSeed(seed), key = root.derive(DERIVATION.solana);
     try {
-      if (base58.encode(key.publicKeyRaw) !== q.walletAddress) throw new WalletError('LOCAL_VIEW_CLOSED');
+      if (base58.encode(key.publicKeyRaw) !== address) throw new WalletError('LOCAL_VIEW_CLOSED');
       return base58.encode(ed25519.sign(msg, key.privateKey));
     } finally {
       for (const node of [root, key]) { node.privateKey.fill(0); node.chainCode.fill(0); }

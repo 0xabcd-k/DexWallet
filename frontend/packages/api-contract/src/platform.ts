@@ -101,6 +101,12 @@ export interface AssignLimitPlanRequest {
 export interface AssignLimitPlanRequestParams {
 }
 
+export interface AuthorizeMerchantSolRequest {
+	shareToken: string
+	quoteIdx: string
+	userSignature: string
+}
+
 export interface BackofficeAccount {
 	enterpriseIdx?: string
 	idx: string
@@ -938,6 +944,10 @@ export interface MerchantApplicationsResponse {
 }
 
 export interface MerchantCheckoutData {
+	solAttemptStatus?: string
+	solTxSignature?: string
+	solNetworkFee?: string
+	solPaymentAvailable?: boolean
 	balancePaymentAvailable?: boolean
 	paymentIdx?: string
 	paidMethod?: string
@@ -948,7 +958,7 @@ export interface MerchantCheckoutData {
 	title: string
 	amountUsd: string
 	methods: Array<string>
-	state: 'open' | 'closed' | 'expired' | 'paid'
+	state: 'open' | 'closed' | 'expired' | 'paid' | 'processing'
 	expiresAt: number
 	shareToken: string
 }
@@ -1015,7 +1025,7 @@ export interface MerchantOrderData {
 	title: string
 	amountUsd: string
 	methods: Array<string>
-	state: 'open' | 'closed' | 'expired' | 'paid'
+	state: 'open' | 'closed' | 'expired' | 'paid' | 'processing'
 	expiresAt: number
 	orderNo: string
 	note: string
@@ -1065,6 +1075,34 @@ export interface MerchantSettlementAddressesResponse {
 	message: string
 	traceId: string
 	data: MerchantSettlementAddressesData
+}
+
+export interface MerchantSolQuoteData {
+	orderIdx: string
+	quoteIdx: string
+	walletAddress: string
+	recipient: string
+	feePayer: string
+	amountUsd: string
+	usdPerSol: string
+	principalSol: string
+	feeSol: string
+	totalSol: string
+	messageBase64: string
+	messageSha256: string
+	expiresAt: number
+}
+
+export interface MerchantSolQuoteRequest {
+	shareToken: string
+	walletAddress: string
+}
+
+export interface MerchantSolQuoteResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantSolQuoteData
 }
 
 export interface NileTrxWithdrawalPreviewData {

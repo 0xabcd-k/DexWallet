@@ -76,7 +76,8 @@ func ReadPolicy(ctx context.Context, conn sqlx.SqlConn, u *usermodel.User) (*Pol
 	}
 	if err = conn.QueryRowCtx(ctx, &total, `SELECT
 	(SELECT COALESCE(SUM(amount),0) FROM transfer_order WHERE sender_id=? AND created_at>=? AND created_at<? AND voucher_id IS NOT NULL) +
-	(SELECT COALESCE(SUM(amount_usd),0) FROM merchant_balance_payment WHERE payer_id=? AND created_at>=? AND created_at<?) AS used`, u.Id, start, end, u.Id, start, end); err != nil {
+	(SELECT COALESCE(SUM(amount_usd),0) FROM merchant_balance_payment WHERE payer_id=? AND created_at>=? AND created_at<?) +
+	(SELECT COALESCE(SUM(amount_usd),0) FROM merchant_order WHERE sol_payer_id=? AND sol_accepted_at>=? AND sol_accepted_at<?) AS used`, u.Id, start, end, u.Id, start, end, u.Id, start, end); err != nil {
 		return nil, now, err
 	}
 	used := total.Used

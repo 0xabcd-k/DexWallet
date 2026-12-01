@@ -26,7 +26,7 @@ func (m *customDepositQuoteConfirmationModel) PendingSelf(ctx context.Context, o
 		LEFT JOIN base_deposit_order b ON b.quote_idx=q.quote_idx
 		LEFT JOIN tron_deposit_order r ON r.quote_idx=q.quote_idx
 		LEFT JOIN ton_deposit_order t ON t.quote_idx=q.quote_idx
-		WHERE q.user_id=? AND COALESCE(JSON_TYPE(JSON_EXTRACT(q.snapshot_json,'$.Beneficiary')),'NULL')='NULL'
+		WHERE q.user_id=? AND JSON_EXTRACT(q.snapshot_json,'$.MerchantOrderIdx') IS NULL AND COALESCE(JSON_TYPE(JSON_EXTRACT(q.snapshot_json,'$.Beneficiary')),'NULL')='NULL'
 		AND COALESCE(s.credit_voucher_id,b.credit_voucher_id,r.credit_voucher_id,t.credit_voucher_id) IS NULL
 		AND (COALESCE(s.accepted_at,b.accepted_at,r.accepted_at,t.accepted_at) IS NOT NULL
 			OR (q.quote_expires_at > CURRENT_TIMESTAMP(3) AND (

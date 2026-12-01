@@ -11,7 +11,7 @@ import usdtExisting from '../../../backend/logic/chainassets/testdata/test-usdt-
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DepositQuoteData, SolDepositOrderData } from '../../packages/api-contract/src/platform';
 import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/deposit';
-import { authorizeSolDeposit, checkedSolMessage } from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
+import { authorizeSolDeposit, checkedMerchantSolMessage, checkedSolMessage } from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
 import { mnemonic } from './local-wallet-fixture';
 import * as client from '../../apps/user/src/api/account';
 
@@ -118,4 +118,29 @@ it('verifies the Devnet beneficiary payment and refuses reassignment or conversi
   expect(() => checkedSolMessage(selfQuote, selfOrder)).toThrow();
   const other = '09876543210987654';
   expect(() => checkedSolMessage({ ...q, beneficiaryIdx: other }, { ...o, beneficiaryIdx: other })).toThrow();
+});
+
+it('binds merchant, wallet, principal and fee split to the finalized Devnet message', () => {
+  const q = {
+    orderIdx: '04677764173951804',
+    quoteIdx: '41c28183b6b51d1b764e94f63160ca36',
+    walletAddress: '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf',
+    recipient: '7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5',
+    feePayer: 'DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN',
+    amountUsd: '0.01',
+    usdPerSol: '100',
+    principalSol: '0.0001',
+    feeSol: '0.00001',
+    totalSol: '0.00011',
+    messageBase64: 'AgACBbtu5UznH0IODqQvtEDIOd4fnBCsFVW9DjOSQOLewUk1hFf4S6IYPSaG8ZZPHBE97QE8lNdUBPH9lBG0aUWCnrRet76rPhnRbUWumOzXkErufS+rzXYQx2sGbk6vvio4ngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABUpTWpkpIQZNJOhxYNo4fHw1td28kruB5B+oQEEFRI0h7A6VkYR1+N0XAiQyTYONGRO2CxblVePMLR6eq82oGQIDAgECDAIAAACwrQEAAAAAAAQARWRleHdhbGxldDptZXJjaGFudDowNDY3Nzc2NDE3Mzk1MTgwNDo0MWMyODE4M2I2YjUxZDFiNzY0ZTk0ZjYzMTYwY2EzNg==',
+    messageSha256: '0669690dec41f89d531ba7ecc35b79621425a7b82197ffbbf9e9c53357f59e6a',
+    expiresAt: Date.now() + 30000,
+  };
+  const check = (v: typeof q) => checkedMerchantSolMessage(v, v.orderIdx, v.amountUsd, v.walletAddress);
+  expect(Buffer.from(check(q)).toString('base64')).toBe(q.messageBase64);
+  for (const changes of [{ orderIdx: '04677764173951805' }, { quoteIdx: '1'.repeat(32) },
+    { principalSol: '0.00009', feeSol: '0.00002' }, { usdPerSol: '101' }, { recipient: q.walletAddress },
+    { amountUsd: '0.02' }, { messageBase64: order.messageBase64! }]) {
+    expect(() => check({ ...q, ...changes })).toThrow();
+  }
 });

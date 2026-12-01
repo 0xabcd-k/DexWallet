@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { Link, useLocation, useParams } from 'react-router';
 import { decodeData } from '@dexwallet/api-client';
@@ -10,6 +10,8 @@ import { cents, getTransferPolicy } from '../../api/transfers';
 import { Failure, useAuth } from '../../auth/context';
 import { session } from '../../auth/session';
 import { appDownloadPath } from '../transfers/app-download';
+
+const SolCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./sol')) : undefined;
 
 type Budget = { balance: string; policy: TransferPolicyData };
 function paymentProblem(amount: string, { balance, policy }: Budget) {
@@ -31,7 +33,7 @@ export default function MerchantCheckout() {
 }
 
 function Checkout({ token, code }: { token: string; code: string }) {
-  const { t } = useTranslation(), { launch } = useAuth();
+  const { t } = useTranslation(), { launch, session: identity } = useAuth();
   const [row, setRow] = useState<MerchantCheckoutData>(), [budget, setBudget] = useState<Budget>();
   const [error, setError] = useState<unknown>(), [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false);
   const [checkResult, setCheckResult] = useState(false);
@@ -80,18 +82,23 @@ function Checkout({ token, code }: { token: string; code: string }) {
     {row ? <>
       <h2>{row.title}</h2><p>{t('orderMerchant')} · {row.merchantName}</p>
       <strong>{row.amountUsd} USD</strong><p>{t('order_' + row.state)}</p>
-      {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p><Link to="/balance">{t('orderBill')}</Link></>
+      {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p>{row.paidMethod === 'balance' && <Link to="/balance">{t('orderBill')}</Link>}</>
         : <p>{t('orderDeadline')} · {new Date(row.expiresAt).toLocaleString()}</p>}
+      {row.solTxSignature && <p className="chain-address">{t('solDepositTransaction')} · {row.solTxSignature}</p>}
+      {row.solAttemptStatus === 'failed' && <p role="status">{t('merchantSolFailed')}</p>}
+      {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
+      {row.state === 'processing' && <p role="status">{t('merchantSolTracking')}</p>}
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}
+        {SolCheckout && row.solPaymentAvailable && identity.credential && <Suspense fallback={null}><SolCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)} /></Suspense>}
         {row.balancePaymentAvailable ? <>
           <p>{t('transferFee')} · 0.00 USD</p>
           {budget && <p>{t('orderAvailable')} · {budget.balance} USD</p>}
           {problem && <p role="alert">{t(problem)} {problem === 'transferRestricted' && new Date(budget!.policy.restrictedUntil).toLocaleString()}</p>}
           {checkResult ? <p>{t('orderCheckResult')}</p> :
             <Button color="primary" disabled={busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t('confirmPayment')}</Button>}
-        </> : <p>{t('orderReadOnly')}</p>}
+        </> : !row.solPaymentAvailable && <p>{t('orderReadOnly')}</p>}
       </>}
     </> : error === undefined && <p role="status">{t('common:loading')}</p>}
     <Button disabled={busy} onClick={() => setRefresh(n => n + 1)}>{t('orderRefresh')}</Button>

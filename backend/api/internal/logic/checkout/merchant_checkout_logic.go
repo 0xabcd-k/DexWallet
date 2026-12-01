@@ -38,5 +38,5 @@ func (l *MerchantCheckoutLogic) MerchantCheckout(req *types.MerchantCheckoutRequ
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
 	row, err := s.Checkout(l.ctx, req.Code)
-	return httpapi.CheckoutReply(l.ctx, s, a, row, err)
+	return httpapi.CheckoutReply(l.ctx, s, l.svcCtx.ChainAssets, a, row, err)
 }

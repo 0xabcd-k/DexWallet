@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "594bb0581631daa0fdee73175b388cec9db88e0b3615007e2f162a66f2e8a092",
-    "backend/api/internal/types/types.go": "983c1bfa922607329a323864a70c414679b3d8421ad0f0c1f38ad0af4d1e0eca",
+    "backend/api/internal/handler/routes.go": "b471ada11867aa34833bf9c563d85ebd82ebb9792533af71543ac3906c61cc84",
+    "backend/api/internal/types/types.go": "c2aebf7a6d1c287de59567bc863082bc986dc987b26321778c77a7c0e9f326ee",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -15,7 +15,7 @@
     "backend/model/backoffice/merchant_application_model_gen.go": "550dd4f5869b5a0a3e6507caf7b8377a23eecc6ccc0715abf6720f4f5db59154",
     "backend/model/backoffice/merchant_balance_payment_model_gen.go": "ae080df5d58cabfa3ac5231a373c0a3fd4a0ead9eb562b4f2ea069e41d58aefb",
     "backend/model/backoffice/merchant_enterprise_model_gen.go": "ac6aabd61407abe478c74bcddddfee1460132f43993187aa95b660c367e359aa",
-    "backend/model/backoffice/merchant_order_model_gen.go": "0165bb1e49d9e14439569d9e46138908e328715d0e7654f632a91c13396dc6c9",
+    "backend/model/backoffice/merchant_order_model_gen.go": "e2fbfe588c0ef4ff92c3c1138df0a7b50c230e892d9263ec085e4ff7020e1547",
     "backend/model/backoffice/merchant_payable_model_gen.go": "5a97f15bba7f2f5e43847c1637e8d845123d854c1fef9266fbbf5faf5a3097c3",
     "backend/model/backoffice/merchant_profile_model_gen.go": "2273fb3832f3b7ed98ee9644e226993c4b51a3f3d541426052af9cdec4c2945f",
     "backend/model/backoffice/merchant_settlement_address_model_gen.go": "70c4d1033b08f928cf8fe285c69a4cc34f683a907eb7292f6c8cce61618e29e7",
@@ -60,7 +60,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "69505762f6e47d86b22c3a771e4bcf53e4085a885f3c6fbbbb12e6301e31a1a3"
+    "frontend/packages/api-contract/src/platform.ts": "ea50aa5f147309deb1d6fdf6b327495fffc384034bc96ce9b65fa17d3fcff784"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -142,8 +142,10 @@
     "backend/api/internal/handler/chainassets/get_tron_deposit_handler.go",
     "backend/api/internal/handler/chainassets/pending_deposits_handler.go",
     "backend/api/internal/handler/chainassets/prepare_sol_deposit_handler.go",
+    "backend/api/internal/handler/checkout/authorize_merchant_sol_handler.go",
     "backend/api/internal/handler/checkout/merchant_checkout_handler.go",
     "backend/api/internal/handler/checkout/pay_merchant_balance_handler.go",
+    "backend/api/internal/handler/checkout/quote_merchant_sol_handler.go",
     "backend/api/internal/handler/draw/draw_by_request_handler.go",
     "backend/api/internal/handler/draw/draw_create_handler.go",
     "backend/api/internal/handler/draw/draw_detail_handler.go",
@@ -273,8 +275,10 @@
     "backend/api/internal/logic/chainassets/get_tron_deposit_logic.go",
     "backend/api/internal/logic/chainassets/pending_deposits_logic.go",
     "backend/api/internal/logic/chainassets/prepare_sol_deposit_logic.go",
+    "backend/api/internal/logic/checkout/authorize_merchant_sol_logic.go",
     "backend/api/internal/logic/checkout/merchant_checkout_logic.go",
     "backend/api/internal/logic/checkout/pay_merchant_balance_logic.go",
+    "backend/api/internal/logic/checkout/quote_merchant_sol_logic.go",
     "backend/api/internal/logic/draw/draw_by_request_logic.go",
     "backend/api/internal/logic/draw/draw_create_logic.go",
     "backend/api/internal/logic/draw/draw_detail_logic.go",

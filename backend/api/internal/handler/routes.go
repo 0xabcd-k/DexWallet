@@ -575,6 +575,24 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 
 	server.AddRoutes(
 		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
+			[]rest.Route{
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/authorize-sol",
+					Handler: checkout.AuthorizeMerchantSolHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/quote-sol",
+					Handler: checkout.QuoteMerchantSolHandler(serverCtx),
+				},
+			}...,
+		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
 			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
 			[]rest.Route{
 				{

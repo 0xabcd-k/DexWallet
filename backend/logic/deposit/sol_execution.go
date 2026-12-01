@@ -74,6 +74,15 @@ func (s *SolExecution) Step(ctx context.Context) (*model.SolDepositOrder, error)
 		o.AcceptedAt.Time.Before(record.ConfirmedAt) || o.AcceptedAt.Time.UnixMilli() >= q.ExpiresAt {
 		return o, errors.New("SOL order or acceptance window differs from confirmed quote")
 	}
+	if s.terms.MerchantOrderIdx != "" {
+		authorized, err := q.MerchantSolTerms()
+		if err != nil {
+			return o, err
+		}
+		if authorized != s.terms {
+			return o, errors.New("merchant principal or network fee differs from sponsor authorization")
+		}
+	}
 	pub := s.key.Public().(ed25519.PublicKey)
 	msg, err := s.terms.Check(q, base58.Encode(pub), o.UserSignature)
 	if err != nil {

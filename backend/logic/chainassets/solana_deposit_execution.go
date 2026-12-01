@@ -24,6 +24,7 @@ import (
 // SolDepositTerms pins the recipient and the exact principal plus fee recovery,
 // and authorizes network fees and optional token account funding separately.
 type SolDepositTerms struct {
+	MerchantOrderIdx           string
 	Recipient                  string
 	GrossLamports, FeeLamports int64
 	TokenAssetID               string
@@ -69,6 +70,9 @@ func (t SolDepositTerms) token(sender string) (solanaspl.Transfer, error) {
 // Reconstruct the quoted message independently of the stored wire.
 // Only the original recent blockhash comes from the signed bytes.
 func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([]byte, error) {
+	if q.MerchantOrderIdx != t.MerchantOrderIdx || (q.MerchantOrderIdx != "" && (q.AssetID != SolanaDevnetSOL || q.Beneficiary != nil)) {
+		return nil, errors.New("SOL payment purpose or merchant order mismatch")
+	}
 	if q.Beneficiary != nil && (q.Beneficiary.UserID <= 0 || q.Beneficiary.Idx == "") {
 		return nil, errors.New("invalid SOL deposit beneficiary")
 	}
@@ -115,7 +119,7 @@ func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([
 		if q.AssetID != SolanaDevnetSOL || q.AccountFunding != "" || decimal.New(t.GrossLamports, -9).String() != q.PayQuantity || len(msg) < offset+32 {
 			return nil, errors.New("invalid SOL deposit terms")
 		}
-		expected = route.message(source, msg[offset:offset+32], uint64(t.GrossLamports), reference)
+		expected = route.nativeMessage(source, msg[offset:offset+32], uint64(t.GrossLamports), solPaymentMemo(reference, t.MerchantOrderIdx))
 	}
 	if !bytes.Equal(expected, msg) {
 		return nil, errors.New("deposit instructions differ from authorization")

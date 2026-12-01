@@ -2,6 +2,13 @@ package backoffice
 
 import "github.com/zeromicro/go-zero/core/stores/sqlx"
 
+const (
+	OrderOpen       = "open"
+	OrderProcessing = "processing"
+	OrderPaid       = "paid"
+	OrderClosed     = "closed"
+)
+
 var _ MerchantOrderModel = (*customMerchantOrderModel)(nil)
 
 type (
