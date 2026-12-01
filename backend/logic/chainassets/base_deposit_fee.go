@@ -2,6 +2,8 @@ package chainassets
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"strings"
@@ -100,6 +102,10 @@ type baseDepositBudget struct {
 }
 
 func (s *Service) previewBaseDeposit(ctx context.Context, user int64, assetID, target, address string) (DepositPreview, error) {
+	return s.previewBasePayment(ctx, user, assetID, target, address, "")
+}
+
+func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, target, address, order string) (DepositPreview, error) {
 	var empty DepositPreview
 	route := s.quotes.base[assetID]
 	if route == nil {
@@ -146,6 +152,18 @@ func (s *Service) previewBaseDeposit(ctx context.Context, user int64, assetID, t
 	if time.Now().UnixMilli() >= q.ExpiresAt {
 		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Base fee block or rate expired during estimate"))
 	}
+	if order != "" {
+		var id [16]byte
+		if _, err = rand.Read(id[:]); err != nil {
+			return empty, err
+		}
+		q.MerchantOrderIdx, q.QuoteIdx, q.MaxGas, q.NetUSD = order, hex.EncodeToString(id[:]), q.EstimatedGas, q.TargetUSD
+		terms, err := merchantBaseTerms(q)
+		if err != nil {
+			return empty, err
+		}
+		q.PayQuantity = terms.Principal.Add(terms.FeeCap).String()
+	}
 	gross, _ := decimal.NewFromString(q.PayQuantity)
 	if gross.Shift(int32(entry.asset.Decimals)).BigInt().Cmp(budget.balance) > 0 {
 		return empty, apperror.New(apperror.InsufficientBalance, nil)
@@ -178,6 +196,15 @@ func (s *Service) currentBaseFeeBlock(ctx context.Context, network Network) (bas
 	}
 	if err := rpc("eth_getBlockByNumber", []any{"latest", false}, &node.block); err != nil {
 		return node, err
+	}
+	// A fresh Sepolia head can be stamped just ahead of the local clock.
+	// Wait for that instant within the caller's deadline; never quote a future block.
+	if delay := time.Until(time.Unix(int64(node.block.Timestamp), 0)); delay > 0 && delay <= 2*time.Second {
+		select {
+		case <-ctx.Done():
+			return node, ctx.Err()
+		case <-time.After(delay):
+		}
 	}
 	now := time.Now()
 	if node.block.Hash == (common.Hash{}) || node.block.Number == 0 || node.block.BaseFeePerGas == nil || uint64(node.block.Timestamp) > uint64(now.Unix()) || !node.block.expiresAt().After(now) {

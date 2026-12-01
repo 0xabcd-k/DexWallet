@@ -14,6 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/shopspring/decimal"
 )
 
@@ -73,13 +74,19 @@ func (q DepositPreview) BaseAuthorization() (BaseDepositAuthorization, error) {
 		return a, errors.New("invalid Base deposit precision")
 	}
 	a = BaseDepositAuthorization{From: common.HexToAddress(q.WalletAddress), To: common.HexToAddress(q.Recipient), Amount: atoms.BigInt()}
+	if q.MerchantOrderIdx != "" {
+		if _, err := q.MerchantBasePayment(); err != nil {
+			return a, err
+		}
+		nonce = crypto.Keccak256Hash([]byte("dexwallet:merchant:base-sepolia:usdc:" + q.MerchantOrderIdx + ":" + q.QuoteIdx))
+	}
 	if q.AssetID == BaseSepoliaETH {
 		if a.To != common.HexToAddress(q.FeePayer) || q.QuotedAt <= 0 || q.QuotedAt >= q.ExpiresAt {
 			return a, errors.New("invalid native ETH grant terms")
 		}
 		a.BaseProof = baseeth.Redemption{Grant: baseeth.NewGrant(a.From, a.To, a.Amount, q.QuotedAt/1000, q.BaseValidBefore, nonce), Amount: a.Amount}
 	} else {
-		a.BaseProof = baseusdc.Authorization{From: a.From, To: a.To, Amount: a.Amount, ValidBefore: q.BaseValidBefore, Nonce: nonce}
+		a.BaseProof = baseusdc.Authorization{From: a.From, To: a.To, Amount: a.Amount, ValidBefore: q.BaseValidBefore, Nonce: nonce, Receive: q.MerchantOrderIdx != ""}
 	}
 	if a.From == a.To || a.From == common.HexToAddress(q.FeePayer) {
 		return a, errors.New("overlapping deposit accounts")
@@ -195,6 +202,12 @@ func (q DepositPreview) BaseFeeLimitWei() (*big.Int, error) {
 	return w.BigInt(), nil
 }
 func (s *Service) BroadcastBaseDeposit(ctx context.Context, tx *types.Transaction, q DepositPreview, signature string) error {
+	return s.BroadcastCheckedBase(ctx, tx, q, signature, nil)
+}
+
+// Record the point after which a lost response must be treated as an unknown
+// chain result. The merchant runner commits its broadcast marker in admit.
+func (s *Service) BroadcastCheckedBase(ctx context.Context, tx *types.Transaction, q DepositPreview, signature string, admit func() error) error {
 	route, err := baseExecutionTerms(q.AssetID)
 	if err != nil {
 		return err
@@ -249,6 +262,11 @@ func (s *Service) BroadcastBaseDeposit(ctx context.Context, tx *types.Transactio
 	}
 	if len(res) != 0 {
 		return errors.New("unexpected preflight result")
+	}
+	if admit != nil {
+		if err := admit(); err != nil {
+			return err
+		}
 	}
 	return s.submitBase(ctx, tx)
 }

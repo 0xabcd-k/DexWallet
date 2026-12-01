@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
@@ -28,12 +29,34 @@ func (s *Service) CanQuoteSol(row model.MerchantOrder, chain *chainassets.Servic
 }
 
 func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet, asset string) (chainassets.DepositPreview, error) {
+	if asset == baseusdc.AssetID {
+		return chainassets.DepositPreview{}, apperror.New(apperror.Unprocessable, nil)
+	}
+	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, asset)
+}
+
+func (s *Service) QuoteBaseUSDC(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (chainassets.DepositPreview, error) {
+	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, baseusdc.AssetID)
+}
+
+func (s *Service) CanQuoteBaseUSDC(row model.MerchantOrder, chain *chainassets.Service) bool {
+	return s.localPaymentsEnabled && chain.SupportsMerchantBaseUSDC() && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderChain)
+}
+
+func (s *Service) canQuoteMerchantChain(row model.MerchantOrder, chain *chainassets.Service, asset string) bool {
+	if asset == baseusdc.AssetID {
+		return s.CanQuoteBaseUSDC(row, chain)
+	}
+	return s.CanQuoteSol(row, chain, asset)
+}
+
+func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet, asset string) (chainassets.DepositPreview, error) {
 	var empty chainassets.DepositPreview
 	row, err := s.Checkout(ctx, token)
 	if err != nil {
 		return empty, err
 	}
-	if !s.CanQuoteSol(row, chain, asset) {
+	if !s.canQuoteMerchantChain(row, chain, asset) {
 		return empty, apperror.New(apperror.Unprocessable, nil)
 	}
 	active, err := s.merchantAcceptsPayments(ctx, row.MerchantId)
@@ -60,17 +83,24 @@ func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, acto
 	if err != nil {
 		return empty, err
 	}
-	q, err := chain.PreviewMerchantSol(ctx, actor.UserID, asset, idx, row.AmountUsd.StringFixed(2), wallet)
+	var q chainassets.DepositPreview
+	if asset == baseusdc.AssetID {
+		q, err = chain.PreviewMerchantBaseUSDC(ctx, actor.UserID, idx, row.AmountUsd.StringFixed(2), wallet)
+	} else {
+		q, err = chain.PreviewMerchantSol(ctx, actor.UserID, asset, idx, row.AmountUsd.StringFixed(2), wallet)
+	}
 	if err != nil {
 		return empty, err
 	}
 	q.ExpiresAt = min(q.ExpiresAt, row.ExpiresAt.UnixMilli())
-	message, err := base64.StdEncoding.DecodeString(q.SolMessage)
-	if err != nil {
-		return empty, err
-	}
-	if err = chain.CheckSolDeposit(ctx, actor.UserID, q, message, nil); err != nil {
-		return empty, err
+	if asset != baseusdc.AssetID {
+		message, err := base64.StdEncoding.DecodeString(q.SolMessage)
+		if err != nil {
+			return empty, err
+		}
+		if err = chain.CheckSolDeposit(ctx, actor.UserID, q, message, nil); err != nil {
+			return empty, err
+		}
 	}
 	snapshot, err := json.Marshal(q)
 	if err != nil {
@@ -92,7 +122,15 @@ func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, acto
 }
 
 func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string) (row model.MerchantOrder, err error) {
-	if !orderToken.MatchString(quoteIdx) || !orderToken.MatchString(token) || len(signature) > 88 {
+	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, signature, false)
+}
+
+func (s *Service) AuthorizeBaseUSDC(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string) (model.MerchantOrder, error) {
+	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, strings.ToLower(signature), true)
+}
+
+func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string, base bool) (row model.MerchantOrder, err error) {
+	if !orderToken.MatchString(quoteIdx) || !orderToken.MatchString(token) || (base && len(signature) != 132) || (!base && len(signature) > 88) {
 		return row, apperror.New(apperror.InvalidArgument, nil)
 	}
 	rec, err := dm.NewDepositQuoteConfirmationModel(s.store.conn).FindOne(ctx, quoteIdx)
@@ -113,13 +151,28 @@ func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, 
 	if err != nil {
 		return row, err
 	}
-	payment, err := q.MerchantSolPayment()
-	if err != nil {
-		return row, err
+	var msg []byte
+	if base {
+		auth, e := q.BaseAuthorization()
+		if e != nil || q.AssetID != baseusdc.AssetID {
+			return row, apperror.New(apperror.InvalidArgument, e)
+		}
+		msg, err = auth.Data(signature)
+	} else {
+		payment, e := q.MerchantSolPayment()
+		if e != nil {
+			return row, e
+		}
+		msg, err = payment.Terms.Check(q, q.FeePayer, signature)
 	}
-	msg, err := payment.Terms.Check(q, q.FeePayer, signature)
 	if err != nil {
 		return row, apperror.New(apperror.InvalidArgument, err)
+	}
+	reserved := func(row model.MerchantOrder) bool {
+		if base {
+			return row.BaseQuoteIdx.String == quoteIdx
+		}
+		return row.SolQuoteIdx.String == quoteIdx
 	}
 	row, err = s.Checkout(ctx, token)
 	if err != nil {
@@ -128,14 +181,19 @@ func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, 
 	if row.Id != id {
 		return row, apperror.New(apperror.Conflict, nil)
 	}
-	if row.SolQuoteIdx.String == quoteIdx {
+	if reserved(row) {
 		return row, nil
 	}
-	if !s.CanQuoteSol(row, chain, q.AssetID) {
+	if !s.canQuoteMerchantChain(row, chain, q.AssetID) {
 		return row, apperror.New(apperror.Conflict, nil)
 	}
-	sig, _ := base58.Decode(signature)
-	if err = chain.CheckSolDeposit(ctx, actor.UserID, q, msg, sig); err != nil {
+	if base {
+		err = chain.AdmitBaseDeposit(ctx, actor.UserID, q, msg)
+	} else {
+		sig, _ := base58.Decode(signature)
+		err = chain.CheckSolDeposit(ctx, actor.UserID, q, msg, sig)
+	}
+	if err != nil {
 		return row, err
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -149,13 +207,13 @@ func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, 
 		if err != nil {
 			return err
 		}
-		if row.SolQuoteIdx.String == quoteIdx {
+		if reserved(row) {
 			return nil
 		}
 		if !active {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
-		if !s.CanQuoteSol(row, chain, q.AssetID) || row.AmountUsd.StringFixed(2) != q.TargetUSD {
+		if !s.canQuoteMerchantChain(row, chain, q.AssetID) || row.AmountUsd.StringFixed(2) != q.TargetUSD {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		policy, now, err := transfer.ReadPolicy(ctx, conn, u)
@@ -169,12 +227,16 @@ func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, 
 			return err
 		}
 		accepted := sql.NullTime{Time: now.Truncate(time.Millisecond), Valid: true}
+		if base {
+			return reserveMerchantBase(ctx, conn, &row, u.Id, q, signature, accepted.Time)
+		}
 		_, err = dm.NewSolDepositOrderModel(conn).Insert(ctx, &dm.SolDepositOrder{QuoteIdx: quoteIdx, OrderIdx: q.SolOrderIdx, AssetId: q.AssetID, MessageBase64: q.SolMessage, MessageSha256: q.MessageSHA256, LastValidHeight: q.SolLastValidHeight, ReviewAfter: time.UnixMilli(q.SolReviewAt).UTC(), AcceptedAt: accepted, UserSignature: signature, ExecutionState: deposit.SolWaiting})
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,sol_quote_idx=?,sol_payer_id=?,sol_accepted_at=? WHERE id=?", OrderProcessing, quoteIdx, u.Id, accepted, id)
+		_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,base_quote_idx=NULL,sol_quote_idx=?,sol_payer_id=?,sol_accepted_at=? WHERE id=?", OrderProcessing, quoteIdx, u.Id, accepted, id)
 		if err == nil {
+			row.BaseQuoteIdx = sql.NullString{}
 			row.State = OrderProcessing
 			row.SolQuoteIdx = sql.NullString{String: quoteIdx, Valid: true}
 			row.SolPayerId = sql.NullInt64{Int64: u.Id, Valid: true}

@@ -23,6 +23,7 @@ import (
 
 const BaseConfirmed = "confirmed"
 const BaseFailed = "failed"
+const MerchantChangePrefix = "merchant-change:"
 const nativeTransferGas = 21000
 
 var ErrUnsupportedBaseToken = errors.New("Base node does not support USDC payouts")
@@ -149,6 +150,9 @@ type BaseTransfer struct {
 // The caller explicitly approves the gas limit and both EIP-1559 caps. A new
 // business key may reserve only the current pending nonce on this test wallet.
 func (s *Base) Prepare(ctx context.Context, key string, payment BaseTransfer) (*model.BasePayout, error) {
+	if strings.HasPrefix(key, MerchantChangePrefix) {
+		return nil, ErrInvalidRequest
+	}
 	if payment.AssetID == "" {
 		payment.AssetID = chainassets.BaseSepoliaETH
 	}
@@ -280,12 +284,22 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	var logIndex sql.NullInt64
 	var stored chainreceipt.Stored
 	if row.AssetId == baseusdc.AssetID {
-		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound)
+		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || strings.HasPrefix(key, MerchantChangePrefix))
 		if err == nil {
 			logIndex = sql.NullInt64{Valid: true, Int64: int64(stored.Receipt.Event.Instruction)}
 		}
 	} else {
 		stored, err = s.receipts.RecordNativePayout(ctx, row.TxHash, s.sender, row.Recipient, row.WeiAmount)
+	}
+	if strings.HasPrefix(key, MerchantChangePrefix) {
+		var failure *chainreceipt.BasePayoutFailure
+		if errors.As(err, &failure) {
+			_, err = s.conn.ExecCtx(ctx, "UPDATE base_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=? WHERE id=? AND state IN (?,?)", BaseFailed, RecoveryFailed, fmt.Sprintf("%s; platform fee %s wei at block %d", failure.Error(), failure.Transaction().FeeAtoms, failure.Transaction().Slot), row.Id, Signed, Submitted)
+			if err != nil {
+				return row, err
+			}
+			return s.Find(ctx, key)
+		}
 	}
 	if bound {
 		var failure *chainreceipt.BasePayoutFailure

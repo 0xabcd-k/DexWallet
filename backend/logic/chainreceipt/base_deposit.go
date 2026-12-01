@@ -48,10 +48,6 @@ func VerifyBaseDeposit(e chainassets.BaseEvidence, tx *types.Transaction, q chai
 		}
 		r.CallIndex = &index
 	}
-	out, err = verifyBase(r, asset, e)
-	if err != nil {
-		return out, err
-	}
 	var receipt baseReceipt
 	if err := json.Unmarshal(e.Receipt, &receipt); err != nil {
 		return out, err
@@ -59,6 +55,17 @@ func VerifyBaseDeposit(e chainassets.BaseEvidence, tx *types.Transaction, q chai
 	price, err := quantity(strings.ToLower(receipt.EffectiveGasPrice))
 	if err != nil || price.Cmp(tx.GasFeeCap()) > 0 {
 		return out, bad("effective gas price exceeds signed fee cap")
+	}
+	mode := baseTransferSuccess
+	if q.MerchantOrderIdx != "" {
+		mode = baseMerchantCollection
+	}
+	out, err = verifyBaseOutcome(r, asset, e, mode)
+	if errors.Is(err, ErrExecutionFailed) && q.MerchantOrderIdx != "" && (!strings.EqualFold(out.Transaction.FeePayer, q.FeePayer) || out.Transaction.Signature != tx.Hash().Hex()) {
+		return Receipt{}, bad("unverified merchant revert")
+	}
+	if err != nil {
+		return out, err
 	}
 	if !strings.EqualFold(out.Event.SourceOwner, q.WalletAddress) || !strings.EqualFold(out.Transaction.FeePayer, q.FeePayer) {
 		return out, bad("unexpected Base deposit sender")

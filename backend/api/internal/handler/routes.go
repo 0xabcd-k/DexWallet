@@ -579,8 +579,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Route{
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/authorize-base-usdc",
+					Handler: checkout.AuthorizeMerchantBaseUsdcHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/authorize-sol",
 					Handler: checkout.AuthorizeMerchantSolHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/quote-base-usdc",
+					Handler: checkout.QuoteMerchantBaseUsdcHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

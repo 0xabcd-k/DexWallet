@@ -2,11 +2,11 @@ package httpapi
 
 import (
 	"context"
-	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 )
 
@@ -32,7 +32,7 @@ func OrderData(s *backoffice.Service, r model.MerchantOrder) (types.MerchantOrde
 }
 
 func paidMethod(r model.MerchantOrder) string {
-	if r.SolQuoteIdx.Valid {
+	if r.SolQuoteIdx.Valid || r.BaseQuoteIdx.Valid {
 		return backoffice.OrderChain
 	}
 	return backoffice.OrderBalance
@@ -69,6 +69,11 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
 	}
 	if a.CanUseAppChain(ctx) {
+		data.BaseUsdcAvailable = status.ActiveMerchant && s.CanQuoteBaseUSDC(row, chain)
+		b := status.Base
+		data.BaseState, data.BaseHash, data.BaseNetworkFeeWei = b.State, b.Hash, b.FeeWei
+		data.BaseGrossUsdc, data.BaseChargedUsdc, data.BaseRefundUsdc = b.Gross, b.Charged, b.Refund
+		data.BaseRefundState, data.BaseRefundHash = b.RefundState, b.RefundHash
 		if id := chain.MerchantTestUSDTAssetID(); id != "" && status.ActiveMerchant && s.CanQuoteSol(row, chain, id) {
 			data.SolTestUsdtAssetId = id
 		}

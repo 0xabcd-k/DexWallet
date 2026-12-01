@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -48,7 +49,7 @@ func NewBaseExecution(conn sqlx.SqlConn, db *transaction.Runner, ledger *account
 }
 
 type BaseBudget struct {
-	Recipient                    string
+	Recipient, MerchantOrderIdx  string
 	ETHWei, USDCAtoms, MaxFeeWei *big.Int
 }
 
@@ -60,7 +61,7 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 	if err != nil {
 		return nil, err
 	}
-	if o.State == BaseCredited || (o.State == BaseReview && (!o.TxHash.Valid || o.ActualFeeWei != "")) {
+	if o.State == BaseMerchantFailed || o.State == BaseCredited || (o.State == BaseReview && (!o.TxHash.Valid || o.ActualFeeWei != "")) {
 		return o, nil
 	}
 	record, err := model.NewDepositQuoteConfirmationModel(s.conn).FindOne(ctx, idx)
@@ -98,16 +99,31 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 	}
 	if !o.TxHash.Valid {
 		if time.Now().Unix() >= q.BaseValidBefore {
+			if q.MerchantOrderIdx != "" {
+				if err = s.settleMerchant(ctx, o, record.UserId, q, chainreceipt.Receipt{}, true); err != nil {
+					return o, err
+				}
+				return rows.FindOne(ctx, o.Id)
+			}
 			return mark(BaseReview)
 		}
 		gross := budget.USDCAtoms
 		if q.AssetID == chainassets.BaseSepoliaETH {
 			gross = budget.ETHWei
 		}
-		if key == nil || gross == nil || budget.MaxFeeWei == nil || a.Amount.Cmp(gross) != 0 || cap.Cmp(budget.MaxFeeWei) > 0 || !common.IsHexAddress(budget.Recipient) || common.HexToAddress(budget.Recipient) != a.To || crypto.PubkeyToAddress(key.PublicKey) != common.HexToAddress(q.FeePayer) {
+		if budget.MerchantOrderIdx != q.MerchantOrderIdx || key == nil || gross == nil || budget.MaxFeeWei == nil || a.Amount.Cmp(gross) != 0 || cap.Cmp(budget.MaxFeeWei) > 0 || !common.IsHexAddress(budget.Recipient) || common.HexToAddress(budget.Recipient) != a.To || crypto.PubkeyToAddress(key.PublicKey) != common.HexToAddress(q.FeePayer) {
 			return o, errors.New("explicit matching Base sponsor, recipient, asset quantity and fee budget required")
 		}
 		unsigned, err := s.chain.BaseDepositEnvelope(ctx, q, data)
+		if err != nil && q.MerchantOrderIdx != "" {
+			var e *apperror.Error
+			if errors.As(err, &e) && e.Code == apperror.Conflict {
+				if e := s.settleMerchant(ctx, o, record.UserId, q, chainreceipt.Receipt{}, true); e != nil {
+					return o, e
+				}
+				return rows.FindOne(ctx, o.Id)
+			}
+		}
 		if err != nil {
 			return o, err
 		}
@@ -125,7 +141,7 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 		if signed.Nonce() > math.MaxInt64 {
 			return o, errors.New("unsupported sponsor nonce")
 		}
-		_, err = s.conn.ExecCtx(ctx, "UPDATE base_deposit_order SET state=?,sponsor_nonce=?,signed_wire=?,tx_hash=? WHERE id=? AND state=?", BaseSigned, signed.Nonce(), hexutil.Encode(wire), signed.Hash().Hex(), o.Id, Accepted)
+		err = s.saveBaseSignature(ctx, o, q, signed, wire)
 		if err != nil {
 			return o, err
 		}
@@ -154,6 +170,25 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 		return o, err
 	}
 	r, err := chainreceipt.VerifyBaseDeposit(e, &tx, q, o.UserSignature)
+	if q.MerchantOrderIdx != "" && (err == nil || errors.Is(err, chainreceipt.ErrExecutionFailed)) {
+		if err != nil {
+			node, ok := s.chain.(merchantBaseNode)
+			if !ok {
+				return o, errors.New("merchant authorization lookup unavailable")
+			}
+			used, e := node.MerchantBaseNonceUsed(ctx, q, r.Transaction.BlockHash)
+			if e != nil {
+				return o, e
+			}
+			if used {
+				return mark(BaseReview)
+			}
+		}
+		if e := s.settleMerchant(ctx, o, record.UserId, q, r, err != nil); e != nil {
+			return o, e
+		}
+		return rows.FindOne(ctx, o.Id)
+	}
 	switch {
 	case err == nil:
 		creditUser := record.UserId
@@ -173,7 +208,26 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 	case !errors.Is(err, chainreceipt.ErrBaseHashAbsent):
 		return o, err
 	}
+	if q.MerchantOrderIdx != "" {
+		node, ok := s.chain.(merchantBaseNode)
+		if !ok {
+			return o, errors.New("merchant authorization lookup unavailable")
+		}
+		used, err := node.MerchantBaseNonceUsed(ctx, q, "")
+		if err != nil {
+			return o, err
+		}
+		if used {
+			return mark(BaseReview)
+		}
+	}
 	if time.Now().Unix() >= q.BaseValidBefore {
+		if q.MerchantOrderIdx != "" {
+			if err = s.releaseUnsentMerchant(ctx, o, record.UserId, q); err != nil {
+				return o, err
+			}
+			return rows.FindOne(ctx, o.Id)
+		}
 		return mark(BaseReview)
 	}
 	if o.State == BaseReview {
@@ -181,6 +235,21 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 	}
 	if !bytes.Equal(bytes.TrimSpace(e.Transaction), []byte("null")) || !bytes.Equal(bytes.TrimSpace(e.Receipt), []byte("null")) {
 		return o, errors.New("incomplete Base history lookup")
+	}
+	if q.MerchantOrderIdx != "" {
+		node, ok := s.chain.(merchantBaseNode)
+		if !ok {
+			return o, errors.New("merchant broadcast guard unavailable")
+		}
+		err := node.BroadcastCheckedBase(ctx, &tx, q, o.UserSignature, func() error { return s.markMerchantBroadcast(ctx, idx) })
+		var conflict *apperror.Error
+		if errors.As(err, &conflict) && conflict.Code == apperror.Conflict {
+			if e := s.releaseUnsentMerchant(ctx, o, record.UserId, q); e != nil {
+				return o, e
+			}
+			return rows.FindOne(ctx, o.Id)
+		}
+		return o, err
 	}
 	return o, s.chain.BroadcastBaseDeposit(ctx, &tx, q, o.UserSignature)
 }
@@ -271,4 +340,23 @@ func baseCreditAmount(q chainassets.DepositPreview, atoms string, fee, cap *big.
 		return decimal.Zero, errors.New("nonpositive Base deposit credit")
 	}
 	return net, nil
+}
+
+func (s *BaseExecution) saveBaseSignature(ctx context.Context, o *model.BaseDepositOrder, q chainassets.DepositPreview, signed *types.Transaction, wire []byte) error {
+	save := func(exec sqlx.Session) error {
+		result, err := exec.ExecCtx(ctx, "UPDATE base_deposit_order SET state=?,sponsor_nonce=?,signed_wire=?,tx_hash=? WHERE id=? AND state=?", BaseSigned, signed.Nonce(), hexutil.Encode(wire), signed.Hash().Hex(), o.Id, Accepted)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil || count == 0 || q.MerchantOrderIdx == "" {
+			return err
+		}
+		_, err = exec.ExecCtx(ctx, "INSERT INTO merchant_base_nonce(request_key,sender,nonce) VALUES(?,?,?)", "merchant-pay:"+q.QuoteIdx, o.Sponsor, signed.Nonce())
+		return err
+	}
+	if q.MerchantOrderIdx == "" {
+		return save(s.conn)
+	}
+	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error { return save(tx) })
 }

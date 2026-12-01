@@ -130,7 +130,7 @@ func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert
 
 func loadMerchantDDL(t *testing.T, db *sql.DB) {
 	t.Helper()
-	for _, file := range []string{"user/tables.sql", "account/tables.sql", "transfer/tables.sql", "backoffice/tables.sql", "backoffice/constraints.sql"} {
+	for _, file := range []string{"user/tables.sql", "account/tables.sql", "transfer/tables.sql", "deposit/tables.sql", "backoffice/tables.sql", "backoffice/constraints.sql"} {
 		raw, err := os.ReadFile("../../manifest/sql/ddl/" + file)
 		if err != nil {
 			t.Fatal(err)

@@ -18,6 +18,8 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
@@ -42,6 +44,8 @@ func run() error {
 	keyFile := flag.String("sponsor-key-file", "", "dedicated Base Sepolia hex private key file (omit to recover original wire)")
 	rpc := flag.String("rpc", "https://sepolia.base.org", "trusted Base Sepolia RPC")
 	traceRPC := flag.String("trace-rpc", "https://base-testnet.api.pocket.network", "trusted Base Sepolia canonical receipts and full callTracer endpoint for native ETH")
+	merchant := flag.String("merchant-order", "", "merchant order idx for exact signing and change")
+	changeFee := flag.String("change-max-fee-wei", "", "platform ETH budget for each change transaction")
 	flag.Parse()
 	if len(*idx) != 32 {
 		return errors.New("original quote ID required")
@@ -58,7 +62,7 @@ func run() error {
 	defer db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 40*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Minute)
 	defer cancel()
 	var version int
 	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&version); err != nil {
@@ -68,7 +72,10 @@ func run() error {
 		return errors.New("clean business schema >=44 required")
 	}
 	var key *ecdsa.PrivateKey
-	budget := deposit.BaseBudget{Recipient: *recipient}
+	if *merchant != "" && version < 71 {
+		return errors.New("merchant Base payments require business 71")
+	}
+	budget := deposit.BaseBudget{Recipient: *recipient, MerchantOrderIdx: *merchant}
 	if *keyFile != "" {
 		raw, err := os.ReadFile(*keyFile)
 		if err != nil {
@@ -98,6 +105,17 @@ func run() error {
 	defer history.Close()
 	conn := sqlx.NewSqlConnFromDB(db)
 	w := deposit.NewBaseExecution(conn, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), depositRPC{node, history})
+	var change *chainsend.Base
+	changeCap, _ := new(big.Int).SetString(*changeFee, 10)
+	if *merchant != "" {
+		if *keyFile != "" && (changeCap == nil || changeCap.Sign() <= 0) {
+			return errors.New("explicit platform change budget required")
+		}
+		change, err = chainsend.NewBase(conn, *recipient, node, chainreceipt.NewBase(conn, transaction.New(db), node))
+		if err != nil {
+			return err
+		}
+	}
 	for {
 		row, err := w.Step(ctx, *idx, budget, key)
 		if row != nil {
@@ -109,8 +127,28 @@ func run() error {
 			}
 			fmt.Fprintln(os.Stderr, err)
 		} else if row.State == deposit.BaseCredited {
-			return nil
-		} else if row.State == deposit.BaseReview {
+			if change == nil {
+				return nil
+			}
+			payout, e := w.MerchantChange(ctx, *idx, *merchant, node, change, changeCap, key)
+			if e != nil && !errors.Is(e, chainreceipt.ErrUnconfirmed) {
+				return e
+			}
+			if e == nil && payout == nil {
+				return nil
+			}
+			if payout != nil {
+				fmt.Printf("change=%s state=%s tx=%s usdc_atoms=%s\n", payout.RequestKey, payout.State, payout.TxHash, payout.TokenAtoms)
+				if payout.State == chainsend.BaseConfirmed {
+					return nil
+				}
+				if payout.State == chainsend.BaseFailed {
+					return errors.New("change reverted; original amount remains due")
+				}
+			}
+		} else if row.State == deposit.BaseMerchantFailed {
+			return errors.New("merchant payment released; new confirmation required")
+		} else if row.State == deposit.BaseReview && (*merchant == "" || !row.TxHash.Valid) {
 			return fmt.Errorf("order awaits operator attention: %s", row.State)
 		}
 		select {

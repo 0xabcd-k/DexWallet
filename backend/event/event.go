@@ -15,6 +15,9 @@ type Kind string
 const TransferCompleted Kind = "transfer.completed"
 const TransferVersion int64 = 1
 
+const MerchantBasePaid Kind = "merchant.base_paid"
+const MerchantBasePaidVersion int64 = 1
+
 const MerchantSolPaid Kind = "merchant.sol_paid"
 const MerchantSolPaidVersion int64 = 1
 

@@ -519,7 +519,7 @@ func (a *Attribution) checkBaseDepositReservation(ctx context.Context, raw, sour
 		return err
 	}
 	nonces, err := baseAuthorizationNonces(evidence.Receipt, source)
-	if err != nil || len(nonces) == 0 {
+	if err != nil {
 		return err
 	}
 	var version int
@@ -528,6 +528,16 @@ func (a *Attribution) checkBaseDepositReservation(ctx context.Context, raw, sour
 	}
 	if version < 43 {
 		return nil
+	}
+	if version >= 71 {
+		var reserved bool
+		err := a.conn.QueryRowCtx(ctx, &reserved, `SELECT EXISTS(SELECT 1 FROM base_deposit_order WHERE tx_hash=?) OR EXISTS(SELECT 1 FROM base_payout WHERE tx_hash=? AND request_key LIKE 'merchant-change:%')`, evidence.Receipt.TransactionHash, evidence.Receipt.TransactionHash)
+		if err != nil {
+			return err
+		}
+		if reserved {
+			return ErrReceiveConflict
+		}
 	}
 	for _, nonce := range nonces {
 		// The last 16 bytes locate a candidate. Only the complete signed nonce reserves it.

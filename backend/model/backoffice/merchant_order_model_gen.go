@@ -29,6 +29,7 @@ type (
 	merchantOrderModel interface {
 		Insert(ctx context.Context, data *MerchantOrder) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*MerchantOrder, error)
+		FindOneByBaseQuoteIdx(ctx context.Context, baseQuoteIdx sql.NullString) (*MerchantOrder, error)
 		FindOneByMerchantIdOrderNo(ctx context.Context, merchantId int64, orderNo string) (*MerchantOrder, error)
 		FindOneByShareToken(ctx context.Context, shareToken string) (*MerchantOrder, error)
 		FindOneBySolQuoteIdx(ctx context.Context, solQuoteIdx sql.NullString) (*MerchantOrder, error)
@@ -61,6 +62,7 @@ type (
 		SolPayerId    sql.NullInt64   `db:"sol_payer_id"`
 		SolAcceptedAt sql.NullTime    `db:"sol_accepted_at"`
 		PaidFeeUsd    string          `db:"paid_fee_usd"`
+		BaseQuoteIdx  sql.NullString  `db:"base_quote_idx"`
 	}
 )
 
@@ -81,6 +83,20 @@ func (m *defaultMerchantOrderModel) FindOne(ctx context.Context, id int64) (*Mer
 	query := fmt.Sprintf("select %s from %s where `id` = ? limit 1", merchantOrderRows, m.table)
 	var resp MerchantOrder
 	err := m.conn.QueryRowCtx(ctx, &resp, query, id)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+func (m *defaultMerchantOrderModel) FindOneByBaseQuoteIdx(ctx context.Context, baseQuoteIdx sql.NullString) (*MerchantOrder, error) {
+	var resp MerchantOrder
+	query := fmt.Sprintf("select %s from %s where `base_quote_idx` = ? limit 1", merchantOrderRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, baseQuoteIdx)
 	switch err {
 	case nil:
 		return &resp, nil
@@ -134,14 +150,14 @@ func (m *defaultMerchantOrderModel) FindOneBySolQuoteIdx(ctx context.Context, so
 }
 
 func (m *defaultMerchantOrderModel) Insert(ctx context.Context, data *MerchantOrder) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantOrderRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.MerchantId, data.OrderNo, data.MerchantName, data.Title, data.Note, data.AmountUsd, data.ValidMinutes, data.Methods, data.ShareToken, data.PayUrl, data.TelegramUrl, data.State, data.ExpiresAt, data.SolQuoteIdx, data.SolPayerId, data.SolAcceptedAt, data.PaidFeeUsd)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantOrderRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.MerchantId, data.OrderNo, data.MerchantName, data.Title, data.Note, data.AmountUsd, data.ValidMinutes, data.Methods, data.ShareToken, data.PayUrl, data.TelegramUrl, data.State, data.ExpiresAt, data.SolQuoteIdx, data.SolPayerId, data.SolAcceptedAt, data.PaidFeeUsd, data.BaseQuoteIdx)
 	return ret, err
 }
 
 func (m *defaultMerchantOrderModel) Update(ctx context.Context, newData *MerchantOrder) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantOrderRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.MerchantId, newData.OrderNo, newData.MerchantName, newData.Title, newData.Note, newData.AmountUsd, newData.ValidMinutes, newData.Methods, newData.ShareToken, newData.PayUrl, newData.TelegramUrl, newData.State, newData.ExpiresAt, newData.SolQuoteIdx, newData.SolPayerId, newData.SolAcceptedAt, newData.PaidFeeUsd, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.MerchantId, newData.OrderNo, newData.MerchantName, newData.Title, newData.Note, newData.AmountUsd, newData.ValidMinutes, newData.Methods, newData.ShareToken, newData.PayUrl, newData.TelegramUrl, newData.State, newData.ExpiresAt, newData.SolQuoteIdx, newData.SolPayerId, newData.SolAcceptedAt, newData.PaidFeeUsd, newData.BaseQuoteIdx, newData.Id)
 	return err
 }
 

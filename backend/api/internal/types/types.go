@@ -909,6 +909,30 @@ type MerchantApplicationsResponse struct {
 	Data    MerchantApplicationsData `json:"data"`
 }
 
+type MerchantBaseUsdcQuoteData struct {
+	OrderIdx      string `json:"orderIdx"`
+	QuoteIdx      string `json:"quoteIdx"`
+	WalletAddress string `json:"walletAddress"`
+	Recipient     string `json:"recipient"`
+	AmountUsd     string `json:"amountUsd"`
+	UsdPerEth     string `json:"usdPerEth"`
+	UsdPerUsdc    string `json:"usdPerUsdc"`
+	PrincipalUsdc string `json:"principalUsdc"`
+	FeeCapEth     string `json:"feeCapEth"`
+	FeeCapUsdc    string `json:"feeCapUsdc"`
+	TotalUsdc     string `json:"totalUsdc"`
+	Digest        string `json:"digest"`
+	ValidBefore   int64  `json:"validBefore"`
+	ExpiresAt     int64  `json:"expiresAt"`
+}
+
+type MerchantBaseUsdcQuoteResponse struct {
+	Code    string                    `json:"code,options=OK"`
+	Message string                    `json:"message"`
+	TraceId string                    `json:"traceId"`
+	Data    MerchantBaseUsdcQuoteData `json:"data"`
+}
+
 type MerchantCheckoutData struct {
 	SolAttemptStatus        string   `json:"solAttemptStatus,optional"`
 	SolTxSignature          string   `json:"solTxSignature,optional"`
@@ -920,6 +944,15 @@ type MerchantCheckoutData struct {
 	SolPaidToken            string   `json:"solPaidToken,optional"`
 	SolChargedFeeToken      string   `json:"solChargedFeeToken,optional"`
 	SolUsdcPaymentAvailable bool     `json:"solUsdcPaymentAvailable,optional"`
+	BaseUsdcAvailable       bool     `json:"baseUsdcAvailable,optional"`
+	BaseState               string   `json:"baseState,optional"`
+	BaseHash                string   `json:"baseHash,optional"`
+	BaseNetworkFeeWei       string   `json:"baseNetworkFeeWei,optional"`
+	BaseChargedUsdc         string   `json:"baseChargedUsdc,optional"`
+	BaseGrossUsdc           string   `json:"baseGrossUsdc,optional"`
+	BaseRefundUsdc          string   `json:"baseRefundUsdc,optional"`
+	BaseRefundState         string   `json:"baseRefundState,optional"`
+	BaseRefundHash          string   `json:"baseRefundHash,optional"`
 	SolPaymentAvailable     bool     `json:"solPaymentAvailable,optional"`
 	BalancePaymentAvailable bool     `json:"balancePaymentAvailable,optional"`
 	PaymentIdx              string   `json:"paymentIdx,optional"`

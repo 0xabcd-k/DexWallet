@@ -5,21 +5,21 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
-	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
-	dm "github.com/0xabcd-k/DexWallet/backend/model/deposit"
-	"github.com/shopspring/decimal"
 	"slices"
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/event"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
 	userlogic "github.com/0xabcd-k/DexWallet/backend/logic/user"
 	accountmodel "github.com/0xabcd-k/DexWallet/backend/model/account"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	dm "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -27,6 +27,7 @@ const PaymentRealm Realm = "merchant_payment"
 const OrderPaid = model.OrderPaid
 
 type CheckoutStatus struct {
+	Base                                              MerchantBaseStatus
 	ActiveMerchant                                    bool
 	SolAttemptStatus, SolTxSignature, SolNetworkFee   string
 	SolTokenAssetID, SolPaidToken, SolChargedFeeToken string
@@ -37,6 +38,18 @@ type CheckoutStatus struct {
 
 func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (CheckoutStatus, error) {
 	var result CheckoutStatus
+	if row.BaseQuoteIdx.Valid {
+		var err error
+		result.Base, err = s.basePaymentStatus(ctx, row.BaseQuoteIdx.String, actor.UserID)
+		if err != nil {
+			return result, err
+		}
+		if row.State == OrderPaid && result.Base.State != "" {
+			result.PaymentIdx, err = s.Idx(PaymentRealm, row.Id)
+			result.PaidAt = result.Base.SettledAt.Time.UnixMilli()
+			return result, err
+		}
+	}
 	if row.SolQuoteIdx.Valid && row.SolPayerId.Int64 == actor.UserID {
 		attempt, err := dm.NewSolDepositOrderModel(s.store.conn).FindOneByQuoteIdx(ctx, row.SolQuoteIdx.String)
 		if err != nil {
@@ -68,7 +81,7 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 			return result, err
 		}
 	}
-	if row.State == OrderPaid && !row.SolQuoteIdx.Valid {
+	if row.State == OrderPaid && !row.SolQuoteIdx.Valid && !row.BaseQuoteIdx.Valid {
 		p, err := model.NewMerchantBalancePaymentModel(s.store.conn).FindOne(ctx, row.Id)
 		if err != nil {
 			return result, err
@@ -123,7 +136,7 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if row.State == OrderPaid {
-			if row.SolQuoteIdx.Valid {
+			if row.SolQuoteIdx.Valid || row.BaseQuoteIdx.Valid {
 				return apperror.New(apperror.Conflict, nil)
 			}
 			// Current read: a different payer may have committed after our ownership lookup.
@@ -171,10 +184,11 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 		if _, err = tx.ExecCtx(ctx, `INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(?,?) ON DUPLICATE KEY UPDATE balance_usd=balance_usd+?`, row.MerchantId, amount, amount); err != nil {
 			return err
 		}
-		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE id=?", OrderPaid, orderID); err != nil {
+		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,base_quote_idx=NULL,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE id=?", OrderPaid, orderID); err != nil {
 			return err
 		}
 		row.State = OrderPaid
+		row.BaseQuoteIdx = sql.NullString{}
 		row.SolQuoteIdx = sql.NullString{}
 		row.SolPayerId = sql.NullInt64{}
 		row.SolAcceptedAt = sql.NullTime{}

@@ -943,6 +943,30 @@ export interface MerchantApplicationsResponse {
 	data: MerchantApplicationsData
 }
 
+export interface MerchantBaseUsdcQuoteData {
+	orderIdx: string
+	quoteIdx: string
+	walletAddress: string
+	recipient: string
+	amountUsd: string
+	usdPerEth: string
+	usdPerUsdc: string
+	principalUsdc: string
+	feeCapEth: string
+	feeCapUsdc: string
+	totalUsdc: string
+	digest: string
+	validBefore: number
+	expiresAt: number
+}
+
+export interface MerchantBaseUsdcQuoteResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantBaseUsdcQuoteData
+}
+
 export interface MerchantCheckoutData {
 	solAttemptStatus?: string
 	solTxSignature?: string
@@ -954,6 +978,15 @@ export interface MerchantCheckoutData {
 	solPaidToken?: string
 	solChargedFeeToken?: string
 	solUsdcPaymentAvailable?: boolean
+	baseUsdcAvailable?: boolean
+	baseState?: string
+	baseHash?: string
+	baseNetworkFeeWei?: string
+	baseChargedUsdc?: string
+	baseGrossUsdc?: string
+	baseRefundUsdc?: string
+	baseRefundState?: string
+	baseRefundHash?: string
 	solPaymentAvailable?: boolean
 	balancePaymentAvailable?: boolean
 	paymentIdx?: string

@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, BaseDepositOrderData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, BaseDepositOrderData, MerchantBaseUsdcQuoteData } from '@dexwallet/api-contract/platform';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
@@ -95,19 +95,51 @@ export async function authorizeBaseDeposit(userIdx: string, walletId: string, q:
   if (original.state !== 'awaiting_signature') return original;
   const check = () => { signal.throwIfAborted(); if (Date.now() >= deadline) throw new Error('Quote expired'); };
   check();
-  const signature = await signWithSeed(userIdx, walletId, signal, seed => {
+  const signature = await signBaseDigest(userIdx, walletId, q.walletAddress!, digest, signal, check);
+  check();
+  const accepted = await userRequest(orders + 'authorize', v => orderData(v, idx), { method: 'POST', body: { quoteIdx: idx, userSignature: signature }, signal });
+  if (accepted.assetId !== q.assetId || accepted.beneficiaryIdx !== q.beneficiaryIdx || ['awaiting_signature','expired'].includes(accepted.state)) throw new TypeError('Missing Base deposit authorization');
+  return accepted;
+}
+
+function signBaseDigest(userIdx: string, walletId: string, wallet: string, digest: Uint8Array, signal: AbortSignal, check: () => void) {
+  return signWithSeed(userIdx, walletId, signal, seed => {
     const root = HDKey.fromMasterSeed(seed), key = root.derive(DERIVATION.base);
     try {
       check();
       if (!key.privateKey) throw new WalletError('LOCAL_DERIVATION_FAILED');
       const pub = secp256k1.getPublicKey(key.privateKey, false);
-      if ('0x' + bytesToHex(keccak_256(pub.slice(1)).slice(-20)) !== q.walletAddress!.toLowerCase()) throw new WalletError('LOCAL_VIEW_CLOSED');
+      if ('0x' + bytesToHex(keccak_256(pub.slice(1)).slice(-20)) !== wallet.toLowerCase()) throw new WalletError('LOCAL_VIEW_CLOSED');
       const sig = secp256k1.sign(digest, key.privateKey, { prehash: false, format: 'recovered' });
       return '0x' + bytesToHex(concatBytes(sig.slice(1), Uint8Array.of(sig[0]! + 27)));
     } finally { root.wipePrivateData(); key.wipePrivateData(); }
   });
-  check();
-  const accepted = await userRequest(orders + 'authorize', v => orderData(v, idx), { method: 'POST', body: { quoteIdx: idx, userSignature: signature }, signal });
-  if (accepted.assetId !== q.assetId || accepted.beneficiaryIdx !== q.beneficiaryIdx || ['awaiting_signature','expired'].includes(accepted.state)) throw new TypeError('Missing Base deposit authorization');
-  return accepted;
+}
+
+const receiveType = hashText('ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)');
+export function merchantBaseDigest(q: MerchantBaseUsdcQuoteData, order: string, usd: string, wallet: string) {
+  if (!/^0\d{16,19}$/.test(order) || q.orderIdx !== order || q.amountUsd !== usd || !idFormat.test(q.quoteIdx) ||
+      !address(wallet) || !address(q.walletAddress) || !address(q.recipient) || wallet.toLowerCase() !== q.walletAddress.toLowerCase() ||
+      wallet.toLowerCase() === q.recipient.toLowerCase() || !Number.isSafeInteger(q.expiresAt) || q.expiresAt <= Date.now() ||
+      !Number.isSafeInteger(q.validBefore) || q.validBefore <= Math.floor(q.expiresAt / 1000)) throw new TypeError('Invalid Base merchant authorization');
+  const cents = atomicAmount(usd, 2), eth = atomicAmount(q.usdPerEth, 18), usdc = atomicAmount(q.usdPerUsdc, 18);
+  const wei = atomicAmount(q.feeCapEth, 18), fee = atomicAmount(q.feeCapUsdc, 6);
+  const principal = atomicAmount(q.principalUsdc, 6), total = atomicAmount(q.totalUsdc, 6);
+  const ceil = (n: bigint, d: bigint) => (n + d - 1n) / d;
+  if (!cents || !eth || !usdc || !wei || !fee || !principal || !total || total >= 1n << 256n ||
+      total !== principal + fee || principal !== ceil(cents * 10n ** 22n, usdc) ||
+      fee !== ceil(wei * eth, usdc * 10n ** 12n)) throw new TypeError('Base merchant amount differs from locked rates');
+  const nonce = hashText('dexwallet:merchant:base-sepolia:usdc:' + order + ':' + q.quoteIdx);
+  const message = keccak_256(concatBytes(receiveType, word(wallet.slice(2)), word(q.recipient.slice(2)), word(total.toString(16)), word('0'), word(q.validBefore.toString(16)), nonce));
+  const digest = keccak_256(concatBytes(Uint8Array.of(25, 1), usdcDomain, message));
+  if ('0x' + bytesToHex(digest) !== q.digest) throw new TypeError('Base merchant signature digest mismatch');
+  return digest;
+}
+
+export function signMerchantBase(userIdx: string, walletId: string, q: MerchantBaseUsdcQuoteData, order: string, usd: string, wallet: string, signal: AbortSignal) {
+  const digest = merchantBaseDigest(q, order, usd, wallet);
+  return signBaseDigest(userIdx, walletId, wallet, digest, signal, () => {
+    signal.throwIfAborted();
+    if (Date.now() >= q.expiresAt) throw new Error('Quote expired');
+  });
 }

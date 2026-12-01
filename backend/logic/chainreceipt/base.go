@@ -157,12 +157,20 @@ type baseBlock struct {
 	Transactions []string
 }
 
+type baseOutcomeMode uint8
+
+const (
+	baseTransferSuccess baseOutcomeMode = iota
+	baseRevertedPayout
+	baseMerchantCollection
+)
+
 func verifyBase(r BaseRequest, asset chainassets.Asset, e chainassets.BaseEvidence) (Receipt, error) {
-	return verifyBaseOutcome(r, asset, e, false)
+	return verifyBaseOutcome(r, asset, e, baseTransferSuccess)
 }
 
 // A failed payout can prove a gas cost but can never create a receipt event.
-func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.BaseEvidence, failedPayout bool) (Receipt, error) {
+func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.BaseEvidence, mode baseOutcomeMode) (Receipt, error) {
 	var out Receipt
 	if null(e.Transaction) || null(e.Receipt) {
 		return out, ErrUnconfirmed
@@ -212,10 +220,12 @@ func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.Bas
 	if block.Hash != tx.BlockHash || block.Number != tx.BlockNumber || index.Int64() >= int64(len(block.Transactions)) || !strings.EqualFold(block.Transactions[index.Int64()], r.Hash) || (finalized.Cmp(height) == 0 && head.Hash != block.Hash) {
 		return out, bad("transaction absent from canonical finalized block")
 	}
-	if receipt.Status == "0x0" && !failedPayout {
+	failedMerchant := mode == baseMerchantCollection && receipt.Status == "0x0"
+	failed := mode == baseRevertedPayout || failedMerchant
+	if receipt.Status == "0x0" && !failed {
 		return out, ErrExecutionFailed
 	}
-	if (!failedPayout && receipt.Status != "0x1") || (failedPayout && (receipt.Status != "0x0" || !chainassets.IsBaseWithdrawalAsset(asset.ID) || receipt.Logs == nil || len(*receipt.Logs) != 0)) {
+	if (!failed && receipt.Status != "0x1") || (failed && (receipt.Status != "0x0" || !chainassets.IsBaseWithdrawalAsset(asset.ID) || receipt.Logs == nil || len(*receipt.Logs) != 0)) {
 		return out, bad("invalid execution status")
 	}
 	value, err := quantity(tx.Value)
@@ -270,7 +280,10 @@ func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.Bas
 	}{tx, receipt, operator.String()})
 	digest := sha256.Sum256(normalized)
 	facts := Transaction{Network: r.Network, Signature: r.Hash, Slot: height.Int64(), FeePayer: tx.From, FeeAtoms: total.String(), Fingerprint: fmt.Sprintf("%x", digest), BlockHash: tx.BlockHash, ExecutionFeeAtoms: execution.String(), L1FeeAtoms: l1.String(), OperatorFeeAtoms: operator.String()}
-	if failedPayout {
+	if failedMerchant {
+		return Receipt{Transaction: facts}, ErrExecutionFailed
+	}
+	if mode == baseRevertedPayout {
 		// No transfer event can survive a reverted transaction. Bind its attempted
 		// value or calldata to the order before returning only the verified cost.
 		if tx.From == r.Recipient {

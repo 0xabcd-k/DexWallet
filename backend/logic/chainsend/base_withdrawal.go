@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
@@ -39,13 +40,33 @@ type BaseWithdrawalSigning struct {
 
 // The nonce and hash become visible to recovery only when the order link commits.
 func (s *Base) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id int64, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
+	if id <= 0 {
+		return 0, "", ErrInvalidRequest
+	}
+	return s.insertSigned(ctx, tx, BaseWithdrawalKey(id), q, key)
+}
+
+func (s *Base) InsertMerchantChange(ctx context.Context, tx sqlx.Session, request string, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
+	if q.AssetID != baseusdc.AssetID || !strings.HasPrefix(request, MerchantChangePrefix) || !requestKey.MatchString(request) {
+		return 0, "", ErrInvalidRequest
+	}
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, "", err
 	}
-	if key == nil || id <= 0 || q.Sender != s.sender || !time.Now().Before(q.ExpiresAt) || q.GasLimit > math.MaxInt64 {
+	if _, err := tx.ExecCtx(ctx, "INSERT INTO merchant_base_nonce(request_key,sender,nonce) VALUES(?,?,?)", request, s.sender, q.Nonce); err != nil {
+		return 0, "", err
+	}
+	return s.insertSigned(ctx, tx, request, q, key)
+}
+
+func (s *Base) insertSigned(ctx context.Context, tx sqlx.Session, request string, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
+	if err := transaction.RequireSession(ctx, tx); err != nil {
+		return 0, "", err
+	}
+	if key == nil || q.Sender != s.sender || !time.Now().Before(q.ExpiresAt) || q.GasLimit > math.MaxInt64 {
 		return 0, "", ErrInvalidRequest
 	}
-	row := &model.BasePayout{RequestKey: BaseWithdrawalKey(id), ChainId: chainassets.BaseSepoliaChainID, AssetId: q.AssetID, Sender: s.sender, Recipient: q.Recipient, WeiAmount: q.WeiAmount, TokenAtoms: q.TokenAtoms, Nonce: strconv.FormatUint(q.Nonce, 10), GasLimit: int64(q.GasLimit), FeeCap: q.MaxFeePerGas.String(), TipCap: q.PriorityFeePerGas.String()}
+	row := &model.BasePayout{RequestKey: request, ChainId: chainassets.BaseSepoliaChainID, AssetId: q.AssetID, Sender: s.sender, Recipient: q.Recipient, WeiAmount: q.WeiAmount, TokenAtoms: q.TokenAtoms, Nonce: strconv.FormatUint(q.Nonce, 10), GasLimit: int64(q.GasLimit), FeeCap: q.MaxFeePerGas.String(), TipCap: q.PriorityFeePerGas.String()}
 	unsigned, err := baseUnsigned(row)
 	if err != nil {
 		return 0, "", err

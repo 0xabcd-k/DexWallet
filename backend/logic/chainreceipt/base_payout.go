@@ -40,7 +40,7 @@ func (s *BaseService) RecordUSDCPayout(ctx context.Context, hash, sender, recipi
 	return s.RecordUSDCPayoutOutcome(ctx, hash, sender, recipient, atoms, false)
 }
 
-// Only an order with failure-fee consent needs proof of the exact cost of a revert.
+// Verify the cost of a final revert when the calling payout needs a terminal failure outcome.
 func (s *BaseService) RecordUSDCPayoutOutcome(ctx context.Context, hash, sender, recipient, atoms string, verifyFailedCost bool) (Stored, error) {
 	asset := chainassets.Asset{ID: baseusdc.AssetID, Contract: baseusdc.SepoliaContract, Origin: chainassets.Issuer, Decimals: 6}
 	return s.recordBasePayout(ctx, hash, sender, recipient, atoms, asset, verifyFailedCost)
@@ -97,7 +97,11 @@ func (s *BaseService) recordBasePayout(ctx context.Context, hash, sender, recipi
 		return Stored{}, bad("unexpected Base execution price")
 	}
 	failed := verifyFailedCost && execution.Status == "0x0"
-	receipt, err := verifyBaseOutcome(r, asset, evidence, failed)
+	mode := baseTransferSuccess
+	if failed {
+		mode = baseRevertedPayout
+	}
+	receipt, err := verifyBaseOutcome(r, asset, evidence, mode)
 	if err != nil {
 		return Stored{}, err
 	}

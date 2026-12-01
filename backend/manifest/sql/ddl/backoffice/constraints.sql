@@ -28,3 +28,11 @@ ALTER TABLE `merchant_balance_payment`
 ALTER TABLE `merchant_payable`
   ADD CONSTRAINT `fk_merchant_payable_profile` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`),
   ADD CONSTRAINT `ck_merchant_payable_balance` CHECK (`balance_usd`>=0);
+
+ALTER TABLE `merchant_base_payment`
+  ADD CONSTRAINT `fk_merchant_base_order` FOREIGN KEY (`order_id`) REFERENCES `merchant_order` (`id`),
+  ADD CONSTRAINT `fk_merchant_base_payer` FOREIGN KEY (`payer_id`) REFERENCES `user` (`id`),
+  ADD CONSTRAINT `fk_merchant_base_quote` FOREIGN KEY (`quote_idx`) REFERENCES `deposit_quote_confirmation` (`quote_idx`),
+  ADD CONSTRAINT `ck_merchant_base_change` CHECK (`refund_attempt`>=0 AND
+      ((`settled_at` IS NULL AND `charged_atoms`='' AND `refund_atoms`='') OR
+       (`settled_at` IS NOT NULL AND `charged_atoms`<>'' AND `refund_atoms`<>'')));

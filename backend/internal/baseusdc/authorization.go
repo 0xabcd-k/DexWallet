@@ -39,6 +39,7 @@ type Authorization struct {
 	Amount      *big.Int
 	ValidBefore int64
 	Nonce       common.Hash
+	Receive     bool
 }
 
 func domainWord(s string) []byte { return crypto.Keccak256([]byte(s)) }
@@ -47,7 +48,11 @@ func (a Authorization) words() []byte {
 }
 func (a Authorization) Digest() common.Hash {
 	domain := crypto.Keccak256(domainWord("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"), domainWord(DomainName), domainWord("2"), common.LeftPadBytes(big.NewInt(SepoliaChainID).Bytes(), 32), common.LeftPadBytes(common.HexToAddress(SepoliaContract).Bytes(), 32))
-	return crypto.Keccak256Hash([]byte{0x19, 0x01}, domain, crypto.Keccak256(domainWord(authorizationType), a.words()))
+	primary := authorizationType
+	if a.Receive {
+		primary = "ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)"
+	}
+	return crypto.Keccak256Hash([]byte{0x19, 0x01}, domain, crypto.Keccak256(domainWord(primary), a.words()))
 }
 
 // Data accepts the canonical low-s wallet signature with Ethereum v=27/28.
@@ -57,7 +62,11 @@ func (a Authorization) Data(signature string) ([]byte, error) {
 		return nil, err
 	}
 	v := sig[64]
-	data := append(domainWord("transferWithAuthorization(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)")[:4], a.words()...)
+	method := "transferWithAuthorization"
+	if a.Receive {
+		method = "receiveWithAuthorization"
+	}
+	data := append(domainWord(method + "(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)")[:4], a.words()...)
 	data = append(data, common.LeftPadBytes([]byte{v}, 32)...)
 	return append(data, sig[:64]...), nil
 }
