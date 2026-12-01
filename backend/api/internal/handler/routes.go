@@ -450,6 +450,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/user/pending-deposits",
+					Handler: chainassets.PendingDepositsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/user/sol-deposit-orders/:quoteIdx",
 					Handler: chainassets.GetSolDepositHandler(serverCtx),
 				},

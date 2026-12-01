@@ -116,3 +116,16 @@ func (s *Confirmations) Confirm(ctx context.Context, user int64, idx string) (Co
 	}
 	return s.Get(ctx, user, idx)
 }
+
+const pendingDepositPageSize = 20
+
+func (s *Confirmations) PendingSelf(ctx context.Context, owner int64, before string) ([]model.PendingDeposit, string, error) {
+	if before != "" && !idxSyntax.MatchString(before) {
+		return nil, "", apperror.New(apperror.InvalidArgument, nil)
+	}
+	rows, err := s.rows.PendingSelf(ctx, owner, before, pendingDepositPageSize+1)
+	if err != nil || len(rows) <= pendingDepositPageSize {
+		return rows, "", err
+	}
+	return rows[:pendingDepositPageSize], rows[pendingDepositPageSize-1].QuoteIdx, nil
+}

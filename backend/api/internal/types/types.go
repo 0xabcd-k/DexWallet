@@ -868,6 +868,31 @@ type NileTrxWithdrawalPreviewResponse struct {
 	Data    NileTrxWithdrawalPreviewData `json:"data"`
 }
 
+type PendingDeposit struct {
+	QuoteIdx    string `json:"quoteIdx"`
+	OrderIdx    string `json:"orderIdx"`
+	AssetId     string `json:"assetId"`
+	TargetUsd   string `json:"targetUsd"`
+	ConfirmedAt int64  `json:"confirmedAt"`
+	State       string `json:"state,options=awaiting_signature|accepted|signed|submitted|review|finalized|failed"`
+}
+
+type PendingDepositsData struct {
+	Items      []PendingDeposit `json:"items"`
+	NextCursor string           `json:"nextCursor,optional,omitempty"`
+}
+
+type PendingDepositsRequest struct {
+	Before string `form:"before,optional"`
+}
+
+type PendingDepositsResponse struct {
+	Code    string              `json:"code,options=OK"`
+	Message string              `json:"message"`
+	TraceId string              `json:"traceId"`
+	Data    PendingDepositsData `json:"data"`
+}
+
 type ReceiveCodeData struct {
 	User        CurrentUserData `json:"user"`
 	Code        string          `json:"code"`

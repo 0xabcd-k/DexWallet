@@ -396,6 +396,7 @@ func TestProductSessionHTTP(t *testing.T) {
 	}
 	checkMiniChainAccessHTTP(t, tgToken, call)
 	origin = "https://mini.example.test"
+	checkPendingDepositsHTTP(t, s, firstID, tgID, firstTelegram, tgToken, call)
 	checkMiniChainAccessHTTP(t, tgToken, call)
 	call("GET", "/v1/user/chain-assets", appToken, nil, 403, "PERMISSION_DENIED")
 	origin = httpapi.TestAppOrigin

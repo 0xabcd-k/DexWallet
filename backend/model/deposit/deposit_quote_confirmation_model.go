@@ -14,6 +14,7 @@ type (
 	DepositQuoteConfirmationModel interface {
 		depositQuoteConfirmationModel
 		ConfirmBeforeExpiry(context.Context, string, int64, string, time.Time, time.Time) error
+		PendingSelf(context.Context, int64, string, int) ([]PendingDeposit, error)
 		ForUser(context.Context, string, int64) (*DepositQuoteConfirmation, error)
 		withSession(session sqlx.Session) DepositQuoteConfirmationModel
 	}

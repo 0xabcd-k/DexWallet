@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { appDownloadPath } from './app-download';
 import Balances from '../balances';
 import Records from '../records';
+import { PendingDeposits } from '../records/pending-deposits';
 import { useAuth } from '../../auth/context';
 
 import { WithdrawalHistory } from '../withdrawals/history';
@@ -32,6 +33,8 @@ export default function BalanceDetail() {
       </>}
       <WithdrawalHistory key={userIdx}/>
     </>}
-    <Balances key={'balances-' + revision} section="wallet"/><h2>{t('accountEntries')}</h2><Records key={'records-' + revision} usdOnly/>
+    <Balances key={'balances-' + revision} section="wallet"/>
+    {!import.meta.env.NATIVE_APP && launch.mode === 'telegram' && <PendingDeposits key={session.generation} onRefresh={refresh}/>}
+    <h2>{t('accountEntries')}</h2><Records key={'records-' + revision} usdOnly/>
   </section>;
 }

@@ -111,7 +111,7 @@ test('filter changes and sign-out discard late statement responses', async ({ pa
 test('Telegram displays own and incoming deposit receipts from credited USD entries', async ({ page }) => {
   await mockAccount(page);
   const mint = '2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5';
-  const self = { ...deposit, businessIdx: 'b'.repeat(32), action: 'credit_base_eth', depositSource: 'self', depositAssetId: 'base-sepolia:eth' };
+  const self = { ...deposit, idx: 'entry-self', businessIdx: 'b'.repeat(32), action: 'credit_base_eth', depositSource: 'self', depositAssetId: 'base-sepolia:eth' };
   const incoming = { ...deposit, idx: 'entry-3', businessIdx: 'a'.repeat(32), action: 'credit_test_usdt', depositSource: 'from_other',
     depositAssetId: 'solana-devnet:usdt:' + mint, amount: '4.98', balanceAfter: '9007199254740997.99' };
   await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({entries: [incoming, self, deposit], nextCursor: ''}) }));
@@ -134,4 +134,53 @@ test('Telegram displays own and incoming deposit receipts from credited USD entr
   await expect(selfRow.locator('details')).toContainText('9,007,199,254,740,993.01 USD');
   await expect(page.getByRole('article').filter({ hasText: deposit.businessIdx }).locator('details')).toHaveCount(0);
   expect(detailRequests.filter(r => !r.startsWith('GET ') || /-orders|beneficiary-payments|deposit-quotes/.test(r))).toEqual([]);
+});
+
+test('Telegram finds uncredited App deposits and refreshes a settled order into the USD statement', async ({ page }) => {
+  await mockAccount(page);
+  const own = { quoteIdx: 'a'.repeat(32), orderIdx: 'b'.repeat(32), targetUsd: '12.50', assetId: 'solana-devnet:sol',
+    confirmedAt: Date.UTC(2026, 10, 30), state: 'finalized' };
+  const older = { ...own, orderIdx: 'c'.repeat(32), quoteIdx: 'c'.repeat(32), assetId: 'base-sepolia:usdc', state: 'review' };
+  let settled = false, failOlder = true;
+  const requests: string[] = [];
+  await page.route('**/api/v1/user/pending-deposits*', route => {
+    const before = new URL(route.request().url()).searchParams.get('before');
+    if (before && failOlder) {
+      failOlder = false;
+      return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'Unavailable', traceId: 'fixture' } });
+    }
+    const data = before === own.quoteIdx ? { items: [older] } : settled ? { items: [older] } : { items: [own], nextCursor: own.quoteIdx };
+    return route.fulfill({ json: envelope(data) });
+  });
+  const bill = { ...deposit, businessIdx: own.orderIdx, depositSource: 'self', depositAssetId: own.assetId, amount: '12.50', balanceAfter: '12.50' };
+  await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({ entries: settled ? [bill] : [], nextCursor: '' }) }));
+  await page.goto(base + '/#' + telegramLaunch());
+  await page.waitForURL('**/#/wallet');
+  page.on('request', req => {
+    if (req.url().includes('/api/v1/user/')) requests.push(req.method() + ' ' + new URL(req.url()).pathname);
+  });
+  await page.getByRole('link', { name: 'USD balance', exact: true }).click();
+  const section = page.getByRole('region', { name: 'Uncredited deposits' });
+  await expect(section).toContainText('Confirmed on-chain, awaiting USD credit');
+  await expect(section).toContainText('Solana Devnet · SOL');
+  await expect(section).toContainText(own.orderIdx);
+  await expect(section).toContainText('12.50 USD');
+  await expect(page.getByRole('article').filter({ hasText: own.orderIdx })).toHaveCount(0);
+
+  await section.getByRole('button', { name: 'Next page' }).click();
+  await expect(section.getByRole('alert')).toBeVisible();
+  await section.getByRole('button', { name: 'Try again' }).click();
+  await expect(section).toContainText('Base Sepolia · USDC');
+  await expect(section).toContainText('Under review');
+
+  settled = true;
+  await section.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(section).not.toContainText(own.orderIdx);
+  await expect(section.getByRole('button', { name: 'First page' })).toHaveCount(0);
+  const receipt = page.getByRole('article').filter({ hasText: own.orderIdx });
+  await receipt.getByText('Deposit receipt').click();
+  await expect(receipt.locator('details')).toContainText('Your own deposit');
+  await expect(receipt.locator('details')).toContainText('12.50 USD');
+  expect(requests).toContain('GET /api/v1/user/pending-deposits');
+  expect(requests.every(req => req.startsWith('GET ') && !/deposit-quotes|deposit-orders/.test(req))).toBe(true);
 });

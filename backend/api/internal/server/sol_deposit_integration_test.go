@@ -318,6 +318,20 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		t.Fatal("failed order could credit", err)
 	}
 
+	page := readPendingPage(t, call, central, "")
+	foundFailure := false
+	for _, row := range page.Items {
+		if row.QuoteIdx == q.QuoteIdx && row.State == deposit.SolFailed {
+			foundFailure = true
+		}
+		if row.QuoteIdx == short.QuoteIdx {
+			t.Fatal("expired unsigned Solana order listed", row)
+		}
+	}
+	if !foundFailure {
+		t.Fatal("failed authorized order missing from uncredited history")
+	}
+
 	// A separate owner begins with no balance or statement entries.
 	res, err := s.DB.Exec("INSERT INTO user(nickname) VALUES('sol-credit-owner')")
 	if err != nil {
@@ -417,6 +431,55 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	}
 	call("GET", path+success.QuoteIdx, receiver, nil, 404, "NOT_FOUND")
 
+	// The same account can discover its App order without knowing its quote ID.
+	mini, _, err := s.Tokens.IssueForClient(owner, 1, session.CentralClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beneficiaryIdx = ""
+	own := newQuote()
+	assertOwn := func(state string) {
+		t.Helper()
+		page := readPendingPage(t, call, mini, "")
+		if len(page.Items) != 1 || page.Items[0].OrderIdx != own.SolOrderIdx || page.Items[0].QuoteIdx != own.QuoteIdx || page.Items[0].State != state {
+			t.Fatal("self deposit status", state, page)
+		}
+	}
+	assertOwn(deposit.AwaitingSignature)
+	_, raw = call("POST", path+"prepare", token, types.DepositQuoteConfirmRequest{QuoteIdx: own.QuoteIdx}, 200, "OK")
+	if err := json.Unmarshal(raw, &order); err != nil {
+		t.Fatal(err)
+	}
+	msg, err = base64.StdEncoding.DecodeString(order.MessageBase64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("POST", path+"authorize", token, types.SolDepositAuthorizeRequest{QuoteIdx: own.QuoteIdx, UserSignature: base58.Encode(ed25519.Sign(sk, msg))}, 200, "OK")
+	assertOwn(deposit.Accepted)
+	run, err = deposit.NewSolExecution(conn, net, own.QuoteIdx, terms, sponsor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{deposit.SolSigned, deposit.SolFinalized} {
+		if _, err := run.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+		assertOwn(state)
+	}
+	for range 2 {
+		if _, err := deposit.CreditSol(ctx, s.Tx, s.Accounts, own.QuoteIdx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if page := readPendingPage(t, call, mini, ""); len(page.Items) != 0 {
+		t.Fatal("posted order still uncredited", page)
+	}
+	_, raw = call("GET", "/v1/user/account-entries?kind=usd_balance", mini, nil, 200, "OK")
+	var bills types.AccountEntriesData
+	if err := json.Unmarshal(raw, &bills); err != nil || len(bills.Entries) != 1 || bills.Entries[0].BusinessIdx != own.SolOrderIdx ||
+		bills.Entries[0].DepositSource != "self" || bills.Entries[0].Amount != own.NetUsd {
+		t.Fatal("self deposit missing from shared USD statement", bills, err)
+	}
 }
 
 var errDroppedSolResponse = errors.New("test node dropped response")

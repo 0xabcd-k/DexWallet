@@ -900,6 +900,33 @@ export interface NileTrxWithdrawalPreviewResponse {
 	data: NileTrxWithdrawalPreviewData
 }
 
+export interface PendingDeposit {
+	quoteIdx: string
+	orderIdx: string
+	assetId: string
+	targetUsd: string
+	confirmedAt: number
+	state: 'awaiting_signature' | 'accepted' | 'signed' | 'submitted' | 'review' | 'finalized' | 'failed'
+}
+
+export interface PendingDepositsData {
+	items: Array<PendingDeposit>
+	nextCursor?: string
+}
+
+export interface PendingDepositsRequest {
+}
+export interface PendingDepositsRequestParams {
+	before?: string
+}
+
+export interface PendingDepositsResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: PendingDepositsData
+}
+
 export interface ReceiveCodeData {
 	user: CurrentUserData
 	code: string

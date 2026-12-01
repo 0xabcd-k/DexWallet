@@ -34,6 +34,7 @@ export async function mockAccount(page: Page) {
     if (path === '/v1/user/current') return ok({ idx: userIdx, nickname: state.nickname, avatarUrl: '' });
     if (path === '/v1/user/reward-summary') return ok({ firstCompleted: false, proProgress: '0', pro: false, proUnlockedAt: '', friendCount: 0, assistanceCount: 0, assistancePoints: '0', commissionPoints: '0' });
     if (path === '/v1/user/account-holds') return ok({ holds: [], nextCursor: '' });
+    if (path === '/v1/user/pending-deposits') return ok({ items: [] });
     if (path === '/v1/user/account-entries') return ok({ entries: [], nextCursor: '' });
     if (path === '/v1/user/accounts') return ok({ accounts: [
       { kind: 'usd_balance', unit: 'USD', balance: '0.00', heldBalance: '0.00', totalBalance: '0.00' },
