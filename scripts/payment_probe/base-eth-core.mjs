@@ -31,9 +31,9 @@ export const typedDelegation = delegation => ({
   domain: { name: 'DelegationManager', version: '1', chainId: CHAIN_ID, verifyingContract: MANAGER },
   primaryType: 'Delegation', types, message: delegation,
 });
-export function expectedCaveats(intent) {
+export function expectedCaveats(intent, amount = ETH_AMOUNT) {
   return [
-    { enforcer: ENFORCERS.period, terms: encodePacked(['uint256', 'uint256', 'uint256'], [ETH_AMOUNT, maxUint256, BigInt(intent.start)]) },
+    { enforcer: ENFORCERS.period, terms: encodePacked(['uint256', 'uint256', 'uint256'], [amount, maxUint256, BigInt(intent.start)]) },
     { enforcer: ENFORCERS.calldata, terms: '0x' },
     { enforcer: ENFORCERS.timestamp, terms: encodePacked(['uint128', 'uint128'], [0n, BigInt(intent.expiry)]) },
     { enforcer: ENFORCERS.redeemer, terms: intent.sponsor.toLowerCase() },

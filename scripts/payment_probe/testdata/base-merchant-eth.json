@@ -1,0 +1,22 @@
+{
+  "block": 65988372,
+  "blockHash": "0x4aba856e530279ab283972ca9a2e0a9fd9fcb1cc491ec7231d848975f74d0042",
+  "authorizer": "0xecd14F7586f5053CECae148Ae26309C2277D86A8",
+  "payee": "0xa59C992Aa84657df4EbFF6F04E11a1632f6DB1FA",
+  "orderIdx": "04677764173951804",
+  "quoteIdx": "37db28af242f456cb0fdcca8ca0b069f",
+  "start": 1796119538,
+  "expiry": 1796119838,
+  "orderUsd": "0.01",
+  "usdPerEth": "2000",
+  "budgetWei": {
+    "l2": "2350038000000",
+    "l1": "885363632019",
+    "operator": "0",
+    "total": "3235401632019"
+  },
+  "grossWei": "8235401632019",
+  "salt": "0x4feaee849d09d8c8b17698b1f1c4b0611aa8ce639f77093e682b66c93b894bc8",
+  "digest": "0xa5f18c09bda9ce2504ead4995338c02efea3ecc1f7567e794b894c574daba051",
+  "signature": "0x2815c8442c21b940bd41fbc7cecdf6354ded4e7e2a8758c60809227d8fa9ca6602c76d940933a1bc8a82c410424208bcfedfaf2b9a405da7823c2f5b6032ef0e1b"
+}
