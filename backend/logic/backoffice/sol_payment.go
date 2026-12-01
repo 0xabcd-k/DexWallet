@@ -23,17 +23,17 @@ import (
 
 const OrderProcessing = model.OrderProcessing
 
-func (s *Service) CanQuoteSol(row model.MerchantOrder, chain *chainassets.Service) bool {
-	return s.localPaymentsEnabled && chain.SupportsMerchantSol() && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderChain)
+func (s *Service) CanQuoteSol(row model.MerchantOrder, chain *chainassets.Service, asset string) bool {
+	return s.localPaymentsEnabled && chain.SupportsMerchantSol(asset) && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderChain)
 }
 
-func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (chainassets.DepositPreview, error) {
+func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet, asset string) (chainassets.DepositPreview, error) {
 	var empty chainassets.DepositPreview
 	row, err := s.Checkout(ctx, token)
 	if err != nil {
 		return empty, err
 	}
-	if !s.CanQuoteSol(row, chain) {
+	if !s.CanQuoteSol(row, chain, asset) {
 		return empty, apperror.New(apperror.Unprocessable, nil)
 	}
 	active, err := s.merchantAcceptsPayments(ctx, row.MerchantId)
@@ -60,7 +60,7 @@ func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, acto
 	if err != nil {
 		return empty, err
 	}
-	q, err := chain.PreviewMerchantSol(ctx, actor.UserID, idx, row.AmountUsd.StringFixed(2), wallet)
+	q, err := chain.PreviewMerchantSol(ctx, actor.UserID, asset, idx, row.AmountUsd.StringFixed(2), wallet)
 	if err != nil {
 		return empty, err
 	}
@@ -113,11 +113,11 @@ func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, 
 	if err != nil {
 		return row, err
 	}
-	terms, err := q.MerchantSolTerms()
+	payment, err := q.MerchantSolPayment()
 	if err != nil {
 		return row, err
 	}
-	msg, err := terms.Check(q, q.FeePayer, signature)
+	msg, err := payment.Terms.Check(q, q.FeePayer, signature)
 	if err != nil {
 		return row, apperror.New(apperror.InvalidArgument, err)
 	}
@@ -131,7 +131,7 @@ func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, 
 	if row.SolQuoteIdx.String == quoteIdx {
 		return row, nil
 	}
-	if !s.CanQuoteSol(row, chain) {
+	if !s.CanQuoteSol(row, chain, q.AssetID) {
 		return row, apperror.New(apperror.Conflict, nil)
 	}
 	sig, _ := base58.Decode(signature)
@@ -155,7 +155,7 @@ func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, 
 		if !active {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
-		if !s.CanQuoteSol(row, chain) || row.AmountUsd.StringFixed(2) != q.TargetUSD {
+		if !s.CanQuoteSol(row, chain, q.AssetID) || row.AmountUsd.StringFixed(2) != q.TargetUSD {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		policy, now, err := transfer.ReadPolicy(ctx, conn, u)

@@ -354,6 +354,11 @@ func (s *Service) PreviewDepositContext(ctx context.Context, assetID, targetUSD 
 }
 
 func (s *Service) depositQuote(assetID, targetUSD string, gas decimal.Decimal, now time.Time, prices depositPrices) (DepositPreview, error) {
+	return s.incomingPaymentQuote(assetID, targetUSD, gas, now, prices, "")
+}
+
+// Merchant orders keep a fixed USD principal and recover only whole units of the authorized fee.
+func (s *Service) incomingPaymentQuote(assetID, targetUSD string, gas decimal.Decimal, now time.Time, prices depositPrices, merchantOrder string) (DepositPreview, error) {
 	var empty DepositPreview
 	usd, _ := account.Lookup(account.KindUSD)
 	if !rateSyntax.MatchString(targetUSD) {
@@ -366,15 +371,22 @@ func (s *Service) depositQuote(assetID, targetUSD string, gas decimal.Decimal, n
 	entry := s.quotes.assets[assetID]
 	gasUSD := gas.Mul(prices.native)
 	scale := int32(entry.asset.Decimals)
-	quantity, remainder := target.Add(gasUSD).QuoRem(prices.pay, scale)
-	if !remainder.IsZero() {
-		quantity = quantity.Add(decimal.New(1, -scale))
+	var quantity, net decimal.Decimal
+	if merchantOrder != "" {
+		principal, fee := merchantCoinAmounts(target, gasUSD, prices.pay, scale)
+		quantity, net = principal.Add(fee), target
+	} else {
+		rounded, remainder := target.Add(gasUSD).QuoRem(prices.pay, scale)
+		if !remainder.IsZero() {
+			rounded = rounded.Add(decimal.New(1, -scale))
+		}
+		quantity = rounded
+		net = quantity.Mul(prices.pay).Sub(gasUSD).Truncate(usd.Scale)
 	}
 	pay, err := chainQuantity(entry.network, entry.asset, quantity.String())
 	if err != nil {
 		return empty, err
 	}
-	net := quantity.Mul(prices.pay).Sub(gasUSD).Truncate(usd.Scale)
 	if err := usd.ValidateBalances(net, decimal.Zero); err != nil {
 		return empty, badTarget("net USD exceeds account capacity")
 	}

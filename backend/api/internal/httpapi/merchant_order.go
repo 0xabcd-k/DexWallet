@@ -64,9 +64,12 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 	data := types.MerchantCheckoutData{
 		Idx: idx, MerchantName: row.MerchantName, Title: row.Title, AmountUsd: row.AmountUsd.StringFixed(2),
 		Methods: strings.Split(row.Methods, ","), State: row.State, ExpiresAt: row.ExpiresAt.UnixMilli(), ShareToken: row.ShareToken,
-		SolPaymentAvailable: a.CanUseAppChain(ctx) && status.ActiveMerchant && s.CanQuoteSol(row, chain), BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
+		SolPaymentAvailable:     a.CanUseAppChain(ctx) && status.ActiveMerchant && s.CanQuoteSol(row, chain, chainassets.SolanaDevnetSOL),
+		SolUsdcPaymentAvailable: a.CanUseAppChain(ctx) && status.ActiveMerchant && s.CanQuoteSol(row, chain, chainassets.SolanaDevnetUSDC),
+		BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
 	}
 	if a.CanUseAppChain(ctx) {
+		data.SolPaidUsdc, data.SolChargedFeeUsdc = status.SolPaidUSDC, status.SolChargedFeeUSDC
 		data.SolAttemptStatus, data.SolTxSignature, data.SolNetworkFee = status.SolAttemptStatus, status.SolTxSignature, status.SolNetworkFee
 	}
 	if status.PaymentIdx != "" {

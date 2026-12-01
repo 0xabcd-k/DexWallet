@@ -150,7 +150,7 @@ func checkMerchantOrders(t *testing.T, s *shared.ServiceContext, merchant, other
 }
 func checkPayerOrder(t *testing.T, s *shared.ServiceContext, user string, call orderHTTPCall) {
 	t.Helper()
-	for _, path := range []string{"quote-sol", "authorize-sol"} {
+	for _, path := range []string{"quote-sol", "quote-sol-usdc", "authorize-sol"} {
 		call("POST", "/v1/user/merchant-checkout/"+path, user, map[string]string{}, 403, "PERMISSION_DENIED")
 	}
 	for _, tc := range []struct{ no, state string }{{"shop-001", bo.OrderOpen}, {"close-test", bo.OrderClosed}, {"expiry-test", bo.OrderExpired}} {

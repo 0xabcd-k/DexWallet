@@ -70,7 +70,7 @@ func (t SolDepositTerms) token(sender string) (solanaspl.Transfer, error) {
 // Reconstruct the quoted message independently of the stored wire.
 // Only the original recent blockhash comes from the signed bytes.
 func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([]byte, error) {
-	if q.MerchantOrderIdx != t.MerchantOrderIdx || (q.MerchantOrderIdx != "" && (q.AssetID != SolanaDevnetSOL || q.Beneficiary != nil)) {
+	if q.MerchantOrderIdx != t.MerchantOrderIdx || (q.MerchantOrderIdx != "" && (!merchantSolAsset(q.AssetID) || q.Beneficiary != nil)) {
 		return nil, errors.New("SOL payment purpose or merchant order mismatch")
 	}
 	if q.Beneficiary != nil && (q.Beneficiary.UserID <= 0 || q.Beneficiary.Idx == "") {
@@ -110,7 +110,7 @@ func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([
 		if len(msg) < offset+32 {
 			return nil, errors.New("truncated token deposit message")
 		}
-		expected, err = transfer.SponsoredMemoMessage(base58.Encode(msg[offset:offset+32]), payer, "dexwallet:deposit:"+reference)
+		expected, err = transfer.SponsoredMemoMessage(base58.Encode(msg[offset:offset+32]), payer, solPaymentMemo(reference, t.MerchantOrderIdx))
 		if err != nil {
 			return nil, err
 		}

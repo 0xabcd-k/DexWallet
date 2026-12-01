@@ -1,0 +1,28 @@
+{
+  "network": "solana-devnet",
+  "slot": 528225898,
+  "signature": "LUCvri97V4zfkrRyU6m9gjZT63vjpFJtbob2GCf3Np88ApodaTrXXRerUvhHqFQfb8DmZc9oBNNTQzKjQ2GwaCh",
+  "networkFeeLamports": 10000,
+  "platformFundingLamports": 754475,
+  "payerUsdcDeltaAtoms": -11340,
+  "recipientUsdcDeltaAtoms": 11340,
+  "quote": {
+    "orderIdx": "04677764173951804",
+    "quoteIdx": "e470626f2df738915f76c795d4403416",
+    "walletAddress": "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf",
+    "recipient": "BS8ixAGFJDWJT5i92GSUw5zWt1x2TtENQG4HTQaHMkvr",
+    "feePayer": "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN",
+    "amountUsd": "0.01",
+    "usdPerSol": "100",
+    "usdPerUsdc": "0.97",
+    "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "principalUsdc": "0.01031",
+    "feeSol": "0.00001",
+    "feeUsdc": "0.00103",
+    "totalUsdc": "0.01134",
+    "platformFundingSol": "0.000754475",
+    "messageBase64": "AgEGCrtu5UznH0IODqQvtEDIOd4fnBCsFVW9DjOSQOLewUk1hFf4S6IYPSaG8ZZPHBE97QE8lNdUBPH9lBG0aUWCnrQckF461h7o/pmaJ1OnQB/uv87S6FKyVqbIxjBbcnev6Vsg2ZEw9sPiuaRSwfy5p8LcfMKHmM7qkfqRdk0yYENcjJclj04kifG7PRApFI4NgwtaE5na/xCEBI572Nvp+FmbBR9LiQE67c9ikeVmobxHNEgmA8v/5tGRSdalK7QpvztELLORIVfxOpM9ATQoLQMrX/7NAaLb8bd5BgjfAC6nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQVKU1qZKSEGTSTocWDaOHx8NbXdvJK7geQfqEBBBUSNzbwkwKoFNlSFRt4t81EUD/0k4eJHStsJlyLI5fRhSv4DBAYAAgUGBwgBAQgEAwYCAQoMTCwAAAAAAAAGCQBFZGV4d2FsbGV0Om1lcmNoYW50OjA0Njc3NzY0MTczOTUxODA0OmU0NzA2MjZmMmRmNzM4OTE1Zjc2Yzc5NWQ0NDAzNDE2",
+    "messageSha256": "28d7bf9747e71edd4e9cc28ebd565022a04296b9ad097b2ec7ebfceb9a362d21",
+    "expiresAt": 1796109007569
+  }
+}

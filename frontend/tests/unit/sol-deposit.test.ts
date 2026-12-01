@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import merchantCreated from '../../../backend/logic/chainassets/testdata/merchant-usdc-create.json';
+import merchantExisting from '../../../backend/logic/chainassets/testdata/merchant-usdc-existing.json';
 import beneficiary from '../../../backend/logic/chainassets/testdata/sol-beneficiary-deposit.json';
 import otherCreated from '../../../backend/logic/chainassets/testdata/usdc-beneficiary-deposit-create.json';
 import otherExisting from '../../../backend/logic/chainassets/testdata/usdc-beneficiary-deposit-existing.json';
@@ -136,11 +138,27 @@ it('binds merchant, wallet, principal and fee split to the finalized Devnet mess
     messageSha256: '0669690dec41f89d531ba7ecc35b79621425a7b82197ffbbf9e9c53357f59e6a',
     expiresAt: Date.now() + 30000,
   };
-  const check = (v: typeof q) => checkedMerchantSolMessage(v, v.orderIdx, v.amountUsd, v.walletAddress);
+  const check = (v: typeof q) => checkedMerchantSolMessage(v, v.orderIdx, v.amountUsd, v.walletAddress, 'SOL');
   expect(Buffer.from(check(q)).toString('base64')).toBe(q.messageBase64);
   for (const changes of [{ orderIdx: '04677764173951805' }, { quoteIdx: '1'.repeat(32) },
     { principalSol: '0.00009', feeSol: '0.00002' }, { usdPerSol: '101' }, { recipient: q.walletAddress },
     { amountUsd: '0.02' }, { messageBase64: order.messageBase64! }]) {
     expect(() => check({ ...q, ...changes })).toThrow();
   }
+});
+
+it.each([merchantCreated, merchantExisting])('checks the finalized merchant USDC transfer at slot $slot before unlock', ({ quote: captured }) => {
+  const q = { ...captured, expiresAt: Date.now() + 30_000 };
+  const check = (v: typeof q) => checkedMerchantSolMessage(v, q.orderIdx, q.amountUsd, q.walletAddress, 'USDC');
+  expect(Buffer.from(check(q)).toString('base64')).toBe(captured.messageBase64);
+  for (const changes of [
+    { orderIdx: '1'.repeat(17) }, { quoteIdx: '2'.repeat(32) }, { amountUsd: '0.02' }, { walletAddress: q.recipient },
+    { principalUsdc: '0.010309', feeUsdc: '0.001031' }, { totalUsdc: '0.011341' }, { usdPerUsdc: '1' }, { feeSol: '0.00002' },
+    { recipient: q.walletAddress }, { mint: q.recipient }, { messageSha256: '0'.repeat(64) }, { expiresAt: Date.now() - 1 },
+    { platformFundingSol: q.platformFundingSol === '0' ? '0.000754475' : '0' },
+  ]) {
+    expect(() => check({ ...q, ...changes })).toThrow();
+  }
+  expect(() => checkedMerchantSolMessage(q, q.orderIdx, q.amountUsd, q.walletAddress, 'SOL')).toThrow();
+  expect(vault.get).not.toHaveBeenCalled();
 });

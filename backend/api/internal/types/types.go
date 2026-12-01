@@ -913,6 +913,9 @@ type MerchantCheckoutData struct {
 	SolAttemptStatus        string   `json:"solAttemptStatus,optional"`
 	SolTxSignature          string   `json:"solTxSignature,optional"`
 	SolNetworkFee           string   `json:"solNetworkFee,optional"`
+	SolPaidUsdc             string   `json:"solPaidUsdc,optional"`
+	SolChargedFeeUsdc       string   `json:"solChargedFeeUsdc,optional"`
+	SolUsdcPaymentAvailable bool     `json:"solUsdcPaymentAvailable,optional"`
 	SolPaymentAvailable     bool     `json:"solPaymentAvailable,optional"`
 	BalancePaymentAvailable bool     `json:"balancePaymentAvailable,optional"`
 	PaymentIdx              string   `json:"paymentIdx,optional"`
@@ -1068,6 +1071,33 @@ type MerchantSolQuoteResponse struct {
 	Message string               `json:"message"`
 	TraceId string               `json:"traceId"`
 	Data    MerchantSolQuoteData `json:"data"`
+}
+
+type MerchantUsdcQuoteData struct {
+	OrderIdx           string `json:"orderIdx"`
+	QuoteIdx           string `json:"quoteIdx"`
+	WalletAddress      string `json:"walletAddress"`
+	Recipient          string `json:"recipient"`
+	FeePayer           string `json:"feePayer"`
+	Mint               string `json:"mint"`
+	AmountUsd          string `json:"amountUsd"`
+	UsdPerSol          string `json:"usdPerSol"`
+	UsdPerUsdc         string `json:"usdPerUsdc"`
+	PrincipalUsdc      string `json:"principalUsdc"`
+	FeeSol             string `json:"feeSol"`
+	FeeUsdc            string `json:"feeUsdc"`
+	TotalUsdc          string `json:"totalUsdc"`
+	PlatformFundingSol string `json:"platformFundingSol"`
+	MessageBase64      string `json:"messageBase64"`
+	MessageSha256      string `json:"messageSha256"`
+	ExpiresAt          int64  `json:"expiresAt"`
+}
+
+type MerchantUsdcQuoteResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    MerchantUsdcQuoteData `json:"data"`
 }
 
 type NileTrxWithdrawalPreviewData struct {

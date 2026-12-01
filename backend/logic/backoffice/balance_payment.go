@@ -3,7 +3,9 @@ package backoffice
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	dm "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/shopspring/decimal"
@@ -27,6 +29,7 @@ const OrderPaid = model.OrderPaid
 type CheckoutStatus struct {
 	ActiveMerchant                                  bool
 	SolAttemptStatus, SolTxSignature, SolNetworkFee string
+	SolPaidUSDC, SolChargedFeeUSDC                  string
 	Available                                       bool
 	PaymentIdx                                      string
 	PaidAt                                          int64
@@ -45,6 +48,21 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 			result.SolNetworkFee = decimal.New(attempt.ActualLamportsFee, -9).String()
 		}
 		if row.State == OrderPaid {
+			if attempt.AssetId == chainassets.SolanaDevnetUSDC {
+				rec, err := dm.NewDepositQuoteConfirmationModel(s.store.conn).FindOne(ctx, attempt.QuoteIdx)
+				if err != nil {
+					return result, err
+				}
+				var q chainassets.DepositPreview
+				if err := json.Unmarshal([]byte(rec.SnapshotJson), &q); err != nil {
+					return result, err
+				}
+				payment, err := q.MerchantSolPayment()
+				if err != nil {
+					return result, err
+				}
+				result.SolPaidUSDC, result.SolChargedFeeUSDC = q.PayQuantity, payment.FeeQuantity.String()
+			}
 			result.PaymentIdx, err = s.Idx(PaymentRealm, row.Id)
 			result.PaidAt = attempt.CreditedAt.Time.UnixMilli()
 			return result, err

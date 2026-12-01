@@ -37,19 +37,20 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 		if err = json.Unmarshal([]byte(quote.SnapshotJson), &q); err != nil {
 			return err
 		}
-		if q.MerchantOrderIdx != merchantOrder || q.QuoteIdx != idx || q.SolOrderIdx != o.OrderIdx || q.SolMessage != o.MessageBase64 || q.MessageSHA256 != o.MessageSha256 || o.AssetId != chainassets.SolanaDevnetSOL {
+		if q.MerchantOrderIdx != merchantOrder || q.QuoteIdx != idx || q.SolOrderIdx != o.OrderIdx || q.SolMessage != o.MessageBase64 || q.MessageSHA256 != o.MessageSha256 || o.AssetId != q.AssetID {
 			return errors.New("merchant SOL settlement order mismatch")
 		}
-		terms, err := q.MerchantSolTerms()
+		payment, err := q.MerchantSolPayment()
 		if err != nil {
 			return err
 		}
+		terms := payment.Terms
 		if _, err = terms.Check(q, q.FeePayer, o.UserSignature); err != nil {
 			return err
 		}
 		unsigned := o.ExecutionState == SolReview && !o.TxSignature.Valid && o.SponsorPolicy == ""
 		final := o.ExecutionState == SolFailed || o.ExecutionState == SolFinalized
-		verified := final && o.TxSignature.Valid && o.FinalizedSlot > 0 && o.SponsorPolicy == devnetSponsorPolicy && o.ActualLamportsFee == terms.FeeLamports && o.ActualFundingLamports == 0
+		verified := final && o.TxSignature.Valid && o.FinalizedSlot > 0 && o.SponsorPolicy == devnetSponsorPolicy && o.ActualLamportsFee == terms.FeeLamports && o.ActualFundingLamports >= 0 && o.ActualFundingLamports <= terms.MaxFundingLamports && (o.ExecutionState != SolFailed || o.ActualFundingLamports == 0)
 		if !unsigned && !verified {
 			return ErrSolNotFinalized
 		}
@@ -95,7 +96,7 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 		if _, err = session.ExecCtx(ctx, `INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(?,?) ON DUPLICATE KEY UPDATE balance_usd=balance_usd+?`, order.Merchant, order.Amount, order.Amount); err != nil {
 			return err
 		}
-		if _, err = session.ExecCtx(ctx, "UPDATE merchant_order SET state=?,paid_fee_usd=? WHERE id=?", merchant.OrderPaid, q.GasUSD, order.ID); err != nil {
+		if _, err = session.ExecCtx(ctx, "UPDATE merchant_order SET state=?,paid_fee_usd=? WHERE id=?", merchant.OrderPaid, payment.ChargedFeeUSD.String(), order.ID); err != nil {
 			return err
 		}
 		if err = rows.MarkCredited(ctx, o.Id, voucher, order.Amount); err != nil {

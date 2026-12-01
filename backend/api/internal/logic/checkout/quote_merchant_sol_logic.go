@@ -5,12 +5,12 @@ package checkout
 
 import (
 	"context"
-	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
-	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	"github.com/shopspring/decimal"
 
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -38,14 +38,22 @@ func (l *QuoteMerchantSolLogic) QuoteMerchantSol(req *types.MerchantSolQuoteRequ
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := s.QuoteSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress)
+	q, err := s.QuoteSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, chainassets.SolanaDevnetSOL)
 	if err != nil {
 		return nil, err
 	}
-	terms, err := q.MerchantSolTerms()
+	payment, err := q.MerchantSolPayment()
 	if err != nil {
 		return nil, err
 	}
-	data := types.MerchantSolQuoteData{OrderIdx: q.MerchantOrderIdx, QuoteIdx: q.QuoteIdx, WalletAddress: q.WalletAddress, Recipient: q.Recipient, FeePayer: q.FeePayer, AmountUsd: q.TargetUSD, UsdPerSol: q.USDPerCoin, PrincipalSol: decimal.New(terms.GrossLamports-terms.FeeLamports, -9).String(), FeeSol: q.MaxGas, TotalSol: q.PayQuantity, MessageBase64: q.SolMessage, MessageSha256: q.MessageSHA256, ExpiresAt: q.ExpiresAt}
+	data := types.MerchantSolQuoteData{
+		OrderIdx: q.MerchantOrderIdx, QuoteIdx: q.QuoteIdx,
+		WalletAddress: q.WalletAddress, Recipient: q.Recipient,
+		FeePayer: q.FeePayer, AmountUsd: q.TargetUSD,
+		UsdPerSol: q.USDPerCoin, PrincipalSol: payment.Principal.String(),
+		FeeSol: q.MaxGas, TotalSol: q.PayQuantity,
+		MessageBase64: q.SolMessage, MessageSha256: q.MessageSHA256,
+		ExpiresAt: q.ExpiresAt,
+	}
 	return &types.MerchantSolQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

@@ -75,11 +75,11 @@ func (s *SolExecution) Step(ctx context.Context) (*model.SolDepositOrder, error)
 		return o, errors.New("SOL order or acceptance window differs from confirmed quote")
 	}
 	if s.terms.MerchantOrderIdx != "" {
-		authorized, err := q.MerchantSolTerms()
+		authorized, err := q.MerchantSolPayment()
 		if err != nil {
 			return o, err
 		}
-		if authorized != s.terms {
+		if authorized.Terms != s.terms {
 			return o, errors.New("merchant principal or network fee differs from sponsor authorization")
 		}
 	}

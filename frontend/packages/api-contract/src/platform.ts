@@ -947,6 +947,9 @@ export interface MerchantCheckoutData {
 	solAttemptStatus?: string
 	solTxSignature?: string
 	solNetworkFee?: string
+	solPaidUsdc?: string
+	solChargedFeeUsdc?: string
+	solUsdcPaymentAvailable?: boolean
 	solPaymentAvailable?: boolean
 	balancePaymentAvailable?: boolean
 	paymentIdx?: string
@@ -1103,6 +1106,33 @@ export interface MerchantSolQuoteResponse {
 	message: string
 	traceId: string
 	data: MerchantSolQuoteData
+}
+
+export interface MerchantUsdcQuoteData {
+	orderIdx: string
+	quoteIdx: string
+	walletAddress: string
+	recipient: string
+	feePayer: string
+	mint: string
+	amountUsd: string
+	usdPerSol: string
+	usdPerUsdc: string
+	principalUsdc: string
+	feeSol: string
+	feeUsdc: string
+	totalUsdc: string
+	platformFundingSol: string
+	messageBase64: string
+	messageSha256: string
+	expiresAt: number
+}
+
+export interface MerchantUsdcQuoteResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantUsdcQuoteData
 }
 
 export interface NileTrxWithdrawalPreviewData {

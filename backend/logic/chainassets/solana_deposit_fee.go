@@ -146,7 +146,7 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID,
 	if err != nil {
 		return empty, err
 	}
-	q, err := s.depositQuote(assetID, targetUSD, decimal.Zero, start, prices)
+	q, err := s.incomingPaymentQuote(assetID, targetUSD, decimal.Zero, start, prices, merchantOrder)
 	if err != nil {
 		return empty, err
 	}
@@ -187,7 +187,7 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID,
 	}
 	solScale := -int32(entry.native.Decimals)
 	gas := decimal.NewFromBigInt(new(big.Int).SetUint64(fee), solScale)
-	q, err = s.depositQuote(assetID, targetUSD, gas, start, prices)
+	q, err = s.incomingPaymentQuote(assetID, targetUSD, gas, start, prices, merchantOrder)
 	if err != nil {
 		return empty, err
 	}
@@ -250,10 +250,7 @@ func (d solanaDepositDraft) message(q DepositPreview) ([]byte, error) {
 	}
 	transfer := d.token.transfer
 	transfer.Amount = amount
-	memo := ""
-	if reference != "" {
-		memo = "dexwallet:deposit:" + reference
-	}
+	memo := solPaymentMemo(reference, d.merchantOrder)
 	msg, err := transfer.SponsoredMemoMessage(d.blockhash, base58.Encode(d.route.payer[:]), memo)
 	if err != nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, err)
