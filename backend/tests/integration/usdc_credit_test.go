@@ -41,6 +41,7 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 	conn := sqlx.NewSqlConnFromDB(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
 	tx := transaction.New(db)
+	assetByOrder := make(map[string]string)
 	selfOrders, beneficiaryOrders := map[string]account.Action{}, map[string]account.Action{}
 	for _, tc := range []struct {
 		name    string
@@ -92,6 +93,7 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 		if err != nil || !order.CreditVoucherId.Valid || replay.CreditVoucherId != order.CreditVoucherId {
 			t.Fatal("replayed token credit", err)
 		}
+		assetByOrder[q.SolOrderIdx] = q.AssetID
 		if q.Beneficiary != nil {
 			beneficiaryOrders[q.SolOrderIdx] = tc.action
 		} else {
@@ -108,6 +110,9 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 			action, ok := orders[e.DepositOrderIdx]
 			if !ok || e.Amount.StringFixed(2) != "0.01" || e.Action != string(action) {
 				t.Fatal("unexpected token credit", e)
+			}
+			if e.DepositAssetID != assetByOrder[e.DepositOrderIdx] || e.DepositSelfFunded != (userID == 1) {
+				t.Fatal("wrong SPL asset or funding source", e)
 			}
 			delete(orders, e.DepositOrderIdx)
 		}

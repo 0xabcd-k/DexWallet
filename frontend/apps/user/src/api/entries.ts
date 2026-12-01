@@ -22,7 +22,15 @@ export const decodeEntries: Decoder<AccountEntriesData> = value => {
     const pattern = points ? pointsAmount : usdAmount;
     if (unit !== (points ? 'POINT' : 'USD') || !pattern.test(amount) || !/[1-9]/.test(amount) || !pattern.test(balanceAfter)) throw new TypeError('Invalid entry amount or unit');
     if ((balancePart === 'held' && (kind !== AccountKind.usd || activity !== 'consumed')) || (activity === 'consumed' && (balancePart !== 'held' || direction !== 'out')) || (activity === 'held' && direction !== 'out') || (activity === 'released' && direction !== 'in') || (activity !== 'posted' && kind !== AccountKind.usd)) throw new TypeError('Invalid hold activity');
-    return { idx, voucherIdx, businessType, businessIdx, action, kind, unit, direction, amount, balanceAfter, balancePart, activity, createdAt };
+    const entry: AccountEntry = { idx, voucherIdx, businessType, businessIdx, action, kind, unit, direction, amount, balanceAfter, balancePart, activity, createdAt };
+    const { depositSource, depositAssetId } = item;
+    if (depositSource !== undefined || depositAssetId !== undefined) {
+      if ((depositSource !== 'self' && depositSource !== 'from_other') || typeof depositAssetId !== 'string' || !depositAssetId ||
+          businessType !== 'deposit' || kind !== AccountKind.usd || direction !== 'in' || activity !== 'posted') throw new TypeError('Invalid deposit credit receipt');
+      entry.depositSource = depositSource;
+      entry.depositAssetId = depositAssetId;
+    }
+    return entry;
   });
   return { entries, nextCursor: value.data.nextCursor };
 };

@@ -114,6 +114,8 @@ type (
         Direction string `json:"direction,options=in|out"`
         Amount string `json:"amount"`
         BalanceAfter string `json:"balanceAfter"`
+        DepositAssetId string `json:"depositAssetId,optional,omitempty"`
+        DepositSource string `json:"depositSource,optional,omitempty,options=self|from_other"`
         BalancePart string `json:"balancePart,options=available|held"`
         Activity string `json:"activity,options=posted|held|consumed|released"`
         CreatedAt string `json:"createdAt"`

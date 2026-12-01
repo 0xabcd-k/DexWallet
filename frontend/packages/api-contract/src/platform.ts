@@ -51,6 +51,8 @@ export interface AccountEntry {
 	direction: 'in' | 'out'
 	amount: string
 	balanceAfter: string
+	depositAssetId?: string
+	depositSource?: 'self' | 'from_other'
 	balancePart: 'available' | 'held'
 	activity: 'posted' | 'held' | 'consumed' | 'released'
 	createdAt: string

@@ -41,19 +41,21 @@ type AccountEntriesResponse struct {
 }
 
 type AccountEntry struct {
-	Idx          string `json:"idx"`
-	VoucherIdx   string `json:"voucherIdx"`
-	BusinessType string `json:"businessType"`
-	BusinessIdx  string `json:"businessIdx"`
-	Action       string `json:"action"`
-	Kind         string `json:"kind"`
-	Unit         string `json:"unit"`
-	Direction    string `json:"direction,options=in|out"`
-	Amount       string `json:"amount"`
-	BalanceAfter string `json:"balanceAfter"`
-	BalancePart  string `json:"balancePart,options=available|held"`
-	Activity     string `json:"activity,options=posted|held|consumed|released"`
-	CreatedAt    string `json:"createdAt"`
+	Idx            string `json:"idx"`
+	VoucherIdx     string `json:"voucherIdx"`
+	BusinessType   string `json:"businessType"`
+	BusinessIdx    string `json:"businessIdx"`
+	Action         string `json:"action"`
+	Kind           string `json:"kind"`
+	Unit           string `json:"unit"`
+	Direction      string `json:"direction,options=in|out"`
+	Amount         string `json:"amount"`
+	BalanceAfter   string `json:"balanceAfter"`
+	DepositAssetId string `json:"depositAssetId,optional,omitempty"`
+	DepositSource  string `json:"depositSource,optional,omitempty,options=self|from_other"`
+	BalancePart    string `json:"balancePart,options=available|held"`
+	Activity       string `json:"activity,options=posted|held|consumed|released"`
+	CreatedAt      string `json:"createdAt"`
 }
 
 type AccountHold struct {

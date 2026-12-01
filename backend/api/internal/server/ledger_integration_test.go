@@ -73,7 +73,7 @@ func checkLedgerHTTP(t *testing.T, s *shared.ServiceContext, userID, otherID int
 		t.Fatal("filter", usd)
 	}
 	for _, entry := range usd.Entries {
-		if entry.Kind != model.KindUSD || entry.Unit != model.UnitUSD {
+		if entry.Kind != model.KindUSD || entry.Unit != model.UnitUSD || entry.DepositSource != "" || entry.DepositAssetId != "" {
 			t.Fatal(entry)
 		}
 	}

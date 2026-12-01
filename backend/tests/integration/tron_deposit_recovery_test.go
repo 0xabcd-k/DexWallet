@@ -266,6 +266,9 @@ func testNileDepositRecovery(t *testing.T, asset, mode string) {
 	if err != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].Action != "credit_tron_"+asset || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
 		t.Fatal("original statement", err)
 	}
+	if row := page.Entries[0]; row.DepositAssetID != q.AssetID || row.DepositSelfFunded != (q.Beneficiary == nil) {
+		t.Fatalf("wrong deposit asset or funding source: %+v", row)
+	}
 	if q.Beneficiary != nil {
 		payerEntries, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
 		if err != nil || len(payerEntries.Entries) != 0 {

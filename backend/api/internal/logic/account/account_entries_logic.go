@@ -19,6 +19,11 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
+const (
+	depositSourceSelf      = "self"
+	depositSourceFromOther = "from_other"
+)
+
 type AccountEntriesLogic struct {
 	logx.Logger
 	ctx    context.Context
@@ -77,6 +82,13 @@ func (l *AccountEntriesLogic) AccountEntries(req *types.AccountEntriesRequest) (
 		sourceKind, _ := accountlogic.BusinessType(row.BusinessType).IDKind()
 		if row.DepositOrderIdx != "" {
 			entry.BusinessIdx = row.DepositOrderIdx
+			if row.DepositAssetID != "" {
+				entry.DepositAssetId = row.DepositAssetID
+				entry.DepositSource = depositSourceFromOther
+				if row.DepositSelfFunded {
+					entry.DepositSource = depositSourceSelf
+				}
+			}
 		} else if entry.BusinessIdx, err = encode(sourceKind, row.BusinessID); err != nil {
 			return nil, err
 		}

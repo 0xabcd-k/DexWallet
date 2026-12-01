@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { envelope, mockAccount, seedSession } from './auth-fixture';
+import { envelope, mockAccount, seedSession, telegramLaunch } from './auth-fixture';
 const base = 'http://127.0.0.1:5173';
 const deposit = { idx: 'entry-2', voucherIdx: 'voucher-2', businessIdx: '01234567890123456', businessType: 'deposit', action: 'post', balancePart: 'available', activity: 'posted', kind: 'usd_balance', unit: 'USD', direction: 'in', amount: '9007199254740993.01', balanceAfter: '9007199254740993.01', createdAt: '2026-10-30T08:00:00Z' };
 const debit = { ...deposit, idx: 'entry-1', voucherIdx: 'voucher-1', businessType: 'transfer', direction: 'out', amount: '5.00', balanceAfter: '9007199254740988.01' };
@@ -106,4 +106,32 @@ test('filter changes and sign-out discard late statement responses', async ({ pa
     await expect(page.getByText('Sign in to view your account records.')).toBeVisible();
     await expect(page.getByRole('article')).toHaveCount(0);
   } finally { release(); releaseSignOut(); }
+});
+
+test('Telegram displays own and incoming deposit receipts from credited USD entries', async ({ page }) => {
+  await mockAccount(page);
+  const mint = '2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5';
+  const self = { ...deposit, businessIdx: 'b'.repeat(32), action: 'credit_base_eth', depositSource: 'self', depositAssetId: 'base-sepolia:eth' };
+  const incoming = { ...deposit, idx: 'entry-3', businessIdx: 'a'.repeat(32), action: 'credit_test_usdt', depositSource: 'from_other',
+    depositAssetId: 'solana-devnet:usdt:' + mint, amount: '4.98', balanceAfter: '9007199254740997.99' };
+  await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({entries: [incoming, self, deposit], nextCursor: ''}) }));
+  await page.goto(base + '/#' + telegramLaunch());
+  await page.waitForURL('**/#/wallet');
+  await page.getByRole('link', { name: 'USD balance', exact: true }).click();
+  const incomingRow = page.getByRole('article').filter({ hasText: incoming.businessIdx });
+  const selfRow = page.getByRole('article').filter({ hasText: self.businessIdx });
+  await expect(incomingRow).toBeVisible();
+  const detailRequests: string[] = [];
+  page.on('request', req => { if (req.url().includes('/api/v1/user/')) detailRequests.push(req.method() + ' ' + new URL(req.url()).pathname); });
+  await incomingRow.getByText('Deposit receipt', { exact: true }).click();
+  await expect(incomingRow.locator('details')).toContainText('Deposit from another user');
+  await expect(incomingRow.locator('details')).toContainText('4.98 USD');
+  await expect(incomingRow.locator('details')).toContainText('Solana Devnet · USDT');
+  await expect(incomingRow.locator('details')).toContainText(mint);
+  await selfRow.getByText('Deposit receipt', { exact: true }).click();
+  await expect(selfRow.locator('details')).toContainText('Your own deposit');
+  await expect(selfRow.locator('details')).toContainText('Base Sepolia · ETH');
+  await expect(selfRow.locator('details')).toContainText('9,007,199,254,740,993.01 USD');
+  await expect(page.getByRole('article').filter({ hasText: deposit.businessIdx }).locator('details')).toHaveCount(0);
+  expect(detailRequests.filter(r => !r.startsWith('GET ') || /-orders|beneficiary-payments|deposit-quotes/.test(r))).toEqual([]);
 });

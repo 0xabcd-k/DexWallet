@@ -225,6 +225,9 @@ func checkBaseDepositRecovery(t *testing.T, fixture, action string, downgrade ui
 	if err != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].Action != action || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
 		t.Fatal("owner statement", err, page)
 	}
+	if row := page.Entries[0]; row.DepositAssetID != q.AssetID || row.DepositSelfFunded != (q.Beneficiary == nil) {
+		t.Fatalf("wrong deposit asset or funding source: %+v", row)
+	}
 	cmd := exec.Command("go", "run", "./tools/base_deposit_sepolia", "-quote", q.QuoteIdx, "-rpc", "http://127.0.0.1:1")
 	cmd.Dir = "../.."
 	cmd.Env = append(os.Environ(), "DEXWALLET_MYSQL_DSN="+dsn)

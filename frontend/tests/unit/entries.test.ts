@@ -15,3 +15,12 @@ it('rejects malformed financial statements instead of inventing an empty or roun
   expect(() => decodeEntries({ data: {} })).toThrow();
   expect(() => decodeEntries({ data: { entries: [], nextCursor: 12 } })).toThrow();
 });
+
+it('only attaches deposit receipt details to a posted USD credit with a known funding source', () => {
+  const receipt = { ...entry, depositSource: 'from_other', depositAssetId: 'solana-devnet:usdc' };
+  expect(decode(receipt).entries[0]).toEqual(receipt);
+  for (const change of [{ depositSource: undefined }, { depositAssetId: '' }, { depositSource: 'payer' },
+    { direction: 'out' }, { businessType: 'transfer' }, { activity: 'released' }]) {
+    expect(() => decode({ ...receipt, ...change })).toThrow();
+  }
+});

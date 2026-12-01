@@ -493,6 +493,9 @@ func checkSolCreditHTTP(t *testing.T, s *shared.ServiceContext, q types.DepositQ
 	if len(bills) != 1 || bills[0].BusinessIdx != order.OrderIdx || bills[0].BusinessType != "deposit" || bills[0].Direction != "in" || bills[0].Amount != q.NetUsd || bills[0].BalanceAfter != q.NetUsd {
 		t.Fatal("credit statement", bills)
 	}
+	if bills[0].DepositSource != "from_other" || bills[0].DepositAssetId != q.AssetId {
+		t.Fatalf("beneficiary credit receipt: %+v", bills[0])
+	}
 	_, body = call("GET", "/v1/user/accounts", receiver, nil, 200, "OK")
 	var balances types.AccountBalancesData
 	if err := json.Unmarshal(body, &balances); err != nil || balances.Accounts[0].Balance != q.NetUsd {

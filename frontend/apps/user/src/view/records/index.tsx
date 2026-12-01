@@ -7,6 +7,7 @@ import { AccountKind } from '../../api/balances';
 import { getEntries } from '../../api/entries';
 import { Failure, useAuth } from '../../auth/context';
 import { BusinessReference } from './business-reference';
+import { DepositCreditReceipt } from './deposit-credit-receipt';
 import './style.less';
 
 const kindNames: Record<string, string> = { [AccountKind.usd]: 'usdBalance', [AccountKind.reward]: 'rewardCash', [AccountKind.points]: 'taskPoints' };
@@ -59,6 +60,7 @@ function Statement({ kind }: { kind: string }) {
           <dl><dt>{t(entry.balancePart === 'held' ? 'entryHeldAfter' : 'entryBalanceAfter')}</dt><dd>{formatAmount(entry.balanceAfter, unit)}</dd>
             <dt>{t('entryBusinessId')}</dt><dd><BusinessReference type={entry.businessType} idx={entry.businessIdx} /></dd>
             <dt>{t('common:time')}</dt><dd><time dateTime={entry.createdAt}>{formatTime(Date.parse(entry.createdAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')}</time></dd></dl>
+          {entry.depositSource && entry.depositAssetId && <DepositCreditReceipt source={entry.depositSource} assetId={entry.depositAssetId} amount={entry.amount} />}
         </article></li>;
       })}
     </ol>

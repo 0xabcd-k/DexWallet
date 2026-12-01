@@ -127,6 +127,9 @@ func TestSolDepositCreditRecovery(t *testing.T) {
 	if err != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.SolOrderIdx || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
 		t.Fatal("recovered statement", page, err)
 	}
+	if row := page.Entries[0]; row.DepositAssetID != q.AssetID || row.DepositSelfFunded != (q.Beneficiary == nil) {
+		t.Fatalf("wrong deposit asset or funding source: %+v", row)
+	}
 	t.Logf("order %s credited once: voucher=%d USD=%s", q.SolOrderIdx, page.Entries[0].VoucherID, page.Entries[0].Amount.StringFixed(2))
 	if err = m.Migrate(39); err == nil || !strings.Contains(err.Error(), "sol_credit_rollback_guard") {
 		t.Fatal("downgrade dropped credit", err)
