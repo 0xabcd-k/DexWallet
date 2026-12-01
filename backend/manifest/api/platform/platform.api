@@ -440,6 +440,37 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantUsdcQuoteData `json:"data"`
     }
+    MerchantSolTokenQuoteRequest {
+        ShareToken string `json:"shareToken"`
+        WalletAddress string `json:"walletAddress"`
+        AssetId string `json:"assetId"`
+    }
+    MerchantSolTokenQuoteData {
+        OrderIdx string `json:"orderIdx"`
+        QuoteIdx string `json:"quoteIdx"`
+        WalletAddress string `json:"walletAddress"`
+        Recipient string `json:"recipient"`
+        FeePayer string `json:"feePayer"`
+        AssetId string `json:"assetId"`
+        Mint string `json:"mint"`
+        AmountUsd string `json:"amountUsd"`
+        UsdPerSol string `json:"usdPerSol"`
+        UsdPerToken string `json:"usdPerToken"`
+        PrincipalToken string `json:"principalToken"`
+        FeeSol string `json:"feeSol"`
+        FeeToken string `json:"feeToken"`
+        TotalToken string `json:"totalToken"`
+        PlatformFundingSol string `json:"platformFundingSol"`
+        MessageBase64 string `json:"messageBase64"`
+        MessageSha256 string `json:"messageSha256"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantSolTokenQuoteResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantSolTokenQuoteData `json:"data"`
+    }
     AuthorizeMerchantSolRequest {
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
@@ -451,6 +482,10 @@ type (
         SolNetworkFee string `json:"solNetworkFee,optional"`
         SolPaidUsdc string `json:"solPaidUsdc,optional"`
         SolChargedFeeUsdc string `json:"solChargedFeeUsdc,optional"`
+        SolTestUsdtAssetId string `json:"solTestUsdtAssetId,optional"`
+        SolTokenAssetId string `json:"solTokenAssetId,optional"`
+        SolPaidToken string `json:"solPaidToken,optional"`
+        SolChargedFeeToken string `json:"solChargedFeeToken,optional"`
         SolUsdcPaymentAvailable bool `json:"solUsdcPaymentAvailable,optional"`
         SolPaymentAvailable bool `json:"solPaymentAvailable,optional"`
         BalancePaymentAvailable bool `json:"balancePaymentAvailable,optional"`
@@ -2088,6 +2123,8 @@ service platform {
 
 @server(group: checkout middleware: AuthTransport,UserAuth,AppChain)
 service platform {
+    @handler quoteMerchantSolToken
+    post /v1/user/merchant-checkout/quote-sol-token (MerchantSolTokenQuoteRequest) returns (MerchantSolTokenQuoteResponse)
     @handler quoteMerchantUsdc
     post /v1/user/merchant-checkout/quote-sol-usdc (MerchantSolQuoteRequest) returns (MerchantUsdcQuoteResponse)
     @handler quoteMerchantSol

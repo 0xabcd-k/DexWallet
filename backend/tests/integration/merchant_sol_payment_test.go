@@ -34,9 +34,11 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+const merchantTestUSDT = chainassets.SolanaDevnetTestUSDTPrefix + liveTestUSDTMint
+
 type merchantTestNetwork struct {
 	*chainassets.Service
-	failed, seen bool
+	failed, seen, createdElsewhere bool
 }
 
 func (n *merchantTestNetwork) SubmitSolDeposit(context.Context, []byte) error {
@@ -48,7 +50,7 @@ func (n *merchantTestNetwork) ObserveSolDeposit(_ context.Context, _ []byte, ter
 		return chainassets.SolDepositObservation{}, nil
 	}
 	funding := terms.MaxFundingLamports
-	if n.failed {
+	if n.failed || n.createdElsewhere {
 		funding = 0
 	}
 	return chainassets.SolDepositObservation{Seen: true, Finalized: true, Failed: n.failed, Slot: 123, Fee: terms.FeeLamports, Funding: funding}, nil
@@ -59,7 +61,7 @@ func TestMerchantSolSettlement(t *testing.T) {
 		name   string
 		failed bool
 	}{{"success", false}, {"failure", true}} {
-		for _, asset := range []string{chainassets.SolanaDevnetSOL, chainassets.SolanaDevnetUSDC} {
+		for _, asset := range []string{chainassets.SolanaDevnetSOL, chainassets.SolanaDevnetUSDC, merchantTestUSDT} {
 			t.Run(tc.name+"/"+asset, func(t *testing.T) { merchantSolOrder(t, false, tc.failed, asset) })
 		}
 	}
@@ -78,12 +80,24 @@ func TestMerchantUSDCDevnet(t *testing.T) {
 	merchantSolOrder(t, true, false, chainassets.SolanaDevnetUSDC)
 }
 
+func TestMerchantTestUSDTDevnet(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_MERCHANT_TEST_USDT_EXECUTE") != "1" {
+		t.Skip("requires explicit Devnet project test USDT transfers")
+	}
+	merchantSolOrder(t, true, false, merchantTestUSDT)
+}
+
 func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 	t.Helper()
 	recipient := "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
 	var existing atomic.Bool
-	if live && asset == chainassets.SolanaDevnetUSDC {
-		recipient = os.Getenv("DEXWALLET_TEST_MERCHANT_USDC_RECIPIENT")
+	mint, isToken := chainassets.SolanaTokenMint(asset)
+	if live && isToken {
+		if asset == merchantTestUSDT {
+			recipient = os.Getenv("DEXWALLET_TEST_MERCHANT_TEST_USDT_RECIPIENT")
+		} else {
+			recipient = os.Getenv("DEXWALLET_TEST_MERCHANT_USDC_RECIPIENT")
+		}
 		if recipient == "" {
 			t.Fatal("set a dedicated new Devnet merchant collection wallet")
 		}
@@ -123,7 +137,7 @@ func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 				result = map[string]any{"value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
 			case "getMultipleAccounts":
 				tokenAccount := func(owner string) any {
-					return map[string]any{"owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": chainassets.DevnetUSDCMint, "state": "initialized", "tokenAmount": map[string]any{"amount": "1000000", "decimals": 6}}}}}
+					return map[string]any{"owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": mint, "state": "initialized", "tokenAmount": map[string]any{"amount": "1000000", "decimals": 6}}}}}
 				}
 				var dest any
 				if existing.Load() {
@@ -156,6 +170,8 @@ func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 	}
 	if asset == chainassets.SolanaDevnetUSDC {
 		resource += "_usdc"
+	} else if asset == merchantTestUSDT {
+		resource += "_usdt"
 	}
 	db, users := userDatabase(t, resource)
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
@@ -176,22 +192,34 @@ func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 	now := time.Now().Unix()
 	route := &chainassets.SolanaDepositFeeConfig{Recipient: recipient, FeePayer: base58.Encode(sponsor.Public().(ed25519.PublicKey))}
 	config := &chainassets.DepositQuoteConfig{Version: "merchant-devnet-fixture", AsOf: now - 20, ValidUntil: now + 300, SolanaSOL: route, SolanaSOLReviewAfter: 10 * time.Minute, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "100", EstimatedGas: "0"}}}
-	if asset == chainassets.SolanaDevnetUSDC {
+	node := chainassets.Endpoint{Network: chainassets.SolanaDevnet, URL: endpoint}
+	switch asset {
+	case chainassets.SolanaDevnetUSDC:
 		config.SolanaUSDC, config.SolanaUSDCReviewAfter = route, 10*time.Minute
 		config.Assets = append(config.Assets, chainassets.DepositQuoteRate{AssetID: asset, USDPerCoin: "0.97", EstimatedGas: "0"})
+	case merchantTestUSDT:
+		node.TestUSDTContract = liveTestUSDTMint
+		config.SolanaTestUSDT, config.SolanaTestUSDTReviewAfter = route, 10*time.Minute
+		config.Assets = append(config.Assets, chainassets.DepositQuoteRate{AssetID: asset, USDPerCoin: "0.98", EstimatedGas: "0"})
 	}
 	var limit chainassets.Limiter = wdTestLimiter{}
 	if live {
 		limit = chainassets.NewRedisLimiter(client, ns, 30)
 	}
-	chain, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: endpoint}}, DepositQuotes: config, Timeout: 20 * time.Second}, limit)
+	chain, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{node}, DepositQuotes: config, Timeout: 20 * time.Second}, limit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer chain.Close()
+	if chain.SupportsMerchantSol(chainassets.SolanaDevnetTestUSDTPrefix+chainassets.DevnetUSDCMint) || chain.SupportsMerchantSol(chainassets.SolanaDevnetTestUSDTPrefix+recipient) {
+		t.Fatal("unconfigured mint available for merchant payment")
+	}
+	if id := chain.MerchantTestUSDTAssetID(); (asset == merchantTestUSDT && id != asset) || (asset != merchantTestUSDT && id != "") {
+		t.Fatal("wrong merchant test mint", id)
+	}
 	f := merchantSolFixture{db, service, chain, tx, ledger, users, payer, sponsor, ns, client, asset, live, failed}
 	rounds := 1
-	if asset == chainassets.SolanaDevnetUSDC && !failed {
+	if isToken && !failed {
 		rounds = 2
 	}
 	for n := 1; n <= rounds; n++ {
@@ -234,11 +262,15 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 	}
 	terms := payment.Terms
 	wantFeeUSD := "0.001"
-	if f.asset == chainassets.SolanaDevnetUSDC {
-		if terms.TokenAtoms != 11340 || terms.TokenAssetID != f.asset || terms.GrossLamports != 0 || (terms.MaxFundingLamports > 0) != (n == 1) || terms.MaxFundingLamports > 3000000 {
+	if f.asset != chainassets.SolanaDevnetSOL {
+		wantAtoms := uint64(11340)
+		wantFeeUSD = "0.0009991"
+		if f.asset == merchantTestUSDT {
+			wantAtoms, wantFeeUSD = 11225, "0.0009996"
+		}
+		if terms.TokenAtoms != wantAtoms || terms.TokenAssetID != f.asset || terms.GrossLamports != 0 || (terms.MaxFundingLamports > 0) != (n == 1) || terms.MaxFundingLamports > 3000000 {
 			t.Fatal("unexpected token or storage budget", terms)
 		}
-		wantFeeUSD = "0.0009991"
 	} else if terms.GrossLamports != 110000 {
 		t.Fatal("unexpected SOL budget", terms)
 	}
@@ -280,7 +312,9 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 	if err = deposit.SettleMerchantSol(ctx, tx, ledger, q.QuoteIdx, q.MerchantOrderIdx); !errors.Is(err, deposit.ErrSolNotFinalized) {
 		t.Fatal("settled without finality", err)
 	}
-	var network deposit.SolDepositNetwork = &merchantTestNetwork{Service: chain, failed: failed}
+	// An idempotent ATA creation may find an account created after the quote.
+	createdElsewhere := !live && !failed && f.asset == merchantTestUSDT && n == 1
+	var network deposit.SolDepositNetwork = &merchantTestNetwork{Service: chain, failed: failed, createdElsewhere: createdElsewhere}
 	if live {
 		network = &lostDevnetAck{Service: chain}
 	}
@@ -310,7 +344,7 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 				t.Fatal("unexpected final state", row.ExecutionState)
 			}
 			wantFunding := terms.MaxFundingLamports
-			if failed {
+			if failed || createdElsewhere {
 				wantFunding = 0
 			}
 			if row.ActualFundingLamports != wantFunding {
@@ -351,15 +385,19 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 	if err != nil || details.SolTxSignature != signed.TxSignature.String || details.SolNetworkFee != "0.00001" || failed && details.SolAttemptStatus != deposit.SolFailed || !failed && details.PaymentIdx == "" {
 		t.Fatal("payer receipt", details, err)
 	}
-	if !failed && f.asset == chainassets.SolanaDevnetUSDC {
-		if details.SolPaidUSDC != "0.01134" || details.SolChargedFeeUSDC != "0.00103" {
-			t.Fatal("payer USDC receipt", details)
+	if !failed && f.asset != chainassets.SolanaDevnetSOL {
+		wantTotal, wantFee := "0.01134", "0.00103"
+		if f.asset == merchantTestUSDT {
+			wantTotal, wantFee = "0.011225", "0.00102"
 		}
-	} else if details.SolPaidUSDC != "" || details.SolChargedFeeUSDC != "" {
-		t.Fatal("unexpected USDC charge", details)
+		if details.SolTokenAssetID != f.asset || details.SolPaidToken != wantTotal || details.SolChargedFeeToken != wantFee {
+			t.Fatal("payer token receipt", details)
+		}
+	} else if details.SolTokenAssetID != "" || details.SolPaidToken != "" || details.SolChargedFeeToken != "" {
+		t.Fatal("unexpected token charge", details)
 	}
 	other, err := service.CheckoutStatus(ctx, row, user.Actor{UserID: 2, AuthVersion: 1})
-	if err != nil || other.SolTxSignature != "" || other.PaymentIdx != "" || other.SolPaidUSDC != "" || other.SolChargedFeeUSDC != "" {
+	if err != nil || other.SolTxSignature != "" || other.PaymentIdx != "" || other.SolTokenAssetID != "" || other.SolPaidToken != "" || other.SolChargedFeeToken != "" {
 		t.Fatal("another payer saw the receipt", err)
 	}
 	if failed {

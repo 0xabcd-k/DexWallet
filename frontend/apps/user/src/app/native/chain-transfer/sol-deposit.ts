@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, MerchantSolQuoteData, MerchantUsdcQuoteData, SolDepositOrderData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, MerchantSolQuoteData, MerchantSolTokenQuoteData, MerchantUsdcQuoteData, SolDepositOrderData } from '@dexwallet/api-contract/platform';
 import { base58, base64 } from '@scure/base';
 import { bytesToHex, concatBytes } from '@noble/hashes/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -10,7 +10,7 @@ import { userRequest } from '../../../api/account';
 import { DERIVATION, WalletError } from '../local-wallet/crypto';
 import { atomicAmount } from './api';
 
-import { solanaAssetSymbol, solanaDevnetUSDCMint, depositTokenMint, solanaDepositSOL as sol } from '../../../api/solana-assets';
+import { solanaAssetSymbol, solanaDepositUSDC, solanaTestUSDTPrefix, depositTokenMint, solanaDepositSOL as sol } from '../../../api/solana-assets';
 
 const tokenProgram = base58.decode('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const ataProgram = base58.decode('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
@@ -108,24 +108,38 @@ function nativeSolMessage(msg: Uint8Array, keys: Uint8Array[], quantity: Uint8Ar
     Uint8Array.of(2, 3, 2, 1, 2, 12, 2, 0, 0, 0), quantity, Uint8Array.of(4, 0, memo.length), memo);
 }
 
-export type MerchantSolanaQuote = MerchantSolQuoteData | MerchantUsdcQuoteData;
-export type MerchantSolanaCurrency = 'SOL' | 'USDC';
+export type MerchantSolanaQuote = MerchantSolQuoteData | MerchantUsdcQuoteData | MerchantSolTokenQuoteData;
+export type MerchantSolanaCurrency = 'SOL' | 'USDC' | `${typeof solanaTestUSDTPrefix}${string}`;
+
+export function isMerchantTestUsdt(id?: string): id is `${typeof solanaTestUSDTPrefix}${string}` {
+  return !!id && id.startsWith(solanaTestUSDTPrefix) && !!depositTokenMint(id);
+}
+
+export function merchantSolanaAmounts(q: MerchantSolanaQuote) {
+  if ('totalSol' in q) return { assetId: sol, price: q.usdPerSol, principal: q.principalSol, fee: q.feeSol, total: q.totalSol };
+  if ('totalUsdc' in q) return { assetId: solanaDepositUSDC, price: q.usdPerUsdc, principal: q.principalUsdc, fee: q.feeUsdc,
+    total: q.totalUsdc, mint: q.mint, funding: q.platformFundingSol };
+  return { assetId: q.assetId, price: q.usdPerToken, principal: q.principalToken, fee: q.feeToken, total: q.totalToken,
+    mint: q.mint, funding: q.platformFundingSol };
+}
 
 export function checkedMerchantSolMessage(q: MerchantSolanaQuote, orderIdx: string, amountUsd: string, wallet: string, currency: MerchantSolanaCurrency) {
-  const token = 'totalUsdc' in q;
-  if (token !== (currency === 'USDC') || q.orderIdx !== orderIdx || !idxFormat.test(q.quoteIdx) || q.amountUsd !== amountUsd || q.walletAddress !== wallet ||
+  const amounts = merchantSolanaAmounts(q);
+  const selected = currency === 'SOL' ? sol : currency === 'USDC' ? solanaDepositUSDC : currency;
+  if (amounts.assetId !== selected || ('totalSol' in q) !== (selected === sol) || q.orderIdx !== orderIdx || !idxFormat.test(q.quoteIdx) || q.amountUsd !== amountUsd || q.walletAddress !== wallet ||
       !Number.isSafeInteger(q.expiresAt) || q.expiresAt <= Date.now() || q.messageBase64.length > 1024) throw new TypeError('Merchant Solana quote mismatch');
   const usd = atomicAmount(amountUsd, 2), solRate = atomicAmount(q.usdPerSol, 18), gas = atomicAmount(q.feeSol, 9);
   if (!usd || !solRate || !gas) throw new TypeError('Invalid merchant exchange rate or network fee');
+  const mint = depositTokenMint(selected);
   let total: bigint | undefined;
-  if (token) {
-    const rate = atomicAmount(q.usdPerUsdc, 18), principal = atomicAmount(q.principalUsdc, 6), fee = atomicAmount(q.feeUsdc, 6);
-    total = atomicAmount(q.totalUsdc, 6);
-    if (q.mint !== solanaDevnetUSDCMint || !rate || !principal || fee === undefined || !total || total > 0xffffffffffffffffn ||
-      total !== principal + fee || principal !== (usd * 10n ** 22n + rate - 1n) / rate || fee !== gas * solRate / (1000n * rate)) throw new TypeError('Merchant USDC principal or fee mismatch');
+  if (currency !== 'SOL') {
+    const rate = atomicAmount(amounts.price, 18), principal = atomicAmount(amounts.principal, 6), fee = atomicAmount(amounts.fee, 6);
+    total = atomicAmount(amounts.total, 6);
+    if (!mint || base58.encode(mint) !== amounts.mint || !rate || !principal || fee === undefined || !total || total > 0xffffffffffffffffn ||
+      total !== principal + fee || principal !== (usd * 10n ** 22n + rate - 1n) / rate || fee !== gas * solRate / (1000n * rate)) throw new TypeError('Merchant token principal or fee mismatch');
   } else {
-    const principal = atomicAmount(q.principalSol, 9);
-    total = atomicAmount(q.totalSol, 9);
+    const principal = atomicAmount(amounts.principal, 9);
+    total = atomicAmount(amounts.total, 9);
     if (!principal || !total || total !== principal + gas || total > 0x7fffffffffffffffn ||
       principal !== (usd * 10n ** 25n + solRate - 1n) / solRate) throw new TypeError('Merchant SOL principal or fee mismatch');
   }
@@ -134,8 +148,8 @@ export function checkedMerchantSolMessage(q: MerchantSolanaQuote, orderIdx: stri
   const msg = base64.decode(q.messageBase64), quantity = new Uint8Array(8);
   new DataView(quantity.buffer).setBigUint64(0, total, true);
   const memo = encoder.encode('dexwallet:merchant:' + orderIdx + ':' + q.quoteIdx);
-  const expected = token
-    ? tokenDepositMessage(msg, base58.decode(solanaDevnetUSDCMint), keys[0]!, keys[1]!, keys[2]!, quantity, memo, q.platformFundingSol)
+  const expected = mint
+    ? tokenDepositMessage(msg, mint, keys[0]!, keys[1]!, keys[2]!, quantity, memo, amounts.funding)
     : nativeSolMessage(msg, keys, quantity, memo);
   if (expected.length !== msg.length || !expected.every((b, i) => b === msg[i]) || bytesToHex(sha256(msg)) !== q.messageSha256) throw new TypeError('Unexpected merchant SOL message');
   return msg;

@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import merchantUsdtCreated from '../../../backend/logic/chainassets/testdata/merchant-test-usdt-create.json';
+import merchantUsdtExisting from '../../../backend/logic/chainassets/testdata/merchant-test-usdt-existing.json';
 import merchantCreated from '../../../backend/logic/chainassets/testdata/merchant-usdc-create.json';
 import merchantExisting from '../../../backend/logic/chainassets/testdata/merchant-usdc-existing.json';
 import beneficiary from '../../../backend/logic/chainassets/testdata/sol-beneficiary-deposit.json';
@@ -13,7 +15,7 @@ import usdtExisting from '../../../backend/logic/chainassets/testdata/test-usdt-
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DepositQuoteData, SolDepositOrderData } from '../../packages/api-contract/src/platform';
 import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/deposit';
-import { authorizeSolDeposit, checkedMerchantSolMessage, checkedSolMessage } from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
+import { authorizeSolDeposit, checkedMerchantSolMessage, checkedSolMessage, isMerchantTestUsdt } from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
 import { mnemonic } from './local-wallet-fixture';
 import * as client from '../../apps/user/src/api/account';
 
@@ -160,5 +162,24 @@ it.each([merchantCreated, merchantExisting])('checks the finalized merchant USDC
     expect(() => check({ ...q, ...changes })).toThrow();
   }
   expect(() => checkedMerchantSolMessage(q, q.orderIdx, q.amountUsd, q.walletAddress, 'SOL')).toThrow();
+  expect(vault.get).not.toHaveBeenCalled();
+});
+
+it.each([merchantUsdtCreated, merchantUsdtExisting])('binds the chosen test mint and USDT amount to the merchant message at slot $slot', ({ quote: saved }) => {
+  const q = { ...saved, expiresAt: Date.now() + 30_000 };
+  const selected = q.assetId;
+  if (!isMerchantTestUsdt(selected)) throw new Error('Missing fixture mint');
+  const check = (v: typeof q) => checkedMerchantSolMessage(v, q.orderIdx, q.amountUsd, q.walletAddress, selected);
+  expect(Buffer.from(check(q)).toString('base64')).toBe(saved.messageBase64);
+  for (const changes of [
+    { assetId: 'solana-devnet:usdc' }, { mint: merchantCreated.quote.mint },
+    { assetId: 'solana-devnet:usdt:' + q.recipient, mint: q.recipient },
+    { principalToken: '0.010204', feeToken: '0.001021' }, { totalToken: '0.011226' }, { usdPerToken: '1' },
+    { platformFundingSol: q.platformFundingSol === '0' ? '0.000754475' : '0' },
+    { quoteIdx: '2'.repeat(32) }, { recipient: q.walletAddress }, { messageBase64: merchantCreated.quote.messageBase64 },
+  ]) expect(() => check({ ...q, ...changes })).toThrow();
+  for (const other of ['USDC', 'SOL'] as const) {
+    expect(() => checkedMerchantSolMessage(q, q.orderIdx, q.amountUsd, q.walletAddress, other)).toThrow();
+  }
   expect(vault.get).not.toHaveBeenCalled();
 });

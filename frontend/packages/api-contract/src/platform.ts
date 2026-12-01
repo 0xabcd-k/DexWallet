@@ -949,6 +949,10 @@ export interface MerchantCheckoutData {
 	solNetworkFee?: string
 	solPaidUsdc?: string
 	solChargedFeeUsdc?: string
+	solTestUsdtAssetId?: string
+	solTokenAssetId?: string
+	solPaidToken?: string
+	solChargedFeeToken?: string
 	solUsdcPaymentAvailable?: boolean
 	solPaymentAvailable?: boolean
 	balancePaymentAvailable?: boolean
@@ -1106,6 +1110,40 @@ export interface MerchantSolQuoteResponse {
 	message: string
 	traceId: string
 	data: MerchantSolQuoteData
+}
+
+export interface MerchantSolTokenQuoteData {
+	orderIdx: string
+	quoteIdx: string
+	walletAddress: string
+	recipient: string
+	feePayer: string
+	assetId: string
+	mint: string
+	amountUsd: string
+	usdPerSol: string
+	usdPerToken: string
+	principalToken: string
+	feeSol: string
+	feeToken: string
+	totalToken: string
+	platformFundingSol: string
+	messageBase64: string
+	messageSha256: string
+	expiresAt: number
+}
+
+export interface MerchantSolTokenQuoteRequest {
+	shareToken: string
+	walletAddress: string
+	assetId: string
+}
+
+export interface MerchantSolTokenQuoteResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantSolTokenQuoteData
 }
 
 export interface MerchantUsdcQuoteData {

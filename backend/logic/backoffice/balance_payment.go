@@ -27,12 +27,12 @@ const PaymentRealm Realm = "merchant_payment"
 const OrderPaid = model.OrderPaid
 
 type CheckoutStatus struct {
-	ActiveMerchant                                  bool
-	SolAttemptStatus, SolTxSignature, SolNetworkFee string
-	SolPaidUSDC, SolChargedFeeUSDC                  string
-	Available                                       bool
-	PaymentIdx                                      string
-	PaidAt                                          int64
+	ActiveMerchant                                    bool
+	SolAttemptStatus, SolTxSignature, SolNetworkFee   string
+	SolTokenAssetID, SolPaidToken, SolChargedFeeToken string
+	Available                                         bool
+	PaymentIdx                                        string
+	PaidAt                                            int64
 }
 
 func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (CheckoutStatus, error) {
@@ -48,7 +48,7 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 			result.SolNetworkFee = decimal.New(attempt.ActualLamportsFee, -9).String()
 		}
 		if row.State == OrderPaid {
-			if attempt.AssetId == chainassets.SolanaDevnetUSDC {
+			if _, token := chainassets.SolanaTokenMint(attempt.AssetId); token {
 				rec, err := dm.NewDepositQuoteConfirmationModel(s.store.conn).FindOne(ctx, attempt.QuoteIdx)
 				if err != nil {
 					return result, err
@@ -61,7 +61,7 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 				if err != nil {
 					return result, err
 				}
-				result.SolPaidUSDC, result.SolChargedFeeUSDC = q.PayQuantity, payment.FeeQuantity.String()
+				result.SolTokenAssetID, result.SolPaidToken, result.SolChargedFeeToken = attempt.AssetId, q.PayQuantity, payment.FeeQuantity.String()
 			}
 			result.PaymentIdx, err = s.Idx(PaymentRealm, row.Id)
 			result.PaidAt = attempt.CreditedAt.Time.UnixMilli()

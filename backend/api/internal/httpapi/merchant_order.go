@@ -69,7 +69,13 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
 	}
 	if a.CanUseAppChain(ctx) {
-		data.SolPaidUsdc, data.SolChargedFeeUsdc = status.SolPaidUSDC, status.SolChargedFeeUSDC
+		if id := chain.MerchantTestUSDTAssetID(); id != "" && status.ActiveMerchant && s.CanQuoteSol(row, chain, id) {
+			data.SolTestUsdtAssetId = id
+		}
+		data.SolTokenAssetId, data.SolPaidToken, data.SolChargedFeeToken = status.SolTokenAssetID, status.SolPaidToken, status.SolChargedFeeToken
+		if status.SolTokenAssetID == chainassets.SolanaDevnetUSDC {
+			data.SolPaidUsdc, data.SolChargedFeeUsdc = status.SolPaidToken, status.SolChargedFeeToken
+		}
 		data.SolAttemptStatus, data.SolTxSignature, data.SolNetworkFee = status.SolAttemptStatus, status.SolTxSignature, status.SolNetworkFee
 	}
 	if status.PaymentIdx != "" {

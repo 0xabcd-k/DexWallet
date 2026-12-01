@@ -1,0 +1,29 @@
+{
+  "network": "solana-devnet",
+  "slot": 528244924,
+  "signature": "3xBiAnJVqSXndRfEtTXMc4dGWUYne95SqXAnRUFdQZeaTR4ENTR9MhjTgFUuKaZaWKrxbx1jLHhGpekKbjDHQE3d",
+  "networkFeeLamports": 10000,
+  "platformFundingLamports": 0,
+  "payerTokenDeltaAtoms": -11225,
+  "recipientTokenDeltaAtoms": 11225,
+  "quote": {
+    "orderIdx": "03450090253670340",
+    "quoteIdx": "fcc96c1fba6c5ca17c5ca6da9a985b54",
+    "assetId": "solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5",
+    "walletAddress": "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf",
+    "recipient": "BS8ixAGFJDWJT5i92GSUw5zWt1x2TtENQG4HTQaHMkvr",
+    "feePayer": "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN",
+    "mint": "2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5",
+    "amountUsd": "0.01",
+    "usdPerSol": "100",
+    "usdPerToken": "0.98",
+    "principalToken": "0.010205",
+    "feeSol": "0.00001",
+    "feeToken": "0.00102",
+    "totalToken": "0.011225",
+    "platformFundingSol": "0",
+    "messageBase64": "AgEDB7tu5UznH0IODqQvtEDIOd4fnBCsFVW9DjOSQOLewUk1hFf4S6IYPSaG8ZZPHBE97QE8lNdUBPH9lBG0aUWCnrTfjeBYw2NxrDyxgM91yxp6kcQL0DfX6kkbYYeR6WT0L5/iqOA4SeVIRew2byhdqPAflANxM+//JWv3puQRzWFgBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkdXVPTrY0E3eChDOrPZa+hMKy1uvHi/z+VteDsIB4AjAVKU1qZKSEGTSTocWDaOHx8NbXdvJK7geQfqEBBBUSNyRGJufjy7VSHnAFRL0Q4lcOOBdS+ZuyV5pJPm4yb1dcCBAQCBQMBCgzZKwAAAAAAAAYGAEVkZXh3YWxsZXQ6bWVyY2hhbnQ6MDM0NTAwOTAyNTM2NzAzNDA6ZmNjOTZjMWZiYTZjNWNhMTdjNWNhNmRhOWE5ODViNTQ=",
+    "messageSha256": "9b47a91da25771702514128c54772dce97d1842d81e6639d6d1e681aae29adcb",
+    "expiresAt": 1796113588589
+  }
+}

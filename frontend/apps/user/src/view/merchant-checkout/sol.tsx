@@ -7,15 +7,22 @@ import { userRequest } from '../../api/account';
 import { Failure } from '../../auth/context';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
-import { checkedMerchantSolMessage, signLocalMerchantSol, type MerchantSolanaCurrency, type MerchantSolanaQuote } from '../../app/native/chain-transfer/sol-deposit';
+import { checkedMerchantSolMessage, signLocalMerchantSol, isMerchantTestUsdt, merchantSolanaAmounts, type MerchantSolanaCurrency, type MerchantSolanaQuote } from '../../app/native/chain-transfer/sol-deposit';
 
 type Wallet = { id: string; name: string; address: string };
 export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
   const { t } = useTranslation();
   const [wallets, setWallets] = useState<Wallet[]>(), [selected, setSelected] = useState('');
-  const [currency, setCurrency] = useState<MerchantSolanaCurrency>(row.solPaymentAvailable ? 'SOL' : 'USDC');
+  const currencies: MerchantSolanaCurrency[] = [];
+  if (row.solPaymentAvailable) currencies.push('SOL');
+  if (row.solUsdcPaymentAvailable) currencies.push('USDC');
+  if (isMerchantTestUsdt(row.solTestUsdtAssetId)) currencies.push(row.solTestUsdtAssetId);
+  const [currency, setCurrency] = useState<MerchantSolanaCurrency>(currencies[0] ?? 'SOL');
+  const label = (id: MerchantSolanaCurrency) => isMerchantTestUsdt(id) ? t('merchantTestUsdt') : id;
+  const currencyLabel = label(currency);
   const [quote, setQuote] = useState<MerchantSolanaQuote>(), [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false), [lookup, setLookup] = useState(false);
+  const amounts = quote && merchantSolanaAmounts(quote);
   const active = useRef<AbortController>();
   useEffect(() => {
     let mounted = true;
@@ -41,8 +48,9 @@ export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCh
     active.current = ctrl; setBusy(true); setError(undefined);
     try {
       if (!quote) {
-        const route = currency === 'USDC' ? 'quote-sol-usdc' : 'quote-sol';
-        const q = await userRequest('/v1/user/merchant-checkout/' + route, decodeData<MerchantSolanaQuote>, { method: 'POST', body: { shareToken: row.shareToken, walletAddress: wallet.address }, signal });
+        const route = currency === 'SOL' ? 'quote-sol' : currency === 'USDC' ? 'quote-sol-usdc' : 'quote-sol-token';
+        const body = { shareToken: row.shareToken, walletAddress: wallet.address, ...(isMerchantTestUsdt(currency) && { assetId: currency }) };
+        const q = await userRequest('/v1/user/merchant-checkout/' + route, decodeData<MerchantSolanaQuote>, { method: 'POST', body, signal });
         signal.throwIfAborted();
         checkedMerchantSolMessage(q, row.idx, row.amountUsd, wallet.address, currency);
         setQuote(q);
@@ -59,26 +67,21 @@ export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCh
   }
   return <section>{error !== undefined && <Failure error={error}/>}
     {wallets?.length ? <>
-      {row.solPaymentAvailable && row.solUsdcPaymentAvailable && <label>{t('merchantSolAsset')} <select value={currency} disabled={busy || lookup}
-        onChange={e => { setCurrency(e.target.value === 'USDC' ? 'USDC' : 'SOL'); setQuote(undefined); }}>
-        <option value="SOL">SOL</option><option value="USDC">USDC</option>
+      {currencies.length > 1 && <label>{t('merchantSolAsset')} <select value={currency} disabled={busy || lookup}
+        onChange={e => { const next = currencies.find(id => id === e.target.value); if (next) { setCurrency(next); setQuote(undefined); } }}>
+        {currencies.map(id => <option key={id} value={id}>{label(id)}</option>)}
       </select></label>}
+      {isMerchantTestUsdt(currency) && <p className="chain-address">{currencyLabel} · {currency.slice(currency.lastIndexOf(':') + 1)}</p>}
       <label>{t('merchantSolWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
-      {quote && <dl><dt>1 SOL</dt><dd>{quote.usdPerSol} USD</dd>
-        {'totalUsdc' in quote ? <>
-          <dt>1 USDC</dt><dd>{quote.usdPerUsdc} USD</dd>
-          <dt>{t('merchantSolPrincipal')}</dt><dd>{quote.principalUsdc} USDC</dd>
-          <dt>{t('transferFee')}</dt><dd>{quote.feeUsdc} USDC ({quote.feeSol} SOL)</dd>
-          <dt>{t('merchantSolTotal')}</dt><dd>{quote.totalUsdc} USDC</dd>
-        </> : <>
-          <dt>{t('merchantSolPrincipal')}</dt><dd>{quote.principalSol} SOL</dd>
-          <dt>{t('transferFee')}</dt><dd>{quote.feeSol} SOL</dd>
-          <dt>{t('merchantSolTotal')}</dt><dd>{quote.totalSol} SOL</dd>
-        </>}
+      {quote && amounts && <dl><dt>1 SOL</dt><dd>{quote.usdPerSol} USD</dd>
+        {currency !== 'SOL' && <><dt>1 {currencyLabel}</dt><dd>{amounts.price} USD</dd></>}
+        <dt>{t('merchantSolPrincipal')}</dt><dd>{amounts.principal} {currencyLabel}</dd>
+        <dt>{t('transferFee')}</dt><dd>{amounts.fee} {currencyLabel}{currency !== 'SOL' && ` (${quote.feeSol} SOL)`}</dd>
+        <dt>{t('merchantSolTotal')}</dt><dd>{amounts.total} {currencyLabel}</dd>
         <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>}
-      {lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currency })}</Button>}
+      {lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
     </> : wallets && <p>{t('merchantSolEmpty')}</p>}
   </section>;
 }

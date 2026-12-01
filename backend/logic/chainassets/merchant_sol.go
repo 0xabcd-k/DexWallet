@@ -9,11 +9,24 @@ import (
 )
 
 func merchantSolAsset(id string) bool {
-	return id == SolanaDevnetSOL || id == SolanaDevnetUSDC
+	_, token := SolanaTokenMint(id)
+	return id == SolanaDevnetSOL || token
 }
 
 func (s *Service) SupportsMerchantSol(asset string) bool {
 	return s != nil && merchantSolAsset(asset) && s.quotes.solana[asset] != nil && s.quotes.solReviewAfter[asset] > 0
+}
+
+// MerchantTestUSDTAssetID identifies the configured Devnet test mint offered at checkout.
+func (s *Service) MerchantTestUSDTAssetID() string {
+	if s == nil {
+		return ""
+	}
+	id := SolanaDevnetTestUSDTPrefix + s.endpoints[SolanaDevnet].TestUSDTContract
+	if !s.SupportsMerchantSol(id) {
+		return ""
+	}
+	return id
 }
 
 func (s *Service) PreviewMerchantSol(ctx context.Context, payer int64, asset, order, usd, wallet string) (DepositPreview, error) {
@@ -62,7 +75,7 @@ func (q DepositPreview) MerchantSolPayment() (MerchantSolPayment, error) {
 	if !lamports.IsInteger() || !lamports.BigInt().IsInt64() || gasUSD.String() != q.GasUSD {
 		return empty, errors.New("invalid merchant network fee")
 	}
-	isToken := q.AssetID == SolanaDevnetUSDC
+	_, isToken := SolanaTokenMint(q.AssetID)
 	scale := int32(9)
 	if isToken {
 		scale = solanaspl.Decimals

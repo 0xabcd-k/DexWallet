@@ -915,6 +915,10 @@ type MerchantCheckoutData struct {
 	SolNetworkFee           string   `json:"solNetworkFee,optional"`
 	SolPaidUsdc             string   `json:"solPaidUsdc,optional"`
 	SolChargedFeeUsdc       string   `json:"solChargedFeeUsdc,optional"`
+	SolTestUsdtAssetId      string   `json:"solTestUsdtAssetId,optional"`
+	SolTokenAssetId         string   `json:"solTokenAssetId,optional"`
+	SolPaidToken            string   `json:"solPaidToken,optional"`
+	SolChargedFeeToken      string   `json:"solChargedFeeToken,optional"`
 	SolUsdcPaymentAvailable bool     `json:"solUsdcPaymentAvailable,optional"`
 	SolPaymentAvailable     bool     `json:"solPaymentAvailable,optional"`
 	BalancePaymentAvailable bool     `json:"balancePaymentAvailable,optional"`
@@ -1071,6 +1075,40 @@ type MerchantSolQuoteResponse struct {
 	Message string               `json:"message"`
 	TraceId string               `json:"traceId"`
 	Data    MerchantSolQuoteData `json:"data"`
+}
+
+type MerchantSolTokenQuoteData struct {
+	OrderIdx           string `json:"orderIdx"`
+	QuoteIdx           string `json:"quoteIdx"`
+	WalletAddress      string `json:"walletAddress"`
+	Recipient          string `json:"recipient"`
+	FeePayer           string `json:"feePayer"`
+	AssetId            string `json:"assetId"`
+	Mint               string `json:"mint"`
+	AmountUsd          string `json:"amountUsd"`
+	UsdPerSol          string `json:"usdPerSol"`
+	UsdPerToken        string `json:"usdPerToken"`
+	PrincipalToken     string `json:"principalToken"`
+	FeeSol             string `json:"feeSol"`
+	FeeToken           string `json:"feeToken"`
+	TotalToken         string `json:"totalToken"`
+	PlatformFundingSol string `json:"platformFundingSol"`
+	MessageBase64      string `json:"messageBase64"`
+	MessageSha256      string `json:"messageSha256"`
+	ExpiresAt          int64  `json:"expiresAt"`
+}
+
+type MerchantSolTokenQuoteRequest struct {
+	ShareToken    string `json:"shareToken"`
+	WalletAddress string `json:"walletAddress"`
+	AssetId       string `json:"assetId"`
+}
+
+type MerchantSolTokenQuoteResponse struct {
+	Code    string                    `json:"code,options=OK"`
+	Message string                    `json:"message"`
+	TraceId string                    `json:"traceId"`
+	Data    MerchantSolTokenQuoteData `json:"data"`
 }
 
 type MerchantUsdcQuoteData struct {
