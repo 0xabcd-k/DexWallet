@@ -132,7 +132,11 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, t
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	entry := s.quotes.assets[assetID]
-	budget, err := s.baseDepositEstimate(ctx, entry, route, wallet)
+	estimateRoute := *route
+	if order != "" && assetID == BaseSepoliaETH {
+		estimateRoute.unsignedSize = merchantETHUnsignedSize
+	}
+	budget, err := s.baseDepositEstimate(ctx, entry, &estimateRoute, wallet)
 	if err != nil {
 		return empty, err
 	}

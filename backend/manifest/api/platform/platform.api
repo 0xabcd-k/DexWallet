@@ -416,6 +416,27 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantBaseUsdcQuoteData `json:"data"`
     }
+    MerchantBaseEthQuoteData {
+        OrderIdx string `json:"orderIdx"`
+        QuoteIdx string `json:"quoteIdx"`
+        WalletAddress string `json:"walletAddress"`
+        Recipient string `json:"recipient"`
+        AmountUsd string `json:"amountUsd"`
+        UsdPerEth string `json:"usdPerEth"`
+        PrincipalEth string `json:"principalEth"`
+        FeeCapEth string `json:"feeCapEth"`
+        TotalEth string `json:"totalEth"`
+        Digest string `json:"digest"`
+        QuotedAt int64 `json:"quotedAt"`
+        ValidBefore int64 `json:"validBefore"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantBaseEthQuoteResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantBaseEthQuoteData `json:"data"`
+    }
     MerchantSolQuoteData {
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
@@ -510,12 +531,17 @@ type (
         SolChargedFeeToken string `json:"solChargedFeeToken,optional"`
         SolUsdcPaymentAvailable bool `json:"solUsdcPaymentAvailable,optional"`
         BaseUsdcAvailable bool `json:"baseUsdcAvailable,optional"`
+        BaseEthAvailable bool `json:"baseEthAvailable,optional"`
+        BaseAssetId string `json:"baseAssetId,optional"`
         BaseState string `json:"baseState,optional"`
         BaseHash string `json:"baseHash,optional"`
         BaseNetworkFeeWei string `json:"baseNetworkFeeWei,optional"`
         BaseChargedUsdc string `json:"baseChargedUsdc,optional"`
+        BaseChargedEth string `json:"baseChargedEth,optional"`
         BaseGrossUsdc string `json:"baseGrossUsdc,optional"`
+        BaseGrossEth string `json:"baseGrossEth,optional"`
         BaseRefundUsdc string `json:"baseRefundUsdc,optional"`
+        BaseRefundEth string `json:"baseRefundEth,optional"`
         BaseRefundState string `json:"baseRefundState,optional"`
         BaseRefundHash string `json:"baseRefundHash,optional"`
         SolPaymentAvailable bool `json:"solPaymentAvailable,optional"`
@@ -2158,6 +2184,10 @@ service platform {
     post /v1/user/merchant-checkout/quote-base-usdc (MerchantSolQuoteRequest) returns (MerchantBaseUsdcQuoteResponse)
     @handler authorizeMerchantBaseUsdc
     post /v1/user/merchant-checkout/authorize-base-usdc (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
+    @handler quoteMerchantBaseEth
+    post /v1/user/merchant-checkout/quote-base-eth (MerchantSolQuoteRequest) returns (MerchantBaseEthQuoteResponse)
+    @handler authorizeMerchantBaseEth
+    post /v1/user/merchant-checkout/authorize-base-eth (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler quoteMerchantSolToken
     post /v1/user/merchant-checkout/quote-sol-token (MerchantSolTokenQuoteRequest) returns (MerchantSolTokenQuoteResponse)
     @handler quoteMerchantUsdc

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { expect, it, vi } from 'vitest';
+import ethSample from '../../../scripts/payment_probe/testdata/base-merchant-eth.json';
 import fixture from '../../../scripts/payment_probe/testdata/base-merchant-usdc.json';
 import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
@@ -18,6 +19,10 @@ const q = {
   principalUsdc: '0.010205', feeCapUsdc: '0.002328', totalUsdc: '0.012533', feeCapEth: '0.000001140662324822',
   validBefore: fixture.validBefore, expiresAt: (fixture.validBefore - 1) * 1000, digest: fixture.digest,
 };
+const ethQuote = { orderIdx: ethSample.orderIdx, quoteIdx: ethSample.quoteIdx, walletAddress: ethSample.authorizer,
+    recipient: ethSample.payee, amountUsd: ethSample.orderUsd, usdPerEth: ethSample.usdPerEth, principalEth: '0.000005',
+    feeCapEth: '0.000003235401632019', totalEth: '0.000008235401632019', validBefore: ethSample.expiry,
+    quotedAt: ethSample.start * 1000, expiresAt: (ethSample.start + 30) * 1000, digest: ethSample.digest };
 it('rebuilds the Base Sepolia merchant signature and checks principal, fee and recipient before unlock', () => {
   vi.spyOn(Date, 'now').mockReturnValue(q.expiresAt - 1000);
   const check = (quote: typeof q) => signing.merchantBaseDigest(quote, q.orderIdx, q.amountUsd, q.walletAddress);
@@ -28,29 +33,46 @@ it('rebuilds the Base Sepolia merchant signature and checks principal, fee and r
   }
   vi.mocked(Date.now).mockRestore();
 });
-it('shows a maximum fee and the return terms before requesting a wallet signature', async () => {
-  vi.spyOn(Date, 'now').mockReturnValue(q.expiresAt - 30000);
+it.each([
+  { symbol: 'USDC', quote: q, total: '0.012533 USDC', cap: '0.002328 USDC (0.000001140662324822 ETH)' },
+  { symbol: 'ETH', quote: ethQuote, total: '0.000008235401632019 ETH', cap: '0.000003235401632019 ETH' },
+])('quotes and confirms $symbol from the asset selector', async ({ symbol, quote, total, cap }) => {
+  vi.spyOn(Date, 'now').mockReturnValue(quote.expiresAt - 30000);
   const shareToken = '1'.repeat(32);
-  const row = { idx: q.orderIdx, amountUsd: q.amountUsd, merchantName: 'Shop', title: 'Book',
-    state: 'open' as const, expiresAt: q.expiresAt, methods: ['chain'], baseUsdcAvailable: true, shareToken };
+  const row = { idx: quote.orderIdx, amountUsd: quote.amountUsd, merchantName: 'Shop', title: 'Book',
+    state: 'open' as const, expiresAt: quote.expiresAt, methods: ['chain'], baseUsdcAvailable: true, baseEthAvailable: true, shareToken };
   const sign = vi.spyOn(signing, 'signMerchantBase').mockResolvedValue('test-signature');
   vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
-    if (path.endsWith('/quote-base-usdc')) {
-      expect(options?.body).toEqual({ shareToken, walletAddress: q.walletAddress });
-      return decode({ data: q });
+    if (path.endsWith('/quote-base-' + symbol.toLowerCase())) {
+      expect(options?.body).toEqual({ shareToken, walletAddress: quote.walletAddress });
+      return decode({ data: quote });
     }
-    expect(path).toBe('/v1/user/merchant-checkout/authorize-base-usdc');
-    expect(options?.body).toEqual({ shareToken, quoteIdx: q.quoteIdx, userSignature: 'test-signature' });
+    expect(path).toBe('/v1/user/merchant-checkout/authorize-base-' + symbol.toLowerCase());
+    expect(options?.body).toEqual({ shareToken, quoteIdx: quote.quoteIdx, userSignature: 'test-signature' });
     return decode({ data: { ...row, state: 'processing' } });
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: 'Get Base Sepolia USDC quote' }));
-  expect(await screen.findByText('0.012533 USDC')).toBeVisible();
-  expect(screen.getByText('0.002328 USDC (0.000001140662324822 ETH)')).toBeVisible();
-  expect(screen.getByText(/Unused fee budget returns in USDC/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: symbol } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Get Base Sepolia ' + symbol + ' quote' }));
+  expect(await screen.findByText(total)).toBeVisible();
+  expect(screen.getByText(cap)).toBeVisible();
+  expect(screen.getByText(new RegExp('Unused fee budget returns in ' + symbol))).toBeVisible();
   expect(sign).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /confirm payment/i }));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   vi.mocked(Date.now).mockRestore();
+});
+
+it('binds the ETH value, order, recipient and lifetime to the native merchant signature', () => {
+  const quote = ethQuote;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(quote.quotedAt + 1000);
+  try {
+    const check = (q: typeof quote) => signing.merchantBaseDigest(q, quote.orderIdx, quote.amountUsd, quote.walletAddress);
+    expect(check(quote)).toHaveLength(32);
+    for (const change of [{ feeCapEth: '0.000003235401632018' }, { totalEth: '0.000008235401632020' },
+      { usdPerEth: '1999' }, { recipient: quote.walletAddress }, { quotedAt: quote.quotedAt + 1000 }, { digest: fixture.digest }]) {
+      expect(() => check({ ...quote, ...change })).toThrow();
+    }
+  } finally { clock.mockRestore(); }
 });

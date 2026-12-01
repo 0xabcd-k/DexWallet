@@ -26,6 +26,7 @@ func TestBaseEvidenceCanonicalHistoricalFeeQueries(t *testing.T) {
 	missing := false
 	traceError := false
 	pendingFinality := false
+	reverted := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Method string
@@ -44,6 +45,15 @@ func TestBaseEvidenceCanonicalHistoricalFeeQueries(t *testing.T) {
 			result = f.Evidence.Transaction
 		case "eth_getTransactionReceipt":
 			result = f.Evidence.Receipt
+			if reverted {
+				var receipt map[string]json.RawMessage
+				if err := json.Unmarshal(f.Evidence.Receipt, &receipt); err != nil {
+					t.Error(err)
+				}
+				receipt["status"] = json.RawMessage(`"0x0"`)
+				receipt["logs"] = json.RawMessage("[]")
+				result = receipt
+			}
 			if missing {
 				result = nil
 			}
@@ -120,6 +130,13 @@ func TestBaseEvidenceCanonicalHistoricalFeeQueries(t *testing.T) {
 	if err != nil || len(proof.CallTrace) == 0 || len(proof.OperatorFee) == 0 || calls != 7 {
 		t.Fatal("final ETH evidence", calls, err)
 	}
+	reverted = true
+	calls = 0
+	proof, err = source.ReadBaseDepositETHEvidence(context.Background(), BaseSepolia, hash)
+	if err != nil || calls != 6 || len(proof.CallTrace) != 0 || len(proof.OperatorFee) == 0 {
+		t.Fatal("final revert requires historical operator fee", calls, err)
+	}
+	reverted = false
 	traceError = true
 	calls = 0
 	if _, err = source.ReadBaseCallEvidence(context.Background(), BaseSepolia, hash); err == nil || calls != 7 {

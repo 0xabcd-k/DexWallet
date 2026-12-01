@@ -909,6 +909,29 @@ type MerchantApplicationsResponse struct {
 	Data    MerchantApplicationsData `json:"data"`
 }
 
+type MerchantBaseEthQuoteData struct {
+	OrderIdx      string `json:"orderIdx"`
+	QuoteIdx      string `json:"quoteIdx"`
+	WalletAddress string `json:"walletAddress"`
+	Recipient     string `json:"recipient"`
+	AmountUsd     string `json:"amountUsd"`
+	UsdPerEth     string `json:"usdPerEth"`
+	PrincipalEth  string `json:"principalEth"`
+	FeeCapEth     string `json:"feeCapEth"`
+	TotalEth      string `json:"totalEth"`
+	Digest        string `json:"digest"`
+	QuotedAt      int64  `json:"quotedAt"`
+	ValidBefore   int64  `json:"validBefore"`
+	ExpiresAt     int64  `json:"expiresAt"`
+}
+
+type MerchantBaseEthQuoteResponse struct {
+	Code    string                   `json:"code,options=OK"`
+	Message string                   `json:"message"`
+	TraceId string                   `json:"traceId"`
+	Data    MerchantBaseEthQuoteData `json:"data"`
+}
+
 type MerchantBaseUsdcQuoteData struct {
 	OrderIdx      string `json:"orderIdx"`
 	QuoteIdx      string `json:"quoteIdx"`
@@ -945,12 +968,17 @@ type MerchantCheckoutData struct {
 	SolChargedFeeToken      string   `json:"solChargedFeeToken,optional"`
 	SolUsdcPaymentAvailable bool     `json:"solUsdcPaymentAvailable,optional"`
 	BaseUsdcAvailable       bool     `json:"baseUsdcAvailable,optional"`
+	BaseEthAvailable        bool     `json:"baseEthAvailable,optional"`
+	BaseAssetId             string   `json:"baseAssetId,optional"`
 	BaseState               string   `json:"baseState,optional"`
 	BaseHash                string   `json:"baseHash,optional"`
 	BaseNetworkFeeWei       string   `json:"baseNetworkFeeWei,optional"`
 	BaseChargedUsdc         string   `json:"baseChargedUsdc,optional"`
+	BaseChargedEth          string   `json:"baseChargedEth,optional"`
 	BaseGrossUsdc           string   `json:"baseGrossUsdc,optional"`
+	BaseGrossEth            string   `json:"baseGrossEth,optional"`
 	BaseRefundUsdc          string   `json:"baseRefundUsdc,optional"`
+	BaseRefundEth           string   `json:"baseRefundEth,optional"`
 	BaseRefundState         string   `json:"baseRefundState,optional"`
 	BaseRefundHash          string   `json:"baseRefundHash,optional"`
 	SolPaymentAvailable     bool     `json:"solPaymentAvailable,optional"`

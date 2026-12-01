@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
@@ -189,5 +190,41 @@ func TestMerchantBalancePaymentMigration(t *testing.T) {
 	var balance string
 	if err = db.QueryRow("SELECT balance_usd FROM merchant_payable WHERE merchant_id=1").Scan(&balance); err != nil || balance != "5.00" {
 		t.Fatal("lost payable", balance, err)
+	}
+}
+
+// An existing USDC quote can survive downgrade. A native merchant grant must
+// remain recoverable even when the platform hasn't signed the transaction yet.
+func TestMerchantBaseETHMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "merchant_eth_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(71); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+	insert := `INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at)
+        VALUES(?,1,?,TIMESTAMPADD(SECOND,30,UTC_TIMESTAMP(3)))`
+	mustExec(t, db, insert, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", `{"MerchantOrderIdx":"order","AssetID":"base-sepolia:usdc"}`)
+	for _, version := range []uint{72, 71, 72} {
+		if err = m.Migrate(version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExec(t, db, insert, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", `{"MerchantOrderIdx":"order","AssetID":"base-sepolia:eth"}`)
+	if err = m.Migrate(71); err == nil || !strings.Contains(err.Error(), "merchant_eth_rollback_guard") {
+		t.Fatal("native merchant grant must prevent downgrade", err)
+	}
+	var count int
+	if err = db.QueryRow("SELECT COUNT(*) FROM deposit_quote_confirmation").Scan(&count); err != nil || count != 2 {
+		t.Fatal(count, err)
 	}
 }

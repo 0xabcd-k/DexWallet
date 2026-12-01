@@ -112,7 +112,7 @@ func (s *BaseExecution) postMerchantOutcome(ctx context.Context, tx sqlx.Session
 			return err
 		}
 	} else {
-		if r.Event.Atoms != terms.Principal.Add(terms.FeeCap).Shift(6).String() {
+		if r.Event.Atoms != terms.Principal.Add(terms.FeeCap).Shift(terms.Decimals).String() {
 			return errors.New("merchant gross differs from verified receipt")
 		}
 		charged, refund, usd = terms.Settle(fee)
@@ -133,7 +133,7 @@ func (s *BaseExecution) postMerchantOutcome(ctx context.Context, tx sqlx.Session
 			return err
 		}
 	}
-	_, err = tx.ExecCtx(ctx, "UPDATE merchant_base_payment SET settled_at=UTC_TIMESTAMP(3),charged_atoms=?,refund_atoms=? WHERE quote_idx=?", charged.Shift(6).String(), refund.Shift(6).String(), o.QuoteIdx)
+	_, err = tx.ExecCtx(ctx, "UPDATE merchant_base_payment SET settled_at=UTC_TIMESTAMP(3),charged_atoms=?,refund_atoms=? WHERE quote_idx=?", charged.Shift(terms.Decimals).String(), refund.Shift(terms.Decimals).String(), o.QuoteIdx)
 	return err
 }
 

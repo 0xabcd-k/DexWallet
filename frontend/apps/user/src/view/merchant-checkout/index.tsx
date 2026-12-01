@@ -10,6 +10,7 @@ import { getBalances, AccountKind } from '../../api/balances';
 import { cents, getTransferPolicy } from '../../api/transfers';
 import { Failure, useAuth } from '../../auth/context';
 import { session } from '../../auth/session';
+import { baseDepositETH } from '../../app/native/chain-transfer/base-deposit-asset';
 import { appDownloadPath } from '../transfers/app-download';
 
 const SolCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./sol')) : undefined;
@@ -42,7 +43,9 @@ function Checkout({ token, code }: { token: string; code: string }) {
   const [checkResult, setCheckResult] = useState(false);
   const [network, setNetwork] = useState<'solana' | 'base'>('solana');
   const solAvailable = !!(row?.solPaymentAvailable || row?.solUsdcPaymentAvailable || row?.solTestUsdtAssetId);
-  const useBase = row?.baseUsdcAvailable && (network === 'base' || !solAvailable);
+  const baseAvailable = row?.baseUsdcAvailable || row?.baseEthAvailable;
+  const baseSymbol = row?.baseAssetId === baseDepositETH ? 'ETH' : 'USDC';
+  const useBase = baseAvailable && (network === 'base' || !solAvailable);
   const running = useRef(false);
   useEffect(() => {
     const controller = new AbortController(), ticket = session.capture();
@@ -98,15 +101,15 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.solAttemptStatus === 'failed' && <p role="status">{t('merchantSolFailed')}</p>}
       {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
       {row.baseHash && <p className="chain-address">{t('solDepositTransaction')} · {row.baseHash}</p>}
-      {row.baseState === 'failed' && <p role="status">{t('merchantBaseFailed')}</p>}
+      {row.baseState === 'failed' && <p role="status">{t('merchantBaseFailed', { symbol: baseSymbol })}</p>}
       {row.baseNetworkFeeWei && <p>{t('solDepositActualFee')} · {row.baseNetworkFeeWei} wei (ETH)</p>}
-      {row.baseState === 'credited' && <dl><dt>{t('merchantBaseCollected')}</dt><dd>{row.baseGrossUsdc} USDC</dd><dt>{t('merchantBaseCharged')}</dt><dd>{row.baseChargedUsdc} USDC</dd></dl>}
-      {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange')} · {row.baseRefundUsdc} USDC · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}</p>}
+      {row.baseState === 'credited' && <dl><dt>{t('merchantBaseCollected', { symbol: baseSymbol })}</dt><dd>{baseSymbol === 'ETH' ? row.baseGrossEth : row.baseGrossUsdc} {baseSymbol}</dd><dt>{t('merchantBaseCharged')}</dt><dd>{baseSymbol === 'ETH' ? row.baseChargedEth : row.baseChargedUsdc} {baseSymbol}</dd></dl>}
+      {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange', { symbol: baseSymbol })} · {baseSymbol === 'ETH' ? row.baseRefundEth : row.baseRefundUsdc} {baseSymbol} · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}</p>}
       {row.state === 'processing' && <p role="status">{t('merchantChainTracking')}</p>}
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}
-        {BaseCheckout && solAvailable && row.baseUsdcAvailable && <label>{t('merchantNetwork')} <select value={network} onChange={e => setNetwork(e.target.value === 'base' ? 'base' : 'solana')}><option value="solana">Solana Devnet</option><option value="base">Base Sepolia</option></select></label>}
+        {BaseCheckout && solAvailable && baseAvailable && <label>{t('merchantNetwork')} <select value={network} onChange={e => setNetwork(e.target.value === 'base' ? 'base' : 'solana')}><option value="solana">Solana Devnet</option><option value="base">Base Sepolia</option></select></label>}
         {BaseCheckout && useBase && identity.credential && <Suspense fallback={null}><BaseCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
         {SolCheckout && !useBase && solAvailable && identity.credential && <Suspense fallback={null}><SolCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)} /></Suspense>}
         {row.balancePaymentAvailable ? <>
@@ -115,7 +118,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
           {problem && <p role="alert">{t(problem)} {problem === 'transferRestricted' && new Date(budget!.policy.restrictedUntil).toLocaleString()}</p>}
           {checkResult ? <p>{t('orderCheckResult')}</p> :
             <Button color="primary" disabled={busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t('confirmPayment')}</Button>}
-        </> : !row.solPaymentAvailable && !row.solUsdcPaymentAvailable && !row.solTestUsdtAssetId && !row.baseUsdcAvailable && <p>{t('orderReadOnly')}</p>}
+        </> : !row.solPaymentAvailable && !row.solUsdcPaymentAvailable && !row.solTestUsdtAssetId && !baseAvailable && <p>{t('orderReadOnly')}</p>}
       </>}
     </> : error === undefined && <p role="status">{t('common:loading')}</p>}
     <Button disabled={busy} onClick={() => setRefresh(n => n + 1)}>{t('orderRefresh')}</Button>

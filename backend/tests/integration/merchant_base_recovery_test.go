@@ -59,13 +59,15 @@ func (n merchantBaseHistory) BroadcastCheckedBase(_ context.Context, _ *types.Tr
 	return apperror.New(apperror.Conflict, errors.New("current fee above cap"))
 }
 
-func TestMerchantBasePaymentRecovery(t *testing.T) {
+func TestMerchantBasePaymentRecovery(t *testing.T)    { checkMerchantBaseRecovery(t, "usdc") }
+func TestMerchantBaseETHPaymentRecovery(t *testing.T) { checkMerchantBaseRecovery(t, "eth") }
+func checkMerchantBaseRecovery(t *testing.T, coin string) {
 	var f struct {
 		Quote            chainassets.DepositPreview
 		Signature, Wire  string
 		Evidence, Change chainassets.BaseEvidence
 	}
-	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/base-merchant-usdc.json")
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/base-merchant-" + coin + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +85,7 @@ func TestMerchantBasePaymentRecovery(t *testing.T) {
 	q := f.Quote
 	for _, mode := range []string{"success", "revert", "used", "unknown", "unsent", "unsigned", "preflight", "lost_ack", "refund_revert"} {
 		t.Run(mode, func(t *testing.T) {
-			db, users := userDatabase(t, "merchant_base_"+mode)
+			db, users := userDatabase(t, "merchant_"+coin+"_"+mode)
 			seedBaseMerchant(t, db)
 			q, signed, wireHex, signature := q, &original, f.Wire, f.Signature
 			fresh := mode == "preflight" || mode == "lost_ack"
@@ -154,6 +156,7 @@ func TestMerchantBasePaymentRecovery(t *testing.T) {
 				receipt["status"] = json.RawMessage(`"0x0"`)
 				receipt["logs"] = json.RawMessage(`[]`)
 				n.e.Receipt, _ = json.Marshal(receipt)
+				n.e.CallTrace = nil
 			}
 			if mode == "unknown" || mode == "unsent" || fresh {
 				n.e.Transaction, n.e.Receipt = json.RawMessage("null"), json.RawMessage("null")
@@ -203,10 +206,29 @@ func TestMerchantBasePaymentRecovery(t *testing.T) {
 					}
 					pos := receipt.Event.Instruction
 					svc := chainreceipt.NewBase(conn, transaction.New(db), n.historicalBaseDeposit)
-					if _, e = svc.Record(ctx, chainreceipt.BaseRequest{Network: chainassets.BaseSepolia, Hash: originalHash, LogIndex: &pos, AssetID: q.AssetID, Recipient: q.Recipient, Atoms: receipt.Event.Atoms}); e != nil {
+					request := chainreceipt.BaseRequest{Network: chainassets.BaseSepolia, Hash: originalHash, LogIndex: &pos, AssetID: q.AssetID, Recipient: q.Recipient, Atoms: receipt.Event.Atoms}
+					if q.AssetID == chainassets.BaseSepoliaETH {
+						request.LogIndex = nil
+						request.CallIndex = &pos
+					}
+					if _, e = svc.Record(ctx, request); e != nil {
 						t.Fatal(e)
 					}
-					rejectMerchantAttribution(t, db, "original", q.WalletAddress, q.Recipient, q.AssetID, receipt.Event.Atoms, originalHash, pos)
+					rejectMerchantAttribution(t, db, receipt.Event.Kind, "original", q.WalletAddress, q.Recipient, q.AssetID, receipt.Event.Atoms, originalHash, pos)
+				}
+				if q.AssetID == chainassets.BaseSepoliaETH {
+					// The wallet receives every unused wei; the merchant's dollar credit is fixed.
+					cost, ok := new(big.Int).SetString(fee, 10)
+					cap, err := q.BaseFeeLimitWei()
+					if !ok || err != nil {
+						t.Fatal(fee, err)
+					}
+					if cost.Cmp(cap) > 0 {
+						cost.Set(cap)
+					}
+					if charge != cost.String() || refund != new(big.Int).Sub(cap, cost).String() {
+						t.Fatal("native fee and refund", charge, refund, fee)
+					}
 				}
 				checkBaseChangeRecovery(t, db, q, w, f.Change, refund, mode == "refund_revert")
 				if state != "paid" || amount != "0.01" || charge == "" || refund == "" || events != 1 || vouchers != 1 {
@@ -274,8 +296,13 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 		t.Fatal(err)
 	}
 	key := chainsend.MerchantChangePrefix + q.QuoteIdx + ":0"
+	wei, token := "0", atoms
+	kind := chainreceipt.EVMLog
+	if q.AssetID == chainassets.BaseSepoliaETH {
+		wei, token, kind = atoms, "", chainreceipt.EVMValue
+	}
 	mustExec(t, db, `INSERT INTO base_payout(request_key,chain_id,sender,recipient,asset_id,wei_amount,token_atoms,nonce,gas_limit,fee_cap,tip_cap,signing_hash,signed_tx,tx_hash,state)
- VALUES(?,?,?,?,?,'0',?,?,?,?,?,?,?,?, 'signed')`, key, tx.ChainId().Int64(), q.FeePayer, strings.ToLower(q.WalletAddress), q.AssetID, atoms, tx.Nonce(), tx.Gas(), tx.GasFeeCap().String(), tx.GasTipCap().String(), types.NewLondonSigner(tx.ChainId()).Hash(&tx).Hex(), hexutil.Encode(raw), id)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'signed')`, key, tx.ChainId().Int64(), q.FeePayer, strings.ToLower(q.WalletAddress), q.AssetID, wei, token, tx.Nonce(), tx.Gas(), tx.GasFeeCap().String(), tx.GasTipCap().String(), types.NewLondonSigner(tx.ChainId()).Hash(&tx).Hex(), hexutil.Encode(raw), id)
 	node.e.Finalized = json.RawMessage(`{"number":"0x1","hash":"0x` + strings.Repeat("1", 64) + `"}`)
 	_, err = w.MerchantChange(ctx, q.QuoteIdx, q.MerchantOrderIdx, nil, send, nil, nil)
 	if !errors.Is(err, chainreceipt.ErrUnconfirmed) {
@@ -298,7 +325,7 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 		if e != nil || again.State != chainsend.BaseConfirmed || again.TxHash != id {
 			t.Fatal("refund replay", again, e)
 		}
-		rejectMerchantAttribution(t, db, "change", q.FeePayer, q.WalletAddress, q.AssetID, atoms, id, int(again.TransferLogIndex.Int64))
+		rejectMerchantAttribution(t, db, kind, "change", q.FeePayer, q.WalletAddress, q.AssetID, atoms, id, int(again.TransferLogIndex.Int64))
 	}
 	var payments int
 	var due, state, merchantUSD string
@@ -309,7 +336,7 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 	}
 }
 
-func rejectMerchantAttribution(t *testing.T, db *sql.DB, key, from, to, asset, atoms, hash string, index int) {
+func rejectMerchantAttribution(t *testing.T, db *sql.DB, kind, key, from, to, asset, atoms, hash string, index int) {
 	t.Helper()
 	res, err := db.Exec("INSERT INTO chain_receive_address(network,owner,route) VALUES(?,?,'single_use')", chainassets.BaseSepolia, strings.ToLower(to))
 	if err != nil {
@@ -320,7 +347,7 @@ func rejectMerchantAttribution(t *testing.T, db *sql.DB, key, from, to, asset, a
 		t.Fatal(err)
 	}
 	mustExec(t, db, `INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at) VALUES(?,?,'','merchant_payment',1,?,?,?,1,4102444800)`, key, address, strings.ToLower(from), asset, atoms)
-	_, err = chainreceipt.NewAttribution(sqlx.NewSqlConnFromDB(db), nil).Match(context.Background(), chainreceipt.EventKey{Network: chainassets.BaseSepolia, Signature: hash, Kind: chainreceipt.EVMLog, Index: index})
+	_, err = chainreceipt.NewAttribution(sqlx.NewSqlConnFromDB(db), nil).Match(context.Background(), chainreceipt.EventKey{Network: chainassets.BaseSepolia, Signature: hash, Kind: kind, Index: index})
 	if !errors.Is(err, chainreceipt.ErrReceiveConflict) {
 		t.Fatal("second receipt claim", key, err)
 	}

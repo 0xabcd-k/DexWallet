@@ -75,6 +75,15 @@ func run() error {
 	if *merchant != "" && version < 71 {
 		return errors.New("merchant Base payments require business 71")
 	}
+	if *merchant != "" && version == 71 {
+		var asset string
+		if err := db.QueryRowContext(ctx, "SELECT asset_id FROM base_deposit_order WHERE quote_idx=?", *idx).Scan(&asset); err != nil {
+			return err
+		}
+		if asset == chainassets.BaseSepoliaETH {
+			return errors.New("merchant native ETH payments require business 72")
+		}
+	}
 	budget := deposit.BaseBudget{Recipient: *recipient, MerchantOrderIdx: *merchant}
 	if *keyFile != "" {
 		raw, err := os.ReadFile(*keyFile)
@@ -138,7 +147,7 @@ func run() error {
 				return nil
 			}
 			if payout != nil {
-				fmt.Printf("change=%s state=%s tx=%s usdc_atoms=%s\n", payout.RequestKey, payout.State, payout.TxHash, payout.TokenAtoms)
+				fmt.Printf("change=%s state=%s tx=%s asset=%s wei=%s token_atoms=%s\n", payout.RequestKey, payout.State, payout.TxHash, payout.AssetId, payout.WeiAmount, payout.TokenAtoms)
 				if payout.State == chainsend.BaseConfirmed {
 					return nil
 				}

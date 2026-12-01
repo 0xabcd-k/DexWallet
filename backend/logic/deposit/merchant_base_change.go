@@ -10,7 +10,6 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
@@ -47,10 +46,15 @@ func (s *BaseExecution) MerchantChange(ctx context.Context, idx, order string, c
 	if atoms.Sign() == 0 {
 		return nil, nil
 	}
+	payment := chainsend.BaseTransfer{AssetID: q.AssetID, Recipient: q.WalletAddress, WeiAmount: "0", TokenAtoms: atoms.String()}
+	if q.AssetID == chainassets.BaseSepoliaETH {
+		payment.WeiAmount = atoms.String()
+		payment.TokenAtoms = ""
+	}
 	attempt := due.Attempt
 	request := func(n int) string { return fmt.Sprintf("%s%s:%d", chainsend.MerchantChangePrefix, idx, n) }
 	prior, err := send.Find(ctx, request(attempt))
-	if err == nil && (!strings.EqualFold(prior.Sender, q.FeePayer) || !strings.EqualFold(prior.Recipient, q.WalletAddress) || prior.AssetId != baseusdc.AssetID || prior.TokenAtoms != atoms.String()) {
+	if err == nil && (!strings.EqualFold(prior.Sender, q.FeePayer) || !strings.EqualFold(prior.Recipient, q.WalletAddress) || prior.AssetId != payment.AssetID || prior.TokenAtoms != payment.TokenAtoms || prior.WeiAmount != payment.WeiAmount) {
 		return nil, errors.New("saved change differs from original merchant settlement")
 	}
 	if err == nil && prior.State != chainsend.BaseFailed {
@@ -65,7 +69,7 @@ func (s *BaseExecution) MerchantChange(ctx context.Context, idx, order string, c
 	if key == nil {
 		return nil, errors.New("outstanding merchant change needs platform signature")
 	}
-	envelope, expiry, err := chain.MerchantBaseChangeEnvelope(ctx, q.FeePayer, q.WalletAddress, atoms, maxFee)
+	envelope, expiry, err := chain.MerchantBaseChangeEnvelope(ctx, q.AssetID, q.FeePayer, q.WalletAddress, atoms, maxFee)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +77,8 @@ func (s *BaseExecution) MerchantChange(ctx context.Context, idx, order string, c
 	if err != nil {
 		return nil, err
 	}
-	signing := chainsend.BaseWithdrawalSigning{BaseTransfer: chainsend.BaseTransfer{AssetID: baseusdc.AssetID, Recipient: dest, WeiAmount: "0", TokenAtoms: atoms.String()}, Sender: q.FeePayer, Nonce: envelope.Nonce, GasLimit: envelope.Gas, MaxFeePerGas: decimal.NewFromBigInt(envelope.GasFeeCap, 0), PriorityFeePerGas: decimal.NewFromBigInt(envelope.GasTipCap, 0), ExpiresAt: expiry}
+	payment.Recipient = dest
+	signing := chainsend.BaseWithdrawalSigning{BaseTransfer: payment, Sender: q.FeePayer, Nonce: envelope.Nonce, GasLimit: envelope.Gas, MaxFeePerGas: decimal.NewFromBigInt(envelope.GasFeeCap, 0), PriorityFeePerGas: decimal.NewFromBigInt(envelope.GasTipCap, 0), ExpiresAt: expiry}
 	err = s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		var current int
 		if err := tx.QueryRowCtx(ctx, &current, "SELECT refund_attempt FROM merchant_base_payment WHERE quote_idx=? FOR UPDATE", idx); err != nil {

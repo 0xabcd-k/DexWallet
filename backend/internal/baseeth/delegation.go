@@ -21,6 +21,7 @@ const delegationType = "Delegation(address delegate,address delegator,bytes32 au
 // MetaMask 1.3.0 enforcers for the fixed Base Sepolia permission.
 const (
 	periodAllowanceEnforcer = "0x9BC0FAf4Aca5AE429F4c06aEEaC517520CB16BD9"
+	exactExecutionEnforcer  = "0x146713078D39eCC1F5338309c28405ccf85Abfbb"
 	exactCalldataEnforcer   = "0x99F2e9bF15ce5eC84685604836F71aB835DBBdED"
 	timestampEnforcer       = "0x1046bb45C8d673d4ea75321280DB34899413c069"
 	allowedRedeemerEnforcer = "0xE144b0b2618071B4E56f746313528a669c7E65c5"
@@ -77,26 +78,46 @@ type Grant struct {
 // NewGrant restricts the full lifetime allowance, calldata, expiry, redeemer
 // and payee. The revocation nonce is zero; the order salt separates allowances.
 func NewGrant(owner, payer common.Address, amount *big.Int, start, expiry int64, salt common.Hash) Grant {
+	return newGrant(owner, payer, amount, start, expiry, salt, Caveat{Enforcer: common.HexToAddress(exactCalldataEnforcer)})
+}
+
+// Merchant grants authorize exactly one full transfer to the specified payee.
+func NewMerchantGrant(owner, payer common.Address, amount *big.Int, start, expiry int64, salt common.Hash) Grant {
+	exact := Caveat{Enforcer: common.HexToAddress(exactExecutionEnforcer), Terms: append(payer.Bytes(), word(amount)...)}
+	return newGrant(owner, payer, amount, start, expiry, salt, exact)
+}
+
+func newGrant(owner, payer common.Address, amount *big.Int, start, expiry int64, salt common.Hash, execution Caveat) Grant {
 	limit := bytes.Join([][]byte{word(amount), root.Bytes(), word(big.NewInt(start))}, nil)
 	caveat := func(address string, terms []byte) Caveat {
 		return Caveat{Enforcer: common.HexToAddress(address), Terms: terms}
 	}
 	return Grant{Delegate: payer, Delegator: owner, Authority: root, Salt: salt.Big(), Caveats: []Caveat{
 		caveat(periodAllowanceEnforcer, limit),
-		caveat(exactCalldataEnforcer, nil),
+		execution,
 		caveat(timestampEnforcer, word(big.NewInt(expiry))),
 		caveat(allowedRedeemerEnforcer, payer.Bytes()),
 		caveat(allowedTargetEnforcer, payer.Bytes()),
 		caveat(revocationNonceEnforcer, make([]byte, 32)),
 	}}
 }
-func (g Grant) Digest() common.Hash {
+
+func (g Grant) structHash() common.Hash {
 	var hashes []byte
 	for _, c := range g.Caveats {
 		hashes = append(hashes, crypto.Keccak256(hashText(caveatType), common.LeftPadBytes(c.Enforcer.Bytes(), 32), crypto.Keccak256(c.Terms))...)
 	}
-	message := crypto.Keccak256(hashText(delegationType), common.LeftPadBytes(g.Delegate.Bytes(), 32), common.LeftPadBytes(g.Delegator.Bytes(), 32), g.Authority.Bytes(), crypto.Keccak256(hashes), word(g.Salt))
-	return crypto.Keccak256Hash([]byte{0x19, 1}, domain, message)
+	return crypto.Keccak256Hash(hashText(delegationType), common.LeftPadBytes(g.Delegate.Bytes(), 32), common.LeftPadBytes(g.Delegator.Bytes(), 32), g.Authority.Bytes(), crypto.Keccak256(hashes), word(g.Salt))
+}
+
+func (g Grant) Digest() common.Hash {
+	return crypto.Keccak256Hash([]byte{0x19, 1}, domain, g.structHash().Bytes())
+}
+
+// Read the stored usage even when the finalized head predates the grant start.
+func (g Grant) UsageCall() (string, []byte) {
+	data := append(crypto.Keccak256([]byte("periodicAllowances(address,bytes32)"))[:4], common.LeftPadBytes(common.HexToAddress(Manager).Bytes(), 32)...)
+	return periodAllowanceEnforcer, append(data, g.structHash().Bytes()...)
 }
 
 func (g Grant) Signed(signature string) (Grant, error) {

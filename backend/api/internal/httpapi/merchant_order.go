@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
@@ -69,10 +70,16 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
 	}
 	if a.CanUseAppChain(ctx) {
-		data.BaseUsdcAvailable = status.ActiveMerchant && s.CanQuoteBaseUSDC(row, chain)
+		data.BaseUsdcAvailable = status.ActiveMerchant && s.CanQuoteBase(row, chain, baseusdc.AssetID)
+		data.BaseEthAvailable = status.ActiveMerchant && s.CanQuoteBase(row, chain, chainassets.BaseSepoliaETH)
 		b := status.Base
 		data.BaseState, data.BaseHash, data.BaseNetworkFeeWei = b.State, b.Hash, b.FeeWei
-		data.BaseGrossUsdc, data.BaseChargedUsdc, data.BaseRefundUsdc = b.Gross, b.Charged, b.Refund
+		data.BaseAssetId = b.AssetID
+		if b.AssetID == chainassets.BaseSepoliaETH {
+			data.BaseGrossEth, data.BaseChargedEth, data.BaseRefundEth = b.Gross, b.Charged, b.Refund
+		} else {
+			data.BaseGrossUsdc, data.BaseChargedUsdc, data.BaseRefundUsdc = b.Gross, b.Charged, b.Refund
+		}
 		data.BaseRefundState, data.BaseRefundHash = b.RefundState, b.RefundHash
 		if id := chain.MerchantTestUSDTAssetID(); id != "" && status.ActiveMerchant && s.CanQuoteSol(row, chain, id) {
 			data.SolTestUsdtAssetId = id

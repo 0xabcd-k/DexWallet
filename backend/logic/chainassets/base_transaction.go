@@ -105,7 +105,7 @@ func (s *Service) readBaseEvidence(ctx context.Context, network, hash string, tr
 	}
 	if trace == baseFinalDepositTrace {
 		var head struct{ Number string }
-		if bytes.Equal(bytes.TrimSpace(out.Finalized), []byte("null")) || receipt.Status != "0x1" {
+		if bytes.Equal(bytes.TrimSpace(out.Finalized), []byte("null")) {
 			return out, nil
 		}
 		if err := json.Unmarshal(out.Finalized, &head); err != nil {
@@ -122,7 +122,7 @@ func (s *Service) readBaseEvidence(ctx context.Context, network, hash string, tr
 	data := baseOracleCall("getOperatorFee(uint256)", gas)
 	// Historical rules at the exact canonical block, never today's price.
 	out.OperatorFee, err = s.rpcRaw(ctx, n, e, "eth_call", []any{map[string]string{"to": BaseGasPriceOracle, "data": data}, map[string]any{"blockHash": receipt.BlockHash, "requireCanonical": true}})
-	if err != nil || trace == baseNoTrace {
+	if err != nil || trace == baseNoTrace || (trace == baseFinalDepositTrace && receipt.Status != "0x1") {
 		return out, err
 	}
 	out.CallTrace, err = s.rpcRaw(ctx, n, e, "debug_traceTransaction", []any{hash, map[string]any{"tracer": "callTracer", "timeout": "15s", "tracerConfig": map[string]bool{"onlyTopCall": false}}})

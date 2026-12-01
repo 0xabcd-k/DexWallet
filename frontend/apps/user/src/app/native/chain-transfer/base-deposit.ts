@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, BaseDepositOrderData, MerchantBaseUsdcQuoteData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, BaseDepositOrderData, MerchantBaseUsdcQuoteData, MerchantBaseEthQuoteData } from '@dexwallet/api-contract/platform';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
@@ -24,20 +24,22 @@ const caveatType = 'Caveat(address enforcer,bytes terms)';
 const grantType = hashText('Delegation(address delegate,address delegator,bytes32 authority,Caveat[] caveats,uint256 salt)' + caveatType);
 const enforcers = {
   periodAllowance: '9BC0FAf4Aca5AE429F4c06aEEaC517520CB16BD9',
+  exactExecution: '146713078D39eCC1F5338309c28405ccf85Abfbb',
   exactCalldata: '99F2e9bF15ce5eC84685604836F71aB835DBBdED',
   timestamp: '1046bb45C8d673d4ea75321280DB34899413c069',
   allowedRedeemer: 'E144b0b2618071B4E56f746313528a669c7E65c5',
   allowedTarget: '7F20f61b1f09b08D970938F6fa563634d65c4EeB',
   revocationNonce: 'DE4f2FAC4B3D87A1d9953Ca5FC09FCa7F366254f',
 } as const;
-function ethGrant(owner: string, payer: string, amount: bigint, start: number, expiry: number, salt: Uint8Array) {
+function ethGrant(owner: string, payer: string, amount: bigint, start: number, expiry: number, salt: Uint8Array, exactPayment = false) {
   const unlimited = word('ff'.repeat(32));
   const addressBytes = hexToBytes(payer.slice(2));
   const caveat = (enforcer: string, terms: Uint8Array) =>
     keccak_256(concatBytes(hashText(caveatType), word(enforcer), keccak_256(terms)));
   const caveats = keccak_256(concatBytes(
     caveat(enforcers.periodAllowance, concatBytes(word(amount.toString(16)), unlimited, word(start.toString(16)))),
-    caveat(enforcers.exactCalldata, new Uint8Array()),
+    exactPayment ? caveat(enforcers.exactExecution, concatBytes(addressBytes, word(amount.toString(16))))
+      : caveat(enforcers.exactCalldata, new Uint8Array()),
     caveat(enforcers.timestamp, word(expiry.toString(16))),
     caveat(enforcers.allowedRedeemer, addressBytes),
     caveat(enforcers.allowedTarget, addressBytes),
@@ -117,26 +119,39 @@ function signBaseDigest(userIdx: string, walletId: string, wallet: string, diges
 }
 
 const receiveType = hashText('ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)');
-export function merchantBaseDigest(q: MerchantBaseUsdcQuoteData, order: string, usd: string, wallet: string) {
+export type MerchantBaseQuote = MerchantBaseUsdcQuoteData | MerchantBaseEthQuoteData;
+export function merchantBaseDigest(q: MerchantBaseQuote, order: string, usd: string, wallet: string) {
   if (!/^0\d{16,19}$/.test(order) || q.orderIdx !== order || q.amountUsd !== usd || !idFormat.test(q.quoteIdx) ||
       !address(wallet) || !address(q.walletAddress) || !address(q.recipient) || wallet.toLowerCase() !== q.walletAddress.toLowerCase() ||
       wallet.toLowerCase() === q.recipient.toLowerCase() || !Number.isSafeInteger(q.expiresAt) || q.expiresAt <= Date.now() ||
       !Number.isSafeInteger(q.validBefore) || q.validBefore <= Math.floor(q.expiresAt / 1000)) throw new TypeError('Invalid Base merchant authorization');
-  const cents = atomicAmount(usd, 2), eth = atomicAmount(q.usdPerEth, 18), usdc = atomicAmount(q.usdPerUsdc, 18);
-  const wei = atomicAmount(q.feeCapEth, 18), fee = atomicAmount(q.feeCapUsdc, 6);
-  const principal = atomicAmount(q.principalUsdc, 6), total = atomicAmount(q.totalUsdc, 6);
+  const cents = atomicAmount(usd, 2), eth = atomicAmount(q.usdPerEth, 18), wei = atomicAmount(q.feeCapEth, 18);
+  if (!cents || !eth || !wei) throw new TypeError('Invalid Base price or budget');
   const ceil = (n: bigint, d: bigint) => (n + d - 1n) / d;
-  if (!cents || !eth || !usdc || !wei || !fee || !principal || !total || total >= 1n << 256n ||
-      total !== principal + fee || principal !== ceil(cents * 10n ** 22n, usdc) ||
-      fee !== ceil(wei * eth, usdc * 10n ** 12n)) throw new TypeError('Base merchant amount differs from locked rates');
-  const nonce = hashText('dexwallet:merchant:base-sepolia:usdc:' + order + ':' + q.quoteIdx);
-  const message = keccak_256(concatBytes(receiveType, word(wallet.slice(2)), word(q.recipient.slice(2)), word(total.toString(16)), word('0'), word(q.validBefore.toString(16)), nonce));
-  const digest = keccak_256(concatBytes(Uint8Array.of(25, 1), usdcDomain, message));
+  const native = 'totalEth' in q;
+  const salt = hashText('dexwallet:merchant:' + (native ? ethAsset : baseDepositUSDC) + ':' + order + ':' + q.quoteIdx);
+  let message: Uint8Array;
+  if (native) {
+    const principal = atomicAmount(q.principalEth, 18), total = atomicAmount(q.totalEth, 18);
+    if (!principal || !total || total >= 1n << 256n || total !== principal + wei ||
+        principal !== ceil(cents * 10n ** 34n, eth) || !Number.isSafeInteger(q.quotedAt) ||
+        q.quotedAt <= 0 || q.quotedAt >= q.expiresAt) throw new TypeError('Invalid native ETH merchant grant');
+    message = ethGrant(wallet, q.recipient, total, Math.floor(q.quotedAt / 1000), q.validBefore, salt, true);
+  } else {
+    const usdc = atomicAmount(q.usdPerUsdc, 18), fee = atomicAmount(q.feeCapUsdc, 6);
+    const principal = atomicAmount(q.principalUsdc, 6), total = atomicAmount(q.totalUsdc, 6);
+    if (!usdc || !fee || !principal || !total || total >= 1n << 256n || total !== principal + fee ||
+        principal !== ceil(cents * 10n ** 22n, usdc) || fee !== ceil(wei * eth, usdc * 10n ** 12n)) {
+      throw new TypeError('Base merchant amount differs from locked rates');
+    }
+    message = keccak_256(concatBytes(receiveType, word(wallet.slice(2)), word(q.recipient.slice(2)), word(total.toString(16)), word('0'), word(q.validBefore.toString(16)), salt));
+  }
+  const digest = keccak_256(concatBytes(Uint8Array.of(25, 1), native ? ethDomain : usdcDomain, message));
   if ('0x' + bytesToHex(digest) !== q.digest) throw new TypeError('Base merchant signature digest mismatch');
   return digest;
 }
 
-export function signMerchantBase(userIdx: string, walletId: string, q: MerchantBaseUsdcQuoteData, order: string, usd: string, wallet: string, signal: AbortSignal) {
+export function signMerchantBase(userIdx: string, walletId: string, q: MerchantBaseQuote, order: string, usd: string, wallet: string, signal: AbortSignal) {
   const digest = merchantBaseDigest(q, order, usd, wallet);
   return signBaseDigest(userIdx, walletId, wallet, digest, signal, () => {
     signal.throwIfAborted();

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
@@ -47,7 +46,7 @@ func (s *Base) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id i
 }
 
 func (s *Base) InsertMerchantChange(ctx context.Context, tx sqlx.Session, request string, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
-	if q.AssetID != baseusdc.AssetID || !strings.HasPrefix(request, MerchantChangePrefix) || !requestKey.MatchString(request) {
+	if !chainassets.IsBaseWithdrawalAsset(q.AssetID) || !strings.HasPrefix(request, MerchantChangePrefix) || !requestKey.MatchString(request) {
 		return 0, "", ErrInvalidRequest
 	}
 	if err := transaction.RequireSession(ctx, tx); err != nil {

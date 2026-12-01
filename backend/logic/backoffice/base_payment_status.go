@@ -16,6 +16,7 @@ import (
 )
 
 type MerchantBaseStatus struct {
+	AssetID     string       `db:"asset_id"`
 	State       string       `db:"state"`
 	Hash        string       `db:"hash"`
 	FeeWei      string       `db:"fee_wei"`
@@ -28,7 +29,7 @@ type MerchantBaseStatus struct {
 }
 
 func (s *Service) basePaymentStatus(ctx context.Context, quote string, payer int64) (r MerchantBaseStatus, err error) {
-	err = s.store.conn.QueryRowCtx(ctx, &r, `SELECT o.state,COALESCE(o.tx_hash,'') AS hash,o.actual_fee_wei AS fee_wei,
+	err = s.store.conn.QueryRowCtx(ctx, &r, `SELECT o.asset_id,o.state,COALESCE(o.tx_hash,'') AS hash,o.actual_fee_wei AS fee_wei,
  q.snapshot_json->>'$.PayQuantity' AS gross,
  b.charged_atoms AS charged,b.refund_atoms AS refund,
  CASE WHEN b.refund_atoms='' THEN '' WHEN b.refund_atoms='0' THEN 'none' ELSE COALESCE(p.state,'pending') END AS refund_state,
@@ -42,6 +43,10 @@ func (s *Service) basePaymentStatus(ctx context.Context, quote string, payer int
 	if err != nil {
 		return r, err
 	}
+	decimals := int32(6)
+	if r.AssetID == chainassets.BaseSepoliaETH {
+		decimals = 18
+	}
 	for _, v := range []*string{&r.Charged, &r.Refund} {
 		if *v == "" {
 			continue
@@ -50,7 +55,7 @@ func (s *Service) basePaymentStatus(ctx context.Context, quote string, payer int
 		if err != nil {
 			return r, err
 		}
-		*v = atoms.Shift(-6).String()
+		*v = atoms.Shift(-decimals).String()
 	}
 	return r, nil
 }

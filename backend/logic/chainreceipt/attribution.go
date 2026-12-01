@@ -426,6 +426,21 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 			}
 		}
 	}
+	if k.Network == chainassets.BaseSepolia && k.Kind == EVMValue && ev.AssetId == chainassets.BaseSepoliaETH {
+		var version int
+		if err := a.conn.QueryRowCtx(ctx, &version, "SELECT version FROM schema_migrations_business WHERE dirty=0"); err != nil {
+			return empty, err
+		}
+		if version >= 72 {
+			var change bool
+			if err := a.conn.QueryRowCtx(ctx, &change, "SELECT EXISTS(SELECT 1 FROM base_payout WHERE tx_hash=? AND request_key LIKE 'merchant-change:%')", k.Signature); err != nil {
+				return empty, err
+			}
+			if change {
+				return empty, ErrReceiveConflict
+			}
+		}
+	}
 	if k.Network == chainassets.BaseSepolia && k.Kind == EVMLog && ev.AssetId == baseusdc.AssetID {
 		if err := a.checkBaseDepositReservation(ctx, tx.EvidenceJson, ev.SourceOwner, ev.RecipientOwner); err != nil {
 			return empty, err

@@ -36,6 +36,15 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_MERCHANT_BASE_USDC_EXECUTE") != "1" {
 		t.Skip("explicit Base Sepolia merchant transfer and platform-funded change required")
 	}
+	testMerchantBaseSepolia(t, baseusdc.AssetID)
+}
+func TestMerchantBaseETHSepolia(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_MERCHANT_BASE_ETH_EXECUTE") != "1" {
+		t.Skip("explicit native ETH merchant test required")
+	}
+	testMerchantBaseSepolia(t, chainassets.BaseSepoliaETH)
+}
+func testMerchantBaseSepolia(t *testing.T, asset string) {
 	raw, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_BASE_DEPOSIT_KEY_FILE"))
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +64,11 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 	const wallet = "0xecd14F7586f5053CECae148Ae26309C2277D86A8"
 	const payer = "0xa59C992Aa84657df4EbFF6F04E11a1632f6DB1FA"
 	userKey, sponsor := read("user", wallet), read("sponsor", payer)
+	native := asset == chainassets.BaseSepoliaETH
 	resource := "merchant_base_usdc"
+	if native {
+		resource = "merchant_base_eth"
+	}
 	db, users := userDatabase(t, resource)
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 	seedBaseMerchant(t, db)
@@ -77,6 +90,10 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 	}
 	now := time.Now().Unix()
 	cfg := chainassets.DepositQuoteConfig{Version: "base-test", BaseUSDCBeneficiary: false, AsOf: now - 10, ValidUntil: now + 3600, BaseUSDCExecutionWindow: 5 * time.Minute, BaseUSDC: &chainassets.BaseDepositFeeConfig{Recipient: payer, FeePayer: payer}, Assets: []chainassets.DepositQuoteRate{{AssetID: baseusdc.AssetID, USDPerCoin: "0.98", EstimatedGas: "0"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"}}}
+	if native {
+		cfg.BaseETH = cfg.BaseUSDC
+		cfg.BaseETHExecutionWindow = 5 * time.Minute
+	}
 	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: rpc}}, DepositQuotes: &cfg}, chainassets.NewRedisLimiter(client, ns, 30))
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +103,11 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 	const token = "00000000000000000000000000000001"
 	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) VALUES(1,'base-1','Shop','Book',0.01,15,'chain,balance',?,'https://example.test','open',TIMESTAMPADD(MINUTE,15,UTC_TIMESTAMP(3)))`, token)
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
-	q, err := service.QuoteBaseUSDC(ctx, chain, actor, token, wallet)
+	quote, authorize := service.QuoteBaseUSDC, service.AuthorizeBaseUSDC
+	if native {
+		quote, authorize = service.QuoteBaseETH, service.AuthorizeBaseETH
+	}
+	q, err := quote(ctx, chain, actor, token, wallet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +117,7 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 	}
 	cap, err := q.BaseFeeLimitWei()
 	const gasLimitWei = 50000000000000
-	if err != nil || cap.Cmp(big.NewInt(gasLimitWei)) > 0 || a.Amount.Cmp(big.NewInt(120000)) > 0 {
+	if err != nil || cap.Cmp(big.NewInt(gasLimitWei)) > 0 || (!native && a.Amount.Cmp(big.NewInt(120000)) > 0) || (native && a.Amount.Cmp(big.NewInt(55000000000000)) > 0) {
 		t.Fatal("outside dedicated Base test budget", err)
 	}
 	sig, err := crypto.Sign(a.Digest().Bytes(), userKey)
@@ -105,15 +126,18 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 	}
 	sig[64] += 27
 	signature := hexutil.Encode(sig)
-	row, err := service.AuthorizeBaseUSDC(ctx, chain, actor, token, q.QuoteIdx, signature)
+	row, err := authorize(ctx, chain, actor, token, q.QuoteIdx, signature)
 	if err != nil || row.State != bo.OrderProcessing {
 		t.Fatal("admission", err)
 	}
 	node := deposit.NewBaseExecution(conn, tx, ledger, chain)
 	budget := deposit.BaseBudget{MerchantOrderIdx: q.MerchantOrderIdx, Recipient: payer, USDCAtoms: a.Amount, MaxFeeWei: cap}
+	if native {
+		budget.ETHWei, budget.USDCAtoms = a.Amount, nil
+	}
 	saved, err := node.Step(ctx, q.QuoteIdx, budget, sponsor)
 	if err != nil || !saved.TxHash.Valid {
-		t.Fatal("save original merchant transaction", err, saved)
+		t.Fatalf("saving original merchant transaction for quote %s: %v", q.QuoteIdx, err)
 	}
 	t.Logf("order=%s quote=%s signed=%s gross=%s cap_wei=%s", q.MerchantOrderIdx, q.QuoteIdx, saved.TxHash.String, q.PayQuantity, cap)
 	send, err := chainsend.NewBase(conn, payer, chain, chainreceipt.NewBase(conn, tx, chain))
@@ -125,13 +149,17 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 		if e != nil {
 			t.Log("observe original", e)
 		} else if o.State == deposit.BaseMerchantFailed {
-			t.Fatal("payment failed", o)
+			t.Fatalf("merchant payment released: quote=%s hash=%s finalized_height=%d fee_wei=%s", q.QuoteIdx, o.TxHash.String, o.FinalizedHeight, o.ActualFeeWei)
 		} else if o.State == deposit.BaseCredited {
 			if !o.CreditVoucherId.Valid || !o.CreditedUsd.Valid || o.CreditedUsd.Decimal.StringFixed(2) != "0.01" {
 				t.Fatal("merchant credit", o)
 			}
 			if dir := os.Getenv("DEXWALLET_TEST_MERCHANT_BASE_EVIDENCE_DIR"); dir != "" {
-				e, err := chain.ReadBaseEvidence(ctx, chainassets.BaseSepolia, o.TxHash.String)
+				read := chain.ReadBaseEvidence
+				if native {
+					read = chain.ReadBaseDepositETHEvidence
+				}
+				e, err := read(ctx, chainassets.BaseSepolia, o.TxHash.String)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -159,7 +187,7 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 			}
 			if hash == "" {
 				hash = change.TxHash
-				t.Logf("change tx=%s atoms=%s", hash, change.TokenAtoms)
+				t.Logf("change tx=%s token_atoms=%s wei=%s", hash, change.TokenAtoms, change.WeiAmount)
 			}
 			if change.TxHash != hash {
 				t.Fatal("change hash changed")
@@ -184,6 +212,22 @@ func TestMerchantBaseUSDCSepolia(t *testing.T) {
 				var balance string
 				if e = db.QueryRow("SELECT balance_usd FROM merchant_payable WHERE merchant_id=1").Scan(&balance); e != nil || balance != "0.01" {
 					t.Fatal(balance, e)
+				}
+				if st.Base.AssetID != asset {
+					t.Fatal("wrong settled asset", st.Base)
+				}
+				if dir := os.Getenv("DEXWALLET_TEST_MERCHANT_BASE_EVIDENCE_DIR"); dir != "" {
+					evidence, err := chain.ReadBaseEvidence(ctx, chainassets.BaseSepolia, hash)
+					if err != nil {
+						t.Fatal(err)
+					}
+					data, err := json.MarshalIndent(evidence, "", "  ")
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err = os.WriteFile(filepath.Join(dir, "change.json"), data, 0600); err != nil {
+						t.Fatal(err)
+					}
 				}
 				t.Logf("final receipt %+v", st.Base)
 				return

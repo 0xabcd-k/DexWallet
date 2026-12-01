@@ -44,9 +44,20 @@ func baseExecutionTerms(asset string) (baseExecutionRoute, error) {
 		return baseExecutionRoute{}, errors.New("unsupported Base deposit asset")
 	}
 }
+
+const merchantETHUnsignedSize = 2426 // Includes exact payee and value in the six-caveat permission.
+
+func (q DepositPreview) executionRoute() (baseExecutionRoute, error) {
+	r, err := baseExecutionTerms(q.AssetID)
+	if q.MerchantOrderIdx != "" && q.AssetID == BaseSepoliaETH {
+		r.unsignedSize = merchantETHUnsignedSize
+	}
+	return r, err
+}
+
 func (q DepositPreview) BaseAuthorization() (BaseDepositAuthorization, error) {
 	var a BaseDepositAuthorization
-	route, err := baseExecutionTerms(q.AssetID)
+	route, err := q.executionRoute()
 	if err != nil {
 		return a, err
 	}
@@ -78,13 +89,17 @@ func (q DepositPreview) BaseAuthorization() (BaseDepositAuthorization, error) {
 		if _, err := q.MerchantBasePayment(); err != nil {
 			return a, err
 		}
-		nonce = crypto.Keccak256Hash([]byte("dexwallet:merchant:base-sepolia:usdc:" + q.MerchantOrderIdx + ":" + q.QuoteIdx))
+		nonce = crypto.Keccak256Hash([]byte("dexwallet:merchant:" + q.AssetID + ":" + q.MerchantOrderIdx + ":" + q.QuoteIdx))
 	}
 	if q.AssetID == BaseSepoliaETH {
 		if a.To != common.HexToAddress(q.FeePayer) || q.QuotedAt <= 0 || q.QuotedAt >= q.ExpiresAt {
 			return a, errors.New("invalid native ETH grant terms")
 		}
-		a.BaseProof = baseeth.Redemption{Grant: baseeth.NewGrant(a.From, a.To, a.Amount, q.QuotedAt/1000, q.BaseValidBefore, nonce), Amount: a.Amount}
+		newGrant := baseeth.NewGrant
+		if q.MerchantOrderIdx != "" {
+			newGrant = baseeth.NewMerchantGrant
+		}
+		a.BaseProof = baseeth.Redemption{Grant: newGrant(a.From, a.To, a.Amount, q.QuotedAt/1000, q.BaseValidBefore, nonce), Amount: a.Amount}
 	} else {
 		a.BaseProof = baseusdc.Authorization{From: a.From, To: a.To, Amount: a.Amount, ValidBefore: q.BaseValidBefore, Nonce: nonce, Receive: q.MerchantOrderIdx != ""}
 	}
@@ -114,7 +129,7 @@ func (s *Service) AdmitBaseDeposit(ctx context.Context, user int64, q DepositPre
 // Build a zero-value, type-2 call after simulating the exact signed authorization.
 // Cap the execution gas price inside the confirmed total after L1 and operator reserves.
 func (s *Service) BaseDepositEnvelope(ctx context.Context, q DepositPreview, data []byte) (*types.Transaction, error) {
-	route, err := baseExecutionTerms(q.AssetID)
+	route, err := q.executionRoute()
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +223,7 @@ func (s *Service) BroadcastBaseDeposit(ctx context.Context, tx *types.Transactio
 // Record the point after which a lost response must be treated as an unknown
 // chain result. The merchant runner commits its broadcast marker in admit.
 func (s *Service) BroadcastCheckedBase(ctx context.Context, tx *types.Transaction, q DepositPreview, signature string, admit func() error) error {
-	route, err := baseExecutionTerms(q.AssetID)
+	route, err := q.executionRoute()
 	if err != nil {
 		return err
 	}
@@ -271,7 +286,7 @@ func (s *Service) BroadcastCheckedBase(ctx context.Context, tx *types.Transactio
 	return s.submitBase(ctx, tx)
 }
 func CheckBaseDepositWire(q DepositPreview, tx *types.Transaction, data []byte) error {
-	route, err := baseExecutionTerms(q.AssetID)
+	route, err := q.executionRoute()
 	if err != nil {
 		return err
 	}

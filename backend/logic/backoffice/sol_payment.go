@@ -29,23 +29,26 @@ func (s *Service) CanQuoteSol(row model.MerchantOrder, chain *chainassets.Servic
 }
 
 func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet, asset string) (chainassets.DepositPreview, error) {
-	if asset == baseusdc.AssetID {
+	if chainassets.IsBaseWithdrawalAsset(asset) {
 		return chainassets.DepositPreview{}, apperror.New(apperror.Unprocessable, nil)
 	}
 	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, asset)
 }
 
+func (s *Service) QuoteBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (chainassets.DepositPreview, error) {
+	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, chainassets.BaseSepoliaETH)
+}
 func (s *Service) QuoteBaseUSDC(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (chainassets.DepositPreview, error) {
 	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, baseusdc.AssetID)
 }
 
-func (s *Service) CanQuoteBaseUSDC(row model.MerchantOrder, chain *chainassets.Service) bool {
-	return s.localPaymentsEnabled && chain.SupportsMerchantBaseUSDC() && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderChain)
+func (s *Service) CanQuoteBase(row model.MerchantOrder, chain *chainassets.Service, asset string) bool {
+	return s.localPaymentsEnabled && chain.SupportsMerchantBase(asset) && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderChain)
 }
 
 func (s *Service) canQuoteMerchantChain(row model.MerchantOrder, chain *chainassets.Service, asset string) bool {
-	if asset == baseusdc.AssetID {
-		return s.CanQuoteBaseUSDC(row, chain)
+	if chainassets.IsBaseWithdrawalAsset(asset) {
+		return s.CanQuoteBase(row, chain, asset)
 	}
 	return s.CanQuoteSol(row, chain, asset)
 }
@@ -84,8 +87,8 @@ func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Ser
 		return empty, err
 	}
 	var q chainassets.DepositPreview
-	if asset == baseusdc.AssetID {
-		q, err = chain.PreviewMerchantBaseUSDC(ctx, actor.UserID, idx, row.AmountUsd.StringFixed(2), wallet)
+	if chainassets.IsBaseWithdrawalAsset(asset) {
+		q, err = chain.PreviewMerchantBase(ctx, actor.UserID, asset, idx, row.AmountUsd.StringFixed(2), wallet)
 	} else {
 		q, err = chain.PreviewMerchantSol(ctx, actor.UserID, asset, idx, row.AmountUsd.StringFixed(2), wallet)
 	}
@@ -93,7 +96,7 @@ func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Ser
 		return empty, err
 	}
 	q.ExpiresAt = min(q.ExpiresAt, row.ExpiresAt.UnixMilli())
-	if asset != baseusdc.AssetID {
+	if !chainassets.IsBaseWithdrawalAsset(asset) {
 		message, err := base64.StdEncoding.DecodeString(q.SolMessage)
 		if err != nil {
 			return empty, err
@@ -122,14 +125,18 @@ func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Ser
 }
 
 func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string) (row model.MerchantOrder, err error) {
-	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, signature, false)
+	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, signature, "")
 }
 
+func (s *Service) AuthorizeBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string) (model.MerchantOrder, error) {
+	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, strings.ToLower(signature), chainassets.BaseSepoliaETH)
+}
 func (s *Service) AuthorizeBaseUSDC(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string) (model.MerchantOrder, error) {
-	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, strings.ToLower(signature), true)
+	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, strings.ToLower(signature), baseusdc.AssetID)
 }
 
-func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string, base bool) (row model.MerchantOrder, err error) {
+func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string, baseAsset string) (row model.MerchantOrder, err error) {
+	base := baseAsset != ""
 	if !orderToken.MatchString(quoteIdx) || !orderToken.MatchString(token) || (base && len(signature) != 132) || (!base && len(signature) > 88) {
 		return row, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -154,7 +161,7 @@ func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets
 	var msg []byte
 	if base {
 		auth, e := q.BaseAuthorization()
-		if e != nil || q.AssetID != baseusdc.AssetID {
+		if e != nil || q.AssetID != baseAsset {
 			return row, apperror.New(apperror.InvalidArgument, e)
 		}
 		msg, err = auth.Data(signature)
