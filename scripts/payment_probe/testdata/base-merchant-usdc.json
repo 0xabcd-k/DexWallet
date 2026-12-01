@@ -1,0 +1,23 @@
+{
+  "block": 65959548,
+  "blockHash": "0xbafd04daf789da9d42831301f6738e2a77529009ab5db2a9dc29a82868cc1d5e",
+  "authorizer": "0xecd14F7586f5053CECae148Ae26309C2277D86A8",
+  "payee": "0xa59C992Aa84657df4EbFF6F04E11a1632f6DB1FA",
+  "orderIdx": "04677764173951804",
+  "quoteIdx": "4ecbcfa46df54337b459db76e5e71483",
+  "nonce": "0x997832fbd9d34cabdc7d20c98781efea06294528a5477984c5ad608e4dbddad6",
+  "validBefore": 1796113780,
+  "digest": "0x620abd10d5ac45edf1c583b2aec94883b81dd6713772a6b2da381c113e8756b3",
+  "signature": "0x8ec9f8ec103376912b9dcca1229bd92b6c5f2ae08e8b5f35f9aedbdba924139350255596755a8744ee4d55bb3ede6bbdff8a74577348707f93a2816b3199d3fd1b",
+  "orderUsd": "0.01",
+  "usdPerEth": "2000",
+  "usdPerUsdc": "0.98",
+  "amountAtoms": 12533,
+  "budgetWei": {
+    "l2": "629115000000",
+    "l1": "511547324822",
+    "operator": "0",
+    "total": "1140662324822"
+  },
+  "historicalTx": "0xeb9c395aa739ebb95e4b608080b63a5594588fec004645ffae97a2b9b0dbaeb5"
+}
