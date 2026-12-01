@@ -38,8 +38,10 @@ func (m *MerchantRequestAuthMiddleware) Handle(next http.HandlerFunc) http.Handl
 			return
 		}
 		// The outer runtime bounds the request. Pass the exact verified bytes on to goctl's JSON parser.
-		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || media != "application/json" || r.Header.Get("Content-Encoding") != "" {
+		contentType := r.Header.Get("Content-Type")
+		media, _, err := mime.ParseMediaType(contentType)
+		emptyGet := r.Method == http.MethodGet && contentType == ""
+		if r.Header.Get("Content-Encoding") != "" || (!emptyGet && (err != nil || media != "application/json")) {
 			httpapi.Error(r.Context(), w, apperror.New(apperror.InvalidArgument, nil))
 			return
 		}
@@ -48,11 +50,16 @@ func (m *MerchantRequestAuthMiddleware) Handle(next http.HandlerFunc) http.Handl
 			httpapi.Error(r.Context(), w, err)
 			return
 		}
+		if r.Method == http.MethodGet && len(body) != 0 {
+			httpapi.Error(r.Context(), w, apperror.New(apperror.InvalidArgument, nil))
+			return
+		}
 		id, err := m.svc.Backoffice.VerifyMerchantRequest(r.Context(), parts[1], r.Method, r.URL.RequestURI(), body)
 		if err != nil {
 			httpapi.Error(r.Context(), w, err)
 			return
 		}
+		id.TraceID = httpapi.TraceID(r.Context())
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		next(w, r.WithContext(backoffice.WithMerchantIdentity(r.Context(), id)))
 	}

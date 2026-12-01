@@ -1,7 +1,9 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData } from '../../packages/api-contract/src/platform';
-import { envelope, userIdx } from './auth-fixture';
+import type { MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
   const exp = Math.floor(Date.now() / 1000) + 259200;
@@ -462,4 +464,82 @@ test('merchant registers only a public key and confirms credential rotation and 
   await page.reload();
   await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
   expect(changes).toBe(3);
+});
+
+test('merchant shares a fixed order and the payer can inspect it and see its closure', async ({ page }) => {
+  const merchant = await mockBackoffice(page, 'merchant');
+  merchant.mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'orders', token: raw })), token('merchant', 1));
+  await mockAccount(page);
+  await seedSession(page);
+  const share = '1234567890abcdef1234567890abcdef';
+  const origin = 'http://127.0.0.1:5173';
+  const order: MerchantOrderData = {
+    idx: userIdx, orderNo: 'books-12', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '12.50',
+    methods: ['balance'], note: 'Private shelf reference', validMinutes: 15, state: 'open', createdAt: Date.now(),
+    expiresAt: Date.now() + 900000, payUrl: origin + '/#/checkout/' + share, telegramUrl: '',
+  };
+  await page.route('**/api/v1/merchant/onboarding', route => route.fulfill({ json: envelope({ state: 'active' }) }));
+  await page.route('**/api/v1/merchant/orders', route => {
+    expect(route.request().postDataJSON()).toEqual({ orderNo: order.orderNo, title: order.title, note: order.note, amountUsd: '12.50', validMinutes: 15, methods: ['balance'] });
+    return route.fulfill({ json: envelope(order) });
+  });
+  await page.route('**/api/v1/merchant/orders?*', route => route.fulfill({ json: envelope({ items: [order] }) }));
+  await page.route('**/api/v1/merchant/orders/books-12', route => route.fulfill({ json: envelope(order) }));
+  await page.route('**/api/v1/merchant/orders/books-12/close', route => {
+    expect(route.request().method()).toBe('POST');
+    order.state = 'closed';
+    return route.fulfill({ json: envelope(order) });
+  });
+  const lookups: string[] = [];
+  await page.route('**/api/v1/user/merchant-checkout', route => {
+    lookups.push(route.request().postDataJSON().code);
+    return route.fulfill({ json: envelope({ idx: order.idx, merchantName: order.merchantName, title: order.title,
+      amountUsd: order.amountUsd, methods: order.methods, state: order.state, expiresAt: order.expiresAt, shareToken: share }) });
+  });
+  await page.goto('http://127.0.0.1:5174/overview');
+  await page.getByRole('link', { name: 'Create payment order' }).click();
+  await page.getByLabel('Merchant order number').fill(order.orderNo);
+  await page.getByLabel('Item title').fill(order.title);
+  await page.getByLabel('Order amount (USD)').fill(order.amountUsd);
+  await page.getByLabel('Internal merchant note').fill(order.note);
+  await page.getByRole('button', { name: 'Create payment order' }).click();
+  await expect(page.getByText(order.note)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open checkout' })).toHaveAttribute('href', order.payUrl);
+  await expect(page.locator('canvas')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save QR code' }).click();
+  const png = await download;
+  expect(png.suggestedFilename()).toBe(order.orderNo + '.png');
+  const image = await readFile((await png.path())!);
+  const userModules = createRequire(new URL('../../apps/user/package.json', import.meta.url));
+  await page.addScriptTag({ path: userModules.resolve('@zxing/browser/umd/zxing-browser.min.js') });
+  const scanned = await page.evaluate(async data => {
+    type Reader = { decodeFromImageUrl(url: string): Promise<{ getText(): string }> };
+    const { ZXingBrowser } = window as typeof window & { ZXingBrowser: { BrowserQRCodeReader: new () => Reader } };
+    return (await new ZXingBrowser.BrowserQRCodeReader().decodeFromImageUrl(data)).getText();
+  }, 'data:image/png;base64,' + image.toString('base64'));
+  expect(scanned).toBe(order.payUrl);
+
+  await page.goto(origin + '/#/pay?manual=1');
+  await page.getByRole('button', { name: 'Enter receive link or code' }).click();
+  await page.getByLabel('Receive link or code').fill(scanned);
+  await expect(page.getByLabel('Transfer amount (USD)')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Merchant checkout' }).click();
+  await expect(page).toHaveURL(order.payUrl);
+  await expect(page.getByText('12.50 USD')).toBeVisible();
+  await expect(page.getByText('Merchant · Paper Shop')).toBeVisible();
+  await expect(page.getByText(order.note)).toHaveCount(0);
+  expect(lookups).toContain(order.payUrl);
+
+  await page.goto('http://127.0.0.1:5174/orders');
+  await page.getByRole('link', { name: order.orderNo }).click();
+  await page.getByRole('button', { name: 'Close order' }).click();
+  await page.getByRole('button', { name: 'Confirm closure' }).click();
+  await expect(page.getByText('Closed', { exact: true })).toBeVisible();
+  await expect(page.locator('canvas')).toHaveCount(0);
+  await page.goto(order.payUrl);
+  await expect(page.getByText('Order closed')).toBeVisible();
+  await expect(page.getByText('12.50 USD')).toBeVisible();
+  expect(lookups).toContain(share);
 });

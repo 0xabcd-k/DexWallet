@@ -62,6 +62,9 @@ func TestBackofficeHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Environment = "integration_" + testRun.ID
+	c.Transfer.ReceiveSecret = strings.Repeat("r", 32)
+	c.Transfer.WebURL = "https://orders.example/"
+	c.Transfer.TelegramURL = "https://t.me/example_bot/shop"
 	c.RocketMQ.Enabled = false
 	c.Redis.Address = testenv.RedisAddress
 	cfg := authlogic.DefaultConfig()
@@ -149,7 +152,9 @@ func TestBackofficeHTTP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Header.Set("Content-Type", "application/json")
+		if req.Method != http.MethodGet || body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		if origin != "" {
 			req.Header.Set("Origin", origin)
 		}
@@ -287,6 +292,7 @@ func TestBackofficeHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("GET", "/v1/user/current", productToken, nil, 200, "OK")
+	checkPayerOrder(t, s, productToken, call)
 	call("GET", "/v1/admin/user?idx="+productIdx, token, nil, 200, "OK")
 	checkTransferPlanHTTP(t, s, token, productToken, mt, productIdx, call)
 	checkRewardTransferHTTP(t, s, token, productToken, mt, productIdx, call)

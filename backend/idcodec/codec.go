@@ -23,6 +23,7 @@ const (
 	Admin             Kind = "AdminId"
 	Merchant          Kind = "MerchantId"
 	Enterprise        Kind = "EnterpriseId"
+	MerchantOrder     Kind = "MerchantOrderId"
 	MerchantProfile   Kind = "MerchantProfileId"
 	LedgerEntry       Kind = "LedgerEntryId"
 	LedgerVoucher     Kind = "LedgerVoucherId"

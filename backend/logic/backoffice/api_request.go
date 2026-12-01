@@ -34,8 +34,8 @@ type MerchantRequestClaims struct {
 }
 
 type MerchantIdentity struct {
-	MerchantID, Version int64
-	MerchantIdx, State  string
+	MerchantID, OwnerID, Version int64
+	MerchantIdx, State, TraceID  string
 }
 type merchantIdentityKey struct{}
 
@@ -84,13 +84,14 @@ func (s *Service) VerifyMerchantRequest(ctx context.Context, raw, method, target
 			return nil, session.ErrInvalid
 		}
 		var row struct {
+			OwnerID   int64          `db:"owner_id"`
 			PublicKey sql.NullString `db:"public_key"`
 			Version   int64          `db:"version"`
 			State     string         `db:"state"`
 		}
 		// Check the latest revision, including revocations. Filtering by the claimed
 		// revision or dropping rows with a NULL key here would enable retired keys.
-		err = s.store.conn.QueryRowCtx(ctx, &row, `SELECT k.public_key,k.version,p.state
+		err = s.store.conn.QueryRowCtx(ctx, &row, `SELECT u.id AS owner_id,k.public_key,k.version,p.state
 			FROM merchant_api_credential k JOIN merchant_profile p ON p.id=k.merchant_id
 			JOIN merchant_enterprise e ON e.id=p.enterprise_id JOIN merchant_user u ON u.id=e.main_account_id
 			WHERE p.id=? AND p.state IN (?,?) AND u.status=? AND u.must_change_password=0
@@ -115,7 +116,7 @@ func (s *Service) VerifyMerchantRequest(ctx context.Context, raw, method, target
 			sourceErr = err
 			return nil, err
 		}
-		identity = MerchantIdentity{MerchantID: id, MerchantIdx: claims.Issuer, Version: row.Version, State: row.State}
+		identity = MerchantIdentity{OwnerID: row.OwnerID, MerchantID: id, MerchantIdx: claims.Issuer, Version: row.Version, State: row.State}
 		return pub, nil
 	})
 	if sourceErr != nil {

@@ -24,7 +24,8 @@ if (context.mode === 'error') {
 } else {
   if (context.source === 'fresh') {
     const invitation = context.targetStatus === 'pending' ? taskInvitationTarget(context.target) : undefined;
-    const route = invitation ? `/task-invitations/${invitation}` : context.targetStatus === 'pending' && isReceiveTarget(context.target) ? `/pay?code=${encodeURIComponent(context.target!)}` : '/wallet';
+    const order = context.targetStatus === 'pending' && context.target?.match(/^order_([0-9a-f]{32})$/)?.[1];
+    const route = order ? '/checkout/' + order : invitation ? `/task-invitations/${invitation}` : context.targetStatus === 'pending' && isReceiveTarget(context.target) ? `/pay?code=${encodeURIComponent(context.target!)}` : '/wallet';
     history.replaceState(null, '', `${location.pathname}${location.search}#${route}`);
   }
   if (context.mode === 'telegram' && !session.capture().credential) {

@@ -240,3 +240,33 @@ test('Mini App switching away after a lost payment response recovers the origina
   expect(writes).toEqual([key]);
   expect(recovered).toEqual([key]);
 });
+
+test('a merchant link resumes its fixed order after sign-in and respects Telegram payment methods', async ({ page }) => {
+  await mockAccount(page);
+  const token = '0123456789abcdef0123456789abcdef';
+  const url = base + '/#/checkout/' + token;
+  await page.route('**/api/v1/user/merchant-checkout', route => {
+    expect(route.request().postDataJSON().code).toBe(token);
+    return route.fulfill({ json: envelope({ idx: userIdx, merchantName: 'Book Store', title: 'Guide',
+      amountUsd: '4.50', methods: ['balance', 'chain', 'combined'], state: 'open', expiresAt: Date.now() + 900000, shareToken: token }) });
+  });
+  await page.goto(url);
+  await page.getByLabel('Email', { exact: true }).fill('buyer@example.com');
+  await page.getByRole('button', { name: 'Send code', exact: true }).click();
+  await page.getByLabel('Verification code', { exact: true }).fill('123456');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByText('4.50 USD')).toBeVisible();
+
+  const launch = new URLSearchParams(telegramLaunch());
+  const init = new URLSearchParams(launch.get('tgWebAppData')!);
+  init.set('start_param', 'order_' + token);
+  launch.set('tgWebAppData', init.toString());
+  await page.goto('about:blank'); // Fresh Telegram WebView launch.
+  await page.goto(base + '/#' + launch.toString());
+  await expect(page).toHaveURL(url);
+  await expect(page.getByText('USD balance', { exact: true })).toBeVisible();
+  await expect(page.getByText('On-chain payment', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Balance and on-chain payment', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Send crypto in the App' })).toBeVisible();
+});

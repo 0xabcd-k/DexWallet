@@ -21,7 +21,7 @@ function Overview() {
   return (
     <>
       {auth.client.realm === 'merchant'
-        ? <section className="desktop-page"><h1>{t('overview')}</h1><Link to="/onboarding">{t('moTitle')}</Link></section>
+        ? <section className="desktop-page"><h1>{t('overview')}</h1><Link to="/orders/new">{t('orCreate')}</Link> · <Link to="/onboarding">{t('moTitle')}</Link></section>
         : <Unavailable title={t('overview')} />}
     </>
   );
@@ -46,7 +46,7 @@ export function createBackofficeRouter(
  { path: '/reward-transfers', labelKey: 'boRewardTransfers' },
           { path: '/audits', labelKey: 'boAudits' },
         ]
-      : [{ path: '/onboarding', labelKey: 'moTitle' }, { path: '/api-credential', labelKey: 'mcTitle' }]),
+      : [{ path: '/orders', labelKey: 'orList' }, { path: '/onboarding', labelKey: 'moTitle' }, { path: '/api-credential', labelKey: 'mcTitle' }]),
     { path: '/settlement-addresses', labelKey: realm === 'admin' ? 'saQueue' : 'saTitle' },
     { path: '/settings', labelKey: 'common:settings' },
   ];
@@ -111,7 +111,10 @@ export function createBackofficeRouter(
                         }),
                       },
                     ]
-                  : [{ path: '/api-credential', lazy: async () => ({ Component: (await import('./merchant-credential')).MerchantCredential }) },
+                  : [{ path: '/orders', lazy: async () => ({ Component: (await import('./merchant-orders')).MerchantOrders }) },
+                     { path: '/orders/new', lazy: async () => ({ Component: (await import('./merchant-orders')).CreateOrder }) },
+                     { path: '/orders/view/:orderNo', lazy: async () => ({ Component: (await import('./merchant-orders')).MerchantOrderDetail }) },
+                     { path: '/api-credential', lazy: async () => ({ Component: (await import('./merchant-credential')).MerchantCredential }) },
                      { path: '/onboarding', lazy: async () => ({ Component: (await import('./merchant-onboarding')).MerchantOnboarding }) }]),
               ],
             },

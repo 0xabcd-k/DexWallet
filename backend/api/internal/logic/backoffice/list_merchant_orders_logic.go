@@ -1,0 +1,45 @@
+// Code scaffolded by goctl. Safe to edit.
+// goctl 1.10.2
+
+package backoffice
+
+import (
+	"context"
+
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+
+	"github.com/zeromicro/go-zero/core/logx"
+)
+
+type ListMerchantOrdersLogic struct {
+	logx.Logger
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
+}
+
+func NewListMerchantOrdersLogic(ctx context.Context, svcCtx *svc.ServiceContext) *ListMerchantOrdersLogic {
+	return &ListMerchantOrdersLogic{
+		Logger: logx.WithContext(ctx),
+		ctx:    ctx,
+		svcCtx: svcCtx,
+	}
+}
+
+func (l *ListMerchantOrdersLogic) ListMerchantOrders(req *types.MerchantApplicationListRequest) (resp *types.MerchantOrderListResponse, err error) {
+	s := l.svcCtx.Backoffice
+	rows, err := s.OrderList(l.ctx, req.Page)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]types.MerchantOrderData, 0, len(rows))
+	for _, row := range rows {
+		v, err := httpapi.OrderData(s, row)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, v)
+	}
+	return &types.MerchantOrderListResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.MerchantOrderListData{Items: items}}, nil
+}

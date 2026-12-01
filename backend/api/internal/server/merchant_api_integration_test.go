@@ -211,6 +211,27 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	if json.Unmarshal(ownReply, &who) != nil || who.MerchantIdx != otherP.MerchantIdx {
 		t.Fatal("foreign merchant exposed", who)
 	}
+	orderSignature := func(method, path string, body any) string {
+		c := claims(1)
+		var payload []byte
+		if body != nil {
+			var err error
+			payload, err = json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		hash := sha256.Sum256(payload)
+		c["method"] = method
+		c["target"] = path
+		c["body_sha256"] = hex.EncodeToString(hash[:])
+		return sign(a, c)
+	}
+	checkMerchantOrders(t, s, merchant, other, orderSignature, call)
+	staleOrderProof, err := s.Backoffice.VerifyMerchantRequest(ctx, orderSignature("GET", "/v1/merchant-api/orders/shop-001", nil), "GET", "/v1/merchant-api/orders/shop-001", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ownOther, err := s.Backoffice.Authenticate(ctx, bo.Merchant, other, "disable second merchant account")
 	if err != nil {
 		t.Fatal(err)
@@ -251,6 +272,9 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	}
 	call("POST", identity, sign(a, claims(1)), body, 401, "UNAUTHENTICATED")
 	call("POST", identity, sign(a, claims(2)), body, 401, "UNAUTHENTICATED")
+	if _, err := s.Backoffice.CloseOrder(bo.WithMerchantIdentity(ctx, staleOrderProof), "shop-001"); err == nil {
+		t.Fatal("rotated proof closed order")
+	}
 	second := sign(b, claims(2))
 	for range 2 {
 		go func() { _, err := s.Backoffice.VerifyMerchantRequest(ctx, second, "POST", identity, raw); out <- err }()
@@ -286,6 +310,9 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	call("POST", identity, sign(b, claims(2)), body, 200, "OK")
 	review := "/v1/admin/merchant-applications/" + p.MerchantIdx + "/review"
 	call("POST", review, admin, types.ReviewMerchantApplicationRequest{Revision: p.Revision, Decision: bo.Pause, Reason: "pause new orders"}, 200, "OK")
+	pausedInput := orderFixture("paused-new")
+	call("POST", "/v1/merchant/orders", merchant, pausedInput, 403, "PERMISSION_DENIED")
+	call("POST", "/v1/merchant/orders", merchant, orderFixture("shop-001"), 200, "OK")
 	_, reply = call("POST", identity, sign(b, claims(2)), body, 200, "OK")
 	if json.Unmarshal(reply, &who) != nil || who.MerchantState != bo.Paused {
 		t.Fatal("paused merchant identity", who)

@@ -472,6 +472,15 @@ type CreateLimitPlanRequest struct {
 	DailyOutgoingLimit string `json:"dailyOutgoingLimit"`
 }
 
+type CreateMerchantOrderRequest struct {
+	OrderNo      string   `json:"orderNo"`
+	Title        string   `json:"title"`
+	Note         string   `json:"note,optional"`
+	AmountUsd    string   `json:"amountUsd"`
+	ValidMinutes int64    `json:"validMinutes,default=15"`
+	Methods      []string `json:"methods"`
+}
+
 type CurrentUserData struct {
 	Idx       string `json:"idx"`
 	Nickname  string `json:"nickname"`
@@ -893,6 +902,28 @@ type MerchantApplicationsResponse struct {
 	Data    MerchantApplicationsData `json:"data"`
 }
 
+type MerchantCheckoutData struct {
+	Idx          string   `json:"idx"`
+	MerchantName string   `json:"merchantName"`
+	Title        string   `json:"title"`
+	AmountUsd    string   `json:"amountUsd"`
+	Methods      []string `json:"methods"`
+	State        string   `json:"state,options=open|closed|expired"`
+	ExpiresAt    int64    `json:"expiresAt"`
+	ShareToken   string   `json:"shareToken"`
+}
+
+type MerchantCheckoutRequest struct {
+	Code string `json:"code"`
+}
+
+type MerchantCheckoutResponse struct {
+	Code    string               `json:"code,options=OK"`
+	Message string               `json:"message"`
+	TraceId string               `json:"traceId"`
+	Data    MerchantCheckoutData `json:"data"`
+}
+
 type MerchantDetails struct {
 	LegalName          string `json:"legalName,optional"`
 	Region             string `json:"region,optional"`
@@ -936,6 +967,44 @@ type MerchantOnboardingResponse struct {
 	Message string                 `json:"message"`
 	TraceId string                 `json:"traceId"`
 	Data    MerchantOnboardingData `json:"data"`
+}
+
+type MerchantOrderData struct {
+	Idx          string   `json:"idx"`
+	MerchantName string   `json:"merchantName"`
+	Title        string   `json:"title"`
+	AmountUsd    string   `json:"amountUsd"`
+	Methods      []string `json:"methods"`
+	State        string   `json:"state,options=open|closed|expired"`
+	ExpiresAt    int64    `json:"expiresAt"`
+	OrderNo      string   `json:"orderNo"`
+	Note         string   `json:"note"`
+	ValidMinutes int64    `json:"validMinutes"`
+	PayUrl       string   `json:"payUrl"`
+	TelegramUrl  string   `json:"telegramUrl"`
+	CreatedAt    int64    `json:"createdAt"`
+}
+
+type MerchantOrderListData struct {
+	Items []MerchantOrderData `json:"items"`
+}
+
+type MerchantOrderListResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    MerchantOrderListData `json:"data"`
+}
+
+type MerchantOrderNumberRequest struct {
+	OrderNo string `path:"orderNo"`
+}
+
+type MerchantOrderResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    MerchantOrderData `json:"data"`
 }
 
 type MerchantSettlementAddressesData struct {

@@ -11,6 +11,7 @@ import (
 	auth "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/auth"
 	backoffice "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/backoffice"
 	chainassets "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/chainassets"
+	checkout "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/checkout"
 	draw "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/draw"
 	health "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/health"
 	identity "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/identity"
@@ -181,6 +182,26 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/merchant/onboarding",
 					Handler: backoffice.SaveMerchantApplicationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant/orders",
+					Handler: backoffice.ListMerchantOrdersHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders",
+					Handler: backoffice.CreateMerchantOrderHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant/orders/:orderNo",
+					Handler: backoffice.GetMerchantOrderHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/close",
+					Handler: backoffice.CloseMerchantOrderHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -539,6 +560,19 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
 			[]rest.Route{
 				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout",
+					Handler: checkout.MerchantCheckoutHandler(serverCtx),
+				},
+			}...,
+		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Route{
+				{
 					Method:  http.MethodGet,
 					Path:    "/v1/user/draw-state",
 					Handler: draw.DrawStateHandler(serverCtx),
@@ -626,6 +660,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/merchant-api/identity",
 					Handler: merchantapi.MerchantIdentityCheckHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant-api/orders",
+					Handler: merchantapi.ApiCreateMerchantOrderHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant-api/orders/:orderNo",
+					Handler: merchantapi.ApiGetMerchantOrderHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant-api/orders/:orderNo/close",
+					Handler: merchantapi.ApiCloseMerchantOrderHandler(serverCtx),
 				},
 			}...,
 		),

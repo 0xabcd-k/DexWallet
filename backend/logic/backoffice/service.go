@@ -123,7 +123,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	if err != nil {
 		return nil, err
 	}
-	for realm, kind := range map[Realm]idcodec.Kind{Task: idcodec.Task, DrawVersion: idcodec.DrawVersion, Enterprise: idcodec.Enterprise, MerchantProfile: idcodec.MerchantProfile} {
+	for realm, kind := range map[Realm]idcodec.Kind{Task: idcodec.Task, DrawVersion: idcodec.DrawVersion, Enterprise: idcodec.Enterprise, MerchantProfile: idcodec.MerchantProfile, OrderRealm: idcodec.MerchantOrder} {
 		s.codecs[realm], err = idcodec.New(idSecret, kind)
 		if err != nil {
 			return nil, err

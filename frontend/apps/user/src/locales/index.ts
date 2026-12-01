@@ -1,5 +1,15 @@
 export const appResources = {
   "en": {
+    "orderCheckout": "Merchant checkout",
+    "orderMerchant": "Merchant",
+    "order_open": "Awaiting payment",
+    "order_closed": "Order closed",
+    "order_expired": "Order expired",
+    "orderDeadline": "Payment deadline",
+    "order_balance": "USD balance",
+    "order_chain": "On-chain payment",
+    "order_combined": "Balance and on-chain payment",
+    "orderReadOnly": "This checkout currently supports viewing the order. Payments will be available in a later release.",
     "wdUnavailable": "Blockchain withdrawals are currently unavailable.",
     "wdCharged": "USD charged",
     "wdBaseConsent": "Your receiving wallet gets the quoted {{symbol}} on success. Unused fees return to your USD balance. An ordinary failure costs only the actual fee, up to {{cap}} {{gas}} (${{usd}}). The platform covers failures it causes.",
@@ -608,6 +618,16 @@ export const appResources = {
 
   },
   "zh-CN": {
+    "orderCheckout": "商户收银台",
+    "orderMerchant": "收款商户",
+    "order_open": "待付款",
+    "order_closed": "订单已关闭",
+    "order_expired": "订单已过期",
+    "orderDeadline": "付款截止时间",
+    "order_balance": "美元余额",
+    "order_chain": "链上支付",
+    "order_combined": "余额和链上组合支付",
+    "orderReadOnly": "此收银台目前仅支持查看订单，付款尚未开放。",
     "tonJettonMaster": "Jetton 主合约",
     "tonSignJettonBeneficiary": "授权使用测试 USDT 为 {{beneficiary}} 充值",
     "tonSignBeneficiary": "授权使用 TON 为 {{beneficiary}} 充值",

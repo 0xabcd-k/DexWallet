@@ -67,14 +67,18 @@ func TestMerchantOnboardingMigration(t *testing.T) {
 }
 
 func TestSettlementAddressMigration(t *testing.T) {
-	checkMerchantVersionMigration(t, 66, "merchant_settlement_address", "INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state) VALUES(1,1,'base-sepolia','base-sepolia:eth','0x1111111111111111111111111111111111111111','approved')")
+	checkMerchantVersionMigration(t, 66, "merchant_settlement_address", "INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state) VALUES(1,1,'base-sepolia','base-sepolia:eth','0x1111111111111111111111111111111111111111','approved')", "version=1 AND state='approved'")
 }
 
 func TestMerchantCredentialMigration(t *testing.T) {
-	checkMerchantVersionMigration(t, 67, "merchant_api_credential", "INSERT INTO merchant_api_credential(merchant_id,version,public_key) VALUES(1,1,NULL)")
+	checkMerchantVersionMigration(t, 67, "merchant_api_credential", "INSERT INTO merchant_api_credential(merchant_id,version,public_key) VALUES(1,1,NULL)", "version=1 AND public_key IS NULL")
 }
 
-func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert string) {
+func TestMerchantOrderMigration(t *testing.T) {
+	checkMerchantVersionMigration(t, 68, "merchant_order", `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,created_at,expires_at) VALUES(1,'fixture','Shop','Item',1,15,'balance','0123456789abcdef0123456789abcdef','https://example.test','open',NOW(),TIMESTAMPADD(MINUTE,15,NOW()))`, "order_no='fixture' AND amount_usd=1")
+}
+
+func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert, predicate string) {
 	t.Helper()
 	ctx := context.Background()
 	name, dsn, db, err := testRun.NewDatabase(ctx, fmt.Sprintf("merchant_v%d_up", version))
@@ -125,7 +129,7 @@ func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert
 	if err = m.Migrate(version - 1); err == nil {
 		t.Fatal("rollback erased merchant history")
 	}
-	if err = db.QueryRow("SELECT COUNT(*) FROM " + tableName + " WHERE merchant_id=1 AND version=1").Scan(&count); err != nil || count != 1 {
+	if err = db.QueryRow("SELECT COUNT(*) FROM " + tableName + " WHERE merchant_id=1 AND " + predicate).Scan(&count); err != nil || count != 1 {
 		t.Fatal("lost merchant version", count, err)
 	}
 }

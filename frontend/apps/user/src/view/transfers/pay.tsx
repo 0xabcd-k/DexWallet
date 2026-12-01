@@ -13,6 +13,7 @@ import { Scanner } from './scanner';
 import { TransferResult } from './detail';
 import { appDownloadPath } from './app-download';
 import { chainPreparationRoute, isChainInput } from '../../app/chain-intent';
+import { orderLinkToken } from '../../app/order-link';
 import './style.less';
 const BeneficiaryDeposit = import.meta.env.NATIVE_APP ? lazy(() => import('../chain-transfer/deposit').then(m => ({ default: m.BeneficiaryDeposit }))) : undefined;
 interface Review { target: CurrentUserData; policy: TransferPolicyData; balance: string; amount: string; ticket: Session }
@@ -59,6 +60,8 @@ function Payment() {
   function scanned(value: string) {
     targetVersion.current++;
     setReview(undefined); setScanning(false); setChainHint(false);
+    const order = orderLinkToken(value);
+    if (order) { void navigate('/checkout/' + order, { state: { orderCode: value } }); return; }
     if (isChainInput(value)) {
       setRaw(''); setRecipient(''); setAmount(''); setManual(true); setError(undefined);
       if (miniApp) void navigate(appDownloadPath, { state: { from: '/pay?manual=1' }, replace: true });
@@ -69,7 +72,7 @@ function Payment() {
     setRaw(value); setManual(false);
   }
   async function preview(saved?: PendingTransfer) {
-    if (!saved && !manual && isChainInput(raw.trim())) { scanned(raw.trim()); return; }
+    if (!saved && !manual && (isChainInput(raw.trim()) || orderLinkToken(raw.trim()))) { scanned(raw.trim()); return; }
     if (running.current) return; running.current = true; setBusy(true); setError(undefined); setReview(undefined);
     setChainFunding(false);
     const ticket = session.capture(); const version = targetVersion.current;
@@ -117,7 +120,7 @@ function Payment() {
       <label htmlFor="transfer-target">{t(manual ? 'recipientIdx' : 'receiveLink')}</label>
       <Input id="transfer-target" value={manual ? recipient : raw} onChange={v => { if (manual) setRecipient(v); else setRaw(v); setReview(undefined); }} maxLength={manual ? 20 : 2048} disabled={busy}/>
       <Button size="small" disabled={busy} onClick={() => { setManual(v => !v); setReview(undefined); }}>{t(manual ? 'useReceiveLink' : 'useRecipientIdx')}</Button>
-      {chainTarget ? <Button type="submit" disabled={busy || storageError}>{t('sendChainInApp')}</Button> : <>
+      {!manual && orderLinkToken(raw.trim()) ? <Button type="submit" disabled={busy}>{t('orderCheckout')}</Button> : chainTarget ? <Button type="submit" disabled={busy || storageError}>{t('sendChainInApp')}</Button> : <>
         <label htmlFor="transfer-amount">{t('transferAmount')}</label>
         <Input id="transfer-amount" inputMode="decimal" value={amount} onChange={v => { setAmount(v); setReview(undefined); }} disabled={busy} maxLength={21}/>
         <Button type="submit" color="primary" disabled={busy || storageError || (cents(amount) ?? 0n) <= 0n || !(manual ? recipient : raw).trim()}>{t('reviewPayment')}</Button>

@@ -13,3 +13,8 @@ ALTER TABLE `merchant_settlement_address`
 ALTER TABLE `merchant_api_credential`
   ADD CONSTRAINT `fk_api_credential_merchant` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`),
   ADD CONSTRAINT `ck_api_credential_version` CHECK (`version`>0);
+
+ALTER TABLE `merchant_order`
+  ADD CONSTRAINT `fk_order_merchant` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`),
+  ADD CONSTRAINT `ck_order_amount` CHECK (`amount_usd`>0 AND `valid_minutes` BETWEEN 1 AND 1440 AND `expires_at`>`created_at`),
+  ADD CONSTRAINT `ck_merchant_order_state` CHECK (`state` IN ('open','closed'));

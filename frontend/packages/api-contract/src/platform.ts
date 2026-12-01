@@ -489,6 +489,15 @@ export interface CreateLimitPlanRequest {
 	dailyOutgoingLimit: string
 }
 
+export interface CreateMerchantOrderRequest {
+	orderNo: string
+	title: string
+	note?: string
+	amountUsd: string
+	validMinutes: number
+	methods: Array<string>
+}
+
 export interface CurrentUserData {
 	idx: string
 	nickname: string
@@ -927,6 +936,28 @@ export interface MerchantApplicationsResponse {
 	data: MerchantApplicationsData
 }
 
+export interface MerchantCheckoutData {
+	idx: string
+	merchantName: string
+	title: string
+	amountUsd: string
+	methods: Array<string>
+	state: 'open' | 'closed' | 'expired'
+	expiresAt: number
+	shareToken: string
+}
+
+export interface MerchantCheckoutRequest {
+	code: string
+}
+
+export interface MerchantCheckoutResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantCheckoutData
+}
+
 export interface MerchantDetails {
 	legalName?: string
 	region?: string
@@ -970,6 +1001,45 @@ export interface MerchantOnboardingResponse {
 	message: string
 	traceId: string
 	data: MerchantOnboardingData
+}
+
+export interface MerchantOrderData {
+	idx: string
+	merchantName: string
+	title: string
+	amountUsd: string
+	methods: Array<string>
+	state: 'open' | 'closed' | 'expired'
+	expiresAt: number
+	orderNo: string
+	note: string
+	validMinutes: number
+	payUrl: string
+	telegramUrl: string
+	createdAt: number
+}
+
+export interface MerchantOrderListData {
+	items: Array<MerchantOrderData>
+}
+
+export interface MerchantOrderListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantOrderListData
+}
+
+export interface MerchantOrderNumberRequest {
+}
+export interface MerchantOrderNumberRequestParams {
+}
+
+export interface MerchantOrderResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantOrderData
 }
 
 export interface MerchantSettlementAddressesData {

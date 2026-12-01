@@ -337,6 +337,66 @@ type (
 )
 
 type (
+    MerchantOrderData {
+        Idx string `json:"idx"`
+        MerchantName string `json:"merchantName"`
+        Title string `json:"title"`
+        AmountUsd string `json:"amountUsd"`
+        Methods []string `json:"methods"`
+        State string `json:"state,options=open|closed|expired"`
+        ExpiresAt int64 `json:"expiresAt"`
+        OrderNo string `json:"orderNo"`
+        Note string `json:"note"`
+        ValidMinutes int64 `json:"validMinutes"`
+        PayUrl string `json:"payUrl"`
+        TelegramUrl string `json:"telegramUrl"`
+        CreatedAt int64 `json:"createdAt"`
+    }
+    MerchantOrderResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantOrderData `json:"data"`
+    }
+    MerchantOrderListData {
+        Items []MerchantOrderData `json:"items"`
+    }
+    MerchantOrderListResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantOrderListData `json:"data"`
+    }
+    CreateMerchantOrderRequest {
+        OrderNo string `json:"orderNo"`
+        Title string `json:"title"`
+        Note string `json:"note,optional"`
+        AmountUsd string `json:"amountUsd"`
+        ValidMinutes int64 `json:"validMinutes,default=15"`
+        Methods []string `json:"methods"`
+    }
+    MerchantOrderNumberRequest {
+        OrderNo string `path:"orderNo"`
+    }
+    MerchantCheckoutRequest {
+        Code string `json:"code"`
+    }
+    MerchantCheckoutData {
+        Idx string `json:"idx"`
+        MerchantName string `json:"merchantName"`
+        Title string `json:"title"`
+        AmountUsd string `json:"amountUsd"`
+        Methods []string `json:"methods"`
+        State string `json:"state,options=open|closed|expired"`
+        ExpiresAt int64 `json:"expiresAt"`
+        ShareToken string `json:"shareToken"`
+    }
+    MerchantCheckoutResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCheckoutData `json:"data"`
+    }
     MerchantAPICredentialData {
         MerchantIdx string `json:"merchantIdx"`
         CanManage bool `json:"canManage"`
@@ -510,6 +570,14 @@ service platform {
 }
 @server(group: backoffice middleware: BackofficeTransport,MerchantAuth)
 service platform {
+    @handler listMerchantOrders
+    get /v1/merchant/orders (MerchantApplicationListRequest) returns (MerchantOrderListResponse)
+    @handler createMerchantOrder
+    post /v1/merchant/orders (CreateMerchantOrderRequest) returns (MerchantOrderResponse)
+    @handler getMerchantOrder
+    get /v1/merchant/orders/:orderNo (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
+    @handler closeMerchantOrder
+    post /v1/merchant/orders/:orderNo/close (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
     @handler ownMerchantCredential
     get /v1/merchant/api-credential returns (MerchantAPICredentialResponse)
     @handler changeMerchantCredential
@@ -1923,6 +1991,19 @@ service platform {
 
 @server(group: merchantapi middleware: MerchantRequestAuth)
 service platform {
+    @handler apiCreateMerchantOrder
+    post /v1/merchant-api/orders (CreateMerchantOrderRequest) returns (MerchantOrderResponse)
+    @handler apiGetMerchantOrder
+    get /v1/merchant-api/orders/:orderNo (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
+    @handler apiCloseMerchantOrder
+    post /v1/merchant-api/orders/:orderNo/close (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
     @handler merchantIdentityCheck
     post /v1/merchant-api/identity (MerchantIdentityCheckRequest) returns (MerchantIdentityCheckResponse)
+}
+
+
+@server(group: checkout middleware: AuthTransport,UserAuth)
+service platform {
+    @handler merchantCheckout
+    post /v1/user/merchant-checkout (MerchantCheckoutRequest) returns (MerchantCheckoutResponse)
 }
