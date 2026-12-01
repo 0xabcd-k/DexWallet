@@ -121,7 +121,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	if err != nil {
 		return nil, err
 	}
-	for realm, kind := range map[Realm]idcodec.Kind{Task: idcodec.Task, DrawVersion: idcodec.DrawVersion} {
+	for realm, kind := range map[Realm]idcodec.Kind{Task: idcodec.Task, DrawVersion: idcodec.DrawVersion, Enterprise: idcodec.Enterprise, MerchantProfile: idcodec.MerchantProfile} {
 		s.codecs[realm], err = idcodec.New(idSecret, kind)
 		if err != nil {
 			return nil, err
@@ -257,7 +257,7 @@ func (s *Service) failure(ctx context.Context, a Actor, action string, r Realm, 
 	s.record(ctx, a, action, r, u, reason, result)
 	return cause
 }
-func (s *Service) List(ctx context.Context, a Actor, r Realm, page int64) ([]Account, error) {
+func (s *Service) List(ctx context.Context, a Actor, r Realm, page int64) ([]ListedAccount, error) {
 	if _, err := s.check(ctx, s.store, a, true, false); err != nil {
 		return nil, err
 	}

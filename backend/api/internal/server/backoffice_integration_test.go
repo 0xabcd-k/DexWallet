@@ -258,10 +258,12 @@ func TestBackofficeHTTP(t *testing.T) {
 	input = map[string]string{"email": merchant.Email, "password": initial, "challenge": proof, "code": mail.code(merchant.Email)}
 	h, b = call("POST", "/v1/merchant/auth/login", "", input, 200, "OK")
 	mt := decodeToken(h, b)
+	call("GET", "/v1/merchant/onboarding", mt, nil, 403, "PERMISSION_DENIED")
 	h, b = call("POST", "/v1/merchant/password", mt, map[string]string{"oldPassword": initial, "password": changed}, 200, "OK")
 	mt = decodeToken(h, b)
 	call("GET", "/v1/admin/accounts", mt, nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/merchant/current", mt, nil, 200, "OK")
+	checkMerchantOnboarding(t, s, token, mt, merchant, call)
 	call("POST", "/v1/admin/accounts/status", token, map[string]string{"realm": "merchant", "idx": merchant.Idx, "status": "disabled", "reason": "suspend"}, 200, "OK")
 	call("GET", "/v1/merchant/current", mt, nil, 401, "UNAUTHENTICATED")
 	call("POST", "/v1/admin/accounts/status", token, map[string]string{"realm": "merchant", "idx": merchant.Idx, "status": "active", "reason": "restore"}, 200, "OK")

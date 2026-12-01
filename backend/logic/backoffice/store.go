@@ -131,7 +131,13 @@ func (m *store) lockAdmins(ctx context.Context) ([]Account, error) {
 	err := m.conn.QueryRowsCtx(ctx, &rows, "SELECT "+accountColumns+" FROM admin_user ORDER BY id FOR UPDATE")
 	return rows, err
 }
-func (m *store) list(ctx context.Context, realm Realm, page int64) ([]Account, error) {
+
+type ListedAccount struct {
+	Account
+	EnterpriseID int64 `db:"enterprise_id"`
+}
+
+func (m *store) list(ctx context.Context, realm Realm, page int64) ([]ListedAccount, error) {
 	name, err := table(realm)
 	if err != nil {
 		return nil, err
@@ -139,8 +145,12 @@ func (m *store) list(ctx context.Context, realm Realm, page int64) ([]Account, e
 	if page < 1 || page > 1000000 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
-	rows := []Account{}
-	err = m.conn.QueryRowsCtx(ctx, &rows, "SELECT "+accountColumns+" FROM "+name+" ORDER BY id DESC LIMIT ? OFFSET ?", PageSize, (page-1)*PageSize)
+	enterprise := "0"
+	if realm == Merchant {
+		enterprise = "COALESCE((SELECT e.id FROM merchant_enterprise e WHERE e.main_account_id=merchant_user.id),0)"
+	}
+	rows := []ListedAccount{}
+	err = m.conn.QueryRowsCtx(ctx, &rows, "SELECT "+accountColumns+", "+enterprise+" AS enterprise_id FROM "+name+" ORDER BY id DESC LIMIT ? OFFSET ?", PageSize, (page-1)*PageSize)
 	return rows, err
 }
 func (m *store) cached(ctx context.Context, r Realm, id int64) (*Account, error) {

@@ -162,6 +162,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.MerchantCurrentHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant/onboarding",
+					Handler: backoffice.OwnMerchantOnboardingHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/onboarding",
+					Handler: backoffice.SaveMerchantApplicationHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodPost,
 					Path:    "/v1/merchant/password",
 					Handler: backoffice.MerchantPasswordHandler(serverCtx),
@@ -193,6 +203,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/v1/admin/audits",
 					Handler: backoffice.BackofficeAuditsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/enterprise-bindings",
+					Handler: backoffice.BindEnterpriseHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/merchant-applications",
+					Handler: backoffice.MerchantApplicationsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/merchant-applications/:merchantIdx/review",
+					Handler: backoffice.ReviewMerchantApplicationHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

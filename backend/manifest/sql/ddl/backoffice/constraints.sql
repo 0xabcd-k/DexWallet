@@ -1,0 +1,7 @@
+ALTER TABLE `merchant_enterprise`
+  ADD CONSTRAINT `fk_enterprise_main_account` FOREIGN KEY (`main_account_id`) REFERENCES `merchant_user` (`id`);
+ALTER TABLE `merchant_profile`
+  ADD CONSTRAINT `fk_merchant_enterprise` FOREIGN KEY (`enterprise_id`) REFERENCES `merchant_enterprise` (`id`),
+  ADD CONSTRAINT `ck_merchant_state` CHECK (`state` IN ('draft','pending','returned','active','paused') AND `revision`>0);
+ALTER TABLE `merchant_application`
+  ADD CONSTRAINT `fk_merchant_application` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`);

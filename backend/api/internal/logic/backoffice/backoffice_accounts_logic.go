@@ -40,7 +40,11 @@ func (l *BackofficeAccountsLogic) BackofficeAccounts(req *types.BackofficeListRe
 	}
 	items := []types.BackofficeAccount{}
 	for i := range rows {
-		item, err := accountData(l.svcCtx.Backoffice, realm, &rows[i])
+		item, err := accountData(l.svcCtx.Backoffice, realm, &rows[i].Account)
+		if err != nil {
+			return nil, err
+		}
+		item.EnterpriseIdx, err = l.svcCtx.Backoffice.Idx(domain.Enterprise, rows[i].EnterpriseID)
 		if err != nil {
 			return nil, err
 		}

@@ -67,6 +67,7 @@ var descriptions = map[apperror.Code]description{
 	apperror.TransferAmountLimit:               {422, "Transfer amount outside plan limits"},
 	apperror.TransferDailyLimit:                {422, "Daily transfer limit exceeded"},
 	apperror.InsufficientBalance:               {422, "Insufficient available balance"},
+	apperror.MerchantRegistrationInUse:         {409, "Another merchant already uses this enterprise registration"},
 	apperror.TransferRequestConflict:           {409, "Request key parameters differ"},
 	apperror.TransferOutcomeUnknown:            {503, "Transfer outcome unknown; recover using original key"},
 	apperror.TransferBusy:                      {409, "Transfer busy; retry using original key"},

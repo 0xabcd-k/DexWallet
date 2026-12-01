@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter, Link, Navigate } from 'react-router';
 import {
   DesktopLayout,
   DesktopError,
@@ -20,10 +20,9 @@ function Overview() {
   const auth = useAuth();
   return (
     <>
-      <Unavailable title={t('overview')} />
-      {auth.client.realm === 'merchant' && (
-        <p className="desktop-page">{t('boPendingMerchant')}</p>
-      )}
+      {auth.client.realm === 'merchant'
+        ? <section className="desktop-page"><h1>{t('overview')}</h1><Link to="/onboarding">{t('moTitle')}</Link></section>
+        : <Unavailable title={t('overview')} />}
     </>
   );
 }
@@ -40,13 +39,14 @@ export function createBackofficeRouter(
           { path: '/tasks', labelKey: 'boTasks' },
           { path: '/draw-versions', labelKey: 'boDrawVersions' },
           { path: '/accounts', labelKey: 'boAccounts' },
+          { path: '/merchant-applications', labelKey: 'moQueue' },
           { path: '/users', labelKey: 'boUsers' },
           { path: '/limits', labelKey: 'boLimits' },
           { path: '/withdrawals', labelKey: 'boWd' },
  { path: '/reward-transfers', labelKey: 'boRewardTransfers' },
           { path: '/audits', labelKey: 'boAudits' },
         ]
-      : []),
+      : [{ path: '/onboarding', labelKey: 'moTitle' }]),
     { path: '/settings', labelKey: 'common:settings' },
   ];
   return createBrowserRouter([
@@ -72,6 +72,9 @@ export function createBackofficeRouter(
                 },
                 ...(realm === 'admin'
                   ? [
+                      {
+                        path: '/merchant-applications', lazy: async () => ({ Component: (await import('./merchant-onboarding')).MerchantApplications }),
+                      },
                       {
                         path: '/tasks', lazy: async () => ({ Component: (await import('./tasks')).ManagedTasks }),
                       },
@@ -103,7 +106,7 @@ export function createBackofficeRouter(
                         }),
                       },
                     ]
-                  : []),
+                  : [{ path: '/onboarding', lazy: async () => ({ Component: (await import('./merchant-onboarding')).MerchantOnboarding }) }]),
               ],
             },
           ],

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { decodeData } from '@dexwallet/api-client';
+import type { BindEnterpriseRequest, MerchantOnboardingData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Button, Input, Space } from 'antd';
 import { useAuth, Failure } from './auth';
@@ -16,7 +18,7 @@ export function Accounts() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState<unknown>();
   const [edit, setEdit] = useState<{
-      action: 'create' | 'status' | 'reset';
+      action: 'create' | 'status' | 'reset' | 'bind';
       row?: BackofficeAccount;
     }>(),
     [email, setEmail] = useState(''),
@@ -66,6 +68,10 @@ export function Accounts() {
         await client.request('/merchants', decodeAccount, {
           method: 'POST',
           body: { email, password, reason } satisfies BackofficeCreateRequest,
+        });
+      else if (edit.action === 'bind' && edit.row)
+        await client.request('/enterprise-bindings', decodeData<MerchantOnboardingData>, {
+          method: 'POST', body: { accountIdx: edit.row.idx, reason } satisfies BindEnterpriseRequest,
         });
       else if (edit.row)
         await client.request(`/accounts/${edit.action}`, decodeAccount, {
@@ -128,6 +134,8 @@ export function Accounts() {
             title: t('boActions'),
             render: (_, row) => (
               <Space>
+                {realm === 'merchant' && (row.enterpriseIdx ? <span>{t('moEnterprise')} · {row.enterpriseIdx}</span> :
+                  <Button disabled={busy || !!edit} onClick={() => open({ action: 'bind', row })}>{t('moBind')}</Button>)}
                 <Button
                   disabled={busy || !!edit}
                   onClick={() => open({ action: 'status', row })}
@@ -165,7 +173,7 @@ export function Accounts() {
                 ? 'boCreateMerchant'
                 : edit.action === 'reset'
                   ? 'boReset'
-                  : 'boChangeStatus',
+                  : edit.action === 'bind' ? 'moBind' : 'boChangeStatus',
             )}
           </h2>
           {edit.row && <p>{edit.row.email}</p>}
@@ -182,7 +190,7 @@ export function Accounts() {
               />
             </>
           )}
-          {edit.action !== 'status' && (
+          {(edit.action === 'create' || edit.action === 'reset') && (
             <>
               <label htmlFor="create-password">
                 {t('boTemporaryPassword')}

@@ -33,7 +33,6 @@ export function Settings() {
       <h2>{t('boAccount')}</h2>
       <p>{auth.account?.email}</p>
       <p>{auth.account?.idx}</p>
-      {auth.client.realm === 'merchant' && <p>{t('boPendingMerchant')}</p>}
       {auth.account?.mustChangePassword && (
         <Alert type="warning" title={t('boMustChange')} />
       )}

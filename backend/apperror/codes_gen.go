@@ -56,4 +56,5 @@ const (
 	WithdrawalNileAccountRequired     Code = "WITHDRAWAL_NILE_ACCOUNT_REQUIRED"
 	WithdrawalUsdcAccountRequired     Code = "WITHDRAWAL_USDC_ACCOUNT_REQUIRED"
 	WithdrawalTestUsdtAccountRequired Code = "WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED"
+	MerchantRegistrationInUse         Code = "MERCHANT_REGISTRATION_IN_USE"
 )

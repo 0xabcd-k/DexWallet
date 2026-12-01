@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import type { MerchantOnboardingData } from '../../packages/api-contract/src/platform';
 import { envelope, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -277,4 +278,78 @@ test('administrator creates an immutable plan and assigns it with previous plan 
   await panel.getByRole('combobox').selectOption(plans[1]!.idx); await panel.getByLabel('Reason', { exact: true }).fill('Reviewed user activity');
   await expect(panel.getByText('Used today 400.00', { exact: false })).toBeVisible(); await panel.getByRole('button', { name: 'Confirm assignment', exact: true }).click();
   await expect(panel.getByText('remaining 200.00 USD', { exact: false })).toBeVisible(); expect(assignment).toEqual({ planIdx: plans[1]!.idx, expectedPlanIdx: initial.idx, reason: 'Reviewed user activity' });
+});
+
+test('enterprise binding, merchant application and platform review share the same profile', async ({ page }) => {
+  const admin = await mockBackoffice(page, 'admin'), merchant = await mockBackoffice(page, 'merchant');
+  admin.mustChangePassword = merchant.mustChangePassword = false;
+  const shop = { idx: userIdx, email: 'merchant@example.com', status: 'active', mustChangePassword: false, enterpriseIdx: '' };
+  admin.merchants.push(shop);
+  let row: MerchantOnboardingData = {
+    accountEmail: shop.email, enterpriseIdx: '', merchantIdx: '', revision: 0, state: 'unbound', details: {}, reason: '',
+  };
+  for (const realm of ['admin', 'merchant']) {
+    await page.addInitScript(({ realm, raw }) => localStorage.setItem('dexwallet:' + realm + ':session',
+      JSON.stringify({ generation: 'seed', token: raw })), { realm, raw: token(realm, 1) });
+  }
+  await page.route('**/api/v1/admin/enterprise-bindings', route => {
+    expect(route.request().postDataJSON().accountIdx).toBe(shop.idx);
+    shop.enterpriseIdx = '01234567890123458';
+    row = { ...row, state: 'ready', enterpriseIdx: shop.enterpriseIdx };
+    return route.fulfill({ json: envelope(row) });
+  });
+  await page.route('**/api/v1/merchant/onboarding', route => {
+    if (route.request().method() === 'POST') {
+      const req = route.request().postDataJSON();
+      expect(req.revision).toBe(row.revision);
+      row = { ...row, details: req.details, merchantIdx: '01234567890123459', revision: row.revision + 1,
+        state: req.operation === 'submit' ? 'pending' : 'draft', reason: '' };
+    }
+    return route.fulfill({ json: envelope(row) });
+  });
+  await page.route('**/api/v1/admin/merchant-applications?*', route => route.fulfill({ json: envelope({ items: [row] }) }));
+  await page.route('**/api/v1/admin/merchant-applications/*/review', route => {
+    const req = route.request().postDataJSON();
+    expect(req.revision).toBe(row.revision);
+    row = { ...row, state: req.decision === 'approve' ? 'active' : 'returned', reason: req.reason, revision: row.revision + 1 };
+    return route.fulfill({ json: envelope(row) });
+  });
+  const merchantUrl = 'http://127.0.0.1:5174/onboarding', queue = 'http://127.0.0.1:5175/merchant-applications';
+  await page.goto(merchantUrl);
+  await expect(page.getByText(/Ask a platform administrator/)).toBeVisible();
+  await page.goto('http://127.0.0.1:5175/accounts');
+  await page.getByRole('button', { name: 'Bind enterprise' }).click();
+  await page.getByLabel('Reason', {exact:true}).fill('Existing main account');
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText(shop.enterpriseIdx || '01234567890123458', { exact: false })).toBeVisible();
+  await page.goto(merchantUrl);
+  await expect(page.getByLabel('Contact email')).toHaveValue(shop.email);
+  await page.getByLabel('Registered enterprise name').fill('Sample Enterprise');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByText('Draft', {exact:true})).toBeVisible();
+  for (const [label, value] of Object.entries({
+    'Registration jurisdiction': 'CN', 'Registration number': 'Reg-01', 'Contact name': 'Alice',
+    'Merchant display name': 'Store', 'Business purpose': 'Books',
+  })) await page.getByLabel(label).fill(value);
+  await page.getByRole('button', { name: 'Submit application' }).click();
+  await expect(page.getByText('Awaiting review')).toBeVisible();
+  await page.goto(queue);
+  await page.getByRole('button', { name: /expand row/i }).click();
+  await page.getByLabel('Decision reason').fill('Add the category');
+  await page.getByRole('button', { name: 'Return for changes' }).click();
+  await expect(page.getByText('Returned for changes', {exact:true})).toBeVisible();
+  await page.goto(merchantUrl);
+  await expect(page.getByText('Add the category')).toBeVisible();
+  await page.getByLabel('Business purpose').fill('Books and magazines');
+  await page.getByRole('button', { name: 'Submit application' }).click();
+  await expect(page.getByText('Awaiting review')).toBeVisible();
+  await page.goto(queue);
+  await page.getByRole('button', { name: /expand row/i }).click();
+  await expect(page.getByText('Books and magazines')).toBeVisible();
+  await page.getByLabel('Decision reason').fill('Details checked');
+  await page.getByRole('button', { name: 'Approve application' }).click();
+  await expect(page.getByText('Enabled', {exact:true})).toBeVisible();
+  await page.goto(merchantUrl);
+  await expect(page.getByText('Enabled', {exact:true})).toBeVisible();
+  await expect(page.getByText(row.merchantIdx)).toBeVisible();
 });
