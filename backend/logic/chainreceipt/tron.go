@@ -289,8 +289,8 @@ func verifyTRONOutcome(r TRONRequest, asset chainassets.Asset, e chainassets.TRO
 	for _, member := range block.Transactions {
 		if member.ID == r.Hash {
 			matches++
-			if withdrawalSender != "" && (len(member.Ret) != 1 || member.Ret[0] != tx.Ret[0] || len(member.Signature) != 1 || !strings.EqualFold(member.Signature[0], signature)) {
-				return out, bad("solid block does not corroborate signed Nile withdrawal outcome")
+			if signature != "" && (len(member.Ret) != 1 || member.Ret[0] != tx.Ret[0] || len(member.Signature) != 1 || !strings.EqualFold(member.Signature[0], signature)) {
+				return out, bad("solid block does not corroborate signed Nile transfer outcome")
 			}
 			if member.RawHex != tx.RawHex {
 				return out, bad("TRON block transaction differs")

@@ -27,32 +27,40 @@ func VerifyNileDeposit(e chainassets.TRONEvidence, q chainassets.DepositPreview,
 		asset = chainassets.NileUSDT(t.TokenContract)
 		r.AssetID, r.Atoms = asset.ID, t.TokenAtoms
 	}
-	receipt, err := verifyTRON(r, asset, e)
-	failed := errors.Is(err, ErrExecutionFailed)
-	if err != nil && !failed {
+	var info tronInfo
+	if err := json.Unmarshal(e.Info, &info); err != nil {
+		return Receipt{}, NileDepositUsage{}, bad("invalid Nile deposit receipt")
+	}
+	// A terminal failure must agree with the signed transaction's block entry,
+	// VM result and resource costs. A status from just one RPC response can be stale.
+	var sender string
+	if info.Result == "FAILED" {
+		sender = t.Sender
+		r.signedEnergyLimitSun = t.FeeLimitSun
+	}
+	receipt, err := verifyTRONOutcome(r, asset, e, sender, signature)
+	var failure *TRONPayoutFailure
+	if errors.As(err, &failure) {
+		receipt.Transaction = failure.Transaction()
+	} else if err != nil {
 		if errors.Is(err, ErrUnconfirmed) && tronEmptyObject(e.Transaction) && tronEmptyObject(e.Info) {
 			return Receipt{}, NileDepositUsage{}, ErrTRONSolidAbsent
+		}
+		if errors.Is(err, ErrExecutionFailed) {
+			return Receipt{}, NileDepositUsage{}, bad("uncorroborated Nile deposit failure")
 		}
 		return Receipt{}, NileDepositUsage{}, err
 	}
 	var signed struct{ Signature []string }
-	var info tronInfo
 	if decodeErr := json.Unmarshal(e.Transaction, &signed); decodeErr != nil {
 		return Receipt{}, NileDepositUsage{}, decodeErr
 	}
 	if len(signed.Signature) != 1 || !strings.EqualFold(signed.Signature[0], signature) {
 		return Receipt{}, NileDepositUsage{}, bad("solid Nile transfer differs from signed deposit")
 	}
-	if decodeErr := json.Unmarshal(e.Info, &info); decodeErr != nil {
-		return Receipt{}, NileDepositUsage{}, decodeErr
-	}
 	res := info.Receipt
 	usage := NileDepositUsage{Bandwidth: int64(res.NetUsage), Energy: int64(res.EnergyUsageTotal), Covered: res.EnergyUsage == res.EnergyUsageTotal && res.OriginEnergyUsage == 0 && res.EnergyFee == 0 && res.NetFee == 0}
-	if failed {
-		// verifyTRON has checked the original hash, its raw data, canonical block
-		// membership and failure status. Retain costs for review without a credit.
-		receipt.Transaction.Slot = int64(info.Height)
-		receipt.Transaction.FeeAtoms = strconv.FormatInt(int64(info.Fee), 10)
+	if failure != nil {
 		return receipt, usage, ErrExecutionFailed
 	}
 	if receipt.Event.SourceOwner != t.Sender || receipt.Transaction.FeePayer != t.Sender {

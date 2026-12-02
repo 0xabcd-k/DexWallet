@@ -57,11 +57,11 @@ func (s *TRONService) recordPayout(ctx context.Context, hash, sender, recipient,
 		return Stored{}, err
 	}
 	r := TRONRequest{Network: network, Hash: hash, AssetID: asset.ID, Recipient: recipient, Atoms: atoms, signedEnergyLimitSun: energyLimitSun, activationFeeSun: activationFeeSun}
-	expectedSender := ""
+	expectedSender, blockSignature := "", ""
 	if withdrawal {
-		expectedSender = sender
+		expectedSender, blockSignature = sender, signature
 	}
-	receipt, err := verifyTRONOutcome(r, asset, proof, expectedSender, signature)
+	receipt, err := verifyTRONOutcome(r, asset, proof, expectedSender, blockSignature)
 	if err != nil {
 		return Stored{}, err
 	}

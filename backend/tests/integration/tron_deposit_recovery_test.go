@@ -237,11 +237,45 @@ func testNileDepositRecovery(t *testing.T, asset, mode string) {
 	if err = json.Unmarshal(f.Evidence.Transaction, &failed); err != nil {
 		t.Fatal(err)
 	}
-	failed["ret"] = []any{map[string]any{"contractRet": "TRANSFER_FAILED"}}
+	ret := []any{map[string]any{"ret": "FAILED", "contractRet": "TRANSFER_FAILED"}}
+	failed["ret"] = ret
 	n.e.Transaction, _ = json.Marshal(failed)
+	if err := step(); !errors.Is(err, chainreceipt.ErrInvalidEvidence) {
+		close(delayed.release)
+		t.Fatal("single conflicting failure status accepted", err)
+	}
+	var block, info map[string]any
+	if err := json.Unmarshal(f.Evidence.Block, &block); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range block["transactions"].([]any) {
+		tx := item.(map[string]any)
+		if tx["txID"] == n.hash {
+			tx["ret"], tx["signature"] = ret, []string{f.UserSignature}
+		}
+	}
+	n.e.Block, _ = json.Marshal(block)
+	if err := json.Unmarshal(f.Evidence.Info, &info); err != nil {
+		t.Fatal(err)
+	}
+	info["result"] = "FAILED"
+	delete(info, "log")
+	resource := info["receipt"].(map[string]any)
+	resource["result"] = "TRANSFER_FAILED"
+	delete(resource, "net_usage")
+	const walletBurnSun = 266000
+	resource["net_fee"] = walletBurnSun
+	info["fee"] = walletBurnSun - 1
+	n.e.Info, _ = json.Marshal(info)
+	if err := step(); !errors.Is(err, chainreceipt.ErrInvalidEvidence) {
+		close(delayed.release)
+		t.Fatal("failure with conflicting burn accepted", err)
+	}
+	info["fee"] = walletBurnSun
+	n.e.Info, _ = json.Marshal(info)
 	failedRow, e := worker.Step(ctx, q.QuoteIdx)
 	close(delayed.release)
-	if e != nil || failedRow.State != deposit.TronReview || !failedRow.FinalizedHeight.Valid {
+	if e != nil || failedRow.State != deposit.TronReview || !failedRow.FinalizedHeight.Valid || !failedRow.ActualFeeSun.Valid || failedRow.ActualFeeSun.Int64 != walletBurnSun || failedRow.CreditVoucherId.Valid {
 		t.Fatal("solidified failure", e)
 	}
 	if e = <-done; e != nil {
