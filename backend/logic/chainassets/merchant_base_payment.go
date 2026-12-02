@@ -8,13 +8,11 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/0xabcd-k/DexWallet/backend/internal/baseeth"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
-	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/shopspring/decimal"
 )
 
@@ -201,43 +199,11 @@ func (n baseFeeSnapshot) merchantChangeQuote(q DepositPreview, terms MerchantBas
 	return &BaseChangeGasQuote{EstimateETH: estimatedETH.String(), BudgetETH: budgetETH.String(), EstimateUSD: estimatedETH.Mul(terms.ethRate).String(), BudgetUSD: budgetETH.Mul(terms.ethRate).String()}, nil
 }
 
-// A reverted receive call is conclusive only if the merchant authorization was
-// still unused at that canonical block. Any unexpected use stays under review.
 func (s *Service) MerchantBaseNonceUsed(ctx context.Context, q DepositPreview, blockHash string) (bool, error) {
-	a, err := q.BaseAuthorization()
-	if err != nil {
-		return false, err
+	if q.MerchantOrderIdx == "" {
+		return false, errors.New("merchant collection required")
 	}
-	var tag any = "finalized"
-	if blockHash != "" {
-		tag = map[string]any{"blockHash": blockHash, "requireCanonical": true}
-	}
-	if proof, ok := a.BaseProof.(baseeth.Redemption); ok && q.MerchantOrderIdx != "" {
-		to, data := proof.UsageCall()
-		var words hexutil.Bytes
-		if err := s.baseSepoliaRPC(ctx, "eth_call", []any{map[string]string{"to": to, "data": hexutil.Encode(data)}, tag}, &words); err != nil {
-			return false, err
-		}
-		if len(words) != 5*32 {
-			return false, errors.New("invalid Base ETH allowance state")
-		}
-		// Only an entirely unused storage record can release the order.
-		return !bytes.Equal(words, make([]byte, 5*32)), nil
-	}
-	proof, ok := a.BaseProof.(baseusdc.Authorization)
-	if !ok || !proof.Receive {
-		return false, errors.New("merchant receive proof required")
-	}
-	data := append(crypto.Keccak256([]byte("authorizationState(address,bytes32)"))[:4], common.LeftPadBytes(a.From.Bytes(), 32)...)
-	data = append(data, proof.Nonce.Bytes()...)
-	var v common.Hash
-	if err = s.baseSepoliaRPC(ctx, "eth_call", []any{map[string]string{"to": baseusdc.SepoliaContract, "data": hexutil.Encode(data)}, tag}, &v); err != nil {
-		return false, err
-	}
-	if v.Big().BitLen() > 1 {
-		return false, errors.New("invalid USDC authorization state")
-	}
-	return v.Big().Sign() != 0, nil
+	return s.BaseAuthorizationUsed(ctx, q, blockHash)
 }
 
 // The two independent ceilings use the same locked ETH/USD price. The change

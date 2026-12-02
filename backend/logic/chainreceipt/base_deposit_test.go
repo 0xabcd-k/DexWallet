@@ -113,11 +113,71 @@ func checkBaseDepositFinalEvidence(t *testing.T, file, atoms, fee string) {
 			want = ErrUnconfirmed
 		case "failed":
 			receipt["status"] = "0x0"
+			receipt["logs"] = []any{}
 			want = ErrExecutionFailed
 		}
 		e.Receipt, _ = json.Marshal(receipt)
 		if _, err := VerifyBaseDeposit(e, &tx, f.Quote, f.UserSignature); !errors.Is(err, want) {
 			t.Errorf("%s: %v", field, err)
 		}
+	}
+}
+
+func TestBaseDepositRevertRequiresOriginalCostEvidence(t *testing.T) {
+	for _, name := range []string{"eth-self", "eth-beneficiary", "usdc-self", "usdc-beneficiary"} {
+		t.Run(name, func(t *testing.T) {
+			var f ethDepositSample
+			raw, err := os.ReadFile("testdata/base-" + name + "-deposit.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = json.Unmarshal(raw, &f); err != nil {
+				t.Fatal(err)
+			}
+			var tx types.Transaction
+			if err = tx.UnmarshalBinary(hexutil.MustDecode(f.Wire)); err != nil {
+				t.Fatal(err)
+			}
+			success, err := VerifyBaseDeposit(f.Evidence, &tx, f.Quote, f.UserSignature)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var receipt map[string]any
+			if err = json.Unmarshal(f.Evidence.Receipt, &receipt); err != nil {
+				t.Fatal(err)
+			}
+			receipt["status"] = "0x0"
+			f.Evidence.Receipt, _ = json.Marshal(receipt)
+			if _, err = VerifyBaseDeposit(f.Evidence, &tx, f.Quote, f.UserSignature); !errors.Is(err, ErrInvalidEvidence) {
+				t.Fatal("revert with transfer logs", err)
+			}
+			receipt["logs"] = []any{}
+			f.Evidence.Receipt, _ = json.Marshal(receipt)
+			f.Evidence.CallTrace = nil
+			r, err := VerifyBaseDeposit(f.Evidence, &tx, f.Quote, f.UserSignature)
+			if !errors.Is(err, ErrExecutionFailed) || r.Transaction.Signature != tx.Hash().Hex() || r.Transaction.FeeAtoms != success.Transaction.FeeAtoms || r.Event.Atoms != "" {
+				t.Fatal("final reverted cost", r, err)
+			}
+			for _, field := range []string{"l1Fee", "operator", "block"} {
+				e := f.Evidence
+				switch field {
+				case "l1Fee":
+					var partial map[string]any
+					if err := json.Unmarshal(e.Receipt, &partial); err != nil {
+						t.Fatal(err)
+					}
+					delete(partial, "l1Fee")
+					e.Receipt, _ = json.Marshal(partial)
+				case "operator":
+					e.OperatorFee = nil
+				case "block":
+					e.Block = nil
+				}
+				got, err := VerifyBaseDeposit(e, &tx, f.Quote, f.UserSignature)
+				if err == nil || errors.Is(err, ErrExecutionFailed) || got.Transaction.FeeAtoms != "" {
+					t.Fatal("incomplete failed cost accepted", field, got, err)
+				}
+			}
+		})
 	}
 }

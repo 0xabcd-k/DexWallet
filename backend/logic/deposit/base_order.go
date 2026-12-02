@@ -9,14 +9,17 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 const (
+	BaseFailed       = "failed"
 	BaseQuoteExpired = "expired"
 	BaseSigned       = "signed"
 	BaseReview       = "review"
@@ -24,6 +27,7 @@ const (
 )
 
 type BaseOrders struct {
+	ledger *account.Service
 	conn   sqlx.SqlConn
 	quotes *Confirmations
 	users  *user.Service
@@ -31,8 +35,8 @@ type BaseOrders struct {
 	chain  *chainassets.Service
 }
 
-func NewBaseOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain *chainassets.Service) *BaseOrders {
-	return &BaseOrders{conn, quotes, users, tx, chain}
+func NewBaseOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain *chainassets.Service, ledger *account.Service) *BaseOrders {
+	return &BaseOrders{ledger, conn, quotes, users, tx, chain}
 }
 
 type BaseOrder struct {
@@ -45,6 +49,9 @@ func (s *BaseOrders) Get(ctx context.Context, owner int64, idx string) (*BaseOrd
 	if err != nil {
 		return nil, err
 	}
+	if record.Quote.MerchantOrderIdx != "" {
+		return nil, apperror.New(apperror.Unprocessable, errors.New("personal deposit quote required"))
+	}
 	if _, err := record.Quote.BaseAuthorization(); err != nil {
 		return nil, apperror.New(apperror.Unprocessable, err)
 	}
@@ -55,13 +62,20 @@ func (s *BaseOrders) Get(ctx context.Context, owner int64, idx string) (*BaseOrd
 			state = BaseQuoteExpired
 		}
 		o = &model.BaseDepositOrder{QuoteIdx: idx, AssetId: record.Quote.AssetID, State: state}
+		if cap := record.Quote.BaseFailureFeeCapUSD; cap != "" {
+			value, err := decimal.NewFromString(cap)
+			if err != nil {
+				return nil, err
+			}
+			o.FailureFeeCapUsd = decimal.NewNullDecimal(value)
+		}
 	} else if err != nil {
 		return nil, err
 	}
 	return &BaseOrder{o, record.Quote.Beneficiary.PublicIdx()}, nil
 }
 
-func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature string) (*BaseOrder, error) {
+func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, consent string) (*BaseOrder, error) {
 	if len(signature) != 132 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -71,9 +85,15 @@ func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		return nil, err
 	}
 	q := record.Quote
+	if q.MerchantOrderIdx != "" {
+		return nil, apperror.New(apperror.Unprocessable, errors.New("personal deposit quote required"))
+	}
 	a, err := q.BaseAuthorization()
 	if err != nil {
 		return nil, apperror.New(apperror.Unprocessable, err)
+	}
+	if consent != q.BaseFailureFeeCapUSD {
+		return nil, apperror.New(apperror.Conflict, errors.New("different Base deposit fee authorization"))
 	}
 	data, err := a.Data(signature)
 	if err != nil {
@@ -90,6 +110,9 @@ func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		return replay(o)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
+	}
+	if q.FeeFundingPending || q.HasUnfundedSponsoredFees() {
+		return nil, apperror.New(apperror.Conflict, errors.New("funded Base quote required"))
 	}
 	if time.Now().UnixMilli() >= q.ExpiresAt {
 		return nil, apperror.New(apperror.Conflict, errors.New("quote expired"))
@@ -126,8 +149,15 @@ func (s *BaseOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		if err := checkDepositBeneficiary(ctx, conn, q.Beneficiary); err != nil {
 			return err
 		}
-		_, err = lockedRows.Insert(ctx, &model.BaseDepositOrder{QuoteIdx: idx, AssetId: q.AssetID, UserSignature: signature, State: Accepted, Sponsor: strings.ToLower(q.FeePayer), AcceptedAt: now})
-		return err
+		res, err := lockedRows.Insert(ctx, &model.BaseDepositOrder{QuoteIdx: idx, AssetId: q.AssetID, UserSignature: signature, State: Accepted, Sponsor: strings.ToLower(q.FeePayer), AcceptedAt: now})
+		if err != nil {
+			return err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		return ReserveBaseDepositGas(ctx, session, s.ledger, u.Id, id, q)
 	})
 	if err != nil {
 		return nil, err

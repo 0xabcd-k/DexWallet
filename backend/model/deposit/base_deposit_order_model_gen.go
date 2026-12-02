@@ -30,6 +30,7 @@ type (
 		Insert(ctx context.Context, data *BaseDepositOrder) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*BaseDepositOrder, error)
 		FindOneByCreditVoucherId(ctx context.Context, creditVoucherId sql.NullInt64) (*BaseDepositOrder, error)
+		FindOneByFailureFeeHoldId(ctx context.Context, failureFeeHoldId sql.NullInt64) (*BaseDepositOrder, error)
 		FindOneByQuoteIdx(ctx context.Context, quoteIdx string) (*BaseDepositOrder, error)
 		FindOneBySponsorSponsorNonce(ctx context.Context, sponsor string, sponsorNonce sql.NullInt64) (*BaseDepositOrder, error)
 		FindOneByTxHash(ctx context.Context, txHash sql.NullString) (*BaseDepositOrder, error)
@@ -43,20 +44,27 @@ type (
 	}
 
 	BaseDepositOrder struct {
-		Id              int64               `db:"id"`
-		QuoteIdx        string              `db:"quote_idx"`
-		AssetId         string              `db:"asset_id"`
-		UserSignature   string              `db:"user_signature"`
-		AcceptedAt      time.Time           `db:"accepted_at"`
-		State           string              `db:"state"`
-		Sponsor         string              `db:"sponsor"`
-		SponsorNonce    sql.NullInt64       `db:"sponsor_nonce"`
-		SignedWire      string              `db:"signed_wire"`
-		TxHash          sql.NullString      `db:"tx_hash"`
-		ActualFeeWei    string              `db:"actual_fee_wei"`
-		FinalizedHeight int64               `db:"finalized_height"`
-		CreditVoucherId sql.NullInt64       `db:"credit_voucher_id"`
-		CreditedUsd     decimal.NullDecimal `db:"credited_usd"`
+		Id                     int64               `db:"id"`
+		QuoteIdx               string              `db:"quote_idx"`
+		FailureFeeCapUsd       decimal.NullDecimal `db:"failure_fee_cap_usd"`
+		FailureFeeHoldId       sql.NullInt64       `db:"failure_fee_hold_id"`
+		FailureFeeOutcome      string              `db:"failure_fee_outcome"`
+		FailureFeeChargedUsd   decimal.NullDecimal `db:"failure_fee_charged_usd"`
+		FailureFeeReviewReason string              `db:"failure_fee_review_reason"`
+		FailureFeeSettledAt    sql.NullTime        `db:"failure_fee_settled_at"`
+		FeeBroadcastAt         sql.NullTime        `db:"fee_broadcast_at"`
+		AssetId                string              `db:"asset_id"`
+		UserSignature          string              `db:"user_signature"`
+		AcceptedAt             time.Time           `db:"accepted_at"`
+		State                  string              `db:"state"`
+		Sponsor                string              `db:"sponsor"`
+		SponsorNonce           sql.NullInt64       `db:"sponsor_nonce"`
+		SignedWire             string              `db:"signed_wire"`
+		TxHash                 sql.NullString      `db:"tx_hash"`
+		ActualFeeWei           string              `db:"actual_fee_wei"`
+		FinalizedHeight        int64               `db:"finalized_height"`
+		CreditVoucherId        sql.NullInt64       `db:"credit_voucher_id"`
+		CreditedUsd            decimal.NullDecimal `db:"credited_usd"`
 	}
 )
 
@@ -91,6 +99,20 @@ func (m *defaultBaseDepositOrderModel) FindOneByCreditVoucherId(ctx context.Cont
 	var resp BaseDepositOrder
 	query := fmt.Sprintf("select %s from %s where `credit_voucher_id` = ? limit 1", baseDepositOrderRows, m.table)
 	err := m.conn.QueryRowCtx(ctx, &resp, query, creditVoucherId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+func (m *defaultBaseDepositOrderModel) FindOneByFailureFeeHoldId(ctx context.Context, failureFeeHoldId sql.NullInt64) (*BaseDepositOrder, error) {
+	var resp BaseDepositOrder
+	query := fmt.Sprintf("select %s from %s where `failure_fee_hold_id` = ? limit 1", baseDepositOrderRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, failureFeeHoldId)
 	switch err {
 	case nil:
 		return &resp, nil
@@ -144,14 +166,14 @@ func (m *defaultBaseDepositOrderModel) FindOneByTxHash(ctx context.Context, txHa
 }
 
 func (m *defaultBaseDepositOrderModel) Insert(ctx context.Context, data *BaseDepositOrder) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, baseDepositOrderRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.AssetId, data.UserSignature, data.AcceptedAt, data.State, data.Sponsor, data.SponsorNonce, data.SignedWire, data.TxHash, data.ActualFeeWei, data.FinalizedHeight, data.CreditVoucherId, data.CreditedUsd)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, baseDepositOrderRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.FailureFeeCapUsd, data.FailureFeeHoldId, data.FailureFeeOutcome, data.FailureFeeChargedUsd, data.FailureFeeReviewReason, data.FailureFeeSettledAt, data.FeeBroadcastAt, data.AssetId, data.UserSignature, data.AcceptedAt, data.State, data.Sponsor, data.SponsorNonce, data.SignedWire, data.TxHash, data.ActualFeeWei, data.FinalizedHeight, data.CreditVoucherId, data.CreditedUsd)
 	return ret, err
 }
 
 func (m *defaultBaseDepositOrderModel) Update(ctx context.Context, newData *BaseDepositOrder) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, baseDepositOrderRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.AssetId, newData.UserSignature, newData.AcceptedAt, newData.State, newData.Sponsor, newData.SponsorNonce, newData.SignedWire, newData.TxHash, newData.ActualFeeWei, newData.FinalizedHeight, newData.CreditVoucherId, newData.CreditedUsd, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.FailureFeeCapUsd, newData.FailureFeeHoldId, newData.FailureFeeOutcome, newData.FailureFeeChargedUsd, newData.FailureFeeReviewReason, newData.FailureFeeSettledAt, newData.FeeBroadcastAt, newData.AssetId, newData.UserSignature, newData.AcceptedAt, newData.State, newData.Sponsor, newData.SponsorNonce, newData.SignedWire, newData.TxHash, newData.ActualFeeWei, newData.FinalizedHeight, newData.CreditVoucherId, newData.CreditedUsd, newData.Id)
 	return err
 }
 

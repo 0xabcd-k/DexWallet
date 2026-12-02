@@ -4,8 +4,10 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -29,8 +31,18 @@ import (
 // Only historical lookups and the asset catalog are available to a restored worker.
 type historicalBaseDeposit struct {
 	deposit.BaseDepositNetwork
-	e    chainassets.BaseEvidence
-	hash string
+	e                        chainassets.BaseEvidence
+	hash                     string
+	lookupBlock, lookupQuote string
+	used                     bool
+	lookupError              error
+}
+
+func (n *historicalBaseDeposit) BaseAuthorizationUsed(_ context.Context, q chainassets.DepositPreview, block string) (bool, error) {
+	if block == "" || block != n.lookupBlock || q.QuoteIdx != n.lookupQuote {
+		return false, errors.New("unexpected authorization lookup")
+	}
+	return n.used, n.lookupError
 }
 
 func (n *historicalBaseDeposit) ReadBaseEvidence(_ context.Context, network, hash string) (chainassets.BaseEvidence, error) {
@@ -103,7 +115,7 @@ func checkBaseDepositRecovery(t *testing.T, fixture, action string, downgrade ui
 	conn := sqlx.NewSqlConnFromDB(db)
 	runner := transaction.New(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
-	orders := deposit.NewBaseOrders(conn, deposit.NewConfirmations(conn, nil, ""), nil, nil, nil)
+	orders := deposit.NewBaseOrders(conn, deposit.NewConfirmations(conn, nil, ""), nil, nil, nil, ledger)
 	pending, err := orders.Get(ctx, 1, q.QuoteIdx)
 	if err != nil || pending.State != deposit.BaseQuoteExpired || pending.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("unadmitted historical quote", err)
@@ -152,14 +164,14 @@ func checkBaseDepositRecovery(t *testing.T, fixture, action string, downgrade ui
 	}
 	assertReserved()
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
-	replayed, err := orders.Authorize(ctx, actor, q.QuoteIdx, f.UserSignature)
+	replayed, err := orders.Authorize(ctx, actor, q.QuoteIdx, f.UserSignature, "")
 	if err != nil || replayed.TxHash.String != n.hash || replayed.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("replay after quote expired", err)
 	}
-	if _, err = orders.Authorize(ctx, user.Actor{UserID: 2, AuthVersion: 1}, q.QuoteIdx, f.UserSignature); err == nil {
+	if _, err = orders.Authorize(ctx, user.Actor{UserID: 2, AuthVersion: 1}, q.QuoteIdx, f.UserSignature, ""); err == nil {
 		t.Fatal("replayed authorization as another owner")
 	}
-	if _, err = orders.Authorize(ctx, actor, q.QuoteIdx, "0x"+strings.Repeat("00", 65)); err == nil {
+	if _, err = orders.Authorize(ctx, actor, q.QuoteIdx, "0x"+strings.Repeat("00", 65), ""); err == nil {
 		t.Fatal("accepted forged signature")
 	}
 	w := deposit.NewBaseExecution(conn, runner, ledger, n)
@@ -193,6 +205,10 @@ func checkBaseDepositRecovery(t *testing.T, fixture, action string, downgrade ui
 		t.Fatal("credit before finality", err)
 	}
 	n.e = f.Evidence
+	checkBaseDepositRevert(t, db, q, n, w, verified.Transaction)
+	n.e = f.Evidence
+	mustExec(t, db, "UPDATE base_deposit_order SET state='signed',actual_fee_wei='',finalized_height=0")
+
 	mustExec(t, db, "UPDATE chain_receive_request SET matched_event_id=(SELECT id FROM chain_transfer_event LIMIT 1)")
 	if err = step(); !errors.Is(err, chainreceipt.ErrReceiveConflict) {
 		t.Fatal("legacy merchant match credited", err)
@@ -236,5 +252,49 @@ func checkBaseDepositRecovery(t *testing.T, fixture, action string, downgrade ui
 	}
 	if err = m.Migrate(downgrade); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("downgrade dropped the order", err)
+	}
+}
+
+// A finalized revert proves the sponsor cost but a separate relay can still
+// use the authorization. Exercise both facts before finalizing the old order.
+func checkBaseDepositRevert(t *testing.T, db *sql.DB, q chainassets.DepositPreview, n *historicalBaseDeposit, w *deposit.BaseExecution, facts chainreceipt.Transaction) {
+	t.Helper()
+	ctx := context.Background()
+	var receipt map[string]any
+	if err := json.Unmarshal(n.e.Receipt, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	receipt["status"], receipt["logs"] = "0x0", []any{}
+	n.e.Receipt, _ = json.Marshal(receipt)
+	n.e.CallTrace = nil
+	n.lookupQuote = q.QuoteIdx
+	n.lookupBlock = "0x" + strings.Repeat("a", 64)
+	head := func(at int64) json.RawMessage {
+		return json.RawMessage(fmt.Sprintf(`{"hash":"%s","number":"0x%x","timestamp":"0x%x"}`, n.lookupBlock, facts.Slot+1000, at))
+	}
+	n.e.Finalized = head(q.BaseValidBefore)
+	n.lookupError = errors.New("archive state unavailable")
+	step := func(state, fee string) {
+		t.Helper()
+		o, err := w.Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil)
+		if err != nil || o.State != state || o.ActualFeeWei != fee || o.CreditedUsd.Valid || o.CreditVoucherId.Valid {
+			t.Fatal("deposit failure evidence", o, err)
+		}
+	}
+	step(deposit.BaseReview, "")
+	n.e.Finalized = head(q.BaseValidBefore + 1)
+	if _, err := w.Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil); !errors.Is(err, n.lookupError) {
+		t.Fatal("missing canonical authorization must block settlement", err)
+	}
+	n.lookupError = nil
+	n.used = true
+	step(deposit.BaseReview, "")
+	n.used = false
+	step(deposit.BaseFailed, facts.FeeAtoms)
+	n.lookupError = errors.New("terminal outcome must not re-read the chain")
+	step(deposit.BaseFailed, facts.FeeAtoms)
+	var vouchers int
+	if err := db.QueryRow("SELECT COUNT(*) FROM ledger_voucher").Scan(&vouchers); err != nil || vouchers != 0 {
+		t.Fatal("unauthorized ledger entry", vouchers, err)
 	}
 }

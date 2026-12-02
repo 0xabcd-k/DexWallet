@@ -223,15 +223,19 @@ export interface BaseBeneficiaryPaymentsRequestParams {
 }
 
 export interface BaseDepositAuthorizeRequest {
+	baseFailureFeeCapUsd?: string
 	quoteIdx: string
 	userSignature: string
 }
 
 export interface BaseDepositOrderData {
+	baseFailureFeeCapUsd?: string
+	baseFailureFeeOutcome?: string
+	baseFailureFeeChargedUsd?: string
 	beneficiaryIdx?: string
 	assetId: string
 	quoteIdx: string
-	state: 'awaiting_signature' | 'expired' | 'accepted' | 'signed' | 'review' | 'credited'
+	state: 'awaiting_signature' | 'expired' | 'accepted' | 'signed' | 'review' | 'credited' | 'failed'
 	txHash?: string
 	actualFeeWei?: string
 	creditedUsd?: string
@@ -532,6 +536,8 @@ export interface DepositQuoteConfirmRequest {
 }
 
 export interface DepositQuoteData {
+	baseGasUsdPerEth?: string
+	baseFailureFeeCapUsd?: string
 	solFailureFeeCapUsd?: string
 	feeFundingPending?: boolean
 	beneficiaryIdx?: string
@@ -588,6 +594,7 @@ export interface DepositQuoteLookupRequestParams {
 }
 
 export interface DepositQuoteRequest {
+	supportsBaseGasReserve?: boolean
 	supportsSolGasReserve?: boolean
 	beneficiaryIdx?: string
 	assetId: string

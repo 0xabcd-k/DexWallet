@@ -2,7 +2,7 @@ import { decodeData } from '@dexwallet/api-client';
 import type { ChainAsset, ConfirmedDepositQuoteData, DepositQuoteData } from '@dexwallet/api-contract/platform';
 import { userRequest } from '../../../api/account';
 import { depositTokenMint, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaDepositUSDC, solanaTestUSDTPrefix } from '../../../api/solana-assets';
-import { baseDepositETH, baseDepositUSDC, isBaseDepositETH, isBaseDepositUSDC } from './base-deposit-asset';
+import { validBaseDepositReserve, baseDepositETH, baseDepositUSDC, isBaseDepositETH, isBaseDepositUSDC } from './base-deposit-asset';
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX, nileDepositUSDT } from '../../../api/tron-assets';
 import { atomicAmount } from './api';
 
@@ -82,7 +82,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       : isNativeTon(native) ? (isNativeTon(asset) || isTestUSDTJetton(asset)) && (!walletAddress || indicative || !!q.tonAuthorizationHash)
       : native.id === nileDepositTRX ? isNileDepositTRX(native) && (isNileDepositTRX(asset) || isNileDepositUSDT(asset)) && (!walletAddress || indicative || !!q.tronRefBlock)
       : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || indicative || !!q.solOrderIdx);
-    if (!senderEstimateValid || (q.feeFundingPending !== undefined && !indicative) || q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !targetCents || units(q.targetUsd, 2) !== targetCents ||
+    if (((hasBaseTerms || q.baseFailureFeeCapUsd !== undefined || q.baseGasUsdPerEth !== undefined) && !validBaseDepositReserve(q)) || !senderEstimateValid || (q.feeFundingPending !== undefined && !indicative) || q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !targetCents || units(q.targetUsd, 2) !== targetCents ||
       net === undefined || net < targetCents || (units(q.payQuantity, asset.decimals) ?? 0n) <= 0n || (units(q.usdPerCoin, 18) ?? 0n) <= 0n ||
       units(q.estimatedGas, native.decimals) === undefined || units(q.gasUsd, native.decimals + 18) === undefined ||
       (q.rateSource !== undefined && q.rateSource !== 'test_sheet' && q.rateSource !== 'kraken') ||
@@ -90,7 +90,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       q.asOf <= 0 || q.quotedAt < q.asOf || q.expiresAt <= q.quotedAt || q.expiresAt - q.quotedAt > depositQuoteTTLms || q.canSubmit !== false) throw new TypeError('Invalid test deposit estimate');
     return q;
   }, {
-    method: 'POST', body: { assetId: asset.id, targetUsd: target, walletAddress, beneficiaryIdx, ...(walletAddress && native.id === solanaDepositSOL && { supportsSolGasReserve: true }) }, signal,
+    method: 'POST', body: { assetId: asset.id, targetUsd: target, walletAddress, beneficiaryIdx, ...(walletAddress && native.id === baseDepositETH && { supportsBaseGasReserve: true }), ...(walletAddress && native.id === solanaDepositSOL && { supportsSolGasReserve: true }) }, signal,
     ...(walletAddress ? { timeoutMs: depositQuoteTTLms } : {}),
   });
 }

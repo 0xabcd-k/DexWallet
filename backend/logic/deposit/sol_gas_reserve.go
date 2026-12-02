@@ -33,10 +33,14 @@ func OfferSolGasReserve(ctx context.Context, ledger *account.Service, payer int6
 		return err
 	}
 	q.SolFailureFeeCapUSD = cap.StringFixed(2)
+	return checkFailureReserve(ctx, ledger, payer, q, cap)
+}
+
+func checkFailureReserve(ctx context.Context, ledger *account.Service, payer int64, q *chainassets.DepositPreview, cap decimal.Decimal) error {
 	if cap.IsZero() {
 		return nil
 	}
-	err = ledger.CheckAvailableUSD(ctx, payer, cap)
+	err := ledger.CheckAvailableUSD(ctx, payer, cap)
 	var app *apperror.Error
 	if errors.As(err, &app) && app.Code == apperror.InsufficientBalance {
 		q.FeeFundingPending = true

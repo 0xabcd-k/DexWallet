@@ -147,6 +147,7 @@ func TestBaseETHDepositRejectsMismatchedEvidence(t *testing.T) {
 				want = ErrUnconfirmed
 			case "failed":
 				receipt["status"] = "0x0"
+				receipt["logs"] = []any{}
 				e.CallTrace = nil
 				want = ErrExecutionFailed
 			}

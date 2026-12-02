@@ -211,18 +211,22 @@ type BaseBeneficiaryPaymentsRequest struct {
 }
 
 type BaseDepositAuthorizeRequest struct {
-	QuoteIdx      string `json:"quoteIdx"`
-	UserSignature string `json:"userSignature"`
+	BaseFailureFeeCapUsd string `json:"baseFailureFeeCapUsd,optional,omitempty"`
+	QuoteIdx             string `json:"quoteIdx"`
+	UserSignature        string `json:"userSignature"`
 }
 
 type BaseDepositOrderData struct {
-	BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
-	AssetId        string `json:"assetId"`
-	QuoteIdx       string `json:"quoteIdx"`
-	State          string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`
-	TxHash         string `json:"txHash,optional,omitempty"`
-	ActualFeeWei   string `json:"actualFeeWei,optional,omitempty"`
-	CreditedUsd    string `json:"creditedUsd,optional,omitempty"`
+	BaseFailureFeeCapUsd     string `json:"baseFailureFeeCapUsd,optional,omitempty"`
+	BaseFailureFeeOutcome    string `json:"baseFailureFeeOutcome,optional,omitempty"`
+	BaseFailureFeeChargedUsd string `json:"baseFailureFeeChargedUsd,optional,omitempty"`
+	BeneficiaryIdx           string `json:"beneficiaryIdx,optional,omitempty"`
+	AssetId                  string `json:"assetId"`
+	QuoteIdx                 string `json:"quoteIdx"`
+	State                    string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited|failed"`
+	TxHash                   string `json:"txHash,optional,omitempty"`
+	ActualFeeWei             string `json:"actualFeeWei,optional,omitempty"`
+	CreditedUsd              string `json:"creditedUsd,optional,omitempty"`
 }
 
 type BaseDepositOrderResponse struct {
@@ -515,6 +519,8 @@ type DepositQuoteConfirmRequest struct {
 }
 
 type DepositQuoteData struct {
+	BaseGasUsdPerEth     string `json:"baseGasUsdPerEth,optional,omitempty"`
+	BaseFailureFeeCapUsd string `json:"baseFailureFeeCapUsd,optional,omitempty"`
 	SolFailureFeeCapUsd  string `json:"solFailureFeeCapUsd,optional,omitempty"`
 	FeeFundingPending    bool   `json:"feeFundingPending,optional,omitempty"`
 	BeneficiaryIdx       string `json:"beneficiaryIdx,optional,omitempty"`
@@ -570,11 +576,12 @@ type DepositQuoteLookupRequest struct {
 }
 
 type DepositQuoteRequest struct {
-	SupportsSolGasReserve bool   `json:"supportsSolGasReserve,optional"`
-	BeneficiaryIdx        string `json:"beneficiaryIdx,optional,omitempty"`
-	AssetId               string `json:"assetId"`
-	TargetUsd             string `json:"targetUsd"`
-	WalletAddress         string `json:"walletAddress,optional"`
+	SupportsBaseGasReserve bool   `json:"supportsBaseGasReserve,optional"`
+	SupportsSolGasReserve  bool   `json:"supportsSolGasReserve,optional"`
+	BeneficiaryIdx         string `json:"beneficiaryIdx,optional,omitempty"`
+	AssetId                string `json:"assetId"`
+	TargetUsd              string `json:"targetUsd"`
+	WalletAddress          string `json:"walletAddress,optional"`
 }
 
 type DepositQuoteResponse struct {

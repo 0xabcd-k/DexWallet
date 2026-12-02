@@ -36,7 +36,7 @@ func (l *AuthorizeBaseDepositLogic) AuthorizeBaseDeposit(req *types.BaseDepositA
 	if l.svcCtx.BaseDepositOrders == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	order, err := l.svcCtx.BaseDepositOrders.Authorize(l.ctx, auth.Actor, req.QuoteIdx, req.UserSignature)
+	order, err := l.svcCtx.BaseDepositOrders.Authorize(l.ctx, auth.Actor, req.QuoteIdx, req.UserSignature, req.BaseFailureFeeCapUsd)
 	if err != nil {
 		return nil, err
 	}

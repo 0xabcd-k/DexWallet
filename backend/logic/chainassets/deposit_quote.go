@@ -284,6 +284,7 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	BaseFailureFeeCapUSD            string              `json:",omitempty"`
 	BasePaymentCapUSD               string              `json:",omitempty"`
 	BaseChangeCapUSD                string              `json:",omitempty"`
 	BaseChangeGas                   *BaseChangeGasQuote `json:",omitempty"`
@@ -317,6 +318,10 @@ type DepositPreview struct {
 // Successful collection can finance the principal transaction fee. A failed
 // transfer needs an independent source authorized for that order.
 func (q DepositPreview) HasUnfundedSponsoredFees() bool {
+	if q.BaseFailureFeeCapUSD != "" {
+		cap, err := q.BaseDepositFailureBudget()
+		return err != nil || cap.StringFixed(2) != q.BaseFailureFeeCapUSD
+	}
 	if q.BasePaymentCapUSD != "" && q.BaseValidBefore > 0 && q.MerchantOrderIdx != "" {
 		a, err := q.BaseGasBudgets()
 		return err != nil || a.PaymentUSD.StringFixed(2) != q.BasePaymentCapUSD || a.ChangeUSD.StringFixed(2) != q.BaseChangeCapUSD

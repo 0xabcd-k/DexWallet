@@ -77,3 +77,16 @@ ALTER TABLE sol_deposit_order
     failure_fee_charged_usd IS NOT NULL AND failure_fee_settled_at IS NOT NULL AND
     failure_fee_charged_usd BETWEEN 0 AND failure_fee_cap_usd AND (failure_fee_outcome='ordinary_failure' OR failure_fee_charged_usd=0) AND
     ((failure_fee_outcome IN ('ordinary_failure','platform_fault'))=(failure_fee_review_reason<>''))));
+
+ALTER TABLE base_deposit_order
+ ADD CONSTRAINT fk_base_deposit_gas_hold FOREIGN KEY (failure_fee_hold_id) REFERENCES account_hold(id),
+ ADD CONSTRAINT ck_base_deposit_gas_authorization CHECK (
+   (failure_fee_cap_usd IS NULL AND failure_fee_hold_id IS NULL AND failure_fee_outcome='') OR
+   (failure_fee_cap_usd IS NOT NULL AND accepted_at IS NOT NULL AND failure_fee_cap_usd>=0 AND
+    ((failure_fee_cap_usd=0 AND failure_fee_hold_id IS NULL) OR (failure_fee_cap_usd>0 AND failure_fee_hold_id IS NOT NULL)))),
+ ADD CONSTRAINT ck_base_deposit_gas_settlement CHECK (
+   (failure_fee_outcome='' AND failure_fee_charged_usd IS NULL AND failure_fee_settled_at IS NULL AND failure_fee_review_reason='') OR
+   (failure_fee_outcome IN ('covered_on_chain','not_executed','below_cent','ordinary_failure','platform_fault') AND
+    failure_fee_charged_usd IS NOT NULL AND failure_fee_settled_at IS NOT NULL AND
+    failure_fee_charged_usd BETWEEN 0 AND failure_fee_cap_usd AND (failure_fee_outcome='ordinary_failure' OR failure_fee_charged_usd=0) AND
+    ((failure_fee_outcome IN ('ordinary_failure','platform_fault'))=(failure_fee_review_reason<>''))));

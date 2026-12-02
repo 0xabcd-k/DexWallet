@@ -11,6 +11,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseeth"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
+	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -322,4 +323,56 @@ func (s *Service) checkNativeDepositAccounts(ctx context.Context, q DepositPrevi
 		}
 	}
 	return nil
+}
+
+// Read the original USDC nonce or ETH delegation usage at one canonical block.
+func (s *Service) BaseAuthorizationUsed(ctx context.Context, q DepositPreview, blockHash string) (bool, error) {
+	a, err := q.BaseAuthorization()
+	if err != nil {
+		return false, err
+	}
+	var tag any = "finalized"
+	if blockHash != "" {
+		tag = map[string]any{"blockHash": blockHash, "requireCanonical": true}
+	}
+	if proof, ok := a.BaseProof.(baseeth.Redemption); ok {
+		to, data := proof.UsageCall()
+		var words hexutil.Bytes
+		if err := s.baseSepoliaRPC(ctx, "eth_call", []any{map[string]string{"to": to, "data": hexutil.Encode(data)}, tag}, &words); err != nil {
+			return false, err
+		}
+		if len(words) != 5*32 {
+			return false, errors.New("invalid Base ETH allowance state")
+		}
+		// Only an entirely unused storage record can release the order.
+		return !bytes.Equal(words, make([]byte, 5*32)), nil
+	}
+	proof, ok := a.BaseProof.(baseusdc.Authorization)
+	if !ok {
+		return false, errors.New("unsupported Base authorization")
+	}
+	data := append(crypto.Keccak256([]byte("authorizationState(address,bytes32)"))[:4], common.LeftPadBytes(a.From.Bytes(), 32)...)
+	data = append(data, proof.Nonce.Bytes()...)
+	var v common.Hash
+	if err = s.baseSepoliaRPC(ctx, "eth_call", []any{map[string]string{"to": baseusdc.SepoliaContract, "data": hexutil.Encode(data)}, tag}, &v); err != nil {
+		return false, err
+	}
+	if v.Big().BitLen() > 1 {
+		return false, errors.New("invalid USDC authorization state")
+	}
+	return v.Big().Sign() != 0, nil
+}
+
+// Budget at the locked ETH/USD rate, also available before a quote ID exists.
+func (q DepositPreview) BaseDepositFailureBudget() (decimal.Decimal, error) {
+	fee, e1 := decimal.NewFromString(q.EstimatedGas)
+	rate, e2 := decimal.NewFromString(q.GasUSDPerCoin)
+	wei := fee.Shift(18)
+	if e1 != nil || e2 != nil || !fee.IsPositive() || !rate.IsPositive() || !wei.IsInteger() || wei.BigInt().BitLen() > 256 ||
+		q.MerchantOrderIdx != "" || !IsBaseWithdrawalAsset(q.AssetID) || q.GasAssetID != BaseSepoliaETH || !q.WalletFeePreview || q.BaseValidBefore <= 0 || fee.Mul(rate).String() != q.GasUSD {
+		return decimal.Zero, errors.New("invalid Base deposit gas quote")
+	}
+	usd, _ := accounts.Lookup(accounts.KindUSD)
+	cap := fee.Mul(rate).Truncate(usd.Scale)
+	return cap, usd.ValidateBalances(cap, decimal.Zero)
 }

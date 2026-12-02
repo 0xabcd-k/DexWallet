@@ -8,7 +8,7 @@ import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { Failure } from '../../auth/context';
 
 const labels = { awaiting_signature: 'basePending', accepted: 'baseAccepted', signed: 'baseSigned',
-  review: 'solDepositReview', expired: 'baseExpired', credited: 'solDepositCredited' } as const;
+  failed: 'baseDepositFailed', review: 'solDepositReview', expired: 'baseExpired', credited: 'solDepositCredited' } as const;
 
 export function BaseDepositOrder({ idx, local, quote, expired }: {
   idx: string; local?: { userIdx: string; walletId: string }; quote?: DepositQuoteData & { deadline: number }; expired?: boolean;
@@ -27,7 +27,7 @@ export function BaseDepositOrder({ idx, local, quote, expired }: {
         await nativeCatalog.set({ key: lastBaseQuoteKey(local.userIdx, !!quote.beneficiaryIdx), value: idx });
         result = await authorizeBaseDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal);
       } else result = await getBaseOrder(idx, request.signal);
-      if (quote && (result.assetId !== quote.assetId || result.beneficiaryIdx !== quote.beneficiaryIdx)) throw new TypeError('Base order differs from quote');
+      if (quote && (result.baseFailureFeeCapUsd !== quote.baseFailureFeeCapUsd || result.assetId !== quote.assetId || result.beneficiaryIdx !== quote.beneficiaryIdx)) throw new TypeError('Base order differs from quote');
       if (!request.signal.aborted) setOrder(result);
     } catch (e) { if (!request.signal.aborted) setError(e); }
     finally { if (!request.signal.aborted) setBusy(false); }
@@ -40,7 +40,8 @@ export function BaseDepositOrder({ idx, local, quote, expired }: {
     <Button disabled={busy} onClick={() => void run(false)}>{t('baseLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {order?.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
-    {order && <p role="status">{t(order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : labels[order.state as keyof typeof labels], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
+    {order && <p role="status">{t(order.baseFailureFeeOutcome === 'not_executed' ? 'solGas_not_executed' : order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : labels[order.state as keyof typeof labels], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
+    {order?.baseFailureFeeCapUsd !== undefined && <p>{t('solReserveReceipt', { cap: order.baseFailureFeeCapUsd, charged: order.baseFailureFeeChargedUsd ?? '—' })} · {t('solGas_' + (order.baseFailureFeeOutcome || 'pending'))}</p>}
     {order?.txHash && <dl><dt>{t('chainToken')}</dt><dd>{asset}</dd><dt>{t('baseTx')}</dt><dd className="chain-address">{order.txHash}</dd>
       {order.actualFeeWei !== undefined && <><dt>{t('solDepositActualFee')}</dt><dd>{order.actualFeeWei} wei</dd></>}</dl>}
     {order?.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}

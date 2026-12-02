@@ -22,7 +22,7 @@ type merchantBaseNode interface {
 	MerchantBaseNonceUsed(context.Context, chainassets.DepositPreview, string) (bool, error)
 }
 
-const BaseMerchantFailed = "failed"
+const BaseMerchantFailed = BaseFailed
 
 func (s *BaseExecution) settleMerchant(ctx context.Context, o *model.BaseDepositOrder, payer int64, q chainassets.DepositPreview, r chainreceipt.Receipt, failed bool) error {
 	terms, err := q.MerchantBasePayment()

@@ -162,7 +162,7 @@ type baseOutcomeMode uint8
 const (
 	baseTransferSuccess baseOutcomeMode = iota
 	baseRevertedPayout
-	baseMerchantCollection
+	baseSignedCollection
 )
 
 func verifyBase(r BaseRequest, asset chainassets.Asset, e chainassets.BaseEvidence) (Receipt, error) {
@@ -220,8 +220,8 @@ func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.Bas
 	if block.Hash != tx.BlockHash || block.Number != tx.BlockNumber || index.Int64() >= int64(len(block.Transactions)) || !strings.EqualFold(block.Transactions[index.Int64()], r.Hash) || (finalized.Cmp(height) == 0 && head.Hash != block.Hash) {
 		return out, bad("transaction absent from canonical finalized block")
 	}
-	failedMerchant := mode == baseMerchantCollection && receipt.Status == "0x0"
-	failed := mode == baseRevertedPayout || failedMerchant
+	failedCollection := mode == baseSignedCollection && receipt.Status == "0x0"
+	failed := mode == baseRevertedPayout || failedCollection
 	if receipt.Status == "0x0" && !failed {
 		return out, ErrExecutionFailed
 	}
@@ -280,7 +280,7 @@ func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.Bas
 	}{tx, receipt, operator.String()})
 	digest := sha256.Sum256(normalized)
 	facts := Transaction{Network: r.Network, Signature: r.Hash, Slot: height.Int64(), FeePayer: tx.From, FeeAtoms: total.String(), Fingerprint: fmt.Sprintf("%x", digest), BlockHash: tx.BlockHash, ExecutionFeeAtoms: execution.String(), L1FeeAtoms: l1.String(), OperatorFeeAtoms: operator.String()}
-	if failedMerchant {
+	if failedCollection {
 		return Receipt{Transaction: facts}, ErrExecutionFailed
 	}
 	if mode == baseRevertedPayout {

@@ -61,7 +61,7 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 	if err != nil {
 		return nil, err
 	}
-	if o.State == BaseMerchantFailed || o.State == BaseCredited || (o.State == BaseReview && (!o.TxHash.Valid || o.ActualFeeWei != "")) {
+	if o.State == BaseFailed || o.State == BaseCredited || (o.State == BaseReview && (!o.TxHash.Valid || o.ActualFeeWei != "")) {
 		return o, nil
 	}
 	record, err := model.NewDepositQuoteConfirmationModel(s.conn).FindOne(ctx, idx)
@@ -87,6 +87,21 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 	if err != nil {
 		return o, err
 	}
+	funded := q.BaseFailureFeeCapUSD != "" || o.FailureFeeCapUsd.Valid
+	if funded {
+		if o.FailureFeeOutcome != "" {
+			return o, errors.New("Base deposit fee authorization already settled")
+		}
+		if _, err := acceptedBaseDepositReserve(o, q); err != nil {
+			return o, err
+		}
+	}
+	stopUnsent := func() (*model.BaseDepositOrder, error) {
+		if err := s.stopDepositBeforeSend(ctx, o, q); err != nil {
+			return o, err
+		}
+		return rows.FindOne(ctx, o.Id)
+	}
 	mark := func(state string) (*model.BaseDepositOrder, error) {
 		if state == o.State {
 			return o, nil
@@ -104,6 +119,9 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 					return o, err
 				}
 				return rows.FindOne(ctx, o.Id)
+			}
+			if funded {
+				return stopUnsent()
 			}
 			return mark(BaseReview)
 		}
@@ -131,9 +149,12 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 			}
 		}
 		unsigned, err := s.chain.BaseDepositEnvelope(ctx, q, data)
-		if err != nil && q.MerchantOrderIdx != "" {
+		if err != nil && (funded || q.MerchantOrderIdx != "") {
 			var e *apperror.Error
 			if errors.As(err, &e) && e.Code == apperror.Conflict {
+				if funded {
+					return stopUnsent()
+				}
 				if e := s.settleMerchant(ctx, o, record.UserId, q, chainreceipt.Receipt{}, true); e != nil {
 					return o, e
 				}
@@ -216,9 +237,7 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 		}
 		return rows.FindOne(ctx, o.Id)
 	case errors.Is(err, chainreceipt.ErrExecutionFailed):
-		// Keep finalized reverts for review. For EIP-3009 another relayer
-		// may already have transferred USDC under the same authorization.
-		return mark(BaseReview)
+		return s.reviewDepositRevert(ctx, o, q, e.Finalized, r.Transaction)
 	case errors.Is(err, chainreceipt.ErrUnconfirmed):
 		return o, nil
 	case !errors.Is(err, chainreceipt.ErrBaseHashAbsent):
@@ -244,6 +263,9 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 			}
 			return rows.FindOne(ctx, o.Id)
 		}
+		if funded {
+			return stopUnsent()
+		}
 		return mark(BaseReview)
 	}
 	if o.State == BaseReview {
@@ -252,14 +274,24 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 	if !bytes.Equal(bytes.TrimSpace(e.Transaction), []byte("null")) || !bytes.Equal(bytes.TrimSpace(e.Receipt), []byte("null")) {
 		return o, errors.New("incomplete Base history lookup")
 	}
-	if q.MerchantOrderIdx != "" {
-		node, ok := s.chain.(merchantBaseNode)
+	if funded || q.MerchantOrderIdx != "" {
+		node, ok := s.chain.(interface {
+			BroadcastCheckedBase(context.Context, *types.Transaction, chainassets.DepositPreview, string, func() error) error
+		})
 		if !ok {
-			return o, errors.New("merchant broadcast guard unavailable")
+			return o, errors.New("Base broadcast guard unavailable")
 		}
-		err := node.BroadcastCheckedBase(ctx, &tx, q, o.UserSignature, func() error { return s.markMerchantBroadcast(ctx, idx) })
+		err := node.BroadcastCheckedBase(ctx, &tx, q, o.UserSignature, func() error {
+			if funded {
+				return s.markDepositBroadcast(ctx, o)
+			}
+			return s.markMerchantBroadcast(ctx, idx)
+		})
 		var conflict *apperror.Error
 		if errors.As(err, &conflict) && conflict.Code == apperror.Conflict {
+			if funded {
+				return stopUnsent()
+			}
 			if e := s.releaseUnsentMerchant(ctx, o, record.UserId, q); e != nil {
 				return o, e
 			}
@@ -268,6 +300,57 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 		return o, err
 	}
 	return o, s.chain.BroadcastBaseDeposit(ctx, &tx, q, o.UserSignature)
+}
+
+func (s *BaseExecution) reviewDepositRevert(ctx context.Context, o *model.BaseDepositOrder, q chainassets.DepositPreview, final json.RawMessage, facts chainreceipt.Transaction) (*model.BaseDepositOrder, error) {
+	var head struct {
+		Hash      common.Hash
+		Timestamp *hexutil.Uint64
+	}
+	if err := json.Unmarshal(final, &head); err != nil || head.Timestamp == nil || head.Hash == (common.Hash{}) {
+		return o, errors.New("missing finalized Base authorization block")
+	}
+	// Even after a revert, another relayer can use a USDC authorization until
+	// it expires on-chain. Query its state at the same verified finalized head.
+	state, fee, height := BaseReview, "", int64(0)
+	if uint64(*head.Timestamp) > uint64(q.BaseValidBefore) {
+		node, ok := s.chain.(interface {
+			BaseAuthorizationUsed(context.Context, chainassets.DepositPreview, string) (bool, error)
+		})
+		if !ok {
+			return o, errors.New("Base deposit authorization lookup unavailable")
+		}
+		used, err := node.BaseAuthorizationUsed(ctx, q, head.Hash.Hex())
+		if err != nil {
+			return o, err
+		}
+		if !used {
+			state, fee, height = BaseFailed, facts.FeeAtoms, facts.Slot
+		}
+	}
+	err := s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		var row model.BaseDepositOrder
+		if err := tx.QueryRowCtx(ctx, &row, "SELECT * FROM base_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
+			return err
+		}
+		if row.State != BaseSigned && row.State != BaseReview || row.ActualFeeWei != "" {
+			return nil
+		}
+		if row.TxHash != o.TxHash || row.TxHash.String != facts.Signature {
+			return errors.New("original Base deposit hash changed")
+		}
+		if state == BaseFailed {
+			if err := s.settleDepositGas(ctx, tx, &row, q, "", fee, ""); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecCtx(ctx, "UPDATE base_deposit_order SET state=?,actual_fee_wei=?,finalized_height=? WHERE id=?", state, fee, height, row.Id)
+		return err
+	})
+	if err != nil {
+		return o, err
+	}
+	return model.NewBaseDepositOrderModel(s.conn).FindOne(ctx, o.Id)
 }
 
 func (s *BaseExecution) credit(ctx context.Context, o *model.BaseDepositOrder, userID int64, q chainassets.DepositPreview, r chainreceipt.Receipt) error {
@@ -280,15 +363,18 @@ func (s *BaseExecution) credit(ctx context.Context, o *model.BaseDepositOrder, u
 		return err
 	}
 	return s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-		var state string
-		if err := session.QueryRowCtx(ctx, &state, "SELECT state FROM base_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
+		var row model.BaseDepositOrder
+		if err := session.QueryRowCtx(ctx, &row, "SELECT * FROM base_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
 			return err
 		}
-		if state == BaseCredited {
+		if row.State == BaseCredited {
 			return nil
 		}
-		if state != BaseSigned && state != BaseReview {
+		if row.State != BaseSigned && row.State != BaseReview {
 			return errors.New("ineligible Base credit state")
+		}
+		if err := s.settleDepositGas(ctx, session, &row, q, baseGasOnChain, "", ""); err != nil {
+			return err
 		}
 		if fee.Cmp(cap) > 0 {
 			_, err := session.ExecCtx(ctx, "UPDATE base_deposit_order SET state=?,actual_fee_wei=?,finalized_height=? WHERE id=?", BaseReview, fee.String(), r.Transaction.Slot, o.Id)

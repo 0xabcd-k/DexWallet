@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/redis/go-redis/v9"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -35,8 +37,8 @@ type lostBaseDepositAck struct {
 
 var errLostBaseDepositAck = errors.New("lost Base broadcast response")
 
-func (n *lostBaseDepositAck) BroadcastBaseDeposit(ctx context.Context, tx *types.Transaction, q chainassets.DepositPreview, sig string) error {
-	if err := n.Service.BroadcastBaseDeposit(ctx, tx, q, sig); err != nil {
+func (n *lostBaseDepositAck) BroadcastCheckedBase(ctx context.Context, tx *types.Transaction, q chainassets.DepositPreview, sig string, admit func() error) error {
+	if err := n.Service.BroadcastCheckedBase(ctx, tx, q, sig, admit); err != nil {
 		return err
 	}
 	n.sent++
@@ -47,31 +49,41 @@ func TestBaseSepoliaUSDCDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_BASE_DEPOSIT_EXECUTE") != "1" {
 		t.Skip("explicit dedicated Base Sepolia keys and one test transfer required")
 	}
-	runBaseDepositLive(t, baseusdc.AssetID, false)
+	runBaseDepositLive(t, baseusdc.AssetID, false, false)
 }
 
 func TestBaseSepoliaETHDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_BASE_ETH_DEPOSIT_EXECUTE") != "1" {
 		t.Skip("explicit Base Sepolia ETH deposit required")
 	}
-	runBaseDepositLive(t, chainassets.BaseSepoliaETH, false)
+	runBaseDepositLive(t, chainassets.BaseSepoliaETH, false, false)
 }
 
 func TestBaseSepoliaUSDCBeneficiaryDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_BASE_USDC_BENEFICIARY_EXECUTE") != "1" {
 		t.Skip("explicit dedicated Base Sepolia USDC beneficiary test transfer required")
 	}
-	runBaseDepositLive(t, baseusdc.AssetID, true)
+	runBaseDepositLive(t, baseusdc.AssetID, true, false)
 }
 
 func TestBaseSepoliaETHBeneficiaryDepositLive(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_BASE_ETH_BENEFICIARY_EXECUTE") != "1" {
 		t.Skip("explicit dedicated Base Sepolia ETH beneficiary transfer required")
 	}
-	runBaseDepositLive(t, chainassets.BaseSepoliaETH, true)
+	runBaseDepositLive(t, chainassets.BaseSepoliaETH, true, false)
 }
 
-func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
+func TestLiveBaseDepositReserveAdmission(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_BASE_RESERVE_ADMISSION") != "1" {
+		t.Skip("explicit Base Sepolia simulation and isolated order admission")
+	}
+	for _, asset := range []string{baseusdc.AssetID, chainassets.BaseSepoliaETH} {
+		for _, other := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/beneficiary_%t", asset, other), func(t *testing.T) { runBaseDepositLive(t, asset, other, true) })
+		}
+	}
+}
+func runBaseDepositLive(t *testing.T, asset string, forOther, admitOnly bool) {
 	raw, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_BASE_DEPOSIT_KEY_FILE"))
 	if err != nil {
 		t.Fatal(err)
@@ -90,12 +102,13 @@ func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 	}
 	const wallet = "0xecd14F7586f5053CECae148Ae26309C2277D86A8"
 	const payer = "0xa59C992Aa84657df4EbFF6F04E11a1632f6DB1FA"
-	userKey, sponsor := read("user", wallet), read("sponsor", payer)
-	db, users := userDatabase(t, "base_deposit_live")
+	userKey := read("user", wallet)
+	resource := fmt.Sprintf("bd_%t_%t_%t", asset == chainassets.BaseSepoliaETH, forOther, admitOnly)
+	db, users := userDatabase(t, resource)
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'base-dev'),(2,'beneficiary')")
 	client := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
 	defer client.Close()
-	ns := testRun.Name("redis", "base_deposit_live")
+	ns := testRun.Name("redis", resource)
 	rpc := os.Getenv("DEXWALLET_TEST_BASE_DEPOSIT_RPC")
 	if rpc == "" {
 		rpc = "https://sepolia.base.org"
@@ -114,9 +127,11 @@ func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 	defer chain.Close()
 	ctx := context.Background()
 	conn := sqlx.NewSqlConnFromDB(db)
+	ledger := account.New(accounts.NewUserAccountModel(conn))
+	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',1)")
 	runner := transaction.New(db)
 	quotes := deposit.NewConfirmations(conn, client, ns)
-	orders := deposit.NewBaseOrders(conn, quotes, users, runner, chain)
+	orders := deposit.NewBaseOrders(conn, quotes, users, runner, chain, ledger)
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	var q chainassets.DepositPreview
 	creditUser := int64(1)
@@ -129,12 +144,15 @@ func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err = deposit.OfferBaseGasReserve(ctx, ledger, 1, &q); err != nil {
+		t.Fatal(err)
+	}
 	q, err = quotes.Offer(ctx, 1, q)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if q.FeeFundingPending {
-		t.Skip("read-only fee preview verified; live sponsored deposit awaits an authorized fee source")
+		t.Fatal("isolated test payer could not fund deposit fee reserve")
 	}
 	if _, err = quotes.Confirm(ctx, 1, q.QuoteIdx); err != nil {
 		t.Fatal(err)
@@ -146,6 +164,9 @@ func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 	maxGross := int64(120000)
 	if asset == chainassets.BaseSepoliaETH {
 		maxGross = 12000000000000
+		if admitOnly {
+			maxGross = 55000000000000
+		}
 	}
 	cap, err := q.BaseFeeLimitWei()
 	if err != nil || cap.Cmp(big.NewInt(50000000000000)) > 0 || auth.Amount.Cmp(big.NewInt(maxGross)) > 0 {
@@ -156,11 +177,27 @@ func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 		t.Fatal(err)
 	}
 	sig[64] += 27
-	accepted, err := orders.Authorize(ctx, actor, q.QuoteIdx, hexutil.Encode(sig))
+	if _, err = orders.Authorize(ctx, actor, q.QuoteIdx, hexutil.Encode(sig), ""); err == nil {
+		t.Fatal("admitted signature without separate fee consent")
+	}
+	accepted, err := orders.Authorize(ctx, actor, q.QuoteIdx, hexutil.Encode(sig), q.BaseFailureFeeCapUSD)
 	if err != nil || accepted.State != deposit.Accepted || accepted.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("admit", err)
 	}
-	ledger := account.New(accounts.NewUserAccountModel(conn))
+
+	if admitOnly {
+		replay, err := orders.Authorize(ctx, actor, q.QuoteIdx, hexutil.Encode(sig), q.BaseFailureFeeCapUSD)
+		if err != nil || replay.Id != accepted.Id || replay.TxHash.Valid || !replay.FailureFeeCapUsd.Valid || replay.FailureFeeCapUsd.Decimal.StringFixed(2) != q.BaseFailureFeeCapUSD {
+			t.Fatal("isolated admission replay", err)
+		}
+		var hold string
+		if err = db.QueryRow("SELECT CAST(held_balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&hold); err != nil || hold != q.BaseFailureFeeCapUSD {
+			t.Fatal("original payer reserve", hold, err)
+		}
+		t.Logf("payer reserve USD=%s sponsor transaction unsigned", hold)
+		return
+	}
+
 	node := &lostBaseDepositAck{Service: chain}
 	w := deposit.NewBaseExecution(conn, runner, ledger, node)
 	budget := deposit.BaseBudget{Recipient: payer, USDCAtoms: auth.Amount, MaxFeeWei: cap}
@@ -168,7 +205,7 @@ func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 		budget.ETHWei = auth.Amount
 		budget.USDCAtoms = nil
 	}
-	o, err := w.Step(ctx, q.QuoteIdx, budget, sponsor)
+	o, err := w.Step(ctx, q.QuoteIdx, budget, read("sponsor", payer))
 	if err != nil || !o.TxHash.Valid || node.sent != 0 {
 		t.Fatal("persist before broadcast", err)
 	}
@@ -208,16 +245,23 @@ func runBaseDepositLive(t *testing.T, asset string, forOther bool) {
 		if err != nil || replay.CreditVoucherId != o.CreditVoucherId {
 			t.Fatal("settlement replay", err)
 		}
+		var beneficiaryBalance string
+		if err := db.QueryRow("SELECT CAST(balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=? AND kind='usd_balance'", creditUser).Scan(&beneficiaryBalance); err != nil {
+			t.Fatal(err)
+		}
+		want := o.CreditedUsd.Decimal
 		if forOther {
-			payer, err := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
-			if err != nil || len(payer.Entries) != 0 {
-				t.Fatal("payer received USD", err)
+			var available, held string
+			if err := db.QueryRow("SELECT CAST(balance AS DECIMAL(20,2)),CAST(held_balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); err != nil || available != "1.00" || held != "0.00" {
+				t.Fatal("payer reserve not returned", available, held, err)
 			}
+		} else {
+			want = want.Add(decimal.NewFromInt(1))
 		}
-		page, err := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
-		if err != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.QuoteIdx || !page.Entries[0].BalanceAfter.Equal(o.CreditedUsd.Decimal) {
-			t.Fatal("owner statement", err)
+		if beneficiaryBalance != want.StringFixed(2) || o.FailureFeeOutcome != "covered_on_chain" {
+			t.Fatal("credit or reserve outcome", beneficiaryBalance, o.FailureFeeOutcome)
 		}
+
 		t.Logf("finalized order=%s tx=%s height=%d fee_wei=%s credited_usd=%s entries=1", q.QuoteIdx, id, o.FinalizedHeight, o.ActualFeeWei, o.CreditedUsd.Decimal.StringFixed(2))
 		return
 	}

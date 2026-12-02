@@ -11,7 +11,7 @@ import { DepositCreditReceipt } from './deposit-credit-receipt';
 import './style.less';
 
 const kindNames: Record<string, string> = { [AccountKind.usd]: 'usdBalance', [AccountKind.reward]: 'rewardCash', [AccountKind.points]: 'taskPoints' };
-const sourceNames: Record<string, string> = { reward_transfer: 'rtTitle', point_draw: 'drawTitle', transfer: 'entryTransfer', deposit: 'entryDeposit', reward: 'entryReward', withdrawal: 'entryWithdrawal', base_gas_fee: 'entryBaseGasFee', sol_gas_fee: 'entrySolGasFee', withdrawal_fee: 'entryWithdrawalFee', payment: 'entryPayment' };
+const sourceNames: Record<string, string> = { reward_transfer: 'rtTitle', point_draw: 'drawTitle', transfer: 'entryTransfer', deposit: 'entryDeposit', reward: 'entryReward', withdrawal: 'entryWithdrawal', base_deposit_gas_fee: 'entryBaseGasFee', base_gas_fee: 'entryBaseGasFee', sol_gas_fee: 'entrySolGasFee', withdrawal_fee: 'entryWithdrawalFee', payment: 'entryPayment' };
 
 export default function Records({ usdOnly = false }: { usdOnly?: boolean }) {
   const auth = useAuth(); const { t } = useTranslation();

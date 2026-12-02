@@ -45,6 +45,13 @@ func (l *GetBaseDepositLogic) GetBaseDeposit(req *types.DepositQuoteLookupReques
 
 func baseOrderResponse(ctx context.Context, o *deposit.BaseOrder) *types.BaseDepositOrderResponse {
 	data := types.BaseDepositOrderData{BeneficiaryIdx: o.BeneficiaryIdx, AssetId: o.AssetId, QuoteIdx: o.QuoteIdx, State: o.State, TxHash: o.TxHash.String, ActualFeeWei: o.ActualFeeWei}
+	if o.FailureFeeCapUsd.Valid {
+		data.BaseFailureFeeCapUsd = o.FailureFeeCapUsd.Decimal.StringFixed(2)
+	}
+	data.BaseFailureFeeOutcome = o.FailureFeeOutcome
+	if o.FailureFeeChargedUsd.Valid {
+		data.BaseFailureFeeChargedUsd = o.FailureFeeChargedUsd.Decimal.StringFixed(2)
+	}
 	if o.CreditedUsd.Valid {
 		data.CreditedUsd = o.CreditedUsd.Decimal.StringFixed(2)
 	}

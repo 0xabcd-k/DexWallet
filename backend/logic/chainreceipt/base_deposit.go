@@ -38,31 +38,29 @@ func VerifyBaseDeposit(e chainassets.BaseEvidence, tx *types.Transaction, q chai
 	}
 	asset := chainassets.Asset{ID: baseusdc.AssetID, Contract: baseusdc.SepoliaContract, Origin: chainassets.Issuer, Decimals: 6}
 	r := BaseRequest{Network: chainassets.BaseSepolia, AssetID: asset.ID, Hash: tx.Hash().Hex(), Recipient: strings.ToLower(a.To.Hex()), Atoms: a.Amount.String()}
+	var receipt baseReceipt
+	if err := json.Unmarshal(e.Receipt, &receipt); err != nil {
+		return out, err
+	}
 	native, isETH := a.BaseProof.(baseeth.Redemption)
 	if isETH {
 		asset = chainassets.Asset{ID: baseeth.AssetID, Origin: chainassets.Native, Decimals: 18}
 		r.AssetID = asset.ID
-		index, err := nativeDepositCallIndex(e.CallTrace, native)
-		if err != nil {
-			return out, err
+		if receipt.Status != "0x0" {
+			index, err := nativeDepositCallIndex(e.CallTrace, native)
+			if err != nil {
+				return out, err
+			}
+			r.CallIndex = &index
 		}
-		r.CallIndex = &index
-	}
-	var receipt baseReceipt
-	if err := json.Unmarshal(e.Receipt, &receipt); err != nil {
-		return out, err
 	}
 	price, err := quantity(strings.ToLower(receipt.EffectiveGasPrice))
 	if err != nil || price.Cmp(tx.GasFeeCap()) > 0 {
 		return out, bad("effective gas price exceeds signed fee cap")
 	}
-	mode := baseTransferSuccess
-	if q.MerchantOrderIdx != "" {
-		mode = baseMerchantCollection
-	}
-	out, err = verifyBaseOutcome(r, asset, e, mode)
-	if errors.Is(err, ErrExecutionFailed) && q.MerchantOrderIdx != "" && (!strings.EqualFold(out.Transaction.FeePayer, q.FeePayer) || out.Transaction.Signature != tx.Hash().Hex()) {
-		return Receipt{}, bad("unverified merchant revert")
+	out, err = verifyBaseOutcome(r, asset, e, baseSignedCollection)
+	if errors.Is(err, ErrExecutionFailed) && (!strings.EqualFold(out.Transaction.FeePayer, q.FeePayer) || out.Transaction.Signature != tx.Hash().Hex()) {
+		return Receipt{}, bad("unverified Base collection revert")
 	}
 	if err != nil {
 		return out, err

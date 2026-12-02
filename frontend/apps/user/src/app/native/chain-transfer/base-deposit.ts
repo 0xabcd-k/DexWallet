@@ -9,7 +9,7 @@ import { DERIVATION, WalletError } from '../local-wallet/crypto';
 import { signWithSeed } from './sign-with-seed';
 import { atomicAmount } from './api';
 
-import { baseDepositETH as ethAsset, baseDepositUSDC, baseUSDCContract } from './base-deposit-asset';
+import { validBaseDepositReserve, baseDepositETH as ethAsset, baseDepositUSDC, baseUSDCContract } from './base-deposit-asset';
 const idFormat = /^[0-9a-f]{32}$/;
 const orders = '/v1/user/base-deposit-orders/';
 const hashText = (s: string) => keccak_256(new TextEncoder().encode(s));
@@ -72,12 +72,26 @@ export function baseDepositDigest(q: DepositQuoteData) {
   return keccak_256(concatBytes(Uint8Array.of(25, 1), isETH ? ethDomain : usdcDomain, message));
 }
 
+function validFeeReceipt(o: BaseDepositOrderData) {
+  const { baseFailureFeeCapUsd: cap, baseFailureFeeChargedUsd: charged, baseFailureFeeOutcome: outcome } = o;
+  const cents = (value: unknown) => typeof value === 'string' && /^(0|[1-9]\d*)\.\d{2}$/.test(value) ? atomicAmount(value, 2) : undefined;
+  if (cap === undefined) return charged === undefined && outcome === undefined;
+  const limit = cents(cap);
+  if (limit === undefined) return false;
+  if (outcome === undefined) return charged === undefined && o.state !== 'credited';
+  const actual = cents(charged);
+  if (actual === undefined || actual > limit || (outcome !== 'ordinary_failure' && actual !== 0n)) return false;
+  if (outcome === 'covered_on_chain') return o.state === 'credited' || o.state === 'review';
+  return o.state === 'failed' && ['below_cent', 'ordinary_failure', 'platform_fault', 'not_executed'].includes(outcome);
+}
+
 function orderData(value: unknown, idx: string) {
   const o = decodeData<BaseDepositOrderData>(value);
   // Servers before business 44 returned only USDC orders.
   const assetId = o.assetId === undefined ? baseDepositUSDC : o.assetId;
-  if ((o.beneficiaryIdx !== undefined && (o.assetId === undefined || !/^0\d{16,19}$/.test(o.beneficiaryIdx))) || ![ethAsset, baseDepositUSDC].includes(assetId) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','review','credited'].includes(o.state) ||
+  if (!validFeeReceipt(o) || (o.beneficiaryIdx !== undefined && (o.assetId === undefined || !/^0\d{16,19}$/.test(o.beneficiaryIdx))) || ![ethAsset, baseDepositUSDC].includes(assetId) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','review','credited','failed'].includes(o.state) ||
     (o.txHash !== undefined && !/^0x[a-f0-9]{64}$/.test(o.txHash)) ||
+    (o.state === 'failed' && (o.actualFeeWei === undefined || (!o.txHash && !(o.baseFailureFeeOutcome === 'not_executed' && o.actualFeeWei === '0')))) ||
     (['signed','credited'].includes(o.state) && !o.txHash) ||
     (['awaiting_signature','expired','accepted'].includes(o.state) && o.txHash !== undefined) ||
     (o.actualFeeWei !== undefined && !/^(0|[1-9]\d{0,77})$/.test(o.actualFeeWei)) ||
@@ -93,14 +107,15 @@ export function getBaseOrder(idx: string, signal: AbortSignal) {
 export async function authorizeBaseDeposit(userIdx: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
   const digest = baseDepositDigest(q), idx = q.quoteIdx!;
   const original = await getBaseOrder(idx, signal);
-  if (original.assetId !== q.assetId || original.beneficiaryIdx !== q.beneficiaryIdx) throw new TypeError('Deposit order differs from quote');
+  if (original.baseFailureFeeCapUsd !== q.baseFailureFeeCapUsd || original.assetId !== q.assetId || original.beneficiaryIdx !== q.beneficiaryIdx) throw new TypeError('Deposit order differs from quote');
   if (original.state !== 'awaiting_signature') return original;
+  if (!validBaseDepositReserve(q)) throw new TypeError('Invalid Base deposit fee authorization');
   const check = () => { signal.throwIfAborted(); if (Date.now() >= deadline) throw new Error('Quote expired'); };
   check();
   const signature = await signBaseDigest(userIdx, walletId, q.walletAddress!, digest, signal, check);
   check();
-  const accepted = await userRequest(orders + 'authorize', v => orderData(v, idx), { method: 'POST', body: { quoteIdx: idx, userSignature: signature }, signal });
-  if (accepted.assetId !== q.assetId || accepted.beneficiaryIdx !== q.beneficiaryIdx || ['awaiting_signature','expired'].includes(accepted.state)) throw new TypeError('Missing Base deposit authorization');
+  const accepted = await userRequest(orders + 'authorize', v => orderData(v, idx), { method: 'POST', body: { quoteIdx: idx, userSignature: signature, baseFailureFeeCapUsd: q.baseFailureFeeCapUsd }, signal });
+  if (accepted.baseFailureFeeCapUsd !== q.baseFailureFeeCapUsd || accepted.assetId !== q.assetId || accepted.beneficiaryIdx !== q.beneficiaryIdx || ['awaiting_signature','expired'].includes(accepted.state)) throw new TypeError('Missing Base deposit authorization');
   return accepted;
 }
 

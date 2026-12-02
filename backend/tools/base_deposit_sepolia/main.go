@@ -46,7 +46,7 @@ func run() error {
 	traceRPC := flag.String("trace-rpc", "https://base-testnet.api.pocket.network", "trusted Base Sepolia canonical receipts and full callTracer endpoint for native ETH")
 	merchant := flag.String("merchant-order", "", "merchant order idx for exact signing and change")
 	changeFee := flag.String("change-max-fee-wei", "", "operator limit per change attempt in wei, capped by the remaining order authorization")
-	feePurpose := flag.String("gas-purpose", "", "payment or change for an original finalized merchant transaction")
+	feePurpose := flag.String("gas-purpose", "", "deposit, payment or change for an original finalized transaction")
 	decision := flag.String("gas-decision", "", "ordinary or platform_fault")
 	hash := flag.String("gas-hash", "", "original finalized transaction")
 	reason := flag.String("gas-reason", "", "fee attribution evidence")
@@ -72,13 +72,16 @@ func run() error {
 	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&version); err != nil {
 		return err
 	}
-	if version < 75 {
-		return errors.New("clean business schema >=75 required")
+	if version < 76 {
+		return errors.New("clean business schema >=76 required")
 	}
 	var key *ecdsa.PrivateKey
 	if *feePurpose != "" || *decision != "" || *hash != "" || *reason != "" {
 		conn := sqlx.NewSqlConnFromDB(db)
 		exec := deposit.NewBaseExecution(conn, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), nil)
+		if *feePurpose == deposit.BaseGasDeposit {
+			return exec.ResolveDepositGas(ctx, *idx, *hash, *decision, *reason)
+		}
 		return exec.ResolveMerchantGas(ctx, *idx, *feePurpose, *hash, *decision, *reason)
 	}
 	budget := deposit.BaseBudget{Recipient: *recipient, MerchantOrderIdx: *merchant}
@@ -131,7 +134,7 @@ func run() error {
 			fmt.Printf("order=%s state=%s tx=%s fee_wei=%s credited_usd=%s\n", row.QuoteIdx, row.State, row.TxHash.String, row.ActualFeeWei, row.CreditedUsd.Decimal.StringFixed(2))
 		}
 		if err != nil {
-			if row == nil || row.State != deposit.BaseSigned {
+			if row == nil || (row.State != deposit.BaseSigned && !(row.State == deposit.BaseReview && row.TxHash.Valid && row.ActualFeeWei == "")) {
 				return err
 			}
 			fmt.Fprintln(os.Stderr, err)
@@ -155,9 +158,12 @@ func run() error {
 					return errors.New("change reverted; original amount remains due")
 				}
 			}
-		} else if row.State == deposit.BaseMerchantFailed {
-			return errors.New("merchant payment released; new confirmation required")
-		} else if row.State == deposit.BaseReview && (*merchant == "" || !row.TxHash.Valid) {
+		} else if row.State == deposit.BaseFailed {
+			if *merchant != "" {
+				return errors.New("merchant payment released; new confirmation required")
+			}
+			return fmt.Errorf("deposit ended with outcome %q, actual fee %s wei", row.FailureFeeOutcome, row.ActualFeeWei)
+		} else if row.State == deposit.BaseReview && (!row.TxHash.Valid || row.ActualFeeWei != "") {
 			return fmt.Errorf("order awaits operator attention: %s", row.State)
 		}
 		select {

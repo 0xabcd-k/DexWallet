@@ -62,15 +62,18 @@ it.each([
   { terms: quote, signature: '0xe1aa297a7f04fd94ae78fae7a065d95037da305f7c7f69afcb2d2f710c4bcf2f6156f16f3e79f0f5572f1f2234864a13ecd4fc27417a68bc03002ecd9e6a8ca91b' },
 ])('signs the independent $terms.assetId test vector after device unlock', async ({ terms, signature }) => {
   const idx = terms.quoteIdx!;
+  const vector = [f, b, eb, n].find(v => v.QuoteIdx === idx)!;
+  const cap = vector === eb ? '0.01' : '0.00';
+  terms = { ...terms, baseFailureFeeCapUsd: cap, baseGasUsdPerEth: vector.GasUSDPerCoin, gasUsd: vector.GasUSD, usdPerCoin: vector.USDPerCoin };
   const signal = new AbortController().signal;
   vault.protect.mockResolvedValue({ active: true, revision: 1 });
   vault.addListener.mockResolvedValue({ remove: vi.fn() });
   vault.get.mockResolvedValue({ secret: JSON.stringify({ version: 1, scheme: 'bip39', tonVersion: 'v5r1', words: mnemonic }) });
   const api = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode, options) => {
-    if (path.endsWith(idx)) return decode({ data: { quoteIdx: idx, assetId: terms.assetId, beneficiaryIdx: terms.beneficiaryIdx, state: 'awaiting_signature' } });
+    if (path.endsWith(idx)) return decode({ data: { quoteIdx: idx, assetId: terms.assetId, beneficiaryIdx: terms.beneficiaryIdx, baseFailureFeeCapUsd: cap, state: 'awaiting_signature' } });
     expect(path).toBe('/v1/user/base-deposit-orders/authorize');
-    expect(options?.body).toEqual({ quoteIdx: idx, userSignature: signature });
-    return decode({ data: { quoteIdx: idx, assetId: terms.assetId, beneficiaryIdx: terms.beneficiaryIdx, state: 'accepted' } });
+    expect(options?.body).toEqual({ quoteIdx: idx, userSignature: signature, baseFailureFeeCapUsd: cap });
+    return decode({ data: { quoteIdx: idx, assetId: terms.assetId, beneficiaryIdx: terms.beneficiaryIdx, baseFailureFeeCapUsd: cap, state: 'accepted' } });
   });
   const deadline = Date.now() + 30000;
   await expect(authorizeBaseDeposit('user','wallet',terms,deadline,signal)).rejects.toThrow('LOCAL_VIEW_CLOSED');
@@ -104,5 +107,33 @@ it.each([{ q: beneficiaryQuote, digest: beneficiaryFixture.digest }, { q: ethBen
   await expect(authorizeBaseDeposit('A', 'wallet', q, 0, signal)).rejects.toThrow('Deposit order differs');
   expect((await authorizeBaseDeposit('A', 'wallet', q, 0, signal)).beneficiaryIdx).toBe(q.beneficiaryIdx);
   expect(api).toHaveBeenCalledTimes(2);
+  expect(vault.get).not.toHaveBeenCalled();
+});
+
+it('requires a final transaction and its actual wei cost on failed deposits', async () => {
+  const idx = f.QuoteIdx;
+  const status = { assetId: 'base-sepolia:usdc', quoteIdx: idx, state: 'failed', txHash: fixture.evidence.transaction.hash, actualFeeWei: '558417902115' };
+  const api = vi.spyOn(client, 'userRequest');
+  const read = (data: unknown) => {
+    api.mockImplementationOnce(async (_, decode) => decode({ data }));
+    return getBaseOrder(idx, new AbortController().signal);
+  };
+  expect(await read(status)).toEqual(status);
+  const settled = { ...status, baseFailureFeeCapUsd: '0.02', baseFailureFeeOutcome: 'ordinary_failure', baseFailureFeeChargedUsd: '0.01' };
+  expect(await read(settled)).toEqual(settled);
+  for (const change of [{ baseFailureFeeChargedUsd: '0.03' }, { baseFailureFeeOutcome: 'platform_fault' }, { baseFailureFeeCapUsd: undefined }]) {
+    await expect(read({ ...settled, ...change })).rejects.toThrow();
+  }
+  for (const change of [{ actualFeeWei: undefined }, { txHash: undefined }, { creditedUsd: '0.01' }]) {
+    await expect(read({ ...status, ...change })).rejects.toThrow();
+  }
+});
+
+it('rejects a failure fee inconsistent with the locked rate before unlocking the wallet', async () => {
+  const terms = { ...quote, baseFailureFeeCapUsd: '0.02', baseGasUsdPerEth: f.GasUSDPerCoin };
+  vi.spyOn(client, 'userRequest').mockImplementationOnce(async (_, decode) => decode({ data: {
+    assetId: terms.assetId, quoteIdx: terms.quoteIdx, state: 'awaiting_signature', baseFailureFeeCapUsd: '0.02',
+  } }));
+  await expect(authorizeBaseDeposit('payer', 'wallet', terms, Date.now()+30000, new AbortController().signal)).rejects.toThrow('fee authorization');
   expect(vault.get).not.toHaveBeenCalled();
 });

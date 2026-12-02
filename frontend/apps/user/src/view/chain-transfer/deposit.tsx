@@ -201,7 +201,8 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
       <dt>{t('depositValidUntil')}</dt><dd>{new Date(quote.deadline).toLocaleTimeString()}</dd>
     </dl>)}
     {quote?.solFailureFeeCapUsd !== undefined && <p role="status">{t(quote.feeFundingPending ? 'solReserveInsufficient' : 'solReserveConsent', {cap:quote.solFailureFeeCapUsd})}</p>}
-    {quote?.feeFundingPending && quote.solFailureFeeCapUsd === undefined && <p role="status">{t('sponsoredFeePreview')}</p>}
+    {quote?.baseFailureFeeCapUsd !== undefined && <><p>1 ETH = {quote.baseGasUsdPerEth} USD</p><p role="status">{t(quote.feeFundingPending ? 'solReserveInsufficient' : 'solReserveConsent', {cap:quote.baseFailureFeeCapUsd})}</p></>}
+    {quote?.feeFundingPending && quote.baseFailureFeeCapUsd === undefined && quote.solFailureFeeCapUsd === undefined && <p role="status">{t('sponsoredFeePreview')}</p>}
     {quote?.quoteIdx && (confirmedAt !== undefined
       ? <p role="status">{t(quote.solOrderIdx && local ? 'solQuoteConfirmed' : quote.baseValidBefore && local ? 'baseQuoteConfirmed' : 'depositQuoteSaved', { idx: quote.quoteIdx, asset: asset.symbol })}</p>
       : (!expired || attempted) && <Button block disabled={busy} onClick={() => void confirm()}>

@@ -333,7 +333,7 @@ it.each([
   const native = network.assets[0]!, asset = symbol === 'ETH' ? native : { ...network.assets[1]!, contract: '0x036CbD53842c5426634e7929541eC2318f3dCF7e' };
   const wallet = '0x' + '1'.repeat(40), sponsor = '0x' + '3'.repeat(40), recipient = symbol === 'ETH' ? sponsor : '0x' + '2'.repeat(40);
   const now = Date.now(), terms = { ...quote(now), assetId: asset.id, beneficiaryIdx, quoteIdx: 'd'.repeat(32), walletAddress: wallet, walletFeePreview: true,
-    feeBlockHash: '0x' + 'b'.repeat(64), maxGas: '0.0001', baseFeePayer: sponsor, baseRecipient: recipient, baseValidBefore: Math.floor(now / 1000) + 330 };
+    usdPerCoin: symbol === 'ETH' ? '2000' : '0.98', baseGasUsdPerEth: '2000', baseFailureFeeCapUsd: '0.20', feeBlockHash: '0x' + 'b'.repeat(64), maxGas: '0.0001', baseFeePayer: sponsor, baseRecipient: recipient, baseValidBefore: Math.floor(now / 1000) + 330 };
   vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => decode({ data:
     path.endsWith('/confirm') ? { quote: terms, confirmedAt: now + 1 } : terms }));
   const i18n = await createAppI18n('user', appResources, 'en');
@@ -579,4 +579,18 @@ it('reopens the Jetton order in a mixed TON payer history', async () => {
   fireEvent.click(within(row).getByRole('button', { name: i18n.t('tonOrderLookup') }));
   expect(await screen.findByText('Order ' + idx + ' credited ' + beneficiaryIdx + ' with 0.01 test USD.')).toBeInTheDocument();
   expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('shows the Base payer reserve when funds are insufficient and keeps the wallet unsigned', async () => {
+  const native = network.assets[0]!, wallet = '0x' + '1'.repeat(40);
+  const terms = { ...quote(), assetId: native.id, usdPerCoin: '2000', walletAddress: wallet, walletFeePreview: true,
+    feeBlockHash: '0x' + 'b'.repeat(64), feeFundingPending: true, baseGasUsdPerEth: '2000', baseFailureFeeCapUsd: '0.20' };
+  const api = vi.spyOn(client, 'userRequest').mockImplementation(async (_, decode) => decode({ data: terms }));
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={native} native={native} target="10"
+    walletAddress={wallet} local={{ userIdx: 'testuser', walletId: 'base' }}/></I18nextProvider></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
+  expect(await screen.findByText(/requires \$0\.20 of available USD/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Confirm quote' })).toBeNull();
+  expect(api).toHaveBeenCalledOnce();
 });
