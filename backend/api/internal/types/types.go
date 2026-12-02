@@ -99,9 +99,10 @@ type AssignLimitPlanRequest struct {
 }
 
 type AuthorizeMerchantSolRequest struct {
-	ShareToken    string `json:"shareToken"`
-	QuoteIdx      string `json:"quoteIdx"`
-	UserSignature string `json:"userSignature"`
+	SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
+	ShareToken          string `json:"shareToken"`
+	QuoteIdx            string `json:"quoteIdx"`
+	UserSignature       string `json:"userSignature"`
 }
 
 type BackofficeAccount struct {
@@ -506,6 +507,7 @@ type DepositQuoteConfirmRequest struct {
 }
 
 type DepositQuoteData struct {
+	SolFailureFeeCapUsd  string `json:"solFailureFeeCapUsd,optional,omitempty"`
 	FeeFundingPending    bool   `json:"feeFundingPending,optional,omitempty"`
 	BeneficiaryIdx       string `json:"beneficiaryIdx,optional,omitempty"`
 	TonSenderPaidGas     string `json:"tonSenderPaidGas,optional,omitempty"`
@@ -560,10 +562,11 @@ type DepositQuoteLookupRequest struct {
 }
 
 type DepositQuoteRequest struct {
-	BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
-	AssetId        string `json:"assetId"`
-	TargetUsd      string `json:"targetUsd"`
-	WalletAddress  string `json:"walletAddress,optional"`
+	SupportsSolGasReserve bool   `json:"supportsSolGasReserve,optional"`
+	BeneficiaryIdx        string `json:"beneficiaryIdx,optional,omitempty"`
+	AssetId               string `json:"assetId"`
+	TargetUsd             string `json:"targetUsd"`
+	WalletAddress         string `json:"walletAddress,optional"`
 }
 
 type DepositQuoteResponse struct {
@@ -960,6 +963,9 @@ type MerchantBaseUsdcQuoteResponse struct {
 }
 
 type MerchantCheckoutData struct {
+	SolFailureFeeOutcome    string   `json:"solFailureFeeOutcome,optional,omitempty"`
+	SolFailureFeeChargedUsd string   `json:"solFailureFeeChargedUsd,optional,omitempty"`
+	SolFailureFeeCapUsd     string   `json:"solFailureFeeCapUsd,optional,omitempty"`
 	SolAttemptStatus        string   `json:"solAttemptStatus,optional"`
 	SolTxSignature          string   `json:"solTxSignature,optional"`
 	SolNetworkFee           string   `json:"solNetworkFee,optional"`
@@ -1117,25 +1123,27 @@ type MerchantSettlementAddressesResponse struct {
 }
 
 type MerchantSolQuoteData struct {
-	FeeFundingPending bool   `json:"feeFundingPending,optional,omitempty"`
-	OrderIdx          string `json:"orderIdx"`
-	QuoteIdx          string `json:"quoteIdx"`
-	WalletAddress     string `json:"walletAddress"`
-	Recipient         string `json:"recipient"`
-	FeePayer          string `json:"feePayer"`
-	AmountUsd         string `json:"amountUsd"`
-	UsdPerSol         string `json:"usdPerSol"`
-	PrincipalSol      string `json:"principalSol"`
-	FeeSol            string `json:"feeSol"`
-	TotalSol          string `json:"totalSol"`
-	MessageBase64     string `json:"messageBase64"`
-	MessageSha256     string `json:"messageSha256"`
-	ExpiresAt         int64  `json:"expiresAt"`
+	SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
+	FeeFundingPending   bool   `json:"feeFundingPending,optional,omitempty"`
+	OrderIdx            string `json:"orderIdx"`
+	QuoteIdx            string `json:"quoteIdx"`
+	WalletAddress       string `json:"walletAddress"`
+	Recipient           string `json:"recipient"`
+	FeePayer            string `json:"feePayer"`
+	AmountUsd           string `json:"amountUsd"`
+	UsdPerSol           string `json:"usdPerSol"`
+	PrincipalSol        string `json:"principalSol"`
+	FeeSol              string `json:"feeSol"`
+	TotalSol            string `json:"totalSol"`
+	MessageBase64       string `json:"messageBase64"`
+	MessageSha256       string `json:"messageSha256"`
+	ExpiresAt           int64  `json:"expiresAt"`
 }
 
 type MerchantSolQuoteRequest struct {
-	ShareToken    string `json:"shareToken"`
-	WalletAddress string `json:"walletAddress"`
+	SupportsSolGasReserve bool   `json:"supportsSolGasReserve,optional"`
+	ShareToken            string `json:"shareToken"`
+	WalletAddress         string `json:"walletAddress"`
 }
 
 type MerchantSolQuoteResponse struct {
@@ -1146,31 +1154,33 @@ type MerchantSolQuoteResponse struct {
 }
 
 type MerchantSolTokenQuoteData struct {
-	FeeFundingPending  bool   `json:"feeFundingPending,optional,omitempty"`
-	OrderIdx           string `json:"orderIdx"`
-	QuoteIdx           string `json:"quoteIdx"`
-	WalletAddress      string `json:"walletAddress"`
-	Recipient          string `json:"recipient"`
-	FeePayer           string `json:"feePayer"`
-	AssetId            string `json:"assetId"`
-	Mint               string `json:"mint"`
-	AmountUsd          string `json:"amountUsd"`
-	UsdPerSol          string `json:"usdPerSol"`
-	UsdPerToken        string `json:"usdPerToken"`
-	PrincipalToken     string `json:"principalToken"`
-	FeeSol             string `json:"feeSol"`
-	FeeToken           string `json:"feeToken"`
-	TotalToken         string `json:"totalToken"`
-	PlatformFundingSol string `json:"platformFundingSol"`
-	MessageBase64      string `json:"messageBase64"`
-	MessageSha256      string `json:"messageSha256"`
-	ExpiresAt          int64  `json:"expiresAt"`
+	SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
+	FeeFundingPending   bool   `json:"feeFundingPending,optional,omitempty"`
+	OrderIdx            string `json:"orderIdx"`
+	QuoteIdx            string `json:"quoteIdx"`
+	WalletAddress       string `json:"walletAddress"`
+	Recipient           string `json:"recipient"`
+	FeePayer            string `json:"feePayer"`
+	AssetId             string `json:"assetId"`
+	Mint                string `json:"mint"`
+	AmountUsd           string `json:"amountUsd"`
+	UsdPerSol           string `json:"usdPerSol"`
+	UsdPerToken         string `json:"usdPerToken"`
+	PrincipalToken      string `json:"principalToken"`
+	FeeSol              string `json:"feeSol"`
+	FeeToken            string `json:"feeToken"`
+	TotalToken          string `json:"totalToken"`
+	PlatformFundingSol  string `json:"platformFundingSol"`
+	MessageBase64       string `json:"messageBase64"`
+	MessageSha256       string `json:"messageSha256"`
+	ExpiresAt           int64  `json:"expiresAt"`
 }
 
 type MerchantSolTokenQuoteRequest struct {
-	ShareToken    string `json:"shareToken"`
-	WalletAddress string `json:"walletAddress"`
-	AssetId       string `json:"assetId"`
+	SupportsSolGasReserve bool   `json:"supportsSolGasReserve,optional"`
+	ShareToken            string `json:"shareToken"`
+	WalletAddress         string `json:"walletAddress"`
+	AssetId               string `json:"assetId"`
 }
 
 type MerchantSolTokenQuoteResponse struct {
@@ -1181,24 +1191,25 @@ type MerchantSolTokenQuoteResponse struct {
 }
 
 type MerchantUsdcQuoteData struct {
-	FeeFundingPending  bool   `json:"feeFundingPending,optional,omitempty"`
-	OrderIdx           string `json:"orderIdx"`
-	QuoteIdx           string `json:"quoteIdx"`
-	WalletAddress      string `json:"walletAddress"`
-	Recipient          string `json:"recipient"`
-	FeePayer           string `json:"feePayer"`
-	Mint               string `json:"mint"`
-	AmountUsd          string `json:"amountUsd"`
-	UsdPerSol          string `json:"usdPerSol"`
-	UsdPerUsdc         string `json:"usdPerUsdc"`
-	PrincipalUsdc      string `json:"principalUsdc"`
-	FeeSol             string `json:"feeSol"`
-	FeeUsdc            string `json:"feeUsdc"`
-	TotalUsdc          string `json:"totalUsdc"`
-	PlatformFundingSol string `json:"platformFundingSol"`
-	MessageBase64      string `json:"messageBase64"`
-	MessageSha256      string `json:"messageSha256"`
-	ExpiresAt          int64  `json:"expiresAt"`
+	SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
+	FeeFundingPending   bool   `json:"feeFundingPending,optional,omitempty"`
+	OrderIdx            string `json:"orderIdx"`
+	QuoteIdx            string `json:"quoteIdx"`
+	WalletAddress       string `json:"walletAddress"`
+	Recipient           string `json:"recipient"`
+	FeePayer            string `json:"feePayer"`
+	Mint                string `json:"mint"`
+	AmountUsd           string `json:"amountUsd"`
+	UsdPerSol           string `json:"usdPerSol"`
+	UsdPerUsdc          string `json:"usdPerUsdc"`
+	PrincipalUsdc       string `json:"principalUsdc"`
+	FeeSol              string `json:"feeSol"`
+	FeeUsdc             string `json:"feeUsdc"`
+	TotalUsdc           string `json:"totalUsdc"`
+	PlatformFundingSol  string `json:"platformFundingSol"`
+	MessageBase64       string `json:"messageBase64"`
+	MessageSha256       string `json:"messageSha256"`
+	ExpiresAt           int64  `json:"expiresAt"`
 }
 
 type MerchantUsdcQuoteResponse struct {
@@ -1509,28 +1520,32 @@ type SettlementAssetOption struct {
 }
 
 type SolDepositAuthorizeRequest struct {
-	QuoteIdx      string `json:"quoteIdx"`
-	UserSignature string `json:"userSignature"`
+	SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
+	QuoteIdx            string `json:"quoteIdx"`
+	UserSignature       string `json:"userSignature"`
 }
 
 type SolDepositOrderData struct {
-	BeneficiaryIdx        string `json:"beneficiaryIdx,optional,omitempty"`
-	QuoteIdx              string `json:"quoteIdx"`
-	OrderIdx              string `json:"orderIdx"`
-	State                 string `json:"state,options=awaiting_signature|accepted"`
-	ExecutionState        string `json:"executionState,options=waiting|signed|submitted|review|finalized|failed"`
-	TxSignature           string `json:"txSignature,optional,omitempty"`
-	AssetId               string `json:"assetId"`
-	ActualFundingLamports string `json:"actualFundingLamports,optional,omitempty"`
-	ActualFeeLamports     int64  `json:"actualFeeLamports,optional,omitempty"`
-	CreditedUsd           string `json:"creditedUsd,optional,omitempty"`
-	CreditedAt            int64  `json:"creditedAt,optional,omitempty"`
-	MessageBase64         string `json:"messageBase64,optional,omitempty"`
-	MessageSha256         string `json:"messageSha256"`
-	LastValidBlockHeight  int64  `json:"lastValidBlockHeight"`
-	QuoteExpiresAt        int64  `json:"quoteExpiresAt"`
-	ReviewAfter           int64  `json:"reviewAfter"`
-	AcceptedAt            int64  `json:"acceptedAt,optional,omitempty"`
+	SolFailureFeeOutcome    string `json:"solFailureFeeOutcome,optional,omitempty"`
+	SolFailureFeeChargedUsd string `json:"solFailureFeeChargedUsd,optional,omitempty"`
+	SolFailureFeeCapUsd     string `json:"solFailureFeeCapUsd,optional,omitempty"`
+	BeneficiaryIdx          string `json:"beneficiaryIdx,optional,omitempty"`
+	QuoteIdx                string `json:"quoteIdx"`
+	OrderIdx                string `json:"orderIdx"`
+	State                   string `json:"state,options=awaiting_signature|accepted"`
+	ExecutionState          string `json:"executionState,options=waiting|signed|submitted|review|finalized|failed"`
+	TxSignature             string `json:"txSignature,optional,omitempty"`
+	AssetId                 string `json:"assetId"`
+	ActualFundingLamports   string `json:"actualFundingLamports,optional,omitempty"`
+	ActualFeeLamports       int64  `json:"actualFeeLamports,optional,omitempty"`
+	CreditedUsd             string `json:"creditedUsd,optional,omitempty"`
+	CreditedAt              int64  `json:"creditedAt,optional,omitempty"`
+	MessageBase64           string `json:"messageBase64,optional,omitempty"`
+	MessageSha256           string `json:"messageSha256"`
+	LastValidBlockHeight    int64  `json:"lastValidBlockHeight"`
+	QuoteExpiresAt          int64  `json:"quoteExpiresAt"`
+	ReviewAfter             int64  `json:"reviewAfter"`
+	AcceptedAt              int64  `json:"acceptedAt,optional,omitempty"`
 }
 
 type SolDepositOrderResponse struct {

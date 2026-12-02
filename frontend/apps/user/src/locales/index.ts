@@ -1,5 +1,15 @@
 export const appResources = {
   "en": {
+    "entrySolGasFee": "Solana network fee reserve",
+    "solReserveReceipt": "USD fee reserve ${{cap}} · Charged ${{charged}}",
+    "solReserveInsufficient": "This payment requires ${{cap}} of available USD for network fees. Your available balance is insufficient.",
+    "solReserveConsent": "By signing, you authorize a separate USD hold of ${{cap}}. On success, the wallet payment covers Gas and the hold is returned. Only an ordinary finalized failure can charge actual Gas from the hold, rounded down to cents at this quote. Platform error releases the full hold.",
+    "solGas_pending": "Awaiting settlement or fee review",
+    "solGas_covered_on_chain": "Paid on-chain",
+    "solGas_not_executed": "Released before broadcast",
+    "solGas_below_cent": "Below one cent",
+    "solGas_ordinary_failure": "Ordinary failure",
+    "solGas_platform_fault": "Platform error",
     "orderCheckout": "Merchant checkout",
     "orderMerchant": "Merchant",
     "order_open": "Awaiting payment",
@@ -661,6 +671,16 @@ export const appResources = {
 
   },
   "zh-CN": {
+    "entrySolGasFee": "Solana 网络费预留",
+    "solReserveReceipt": "美元费用授权上限 ${{cap}} · 实扣 ${{charged}}",
+    "solReserveInsufficient": "此笔网络费需预留 ${{cap}}，当前可用美元余额不足。",
+    "solReserveConsent": "签名即同意为本单单独预留 ${{cap}}。成功时由链上付款结算 Gas，预留美元全部退回。普通最终失败仅按本单汇率扣实际 Gas，向下取到美分。平台过错全退。",
+    "solGas_pending": "等待原交易结算或费用判责",
+    "solGas_covered_on_chain": "已由链上付款承担",
+    "solGas_not_executed": "广播前释放",
+    "solGas_below_cent": "实耗不足一美分",
+    "solGas_ordinary_failure": "普通失败",
+    "solGas_platform_fault": "平台过错",
     "orderCheckout": "商户收银台",
     "orderMerchant": "收款商户",
     "order_open": "待付款",

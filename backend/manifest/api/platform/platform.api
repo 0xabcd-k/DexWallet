@@ -391,6 +391,7 @@ type (
         AmountUsd string `json:"amountUsd"`
     }
     MerchantSolQuoteRequest {
+    SupportsSolGasReserve bool `json:"supportsSolGasReserve,optional"`
         ShareToken string `json:"shareToken"`
         WalletAddress string `json:"walletAddress"`
     }
@@ -440,6 +441,7 @@ type (
         Data MerchantBaseEthQuoteData `json:"data"`
     }
     MerchantSolQuoteData {
+    SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
         FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
@@ -462,6 +464,7 @@ type (
         Data MerchantSolQuoteData `json:"data"`
     }
     MerchantUsdcQuoteData {
+    SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
         FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
@@ -488,11 +491,13 @@ type (
         Data MerchantUsdcQuoteData `json:"data"`
     }
     MerchantSolTokenQuoteRequest {
+    SupportsSolGasReserve bool `json:"supportsSolGasReserve,optional"`
         ShareToken string `json:"shareToken"`
         WalletAddress string `json:"walletAddress"`
         AssetId string `json:"assetId"`
     }
     MerchantSolTokenQuoteData {
+    SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
         FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
@@ -520,11 +525,15 @@ type (
         Data MerchantSolTokenQuoteData `json:"data"`
     }
     AuthorizeMerchantSolRequest {
+    SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
         UserSignature string `json:"userSignature"`
     }
     MerchantCheckoutData {
+    SolFailureFeeOutcome string `json:"solFailureFeeOutcome,optional,omitempty"`
+    SolFailureFeeChargedUsd string `json:"solFailureFeeChargedUsd,optional,omitempty"`
+    SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
         SolAttemptStatus string `json:"solAttemptStatus,optional"`
         SolTxSignature string `json:"solTxSignature,optional"`
         SolNetworkFee string `json:"solNetworkFee,optional"`
@@ -1610,12 +1619,14 @@ service platform {
 
 // Omitting beneficiaryIdx selects the authenticated user.
 type DepositQuoteRequest {
+    SupportsSolGasReserve bool `json:"supportsSolGasReserve,optional"`
     BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
     AssetId string `json:"assetId"`
     TargetUsd string `json:"targetUsd"`
     WalletAddress string `json:"walletAddress,optional"`
 }
 type DepositQuoteData {
+    SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
     FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
     BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
     TonSenderPaidGas string `json:"tonSenderPaidGas,optional,omitempty"`
@@ -1781,10 +1792,14 @@ type BaseDepositOrderResponse {
     Data BaseDepositOrderData `json:"data"`
 }
 type SolDepositAuthorizeRequest {
+    SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
     QuoteIdx string `json:"quoteIdx"`
     UserSignature string `json:"userSignature"`
 }
 type SolDepositOrderData {
+    SolFailureFeeOutcome string `json:"solFailureFeeOutcome,optional,omitempty"`
+    SolFailureFeeChargedUsd string `json:"solFailureFeeChargedUsd,optional,omitempty"`
+    SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
     BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
     QuoteIdx string `json:"quoteIdx"`
     OrderIdx string `json:"orderIdx"`

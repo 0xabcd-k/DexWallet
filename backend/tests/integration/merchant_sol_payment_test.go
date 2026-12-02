@@ -202,6 +202,9 @@ func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 		config.SolanaTestUSDT, config.SolanaTestUSDTReviewAfter = route, 10*time.Minute
 		config.Assets = append(config.Assets, chainassets.DepositQuoteRate{AssetID: asset, USDPerCoin: "0.98", EstimatedGas: "0"})
 	}
+	if !live && asset == chainassets.SolanaDevnetSOL {
+		config.Assets[0].USDPerCoin = "1800"
+	}
 	var limit chainassets.Limiter = wdTestLimiter{}
 	if live {
 		limit = chainassets.NewRedisLimiter(client, ns, 30)
@@ -252,32 +255,26 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 	token := fmt.Sprintf("%032x", n)
 	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) VALUES(1,?,'Shop','Book',0.01,15,'chain,balance',?,'https://example.test','open',TIMESTAMPADD(MINUTE,15,UTC_TIMESTAMP(3)))`, fmt.Sprintf("book-%d", n), token)
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
-	q, err := service.QuoteSol(ctx, chain, actor, token, base58.Encode(payer.Public().(ed25519.PublicKey)), f.asset)
+	wallet := base58.Encode(payer.Public().(ed25519.PublicKey))
+	legacy, err := service.QuoteSol(ctx, chain, actor, token, wallet, f.asset, false)
+	if err != nil || !legacy.FeeFundingPending {
+		t.Fatal("old client obtained executable offer", err)
+	}
+	q, err := service.QuoteSol(ctx, chain, actor, token, wallet, f.asset, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !q.FeeFundingPending {
-		t.Fatal("unfunded quote allowed")
+	funded := !live && f.asset == chainassets.SolanaDevnetSOL
+	if funded {
+		if !q.FeeFundingPending || q.SolFailureFeeCapUSD != "0.01" {
+			t.Fatal("insufficient reserve", q.SolFailureFeeCapUSD, err)
+		}
+		mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',0.01)")
+		q, err = service.QuoteSol(ctx, chain, actor, token, wallet, f.asset, true)
 	}
-	var issued int
-	if err = db.QueryRow("SELECT COUNT(*) FROM deposit_quote_confirmation WHERE quote_idx=?", q.QuoteIdx).Scan(&issued); err != nil || issued != 0 {
-		t.Fatal("persisted an unfunded quote", issued, err)
+	if err != nil || q.FeeFundingPending || (!funded && q.SolFailureFeeCapUSD != "0.00") {
+		t.Fatal("funded offer", q.SolFailureFeeCapUSD, err)
 	}
-	sig := base58.Encode(ed25519.Sign(payer, []byte("indicative quote")))
-	if _, err := service.AuthorizeSol(ctx, chain, actor, token, q.QuoteIdx, sig); err == nil {
-		t.Fatal("indicative quote admitted")
-	}
-	if live {
-		t.Skip("read-only fee preview verified; live sponsored payment awaits an authorized fee source")
-	}
-	// Reconstruct a quote issued before the policy change to exercise legacy
-	// authorization, settlement and replay using the isolated test ledger.
-	q.FeeFundingPending = false
-	snapshot, err := json.Marshal(q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at) VALUES(?,1,?,?)", q.QuoteIdx, snapshot, time.UnixMilli(q.ExpiresAt).UTC())
 	payment, err := q.MerchantSolPayment()
 	if err != nil {
 		t.Fatal(err)
@@ -293,6 +290,11 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 		if terms.TokenAtoms != wantAtoms || terms.TokenAssetID != f.asset || terms.GrossLamports != 0 || (terms.MaxFundingLamports > 0) != (n == 1) || terms.MaxFundingLamports > 3000000 {
 			t.Fatal("unexpected token or storage budget", terms)
 		}
+	} else if funded {
+		wantFeeUSD = "0.018"
+		if terms.GrossLamports != 15556 {
+			t.Fatal(terms)
+		}
 	} else if terms.GrossLamports != 110000 {
 		t.Fatal("unexpected SOL budget", terms)
 	}
@@ -307,11 +309,25 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 	if _, err = deposit.NewConfirmations(conn, f.client, f.ns).Get(ctx, 1, q.QuoteIdx); err == nil {
 		t.Fatal("merchant quote visible to deposits")
 	}
-	if _, err = service.AuthorizeSol(ctx, chain, actor, token, q.QuoteIdx, base58.Encode(ed25519.Sign(payer, []byte("another order")))); err == nil {
+	if _, err = service.AuthorizeSol(ctx, chain, actor, token, q.QuoteIdx, base58.Encode(ed25519.Sign(payer, []byte("another order"))), q.SolFailureFeeCapUSD); err == nil {
 		t.Fatal("accepted signature for another order")
 	}
+	if _, err = service.AuthorizeSol(ctx, chain, actor, token, q.QuoteIdx, signature, ""); err == nil {
+		t.Fatal("missing USD consent accepted")
+	}
+	if funded {
+		mustExec(t, db, "UPDATE user_account SET balance=0 WHERE user_id=1 AND kind='usd_balance'")
+		if _, err = service.AuthorizeSol(ctx, chain, actor, token, q.QuoteIdx, signature, q.SolFailureFeeCapUSD); err == nil {
+			t.Fatal("reserve disappeared before acceptance")
+		}
+		var count int
+		if err = db.QueryRow("SELECT COUNT(*) FROM sol_deposit_order WHERE quote_idx=?", q.QuoteIdx).Scan(&count); err != nil || count != 0 {
+			t.Fatal(count, err)
+		}
+		mustExec(t, db, "UPDATE user_account SET balance=0.01 WHERE user_id=1 AND kind='usd_balance'")
+	}
 	for range 2 {
-		row, err := service.AuthorizeSol(ctx, chain, actor, token, q.QuoteIdx, signature)
+		row, err := service.AuthorizeSol(ctx, chain, actor, token, q.QuoteIdx, signature, q.SolFailureFeeCapUSD)
 		if err != nil || row.State != bo.OrderProcessing {
 			t.Fatal("signature admission", err)
 		}
@@ -386,7 +402,7 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 			t.Fatal("committed merchant payment without its event")
 		}
 		var count int
-		if err = db.QueryRow("SELECT (SELECT COUNT(*) FROM ledger_voucher)+(SELECT COUNT(*) FROM merchant_payable)+(SELECT COUNT(*) FROM merchant_order WHERE state='paid')").Scan(&count); err != nil || count != 0 {
+		if err = db.QueryRow("SELECT (SELECT COUNT(*) FROM ledger_voucher WHERE business_type<>'sol_gas_fee')+(SELECT COUNT(*) FROM merchant_payable)+(SELECT COUNT(*) FROM merchant_order WHERE state='paid')").Scan(&count); err != nil || count != 0 {
 			t.Fatal("partial payment", count, err)
 		}
 		mustExec(t, db, "ALTER TABLE event_outbox DROP CHECK test_merchant_sol_event")
@@ -438,7 +454,34 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 	if err = db.QueryRow("SELECT COUNT(*) FROM ledger_entry WHERE account_id IS NOT NULL").Scan(&entries); err != nil {
 		t.Fatal(err)
 	}
-	if entries != 0 || failed && (row.State != bo.OrderOpen || payable != "0.00" || events != 0) || !failed && (row.State != bo.OrderPaid || payable != fmt.Sprintf("0.%02d", n) || events != n || row.PaidFeeUsd != wantFeeUSD) {
+	if funded {
+		var available, held string
+		balances := func(wantAvailable, wantHeld string) {
+			if e := db.QueryRow("SELECT CAST(balance AS DECIMAL(20,2)),CAST(held_balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); e != nil || available != wantAvailable || held != wantHeld {
+				t.Fatal(available, held, e)
+			}
+		}
+		if failed {
+			balances("0.00", "0.01")
+			if err = deposit.ResolveSolGas(ctx, tx, ledger, q.QuoteIdx, "wrong", deposit.SolGasOrdinaryFailure, "verified on-chain rejection"); err == nil {
+				t.Fatal("unrelated signature settled fee")
+			}
+			for range 2 {
+				if err = deposit.ResolveSolGas(ctx, tx, ledger, q.QuoteIdx, signed.TxSignature.String, deposit.SolGasOrdinaryFailure, "verified on-chain rejection"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			balances("0.00", "0.00")
+			if err = deposit.ResolveSolGas(ctx, tx, ledger, q.QuoteIdx, signed.TxSignature.String, deposit.SolGasPlatformFault, "different cause"); err == nil {
+				t.Fatal("reversed final fee decision")
+			}
+		} else {
+			balances("0.01", "0.00")
+		}
+	} else if entries != 0 {
+		t.Fatal("sub-cent fee created USD ledger entries", entries)
+	}
+	if failed && (row.State != bo.OrderOpen || payable != "0.00" || events != 0) || !failed && (row.State != bo.OrderPaid || payable != fmt.Sprintf("0.%02d", n) || events != n || row.PaidFeeUsd != wantFeeUSD) {
 		t.Fatal(row.State, payable, entries, events)
 	}
 }

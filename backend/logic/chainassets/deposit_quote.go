@@ -2,6 +2,7 @@ package chainassets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"time"
@@ -283,6 +284,7 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	SolFailureFeeCapUSD             string              `json:",omitempty"`
 	FeeFundingPending               bool                `json:",omitempty"`
 	MerchantOrderIdx                string              `json:",omitempty"`
 	Beneficiary                     *DepositBeneficiary `json:",omitempty"`
@@ -309,10 +311,28 @@ type DepositPreview struct {
 	AsOf, QuotedAt, ExpiresAt                        int64
 }
 
-// These signing terms fund success from the incoming transfer. They have no
-// independent authorization for an ordinary loss of Gas when nothing arrives.
+// Successful collection can finance the principal transaction fee. A failed
+// transfer needs an independent source authorized for that order.
 func (q DepositPreview) HasUnfundedSponsoredFees() bool {
+	if q.SolOrderIdx != "" && q.SolFailureFeeCapUSD != "" {
+		cap, err := q.SolFailureBudget()
+		return err != nil || q.SolFailureFeeCapUSD != cap.StringFixed(2)
+	}
 	return q.MerchantOrderIdx != "" || q.SolOrderIdx != "" || q.BaseValidBefore > 0 || q.TRONReference != nil || q.TON != nil
+}
+
+// Solana verifies the fixed fee of the complete signed message, including both
+// signatures. A failed transaction transfers neither principal nor ATA funding.
+func (q DepositPreview) SolFailureBudget() (decimal.Decimal, error) {
+	fee, e1 := decimal.NewFromString(q.EstimatedGas)
+	rate, e2 := decimal.NewFromString(q.GasUSDPerCoin)
+	lamports := fee.Shift(9)
+	if q.SolOrderIdx == "" || !merchantSolAsset(q.AssetID) || q.GasAssetID != SolanaDevnetSOL || e1 != nil || e2 != nil || !rate.IsPositive() || !lamports.IsPositive() || !lamports.IsInteger() || !lamports.BigInt().IsInt64() || fee.Mul(rate).String() != q.GasUSD {
+		return decimal.Zero, errors.New("invalid fixed Solana fee or locked USD rate")
+	}
+	usd, _ := account.Lookup(account.KindUSD)
+	cap := fee.Mul(rate).Truncate(usd.Scale)
+	return cap, usd.ValidateBalances(cap, decimal.Zero)
 }
 
 func (s *Service) SupportsBeneficiaryDeposit(assetID string) bool {

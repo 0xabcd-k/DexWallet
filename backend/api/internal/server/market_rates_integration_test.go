@@ -115,9 +115,32 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, central
 	if err := json.Unmarshal(trxRaw, &nile); err != nil || nile.DelegatedBandwidth != 266 || nile.EstimatedGas != "0" || nile.GasUsd != "0" || nile.PayQuantity != "0.001" || nile.NetUsd != "0.01" || nile.WalletAddress != trx.WalletAddress || len(nile.MessageSha256) != 64 || nile.RateSource != marketdata.Kraken || nile.CanSubmit {
 		t.Fatal(nile, err)
 	}
-	if nile.TronRefBlock == "" || nile.TronRefTime <= 0 || nile.TronRecipient != nileOwner || nile.TronResourceOwner != nileOwner {
-		t.Fatal("missing signing terms", nile)
+	if !nile.FeeFundingPending || nile.QuoteIdx != "" || nile.TronRefBlock != "" || nile.TronResourceOwner != "" {
+		t.Fatal("indicative TRX quote offered signing terms", nile)
 	}
+	// Exercise recovery of a confirmation saved by business 72. New TRON
+	// previews never insert these rows while their fee source is pending.
+	_, payer, err := s.Tokens.Parse(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	historical := func(request types.DepositQuoteRequest, number int) string {
+		t.Helper()
+		q, err := service.PreviewWalletDeposit(ctx, int64(1000+number), request.AssetId, request.TargetUsd, request.WalletAddress)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q.QuoteIdx, q.MaxGas = fmt.Sprintf("%032x", number), q.EstimatedGas
+		snapshot, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.DB.Exec("INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at) VALUES(?,?,?,?)", q.QuoteIdx, payer, snapshot, time.UnixMilli(q.ExpiresAt)); err != nil {
+			t.Fatal(err)
+		}
+		return q.QuoteIdx
+	}
+	nile.QuoteIdx = historical(trx, 701)
 	oldOrders := s.TronDepositOrders
 	s.TronDepositOrders = deposit.NewTronOrders(sqlx.NewSqlConnFromDB(s.DB), s.DepositConfirmations, s.Users, s.Tx, service)
 	defer func() { s.TronDepositOrders = oldOrders }()
@@ -134,9 +157,10 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, central
 	usdt.AssetId = chainassets.NileUSDT(nileToken).ID
 	_, usdtRaw := call("POST", path, token, usdt, 200, "OK")
 	var estimate types.DepositQuoteData
-	if err := json.Unmarshal(usdtRaw, &estimate); err != nil || estimate.TronRefBlock == "" || estimate.TronRecipient != nileOwner || estimate.AssetId != usdt.AssetId || estimate.WalletAddress != usdt.WalletAddress || estimate.DelegatedEnergy != 14650 || estimate.DelegatedBandwidth != 345 || estimate.EstimatedGas != "0" || estimate.GasUsd != "0" || estimate.PayQuantity != "0.01" || estimate.NetUsd != "0.01" || estimate.CanSubmit || len(estimate.MessageSha256) != 64 || estimate.RateSource != marketdata.Kraken {
+	if err := json.Unmarshal(usdtRaw, &estimate); err != nil || !estimate.FeeFundingPending || estimate.QuoteIdx != "" || estimate.TronRefBlock != "" || estimate.TronRecipient != "" || estimate.AssetId != usdt.AssetId || estimate.WalletAddress != usdt.WalletAddress || estimate.DelegatedEnergy != 14650 || estimate.DelegatedBandwidth != 345 || estimate.EstimatedGas != "0" || estimate.GasUsd != "0" || estimate.PayQuantity != "0.01" || estimate.NetUsd != "0.01" || estimate.CanSubmit || len(estimate.MessageSha256) != 64 || estimate.RateSource != marketdata.Kraken {
 		t.Fatal(estimate, err)
 	}
+	estimate.QuoteIdx = historical(usdt, 702)
 	call("POST", "/v1/user/deposit-quotes/confirm", token, types.DepositQuoteConfirmRequest{QuoteIdx: estimate.QuoteIdx}, 200, "OK")
 	_, pending = call("GET", "/v1/user/tron-deposit-orders/"+estimate.QuoteIdx, central, nil, 200, "OK")
 	if err := json.Unmarshal(pending, &order); err != nil || order.AssetId != usdt.AssetId || order.State != deposit.AwaitingSignature {

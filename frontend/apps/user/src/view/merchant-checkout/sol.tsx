@@ -49,7 +49,7 @@ export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCh
     try {
       if (!quote) {
         const route = currency === 'SOL' ? 'quote-sol' : currency === 'USDC' ? 'quote-sol-usdc' : 'quote-sol-token';
-        const body = { shareToken: row.shareToken, walletAddress: wallet.address, ...(isMerchantTestUsdt(currency) && { assetId: currency }) };
+        const body = { supportsSolGasReserve: true, shareToken: row.shareToken, walletAddress: wallet.address, ...(isMerchantTestUsdt(currency) && { assetId: currency }) };
         const q = await userRequest('/v1/user/merchant-checkout/' + route, decodeData<MerchantSolanaQuote>, { method: 'POST', body, signal });
         signal.throwIfAborted();
         if (q.feeFundingPending) {
@@ -62,7 +62,7 @@ export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCh
         signal.throwIfAborted();
         if (Date.now() >= quote.expiresAt) { setQuote(undefined); return; }
         setLookup(true);
-        await userRequest('/v1/user/merchant-checkout/authorize-sol', decodeData<MerchantCheckoutData>, { method: 'POST', body: { shareToken: row.shareToken, quoteIdx: quote.quoteIdx, userSignature }, signal });
+        await userRequest('/v1/user/merchant-checkout/authorize-sol', decodeData<MerchantCheckoutData>, { method: 'POST', body: { shareToken: row.shareToken, quoteIdx: quote.quoteIdx, userSignature, solFailureFeeCapUsd: quote.solFailureFeeCapUsd }, signal });
         if (!signal.aborted) refresh();
       }
     } catch (e) { if (!signal.aborted) setError(e); }
@@ -84,7 +84,8 @@ export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCh
         <dt>{t('transferFee')}</dt><dd>{amounts.fee} {currencyLabel}{currency !== 'SOL' && ` (${quote.feeSol} SOL)`}</dd>
         <dt>{t('merchantSolTotal')}</dt><dd>{amounts.total} {currencyLabel}</dd>
         <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>}
-      {quote?.feeFundingPending ? <p role="status">{t('sponsoredFeePreview')}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
+      {quote?.solFailureFeeCapUsd !== undefined && !quote.feeFundingPending && <p>{t('solReserveConsent', {cap:quote.solFailureFeeCapUsd})}</p>}
+      {quote?.feeFundingPending ? <p role="status">{quote.solFailureFeeCapUsd === undefined ? t('sponsoredFeePreview') : t('solReserveInsufficient', {cap:quote.solFailureFeeCapUsd})}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
     </> : wallets && <p>{t('merchantSolEmpty')}</p>}
   </section>;
 }

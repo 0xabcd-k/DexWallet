@@ -27,13 +27,14 @@ const PaymentRealm Realm = "merchant_payment"
 const OrderPaid = model.OrderPaid
 
 type CheckoutStatus struct {
-	Base                                              MerchantBaseStatus
-	ActiveMerchant                                    bool
-	SolAttemptStatus, SolTxSignature, SolNetworkFee   string
-	SolTokenAssetID, SolPaidToken, SolChargedFeeToken string
-	Available                                         bool
-	PaymentIdx                                        string
-	PaidAt                                            int64
+	SolFailureFeeCapUSD, SolFailureFeeOutcome, SolFailureFeeChargedUSD string
+	Base                                                               MerchantBaseStatus
+	ActiveMerchant                                                     bool
+	SolAttemptStatus, SolTxSignature, SolNetworkFee                    string
+	SolTokenAssetID, SolPaidToken, SolChargedFeeToken                  string
+	Available                                                          bool
+	PaymentIdx                                                         string
+	PaidAt                                                             int64
 }
 
 func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (CheckoutStatus, error) {
@@ -54,6 +55,13 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 		attempt, err := dm.NewSolDepositOrderModel(s.store.conn).FindOneByQuoteIdx(ctx, row.SolQuoteIdx.String)
 		if err != nil {
 			return result, err
+		}
+		if attempt.FailureFeeCapUsd.Valid {
+			result.SolFailureFeeCapUSD = attempt.FailureFeeCapUsd.Decimal.StringFixed(2)
+		}
+		result.SolFailureFeeOutcome = attempt.FailureFeeOutcome
+		if attempt.FailureFeeChargedUsd.Valid {
+			result.SolFailureFeeChargedUSD = attempt.FailureFeeChargedUsd.Decimal.StringFixed(2)
 		}
 		result.SolAttemptStatus = attempt.ExecutionState
 		result.SolTxSignature = attempt.TxSignature.String

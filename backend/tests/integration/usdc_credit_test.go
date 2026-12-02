@@ -117,7 +117,7 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 			delete(orders, e.DepositOrderIdx)
 		}
 	}
-	orders := deposit.NewSolOrders(conn, nil, nil, tx, nil)
+	orders := deposit.NewSolOrders(conn, nil, nil, tx, nil, nil)
 	for _, history := range []struct {
 		tokens, fixtures bool
 		want             int

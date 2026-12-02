@@ -37,6 +37,6 @@ func (l *AuthorizeMerchantSolLogic) AuthorizeMerchantSol(req *types.AuthorizeMer
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	row, err := s.AuthorizeSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature)
+	row, err := s.AuthorizeSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature, req.SolFailureFeeCapUsd)
 	return httpapi.CheckoutReply(l.ctx, s, l.svcCtx.ChainAssets, a, row, err)
 }

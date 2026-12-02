@@ -41,7 +41,7 @@ func (s *Confirmations) Offer(ctx context.Context, user int64, q chainassets.Dep
 	if q.WalletAddress == "" || !q.WalletFeePreview || q.Recipient == "" || q.FeePayer == "" {
 		return q, fmt.Errorf("wallet-specific deposit terms required")
 	}
-	if q.HasUnfundedSponsoredFees() {
+	if q.FeeFundingPending || q.HasUnfundedSponsoredFees() {
 		q.FeeFundingPending = true
 		q.QuoteIdx, q.MaxGas = "", ""
 		q.SolOrderIdx, q.SolMessage, q.BaseValidBefore = "", "", 0

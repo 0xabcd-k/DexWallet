@@ -90,7 +90,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       q.asOf <= 0 || q.quotedAt < q.asOf || q.expiresAt <= q.quotedAt || q.expiresAt - q.quotedAt > depositQuoteTTLms || q.canSubmit !== false) throw new TypeError('Invalid test deposit estimate');
     return q;
   }, {
-    method: 'POST', body: { assetId: asset.id, targetUsd: target, walletAddress, beneficiaryIdx }, signal,
+    method: 'POST', body: { assetId: asset.id, targetUsd: target, walletAddress, beneficiaryIdx, ...(walletAddress && native.id === solanaDepositSOL && { supportsSolGasReserve: true }) }, signal,
     ...(walletAddress ? { timeoutMs: depositQuoteTTLms } : {}),
   });
 }

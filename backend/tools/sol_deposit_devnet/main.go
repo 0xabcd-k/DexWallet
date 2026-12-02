@@ -36,6 +36,10 @@ func run() error {
 	keyFile := flag.String("sponsor-key-file", "", "dedicated Devnet sponsor CLI key file")
 	rpc := flag.String("rpc", "https://api.devnet.solana.com", "trusted Devnet RPC")
 	settleOnly := flag.Bool("settle-only", false, "credit an already finalized local Solana deposit without keys or RPC")
+	resolveGas := flag.Bool("resolve-gas", false, "resolve only a finalized failure or an unsigned expiry on the original Devnet order")
+	decision := flag.String("gas-decision", "", "ordinary_failure or platform_fault after checking cause")
+	reason := flag.String("gas-reason", "", "evidence for the failure decision")
+	original := flag.String("gas-signature", "", "exact finalized transaction ID under review")
 	flag.Parse()
 	dsn, err := testenv.ValidateDSN(os.Getenv("DEXWALLET_MYSQL_DSN"), "deposit-credit")
 	if err != nil {
@@ -56,18 +60,30 @@ func run() error {
 	if err = db.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations_business").Scan(&version, &dirty); err != nil {
 		return err
 	}
-	if *merchant != "" && version < 70 {
-		return errors.New("merchant settlement requires business 70")
-	}
-	if dirty || version < 42 {
-		return errors.New("clean business schema >=42 required")
+	if dirty || version < 74 {
+		return errors.New("clean business schema >=74 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(db)
+	runner, ledger := transaction.New(db), account.New(accounts.NewUserAccountModel(conn))
+	if *resolveGas {
+		if err := deposit.ResolveSolGas(ctx, runner, ledger, *idx, *original, *decision, *reason); err != nil {
+			return err
+		}
+		var outcome, charged string
+		if err := db.QueryRowContext(ctx, "SELECT failure_fee_outcome,COALESCE(CAST(failure_fee_charged_usd AS CHAR),'') FROM sol_deposit_order WHERE quote_idx=?", *idx).Scan(&outcome, &charged); err != nil {
+			return err
+		}
+		fmt.Printf("quote=%s fee_outcome=%q charged_usd=%q\n", *idx, outcome, charged)
+		return nil
+	}
+	if *decision != "" || *reason != "" || *original != "" {
+		return errors.New("fee decision requires -resolve-gas")
+	}
 	credit := func() error {
 		if *merchant != "" {
-			return deposit.SettleMerchantSol(ctx, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), *idx, *merchant)
+			return deposit.SettleMerchantSol(ctx, runner, ledger, *idx, *merchant)
 		}
-		row, err := deposit.CreditSol(ctx, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), *idx)
+		row, err := deposit.CreditSol(ctx, runner, ledger, *idx)
 		if err != nil {
 			return err
 		}
@@ -129,6 +145,11 @@ func run() error {
 		case deposit.SolFailed, deposit.SolReview:
 			if *merchant != "" && (row.ExecutionState == deposit.SolFailed || !row.TxSignature.Valid) {
 				return credit()
+			}
+			if row.ExecutionState == deposit.SolFailed || !row.TxSignature.Valid {
+				if err := deposit.ResolveSolGas(ctx, runner, ledger, *idx, "", "", ""); err != nil {
+					return err
+				}
 			}
 			return fmt.Errorf("order requires inspection: %s", row.ExecutionState)
 		}

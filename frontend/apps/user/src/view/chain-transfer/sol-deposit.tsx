@@ -14,6 +14,7 @@ function OrderStatus({ order }: { order: SolDepositOrderData }) {
   const label = order.creditedUsd !== undefined ? (order.beneficiaryIdx ? 'beneficiaryCredited' : 'solDepositCredited') : order.state === 'accepted' ? statuses[order.executionState] :
     Date.now() >= order.quoteExpiresAt ? 'solDepositLate' : 'solDepositPending';
   return <><p role="status">{t(label, { idx: order.orderIdx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>
+    {order.solFailureFeeCapUsd !== undefined && <p>{t('solReserveReceipt', {cap:order.solFailureFeeCapUsd,charged:order.solFailureFeeChargedUsd ?? '—'})} · {t('solGas_' + (order.solFailureFeeOutcome || 'pending'))}</p>}
     {order.beneficiaryIdx && !order.creditedUsd && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
     {order.creditedUsd !== undefined && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
     {order.txSignature && <dl><dt>{t('solDepositTransaction')}</dt><dd className="chain-address">{order.txSignature}</dd>

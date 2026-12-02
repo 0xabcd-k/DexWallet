@@ -37,7 +37,7 @@ func (l *AuthorizeSolDepositLogic) AuthorizeSolDeposit(req *types.SolDepositAuth
 	if l.svcCtx.SolDepositOrders == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	order, err := l.svcCtx.SolDepositOrders.Authorize(l.ctx, auth.Actor, req.QuoteIdx, req.UserSignature)
+	order, err := l.svcCtx.SolDepositOrders.Authorize(l.ctx, auth.Actor, req.QuoteIdx, req.UserSignature, req.SolFailureFeeCapUsd)
 	if err != nil {
 		return nil, err
 	}

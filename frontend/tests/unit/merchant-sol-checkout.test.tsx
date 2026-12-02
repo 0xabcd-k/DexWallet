@@ -13,18 +13,18 @@ vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
 }));
 
 it('shows the selected project mint, principal and fee before authorizing the original merchant quote', async () => {
-  const q = { ...captured.quote, expiresAt: Date.now() + 30_000 };
+  const q = { ...captured.quote, solFailureFeeCapUsd: '0.00', expiresAt: Date.now() + 30_000 };
   const shareToken = '1'.repeat(32);
   const row = { idx: q.orderIdx, amountUsd: q.amountUsd, merchantName: 'Shop', title: 'Test order',
     expiresAt: q.expiresAt, state: 'open' as const, methods: ['chain'], shareToken, solUsdcPaymentAvailable: true, solTestUsdtAssetId: q.assetId };
   const sign = vi.spyOn(signing, 'signLocalMerchantSol').mockResolvedValue('wallet-signature');
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
     if (path.endsWith('/quote-sol-token')) {
-      expect(options?.body).toEqual({ shareToken, walletAddress: q.walletAddress, assetId: q.assetId });
+      expect(options?.body).toEqual({ supportsSolGasReserve: true, shareToken, walletAddress: q.walletAddress, assetId: q.assetId });
       return decode({ data: q });
     }
     expect(path).toBe('/v1/user/merchant-checkout/authorize-sol');
-    expect(options?.body).toEqual({ shareToken, quoteIdx: q.quoteIdx, userSignature: 'wallet-signature' });
+    expect(options?.body).toEqual({ shareToken, quoteIdx: q.quoteIdx, userSignature: 'wallet-signature', solFailureFeeCapUsd: '0.00' });
     return decode({ data: { ...row, state: 'processing' } });
   });
   const refresh = vi.fn();
@@ -37,6 +37,8 @@ it('shows the selected project mint, principal and fee before authorizing the or
   expect(await screen.findByText('0.010205 Project test USDT')).toBeVisible();
   expect(screen.getByText('0.00102 Project test USDT (0.00001 SOL)')).toBeVisible();
   expect(screen.getByText('0.011225 Project test USDT')).toBeVisible();
+  expect(screen.getByText(/separate USD hold of \$0\.00/)).toBeVisible();
+  expect(() => signing.checkedMerchantSolMessage({ ...q, solFailureFeeCapUsd: '0.01' }, q.orderIdx, q.amountUsd, q.walletAddress, q.assetId as signing.MerchantSolanaCurrency)).toThrow(/USD reserve/);
   expect(sign).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /confirm payment/i }));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());

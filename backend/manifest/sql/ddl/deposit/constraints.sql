@@ -64,3 +64,16 @@ ALTER TABLE `ton_deposit_order`
 ALTER TABLE `ton_deposit_order` ADD CONSTRAINT `ck_ton_deposit_jetton_costs` CHECK ((jetton_sender_fee_nano IS NULL AND jetton_excess_nano IS NULL AND jetton_reserve_nano IS NULL AND relay_surplus_nano IS NULL AND (jetton_payment_key IS NULL OR state <> 'credited')) OR (jetton_payment_key IS NOT NULL AND receive_hash IS NOT NULL AND actual_fee_nano IS NOT NULL AND jetton_sender_fee_nano IS NOT NULL AND jetton_sender_fee_nano BETWEEN 0 AND actual_fee_nano AND jetton_excess_nano IS NOT NULL AND jetton_excess_nano>0 AND jetton_reserve_nano IS NOT NULL AND jetton_reserve_nano>=0 AND relay_surplus_nano IS NOT NULL AND relay_surplus_nano>=0));
 
 ALTER TABLE ton_deposit_order ADD CONSTRAINT ck_ton_deposit_platform_storage CHECK (platform_storage_nano IS NULL OR (actual_fee_nano IS NOT NULL AND platform_storage_nano >= 0 AND platform_storage_nano <= actual_fee_nano - COALESCE(jetton_sender_fee_nano,0)));
+
+ALTER TABLE sol_deposit_order
+ ADD CONSTRAINT fk_sol_gas_hold FOREIGN KEY (failure_fee_hold_id) REFERENCES account_hold(id),
+ ADD CONSTRAINT ck_sol_gas_authorization CHECK (
+   (failure_fee_cap_usd IS NULL AND failure_fee_hold_id IS NULL AND failure_fee_outcome='') OR
+   (failure_fee_cap_usd IS NOT NULL AND accepted_at IS NOT NULL AND failure_fee_cap_usd>=0 AND
+    ((failure_fee_cap_usd=0 AND failure_fee_hold_id IS NULL) OR (failure_fee_cap_usd>0 AND failure_fee_hold_id IS NOT NULL)))),
+ ADD CONSTRAINT ck_sol_gas_settlement CHECK (
+   (failure_fee_outcome='' AND failure_fee_charged_usd IS NULL AND failure_fee_settled_at IS NULL AND failure_fee_review_reason='') OR
+   (failure_fee_outcome IN ('covered_on_chain','not_executed','below_cent','ordinary_failure','platform_fault') AND
+    failure_fee_charged_usd IS NOT NULL AND failure_fee_settled_at IS NOT NULL AND
+    failure_fee_charged_usd BETWEEN 0 AND failure_fee_cap_usd AND (failure_fee_outcome='ordinary_failure' OR failure_fee_charged_usd=0) AND
+    ((failure_fee_outcome IN ('ordinary_failure','platform_fault'))=(failure_fee_review_reason<>''))));

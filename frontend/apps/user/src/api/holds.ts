@@ -10,7 +10,7 @@ export const decodeHolds: Decoder<AccountHoldsData> = value => {
   const holds = value.data.holds.map((item: unknown): AccountHold => {
     if (!isRecord(item)) throw new TypeError('Invalid hold');
     const { idx, businessType, businessIdx, amount, unit, status, reason, holdVoucherIdx, resolvedVoucherIdx, createdAt, resolvedAt } = item;
-    if (typeof idx !== 'string' || !idx || (businessType !== 'withdrawal' && businessType !== 'withdrawal_fee' && businessType !== 'payment') || typeof businessIdx !== 'string' || !businessIdx ||
+    if (typeof idx !== 'string' || !idx || (businessType !== 'withdrawal' && businessType !== 'withdrawal_fee' && businessType !== 'sol_gas_fee' && businessType !== 'payment') || typeof businessIdx !== 'string' || !businessIdx ||
       typeof amount !== 'string' || !amountPattern.test(amount) || !/[1-9]/.test(amount) || unit !== 'USD' ||
       (status !== 'held' && status !== 'consumed' && status !== 'released') || typeof reason !== 'string' ||
       typeof holdVoucherIdx !== 'string' || !holdVoucherIdx || typeof resolvedVoucherIdx !== 'string' ||

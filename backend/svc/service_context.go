@@ -215,7 +215,7 @@ func NewServiceContext(ctx context.Context, c config.Config) (d *ServiceContext,
 	d.TonDepositOrders = deposit.NewTonOrders(conn, d.DepositConfirmations, d.Users, d.Tx, d.ChainAssets)
 	d.TronDepositOrders = deposit.NewTronOrders(conn, d.DepositConfirmations, d.Users, d.Tx, d.ChainAssets)
 	d.BaseDepositOrders = deposit.NewBaseOrders(conn, d.DepositConfirmations, d.Users, d.Tx, d.ChainAssets)
-	d.SolDepositOrders = deposit.NewSolOrders(conn, d.DepositConfirmations, d.Users, d.Tx, d.ChainAssets)
+	d.SolDepositOrders = deposit.NewSolOrders(conn, d.DepositConfirmations, d.Users, d.Tx, d.ChainAssets, d.Accounts)
 	var sender authlogic.Mailer
 	if c.Auth != nil {
 		if c.Auth.EmailEnabled {

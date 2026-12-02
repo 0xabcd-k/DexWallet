@@ -74,6 +74,11 @@ func (s *SolExecution) Step(ctx context.Context) (*model.SolDepositOrder, error)
 		o.AcceptedAt.Time.Before(record.ConfirmedAt) || o.AcceptedAt.Time.UnixMilli() >= q.ExpiresAt {
 		return o, errors.New("SOL order or acceptance window differs from confirmed quote")
 	}
+	if q.SolFailureFeeCapUSD != "" || o.FailureFeeCapUsd.Valid {
+		if _, err = acceptedSolGasBudget(o, q); err != nil {
+			return o, err
+		}
+	}
 	if s.terms.MerchantOrderIdx != "" {
 		authorized, err := q.MerchantSolPayment()
 		if err != nil {

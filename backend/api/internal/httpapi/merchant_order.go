@@ -90,6 +90,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		if status.SolTokenAssetID == chainassets.SolanaDevnetUSDC {
 			data.SolPaidUsdc, data.SolChargedFeeUsdc = status.SolPaidToken, status.SolChargedFeeToken
 		}
+		data.SolFailureFeeCapUsd, data.SolFailureFeeOutcome, data.SolFailureFeeChargedUsd = status.SolFailureFeeCapUSD, status.SolFailureFeeOutcome, status.SolFailureFeeChargedUSD
 		data.SolAttemptStatus, data.SolTxSignature, data.SolNetworkFee = status.SolAttemptStatus, status.SolTxSignature, status.SolNetworkFee
 	}
 	if status.PaymentIdx != "" {

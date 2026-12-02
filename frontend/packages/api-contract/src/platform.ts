@@ -102,6 +102,7 @@ export interface AssignLimitPlanRequestParams {
 }
 
 export interface AuthorizeMerchantSolRequest {
+	solFailureFeeCapUsd?: string
 	shareToken: string
 	quoteIdx: string
 	userSignature: string
@@ -523,6 +524,7 @@ export interface DepositQuoteConfirmRequest {
 }
 
 export interface DepositQuoteData {
+	solFailureFeeCapUsd?: string
 	feeFundingPending?: boolean
 	beneficiaryIdx?: string
 	tonSenderPaidGas?: string
@@ -578,6 +580,7 @@ export interface DepositQuoteLookupRequestParams {
 }
 
 export interface DepositQuoteRequest {
+	supportsSolGasReserve?: boolean
 	beneficiaryIdx?: string
 	assetId: string
 	targetUsd: string
@@ -994,6 +997,9 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantCheckoutData {
+	solFailureFeeOutcome?: string
+	solFailureFeeChargedUsd?: string
+	solFailureFeeCapUsd?: string
 	solAttemptStatus?: string
 	solTxSignature?: string
 	solNetworkFee?: string
@@ -1152,6 +1158,7 @@ export interface MerchantSettlementAddressesResponse {
 }
 
 export interface MerchantSolQuoteData {
+	solFailureFeeCapUsd?: string
 	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
@@ -1169,6 +1176,7 @@ export interface MerchantSolQuoteData {
 }
 
 export interface MerchantSolQuoteRequest {
+	supportsSolGasReserve?: boolean
 	shareToken: string
 	walletAddress: string
 }
@@ -1181,6 +1189,7 @@ export interface MerchantSolQuoteResponse {
 }
 
 export interface MerchantSolTokenQuoteData {
+	solFailureFeeCapUsd?: string
 	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
@@ -1203,6 +1212,7 @@ export interface MerchantSolTokenQuoteData {
 }
 
 export interface MerchantSolTokenQuoteRequest {
+	supportsSolGasReserve?: boolean
 	shareToken: string
 	walletAddress: string
 	assetId: string
@@ -1216,6 +1226,7 @@ export interface MerchantSolTokenQuoteResponse {
 }
 
 export interface MerchantUsdcQuoteData {
+	solFailureFeeCapUsd?: string
 	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
@@ -1551,11 +1562,15 @@ export interface SettlementAssetOption {
 }
 
 export interface SolDepositAuthorizeRequest {
+	solFailureFeeCapUsd?: string
 	quoteIdx: string
 	userSignature: string
 }
 
 export interface SolDepositOrderData {
+	solFailureFeeOutcome?: string
+	solFailureFeeChargedUsd?: string
+	solFailureFeeCapUsd?: string
 	beneficiaryIdx?: string
 	quoteIdx: string
 	orderIdx: string

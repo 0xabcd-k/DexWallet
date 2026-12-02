@@ -164,7 +164,7 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 	defer chain.Close()
 	conn := sqlx.NewSqlConnFromDB(db)
 	quotes := deposit.NewConfirmations(conn, client, ns)
-	orders := deposit.NewSolOrders(conn, quotes, users, transaction.New(db), chain)
+	orders := deposit.NewSolOrders(conn, quotes, users, transaction.New(db), chain, account.New(accounts.NewUserAccountModel(conn)))
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	ctx := context.Background()
 	creditUser := actor.UserID
@@ -177,6 +177,9 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 		q, err = chain.PreviewWalletDeposit(ctx, actor.UserID, assetID, "0.01", wallet)
 	}
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := deposit.OfferSolGasReserve(ctx, account.New(accounts.NewUserAccountModel(conn)), actor.UserID, &q); err != nil {
 		t.Fatal(err)
 	}
 	q, err = quotes.Offer(ctx, actor.UserID, q)
@@ -201,11 +204,11 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 		t.Fatal(err)
 	}
 	signature := base58.Encode(ed25519.Sign(sk, msg))
-	accepted, err := orders.Authorize(ctx, actor, q.QuoteIdx, signature)
+	accepted, err := orders.Authorize(ctx, actor, q.QuoteIdx, signature, q.SolFailureFeeCapUSD)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := orders.Authorize(ctx, actor, q.QuoteIdx, signature)
+	replay, err := orders.Authorize(ctx, actor, q.QuoteIdx, signature, q.SolFailureFeeCapUSD)
 	if err != nil || !accepted.AcceptedAt.Valid || accepted.AcceptedAt != replay.AcceptedAt {
 		t.Fatal("acceptance recovery failed", err)
 	}

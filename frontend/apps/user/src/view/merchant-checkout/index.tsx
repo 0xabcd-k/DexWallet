@@ -98,7 +98,8 @@ function Checkout({ token, code }: { token: string; code: string }) {
         {t('merchantTokenPaid', { total: row.solPaidToken, fee: row.solChargedFeeToken, asset: t('merchantTestUsdt') })}<br/>{row.solTokenAssetId.slice(solanaTestUSDTPrefix.length)}
       </p>}
       {row.solTxSignature && <p className="chain-address">{t('solDepositTransaction')} · {row.solTxSignature}</p>}
-      {row.solAttemptStatus === 'failed' && <p role="status">{t('merchantSolFailed')}</p>}
+      {row.solAttemptStatus === 'failed' && !row.solFailureFeeCapUsd && <p role="status">{t('merchantSolFailed')}</p>}
+      {row.solFailureFeeCapUsd && <p>{t('solReserveReceipt', {cap:row.solFailureFeeCapUsd,charged:row.solFailureFeeChargedUsd ?? '—'})} · {t('solGas_' + (row.solFailureFeeOutcome || 'pending'))}</p>}
       {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
       {row.baseHash && <p className="chain-address">{t('solDepositTransaction')} · {row.baseHash}</p>}
       {row.baseState === 'failed' && <p role="status">{t('merchantBaseFailed', { symbol: baseSymbol })}</p>}

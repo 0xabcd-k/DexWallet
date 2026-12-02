@@ -80,6 +80,13 @@ function tokenDepositMessage(msg: Uint8Array, mint: Uint8Array, payer: Uint8Arra
     instructions, quantity, Uint8Array.of(6, keys.length - 1, 0, memo.length), memo);
 }
 
+function checkSolReserve(cap: string | undefined, exactUsd: bigint | undefined) {
+  if (cap === undefined) return;
+  if (exactUsd === undefined || !/^(0|[1-9]\d{0,17})\.\d{2}$/.test(cap) || atomicAmount(cap, 2) !== exactUsd / 10n ** 25n) {
+    throw new TypeError('USD reserve differs from the locked network fee');
+  }
+}
+
 // Rebuild the signed transfer, optional ATA creation and order memo before unlocking the wallet.
 export function checkedSolMessage(q: DepositQuoteData, o: SolDepositOrderData) {
   const mint = depositTokenMint(q.assetId);
@@ -87,6 +94,7 @@ export function checkedSolMessage(q: DepositQuoteData, o: SolDepositOrderData) {
     q.expiresAt !== o.quoteExpiresAt || (q.assetId !== sol && !mint) || q.assetId !== (o.assetId ?? sol) || q.gasAssetId !== sol ||
     !q.walletAddress || !q.solFeePayer || !q.solRecipient || new Set([q.walletAddress,q.solFeePayer,q.solRecipient]).size !== 3 ||
     q.estimatedGas !== q.maxGas || q.messageSha256 !== o.messageSha256) throw new TypeError('SOL order differs from wallet quote');
+  checkSolReserve(q.solFailureFeeCapUsd, atomicAmount(q.gasUsd, 27));
   const msg = base64.decode(o.messageBase64);
   const amount = atomicAmount(q.payQuantity, mint ? 6 : 9);
   if (amount === undefined || amount <= 0n || amount > 0xffffffffffffffffn) throw new TypeError('Invalid SOL transfer amount');
@@ -130,6 +138,7 @@ export function checkedMerchantSolMessage(q: MerchantSolanaQuote, orderIdx: stri
       !Number.isSafeInteger(q.expiresAt) || q.expiresAt <= Date.now() || q.messageBase64.length > 1024) throw new TypeError('Merchant Solana quote mismatch');
   const usd = atomicAmount(amountUsd, 2), solRate = atomicAmount(q.usdPerSol, 18), gas = atomicAmount(q.feeSol, 9);
   if (!usd || !solRate || !gas) throw new TypeError('Invalid merchant exchange rate or network fee');
+  checkSolReserve(q.solFailureFeeCapUsd, gas * solRate);
   const mint = depositTokenMint(selected);
   let total: bigint | undefined;
   if (currency !== 'SOL') {
@@ -180,12 +189,15 @@ export async function authorizeSolDeposit(userIdx: string, walletId: string, quo
   const read = (value: unknown) => orderData(value, idx);
   const order = await userRequest(orders + 'prepare', read, { method: 'POST', body: { quoteIdx: idx }, signal });
   checkedSolMessage(quote, order);
-  if (order.state === 'accepted') return order;
+  if (order.state === 'accepted') {
+    if (quote.solFailureFeeCapUsd !== order.solFailureFeeCapUsd) throw new TypeError('Different accepted USD reserve');
+    return order;
+  }
   const checkTime = () => { signal.throwIfAborted(); if (Date.now() >= deadline) throw new Error('Quote expired'); };
   checkTime();
   const userSignature = await signLocalSolDeposit(userIdx, walletId, quote, order, signal);
   checkTime();
-  const accepted = await userRequest(orders + 'authorize', read, { method: 'POST', body: { quoteIdx: idx, userSignature }, signal });
-  if (accepted.beneficiaryIdx !== quote.beneficiaryIdx || accepted.state !== 'accepted' || accepted.assetId !== quote.assetId || accepted.orderIdx !== order.orderIdx || accepted.messageSha256 !== order.messageSha256) throw new TypeError('Invalid SOL acceptance');
+  const accepted = await userRequest(orders + 'authorize', read, { method: 'POST', body: { quoteIdx: idx, userSignature, solFailureFeeCapUsd: quote.solFailureFeeCapUsd }, signal });
+  if (accepted.solFailureFeeCapUsd !== quote.solFailureFeeCapUsd || accepted.beneficiaryIdx !== quote.beneficiaryIdx || accepted.state !== 'accepted' || accepted.assetId !== quote.assetId || accepted.orderIdx !== order.orderIdx || accepted.messageSha256 !== order.messageSha256) throw new TypeError('Invalid SOL acceptance');
   return accepted;
 }

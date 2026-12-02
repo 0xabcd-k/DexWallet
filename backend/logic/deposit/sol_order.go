@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
@@ -25,6 +26,7 @@ const (
 )
 
 type SolOrders struct {
+	ledger *account.Service
 	rows   model.SolDepositOrderModel
 	quotes *Confirmations
 	users  *user.Service
@@ -32,8 +34,8 @@ type SolOrders struct {
 	chain  *chainassets.Service
 }
 
-func NewSolOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain *chainassets.Service) *SolOrders {
-	return &SolOrders{model.NewSolDepositOrderModel(conn), quotes, users, tx, chain}
+func NewSolOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain *chainassets.Service, ledger *account.Service) *SolOrders {
+	return &SolOrders{ledger, model.NewSolDepositOrderModel(conn), quotes, users, tx, chain}
 }
 
 type SolOrder struct {
@@ -55,23 +57,26 @@ func (s *SolOrders) Get(ctx context.Context, owner int64, idx string) (SolOrder,
 }
 
 func (s *SolOrders) Prepare(ctx context.Context, actor user.Actor, idx string) (SolOrder, error) {
-	return s.process(ctx, actor, idx, "")
+	return s.process(ctx, actor, idx, "", "")
 }
-func (s *SolOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature string) (SolOrder, error) {
+func (s *SolOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, consent string) (SolOrder, error) {
 	if len(signature) < 64 || len(signature) > 88 {
 		return SolOrder{}, apperror.New(apperror.InvalidArgument, nil)
 	}
-	return s.process(ctx, actor, idx, signature)
+	return s.process(ctx, actor, idx, signature, consent)
 }
 
 // One immutable quote, one order, one sponsored message. A second confirmation never
 // changes the recipient, blockhash, price or message of an outstanding attempt.
-func (s *SolOrders) process(ctx context.Context, actor user.Actor, idx, signature string) (SolOrder, error) {
+func (s *SolOrders) process(ctx context.Context, actor user.Actor, idx, signature, consent string) (SolOrder, error) {
 	record, err := s.quotes.Get(ctx, actor.UserID, idx)
 	if err != nil {
 		return SolOrder{}, err
 	}
 	q := record.Quote
+	if signature != "" && consent != q.SolFailureFeeCapUSD {
+		return SolOrder{}, apperror.New(apperror.Conflict, errors.New("fee authorization differs"))
+	}
 	if q.SolOrderIdx == "" {
 		return SolOrder{}, apperror.New(apperror.Unprocessable, errors.New("quote has no SOL signing terms"))
 	}
@@ -106,12 +111,12 @@ func (s *SolOrders) process(ctx context.Context, actor user.Actor, idx, signatur
 	if err = s.chain.CheckSolDeposit(ctx, actor.UserID, q, msg, sig); err != nil {
 		return SolOrder{}, err
 	}
-	return s.persist(ctx, actor, record, signature)
+	return s.persist(ctx, actor, record, signature, consent)
 }
 
 // The same user lock serializes order admission, signature acceptance and identity changes.
 // RPC and cryptographic checks finish before acquiring it. Recheck the quote deadline after waiting.
-func (s *SolOrders) persist(ctx context.Context, actor user.Actor, record Confirmation, signature string) (SolOrder, error) {
+func (s *SolOrders) persist(ctx context.Context, actor user.Actor, record Confirmation, signature, consent string) (SolOrder, error) {
 	q := record.Quote
 	var result SolOrder
 	err := s.tx.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
@@ -152,6 +157,15 @@ func (s *SolOrders) persist(ctx context.Context, actor user.Actor, record Confir
 			existing.UserSignature, existing.AcceptedAt = signature, sql.NullTime{Time: now, Valid: true}
 			if err := rows.Update(ctx, existing); err != nil {
 				return err
+			}
+			if err := ReserveSolGas(ctx, session, s.ledger, u.Id, existing.Id, q, consent); err != nil {
+				return err
+			}
+			if consent != "" {
+				existing, err = rows.FindOne(ctx, existing.Id)
+				if err != nil {
+					return err
+				}
 			}
 		} else {
 			existing = &model.SolDepositOrder{AssetId: q.AssetID, ExecutionState: SolWaiting, QuoteIdx: q.QuoteIdx, OrderIdx: q.SolOrderIdx, MessageBase64: q.SolMessage, MessageSha256: q.MessageSHA256, LastValidHeight: q.SolLastValidHeight, ReviewAfter: time.UnixMilli(q.SolReviewAt).UTC()}

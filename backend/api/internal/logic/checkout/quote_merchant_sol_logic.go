@@ -38,7 +38,7 @@ func (l *QuoteMerchantSolLogic) QuoteMerchantSol(req *types.MerchantSolQuoteRequ
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := s.QuoteSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, chainassets.SolanaDevnetSOL)
+	q, err := s.QuoteSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, chainassets.SolanaDevnetSOL, req.SupportsSolGasReserve)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +55,7 @@ func (l *QuoteMerchantSolLogic) QuoteMerchantSol(req *types.MerchantSolQuoteRequ
 		MessageBase64: q.SolMessage, MessageSha256: q.MessageSHA256,
 		ExpiresAt: q.ExpiresAt,
 	}
+	data.SolFailureFeeCapUsd = q.SolFailureFeeCapUSD
 	if q.FeeFundingPending {
 		data.FeeFundingPending = true
 		data.QuoteIdx, data.MessageBase64, data.MessageSha256 = "", "", ""

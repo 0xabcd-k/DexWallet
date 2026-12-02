@@ -82,6 +82,9 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 		if order.State != merchant.OrderProcessing || o.CreditVoucherId.Valid {
 			return errors.New("merchant order no longer reserved for settlement")
 		}
+		if err = settleSolGas(ctx, session, ledger, o, q, "", ""); err != nil {
+			return err
+		}
 		if failed {
 			_, err = session.ExecCtx(ctx, "UPDATE merchant_order SET state=?,sol_accepted_at=NULL WHERE id=?", merchant.OrderOpen, order.ID)
 			return err

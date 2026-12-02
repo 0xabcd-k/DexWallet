@@ -86,6 +86,9 @@ func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Serv
 		if err != nil {
 			return err
 		}
+		if err = settleSolGas(ctx, session, ledger, order, q, "", ""); err != nil {
+			return err
+		}
 		if err = rows.MarkCredited(ctx, order.Id, voucher, net); err != nil {
 			return err
 		}

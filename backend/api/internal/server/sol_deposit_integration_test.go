@@ -112,11 +112,11 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	conn := sqlx.NewSqlConnFromDB(s.DB)
 	s.ChainAssets = chain
 	s.DepositConfirmations = deposit.NewConfirmations(conn, s.Redis, s.Namespace)
-	s.SolDepositOrders = deposit.NewSolOrders(conn, s.DepositConfirmations, s.Users, s.Tx, chain)
+	s.SolDepositOrders = deposit.NewSolOrders(conn, s.DepositConfirmations, s.Users, s.Tx, chain, s.Accounts)
 	const path = "/v1/user/sol-deposit-orders/"
 	beneficiaryIdx := ""
 	newQuote := func() types.DepositQuoteData {
-		_, raw := call("POST", "/v1/user/deposit-quotes/preview", token, types.DepositQuoteRequest{BeneficiaryIdx: beneficiaryIdx, AssetId: "solana-devnet:sol", TargetUsd: "1", WalletAddress: base58.Encode(pub)}, 200, "OK")
+		_, raw := call("POST", "/v1/user/deposit-quotes/preview", token, types.DepositQuoteRequest{SupportsSolGasReserve: true, BeneficiaryIdx: beneficiaryIdx, AssetId: "solana-devnet:sol", TargetUsd: "1", WalletAddress: base58.Encode(pub)}, 200, "OK")
 		var q types.DepositQuoteData
 		if err = json.Unmarshal(raw, &q); err != nil || len(q.SolOrderIdx) != 32 || q.BeneficiaryIdx != beneficiaryIdx {
 			t.Fatal(q, err)
@@ -129,7 +129,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		t.Fatal("two attempts share a signable message")
 	}
 	req := types.DepositQuoteConfirmRequest{QuoteIdx: q.QuoteIdx}
-	sigReq := types.SolDepositAuthorizeRequest{QuoteIdx: q.QuoteIdx, UserSignature: strings.Repeat("1", 64)}
+	sigReq := types.SolDepositAuthorizeRequest{SolFailureFeeCapUsd: q.SolFailureFeeCapUsd, QuoteIdx: q.QuoteIdx, UserSignature: strings.Repeat("1", 64)}
 	call("POST", path+"authorize", token, sigReq, 404, "NOT_FOUND")
 	simFail.Store(true)
 	call("POST", path+"prepare", token, req, 422, "UNPROCESSABLE")
@@ -194,7 +194,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	results := make(chan outcome, 4)
 	for range cap(results) {
 		go func() {
-			o, e := s.SolDepositOrders.Authorize(context.Background(), actor, q.QuoteIdx, sigReq.UserSignature)
+			o, e := s.SolDepositOrders.Authorize(context.Background(), actor, q.QuoteIdx, sigReq.UserSignature, sigReq.SolFailureFeeCapUsd)
 			results <- outcome{o, e}
 		}()
 	}
@@ -216,7 +216,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	}
 	// The signature of the first order cannot authorize an equal payment with a different memo.
 	call("POST", path+"prepare", token, types.DepositQuoteConfirmRequest{QuoteIdx: second.QuoteIdx}, 200, "OK")
-	call("POST", path+"authorize", token, types.SolDepositAuthorizeRequest{QuoteIdx: second.QuoteIdx, UserSignature: sigReq.UserSignature}, 400, "INVALID_ARGUMENT")
+	call("POST", path+"authorize", token, types.SolDepositAuthorizeRequest{SolFailureFeeCapUsd: second.SolFailureFeeCapUsd, QuoteIdx: second.QuoteIdx, UserSignature: sigReq.UserSignature}, 400, "INVALID_ARGUMENT")
 	height.Store(121)
 	for _, op := range []string{"get", "replay"} {
 		var b json.RawMessage
@@ -237,6 +237,9 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := deposit.OfferSolGasReserve(ctx, s.Accounts, uid, &short); err != nil {
+		t.Fatal(err)
+	}
 	short.ExpiresAt = time.Now().Add(time.Second).UnixMilli()
 	short, err = s.DepositConfirmations.Offer(ctx, uid, short)
 	if err != nil {
@@ -251,7 +254,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	}
 	message, _ := base64.StdEncoding.DecodeString(pending.MessageBase64)
 	time.Sleep(time.Until(time.UnixMilli(short.ExpiresAt)))
-	call("POST", path+"authorize", token, types.SolDepositAuthorizeRequest{QuoteIdx: short.QuoteIdx, UserSignature: base58.Encode(ed25519.Sign(sk, message))}, 409, "CONFLICT")
+	call("POST", path+"authorize", token, types.SolDepositAuthorizeRequest{SolFailureFeeCapUsd: short.SolFailureFeeCapUSD, QuoteIdx: short.QuoteIdx, UserSignature: base58.Encode(ed25519.Sign(sk, message))}, 409, "CONFLICT")
 	pending, err = s.SolDepositOrders.Get(ctx, uid, short.QuoteIdx)
 	if err != nil || pending.AcceptedAt.Valid || pending.UserSignature != "" {
 		t.Fatal("expired order mutated", err)
@@ -368,19 +371,19 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		t.Fatal(err)
 	}
 	const preview = "/v1/user/deposit-quotes/preview"
-	call("POST", preview, token, types.DepositQuoteRequest{AssetId: q.AssetId, TargetUsd: "1", BeneficiaryIdx: self}, 400, "INVALID_ARGUMENT")
-	call("POST", preview, token, types.DepositQuoteRequest{AssetId: "base-sepolia:usdc", TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
+	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: q.AssetId, TargetUsd: "1", BeneficiaryIdx: self}, 400, "INVALID_ARGUMENT")
+	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: "base-sepolia:usdc", TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
 	checkBeneficiaryPreview(t, s, token, beneficiaryIdx, call)
-	_, estimate := call("POST", preview, token, types.DepositQuoteRequest{AssetId: chainassets.SolanaDevnetUSDC, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
+	_, estimate := call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: chainassets.SolanaDevnetUSDC, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
 	var tokenQuote types.DepositQuoteData
 	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != chainassets.SolanaDevnetUSDC || tokenQuote.PayQuantity != "1.001" || tokenQuote.NetUsd != "1.00" {
 		t.Fatal("beneficiary USDC estimate", tokenQuote)
 	}
-	_, estimate = call("POST", preview, token, types.DepositQuoteRequest{AssetId: testAsset, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
+	_, estimate = call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: testAsset, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
 	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != testAsset || tokenQuote.PayQuantity != "1.021429" || tokenQuote.NetUsd != "1.00" {
 		t.Fatal("beneficiary test USDT estimate", tokenQuote)
 	}
-	call("POST", preview, token, types.DepositQuoteRequest{AssetId: chainassets.SolanaDevnetTestUSDTPrefix + base58.Encode(pub), TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
+	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: chainassets.SolanaDevnetTestUSDTPrefix + base58.Encode(pub), TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
 	success := newQuote()
 	_, raw = call("POST", path+"prepare", token, types.DepositQuoteConfirmRequest{QuoteIdx: success.QuoteIdx}, 200, "OK")
 	if err = json.Unmarshal(raw, &order); err != nil {
@@ -390,7 +393,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	if err != nil {
 		t.Fatal(err)
 	}
-	authorize := types.SolDepositAuthorizeRequest{QuoteIdx: success.QuoteIdx, UserSignature: base58.Encode(ed25519.Sign(sk, msg))}
+	authorize := types.SolDepositAuthorizeRequest{SolFailureFeeCapUsd: success.SolFailureFeeCapUsd, QuoteIdx: success.QuoteIdx, UserSignature: base58.Encode(ed25519.Sign(sk, msg))}
 	if _, err = s.DB.Exec("UPDATE user SET status='disabled' WHERE id=?", beneficiary); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +457,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	if err != nil {
 		t.Fatal(err)
 	}
-	call("POST", path+"authorize", token, types.SolDepositAuthorizeRequest{QuoteIdx: own.QuoteIdx, UserSignature: base58.Encode(ed25519.Sign(sk, msg))}, 200, "OK")
+	call("POST", path+"authorize", token, types.SolDepositAuthorizeRequest{SolFailureFeeCapUsd: own.SolFailureFeeCapUsd, QuoteIdx: own.QuoteIdx, UserSignature: base58.Encode(ed25519.Sign(sk, msg))}, 200, "OK")
 	assertOwn(deposit.Accepted)
 	run, err = deposit.NewSolExecution(conn, net, own.QuoteIdx, terms, sponsor)
 	if err != nil {

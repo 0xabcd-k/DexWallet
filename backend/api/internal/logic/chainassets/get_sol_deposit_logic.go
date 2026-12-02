@@ -47,6 +47,13 @@ func (l *GetSolDepositLogic) GetSolDeposit(req *types.DepositQuoteLookupRequest)
 
 func solOrderResponse(ctx context.Context, o deposit.SolOrder, includeMessage bool) *types.SolDepositOrderResponse {
 	data := types.SolDepositOrderData{BeneficiaryIdx: o.BeneficiaryIdx, AssetId: o.AssetId, ExecutionState: o.ExecutionState, TxSignature: o.TxSignature.String, ActualFeeLamports: o.ActualLamportsFee, QuoteIdx: o.QuoteIdx, OrderIdx: o.OrderIdx, State: deposit.AwaitingSignature, MessageSha256: o.MessageSha256, LastValidBlockHeight: o.LastValidHeight, QuoteExpiresAt: o.QuoteExpiresAt, ReviewAfter: o.ReviewAfter.UnixMilli()}
+	if o.FailureFeeCapUsd.Valid {
+		data.SolFailureFeeCapUsd = o.FailureFeeCapUsd.Decimal.StringFixed(2)
+	}
+	data.SolFailureFeeOutcome = o.FailureFeeOutcome
+	if o.FailureFeeChargedUsd.Valid {
+		data.SolFailureFeeChargedUsd = o.FailureFeeChargedUsd.Decimal.StringFixed(2)
+	}
 	if includeMessage {
 		data.MessageBase64 = o.MessageBase64
 	}
