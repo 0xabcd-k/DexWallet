@@ -55,5 +55,9 @@ func (l *QuoteMerchantBaseEthLogic) QuoteMerchantBaseEth(req *types.MerchantSolQ
 		PrincipalEth: payment.Principal.String(), FeeCapEth: q.MaxGas, TotalEth: q.PayQuantity,
 		Digest: auth.Digest().Hex(), QuotedAt: q.QuotedAt, ValidBefore: q.BaseValidBefore, ExpiresAt: q.ExpiresAt,
 	}
+	if q.FeeFundingPending {
+		data.FeeFundingPending = true
+		data.QuoteIdx, data.Digest = "", ""
+	}
 	return &types.MerchantBaseEthQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

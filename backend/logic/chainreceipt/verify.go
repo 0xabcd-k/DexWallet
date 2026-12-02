@@ -65,11 +65,13 @@ type Event struct {
 	Atoms            string `json:"atoms"`
 }
 type Receipt struct {
-	Transaction      Transaction `json:"transaction"`
-	Event            Event       `json:"event"`
-	evidence         any
-	traceFingerprint string
-	callTrace        json.RawMessage
+	// Storage paid by platform-owned accounts across this verified TON deposit trace.
+	PlatformStorageNano int64       `json:"-"`
+	Transaction         Transaction `json:"transaction"`
+	Event               Event       `json:"event"`
+	evidence            any
+	traceFingerprint    string
+	callTrace           json.RawMessage
 }
 type Source interface {
 	Catalog() []chainassets.Network

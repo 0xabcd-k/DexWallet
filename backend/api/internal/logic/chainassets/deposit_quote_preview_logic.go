@@ -92,12 +92,13 @@ func depositQuoteData(q assets.DepositPreview) types.DepositQuoteData {
 	}
 	var tonUntil, tonSeq int64
 	var tonRecipient, tonAuth, tonSimulated, tonCode, tonSenderPaid string
+	tonSenderPaid = q.EstimatedSenderPaidGas
 	if q.TON != nil {
 		tonSenderPaid = q.TON.SenderPaidGas
 		tonSimulated, tonCode = q.TON.SimulatedGas, q.TON.JettonWalletCode
 		tonUntil, tonSeq, tonRecipient, tonAuth = int64(q.TON.ValidUntil), int64(q.TON.UserSeqno), q.Recipient, q.TON.AuthorizationHash
 	}
-	return types.DepositQuoteData{BeneficiaryIdx: q.Beneficiary.PublicIdx(), TonSenderPaidGas: tonSenderPaid, TonJettonWalletCode: tonCode, TonSimulatedGas: tonSimulated, TonValidUntil: tonUntil, TonUserSeqno: tonSeq, TonRecipient: tonRecipient, TonAuthorizationHash: tonAuth, TronRefBlock: ref, TronRefTime: refTime, TronRecipient: tronRecipient, TronResourceOwner: owner, BaseValidBefore: q.BaseValidBefore, BaseRecipient: baseRecipient, BaseFeePayer: basePayer, SolOrderIdx: q.SolOrderIdx, SolRecipient: recipient, SolFeePayer: payer, QuoteIdx: q.QuoteIdx, MaxGas: q.MaxGas, AssetId: q.AssetID, TargetUsd: q.TargetUSD, UsdPerCoin: q.USDPerCoin,
+	return types.DepositQuoteData{FeeFundingPending: q.FeeFundingPending, BeneficiaryIdx: q.Beneficiary.PublicIdx(), TonSenderPaidGas: tonSenderPaid, TonJettonWalletCode: tonCode, TonSimulatedGas: tonSimulated, TonValidUntil: tonUntil, TonUserSeqno: tonSeq, TonRecipient: tonRecipient, TonAuthorizationHash: tonAuth, TronRefBlock: ref, TronRefTime: refTime, TronRecipient: tronRecipient, TronResourceOwner: owner, BaseValidBefore: q.BaseValidBefore, BaseRecipient: baseRecipient, BaseFeePayer: basePayer, SolOrderIdx: q.SolOrderIdx, SolRecipient: recipient, SolFeePayer: payer, QuoteIdx: q.QuoteIdx, MaxGas: q.MaxGas, AssetId: q.AssetID, TargetUsd: q.TargetUSD, UsdPerCoin: q.USDPerCoin,
 		PayQuantity: q.PayQuantity, GasAssetId: q.GasAssetID, EstimatedGas: q.EstimatedGas, GasUsd: q.GasUSD,
 		NetUsd: q.NetUSD, RateVersion: q.Version, RateSource: q.RateSource, AsOf: q.AsOf, QuotedAt: q.QuotedAt, ExpiresAt: q.ExpiresAt,
 		EmulatedMessageHash: q.EmulatedMessageHash, RelayAttached: q.RelayAttached, RelaySurplus: q.RelaySurplus, JettonExcess: q.JettonExcess,

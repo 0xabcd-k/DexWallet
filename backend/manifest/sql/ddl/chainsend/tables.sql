@@ -80,6 +80,7 @@ CREATE TABLE `base_payout` (
     `asset_id` VARCHAR(64) NOT NULL DEFAULT 'base-sepolia:eth',
     `token_atoms` VARCHAR(78) NOT NULL DEFAULT '',
     `transfer_log_index` BIGINT NULL,
+    `merchant_return_fee_wei` VARCHAR(78) NULL,
     `nonce` VARCHAR(20) NOT NULL,
     `gas_limit` BIGINT NOT NULL,
     `fee_cap` VARCHAR(78) NOT NULL,

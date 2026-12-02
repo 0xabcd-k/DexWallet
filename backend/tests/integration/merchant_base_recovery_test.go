@@ -16,15 +16,19 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
+	"github.com/0xabcd-k/DexWallet/backend/logic/auth"
+	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	transferlogic "github.com/0xabcd-k/DexWallet/backend/logic/transfer"
+	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/redis/go-redis/v9"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -231,6 +235,28 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 					}
 				}
 				checkBaseChangeRecovery(t, db, q, w, f.Change, refund, mode == "refund_revert")
+				client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+				defer client.Close()
+				service, e := bo.New(bo.Config{AdminSecret: strings.Repeat("a", 32), MerchantSecret: strings.Repeat("m", 32)}, auth.Config{Secret: strings.Repeat("s", 32)}, conn, transaction.New(db), users, nil, client, "fee_replay", strings.Repeat("i", 32), nil, nil, true)
+				if e != nil {
+					t.Fatal(e)
+				}
+				original, e := service.Checkout(ctx, strings.Repeat("a", 32))
+				if e != nil {
+					t.Fatal(e)
+				}
+				payer := user.Actor{UserID: 1}
+				status, e := service.CheckoutStatus(ctx, original, payer)
+				if e != nil || status.Base.FeeWei != fee || status.Base.RoundingUSD == "" || status.Base.OutsideWei == "" || status.Base.RefundFeeWei == "" {
+					t.Fatal("payer cost statement", status.Base, e)
+				}
+				if mode == "success" {
+					mustExec(t, db, "UPDATE base_payout SET merchant_return_fee_wei=NULL")
+					legacy, e := service.CheckoutStatus(ctx, original, payer)
+					if e != nil || legacy.Base.RefundFeeWei != status.Base.RefundFeeWei {
+						t.Fatal("old confirmed refund evidence", legacy.Base, e)
+					}
+				}
 				if state != "paid" || amount != "0.01" || charge == "" || refund == "" || events != 1 || vouchers != 1 {
 					t.Fatal("success", state, amount, charge, refund, events, vouchers)
 				}
@@ -312,6 +338,13 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 	result, err := w.MerchantChange(ctx, q.QuoteIdx, q.MerchantOrderIdx, nil, send, nil, nil)
 	if err != nil || result == nil || result.TxHash != id {
 		t.Fatal("refund result", result, err)
+	}
+	expectedFee := "268118933263"
+	if q.AssetID == chainassets.BaseSepoliaETH {
+		expectedFee = "442158738599"
+	}
+	if !result.MerchantReturnFeeWei.Valid || result.MerchantReturnFeeWei.String != expectedFee {
+		t.Fatal("final refund fee", result.MerchantReturnFeeWei)
 	}
 	if failed {
 		if result.State != chainsend.BaseFailed {

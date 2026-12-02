@@ -81,6 +81,8 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 			data.BaseGrossUsdc, data.BaseChargedUsdc, data.BaseRefundUsdc = b.Gross, b.Charged, b.Refund
 		}
 		data.BaseRefundState, data.BaseRefundHash = b.RefundState, b.RefundHash
+		data.BaseRefundNetworkFeeWei = b.RefundFeeWei
+		data.BaseFeeOutsideBudgetWei, data.BaseFeeRoundingUsd = b.OutsideWei, b.RoundingUSD
 		if id := chain.MerchantTestUSDTAssetID(); id != "" && status.ActiveMerchant && s.CanQuoteSol(row, chain, id) {
 			data.SolTestUsdtAssetId = id
 		}

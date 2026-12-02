@@ -506,6 +506,7 @@ type DepositQuoteConfirmRequest struct {
 }
 
 type DepositQuoteData struct {
+	FeeFundingPending    bool   `json:"feeFundingPending,optional,omitempty"`
 	BeneficiaryIdx       string `json:"beneficiaryIdx,optional,omitempty"`
 	TonSenderPaidGas     string `json:"tonSenderPaidGas,optional,omitempty"`
 	TonJettonWalletCode  string `json:"tonJettonWalletCode,optional,omitempty"`
@@ -910,19 +911,20 @@ type MerchantApplicationsResponse struct {
 }
 
 type MerchantBaseEthQuoteData struct {
-	OrderIdx      string `json:"orderIdx"`
-	QuoteIdx      string `json:"quoteIdx"`
-	WalletAddress string `json:"walletAddress"`
-	Recipient     string `json:"recipient"`
-	AmountUsd     string `json:"amountUsd"`
-	UsdPerEth     string `json:"usdPerEth"`
-	PrincipalEth  string `json:"principalEth"`
-	FeeCapEth     string `json:"feeCapEth"`
-	TotalEth      string `json:"totalEth"`
-	Digest        string `json:"digest"`
-	QuotedAt      int64  `json:"quotedAt"`
-	ValidBefore   int64  `json:"validBefore"`
-	ExpiresAt     int64  `json:"expiresAt"`
+	FeeFundingPending bool   `json:"feeFundingPending,optional,omitempty"`
+	OrderIdx          string `json:"orderIdx"`
+	QuoteIdx          string `json:"quoteIdx"`
+	WalletAddress     string `json:"walletAddress"`
+	Recipient         string `json:"recipient"`
+	AmountUsd         string `json:"amountUsd"`
+	UsdPerEth         string `json:"usdPerEth"`
+	PrincipalEth      string `json:"principalEth"`
+	FeeCapEth         string `json:"feeCapEth"`
+	TotalEth          string `json:"totalEth"`
+	Digest            string `json:"digest"`
+	QuotedAt          int64  `json:"quotedAt"`
+	ValidBefore       int64  `json:"validBefore"`
+	ExpiresAt         int64  `json:"expiresAt"`
 }
 
 type MerchantBaseEthQuoteResponse struct {
@@ -933,20 +935,21 @@ type MerchantBaseEthQuoteResponse struct {
 }
 
 type MerchantBaseUsdcQuoteData struct {
-	OrderIdx      string `json:"orderIdx"`
-	QuoteIdx      string `json:"quoteIdx"`
-	WalletAddress string `json:"walletAddress"`
-	Recipient     string `json:"recipient"`
-	AmountUsd     string `json:"amountUsd"`
-	UsdPerEth     string `json:"usdPerEth"`
-	UsdPerUsdc    string `json:"usdPerUsdc"`
-	PrincipalUsdc string `json:"principalUsdc"`
-	FeeCapEth     string `json:"feeCapEth"`
-	FeeCapUsdc    string `json:"feeCapUsdc"`
-	TotalUsdc     string `json:"totalUsdc"`
-	Digest        string `json:"digest"`
-	ValidBefore   int64  `json:"validBefore"`
-	ExpiresAt     int64  `json:"expiresAt"`
+	FeeFundingPending bool   `json:"feeFundingPending,optional,omitempty"`
+	OrderIdx          string `json:"orderIdx"`
+	QuoteIdx          string `json:"quoteIdx"`
+	WalletAddress     string `json:"walletAddress"`
+	Recipient         string `json:"recipient"`
+	AmountUsd         string `json:"amountUsd"`
+	UsdPerEth         string `json:"usdPerEth"`
+	UsdPerUsdc        string `json:"usdPerUsdc"`
+	PrincipalUsdc     string `json:"principalUsdc"`
+	FeeCapEth         string `json:"feeCapEth"`
+	FeeCapUsdc        string `json:"feeCapUsdc"`
+	TotalUsdc         string `json:"totalUsdc"`
+	Digest            string `json:"digest"`
+	ValidBefore       int64  `json:"validBefore"`
+	ExpiresAt         int64  `json:"expiresAt"`
 }
 
 type MerchantBaseUsdcQuoteResponse struct {
@@ -980,6 +983,9 @@ type MerchantCheckoutData struct {
 	BaseRefundUsdc          string   `json:"baseRefundUsdc,optional"`
 	BaseRefundEth           string   `json:"baseRefundEth,optional"`
 	BaseRefundState         string   `json:"baseRefundState,optional"`
+	BaseFeeOutsideBudgetWei string   `json:"baseFeeOutsideBudgetWei,optional"`
+	BaseFeeRoundingUsd      string   `json:"baseFeeRoundingUsd,optional"`
+	BaseRefundNetworkFeeWei string   `json:"baseRefundNetworkFeeWei,optional"`
 	BaseRefundHash          string   `json:"baseRefundHash,optional"`
 	SolPaymentAvailable     bool     `json:"solPaymentAvailable,optional"`
 	BalancePaymentAvailable bool     `json:"balancePaymentAvailable,optional"`
@@ -1111,19 +1117,20 @@ type MerchantSettlementAddressesResponse struct {
 }
 
 type MerchantSolQuoteData struct {
-	OrderIdx      string `json:"orderIdx"`
-	QuoteIdx      string `json:"quoteIdx"`
-	WalletAddress string `json:"walletAddress"`
-	Recipient     string `json:"recipient"`
-	FeePayer      string `json:"feePayer"`
-	AmountUsd     string `json:"amountUsd"`
-	UsdPerSol     string `json:"usdPerSol"`
-	PrincipalSol  string `json:"principalSol"`
-	FeeSol        string `json:"feeSol"`
-	TotalSol      string `json:"totalSol"`
-	MessageBase64 string `json:"messageBase64"`
-	MessageSha256 string `json:"messageSha256"`
-	ExpiresAt     int64  `json:"expiresAt"`
+	FeeFundingPending bool   `json:"feeFundingPending,optional,omitempty"`
+	OrderIdx          string `json:"orderIdx"`
+	QuoteIdx          string `json:"quoteIdx"`
+	WalletAddress     string `json:"walletAddress"`
+	Recipient         string `json:"recipient"`
+	FeePayer          string `json:"feePayer"`
+	AmountUsd         string `json:"amountUsd"`
+	UsdPerSol         string `json:"usdPerSol"`
+	PrincipalSol      string `json:"principalSol"`
+	FeeSol            string `json:"feeSol"`
+	TotalSol          string `json:"totalSol"`
+	MessageBase64     string `json:"messageBase64"`
+	MessageSha256     string `json:"messageSha256"`
+	ExpiresAt         int64  `json:"expiresAt"`
 }
 
 type MerchantSolQuoteRequest struct {
@@ -1139,6 +1146,7 @@ type MerchantSolQuoteResponse struct {
 }
 
 type MerchantSolTokenQuoteData struct {
+	FeeFundingPending  bool   `json:"feeFundingPending,optional,omitempty"`
 	OrderIdx           string `json:"orderIdx"`
 	QuoteIdx           string `json:"quoteIdx"`
 	WalletAddress      string `json:"walletAddress"`
@@ -1173,6 +1181,7 @@ type MerchantSolTokenQuoteResponse struct {
 }
 
 type MerchantUsdcQuoteData struct {
+	FeeFundingPending  bool   `json:"feeFundingPending,optional,omitempty"`
 	OrderIdx           string `json:"orderIdx"`
 	QuoteIdx           string `json:"quoteIdx"`
 	WalletAddress      string `json:"walletAddress"`
@@ -1706,6 +1715,7 @@ type TonDepositOrderData struct {
 	DispatchBodyHash    string `json:"dispatchBodyHash,optional,omitempty"`
 	ReceiveTxHash       string `json:"receiveTxHash,optional,omitempty"`
 	JettonSenderFeeNano string `json:"jettonSenderFeeNano,optional,omitempty"`
+	PlatformStorageNano string `json:"platformStorageNano,optional,omitempty"`
 	RecoverableFeeNano  string `json:"recoverableFeeNano,optional,omitempty"`
 	JettonExcessNano    string `json:"jettonExcessNano,optional,omitempty"`
 	JettonReserveNano   string `json:"jettonReserveNano,optional,omitempty"`
@@ -1908,50 +1918,57 @@ type WithdrawalConfirmRequest struct {
 }
 
 type WithdrawalData struct {
-	StorageFundingRule       string `json:"storageFundingRule,optional,omitempty"`
-	JettonReceipt            string `json:"jettonReceipt,optional,omitempty"`
-	EstimatedStorageTon      string `json:"estimatedStorageTon,optional,omitempty"`
-	ActualStorageTon         string `json:"actualStorageTon,optional,omitempty"`
-	ActualStorageUsd         string `json:"actualStorageUsd,optional,omitempty"`
-	EstimatedStorageUsd      string `json:"estimatedStorageUsd,optional,omitempty"`
-	TonRecipientState        string `json:"tonRecipientState,optional,omitempty"`
-	EstimatedRecipientFeeTon string `json:"estimatedRecipientFeeTon,optional,omitempty"`
-	TonReceiptHash           string `json:"tonReceiptHash,optional,omitempty"`
-	ActualRecipientFeeTon    string `json:"actualRecipientFeeTon,optional,omitempty"`
-	ActualGainTon            string `json:"actualGainTon,optional,omitempty"`
-	EstimatedGainTon         string `json:"estimatedGainTon,optional,omitempty"`
-	ActualAtaFundingUsd      string `json:"actualAtaFundingUsd,optional,omitempty"`
-	FirstReceiptFeeUsd       string `json:"firstReceiptFeeUsd,optional,omitempty"`
-	EstimatedDebitUsd        string `json:"estimatedDebitUsd,optional,omitempty"`
-	EstimatedEnergyTrx       string `json:"estimatedEnergyTrx,optional,omitempty"`
-	EstimatedBandwidthTrx    string `json:"estimatedBandwidthTrx,optional,omitempty"`
-	EstimatedFeeQuantity     string `json:"estimatedFeeQuantity,optional,omitempty"`
-	ActualFeeQuantity        string `json:"actualFeeQuantity,optional,omitempty"`
-	ChargedUsd               string `json:"chargedUsd,optional,omitempty"`
-	ReturnedUsd              string `json:"returnedUsd,optional,omitempty"`
-	GasUsdPerCoin            string `json:"gasUsdPerCoin,optional,omitempty"`
-	Idx                      string `json:"idx"`
-	AssetId                  string `json:"assetId"`
-	Recipient                string `json:"recipient"`
-	TotalUsd                 string `json:"totalUsd"`
-	NetQuantity              string `json:"netQuantity"`
-	FeeQuantity              string `json:"feeQuantity"`
-	FeeUsd                   string `json:"feeUsd"`
-	UsdPerCoin               string `json:"usdPerCoin"`
-	RateSource               string `json:"rateSource"`
-	ExpiresAt                int64  `json:"expiresAt"`
-	Status                   string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired|executing|completed|requote|failure_review|failed"`
-	TxSignature              string `json:"txSignature,optional,omitempty"`
-	FailureFeeRule           string `json:"failureFeeRule,optional,omitempty"`
-	FailureActualFeeQuantity string `json:"failureActualFeeQuantity,optional,omitempty"`
-	FailureActualFeeUsd      string `json:"failureActualFeeUsd,optional,omitempty"`
-	FailurePlatformCostUsd   string `json:"failurePlatformCostUsd,optional,omitempty"`
-	FailureUserFeeUsd        string `json:"failureUserFeeUsd,optional,omitempty"`
-	FailureHeldUsd           string `json:"failureHeldUsd,optional,omitempty"`
-	FailureReturnedUsd       string `json:"failureReturnedUsd,optional,omitempty"`
-	FailureDecision          string `json:"failureDecision,optional,omitempty"`
-	FailureSlot              int64  `json:"failureSlot,optional,omitempty"`
-	ReviewReason             string `json:"reviewReason,optional,omitempty"`
+	StorageFundingRule             string `json:"storageFundingRule,optional,omitempty"`
+	JettonReceipt                  string `json:"jettonReceipt,optional,omitempty"`
+	EstimatedStorageTon            string `json:"estimatedStorageTon,optional,omitempty"`
+	ActualStorageTon               string `json:"actualStorageTon,optional,omitempty"`
+	ActualStorageUsd               string `json:"actualStorageUsd,optional,omitempty"`
+	EstimatedStorageUsd            string `json:"estimatedStorageUsd,optional,omitempty"`
+	TonRecipientState              string `json:"tonRecipientState,optional,omitempty"`
+	EstimatedRecipientFeeTon       string `json:"estimatedRecipientFeeTon,optional,omitempty"`
+	TonReceiptHash                 string `json:"tonReceiptHash,optional,omitempty"`
+	ActualRecipientFeeTon          string `json:"actualRecipientFeeTon,optional,omitempty"`
+	ActualGainTon                  string `json:"actualGainTon,optional,omitempty"`
+	EstimatedGainTon               string `json:"estimatedGainTon,optional,omitempty"`
+	ActualAtaFundingUsd            string `json:"actualAtaFundingUsd,optional,omitempty"`
+	FirstReceiptFeeUsd             string `json:"firstReceiptFeeUsd,optional,omitempty"`
+	EstimatedDebitUsd              string `json:"estimatedDebitUsd,optional,omitempty"`
+	EstimatedEnergyTrx             string `json:"estimatedEnergyTrx,optional,omitempty"`
+	EstimatedBandwidthTrx          string `json:"estimatedBandwidthTrx,optional,omitempty"`
+	EstimatedFeeQuantity           string `json:"estimatedFeeQuantity,optional,omitempty"`
+	ActualFeeQuantity              string `json:"actualFeeQuantity,optional,omitempty"`
+	ChargedUsd                     string `json:"chargedUsd,optional,omitempty"`
+	ReturnedUsd                    string `json:"returnedUsd,optional,omitempty"`
+	GasUsdPerCoin                  string `json:"gasUsdPerCoin,optional,omitempty"`
+	Idx                            string `json:"idx"`
+	AssetId                        string `json:"assetId"`
+	Recipient                      string `json:"recipient"`
+	TotalUsd                       string `json:"totalUsd"`
+	NetQuantity                    string `json:"netQuantity"`
+	FeeQuantity                    string `json:"feeQuantity"`
+	FeeUsd                         string `json:"feeUsd"`
+	UsdPerCoin                     string `json:"usdPerCoin"`
+	RateSource                     string `json:"rateSource"`
+	ExpiresAt                      int64  `json:"expiresAt"`
+	Status                         string `json:"status,options=quoted|pending_review|ready|rejected|cancelled|expired|executing|completed|requote|failure_review|failed"`
+	TxSignature                    string `json:"txSignature,optional,omitempty"`
+	FailureFeeRule                 string `json:"failureFeeRule,optional,omitempty"`
+	FailureActualFeeQuantity       string `json:"failureActualFeeQuantity,optional,omitempty"`
+	FailureActualFeeUsd            string `json:"failureActualFeeUsd,optional,omitempty"`
+	FailurePlatformWasteUsd        string `json:"failurePlatformWasteUsd,optional,omitempty"`
+	FailurePlatformStorageUsd      string `json:"failurePlatformStorageUsd,optional,omitempty"`
+	FailureOutsideAuthorizationUsd string `json:"failureOutsideAuthorizationUsd,optional,omitempty"`
+	OrderRoundingUsd               string `json:"orderRoundingUsd,optional,omitempty"`
+	OutsideAccountFundingSol       string `json:"outsideAccountFundingSol,optional,omitempty"`
+	OutsideFeeBudgetQuantity       string `json:"outsideFeeBudgetQuantity,optional,omitempty"`
+	FailureRoundingUsd             string `json:"failureRoundingUsd,optional,omitempty"`
+	FailurePlatformCostUsd         string `json:"failurePlatformCostUsd,optional,omitempty"`
+	FailureUserFeeUsd              string `json:"failureUserFeeUsd,optional,omitempty"`
+	FailureHeldUsd                 string `json:"failureHeldUsd,optional,omitempty"`
+	FailureReturnedUsd             string `json:"failureReturnedUsd,optional,omitempty"`
+	FailureDecision                string `json:"failureDecision,optional,omitempty"`
+	FailureSlot                    int64  `json:"failureSlot,optional,omitempty"`
+	ReviewReason                   string `json:"reviewReason,optional,omitempty"`
 }
 
 type WithdrawalListData struct {

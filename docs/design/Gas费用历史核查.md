@@ -2,6 +2,25 @@
 
 2026-12-02，按用户确认的全项目费用宗旨，核对截至提交 `acfc245` 的产品规则、四链九个测试资产的充值与本人提现、已实施的五条商户付款通道、App 文案以及结算和恢复测试。本文记录核查时的行为与待改项。新规则以[业务规则](../product/02业务规则.md#手续费边界)和[逐项审核 K07](链上资金费用逐项审核.md#已确认基线)为准。
 
+## 本轮整改结果
+
+以下为 business 73 的运行行为。后文的“旧行为”保留作迁移和历史回执对照。
+
+| 场景 | 现在可以做什么 | 费用与授权 |
+| --- | --- | --- |
+| A02/A03 本人、代他人充值，四链九个资产 | 保留钱包试算。需要平台签名或资源委托且没有独立失败费来源的新报价只返回估算，不签发可确认的报价号。已签旧单继续追踪和入账 | 成功才到账的本金不能用于支付失败费。TRON 的委托带宽或 Energy 可令账单燃烧额为零，仍需防范资源改变后钱包实际燃烧。租金、质押本金和账户开户储备各自记账 |
+| A07 Solana 三币和 Base 两币商户支付 | 可看本金、费用预算和支付币量。缺少独立授权的新报价不落可签订单，客户端不展示签名确认。原有 USD 余额支付仍可完成 | 旧单按原成功和失败授权结清。平台已垫付但当时没有失败扣款授权的交易不补扣。原因不明不能定为平台过错 |
+| A07 Base 退差 | 按退款尝试的原链上哈希核对。确认或最终失败时保存本次退差的实际 wei，重试另立尝试，原退款金额继续应付。已有成功退款也可取原链上回执的费用 | 主交易已收费用、超出原预算的 wei、支付币最小单位折算差额和退款交易实耗分列。退差原单未授权的费用不得从应退金额中另扣。更早失败记录缺少结构化证据时保持未知 |
+| A02/A03 TON、测试 Jetton | 原生 TON、Jetton 的新费用口径从实际交易树分辨平台账户的存储费，Jetton 同时核对发送钱包已付。结算保留链上总费、平台存储费、钱包已付和可扣回部分。缺证据时转核验 | 可扣回金额为实耗减平台存储费、再减钱包已付。历史在途单使用其原快照，旧回执的指纹和账本记录可继续核对 |
+| A05 美元提现，四链九个资产 | 继续使用原单 USD 冻结。失败回执分列用户实扣、平台过错、平台历史存储费、原授权以外的成本和舍入差额。成功按实结算的订单展示授权外实耗和订单合计向下取美分的差额 | 原锁定汇率、普通失败的实耗上限、平台过错全退和责任未定待审继续生效。免费资源的实际烧费为零。首次收款按原规则，仅额外成本为正时提示 |
+| 中心化互转、余额商户付款和未实施链上业务 | 纯中心化业务继续零 Gas。Nile TRX 商户付款仍为只读验证。其余未实施通道尚无新扣费入口 | Nile 普通转账要解决实际燃烧与授权上限。归集、备付调拨及共享资源租赁保留独立成本归属，不把共用成本指派给任意一笔旧单 |
+
+**恢复新单代付的决策。** 需要确定普通失败的费用由付款人还是商户授权、从哪个账户或链上授权收取，以及 Base 必需退差的独立费用预算。美元预留会影响零余额用户首次充值，链上独立授权需要逐链验证可执行性。美元和支付币尾差保留原单精度和实耗记录，任何跨单累计收费或共用成本分摊都需另行授权。现有代码不把试算成功当作已取得扣费权限。
+
+**部署。** 先迁移 business 73，再启动 API、代付恢复和出款工具。已有新版 TON 授权快照或已记账的 Base 退差成本时，降级会被迁移保护拦住。无需改写历史签名、退款金额或账本余额。[迁移](../../backend/manifest/sql/diff/business/000073_gas_cost_evidence.up.sql) · [充值准入](../../backend/logic/deposit/confirmation.go) · [商户试算与授权](../../backend/logic/backoffice/sol_payment.go)
+
+**本轮验证。** 使用隔离数据库重放 Solana 商户付款、Base 两币主交易及退差、TON 原生币和 Jetton 充值、Base 与 Nile 的本人和代他人充值，以及提现失败判责。前端 226 项单元测试通过，浏览器 170 项中有 3 项 WebKit 首轮超时，单独重跑通过。未发起新的链上实转。[Base 付款人回执与重复恢复](../../backend/tests/integration/merchant_base_recovery_test.go) · [TON 旧单与存储费拆分](../../backend/tests/integration/ton_deposit_recovery_test.go) · [新充值准入测试](../../backend/logic/deposit/confirmation_fee_test.go)
+
 ## 直接影响新付款的差异
 
 | 优先事项 | 旧行为与触发条件 | 按新宗旨应如何处理 |
@@ -33,4 +52,4 @@
 
 验收应能从同一订单核对链上实耗、先付金额、最终承担人、已授权金额、钱包已付部分及应补退差额。覆盖零实耗、普通成功和普通失败、平台多花的部分、原因未知、授权不足、钱包已付和重复恢复。相同交易只能结算一次。[项目验收](../testing/验收与场景追踪.md)
 
-本次复跑报价、充值、提现、链上回执与商户业务的五个 Go 包测试。在隔离数据库重放 Solana 商户结算、Base 两币商户恢复，以及 Solana 和 TON 的提现失败用例。测试验证了上述旧行为，也标出了新规则实施后要调整的断言。[Solana 商户](../../backend/tests/integration/merchant_sol_payment_test.go) · [Base 商户](../../backend/tests/integration/merchant_base_recovery_test.go) · [Solana 提现](../../backend/tests/integration/withdrawal_failure_test.go) · [TON 提现](../../backend/tests/integration/ton_withdrawal_failure_test.go)
+整改前的核查复跑报价、充值、提现、链上回执与商户业务的五个 Go 包测试。在隔离数据库重放 Solana 商户结算、Base 两币商户恢复，以及 Solana 和 TON 的提现失败用例。测试验证了上述旧行为，也标出了新规则实施后要调整的断言。[Solana 商户](../../backend/tests/integration/merchant_sol_payment_test.go) · [Base 商户](../../backend/tests/integration/merchant_base_recovery_test.go) · [Solana 提现](../../backend/tests/integration/withdrawal_failure_test.go) · [TON 提现](../../backend/tests/integration/ton_withdrawal_failure_test.go)

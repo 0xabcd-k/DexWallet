@@ -72,17 +72,8 @@ func run() error {
 		return errors.New("clean business schema >=44 required")
 	}
 	var key *ecdsa.PrivateKey
-	if *merchant != "" && version < 71 {
-		return errors.New("merchant Base payments require business 71")
-	}
-	if *merchant != "" && version == 71 {
-		var asset string
-		if err := db.QueryRowContext(ctx, "SELECT asset_id FROM base_deposit_order WHERE quote_idx=?", *idx).Scan(&asset); err != nil {
-			return err
-		}
-		if asset == chainassets.BaseSepoliaETH {
-			return errors.New("merchant native ETH payments require business 72")
-		}
+	if *merchant != "" && version < 73 {
+		return errors.New("merchant Base refund cost evidence requires business 73")
 	}
 	budget := deposit.BaseBudget{Recipient: *recipient, MerchantOrderIdx: *merchant}
 	if *keyFile != "" {

@@ -395,6 +395,7 @@ type (
         WalletAddress string `json:"walletAddress"`
     }
     MerchantBaseUsdcQuoteData {
+        FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
         WalletAddress string `json:"walletAddress"`
@@ -417,6 +418,7 @@ type (
         Data MerchantBaseUsdcQuoteData `json:"data"`
     }
     MerchantBaseEthQuoteData {
+        FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
         WalletAddress string `json:"walletAddress"`
@@ -438,6 +440,7 @@ type (
         Data MerchantBaseEthQuoteData `json:"data"`
     }
     MerchantSolQuoteData {
+        FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
         WalletAddress string `json:"walletAddress"`
@@ -459,6 +462,7 @@ type (
         Data MerchantSolQuoteData `json:"data"`
     }
     MerchantUsdcQuoteData {
+        FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
         WalletAddress string `json:"walletAddress"`
@@ -489,6 +493,7 @@ type (
         AssetId string `json:"assetId"`
     }
     MerchantSolTokenQuoteData {
+        FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
         WalletAddress string `json:"walletAddress"`
@@ -543,6 +548,9 @@ type (
         BaseRefundUsdc string `json:"baseRefundUsdc,optional"`
         BaseRefundEth string `json:"baseRefundEth,optional"`
         BaseRefundState string `json:"baseRefundState,optional"`
+        BaseFeeOutsideBudgetWei string `json:"baseFeeOutsideBudgetWei,optional"`
+        BaseFeeRoundingUsd string `json:"baseFeeRoundingUsd,optional"`
+        BaseRefundNetworkFeeWei string `json:"baseRefundNetworkFeeWei,optional"`
         BaseRefundHash string `json:"baseRefundHash,optional"`
         SolPaymentAvailable bool `json:"solPaymentAvailable,optional"`
         BalancePaymentAvailable bool `json:"balancePaymentAvailable,optional"`
@@ -1608,6 +1616,7 @@ type DepositQuoteRequest {
     WalletAddress string `json:"walletAddress,optional"`
 }
 type DepositQuoteData {
+    FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
     BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
     TonSenderPaidGas string `json:"tonSenderPaidGas,optional,omitempty"`
     TonJettonWalletCode string `json:"tonJettonWalletCode,optional,omitempty"`
@@ -1708,6 +1717,7 @@ type TonDepositOrderData {
     DispatchBodyHash string `json:"dispatchBodyHash,optional,omitempty"`
     ReceiveTxHash string `json:"receiveTxHash,optional,omitempty"`
     JettonSenderFeeNano string `json:"jettonSenderFeeNano,optional,omitempty"`
+    PlatformStorageNano string `json:"platformStorageNano,optional,omitempty"`
     RecoverableFeeNano string `json:"recoverableFeeNano,optional,omitempty"`
     JettonExcessNano string `json:"jettonExcessNano,optional,omitempty"`
     JettonReserveNano string `json:"jettonReserveNano,optional,omitempty"`
@@ -2071,6 +2081,13 @@ type (
     FailureFeeRule string `json:"failureFeeRule,optional,omitempty"`
     FailureActualFeeQuantity string `json:"failureActualFeeQuantity,optional,omitempty"`
     FailureActualFeeUsd string `json:"failureActualFeeUsd,optional,omitempty"`
+    FailurePlatformWasteUsd string `json:"failurePlatformWasteUsd,optional,omitempty"`
+    FailurePlatformStorageUsd string `json:"failurePlatformStorageUsd,optional,omitempty"`
+    FailureOutsideAuthorizationUsd string `json:"failureOutsideAuthorizationUsd,optional,omitempty"`
+    OrderRoundingUsd string `json:"orderRoundingUsd,optional,omitempty"`
+    OutsideAccountFundingSol string `json:"outsideAccountFundingSol,optional,omitempty"`
+    OutsideFeeBudgetQuantity string `json:"outsideFeeBudgetQuantity,optional,omitempty"`
+    FailureRoundingUsd string `json:"failureRoundingUsd,optional,omitempty"`
     FailurePlatformCostUsd string `json:"failurePlatformCostUsd,optional,omitempty"`
     FailureUserFeeUsd string `json:"failureUserFeeUsd,optional,omitempty"`
     FailureHeldUsd string `json:"failureHeldUsd,optional,omitempty"`

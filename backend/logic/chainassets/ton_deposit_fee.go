@@ -96,9 +96,9 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID, ta
 	if s.quotes.tonExecution[assetID] {
 		var extra []*tonStorageUsed
 		if token != nil {
-			extra = token.storage
+			extra = []*tonStorageUsed{token.senderStorage}
 		}
-		storageAllowance, err = s.tonStorageAllowance(ctx, n, route.emulator, source, platform, at, extra...)
+		storageAllowance, err = s.tonStorageAllowance(ctx, n, route.emulator, source, at, extra...)
 		if err != nil {
 			return empty, apperror.New(apperror.ServiceUnavailable, err)
 		}
@@ -123,24 +123,37 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID, ta
 		if err != nil {
 			return empty, apperror.New(apperror.ServiceUnavailable, err)
 		}
-		budget, err := trace.budget(message, source, platform, token, pay, at)
+		budget, err := trace.budget(message, source, platform, token, pay, at, true)
 		if err != nil {
 			return empty, apperror.New(apperror.ServiceUnavailable, err)
 		}
 		if platform.balance.LessThan(attached.Add(budget.dispatch)) {
 			return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("platform TON balance cannot cover dispatch and relay attachment"))
 		}
-		next, err := s.depositQuote(assetID, target, budget.network.Add(storageAllowance), start, prices)
+		billable := budget.network.Sub(budget.platformStorage)
+		estimated := billable.Add(storageAllowance)
+		if !s.quotes.tonExecution[assetID] {
+			// A standalone simulation covers the full physical cost. Keep its
+			// exact message amount and return any excluded cost in the estimated credit.
+			estimated = budget.network
+		}
+		next, err := s.depositQuote(assetID, target, estimated, start, prices)
 		if err != nil {
 			return empty, err
 		}
 		if next.PayQuantity == q.PayQuantity {
+			if !s.quotes.tonExecution[assetID] {
+				next.EstimatedGas = billable.String()
+				next.GasUSD = billable.Mul(prices.native).String()
+				net := pay.Mul(prices.pay).Sub(billable.Sub(budget.senderPaid).Mul(prices.native)).Truncate(2)
+				next.NetUSD = net.StringFixed(2)
+			}
 			next.ExpiresAt = min(next.ExpiresAt, at.Add(depositPreviewTTL).UnixMilli())
 			if now().UnixMilli() >= next.ExpiresAt {
 				return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON estimate expired"))
 			}
 			if s.quotes.tonExecution[assetID] {
-				next.TON = &TONDepositTerms{SimulatedGas: budget.network.String(), UserKey: hex.EncodeToString(source.key), PlatformKey: hex.EncodeToString(platform.key), UserSeqno: uint32(source.seqno), PlatformSeqno: uint32(platform.seqno), ValidUntil: uint32(at.Add(tonRelayValidity).Unix()), AuthorizationHash: hex.EncodeToString(message.userPayload.Hash())}
+				next.TON = &TONDepositTerms{SeparatePlatformStorage: true, SimulatedGas: billable.String(), UserKey: hex.EncodeToString(source.key), PlatformKey: hex.EncodeToString(platform.key), UserSeqno: uint32(source.seqno), PlatformSeqno: uint32(platform.seqno), ValidUntil: uint32(at.Add(tonRelayValidity).Unix()), AuthorizationHash: hex.EncodeToString(message.userPayload.Hash())}
 			}
 			if next.TON != nil && token != nil {
 				next.TON.SenderPaidGas = budget.senderPaid.String()
@@ -151,6 +164,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID, ta
 			next.EmulatedMessageHash = hex.EncodeToString(message.external.Hash())
 			next.RelayAttached, next.RelaySurplus = attached.String(), decimal.New(TONDepositAttachmentNano, -9).Sub(budget.execution).String()
 			if token != nil {
+				next.EstimatedSenderPaidGas = budget.senderPaid.String()
 				next.JettonExcess = budget.excess.String()
 				next.AccountFunding = budget.reserve.String()
 				next.AccountFundingUSD = budget.reserve.Mul(prices.native).String()

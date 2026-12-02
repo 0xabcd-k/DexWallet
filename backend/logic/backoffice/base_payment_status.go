@@ -3,7 +3,9 @@ package backoffice
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"math/big"
 	"strings"
 	"time"
 
@@ -16,32 +18,56 @@ import (
 )
 
 type MerchantBaseStatus struct {
-	AssetID     string       `db:"asset_id"`
-	State       string       `db:"state"`
-	Hash        string       `db:"hash"`
-	FeeWei      string       `db:"fee_wei"`
-	Gross       string       `db:"gross"`
-	Charged     string       `db:"charged"`
-	Refund      string       `db:"refund"`
-	RefundState string       `db:"refund_state"`
-	RefundHash  string       `db:"refund_hash"`
-	SettledAt   sql.NullTime `db:"settled_at"`
+	OutsideWei, RoundingUSD string       `db:"-"`
+	AssetID                 string       `db:"asset_id"`
+	State                   string       `db:"state"`
+	Hash                    string       `db:"hash"`
+	FeeWei                  string       `db:"fee_wei"`
+	Gross                   string       `db:"gross"`
+	Charged                 string       `db:"charged"`
+	Refund                  string       `db:"refund"`
+	RefundState             string       `db:"refund_state"`
+	RefundFeeWei            string       `db:"refund_fee_wei"`
+	RefundHash              string       `db:"refund_hash"`
+	SettledAt               sql.NullTime `db:"settled_at"`
 }
 
 func (s *Service) basePaymentStatus(ctx context.Context, quote string, payer int64) (r MerchantBaseStatus, err error) {
-	err = s.store.conn.QueryRowCtx(ctx, &r, `SELECT o.asset_id,o.state,COALESCE(o.tx_hash,'') AS hash,o.actual_fee_wei AS fee_wei,
- q.snapshot_json->>'$.PayQuantity' AS gross,
+	var record struct {
+		MerchantBaseStatus
+		Snapshot string `db:"snapshot"`
+	}
+	err = s.store.conn.QueryRowCtx(ctx, &record, `SELECT o.asset_id,o.state,COALESCE(o.tx_hash,'') AS hash,o.actual_fee_wei AS fee_wei,
+ q.snapshot_json->>'$.PayQuantity' AS gross,q.snapshot_json AS snapshot,
  b.charged_atoms AS charged,b.refund_atoms AS refund,
  CASE WHEN b.refund_atoms='' THEN '' WHEN b.refund_atoms='0' THEN 'none' ELSE COALESCE(p.state,'pending') END AS refund_state,
- COALESCE(p.tx_hash,'') AS refund_hash,b.settled_at
+ COALESCE(p.tx_hash,'') AS refund_hash, COALESCE(p.merchant_return_fee_wei,rt.fee_atoms,'') AS refund_fee_wei,b.settled_at
  FROM merchant_base_payment b JOIN base_deposit_order o USING(quote_idx) JOIN deposit_quote_confirmation q USING(quote_idx)
  LEFT JOIN base_payout p ON p.request_key=CONCAT('merchant-change:',b.quote_idx,':',b.refund_attempt)
- WHERE b.quote_idx=? AND b.payer_id=?`, quote, payer)
+ LEFT JOIN chain_observed_transaction rt ON p.state='confirmed' AND rt.network=? AND rt.signature=p.tx_hash AND rt.fee_payer=LOWER(p.sender)
+ WHERE b.quote_idx=? AND b.payer_id=?`, chainassets.BaseSepolia, quote, payer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MerchantBaseStatus{}, nil
 	}
 	if err != nil {
 		return r, err
+	}
+	r = record.MerchantBaseStatus
+	if r.State == deposit.BaseCredited {
+		var q chainassets.DepositPreview
+		if err = json.Unmarshal([]byte(record.Snapshot), &q); err != nil {
+			return r, err
+		}
+		terms, err := q.MerchantBasePayment()
+		if err != nil {
+			return r, err
+		}
+		wei, ok := new(big.Int).SetString(r.FeeWei, 10)
+		if !ok || wei.Sign() < 0 {
+			return r, errors.New("invalid final merchant Base fee")
+		}
+		outside, rounding := terms.FeeDifference(wei)
+		r.OutsideWei, r.RoundingUSD = outside.String(), rounding.String()
 	}
 	decimals := int32(6)
 	if r.AssetID == chainassets.BaseSepoliaETH {

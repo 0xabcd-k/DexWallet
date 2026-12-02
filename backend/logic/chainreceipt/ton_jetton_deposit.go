@@ -159,6 +159,10 @@ func VerifyTONJettonDeposit(e chainassets.TONEvidence, r chainassets.TONDepositR
 			}
 		}
 	}
+	// Old snapshots compared the dispatch identity without storage-phase evidence.
+	if !r.SeparatePlatformStorage && raws[relayDispatch] != nil {
+		root.Description.Storage, txs[relayDispatch].Description.Storage = nil, nil
+	}
 	if raws[relayDispatch] == nil || !reflect.DeepEqual(txs[relayDispatch], root) {
 		return empty, nil, nil, bad("Jetton trace root differs")
 	}
@@ -217,6 +221,12 @@ func VerifyTONJettonDeposit(e chainassets.TONEvidence, r chainassets.TONDepositR
 	}
 	if receipt.Event.SourceOwner != r.Sender {
 		return empty, nil, nil, bad("incorrect Jetton deposit payer")
+	}
+	if r.SeparatePlatformStorage {
+		receipt.PlatformStorageNano, err = tonPlatformStorage(txs[relayDispatch], recv, txs[ownerNotification], txs[platformRefund])
+		if err != nil {
+			return empty, nil, nil, err
+		}
 	}
 	total := new(big.Int)
 	for _, t := range txs {

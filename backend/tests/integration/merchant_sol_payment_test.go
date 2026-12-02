@@ -256,6 +256,28 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !q.FeeFundingPending {
+		t.Fatal("unfunded quote allowed")
+	}
+	var issued int
+	if err = db.QueryRow("SELECT COUNT(*) FROM deposit_quote_confirmation WHERE quote_idx=?", q.QuoteIdx).Scan(&issued); err != nil || issued != 0 {
+		t.Fatal("persisted an unfunded quote", issued, err)
+	}
+	sig := base58.Encode(ed25519.Sign(payer, []byte("indicative quote")))
+	if _, err := service.AuthorizeSol(ctx, chain, actor, token, q.QuoteIdx, sig); err == nil {
+		t.Fatal("indicative quote admitted")
+	}
+	if live {
+		t.Skip("read-only fee preview verified; live sponsored payment awaits an authorized fee source")
+	}
+	// Reconstruct a quote issued before the policy change to exercise legacy
+	// authorization, settlement and replay using the isolated test ledger.
+	q.FeeFundingPending = false
+	snapshot, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at) VALUES(?,1,?,?)", q.QuoteIdx, snapshot, time.UnixMilli(q.ExpiresAt).UTC())
 	payment, err := q.MerchantSolPayment()
 	if err != nil {
 		t.Fatal(err)

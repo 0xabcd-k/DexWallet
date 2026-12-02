@@ -79,12 +79,21 @@ function orderData(value: unknown, idx: string, quote?: Pick<DepositQuoteData, '
     if ((o.assetId !== undefined || (quote.beneficiaryIdx && quote.assetId === testJettonAsset)) && o.assetId !== quote.assetId)
       throw new TypeError('Unexpected TON order asset');
   }
-  const costs = [o.jettonSenderFeeNano, o.recoverableFeeNano, o.jettonExcessNano, o.jettonReserveNano, o.relaySurplusNano];
-  if (costs.some(v => v !== undefined) && (o.assetId === nativeTonAsset || !o.receiveTxHash || !o.actualFeeNano || o.jettonExcessNano === '0' ||
-      costs.some(v => typeof v !== 'string' || !/^(0|[1-9]\d*)$/.test(v)))) throw new TypeError('Invalid Jetton accounting');
-  if (o.assetId === testJettonAsset && o.state === 'credited' && o.recoverableFeeNano === undefined) throw new TypeError('Missing Jetton accounting');
-  if (o.recoverableFeeNano !== undefined && (!o.actualFeeNano || !/^[1-9]\d*$/.test(o.actualFeeNano) ||
-      BigInt(o.recoverableFeeNano) + BigInt(o.jettonSenderFeeNano!) !== BigInt(o.actualFeeNano))) throw new TypeError('Inconsistent Jetton network fee');
+  const amount = (v: unknown): v is string => typeof v === 'string' && /^(0|[1-9]\d*)$/.test(v);
+  const jettonCosts = [o.jettonSenderFeeNano, o.jettonExcessNano, o.jettonReserveNano, o.relaySurplusNano];
+  const hasJettonCosts = jettonCosts.some(v => v !== undefined);
+  if (hasJettonCosts && (o.assetId === nativeTonAsset || !jettonCosts.every(amount) || o.jettonExcessNano === '0'))
+    throw new TypeError('Invalid Jetton accounting');
+  if (o.assetId === testJettonAsset && o.state === 'credited' && !hasJettonCosts)
+    throw new TypeError('Missing Jetton accounting');
+  if (o.platformStorageNano !== undefined && !amount(o.platformStorageNano))
+    throw new TypeError('Invalid TON platform storage');
+  if (hasJettonCosts || o.platformStorageNano !== undefined || o.recoverableFeeNano !== undefined) {
+    if (!o.receiveTxHash || !amount(o.actualFeeNano) || !amount(o.recoverableFeeNano)
+        || (!hasJettonCosts && o.platformStorageNano === undefined)
+        || BigInt(o.recoverableFeeNano) + BigInt(o.jettonSenderFeeNano ?? '0') + BigInt(o.platformStorageNano ?? '0') !== BigInt(o.actualFeeNano))
+      throw new TypeError('Inconsistent TON network fee');
+  }
   if ((o.beneficiaryIdx !== undefined && !beneficiaryID.test(o.beneficiaryIdx)) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','credited','review'].includes(o.state) ||
       [o.dispatchBodyHash, o.receiveTxHash].some(h => h !== undefined && !hashPattern.test(h)) ||
       (o.actualFeeNano !== undefined && !/^[1-9]\d*$/.test(o.actualFeeNano)) ||

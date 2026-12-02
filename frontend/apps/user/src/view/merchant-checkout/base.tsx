@@ -58,9 +58,12 @@ function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Curren
         const q = await userRequest('/v1/user/merchant-checkout/quote-base-' + symbol.toLowerCase(), decodeData<MerchantBaseQuote>, { method: 'POST', body: { shareToken: row.shareToken, walletAddress: wallet.address }, signal });
         signal.throwIfAborted();
         if (('totalEth' in q) !== (symbol === 'ETH')) throw new TypeError('Wrong merchant payment asset');
-        merchantBaseDigest(q, row.idx, row.amountUsd, wallet.address);
+        if (q.feeFundingPending) {
+          if (q.quoteIdx || q.orderIdx !== row.idx || q.amountUsd !== row.amountUsd || q.walletAddress.toLowerCase() !== wallet.address.toLowerCase()) throw new TypeError('Unexpected fee preview');
+        } else merchantBaseDigest(q, row.idx, row.amountUsd, wallet.address);
         setQuote(q);
       } else {
+        if (quote.feeFundingPending) return;
         const userSignature = await signMerchantBase(userIdx, wallet.id, quote, row.idx, row.amountUsd, wallet.address, signal);
         signal.throwIfAborted();
         if (Date.now() >= quote.expiresAt) { setQuote(undefined); return; }
@@ -85,8 +88,8 @@ function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Curren
         <dt>{t('merchantBaseFeeCap')}</dt><dd>{'feeCapUsdc' in quote ? quote.feeCapUsdc + ' USDC (' + quote.feeCapEth + ' ETH)' : quote.feeCapEth + ' ETH'}</dd>
         <dt>{t('merchantSolTotal')}</dt><dd>{'totalEth' in quote ? quote.totalEth : quote.totalUsdc} {symbol}</dd>
         <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>
-        <p>{t('merchantBaseReturnTerms', { symbol })}</p></>}
-      {lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantBaseQuote', { symbol })}</Button>}
+        {!quote.feeFundingPending && <p>{t('merchantBaseReturnTerms', { symbol })}</p>}</>}
+      {quote?.feeFundingPending ? <p role="status">{t('merchantBaseFeePreview')}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantBaseQuote', { symbol })}</Button>}
     </> : wallets && <p>{t('merchantBaseEmpty', { symbol })}</p>}
   </section>;
 }

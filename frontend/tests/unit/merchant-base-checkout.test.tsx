@@ -76,3 +76,19 @@ it('binds the ETH value, order, recipient and lifetime to the native merchant si
     }
   } finally { clock.mockRestore(); }
 });
+
+it('shows the pricing without requesting a signature when failure costs have no funding source', async () => {
+  const expiresAt = Date.now() + 30000;
+  const row = { idx: q.orderIdx, amountUsd: q.amountUsd, merchantName: 'Shop', title: 'Book', state: 'open' as const, expiresAt,
+    methods: ['chain'], baseUsdcAvailable: true, shareToken: '1'.repeat(32) };
+  const sign = vi.spyOn(signing, 'signMerchantBase');
+  vi.spyOn(api, 'userRequest').mockImplementation(async (_url, decode) => decode({data: {...q, expiresAt, quoteIdx: '', digest: '', feeFundingPending: true}}));
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BaseCheckout row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  fireEvent.click(await screen.findByRole('button', {name: 'Get Base Sepolia USDC quote'}));
+  expect(await screen.findByText(/Returning unused funds requires a second transaction/)).toBeVisible();
+  expect(screen.getByText('0.012533 USDC')).toBeVisible();
+  expect(screen.queryByRole('button', {name: 'Confirm payment'})).toBeNull();
+  expect(sign).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});

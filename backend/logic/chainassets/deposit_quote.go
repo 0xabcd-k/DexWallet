@@ -283,6 +283,7 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	FeeFundingPending               bool                `json:",omitempty"`
 	MerchantOrderIdx                string              `json:",omitempty"`
 	Beneficiary                     *DepositBeneficiary `json:",omitempty"`
 	TON                             *TONDepositTerms    `json:",omitempty"`
@@ -295,6 +296,7 @@ type DepositPreview struct {
 	Recipient, FeePayer, GasUSDPerCoin, RuleVersion  string
 	PayDecimals, GasDecimals                         int
 	EmulatedMessageHash, RelayAttached, RelaySurplus string
+	EstimatedSenderPaidGas                           string `json:",omitempty"`
 	JettonExcess                                     string
 	DelegatedEnergy                                  int64
 	DelegatedBandwidth                               int
@@ -305,6 +307,12 @@ type DepositPreview struct {
 	WalletAddress, MessageSHA256, FeeBlockHash       string
 	Version, RateSource                              string
 	AsOf, QuotedAt, ExpiresAt                        int64
+}
+
+// These signing terms fund success from the incoming transfer. They have no
+// independent authorization for an ordinary loss of Gas when nothing arrives.
+func (q DepositPreview) HasUnfundedSponsoredFees() bool {
+	return q.MerchantOrderIdx != "" || q.SolOrderIdx != "" || q.BaseValidBefore > 0 || q.TRONReference != nil || q.TON != nil
 }
 
 func (s *Service) SupportsBeneficiaryDeposit(assetID string) bool {

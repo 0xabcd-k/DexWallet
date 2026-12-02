@@ -57,5 +57,9 @@ func (l *QuoteMerchantUsdcLogic) QuoteMerchantUsdc(req *types.MerchantSolQuoteRe
 		MessageBase64: q.SolMessage, MessageSha256: q.MessageSHA256,
 		ExpiresAt: q.ExpiresAt,
 	}
+	if q.FeeFundingPending {
+		data.FeeFundingPending = true
+		data.QuoteIdx, data.MessageBase64, data.MessageSha256 = "", "", ""
+	}
 	return &types.MerchantUsdcQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

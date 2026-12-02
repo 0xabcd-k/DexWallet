@@ -84,6 +84,8 @@ function checked(row: WithdrawalData): WithdrawalData {
       ![row.failureActualFeeQuantity, row.failureActualFeeUsd].every(x => typeof x === 'string' && amount.test(x)) ||
       ![row.failureUserFeeUsd, row.failureHeldUsd, row.failureReturnedUsd].every(x => typeof x === 'string' && usd.test(x)) ||
       (row.status === 'failed' ? (typeof row.failurePlatformCostUsd !== 'string' || !amount.test(row.failurePlatformCostUsd)) || !['no_charge','ordinary_failure','platform_fault'].includes(row.failureDecision ?? '') : !!row.failureDecision))) throw new TypeError('Invalid failed withdrawal');
+  const feeDetails = [row.failurePlatformWasteUsd, row.failurePlatformStorageUsd, row.failureOutsideAuthorizationUsd, row.failureRoundingUsd, row.orderRoundingUsd, row.outsideFeeBudgetQuantity, row.outsideAccountFundingSol];
+  if (feeDetails.some(v => v !== undefined && (typeof v !== 'string' || !amount.test(v)))) throw new TypeError('Invalid network fee breakdown');
   const signed = failed || row.status === 'executing' || row.status === 'completed';
   const signature = nile || ton || jetton ? /^[0-9a-f]{64}$/ : base ? /^0x[0-9a-f]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
   if (signed ? !signature.test(row.txSignature ?? '') : !!row.txSignature) throw new TypeError('Invalid withdrawal signature');

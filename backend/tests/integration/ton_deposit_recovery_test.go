@@ -52,10 +52,13 @@ func (n *tonDepositHistory) ReadTONEvidence(context.Context, string, string, str
 }
 
 func TestTONNativeDepositRecovery(t *testing.T) {
-	for _, caseName := range []string{"credit", "over-cap", "beneficiary"} {
+	for _, caseName := range []string{"credit", "over-cap", "beneficiary", "split"} {
 		t.Run(caseName, func(t *testing.T) {
 			ctx := context.Background()
 			fixture := "ton-self-deposit-" + caseName
+			if caseName == "split" {
+				fixture = "ton-self-deposit-credit"
+			}
 			if caseName == "beneficiary" {
 				fixture = "ton-beneficiary-deposit"
 			}
@@ -68,6 +71,7 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			q := f.Quote
+			q.TON.SeparatePlatformStorage = caseName == "split"
 			u, _ := hex.DecodeString(f.UserSignature)
 			p, _ := hex.DecodeString(f.PlatformSignature)
 			r, err := q.TONRelay(u, p)
@@ -187,6 +191,9 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 			if err != nil || o.BeneficiaryIdx != q.Beneficiary.PublicIdx() || o.ReceiveHash.String != req.Hash || o.ActualFeeNano.Int64 != fee.Int64() {
 				t.Fatal("actual cost or receiving identity", err)
 			}
+			if o.PlatformStorageNano.Valid != (caseName == "split") || (caseName == "split" && o.PlatformStorageNano.Int64 != 12) {
+				t.Fatal("platform storage", o.PlatformStorageNano)
+			}
 			if caseName == "beneficiary" {
 				payerPage, e := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
 				if e != nil || len(payerPage.Entries) != 0 {
@@ -227,7 +234,11 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 					t.Fatalf("keyless CLI %v %s", e, out)
 				}
 			}
-			if err = m.Migrate(46); err == nil || !strings.Contains(err.Error(), "ton_deposit_rollback_guard") {
+			guard := "ton_deposit_rollback_guard"
+			if caseName == "split" {
+				guard = "ton_storage_rollback_guard"
+			}
+			if err = m.Migrate(46); err == nil || !strings.Contains(err.Error(), guard) {
 				t.Fatal("rollback discarded TON order", err)
 			}
 		})

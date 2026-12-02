@@ -55,3 +55,5 @@ ALTER TABLE `tron_payout`
  ADD CONSTRAINT `ck_tron_recovery_state` CHECK (`recovery_state` IN ('ready','running','review','confirmed','failed') AND ((`state`='confirmed')=(`recovery_state`='confirmed')) AND ((`state`='failed')=(`recovery_state`='failed'))),
  ADD CONSTRAINT `ck_tron_recovery_counts` CHECK (`recovery_attempts` >= 0 AND `recovery_generation` >= `recovery_attempts`),
  ADD CONSTRAINT `ck_tron_recovery_lease` CHECK ((`recovery_state`='running')=(`recovery_lease_until` IS NOT NULL));
+
+ALTER TABLE base_payout ADD CONSTRAINT ck_base_return_fee CHECK (merchant_return_fee_wei IS NULL OR (request_key LIKE 'merchant-change:%' AND state IN ('confirmed','failed') AND REGEXP_LIKE(merchant_return_fee_wei,'^(0|[1-9][0-9]{0,77})$')));

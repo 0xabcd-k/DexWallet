@@ -523,6 +523,7 @@ export interface DepositQuoteConfirmRequest {
 }
 
 export interface DepositQuoteData {
+	feeFundingPending?: boolean
 	beneficiaryIdx?: string
 	tonSenderPaidGas?: string
 	tonJettonWalletCode?: string
@@ -944,6 +945,7 @@ export interface MerchantApplicationsResponse {
 }
 
 export interface MerchantBaseEthQuoteData {
+	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
 	walletAddress: string
@@ -967,6 +969,7 @@ export interface MerchantBaseEthQuoteResponse {
 }
 
 export interface MerchantBaseUsdcQuoteData {
+	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
 	walletAddress: string
@@ -1014,6 +1017,9 @@ export interface MerchantCheckoutData {
 	baseRefundUsdc?: string
 	baseRefundEth?: string
 	baseRefundState?: string
+	baseFeeOutsideBudgetWei?: string
+	baseFeeRoundingUsd?: string
+	baseRefundNetworkFeeWei?: string
 	baseRefundHash?: string
 	solPaymentAvailable?: boolean
 	balancePaymentAvailable?: boolean
@@ -1146,6 +1152,7 @@ export interface MerchantSettlementAddressesResponse {
 }
 
 export interface MerchantSolQuoteData {
+	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
 	walletAddress: string
@@ -1174,6 +1181,7 @@ export interface MerchantSolQuoteResponse {
 }
 
 export interface MerchantSolTokenQuoteData {
+	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
 	walletAddress: string
@@ -1208,6 +1216,7 @@ export interface MerchantSolTokenQuoteResponse {
 }
 
 export interface MerchantUsdcQuoteData {
+	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
 	walletAddress: string
@@ -1756,6 +1765,7 @@ export interface TonDepositOrderData {
 	dispatchBodyHash?: string
 	receiveTxHash?: string
 	jettonSenderFeeNano?: string
+	platformStorageNano?: string
 	recoverableFeeNano?: string
 	jettonExcessNano?: string
 	jettonReserveNano?: string
@@ -2001,6 +2011,13 @@ export interface WithdrawalData {
 	failureFeeRule?: string
 	failureActualFeeQuantity?: string
 	failureActualFeeUsd?: string
+	failurePlatformWasteUsd?: string
+	failurePlatformStorageUsd?: string
+	failureOutsideAuthorizationUsd?: string
+	orderRoundingUsd?: string
+	outsideAccountFundingSol?: string
+	outsideFeeBudgetQuantity?: string
+	failureRoundingUsd?: string
 	failurePlatformCostUsd?: string
 	failureUserFeeUsd?: string
 	failureHeldUsd?: string

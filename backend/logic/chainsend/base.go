@@ -294,7 +294,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	if strings.HasPrefix(key, MerchantChangePrefix) {
 		var failure *chainreceipt.BasePayoutFailure
 		if errors.As(err, &failure) {
-			_, err = s.conn.ExecCtx(ctx, "UPDATE base_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=? WHERE id=? AND state IN (?,?)", BaseFailed, RecoveryFailed, fmt.Sprintf("%s; platform fee %s wei at block %d", failure.Error(), failure.Transaction().FeeAtoms, failure.Transaction().Slot), row.Id, Signed, Submitted)
+			_, err = s.conn.ExecCtx(ctx, "UPDATE base_payout SET state=?,merchant_return_fee_wei=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=? WHERE id=? AND state IN (?,?)", BaseFailed, failure.Transaction().FeeAtoms, RecoveryFailed, fmt.Sprintf("%s; platform fee %s wei at block %d", failure.Error(), failure.Transaction().FeeAtoms, failure.Transaction().Slot), row.Id, Signed, Submitted)
 			if err != nil {
 				return row, err
 			}
@@ -311,7 +311,11 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 		}
 	}
 	if err == nil {
-		_, err = s.conn.ExecCtx(ctx, "UPDATE base_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND state IN (?,?)", BaseConfirmed, logIndex, RecoveryConfirmed, row.Id, Signed, Submitted)
+		var returnFee sql.NullString
+		if strings.HasPrefix(key, MerchantChangePrefix) {
+			returnFee = sql.NullString{String: stored.Receipt.Transaction.FeeAtoms, Valid: true}
+		}
+		_, err = s.conn.ExecCtx(ctx, "UPDATE base_payout SET state=?,transfer_log_index=?,merchant_return_fee_wei=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6) WHERE id=? AND state IN (?,?)", BaseConfirmed, logIndex, returnFee, RecoveryConfirmed, row.Id, Signed, Submitted)
 		if err != nil {
 			return row, err
 		}

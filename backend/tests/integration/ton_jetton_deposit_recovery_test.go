@@ -23,14 +23,15 @@ import (
 )
 
 func TestTONJettonDepositRecovery(t *testing.T) {
-	testTONJettonRecovery(t, "ton-self-deposit-jetton", false)
+	t.Run("legacy", func(t *testing.T) { testTONJettonRecovery(t, "ton-self-deposit-jetton", false, false) })
+	t.Run("split", func(t *testing.T) { testTONJettonRecovery(t, "ton-self-deposit-jetton", false, true) })
 }
 
 func TestTONJettonBeneficiaryDepositRecovery(t *testing.T) {
-	testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", true)
+	testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", true, false)
 }
 
-func testTONJettonRecovery(t *testing.T, fixture string, forOther bool) {
+func testTONJettonRecovery(t *testing.T, fixture string, forOther, split bool) {
 	data, err := os.ReadFile("../../logic/chainreceipt/testdata/" + fixture + ".json")
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +41,7 @@ func testTONJettonRecovery(t *testing.T, fixture string, forOther bool) {
 		t.Fatal(err)
 	}
 	q := proof.Quote
+	q.TON.SeparatePlatformStorage = split
 	user, _ := hex.DecodeString(proof.UserSignature)
 	platform, _ := hex.DecodeString(proof.PlatformSignature)
 	relay, err := q.TONRelay(user, platform)
@@ -71,6 +73,9 @@ func testTONJettonRecovery(t *testing.T, fixture string, forOther bool) {
 		t.Fatal("actual TON fees and token amounts", err, costs)
 	}
 	ctx := context.Background()
+	if split {
+		label += "_split"
+	}
 	name, dsn, db, err := testRun.NewDatabase(ctx, label)
 	if err != nil {
 		t.Fatal(err)
@@ -147,6 +152,9 @@ func testTONJettonRecovery(t *testing.T, fixture string, forOther bool) {
 	if err != nil || row.State != deposit.TonCredited || row.ActualFeeNano.Int64 != fee.Int64() || row.JettonSenderFeeNano.Int64 != costs.SenderPaid || row.RelaySurplusNano.Int64 != costs.Surplus || row.JettonExcessNano.Int64 != costs.Excess || row.JettonReserveNano.Int64 != costs.Reserve {
 		t.Fatal("replayed Jetton funds", row, err)
 	}
+	if row.PlatformStorageNano.Valid != split || (split && row.PlatformStorageNano.Int64 != 21291) {
+		t.Fatal("stored platform storage", row.PlatformStorageNano)
+	}
 	if forOther {
 		quotes := deposit.NewConfirmations(conn, nil, "")
 		orders := deposit.NewTonOrders(conn, quotes, nil, nil, nil)
@@ -181,7 +189,11 @@ func testTONJettonRecovery(t *testing.T, fixture string, forOther bool) {
 	if row := page.Entries[0]; row.DepositAssetID != q.AssetID || row.DepositSelfFunded != (q.Beneficiary == nil) {
 		t.Fatalf("wrong deposit asset or funding source: %+v", row)
 	}
-	if err = m.Migrate(47); err == nil || !strings.Contains(err.Error(), "ton_jetton_deposit_rollback_guard") {
+	guard := "ton_jetton_deposit_rollback_guard"
+	if split {
+		guard = "ton_storage_rollback_guard"
+	}
+	if err = m.Migrate(47); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("discarded Jetton order", err)
 	}
 }

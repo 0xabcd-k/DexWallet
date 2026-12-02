@@ -174,9 +174,10 @@ type tonMessage struct {
 	Init        *tonContent       `json:"init_state"`
 }
 type tonDescription struct {
-	Type      string `json:"type"`
-	Aborted   *bool  `json:"aborted"`
-	Destroyed *bool  `json:"destroyed"`
+	Storage   *tonStoragePhase `json:"-"`
+	Type      string           `json:"type"`
+	Aborted   *bool            `json:"aborted"`
+	Destroyed *bool            `json:"destroyed"`
 	Credit    *struct {
 		Credit string            `json:"credit"`
 		Extra  map[string]string `json:"credit_extra_currencies"`
@@ -197,6 +198,26 @@ type tonDescription struct {
 	} `json:"action"`
 	Bounce json.RawMessage `json:"bounce,omitempty"`
 }
+type tonStoragePhase struct {
+	Collected string `json:"storage_fees_collected"`
+}
+
+// Storage is used for billing. Keep it outside the original receipt fingerprint,
+// including when replaying old evidence after an upgrade.
+func (d *tonDescription) UnmarshalJSON(b []byte) error {
+	type fields tonDescription
+	var decoded struct {
+		fields
+		Storage *tonStoragePhase `json:"storage_ph"`
+	}
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		return err
+	}
+	*d = tonDescription(decoded.fields)
+	d.Storage = decoded.Storage
+	return nil
+}
+
 type tonTransaction struct {
 	Account     string            `json:"account"`
 	Hash        string            `json:"hash"`

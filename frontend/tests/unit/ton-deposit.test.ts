@@ -6,7 +6,7 @@ import proof from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit
 import jettonBeneficiary from '../../../backend/logic/chainreceipt/testdata/ton-jetton-beneficiary-deposit.json';
 import beneficiary from '../../../backend/logic/chainreceipt/testdata/ton-beneficiary-deposit.json';
 import jetton from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-jetton-repeat.json';
-import { authorizeTonDeposit, tonDepositDigests } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
+import { authorizeTonDeposit, getTonOrder, tonDepositDigests } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
 import { deriveAccounts, importMaterial } from '../../apps/user/src/app/native/local-wallet/crypto';
 import * as client from '../../apps/user/src/api/account';
 import { mnemonic, tonMnemonic } from './local-wallet-fixture';
@@ -98,5 +98,20 @@ it('rebuilds the signed test USDT transfer, the refund destination and the indep
   for (const change of [{ payQuantity: '0.017444' }, { tonRecipient: '0:' + 'a'.repeat(64) }, { relayAttached: '0.003' },
     { tonJettonWalletCode: '00' }, { assetId: 'ton-testnet:usdt:' + '0'.repeat(64) }]) {
     expect(() => tonDepositDigests({ ...input, ...change })).toThrow();
+  }
+});
+
+it('checks the platform storage, already-paid wallet fee and recoverable fee against the final receipt', async () => {
+  const base = { quoteIdx: q.QuoteIdx, state: 'credited', dispatchBodyHash: 'a'.repeat(64), receiveTxHash: 'b'.repeat(64), creditedUsd: '0.01' };
+  for (const parts of [
+    {assetId: q.AssetID, actualFeeNano: '1163296', platformStorageNano: '12', recoverableFeeNano: '1163284'},
+    {assetId: jetton.Quote.AssetID, actualFeeNano: '3546798', platformStorageNano: '27', jettonSenderFeeNano: '12',
+      recoverableFeeNano: '3546759', jettonExcessNano: '1', jettonReserveNano: '0', relaySurplusNano: '0'},
+  ]) {
+    const order = {...base, ...parts};
+    vi.mocked(client.userRequest).mockImplementation(async (_path, decode) => decode({data: order}));
+    await expect(getTonOrder(q.QuoteIdx, new AbortController().signal)).resolves.toMatchObject(parts);
+    vi.mocked(client.userRequest).mockImplementation(async (_path, decode) => decode({data: {...order, recoverableFeeNano: order.actualFeeNano}}));
+    await expect(getTonOrder(q.QuoteIdx, new AbortController().signal)).rejects.toThrow('Inconsistent TON network fee');
   }
 });

@@ -52,9 +52,12 @@ export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCh
         const body = { shareToken: row.shareToken, walletAddress: wallet.address, ...(isMerchantTestUsdt(currency) && { assetId: currency }) };
         const q = await userRequest('/v1/user/merchant-checkout/' + route, decodeData<MerchantSolanaQuote>, { method: 'POST', body, signal });
         signal.throwIfAborted();
-        checkedMerchantSolMessage(q, row.idx, row.amountUsd, wallet.address, currency);
+        if (q.feeFundingPending) {
+          if (q.quoteIdx || q.orderIdx !== row.idx || q.amountUsd !== row.amountUsd || q.walletAddress !== wallet.address) throw new TypeError('Unexpected fee preview');
+        } else checkedMerchantSolMessage(q, row.idx, row.amountUsd, wallet.address, currency);
         setQuote(q);
       } else {
+        if (quote.feeFundingPending) return;
         const userSignature = await signLocalMerchantSol(userIdx, wallet.id, quote, row.idx, row.amountUsd, wallet.address, signal, currency);
         signal.throwIfAborted();
         if (Date.now() >= quote.expiresAt) { setQuote(undefined); return; }
@@ -81,7 +84,7 @@ export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCh
         <dt>{t('transferFee')}</dt><dd>{amounts.fee} {currencyLabel}{currency !== 'SOL' && ` (${quote.feeSol} SOL)`}</dd>
         <dt>{t('merchantSolTotal')}</dt><dd>{amounts.total} {currencyLabel}</dd>
         <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>}
-      {lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
+      {quote?.feeFundingPending ? <p role="status">{t('sponsoredFeePreview')}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
     </> : wallets && <p>{t('merchantSolEmpty')}</p>}
   </section>;
 }

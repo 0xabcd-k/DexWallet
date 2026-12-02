@@ -105,6 +105,10 @@ func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Ser
 			return empty, err
 		}
 	}
+	if q.HasUnfundedSponsoredFees() {
+		q.FeeFundingPending = true
+		return q, nil // No durable authorization can be created from this estimate.
+	}
 	snapshot, err := json.Marshal(q)
 	if err != nil {
 		return empty, err
@@ -151,7 +155,7 @@ func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets
 	if err = json.Unmarshal([]byte(rec.SnapshotJson), &q); err != nil {
 		return row, err
 	}
-	if q.MerchantOrderIdx == "" || q.QuoteIdx != quoteIdx {
+	if q.FeeFundingPending || q.MerchantOrderIdx == "" || q.QuoteIdx != quoteIdx {
 		return row, apperror.New(apperror.NotFound, nil)
 	}
 	id, err := s.Decode(OrderRealm, q.MerchantOrderIdx)

@@ -111,6 +111,9 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if q.FeeFundingPending {
+		t.Skip("read-only fee preview verified; live sponsored payment awaits an authorized fee source")
+	}
 	a, err := q.BaseAuthorization()
 	if err != nil {
 		t.Fatal(err)

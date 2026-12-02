@@ -57,6 +57,7 @@ type (
 		ReceiveHash         sql.NullString      `db:"receive_hash"`
 		ExecutionFailed     int64               `db:"execution_failed"`
 		ActualFeeNano       sql.NullInt64       `db:"actual_fee_nano"`
+		PlatformStorageNano sql.NullInt64       `db:"platform_storage_nano"`
 		CreditVoucherId     sql.NullInt64       `db:"credit_voucher_id"`
 		CreditedUsd         decimal.NullDecimal `db:"credited_usd"`
 		JettonPaymentKey    sql.NullString      `db:"jetton_payment_key"`
@@ -179,14 +180,14 @@ func (m *defaultTonDepositOrderModel) FindOneByReceiveHash(ctx context.Context, 
 }
 
 func (m *defaultTonDepositOrderModel) Insert(ctx context.Context, data *TonDepositOrder) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, tonDepositOrderRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.AuthHash, data.UserSignature, data.OrderSignature, data.AcceptedAt, data.State, data.PlatformSignature, data.DispatchHash, data.ReceiveHash, data.ExecutionFailed, data.ActualFeeNano, data.CreditVoucherId, data.CreditedUsd, data.JettonPaymentKey, data.JettonSenderFeeNano, data.JettonExcessNano, data.JettonReserveNano, data.RelaySurplusNano)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, tonDepositOrderRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.AuthHash, data.UserSignature, data.OrderSignature, data.AcceptedAt, data.State, data.PlatformSignature, data.DispatchHash, data.ReceiveHash, data.ExecutionFailed, data.ActualFeeNano, data.PlatformStorageNano, data.CreditVoucherId, data.CreditedUsd, data.JettonPaymentKey, data.JettonSenderFeeNano, data.JettonExcessNano, data.JettonReserveNano, data.RelaySurplusNano)
 	return ret, err
 }
 
 func (m *defaultTonDepositOrderModel) Update(ctx context.Context, newData *TonDepositOrder) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, tonDepositOrderRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.AuthHash, newData.UserSignature, newData.OrderSignature, newData.AcceptedAt, newData.State, newData.PlatformSignature, newData.DispatchHash, newData.ReceiveHash, newData.ExecutionFailed, newData.ActualFeeNano, newData.CreditVoucherId, newData.CreditedUsd, newData.JettonPaymentKey, newData.JettonSenderFeeNano, newData.JettonExcessNano, newData.JettonReserveNano, newData.RelaySurplusNano, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.AuthHash, newData.UserSignature, newData.OrderSignature, newData.AcceptedAt, newData.State, newData.PlatformSignature, newData.DispatchHash, newData.ReceiveHash, newData.ExecutionFailed, newData.ActualFeeNano, newData.PlatformStorageNano, newData.CreditVoucherId, newData.CreditedUsd, newData.JettonPaymentKey, newData.JettonSenderFeeNano, newData.JettonExcessNano, newData.JettonReserveNano, newData.RelaySurplusNano, newData.Id)
 	return err
 }
 

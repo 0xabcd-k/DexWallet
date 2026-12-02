@@ -41,6 +41,13 @@ func (s *Confirmations) Offer(ctx context.Context, user int64, q chainassets.Dep
 	if q.WalletAddress == "" || !q.WalletFeePreview || q.Recipient == "" || q.FeePayer == "" {
 		return q, fmt.Errorf("wallet-specific deposit terms required")
 	}
+	if q.HasUnfundedSponsoredFees() {
+		q.FeeFundingPending = true
+		q.QuoteIdx, q.MaxGas = "", ""
+		q.SolOrderIdx, q.SolMessage, q.BaseValidBefore = "", "", 0
+		q.TRONReference, q.TON = nil, nil
+		return q, nil
+	}
 	if s.cache == nil {
 		return q, apperror.New(apperror.ServiceUnavailable, errors.New("deposit quote offers disabled"))
 	}

@@ -49,5 +49,9 @@ func (l *QuoteMerchantBaseUsdcLogic) QuoteMerchantBaseUsdc(req *types.MerchantSo
 		return nil, err
 	}
 	data := types.MerchantBaseUsdcQuoteData{OrderIdx: q.MerchantOrderIdx, QuoteIdx: q.QuoteIdx, WalletAddress: q.WalletAddress, Recipient: q.Recipient, AmountUsd: q.TargetUSD, UsdPerEth: q.GasUSDPerCoin, UsdPerUsdc: q.USDPerCoin, PrincipalUsdc: payment.Principal.String(), FeeCapUsdc: payment.FeeCap.String(), FeeCapEth: q.MaxGas, TotalUsdc: q.PayQuantity, Digest: auth.Digest().Hex(), ValidBefore: q.BaseValidBefore, ExpiresAt: q.ExpiresAt}
+	if q.FeeFundingPending {
+		data.FeeFundingPending = true
+		data.QuoteIdx, data.Digest = "", ""
+	}
 	return &types.MerchantBaseUsdcQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

@@ -177,7 +177,15 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 	if fee == nil || fee.Sign() <= 0 || !fee.IsInt64() {
 		return errors.New("invalid TON trace fee")
 	}
-	cost := decimal.NewFromBigInt(fee, -9)
+	var storage sql.NullInt64
+	if q.TON.SeparatePlatformStorage {
+		storage = sql.NullInt64{Int64: r.PlatformStorageNano, Valid: true}
+	}
+	// The trace total remains on the receipt even when only part is billable.
+	cost := decimal.NewFromBigInt(fee, -9).Sub(decimal.New(storage.Int64, -9))
+	if cost.IsNegative() || (costs != nil && cost.LessThan(decimal.New(costs.SenderPaid, -9))) {
+		return errors.New("inconsistent TON deposit fee split")
+	}
 	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		var cur struct {
 			Failed  int64          `db:"execution_failed"`
@@ -200,7 +208,7 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 			action = tonJettonCreditAction
 		}
 		if !success || cost.GreaterThan(cap) {
-			_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,jetton_excess_nano=?,jetton_reserve_nano=?,jetton_sender_fee_nano=?,relay_surplus_nano=? WHERE id=?", TonReview, r.Transaction.Signature, fee.Int64(), excess, reserve, senderPaid, surplus, o.Id)
+			_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,platform_storage_nano=?,jetton_excess_nano=?,jetton_reserve_nano=?,jetton_sender_fee_nano=?,relay_surplus_nano=? WHERE id=?", TonReview, r.Transaction.Signature, fee.Int64(), storage, excess, reserve, senderPaid, surplus, o.Id)
 			return err
 		}
 		var assigned bool
@@ -218,7 +226,7 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,jetton_excess_nano=?,jetton_reserve_nano=?,jetton_sender_fee_nano=?,relay_surplus_nano=?,credit_voucher_id=?,credited_usd=? WHERE id=?", TonCredited, r.Transaction.Signature, fee.Int64(), excess, reserve, senderPaid, surplus, voucher, net, o.Id)
+		_, err = tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,platform_storage_nano=?,jetton_excess_nano=?,jetton_reserve_nano=?,jetton_sender_fee_nano=?,relay_surplus_nano=?,credit_voucher_id=?,credited_usd=? WHERE id=?", TonCredited, r.Transaction.Signature, fee.Int64(), storage, excess, reserve, senderPaid, surplus, voucher, net, o.Id)
 		return err
 	})
 }

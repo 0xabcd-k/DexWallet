@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/shopspring/decimal"
 	"github.com/xssnick/tonutils-go/tlb"
 )
 
@@ -202,6 +203,20 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 			f.Preview.PayDecimals, f.Preview.GasDecimals, f.Preview.GasUSDPerCoin = 9, 9, "1"
 			if f.Preview.AssetID != tonDepositAsset {
 				f.Preview.PayDecimals, f.Preview.GasUSDPerCoin = 6, "2"
+			}
+			// Price the recorded transaction after excluding the sum of the platform
+			// storage phases. Leave the historical capture and its raw BoCs intact.
+			rent := map[string]int64{"ton-native-deposit-emulation": 6890, "ton-jetton-deposit-existing": 12314, "ton-jetton-deposit-first": 206}[name]
+			network, _ := decimal.NewFromString(f.Preview.EstimatedGas)
+			eligible := network.Sub(decimal.New(rent, -9))
+			rate, _ := decimal.NewFromString(f.Preview.GasUSDPerCoin)
+			f.Preview.EstimatedGas, f.Preview.GasUSD = eligible.String(), eligible.Mul(rate).String()
+			if f.Preview.AssetID != tonDepositAsset {
+				f.Preview.EstimatedSenderPaidGas = q.EstimatedSenderPaidGas
+				sender, e := decimal.NewFromString(q.EstimatedSenderPaidGas)
+				if e != nil || sender.IsNegative() || sender.GreaterThan(eligible) {
+					t.Fatal("invalid sending wallet fee", sender, e)
+				}
 			}
 			if err != nil || q != f.Preview || attempts != len(f.Attempts) {
 				t.Fatal(q, err, attempts)

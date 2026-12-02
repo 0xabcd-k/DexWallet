@@ -16,7 +16,23 @@ type tonDepositTrace struct {
 	Transaction struct{ Raw string }
 	Children    []tonDepositTrace
 }
-type tonDepositBudget struct{ network, dispatch, execution, excess, reserve, senderPaid decimal.Decimal }
+type tonDepositBudget struct {
+	network, dispatch, execution, excess, reserve, senderPaid, platformStorage decimal.Decimal
+	separatePlatformStorage                                                    bool
+}
+
+func (b *tonDepositBudget) addPlatformStorage(tx tlb.Transaction) error {
+	if !b.separatePlatformStorage {
+		return nil
+	}
+	fee, err := txStorage(tx)
+	if err != nil {
+		return err
+	}
+	b.platformStorage = b.platformStorage.Add(fee)
+	return nil
+}
+
 type tonTraceStep int
 
 const (
@@ -140,8 +156,8 @@ func tonDepositLeg(parent, child tlb.Transaction, from, to *address.Address, amo
 	return decimal.NewFromBigInt(m.FwdFee.Nano(), -9), nil
 }
 
-func (t tonDepositTrace) budget(m tonDepositMessage, user, platform tonW5Account, token *tonDepositJetton, pay decimal.Decimal, head time.Time) (tonDepositBudget, error) {
-	var b tonDepositBudget
+func (t tonDepositTrace) budget(m tonDepositMessage, user, platform tonW5Account, token *tonDepositJetton, pay decimal.Decimal, head time.Time, separatePlatformStorage bool) (tonDepositBudget, error) {
+	b := tonDepositBudget{separatePlatformStorage: separatePlatformStorage}
 	first, err := t.transaction(platform.addr, 1, head, tonSendStep)
 	if err != nil {
 		return b, err
@@ -169,6 +185,9 @@ func (t tonDepositTrace) budget(m tonDepositMessage, user, platform tonW5Account
 		return b, err
 	}
 	b.dispatch = decimal.NewFromBigInt(first.TotalFees.Coins.Nano(), -9).Add(fwd1)
+	if err = b.addPlatformStorage(first); err != nil {
+		return b, err
+	}
 	if token != nil {
 		return token.budget(b, mid.Children[0], second, m, user, platform, pay, head)
 	}
@@ -181,7 +200,10 @@ func (t tonDepositTrace) budget(m tonDepositMessage, user, platform tonW5Account
 		return b, err
 	}
 	b.execution = decimal.NewFromBigInt(second.TotalFees.Coins.Nano(), -9).Add(fwd2)
-	b.network = b.dispatch.Add(b.execution).Add(decimal.NewFromBigInt(last.TotalFees.Coins.Nano(), -9))
+	b.network = b.dispatch.Add(b.execution).Add(txFee(last))
+	if err = b.addPlatformStorage(last); err != nil {
+		return b, err
+	}
 	if !b.network.IsPositive() || b.execution.GreaterThan(attached) {
 		return b, invalid("TON relay does not cover the user's execution cost")
 	}

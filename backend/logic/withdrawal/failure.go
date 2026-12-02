@@ -69,19 +69,23 @@ func GasRate(r *model.UsdWithdrawal) decimal.Decimal {
 	return r.UsdPerCoin
 }
 
-// For A05 only. The original USD account supports cents. Truncating a positive
-// fee ensures both actual cost and the amount authorized bound the user debit.
-func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
-	if (r.FailureFeeRule == "" || r.FailureFeeRule != failureRule(r.AssetId)) || !r.FailureFeeAtoms.Valid {
+// FailureAuthorizedUSD preserves the original rule, rate and cap before cent rounding.
+func FailureAuthorizedUSD(r *model.UsdWithdrawal) decimal.Decimal {
+	if r.FailureFeeRule == "" || r.FailureFeeRule != failureRule(r.AssetId) || !r.FailureFeeAtoms.Valid {
 		return decimal.Zero
 	}
-	if chainassets.IsNileWithdrawalAsset(r.AssetId) {
-		return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-6).Mul(GasRate(r)).Truncate(2)
-	}
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
-		return decimal.Min(r.TotalUsd, baseFeeUSD(r.FailureFeeAtoms.Decimal, r.FeeAtoms, GasRate(r))).Truncate(2)
+		return decimal.Min(r.TotalUsd, baseFeeUSD(r.FailureFeeAtoms.Decimal, r.FeeAtoms, GasRate(r)))
 	}
-	return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(-9).Mul(GasRate(r)).Truncate(2)
+	places := int32(-9)
+	if chainassets.IsNileWithdrawalAsset(r.AssetId) {
+		places = -6
+	}
+	return decimal.Min(r.FailureFeeAtoms.Decimal, r.FeeAtoms).Shift(places).Mul(GasRate(r))
+}
+
+func FailureBillableUSD(r *model.UsdWithdrawal) decimal.Decimal {
+	return FailureAuthorizedUSD(r).Truncate(2)
 }
 
 func (s *Service) FailSolana(ctx context.Context, p *sendmodel.SolanaPayout, proof *chainreceipt.SolanaPayoutFailure) error {

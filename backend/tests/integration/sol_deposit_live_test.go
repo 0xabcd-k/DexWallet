@@ -183,6 +183,9 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 	if err != nil {
 		t.Fatal(err)
 	}
+	if q.FeeFundingPending {
+		t.Skip("read-only fee preview verified; live sponsored deposit awaits an authorized fee source")
+	}
 	if _, err = quotes.Confirm(ctx, actor.UserID, q.QuoteIdx); err != nil {
 		t.Fatal(err)
 	}

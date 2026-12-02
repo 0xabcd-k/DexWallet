@@ -13,6 +13,27 @@ import (
 
 var ErrTONDispatchAbsent = errors.New("TON dispatch not indexed")
 
+// Only pass transactions whose account ownership and link to the signed payment
+// have already been verified. Missing fee evidence must not become a zero.
+func tonPlatformStorage(steps ...tonTransaction) (int64, error) {
+	total := new(big.Int)
+	for _, t := range steps {
+		if t.Description == nil || t.Description.Storage == nil {
+			return 0, bad("missing platform deposit storage phase")
+		}
+		rent, err := tonNumber(t.Description.Storage.Collected, 120, false)
+		fee, feeErr := tonNumber(t.TotalFees, 120, false)
+		if err != nil || feeErr != nil || rent.Cmp(fee) > 0 {
+			return 0, bad("invalid platform deposit storage amount")
+		}
+		total.Add(total, rent)
+	}
+	if !total.IsInt64() {
+		return 0, bad("platform storage outside accounting range")
+	}
+	return total.Int64(), nil
+}
+
 // TON Center indexes the signed external body. Follow both internal messages
 // to the platform's receive transaction, which is the unique credit event.
 func VerifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) (Receipt, *big.Int, error) {
@@ -92,6 +113,12 @@ func VerifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) 
 			return empty, nil, err
 		}
 		total.Add(total, n)
+	}
+	if r.SeparatePlatformStorage {
+		receipt.PlatformStorageNano, err = tonPlatformStorage(dispatch, tx)
+		if err != nil {
+			return empty, nil, err
+		}
 	}
 	exec, _ := tonNumber(mid.TotalFees, 120, false)
 	fwd, _ := tonNumber(payment.ForwardFee, 120, false)

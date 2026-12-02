@@ -36,6 +36,10 @@ func TestMerchantBaseFeeSettlement(t *testing.T) {
 			t.Errorf("%d wei: fee=%s refund=%s", tc.wei, fee, refund)
 		}
 	}
+	outside, rounding := m.FeeDifference(big.NewInt(2140662324822))
+	if outside.String() != "1000000000000" || rounding.String() != "0.000000864649644" {
+		t.Fatal(outside, rounding)
+	}
 	q.PayQuantity = "0.012532"
 	if _, err = q.MerchantBasePayment(); err == nil {
 		t.Fatal("accepted a different gross authorization")

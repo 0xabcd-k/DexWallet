@@ -32,7 +32,12 @@ func TestJettonDepositRequiresFinalRefundAndCompleteBoundTrace(t *testing.T) {
 	if err != nil || receipt.Event.Atoms != "17443" || actual.Int64() != 3546798 || costs.Excess <= 0 || costs.SenderPaid <= 0 {
 		t.Fatal("final accounting", err, costs)
 	}
-	for _, change := range []string{"no refund", "different refund owner", "unfinalized refund", "unrelated user transfer", "provisional trace", "no recipient block", "wrong master wallet"} {
+	relay.SeparatePlatformStorage = true
+	receipt, _, costs, err = VerifyTONJettonDeposit(p.Evidence, relay)
+	if err != nil || receipt.PlatformStorageNano != 27 || costs.SenderPaid != 12 {
+		t.Fatal("platform and payer storage", receipt.PlatformStorageNano, costs, err)
+	}
+	for _, change := range []string{"no storage evidence", "storage exceeds transaction fee", "no refund", "different refund owner", "unfinalized refund", "unrelated user transfer", "provisional trace", "no recipient block", "wrong master wallet"} {
 		t.Run(change, func(t *testing.T) {
 			e := p.Evidence
 			var index struct{ Traces []map[string]any }
@@ -46,6 +51,10 @@ func TestJettonDepositRequiresFinalRefundAndCompleteBoundTrace(t *testing.T) {
 				in := tx["in_msg"].(map[string]any)
 				if in["opcode"] == "0xd53276db" {
 					switch change {
+					case "no storage evidence":
+						delete(tx["description"].(map[string]any), "storage_ph")
+					case "storage exceeds transaction fee":
+						tx["description"].(map[string]any)["storage_ph"].(map[string]any)["storage_fees_collected"] = "9999999999"
 					case "no refund":
 						delete(rows, h)
 						trace["trace_info"].(map[string]any)["transactions"] = len(rows)

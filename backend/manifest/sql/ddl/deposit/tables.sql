@@ -92,6 +92,7 @@ CREATE TABLE `ton_deposit_order` (
     `receive_hash` CHAR(64) NULL,
     `execution_failed` TINYINT NOT NULL DEFAULT 0,
     `actual_fee_nano` BIGINT NULL,
+    `platform_storage_nano` BIGINT NULL,
     `credit_voucher_id` BIGINT NULL,
     `credited_usd` DECIMAL(36,18) NULL,
     `jetton_payment_key` CHAR(64) NULL,

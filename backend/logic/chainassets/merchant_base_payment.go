@@ -79,6 +79,14 @@ func (m MerchantBaseTerms) Settle(wei *big.Int) (fee, change, usd decimal.Decima
 	return fee, m.FeeCap.Sub(fee), fee.Mul(m.assetRate)
 }
 
+// FeeDifference separates a cost outside the original ETH cap from the
+// sub-atom remainder when the authorized fee is converted to the payment coin.
+func (m MerchantBaseTerms) FeeDifference(wei *big.Int) (outsideWei, roundingUSD decimal.Decimal) {
+	actual := decimal.NewFromBigInt(wei, -18)
+	_, _, chargedUSD := m.Settle(wei)
+	return decimal.Max(decimal.Zero, actual.Sub(m.capETH)).Shift(18), decimal.Min(actual, m.capETH).Mul(m.ethRate).Sub(chargedUSD)
+}
+
 // Build the exact return transfer to the original wallet under a separate platform ETH budget.
 func (s *Service) MerchantBaseChangeEnvelope(ctx context.Context, asset, from, to string, atoms, maxFee *big.Int) (*types.DynamicFeeTx, time.Time, error) {
 	if atoms == nil || atoms.Sign() <= 0 || maxFee == nil || maxFee.Sign() <= 0 {

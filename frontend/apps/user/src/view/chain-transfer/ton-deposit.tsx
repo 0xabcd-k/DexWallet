@@ -42,10 +42,12 @@ export function TonDepositOrder({ idx, local, quote, expired, payment }: {
     {order && <p role="status">{t(order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : states[order.state as keyof typeof states], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
     {order?.dispatchBodyHash && <dl><dt>{t('tonDispatchBody')}</dt><dd className="chain-address">{order.dispatchBodyHash}</dd>
       {order.receiveTxHash && <><dt>{t('tonReceiveHash')}</dt><dd className="chain-address">{order.receiveTxHash}</dd></>}
-      {order.actualFeeNano && <><dt>{t('tonActualTraceFee')}</dt><dd>{order.actualFeeNano} nanoTON</dd></>}</dl>}
+      {order.actualFeeNano && <><dt>{t('tonActualTraceFee')}</dt><dd>{order.actualFeeNano} nanoTON</dd></>}
+      {order.platformStorageNano !== undefined && <><dt>{t('tonPlatformDepositStorage')}</dt><dd>{order.platformStorageNano} nanoTON</dd></>}
+      {order.recoverableFeeNano !== undefined && <><dt>{t('tonRecoverableCost')}</dt><dd>{order.recoverableFeeNano} nanoTON</dd></>}</dl>}
     {order?.jettonExcessNano && <dl>
       <dt>{t('tonActualSenderCost')}</dt><dd>{order.jettonSenderFeeNano} nanoTON</dd>
-      <dt>{t('tonRecoverableCost')}</dt><dd>{order.recoverableFeeNano} nanoTON</dd>
+
       <dt>{t('tonActualExcess')}</dt><dd>{order.jettonExcessNano} nanoTON</dd>
       <dt>{t('tonActualReserve')}</dt><dd>{order.jettonReserveNano} nanoTON</dd>
       <dt>{t('tonActualSurplus')}</dt><dd>{order.relaySurplusNano} nanoTON</dd>

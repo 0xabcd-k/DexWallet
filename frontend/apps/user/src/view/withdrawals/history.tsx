@@ -26,6 +26,9 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
       {row.firstReceiptFeeUsd && row.status === 'quoted' && <><dt>{t(!base && !nile && !ton ? 'wdFirstReceiptRent' : 'wdFirstReceiptGas')}</dt><dd>${row.firstReceiptFeeUsd}</dd></>}
       {row.actualAtaFundingUsd !== undefined && <>{/[1-9]/.test(row.actualAtaFundingUsd) && <><dt>{t('wdActualRent')}</dt><dd>${row.actualAtaFundingUsd}</dd></>}
         <dt>{t('wdCharged')}</dt><dd>${row.chargedUsd}</dd><dt>{t('wdReturned')}</dt><dd>${row.returnedUsd}</dd></>}
+      {row.outsideAccountFundingSol && row.outsideAccountFundingSol !== '0' && <><dt>{t('wdOutsideAccountFunding')}</dt><dd>{row.outsideAccountFundingSol} SOL</dd></>}
+      {row.outsideFeeBudgetQuantity && row.outsideFeeBudgetQuantity !== '0' && <><dt>{t('wdOutsideBudget')}</dt><dd>{row.outsideFeeBudgetQuantity} {gas}</dd></>}
+      {row.orderRoundingUsd && row.orderRoundingUsd !== '0' && <><dt>{t('wdOrderRounding')}</dt><dd>${row.orderRoundingUsd}</dd></>}
       <dt>{t('wdTotal')}</dt><dd>${row.totalUsd}</dd>
       <dt>{t(jetton ? 'wdJettonBudget' : base || nile || ton ? 'wdBaseFeeCap' : 'wdFee')}</dt><dd>{row.feeQuantity} {gas} · ${row.feeUsd}</dd>
       <dt>{t(ton ? 'wdTonSent' : failed || row.status === 'completed' ? 'wdActualNet' : 'wdNet', {symbol})}</dt><dd>{failed ? '0' : row.netQuantity} {symbol}</dd>
@@ -42,7 +45,12 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
         <dt>{t('wdReturned')}</dt><dd>${row.failureReturnedUsd}</dd>
         <dt>{t('wdFeeHold')}</dt><dd>${row.failureHeldUsd}</dd>
         <dt>{t('wdUserFee')}</dt><dd>${row.failureUserFeeUsd}</dd>
-        {row.failureDecision && <><dt>{t('wdPlatformCost')}</dt><dd>${row.failurePlatformCostUsd}</dd><dt>{t('wdOutcome')}</dt><dd>{t('wd_' + row.failureDecision)}</dd></>}
+        {row.failureDecision && <><dt>{t('wdPlatformCost')}</dt><dd>${row.failurePlatformCostUsd}</dd>
+          {row.failurePlatformWasteUsd && row.failurePlatformWasteUsd !== '0' && <><dt>{t('wdPlatformWaste')}</dt><dd>${row.failurePlatformWasteUsd}</dd></>}
+          {row.failurePlatformStorageUsd && row.failurePlatformStorageUsd !== '0' && <><dt>{t('wdPlatformStorageCost')}</dt><dd>${row.failurePlatformStorageUsd}</dd></>}
+          {row.failureOutsideAuthorizationUsd && row.failureOutsideAuthorizationUsd !== '0' && <><dt>{t('wdOutsideAuthorization')}</dt><dd>${row.failureOutsideAuthorizationUsd}</dd></>}
+          {row.failureRoundingUsd && row.failureRoundingUsd !== '0' && <><dt>{t('wdRounding')}</dt><dd>${row.failureRoundingUsd}</dd></>}
+          <dt>{t('wdOutcome')}</dt><dd>{t('wd_' + row.failureDecision)}</dd></>}
       </>}
       <dt>{t('depositRate')}</dt><dd>1 {symbol} = ${row.usdPerCoin} · {t(row.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
       {nileToken && <><dt>{t('wdTokenContract')}</dt><dd className="chain-address">{nileDepositUSDTContract}</dd>

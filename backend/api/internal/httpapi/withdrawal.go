@@ -65,6 +65,12 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 		debit := withdrawal.SolTokenFundedDebit(r, r.ActualAtaFunding.Int64)
 		d.ChargedUsd = debit.StringFixed(2)
 		d.ReturnedUsd = r.TotalUsd.Sub(debit).StringFixed(2)
+		actualFunding := decimal.NewFromInt(r.ActualAtaFunding.Int64)
+		principal := r.NetAtoms.Shift(-decimals).Mul(r.UsdPerCoin)
+		network := r.FeeAtoms.Shift(-gasDecimals).Mul(gasRate)
+		funding := decimal.Min(actualFunding, r.FirstReceiptFeeAtoms).Shift(-gasDecimals).Mul(gasRate)
+		d.OrderRoundingUsd = decimal.Min(r.TotalUsd, principal.Add(network).Add(funding)).Sub(debit).String()
+		d.OutsideAccountFundingSol = decimal.Max(decimal.Zero, actualFunding.Sub(r.FirstReceiptFeeAtoms)).Shift(-gasDecimals).String()
 	}
 	if r.EstimatedEnergySun.Valid {
 		energy := decimal.NewFromInt(r.EstimatedEnergySun.Int64)
@@ -95,6 +101,10 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 		}
 		d.ChargedUsd = debit.StringFixed(2)
 		d.ReturnedUsd = r.TotalUsd.Sub(debit).StringFixed(2)
+		principal := r.NetAtoms.Shift(-decimals).Mul(r.UsdPerCoin)
+		authorizedCost := decimal.Min(actual, r.FeeAtoms).Shift(-gasDecimals).Mul(gasRate)
+		d.OrderRoundingUsd = decimal.Min(r.TotalUsd, principal.Add(authorizedCost)).Sub(debit).String()
+		d.OutsideFeeBudgetQuantity = decimal.Max(decimal.Zero, actual.Sub(r.FeeAtoms)).Shift(-gasDecimals).String()
 	}
 	if r.FailureFeeAtoms.Valid {
 		actualAtoms := r.FailureFeeAtoms.Decimal
@@ -113,7 +123,20 @@ func WithdrawalData(secret string, r *model.UsdWithdrawal) (types.WithdrawalData
 		d.FailureHeldUsd, d.FailureUserFeeUsd, d.FailureReturnedUsd = held.StringFixed(2), charged.StringFixed(2), r.TotalUsd.Sub(held).Sub(charged).StringFixed(2)
 		d.FailureDecision, d.FailureSlot = r.FailureDecision, r.FailureSlot.Int64
 		if status == withdrawal.Failed {
-			d.FailurePlatformCostUsd = actual.Mul(gasRate).Sub(charged).String()
+			// Legacy aggregate is the unrecovered outlay. Only a recorded platform
+			// fault establishes waste. Storage and authorized precision are separate.
+			spent := actual.Mul(gasRate)
+			execution := r.FailureFeeAtoms.Decimal.Shift(-gasDecimals).Mul(gasRate)
+			d.FailurePlatformCostUsd = spent.Sub(charged).String()
+			d.FailurePlatformStorageUsd = spent.Sub(execution).String()
+			d.FailurePlatformWasteUsd, d.FailureOutsideAuthorizationUsd, d.FailureRoundingUsd = "0", "0", "0"
+			if r.FailureDecision == withdrawal.PlatformFault {
+				d.FailurePlatformWasteUsd = execution.String()
+			} else {
+				authorized := withdrawal.FailureAuthorizedUSD(r)
+				d.FailureOutsideAuthorizationUsd = execution.Sub(authorized).String()
+				d.FailureRoundingUsd = authorized.Sub(authorized.Truncate(2)).String()
+			}
 		}
 		if r.FailureReason != "" {
 			d.ReviewReason = r.FailureReason

@@ -83,7 +83,7 @@ it('shows the amount actually returned and the fee borne by the platform after a
       usdPerCoin: '4000', rateSource: 'test_sheet', feeUsd: '0.02', status: 'failed', txSignature: signature, expiresAt: 1,
       failureFeeRule: 'a05_sol_failure_v1', failureSlot: 527602972, failureDecision: 'platform_fault',
       failureActualFeeQuantity: '0.000005', failureActualFeeUsd: '0.02', failureUserFeeUsd: '0.00',
-      failureHeldUsd: '0.00', failurePlatformCostUsd: '0.02', failureReturnedUsd: '5.00',
+      failureHeldUsd: '0.00', failurePlatformCostUsd: '0.02', failurePlatformWasteUsd: '0.02', failureReturnedUsd: '5.00',
     } }));
   await open();
   fireEvent.click(await screen.findByRole('button', { name: 'Check original withdrawal' }));
@@ -91,7 +91,8 @@ it('shows the amount actually returned and the fee borne by the platform after a
   expect(screen.getByText('SOL received').nextElementSibling).toHaveTextContent('0 SOL');
   expect(screen.getByText('Returned to USD balance').nextElementSibling).toHaveTextContent('$5.00');
   expect(screen.getByText('Fee charged to you').nextElementSibling).toHaveTextContent('$0.00');
-  expect(screen.getByText('Cost borne by the platform (USD)').nextElementSibling).toHaveTextContent('$0.02');
+  expect(screen.getByText('Unrecovered network cost (USD)').nextElementSibling).toHaveTextContent('$0.02');
+  expect(screen.getByText('Gas attributable to platform error').nextElementSibling).toHaveTextContent('$0.02');
   expect(screen.queryByRole('button', { name: 'Cancel and release USD' })).toBeNull();
 });
 it.each([

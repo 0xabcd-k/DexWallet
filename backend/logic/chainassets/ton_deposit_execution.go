@@ -18,6 +18,7 @@ import (
 )
 
 type TONDepositTerms struct {
+	SeparatePlatformStorage                 bool   `json:",omitempty"`
 	SenderPaidGas                           string `json:",omitempty"`
 	JettonWalletCode                        string `json:",omitempty"`
 	SimulatedGas                            string
@@ -35,6 +36,7 @@ func TONJettonPaymentKey(sender, body string) string {
 }
 
 type TONDepositRelay struct {
+	SeparatePlatformStorage                   bool
 	Jetton                                    *TONJettonRelay
 	Wire                                      []byte
 	UserDigest, PlatformDigest                []byte
@@ -145,7 +147,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 		internal, notice, excess := TONJettonReceiptBodies(m.queryID, nanos.BigInt(), user.addr, sponsor.addr)
 		jr = &TONJettonRelay{token.sender.StringRaw(), token.receiver.StringRaw(), hex.EncodeToString(m.paymentBody.Hash()), hex.EncodeToString(internal.Hash()), hex.EncodeToString(notice.Hash()), hex.EncodeToString(excess.Hash())}
 	}
-	return TONDepositRelay{Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt()}, nil
+	return TONDepositRelay{SeparatePlatformStorage: t.SeparatePlatformStorage, Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt()}, nil
 }
 
 func (s *Service) CheckTONDeposit(ctx context.Context, q DepositPreview, userSig, platformSig []byte) error {
@@ -230,13 +232,17 @@ func (s *Service) checkTONRelay(ctx context.Context, q DepositPreview, userSig, 
 	if err = s.request(ctx, n, route.emulator, "/v2/traces/emulate", url.Values{"ignore_signature_check": {"true"}}, map[string]string{"boc": base64.StdEncoding.EncodeToString(m.external.ToBOC())}, &trace); err != nil {
 		return err
 	}
-	b, err := trace.budget(m, user, sponsor, token, pay, at)
+	b, err := trace.budget(m, user, sponsor, token, pay, at, q.TON.SeparatePlatformStorage)
 	if err != nil {
 		return err
 	}
 	cap, err := decimal.NewFromString(q.MaxGas)
 	attached, _ := decimal.NewFromString(q.RelayAttached)
-	if err != nil || b.network.GreaterThan(cap) || sponsor.balance.LessThan(attached.Add(b.dispatch)) {
+	budget := b.network
+	if q.TON.SeparatePlatformStorage {
+		budget = budget.Sub(b.platformStorage)
+	}
+	if err != nil || budget.GreaterThan(cap) || sponsor.balance.LessThan(attached.Add(b.dispatch)) {
 		return errors.New("signed TON execution exceeds confirmed fee or platform balance")
 	}
 	return nil

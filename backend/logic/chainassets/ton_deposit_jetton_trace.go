@@ -59,7 +59,10 @@ func (t *tonDepositJetton) budget(b tonDepositBudget, tr tonDepositTrace, w5 tlb
 		return b, invalid("unexpected redistribution from sender Jetton reserve")
 	}
 	b.network = b.dispatch.Add(b.execution).Add(senderCost)
-	receiverCost := decimal.NewFromBigInt(receiver.TotalFees.Coins.Nano(), -9)
+	receiverCost := txFee(receiver)
+	if err = b.addPlatformStorage(receiver); err != nil {
+		return b, err
+	}
 	var notified bool
 	for _, leaf := range recvTrace.Children {
 		tx, err := leaf.transaction(platform.addr, 0, head, tonNotifyOwner)
@@ -91,7 +94,10 @@ func (t *tonDepositJetton) budget(b tonDepositBudget, tr tonDepositTrace, w5 tlb
 			return b, invalid("unexpected W5 initialization in Jetton refund or notification")
 		}
 		receiverCost = receiverCost.Add(decimal.NewFromBigInt(msg.FwdFee.Nano(), -9))
-		b.network = b.network.Add(decimal.NewFromBigInt(tx.TotalFees.Coins.Nano(), -9))
+		b.network = b.network.Add(txFee(tx))
+		if err = b.addPlatformStorage(tx); err != nil {
+			return b, err
+		}
 	}
 	if !notified || !b.excess.IsPositive() {
 		return b, invalid("missing Jetton notification or platform excess")
