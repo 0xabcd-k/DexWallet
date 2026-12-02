@@ -75,6 +75,9 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		b := status.Base
 		data.BaseState, data.BaseHash, data.BaseNetworkFeeWei = b.State, b.Hash, b.FeeWei
 		data.BaseAssetId = b.AssetID
+		data.BasePaymentCapUsd, data.BaseChangeCapUsd = b.PaymentCapUSD, b.ChangeCapUSD
+		data.BasePaymentGasOutcome, data.BaseChangeGasOutcome = b.PaymentOutcome, b.ChangeOutcome
+		data.BasePaymentChargedUsd, data.BaseChangeChargedUsd = b.PaymentChargedUSD, b.ChangeChargedUSD
 		if b.AssetID == chainassets.BaseSepoliaETH {
 			data.BaseGrossEth, data.BaseChargedEth, data.BaseRefundEth = b.Gross, b.Charged, b.Refund
 		} else {
@@ -82,6 +85,9 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		}
 		data.BaseRefundState, data.BaseRefundHash = b.RefundState, b.RefundHash
 		data.BaseRefundNetworkFeeWei = b.RefundFeeWei
+		for _, prior := range b.PriorRefunds {
+			data.BasePriorRefunds = append(data.BasePriorRefunds, types.BaseRefundAttempt{Attempt: prior.Attempt + 1, Hash: prior.Hash, FeeWei: prior.FeeWei})
+		}
 		data.BaseFeeOutsideBudgetWei, data.BaseFeeRoundingUsd = b.OutsideWei, b.RoundingUSD
 		if id := chain.MerchantTestUSDTAssetID(); id != "" && status.ActiveMerchant && s.CanQuoteSol(row, chain, id) {
 			data.SolTestUsdtAssetId = id

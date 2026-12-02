@@ -228,3 +228,27 @@ func TestMerchantBaseETHMigration(t *testing.T) {
 		t.Fatal(count, err)
 	}
 }
+
+func TestMerchantBaseGasMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "base_gas_migration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for _, version := range []uint{75, 74, 75} {
+		if err = m.Migrate(version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+	mustExec(t, db, `INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at) VALUES(?,1,?,TIMESTAMPADD(SECOND,30,UTC_TIMESTAMP(3)))`, strings.Repeat("b", 32), `{"BasePaymentCapUSD":"0.00","BaseChangeCapUSD":"0.00"}`)
+	if err = m.Migrate(74); err == nil || !strings.Contains(err.Error(), "base_grant_rollback_guard") {
+		t.Fatal("lost zero-dollar authorization on downgrade", err)
+	}
+}

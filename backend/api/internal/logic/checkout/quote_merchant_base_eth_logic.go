@@ -36,7 +36,7 @@ func (l *QuoteMerchantBaseEthLogic) QuoteMerchantBaseEth(req *types.MerchantSolQ
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := s.QuoteBaseETH(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress)
+	q, err := s.QuoteBaseETH(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, req.SupportsBaseGasReserve)
 	if err != nil {
 		return nil, err
 	}
@@ -54,6 +54,11 @@ func (l *QuoteMerchantBaseEthLogic) QuoteMerchantBaseEth(req *types.MerchantSolQ
 		AmountUsd: q.TargetUSD, UsdPerEth: q.GasUSDPerCoin,
 		PrincipalEth: payment.Principal.String(), FeeCapEth: q.MaxGas, TotalEth: q.PayQuantity,
 		Digest: auth.Digest().Hex(), QuotedAt: q.QuotedAt, ValidBefore: q.BaseValidBefore, ExpiresAt: q.ExpiresAt,
+	}
+	data.BasePaymentCapUsd, data.BaseChangeCapUsd = q.BasePaymentCapUSD, q.BaseChangeCapUSD
+	if fee := q.BaseChangeGas; fee != nil {
+		data.ChangeGasEstimateEth, data.ChangeGasBudgetEth = fee.EstimateETH, fee.BudgetETH
+		data.ChangeGasEstimateUsd, data.ChangeGasBudgetUsd = fee.EstimateUSD, fee.BudgetUSD
 	}
 	if q.FeeFundingPending {
 		data.FeeFundingPending = true

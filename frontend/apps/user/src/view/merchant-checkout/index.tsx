@@ -102,11 +102,18 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.solFailureFeeCapUsd && <p>{t('solReserveReceipt', {cap:row.solFailureFeeCapUsd,charged:row.solFailureFeeChargedUsd ?? '—'})} · {t('solGas_' + (row.solFailureFeeOutcome || 'pending'))}</p>}
       {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
       {row.baseHash && <p className="chain-address">{t('solDepositTransaction')} · {row.baseHash}</p>}
-      {row.baseState === 'failed' && <p role="status">{t('merchantBaseFailed', { symbol: baseSymbol })}</p>}
+      {row.baseState === 'failed' && row.basePaymentCapUsd === undefined && <p role="status">{t('merchantBaseFailed', { symbol: baseSymbol })}</p>}
       {row.baseNetworkFeeWei && <p>{t('solDepositActualFee')} · {row.baseNetworkFeeWei} wei (ETH)</p>}
       {row.baseFeeOutsideBudgetWei && row.baseFeeOutsideBudgetWei !== '0' && <p>{t('wdOutsideBudget')} · {row.baseFeeOutsideBudgetWei} wei (ETH)</p>}
       {row.baseFeeRoundingUsd && row.baseFeeRoundingUsd !== '0' && <p>{t('merchantFeeRounding')} · ${row.baseFeeRoundingUsd}</p>}
       {row.baseState === 'credited' && <dl><dt>{t('merchantBaseCollected', { symbol: baseSymbol })}</dt><dd>{baseSymbol === 'ETH' ? row.baseGrossEth : row.baseGrossUsdc} {baseSymbol}</dd><dt>{t('merchantBaseCharged')}</dt><dd>{baseSymbol === 'ETH' ? row.baseChargedEth : row.baseChargedUsdc} {baseSymbol}</dd></dl>}
+      {row.basePaymentCapUsd !== undefined && <dl>
+        <dt>{t('basePaymentGas')}</dt><dd>{t('solReserveReceipt', {cap:row.basePaymentCapUsd,charged:row.basePaymentChargedUsd ?? '—'})} · {t('baseGas_' + (row.basePaymentGasOutcome || 'pending'))}</dd>
+        <dt>{t('baseReturnGas')}</dt><dd>{t('solReserveReceipt', {cap:row.baseChangeCapUsd,charged:row.baseChangeChargedUsd ?? '—'})} · {t('baseGas_' + (row.baseChangeGasOutcome || 'pending'))}</dd>
+      </dl>}
+      {row.basePriorRefunds?.map(attempt => <p className="chain-address" key={attempt.hash}>
+        {t('merchantPriorRefund', {number:attempt.attempt})} · {attempt.feeWei === undefined ? t('merchantRefundFeeUnknown') : attempt.feeWei + ' wei (ETH)'}<br/>{attempt.hash}
+      </p>)}
       {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange', { symbol: baseSymbol })} · {baseSymbol === 'ETH' ? row.baseRefundEth : row.baseRefundUsdc} {baseSymbol} · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}{row.baseRefundNetworkFeeWei && <><br/>{t('merchantRefundFee')} · {row.baseRefundNetworkFeeWei} wei</>}</p>}
       {row.state === 'processing' && <p role="status">{t('merchantChainTracking')}</p>}
       {row.state === 'open' && <>

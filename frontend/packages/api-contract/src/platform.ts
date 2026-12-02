@@ -102,6 +102,8 @@ export interface AssignLimitPlanRequestParams {
 }
 
 export interface AuthorizeMerchantSolRequest {
+	basePaymentCapUsd?: string
+	baseChangeCapUsd?: string
 	solFailureFeeCapUsd?: string
 	shareToken: string
 	quoteIdx: string
@@ -264,6 +266,12 @@ export interface BaseEthWithdrawalPreviewResponse {
 	message: string
 	traceId: string
 	data: BaseEthWithdrawalPreviewData
+}
+
+export interface BaseRefundAttempt {
+	attempt: number
+	hash: string
+	feeWei?: string
 }
 
 export interface BaseUsdcWithdrawalPreviewData {
@@ -948,6 +956,12 @@ export interface MerchantApplicationsResponse {
 }
 
 export interface MerchantBaseEthQuoteData {
+	basePaymentCapUsd?: string
+	baseChangeCapUsd?: string
+	changeGasEstimateEth?: string
+	changeGasBudgetEth?: string
+	changeGasEstimateUsd?: string
+	changeGasBudgetUsd?: string
 	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
@@ -972,6 +986,12 @@ export interface MerchantBaseEthQuoteResponse {
 }
 
 export interface MerchantBaseUsdcQuoteData {
+	basePaymentCapUsd?: string
+	baseChangeCapUsd?: string
+	changeGasEstimateEth?: string
+	changeGasBudgetEth?: string
+	changeGasEstimateUsd?: string
+	changeGasBudgetUsd?: string
 	feeFundingPending?: boolean
 	orderIdx: string
 	quoteIdx: string
@@ -997,6 +1017,13 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantCheckoutData {
+	basePaymentGasOutcome?: string
+	baseChangeGasOutcome?: string
+	basePaymentChargedUsd?: string
+	baseChangeChargedUsd?: string
+	basePaymentCapUsd?: string
+	baseChangeCapUsd?: string
+	basePriorRefunds?: Array<BaseRefundAttempt>
 	solFailureFeeOutcome?: string
 	solFailureFeeChargedUsd?: string
 	solFailureFeeCapUsd?: string
@@ -1176,6 +1203,7 @@ export interface MerchantSolQuoteData {
 }
 
 export interface MerchantSolQuoteRequest {
+	supportsBaseGasReserve?: boolean
 	supportsSolGasReserve?: boolean
 	shareToken: string
 	walletAddress: string

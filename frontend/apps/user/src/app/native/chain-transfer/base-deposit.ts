@@ -120,11 +120,21 @@ function signBaseDigest(userIdx: string, walletId: string, wallet: string, diges
 
 const receiveType = hashText('ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)');
 export type MerchantBaseQuote = MerchantBaseUsdcQuoteData | MerchantBaseEthQuoteData;
+export function checkMerchantBaseGas(q: MerchantBaseQuote) {
+  const units = (v: unknown, n: number) => typeof v === 'string' ? atomicAmount(v, n) : undefined;
+  const rate = units(q.usdPerEth, 18), main = units(q.feeCapEth, 18);
+  const estimate = units(q.changeGasEstimateEth, 18), cap = units(q.changeGasBudgetEth, 18);
+  if (!rate || !main || !estimate || !cap || estimate > cap ||
+    units(q.changeGasEstimateUsd,36) !== estimate * rate || units(q.changeGasBudgetUsd,36) !== cap * rate ||
+    units(q.basePaymentCapUsd,2) !== main * rate / (10n ** 34n) ||
+    units(q.baseChangeCapUsd,2) !== cap * rate / (10n ** 34n)) throw new TypeError('Inconsistent Base gas authorization');
+}
 export function merchantBaseDigest(q: MerchantBaseQuote, order: string, usd: string, wallet: string) {
   if (!/^0\d{16,19}$/.test(order) || q.orderIdx !== order || q.amountUsd !== usd || !idFormat.test(q.quoteIdx) ||
       !address(wallet) || !address(q.walletAddress) || !address(q.recipient) || wallet.toLowerCase() !== q.walletAddress.toLowerCase() ||
       wallet.toLowerCase() === q.recipient.toLowerCase() || !Number.isSafeInteger(q.expiresAt) || q.expiresAt <= Date.now() ||
       !Number.isSafeInteger(q.validBefore) || q.validBefore <= Math.floor(q.expiresAt / 1000)) throw new TypeError('Invalid Base merchant authorization');
+  if (q.basePaymentCapUsd !== undefined || q.baseChangeCapUsd !== undefined) checkMerchantBaseGas(q);
   const cents = atomicAmount(usd, 2), eth = atomicAmount(q.usdPerEth, 18), wei = atomicAmount(q.feeCapEth, 18);
   if (!cents || !eth || !wei) throw new TypeError('Invalid Base price or budget');
   const ceil = (n: bigint, d: bigint) => (n + d - 1n) / d;

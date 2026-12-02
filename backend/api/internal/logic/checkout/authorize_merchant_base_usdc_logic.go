@@ -5,6 +5,7 @@ package checkout
 
 import (
 	"context"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
@@ -36,6 +37,6 @@ func (l *AuthorizeMerchantBaseUsdcLogic) AuthorizeMerchantBaseUsdc(req *types.Au
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	row, err := s.AuthorizeBaseUSDC(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature)
+	row, err := s.AuthorizeBaseUSDC(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature, chainassets.BaseGasConsent{PaymentUSD: req.BasePaymentCapUsd, ChangeUSD: req.BaseChangeCapUsd})
 	return httpapi.CheckoutReply(l.ctx, s, l.svcCtx.ChainAssets, a, row, err)
 }

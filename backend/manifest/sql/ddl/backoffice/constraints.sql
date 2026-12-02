@@ -36,3 +36,9 @@ ALTER TABLE `merchant_base_payment`
   ADD CONSTRAINT `ck_merchant_base_change` CHECK (`refund_attempt`>=0 AND
       ((`settled_at` IS NULL AND `charged_atoms`='' AND `refund_atoms`='') OR
        (`settled_at` IS NOT NULL AND `charged_atoms`<>'' AND `refund_atoms`<>'')));
+
+ALTER TABLE merchant_base_gas_grant
+ ADD CONSTRAINT fk_base_grant_order FOREIGN KEY (quote_idx) REFERENCES merchant_base_payment(quote_idx),
+ ADD CONSTRAINT fk_base_grant_hold FOREIGN KEY (hold_id) REFERENCES account_hold(id),
+ ADD CONSTRAINT ck_base_grant CHECK (purpose IN ('payment','change') AND cap_usd>=0 AND REGEXP_LIKE(used_wei,'^(0|[1-9][0-9]{0,77})$') AND
+ ((outcome='' AND charged_usd IS NULL) OR (outcome IN ('covered_on_chain','not_executed','ordinary_failure','platform_fault','returned','budget_used') AND charged_usd BETWEEN 0 AND cap_usd AND charged_usd IS NOT NULL)));

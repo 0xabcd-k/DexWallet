@@ -13,14 +13,21 @@ vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
     accounts: [{ network: 'base', address: fixture.authorizer }] }],
 }));
 
+const changeGas = {
+  basePaymentCapUsd: '0.00', baseChangeCapUsd: '0.02',
+  changeGasEstimateEth: '0.000005', changeGasBudgetEth: '0.00001',
+  changeGasEstimateUsd: '0.01', changeGasBudgetUsd: '0.02',
+};
 const q = {
   orderIdx: fixture.orderIdx, quoteIdx: fixture.quoteIdx, walletAddress: fixture.authorizer, recipient: fixture.payee,
   amountUsd: fixture.orderUsd, usdPerEth: fixture.usdPerEth, usdPerUsdc: fixture.usdPerUsdc,
+  ...changeGas,
   principalUsdc: '0.010205', feeCapUsdc: '0.002328', totalUsdc: '0.012533', feeCapEth: '0.000001140662324822',
   validBefore: fixture.validBefore, expiresAt: (fixture.validBefore - 1) * 1000, digest: fixture.digest,
 };
 const ethQuote = { orderIdx: ethSample.orderIdx, quoteIdx: ethSample.quoteIdx, walletAddress: ethSample.authorizer,
     recipient: ethSample.payee, amountUsd: ethSample.orderUsd, usdPerEth: ethSample.usdPerEth, principalEth: '0.000005',
+    ...changeGas,
     feeCapEth: '0.000003235401632019', totalEth: '0.000008235401632019', validBefore: ethSample.expiry,
     quotedAt: ethSample.start * 1000, expiresAt: (ethSample.start + 30) * 1000, digest: ethSample.digest };
 it('rebuilds the Base Sepolia merchant signature and checks principal, fee and recipient before unlock', () => {
@@ -44,11 +51,11 @@ it.each([
   const sign = vi.spyOn(signing, 'signMerchantBase').mockResolvedValue('test-signature');
   vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
     if (path.endsWith('/quote-base-' + symbol.toLowerCase())) {
-      expect(options?.body).toEqual({ shareToken, walletAddress: quote.walletAddress });
+      expect(options?.body).toEqual({ shareToken, walletAddress: quote.walletAddress, supportsBaseGasReserve: true });
       return decode({ data: quote });
     }
     expect(path).toBe('/v1/user/merchant-checkout/authorize-base-' + symbol.toLowerCase());
-    expect(options?.body).toEqual({ shareToken, quoteIdx: quote.quoteIdx, userSignature: 'test-signature' });
+    expect(options?.body).toEqual({ shareToken, quoteIdx: quote.quoteIdx, userSignature: 'test-signature', basePaymentCapUsd: '0.00', baseChangeCapUsd: '0.02' });
     return decode({ data: { ...row, state: 'processing' } });
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
@@ -57,7 +64,7 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: 'Get Base Sepolia ' + symbol + ' quote' }));
   expect(await screen.findByText(total)).toBeVisible();
   expect(screen.getByText(cap)).toBeVisible();
-  expect(screen.getByText(new RegExp('Unused fee budget returns in ' + symbol))).toBeVisible();
+  expect(screen.getByText(new RegExp('Change goes back in ' + symbol))).toBeVisible();
   expect(sign).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /confirm payment/i }));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
@@ -86,9 +93,17 @@ it('shows the pricing without requesting a signature when failure costs have no 
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
   fireEvent.click(await screen.findByRole('button', {name: 'Get Base Sepolia USDC quote'}));
-  expect(await screen.findByText(/Returning unused funds requires a second transaction/)).toBeVisible();
+  expect(await screen.findByText(/Available USD cannot cover both fee reserves/)).toBeVisible();
   expect(screen.getByText('0.012533 USDC')).toBeVisible();
   expect(screen.queryByRole('button', {name: 'Confirm payment'})).toBeNull();
   expect(sign).not.toHaveBeenCalled();
   vi.restoreAllMocks();
+});
+
+it('rejects changed dollar authorizations or inconsistent ETH conversions before signing', () => {
+  expect(() => signing.checkMerchantBaseGas(q)).not.toThrow();
+  for (const change of [
+    { basePaymentCapUsd: '0.01' }, { baseChangeCapUsd: '0.03' }, { changeGasBudgetUsd: '0.03' },
+    { changeGasEstimateUsd: '0.02' }, { changeGasBudgetEth: '' }, { changeGasEstimateEth: '0.00002' },
+  ]) expect(() => signing.checkMerchantBaseGas({ ...q, ...change })).toThrow();
 });

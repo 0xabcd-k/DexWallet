@@ -35,11 +35,11 @@ func (s *Service) QuoteSol(ctx context.Context, chain *chainassets.Service, acto
 	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, asset, supportsReserve)
 }
 
-func (s *Service) QuoteBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (chainassets.DepositPreview, error) {
-	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, chainassets.BaseSepoliaETH, false)
+func (s *Service) QuoteBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string, includeChangeGas bool) (chainassets.DepositPreview, error) {
+	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, chainassets.BaseSepoliaETH, includeChangeGas)
 }
-func (s *Service) QuoteBaseUSDC(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (chainassets.DepositPreview, error) {
-	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, baseusdc.AssetID, false)
+func (s *Service) QuoteBaseUSDC(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string, includeChangeGas bool) (chainassets.DepositPreview, error) {
+	return s.quoteMerchantChain(ctx, chain, actor, token, wallet, baseusdc.AssetID, includeChangeGas)
 }
 
 func (s *Service) CanQuoteBase(row model.MerchantOrder, chain *chainassets.Service, asset string) bool {
@@ -53,7 +53,7 @@ func (s *Service) canQuoteMerchantChain(row model.MerchantOrder, chain *chainass
 	return s.CanQuoteSol(row, chain, asset)
 }
 
-func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet, asset string, supportsReserve bool) (chainassets.DepositPreview, error) {
+func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet, asset string, includeFeeTerms bool) (chainassets.DepositPreview, error) {
 	var empty chainassets.DepositPreview
 	row, err := s.Checkout(ctx, token)
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Ser
 	}
 	var q chainassets.DepositPreview
 	if chainassets.IsBaseWithdrawalAsset(asset) {
-		q, err = chain.PreviewMerchantBase(ctx, actor.UserID, asset, idx, row.AmountUsd.StringFixed(2), wallet)
+		q, err = chain.PreviewMerchantBase(ctx, actor.UserID, asset, idx, row.AmountUsd.StringFixed(2), wallet, includeFeeTerms)
 	} else {
 		q, err = chain.PreviewMerchantSol(ctx, actor.UserID, asset, idx, row.AmountUsd.StringFixed(2), wallet)
 	}
@@ -105,7 +105,24 @@ func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Ser
 			return empty, err
 		}
 	}
-	if supportsReserve && q.SolOrderIdx != "" {
+	if includeFeeTerms && q.BaseChangeGas != nil {
+		budgets, err := q.BaseGasBudgets()
+		if err != nil {
+			return empty, err
+		}
+		q.BasePaymentCapUSD, q.BaseChangeCapUSD = budgets.PaymentUSD.StringFixed(2), budgets.ChangeUSD.StringFixed(2)
+		total := budgets.PaymentUSD.Add(budgets.ChangeUSD)
+		if total.IsPositive() {
+			if err = s.accounts.CheckAvailableUSD(ctx, actor.UserID, total); err != nil {
+				var app *apperror.Error
+				if !errors.As(err, &app) || app.Code != apperror.InsufficientBalance {
+					return empty, err
+				}
+				q.FeeFundingPending = true
+			}
+		}
+	}
+	if includeFeeTerms && q.SolOrderIdx != "" {
 		if err := deposit.OfferSolGasReserve(ctx, s.accounts, actor.UserID, &q); err != nil {
 			return empty, err
 		}
@@ -134,17 +151,17 @@ func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Ser
 }
 
 func (s *Service) AuthorizeSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature, consent string) (row model.MerchantOrder, err error) {
-	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, signature, "", consent)
+	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, signature, "", consent, chainassets.BaseGasConsent{})
 }
 
-func (s *Service) AuthorizeBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string) (model.MerchantOrder, error) {
-	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, strings.ToLower(signature), chainassets.BaseSepoliaETH, "")
+func (s *Service) AuthorizeBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string, grant chainassets.BaseGasConsent) (model.MerchantOrder, error) {
+	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, strings.ToLower(signature), chainassets.BaseSepoliaETH, "", grant)
 }
-func (s *Service) AuthorizeBaseUSDC(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string) (model.MerchantOrder, error) {
-	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, strings.ToLower(signature), baseusdc.AssetID, "")
+func (s *Service) AuthorizeBaseUSDC(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature string, grant chainassets.BaseGasConsent) (model.MerchantOrder, error) {
+	return s.authorizeMerchantChain(ctx, chain, actor, token, quoteIdx, strings.ToLower(signature), baseusdc.AssetID, "", grant)
 }
 
-func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature, baseAsset, consent string) (row model.MerchantOrder, err error) {
+func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, quoteIdx, signature, baseAsset, consent string, grant chainassets.BaseGasConsent) (row model.MerchantOrder, err error) {
 	base := baseAsset != ""
 	if !orderToken.MatchString(quoteIdx) || !orderToken.MatchString(token) || (base && len(signature) != 132) || (!base && len(signature) > 88) {
 		return row, apperror.New(apperror.InvalidArgument, nil)
@@ -163,7 +180,7 @@ func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets
 	if q.FeeFundingPending || q.MerchantOrderIdx == "" || q.QuoteIdx != quoteIdx {
 		return row, apperror.New(apperror.NotFound, nil)
 	}
-	if !base && consent != q.SolFailureFeeCapUSD {
+	if (!base && consent != q.SolFailureFeeCapUSD) || (base && (grant.PaymentUSD != q.BasePaymentCapUSD || grant.ChangeUSD != q.BaseChangeCapUSD)) {
 		return row, apperror.New(apperror.Conflict, errors.New("fee authorization differs"))
 	}
 	id, err := s.Decode(OrderRealm, q.MerchantOrderIdx)
@@ -203,7 +220,7 @@ func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets
 	if reserved(row) {
 		return row, nil
 	}
-	if !s.canQuoteMerchantChain(row, chain, q.AssetID) {
+	if (base && q.HasUnfundedSponsoredFees()) || !s.canQuoteMerchantChain(row, chain, q.AssetID) {
 		return row, apperror.New(apperror.Conflict, nil)
 	}
 	if base {
@@ -247,7 +264,10 @@ func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets
 		}
 		accepted := sql.NullTime{Time: now.Truncate(time.Millisecond), Valid: true}
 		if base {
-			return reserveMerchantBase(ctx, conn, &row, u.Id, q, signature, accepted.Time)
+			if err = reserveMerchantBase(ctx, conn, &row, u.Id, q, signature, accepted.Time); err != nil {
+				return err
+			}
+			return deposit.ReserveMerchantBaseGas(ctx, tx, s.accounts, u.Id, q)
 		}
 		res, err := dm.NewSolDepositOrderModel(conn).Insert(ctx, &dm.SolDepositOrder{QuoteIdx: quoteIdx, OrderIdx: q.SolOrderIdx, AssetId: q.AssetID, MessageBase64: q.SolMessage, MessageSha256: q.MessageSHA256, LastValidHeight: q.SolLastValidHeight, ReviewAfter: time.UnixMilli(q.SolReviewAt).UTC(), AcceptedAt: accepted, UserSignature: signature, ExecutionState: deposit.SolWaiting})
 		if err != nil {

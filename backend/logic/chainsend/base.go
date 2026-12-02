@@ -42,6 +42,7 @@ type Base struct {
 	node             BaseNode
 	receipts         *chainreceipt.BaseService
 	settleWithdrawal BaseWithdrawalSettlement
+	settleChange     BaseWithdrawalSettlement
 }
 
 func baseAddress(address string) (string, error) {
@@ -291,6 +292,18 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	} else {
 		stored, err = s.receipts.RecordNativePayout(ctx, row.TxHash, s.sender, row.Recipient, row.WeiAmount)
 	}
+	if row.MerchantBudgetWei.Valid {
+		if s.settleChange == nil {
+			return row, errors.New("Base change settlement unavailable")
+		}
+		var failure *chainreceipt.BasePayoutFailure
+		if err == nil || errors.As(err, &failure) {
+			if e := s.settleChange(ctx, row, stored, failure); e != nil {
+				return row, e
+			}
+			return s.Find(ctx, key)
+		}
+	}
 	if strings.HasPrefix(key, MerchantChangePrefix) {
 		var failure *chainreceipt.BasePayoutFailure
 		if errors.As(err, &failure) {
@@ -335,6 +348,18 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	if err != nil {
 		return row, err
 	}
+	if row.MerchantBudgetWei.Valid {
+		guard, ok := s.node.(interface {
+			CheckBaseChangeBudget(context.Context, *types.Transaction, string, *big.Int) error
+		})
+		cap, e := baseUint(row.MerchantBudgetWei.String)
+		if !ok || e != nil || cap.Sign() == 0 {
+			return row, errors.New("Base refund budget guard unavailable")
+		}
+		if err = guard.CheckBaseChangeBudget(ctx, tx, s.sender, cap); err != nil {
+			return row, err
+		}
+	}
 	// Reserve one attempt before the network call. After a lost response the
 	// only possible replay has exactly the same signed bytes, nonce and hash.
 	update := "UPDATE base_payout SET attempts=attempts+1,updated_at=UTC_TIMESTAMP(6) WHERE id=? AND state=? AND attempts=? AND recovery_state=?"
@@ -375,3 +400,5 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	}
 	return s.Find(ctx, key)
 }
+
+func (s *Base) WithChangeSettlement(f BaseWithdrawalSettlement) *Base { s.settleChange = f; return s }

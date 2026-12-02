@@ -1,7 +1,7 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "7461d57dc7ff844c4f55901ea28360bc3b8884c10b1227ddaa42d4ad398237ce",
-    "backend/api/internal/types/types.go": "f3d4fe4701858876345ffa2fe947f9a428fdbab1bef177068bdcaa6cf5c7b1fd",
+    "backend/api/internal/types/types.go": "fbcff9ebbf4f6daa1a44aced22acaed2fabd44e36f23b38985c928cb67363560",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -14,6 +14,7 @@
     "backend/model/backoffice/merchant_api_credential_model_gen.go": "7b090b3a199b527ae8b484d416cab708d0c9871863d2412965cc6b17636bdd0e",
     "backend/model/backoffice/merchant_application_model_gen.go": "550dd4f5869b5a0a3e6507caf7b8377a23eecc6ccc0715abf6720f4f5db59154",
     "backend/model/backoffice/merchant_balance_payment_model_gen.go": "ae080df5d58cabfa3ac5231a373c0a3fd4a0ead9eb562b4f2ea069e41d58aefb",
+    "backend/model/backoffice/merchant_base_gas_grant_model_gen.go": "4c3b7e91a1cab1f8c2c6f6fa841ab3521216b27e4fc5b3c6cc3b47b8ddbaab65",
     "backend/model/backoffice/merchant_base_nonce_model_gen.go": "1fcabd38650a9e076d55c8963eee60bb1f8d91c07e7743c51e0cb622f18a2cd4",
     "backend/model/backoffice/merchant_base_payment_model_gen.go": "1290b926046f95afcc8cbd7cf32669e81f324d1d4302093fd756cb00c40d4f07",
     "backend/model/backoffice/merchant_enterprise_model_gen.go": "ac6aabd61407abe478c74bcddddfee1460132f43993187aa95b660c367e359aa",
@@ -33,7 +34,7 @@
     "backend/model/chainreceipt/ton_receive_candidate_model_gen.go": "7fb6bfa8838bdc59776a00bdd4cfe9fb14bf78e97de6e98acfefb60d57ee170c",
     "backend/model/chainreceipt/ton_receive_cursor_model_gen.go": "fa812e64c97255bd167422b23d33c1fba49c225abe6691984fd5f8ee2e0051c5",
     "backend/model/chainreceipt/tron_receive_cursor_model_gen.go": "5eea33df4fd86fedd4046797de6f822db4cc6f8a8d6502a1aa8cadfc9fff0f8a",
-    "backend/model/chainsend/base_payout_model_gen.go": "0bd8ffffbae39f15912ca34ed5bd9eb998ef444a22d8f36d4993361aba9201ab",
+    "backend/model/chainsend/base_payout_model_gen.go": "7dc3a3747769e9a0c7cbd90f166e99e73d5a80f6b3ae9b5b6986f4a5cc20eca2",
     "backend/model/chainsend/chain_send_intent_model_gen.go": "b36663abfa057ac310b11452c2bc00cb9b3fe1c45bff7d11b35ae71fcef2de98",
     "backend/model/chainsend/solana_payout_model_gen.go": "3d3380a43fcb8ec22965849e30734378786ff5197434355d4400ee9191dec8fb",
     "backend/model/chainsend/tron_payout_model_gen.go": "c7f4ae26c9d39c1b833f893cbb90daecc452e39935364a3ab9f494ecaa7af3d1",
@@ -62,7 +63,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "f45f0d2d430f26422da0df0dced68869a46bc538166af2859672c21a5c4642ab"
+    "frontend/packages/api-contract/src/platform.ts": "bde0c5959c36a62ed05801c08bbd20aed9828eed88dc603b7548ccd778b243fd"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -366,6 +367,7 @@
     "backend/model/backoffice/merchant_api_credential_model.go",
     "backend/model/backoffice/merchant_application_model.go",
     "backend/model/backoffice/merchant_balance_payment_model.go",
+    "backend/model/backoffice/merchant_base_gas_grant_model.go",
     "backend/model/backoffice/merchant_base_nonce_model.go",
     "backend/model/backoffice/merchant_base_payment_model.go",
     "backend/model/backoffice/merchant_enterprise_model.go",

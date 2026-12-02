@@ -7,7 +7,7 @@ import { userRequest } from '../../api/account';
 import { Failure } from '../../auth/context';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
-import { type MerchantBaseQuote, merchantBaseDigest, signMerchantBase } from '../../app/native/chain-transfer/base-deposit';
+import { type MerchantBaseQuote, checkMerchantBaseGas, merchantBaseDigest, signMerchantBase } from '../../app/native/chain-transfer/base-deposit';
 
 type Wallet = { id: string; name: string; address: string };
 type Props = { row: MerchantCheckoutData; userIdx: string; refresh: () => void };
@@ -55,9 +55,10 @@ function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Curren
     active.current = ctrl; setBusy(true); setError(undefined);
     try {
       if (!quote) {
-        const q = await userRequest('/v1/user/merchant-checkout/quote-base-' + symbol.toLowerCase(), decodeData<MerchantBaseQuote>, { method: 'POST', body: { shareToken: row.shareToken, walletAddress: wallet.address }, signal });
+        const q = await userRequest('/v1/user/merchant-checkout/quote-base-' + symbol.toLowerCase(), decodeData<MerchantBaseQuote>, { method: 'POST', body: { shareToken: row.shareToken, walletAddress: wallet.address, supportsBaseGasReserve: true }, signal });
         signal.throwIfAborted();
         if (('totalEth' in q) !== (symbol === 'ETH')) throw new TypeError('Wrong merchant payment asset');
+        if (!q.feeFundingPending || q.basePaymentCapUsd !== undefined) checkMerchantBaseGas(q);
         if (q.feeFundingPending) {
           if (q.quoteIdx || q.orderIdx !== row.idx || q.amountUsd !== row.amountUsd || q.walletAddress.toLowerCase() !== wallet.address.toLowerCase()) throw new TypeError('Unexpected fee preview');
         } else merchantBaseDigest(q, row.idx, row.amountUsd, wallet.address);
@@ -68,7 +69,7 @@ function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Curren
         signal.throwIfAborted();
         if (Date.now() >= quote.expiresAt) { setQuote(undefined); return; }
         setLookup(true);
-        const accepted = await userRequest('/v1/user/merchant-checkout/authorize-base-' + symbol.toLowerCase(), decodeData<MerchantCheckoutData>, { method: 'POST', body: { shareToken: row.shareToken, quoteIdx: quote.quoteIdx, userSignature }, signal });
+        const accepted = await userRequest('/v1/user/merchant-checkout/authorize-base-' + symbol.toLowerCase(), decodeData<MerchantCheckoutData>, { method: 'POST', body: { shareToken: row.shareToken, quoteIdx: quote.quoteIdx, userSignature, basePaymentCapUsd: quote.basePaymentCapUsd, baseChangeCapUsd: quote.baseChangeCapUsd }, signal });
         if (accepted.idx !== row.idx || accepted.shareToken !== row.shareToken || accepted.amountUsd !== row.amountUsd ||
             !['processing', 'paid'].includes(accepted.state)) throw new TypeError('Unexpected Base merchant receipt');
         if (!signal.aborted) refresh();
@@ -86,10 +87,14 @@ function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Curren
         {'usdPerUsdc' in quote && <><dt>1 USDC</dt><dd>{quote.usdPerUsdc} USD</dd></>}
         <dt>{t('merchantSolPrincipal')}</dt><dd>{'principalEth' in quote ? quote.principalEth : quote.principalUsdc} {symbol}</dd>
         <dt>{t('merchantBaseFeeCap')}</dt><dd>{'feeCapUsdc' in quote ? quote.feeCapUsdc + ' USDC (' + quote.feeCapEth + ' ETH)' : quote.feeCapEth + ' ETH'}</dd>
+        {quote.changeGasEstimateEth !== undefined && <>
+          <dt>{t('merchantChangeEstimate')}</dt><dd>{quote.changeGasEstimateEth} ETH · ${quote.changeGasEstimateUsd}</dd>
+          <dt>{t('merchantChangeBudget')}</dt><dd>{quote.changeGasBudgetEth} ETH · ${quote.changeGasBudgetUsd}</dd>
+        </>}
         <dt>{t('merchantSolTotal')}</dt><dd>{'totalEth' in quote ? quote.totalEth : quote.totalUsdc} {symbol}</dd>
         <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>
-        {!quote.feeFundingPending && <p>{t('merchantBaseReturnTerms', { symbol })}</p>}</>}
-      {quote?.feeFundingPending ? <p role="status">{t('merchantBaseFeePreview')}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantBaseQuote', { symbol })}</Button>}
+        {quote.basePaymentCapUsd !== undefined && <p>{t('baseMerchantGasConsent', {main:quote.basePaymentCapUsd, change:quote.baseChangeCapUsd, symbol})}</p>}</>}
+      {quote?.feeFundingPending ? <p role="status">{t(quote.basePaymentCapUsd === undefined ? 'merchantBaseFeePreview' : 'baseMerchantGasInsufficient')}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantBaseQuote', { symbol })}</Button>}
     </> : wallets && <p>{t('merchantBaseEmpty', { symbol })}</p>}
   </section>;
 }

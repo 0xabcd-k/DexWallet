@@ -7,14 +7,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	"github.com/ethereum/go-ethereum/crypto"
+	"fmt"
 	"math/big"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/auth"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
@@ -25,10 +26,13 @@ import (
 	transferlogic "github.com/0xabcd-k/DexWallet/backend/logic/transfer"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
+	payouts "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/redis/go-redis/v9"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -87,10 +91,12 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 		t.Fatal(err)
 	}
 	q := f.Quote
-	for _, mode := range []string{"success", "revert", "used", "unknown", "unsent", "unsigned", "preflight", "lost_ack", "refund_revert"} {
+	for _, mode := range []string{"success", "revert", "used", "unknown", "unsent", "unsigned", "preflight", "lost_ack", "refund_revert", "grant_success", "grant_revert", "grant_refund_revert", "grant_exhausted", "grant_lost_ack"} {
 		t.Run(mode, func(t *testing.T) {
-			db, users := userDatabase(t, "merchant_"+coin+"_"+mode)
+			db, users := userDatabase(t, "mb_"+coin+"_"+mode)
 			seedBaseMerchant(t, db)
+			funded := strings.HasPrefix(mode, "grant_")
+			mode := strings.TrimPrefix(mode, "grant_")
 			q, signed, wireHex, signature := q, &original, f.Wire, f.Signature
 			fresh := mode == "preflight" || mode == "lost_ack"
 			if fresh {
@@ -136,6 +142,14 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 			}
 			mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 			mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at,base_quote_idx) VALUES(1,'order','Shop','Book',0.01,15,'chain,balance',?,'https://example.test','processing',TIMESTAMPADD(MINUTE,15,UTC_TIMESTAMP(3)),?)`, strings.Repeat("a", 32), q.QuoteIdx)
+			if funded {
+				q.BaseChangeGas = &chainassets.BaseChangeGasQuote{EstimateETH: "0.00001", BudgetETH: "0.00002", EstimateUSD: "0.02", BudgetUSD: "0.04"}
+				a, e := q.BaseGasBudgets()
+				if e != nil {
+					t.Fatal(e)
+				}
+				q.BasePaymentCapUSD, q.BaseChangeCapUSD = a.PaymentUSD.StringFixed(2), a.ChangeUSD.StringFixed(2)
+			}
 			snap, _ := json.Marshal(q)
 			at := time.UnixMilli(q.QuotedAt).UTC()
 			mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", q.QuoteIdx, snap, time.UnixMilli(q.ExpiresAt).UTC(), at)
@@ -169,6 +183,26 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 			conn := sqlx.NewSqlConnFromDB(db)
 			ledger := account.New(accounts.NewUserAccountModel(conn))
 			w := deposit.NewBaseExecution(conn, transaction.New(db), ledger, n)
+			if funded {
+				tx := transaction.New(db)
+				reserve := func() error {
+					return tx.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+						return deposit.ReserveMerchantBaseGas(ctx, session, ledger, 1, q)
+					})
+				}
+				mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',?)", q.BasePaymentCapUSD)
+				if err := reserve(); !errors.Is(err, account.ErrInsufficientBalance) {
+					t.Fatal("partial reserve", err)
+				}
+				var grants int
+				if err := db.QueryRow("SELECT COUNT(*) FROM merchant_base_gas_grant").Scan(&grants); err != nil || grants != 0 {
+					t.Fatal("partial grant left behind", grants, err)
+				}
+				mustExec(t, db, "UPDATE user_account SET balance=1 WHERE user_id=1")
+				if err := reserve(); err != nil {
+					t.Fatal(err)
+				}
+			}
 			step := func() error { _, e := w.Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil); return e }
 			if mode == "success" {
 				mustExec(t, db, "ALTER TABLE event_outbox ADD CONSTRAINT test_base_paid_event CHECK (kind <> 'merchant.base_paid')")
@@ -176,7 +210,7 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 					t.Fatal("failed event write committed")
 				}
 				var changed int
-				if err := db.QueryRow("SELECT (SELECT COUNT(*) FROM ledger_voucher)+(SELECT COUNT(*) FROM merchant_payable)+(SELECT COUNT(*) FROM merchant_base_payment WHERE settled_at IS NOT NULL)").Scan(&changed); err != nil || changed != 0 {
+				if err := db.QueryRow("SELECT (SELECT COUNT(*) FROM ledger_voucher WHERE business_type<>'base_gas_fee')+(SELECT COUNT(*) FROM merchant_payable)+(SELECT COUNT(*) FROM merchant_base_payment WHERE settled_at IS NOT NULL)").Scan(&changed); err != nil || changed != 0 {
 					t.Fatal("partial settlement", changed, err)
 				}
 				mustExec(t, db, "ALTER TABLE event_outbox DROP CHECK test_base_paid_event")
@@ -197,12 +231,12 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 			var events, vouchers int
 			err := db.QueryRow(`SELECT m.state,o.actual_fee_wei,b.charged_atoms,b.refund_atoms,
      (SELECT COALESCE(SUM(balance_usd),0.00) FROM merchant_payable),
-     (SELECT COUNT(*) FROM event_outbox),(SELECT COUNT(*) FROM ledger_voucher)
+     (SELECT COUNT(*) FROM event_outbox),(SELECT COUNT(*) FROM ledger_voucher WHERE business_type<>'base_gas_fee')
      FROM merchant_base_payment b JOIN merchant_order m ON m.id=b.order_id JOIN base_deposit_order o ON o.quote_idx=b.quote_idx`).Scan(&state, &fee, &charge, &refund, &amount, &events, &vouchers)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "success" || mode == "refund_revert" {
+			if mode == "success" || mode == "refund_revert" || mode == "exhausted" {
 				if mode == "success" {
 					receipt, e := chainreceipt.VerifyBaseDeposit(f.Evidence, signed, q, signature)
 					if e != nil {
@@ -234,7 +268,10 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 						t.Fatal("native fee and refund", charge, refund, fee)
 					}
 				}
-				checkBaseChangeRecovery(t, db, q, w, f.Change, refund, mode == "refund_revert")
+				checkBaseChangeRecovery(t, db, q, w, f.Change, refund, mode)
+				if funded {
+					checkGrantBalance(t, db, q, w, mode, fee, originalHash)
+				}
 				client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
 				defer client.Close()
 				service, e := bo.New(bo.Config{AdminSecret: strings.Repeat("a", 32), MerchantSecret: strings.Repeat("m", 32)}, auth.Config{Secret: strings.Repeat("s", 32)}, conn, transaction.New(db), users, nil, client, "fee_replay", strings.Repeat("i", 32), nil, nil, true)
@@ -250,7 +287,17 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 				if e != nil || status.Base.FeeWei != fee || status.Base.RoundingUSD == "" || status.Base.OutsideWei == "" || status.Base.RefundFeeWei == "" {
 					t.Fatal("payer cost statement", status.Base, e)
 				}
-				if mode == "success" {
+				if funded && mode == "refund_revert" {
+					var first types.Transaction
+					if err := json.Unmarshal(f.Change.Transaction, &first); err != nil {
+						t.Fatal(err)
+					}
+					prior := status.Base.PriorRefunds
+					if len(prior) != 1 || prior[0].Attempt != 0 || prior[0].Hash != first.Hash().Hex() || prior[0].FeeWei == "" || status.Base.ChangeOutcome != "returned" || status.Base.ChangeChargedUSD == "" {
+						t.Fatal("payer receipt after second attempt", status.Base)
+					}
+				}
+				if mode == "success" && !funded {
 					mustExec(t, db, "UPDATE base_payout SET merchant_return_fee_wei=NULL")
 					legacy, e := service.CheckoutStatus(ctx, original, payer)
 					if e != nil || legacy.Base.RefundFeeWei != status.Base.RefundFeeWei {
@@ -275,6 +322,12 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 			if e != nil || (state == "open") != policy.Used.IsZero() {
 				t.Fatal("payer daily usage", state, policy, e)
 			}
+			if funded {
+				if state != "paid" {
+					checkGrantBalance(t, db, q, w, mode, fee, originalHash)
+				}
+				return
+			}
 			page, e := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
 			if e != nil || len(page.Entries) != 0 {
 				t.Fatal("unexpected payer USD entry", page, e)
@@ -294,7 +347,7 @@ func (changeObserver) SubmitBaseETH(context.Context, *types.Transaction) error {
 	return errors.New("unexpected ETH submission")
 }
 
-func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPreview, w *deposit.BaseExecution, e chainassets.BaseEvidence, atoms string, failed bool) {
+func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPreview, w *deposit.BaseExecution, e chainassets.BaseEvidence, atoms, mode string) {
 	t.Helper()
 	ctx := context.Background()
 	var tx types.Transaction
@@ -306,6 +359,7 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 		t.Fatal(err)
 	}
 	id := tx.Hash().Hex()
+	failed := mode == "refund_revert" || mode == "exhausted"
 	if failed {
 		var receipt map[string]json.RawMessage
 		if err = json.Unmarshal(e.Receipt, &receipt); err != nil {
@@ -321,6 +375,7 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 	if err != nil {
 		t.Fatal(err)
 	}
+	send.WithChangeSettlement(w.SettleMerchantChange)
 	key := chainsend.MerchantChangePrefix + q.QuoteIdx + ":0"
 	wei, token := "0", atoms
 	kind := chainreceipt.EVMLog
@@ -329,6 +384,15 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 	}
 	mustExec(t, db, `INSERT INTO base_payout(request_key,chain_id,sender,recipient,asset_id,wei_amount,token_atoms,nonce,gas_limit,fee_cap,tip_cap,signing_hash,signed_tx,tx_hash,state)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'signed')`, key, tx.ChainId().Int64(), q.FeePayer, strings.ToLower(q.WalletAddress), q.AssetID, wei, token, tx.Nonce(), tx.Gas(), tx.GasFeeCap().String(), tx.GasTipCap().String(), types.NewLondonSigner(tx.ChainId()).Hash(&tx).Hex(), hexutil.Encode(raw), id)
+	operatorFee := int64(6000000000000)
+	if mode == "exhausted" {
+		operatorFee = 30000000000000
+	}
+	if q.BasePaymentCapUSD != "" {
+		mustExec(t, db, "UPDATE base_payout SET merchant_budget_wei='20000000000000' WHERE request_key=?", key)
+		// Simulate a chargeable operator fee at this finalized block.
+		node.e.OperatorFee = json.RawMessage(fmt.Sprintf(`"0x%064x"`, operatorFee))
+	}
 	node.e.Finalized = json.RawMessage(`{"number":"0x1","hash":"0x` + strings.Repeat("1", 64) + `"}`)
 	_, err = w.MerchantChange(ctx, q.QuoteIdx, q.MerchantOrderIdx, nil, send, nil, nil)
 	if !errors.Is(err, chainreceipt.ErrUnconfirmed) {
@@ -343,6 +407,15 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 	if q.AssetID == chainassets.BaseSepoliaETH {
 		expectedFee = "442158738599"
 	}
+	if q.BasePaymentCapUSD != "" {
+		w0, _ := new(big.Int).SetString(expectedFee, 10)
+		var orig string
+		if err := json.Unmarshal(e.OperatorFee, &orig); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := new(big.Int).SetString(orig[2:], 16)
+		expectedFee = w0.Sub(w0, b).Add(w0, big.NewInt(operatorFee)).String()
+	}
 	if !result.MerchantReturnFeeWei.Valid || result.MerchantReturnFeeWei.String != expectedFee {
 		t.Fatal("final refund fee", result.MerchantReturnFeeWei)
 	}
@@ -352,6 +425,19 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 		}
 		if _, err = w.MerchantChange(ctx, q.QuoteIdx, q.MerchantOrderIdx, nil, send, nil, nil); err == nil {
 			t.Fatal("successor needs platform authorization")
+		}
+		if mode == "exhausted" {
+			if err = w.ResolveMerchantGas(ctx, q.QuoteIdx, "change", id, "ordinary", "necessary original refund"); err != nil {
+				t.Fatal(err)
+			}
+			testKey, err := crypto.GenerateKey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = w.MerchantChange(ctx, q.QuoteIdx, q.MerchantOrderIdx, nil, send, big.NewInt(operatorFee), testKey)
+			if err == nil || !strings.Contains(err.Error(), "authorization exhausted") {
+				t.Fatal("exhausted retry", err)
+			}
 		}
 	} else {
 		again, e := w.MerchantChange(ctx, q.QuoteIdx, q.MerchantOrderIdx, nil, send, nil, nil)
@@ -383,5 +469,119 @@ func rejectMerchantAttribution(t *testing.T, db *sql.DB, kind, key, from, to, as
 	_, err = chainreceipt.NewAttribution(sqlx.NewSqlConnFromDB(db), nil).Match(context.Background(), chainreceipt.EventKey{Network: chainassets.BaseSepolia, Signature: hash, Kind: kind, Index: index})
 	if !errors.Is(err, chainreceipt.ErrReceiveConflict) {
 		t.Fatal("second receipt claim", key, err)
+	}
+}
+
+func checkGrantBalance(t *testing.T, db *sql.DB, q chainassets.DepositPreview, w *deposit.BaseExecution, mode, fee, mainHash string) {
+	t.Helper()
+	ctx := context.Background()
+	if mode == "lost_ack" {
+		var open int
+		if err := db.QueryRow("SELECT COUNT(*) FROM merchant_base_gas_grant WHERE outcome=''").Scan(&open); err != nil || open != 2 {
+			t.Fatal("ambiguous payment released funds", open, err)
+		}
+		return
+	}
+	check := func(purpose, outcome, charge string) {
+		t.Helper()
+		var got, amount string
+		if err := db.QueryRow("SELECT outcome,COALESCE(CAST(charged_usd AS CHAR),'') FROM merchant_base_gas_grant WHERE quote_idx=? AND purpose=?", q.QuoteIdx, purpose).Scan(&got, &amount); err != nil || got != outcome || amount != charge {
+			t.Fatal(purpose, got, amount, outcome, charge, err)
+		}
+	}
+	actual, _ := decimal.NewFromString(fee)
+	rate, _ := decimal.NewFromString(q.GasUSDPerCoin)
+	net := decimal.Zero
+	switch mode {
+	case "revert":
+		check("change", "not_executed", "0.00")
+		check("payment", "", "")
+		if e := w.ResolveMerchantGas(ctx, q.QuoteIdx, "payment", "0x"+strings.Repeat("f", 64), "ordinary", "evidence"); e == nil {
+			t.Fatal("accepted unrelated transaction")
+		}
+		decision, outcome := "ordinary", "ordinary_failure"
+		if q.AssetID == baseusdc.AssetID {
+			decision, outcome = "platform_fault", "platform_fault"
+		} else {
+			cap, _ := decimal.NewFromString(q.BasePaymentCapUSD)
+			net = decimal.Min(actual.Shift(-18).Mul(rate).Truncate(2), cap)
+		}
+		for range 2 {
+			if e := w.ResolveMerchantGas(ctx, q.QuoteIdx, "payment", mainHash, decision, "evidence"); e != nil {
+				t.Fatal(e)
+			}
+		}
+		check("payment", outcome, net.StringFixed(2))
+	case "exhausted":
+		net = decimal.RequireFromString(q.BaseChangeCapUSD)
+		check("payment", "covered_on_chain", "0.00")
+		check("change", "budget_used", net.StringFixed(2))
+	case "refund_revert":
+		var hash string
+		if err := db.QueryRow("SELECT tx_hash FROM base_payout").Scan(&hash); err != nil {
+			t.Fatal(err)
+		}
+		check("payment", "covered_on_chain", "0.00")
+		decision, opposite := "ordinary", "platform_fault"
+		if q.AssetID == baseusdc.AssetID {
+			decision, opposite = opposite, decision
+		}
+		for range 2 {
+			if err := w.ResolveMerchantGas(ctx, q.QuoteIdx, "change", hash, decision, "original return reverted"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.ResolveMerchantGas(ctx, q.QuoteIdx, "change", hash, opposite, "different evidence"); err == nil {
+			t.Fatal("reclassified a settled cost")
+		}
+		check("change", "", "")
+		var used, firstCost string
+		if err := db.QueryRow("SELECT g.used_wei,p.merchant_return_fee_wei FROM merchant_base_gas_grant g CROSS JOIN base_payout p WHERE g.purpose='change'").Scan(&used, &firstCost); err != nil {
+			t.Fatal(err)
+		}
+		if decision == "platform_fault" {
+			firstCost = "0"
+		}
+		if used != firstCost {
+			t.Fatal("duplicate or incorrectly attributed retry cost", used, firstCost)
+		}
+		// Exercise the settlement callback at the verified-receipt boundary for
+		// a second attempt. Its reserve can use only the original remaining wei.
+		budgets, err := q.BaseGasBudgets()
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, _ := new(big.Int).SetString(firstCost, 10)
+		left := new(big.Int).Sub(budgets.ChangeWei, first)
+		const secondCost = "9000000000000"
+		key := chainsend.MerchantChangePrefix + q.QuoteIdx + ":1"
+		secondHash := "0x" + strings.Repeat("b", 64)
+		mustExec(t, db, `INSERT INTO base_payout(request_key,chain_id,sender,recipient,asset_id,wei_amount,token_atoms,nonce,gas_limit,fee_cap,tip_cap,signing_hash,signed_tx,tx_hash,state,merchant_budget_wei)
+			SELECT ?,chain_id,sender,recipient,asset_id,wei_amount,token_atoms,nonce+1,gas_limit,fee_cap,tip_cap,signing_hash,signed_tx,?,'signed',? FROM base_payout WHERE tx_hash=?`, key, secondHash, left.String(), hash)
+		mustExec(t, db, "UPDATE merchant_base_payment SET refund_attempt=1 WHERE quote_idx=?", q.QuoteIdx)
+		p, err := payouts.NewBasePayoutModel(sqlx.NewSqlConnFromDB(db)).FindOneByRequestKey(ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := chainreceipt.Stored{Receipt: chainreceipt.Receipt{Transaction: chainreceipt.Transaction{Signature: secondHash, FeePayer: p.Sender, FeeAtoms: secondCost, Slot: 1}}}
+		for range 2 {
+			if err = w.SettleMerchantChange(ctx, p, out, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out.Receipt.Transaction.FeeAtoms = "1"
+		if err = w.SettleMerchantChange(ctx, p, out, nil); err == nil {
+			t.Fatal("accepted changed final fee")
+		}
+		net = decimal.RequireFromString(firstCost).Add(decimal.RequireFromString(secondCost)).Shift(-18).Mul(rate).Truncate(2)
+		check("change", "returned", net.StringFixed(2))
+	case "success":
+		check("payment", "covered_on_chain", "0.00")
+		net = decimal.RequireFromString("0.01")
+		check("change", "returned", "0.01")
+	}
+	var available, held string
+	if err := db.QueryRow("SELECT CAST(balance AS DECIMAL(20,2)),CAST(held_balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); err != nil || held != "0.00" || available != decimal.NewFromInt(1).Sub(net).StringFixed(2) {
+		t.Fatal("settled payer balance", available, held, err)
 	}
 }

@@ -71,6 +71,7 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 	}
 	db, users := userDatabase(t, resource)
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',0.20)")
 	seedBaseMerchant(t, db)
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
@@ -107,12 +108,12 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 	if native {
 		quote, authorize = service.QuoteBaseETH, service.AuthorizeBaseETH
 	}
-	q, err := quote(ctx, chain, actor, token, wallet)
+	q, err := quote(ctx, chain, actor, token, wallet, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if q.FeeFundingPending {
-		t.Skip("read-only fee preview verified; live sponsored payment awaits an authorized fee source")
+		t.Fatal("isolated payer cannot fund the two fee reserves within the test budget")
 	}
 	a, err := q.BaseAuthorization()
 	if err != nil {
@@ -129,7 +130,7 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 	}
 	sig[64] += 27
 	signature := hexutil.Encode(sig)
-	row, err := authorize(ctx, chain, actor, token, q.QuoteIdx, signature)
+	row, err := authorize(ctx, chain, actor, token, q.QuoteIdx, signature, chainassets.BaseGasConsent{PaymentUSD: q.BasePaymentCapUSD, ChangeUSD: q.BaseChangeCapUSD})
 	if err != nil || row.State != bo.OrderProcessing {
 		t.Fatal("admission", err)
 	}
@@ -147,6 +148,7 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	send.WithChangeSettlement(node.SettleMerchantChange)
 	for ctx.Err() == nil {
 		o, e := node.Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil)
 		if e != nil {

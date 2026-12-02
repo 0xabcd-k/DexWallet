@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"math/big"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseeth"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
+	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -24,11 +26,11 @@ func (s *Service) SupportsMerchantBase(asset string) bool {
 	return r != nil && r.Recipient == r.FeePayer && s.quotes.baseExecutionWindow(asset) > 0
 }
 
-func (s *Service) PreviewMerchantBase(ctx context.Context, user int64, asset, order, usd, wallet string) (DepositPreview, error) {
+func (s *Service) PreviewMerchantBase(ctx context.Context, user int64, asset, order, usd, wallet string, includeChangeGas bool) (DepositPreview, error) {
 	if order == "" || !s.SupportsMerchantBase(asset) {
 		return DepositPreview{}, badTarget("merchant Base route unavailable")
 	}
-	return s.previewBasePayment(ctx, user, asset, usd, wallet, order)
+	return s.previewBasePayment(ctx, user, asset, usd, wallet, order, includeChangeGas)
 }
 
 type MerchantBaseTerms struct {
@@ -98,15 +100,41 @@ func (s *Service) MerchantBaseChangeEnvelope(ctx context.Context, asset, from, t
 	if err != nil {
 		return nil, time.Time{}, err
 	}
+	sim, err := n.simulateChange(asset, from, to, atoms)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if err = limitBaseWithdrawalFee(sim.tx, sim.next, sim.l1Budget, sim.operator, decimal.NewFromBigInt(maxFee, 0)); err != nil {
+		return nil, time.Time{}, err
+	}
+	pending, err := s.PendingBaseNonce(ctx, from)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if pending != sim.tx.Nonce {
+		return nil, time.Time{}, errors.New("refund sender has pending transaction")
+	}
+	return sim.tx, n.block.expiresAt(), nil
+}
+
+type baseChangeSimulation struct {
+	tx                       *types.DynamicFeeTx
+	gasUsed                  uint64
+	next, l1Budget, operator *big.Int
+}
+
+// Both quote and execution simulate a return to the original payer. At quote
+// time the largest possible change is the fee precollected in the payment coin.
+func (n baseFeeSnapshot) simulateChange(asset, from, to string, atoms *big.Int) (baseChangeSimulation, error) {
 	target := to
 	if asset == baseusdc.AssetID {
 		target = baseusdc.SepoliaContract
 	} else if asset != BaseSepoliaETH {
-		return nil, time.Time{}, errors.New("unsupported merchant change asset")
+		return baseChangeSimulation{}, errors.New("unsupported merchant change asset")
 	}
 	tx, next, err := n.withdrawalEnvelope(from, target)
 	if err != nil {
-		return nil, time.Time{}, err
+		return baseChangeSimulation{}, err
 	}
 	tx.Value = atoms
 	if asset == baseusdc.AssetID {
@@ -115,35 +143,62 @@ func (s *Service) MerchantBaseChangeEnvelope(ctx context.Context, asset, from, t
 	}
 	gas, err := n.estimateWithdrawalGas(from, tx)
 	if err != nil {
-		return nil, time.Time{}, err
+		return baseChangeSimulation{}, err
+	}
+	if gas > math.MaxUint64-gas/10 {
+		return baseChangeSimulation{}, errors.New("refund gas limit overflow")
 	}
 	tx.Gas = gas + gas/10
 	var result hexutil.Bytes
 	if err = n.rpc("eth_call", []any{withdrawalCall(from, tx), n.tag}, &result); err != nil {
-		return nil, time.Time{}, err
+		return baseChangeSimulation{}, err
 	}
 	if (asset == baseusdc.AssetID && !bytes.Equal(result, common.LeftPadBytes([]byte{1}, 32))) || (asset == BaseSepoliaETH && len(result) != 0) {
-		return nil, time.Time{}, errors.New("refund transfer simulation failed")
+		return baseChangeSimulation{}, errors.New("refund transfer simulation failed")
 	}
 	l1, err := n.withdrawalL1Budget(tx)
 	if err != nil {
-		return nil, time.Time{}, err
+		return baseChangeSimulation{}, err
 	}
 	op, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", new(big.Int).SetUint64(tx.Gas)))
 	if err != nil {
-		return nil, time.Time{}, err
+		return baseChangeSimulation{}, err
 	}
-	if err = limitBaseWithdrawalFee(tx, next, l1, op, decimal.NewFromBigInt(maxFee, 0)); err != nil {
-		return nil, time.Time{}, err
+	return baseChangeSimulation{tx: tx, gasUsed: gas, next: next, l1Budget: l1, operator: op}, nil
+}
+
+type BaseChangeGasQuote struct {
+	EstimateETH, BudgetETH, EstimateUSD, BudgetUSD string
+}
+
+func (n baseFeeSnapshot) merchantChangeQuote(q DepositPreview, terms MerchantBaseTerms) (*BaseChangeGasQuote, error) {
+	atoms := terms.FeeCap.Shift(terms.Decimals).BigInt()
+	if atoms.Sign() <= 0 || atoms.BitLen() > 256 {
+		return nil, errors.New("invalid prospective change quantity")
 	}
-	pending, err := s.PendingBaseNonce(ctx, from)
+	sim, err := n.simulateChange(q.AssetID, q.FeePayer, q.WalletAddress, atoms)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, err
 	}
-	if pending != tx.Nonce {
-		return nil, time.Time{}, errors.New("refund sender has pending transaction")
+	l1, err := n.withdrawalL1Estimate(sim.tx)
+	if err != nil {
+		return nil, err
 	}
-	return tx, n.block.expiresAt(), nil
+	operatorEstimate, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", new(big.Int).SetUint64(sim.gasUsed)))
+	if err != nil {
+		return nil, err
+	}
+	l2 := new(big.Int).Add(sim.next, sim.tx.GasTipCap)
+	l2.Mul(l2, new(big.Int).SetUint64(sim.gasUsed))
+	estimate := new(big.Int).Add(l2, l1)
+	estimate.Add(estimate, operatorEstimate)
+	budget := new(big.Int).Mul(sim.tx.GasFeeCap, new(big.Int).SetUint64(sim.tx.Gas))
+	budget.Add(budget, sim.l1Budget).Add(budget, sim.operator)
+	if estimate.Cmp(budget) > 0 || budget.BitLen() > 256 || budget.Sign() <= 0 {
+		return nil, errors.New("Base change fee outside quoted budget")
+	}
+	estimatedETH, budgetETH := decimal.NewFromBigInt(estimate, -18), decimal.NewFromBigInt(budget, -18)
+	return &BaseChangeGasQuote{EstimateETH: estimatedETH.String(), BudgetETH: budgetETH.String(), EstimateUSD: estimatedETH.Mul(terms.ethRate).String(), BudgetUSD: budgetETH.Mul(terms.ethRate).String()}, nil
 }
 
 // A reverted receive call is conclusive only if the merchant authorization was
@@ -183,4 +238,71 @@ func (s *Service) MerchantBaseNonceUsed(ctx context.Context, q DepositPreview, b
 		return false, errors.New("invalid USDC authorization state")
 	}
 	return v.Big().Sign() != 0, nil
+}
+
+// The two independent ceilings use the same locked ETH/USD price. The change
+// budget applies to all normal attempts combined, including failed attempts.
+type BaseGasAllowance struct {
+	PaymentWei, ChangeWei          *big.Int
+	PaymentUSD, ChangeUSD, ETHRate decimal.Decimal
+}
+
+type BaseGasConsent struct{ PaymentUSD, ChangeUSD string }
+
+func (q DepositPreview) BaseGasBudgets() (BaseGasAllowance, error) {
+	var empty BaseGasAllowance
+	terms, err := q.MerchantBasePayment()
+	if err != nil || q.BaseChangeGas == nil {
+		return empty, errors.New("missing merchant Base change terms")
+	}
+	change, err := decimal.NewFromString(q.BaseChangeGas.BudgetETH)
+	estimate, e := decimal.NewFromString(q.BaseChangeGas.EstimateETH)
+	wei := change.Shift(18)
+	if err != nil || e != nil || !estimate.IsPositive() || estimate.GreaterThan(change) || !wei.IsInteger() || wei.BigInt().BitLen() > 256 ||
+		estimate.Mul(terms.ethRate).String() != q.BaseChangeGas.EstimateUSD || change.Mul(terms.ethRate).String() != q.BaseChangeGas.BudgetUSD {
+		return empty, errors.New("invalid Base change fee budget")
+	}
+	usd, _ := accounts.Lookup(accounts.KindUSD)
+	a := BaseGasAllowance{PaymentWei: terms.capETH.Shift(18).BigInt(), ChangeWei: wei.BigInt(), PaymentUSD: terms.capETH.Mul(terms.ethRate).Truncate(usd.Scale), ChangeUSD: change.Mul(terms.ethRate).Truncate(usd.Scale), ETHRate: terms.ethRate}
+	if err := usd.ValidateBalances(a.PaymentUSD, a.ChangeUSD); err != nil {
+		return empty, err
+	}
+	return a, nil
+}
+
+// Check the original signed envelope against its remaining order budget before
+// every broadcast. L1 and operator fees can change after the refund was signed.
+func (s *Service) CheckBaseChangeBudget(ctx context.Context, tx *types.Transaction, from string, cap *big.Int) error {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	n, err := s.currentBaseFeeBlock(ctx, Network{ID: BaseSepolia, Family: Base, Testnet: true})
+	if err != nil {
+		return err
+	}
+	if n.block.BaseFeePerGas.ToInt().Cmp(tx.GasFeeCap()) > 0 {
+		return ErrBaseWithdrawalTermsChanged
+	}
+	wire := &types.DynamicFeeTx{ChainID: tx.ChainId(), Nonce: tx.Nonce(), Gas: tx.Gas(), GasFeeCap: tx.GasFeeCap(), GasTipCap: tx.GasTipCap(), To: tx.To(), Value: tx.Value(), Data: tx.Data(), AccessList: tx.AccessList()}
+	l1, err := n.withdrawalL1Budget(wire)
+	if err != nil {
+		return err
+	}
+	units := new(big.Int).SetUint64(tx.Gas())
+	op, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", units))
+	if err != nil {
+		return err
+	}
+	cost := new(big.Int).Mul(units, tx.GasFeeCap())
+	cost.Add(cost, l1).Add(cost, op)
+	if cost.Cmp(cap) > 0 {
+		return ErrBaseWithdrawalTermsChanged
+	}
+	var result hexutil.Bytes
+	if err = n.rpc("eth_call", []any{withdrawalCall(from, wire), n.tag}, &result); err != nil {
+		return err
+	}
+	if len(wire.Data) == 0 && len(result) != 0 || len(wire.Data) > 0 && !bytes.Equal(result, common.LeftPadBytes([]byte{1}, 32)) {
+		return errors.New("signed refund simulation failed")
+	}
+	return nil
 }

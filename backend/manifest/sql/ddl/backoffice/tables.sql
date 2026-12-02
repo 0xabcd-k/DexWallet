@@ -163,3 +163,18 @@ CREATE TABLE `merchant_base_nonce` (
   PRIMARY KEY (`request_key`),
   UNIQUE KEY `uk_merchant_base_nonce` (`sender`,`nonce`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_base_gas_grant` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `quote_idx` CHAR(32) NOT NULL,
+  `purpose` VARCHAR(12) NOT NULL,
+  `cap_usd` DECIMAL(36,2) NOT NULL,
+  `hold_id` BIGINT NULL,
+  `used_wei` VARCHAR(78) NOT NULL DEFAULT '0',
+  `outcome` VARCHAR(24) NOT NULL DEFAULT '',
+  `charged_usd` DECIMAL(36,2) NULL,
+  `review_reason` VARCHAR(512) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY uk_base_grant_purpose (quote_idx,purpose),
+  UNIQUE KEY uk_base_grant_hold (hold_id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

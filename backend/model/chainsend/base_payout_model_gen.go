@@ -48,6 +48,9 @@ type (
 		AssetId              string         `db:"asset_id"`
 		TokenAtoms           string         `db:"token_atoms"`
 		TransferLogIndex     sql.NullInt64  `db:"transfer_log_index"`
+		MerchantBudgetWei    sql.NullString `db:"merchant_budget_wei"`
+		MerchantCostDecision string         `db:"merchant_cost_decision"`
+		MerchantCostReason   string         `db:"merchant_cost_reason"`
 		MerchantReturnFeeWei sql.NullString `db:"merchant_return_fee_wei"`
 		Nonce                string         `db:"nonce"`
 		GasLimit             int64          `db:"gas_limit"`
@@ -127,14 +130,14 @@ func (m *defaultBasePayoutModel) FindOneBySenderNonce(ctx context.Context, sende
 }
 
 func (m *defaultBasePayoutModel) Insert(ctx context.Context, data *BasePayout) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, basePayoutRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RequestKey, data.ChainId, data.Sender, data.Recipient, data.WeiAmount, data.AssetId, data.TokenAtoms, data.TransferLogIndex, data.MerchantReturnFeeWei, data.Nonce, data.GasLimit, data.FeeCap, data.TipCap, data.SigningHash, data.TxHash, data.SignedTx, data.State, data.Attempts, data.RecoveryState, data.RecoveryAttempts, data.RecoveryGeneration, data.RecoveryNextAt, data.RecoveryLeaseUntil, data.RecoveryCheckedAt, data.RecoveryError, data.RecoveryRetryNote)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, basePayoutRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.RequestKey, data.ChainId, data.Sender, data.Recipient, data.WeiAmount, data.AssetId, data.TokenAtoms, data.TransferLogIndex, data.MerchantBudgetWei, data.MerchantCostDecision, data.MerchantCostReason, data.MerchantReturnFeeWei, data.Nonce, data.GasLimit, data.FeeCap, data.TipCap, data.SigningHash, data.TxHash, data.SignedTx, data.State, data.Attempts, data.RecoveryState, data.RecoveryAttempts, data.RecoveryGeneration, data.RecoveryNextAt, data.RecoveryLeaseUntil, data.RecoveryCheckedAt, data.RecoveryError, data.RecoveryRetryNote)
 	return ret, err
 }
 
 func (m *defaultBasePayoutModel) Update(ctx context.Context, newData *BasePayout) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, basePayoutRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.RequestKey, newData.ChainId, newData.Sender, newData.Recipient, newData.WeiAmount, newData.AssetId, newData.TokenAtoms, newData.TransferLogIndex, newData.MerchantReturnFeeWei, newData.Nonce, newData.GasLimit, newData.FeeCap, newData.TipCap, newData.SigningHash, newData.TxHash, newData.SignedTx, newData.State, newData.Attempts, newData.RecoveryState, newData.RecoveryAttempts, newData.RecoveryGeneration, newData.RecoveryNextAt, newData.RecoveryLeaseUntil, newData.RecoveryCheckedAt, newData.RecoveryError, newData.RecoveryRetryNote, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.RequestKey, newData.ChainId, newData.Sender, newData.Recipient, newData.WeiAmount, newData.AssetId, newData.TokenAtoms, newData.TransferLogIndex, newData.MerchantBudgetWei, newData.MerchantCostDecision, newData.MerchantCostReason, newData.MerchantReturnFeeWei, newData.Nonce, newData.GasLimit, newData.FeeCap, newData.TipCap, newData.SigningHash, newData.TxHash, newData.SignedTx, newData.State, newData.Attempts, newData.RecoveryState, newData.RecoveryAttempts, newData.RecoveryGeneration, newData.RecoveryNextAt, newData.RecoveryLeaseUntil, newData.RecoveryCheckedAt, newData.RecoveryError, newData.RecoveryRetryNote, newData.Id)
 	return err
 }
 

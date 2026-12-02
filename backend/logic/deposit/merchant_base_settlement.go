@@ -133,6 +133,9 @@ func (s *BaseExecution) postMerchantOutcome(ctx context.Context, tx sqlx.Session
 			return err
 		}
 	}
+	if err = s.paymentGrants(ctx, tx, q, failed, r.Transaction.Slot, refund); err != nil {
+		return err
+	}
 	_, err = tx.ExecCtx(ctx, "UPDATE merchant_base_payment SET settled_at=UTC_TIMESTAMP(3),charged_atoms=?,refund_atoms=? WHERE quote_idx=?", charged.Shift(terms.Decimals).String(), refund.Shift(terms.Decimals).String(), o.QuoteIdx)
 	return err
 }

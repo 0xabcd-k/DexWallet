@@ -8,6 +8,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"os"
 	"os/user"
 
@@ -81,7 +83,8 @@ func run() (err error) {
 		if err != nil {
 			return err
 		}
-		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleBase)
+		settler := deposit.NewBaseExecution(sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Accounts, s.ChainAssets)
+		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleBase).WithChangeSettlement(settler.SettleMerchantChange)
 		return runAction(ctx, recovery, *action, *state, *limit, *key, *reason)
 	}
 	if *network == chainassets.SolanaDevnet {

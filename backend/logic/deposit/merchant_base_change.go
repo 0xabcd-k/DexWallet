@@ -64,10 +64,32 @@ func (s *BaseExecution) MerchantChange(ctx context.Context, idx, order string, c
 		return nil, err
 	}
 	if prior != nil {
+		if q.BasePaymentCapUSD != "" && prior.MerchantCostDecision == "" {
+			return prior, errors.New("final refund failure awaits fee attribution")
+		}
 		attempt++
 	}
 	if key == nil {
 		return nil, errors.New("outstanding merchant change needs platform signature")
+	}
+	if q.BasePaymentCapUSD != "" {
+		if maxFee == nil || maxFee.Sign() <= 0 {
+			return nil, errors.New("explicit change fee limit required")
+		}
+		err = s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+			g, e := lockBaseGrant(ctx, tx, q, BaseGasChange)
+			if e != nil {
+				return e
+			}
+			if g.Outcome != "" || g.remaining().Sign() <= 0 {
+				return errors.New("refund fee authorization exhausted; original change remains due")
+			}
+			maxFee = minWei(maxFee, g.remaining())
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	envelope, expiry, err := chain.MerchantBaseChangeEnvelope(ctx, q.AssetID, q.FeePayer, q.WalletAddress, atoms, maxFee)
 	if err != nil {
@@ -91,10 +113,25 @@ func (s *BaseExecution) MerchantChange(ctx context.Context, idx, order string, c
 		if err := tx.QueryRowCtx(ctx, &exists, "SELECT EXISTS(SELECT 1 FROM base_payout WHERE request_key=?)", request(attempt)); err != nil || exists {
 			return err
 		}
-		if _, _, err := send.InsertMerchantChange(ctx, tx, request(attempt), signing, key); err != nil {
+		if q.BasePaymentCapUSD != "" {
+			g, e := lockBaseGrant(ctx, tx, q, BaseGasChange)
+			if e != nil {
+				return e
+			}
+			if g.Outcome != "" || g.remaining().Cmp(maxFee) < 0 {
+				return errors.New("Base change authorization altered")
+			}
+		}
+		payoutID, _, err := send.InsertMerchantChange(ctx, tx, request(attempt), signing, key)
+		if err != nil {
 			return err
 		}
-		_, err := tx.ExecCtx(ctx, "UPDATE merchant_base_payment SET refund_attempt=? WHERE quote_idx=?", attempt, idx)
+		if q.BasePaymentCapUSD != "" {
+			if _, err = tx.ExecCtx(ctx, "UPDATE base_payout SET merchant_budget_wei=? WHERE id=?", maxFee.String(), payoutID); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecCtx(ctx, "UPDATE merchant_base_payment SET refund_attempt=? WHERE quote_idx=?", attempt, idx)
 		return err
 	})
 	if err != nil {

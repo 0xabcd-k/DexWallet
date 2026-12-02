@@ -3,6 +3,8 @@ package svc
 import (
 	"context"
 	"errors"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
 	"github.com/0xabcd-k/DexWallet/backend/background"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
@@ -77,7 +79,8 @@ func (d *ServiceContext) startBaseRecovery(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	d.BaseRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleBase))
+	settlement := deposit.NewBaseExecution(sqlx.NewSqlConnFromDB(d.DB), d.Tx, d.Accounts, d.ChainAssets)
+	d.BaseRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleBase).WithChangeSettlement(settlement.SettleMerchantChange))
 	return d.BaseRecovery.Start(ctx)
 }
 func (d *ServiceContext) startSolanaRecovery(ctx context.Context) error {

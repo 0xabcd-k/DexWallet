@@ -114,6 +114,22 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 		if budget.MerchantOrderIdx != q.MerchantOrderIdx || key == nil || gross == nil || budget.MaxFeeWei == nil || a.Amount.Cmp(gross) != 0 || cap.Cmp(budget.MaxFeeWei) > 0 || !common.IsHexAddress(budget.Recipient) || common.HexToAddress(budget.Recipient) != a.To || crypto.PubkeyToAddress(key.PublicKey) != common.HexToAddress(q.FeePayer) {
 			return o, errors.New("explicit matching Base sponsor, recipient, asset quantity and fee budget required")
 		}
+		if q.BasePaymentCapUSD != "" {
+			if err = s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+				for _, purpose := range []string{BaseGasPayment, BaseGasChange} {
+					g, e := lockBaseGrant(ctx, tx, q, purpose)
+					if e != nil {
+						return e
+					}
+					if g.Outcome != "" {
+						return errors.New("Base payment fee grant already settled")
+					}
+				}
+				return nil
+			}); err != nil {
+				return o, err
+			}
+		}
 		unsigned, err := s.chain.BaseDepositEnvelope(ctx, q, data)
 		if err != nil && q.MerchantOrderIdx != "" {
 			var e *apperror.Error

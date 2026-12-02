@@ -45,7 +45,11 @@ func run() error {
 	rpc := flag.String("rpc", "https://sepolia.base.org", "trusted Base Sepolia RPC")
 	traceRPC := flag.String("trace-rpc", "https://base-testnet.api.pocket.network", "trusted Base Sepolia canonical receipts and full callTracer endpoint for native ETH")
 	merchant := flag.String("merchant-order", "", "merchant order idx for exact signing and change")
-	changeFee := flag.String("change-max-fee-wei", "", "platform ETH budget for each change transaction")
+	changeFee := flag.String("change-max-fee-wei", "", "operator limit per change attempt in wei, capped by the remaining order authorization")
+	feePurpose := flag.String("gas-purpose", "", "payment or change for an original finalized merchant transaction")
+	decision := flag.String("gas-decision", "", "ordinary or platform_fault")
+	hash := flag.String("gas-hash", "", "original finalized transaction")
+	reason := flag.String("gas-reason", "", "fee attribution evidence")
 	flag.Parse()
 	if len(*idx) != 32 {
 		return errors.New("original quote ID required")
@@ -68,12 +72,14 @@ func run() error {
 	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&version); err != nil {
 		return err
 	}
-	if version < 44 {
-		return errors.New("clean business schema >=44 required")
+	if version < 75 {
+		return errors.New("clean business schema >=75 required")
 	}
 	var key *ecdsa.PrivateKey
-	if *merchant != "" && version < 73 {
-		return errors.New("merchant Base refund cost evidence requires business 73")
+	if *feePurpose != "" || *decision != "" || *hash != "" || *reason != "" {
+		conn := sqlx.NewSqlConnFromDB(db)
+		exec := deposit.NewBaseExecution(conn, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), nil)
+		return exec.ResolveMerchantGas(ctx, *idx, *feePurpose, *hash, *decision, *reason)
 	}
 	budget := deposit.BaseBudget{Recipient: *recipient, MerchantOrderIdx: *merchant}
 	if *keyFile != "" {
@@ -115,6 +121,9 @@ func run() error {
 		if err != nil {
 			return err
 		}
+	}
+	if change != nil {
+		change.WithChangeSettlement(w.SettleMerchantChange)
 	}
 	for {
 		row, err := w.Step(ctx, *idx, budget, key)

@@ -3,15 +3,21 @@ package chainassets
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseeth"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/shopspring/decimal"
 )
 
 // Both funding and the refund are expressed in the contract's indivisible USDC units.
@@ -139,5 +145,93 @@ func TestMerchantETHAllowanceHistory(t *testing.T) {
 		if err != nil || used != c.used {
 			t.Fatal(c, used, err)
 		}
+	}
+}
+
+func TestMerchantBaseChangeQuote(t *testing.T) {
+	from := common.HexToAddress("0xf00").Hex()
+	to := common.HexToAddress("0xabc").Hex()
+	block := baseFeeBlock{Hash: common.HexToHash("0x123"), Number: 12, BaseFeePerGas: (*hexutil.Big)(big.NewInt(100))}
+	tag := map[string]any{"blockHash": block.Hash.Hex(), "requireCanonical": true}
+	for _, asset := range []string{BaseSepoliaETH, baseusdc.AssetID} {
+		t.Run(asset, func(t *testing.T) {
+			q := DepositPreview{AssetID: asset, FeePayer: from, WalletAddress: to}
+			terms := MerchantBaseTerms{Decimals: 18, FeeCap: decimal.New(15, -18), ethRate: decimal.NewFromInt(2000)}
+			if asset == baseusdc.AssetID {
+				terms.Decimals, terms.FeeCap = 6, decimal.New(15, -6)
+			}
+			node := baseFeeSnapshot{block: block, tag: tag}
+			allow := true
+			node.rpc = func(method string, params, out any) error {
+				args := params.([]any)
+				if method == "eth_feeHistory" {
+					if args[1] != "0xc" {
+						t.Fatal("fee block", args)
+					}
+					return json.Unmarshal([]byte(`{"oldestBlock":"0xc","baseFeePerGas":["0x64","0x64"],"reward":[["0x1"]]}`), out)
+				}
+				if !reflect.DeepEqual(args[1], tag) {
+					t.Fatal("noncanonical call", method, args)
+				}
+				if method == "eth_getTransactionCount" {
+					*out.(*hexutil.Uint64) = 1
+					return nil
+				}
+				msg := args[0].(map[string]string)
+				if msg["from"] != "" {
+					target, value, data := to, "0xf", "0x"
+					if asset == baseusdc.AssetID {
+						target, value, data = baseusdc.SepoliaContract, "0x0", hexutil.Encode(baseusdc.TransferData(common.HexToAddress(to), big.NewInt(15)))
+					}
+					if msg["from"] != from || !strings.EqualFold(msg["to"], target) || msg["value"] != value || msg["data"] != data {
+						t.Fatal("unexpected refund", msg)
+					}
+					if method == "eth_estimateGas" {
+						*out.(*hexutil.Uint64) = 30000
+						return nil
+					}
+					if method != "eth_call" || msg["gas"] != "0x80e8" {
+						t.Fatal(method, msg)
+					}
+					if asset == baseusdc.AssetID {
+						*out.(*hexutil.Bytes) = common.LeftPadBytes([]byte{1}, 32)
+					}
+					return nil
+				}
+				if method != "eth_call" || msg["to"] != BaseGasPriceOracle {
+					t.Fatal(method, msg)
+				}
+				var fee int64
+				switch {
+				case strings.HasPrefix(msg["data"], hexutil.Encode(crypto.Keccak256([]byte("getL1Fee(bytes)"))[:4])):
+					if !allow {
+						return errors.New("estimate unavailable")
+					}
+					fee = 900
+				case strings.HasPrefix(msg["data"], baseOracleCall("getL1FeeUpperBound(uint256)", big.NewInt(1))[:10]):
+					fee = 1000
+				case msg["data"] == baseOracleCall("getOperatorFee(uint256)", big.NewInt(30000)):
+					fee = 30
+				case msg["data"] == baseOracleCall("getOperatorFee(uint256)", big.NewInt(33000)):
+					fee = 33
+				default:
+					t.Fatal("unexpected gas query", msg)
+				}
+				*out.(*common.Hash) = common.BigToHash(big.NewInt(fee))
+				return nil
+			}
+			quote, err := node.merchantChangeQuote(q, terms)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := BaseChangeGasQuote{EstimateETH: "0.00000000000303093", BudgetETH: "0.000000000006634033", EstimateUSD: "0.00000000606186", BudgetUSD: "0.000000013268066"}
+			if *quote != want {
+				t.Fatal("change fee components", quote, want)
+			}
+			allow = false
+			if quote, err = node.merchantChangeQuote(q, terms); err == nil || quote != nil {
+				t.Fatal("missing L1 fee produced a quote", quote, err)
+			}
+		})
 	}
 }

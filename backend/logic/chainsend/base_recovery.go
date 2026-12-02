@@ -36,6 +36,11 @@ func (r *BaseRecovery) WithWithdrawalSettlement(settle BaseWithdrawalSettlement)
 	return r
 }
 
+func (r *BaseRecovery) WithChangeSettlement(f BaseWithdrawalSettlement) *BaseRecovery {
+	r.executor.WithChangeSettlement(f)
+	return r
+}
+
 type BaseRecoveryView struct {
 	Key               string        `db:"request_key" json:"key"`
 	Sender            string        `db:"sender" json:"sender"`

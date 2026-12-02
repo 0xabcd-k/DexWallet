@@ -391,11 +391,18 @@ type (
         AmountUsd string `json:"amountUsd"`
     }
     MerchantSolQuoteRequest {
+        SupportsBaseGasReserve bool `json:"supportsBaseGasReserve,optional"`
     SupportsSolGasReserve bool `json:"supportsSolGasReserve,optional"`
         ShareToken string `json:"shareToken"`
         WalletAddress string `json:"walletAddress"`
     }
     MerchantBaseUsdcQuoteData {
+        BasePaymentCapUsd string `json:"basePaymentCapUsd,optional,omitempty"`
+        BaseChangeCapUsd string `json:"baseChangeCapUsd,optional,omitempty"`
+        ChangeGasEstimateEth string `json:"changeGasEstimateEth,optional,omitempty"`
+        ChangeGasBudgetEth string `json:"changeGasBudgetEth,optional,omitempty"`
+        ChangeGasEstimateUsd string `json:"changeGasEstimateUsd,optional,omitempty"`
+        ChangeGasBudgetUsd string `json:"changeGasBudgetUsd,optional,omitempty"`
         FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
@@ -419,6 +426,12 @@ type (
         Data MerchantBaseUsdcQuoteData `json:"data"`
     }
     MerchantBaseEthQuoteData {
+        BasePaymentCapUsd string `json:"basePaymentCapUsd,optional,omitempty"`
+        BaseChangeCapUsd string `json:"baseChangeCapUsd,optional,omitempty"`
+        ChangeGasEstimateEth string `json:"changeGasEstimateEth,optional,omitempty"`
+        ChangeGasBudgetEth string `json:"changeGasBudgetEth,optional,omitempty"`
+        ChangeGasEstimateUsd string `json:"changeGasEstimateUsd,optional,omitempty"`
+        ChangeGasBudgetUsd string `json:"changeGasBudgetUsd,optional,omitempty"`
         FeeFundingPending bool `json:"feeFundingPending,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         QuoteIdx string `json:"quoteIdx"`
@@ -525,12 +538,26 @@ type (
         Data MerchantSolTokenQuoteData `json:"data"`
     }
     AuthorizeMerchantSolRequest {
+        BasePaymentCapUsd string `json:"basePaymentCapUsd,optional,omitempty"`
+        BaseChangeCapUsd string `json:"baseChangeCapUsd,optional,omitempty"`
     SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
         UserSignature string `json:"userSignature"`
     }
+    BaseRefundAttempt {
+        Attempt int `json:"attempt"`
+        Hash string `json:"hash"`
+        FeeWei string `json:"feeWei,optional,omitempty"`
+    }
     MerchantCheckoutData {
+        BasePaymentGasOutcome string `json:"basePaymentGasOutcome,optional,omitempty"`
+        BaseChangeGasOutcome string `json:"baseChangeGasOutcome,optional,omitempty"`
+        BasePaymentChargedUsd string `json:"basePaymentChargedUsd,optional,omitempty"`
+        BaseChangeChargedUsd string `json:"baseChangeChargedUsd,optional,omitempty"`
+        BasePaymentCapUsd string `json:"basePaymentCapUsd,optional,omitempty"`
+        BaseChangeCapUsd string `json:"baseChangeCapUsd,optional,omitempty"`
+        BasePriorRefunds []BaseRefundAttempt `json:"basePriorRefunds,optional,omitempty"`
     SolFailureFeeOutcome string `json:"solFailureFeeOutcome,optional,omitempty"`
     SolFailureFeeChargedUsd string `json:"solFailureFeeChargedUsd,optional,omitempty"`
     SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`

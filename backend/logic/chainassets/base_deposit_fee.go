@@ -96,16 +96,15 @@ func (h baseFeeHistory) executionEstimate(block baseFeeBlock, referenceGas int64
 }
 
 type baseDepositBudget struct {
-	block                                 baseFeeBlock
 	balance, execution, dataFee, operator *big.Int
 	sponsorBalance                        hexutil.Big
 }
 
 func (s *Service) previewBaseDeposit(ctx context.Context, user int64, assetID, target, address string) (DepositPreview, error) {
-	return s.previewBasePayment(ctx, user, assetID, target, address, "")
+	return s.previewBasePayment(ctx, user, assetID, target, address, "", false)
 }
 
-func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, target, address, order string) (DepositPreview, error) {
+func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, target, address, order string, includeChangeGas bool) (DepositPreview, error) {
 	var empty DepositPreview
 	route := s.quotes.base[assetID]
 	if route == nil {
@@ -136,7 +135,11 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, t
 	if order != "" && assetID == BaseSepoliaETH {
 		estimateRoute.unsignedSize = merchantETHUnsignedSize
 	}
-	budget, err := s.baseDepositEstimate(ctx, entry, &estimateRoute, wallet)
+	node, err := s.currentBaseFeeBlock(ctx, entry.network)
+	if err != nil {
+		return empty, err
+	}
+	budget, err := node.baseDepositEstimate(entry, &estimateRoute, wallet)
 	if err != nil {
 		return empty, err
 	}
@@ -152,10 +155,11 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, t
 	if err != nil {
 		return empty, err
 	}
-	q.ExpiresAt = min(q.ExpiresAt, budget.block.expiresAt().UnixMilli())
+	q.ExpiresAt = min(q.ExpiresAt, node.block.expiresAt().UnixMilli())
 	if time.Now().UnixMilli() >= q.ExpiresAt {
 		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Base fee block or rate expired during estimate"))
 	}
+	q.Recipient, q.FeePayer, q.WalletAddress = route.Recipient, route.FeePayer, address
 	if order != "" {
 		var id [16]byte
 		if _, err = rand.Read(id[:]); err != nil {
@@ -167,6 +171,12 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, t
 			return empty, err
 		}
 		q.PayQuantity = terms.Principal.Add(terms.FeeCap).String()
+		if includeChangeGas {
+			q.BaseChangeGas, err = node.merchantChangeQuote(q, terms)
+			if err != nil {
+				return empty, fmt.Errorf("quote Base merchant change: %w", err)
+			}
+		}
 	}
 	gross, _ := decimal.NewFromString(q.PayQuantity)
 	if gross.Shift(int32(entry.asset.Decimals)).BigInt().Cmp(budget.balance) > 0 {
@@ -175,8 +185,10 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, t
 	if window := s.quotes.baseExecutionWindow(assetID); window > 0 {
 		q.BaseValidBefore = time.UnixMilli(q.ExpiresAt).Add(window).Unix()
 	}
-	q.Recipient, q.FeePayer = route.Recipient, route.FeePayer
-	q.WalletAddress, q.FeeBlockHash = address, budget.block.Hash.Hex()
+	q.FeeBlockHash = node.block.Hash.Hex()
+	if time.Now().UnixMilli() >= q.ExpiresAt {
+		return empty, apperror.New(apperror.ServiceUnavailable, invalid("Base quote expired"))
+	}
 	return q, nil
 }
 
@@ -229,13 +241,9 @@ func (node baseFeeSnapshot) readWord(to, data string) (*big.Int, error) {
 
 // The user has not yet authorized the transfer. Read prices and balances
 // only; exact execution simulation requires the user's later signed calldata.
-func (s *Service) baseDepositEstimate(ctx context.Context, entry depositAsset, route *baseDepositRoute, wallet string) (baseDepositBudget, error) {
+func (node baseFeeSnapshot) baseDepositEstimate(entry depositAsset, route *baseDepositRoute, wallet string) (baseDepositBudget, error) {
 	var b baseDepositBudget
-	node, err := s.currentBaseFeeBlock(ctx, entry.network)
-	if err != nil {
-		return b, err
-	}
-	b.block = node.block
+	var err error
 	rpc, tag := node.rpc, node.tag
 	var code hexutil.Bytes
 	if err := rpc("eth_getCode", []any{wallet, tag}, &code); err != nil {
@@ -258,10 +266,10 @@ func (s *Service) baseDepositEstimate(ctx context.Context, entry depositAsset, r
 		return b, err
 	}
 	var history baseFeeHistory
-	if err := rpc("eth_feeHistory", []any{"0x1", b.block.Number.String(), []int{50}}, &history); err != nil {
+	if err := rpc("eth_feeHistory", []any{"0x1", node.block.Number.String(), []int{50}}, &history); err != nil {
 		return b, err
 	}
-	b.execution, err = history.executionEstimate(b.block, route.referenceGas)
+	b.execution, err = history.executionEstimate(node.block, route.referenceGas)
 	if err != nil {
 		return b, apperror.New(apperror.ServiceUnavailable, err)
 	}
