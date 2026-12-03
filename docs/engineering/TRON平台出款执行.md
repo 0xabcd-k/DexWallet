@@ -12,7 +12,7 @@
 
 `PrepareUSDT` 固定 Nile 网络、平台地址、收款地址、具体测试代币合约、十进制最小单位金额和以 sun 计的 `FeeLimitSun`。两个测试币均为六位小数，各自使用包含合约地址的资产 ID。同一请求键修改其中任一付款字段会产生冲突。执行器在新建、绑定签名和广播时检查服务端配置的合约。更换配置后，已有签名的交易仍可按原合约核对固化结果。
 
-签名只授权一个 `TriggerSmartContract` 调用，目标是预定合约的 `transfer(address,uint256)`，附带 TRX 为零。Go 和离线 TronWeb 分别生成完整字节并比较 txID。费用上限随原交易签名，控制调用方为 Energy 承担的最高成本。带宽及实际燃烧的 TRX 另按回执记录。[TRON 合约调用](https://developers.tron.network/reference/triggersmartcontract) · [FeeLimit 与 Energy](https://developers.tron.network/docs/feelimit)
+签名只授权一个 `TriggerSmartContract` 调用，目标是预定合约的 `transfer(address,uint256)`，附带 TRX 为零。Go 和离线 TronWeb 分别生成完整字节并比较 txID。费用上限随原交易签名，控制调用方为 Energy 承担的最高成本。带宽及实际燃烧的 TRX 另按回执记录。[TRON 合约调用](https://developers.tron.network/reference/triggersmartcontract) · [FeeLimit 与 Energy](https://developers.tron.network/docs/set-feelimit)
 
 确认出款需要固化交易的原签名、成功执行状态、区块包含证明，以及授权合约发出的唯一一条 `Transfer` 日志。核对该日志的发送方、收款方、金额并保存它在完整回执中的零基序号。两个测试合约都实测返回全零 ABI 字，但均发出匹配日志且两端余额实际变动。查无日志、出现多条候选日志或金额不符时保留原单供复查。用户提交的普通到账核验继续指定日志序号。
 

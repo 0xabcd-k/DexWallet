@@ -1,4 +1,4 @@
-// Read-only replay of A02/A03 transfers, prior platform delegations and an unrelated reclaim.
+// Read-only replay of Nile deposits, resource operations and transfers that burned TRX.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { utils } from 'tronweb';
@@ -6,6 +6,7 @@ import { ENDPOINT, hex, tron } from './tron-live-core.mjs';
 
 const platform = hex('TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH');
 const wallet = hex('TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio');
+const testUSDT = hex('TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn');
 async function read(method, body = {}) {
   const response = await fetch(ENDPOINT + '/walletsolidity/' + method, {
     method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
@@ -58,8 +59,49 @@ for (const asset of ['trx', 'usdt']) {
     assert.equal(tx.raw_data_hex, evidence.transaction.raw_data_hex);
     assert.equal(tx.signature[0].toLowerCase(), userSignature.toLowerCase());
     assert.deepEqual(info, evidence.info);
+    if (asset === 'usdt') assert.equal(tx.raw_data.contract[0].parameter.value.contract_address, testUSDT);
     console.log(JSON.stringify({ asset, scope, quote: quote.QuoteIdx, ...cost }));
   }
+}
+
+// A resource-covered deposit and this ordinary transfer were included in the same block.
+const burnedTRX = await receipt('b2871095f7026c5d77b0a4292272f817066d96b44e426038c129b25fc61d7130',
+  '4195a7dad3ea6735fda050993748844fcfcb1cc0be', 'TransferContract');
+const transfer = burnedTRX.tx.raw_data.contract[0].parameter.value;
+assert.equal(transfer.to_address, '41aad72dabb8e39c460ebe91fbd3321b02708c4f64');
+assert.equal(transfer.amount, 1140);
+assert.equal(burnedTRX.cost.block, 73135626);
+assert.equal(burnedTRX.cost.bandwidthSun, 266_000);
+assert.equal(burnedTRX.cost.totalSun, burnedTRX.cost.bandwidthSun);
+console.log(JSON.stringify({ comparison: 'external-trx-transfer', ...burnedTRX.cost }));
+
+// Two platform withdrawals of the same token amount with the same signed Energy limit.
+const tokenTransfers = [
+  { id: 'fbde939ab214ee213ea328422cca1a7a035fb6d7ebf69e00fa7a04f0d60ddcc1',
+    recipient: wallet, energy: 14_650, energySun: 1_465_000 },
+  { id: '198ad2abbb87fd895baa535df9716b69457d343a193c6bc273415646cd91df29',
+    recipient: '4148e64b8046a66ddc2a19a387ca5f158ed2e53e19', energy: 29_650, energySun: 2_965_000 },
+];
+const addressWord = address => address.slice(2).padStart(64, '0');
+const tokenAmount = (6632).toString(16).padStart(64, '0');
+for (const { id, recipient, energy, energySun } of tokenTransfers) {
+  const { tx, info, cost } = await receipt(id, platform, 'TriggerSmartContract');
+  const call = tx.raw_data.contract[0].parameter.value;
+  assert.equal(call.contract_address, testUSDT);
+  assert.equal(call.data, 'a9059cbb' + addressWord(recipient) + tokenAmount);
+  assert.equal(info.receipt.result, 'SUCCESS');
+  assert.deepEqual(info.log, [{
+    address: testUSDT.slice(2),
+    topics: ['ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', addressWord(platform), addressWord(recipient)],
+    data: tokenAmount,
+  }]);
+  const feeLimitSun = tx.raw_data.fee_limit;
+  assert.equal(feeLimitSun, 3_000_000);
+  assert.equal(cost.energy, energy);
+  assert.equal(cost.energySun, energySun);
+  assert.equal(cost.bandwidthSun, 345_000);
+  assert.equal(cost.totalSun, energySun + cost.bandwidthSun);
+  console.log(JSON.stringify({ comparison: 'platform-usdt-withdrawal', recipient, feeLimitSun, ...cost }));
 }
 
 const grants = [
