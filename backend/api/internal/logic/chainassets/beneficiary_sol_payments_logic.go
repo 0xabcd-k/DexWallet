@@ -47,7 +47,7 @@ func (l *BeneficiarySolPaymentsLogic) BeneficiarySolPayments(req *types.Benefici
 func beneficiaryPaymentsResponse(ctx context.Context, rows []model.BeneficiaryPayment, next string) *types.BeneficiaryPaymentsResponse {
 	data := types.BeneficiaryPaymentsData{Items: make([]types.BeneficiaryPayment, 0, len(rows)), NextCursor: next}
 	for _, r := range rows {
-		data.Items = append(data.Items, types.BeneficiaryPayment{AssetId: r.AssetID, QuoteIdx: r.QuoteIdx, BeneficiaryIdx: r.BeneficiaryIdx, PayQuantity: r.PayQuantity, TargetUsd: r.TargetUSD, AcceptedAt: r.AcceptedAt.UnixMilli()})
+		data.Items = append(data.Items, types.BeneficiaryPayment{GrossUsd: r.GrossUSD, AssetId: r.AssetID, QuoteIdx: r.QuoteIdx, BeneficiaryIdx: r.BeneficiaryIdx, PayQuantity: r.PayQuantity, TargetUsd: r.TargetUSD, AcceptedAt: r.AcceptedAt.UnixMilli()})
 	}
 	return &types.BeneficiaryPaymentsResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}
 }

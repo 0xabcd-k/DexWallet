@@ -19,3 +19,14 @@ func TestJettonProceedsDoNotChargeExistingSenderFundsTwice(t *testing.T) {
 		t.Fatal("insufficient net proceeds accepted")
 	}
 }
+
+func TestGrossJettonProceeds(t *testing.T) {
+	q := chainassets.DepositPreview{AssetID: chainassets.TONDepositTestUSDT, Beneficiary: &chainassets.DepositBeneficiary{UserID: 2},
+		GrossUSD: "10.00", PayDecimals: 6, USDPerCoin: "1", GasUSDPerCoin: "2", EstimatedSenderPaidGas: "0.2", NetUSD: "9.00"}
+	// The user wallet paid $0.40 directly. Of $9.60 received, only the
+	// platform's remaining $0.60 is deducted.
+	credit, err := tonDepositProceeds(q, "9600000", decimal.RequireFromString("0.5"), 200000000)
+	if err != nil || credit.StringFixed(2) != "9.00" {
+		t.Fatal(credit, err)
+	}
+}

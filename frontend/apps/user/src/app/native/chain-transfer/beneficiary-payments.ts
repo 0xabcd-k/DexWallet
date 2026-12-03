@@ -18,6 +18,7 @@ export function getBeneficiaryPayments(network: BeneficiaryNetwork, before: stri
       const asset = p && paymentAsset(network, p.assetId);
       return !asset || !/^[0-9a-f]{32}$/.test(p.quoteIdx) || !/^0\d{16,19}$/.test(p.beneficiaryIdx) ||
         (atomicAmount(p.payQuantity, asset.decimals) ?? 0n) <= 0n || (atomicAmount(p.targetUsd, 2) ?? 0n) <= 0n ||
+        (p.grossUsd !== undefined && (typeof p.grossUsd !== 'string' || (atomicAmount(p.grossUsd, 2) ?? 0n) < (atomicAmount(p.targetUsd, 2) ?? 0n))) ||
         !Number.isSafeInteger(p.acceptedAt) || p.acceptedAt <= 0;
     }) || (page.nextCursor !== undefined && page.nextCursor !== page.items.at(-1)?.quoteIdx)) throw new TypeError('Invalid beneficiary payment history');
     // Earlier servers only returned SOL and omitted the asset ID.

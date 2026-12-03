@@ -70,14 +70,14 @@ func TestSolanaDevnetUSDCBeneficiaryDepositExecution(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_USDC_BENEFICIARY_EXECUTE") != "1" {
 		t.Skip("explicit two-order Devnet USDC transfer for another user only")
 	}
-	liveTokenOrders(t, true, liveDepositToken{chainassets.SolanaDevnetUSDC, "DEXWALLET_TEST_USDC_RECIPIENT", "1", "usdc_beneficiary", 11000})
+	liveTokenOrders(t, true, liveDepositToken{chainassets.SolanaDevnetUSDC, "DEXWALLET_TEST_USDC_RECIPIENT", "2", "usdc_beneficiary", 10000})
 }
 
 func TestSolanaDevnetTestUSDTBeneficiaryDepositExecution(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_USDT_BENEFICIARY_EXECUTE") != "1" {
 		t.Skip("explicit two-order Devnet test USDT transfer for another user only")
 	}
-	liveTokenOrders(t, true, liveDepositToken{chainassets.SolanaDevnetTestUSDTPrefix + liveTestUSDTMint, "DEXWALLET_TEST_USDT_RECIPIENT", "0.98", "usdt_beneficiary", 11225})
+	liveTokenOrders(t, true, liveDepositToken{chainassets.SolanaDevnetTestUSDTPrefix + liveTestUSDTMint, "DEXWALLET_TEST_USDT_RECIPIENT", "1.96", "usdt_beneficiary", 10204})
 }
 
 func liveTokenOrders(t *testing.T, forOther bool, token liveDepositToken) {
@@ -138,6 +138,12 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 	route := &chainassets.SolanaDepositFeeConfig{FeePayer: "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN", Recipient: "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"}
 	config := &chainassets.DepositQuoteConfig{SolanaSOLBeneficiary: forOther && token == nil, SolanaSOLReviewAfter: 10 * time.Minute, Version: "devnet-auth-test", AsOf: now - 60, ValidUntil: now + 300, SolanaSOL: route, Assets: []chainassets.DepositQuoteRate{{AssetID: assetID, USDPerCoin: "100", EstimatedGas: "0"}}}
 	terms := chainassets.SolDepositTerms{Recipient: route.Recipient, GrossLamports: 110000, FeeLamports: 10000}
+	// With a two-cent gross budget keep the isolated transfers within their
+	// historical on-chain amounts and credit one cent after the network fee.
+	if forOther && token == nil {
+		config.Assets[0].USDPerCoin = "200"
+		terms.GrossLamports = 100000
+	}
 	network := chainassets.Endpoint{Network: chainassets.SolanaDevnet, URL: endpoint}
 	if token != nil {
 		recipient := os.Getenv(token.recipientEnv)
@@ -172,7 +178,7 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 	if forOther {
 		mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(2,'beneficiary')")
 		creditUser = 2
-		q, err = chain.PreviewBeneficiaryDeposit(ctx, actor.UserID, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, assetID, "0.01", wallet)
+		q, err = chain.PreviewBeneficiaryDeposit(ctx, actor.UserID, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, assetID, "0.02", wallet)
 	} else {
 		q, err = chain.PreviewWalletDeposit(ctx, actor.UserID, assetID, "0.01", wallet)
 	}

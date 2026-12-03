@@ -28,7 +28,7 @@ func (s *Service) PreviewMerchantBase(ctx context.Context, user int64, asset, or
 	if order == "" || !s.SupportsMerchantBase(asset) {
 		return DepositPreview{}, badTarget("merchant Base route unavailable")
 	}
-	return s.previewBasePayment(ctx, user, asset, usd, wallet, order, includeChangeGas)
+	return s.previewBasePayment(ctx, user, asset, depositAmount{usd: usd, merchantOrder: order}, wallet, includeChangeGas)
 }
 
 type MerchantBaseTerms struct {

@@ -117,6 +117,9 @@ func runTONDepositLive(t *testing.T, token, forOther bool) {
 	config := &chainassets.DepositQuoteConfig{TONNativeBeneficiary: forOther && !token, TONNativeExecution: !token, TONNative: route, Version: "w5-self-test", Assets: []chainassets.DepositQuoteRate{{AssetID: asset, USDPerCoin: "1", EstimatedGas: "0.001"}}, AsOf: now - 60, ValidUntil: now + 3600}
 	b := deposit.TonBudget{Sender: tonPayer, Recipient: tonSponsor, MaxGrossNano: 13_000_000, MaxFeeNano: 3_000_000}
 	limit, attached := b.MaxGrossNano, "0.003"
+	if forOther && !token {
+		config.Assets[0].USDPerCoin = "2" // Keep the gross transfer within the existing 0.013 TON test budget.
+	}
 	if token {
 		asset = chainassets.TONDepositTestUSDT
 		node.TestUSDTContract = chainassets.TONDepositTestMaster
@@ -146,7 +149,7 @@ func runTONDepositLive(t *testing.T, token, forOther bool) {
 	var q chainassets.DepositPreview
 	if forOther {
 		creditUser = 2
-		q, err = chain.PreviewBeneficiaryDeposit(ctx, 1, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, asset, "0.01", tonPayer)
+		q, err = chain.PreviewBeneficiaryDeposit(ctx, 1, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, asset, "0.02", tonPayer)
 	} else {
 		q, err = chain.PreviewWalletDeposit(ctx, 1, asset, "0.01", tonPayer)
 	}

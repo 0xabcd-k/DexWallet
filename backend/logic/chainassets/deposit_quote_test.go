@@ -3,6 +3,8 @@ package chainassets
 import (
 	"testing"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 func TestDepositPreview(t *testing.T) {
@@ -77,5 +79,44 @@ func TestDepositQuotesUseExactTestAssetIDs(t *testing.T) {
 	}
 	if _, err := s.PreviewDeposit(TRONNile+":usdt", "1", time.Unix(110, 0)); err == nil {
 		t.Fatal("accepted unspecified test token")
+	}
+}
+
+func TestBeneficiaryGrossDeposit(t *testing.T) {
+	const asset = BaseSepolia + ":usdc"
+	cfg := DepositQuoteConfig{Version: "gross", AsOf: 100, ValidUntil: 200, Assets: []DepositQuoteRate{
+		{BaseSepoliaETH, "1", "0"}, {asset, "1", "0"},
+	}}
+	service, err := New(Config{DepositQuotes: &cfg}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	now := time.Unix(120, 0)
+	prices := depositPrices{pay: decimal.NewFromInt(1), native: decimal.NewFromInt(2), until: now.Add(time.Minute)}
+	amount := depositAmount{usd: "10", beneficiary: &DepositBeneficiary{UserID: 2, Idx: "recipient"}}
+	for _, tc := range []struct{ gas, alreadyPaid, pay, net string }{
+		{"0", "0", "10", "10.00"}, {"0.5", "0", "10", "9.00"},
+		{"0.5", "0.2", "9.6", "9.00"}, {"0.5", "0.5", "9", "9.00"},
+	} {
+		q, err := service.depositQuote(asset, amount, decimal.RequireFromString(tc.gas), decimal.RequireFromString(tc.alreadyPaid), now, prices)
+		if err != nil || q.GrossUSD != "10.00" || q.PayQuantity != tc.pay || q.NetUSD != tc.net || q.Beneficiary != amount.beneficiary {
+			t.Fatal(tc, q, err)
+		}
+	}
+	if _, err := service.depositQuote(asset, amount, decimal.NewFromInt(5), decimal.Zero, now, prices); err == nil {
+		t.Fatal("accepted a deposit with no proceeds")
+	}
+	prices.pay = decimal.RequireFromString("0.98")
+	q, err := service.depositQuote(asset, amount, decimal.Zero, decimal.Zero, now, prices)
+	if err != nil || q.PayQuantity != "10.204081" || q.NetUSD != "10.00" {
+		t.Fatal(q, err)
+	}
+	principal, err := q.ReceivedDepositUSD(decimal.RequireFromString(q.PayQuantity), prices.pay)
+	if err != nil || principal.String() != "10" {
+		t.Fatal(principal, err)
+	}
+	if _, err = q.ReceivedDepositUSD(decimal.RequireFromString("10.204080"), prices.pay); err == nil {
+		t.Fatal("credited a short payment")
 	}
 }

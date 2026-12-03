@@ -121,7 +121,7 @@ function Payment() {
       <Input id="transfer-target" value={manual ? recipient : raw} onChange={v => { if (manual) setRecipient(v); else setRaw(v); setReview(undefined); }} maxLength={manual ? 20 : 2048} disabled={busy}/>
       <Button size="small" disabled={busy} onClick={() => { setManual(v => !v); setReview(undefined); }}>{t(manual ? 'useReceiveLink' : 'useRecipientIdx')}</Button>
       {!manual && orderLinkToken(raw.trim()) ? <Button type="submit" disabled={busy}>{t('orderCheckout')}</Button> : chainTarget ? <Button type="submit" disabled={busy || storageError}>{t('sendChainInApp')}</Button> : <>
-        <label htmlFor="transfer-amount">{t('transferAmount')}</label>
+        <label htmlFor="transfer-amount">{t(chainFunding && review ? 'beneficiaryGross' : 'transferAmount')}</label>
         <Input id="transfer-amount" inputMode="decimal" value={amount} onChange={v => { setAmount(v); setReview(undefined); }} disabled={busy} maxLength={21}/>
         <Button type="submit" color="primary" disabled={busy || storageError || (cents(amount) ?? 0n) <= 0n || !(manual ? recipient : raw).trim()}>{t('reviewPayment')}</Button>
       </>}
@@ -152,7 +152,7 @@ function Payment() {
     {error !== undefined && <Failure error={error} />}{busy && <p role="status">{t('common:loading')}</p>}
     <Popup visible={!!review} onMaskClick={() => { if (!busy) setReview(undefined); }} bodyStyle={{ borderTopLeftRadius: 16, borderTopRightRadius: 16 }}>
       {review && <div className={chainFunding ? "payment-review transfer-result deposit-quote" : "payment-review"}><h2>{t('reviewPayment')}</h2><p>{review.target.nickname || t('defaultNickname')}</p><p className="transfer-idx">{review.target.idx}</p>
-        <strong>{formatAmount(review.amount, 'USD')}</strong>
+        {chainFunding && <span>{t('beneficiaryGross')} </span>}<strong>{formatAmount(review.amount, 'USD')}</strong>
         {!chainFunding && <><p>{t('payAsset')}: {t('usdBalance')}</p><p>{t('transferFee')}: 0.00 USD</p>
         <p>{t('availableBalance')}: <span className={problem === 'transferInsufficient' ? 'auth-error' : ''}>{formatAmount(review.balance, 'USD')}</span></p>
         <p>{t('limitSummary', { min: review.policy.plan.minAmount, max: review.policy.plan.maxAmount, remaining: review.policy.remainingToday })}</p>

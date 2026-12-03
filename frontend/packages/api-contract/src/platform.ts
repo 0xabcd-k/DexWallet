@@ -300,6 +300,7 @@ export interface BaseUsdcWithdrawalPreviewResponse {
 }
 
 export interface BeneficiaryPayment {
+	grossUsd?: string
 	assetId: string
 	quoteIdx: string
 	beneficiaryIdx: string
@@ -536,6 +537,7 @@ export interface DepositQuoteConfirmRequest {
 }
 
 export interface DepositQuoteData {
+	grossUsd?: string
 	baseGasUsdPerEth?: string
 	baseFailureFeeCapUsd?: string
 	solFailureFeeCapUsd?: string
@@ -594,11 +596,12 @@ export interface DepositQuoteLookupRequestParams {
 }
 
 export interface DepositQuoteRequest {
+	grossUsd?: string
 	supportsBaseGasReserve?: boolean
 	supportsSolGasReserve?: boolean
 	beneficiaryIdx?: string
 	assetId: string
-	targetUsd: string
+	targetUsd?: string
 	walletAddress?: string
 }
 

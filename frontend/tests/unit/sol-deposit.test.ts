@@ -89,8 +89,10 @@ it.each(splQuotes)('verifies the finalized $AssetID signing message with storage
       .mockImplementationOnce(async (_path, decode) => decode({ data: terms }))
       .mockImplementationOnce(async (_path, decode) => decode({ data: accepted }));
     const signal = new AbortController().signal;
-    const reviewed = await previewDeposit(asset, native, q.targetUsd, signal, q.walletAddress, q.beneficiaryIdx);
-    expect(await authorizeSolDeposit('payer', 'wallet', reviewed, q.expiresAt, signal)).toMatchObject(accepted);
+    // The captured net-target offer cannot satisfy a new gross preview.
+    // Its original confirmed terms still authorize the captured message.
+    await expect(previewDeposit(asset, native, q.targetUsd, signal, q.walletAddress, q.beneficiaryIdx)).rejects.toThrow();
+    expect(await authorizeSolDeposit('payer', 'wallet', terms, q.expiresAt, signal)).toMatchObject(accepted);
     expect(request).toHaveBeenCalledTimes(2);
     const other = { beneficiaryIdx: '09876543210987654' };
     expect(() => checkedSolMessage({ ...q, ...other }, { ...o, ...other })).toThrow();

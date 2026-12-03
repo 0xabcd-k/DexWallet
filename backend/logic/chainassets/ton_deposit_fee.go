@@ -40,7 +40,7 @@ func newTONDepositRoute(c TONDepositFeeConfig, n Network) (*tonDepositRoute, err
 	return &tonDepositRoute{platform, endpoint}, nil
 }
 
-func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID, target, walletAddress string, now func() time.Time) (DepositPreview, error) {
+func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID string, amount depositAmount, walletAddress string, now func() time.Time) (DepositPreview, error) {
 	var empty DepositPreview
 	route := s.quotes.ton[assetID]
 	if route == nil {
@@ -57,7 +57,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID, ta
 	if err != nil {
 		return empty, err
 	}
-	q, err := s.depositQuote(assetID, target, decimal.Zero, start, prices)
+	q, err := s.depositQuote(assetID, amount, decimal.Zero, decimal.Zero, start, prices)
 	if err != nil {
 		return empty, err
 	}
@@ -112,7 +112,12 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID, ta
 	for attempt := 0; attempt < maxTONFeeSimulations; attempt++ {
 		pay, _ := decimal.NewFromString(q.PayQuantity)
 		if balance.LessThan(pay) {
-			return empty, apperror.New(apperror.InsufficientBalance, nil)
+			// A Jetton wallet may pay part of its gas separately. Its final
+			// token amount can fit even when the initial zero-fee probe cannot.
+			if attempt != 0 || amount.beneficiary == nil || token == nil || !balance.IsPositive() {
+				return empty, apperror.New(apperror.InsufficientBalance, nil)
+			}
+			pay = balance
 		}
 		message, err := buildTONDepositMessage(source, platform, token, pay.Shift(int32(entry.asset.Decimals)).BigInt(), uint32(at.Add(tonRelayValidity).Unix()))
 		if err != nil {
@@ -132,17 +137,17 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID, ta
 		}
 		billable := budget.network.Sub(budget.platformStorage)
 		estimated := billable.Add(storageAllowance)
-		if !s.quotes.tonExecution[assetID] {
+		if amount.beneficiary == nil && !s.quotes.tonExecution[assetID] {
 			// A standalone simulation covers the full physical cost. Keep its
 			// exact message amount and return any excluded cost in the estimated credit.
 			estimated = budget.network
 		}
-		next, err := s.depositQuote(assetID, target, estimated, start, prices)
+		next, err := s.depositQuote(assetID, amount, estimated, budget.senderPaid, start, prices)
 		if err != nil {
 			return empty, err
 		}
-		if next.PayQuantity == q.PayQuantity {
-			if !s.quotes.tonExecution[assetID] {
+		if next.PayQuantity == pay.String() {
+			if amount.beneficiary == nil && !s.quotes.tonExecution[assetID] {
 				next.EstimatedGas = billable.String()
 				next.GasUSD = billable.Mul(prices.native).String()
 				net := pay.Mul(prices.pay).Sub(billable.Sub(budget.senderPaid).Mul(prices.native)).Truncate(2)

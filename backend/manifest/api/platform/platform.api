@@ -1646,14 +1646,16 @@ service platform {
 
 // Omitting beneficiaryIdx selects the authenticated user.
 type DepositQuoteRequest {
+    GrossUsd string `json:"grossUsd,optional,omitempty"`
     SupportsBaseGasReserve bool `json:"supportsBaseGasReserve,optional"`
     SupportsSolGasReserve bool `json:"supportsSolGasReserve,optional"`
     BeneficiaryIdx string `json:"beneficiaryIdx,optional,omitempty"`
     AssetId string `json:"assetId"`
-    TargetUsd string `json:"targetUsd"`
+    TargetUsd string `json:"targetUsd,optional,omitempty"`
     WalletAddress string `json:"walletAddress,optional"`
 }
 type DepositQuoteData {
+    GrossUsd string `json:"grossUsd,optional,omitempty"`
     BaseGasUsdPerEth string `json:"baseGasUsdPerEth,optional,omitempty"`
     BaseFailureFeeCapUsd string `json:"baseFailureFeeCapUsd,optional,omitempty"`
     SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
@@ -1879,6 +1881,7 @@ type BeneficiaryPaymentsRequest {
     Before string `form:"before,optional"`
 }
 type BeneficiaryPayment {
+    GrossUsd string `json:"grossUsd,optional,omitempty"`
     AssetId string `json:"assetId"`
     QuoteIdx string `json:"quoteIdx"`
     BeneficiaryIdx string `json:"beneficiaryIdx"`

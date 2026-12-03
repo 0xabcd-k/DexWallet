@@ -355,7 +355,11 @@ func (q DepositPreview) FinalizedSolUSD(feeLamports, fundingLamports int64, user
 	}
 	usd, _ := account.Lookup(account.KindUSD)
 	feeUSD := decimal.New(feeLamports, -9).Mul(gasRate)
-	net := gross.Mul(rate).Sub(feeUSD).Truncate(usd.Scale)
+	principal, err := q.ReceivedDepositUSD(gross, rate)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	net := principal.Sub(feeUSD).Truncate(usd.Scale)
 	if !rate.IsPositive() || !gasRate.IsPositive() || !net.IsPositive() || net.StringFixed(usd.Scale) != q.NetUSD || feeUSD.String() != q.GasUSD {
 		return decimal.Zero, errors.New("finalized net credit differs from accepted quote")
 	}

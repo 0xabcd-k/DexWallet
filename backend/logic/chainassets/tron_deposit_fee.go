@@ -83,7 +83,7 @@ func (a nileQuoteAccount) hasOtherBandwidth() bool {
 	return false
 }
 
-func (s *Service) previewNileDeposit(ctx context.Context, user int64, assetID, target, address string) (DepositPreview, error) {
+func (s *Service) previewNileDeposit(ctx context.Context, user int64, assetID string, amount depositAmount, address string) (DepositPreview, error) {
 	var empty DepositPreview
 	route := s.quotes.tron[assetID]
 	if route == nil {
@@ -99,7 +99,7 @@ func (s *Service) previewNileDeposit(ctx context.Context, user int64, assetID, t
 	if err != nil {
 		return empty, err
 	}
-	q, err := s.depositQuote(assetID, target, decimal.Zero, start, prices)
+	q, err := s.depositQuote(assetID, amount, decimal.Zero, decimal.Zero, start, prices)
 	if err != nil {
 		return empty, err
 	}

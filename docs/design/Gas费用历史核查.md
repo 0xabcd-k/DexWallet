@@ -6,7 +6,7 @@
 
 ### 代他人充值的总额与净到账
 
-2026-12-03 用户确认 A03 采用含 Gas 总额。当前后端仍将 `targetUsd` 作为目标净额，加上预计费用再换算支付币量。App 校验也要求预计净额至少达到输入值。按整美元举例，输入 10、Gas 折合 1 时，现行报价要求付 11。新规则要求总额 10、对方到账 9。待调整四链 A03 的试算、签名前报价、App 金额校验及回执展示，并按新旧报价各自的金额含义查单和恢复。已签订单按原授权结算。[后端报价](../../backend/logic/chainassets/deposit_quote.go) · [App 报价校验](../../frontend/apps/user/src/app/native/chain-transfer/deposit.ts) · [验收口径](../testing/验收与场景追踪.md#gas-费用归属与旧单恢复)
+2026-12-03 确认并实施 A03 含 Gas 总额。旧版将输入 10、Gas 1 反算为付 11。四链的新试算、钱包报价与 App 现以 10 为付款总额，预计给对方入账 9。已确认的旧单按快照恢复。隔离回放核对受益人实收、失败费预留、原签名与重复入账，通道开放条件仍按各自审核结果执行。[后端报价](../../backend/logic/chainassets/deposit_quote.go) · [App 报价校验](../../frontend/apps/user/src/app/native/chain-transfer/deposit.ts) · [实耗低于预估的入账测试](../../backend/logic/deposit/base_execution_test.go) · [签名、并发恢复与受益人账单](../../backend/api/internal/server/sol_deposit_integration_test.go) · [验收口径](../testing/验收与场景追踪.md#gas-费用归属与旧单恢复)
 
 ### Nile 充值的主交易和资源费用
 

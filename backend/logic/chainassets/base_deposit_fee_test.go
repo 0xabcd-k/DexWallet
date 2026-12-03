@@ -157,11 +157,13 @@ func checkBaseDepositBudget(t *testing.T, assetID, fixture string) {
 				if assetID == BaseSepoliaETH {
 					c.DepositQuotes.BaseETH = route
 					if tc.name == "authorization enabled" {
+						c.DepositQuotes.BaseETHBeneficiary = true
 						c.DepositQuotes.BaseETHExecutionWindow = 5 * time.Minute
 					}
 				} else {
 					c.DepositQuotes.BaseUSDC = route
 					if tc.name == "authorization enabled" {
+						c.DepositQuotes.BaseUSDCBeneficiary = true
 						c.DepositQuotes.BaseUSDCExecutionWindow = 5 * time.Minute
 					}
 				}
@@ -177,6 +179,19 @@ func checkBaseDepositBudget(t *testing.T, assetID, fixture string) {
 			var wantExpiry int64
 			if tc.name == "authorization enabled" {
 				wantExpiry = time.UnixMilli(q.ExpiresAt).Add(5 * time.Minute).Unix()
+				gross, err := s.PreviewBeneficiaryDeposit(context.Background(), 7, DepositBeneficiary{UserID: 8, Idx: "01234567890123456"}, assetID, "0.02", evidence.Preview.WalletAddress)
+				if err != nil || gross.GrossUSD != "0.02" || gross.NetUSD != "0.01" {
+					t.Fatal(gross, err)
+				}
+				gross.QuoteIdx, gross.MaxGas = strings.Repeat("b", 32), gross.EstimatedGas
+				auth, err := gross.BaseAuthorization()
+				wantAtoms := "20408" // floor(0.02 / 0.98 USDC)
+				if assetID == BaseSepoliaETH {
+					wantAtoms = "10000000000000"
+				}
+				if err != nil || auth.Amount.String() != wantAtoms {
+					t.Fatal(auth.Amount, err)
+				}
 			}
 			if q.BaseValidBefore != wantExpiry {
 				t.Fatalf("authorization expiry %d, want %d", q.BaseValidBefore, wantExpiry)

@@ -100,12 +100,9 @@ type baseDepositBudget struct {
 	sponsorBalance                        hexutil.Big
 }
 
-func (s *Service) previewBaseDeposit(ctx context.Context, user int64, assetID, target, address string) (DepositPreview, error) {
-	return s.previewBasePayment(ctx, user, assetID, target, address, "", false)
-}
-
-func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, target, address, order string, includeChangeGas bool) (DepositPreview, error) {
+func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID string, amount depositAmount, address string, includeChangeGas bool) (DepositPreview, error) {
 	var empty DepositPreview
+	order := amount.merchantOrder
 	route := s.quotes.base[assetID]
 	if route == nil {
 		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Base wallet fee preview disabled for %s", assetID))
@@ -119,7 +116,7 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, t
 	if err != nil {
 		return empty, err
 	}
-	if _, err = s.depositQuote(assetID, target, decimal.Zero, start, prices); err != nil {
+	if _, err = s.depositQuote(assetID, amount, decimal.Zero, decimal.Zero, start, prices); err != nil {
 		return empty, err
 	}
 	if s.limiter == nil {
@@ -151,7 +148,7 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID, t
 	if budget.sponsorBalance.ToInt().Cmp(total) < 0 {
 		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Base fee payer cannot cover estimated network cost"))
 	}
-	q, err := s.depositQuote(assetID, target, decimal.NewFromBigInt(total, -int32(entry.native.Decimals)), start, prices)
+	q, err := s.depositQuote(assetID, amount, decimal.NewFromBigInt(total, -int32(entry.native.Decimals)), decimal.Zero, start, prices)
 	if err != nil {
 		return empty, err
 	}

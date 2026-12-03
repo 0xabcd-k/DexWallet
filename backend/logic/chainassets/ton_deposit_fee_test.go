@@ -182,7 +182,7 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 				}
 			})
 			rpcTime := now
-			q, err := s.previewTONDeposit(context.Background(), 1, f.Preview.AssetID, "0.01", tonDepositUser, func() time.Time {
+			q, err := s.previewTONDeposit(context.Background(), 1, f.Preview.AssetID, depositAmount{usd: "0.01"}, tonDepositUser, func() time.Time {
 				v := rpcTime
 				head := time.Unix(blockTime, 0)
 				if head.After(rpcTime) {

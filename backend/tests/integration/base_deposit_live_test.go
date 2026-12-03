@@ -137,7 +137,12 @@ func runBaseDepositLive(t *testing.T, asset string, forOther, admitOnly bool) {
 	creditUser := int64(1)
 	if forOther {
 		creditUser = 2
-		q, err = chain.PreviewBeneficiaryDeposit(ctx, 1, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, asset, "0.01", wallet)
+		// Bound both the inclusive USD quote and the independent on-chain limits below.
+		grossUSD := "0.02"
+		if admitOnly {
+			grossUSD = "0.10"
+		}
+		q, err = chain.PreviewBeneficiaryDeposit(ctx, 1, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, asset, grossUSD, wallet)
 	} else {
 		q, err = chain.PreviewWalletDeposit(ctx, 1, asset, "0.01", wallet)
 	}

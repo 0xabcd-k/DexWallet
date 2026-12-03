@@ -31,7 +31,8 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
   const ton = network === 'ton-testnet';
   const nile = network === 'tron-nile';
   const assetId = symbol === 'USDT' ? network + ':usdt:' + (ton ? master : nile ? nileContract : mint) : network + ':' + symbol.toLowerCase();
-  const quantity = symbol === 'TON' ? '10.00001' : symbol === 'TRX' ? '1' : symbol === 'SOL' ? '0.10001' : symbol === 'ETH' ? '0.00501' : symbol === 'USDC' ? '10.001' : nile ? '10.204082' : '10.205103';
+  const quantity = symbol === 'TON' ? '10' : symbol === 'TRX' ? '1' : symbol === 'SOL' ? '0.1' : symbol === 'ETH' ? '0.005' : symbol === 'USDC' ? '10' : '10.204081';
+  const netUsd = symbol === 'ETH' ? '9.98' : nile ? '10.00' : '9.99';
   const target = mode === 'idx' ? { recipientIdx: recipient } : { receiveCode };
   vi.spyOn(catalog, 'getCatalog').mockResolvedValue([{ id: 'solana-devnet', family: 'solana', enabled: true, testnet: true,
     assets: [{ id: 'solana-devnet:sol', symbol: 'SOL', contract: '', decimals: 9, origin: 'native', depositPreview: true, beneficiaryDeposit: true },
@@ -73,7 +74,7 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
     if (path.endsWith('/deposit-quotes/preview')) {
       const now = Date.now();
       return decode({ data: { assetId, gasAssetId: ton ? 'ton-testnet:ton' : network === 'tron-nile' ? 'tron-nile:trx' : network === 'base-sepolia' ? 'base-sepolia:eth' : 'solana-devnet:sol', beneficiaryIdx: recipient,
-        targetUsd: '10', netUsd: '10.00', usdPerCoin: symbol === 'TON' ? '1' : symbol === 'TRX' ? '10' : symbol === 'SOL' ? '100' : symbol === 'ETH' ? '2000' : symbol === 'USDC' ? '1' : '0.98', payQuantity: quantity, estimatedGas: nile ? '0' : '0.00001', gasUsd: symbol === 'TON' ? '0.00001' : nile ? '0' : symbol === 'ETH' ? '0.02' : '0.001',
+        grossUsd: '10.00', targetUsd: netUsd, netUsd, usdPerCoin: symbol === 'TON' ? '1' : symbol === 'TRX' ? '10' : symbol === 'SOL' ? '100' : symbol === 'ETH' ? '2000' : symbol === 'USDC' ? '1' : '0.98', payQuantity: quantity, estimatedGas: nile ? '0' : '0.00001', gasUsd: symbol === 'TON' ? '0.00001' : nile ? '0' : symbol === 'ETH' ? '0.02' : '0.001',
         asOf: now - 1000, quotedAt: now, expiresAt: now + 30000, rateVersion: 'test', walletFeePreview: true, canSubmit: false } });
     }
     throw new Error('Unexpected request ' + path);
@@ -95,7 +96,9 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
   }
   fireEvent.click(await screen.findByRole('button', { name: 'Get estimate' }));
   expect(await screen.findByText(quantity + ' ' + symbol)).toBeInTheDocument();
-  expect(requests.mock.calls.at(-1)?.[2]?.body).toMatchObject({ beneficiaryIdx: recipient, assetId, targetUsd: '10' });
+  expect(screen.getByLabelText('Deposit total (including gas)')).toHaveValue('10');
+  expect(screen.getByText('Estimated credit to recipient').nextElementSibling).toHaveTextContent('$' + netUsd);
+  expect(requests.mock.calls.at(-1)?.[2]?.body).toMatchObject({ beneficiaryIdx: recipient, assetId, grossUsd: '10' });
   if (ton) {
     fireEvent.click(await screen.findByRole('button', { name: i18n.t('chainChooseWallet') }));
     expect(await screen.findByRole('button', { name: /W5 wallet/ })).toBeInTheDocument();

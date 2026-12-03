@@ -129,27 +129,31 @@ func checkBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, bene
 	defer func() { s.ChainAssets = original }()
 	const path = "/v1/user/deposit-quotes/preview"
 	req := types.DepositQuoteRequest{AssetId: usdc, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}
+	call("POST", path, token, req, 400, "INVALID_ARGUMENT")
+	req.GrossUsd = "1"
+	call("POST", path, token, req, 400, "INVALID_ARGUMENT")
+	req.TargetUsd = ""
 	_, raw := call("POST", path, token, req, 200, "OK")
 	var q types.DepositQuoteData
-	if err := json.Unmarshal(raw, &q); err != nil || q.AssetId != usdc || q.BeneficiaryIdx != beneficiaryIdx || q.PayQuantity != "1.002" || q.NetUsd != "1.00" {
+	if err := json.Unmarshal(raw, &q); err != nil || q.AssetId != usdc || q.BeneficiaryIdx != beneficiaryIdx || q.GrossUsd != "1.00" || q.PayQuantity != "1" || q.NetUsd != "0.99" {
 		t.Fatal("Base USDC beneficiary estimate", q, err)
 	}
 	req.AssetId = chainassets.BaseSepoliaETH
 	_, raw = call("POST", path, token, req, 200, "OK")
 	var eth types.DepositQuoteData
-	if err := json.Unmarshal(raw, &eth); err != nil || eth.AssetId != req.AssetId || eth.BeneficiaryIdx != beneficiaryIdx || eth.PayQuantity != "0.000501" || eth.NetUsd != "1.00" {
+	if err := json.Unmarshal(raw, &eth); err != nil || eth.AssetId != req.AssetId || eth.BeneficiaryIdx != beneficiaryIdx || eth.PayQuantity != "0.0005" || eth.NetUsd != "0.99" {
 		t.Fatal("Base ETH beneficiary estimate", eth, err)
 	}
 	req.AssetId = tonNative
 	_, raw = call("POST", path, token, req, 200, "OK")
 	var ton types.DepositQuoteData
-	if err := json.Unmarshal(raw, &ton); err != nil || ton.AssetId != tonNative || ton.BeneficiaryIdx != beneficiaryIdx || ton.PayQuantity != "1.001" || ton.NetUsd != "1.00" {
+	if err := json.Unmarshal(raw, &ton); err != nil || ton.AssetId != tonNative || ton.BeneficiaryIdx != beneficiaryIdx || ton.PayQuantity != "1" || ton.NetUsd != "0.99" {
 		t.Fatal("TON beneficiary estimate", ton, err)
 	}
 	req.AssetId = chainassets.TONDepositTestUSDT
 	_, raw = call("POST", path, token, req, 200, "OK")
 	var jetton types.DepositQuoteData
-	if err := json.Unmarshal(raw, &jetton); err != nil || jetton.AssetId != req.AssetId || jetton.BeneficiaryIdx != beneficiaryIdx || jetton.PayQuantity != "1.004" || jetton.NetUsd != "1.00" {
+	if err := json.Unmarshal(raw, &jetton); err != nil || jetton.AssetId != req.AssetId || jetton.BeneficiaryIdx != beneficiaryIdx || jetton.PayQuantity != "1" || jetton.NetUsd != "0.99" {
 		t.Fatal("test Jetton beneficiary estimate", jetton, err)
 	}
 	call("GET", "/v1/user/ton-beneficiary-payments?includeFixtures=true", token, nil, 200, "OK")
@@ -164,7 +168,7 @@ func checkBeneficiaryPreview(t *testing.T, s *shared.ServiceContext, token, bene
 	req.AssetId = nileUSDT
 	_, raw = call("POST", path, token, req, 200, "OK")
 	var nileToken types.DepositQuoteData
-	if err := json.Unmarshal(raw, &nileToken); err != nil || nileToken.AssetId != req.AssetId || nileToken.BeneficiaryIdx != beneficiaryIdx || nileToken.PayQuantity != "1.020409" || nileToken.NetUsd != "1.00" || nileToken.GasUsd != "0" {
+	if err := json.Unmarshal(raw, &nileToken); err != nil || nileToken.AssetId != req.AssetId || nileToken.BeneficiaryIdx != beneficiaryIdx || nileToken.PayQuantity != "1.020408" || nileToken.NetUsd != "1.00" || nileToken.GasUsd != "0" {
 		t.Fatal("Nile USDT beneficiary estimate", nileToken, err)
 	}
 	call("GET", "/v1/user/tron-beneficiary-payments?includeFixtures=true", token, nil, 200, "OK")

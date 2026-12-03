@@ -39,3 +39,17 @@ func TestNativeDepositCreditUsesWeiAndOneRate(t *testing.T) {
 		t.Fatal("mismatched rates")
 	}
 }
+
+func TestGrossUSDCDepositUsesActualGas(t *testing.T) {
+	// At $2 per ETH, a 0.5 ETH fee budget and 0.3 ETH receipt credit $9.40.
+	q := chainassets.DepositPreview{AssetID: baseusdc.AssetID, Beneficiary: &chainassets.DepositBeneficiary{UserID: 2},
+		GrossUSD: "10.00", USDPerCoin: "0.98", GasUSDPerCoin: "2", PayDecimals: 6, NetUSD: "9.00"}
+	fee, cap := big.NewInt(300000000000000000), big.NewInt(500000000000000000)
+	credited, err := baseCreditAmount(q, "10204081", fee, cap)
+	if err != nil || credited.StringFixed(2) != "9.40" {
+		t.Fatal(credited, err)
+	}
+	if _, err := baseCreditAmount(q, "10204080", fee, cap); err == nil {
+		t.Fatal("short transfer settled")
+	}
+}

@@ -147,7 +147,11 @@ func (s *TronExecution) settle(ctx context.Context, o *model.TronDepositOrder, u
 			return err
 		}
 		usd, _ := accounts.Lookup(accounts.KindUSD)
-		net := atoms.Shift(-6).Mul(rate).Truncate(usd.Scale)
+		principal, err := q.ReceivedDepositUSD(atoms.Shift(-6), rate)
+		if err != nil {
+			return err
+		}
+		net := principal.Truncate(usd.Scale)
 		if !net.IsPositive() || net.StringFixed(usd.Scale) != q.NetUSD {
 			return errors.New("Nile deposit proceeds differ from confirmed quote")
 		}

@@ -33,7 +33,7 @@ func (s *Service) PreviewMerchantSol(ctx context.Context, payer int64, asset, or
 	if order == "" || !s.SupportsMerchantSol(asset) {
 		return DepositPreview{}, badTarget("merchant Solana route unavailable")
 	}
-	q, err := s.previewSolanaDeposit(ctx, payer, asset, usd, wallet, nil, order)
+	q, err := s.previewSolanaDeposit(ctx, payer, asset, depositAmount{usd: usd, merchantOrder: order}, wallet)
 	if err != nil {
 		return q, err
 	}

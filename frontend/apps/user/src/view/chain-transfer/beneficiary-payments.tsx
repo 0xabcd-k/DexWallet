@@ -56,7 +56,7 @@ function PaymentPage({ userIdx, network }: { userIdx: string; network: Beneficia
     {items?.map(p => {
       const asset = paymentAsset(network, p.assetId);
       return <article key={p.quoteIdx}><p>{t('recipientIdx')} · {p.beneficiaryIdx}</p>
-        <p>{p.payQuantity} {asset?.symbol}{asset?.contract && ` · ${t('chainFixture')}`} · {t('depositTarget')} ${p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
+        <p>{p.payQuantity} {asset?.symbol}{asset?.contract && ` · ${t('chainFixture')}`} · {t(p.grossUsd ? 'beneficiaryGross' : 'depositTarget')} ${p.grossUsd ?? p.targetUsd} · {new Date(p.acceptedAt).toLocaleString()}</p>
         {asset?.contract && <p className="chain-address">{t(network === 'tron' ? 'tronTokenContract' : network === 'ton' ? 'tonJettonMaster' : 'solTokenMint')} · {asset.contract}</p>}
         <Order idx={p.quoteIdx} payment={p}/></article>;
     })}

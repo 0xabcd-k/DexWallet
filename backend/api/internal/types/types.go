@@ -288,6 +288,7 @@ type BaseUsdcWithdrawalPreviewResponse struct {
 }
 
 type BeneficiaryPayment struct {
+	GrossUsd       string `json:"grossUsd,optional,omitempty"`
 	AssetId        string `json:"assetId"`
 	QuoteIdx       string `json:"quoteIdx"`
 	BeneficiaryIdx string `json:"beneficiaryIdx"`
@@ -519,6 +520,7 @@ type DepositQuoteConfirmRequest struct {
 }
 
 type DepositQuoteData struct {
+	GrossUsd             string `json:"grossUsd,optional,omitempty"`
 	BaseGasUsdPerEth     string `json:"baseGasUsdPerEth,optional,omitempty"`
 	BaseFailureFeeCapUsd string `json:"baseFailureFeeCapUsd,optional,omitempty"`
 	SolFailureFeeCapUsd  string `json:"solFailureFeeCapUsd,optional,omitempty"`
@@ -576,11 +578,12 @@ type DepositQuoteLookupRequest struct {
 }
 
 type DepositQuoteRequest struct {
+	GrossUsd               string `json:"grossUsd,optional,omitempty"`
 	SupportsBaseGasReserve bool   `json:"supportsBaseGasReserve,optional"`
 	SupportsSolGasReserve  bool   `json:"supportsSolGasReserve,optional"`
 	BeneficiaryIdx         string `json:"beneficiaryIdx,optional,omitempty"`
 	AssetId                string `json:"assetId"`
-	TargetUsd              string `json:"targetUsd"`
+	TargetUsd              string `json:"targetUsd,optional,omitempty"`
 	WalletAddress          string `json:"walletAddress,optional"`
 }
 

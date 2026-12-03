@@ -116,7 +116,11 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	const path = "/v1/user/sol-deposit-orders/"
 	beneficiaryIdx := ""
 	newQuote := func() types.DepositQuoteData {
-		_, raw := call("POST", "/v1/user/deposit-quotes/preview", token, types.DepositQuoteRequest{SupportsSolGasReserve: true, BeneficiaryIdx: beneficiaryIdx, AssetId: "solana-devnet:sol", TargetUsd: "1", WalletAddress: base58.Encode(pub)}, 200, "OK")
+		req := types.DepositQuoteRequest{SupportsSolGasReserve: true, BeneficiaryIdx: beneficiaryIdx, AssetId: "solana-devnet:sol", TargetUsd: "1", WalletAddress: base58.Encode(pub)}
+		if beneficiaryIdx != "" {
+			req.GrossUsd, req.TargetUsd = "1", ""
+		}
+		_, raw := call("POST", "/v1/user/deposit-quotes/preview", token, req, 200, "OK")
 		var q types.DepositQuoteData
 		if err = json.Unmarshal(raw, &q); err != nil || len(q.SolOrderIdx) != 32 || q.BeneficiaryIdx != beneficiaryIdx {
 			t.Fatal(q, err)
@@ -371,19 +375,19 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		t.Fatal(err)
 	}
 	const preview = "/v1/user/deposit-quotes/preview"
-	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: q.AssetId, TargetUsd: "1", BeneficiaryIdx: self}, 400, "INVALID_ARGUMENT")
-	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: "base-sepolia:usdc", TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
+	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: q.AssetId, GrossUsd: "1", BeneficiaryIdx: self}, 400, "INVALID_ARGUMENT")
+	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: "base-sepolia:usdc", GrossUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
 	checkBeneficiaryPreview(t, s, token, beneficiaryIdx, call)
-	_, estimate := call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: chainassets.SolanaDevnetUSDC, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
+	_, estimate := call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: chainassets.SolanaDevnetUSDC, GrossUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
 	var tokenQuote types.DepositQuoteData
-	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != chainassets.SolanaDevnetUSDC || tokenQuote.PayQuantity != "1.001" || tokenQuote.NetUsd != "1.00" {
+	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != chainassets.SolanaDevnetUSDC || tokenQuote.PayQuantity != "1" || tokenQuote.NetUsd != "0.99" {
 		t.Fatal("beneficiary USDC estimate", tokenQuote)
 	}
-	_, estimate = call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: testAsset, TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
-	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != testAsset || tokenQuote.PayQuantity != "1.021429" || tokenQuote.NetUsd != "1.00" {
+	_, estimate = call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: testAsset, GrossUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 200, "OK")
+	if json.Unmarshal(estimate, &tokenQuote) != nil || tokenQuote.BeneficiaryIdx != beneficiaryIdx || tokenQuote.AssetId != testAsset || tokenQuote.PayQuantity != "1.020408" || tokenQuote.NetUsd != "0.99" {
 		t.Fatal("beneficiary test USDT estimate", tokenQuote)
 	}
-	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: chainassets.SolanaDevnetTestUSDTPrefix + base58.Encode(pub), TargetUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
+	call("POST", preview, token, types.DepositQuoteRequest{SupportsSolGasReserve: true, AssetId: chainassets.SolanaDevnetTestUSDTPrefix + base58.Encode(pub), GrossUsd: "1", BeneficiaryIdx: beneficiaryIdx}, 400, "INVALID_ARGUMENT")
 	success := newQuote()
 	_, raw = call("POST", path+"prepare", token, types.DepositQuoteConfirmRequest{QuoteIdx: success.QuoteIdx}, 200, "OK")
 	if err = json.Unmarshal(raw, &order); err != nil {
@@ -406,7 +410,9 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		t.Fatal("accepted order credited", err)
 	}
 	net.success = true
-	run, err := deposit.NewSolExecution(conn, net, success.QuoteIdx, terms, sponsor)
+	beneficiaryTerms := terms
+	beneficiaryTerms.GrossLamports = 10000000 // The beneficiary budget is exactly $1 at $100/SOL.
+	run, err := deposit.NewSolExecution(conn, net, success.QuoteIdx, beneficiaryTerms, sponsor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +431,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 			t.Fatal(err)
 		}
 		if who == token {
-			if len(data.Items) != 1 || data.Items[0].QuoteIdx != success.QuoteIdx || data.Items[0].BeneficiaryIdx != beneficiaryIdx {
+			if len(data.Items) != 1 || data.Items[0].QuoteIdx != success.QuoteIdx || data.Items[0].BeneficiaryIdx != beneficiaryIdx || data.Items[0].GrossUsd != "1.00" || data.Items[0].TargetUsd != success.NetUsd {
 				t.Fatalf("payer records %+v", data)
 			}
 		} else if len(data.Items) != 0 {

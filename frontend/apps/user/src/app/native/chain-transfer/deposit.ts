@@ -12,11 +12,32 @@ const depositQuoteTTLms = 30_000;
 
 export const validDepositTarget = (value: string) => /^(0|[1-9]\d{0,17})(\.\d{1,2})?$/.test(value) && (atomicAmount(value, 2) ?? 0n) > 0n;
 
+const units = (v: unknown, scale: number) => typeof v === 'string' ? atomicAmount(v, scale) : undefined;
+
+// USD values use 36 decimal places for exact coin quantity × locked rate.
+function validGrossDeposit(q: DepositQuoteData, budgetCents: bigint, netCents: bigint, assetDecimals: number, nativeDecimals: number): boolean {
+  const sent = units(q.payQuantity, 18), rate = units(q.usdPerCoin, 18);
+  const feeUsd = units(q.gasUsd, 36), fee = units(q.estimatedGas, nativeDecimals);
+  const walletFee = units(q.tonSenderPaidGas ?? '0', nativeDecimals);
+  if (sent === undefined || rate === undefined || feeUsd === undefined || fee === undefined ||
+      walletFee === undefined || walletFee > fee || (fee === 0n && feeUsd !== 0n)) return false;
+  if (!Number.isInteger(assetDecimals) || assetDecimals < 0 || assetDecimals > 18) return false;
+  const cent = 10n ** 34n;
+  const walletFeeUsd = fee === 0n ? 0n : feeUsd * walletFee / fee;
+  const budget = budgetCents * cent;
+  const remainder = budget - sent * rate - walletFeeUsd;
+  const atomValue = rate * 10n ** BigInt(18 - assetDecimals);
+  return units(q.grossUsd, 2) === budgetCents && units(q.targetUsd, 2) === netCents &&
+    remainder >= 0n && remainder < atomValue && remainder < cent && netCents > 0n && (budget - feeUsd) / cent === netCents;
+}
+
 export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: string, signal: AbortSignal, walletAddress?: string, beneficiaryIdx?: string) {
   return userRequest('/v1/user/deposit-quotes/preview', value => {
     const q = decodeData<DepositQuoteData>(value);
-    const units = (v: unknown, scale: number) => typeof v === 'string' ? atomicAmount(v, scale) : undefined;
     const targetCents = units(target, 2), net = units(q.netUsd, 2);
+    const validAmount = !!targetCents && net !== undefined && (beneficiaryIdx
+      ? validGrossDeposit(q, targetCents, net, asset.decimals, native.decimals)
+      : q.grossUsd === undefined && units(q.targetUsd, 2) === targetCents && net >= targetCents);
     const baseFeeBlock = native.id === 'base-sepolia:eth' && (asset.id === native.id || asset.id === 'base-sepolia:usdc');
     const tonNetwork = native.id === 'ton-testnet:ton';
     const tonJetton = tonNetwork && asset.origin === 'test_fixture' && !!asset.contract && asset.id === 'ton-testnet:usdt:' + asset.contract;
@@ -82,15 +103,15 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       : isNativeTon(native) ? (isNativeTon(asset) || isTestUSDTJetton(asset)) && (!walletAddress || indicative || !!q.tonAuthorizationHash)
       : native.id === nileDepositTRX ? isNileDepositTRX(native) && (isNileDepositTRX(asset) || isNileDepositUSDT(asset)) && (!walletAddress || indicative || !!q.tronRefBlock)
       : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || indicative || !!q.solOrderIdx);
-    if (((hasBaseTerms || q.baseFailureFeeCapUsd !== undefined || q.baseGasUsdPerEth !== undefined) && !validBaseDepositReserve(q)) || !senderEstimateValid || (q.feeFundingPending !== undefined && !indicative) || q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !targetCents || units(q.targetUsd, 2) !== targetCents ||
-      net === undefined || net < targetCents || (units(q.payQuantity, asset.decimals) ?? 0n) <= 0n || (units(q.usdPerCoin, 18) ?? 0n) <= 0n ||
+    if (((hasBaseTerms || q.baseFailureFeeCapUsd !== undefined || q.baseGasUsdPerEth !== undefined) && !validBaseDepositReserve(q)) || !senderEstimateValid || (q.feeFundingPending !== undefined && !indicative) || q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !validAmount ||
+      (units(q.payQuantity, asset.decimals) ?? 0n) <= 0n || (units(q.usdPerCoin, 18) ?? 0n) <= 0n ||
       units(q.estimatedGas, native.decimals) === undefined || units(q.gasUsd, native.decimals + 18) === undefined ||
       (q.rateSource !== undefined && q.rateSource !== 'test_sheet' && q.rateSource !== 'kraken') ||
       typeof q.rateVersion !== 'string' || !q.rateVersion || !Number.isSafeInteger(q.asOf) || !Number.isSafeInteger(q.quotedAt) || !Number.isSafeInteger(q.expiresAt) ||
       q.asOf <= 0 || q.quotedAt < q.asOf || q.expiresAt <= q.quotedAt || q.expiresAt - q.quotedAt > depositQuoteTTLms || q.canSubmit !== false) throw new TypeError('Invalid test deposit estimate');
     return q;
   }, {
-    method: 'POST', body: { assetId: asset.id, targetUsd: target, walletAddress, beneficiaryIdx, ...(walletAddress && native.id === baseDepositETH && { supportsBaseGasReserve: true }), ...(walletAddress && native.id === solanaDepositSOL && { supportsSolGasReserve: true }) }, signal,
+    method: 'POST', body: { assetId: asset.id, ...(beneficiaryIdx ? { grossUsd: target } : { targetUsd: target }), walletAddress, beneficiaryIdx, ...(walletAddress && native.id === baseDepositETH && { supportsBaseGasReserve: true }), ...(walletAddress && native.id === solanaDepositSOL && { supportsSolGasReserve: true }) }, signal,
     ...(walletAddress ? { timeoutMs: depositQuoteTTLms } : {}),
   });
 }

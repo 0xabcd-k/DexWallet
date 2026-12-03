@@ -65,6 +65,19 @@ it('shows only quoted test assets, ties results to the current input and expires
   expect(await screen.findByText('Estimate expired. Request a new estimate.')).toBeInTheDocument();
   expect(screen.queryByText('10.408164 USDC')).toBeNull();
 });
+it('rejects a beneficiary quote that spends over budget, charges gas twice, or understates the transfer', async () => {
+  const native = network.assets[0]!, asset = { ...network.assets[1]!, contract: '0x036CbD53842c5426634e7929541eC2318f3dCF7e' };
+  const beneficiaryIdx = '01234567890123456';
+  const terms = { ...quote(), beneficiaryIdx, grossUsd: '10.00', usdPerCoin: '1', payQuantity: '10', gasUsd: '1', targetUsd: '9.00', netUsd: '9.00' };
+  const request = vi.spyOn(client, 'userRequest');
+  for (const changes of [{ grossUsd: undefined }, { payQuantity: '10.000001' }, { payQuantity: '9.999999' }, { targetUsd: '8.00', netUsd: '8.00' }]) {
+    request.mockImplementationOnce(async (_, decode) => decode({ data: { ...terms, ...changes } }));
+    await expect(previewDeposit(asset, native, '10', new AbortController().signal, undefined, beneficiaryIdx)).rejects.toThrow('Invalid test deposit estimate');
+  }
+  request.mockImplementationOnce(async (_, decode) => decode({ data: terms }));
+  await expect(previewDeposit(asset, native, '10', new AbortController().signal, undefined, beneficiaryIdx)).resolves.toMatchObject({ netUsd: '9.00' });
+});
+
 it('shows a retryable empty state when the server has no current test sheet', async () => {
   const list = vi.spyOn(catalog, 'getCatalog').mockResolvedValue([]);
   await open();
@@ -332,7 +345,7 @@ it.each([
 ])('offers Base $symbol signing after confirming the wallet and beneficiary $beneficiaryIdx', async ({ symbol, beneficiaryIdx }) => {
   const native = network.assets[0]!, asset = symbol === 'ETH' ? native : { ...network.assets[1]!, contract: '0x036CbD53842c5426634e7929541eC2318f3dCF7e' };
   const wallet = '0x' + '1'.repeat(40), sponsor = '0x' + '3'.repeat(40), recipient = symbol === 'ETH' ? sponsor : '0x' + '2'.repeat(40);
-  const now = Date.now(), terms = { ...quote(now), assetId: asset.id, beneficiaryIdx, quoteIdx: 'd'.repeat(32), walletAddress: wallet, walletFeePreview: true,
+  const now = Date.now(), terms = { ...quote(now), ...(beneficiaryIdx && { grossUsd: '10.00', targetUsd: '9.80', netUsd: '9.80', payQuantity: '0.005' }), assetId: asset.id, beneficiaryIdx, quoteIdx: 'd'.repeat(32), walletAddress: wallet, walletFeePreview: true,
     usdPerCoin: symbol === 'ETH' ? '2000' : '0.98', baseGasUsdPerEth: '2000', baseFailureFeeCapUsd: '0.20', feeBlockHash: '0x' + 'b'.repeat(64), maxGas: '0.0001', baseFeePayer: sponsor, baseRecipient: recipient, baseValidBefore: Math.floor(now / 1000) + 330 };
   vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => decode({ data:
     path.endsWith('/confirm') ? { quote: terms, confirmedAt: now + 1 } : terms }));
@@ -369,7 +382,7 @@ it.each([
   const asset = token ? { id: 'tron-nile:usdt:' + contract, symbol: 'USDT', origin: 'test_fixture' as const, decimals: 6, contract } : trx;
   const label = token ? 'Test USDT' : 'TRX';
   const signLabel = beneficiaryIdx ? `Authorize ${label} deposit for ${beneficiaryIdx}` : `Authorize ${label} deposit`;
-  const terms = { ...quote(), ...beneficiary, quoteIdx: 'd'.repeat(32), assetId: asset.id, gasAssetId: trx.id, targetUsd: '0.01', netUsd: '0.01',
+  const terms = { ...quote(), ...beneficiary, ...(beneficiaryIdx && { grossUsd: '0.01' }), quoteIdx: 'd'.repeat(32), assetId: asset.id, gasAssetId: trx.id, targetUsd: '0.01', netUsd: '0.01',
     usdPerCoin: token ? '1' : '10', payQuantity: token ? '0.01' : '0.001', estimatedGas: '0', maxGas: '0', gasUsd: '0', walletFeePreview: true,
     walletAddress: wallet, messageSha256: txId, delegatedBandwidth: token ? 345 : 266, delegatedEnergy: token ? 14650 : undefined, tronRefBlock: '1'.repeat(64), tronRefTime: Date.now() - 2000,
     tronRecipient: owner, tronResourceOwner: owner };
@@ -403,7 +416,7 @@ it.each([undefined, '09876543210987654'])('shows the W5 fee limit before confirm
   const wallet = '0:' + '1'.repeat(64), receiveTxHash = 'f'.repeat(64);
   const now = Date.now();
   const terms = { ...quote(now), beneficiaryIdx, assetId: asset.id, gasAssetId: asset.id, quoteIdx: 'a'.repeat(32), targetUsd: '0.01', netUsd: '0.01',
-    usdPerCoin: '1', payQuantity: '0.011163323', estimatedGas: '0.001163323', maxGas: '0.001163323', gasUsd: '0.001163323',
+    usdPerCoin: '1', ...(beneficiaryIdx && { grossUsd: '0.02' }), payQuantity: beneficiaryIdx ? '0.02' : '0.011163323', estimatedGas: '0.001163323', maxGas: '0.001163323', gasUsd: '0.001163323',
     walletAddress: wallet, walletFeePreview: true, emulatedMessageHash: 'b'.repeat(64), tonRecipient: '0:' + '2'.repeat(64),
     tonAuthorizationHash: 'c'.repeat(64), tonUserSeqno: 2, tonValidUntil: Math.floor(now / 1000) + 300, tonSimulatedGas: '0.001163294',
     relayAttached: '0.003', relaySurplus: '0.002577588' };
@@ -415,7 +428,7 @@ it.each([undefined, '09876543210987654'])('shows the W5 fee limit before confirm
       actualFeeNano: '1163296', creditedUsd: '0.01' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={asset} target="0.01" {...(beneficiaryIdx ? { beneficiaryIdx } : {})}
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={asset} target={beneficiaryIdx ? "0.02" : "0.01"} {...(beneficiaryIdx ? { beneficiaryIdx } : {})}
     walletAddress={wallet} local={{ userIdx: 'self', walletId: 'w5' }}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
   expect(await screen.findByText('Maximum network fee including storage until expiry')).toBeInTheDocument();
@@ -440,7 +453,7 @@ it.each([undefined, '09876543210987654'])('confirms a test Jetton quote and show
   const native = { id: q.GasAssetID, symbol: 'TON', origin: 'native' as const, contract: '', decimals: 9 };
   const asset = { id: q.AssetID, symbol: 'USDT', origin: 'test_fixture' as const, contract: q.AssetID.slice('ton-testnet:usdt:'.length), decimals: 6 };
   const terms = { ...quote(now), beneficiaryIdx, assetId: asset.id, gasAssetId: native.id, quoteIdx: q.QuoteIdx, targetUsd: q.TargetUSD, netUsd: q.NetUSD,
-    usdPerCoin: q.USDPerCoin, payQuantity: q.PayQuantity, gasUsd: q.GasUSD, estimatedGas: q.EstimatedGas, maxGas: q.MaxGas,
+    usdPerCoin: q.USDPerCoin, ...(beneficiaryIdx && { grossUsd: "0.02" }), payQuantity: beneficiaryIdx ? "0.020408" : q.PayQuantity, gasUsd: q.GasUSD, estimatedGas: q.EstimatedGas, maxGas: q.MaxGas,
     walletAddress: q.WalletAddress, walletFeePreview: true, emulatedMessageHash: q.EmulatedMessageHash, tonRecipient: q.Recipient,
     tonAuthorizationHash: q.TON.AuthorizationHash, tonUserSeqno: q.TON.UserSeqno, tonValidUntil: Math.floor(now / 1000) + 300,
     tonSimulatedGas: q.TON.SimulatedGas, tonSenderPaidGas: q.TON.SenderPaidGas, tonJettonWalletCode: q.TON.JettonWalletCode,
@@ -453,7 +466,7 @@ it.each([undefined, '09876543210987654'])('confirms a test Jetton quote and show
       relaySurplusNano: '2526650', creditedUsd: '0.01' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={native} target="0.01" {...(beneficiaryIdx ? {beneficiaryIdx} : {})} walletAddress={q.WalletAddress}
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={native} target={beneficiaryIdx ? "0.02" : "0.01"} {...(beneficiaryIdx ? {beneficiaryIdx} : {})} walletAddress={q.WalletAddress}
     local={{ userIdx: 'self', walletId: 'w5' }}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
   expect(await screen.findByText(q.TON.SenderPaidGas + ' TON')).toBeInTheDocument();
@@ -473,9 +486,11 @@ it('keeps the recipient fixed between the SOL estimate and wallet quote and reje
   vi.spyOn(walletSource, 'useViewingWallets').mockReturnValue({ wallets: [{ id: 'w', name: 'Pay wallet', source: 'local', accounts: [{ network: 'solana', address }] }],
     loading: false, error: undefined, connectionError: false, refresh: vi.fn() });
   const preview = vi.spyOn(client, 'userRequest').mockImplementation(async (_path, decode, options) => {
-    const { walletAddress, ...input } = options?.body as { walletAddress?: string; targetUsd: string; assetId: string; beneficiaryIdx: string };
-    expect(input).toEqual({ targetUsd: '10', assetId: sol.id, beneficiaryIdx });
-    const terms = { ...quote(), assetId: sol.id, gasAssetId: sol.id, payQuantity: '0.101', walletFeePreview: true };
+    const input = options?.body as { walletAddress?: string; grossUsd: string; assetId: string; beneficiaryIdx: string };
+    const { walletAddress } = input;
+    expect(input).toMatchObject({ grossUsd: '10', assetId: sol.id, beneficiaryIdx });
+    expect(input).not.toHaveProperty('targetUsd');
+    const terms = { ...quote(), assetId: sol.id, gasAssetId: sol.id, grossUsd: '10.00', usdPerCoin: '100', payQuantity: '0.1', estimatedGas: '0.002', gasUsd: '0.2', targetUsd: '9.80', netUsd: '9.80', walletFeePreview: true };
     return decode({ data: walletAddress ? { ...terms, walletAddress, messageSha256: 'a'.repeat(64) } : { ...terms, beneficiaryIdx } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
@@ -492,14 +507,14 @@ it('keeps the recipient fixed between the SOL estimate and wallet quote and reje
 it('labels the quantity of each beneficiary payment with its own asset, including legacy SOL records', async () => {
   const row = { beneficiaryIdx: '01234567890123456', targetUsd: '0.01', acceptedAt: Date.now() };
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (_path, decode) => decode({ data: { items: [
-    { ...row, quoteIdx: 'a'.repeat(32), payQuantity: '0.011', assetId: 'solana-devnet:usdc' },
+    { ...row, grossUsd: '0.02', quoteIdx: 'a'.repeat(32), payQuantity: '0.011', assetId: 'solana-devnet:usdc' },
     { ...row, quoteIdx: 'b'.repeat(32), payQuantity: '0.00011' },
     { ...row, quoteIdx: 'c'.repeat(32), payQuantity: '0.011225', assetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5' },
   ] } }));
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BeneficiaryPaymentHistory userIdx="payer"/></I18nextProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Blockchain payments to other users' }));
-  expect(await screen.findByText(/^0\.011 USDC/)).toBeInTheDocument();
+  expect(await screen.findByText(/^0\.011 USDC/)).toHaveTextContent('Deposit total (including gas) $0.02');
   expect(screen.getByText(/^0\.00011 SOL/)).toBeInTheDocument();
   expect(screen.getByText(/^0\.011225 USDT · Test substitute token/)).toBeInTheDocument();
   expect(request.mock.calls[0]?.[0]).toBe('/v1/user/sol-beneficiary-payments?includeTokens=true&includeFixtures=true');

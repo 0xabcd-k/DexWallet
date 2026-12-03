@@ -40,6 +40,12 @@ func (l *DepositQuotePreviewLogic) DepositQuotePreview(req *types.DepositQuoteRe
 	if l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
+	// Gross and net inputs are mutually exclusive. An old app must not
+	// silently sign a new order using a different meaning for its input.
+	if req.BeneficiaryIdx != "" && (req.GrossUsd == "" || req.TargetUsd != "") ||
+		req.BeneficiaryIdx == "" && (req.TargetUsd == "" || req.GrossUsd != "") {
+		return nil, apperror.New(apperror.InvalidArgument, errors.New("expected grossUsd for a beneficiary or targetUsd for self"))
+	}
 	var q assets.DepositPreview
 	if req.BeneficiaryIdx != "" {
 		id, err := l.svcCtx.UserIdx.Decode(req.BeneficiaryIdx)
@@ -51,7 +57,7 @@ func (l *DepositQuotePreviewLogic) DepositQuotePreview(req *types.DepositQuoteRe
 			return nil, err
 		}
 		beneficiary := assets.DepositBeneficiary{UserID: target.Id, Idx: req.BeneficiaryIdx}
-		quote, err := l.svcCtx.ChainAssets.PreviewBeneficiaryDeposit(l.ctx, authorization.Actor.UserID, beneficiary, req.AssetId, req.TargetUsd, req.WalletAddress)
+		quote, err := l.svcCtx.ChainAssets.PreviewBeneficiaryDeposit(l.ctx, authorization.Actor.UserID, beneficiary, req.AssetId, req.GrossUsd, req.WalletAddress)
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +118,7 @@ func depositQuoteData(q assets.DepositPreview) types.DepositQuoteData {
 		tonSimulated, tonCode = q.TON.SimulatedGas, q.TON.JettonWalletCode
 		tonUntil, tonSeq, tonRecipient, tonAuth = int64(q.TON.ValidUntil), int64(q.TON.UserSeqno), q.Recipient, q.TON.AuthorizationHash
 	}
-	return types.DepositQuoteData{BaseGasUsdPerEth: depositETHRate, BaseFailureFeeCapUsd: q.BaseFailureFeeCapUSD, SolFailureFeeCapUsd: q.SolFailureFeeCapUSD, FeeFundingPending: q.FeeFundingPending, BeneficiaryIdx: q.Beneficiary.PublicIdx(), TonSenderPaidGas: tonSenderPaid, TonJettonWalletCode: tonCode, TonSimulatedGas: tonSimulated, TonValidUntil: tonUntil, TonUserSeqno: tonSeq, TonRecipient: tonRecipient, TonAuthorizationHash: tonAuth, TronRefBlock: ref, TronRefTime: refTime, TronRecipient: tronRecipient, TronResourceOwner: owner, BaseValidBefore: q.BaseValidBefore, BaseRecipient: baseRecipient, BaseFeePayer: basePayer, SolOrderIdx: q.SolOrderIdx, SolRecipient: recipient, SolFeePayer: payer, QuoteIdx: q.QuoteIdx, MaxGas: q.MaxGas, AssetId: q.AssetID, TargetUsd: q.TargetUSD, UsdPerCoin: q.USDPerCoin,
+	return types.DepositQuoteData{GrossUsd: q.GrossUSD, BaseGasUsdPerEth: depositETHRate, BaseFailureFeeCapUsd: q.BaseFailureFeeCapUSD, SolFailureFeeCapUsd: q.SolFailureFeeCapUSD, FeeFundingPending: q.FeeFundingPending, BeneficiaryIdx: q.Beneficiary.PublicIdx(), TonSenderPaidGas: tonSenderPaid, TonJettonWalletCode: tonCode, TonSimulatedGas: tonSimulated, TonValidUntil: tonUntil, TonUserSeqno: tonSeq, TonRecipient: tonRecipient, TonAuthorizationHash: tonAuth, TronRefBlock: ref, TronRefTime: refTime, TronRecipient: tronRecipient, TronResourceOwner: owner, BaseValidBefore: q.BaseValidBefore, BaseRecipient: baseRecipient, BaseFeePayer: basePayer, SolOrderIdx: q.SolOrderIdx, SolRecipient: recipient, SolFeePayer: payer, QuoteIdx: q.QuoteIdx, MaxGas: q.MaxGas, AssetId: q.AssetID, TargetUsd: q.TargetUSD, UsdPerCoin: q.USDPerCoin,
 		PayQuantity: q.PayQuantity, GasAssetId: q.GasAssetID, EstimatedGas: q.EstimatedGas, GasUsd: q.GasUSD,
 		NetUsd: q.NetUSD, RateVersion: q.Version, RateSource: q.RateSource, AsOf: q.AsOf, QuotedAt: q.QuotedAt, ExpiresAt: q.ExpiresAt,
 		EmulatedMessageHash: q.EmulatedMessageHash, RelayAttached: q.RelayAttached, RelaySurplus: q.RelaySurplus, JettonExcess: q.JettonExcess,

@@ -207,7 +207,10 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 			senderPaid = sql.NullInt64{Int64: costs.SenderPaid, Valid: true}
 			action = tonJettonCreditAction
 		}
-		if !success || cost.GreaterThan(cap) {
+		// A gross Jetton quote splits a fixed budget between the token transfer
+		// and the sender wallet's own TON. A changed split needs reconciliation.
+		senderFeeChanged := costs != nil && q.GrossUSD != "" && decimal.New(costs.SenderPaid, -9).String() != q.EstimatedSenderPaidGas
+		if !success || cost.GreaterThan(cap) || senderFeeChanged {
 			_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,platform_storage_nano=?,jetton_excess_nano=?,jetton_reserve_nano=?,jetton_sender_fee_nano=?,relay_surplus_nano=? WHERE id=?", TonReview, r.Transaction.Signature, fee.Int64(), storage, excess, reserve, senderPaid, surplus, o.Id)
 			return err
 		}
@@ -243,7 +246,11 @@ func tonDepositProceeds(q chainassets.DepositPreview, atoms string, total decima
 		return decimal.Zero, err
 	}
 	usd, _ := accounts.Lookup(accounts.KindUSD)
-	net := gross.Shift(-int32(q.PayDecimals)).Mul(rate).Sub(recoverable.Mul(gasRate)).Truncate(usd.Scale)
+	principal, err := q.ReceivedDepositUSD(gross.Shift(-int32(q.PayDecimals)), rate)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	net := principal.Sub(recoverable.Mul(gasRate)).Truncate(usd.Scale)
 	minimum, err := decimal.NewFromString(q.NetUSD)
 	if err != nil || !minimum.IsPositive() || net.LessThan(minimum) {
 		return decimal.Zero, errors.New("TON proceeds below confirmed quote")

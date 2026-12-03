@@ -127,7 +127,7 @@ func solMemoReference(orderIdx string, b *DepositBeneficiary) string {
 	return orderIdx + ":" + hex.EncodeToString(digest[:])
 }
 
-func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID, targetUSD, address string, beneficiary *DepositBeneficiary, merchantOrder string) (DepositPreview, error) {
+func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID string, amount depositAmount, address string) (DepositPreview, error) {
 	var empty DepositPreview
 	route := s.quotes.solana[assetID]
 	if route == nil {
@@ -146,7 +146,7 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID,
 	if err != nil {
 		return empty, err
 	}
-	q, err := s.incomingPaymentQuote(assetID, targetUSD, decimal.Zero, start, prices, merchantOrder)
+	q, err := s.depositQuote(assetID, amount, decimal.Zero, decimal.Zero, start, prices)
 	if err != nil {
 		return empty, err
 	}
@@ -163,7 +163,7 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID,
 		return empty, apperror.New(apperror.ServiceUnavailable, err)
 	}
 	entry := s.quotes.assets[assetID]
-	draft := solanaDepositDraft{merchantOrder: merchantOrder, beneficiary: beneficiary, route: route, source: source, blockhash: block.Blockhash, decimals: entry.asset.Decimals}
+	draft := solanaDepositDraft{merchantOrder: amount.merchantOrder, beneficiary: amount.beneficiary, route: route, source: source, blockhash: block.Blockhash, decimals: entry.asset.Decimals}
 	if s.quotes.solReviewAfter[assetID] > 0 {
 		var nonce [16]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
@@ -187,7 +187,7 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID,
 	}
 	solScale := -int32(entry.native.Decimals)
 	gas := decimal.NewFromBigInt(new(big.Int).SetUint64(fee), solScale)
-	q, err = s.incomingPaymentQuote(assetID, targetUSD, gas, start, prices, merchantOrder)
+	q, err = s.depositQuote(assetID, amount, gas, decimal.Zero, start, prices)
 	if err != nil {
 		return empty, err
 	}
@@ -215,7 +215,7 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID,
 		q.SolOrderIdx, q.SolMessage = draft.orderIdx, base64.StdEncoding.EncodeToString(msg)
 		q.SolLastValidHeight, q.SolReviewAt = block.LastValidBlockHeight, time.UnixMilli(q.ExpiresAt).Add(s.quotes.solReviewAfter[assetID]).UnixMilli()
 	}
-	q.Beneficiary, q.MerchantOrderIdx = beneficiary, merchantOrder
+	q.MerchantOrderIdx = amount.merchantOrder
 	q.Recipient, q.FeePayer = base58.Encode(route.recipient[:]), base58.Encode(route.payer[:])
 	q.WalletAddress, q.MessageSHA256 = address, fmt.Sprintf("%x", sha256.Sum256(msg))
 	return q, nil

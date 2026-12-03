@@ -432,7 +432,10 @@ func baseCreditAmount(q chainassets.DepositPreview, atoms string, fee, cap *big.
 	default:
 		return decimal.Zero, errors.New("unsupported deposit settlement asset")
 	}
-	gross := received.Shift(-scale).Mul(rate)
+	gross, err := q.ReceivedDepositUSD(received.Shift(-scale), rate)
+	if err != nil {
+		return decimal.Zero, err
+	}
 	quoted := gross.Sub(decimal.NewFromBigInt(cap, -18).Mul(gasRate)).Truncate(usd.Scale)
 	if quoted.StringFixed(usd.Scale) != q.NetUSD {
 		return decimal.Zero, errors.New("original Base net differs from locked terms")

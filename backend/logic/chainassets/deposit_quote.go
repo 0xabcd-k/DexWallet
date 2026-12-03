@@ -284,6 +284,7 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	GrossUSD                        string              `json:",omitempty"`
 	BaseFailureFeeCapUSD            string              `json:",omitempty"`
 	BasePaymentCapUSD               string              `json:",omitempty"`
 	BaseChangeCapUSD                string              `json:",omitempty"`
@@ -351,34 +352,40 @@ func (s *Service) SupportsBeneficiaryDeposit(assetID string) bool {
 	return s.quotes.beneficiaryAssets[assetID]
 }
 
-func (s *Service) PreviewBeneficiaryDeposit(ctx context.Context, user int64, b DepositBeneficiary, assetID, targetUSD, address string) (DepositPreview, error) {
+// A beneficiary order fixes the payer's gross budget. Self deposits and merchants
+// use a target credit. The beneficiary is resolved before quoting either step.
+type depositAmount struct {
+	usd           string
+	beneficiary   *DepositBeneficiary
+	merchantOrder string
+}
+
+func (s *Service) PreviewBeneficiaryDeposit(ctx context.Context, user int64, b DepositBeneficiary, assetID, grossUSD, address string) (DepositPreview, error) {
 	if !s.SupportsBeneficiaryDeposit(assetID) || b.UserID <= 0 || b.UserID == user || b.Idx == "" {
 		return DepositPreview{}, badTarget("unsupported beneficiary deposit")
 	}
+	amount := depositAmount{usd: grossUSD, beneficiary: &b}
 	if address == "" {
-		q, err := s.PreviewDepositContext(ctx, assetID, targetUSD, time.Now())
-		q.Beneficiary = &b
-		return q, err
+		return s.previewDepositAmount(ctx, assetID, amount, time.Now())
 	}
-	if assetID == tonDepositAsset || assetID == TONDepositTestUSDT || assetID == TRONNileTRX || assetID == nileDepositUSDTID || assetID == BaseSepoliaETH || assetID == baseusdc.AssetID {
-		q, err := s.PreviewWalletDeposit(ctx, user, assetID, targetUSD, address)
-		q.Beneficiary = &b
-		return q, err
-	}
-	return s.previewSolanaDeposit(ctx, user, assetID, targetUSD, address, &b, "")
+	return s.previewWalletAmount(ctx, user, assetID, amount, address)
 }
 
 func (s *Service) PreviewWalletDeposit(ctx context.Context, user int64, assetID, targetUSD, address string) (DepositPreview, error) {
+	return s.previewWalletAmount(ctx, user, assetID, depositAmount{usd: targetUSD}, address)
+}
+
+func (s *Service) previewWalletAmount(ctx context.Context, user int64, assetID string, amount depositAmount, address string) (DepositPreview, error) {
 	if assetID == tonDepositAsset || s.quotes.ton[assetID] != nil {
-		return s.previewTONDeposit(ctx, user, assetID, targetUSD, address, time.Now)
+		return s.previewTONDeposit(ctx, user, assetID, amount, address, time.Now)
 	}
 	if assetID == TRONNileTRX || assetID == nileDepositUSDTID {
-		return s.previewNileDeposit(ctx, user, assetID, targetUSD, address)
+		return s.previewNileDeposit(ctx, user, assetID, amount, address)
 	}
 	if assetID == BaseSepoliaETH || assetID == baseusdc.AssetID {
-		return s.previewBaseDeposit(ctx, user, assetID, targetUSD, address)
+		return s.previewBasePayment(ctx, user, assetID, amount, address, false)
 	}
-	return s.previewSolanaDeposit(ctx, user, assetID, targetUSD, address, nil, "")
+	return s.previewSolanaDeposit(ctx, user, assetID, amount, address)
 }
 
 func (s *Service) PreviewDeposit(assetID, targetUSD string, now time.Time) (DepositPreview, error) {
@@ -386,25 +393,24 @@ func (s *Service) PreviewDeposit(assetID, targetUSD string, now time.Time) (Depo
 }
 
 func (s *Service) PreviewDepositContext(ctx context.Context, assetID, targetUSD string, now time.Time) (DepositPreview, error) {
+	return s.previewDepositAmount(ctx, assetID, depositAmount{usd: targetUSD}, now)
+}
+
+func (s *Service) previewDepositAmount(ctx context.Context, assetID string, amount depositAmount, now time.Time) (DepositPreview, error) {
 	prices, err := s.depositPrices(ctx, assetID, now)
 	if err != nil {
 		return DepositPreview{}, err
 	}
-	return s.depositQuote(assetID, targetUSD, s.quotes.assets[assetID].gas, now, prices)
+	return s.depositQuote(assetID, amount, s.quotes.assets[assetID].gas, decimal.Zero, now, prices)
 }
 
-func (s *Service) depositQuote(assetID, targetUSD string, gas decimal.Decimal, now time.Time, prices depositPrices) (DepositPreview, error) {
-	return s.incomingPaymentQuote(assetID, targetUSD, gas, now, prices, "")
-}
-
-// Merchant orders keep a fixed USD principal and recover only whole units of the authorized fee.
-func (s *Service) incomingPaymentQuote(assetID, targetUSD string, gas decimal.Decimal, now time.Time, prices depositPrices, merchantOrder string) (DepositPreview, error) {
+func (s *Service) depositQuote(assetID string, amount depositAmount, gas, senderPaid decimal.Decimal, now time.Time, prices depositPrices) (DepositPreview, error) {
 	var empty DepositPreview
 	usd, _ := account.Lookup(account.KindUSD)
-	if !rateSyntax.MatchString(targetUSD) {
+	if !rateSyntax.MatchString(amount.usd) {
 		return empty, badTarget("invalid target USD amount")
 	}
-	target, _ := decimal.NewFromString(targetUSD)
+	target, _ := decimal.NewFromString(amount.usd)
 	if !target.IsPositive() || target.Exponent() < -usd.Scale {
 		return empty, badTarget("target USD must be a positive amount in cents")
 	}
@@ -412,7 +418,30 @@ func (s *Service) incomingPaymentQuote(assetID, targetUSD string, gas decimal.De
 	gasUSD := gas.Mul(prices.native)
 	scale := int32(entry.asset.Decimals)
 	var quantity, net decimal.Decimal
-	if merchantOrder != "" {
+	var grossUSD string
+	if amount.beneficiary != nil {
+		if err := usd.ValidateBalances(target, decimal.Zero); err != nil {
+			return empty, badTarget("gross USD exceeds account capacity")
+		}
+		if senderPaid.IsNegative() || senderPaid.GreaterThan(gas) {
+			return empty, invalid("inconsistent wallet-paid gas")
+		}
+		// The wallet may pay part of the fee in native coin in addition to the
+		// transfer. Keep both inside the budget and recover only the unpaid fee.
+		walletFeeUSD := senderPaid.Mul(prices.native)
+		var remainder decimal.Decimal
+		quantity, remainder = target.Sub(walletFeeUSD).QuoRem(prices.pay, scale)
+		if remainder.GreaterThanOrEqual(decimal.New(1, -usd.Scale)) {
+			return empty, badTarget("asset precision cannot represent the USD budget within one cent")
+		}
+		net = target.Sub(gasUSD).Truncate(usd.Scale)
+		if !net.IsPositive() {
+			return empty, badTarget("gross deposit cannot cover gas and one cent of credit")
+		}
+		grossUSD = target.StringFixed(usd.Scale)
+		// Older history readers display TargetUSD as the quoted recipient credit.
+		target = net
+	} else if amount.merchantOrder != "" {
 		principal, fee := merchantCoinAmounts(target, gasUSD, prices.pay, scale)
 		quantity, net = principal.Add(fee), target
 	} else {
@@ -436,9 +465,37 @@ func (s *Service) incomingPaymentQuote(assetID, targetUSD string, gas decimal.De
 	}
 	return DepositPreview{
 		RuleVersion: s.quotes.version, GasUSDPerCoin: prices.native.String(), PayDecimals: entry.asset.Decimals, GasDecimals: entry.native.Decimals,
-		AssetID: assetID, TargetUSD: target.StringFixed(usd.Scale), USDPerCoin: prices.pay.String(), PayQuantity: pay,
+		GrossUSD: grossUSD, Beneficiary: amount.beneficiary, AssetID: assetID, TargetUSD: target.StringFixed(usd.Scale), USDPerCoin: prices.pay.String(), PayQuantity: pay,
 		GasAssetID: entry.native.ID, EstimatedGas: gas.String(), GasUSD: gasUSD.String(), NetUSD: net.StringFixed(usd.Scale),
 		WalletFeePreview: s.quotes.ton[assetID] != nil || s.quotes.solana[assetID] != nil || s.quotes.base[assetID] != nil || s.quotes.tron[assetID] != nil,
 		Version:          prices.version, RateSource: prices.source, AsOf: prices.asOf.UnixMilli(), QuotedAt: now.UnixMilli(), ExpiresAt: expires.UnixMilli(),
 	}, nil
+}
+
+// ReceivedDepositUSD values the verified transfer before deducting any platform
+// fee. For gross orders the locked USD principal includes the sub-atom FX
+// remainder. A missing atom or a discrepancy of one cent cannot be credited.
+func (q DepositPreview) ReceivedDepositUSD(received, rate decimal.Decimal) (decimal.Decimal, error) {
+	if q.GrossUSD == "" {
+		return received.Mul(rate), nil
+	}
+	gross, err := decimal.NewFromString(q.GrossUSD)
+	if err != nil || !gross.IsPositive() || gross.Exponent() < -2 || q.Beneficiary == nil ||
+		!received.IsPositive() || !rate.IsPositive() || q.PayDecimals < 0 || q.PayDecimals > 18 {
+		return decimal.Zero, errors.New("invalid beneficiary gross terms")
+	}
+	principal := gross
+	if q.EstimatedSenderPaidGas != "" {
+		paid, e1 := decimal.NewFromString(q.EstimatedSenderPaidGas)
+		gasRate, e2 := decimal.NewFromString(q.GasUSDPerCoin)
+		if q.AssetID != TONDepositTestUSDT || e1 != nil || paid.IsNegative() || e2 != nil || !gasRate.IsPositive() {
+			return decimal.Zero, errors.New("invalid gross deposit wallet-paid gas")
+		}
+		principal = principal.Sub(paid.Mul(gasRate))
+	}
+	quantity, remainder := principal.QuoRem(rate, int32(q.PayDecimals))
+	if !quantity.Equal(received) || remainder.GreaterThanOrEqual(decimal.New(1, -2)) {
+		return decimal.Zero, errors.New("received quantity differs from authorized USD budget")
+	}
+	return principal, nil
 }
