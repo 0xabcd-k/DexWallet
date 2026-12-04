@@ -25,6 +25,8 @@
 
 代他人测试 USDT 的交易另有 47,783,160 nanoTON 退回平台，2,526,619 nanoTON 留在付款 W5。这两笔均在网络费列外。上表均为成功轨迹，未据此推定失败交易的费用。旧单遇到执行失败时进入核验，缺少完整费用证据时不从美元余额扣款。[原生 TON 两笔回放](../../backend/tests/integration/ton_deposit_recovery_test.go) · [测试 USDT 再次收款回执](../../backend/logic/chainreceipt/ton_jetton_deposit_test.go) · [代他人测试 USDT 回放](../../backend/tests/integration/ton_jetton_deposit_recovery_test.go)
 
+已受理的原生 TON 和测试 USDT 订单可区分原中继跳过发送、部分回执及到账后费用超限。只有第一种结果保存原中继未发送的标记、该笔链费和平台历史存储费。付款人和受益人均不因此产生美元账目。[核验条件及恢复](../engineering/测试网充值报价.md#ton-充值结果的核验与重查)
+
 新钱包报价只给出费用估算。升级前缓存的报价不能再首次确认，只有已受理的原签名可以重放。两种充值的普通失败费用来源见[待审核条目](链上资金费用逐项审核.md#a02-和-a03-的-ton-充值失败费)，中继余款的后续处理见同文 C12。
 
 ### business 76 的 Base 充值失败费

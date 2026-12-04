@@ -83,6 +83,9 @@ func VerifyTONJettonDeposit(e chainassets.TONEvidence, r chainassets.TONDepositR
 	if j == nil || root.Account != r.Recipient || root.In.Source != "" || root.In.Init != nil || root.In.Content.Hash != r.DispatchHash {
 		return empty, nil, nil, bad("incorrect Jetton deposit dispatch")
 	}
+	if len(*root.Out) == 0 {
+		return empty, nil, nil, verifySkippedDepositDispatch(e, r, root)
+	}
 	if err = tonSuccessful(root); err != nil {
 		return empty, nil, nil, err
 	}

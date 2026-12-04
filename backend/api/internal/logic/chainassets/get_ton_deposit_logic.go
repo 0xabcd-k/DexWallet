@@ -49,10 +49,10 @@ func tonOrderResponse(ctx context.Context, o *deposit.TonOrder) *types.TonDeposi
 	if o.ActualFeeNano.Valid {
 		data.ActualFeeNano = strconv.FormatInt(o.ActualFeeNano.Int64, 10)
 	}
-	if o.PlatformStorageNano.Valid || o.JettonExcessNano.Valid {
+	if o.ReceiveHash.Valid && (o.PlatformStorageNano.Valid || o.JettonExcessNano.Valid) {
 		data.RecoverableFeeNano = strconv.FormatInt(o.ActualFeeNano.Int64-o.JettonSenderFeeNano.Int64-o.PlatformStorageNano.Int64, 10)
 	}
-	if o.PlatformStorageNano.Valid {
+	if o.ReceiveHash.Valid && o.PlatformStorageNano.Valid {
 		data.PlatformStorageNano = strconv.FormatInt(o.PlatformStorageNano.Int64, 10)
 	}
 	if o.JettonExcessNano.Valid {

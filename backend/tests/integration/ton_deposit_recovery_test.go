@@ -52,11 +52,11 @@ func (n *tonDepositHistory) ReadTONEvidence(context.Context, string, string, str
 }
 
 func TestTONNativeDepositRecovery(t *testing.T) {
-	for _, caseName := range []string{"credit", "over-cap", "beneficiary", "split"} {
+	for _, caseName := range []string{"credit", "over-cap", "beneficiary", "split", "skipped"} {
 		t.Run(caseName, func(t *testing.T) {
 			ctx := context.Background()
 			fixture := "ton-self-deposit-" + caseName
-			if caseName == "split" {
+			if caseName == "split" || caseName == "skipped" {
 				fixture = "ton-self-deposit-credit"
 			}
 			if caseName == "beneficiary" {
@@ -148,6 +148,10 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 			if _, err = orders.Get(ctx, 2, q.QuoteIdx); err == nil {
 				t.Fatal("other user read deposit")
 			}
+			if caseName == "skipped" {
+				checkSkippedDeposit(t, db, f, r, worker, n, ledger, "1NL+S9efSVG6MAJvIXTw1i0Nt2nRo1nhJuWSjOchG58=")
+				return
+			}
 			// Reserve the signed user body before the receiving transaction hash exists.
 			req := chainreceipt.TONRequest{Network: chainassets.TONTestnet, Hash: receipt.Transaction.Signature, AssetID: q.AssetID, Recipient: r.Recipient, Atoms: r.Atoms.String()}
 			if _, err = chainreceipt.NewTON(conn, runner, n).Record(ctx, req); err != nil {
@@ -170,7 +174,7 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 				t.Fatal("partial receipt", e)
 			}
 			n.evidence = f.Evidence
-			// A finalized W5 that skipped its send action cannot be credited by a stale success.
+			// An aborted intermediate that still lists a payment is contradictory.
 			var failed map[string]any
 			if err = json.Unmarshal(f.Evidence.Parent, &failed); err != nil {
 				t.Fatal(err)
@@ -178,14 +182,10 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 			tx := failed["transactions"].([]any)[0].(map[string]any)
 			tx["description"].(map[string]any)["aborted"] = true
 			n.evidence.Parent, _ = json.Marshal(failed)
-			if e := step(); e != nil {
-				t.Fatal(e)
+			if row, e := worker.Step(ctx, q.QuoteIdx, deposit.TonBudget{}, nil); e != nil || row.State != deposit.TonReview || row.ExecutionFailed != 0 || row.ActualFeeNano.Valid || row.CreditVoucherId.Valid {
+				t.Fatal("contradictory evidence stopped recovery", row, e)
 			}
 			n.evidence = f.Evidence
-			if row, e := worker.Step(ctx, q.QuoteIdx, deposit.TonBudget{}, nil); e != nil || row.ExecutionFailed != 1 || row.CreditVoucherId.Valid {
-				t.Fatal("credited known failed execution", e)
-			}
-			mustExec(t, db, "UPDATE ton_deposit_order SET execution_failed=0")
 			done := make(chan error, 2)
 			for range 2 {
 				go func() { done <- step() }()

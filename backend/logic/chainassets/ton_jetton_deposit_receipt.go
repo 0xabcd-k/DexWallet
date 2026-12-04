@@ -36,14 +36,25 @@ func (s *Service) ReadTONJettonDepositEvidence(ctx context.Context, relay TONDep
 	if err = read("/api/v3/transactionsByMessage", url.Values{"body_hash": {relay.DispatchHash}, "direction": {"in"}, "limit": {"2"}}, nil, &e.Dispatch); err != nil {
 		return e, err
 	}
-	var root struct{ Transactions *[]struct{ Hash string } }
+	var root struct {
+		Transactions *[]struct {
+			Hash  string
+			Out   *[]json.RawMessage `json:"out_msgs"`
+			Block tonSendBlockRef    `json:"block_ref"`
+		}
+	}
 	if json.Unmarshal(e.Dispatch, &root) != nil || root.Transactions == nil || len(*root.Transactions) > 1 {
 		return e, invalid("ambiguous Jetton relay dispatch")
 	}
 	if len(*root.Transactions) == 0 {
 		return e, nil
 	}
-	if err = read("/api/v3/traces", url.Values{"trace_id": {(*root.Transactions)[0].Hash}, "include_actions": {"false"}, "limit": {"2"}}, nil, &e.Trace); err != nil {
+	dispatch := (*root.Transactions)[0]
+	if dispatch.Out != nil && len(*dispatch.Out) == 0 {
+		err = readTONSendBlock(read, dispatch.Block, &e.Block)
+		return e, err
+	}
+	if err = read("/api/v3/traces", url.Values{"trace_id": {dispatch.Hash}, "include_actions": {"false"}, "limit": {"2"}}, nil, &e.Trace); err != nil {
 		return e, err
 	}
 	var data struct {

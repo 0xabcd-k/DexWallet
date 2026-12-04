@@ -95,6 +95,9 @@ func run() error {
 			if o.ActualFeeNano.Valid {
 				fmt.Printf(" fee_nano=%d", o.ActualFeeNano.Int64)
 			}
+			if o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && !o.ReceiveHash.Valid {
+				fmt.Printf(" dispatch_not_sent=true platform_storage_nano=%d", o.PlatformStorageNano.Int64)
+			}
 			if o.CreditedUsd.Valid {
 				fmt.Printf(" credited_usd=%s", o.CreditedUsd.Decimal.StringFixed(2))
 			}

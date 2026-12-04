@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"math"
 	"math/big"
 	"net/url"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/xssnick/tonutils-go/address"
 	"github.com/xssnick/tonutils-go/ton/wallet"
+	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
 type TONDepositTerms struct {
@@ -42,6 +44,26 @@ type TONDepositRelay struct {
 	UserDigest, PlatformDigest                []byte
 	AuthHash, DispatchHash, Sender, Recipient string
 	Atoms                                     *big.Int
+	platform                                  tonW5Account
+	validUntil                                uint32
+}
+
+// The standard, extension-free W5 state before and after accepting this
+// signed dispatch. A skipped send alone does not prove the request was used.
+func (r TONDepositRelay) PlatformDispatchStates(blockTime int64) (code, before, after string, err error) {
+	w := r.platform
+	if len(w.key) != ed25519.PublicKeySize || w.seqno == 0 || w.seqno >= math.MaxUint32 || blockTime >= int64(r.validUntil) {
+		return "", "", "", errors.New("invalid TON platform sequence or dispatch time")
+	}
+	init, err := wallet.GetStateInit(w.key, wallet.ConfigV5R1Final{NetworkGlobalID: tonTestnetGlobalID}, 0)
+	if err != nil {
+		return "", "", "", err
+	}
+	state := func(seq uint64) string {
+		data := cell.BeginCell().MustStoreBoolBit(true).MustStoreUInt(seq, 32).MustStoreUInt(tonW5ID, 32).MustStoreSlice(w.key, 256).MustStoreBoolBit(false).EndCell()
+		return hex.EncodeToString(data.Hash())
+	}
+	return hex.EncodeToString(init.Code.Hash()), state(w.seqno), state(w.seqno + 1), nil
 }
 
 func (q DepositPreview) TONOrderDigest() [32]byte {
@@ -147,7 +169,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 		internal, notice, excess := TONJettonReceiptBodies(m.queryID, nanos.BigInt(), user.addr, sponsor.addr)
 		jr = &TONJettonRelay{token.sender.StringRaw(), token.receiver.StringRaw(), hex.EncodeToString(m.paymentBody.Hash()), hex.EncodeToString(internal.Hash()), hex.EncodeToString(notice.Hash()), hex.EncodeToString(excess.Hash())}
 	}
-	return TONDepositRelay{SeparatePlatformStorage: t.SeparatePlatformStorage, Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt()}, nil
+	return TONDepositRelay{SeparatePlatformStorage: t.SeparatePlatformStorage, Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt(), platform: sponsor, validUntil: t.ValidUntil}, nil
 }
 
 func (s *Service) CheckTONDeposit(ctx context.Context, q DepositPreview, userSig, platformSig []byte) error {

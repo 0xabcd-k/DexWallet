@@ -52,6 +52,9 @@ func VerifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) 
 	if dispatch.Account != r.Recipient || dispatch.In.Source != "" || dispatch.In.Init != nil || dispatch.In.Content.Hash != r.DispatchHash {
 		return empty, nil, bad("TON deposit dispatch differs from original signed request")
 	}
+	if len(*dispatch.Out) == 0 {
+		return empty, nil, verifySkippedDepositDispatch(e, r, dispatch)
+	}
 	if err = tonSuccessful(dispatch); err != nil {
 		return empty, nil, err
 	}

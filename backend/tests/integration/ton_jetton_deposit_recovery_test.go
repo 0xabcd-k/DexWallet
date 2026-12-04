@@ -23,15 +23,18 @@ import (
 )
 
 func TestTONJettonDepositRecovery(t *testing.T) {
-	t.Run("legacy", func(t *testing.T) { testTONJettonRecovery(t, "ton-self-deposit-jetton", false, false) })
-	t.Run("split", func(t *testing.T) { testTONJettonRecovery(t, "ton-self-deposit-jetton", false, true) })
+	t.Run("legacy", func(t *testing.T) { testTONJettonRecovery(t, "ton-self-deposit-jetton", "legacy") })
+	t.Run("split", func(t *testing.T) { testTONJettonRecovery(t, "ton-self-deposit-jetton", "split") })
 }
 
 func TestTONJettonBeneficiaryDepositRecovery(t *testing.T) {
-	testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", true, false)
+	t.Run("credit", func(t *testing.T) { testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", "credit") })
+	t.Run("skipped", func(t *testing.T) { testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", "skipped") })
 }
 
-func testTONJettonRecovery(t *testing.T, fixture string, forOther, split bool) {
+func testTONJettonRecovery(t *testing.T, fixture, variant string) {
+	forOther := fixture == "ton-jetton-beneficiary-deposit"
+	split := variant == "split"
 	data, err := os.ReadFile("../../logic/chainreceipt/testdata/" + fixture + ".json")
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +87,9 @@ func testTONJettonRecovery(t *testing.T, fixture string, forOther, split bool) {
 	if split {
 		label += "_split"
 	}
+	if variant == "skipped" {
+		label += "_skipped"
+	}
 	name, dsn, db, err := testRun.NewDatabase(ctx, label)
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +114,10 @@ func testTONJettonRecovery(t *testing.T, fixture string, forOther, split bool) {
 	snapshot, _ := json.Marshal(q)
 	mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", q.QuoteIdx, snapshot, time.UnixMilli(q.ExpiresAt).UTC(), at)
 	mustExec(t, db, "INSERT INTO ton_deposit_order(quote_idx,auth_hash,jetton_payment_key,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash) VALUES(?,?,?,?,?,?,'signed',?,?)", q.QuoteIdx, relay.AuthHash, chainassets.TONJettonPaymentKey(relay.Sender, relay.Jetton.PaymentHash), proof.UserSignature, proof.OrderSignature, at, proof.PlatformSignature, relay.DispatchHash)
+	if variant == "skipped" {
+		checkSkippedDeposit(t, db, proof, relay, worker, history, ledger, "Py/g1TRJKQwAIT5fXEiqaC4LVNEOKygkjuVX8w12xZ4=")
+		return
+	}
 	// The normal receipt listener sees the same internal_transfer before the relay executor.
 	var trace struct {
 		Traces []struct{ Transactions map[string]json.RawMessage }

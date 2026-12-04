@@ -107,12 +107,7 @@ func verifySkippedWithdrawal(r TONSentRequest, w TONWithdrawalWallet, e chainass
 	if !nullOrAbsent(e.Transaction) {
 		return bad("unexpected recipient evidence for unsent TON withdrawal")
 	}
-	d := tx.Description
-	if d.Type != "ord" || !isFalse(d.Aborted) || !isFalse(d.Destroyed) || !nullOrAbsent(d.Bounce) || d.Credit != nil || d.Compute == nil || !isFalse(d.Compute.Skipped) || !isTrue(d.Compute.Success) || d.Compute.ExitCode == nil || *d.Compute.ExitCode != 0 {
-		return bad("unproven TON withdrawal execution")
-	}
-	a := d.Action
-	if a == nil || !isTrue(a.Success) || !isTrue(a.Valid) || !isFalse(a.NoFunds) || a.Result == nil || *a.Result != 0 || a.Skipped == nil || *a.Skipped != 1 || a.Messages == nil || *a.Messages != 0 {
+	if !tonSkippedSend(tx) {
 		return bad("TON payment action was not provably skipped")
 	}
 	payer, delta, err := tonCostDelta(senderEvidence)

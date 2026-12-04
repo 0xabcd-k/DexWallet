@@ -359,6 +359,22 @@ func tonOutgoing(t *tonTransaction) []*tonMessage {
 	}
 	return out
 }
+
+// A wallet may accept the signed request while ignoring its send action.
+func tonSkippedSend(tx tonTransaction) bool {
+	d := tx.Description
+	if d.Type != "ord" || !isFalse(d.Aborted) || !isFalse(d.Destroyed) || !nullOrAbsent(d.Bounce) || d.Credit != nil {
+		return false
+	}
+	c := d.Compute
+	if c == nil || !isFalse(c.Skipped) || !isTrue(c.Success) || c.ExitCode == nil || *c.ExitCode != 0 {
+		return false
+	}
+	a := d.Action
+	return a != nil && isTrue(a.Success) && isTrue(a.Valid) && isFalse(a.NoFunds) &&
+		a.Result != nil && *a.Result == 0 && a.Skipped != nil && *a.Skipped == 1 && a.Messages != nil && *a.Messages == 0
+}
+
 func tonSuccessful(t tonTransaction) error {
 	d := t.Description
 	if d.Type != "ord" || d.Aborted == nil || d.Destroyed == nil || d.Compute == nil || d.Compute.Skipped == nil {
