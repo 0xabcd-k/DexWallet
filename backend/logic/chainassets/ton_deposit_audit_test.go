@@ -50,8 +50,8 @@ func TestTONAuthorizationAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var capture struct {
-		Payment        []byte
-		OpeningHistory [][]byte
+		Payment, JettonPayment []byte
+		OpeningHistory         [][]byte
 	}
 	if err = json.Unmarshal(raw, &capture); err != nil {
 		t.Fatal(err)
@@ -194,6 +194,48 @@ func TestTONAuthorizationAudit(t *testing.T) {
 			}
 		})
 	}
+	for _, sample := range []struct {
+		name                                  string
+		payment                               []byte
+		fee, jettonForward, attached, surplus uint64
+	}{
+		{"ton-self-deposit-credit", capture.Payment, 422413, 0, 3000000, 2577587},
+		{"ton-self-deposit-jetton-repeat", capture.JettonPayment, 473350, 50000000, 53000000, 2526650},
+	} {
+		t.Run(sample.name+"/relay funding", func(t *testing.T) {
+			f := loadTONAuditSample(t, sample.name)
+			r, err := f.Quote.BindTONDeposit(f.UserSignature, f.OrderSignature)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := cell.FromBOC(sample.payment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var tx tlb.Transaction
+			if err := tlb.LoadFromCell(&tx, c.BeginParse()); err != nil {
+				t.Fatal(err)
+			}
+			check := func(attached, surplus, contribution uint64) {
+				t.Helper()
+				m, err := tonAuthorizationMatch(r, address.MustParseRawAddr(r.Sender), &tx, c.Hash())
+				want := TONW5Funding{
+					AttachedNano: strconv.FormatUint(attached, 10), JettonForwardNano: strconv.FormatUint(sample.jettonForward, 10),
+					ExecutionFeeNano: strconv.FormatUint(sample.fee, 10), SurplusNano: strconv.FormatUint(surplus, 10),
+					WalletContributionNano: strconv.FormatUint(contribution, 10),
+				}
+				if err != nil || m == nil || m.W5Funding == nil || *m.W5Funding != want {
+					t.Fatalf("expected %+v, got %+v: %v", want, m, err)
+				}
+			}
+			check(sample.attached, sample.surplus, 0)
+			// Another relay can send the same signed action with different funds.
+			tx.IO.In.AsInternal().Amount = tlb.FromNanoTONU(sample.jettonForward + sample.fee)
+			check(sample.jettonForward+sample.fee, 0, 0)
+			tx.IO.In.AsInternal().Amount = tlb.FromNanoTONU(0)
+			check(0, 0, sample.jettonForward+sample.fee)
+		})
+	}
 	t.Run("same signed body delivered by another relay", func(t *testing.T) {
 		r, err := f.Quote.BindTONDeposit(f.UserSignature, f.OrderSignature)
 		if err != nil {
@@ -217,7 +259,7 @@ func TestTONAuthorizationAudit(t *testing.T) {
 		}
 		tx.IO.Out = nil
 		m, err = tonAuthorizationMatch(r, address.MustParseRawAddr(r.Sender), &tx, c.Hash())
-		if err != nil || m == nil || m.PaymentForwarded {
+		if err != nil || m == nil || m.PaymentForwarded || m.W5Funding != nil {
 			t.Fatal("delivery alone cannot establish payment", m, err)
 		}
 	})

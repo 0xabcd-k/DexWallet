@@ -28,11 +28,22 @@ const (
 	tonAuditShardMarginSeconds = 60
 )
 
+// TONW5Funding accounts for native TON at the payer wallet only.
+// A native payment's signed principal is separate from relay funding.
+type TONW5Funding struct {
+	AttachedNano           string `json:"attachedNano"`
+	JettonForwardNano      string `json:"jettonForwardNano"`
+	ExecutionFeeNano       string `json:"executionFeeNano"`
+	SurplusNano            string `json:"surplusNano"`
+	WalletContributionNano string `json:"walletContributionNano"`
+}
+
 type TONAuthorizationMatch struct {
-	PayerTx            string `json:"payerTx"`
-	RelayAddress       string `json:"relayAddress"`
-	PaymentForwarded   bool   `json:"paymentForwarded"`
-	PaymentMessageHash string `json:"paymentMessageHash,omitempty"`
+	PayerTx            string        `json:"payerTx"`
+	RelayAddress       string        `json:"relayAddress"`
+	PaymentForwarded   bool          `json:"paymentForwarded"`
+	PaymentMessageHash string        `json:"paymentMessageHash,omitempty"`
+	W5Funding          *TONW5Funding `json:"w5Funding,omitempty"`
 }
 
 type TONAuthorizationAudit struct {
@@ -243,47 +254,65 @@ func tonAuthorizationMatch(r TONDepositRelay, payer *address.Address, tx *tlb.Tr
 	if msg.DstAddr == nil || !msg.DstAddr.Equals(payer) || msg.SrcAddr == nil || msg.SrcAddr.Type() != address.StdAddress {
 		return nil, invalid("incorrect TON authorization envelope")
 	}
-	messageHash, err := tonForwardedMessageHash(r, tx)
-	if err != nil {
+	match := &TONAuthorizationMatch{PayerTx: hex.EncodeToString(hash), RelayAddress: msg.SrcAddr.StringRaw()}
+	if err := match.readForwardedPayment(r, tx); err != nil {
 		return nil, err
 	}
-	return &TONAuthorizationMatch{PayerTx: hex.EncodeToString(hash), RelayAddress: msg.SrcAddr.StringRaw(), PaymentForwarded: messageHash != "", PaymentMessageHash: messageHash}, nil
+	return match, nil
 }
 
-func tonForwardedMessageHash(r TONDepositRelay, tx *tlb.Transaction) (string, error) {
+func (m *TONAuthorizationMatch) readForwardedPayment(r TONDepositRelay, tx *tlb.Transaction) error {
 	if tx.Now >= r.validUntil || tx.IO.In.AsInternal().Bounced || tx.IO.Out == nil || tx.OutMsgCount != 1 {
-		return "", nil
+		return nil
 	}
 	// Keep the original wire cell: re-encoding a decoded message can choose a
 	// different inline/reference layout and change its hash.
 	entries, err := tx.IO.Out.List.LoadAll()
 	if err != nil {
-		return "", err
+		return err
 	}
 	if len(entries) != 1 {
-		return "", errors.New("unexpected W5 authorization output count")
+		return errors.New("unexpected W5 authorization output count")
 	}
 	wire, err := entries[0].Value.LoadRefCell()
 	if err != nil {
-		return "", err
+		return err
 	}
 	var out tlb.Message
 	if err = out.LoadFromCell(wire.BeginParse()); err != nil {
-		return "", err
+		return err
 	}
 	if out.MsgType != tlb.MsgTypeInternal {
-		return "", errors.New("unexpected W5 authorization output")
+		return errors.New("unexpected W5 authorization output")
 	}
 	msg := out.AsInternal()
 	if msg.SrcAddr == nil || msg.SrcAddr.StringRaw() != r.Sender || msg.DstAddr == nil || msg.Body == nil || msg.Bounced || !msg.IHRDisabled || msg.StateInit != nil || (msg.ExtraCurrencies != nil && !msg.ExtraCurrencies.IsEmpty()) {
-		return "", nil
+		return nil
 	}
+	jettonForward := new(big.Int)
 	if j := r.Jetton; j != nil {
 		if !msg.Bounce || msg.DstAddr.StringRaw() != j.SenderWallet || msg.Amount.Nano().Cmp(big.NewInt(TONJettonTransferNano)) != 0 || hex.EncodeToString(msg.Body.Hash()) != j.PaymentHash {
-			return "", nil
+			return nil
 		}
+		jettonForward = msg.Amount.Nano()
 	} else if msg.Bounce || msg.DstAddr.StringRaw() != r.Recipient || msg.Amount.Nano().Cmp(r.Atoms) != 0 || msg.Body.BitsSize() != 0 || msg.Body.RefsNum() != 0 {
-		return "", nil
+		return nil
 	}
-	return hex.EncodeToString(wire.Hash()), nil
+	m.PaymentForwarded = true
+	m.PaymentMessageHash = hex.EncodeToString(wire.Hash())
+	attached := tx.IO.In.AsInternal().Amount.Nano()
+	// TotalFees already includes the collected part of this message's forwarding fee.
+	fee := new(big.Int).Add(tx.TotalFees.Coins.Nano(), msg.FwdFee.Nano())
+	surplus := new(big.Int).Sub(attached, jettonForward)
+	surplus.Sub(surplus, fee)
+	contribution := new(big.Int)
+	if surplus.Sign() < 0 {
+		contribution.Neg(surplus)
+		surplus.SetInt64(0)
+	}
+	m.W5Funding = &TONW5Funding{
+		AttachedNano: attached.String(), JettonForwardNano: jettonForward.String(),
+		ExecutionFeeNano: fee.String(), SurplusNano: surplus.String(), WalletContributionNano: contribution.String(),
+	}
+	return nil
 }

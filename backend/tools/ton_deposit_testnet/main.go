@@ -42,7 +42,7 @@ func run() error {
 	gross := flag.Int64("max-gross-nano", 0, "maximum user transfer in nanoTON")
 	jetton := flag.Int64("max-jetton-atoms", 0, "maximum test USDT in six-decimal units (Jetton orders only)")
 	fee := flag.Int64("max-fee-nano", 0, "maximum authorized network fee in nanoTON")
-	audit := flag.Bool("audit-authorization", false, "audit the signed payer authorization and final principal receipt for this order (read-only)")
+	audit := flag.Bool("audit-authorization", false, "audit payer authorization, W5 relay funding and final principal receipt (read-only)")
 	idx := flag.String("quote", "", "original TON Testnet deposit quote ID")
 	rpc := flag.String("rpc", "https://testnet.toncenter.com", "trusted TON Center testnet")
 	flag.Parse()

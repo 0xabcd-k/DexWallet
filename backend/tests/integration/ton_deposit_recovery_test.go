@@ -166,6 +166,10 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 					if err := json.Unmarshal(out, &report); err != nil || report.Status != chainassets.TONAuthorizationSeen || report.AuthHash != r.AuthHash || len(report.Matches) != 1 || !report.Matches[0].PaymentForwarded {
 						t.Fatal("unexpected audit report", report, err)
 					}
+					funding := report.Matches[0].W5Funding
+					if funding == nil || funding.SurplusNano != "2577587" || funding.ExecutionFeeNano != "422413" {
+						t.Fatal("incorrect payer W5 funding", funding)
+					}
 					if len(report.Deliveries) != 1 {
 						t.Fatal("expected one delivery", report.Deliveries)
 					}
