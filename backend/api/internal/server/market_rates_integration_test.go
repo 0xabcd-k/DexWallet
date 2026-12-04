@@ -124,23 +124,26 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, central
 	if err != nil {
 		t.Fatal(err)
 	}
-	historical := func(request types.DepositQuoteRequest, number int) string {
+	historical := func(asset string) string {
 		t.Helper()
-		q, err := service.PreviewWalletDeposit(ctx, int64(1000+number), request.AssetId, request.TargetUsd, request.WalletAddress)
+		data, err := os.ReadFile("../../../logic/chainreceipt/testdata/tron-" + asset + "-self-deposit.json")
 		if err != nil {
 			t.Fatal(err)
 		}
-		q.QuoteIdx, q.MaxGas = fmt.Sprintf("%032x", number), q.EstimatedGas
-		snapshot, err := json.Marshal(q)
-		if err != nil {
+		var proof struct{ Quote json.RawMessage }
+		if err := json.Unmarshal(data, &proof); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = s.DB.Exec("INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at) VALUES(?,?,?,?)", q.QuoteIdx, payer, snapshot, time.UnixMilli(q.ExpiresAt)); err != nil {
+		var q chainassets.DepositPreview
+		if err := json.Unmarshal(proof.Quote, &q); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.DB.Exec("INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,?,?,?,?)", q.QuoteIdx, payer, string(proof.Quote), time.UnixMilli(q.ExpiresAt), time.UnixMilli(q.QuotedAt)); err != nil {
 			t.Fatal(err)
 		}
 		return q.QuoteIdx
 	}
-	nile.QuoteIdx = historical(trx, 701)
+	nile.QuoteIdx = historical("trx")
 	oldOrders := s.TronDepositOrders
 	s.TronDepositOrders = deposit.NewTronOrders(sqlx.NewSqlConnFromDB(s.DB), s.DepositConfirmations, s.Users, s.Tx, service)
 	defer func() { s.TronDepositOrders = oldOrders }()
@@ -149,7 +152,7 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, central
 	call("GET", lookup, "", nil, 401, "UNAUTHENTICATED")
 	_, pending := call("GET", lookup, central, nil, 200, "OK")
 	var order types.TronDepositOrderData
-	if err := json.Unmarshal(pending, &order); err != nil || order.State != deposit.AwaitingSignature || order.TxId != "" || order.QuoteIdx != nile.QuoteIdx {
+	if err := json.Unmarshal(pending, &order); err != nil || order.State != deposit.TronExpired || order.TxId != "" || order.QuoteIdx != nile.QuoteIdx {
 		t.Fatal("unsigned order", order, err)
 	}
 	call("POST", "/v1/user/tron-deposit-orders/authorize", token, types.TronDepositAuthorizeRequest{QuoteIdx: nile.QuoteIdx, UserSignature: strings.Repeat("0", 130), OrderSignature: strings.Repeat("0", 130)}, 400, "INVALID_ARGUMENT")
@@ -160,10 +163,10 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, central
 	if err := json.Unmarshal(usdtRaw, &estimate); err != nil || !estimate.FeeFundingPending || estimate.QuoteIdx != "" || estimate.TronRefBlock != "" || estimate.TronRecipient != "" || estimate.AssetId != usdt.AssetId || estimate.WalletAddress != usdt.WalletAddress || estimate.DelegatedEnergy != 14650 || estimate.DelegatedBandwidth != 345 || estimate.EstimatedGas != "0" || estimate.GasUsd != "0" || estimate.PayQuantity != "0.01" || estimate.NetUsd != "0.01" || estimate.CanSubmit || len(estimate.MessageSha256) != 64 || estimate.RateSource != marketdata.Kraken {
 		t.Fatal(estimate, err)
 	}
-	estimate.QuoteIdx = historical(usdt, 702)
+	estimate.QuoteIdx = historical("usdt")
 	call("POST", "/v1/user/deposit-quotes/confirm", token, types.DepositQuoteConfirmRequest{QuoteIdx: estimate.QuoteIdx}, 200, "OK")
 	_, pending = call("GET", "/v1/user/tron-deposit-orders/"+estimate.QuoteIdx, central, nil, 200, "OK")
-	if err := json.Unmarshal(pending, &order); err != nil || order.AssetId != usdt.AssetId || order.State != deposit.AwaitingSignature {
+	if err := json.Unmarshal(pending, &order); err != nil || order.AssetId != usdt.AssetId || order.State != deposit.TronExpired {
 		t.Fatal("unsigned USDT order", order, err)
 	}
 	_, raw := call("GET", "/v1/user/chain-assets", token, nil, 200, "OK")

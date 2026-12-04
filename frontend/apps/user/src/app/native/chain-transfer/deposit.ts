@@ -3,7 +3,7 @@ import type { ChainAsset, ConfirmedDepositQuoteData, DepositQuoteData } from '@d
 import { userRequest } from '../../../api/account';
 import { depositTokenMint, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaDepositUSDC, solanaTestUSDTPrefix } from '../../../api/solana-assets';
 import { validBaseDepositReserve, baseDepositETH, baseDepositUSDC, isBaseDepositETH, isBaseDepositUSDC } from './base-deposit-asset';
-import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX, nileDepositUSDT } from '../../../api/tron-assets';
+import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX } from '../../../api/tron-assets';
 import { atomicAmount } from './api';
 
 import { isNativeTon, isTestUSDTJetton } from './ton-deposit-asset';
@@ -82,9 +82,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
     const validBase = !hasBaseTerms || (baseAssetMatches && !!walletAddress && !!q.quoteIdx && Number.isSafeInteger(q.baseValidBefore) && q.baseValidBefore! > Math.floor(q.expiresAt / 1000) &&
       [q.baseRecipient, q.baseFeePayer].every(a => typeof a === 'string' && /^0x[a-fA-F0-9]{40}$/.test(a) && !/^0x0{40}$/.test(a) && a.toLowerCase() !== walletAddress.toLowerCase()));
     const hasTron = [q.tronRefBlock, q.tronRefTime, q.tronRecipient, q.tronResourceOwner].some(v => v !== undefined);
-    const validTron = !hasTron || ((tronTRX || (tronToken && asset.decimals === 6 && asset.id === nileDepositUSDT)) && !!walletAddress && !!q.quoteIdx && q.maxGas === '0' &&
-      typeof q.tronRefBlock === 'string' && /^[a-f0-9]{64}$/.test(q.tronRefBlock) && Number.isSafeInteger(q.tronRefTime) && q.tronRefTime! > 0 &&
-      [q.tronRecipient, q.tronResourceOwner].every(a => typeof a === 'string' && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(a) && a !== walletAddress));
+    const validTron = !hasTron && (native.id !== nileDepositTRX || q.quoteIdx === undefined);
     const hasTonTerms = [q.tonValidUntil, q.tonUserSeqno, q.tonRecipient, q.tonAuthorizationHash, q.tonSimulatedGas, q.tonJettonWalletCode].some(v => v !== undefined);
     const senderPaid = units(q.tonSenderPaidGas, 9);
     const senderEstimateValid = q.tonSenderPaidGas === undefined || tonRelay && tonJetton && senderPaid !== undefined && senderPaid <= (units(q.estimatedGas, 9) ?? 0n);
@@ -101,7 +99,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
     const beneficiaryRoute = native.id === baseDepositETH
       ? isBaseDepositETH(native) && (isBaseDepositUSDC(asset) || isBaseDepositETH(asset)) && (!walletAddress || indicative || !!q.baseValidBefore)
       : isNativeTon(native) ? (isNativeTon(asset) || isTestUSDTJetton(asset)) && (!walletAddress || indicative || !!q.tonAuthorizationHash)
-      : native.id === nileDepositTRX ? isNileDepositTRX(native) && (isNileDepositTRX(asset) || isNileDepositUSDT(asset)) && (!walletAddress || indicative || !!q.tronRefBlock)
+      : native.id === nileDepositTRX ? isNileDepositTRX(native) && (isNileDepositTRX(asset) || isNileDepositUSDT(asset)) && (!walletAddress || indicative)
       : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || indicative || !!q.solOrderIdx);
     if (((hasBaseTerms || q.baseFailureFeeCapUsd !== undefined || q.baseGasUsdPerEth !== undefined) && !validBaseDepositReserve(q)) || !senderEstimateValid || (q.feeFundingPending !== undefined && !indicative) || q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !validAmount ||
       (units(q.payQuantity, asset.decimals) ?? 0n) <= 0n || (units(q.usdPerCoin, 18) ?? 0n) <= 0n ||

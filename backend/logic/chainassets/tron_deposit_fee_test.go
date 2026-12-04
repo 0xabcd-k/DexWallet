@@ -234,14 +234,15 @@ func testNileQuotes(t *testing.T, path, assetID string, cases []nileQuoteCase) {
 				tx.FeeLimitSun = nileUSDTFeeLimitSun
 			}
 			raw, buildErr := tx.Raw()
+			if err == nil && (!q.FeeFundingPending || q.TRONReference != nil || q.MaxGas != "" || q.QuoteIdx != "") {
+				t.Fatal("estimated Nile resources produced signing terms", q)
+			}
 			if err != nil || buildErr != nil || q.MessageSHA256 != tronnative.TxID(raw) || q.DelegatedBandwidth != fixture.Preview.DelegatedBandwidth || q.WalletAddress != tronOwner || q.PayQuantity != fixture.Preview.PayQuantity || q.DelegatedEnergy != fixture.Preview.DelegatedEnergy || q.EstimatedGas != "0" || q.GasUSD != "0" || q.NetUSD != "0.01" || q.ExpiresAt != head.Timestamp+depositPreviewTTL.Milliseconds() {
 				t.Fatal(q, err, buildErr)
 			}
 			if tc.name == "observed payment" && assetID == nileDepositUSDTID {
+				q.TRONReference = &head // Terms saved on an already accepted order.
 				q.MaxGas = q.EstimatedGas
-				if q.TRONReference == nil {
-					t.Fatal("missing USDT execution terms")
-				}
 				if e := s.CheckNileDepositResources(context.Background(), q); e != nil {
 					t.Fatal("funded USDT preflight", e)
 				}

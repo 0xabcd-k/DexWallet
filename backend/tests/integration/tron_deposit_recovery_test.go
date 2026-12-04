@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
@@ -112,8 +113,12 @@ func testNileDepositRecovery(t *testing.T, asset, mode string) {
 	if o, e := orders.Get(ctx, 1, q.QuoteIdx); e != nil || o.State != deposit.TronExpired || o.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("unsigned expiry", e)
 	}
-	mustExec(t, db, "INSERT INTO tron_deposit_order(asset_id,quote_idx,tx_id,user_signature,order_signature,accepted_at,state) VALUES(?,?,?,?,?,?,'signed')", q.AssetID, q.QuoteIdx, q.MessageSHA256, f.UserSignature, f.OrderSignature, at)
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
+	var refusal *apperror.Error
+	if _, err := orders.Authorize(ctx, actor, q.QuoteIdx, f.UserSignature, f.OrderSignature); !errors.As(err, &refusal) || refusal.Code != apperror.Unprocessable {
+		t.Fatal("expected fee-policy refusal for first submission of a legacy quote", err)
+	}
+	mustExec(t, db, "INSERT INTO tron_deposit_order(asset_id,quote_idx,tx_id,user_signature,order_signature,accepted_at,state) VALUES(?,?,?,?,?,?,'signed')", q.AssetID, q.QuoteIdx, q.MessageSHA256, f.UserSignature, f.OrderSignature, at)
 	if replay, e := orders.Authorize(ctx, actor, q.QuoteIdx, f.UserSignature, f.OrderSignature); e != nil || replay.BeneficiaryIdx != q.Beneficiary.PublicIdx() || replay.TxId != q.MessageSHA256 {
 		t.Fatal("signed replay", e)
 	}

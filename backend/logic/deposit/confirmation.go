@@ -118,6 +118,10 @@ func (s *Confirmations) Confirm(ctx context.Context, user int64, idx string) (Co
 	if err := json.Unmarshal(snapshot, &q); err != nil {
 		return Confirmation{}, err
 	}
+	// A previous release could cache an offer even with Nile execution off.
+	if q.GasAssetID == chainassets.TRONNileTRX {
+		return Confirmation{}, apperror.New(apperror.Unprocessable, errNileDepositFeeLimit)
+	}
 	if err := s.rows.ConfirmBeforeExpiry(ctx, idx, user, string(snapshot), time.UnixMilli(q.QuotedAt).UTC(), time.UnixMilli(q.ExpiresAt).UTC()); err != nil {
 		return Confirmation{}, err
 	}

@@ -23,6 +23,8 @@ const (
 	TronExpired  = "expired"
 )
 
+var errNileDepositFeeLimit = errors.New("Nile deposit cannot guarantee the authorized total fee")
+
 type TronOrders struct {
 	conn   sqlx.SqlConn
 	quotes *Confirmations
@@ -91,6 +93,9 @@ func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		return replay(o)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
+	}
+	if q.FeeFundingPending || q.HasUnfundedSponsoredFees() {
+		return nil, apperror.New(apperror.Unprocessable, errNileDepositFeeLimit)
 	}
 	if time.Now().UnixMilli() >= q.ExpiresAt {
 		return nil, apperror.New(apperror.Conflict, errors.New("quote expired"))

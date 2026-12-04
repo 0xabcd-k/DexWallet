@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -74,6 +75,23 @@ func checkDepositConfirmationHTTP(t *testing.T, s *shared.ServiceContext, token 
 	if first.Quote.Recipient != "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5" || first.Quote.GasUSDPerCoin != "100" || first.Quote.PayDecimals != 9 || first.Quote.RuleVersion != "http-fixture" {
 		t.Fatal("lost execution terms", first)
 	}
+	// A still-valid pre-upgrade Nile offer could lack a signing reference.
+	const staleIdx = "00000000000000000000000000000701"
+	now := time.Now()
+	cached, err := json.Marshal(chainassets.DepositPreview{QuoteIdx: staleIdx, AssetID: chainassets.TRONNileTRX,
+		GasAssetID: chainassets.TRONNileTRX, WalletFeePreview: true, QuotedAt: now.UnixMilli(), ExpiresAt: now.Add(time.Minute).UnixMilli()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := fmt.Sprintf("%s:deposit_quote:preview:%d:%s", s.Namespace, user, staleIdx)
+	if err := testRun.Record("redis", key); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Redis.Set(ctx, key, cached, time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", confirm, token, types.DepositQuoteConfirmRequest{QuoteIdx: staleIdx}, 422, "UNPROCESSABLE")
+	call("GET", "/v1/user/deposit-quotes/"+staleIdx, token, nil, 404, "NOT_FOUND")
 	// Simulate a restarted service with new offers disabled and no original cache or rate table.
 	conn := sqlx.NewSqlConnFromDB(s.DB)
 	s.DepositConfirmations = deposit.NewConfirmations(conn, nil, s.Namespace)

@@ -145,9 +145,9 @@ func (s *Service) previewNileDeposit(ctx context.Context, user int64, assetID st
 	if time.Now().UnixMilli() >= q.ExpiresAt {
 		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Nile deposit estimate expired"))
 	}
-	if s.quotes.tronExecution[assetID] {
-		q.TRONReference = &head
-	}
+	// Available delegation is a snapshot. The signed transfer cannot cap a
+	// later bandwidth burn, even when the current estimate is zero.
+	q.FeeFundingPending = true
 	q.Recipient, q.FeePayer = route.recipient, route.resourceOwner
 	q.WalletAddress, q.MessageSHA256, q.DelegatedBandwidth = address, tronnative.TxID(raw), required
 	return q, nil
