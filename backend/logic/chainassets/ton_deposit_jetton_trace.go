@@ -27,9 +27,6 @@ func (t *tonDepositJetton) budget(b tonDepositBudget, tr tonDepositTrace, w5 tlb
 		return b, err
 	}
 	b.execution = decimal.NewFromBigInt(w5.TotalFees.Coins.Nano(), -9).Add(fw)
-	if b.execution.GreaterThan(decimal.New(TONDepositAttachmentNano, -9)) {
-		return b, invalid("Jetton W5 execution exceeds platform advance")
-	}
 	recvTrace := tr.Children[0]
 	receiver, err := recvTrace.transaction(t.receiver, 2, head, tonReceiveJettons)
 	if err != nil {
@@ -106,7 +103,7 @@ func (t *tonDepositJetton) budget(b tonDepositBudget, tr tonDepositTrace, w5 tlb
 	// Observed change of the receiving Jetton wallet's TON balance, excluding any
 	// pre-existing storage consumed. Only a positive addition is shown as funding.
 	b.reserve = decimal.Max(decimal.Zero, funding.Sub(receiverCost).Sub(b.excess).Sub(decimal.New(tonJettonForwardNano, -9)))
-	return b, nil
+	return b, b.checkW5Advance(m.w5AdvanceNano)
 }
 
 // TONJettonReceiptBodies builds the three TEP-74 message bodies expected for this transfer.

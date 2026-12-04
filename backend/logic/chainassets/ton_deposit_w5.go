@@ -107,6 +107,7 @@ const tonW5SignedExternal = 0x7369676e
 type tonDepositMessage struct {
 	external, authorization, paymentBody   *cell.Cell
 	queryID                                uint64
+	w5AdvanceNano                          uint32
 	userPayload, platformPayload, dispatch *cell.Cell
 }
 
@@ -124,13 +125,13 @@ func tonSignedBody(payload *cell.Cell, signature []byte) *cell.Cell {
 }
 
 func buildTONDepositMessage(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline uint32) (tonDepositMessage, error) {
-	return buildTONRelay(user, platform, token, atoms, deadline, make([]byte, 64), make([]byte, 64))
+	return buildTONRelay(user, platform, token, atoms, deadline, TONDepositAttachmentNano, make([]byte, 64), make([]byte, 64))
 }
 
-func buildTONRelay(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline uint32, userSig, platformSig []byte) (tonDepositMessage, error) {
+func buildTONRelay(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, w5AdvanceNano uint32, userSig, platformSig []byte) (tonDepositMessage, error) {
 	var m tonDepositMessage
 	pay := &tlb.InternalMessage{IHRDisabled: true, DstAddr: platform.addr, Amount: tlb.FromNanoTON(atoms), Body: cell.BeginCell().EndCell()}
-	relayNano := uint64(TONDepositAttachmentNano)
+	relayNano := uint64(w5AdvanceNano)
 	if token != nil {
 		body, err := tlb.ToCell(jetton.TransferPayload{QueryID: uint64(deadline), Amount: tlb.FromNanoTON(atoms), Destination: platform.addr, ResponseDestination: platform.addr, ForwardTONAmount: tlb.FromNanoTONU(tonJettonForwardNano), ForwardPayload: cell.BeginCell().EndCell()})
 		if err != nil {
@@ -151,5 +152,5 @@ func buildTONRelay(user, platform tonW5Account, token *tonDepositJetton, atoms *
 	}
 	dispatch := tonSignedBody(platformPayload, platformSig)
 	ext, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: platform.addr, Body: dispatch})
-	return tonDepositMessage{external: ext, authorization: auth, paymentBody: pay.Body, queryID: uint64(deadline), userPayload: userPayload, platformPayload: platformPayload, dispatch: dispatch}, err
+	return tonDepositMessage{w5AdvanceNano: w5AdvanceNano, external: ext, authorization: auth, paymentBody: pay.Body, queryID: uint64(deadline), userPayload: userPayload, platformPayload: platformPayload, dispatch: dispatch}, err
 }

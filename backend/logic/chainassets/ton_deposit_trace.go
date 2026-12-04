@@ -21,6 +21,15 @@ type tonDepositBudget struct {
 	separatePlatformStorage                                                    bool
 }
 
+var errTONW5Advance = invalid("TON relay advance does not cover the payer W5 execution cost")
+
+func (b tonDepositBudget) checkW5Advance(advanceNano uint32) error {
+	if b.execution.GreaterThan(decimal.New(int64(advanceNano), -9)) {
+		return errTONW5Advance
+	}
+	return nil
+}
+
 func (b *tonDepositBudget) addPlatformStorage(tx tlb.Transaction) error {
 	if !b.separatePlatformStorage {
 		return nil
@@ -175,7 +184,7 @@ func (t tonDepositTrace) budget(m tonDepositMessage, user, platform tonW5Account
 	if err != nil {
 		return b, err
 	}
-	attachmentNano := int64(TONDepositAttachmentNano)
+	attachmentNano := int64(m.w5AdvanceNano)
 	if token != nil {
 		attachmentNano += tonJettonActionNano
 	}
@@ -204,8 +213,8 @@ func (t tonDepositTrace) budget(m tonDepositMessage, user, platform tonW5Account
 	if err = b.addPlatformStorage(last); err != nil {
 		return b, err
 	}
-	if !b.network.IsPositive() || b.execution.GreaterThan(attached) {
-		return b, invalid("TON relay does not cover the user's execution cost")
+	if !b.network.IsPositive() {
+		return b, invalid("missing TON relay network cost")
 	}
-	return b, nil
+	return b, b.checkW5Advance(m.w5AdvanceNano)
 }

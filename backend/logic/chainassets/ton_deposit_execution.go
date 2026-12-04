@@ -141,7 +141,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 		return r, errors.New("invalid W5 signature length")
 	}
 	blank := make([]byte, 64)
-	unsigned, err := buildTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, blank, blank)
+	unsigned, err := buildTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, TONDepositAttachmentNano, blank, blank)
 	if err != nil {
 		return r, err
 	}
@@ -157,7 +157,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 	if len(ps) == 0 {
 		ps = blank
 	}
-	m, err := buildTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, us, ps)
+	m, err := buildTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, TONDepositAttachmentNano, us, ps)
 	if err != nil {
 		return r, err
 	}
