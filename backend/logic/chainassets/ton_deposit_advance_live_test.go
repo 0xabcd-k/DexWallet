@@ -5,13 +5,12 @@ package chainassets
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
-	"net/url"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/shopspring/decimal"
 	"golang.org/x/time/rate"
 )
@@ -22,7 +21,7 @@ func TestLiveTONDepositAdvance(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_TON_DEPOSIT_ADVANCE") != "1" {
 		t.Skip("explicit read-only TON Testnet emulation required")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	ep := Endpoint{Network: TONTestnet, URL: "https://testnet.tonapi.io", TestUSDTContract: TONDepositTestMaster}
 	node, err := New(Config{Timeout: 25 * time.Second, Networks: []Endpoint{ep}}, nil)
@@ -67,7 +66,7 @@ func TestLiveTONDepositAdvance(t *testing.T) {
 			atoms := pay.Shift(decimals).BigInt()
 			deadline := uint32(at.Add(tonRelayValidity).Unix())
 			var auth []byte
-			probe := func(advance uint32, mustCover bool) decimal.Decimal {
+			probe := func(advance uint32, mustCover bool) (tonDepositMessage, tonDepositBudget) {
 				t.Helper()
 				m, err := buildTONRelay(payer, platform, token, atoms, deadline, advance, blank, blank)
 				if err != nil {
@@ -78,8 +77,7 @@ func TestLiveTONDepositAdvance(t *testing.T) {
 				} else if !bytes.Equal(auth, m.authorization.Hash()) {
 					t.Fatal("payer action changed between probes")
 				}
-				var trace tonDepositTrace
-				err = node.request(ctx, n, ep, "/v2/traces/emulate", url.Values{"ignore_signature_check": {"true"}}, map[string]string{"boc": base64.StdEncoding.EncodeToString(m.external.ToBOC())}, &trace)
+				trace, err := node.emulateTONDeposit(ctx, n, ep, m)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -92,17 +90,94 @@ func TestLiveTONDepositAdvance(t *testing.T) {
 					t.Fatalf("inconsistent coverage: cost=%s remaining=%s err=%v", b.execution, remaining, err)
 				}
 				t.Logf("headTime=%d payerSeqno=%d platformSeqno=%d pay=%s advanceNano=%d w5Cost=%s remainder=%s covered=%t throughDeadlineStorage=%s networkCost=%s jettonExcess=%s jettonSenderPaid=%s", at.Unix(), payer.seqno, platform.seqno, pay, advance, b.execution, remaining, err == nil, allowance, b.network, b.excess, b.senderPaid)
-				return b.execution
+				return m, b
 			}
-			baselineCost := probe(TONDepositAttachmentNano, true)
+			_, baseline := probe(TONDepositAttachmentNano, true)
 			for _, advance := range []uint32{1_000_000, 600_000, 400_000} {
 				probe(advance, false)
 			}
-			candidate := baselineCost.Add(allowance).Shift(9)
+			candidate := baseline.execution.Add(allowance).Shift(9)
 			if !candidate.IsInteger() || candidate.GreaterThanOrEqual(decimal.NewFromInt(TONDepositAttachmentNano)) {
 				t.Fatal("no smaller integer advance within baseline", candidate)
 			}
-			probe(uint32(candidate.IntPart()), true)
+			m, quoted := probe(uint32(candidate.IntPart()), true)
+			if token != nil {
+				checkLiveGrossJettonRecheck(t, ctx, node, n, ep, payer, platform, token, m, pay, at, quoted)
+			}
 		})
 	}
+}
+
+// Replay the exact placeholder message on a later head. These in-memory fee
+// terms exercise the broadcast decision without issuing an order or signatures.
+func checkLiveGrossJettonRecheck(t *testing.T, ctx context.Context, node *Service, n Network, ep Endpoint, payer, platform tonW5Account, token *tonDepositJetton, m tonDepositMessage, pay decimal.Decimal, at time.Time, quoted tonDepositBudget) {
+	t.Helper()
+	allowance, err := node.tonStorageAllowance(ctx, n, ep, payer, at, token.senderStorage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := DepositPreview{
+		AssetID: TONDepositTestUSDT, GrossUSD: "0.02", TON: &TONDepositTerms{SeparatePlatformStorage: true},
+		MaxGas:                 quoted.network.Sub(quoted.platformStorage).Add(allowance).String(),
+		RelayAttached:          decimal.New(int64(m.w5AdvanceNano)+tonJettonActionNano, -9).String(),
+		EstimatedSenderPaidGas: quoted.senderPaid.String(),
+	}
+	if err = quoted.checkBroadcastBudget(q, platform.balance); err != nil {
+		t.Fatal(err)
+	}
+	// Storage can accrue after an accepted quote and before its W5 signature expires.
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-time.After(time.Until(at.Add(time.Minute))):
+	}
+	head, err := node.tonDepositHead(ctx, n, ep, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !head.After(at.Add(depositPreviewTTL)) || head.Unix() >= int64(m.queryID) {
+		t.Fatal("expected a later head within the original authorization window", head)
+	}
+	repeated, err := node.emulateTONDeposit(ctx, n, ep, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayedRoot, err := repeated.readTransaction(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := time.Unix(int64(replayedRoot.Now), 0).Sub(head).Abs() >= depositPreviewTTL
+	if _, err = repeated.budget(m, payer, platform, token, pay, head, true); (err == nil) == stale {
+		t.Fatalf("unexpected replay result for head %d, trace %d: %v", head.Unix(), replayedRoot.Now, err)
+	}
+	fresh, err := buildTONPreflightMessage(payer, platform, token, pay.Shift(tonJettonDecimals).BigInt(), uint32(m.queryID), m.w5AdvanceNano, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(fresh.platformPayload.Hash(), m.platformPayload.Hash()) || bytes.Equal(fresh.external.Hash(), m.external.Hash()) {
+		t.Fatal("expected the original platform payload in a distinct simulation envelope")
+	}
+	trace, err := node.emulateTONDeposit(ctx, n, ep, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := trace.budget(fresh, payer, platform, token, pay, head, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := trace.readTransaction(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("originalEnvelope=%x preflightEnvelope=%x samePayload=%x replayTime=%d freshTime=%d staleReplay=%t", m.external.Hash(), fresh.external.Hash(), fresh.platformPayload.Hash(), replayedRoot.Now, root.Now, stale)
+	err = current.checkBroadcastBudget(q, platform.balance)
+	var conflict *apperror.Error
+	if current.senderPaid.Equal(quoted.senderPaid) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if !errors.As(err, &conflict) || conflict.Code != apperror.Conflict {
+		t.Fatalf("changed wallet fee did not stop relay with a fee conflict: %v", err)
+	}
+	t.Logf("head=%d recheck=%d message=%x networkCap=%s eligibleCost=%s advanceNano=%d w5Cost=%s walletQuoted=%s walletRechecked=%s allowed=%t", at.Unix(), head.Unix(), m.external.Hash(), q.MaxGas, current.network.Sub(current.platformStorage), m.w5AdvanceNano, current.execution, quoted.senderPaid, current.senderPaid, err == nil)
 }

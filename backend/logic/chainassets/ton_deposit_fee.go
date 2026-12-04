@@ -2,10 +2,8 @@ package chainassets
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -123,8 +121,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 		if err != nil {
 			return empty, err
 		}
-		var trace tonDepositTrace
-		err = s.request(ctx, n, route.emulator, "/v2/traces/emulate", url.Values{"ignore_signature_check": {"true"}}, map[string]string{"boc": base64.StdEncoding.EncodeToString(message.external.ToBOC())}, &trace)
+		trace, err := s.emulateTONDeposit(ctx, n, route.emulator, message)
 		if err != nil {
 			return empty, apperror.New(apperror.ServiceUnavailable, err)
 		}

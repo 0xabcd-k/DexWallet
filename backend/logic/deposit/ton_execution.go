@@ -217,9 +217,7 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 			senderPaid = sql.NullInt64{Int64: costs.SenderPaid, Valid: true}
 			action = tonJettonCreditAction
 		}
-		// A gross Jetton quote splits a fixed budget between the token transfer
-		// and the sender wallet's own TON. A changed split needs reconciliation.
-		senderFeeChanged := costs != nil && q.GrossUSD != "" && decimal.New(costs.SenderPaid, -9).String() != q.EstimatedSenderPaidGas
+		senderFeeChanged := q.TONDepositSenderFeeChanged(decimal.New(senderPaid.Int64, -9))
 		if !success || cost.GreaterThan(cap) || senderFeeChanged {
 			_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,platform_storage_nano=?,jetton_excess_nano=?,jetton_reserve_nano=?,jetton_sender_fee_nano=?,relay_surplus_nano=? WHERE id=?", TonReview, r.Transaction.Signature, fee.Int64(), storage, excess, reserve, senderPaid, surplus, o.Id)
 			return err

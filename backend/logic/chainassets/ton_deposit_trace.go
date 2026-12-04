@@ -2,7 +2,10 @@ package chainassets
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"math/big"
+	"net/url"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -16,6 +19,17 @@ type tonDepositTrace struct {
 	Transaction struct{ Raw string }
 	Children    []tonDepositTrace
 }
+
+// Callers supply a message with placeholder signatures. Spendable W5
+// authorizations stay local throughout quote and broadcast checks.
+func (s *Service) emulateTONDeposit(ctx context.Context, n Network, ep Endpoint, message tonDepositMessage) (tonDepositTrace, error) {
+	var trace tonDepositTrace
+	params := url.Values{"ignore_signature_check": {"true"}}
+	body := map[string]string{"boc": base64.StdEncoding.EncodeToString(message.external.ToBOC())}
+	err := s.request(ctx, n, ep, "/v2/traces/emulate", params, body, &trace)
+	return trace, err
+}
+
 type tonDepositBudget struct {
 	network, dispatch, execution, excess, reserve, senderPaid, platformStorage decimal.Decimal
 	separatePlatformStorage                                                    bool

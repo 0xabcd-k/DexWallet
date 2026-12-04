@@ -19,6 +19,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -30,6 +31,7 @@ func TestTONJettonDepositRecovery(t *testing.T) {
 func TestTONJettonBeneficiaryDepositRecovery(t *testing.T) {
 	t.Run("credit", func(t *testing.T) { testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", "credit") })
 	t.Run("skipped", func(t *testing.T) { testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", "skipped") })
+	t.Run("gross fee changed after broadcast", func(t *testing.T) { testTONJettonRecovery(t, "ton-jetton-beneficiary-deposit", "gross_fee_changed") })
 }
 
 func testTONJettonRecovery(t *testing.T, fixture, variant string) {
@@ -87,6 +89,15 @@ func testTONJettonRecovery(t *testing.T, fixture, variant string) {
 	if split {
 		label += "_split"
 	}
+	if variant == "gross_fee_changed" {
+		// Lab gross terms preserve the archived 17,456 token atoms at this test FX.
+		// The sender wallet actually paid one nanoTON more than this simulated quote.
+		q.GrossUSD, q.USDPerCoin, q.EstimatedSenderPaidGas = "0.02", "1.14535", "0.000003234"
+		if _, err := q.ReceivedDepositUSD(decimal.RequireFromString(q.PayQuantity), decimal.RequireFromString(q.USDPerCoin)); err != nil {
+			t.Fatal(err)
+		}
+		label += "_gross"
+	}
 	if variant == "skipped" {
 		label += "_skipped"
 	}
@@ -116,6 +127,21 @@ func testTONJettonRecovery(t *testing.T, fixture, variant string) {
 	mustExec(t, db, "INSERT INTO ton_deposit_order(quote_idx,auth_hash,jetton_payment_key,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash) VALUES(?,?,?,?,?,?,'signed',?,?)", q.QuoteIdx, relay.AuthHash, chainassets.TONJettonPaymentKey(relay.Sender, relay.Jetton.PaymentHash), proof.UserSignature, proof.OrderSignature, at, proof.PlatformSignature, relay.DispatchHash)
 	if variant == "skipped" {
 		checkSkippedDeposit(t, db, proof, relay, worker, history, ledger, "Py/g1TRJKQwAIT5fXEiqaC4LVNEOKygkjuVX8w12xZ4=")
+		return
+	}
+	if variant == "gross_fee_changed" {
+		for range 2 {
+			row, err := worker.Step(ctx, q.QuoteIdx, deposit.TonBudget{}, nil)
+			if err != nil || row.State != deposit.TonReview || row.ReceiveHash.String != receipt.Transaction.Signature || !row.JettonSenderFeeNano.Valid || row.JettonSenderFeeNano.Int64 != costs.SenderPaid || row.CreditVoucherId.Valid || row.CreditedUsd.Valid {
+				t.Fatal("gross order with changed wallet fee", row, err)
+			}
+		}
+		for _, id := range []int64{1, creditUser} {
+			page, err := ledger.Entries(ctx, id, accounts.KindUSD, 0, 2)
+			if err != nil || len(page.Entries) != 0 {
+				t.Fatal("unexpected USD entry after fee change", id, page, err)
+			}
+		}
 		return
 	}
 	// The normal receipt listener sees the same internal_transfer before the relay executor.

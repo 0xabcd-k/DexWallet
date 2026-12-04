@@ -5,11 +5,12 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
 	"math/big"
-	"net/url"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
@@ -246,26 +247,57 @@ func (s *Service) checkTONRelay(ctx context.Context, q DepositPreview, userSig, 
 		return err
 	}
 	// Signatures have been checked locally. An emulator must never receive a spendable authorization.
-	m, err := buildTONDepositMessage(user, sponsor, token, r.Atoms, q.TON.ValidUntil)
+	m, err := buildTONPreflightMessage(user, sponsor, token, r.Atoms, q.TON.ValidUntil, TONDepositAttachmentNano, at)
 	if err != nil {
 		return err
 	}
-	var trace tonDepositTrace
-	if err = s.request(ctx, n, route.emulator, "/v2/traces/emulate", url.Values{"ignore_signature_check": {"true"}}, map[string]string{"boc": base64.StdEncoding.EncodeToString(m.external.ToBOC())}, &trace); err != nil {
+	trace, err := s.emulateTONDeposit(ctx, n, route.emulator, m)
+	if err != nil {
 		return err
 	}
 	b, err := trace.budget(m, user, sponsor, token, pay, at, q.TON.SeparatePlatformStorage)
 	if err != nil {
 		return err
 	}
+	return b.checkBroadcastBudget(q, sponsor.balance)
+}
+
+// Keep both transfer payloads identical to the quote. Different head times
+// give the emulator distinct unsigned envelopes, even on a retry of one order.
+func buildTONPreflightMessage(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, advanceNano uint32, head time.Time) (tonDepositMessage, error) {
+	var payerPlaceholder, platformPlaceholder [ed25519.SignatureSize]byte
+	binary.BigEndian.PutUint64(platformPlaceholder[:8], uint64(head.Unix()))
+	platformPlaceholder[len(platformPlaceholder)-1] = 0xff // Noncanonical Ed25519 scalar.
+	return buildTONRelay(user, platform, token, atoms, deadline, advanceNano, payerPlaceholder[:], platformPlaceholder[:])
+}
+
+// Gross Jetton orders split the payer's fixed total between USDT sent and TON
+// spent by the sending token wallet. The signed USDT amount cannot be adjusted.
+func (q DepositPreview) TONDepositSenderFeeChanged(senderPaid decimal.Decimal) bool {
+	return q.AssetID == TONDepositTestUSDT && q.GrossUSD != "" && senderPaid.String() != q.EstimatedSenderPaidGas
+}
+
+func (b tonDepositBudget) checkBroadcastBudget(q DepositPreview, platformBalance decimal.Decimal) error {
 	cap, err := decimal.NewFromString(q.MaxGas)
-	attached, _ := decimal.NewFromString(q.RelayAttached)
-	budget := b.network
-	if q.TON.SeparatePlatformStorage {
-		budget = budget.Sub(b.platformStorage)
+	if err != nil {
+		return err
 	}
-	if err != nil || budget.GreaterThan(cap) || sponsor.balance.LessThan(attached.Add(b.dispatch)) {
-		return errors.New("signed TON execution exceeds confirmed fee or platform balance")
+	cost := b.network
+	if q.TON.SeparatePlatformStorage {
+		cost = cost.Sub(b.platformStorage)
+	}
+	if cost.GreaterThan(cap) {
+		return fmt.Errorf("TON deposit fee %s exceeds confirmed maximum %s TON", cost, cap)
+	}
+	attached, err := decimal.NewFromString(q.RelayAttached)
+	if err != nil {
+		return err
+	}
+	if required := attached.Add(b.dispatch); platformBalance.LessThan(required) {
+		return fmt.Errorf("TON platform balance %s below required %s TON", platformBalance, required)
+	}
+	if q.TONDepositSenderFeeChanged(b.senderPaid) {
+		return apperror.New(apperror.Conflict, fmt.Errorf("TON deposit sender wallet fee changed: quoted %s TON, simulated %s TON", q.EstimatedSenderPaidGas, b.senderPaid))
 	}
 	return nil
 }
