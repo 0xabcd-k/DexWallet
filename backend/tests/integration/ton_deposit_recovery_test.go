@@ -150,6 +150,27 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 			}
 			if caseName == "skipped" {
 				checkSkippedDeposit(t, db, f, r, worker, n, ledger, "1NL+S9efSVG6MAJvIXTw1i0Nt2nRo1nhJuWSjOchG58=")
+				t.Run("live_read_only_audit", func(t *testing.T) {
+					rpc := os.Getenv("DEXWALLET_TEST_TON_AUTHORIZATION_RPC")
+					if rpc == "" {
+						t.Skip("explicit read-only TON testnet archive required")
+					}
+					cmd := exec.Command("go", "run", "./tools/ton_deposit_testnet", "-quote", q.QuoteIdx, "-audit-authorization", "-rpc", rpc)
+					cmd.Dir = "../.."
+					cmd.Env = append(os.Environ(), "DEXWALLET_MYSQL_DSN="+dsn)
+					out, err := cmd.CombinedOutput()
+					if err != nil {
+						t.Fatalf("audit command: %v %s", err, out)
+					}
+					var report chainassets.TONAuthorizationAudit
+					if err := json.Unmarshal(out, &report); err != nil || report.Status != chainassets.TONAuthorizationSeen || report.AuthHash != r.AuthHash || len(report.Matches) != 1 || !report.Matches[0].PaymentForwarded {
+						t.Fatal("unexpected audit report", report, err)
+					}
+					row, err := orders.Get(ctx, 1, q.QuoteIdx)
+					if err != nil || row.State != deposit.TonReview || row.ExecutionFailed != 1 || row.ReceiveHash.Valid || row.CreditVoucherId.Valid || row.CreditedUsd.Valid {
+						t.Fatal("read-only audit modified the order", row, err)
+					}
+				})
 				return
 			}
 			// Reserve the signed user body before the receiving transaction hash exists.

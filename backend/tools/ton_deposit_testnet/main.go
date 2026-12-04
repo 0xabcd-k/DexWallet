@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -40,6 +41,7 @@ func run() error {
 	gross := flag.Int64("max-gross-nano", 0, "maximum user transfer in nanoTON")
 	jetton := flag.Int64("max-jetton-atoms", 0, "maximum test USDT in six-decimal units (Jetton orders only)")
 	fee := flag.Int64("max-fee-nano", 0, "maximum authorized network fee in nanoTON")
+	audit := flag.Bool("audit-authorization", false, "read the payer wallet history for this order without signing, broadcasting or settlement")
 	idx := flag.String("quote", "", "original TON Testnet deposit quote ID")
 	rpc := flag.String("rpc", "https://testnet.toncenter.com", "trusted TON Center testnet")
 	flag.Parse()
@@ -72,6 +74,29 @@ func run() error {
 		return err
 	}
 	defer node.Close()
+	if *audit {
+		var snapshot, signature, orderSig, authHash string
+		err := db.QueryRowContext(ctx, `SELECT c.snapshot_json, o.user_signature, o.order_signature, o.auth_hash
+			FROM deposit_quote_confirmation c JOIN ton_deposit_order o ON o.quote_idx=c.quote_idx WHERE c.quote_idx=?`, *idx).Scan(&snapshot, &signature, &orderSig, &authHash)
+		if err != nil {
+			return err
+		}
+		var q chainassets.DepositPreview
+		if err = json.Unmarshal([]byte(snapshot), &q); err != nil {
+			return err
+		}
+		if q.QuoteIdx != *idx {
+			return errors.New("snapshot differs from requested quote")
+		}
+		result, err := node.AuditTONDepositAuthorization(ctx, q, signature, orderSig)
+		if err != nil {
+			return err
+		}
+		if result.AuthHash != authHash {
+			return errors.New("signed authorization differs from stored hash")
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	}
 	conn := sqlx.NewSqlConnFromDB(db)
 	var key ed25519.PrivateKey
 	if *keyFile != "" {
