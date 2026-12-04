@@ -123,7 +123,9 @@ func (s *Confirmations) Confirm(ctx context.Context, user int64, idx string) (Co
 	case chainassets.TRONNileTRX:
 		return Confirmation{}, apperror.New(apperror.Unprocessable, errNileDepositFeeLimit)
 	case chainassets.TONTestnetNative:
-		return Confirmation{}, apperror.New(apperror.Unprocessable, errTONDepositFeeFunding)
+		if _, err := q.TONFailureBudget(); err != nil || q.FeeFundingPending || q.MaxGas != q.EstimatedGas {
+			return Confirmation{}, apperror.New(apperror.Unprocessable, errTONDepositFeeFunding)
+		}
 	}
 	if err := s.rows.ConfirmBeforeExpiry(ctx, idx, user, string(snapshot), time.UnixMilli(q.QuotedAt).UTC(), time.UnixMilli(q.ExpiresAt).UTC()); err != nil {
 		return Confirmation{}, err

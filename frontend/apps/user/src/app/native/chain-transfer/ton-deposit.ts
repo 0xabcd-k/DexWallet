@@ -25,11 +25,18 @@ const network = { networkGlobalId: -3, context: { walletVersion: 'v5r1' as const
 export function tonDepositDigests(q: DepositQuoteData) {
   const token = q.assetId === testJettonAsset;
   if (q.beneficiaryIdx !== undefined && !beneficiaryID.test(q.beneficiaryIdx)) throw new TypeError('Invalid TON beneficiary');
+  const funded = q.tonFailureFeeCapUsd !== undefined;
+  const forward = token ? tonJettonTransferNano : 0n;
+  const advance = (typeof q.relayAttached === 'string' ? atomicAmount(q.relayAttached, 9) ?? 0n : 0n) - forward;
+  const gas = atomicAmount(q.estimatedGas, 9), rate = q.tonGasUsdPerTon && atomicAmount(q.tonGasUsdPerTon, 18);
+  if (funded && (!q.emulatedMessageHash || !hashPattern.test(q.emulatedMessageHash) || !rate || !gas ||
+      !/^(0|[1-9]\d*)\.\d{2}$/.test(q.tonFailureFeeCapUsd!) || atomicAmount(q.tonFailureFeeCapUsd!, 2) !== gas * rate / 10n ** 25n ||
+      atomicAmount(q.gasUsd, 27) !== gas * rate || advance <= 0n || advance > maxTonW5AdvanceNano)) throw new TypeError('Invalid TON fee authorization');
   const atoms = atomicAmount(q.payQuantity, token ? 6 : 9);
   if (!q.quoteIdx || !idxPattern.test(q.quoteIdx) || (!token && q.assetId !== 'ton-testnet:ton') || q.gasAssetId !== 'ton-testnet:ton' ||
       !q.walletFeePreview || !q.walletAddress || !q.tonRecipient || !/^0:[a-f0-9]{64}$/.test(q.tonRecipient) ||
       !q.tonAuthorizationHash || !hashPattern.test(q.tonAuthorizationHash) || !atoms || atoms >= (1n << 120n) ||
-      q.relayAttached !== (token ? '0.053' : '0.003') || !q.maxGas || q.maxGas !== q.estimatedGas || !atomicAmount(q.maxGas, 9) ||
+      (!funded && q.relayAttached !== (token ? '0.053' : '0.003')) || !q.maxGas || q.maxGas !== q.estimatedGas || !atomicAmount(q.maxGas, 9) ||
       !Number.isSafeInteger(q.tonValidUntil) || q.tonValidUntil! <= q.expiresAt / 1000 || q.tonValidUntil! > 0xffffffff ||
       !Number.isSafeInteger(q.tonUserSeqno) || q.tonUserSeqno! <= 0 || q.tonUserSeqno! > 0xffffffff) throw new TypeError('Invalid TON deposit terms');
   const sender = Address.parse(q.walletAddress), recipient = Address.parseRaw(q.tonRecipient);
@@ -54,7 +61,9 @@ export function tonDepositDigests(q: DepositQuoteData) {
   if (payload.hash().toString('hex') !== q.tonAuthorizationHash) throw new TypeError('TON payment differs from confirmed quote');
   const domain = token ? testJettonAsset : 'ton-testnet/ton';
   const scope = q.beneficiaryIdx ? 'beneficiary-deposit/' + q.quoteIdx + '/' + q.beneficiaryIdx : 'self-deposit/' + q.quoteIdx;
-  const order = sha256(new TextEncoder().encode('DexWallet/1/' + domain + '/' + scope + '/' + q.tonAuthorizationHash));
+  const authorization = [domain, scope, q.tonAuthorizationHash];
+  if (funded) authorization.push(q.emulatedMessageHash!, q.tonGasUsdPerTon!, q.tonFailureFeeCapUsd!);
+  const order = sha256(new TextEncoder().encode([funded ? 'DexWallet/2' : 'DexWallet/1', ...authorization].join('/')));
   return { user: payload.hash(), order: Buffer.from(order), sender };
 }
 
@@ -72,6 +81,15 @@ async function tonKey(material: WalletMaterial) {
 }
 function orderData(value: unknown, idx: string, quote?: Pick<DepositQuoteData, 'assetId' | 'beneficiaryIdx'>) {
   const o = decodeData<TonDepositOrderData>(value);
+  const cap = o.tonFailureFeeCapUsd, charged = o.tonFailureFeeChargedUsd, outcome = o.tonFailureFeeOutcome;
+  const cents = (v: unknown) => typeof v === 'string' && /^(0|[1-9]\d*)\.\d{2}$/.test(v) ? atomicAmount(v, 2) : undefined;
+  if ((cap !== undefined && cents(cap) === undefined) || (outcome === undefined) !== (charged === undefined) ||
+      (outcome !== undefined && (cap === undefined || cents(charged) === undefined || cents(charged)! > cents(cap)! ||
+        (outcome !== 'ordinary_failure' && charged !== '0.00') ||
+        !(outcome === 'covered_on_chain' ? ['credited','review'].includes(o.state) :
+          outcome === 'not_executed' ? o.state === 'review' : o.state === 'failed' && ['ordinary_failure','platform_fault','below_cent'].includes(outcome)))) ||
+      (o.state === 'failed' && (!o.dispatchBodyHash || !o.actualFeeNano || o.receiveTxHash !== undefined || cap === undefined)))
+    throw new TypeError('Invalid TON reserve receipt');
   if (o.assetId !== undefined && o.assetId !== nativeTonAsset && o.assetId !== testJettonAsset) throw new TypeError('Unknown TON deposit asset');
   if (quote) {
     if (o.beneficiaryIdx !== quote.beneficiaryIdx) throw new TypeError('Unexpected TON order beneficiary');
@@ -92,12 +110,12 @@ function orderData(value: unknown, idx: string, quote?: Pick<DepositQuoteData, '
   if (o.platformStorageNano !== undefined && !amount(o.platformStorageNano))
     throw new TypeError('Invalid TON platform storage');
   if (hasJettonCosts || o.platformStorageNano !== undefined || o.recoverableFeeNano !== undefined) {
-    if (!o.receiveTxHash || !amount(o.actualFeeNano) || !amount(o.recoverableFeeNano)
+    if ((!o.receiveTxHash && o.state !== 'failed') || !amount(o.actualFeeNano) || !amount(o.recoverableFeeNano)
         || (!hasJettonCosts && o.platformStorageNano === undefined)
         || BigInt(o.recoverableFeeNano) + BigInt(o.jettonSenderFeeNano ?? '0') + BigInt(o.platformStorageNano ?? '0') !== BigInt(o.actualFeeNano))
       throw new TypeError('Inconsistent TON network fee');
   }
-  if ((o.beneficiaryIdx !== undefined && !beneficiaryID.test(o.beneficiaryIdx)) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','credited','review'].includes(o.state) ||
+  if ((o.beneficiaryIdx !== undefined && !beneficiaryID.test(o.beneficiaryIdx)) || o.quoteIdx !== idx || !['awaiting_signature','expired','accepted','signed','credited','review','failed'].includes(o.state) ||
       [o.dispatchBodyHash, o.receiveTxHash].some(h => h !== undefined && !hashPattern.test(h)) ||
       (o.actualFeeNano !== undefined && !/^[1-9]\d*$/.test(o.actualFeeNano)) ||
       (['signed','credited'].includes(o.state) && !o.dispatchBodyHash) ||
@@ -112,6 +130,7 @@ export function getTonOrder(idx: string, signal: AbortSignal, quote?: Pick<Depos
 export async function authorizeTonDeposit(user: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
   const d = tonDepositDigests(q), idx = q.quoteIdx!;
   const original = await getTonOrder(idx, signal, q);
+  if (original.tonFailureFeeCapUsd !== q.tonFailureFeeCapUsd) throw new TypeError('TON order reserve differs from quote');
   if (original.state !== 'awaiting_signature') return original;
   const check = () => {
     signal.throwIfAborted();
@@ -123,11 +142,11 @@ export async function authorizeTonDeposit(user: string, walletId: string, q: Dep
     try {
       check();
       if (!WalletContractV5R1.create({ publicKey: key.publicKey, walletId: network }).address.equals(d.sender)) throw new WalletError('LOCAL_VIEW_CLOSED');
-      return { quoteIdx: idx, userSignature: sign(d.user, key.secretKey).toString('hex'), orderSignature: sign(d.order, key.secretKey).toString('hex') };
+      return { quoteIdx: idx, ...(q.tonFailureFeeCapUsd !== undefined && {tonFailureFeeCapUsd: q.tonFailureFeeCapUsd}), userSignature: sign(d.user, key.secretKey).toString('hex'), orderSignature: sign(d.order, key.secretKey).toString('hex') };
     } finally { key.secretKey.fill(0); }
   });
   check();
   const o = await userRequest(path + 'authorize', v => orderData(v, idx, q), { method: 'POST', body, signal });
-  if (o.state === 'awaiting_signature' || o.state === 'expired') throw new TypeError('Missing TON authorization');
+  if (o.tonFailureFeeCapUsd !== q.tonFailureFeeCapUsd || o.state === 'awaiting_signature' || o.state === 'expired') throw new TypeError('Missing TON authorization');
   return o;
 }

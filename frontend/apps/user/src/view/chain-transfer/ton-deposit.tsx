@@ -8,7 +8,7 @@ import { testJettonAsset, testJettonMaster } from '../../app/native/chain-transf
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { Failure } from '../../auth/context';
 
-const states = { awaiting_signature: 'basePending', accepted: 'tonAccepted', signed: 'tonSigned', expired: 'baseExpired', review: 'solDepositReview', credited: 'solDepositCredited' } as const;
+const states = { awaiting_signature: 'basePending', accepted: 'tonAccepted', signed: 'tonSigned', failed: 'tonDepositFailed', expired: 'baseExpired', review: 'solDepositReview', credited: 'solDepositCredited' } as const;
 export function TonDepositOrder({ idx, local, quote, expired, payment }: {
   idx: string; payment?: BeneficiaryPaymentsData['items'][number]; local?: { userIdx: string; walletId: string }; quote?: DepositQuoteData & { deadline: number }; expired?: boolean;
 }) {
@@ -39,7 +39,8 @@ export function TonDepositOrder({ idx, local, quote, expired, payment }: {
     <Button disabled={busy} onClick={() => void run(false)}>{t('tonOrderLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {order?.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
-    {order && <p role="status">{t(order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : states[order.state as keyof typeof states], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
+    {order && <p role="status">{t(order.tonFailureFeeOutcome === 'not_executed' ? 'tonDepositRequote' : order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : states[order.state as keyof typeof states], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
+    {order?.tonFailureFeeCapUsd !== undefined && <p>{t('solReserveReceipt', {cap:order.tonFailureFeeCapUsd, charged:order.tonFailureFeeChargedUsd ?? '—'})} · {t('solGas_' + (order.tonFailureFeeOutcome || 'pending'))}</p>}
     {order?.dispatchBodyHash && <dl><dt>{t('tonDispatchBody')}</dt><dd className="chain-address">{order.dispatchBodyHash}</dd>
       {order.receiveTxHash && <><dt>{t('tonReceiveHash')}</dt><dd className="chain-address">{order.receiveTxHash}</dd></>}
       {order.actualFeeNano && <><dt>{t('tonActualTraceFee')}</dt><dd>{order.actualFeeNano} nanoTON</dd></>}

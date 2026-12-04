@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -25,6 +26,7 @@ const tonCreditAction account.Action = "credit_ton_native"
 const tonJettonCreditAction account.Action = "credit_ton_test_usdt"
 
 type TonDepositNetwork interface {
+	AuditTONDepositAuthorization(context.Context, chainassets.DepositPreview, string, string) (chainassets.TONAuthorizationAudit, error)
 	ReadTONJettonDepositEvidence(context.Context, chainassets.TONDepositRelay) (chainassets.TONEvidence, error)
 	CheckTONDeposit(context.Context, chainassets.DepositPreview, []byte, []byte) error
 	ReadTONDepositEvidence(context.Context, string) (chainassets.TONEvidence, error)
@@ -52,7 +54,7 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	if err != nil {
 		return nil, err
 	}
-	if (o.ExecutionFailed != 0 && o.ActualFeeNano.Valid) || o.State == TonCredited || (o.State == TonReview && (!o.DispatchHash.Valid || o.ReceiveHash.Valid)) {
+	if (o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && !o.FailureFeeCapUsd.Valid) || o.State == TonFailed || o.State == TonCredited || (o.State == TonReview && (!o.DispatchHash.Valid || o.ReceiveHash.Valid)) {
 		return o, nil
 	}
 	record, err := model.NewDepositQuoteConfirmationModel(s.conn).FindOne(ctx, idx)
@@ -82,6 +84,18 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	if err != nil || !cap.IsPositive() || !cap.Shift(9).IsInteger() {
 		return o, errors.New("invalid TON fee budget")
 	}
+	funded := q.TONFailureFeeCapUSD != "" || o.FailureFeeCapUsd.Valid
+	if funded {
+		if _, err := acceptedTONReserve(o, q); err != nil {
+			return o, err
+		}
+	}
+	stopBeforeSend := func() (*model.TonDepositOrder, error) {
+		if err := s.stopTONBeforeSend(ctx, o, q); err != nil {
+			return o, err
+		}
+		return rows.FindOne(ctx, o.Id)
+	}
 	review := func() (*model.TonDepositOrder, error) {
 		if o.State != TonReview {
 			if _, err := s.conn.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=? WHERE id=? AND state=?", TonReview, o.Id, o.State); err != nil {
@@ -92,7 +106,7 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	}
 	if !o.DispatchHash.Valid {
 		if time.Now().Unix() >= int64(q.TON.ValidUntil) {
-			return review()
+			return stopBeforeSend()
 		}
 		limit := b.MaxGrossNano
 		if r.Jetton != nil {
@@ -120,6 +134,15 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	r, err = q.TONRelay(userSig, sig)
 	if err != nil || r.DispatchHash != o.DispatchHash.String {
 		return o, errors.New("signed TON dispatch differs from stored hash")
+	}
+	if o.ExecutionFailed != 0 && o.ActualFeeNano.Valid {
+		if time.Now().Unix() <= int64(q.TON.ValidUntil) {
+			return o, nil
+		}
+		if err := s.checkTONNonDelivery(ctx, o, q); err != nil {
+			return o, err
+		}
+		return rows.FindOne(ctx, o.Id)
 	}
 	var received chainreceipt.Receipt
 	var fee *big.Int
@@ -171,14 +194,30 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	case !errors.Is(err, chainreceipt.ErrTONDispatchAbsent):
 		return o, err
 	}
-	if o.State == TonReview || time.Now().Unix() >= int64(q.TON.ValidUntil) {
-		return review()
+	if time.Now().Unix() >= int64(q.TON.ValidUntil) {
+		return stopBeforeSend()
+	}
+	if o.State == TonReview {
+		return o, nil
 	}
 	if err = s.chain.CheckTONDeposit(ctx, q, userSig, sig); err != nil {
+		var app *apperror.Error
+		if funded && errors.As(err, &app) && (app.Code == apperror.Conflict || app.Code == apperror.InsufficientBalance) {
+			stopped, stopErr := stopBeforeSend()
+			if stopErr != nil {
+				return stopped, stopErr
+			}
+			return stopped, err
+		}
 		return o, err
 	}
 	if time.Now().Unix() >= int64(q.TON.ValidUntil) {
-		return review()
+		return stopBeforeSend()
+	}
+	if funded {
+		if err := s.markTONBroadcast(ctx, o); err != nil {
+			return o, err
+		}
 	}
 	return o, s.chain.SubmitTON(ctx, chainassets.TONTestnet, r.Wire)
 }
@@ -197,16 +236,17 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 		return errors.New("inconsistent TON deposit fee split")
 	}
 	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
-		var cur struct {
-			Failed  int64          `db:"execution_failed"`
-			State   string         `db:"state"`
-			Receive sql.NullString `db:"receive_hash"`
-		}
-		if err := tx.QueryRowCtx(ctx, &cur, "SELECT execution_failed,state,receive_hash FROM ton_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
+		var cur model.TonDepositOrder
+		if err := tx.QueryRowCtx(ctx, &cur, "SELECT * FROM ton_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
 			return err
 		}
-		if cur.Failed != 0 || cur.State == TonCredited || cur.Receive.Valid {
+		if cur.ExecutionFailed != 0 || cur.State == TonCredited || cur.ReceiveHash.Valid {
 			return nil
+		}
+		// A verified final receipt releases the failure-only grant even when
+		// the separate success fee or credit amount requires review.
+		if err := s.settleGas(ctx, tx, &cur, q, tonGasSuccess, ""); err != nil {
+			return err
 		}
 		var excess, reserve, surplus, senderPaid sql.NullInt64
 		action := tonCreditAction

@@ -2,6 +2,8 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DepositQuoteData } from '../../packages/api-contract/src/platform';
+import fundedNative from '../../../backend/logic/chainreceipt/testdata/ton-funded-self.json';
+import fundedToken from '../../../backend/logic/chainreceipt/testdata/ton-funded-other-jetton.json';
 import proof from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-credit.json';
 import jettonBeneficiary from '../../../backend/logic/chainreceipt/testdata/ton-jetton-beneficiary-deposit.json';
 import beneficiary from '../../../backend/logic/chainreceipt/testdata/ton-beneficiary-deposit.json';
@@ -114,4 +116,19 @@ it('checks the platform storage, already-paid wallet fee and recoverable fee aga
     vi.mocked(client.userRequest).mockImplementation(async (_path, decode) => decode({data: {...order, recoverableFeeNano: order.actualFeeNano}}));
     await expect(getTonOrder(q.QuoteIdx, new AbortController().signal)).rejects.toThrow('Inconsistent TON network fee');
   }
+});
+
+it.each([fundedNative, fundedToken])('checks the funded order signature against its USD rate, grant and sized relay', f => {
+  const q = f.Quote;
+  const input: DepositQuoteData = { ...terms, quoteIdx: q.QuoteIdx, assetId: q.AssetID, walletAddress: q.WalletAddress,
+    tonFailureFeeCapUsd: q.TONFailureFeeCapUSD, tonGasUsdPerTon: q.GasUSDPerCoin, emulatedMessageHash: q.EmulatedMessageHash,
+    estimatedGas: q.EstimatedGas, maxGas: q.MaxGas, gasUsd: q.GasUSD, payQuantity: q.PayQuantity, relayAttached: q.RelayAttached,
+    tonRecipient: q.Recipient, tonValidUntil: q.TON.ValidUntil, tonUserSeqno: q.TON.UserSeqno, expiresAt: q.ExpiresAt,
+    tonAuthorizationHash: q.TON.AuthorizationHash, ...('Beneficiary' in q && {beneficiaryIdx: q.Beneficiary.Idx}),
+    ...('JettonWalletCode' in q.TON && {tonJettonWalletCode: q.TON.JettonWalletCode}) };
+  const pub = createPublicKey({ key: Buffer.from('302a300506032b6570032100' + q.TON.UserKey, 'hex'), type: 'spki', format: 'der' });
+  const sig = Buffer.from(f.OrderSignature, 'hex');
+  expect(verify(null, tonDepositDigests(input).order, pub, sig)).toBe(true);
+  expect(verify(null, tonDepositDigests({...input, emulatedMessageHash: '0'.repeat(64)}).order, pub, sig)).toBe(false);
+  expect(() => tonDepositDigests({...input, tonFailureFeeCapUsd: '0.00'})).toThrow();
 });

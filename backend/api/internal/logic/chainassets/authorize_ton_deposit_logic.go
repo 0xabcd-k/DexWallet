@@ -36,7 +36,7 @@ func (l *AuthorizeTonDepositLogic) AuthorizeTonDeposit(req *types.TonDepositAuth
 	if l.svcCtx.TonDepositOrders == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	order, err := l.svcCtx.TonDepositOrders.Authorize(l.ctx, auth.Actor, req.QuoteIdx, req.UserSignature, req.OrderSignature)
+	order, err := l.svcCtx.TonDepositOrders.Authorize(l.ctx, auth.Actor, req.QuoteIdx, req.UserSignature, req.OrderSignature, req.TonFailureFeeCapUsd)
 	if err != nil {
 		return nil, err
 	}

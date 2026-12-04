@@ -408,6 +408,23 @@ it.each([
   }
 });
 
+it('offers a TON order only to a wallet that supports the displayed USD reserve', async () => {
+  const asset = { id: 'ton-testnet:ton', symbol: 'TON', origin: 'native' as const, contract: '', decimals: 9 };
+  const wallet = '0:' + '1'.repeat(64), now = Date.now();
+  const terms = { ...quote(now), assetId: asset.id, gasAssetId: asset.id, quoteIdx: 'a'.repeat(32), targetUsd: '1.00', netUsd: '1.00',
+    usdPerCoin: '100', payQuantity: '0.01118', estimatedGas: '0.00118', maxGas: '0.00118', gasUsd: '0.118',
+    walletAddress: wallet, walletFeePreview: true, emulatedMessageHash: 'b'.repeat(64), tonRecipient: '0:' + '2'.repeat(64),
+    tonAuthorizationHash: 'c'.repeat(64), tonUserSeqno: 2, tonValidUntil: Math.floor(now / 1000) + 300, tonSimulatedGas: '0.001179',
+    tonGasUsdPerTon: '100', tonFailureFeeCapUsd: '0.11', relayAttached: '0.000442', relaySurplus: '0.000000014' };
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (_path, decode) => decode({data:terms}));
+  const signal = new AbortController().signal;
+  await expect(previewDeposit(asset, asset, '1.00', signal, wallet)).rejects.toThrow();
+  await expect(previewDeposit(asset, asset, '1.00', signal, wallet, undefined, true)).resolves.toMatchObject({tonFailureFeeCapUsd:'0.11'});
+  expect(request.mock.lastCall?.[2]?.body).toMatchObject({supportsTonGasReserve:true});
+  request.mockImplementationOnce(async (_path, decode) => decode({data:{...terms, tonFailureFeeCapUsd:'0.12'}}));
+  await expect(previewDeposit(asset, asset, '1.00', signal, wallet, undefined, true)).rejects.toThrow();
+});
+
 it.each([undefined, '09876543210987654'])('keeps native TON indicative and recovers the recorded fee for %s', async beneficiaryIdx => {
   const asset = { id: 'ton-testnet:ton', symbol: 'TON', origin: 'native' as const, contract: '', decimals: 9 };
   const signLabel = beneficiaryIdx ? 'Authorize TON deposit for ' + beneficiaryIdx : 'Authorize TON deposit';

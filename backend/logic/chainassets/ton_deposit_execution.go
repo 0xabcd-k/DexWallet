@@ -77,6 +77,9 @@ func (q DepositPreview) TONOrderDigest() [32]byte {
 	if b := q.Beneficiary; b != nil {
 		scope = "beneficiary-deposit/" + q.QuoteIdx + "/" + b.Idx
 	}
+	if q.TONFailureFeeCapUSD != "" {
+		return sha256.Sum256([]byte("DexWallet/2/" + asset + "/" + scope + "/" + q.TON.AuthorizationHash + "/" + q.EmulatedMessageHash + "/" + q.GasUSDPerCoin + "/" + q.TONFailureFeeCapUSD))
+	}
 	return sha256.Sum256([]byte("DexWallet/1/" + asset + "/" + scope + "/" + q.TON.AuthorizationHash))
 }
 
@@ -276,6 +279,9 @@ func (s *Service) checkTONRelay(ctx context.Context, q DepositPreview, userSig, 
 		return err
 	}
 	b, err := trace.budget(m, user, sponsor, token, pay, at, q.TON.SeparatePlatformStorage)
+	if errors.Is(err, errTONW5Advance) {
+		return apperror.New(apperror.Conflict, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -307,7 +313,7 @@ func (b tonDepositBudget) checkBroadcastBudget(q DepositPreview, platformBalance
 		cost = cost.Sub(b.platformStorage)
 	}
 	if cost.GreaterThan(cap) {
-		return fmt.Errorf("TON deposit fee %s exceeds confirmed maximum %s TON", cost, cap)
+		return apperror.New(apperror.Conflict, fmt.Errorf("TON deposit fee %s exceeds confirmed maximum %s TON", cost, cap))
 	}
 	attached, err := decimal.NewFromString(q.RelayAttached)
 	if err != nil {

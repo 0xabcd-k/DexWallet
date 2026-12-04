@@ -320,6 +320,10 @@ type DepositPreview struct {
 // Successful collection can finance the principal transaction fee. A failed
 // transfer needs an independent source authorized for that order.
 func (q DepositPreview) HasUnfundedSponsoredFees() bool {
+	if q.TON != nil && q.TONFailureFeeCapUSD != "" {
+		_, err := q.TONFailureBudget()
+		return err != nil
+	}
 	if q.BaseFailureFeeCapUSD != "" {
 		cap, err := q.BaseDepositFailureBudget()
 		return err != nil || cap.StringFixed(2) != q.BaseFailureFeeCapUSD
@@ -346,6 +350,24 @@ func (q DepositPreview) SolFailureBudget() (decimal.Decimal, error) {
 	}
 	usd, _ := account.Lookup(account.KindUSD)
 	cap := fee.Mul(rate).Truncate(usd.Scale)
+	return cap, usd.ValidateBalances(cap, decimal.Zero)
+}
+
+func (q DepositPreview) TONFailureBudget() (decimal.Decimal, error) {
+	fee, feeErr := decimal.NewFromString(q.EstimatedGas)
+	rate, rateErr := decimal.NewFromString(q.GasUSDPerCoin)
+	if q.TON == nil || !q.TON.SeparatePlatformStorage || !q.WalletFeePreview || q.MerchantOrderIdx != "" ||
+		(q.AssetID != TONTestnetNative && q.AssetID != TONDepositTestUSDT) || q.GasAssetID != TONTestnetNative ||
+		feeErr != nil || !fee.IsPositive() || !fee.Shift(9).IsInteger() || !fee.Shift(9).BigInt().IsInt64() ||
+		rateErr != nil || !rate.IsPositive() || fee.Mul(rate).String() != q.GasUSD ||
+		(q.AssetID == TONTestnetNative && q.USDPerCoin != q.GasUSDPerCoin) {
+		return decimal.Zero, errors.New("invalid TON deposit gas terms")
+	}
+	usd, _ := account.Lookup(account.KindUSD)
+	cap := fee.Mul(rate).Truncate(usd.Scale)
+	if cap.StringFixed(2) != q.TONFailureFeeCapUSD {
+		return decimal.Zero, errors.New("TON failure fee cap differs from locked rate")
+	}
 	return cap, usd.ValidateBalances(cap, decimal.Zero)
 }
 

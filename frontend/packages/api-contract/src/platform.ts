@@ -598,6 +598,7 @@ export interface DepositQuoteLookupRequestParams {
 }
 
 export interface DepositQuoteRequest {
+	supportsTonGasReserve?: boolean
 	grossUsd?: string
 	supportsBaseGasReserve?: boolean
 	supportsSolGasReserve?: boolean
@@ -1807,16 +1808,20 @@ export interface TonBeneficiaryPaymentsRequestParams {
 }
 
 export interface TonDepositAuthorizeRequest {
+	tonFailureFeeCapUsd?: string
 	quoteIdx: string
 	userSignature: string
 	orderSignature: string
 }
 
 export interface TonDepositOrderData {
+	tonFailureFeeCapUsd?: string
+	tonFailureFeeOutcome?: string
+	tonFailureFeeChargedUsd?: string
 	assetId: string
 	beneficiaryIdx?: string
 	quoteIdx: string
-	state: 'awaiting_signature' | 'expired' | 'accepted' | 'signed' | 'review' | 'credited'
+	state: 'awaiting_signature' | 'expired' | 'accepted' | 'signed' | 'review' | 'credited' | 'failed'
 	dispatchBodyHash?: string
 	receiveTxHash?: string
 	jettonSenderFeeNano?: string

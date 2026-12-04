@@ -23,6 +23,7 @@ import (
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/redis/go-redis/v9"
+	"github.com/shopspring/decimal"
 	"github.com/xssnick/tonutils-go/ton/wallet"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
@@ -114,11 +115,11 @@ func runTONDepositLive(t *testing.T, token, forOther bool) {
 	route := &chainassets.TONDepositFeeConfig{PlatformWallet: tonSponsor, TonAPIURL: "https://testnet.tonapi.io"}
 	asset := "ton-testnet:ton"
 	node := chainassets.Endpoint{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com"}
-	config := &chainassets.DepositQuoteConfig{TONNativeBeneficiary: forOther && !token, TONNativeExecution: !token, TONNative: route, Version: "w5-self-test", Assets: []chainassets.DepositQuoteRate{{AssetID: asset, USDPerCoin: "1", EstimatedGas: "0.001"}}, AsOf: now - 60, ValidUntil: now + 3600}
+	config := &chainassets.DepositQuoteConfig{TONNativeBeneficiary: forOther && !token, TONNativeExecution: !token, TONNative: route, Version: "w5-self-test", Assets: []chainassets.DepositQuoteRate{{AssetID: asset, USDPerCoin: "100", EstimatedGas: "0.001"}}, AsOf: now - 60, ValidUntil: now + 3600}
 	b := deposit.TonBudget{Sender: tonPayer, Recipient: tonSponsor, MaxGrossNano: 13_000_000, MaxFeeNano: 3_000_000}
-	limit, attached := b.MaxGrossNano, "0.003"
+	limit := b.MaxGrossNano
 	if forOther && !token {
-		config.Assets[0].USDPerCoin = "2" // Keep the gross transfer within the existing 0.013 TON test budget.
+		config.Assets[0].USDPerCoin = "200" // Keep the gross transfer within the existing 0.013 TON test budget.
 	}
 	if token {
 		asset = chainassets.TONDepositTestUSDT
@@ -127,12 +128,12 @@ func runTONDepositLive(t *testing.T, token, forOther bool) {
 		config.TONTestUSDT = route
 		config.TONTestUSDTExecution = true
 		config.TONTestUSDTBeneficiary = forOther
-		config.Assets[0].USDPerCoin = "2"
-		config.Assets = append(config.Assets, chainassets.DepositQuoteRate{AssetID: asset, USDPerCoin: "0.98", EstimatedGas: "0.004"})
+		config.Assets[0].USDPerCoin = "200"
+		config.Assets = append(config.Assets, chainassets.DepositQuoteRate{AssetID: asset, USDPerCoin: "98", EstimatedGas: "0.004"})
 		b.MaxGrossNano = 0
 		b.MaxJettonAtoms = 25_000
 		b.MaxFeeNano = 6_000_000
-		limit, attached = b.MaxJettonAtoms, "0.053"
+		limit = b.MaxJettonAtoms
 	}
 	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{node}, DepositQuotes: config}, chainassets.NewRedisLimiter(rdb, ns, 30))
 	if err != nil {
@@ -143,38 +144,45 @@ func runTONDepositLive(t *testing.T, token, forOther bool) {
 	runner := transaction.New(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
 	quotes := deposit.NewConfirmations(conn, rdb, ns)
-	orders := deposit.NewTonOrders(conn, quotes, users, runner, chain)
+	orders := deposit.NewTonOrders(conn, quotes, users, runner, chain, ledger)
 	ctx := context.Background()
 	creditUser := int64(1)
 	var q chainassets.DepositPreview
 	if forOther {
 		creditUser = 2
-		q, err = chain.PreviewBeneficiaryDeposit(ctx, 1, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, asset, "0.02", tonPayer)
+		q, err = chain.PreviewBeneficiaryDeposit(ctx, 1, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, asset, "2.00", tonPayer)
 	} else {
-		q, err = chain.PreviewWalletDeposit(ctx, 1, asset, "0.01", tonPayer)
+		q, err = chain.PreviewWalletDeposit(ctx, 1, asset, "1.00", tonPayer)
 	}
 	if err != nil {
 		t.Fatal("preview", err, errors.Unwrap(err))
+	}
+	if err = deposit.OfferTONReserve(ctx, ledger, 1, &q); err != nil || !q.FeeFundingPending {
+		t.Fatal("expected insufficient payer USD", err)
+	}
+	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',3)")
+	if err = deposit.OfferTONReserve(ctx, ledger, 1, &q); err != nil || q.FeeFundingPending {
+		t.Fatal("expected funded offer", err)
 	}
 	q, err = quotes.Offer(ctx, 1, q)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if q.FeeFundingPending {
-		t.Skip("read-only fee preview verified; live sponsored deposit awaits an authorized fee source")
+		t.Fatal("missing funded TON offer")
 	}
 	if _, err = quotes.Confirm(ctx, 1, q.QuoteIdx); err != nil {
 		t.Fatal(err)
 	}
 	r, err := q.TONRelay(nil, nil)
-	if err != nil || r.Atoms.Int64() > limit || r.Recipient != b.Recipient || r.Sender != b.Sender || q.RelayAttached != attached {
+	if err != nil || r.Atoms.Int64() > limit || r.Recipient != b.Recipient || r.Sender != b.Sender || r.W5AdvanceNano == 0 || r.W5AdvanceNano >= chainassets.TONDepositAttachmentNano {
 		t.Fatal("unexpected test transfer", err)
 	}
 	sig := ed25519.Sign(k, r.UserDigest)
 	digest := q.TONOrderDigest()
 	proof := tonDepositProof{Quote: q, UserSignature: hex.EncodeToString(sig), OrderSignature: hex.EncodeToString(ed25519.Sign(k, digest[:]))}
-	accepted, err := orders.Authorize(ctx, user.Actor{UserID: 1, AuthVersion: 1}, q.QuoteIdx, proof.UserSignature, proof.OrderSignature)
-	if err != nil || accepted.State != deposit.Accepted || accepted.AssetID != asset || accepted.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
+	accepted, err := orders.Authorize(ctx, user.Actor{UserID: 1, AuthVersion: 1}, q.QuoteIdx, proof.UserSignature, proof.OrderSignature, q.TONFailureFeeCapUSD)
+	if err != nil || !accepted.FailureFeeHoldId.Valid || accepted.FailureFeeCapUsd.Decimal.StringFixed(2) != q.TONFailureFeeCapUSD || accepted.State != deposit.Accepted || accepted.AssetID != asset || accepted.BeneficiaryIdx != q.Beneficiary.PublicIdx() {
 		t.Fatal("admit", err)
 	}
 	o := accepted.TonDepositOrder
@@ -214,6 +222,20 @@ func runTONDepositLive(t *testing.T, token, forOther bool) {
 			time.Sleep(4 * time.Second)
 			continue
 		}
+		if o.FailureFeeOutcome == "not_executed" {
+			if lost.sent || o.FeeBroadcastAt.Valid || !o.FailureFeeChargedUsd.Valid || !o.FailureFeeChargedUsd.Decimal.IsZero() {
+				t.Fatal("incorrect unsent settlement", o.FailureFeeOutcome)
+			}
+			var a, h decimal.Decimal
+			if e := db.QueryRow("SELECT balance,held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&a, &h); e != nil || !a.Equal(decimal.NewFromInt(3)) || !h.IsZero() {
+				t.Fatal("unsent reserve not released", e, a, h)
+			}
+			t.Logf("original order requires a new quote: no broadcast, full USD reserve returned, quote=%s", q.QuoteIdx)
+			if forOther && token {
+				return
+			}
+			t.Fatal("expected successful test transfer")
+		}
 		if o.State == deposit.TonCredited || o.State == deposit.TonReview {
 			for tries := 0; tries < 5; tries++ {
 				if token {
@@ -235,7 +257,7 @@ func runTONDepositLive(t *testing.T, token, forOther bool) {
 				t.Fatal("final proof", err)
 			}
 			save()
-			if o.State != deposit.TonCredited || !o.ReceiveHash.Valid || !o.CreditVoucherId.Valid {
+			if o.State != deposit.TonCredited || o.FailureFeeOutcome != "covered_on_chain" || !o.FailureFeeChargedUsd.Valid || !o.FailureFeeChargedUsd.Decimal.IsZero() || !o.ReceiveHash.Valid || !o.CreditVoucherId.Valid {
 				t.Fatal("final review", o.ActualFeeNano, o.ReceiveHash)
 			}
 			if !lost.sent {
@@ -246,18 +268,27 @@ func runTONDepositLive(t *testing.T, token, forOther bool) {
 				t.Fatal("replay", e)
 			}
 			if forOther {
-				payerPage, e := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
-				if e != nil || len(payerPage.Entries) != 0 {
-					t.Fatal("payer statement", e)
+				var payerBalance, payerHeld decimal.Decimal
+				if e := db.QueryRow("SELECT balance,held_balance FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&payerBalance, &payerHeld); e != nil || !payerBalance.Equal(decimal.NewFromInt(3)) || !payerHeld.IsZero() {
+					t.Fatal("payer reserve was not returned", e)
 				}
 				rows, _, e := orders.BeneficiaryPayments(ctx, 1, "", token)
 				if e != nil || len(rows) != 1 || rows[0].QuoteIdx != q.QuoteIdx || rows[0].BeneficiaryIdx != q.Beneficiary.Idx || rows[0].AssetID != asset {
 					t.Fatal("payer history", e)
 				}
 			}
-			page, e := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 2)
-			if e != nil || len(page.Entries) != 1 || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" {
-				t.Fatal("statement", e)
+			page, e := ledger.Entries(ctx, creditUser, accounts.KindUSD, 0, 10)
+			if e != nil {
+				t.Fatal(e)
+			}
+			var credits int
+			for _, entry := range page.Entries {
+				if entry.DepositOrderIdx == q.QuoteIdx {
+					credits++
+				}
+			}
+			if credits != 1 || o.CreditedUsd.Decimal.LessThan(decimal.RequireFromString(q.NetUSD)) {
+				t.Fatal("credited amount or statement", credits, o.CreditedUsd)
 			}
 			storedSig, e := hex.DecodeString(o.PlatformSignature.String)
 			if e != nil {

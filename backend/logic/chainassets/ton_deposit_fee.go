@@ -153,6 +153,11 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			// Showing the ceiling does not reserve dollars or authorize a transfer.
 			if sponsored {
 				next.TONFailureFeeCapUSD = estimated.Mul(prices.native).Truncate(2).StringFixed(2)
+				next.TON = &TONDepositTerms{SeparatePlatformStorage: true, SimulatedGas: billable.String(), UserKey: hex.EncodeToString(source.key), PlatformKey: hex.EncodeToString(platform.key), UserSeqno: uint32(source.seqno), PlatformSeqno: uint32(platform.seqno), ValidUntil: deadline, AuthorizationHash: hex.EncodeToString(message.userPayload.Hash())}
+				if token != nil {
+					next.TON.SenderPaidGas = budget.senderPaid.String()
+					next.TON.JettonWalletCode = hex.EncodeToString(token.code.ToBOC())
+				}
 			}
 			next.FeeFundingPending = true
 			next.Recipient, next.FeePayer = route.platform, route.platform

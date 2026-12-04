@@ -46,13 +46,21 @@ func (l *GetTonDepositLogic) GetTonDeposit(req *types.DepositQuoteLookupRequest)
 
 func tonOrderResponse(ctx context.Context, o *deposit.TonOrder) *types.TonDepositOrderResponse {
 	data := types.TonDepositOrderData{AssetId: o.AssetID, BeneficiaryIdx: o.BeneficiaryIdx, QuoteIdx: o.QuoteIdx, State: o.State, DispatchBodyHash: o.DispatchHash.String, ReceiveTxHash: o.ReceiveHash.String}
+	if o.FailureFeeCapUsd.Valid {
+		data.TonFailureFeeCapUsd = o.FailureFeeCapUsd.Decimal.StringFixed(2)
+		data.TonFailureFeeOutcome = o.FailureFeeOutcome
+		if o.FailureFeeChargedUsd.Valid {
+			data.TonFailureFeeChargedUsd = o.FailureFeeChargedUsd.Decimal.StringFixed(2)
+		}
+	}
 	if o.ActualFeeNano.Valid {
 		data.ActualFeeNano = strconv.FormatInt(o.ActualFeeNano.Int64, 10)
 	}
-	if o.ReceiveHash.Valid && (o.PlatformStorageNano.Valid || o.JettonExcessNano.Valid) {
+	finalFee := o.ReceiveHash.Valid || o.State == deposit.TonFailed
+	if finalFee && (o.PlatformStorageNano.Valid || o.JettonExcessNano.Valid) {
 		data.RecoverableFeeNano = strconv.FormatInt(o.ActualFeeNano.Int64-o.JettonSenderFeeNano.Int64-o.PlatformStorageNano.Int64, 10)
 	}
-	if o.ReceiveHash.Valid && o.PlatformStorageNano.Valid {
+	if finalFee && o.PlatformStorageNano.Valid {
 		data.PlatformStorageNano = strconv.FormatInt(o.PlatformStorageNano.Int64, 10)
 	}
 	if o.JettonExcessNano.Valid {

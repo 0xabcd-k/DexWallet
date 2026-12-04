@@ -201,7 +201,7 @@ func testTONJettonRecovery(t *testing.T, fixture, variant string) {
 	}
 	if forOther {
 		quotes := deposit.NewConfirmations(conn, nil, "")
-		orders := deposit.NewTonOrders(conn, quotes, nil, nil, nil)
+		orders := deposit.NewTonOrders(conn, quotes, nil, nil, nil, ledger)
 		payer, e := ledger.Entries(ctx, 1, accounts.KindUSD, 0, 2)
 		if e != nil || len(payer.Entries) != 0 {
 			t.Fatal("payer statement", e)

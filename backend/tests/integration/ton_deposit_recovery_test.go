@@ -25,10 +25,14 @@ import (
 )
 
 type tonDepositHistory struct {
+	audit    chainassets.TONAuthorizationAudit
 	hash     string
 	evidence chainassets.TONEvidence
 }
 
+func (n *tonDepositHistory) AuditTONDepositAuthorization(context.Context, chainassets.DepositPreview, string, string) (chainassets.TONAuthorizationAudit, error) {
+	return n.audit, nil
+}
 func (n *tonDepositHistory) ReadTONDepositEvidence(_ context.Context, h string) (chainassets.TONEvidence, error) {
 	if h != n.hash {
 		return chainassets.TONEvidence{}, errors.New("wrong TON body hash")
@@ -130,7 +134,7 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 			runner := transaction.New(db)
 			ledger := account.New(accounts.NewUserAccountModel(conn))
 			quotes := deposit.NewConfirmations(conn, nil, "")
-			orders := deposit.NewTonOrders(conn, quotes, nil, nil, nil)
+			orders := deposit.NewTonOrders(conn, quotes, nil, nil, nil, ledger)
 			n := &tonDepositHistory{hash: r.DispatchHash, evidence: f.Evidence}
 			worker := deposit.NewTonExecution(conn, runner, ledger, n)
 			step := func() error { _, e := worker.Step(ctx, q.QuoteIdx, deposit.TonBudget{}, nil); return e }
@@ -142,7 +146,7 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 				t.Fatal("unsigned expiry", e)
 			}
 			mustExec(t, db, "INSERT INTO ton_deposit_order(quote_idx,auth_hash,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash) VALUES(?,?,?,?,?,'signed',?,?)", q.QuoteIdx, r.AuthHash, f.UserSignature, f.OrderSignature, at, f.PlatformSignature, r.DispatchHash)
-			if _, err = orders.Authorize(ctx, user.Actor{UserID: 1, AuthVersion: 1}, q.QuoteIdx, f.UserSignature, f.OrderSignature); err != nil {
+			if _, err = orders.Authorize(ctx, user.Actor{UserID: 1, AuthVersion: 1}, q.QuoteIdx, f.UserSignature, f.OrderSignature, q.TONFailureFeeCapUSD); err != nil {
 				t.Fatal("idempotent authorization", err)
 			}
 			if _, err = orders.Get(ctx, 2, q.QuoteIdx); err == nil {

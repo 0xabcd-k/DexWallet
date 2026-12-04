@@ -130,7 +130,7 @@ function WalletEstimate({ userIdx, network, ...input }: EstimateInput & { userId
     {compatible.filter(w => `${w.name} ${addressFor(w, network)}`.toLowerCase().includes(search.toLowerCase())).map(w =>
       <Button key={w.id} block aria-pressed={w.id === walletID} onClick={() => setWalletID(w.id)}>{w.name} · {t(w.source === 'local' ? 'chainLocal' : 'chainExternal')}</Button>)}
     {address && <><p className="chain-address">{t('chainFromAddress')}: {address}</p>
-      <DepositEstimate key={wallet.id} {...input} walletAddress={address} {...(wallet.source === 'local' ? { local: { userIdx, walletId: wallet.id } } : {})}/></>}
+      <DepositEstimate key={wallet.id} {...input} walletAddress={address} {...(wallet.source === 'local' && (network.id !== 'ton-testnet' || wallet.tonVersion === 'v5r1') ? { local: { userIdx, walletId: wallet.id } } : {})}/></>}
   </>;
 }
 
@@ -158,7 +158,7 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
     const request = new AbortController(); active.current = request;
     setQuote(undefined); setConfirmedAt(undefined); setAttempted(false); setError(undefined); setBusy(true);
     try {
-      const next = await preview(asset, native, target, request.signal, walletAddress, beneficiaryIdx);
+      const next = await preview(asset, native, target, request.signal, walletAddress, beneficiaryIdx, !!local);
       if (!request.signal.aborted) {
         const deadline = started + (next.expiresAt - next.quotedAt);
         setExpired(Date.now() >= deadline);
@@ -204,7 +204,7 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
     </dl>)}
     {quote?.solFailureFeeCapUsd !== undefined && <p role="status">{t(quote.feeFundingPending ? 'solReserveInsufficient' : 'solReserveConsent', {cap:quote.solFailureFeeCapUsd})}</p>}
     {quote?.baseFailureFeeCapUsd !== undefined && <><p>1 ETH = {quote.baseGasUsdPerEth} USD</p><p role="status">{t(quote.feeFundingPending ? 'solReserveInsufficient' : 'solReserveConsent', {cap:quote.baseFailureFeeCapUsd})}</p></>}
-    {quote?.tonFailureFeeCapUsd !== undefined && <><p>1 TON = {quote.tonGasUsdPerTon} USD</p><p role="status">{t('tonDepositFailureFeePreview', { cap: quote.tonFailureFeeCapUsd })}</p></>}
+    {quote?.tonFailureFeeCapUsd !== undefined && <><p>1 TON = {quote.tonGasUsdPerTon} USD</p><p role="status">{t(quote.feeFundingPending ? 'tonDepositFailureFeePreview' : 'solReserveConsent', { cap: quote.tonFailureFeeCapUsd })}</p></>}
     {quote?.feeFundingPending && quote.tonFailureFeeCapUsd === undefined && quote.baseFailureFeeCapUsd === undefined && quote.solFailureFeeCapUsd === undefined && <p role="status">{t(isNileDepositTRX(native) ? 'nileDepositFeePreview' : 'sponsoredFeePreview')}</p>}
     {quote?.quoteIdx && (confirmedAt !== undefined
       ? <p role="status">{t(quote.solOrderIdx && local ? 'solQuoteConfirmed' : quote.baseValidBefore && local ? 'baseQuoteConfirmed' : 'depositQuoteSaved', { idx: quote.quoteIdx, asset: asset.symbol })}</p>

@@ -56,9 +56,9 @@ ALTER TABLE `tron_deposit_order`
 ALTER TABLE `ton_deposit_order`
  ADD CONSTRAINT `fk_ton_deposit_quote` FOREIGN KEY (`quote_idx`) REFERENCES `deposit_quote_confirmation` (`quote_idx`),
  ADD CONSTRAINT `fk_ton_deposit_voucher` FOREIGN KEY (`credit_voucher_id`) REFERENCES `ledger_voucher` (`id`),
- ADD CONSTRAINT `ck_ton_deposit_state` CHECK (`state` IN ('accepted','signed','credited','review')),
- ADD CONSTRAINT `ck_ton_deposit_failure` CHECK (execution_failed=0 OR (execution_failed=1 AND state='review' AND dispatch_hash IS NOT NULL)),
- ADD CONSTRAINT `ck_ton_deposit_dispatch` CHECK ((`platform_signature` IS NULL AND `dispatch_hash` IS NULL AND `state` IN ('accepted','review')) OR (`platform_signature` IS NOT NULL AND `dispatch_hash` IS NOT NULL AND `state` IN ('signed','review','credited'))),
+ ADD CONSTRAINT `ck_ton_deposit_state` CHECK (`state` IN ('accepted','signed','credited','review','failed')),
+ ADD CONSTRAINT `ck_ton_deposit_failure` CHECK (execution_failed=0 OR (execution_failed=1 AND state IN ('review','failed') AND dispatch_hash IS NOT NULL)),
+ ADD CONSTRAINT `ck_ton_deposit_dispatch` CHECK ((`platform_signature` IS NULL AND `dispatch_hash` IS NULL AND `state` IN ('accepted','review')) OR (`platform_signature` IS NOT NULL AND `dispatch_hash` IS NOT NULL AND `state` IN ('signed','review','credited','failed'))),
  ADD CONSTRAINT `ck_ton_deposit_credit` CHECK ((`state`='credited' AND `receive_hash` IS NOT NULL AND `actual_fee_nano` IS NOT NULL AND `actual_fee_nano`>0 AND `credit_voucher_id` IS NOT NULL AND `credited_usd` IS NOT NULL AND `credited_usd`>0) OR (`state`<>'credited' AND `credit_voucher_id` IS NULL AND `credited_usd` IS NULL));
 
 ALTER TABLE `ton_deposit_order` ADD CONSTRAINT `ck_ton_deposit_jetton_costs` CHECK ((jetton_sender_fee_nano IS NULL AND jetton_excess_nano IS NULL AND jetton_reserve_nano IS NULL AND (relay_surplus_nano IS NULL OR (jetton_payment_key IS NULL AND receive_hash IS NOT NULL AND actual_fee_nano IS NOT NULL AND relay_surplus_nano BETWEEN 0 AND 3000000)) AND (jetton_payment_key IS NULL OR state <> 'credited')) OR (jetton_payment_key IS NOT NULL AND receive_hash IS NOT NULL AND actual_fee_nano IS NOT NULL AND jetton_sender_fee_nano IS NOT NULL AND jetton_sender_fee_nano BETWEEN 0 AND actual_fee_nano AND jetton_excess_nano IS NOT NULL AND jetton_excess_nano>0 AND jetton_reserve_nano IS NOT NULL AND jetton_reserve_nano>=0 AND relay_surplus_nano IS NOT NULL AND relay_surplus_nano>=0));
@@ -90,3 +90,20 @@ ALTER TABLE base_deposit_order
     failure_fee_charged_usd IS NOT NULL AND failure_fee_settled_at IS NOT NULL AND
     failure_fee_charged_usd BETWEEN 0 AND failure_fee_cap_usd AND (failure_fee_outcome='ordinary_failure' OR failure_fee_charged_usd=0) AND
     ((failure_fee_outcome IN ('ordinary_failure','platform_fault'))=(failure_fee_review_reason<>''))));
+
+ALTER TABLE ton_deposit_order
+ ADD CONSTRAINT fk_ton_deposit_gas_hold FOREIGN KEY (failure_fee_hold_id) REFERENCES account_hold(id),
+ ADD CONSTRAINT ck_ton_deposit_gas_authorization CHECK (
+   (failure_fee_cap_usd IS NULL AND failure_fee_hold_id IS NULL AND failure_fee_outcome='') OR
+   (failure_fee_cap_usd IS NOT NULL AND accepted_at IS NOT NULL AND failure_fee_cap_usd>=0 AND
+    ((failure_fee_cap_usd=0 AND failure_fee_hold_id IS NULL) OR (failure_fee_cap_usd>0 AND failure_fee_hold_id IS NOT NULL)))),
+ ADD CONSTRAINT ck_ton_deposit_gas_settlement CHECK (
+   (failure_fee_outcome='' AND failure_fee_charged_usd IS NULL AND failure_fee_settled_at IS NULL AND failure_fee_review_reason='') OR
+   (failure_fee_outcome IN ('covered_on_chain','not_executed','below_cent','ordinary_failure','platform_fault') AND
+    failure_fee_cap_usd IS NOT NULL AND failure_fee_charged_usd IS NOT NULL AND failure_fee_settled_at IS NOT NULL AND
+    failure_fee_charged_usd BETWEEN 0 AND failure_fee_cap_usd AND (failure_fee_outcome='ordinary_failure' OR failure_fee_charged_usd=0) AND
+    ((failure_fee_outcome IN ('ordinary_failure','platform_fault'))=(failure_fee_review_reason<>'')))),
+ ADD CONSTRAINT ck_ton_deposit_failure_audit CHECK (
+   (failure_audit_seqno IS NULL AND failure_audit_shard IS NULL AND state <> 'failed') OR
+   (failure_audit_seqno IS NOT NULL AND failure_audit_seqno > 0 AND failure_audit_shard IS NOT NULL AND state = 'failed'
+    AND execution_failed = 1 AND receive_hash IS NULL AND actual_fee_nano IS NOT NULL AND platform_storage_nano IS NOT NULL AND failure_fee_cap_usd IS NOT NULL));

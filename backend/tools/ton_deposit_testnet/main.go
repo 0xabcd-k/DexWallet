@@ -45,7 +45,13 @@ func run() error {
 	audit := flag.Bool("audit-authorization", false, "audit payer authorization, W5 relay funding and final principal receipt (read-only)")
 	idx := flag.String("quote", "", "original TON Testnet deposit quote ID")
 	rpc := flag.String("rpc", "https://testnet.toncenter.com", "trusted TON Center testnet")
+	decision := flag.String("fee-decision", "", "ordinary_failure or platform_fault after finalized non-delivery")
+	dispatch := flag.String("dispatch", "", "original dispatch body hash for the fee decision")
+	reason := flag.String("reason", "", "evidence for the fee decision")
 	flag.Parse()
+	if (*decision != "" || *dispatch != "" || *reason != "") && (*audit || *decision == "" || *dispatch == "" || *reason == "" || *keyFile != "") {
+		return errors.New("fee review requires a separate decision, dispatch and reason")
+	}
 	if len(*idx) != 32 {
 		return errors.New("original quote ID required")
 	}
@@ -67,8 +73,8 @@ func run() error {
 	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&v); err != nil {
 		return err
 	}
-	if v < 77 {
-		return errors.New("TON deposits require clean business schema >=77")
+	if v < 78 {
+		return errors.New("TON deposits require clean business schema >=78")
 	}
 	node, err := chainassets.New(chainassets.Config{Timeout: 20 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: chainassets.TONDepositTestMaster, URL: *rpc}}}, nil)
 	if err != nil {
@@ -114,6 +120,9 @@ func run() error {
 	}
 	b := deposit.TonBudget{Sender: *payer, Recipient: *platform, MaxGrossNano: *gross, MaxJettonAtoms: *jetton, MaxFeeNano: *fee}
 	exec := deposit.NewTonExecution(conn, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), operator{node, chainassets.TONDepositFeeConfig{PlatformWallet: *platform, TonAPIURL: *emulator}})
+	if *decision != "" {
+		return exec.ResolveDepositGas(ctx, *idx, *dispatch, *decision, *reason)
+	}
 	for {
 		o, err := exec.Step(ctx, *idx, b, key)
 		if o != nil {
@@ -124,6 +133,12 @@ func run() error {
 			if o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && !o.ReceiveHash.Valid {
 				fmt.Printf(" dispatch_not_sent=true platform_storage_nano=%d", o.PlatformStorageNano.Int64)
 			}
+			if o.FailureFeeCapUsd.Valid {
+				fmt.Printf(" failure_cap_usd=%s outcome=%s", o.FailureFeeCapUsd.Decimal.StringFixed(2), o.FailureFeeOutcome)
+				if o.FailureFeeChargedUsd.Valid {
+					fmt.Printf(" charged_usd=%s", o.FailureFeeChargedUsd.Decimal.StringFixed(2))
+				}
+			}
 			if o.CreditedUsd.Valid {
 				fmt.Printf(" credited_usd=%s", o.CreditedUsd.Decimal.StringFixed(2))
 			}
@@ -132,10 +147,14 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		if o.State == deposit.TonCredited {
+		if o.State == deposit.TonFailed && o.FailureFeeOutcome == "" {
+			return errors.New("finalized non-delivery: use -dispatch, -fee-decision and -reason to settle the reserved fee")
+		}
+		if o.State == deposit.TonCredited || o.State == deposit.TonFailed {
 			return nil
 		}
-		if o.State == deposit.TonReview {
+		waitingForExpiryProof := o.FailureFeeCapUsd.Valid && o.ExecutionFailed == 1 && o.FailureFeeOutcome == "" && !o.ReceiveHash.Valid
+		if o.State == deposit.TonReview && !waitingForExpiryProof {
 			return errors.New("TON deposit requires review")
 		}
 		select {

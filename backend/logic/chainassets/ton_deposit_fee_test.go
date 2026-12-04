@@ -217,6 +217,10 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 				}
 				return
 			}
+			if f.StorageConfig != nil && (q.TON == nil || !q.TON.SeparatePlatformStorage || q.TON.ValidUntil <= uint32(q.ExpiresAt/1000)) {
+				t.Fatal("missing W5 terms")
+			}
+			q.TON = nil // Compare public quote fields to the recorded preview.
 			if err != nil || q != f.Preview || attempts != len(f.Attempts) {
 				t.Fatal(q, err, attempts)
 			}

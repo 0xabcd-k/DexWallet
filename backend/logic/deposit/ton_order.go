@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/go-sql-driver/mysql"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -21,20 +23,26 @@ const (
 	TonReview   = "review"
 	TonCredited = "credited"
 	TonExpired  = "expired"
+	TonFailed   = "failed"
 )
 
 var errTONDepositFeeFunding = errors.New("TON deposit lacks authorized failure fee funding")
 
+type tonAdmission interface {
+	AdmitTONDeposit(context.Context, int64, chainassets.DepositPreview, string) error
+}
+
 type TonOrders struct {
+	ledger *account.Service
 	conn   sqlx.SqlConn
 	quotes *Confirmations
 	users  *user.Service
 	tx     *transaction.Runner
-	chain  *chainassets.Service
+	chain  tonAdmission
 }
 
-func NewTonOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain *chainassets.Service) *TonOrders {
-	return &TonOrders{conn, quotes, users, tx, chain}
+func NewTonOrders(conn sqlx.SqlConn, quotes *Confirmations, users *user.Service, tx *transaction.Runner, chain tonAdmission, ledger *account.Service) *TonOrders {
+	return &TonOrders{ledger, conn, quotes, users, tx, chain}
 }
 
 type TonOrder struct {
@@ -58,13 +66,20 @@ func (s *TonOrders) Get(ctx context.Context, owner int64, idx string) (*TonOrder
 			state = TonExpired
 		}
 		o = &model.TonDepositOrder{QuoteIdx: idx, State: state}
+		if record.Quote.TONFailureFeeCapUSD != "" {
+			cap, err := record.Quote.TONFailureBudget()
+			if err != nil {
+				return nil, err
+			}
+			o.FailureFeeCapUsd = decimal.NewNullDecimal(cap)
+		}
 	} else if err != nil {
 		return nil, err
 	}
 	return &TonOrder{o, record.Quote.Beneficiary.PublicIdx(), record.Quote.AssetID}, nil
 }
 
-func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, orderSig string) (*TonOrder, error) {
+func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signature, orderSig, consent string) (*TonOrder, error) {
 	if len(signature) != 128 || len(orderSig) != 128 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -75,6 +90,9 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 		return nil, err
 	}
 	q := record.Quote
+	if consent != q.TONFailureFeeCapUSD {
+		return nil, apperror.New(apperror.Conflict, errors.New("TON failure fee consent differs from quote"))
+	}
 	_, err = q.TONRelay(nil, nil)
 	if err != nil {
 		return nil, apperror.New(apperror.Unprocessable, err)
@@ -95,7 +113,8 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if q.FeeFundingPending || q.HasUnfundedSponsoredFees() {
+	_, budgetErr := q.TONFailureBudget()
+	if budgetErr != nil || q.FeeFundingPending || q.MaxGas != q.EstimatedGas {
 		return nil, apperror.New(apperror.Unprocessable, errTONDepositFeeFunding)
 	}
 	if time.Now().UnixMilli() >= q.ExpiresAt {
@@ -137,12 +156,19 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 		if relay.Jetton != nil {
 			paymentKey = sql.NullString{String: chainassets.TONJettonPaymentKey(relay.Sender, relay.Jetton.PaymentHash), Valid: true}
 		}
-		_, err = lockedRows.Insert(ctx, &model.TonDepositOrder{JettonPaymentKey: paymentKey, QuoteIdx: idx, AuthHash: relay.AuthHash, UserSignature: signature, OrderSignature: orderSig, State: Accepted, AcceptedAt: now})
+		res, err := lockedRows.Insert(ctx, &model.TonDepositOrder{JettonPaymentKey: paymentKey, QuoteIdx: idx, AuthHash: relay.AuthHash, UserSignature: signature, OrderSignature: orderSig, State: Accepted, AcceptedAt: now})
 		var duplicate *mysql.MySQLError
 		if errors.As(err, &duplicate) && duplicate.Number == 1062 {
 			return apperror.New(apperror.Conflict, errors.New("TON transaction already belongs to a deposit"))
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		return ReserveTONDepositGas(ctx, session, s.ledger, actor.UserID, id, q)
 	})
 	if err != nil {
 		return nil, err

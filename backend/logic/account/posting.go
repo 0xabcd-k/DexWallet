@@ -32,6 +32,7 @@ const (
 	BusinessTransfer          BusinessType = "transfer"
 	BusinessDeposit           BusinessType = "deposit"
 	BusinessReward            BusinessType = "reward"
+	BusinessTONDepositGasFee  BusinessType = "ton_deposit_gas_fee"
 	BusinessBaseDepositGasFee BusinessType = "base_deposit_gas_fee"
 	BusinessBaseGasFee        BusinessType = "base_gas_fee"
 	BusinessSolGasFee         BusinessType = "sol_gas_fee"
@@ -48,7 +49,7 @@ func (b BusinessType) IDKind() (idcodec.Kind, bool) {
 		return idcodec.PointDraw, true
 	case BusinessTransfer:
 		return idcodec.Transfer, true
-	case BusinessDeposit, BusinessSolGasFee, BusinessBaseGasFee, BusinessBaseDepositGasFee:
+	case BusinessDeposit, BusinessSolGasFee, BusinessBaseGasFee, BusinessBaseDepositGasFee, BusinessTONDepositGasFee:
 		return idcodec.Deposit, true
 	case BusinessReward:
 		return idcodec.RewardGrant, true

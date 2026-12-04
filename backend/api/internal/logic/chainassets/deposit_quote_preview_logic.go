@@ -70,6 +70,11 @@ func (l *DepositQuotePreviewLogic) DepositQuotePreview(req *types.DepositQuoteRe
 	if err != nil {
 		return nil, err
 	}
+	if req.SupportsTonGasReserve && q.TON != nil && l.svcCtx.DepositConfirmations != nil {
+		if err := deposit.OfferTONReserve(l.ctx, l.svcCtx.Accounts, authorization.Actor.UserID, &q); err != nil {
+			return nil, err
+		}
+	}
 	if req.SupportsBaseGasReserve && q.BaseValidBefore > 0 {
 		if err := deposit.OfferBaseGasReserve(l.ctx, l.svcCtx.Accounts, authorization.Actor.UserID, &q); err != nil {
 			return nil, err
@@ -117,7 +122,7 @@ func depositQuoteData(q assets.DepositPreview) types.DepositQuoteData {
 	var tonUntil, tonSeq int64
 	var tonRecipient, tonAuth, tonSimulated, tonCode, tonSenderPaid string
 	tonSenderPaid = q.EstimatedSenderPaidGas
-	if q.TON != nil {
+	if q.TON != nil && q.QuoteIdx != "" {
 		tonSenderPaid = q.TON.SenderPaidGas
 		tonSimulated, tonCode = q.TON.SimulatedGas, q.TON.JettonWalletCode
 		tonUntil, tonSeq, tonRecipient, tonAuth = int64(q.TON.ValidUntil), int64(q.TON.UserSeqno), q.Recipient, q.TON.AuthorizationHash

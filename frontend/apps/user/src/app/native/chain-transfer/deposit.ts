@@ -31,7 +31,7 @@ function validGrossDeposit(q: DepositQuoteData, budgetCents: bigint, netCents: b
     remainder >= 0n && remainder < atomValue && remainder < cent && netCents > 0n && (budget - feeUsd) / cent === netCents;
 }
 
-export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: string, signal: AbortSignal, walletAddress?: string, beneficiaryIdx?: string) {
+export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: string, signal: AbortSignal, walletAddress?: string, beneficiaryIdx?: string, supportsTonGasReserve = false) {
   return userRequest('/v1/user/deposit-quotes/preview', value => {
     const q = decodeData<DepositQuoteData>(value);
     const targetCents = units(target, 2), net = units(q.netUsd, 2);
@@ -87,16 +87,22 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
     const hasTonTerms = [q.tonValidUntil, q.tonUserSeqno, q.tonRecipient, q.tonAuthorizationHash, q.tonSimulatedGas, q.tonJettonWalletCode].some(v => v !== undefined);
     const senderPaid = units(q.tonSenderPaidGas, 9);
     const senderEstimateValid = q.tonSenderPaidGas === undefined || tonRelay && tonJetton && senderPaid !== undefined && senderPaid <= (units(q.estimatedGas, 9) ?? 0n);
-    const validTon = !hasTonTerms && (!tonNetwork || q.quoteIdx === undefined);
+    const tonOffer = hasTonTerms && supportsTonGasReserve && tonRelay && !!q.quoteIdx && !!q.tonFailureFeeCapUsd &&
+      typeof q.tonAuthorizationHash === 'string' && /^[a-f0-9]{64}$/.test(q.tonAuthorizationHash) &&
+      typeof q.tonRecipient === 'string' && /^0:[a-f0-9]{64}$/.test(q.tonRecipient) &&
+      Number.isSafeInteger(q.tonValidUntil) && q.tonValidUntil! > q.expiresAt / 1000 &&
+      Number.isSafeInteger(q.tonUserSeqno) && q.tonUserSeqno! > 0 &&
+      (tonJetton ? !!q.tonJettonWalletCode : !q.tonJettonWalletCode) && (units(q.tonSimulatedGas, 9) ?? 0n) > 0n;
+    const validTon = tonOffer || (!hasTonTerms && (!tonNetwork || q.quoteIdx === undefined));
     const indicative = q.feeFundingPending === true && !q.quoteIdx && !hasTonTerms && !hasTron && !hasBaseTerms && !q.solOrderIdx;
     const beneficiaryRoute = native.id === baseDepositETH
       ? isBaseDepositETH(native) && (isBaseDepositUSDC(asset) || isBaseDepositETH(asset)) && (!walletAddress || indicative || !!q.baseValidBefore)
-      : isNativeTon(native) ? (isNativeTon(asset) || isTestUSDTJetton(asset)) && (!walletAddress || indicative)
+      : isNativeTon(native) ? (isNativeTon(asset) || isTestUSDTJetton(asset)) && (!walletAddress || indicative || tonOffer)
       : native.id === nileDepositTRX ? isNileDepositTRX(native) && (isNileDepositTRX(asset) || isNileDepositUSDT(asset)) && (!walletAddress || indicative)
       : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || indicative || !!q.solOrderIdx);
     if (q.tonFailureFeeCapUsd !== undefined || q.tonGasUsdPerTon !== undefined) {
       const rate = units(q.tonGasUsdPerTon, 18), fee = units(q.estimatedGas, 9);
-      if (!tonRelay || !indicative || typeof q.tonFailureFeeCapUsd !== 'string' || !/^(0|[1-9]\d*)\.\d{2}$/.test(q.tonFailureFeeCapUsd) ||
+      if (!tonRelay || (!indicative && !tonOffer) || typeof q.tonFailureFeeCapUsd !== 'string' || !/^(0|[1-9]\d*)\.\d{2}$/.test(q.tonFailureFeeCapUsd) ||
           !rate || !fee || (!tonJetton && rate !== units(q.usdPerCoin, 18)) || units(q.gasUsd, 27) !== fee * rate ||
           units(q.tonFailureFeeCapUsd, 2) !== fee * rate / 10n ** 25n) throw new TypeError('Invalid TON failure fee preview');
     }
@@ -108,7 +114,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       q.asOf <= 0 || q.quotedAt < q.asOf || q.expiresAt <= q.quotedAt || q.expiresAt - q.quotedAt > depositQuoteTTLms || q.canSubmit !== false) throw new TypeError('Invalid test deposit estimate');
     return q;
   }, {
-    method: 'POST', body: { assetId: asset.id, ...(beneficiaryIdx ? { grossUsd: target } : { targetUsd: target }), walletAddress, beneficiaryIdx, ...(walletAddress && native.id === baseDepositETH && { supportsBaseGasReserve: true }), ...(walletAddress && native.id === solanaDepositSOL && { supportsSolGasReserve: true }) }, signal,
+    method: 'POST', body: { assetId: asset.id, ...(beneficiaryIdx ? { grossUsd: target } : { targetUsd: target }), walletAddress, beneficiaryIdx, ...(supportsTonGasReserve && walletAddress && native.id === 'ton-testnet:ton' && { supportsTonGasReserve: true }), ...(walletAddress && native.id === baseDepositETH && { supportsBaseGasReserve: true }), ...(walletAddress && native.id === solanaDepositSOL && { supportsSolGasReserve: true }) }, signal,
     ...(walletAddress ? { timeoutMs: depositQuoteTTLms } : {}),
   });
 }

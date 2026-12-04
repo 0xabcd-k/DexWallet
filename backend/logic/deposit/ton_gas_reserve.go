@@ -1,0 +1,219 @@
+package deposit
+
+import (
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const (
+	tonGasSuccess         = "covered_on_chain"
+	tonGasUnsent          = "not_executed"
+	tonGasBelowCent       = "below_cent"
+	TonGasOrdinaryFailure = "ordinary_failure"
+	TonGasPlatformFault   = "platform_fault"
+)
+
+func OfferTONReserve(ctx context.Context, ledger *account.Service, payer int64, q *chainassets.DepositPreview) error {
+	cap, err := q.TONFailureBudget()
+	if err != nil {
+		return err
+	}
+	q.FeeFundingPending = false
+	return checkFailureReserve(ctx, ledger, payer, q, cap)
+}
+
+// Order insertion and the payer's hold share the actor-locked acceptance transaction.
+func ReserveTONDepositGas(ctx context.Context, tx sqlx.Session, ledger *account.Service, payer, orderID int64, q chainassets.DepositPreview) error {
+	cap, err := q.TONFailureBudget()
+	if err != nil || q.FeeFundingPending || q.MaxGas != q.EstimatedGas {
+		return errors.New("invalid TON deposit reserve")
+	}
+	var hold sql.NullInt64
+	if cap.IsPositive() {
+		id, err := ledger.Hold(ctx, tx, account.HoldRequest{BusinessType: account.BusinessTONDepositGasFee, BusinessID: orderID, UserID: payer, Amount: cap})
+		if err != nil {
+			return err
+		}
+		hold = sql.NullInt64{Int64: id, Valid: true}
+	}
+	res, err := tx.ExecCtx(ctx, `UPDATE ton_deposit_order o JOIN deposit_quote_confirmation c USING(quote_idx)
+		SET o.failure_fee_cap_usd=?,o.failure_fee_hold_id=? WHERE o.id=? AND o.quote_idx=? AND c.user_id=? AND o.failure_fee_cap_usd IS NULL`, cap.StringFixed(2), hold, orderID, q.QuoteIdx, payer)
+	if err != nil {
+		return err
+	}
+	count, err := res.RowsAffected()
+	if err == nil && count != 1 {
+		return errors.New("TON deposit reserve differs from acceptance")
+	}
+	return err
+}
+
+func acceptedTONReserve(o *model.TonDepositOrder, q chainassets.DepositPreview) (decimal.Decimal, error) {
+	cap, err := q.TONFailureBudget()
+	if err != nil || q.FeeFundingPending || q.MaxGas != q.EstimatedGas || o.QuoteIdx != q.QuoteIdx ||
+		!o.FailureFeeCapUsd.Valid || !cap.Equal(o.FailureFeeCapUsd.Decimal) || cap.IsPositive() != o.FailureFeeHoldId.Valid {
+		return decimal.Zero, errors.New("TON reserve differs from original authorization")
+	}
+	return cap, nil
+}
+
+// The caller holds the order row lock. A final non-delivery with an unknown
+// cause keeps the grant pending when there are chargeable cents.
+func (s *TonExecution) settleGas(ctx context.Context, tx sqlx.Session, o *model.TonDepositOrder, q chainassets.DepositPreview, outcome, reason string) error {
+	if !o.FailureFeeCapUsd.Valid && q.TONFailureFeeCapUSD == "" {
+		return nil
+	}
+	cap, err := acceptedTONReserve(o, q)
+	if err != nil {
+		return err
+	}
+	if o.FailureFeeOutcome != "" {
+		if outcome != "" && (outcome != o.FailureFeeOutcome || reason != o.FailureFeeReviewReason) {
+			return errors.New("different TON fee decision already recorded")
+		}
+		return nil
+	}
+	charge := decimal.Zero
+	switch outcome {
+	case tonGasSuccess, tonGasUnsent:
+	case "", TonGasOrdinaryFailure, TonGasPlatformFault:
+		if o.State != TonFailed || o.ExecutionFailed != 1 || o.ReceiveHash.Valid || !o.FailureAuditSeqno.Valid || !o.FailureAuditShard.Valid ||
+			!o.ActualFeeNano.Valid || !o.PlatformStorageNano.Valid || o.PlatformStorageNano.Int64 < 0 || o.ActualFeeNano.Int64 < o.PlatformStorageNano.Int64 {
+			return errors.New("verified original non-delivery and platform fee required")
+		}
+		rate, _ := decimal.NewFromString(q.GasUSDPerCoin) // Validated by acceptedTONReserve.
+		actual := decimal.Min(cap, decimal.New(o.ActualFeeNano.Int64-o.PlatformStorageNano.Int64, -9).Mul(rate).Truncate(2))
+		if outcome == "" {
+			if actual.IsPositive() {
+				return nil
+			}
+			outcome = tonGasBelowCent
+		} else if outcome == TonGasOrdinaryFailure {
+			charge = actual
+		}
+	default:
+		return errors.New("invalid TON fee outcome")
+	}
+	if o.FailureFeeHoldId.Valid {
+		var entries []account.Entry
+		if charge.IsPositive() {
+			entries = []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: charge}}
+		}
+		if _, err = s.ledger.ConsumeWithReturn(ctx, tx, o.FailureFeeHoldId.Int64, entries, cap.Sub(charge)); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET failure_fee_outcome=?,failure_fee_charged_usd=?,failure_fee_review_reason=?,failure_fee_settled_at=UTC_TIMESTAMP(3) WHERE id=?", outcome, charge.StringFixed(2), reason, o.Id)
+	return err
+}
+
+// The row lock serializes expiry/refund with the last database write before
+// handing the original signed bytes to the RPC.
+func (s *TonExecution) stopTONBeforeSend(ctx context.Context, o *model.TonDepositOrder, q chainassets.DepositPreview) error {
+	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		var row model.TonDepositOrder
+		if err := tx.QueryRowCtx(ctx, &row, "SELECT * FROM ton_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
+			return err
+		}
+		if row.DispatchHash != o.DispatchHash || row.ReceiveHash.Valid || row.ExecutionFailed != 0 || row.State == TonCredited || row.State == TonFailed {
+			return nil
+		}
+		if !row.FeeBroadcastAt.Valid {
+			if err := s.settleGas(ctx, tx, &row, q, tonGasUnsent, ""); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=? WHERE id=?", TonReview, row.Id)
+		return err
+	})
+}
+
+func (s *TonExecution) markTONBroadcast(ctx context.Context, o *model.TonDepositOrder) error {
+	res, err := s.conn.ExecCtx(ctx, `UPDATE ton_deposit_order SET fee_broadcast_at=UTC_TIMESTAMP(3) WHERE id=? AND dispatch_hash=? AND state=? AND failure_fee_cap_usd IS NOT NULL AND failure_fee_outcome='' AND fee_broadcast_at IS NULL`, o.Id, o.DispatchHash.String, TonSigned)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 1 {
+		return err
+	}
+	var active bool
+	err = s.conn.QueryRowCtx(ctx, &active, "SELECT EXISTS(SELECT 1 FROM ton_deposit_order WHERE id=? AND dispatch_hash=? AND state=? AND failure_fee_outcome='' AND fee_broadcast_at IS NOT NULL)", o.Id, o.DispatchHash.String, TonSigned)
+	if err == nil && !active {
+		return errors.New("TON deposit broadcast closed")
+	}
+	return err
+}
+
+func (s *TonExecution) checkTONNonDelivery(ctx context.Context, o *model.TonDepositOrder, q chainassets.DepositPreview) error {
+	audit, err := s.chain.AuditTONDepositAuthorization(ctx, q, o.UserSignature, o.OrderSignature)
+	if err != nil {
+		return err
+	}
+	if audit.AuthHash != o.AuthHash {
+		return errors.New("TON audit differs from original payer authorization")
+	}
+	if !audit.Complete || audit.Status != chainassets.TONAuthorizationUnused || len(audit.Matches) != 0 {
+		return nil
+	}
+	root, err := base64.StdEncoding.DecodeString(audit.ShardRoot)
+	if err != nil || len(root) != 32 || audit.MasterSeqno <= 0 || audit.ShardTime < q.TON.ValidUntil {
+		return errors.New("incomplete TON authorization expiry checkpoint")
+	}
+	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		var row model.TonDepositOrder
+		if err := tx.QueryRowCtx(ctx, &row, "SELECT * FROM ton_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
+			return err
+		}
+		if row.State == TonFailed {
+			return nil
+		}
+		if row.State != TonReview || row.DispatchHash != o.DispatchHash || row.AuthHash != audit.AuthHash || row.ExecutionFailed != 1 || row.ReceiveHash.Valid {
+			return errors.New("TON audit conflicts with order")
+		}
+		_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,failure_audit_seqno=?,failure_audit_shard=? WHERE id=?", TonFailed, audit.MasterSeqno, audit.ShardRoot, row.Id)
+		if err != nil {
+			return err
+		}
+		row.State = TonFailed
+		row.FailureAuditSeqno = sql.NullInt64{Int64: audit.MasterSeqno, Valid: true}
+		row.FailureAuditShard = sql.NullString{String: audit.ShardRoot, Valid: true}
+		return s.settleGas(ctx, tx, &row, q, "", "")
+	})
+}
+
+func (s *TonExecution) ResolveDepositGas(ctx context.Context, idx, hash, decision, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if !idxSyntax.MatchString(idx) || len(hash) != 64 || reason == "" || utf8.RuneCountInString(reason) > 512 || (decision != TonGasOrdinaryFailure && decision != TonGasPlatformFault) {
+		return errors.New("original quote, dispatch, final cause and evidence required")
+	}
+	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		var o model.TonDepositOrder
+		if err := tx.QueryRowCtx(ctx, &o, "SELECT * FROM ton_deposit_order WHERE quote_idx=? FOR UPDATE", idx); err != nil {
+			return err
+		}
+		if !o.FailureFeeCapUsd.Valid || o.State != TonFailed || !o.DispatchHash.Valid || o.DispatchHash.String != hash {
+			return errors.New("authorized finalized TON failure required")
+		}
+		var raw string
+		if err := tx.QueryRowCtx(ctx, &raw, "SELECT snapshot_json FROM deposit_quote_confirmation WHERE quote_idx=?", idx); err != nil {
+			return err
+		}
+		var q chainassets.DepositPreview
+		if err := json.Unmarshal([]byte(raw), &q); err != nil {
+			return err
+		}
+		return s.settleGas(ctx, tx, &o, q, decision, reason)
+	})
+}
