@@ -23,6 +23,8 @@ const (
 	TonExpired  = "expired"
 )
 
+var errTONDepositFeeFunding = errors.New("TON deposit lacks authorized failure fee funding")
+
 type TonOrders struct {
 	conn   sqlx.SqlConn
 	quotes *Confirmations
@@ -92,6 +94,9 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 		return replay(o)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
+	}
+	if q.FeeFundingPending || q.HasUnfundedSponsoredFees() {
+		return nil, apperror.New(apperror.Unprocessable, errTONDepositFeeFunding)
 	}
 	if time.Now().UnixMilli() >= q.ExpiresAt {
 		return nil, apperror.New(apperror.Conflict, errors.New("quote expired"))

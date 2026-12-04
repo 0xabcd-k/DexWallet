@@ -11,6 +11,7 @@ import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/de
 import DepositButton, { BeneficiaryDeposit, DepositEstimate } from '../../apps/user/src/view/chain-transfer/deposit';
 import { LastBaseDeposit } from '../../apps/user/src/view/chain-transfer/base-deposit';
 import { BeneficiaryPaymentHistory } from '../../apps/user/src/view/chain-transfer/beneficiary-payments';
+import { TonDepositOrder } from '../../apps/user/src/view/chain-transfer/ton-deposit';
 import { LastSolDeposit } from '../../apps/user/src/view/chain-transfer/sol-deposit';
 import { nativeCatalog } from '../../apps/user/src/app/native/local-wallet/bridge';
 import { appResources } from '../../apps/user/src/locales';
@@ -402,7 +403,7 @@ it.each([
   }
 });
 
-it.each([undefined, '09876543210987654'])('shows the W5 fee limit before confirmation and the final trace fee on the credited order for %s', async beneficiaryIdx => {
+it.each([undefined, '09876543210987654'])('keeps native TON indicative and recovers the recorded fee for %s', async beneficiaryIdx => {
   const asset = { id: 'ton-testnet:ton', symbol: 'TON', origin: 'native' as const, contract: '', decimals: 9 };
   const signLabel = beneficiaryIdx ? 'Authorize TON deposit for ' + beneficiaryIdx : 'Authorize TON deposit';
   const wallet = '0:' + '1'.repeat(64), receiveTxHash = 'f'.repeat(64);
@@ -412,9 +413,9 @@ it.each([undefined, '09876543210987654'])('shows the W5 fee limit before confirm
     walletAddress: wallet, walletFeePreview: true, emulatedMessageHash: 'b'.repeat(64), tonRecipient: '0:' + '2'.repeat(64),
     tonAuthorizationHash: 'c'.repeat(64), tonUserSeqno: 2, tonValidUntil: Math.floor(now / 1000) + 300, tonSimulatedGas: '0.001163294',
     relayAttached: '0.003', relaySurplus: '0.002577588' };
-  vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
-    if (path.endsWith('/preview')) return decode({ data: terms });
-    if (path.endsWith('/confirm')) return decode({ data: { quote: terms, confirmedAt: now + 1 } });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.endsWith('/preview')) return decode({ data: { ...terms, feeFundingPending: true, quoteIdx: undefined, maxGas: undefined,
+      tonRecipient: undefined, tonAuthorizationHash: undefined, tonUserSeqno: undefined, tonValidUntil: undefined, tonSimulatedGas: undefined, tonJettonWalletCode: undefined } });
     expect(path).toBe('/v1/user/ton-deposit-orders/' + terms.quoteIdx);
     return decode({ data: { beneficiaryIdx, quoteIdx: terms.quoteIdx, state: 'credited', dispatchBodyHash: 'd'.repeat(64), receiveTxHash,
       actualFeeNano: '1163296', creditedUsd: '0.01' } });
@@ -423,13 +424,13 @@ it.each([undefined, '09876543210987654'])('shows the W5 fee limit before confirm
   render(<MemoryRouter><I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={asset} target={beneficiaryIdx ? "0.02" : "0.01"} {...(beneficiaryIdx ? { beneficiaryIdx } : {})}
     walletAddress={wallet} local={{ userIdx: 'self', walletId: 'w5' }}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
-  expect(await screen.findByText('Maximum network fee including storage until expiry')).toBeInTheDocument();
+  expect(await screen.findByText(/estimate only/i)).toBeInTheDocument();
   expect(screen.getByText('0.001163323 TON · $0.001163323')).toBeInTheDocument();
-  expect(screen.getByText('0.001163294 TON')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: signLabel })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm quote' }));
-  expect(await screen.findByRole('button', { name: signLabel })).toBeEnabled();
-  expect(screen.getByText(terms.tonRecipient)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Confirm quote' })).toBeNull();
+  request.mockImplementationOnce(async (_path, decode) => decode({ data: terms }));
+  await expect(previewDeposit(asset, asset, beneficiaryIdx ? '0.02' : '0.01', new AbortController().signal, wallet, beneficiaryIdx)).rejects.toThrow('Invalid test deposit estimate');
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><TonDepositOrder idx={terms.quoteIdx}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Check TON deposit' }));
   expect(await screen.findByText(receiveTxHash)).toBeInTheDocument();
   expect(screen.getByText('1163296 nanoTON')).toBeInTheDocument();
@@ -440,7 +441,7 @@ it.each([undefined, '09876543210987654'])('shows the W5 fee limit before confirm
   expect(screen.queryByRole('button', { name: signLabel })).toBeNull();
 });
 
-it.each([undefined, '09876543210987654'])('confirms a test Jetton quote and shows the existing wallet fee separately from the recoverable fee for %s', async beneficiaryIdx => {
+it.each([undefined, '09876543210987654'])('shows the Jetton wallet-paid estimate and the historical recoverable fee for %s', async beneficiaryIdx => {
   const q = jettonDeposit.Quote, now = Date.now();
   const native = { id: q.GasAssetID, symbol: 'TON', origin: 'native' as const, contract: '', decimals: 9 };
   const asset = { id: q.AssetID, symbol: 'USDT', origin: 'test_fixture' as const, contract: q.AssetID.slice('ton-testnet:usdt:'.length), decimals: 6 };
@@ -450,9 +451,9 @@ it.each([undefined, '09876543210987654'])('confirms a test Jetton quote and show
     tonAuthorizationHash: q.TON.AuthorizationHash, tonUserSeqno: q.TON.UserSeqno, tonValidUntil: Math.floor(now / 1000) + 300,
     tonSimulatedGas: q.TON.SimulatedGas, tonSenderPaidGas: q.TON.SenderPaidGas, tonJettonWalletCode: q.TON.JettonWalletCode,
     relayAttached: q.RelayAttached, relaySurplus: q.RelaySurplus, jettonExcess: q.JettonExcess, accountFunding: q.AccountFunding, accountFundingUsd: q.AccountFundingUSD };
-  vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
-    if (path.endsWith('/preview')) return decode({ data: terms });
-    if (path.endsWith('/confirm')) return decode({ data: { quote: terms, confirmedAt: now + 1 } });
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.endsWith('/preview')) return decode({ data: { ...terms, feeFundingPending: true, quoteIdx: undefined, maxGas: undefined,
+      tonRecipient: undefined, tonAuthorizationHash: undefined, tonUserSeqno: undefined, tonValidUntil: undefined, tonSimulatedGas: undefined, tonJettonWalletCode: undefined } });
     return decode({ data: { quoteIdx: q.QuoteIdx, beneficiaryIdx, assetId: asset.id, state: 'credited', dispatchBodyHash: 'd'.repeat(64), receiveTxHash: 'e'.repeat(64),
       actualFeeNano: '3546798', jettonSenderFeeNano: '12', recoverableFeeNano: '3546786', jettonExcessNano: '47786383', jettonReserveNano: '0',
       relaySurplusNano: '2526650', creditedUsd: '0.01' } });
@@ -462,8 +463,10 @@ it.each([undefined, '09876543210987654'])('confirms a test Jetton quote and show
     local={{ userIdx: 'self', walletId: 'w5' }}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
   expect(await screen.findByText(q.TON.SenderPaidGas + ' TON')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm quote' }));
-  expect(await screen.findByRole('button', { name: beneficiaryIdx ? 'Authorize test USDT deposit for ' + beneficiaryIdx : 'Authorize test USDT deposit' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Confirm quote' })).toBeNull();
+  request.mockImplementationOnce(async (_path, decode) => decode({ data: terms }));
+  await expect(previewDeposit(asset, native, beneficiaryIdx ? '0.02' : '0.01', new AbortController().signal, q.WalletAddress, beneficiaryIdx)).rejects.toThrow('Invalid test deposit estimate');
+  render(<MemoryRouter><I18nextProvider i18n={i18n}><TonDepositOrder idx={terms.quoteIdx}/></I18nextProvider></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Check TON deposit' }));
   expect(await screen.findByText('3546786 nanoTON')).toBeInTheDocument();
   for (const amount of ['12','3546798','47786383','2526650','0']) expect(screen.getByText(amount + ' nanoTON')).toBeInTheDocument();

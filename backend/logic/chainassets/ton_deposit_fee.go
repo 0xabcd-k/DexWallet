@@ -157,13 +157,8 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			if now().UnixMilli() >= next.ExpiresAt {
 				return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON estimate expired"))
 			}
-			if s.quotes.tonExecution[assetID] {
-				next.TON = &TONDepositTerms{SeparatePlatformStorage: true, SimulatedGas: billable.String(), UserKey: hex.EncodeToString(source.key), PlatformKey: hex.EncodeToString(platform.key), UserSeqno: uint32(source.seqno), PlatformSeqno: uint32(platform.seqno), ValidUntil: uint32(at.Add(tonRelayValidity).Unix()), AuthorizationHash: hex.EncodeToString(message.userPayload.Hash())}
-			}
-			if next.TON != nil && token != nil {
-				next.TON.SenderPaidGas = budget.senderPaid.String()
-				next.TON.JettonWalletCode = hex.EncodeToString(token.code.ToBOC())
-			}
+			// A simulated relay has no authorized source for a failed payment.
+			next.FeeFundingPending = true
 			next.Recipient, next.FeePayer = route.platform, route.platform
 			next.WalletAddress = walletAddress
 			next.EmulatedMessageHash = hex.EncodeToString(message.external.Hash())

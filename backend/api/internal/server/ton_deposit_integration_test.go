@@ -54,6 +54,6 @@ func checkTONDepositHTTP(t *testing.T, s *shared.ServiceContext, token, central 
 		sig := types.TonDepositAuthorizeRequest{QuoteIdx: q.QuoteIdx, UserSignature: proof.UserSignature, OrderSignature: strings.Repeat("0", 128)}
 		call("POST", "/v1/user/ton-deposit-orders/authorize", token, sig, 400, "INVALID_ARGUMENT")
 		sig.OrderSignature = proof.OrderSignature
-		call("POST", "/v1/user/ton-deposit-orders/authorize", token, sig, 409, "CONFLICT")
+		call("POST", "/v1/user/ton-deposit-orders/authorize", token, sig, 422, "UNPROCESSABLE")
 	}
 }

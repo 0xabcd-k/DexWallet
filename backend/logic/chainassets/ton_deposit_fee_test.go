@@ -199,6 +199,7 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 			}
 			// The original RPC capture predates the stored order terms.
 			f.Preview.FeePayer, f.Preview.Recipient = platform, platform
+			f.Preview.FeeFundingPending = true
 			f.Preview.RuleVersion = f.Preview.Version
 			f.Preview.PayDecimals, f.Preview.GasDecimals, f.Preview.GasUSDPerCoin = 9, 9, "1"
 			if f.Preview.AssetID != tonDepositAsset {

@@ -72,6 +72,14 @@ func testTONJettonRecovery(t *testing.T, fixture string, forOther, split bool) {
 	if err != nil || receipt.Event.Atoms != atoms || fee.Int64() != total || costs == nil || *costs != expected {
 		t.Fatal("actual TON fees and token amounts", err, costs)
 	}
+	if forOther {
+		review := relay
+		review.SeparatePlatformStorage = true
+		split, networkFee, parts, err := chainreceipt.VerifyTONJettonDeposit(proof.Evidence, review)
+		if err != nil || split.PlatformStorageNano != 3281 || parts.SenderPaid != 3235 || networkFee.Int64()-split.PlatformStorageNano-parts.SenderPaid != 3546790 {
+			t.Fatal("beneficiary Jetton fees after platform storage and wallet payment", err, split.PlatformStorageNano, parts, networkFee)
+		}
+	}
 	ctx := context.Background()
 	if split {
 		label += "_split"

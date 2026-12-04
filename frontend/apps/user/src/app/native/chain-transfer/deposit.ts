@@ -86,19 +86,11 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
     const hasTonTerms = [q.tonValidUntil, q.tonUserSeqno, q.tonRecipient, q.tonAuthorizationHash, q.tonSimulatedGas, q.tonJettonWalletCode].some(v => v !== undefined);
     const senderPaid = units(q.tonSenderPaidGas, 9);
     const senderEstimateValid = q.tonSenderPaidGas === undefined || tonRelay && tonJetton && senderPaid !== undefined && senderPaid <= (units(q.estimatedGas, 9) ?? 0n);
-    const tonSigningAsset = tonJetton ? senderPaid !== undefined && senderPaid <= (units(q.tonSimulatedGas, 9) ?? 0n) && isTestUSDTJetton(asset) && q.relayAttached === '0.053' &&
-      typeof q.tonJettonWalletCode === 'string' && /^[0-9a-f]{2,8192}$/.test(q.tonJettonWalletCode) :
-      asset.id === native.id && asset.decimals === 9 && q.tonJettonWalletCode === undefined && q.tonSenderPaidGas === undefined && q.relayAttached === '0.003';
-    const validTon = !hasTonTerms || (tonRelay && tonSigningAsset && !!q.quoteIdx &&
-      Number.isSafeInteger(q.tonUserSeqno) && q.tonUserSeqno! > 0 && q.tonUserSeqno! <= 0xffffffff &&
-      Number.isSafeInteger(q.tonValidUntil) && q.tonValidUntil! > q.expiresAt / 1000 && q.tonValidUntil! <= 0xffffffff &&
-      typeof q.tonRecipient === 'string' && /^0:[a-f0-9]{64}$/.test(q.tonRecipient) &&
-      typeof q.tonAuthorizationHash === 'string' && /^[a-f0-9]{64}$/.test(q.tonAuthorizationHash) &&
-      (units(q.tonSimulatedGas, 9) ?? 0n) > 0n && units(q.tonSimulatedGas, 9)! <= (units(q.maxGas, 9) ?? 0n));
+    const validTon = !hasTonTerms && (!tonNetwork || q.quoteIdx === undefined);
     const indicative = q.feeFundingPending === true && !q.quoteIdx && !hasTonTerms && !hasTron && !hasBaseTerms && !q.solOrderIdx;
     const beneficiaryRoute = native.id === baseDepositETH
       ? isBaseDepositETH(native) && (isBaseDepositUSDC(asset) || isBaseDepositETH(asset)) && (!walletAddress || indicative || !!q.baseValidBefore)
-      : isNativeTon(native) ? (isNativeTon(asset) || isTestUSDTJetton(asset)) && (!walletAddress || indicative || !!q.tonAuthorizationHash)
+      : isNativeTon(native) ? (isNativeTon(asset) || isTestUSDTJetton(asset)) && (!walletAddress || indicative)
       : native.id === nileDepositTRX ? isNileDepositTRX(native) && (isNileDepositTRX(asset) || isNileDepositUSDT(asset)) && (!walletAddress || indicative)
       : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || indicative || !!q.solOrderIdx);
     if (((hasBaseTerms || q.baseFailureFeeCapUsd !== undefined || q.baseGasUsdPerEth !== undefined) && !validBaseDepositReserve(q)) || !senderEstimateValid || (q.feeFundingPending !== undefined && !indicative) || q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !validAmount ||

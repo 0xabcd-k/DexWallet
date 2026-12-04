@@ -101,6 +101,14 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if caseName == "beneficiary" {
+				review := r
+				review.SeparatePlatformStorage = true
+				split, total, err := chainreceipt.VerifyTONDeposit(f.Evidence, review)
+				if err != nil || split.PlatformStorageNano != 4141 || total.Int64()-split.PlatformStorageNano != 1167413 {
+					t.Fatal("beneficiary TON network fee after platform storage", err, split.PlatformStorageNano, total)
+				}
+			}
 			label := "ton_" + caseName
 			if caseName == "over-cap" {
 				label = "ton_cap"
