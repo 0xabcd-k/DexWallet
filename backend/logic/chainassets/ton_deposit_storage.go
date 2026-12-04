@@ -21,18 +21,36 @@ type tonStoragePrice struct {
 	Cell  *int64 `json:"cell_price_ps"`
 }
 
-func (s *Service) tonStorageAllowance(ctx context.Context, n Network, e Endpoint, source tonW5Account, at time.Time, jettons ...*tonStorageUsed) (decimal.Decimal, error) {
+type tonDepositRent struct {
+	w5, total decimal.Decimal
+}
+
+func (s *Service) tonStorageAllowance(ctx context.Context, n Network, e Endpoint, source tonW5Account, at time.Time, token *tonDepositJetton) (tonDepositRent, error) {
 	var cfg struct {
 		Storage struct {
 			Prices []tonStoragePrice `json:"storage_prices"`
 		} `json:"18"`
 	}
 	if err := s.request(ctx, n, e, "/v2/blockchain/config", nil, nil, &cfg); err != nil {
-		return decimal.Zero, err
+		return tonDepositRent{}, err
 	}
-	return tonRelayStorageCost(cfg.Storage.Prices, at.Unix(), at.Add(tonRelayValidity).Unix(), append([]*tonStorageUsed{source.storage}, jettons...)...)
+	end := at.Add(tonRelayValidity).Unix()
+	w5, err := tonRelayStorageCost(cfg.Storage.Prices, at.Unix(), end, source.storage)
+	if err != nil {
+		return tonDepositRent{}, err
+	}
+	rent := tonDepositRent{w5: w5, total: w5}
+	if token != nil {
+		sender, err := tonRelayStorageCost(cfg.Storage.Prices, at.Unix(), end, token.senderStorage)
+		if err != nil {
+			return tonDepositRent{}, err
+		}
+		rent.total = w5.Add(sender)
+	}
+	return rent, nil
 }
-func tonRelayStorageCost(prices []tonStoragePrice, start, end int64, payerAccounts ...*tonStorageUsed) (decimal.Decimal, error) {
+
+func tonRelayStorageCost(prices []tonStoragePrice, start, end int64, usage *tonStorageUsed) (decimal.Decimal, error) {
 	var last int64 = -1
 	var active bool
 	var bit, cell int64
@@ -48,19 +66,15 @@ func tonRelayStorageCost(prices []tonStoragePrice, start, end int64, payerAccoun
 			cell = max(cell, *p.Cell)
 		}
 	}
-	if !active || end <= start || len(payerAccounts) == 0 {
+	if !active || end <= start {
 		return decimal.Zero, invalid("missing current TON storage prices")
 	}
-	total := new(big.Int)
-	for _, a := range payerAccounts {
-		if a == nil || a.Bits == nil || a.Cells == nil || *a.Bits <= 0 || *a.Cells <= 0 {
-			return decimal.Zero, invalid("missing W5 storage usage")
-		}
-		units := new(big.Int).Mul(big.NewInt(*a.Bits), big.NewInt(bit))
-		units.Add(units, new(big.Int).Mul(big.NewInt(*a.Cells), big.NewInt(cell)))
-		units.Mul(units, big.NewInt(end-start))
-		units.Add(units, big.NewInt(65535)).Rsh(units, 16)
-		total.Add(total, units)
+	if usage == nil || usage.Bits == nil || usage.Cells == nil || *usage.Bits <= 0 || *usage.Cells <= 0 {
+		return decimal.Zero, invalid("missing TON account storage usage")
 	}
-	return decimal.NewFromBigInt(total, -9), nil
+	units := new(big.Int).Mul(big.NewInt(*usage.Bits), big.NewInt(bit))
+	units.Add(units, new(big.Int).Mul(big.NewInt(*usage.Cells), big.NewInt(cell)))
+	units.Mul(units, big.NewInt(end-start))
+	units.Add(units, big.NewInt(65535)).Rsh(units, 16)
+	return decimal.NewFromBigInt(units, -9), nil
 }

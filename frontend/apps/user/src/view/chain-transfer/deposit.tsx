@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Popup } from 'antd-mobile';
+import { fromNano } from '@ton/ton';
 import { useTranslation } from '@dexwallet/i18n';
 import type { ChainAsset, ChainNetwork, DepositQuoteData } from '@dexwallet/api-contract/platform';
 import { Failure } from '../../auth/context';
@@ -12,7 +13,7 @@ import { BaseDepositOrder, LastBaseDeposit } from './base-deposit';
 import { BeneficiaryPaymentHistory } from './beneficiary-payments';
 import { SolDepositAuthorization, LastSolDeposit } from './sol-deposit';
 import { Link } from 'react-router';
-import { isNativeTon, isTestUSDTJetton, testJettonAsset } from '../../app/native/chain-transfer/ton-deposit-asset';
+import { isNativeTon, isTestUSDTJetton, testJettonAsset, tonJettonTransferNano } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositUSDT } from '../../api/tron-assets';
 import { isBaseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
 import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../api/solana-assets';
@@ -194,6 +195,7 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
       {quote.tonSenderPaidGas !== undefined && <><dt>{t('tonEstimatedSenderCost')}</dt><dd>{quote.tonSenderPaidGas} TON</dd></>}
       {quote.maxGas !== undefined && !quote.tonSimulatedGas && <><dt>{t('depositMaxGas')}</dt><dd>{quote.maxGas} {native.symbol}</dd></>}
       {quote.relayAttached && <><dt>{t('depositRelayAttached')}</dt><dd>{quote.relayAttached} {native.symbol}</dd>
+        {isTestUSDTJetton(asset) && <><dt>{t('depositRelayJettonForward')}</dt><dd>{fromNano(tonJettonTransferNano)} {native.symbol}</dd></>}
         <dt>{t('depositRelaySurplus')}</dt><dd>{quote.relaySurplus} {native.symbol}</dd></>}
       {quote.jettonExcess && <><dt>{t('depositJettonExcess')}</dt><dd>{quote.jettonExcess} {native.symbol}</dd></>}
       {quote.accountFunding && <><dt>{t(quote.jettonExcess ? 'depositJettonReserve' : 'depositAccountFunding')}</dt><dd>{quote.accountFunding} {native.symbol} · ${quote.accountFundingUsd}</dd></>}

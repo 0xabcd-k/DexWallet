@@ -14,7 +14,7 @@ import (
 const (
 	tonDepositAsset          = TONTestnetNative
 	tonTestnetGlobalID       = -3
-	TONDepositAttachmentNano = 3_000_000 // Platform attachment used by the verified W5 native relay.
+	TONDepositAttachmentNano = 3_000_000 // Fixed advance on legacy orders and upper bound for quote simulations.
 	tonRelayValidity         = 5 * time.Minute
 	maxTONFeeSimulations     = 3
 )
@@ -81,33 +81,28 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 	}
 	var token *tonDepositJetton
 	balance := source.balance
-	attachmentNano := int64(TONDepositAttachmentNano)
+	var jettonFundingNano int64
 	if assetID != tonDepositAsset {
 		token, err = s.tonDepositJetton(ctx, n, route.emulator, source.addr, platform.addr)
 		if err != nil {
 			return empty, err
 		}
 		balance = token.balance
-		attachmentNano += tonJettonActionNano
+		jettonFundingNano = tonJettonActionNano
 	}
-	var storageAllowance decimal.Decimal
-	if s.quotes.tonExecution[assetID] {
-		var extra []*tonStorageUsed
-		if token != nil {
-			extra = []*tonStorageUsed{token.senderStorage}
-		}
-		storageAllowance, err = s.tonStorageAllowance(ctx, n, route.emulator, source, at, extra...)
+	sponsored := s.quotes.tonExecution[assetID]
+	var rent tonDepositRent
+	attempts := maxTONFeeSimulations
+	if sponsored {
+		rent, err = s.tonStorageAllowance(ctx, n, route.emulator, source, at, token)
 		if err != nil {
 			return empty, apperror.New(apperror.ServiceUnavailable, err)
 		}
+		attempts++ // Verify the resized relay as well as the final payment quantity.
 	}
-	attached := decimal.New(attachmentNano, -9)
-	if platform.balance.LessThan(attached) {
-		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("platform cannot fund TON relay"))
-	}
-	// The transfer includes its own estimated fee. Simulate the final quantity too:
-	// changing its encoded byte length can change forwarding fees.
-	for attempt := 0; attempt < maxTONFeeSimulations; attempt++ {
+	advance := uint32(TONDepositAttachmentNano)
+	deadline := uint32(at.Add(tonRelayValidity).Unix())
+	for attempt := 0; attempt < attempts; attempt++ {
 		pay, _ := decimal.NewFromString(q.PayQuantity)
 		if balance.LessThan(pay) {
 			// A Jetton wallet may pay part of its gas separately. Its final
@@ -117,7 +112,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			}
 			pay = balance
 		}
-		message, err := buildTONDepositMessage(source, platform, token, pay.Shift(int32(entry.asset.Decimals)).BigInt(), uint32(at.Add(tonRelayValidity).Unix()))
+		message, err := buildTONDepositMessage(source, platform, token, pay.Shift(int32(entry.asset.Decimals)).BigInt(), deadline, advance)
 		if err != nil {
 			return empty, err
 		}
@@ -126,15 +121,22 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			return empty, apperror.New(apperror.ServiceUnavailable, err)
 		}
 		budget, err := trace.budget(message, source, platform, token, pay, at, true)
-		if err != nil {
+		if err != nil && !(sponsored && err == errTONW5Advance) {
 			return empty, apperror.New(apperror.ServiceUnavailable, err)
 		}
-		if platform.balance.LessThan(attached.Add(budget.dispatch)) {
-			return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("platform TON balance cannot cover dispatch and relay attachment"))
+		nextAdvance := advance
+		if sponsored {
+			// Only W5 rent belongs in the advance. The token wallet's rent is
+			// already included in the separate network budget.
+			nano := budget.execution.Add(rent.w5).Shift(9)
+			if !nano.IsInteger() || !nano.IsPositive() || nano.GreaterThan(decimal.NewFromInt(TONDepositAttachmentNano)) {
+				return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON W5 funding exceeds the relay advance limit"))
+			}
+			nextAdvance = uint32(nano.IntPart())
 		}
 		billable := budget.network.Sub(budget.platformStorage)
-		estimated := billable.Add(storageAllowance)
-		if amount.beneficiary == nil && !s.quotes.tonExecution[assetID] {
+		estimated := billable.Add(rent.total)
+		if amount.beneficiary == nil && !sponsored {
 			// A standalone simulation covers the full physical cost. Keep its
 			// exact message amount and return any excluded cost in the estimated credit.
 			estimated = budget.network
@@ -143,8 +145,12 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 		if err != nil {
 			return empty, err
 		}
-		if next.PayQuantity == pay.String() {
-			if amount.beneficiary == nil && !s.quotes.tonExecution[assetID] {
+		if next.PayQuantity == pay.String() && nextAdvance == advance {
+			attached := decimal.New(int64(advance)+jettonFundingNano, -9)
+			if platform.balance.LessThan(attached.Add(budget.dispatch)) {
+				return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("platform TON balance cannot cover dispatch and relay attachment"))
+			}
+			if amount.beneficiary == nil && !sponsored {
 				next.EstimatedGas = billable.String()
 				next.GasUSD = billable.Mul(prices.native).String()
 				net := pay.Mul(prices.pay).Sub(billable.Sub(budget.senderPaid).Mul(prices.native)).Truncate(2)
@@ -159,7 +165,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			next.Recipient, next.FeePayer = route.platform, route.platform
 			next.WalletAddress = walletAddress
 			next.EmulatedMessageHash = hex.EncodeToString(message.external.Hash())
-			next.RelayAttached, next.RelaySurplus = attached.String(), decimal.New(TONDepositAttachmentNano, -9).Sub(budget.execution).String()
+			next.RelayAttached, next.RelaySurplus = attached.String(), decimal.New(int64(advance), -9).Sub(budget.execution).String()
 			if token != nil {
 				next.EstimatedSenderPaidGas = budget.senderPaid.String()
 				next.JettonExcess = budget.excess.String()
@@ -168,7 +174,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			}
 			return next, nil
 		}
-		q = next
+		q, advance = next, nextAdvance
 	}
 	return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON fee changed during deposit estimate"))
 }

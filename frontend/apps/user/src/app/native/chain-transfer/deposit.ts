@@ -6,7 +6,7 @@ import { validBaseDepositReserve, baseDepositETH, baseDepositUSDC, isBaseDeposit
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX } from '../../../api/tron-assets';
 import { atomicAmount } from './api';
 
-import { isNativeTon, isTestUSDTJetton } from './ton-deposit-asset';
+import { isNativeTon, isTestUSDTJetton, tonJettonTransferNano } from './ton-deposit-asset';
 
 const depositQuoteTTLms = 30_000;
 
@@ -44,9 +44,10 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
     const tonRelay = !!walletAddress && tonNetwork && (asset.id === native.id || tonJetton);
     const validExcess = tonJetton && walletAddress ? (units(q.jettonExcess, native.decimals) ?? 0n) > 0n : q.jettonExcess === undefined;
     const attachment = units(q.relayAttached, native.decimals), surplus = units(q.relaySurplus, native.decimals);
+    const jettonForward = tonJetton ? tonJettonTransferNano : 0n;
     const validRelay = tonRelay
       ? typeof q.emulatedMessageHash === 'string' && /^[a-f0-9]{64}$/.test(q.emulatedMessageHash) &&
-        attachment !== undefined && attachment > 0n && surplus !== undefined && surplus <= attachment && (units(q.estimatedGas, native.decimals) ?? 0n) > 0n
+        attachment !== undefined && attachment > jettonForward && surplus !== undefined && surplus < attachment - jettonForward && (units(q.estimatedGas, native.decimals) ?? 0n) > 0n
       : q.emulatedMessageHash === undefined && q.relayAttached === undefined && q.relaySurplus === undefined;
     const tronTRX = native.id === 'tron-nile:trx' && asset.id === native.id;
     const tronToken = native.id === 'tron-nile:trx' && asset.origin === 'test_fixture' && !!asset.contract && asset.id === 'tron-nile:usdt:' + asset.contract;

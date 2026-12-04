@@ -22,10 +22,11 @@ const tonDepositUser = "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd9552
 const tonDepositPlatform = "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0"
 
 type tonCapture struct {
-	Absent   []string
-	Head     map[string]any
-	Accounts map[string]map[string]any
-	Attempts []struct {
+	StorageConfig json.RawMessage
+	Absent        []string
+	Head          map[string]any
+	Accounts      map[string]map[string]any
+	Attempts      []struct {
 		Boc   string
 		Trace tonDepositTrace
 	}
@@ -36,6 +37,18 @@ type tonDepositCase struct {
 	name   string
 	change func(*tonCapture)
 	want   apperror.Code
+}
+
+func TestTONDepositSizedWalletQuote(t *testing.T) {
+	const unavailable = apperror.ServiceUnavailable
+	testTONDeposit(t, "ton-native-deposit-sized", tonDepositPlatform, []tonDepositCase{
+		{"verified final payment and resized relay", nil, ""},
+		{"baseline trace returned for resized relay", func(c *tonCapture) { c.Attempts[1].Trace = c.Attempts[0].Trace }, unavailable},
+		{"missing W5 storage usage", func(c *tonCapture) { delete(c.Accounts[tonDepositUser], "storage") }, unavailable},
+		{"storage exceeds advance ceiling", func(c *tonCapture) {
+			c.Accounts[tonDepositUser]["storage"].(map[string]any)["used_cells"] = 1_000_000_000_000
+		}, unavailable},
+	})
 }
 
 func TestTONNativeDeposit(t *testing.T) {
@@ -142,6 +155,8 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 			s := service(t, TONTestnet, func(w http.ResponseWriter, r *http.Request) {
 				var result any
 				switch {
+				case r.Method == "GET" && r.URL.Path == "/v2/blockchain/config" && f.StorageConfig != nil:
+					result = f.StorageConfig
 				case r.Method == "GET" && r.URL.Path == "/v2/blockchain/masterchain-head":
 					result = f.Head
 				case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v2/blockchain/accounts/"):
@@ -174,6 +189,7 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 				json.NewEncoder(w).Encode(result)
 			}, func(c *Config) {
 				c.DepositQuotes = &DepositQuoteConfig{Version: f.Preview.Version, AsOf: now.Unix() - 60, ValidUntil: now.Unix() + 180, Assets: []DepositQuoteRate{{tonDepositAsset, "1", "0.001"}}, TONNative: &TONDepositFeeConfig{platform, c.Networks[0].URL}}
+				c.DepositQuotes.TONNativeExecution = f.StorageConfig != nil
 				if f.Preview.AssetID != tonDepositAsset {
 					c.Networks[0].TestUSDTContract = tonDepositMaster
 					c.DepositQuotes.TONTestUSDT = c.DepositQuotes.TONNative
@@ -192,31 +208,33 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 			})
 			if tc.want != "" {
 				var coded *apperror.Error
-				if !errors.As(err, &coded) || coded.Code != tc.want {
+				if !errors.As(err, &coded) || coded.Code != tc.want || q != (DepositPreview{}) {
 					t.Fatalf("got %v, want %s", err, tc.want)
 				}
 				return
 			}
-			// The original RPC capture predates the stored order terms.
-			f.Preview.FeePayer, f.Preview.Recipient = platform, platform
-			f.Preview.FeeFundingPending = true
-			f.Preview.RuleVersion = f.Preview.Version
-			f.Preview.PayDecimals, f.Preview.GasDecimals, f.Preview.GasUSDPerCoin = 9, 9, "1"
-			if f.Preview.AssetID != tonDepositAsset {
-				f.Preview.PayDecimals, f.Preview.GasUSDPerCoin = 6, "2"
-			}
-			// Price the recorded transaction after excluding the sum of the platform
-			// storage phases. Leave the historical capture and its raw BoCs intact.
-			rent := map[string]int64{"ton-native-deposit-emulation": 6890, "ton-jetton-deposit-existing": 12314, "ton-jetton-deposit-first": 206}[name]
-			network, _ := decimal.NewFromString(f.Preview.EstimatedGas)
-			eligible := network.Sub(decimal.New(rent, -9))
-			rate, _ := decimal.NewFromString(f.Preview.GasUSDPerCoin)
-			f.Preview.EstimatedGas, f.Preview.GasUSD = eligible.String(), eligible.Mul(rate).String()
-			if f.Preview.AssetID != tonDepositAsset {
-				f.Preview.EstimatedSenderPaidGas = q.EstimatedSenderPaidGas
-				sender, e := decimal.NewFromString(q.EstimatedSenderPaidGas)
-				if e != nil || sender.IsNegative() || sender.GreaterThan(eligible) {
-					t.Fatal("invalid sending wallet fee", sender, e)
+			if f.StorageConfig == nil {
+				// The original RPC capture predates the stored order terms.
+				f.Preview.FeePayer, f.Preview.Recipient = platform, platform
+				f.Preview.FeeFundingPending = true
+				f.Preview.RuleVersion = f.Preview.Version
+				f.Preview.PayDecimals, f.Preview.GasDecimals, f.Preview.GasUSDPerCoin = 9, 9, "1"
+				if f.Preview.AssetID != tonDepositAsset {
+					f.Preview.PayDecimals, f.Preview.GasUSDPerCoin = 6, "2"
+				}
+				// Price the recorded transaction after excluding the sum of the platform
+				// storage phases. Leave the historical capture and its raw BoCs intact.
+				rent := map[string]int64{"ton-native-deposit-emulation": 6890, "ton-jetton-deposit-existing": 12314, "ton-jetton-deposit-first": 206}[name]
+				network, _ := decimal.NewFromString(f.Preview.EstimatedGas)
+				eligible := network.Sub(decimal.New(rent, -9))
+				rate, _ := decimal.NewFromString(f.Preview.GasUSDPerCoin)
+				f.Preview.EstimatedGas, f.Preview.GasUSD = eligible.String(), eligible.Mul(rate).String()
+				if f.Preview.AssetID != tonDepositAsset {
+					f.Preview.EstimatedSenderPaidGas = q.EstimatedSenderPaidGas
+					sender, e := decimal.NewFromString(q.EstimatedSenderPaidGas)
+					if e != nil || sender.IsNegative() || sender.GreaterThan(eligible) {
+						t.Fatal("invalid sending wallet fee", sender, e)
+					}
 				}
 			}
 			if err != nil || q != f.Preview || attempts != len(f.Attempts) {

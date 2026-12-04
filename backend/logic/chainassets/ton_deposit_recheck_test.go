@@ -62,7 +62,7 @@ func TestTONPreflightPreservesArchivedPayment(t *testing.T) {
 			if j := relay.Jetton; j != nil {
 				token = &tonDepositJetton{sender: address.MustParseRawAddr(j.SenderWallet), receiver: address.MustParseRawAddr(j.ReceiverWallet)}
 			}
-			quote, err := buildTONDepositMessage(user, platform, token, relay.Atoms, q.TON.ValidUntil)
+			quote, err := buildTONDepositMessage(user, platform, token, relay.Atoms, q.TON.ValidUntil, TONDepositAttachmentNano)
 			if err != nil || hex.EncodeToString(quote.external.Hash()) != q.EmulatedMessageHash {
 				t.Fatal("archived quote message", err)
 			}

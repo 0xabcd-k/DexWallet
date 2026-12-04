@@ -124,8 +124,8 @@ func tonSignedBody(payload *cell.Cell, signature []byte) *cell.Cell {
 	return cell.BeginCell().MustStoreBuilder(payload.ToBuilder()).MustStoreSlice(signature, 512).EndCell()
 }
 
-func buildTONDepositMessage(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline uint32) (tonDepositMessage, error) {
-	return buildTONRelay(user, platform, token, atoms, deadline, TONDepositAttachmentNano, make([]byte, 64), make([]byte, 64))
+func buildTONDepositMessage(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, advanceNano uint32) (tonDepositMessage, error) {
+	return buildTONRelay(user, platform, token, atoms, deadline, advanceNano, make([]byte, 64), make([]byte, 64))
 }
 
 func buildTONRelay(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, w5AdvanceNano uint32, userSig, platformSig []byte) (tonDepositMessage, error) {

@@ -11,7 +11,7 @@ import { Buffer } from '../local-wallet/buffer';
 import { DERIVATION, WalletError, type WalletMaterial } from '../local-wallet/crypto';
 import { userRequest } from '../../../api/account';
 import { atomicAmount } from './api';
-import { nativeTonAsset, testJettonAsset, testJettonMaster } from './ton-deposit-asset';
+import { nativeTonAsset, testJettonAsset, testJettonMaster, tonJettonTransferNano } from './ton-deposit-asset';
 import { signWithMaterial } from './sign-with-seed';
 
 const path = '/v1/user/ton-deposit-orders/';
@@ -43,7 +43,7 @@ export function tonDepositDigests(q: DepositQuoteData) {
     const to = contractAddress(0, { code, data });
     const body = beginCell().storeUint(0x0f8a7ea5, 32).storeUint(q.tonValidUntil!, 64).storeCoins(atoms)
       .storeAddress(recipient).storeAddress(recipient).storeBit(false).storeCoins(1n).storeBit(false).endCell();
-    msg = internal({ to, value: 50_000_000n, bounce: true, body });
+    msg = internal({ to, value: tonJettonTransferNano, bounce: true, body });
   } else {
     if (q.tonJettonWalletCode !== undefined) throw new TypeError('Unexpected Jetton code');
     msg = internal({ to: recipient, value: atoms, bounce: false });
