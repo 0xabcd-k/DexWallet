@@ -183,6 +183,10 @@ func TestTONAuthorizationAudit(t *testing.T) {
 				if err != nil || report.Status != TONAuthorizationSeen || report.Complete || len(report.Matches) != 1 || !report.Matches[0].PaymentForwarded {
 					t.Fatal(report, err)
 				}
+				// Indexed hash of the corresponding payer output in the archived receipt.
+				if report.Matches[0].PaymentMessageHash != "2adfda94f468e89d5f8857a7dfa05a0c0b2cfc5b905329fa6f0fd06b6bffbaa0" {
+					t.Fatal("incorrect original outgoing message hash", report.Matches[0])
+				}
 			default:
 				if err == nil || report.Status == TONAuthorizationUnused {
 					t.Fatal("accepted inconsistent archive", report, err)

@@ -93,6 +93,7 @@ const (
 	tonSendLookup tonLookupKind = iota
 	tonDepositLookup
 	tonJettonWithdrawalLookup
+	tonPayerTxLookup
 )
 
 // Lookup is by the signed BODY hash because indexers may normalize the external
@@ -115,12 +116,23 @@ func (s *Service) ReadTONJettonWithdrawalEvidence(ctx context.Context, bodyHash,
 func (s *Service) ReadTONDepositEvidence(ctx context.Context, bodyHash string) (TONEvidence, error) {
 	return s.readTONSendEvidence(ctx, TONTestnet, bodyHash, "", "", tonDepositLookup)
 }
-func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, master, recipient string, kind tonLookupKind) (TONEvidence, error) {
+
+// ReadTONDepositDeliveryEvidence starts at a specific authenticated payer
+// transaction. Multiple deliveries of the same signed body remain distinct.
+func (s *Service) ReadTONDepositDeliveryEvidence(ctx context.Context, payerTx string, r TONDepositRelay) (TONEvidence, error) {
+	master := ""
+	if r.Jetton != nil {
+		master = TONDepositTestMaster
+	}
+	return s.readTONSendEvidence(ctx, TONTestnet, payerTx, master, r.Recipient, tonPayerTxLookup)
+}
+
+func (s *Service) readTONSendEvidence(ctx context.Context, network, lookupHash, master, recipient string, kind tonLookupKind) (TONEvidence, error) {
 	var out TONEvidence
-	if network != TONTestnet || len(bodyHash) != 64 {
+	if network != TONTestnet || len(lookupHash) != 64 {
 		return out, fmt.Errorf("invalid TON send lookup")
 	}
-	if _, err := hex.DecodeString(bodyHash); err != nil {
+	if _, err := hex.DecodeString(lookupHash); err != nil {
 		return out, err
 	}
 	n, e, err := s.tonTestnet()
@@ -142,7 +154,13 @@ func (s *Service) readTONSendEvidence(ctx context.Context, network, bodyHash, ma
 	if err = checkTONTestnet(out.Masterchain); err != nil {
 		return out, err
 	}
-	if err = read("/api/v3/transactionsByMessage", url.Values{"body_hash": {strings.ToLower(bodyHash)}, "direction": {"in"}, "limit": {"2"}}, nil, &out.Parent); err != nil {
+	path := "/api/v3/transactionsByMessage"
+	query := url.Values{"body_hash": {strings.ToLower(lookupHash)}, "direction": {"in"}, "limit": {"2"}}
+	if kind == tonPayerTxLookup {
+		path = "/api/v3/transactions"
+		query = url.Values{"hash": {lookupHash}, "limit": {"2"}}
+	}
+	if err = read(path, query, nil, &out.Parent); err != nil {
 		return out, err
 	}
 	var sending struct {

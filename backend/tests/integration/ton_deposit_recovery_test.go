@@ -162,9 +162,16 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 					if err != nil {
 						t.Fatalf("audit command: %v %s", err, out)
 					}
-					var report chainassets.TONAuthorizationAudit
+					var report chainreceipt.TONDepositAudit
 					if err := json.Unmarshal(out, &report); err != nil || report.Status != chainassets.TONAuthorizationSeen || report.AuthHash != r.AuthHash || len(report.Matches) != 1 || !report.Matches[0].PaymentForwarded {
 						t.Fatal("unexpected audit report", report, err)
+					}
+					if len(report.Deliveries) != 1 {
+						t.Fatal("expected one delivery", report.Deliveries)
+					}
+					d := report.Deliveries[0]
+					if d.Status != chainreceipt.TONDeliveryReceived || d.PayerTx != report.Matches[0].PayerTx || d.ReceiveTx != receipt.Transaction.Signature || d.MasterSeqno != receipt.Transaction.Slot || d.Atoms != r.Atoms.String() || d.AssetID != q.AssetID {
+						t.Fatal("incorrect principal receipt", d)
 					}
 					row, err := orders.Get(ctx, 1, q.QuoteIdx)
 					if err != nil || row.State != deposit.TonReview || row.ExecutionFailed != 1 || row.ReceiveHash.Valid || row.CreditVoucherId.Valid || row.CreditedUsd.Valid {

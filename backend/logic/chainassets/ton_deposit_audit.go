@@ -29,9 +29,10 @@ const (
 )
 
 type TONAuthorizationMatch struct {
-	PayerTx          string `json:"payerTx"`
-	RelayAddress     string `json:"relayAddress"`
-	PaymentForwarded bool   `json:"paymentForwarded"`
+	PayerTx            string `json:"payerTx"`
+	RelayAddress       string `json:"relayAddress"`
+	PaymentForwarded   bool   `json:"paymentForwarded"`
+	PaymentMessageHash string `json:"paymentMessageHash,omitempty"`
 }
 
 type TONAuthorizationAudit struct {
@@ -71,12 +72,19 @@ type tonAuditTx struct {
 // AuditTONDepositAuthorization reads a trusted testnet archive for the payer's
 // own account, independently of the platform's dispatch and settlement path.
 func (s *Service) AuditTONDepositAuthorization(ctx context.Context, q DepositPreview, signature, orderSignature string) (TONAuthorizationAudit, error) {
-	result := TONAuthorizationAudit{Status: TONAuthorizationUnknown}
 	relay, err := q.BindTONDeposit(signature, orderSignature)
 	if err != nil {
-		return result, err
+		return TONAuthorizationAudit{Status: TONAuthorizationUnknown}, err
 	}
-	result.AuthHash = relay.AuthHash
+	return s.AuditTONPayerHistory(ctx, relay, q.QuotedAt)
+}
+
+// AuditTONPayerHistory follows a relay bound to the user's signed quote.
+func (s *Service) AuditTONPayerHistory(ctx context.Context, relay TONDepositRelay, quotedAt int64) (TONAuthorizationAudit, error) {
+	result := TONAuthorizationAudit{Status: TONAuthorizationUnknown, AuthHash: relay.AuthHash}
+	if relay.validUntil == 0 || quotedAt <= 0 || quotedAt/1000 >= int64(relay.validUntil) {
+		return result, invalid("invalid TON authorization window")
+	}
 	payer, err := address.ParseRawAddr(relay.Sender)
 	if err != nil || payer.Workchain() != 0 {
 		return result, invalid("expected test W5 basechain payer")
@@ -109,7 +117,7 @@ func (s *Service) AuditTONDepositAuthorization(ctx context.Context, q DepositPre
 		return result, invalid("incorrect TON testnet head")
 	}
 	var master tonAuditBlock
-	if err = get("lookupBlock", url.Values{"workchain": {"-1"}, "shard": {head.Last.Shard}, "unixtime": {strconv.FormatInt(int64(q.TON.ValidUntil)+tonAuditShardMarginSeconds, 10)}}, &master); err != nil {
+	if err = get("lookupBlock", url.Values{"workchain": {"-1"}, "shard": {head.Last.Shard}, "unixtime": {strconv.FormatInt(int64(relay.validUntil)+tonAuditShardMarginSeconds, 10)}}, &master); err != nil {
 		return result, err
 	}
 	if !master.valid() || master.Workchain != -1 || master.Shard != head.Last.Shard || master.Seqno > head.Last.Seqno || (master.Seqno == head.Last.Seqno && master != head.Last) {
@@ -149,7 +157,7 @@ func (s *Service) AuditTONDepositAuthorization(ctx context.Context, q DepositPre
 		return result, invalid("incorrect payer shard header")
 	}
 	result.MasterSeqno, result.ShardRoot, result.ShardTime = master.Seqno, shard.Root, header.Time
-	if header.Time < q.TON.ValidUntil {
+	if header.Time < relay.validUntil {
 		return result, nil
 	}
 	var snapshot struct {
@@ -173,7 +181,7 @@ func (s *Service) AuditTONDepositAuthorization(ctx context.Context, q DepositPre
 		if len(history) == 0 {
 			break
 		}
-		if err := result.readPage(relay, q.QuotedAt, payer, &next, &latest, history); err != nil {
+		if err := result.readPage(relay, quotedAt, payer, &next, &latest, history); err != nil {
 			return result, err
 		}
 	}
@@ -235,30 +243,47 @@ func tonAuthorizationMatch(r TONDepositRelay, payer *address.Address, tx *tlb.Tr
 	if msg.DstAddr == nil || !msg.DstAddr.Equals(payer) || msg.SrcAddr == nil || msg.SrcAddr.Type() != address.StdAddress {
 		return nil, invalid("incorrect TON authorization envelope")
 	}
-	forwarded, err := tonAuthorizationForwarded(r, tx)
+	messageHash, err := tonForwardedMessageHash(r, tx)
 	if err != nil {
 		return nil, err
 	}
-	return &TONAuthorizationMatch{PayerTx: hex.EncodeToString(hash), RelayAddress: msg.SrcAddr.StringRaw(), PaymentForwarded: forwarded}, nil
+	return &TONAuthorizationMatch{PayerTx: hex.EncodeToString(hash), RelayAddress: msg.SrcAddr.StringRaw(), PaymentForwarded: messageHash != "", PaymentMessageHash: messageHash}, nil
 }
 
-func tonAuthorizationForwarded(r TONDepositRelay, tx *tlb.Transaction) (bool, error) {
+func tonForwardedMessageHash(r TONDepositRelay, tx *tlb.Transaction) (string, error) {
 	if tx.Now >= r.validUntil || tx.IO.In.AsInternal().Bounced || tx.IO.Out == nil || tx.OutMsgCount != 1 {
-		return false, nil
+		return "", nil
 	}
-	out, err := tx.IO.Out.ToSlice()
+	// Keep the original wire cell: re-encoding a decoded message can choose a
+	// different inline/reference layout and change its hash.
+	entries, err := tx.IO.Out.List.LoadAll()
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	if len(out) != 1 || out[0].MsgType != tlb.MsgTypeInternal {
-		return false, errors.New("unexpected W5 authorization output")
+	if len(entries) != 1 {
+		return "", errors.New("unexpected W5 authorization output count")
 	}
-	msg := out[0].AsInternal()
+	wire, err := entries[0].Value.LoadRefCell()
+	if err != nil {
+		return "", err
+	}
+	var out tlb.Message
+	if err = out.LoadFromCell(wire.BeginParse()); err != nil {
+		return "", err
+	}
+	if out.MsgType != tlb.MsgTypeInternal {
+		return "", errors.New("unexpected W5 authorization output")
+	}
+	msg := out.AsInternal()
 	if msg.SrcAddr == nil || msg.SrcAddr.StringRaw() != r.Sender || msg.DstAddr == nil || msg.Body == nil || msg.Bounced || !msg.IHRDisabled || msg.StateInit != nil || (msg.ExtraCurrencies != nil && !msg.ExtraCurrencies.IsEmpty()) {
-		return false, nil
+		return "", nil
 	}
 	if j := r.Jetton; j != nil {
-		return msg.Bounce && msg.DstAddr.StringRaw() == j.SenderWallet && msg.Amount.Nano().Cmp(big.NewInt(TONJettonTransferNano)) == 0 && hex.EncodeToString(msg.Body.Hash()) == j.PaymentHash, nil
+		if !msg.Bounce || msg.DstAddr.StringRaw() != j.SenderWallet || msg.Amount.Nano().Cmp(big.NewInt(TONJettonTransferNano)) != 0 || hex.EncodeToString(msg.Body.Hash()) != j.PaymentHash {
+			return "", nil
+		}
+	} else if msg.Bounce || msg.DstAddr.StringRaw() != r.Recipient || msg.Amount.Nano().Cmp(r.Atoms) != 0 || msg.Body.BitsSize() != 0 || msg.Body.RefsNum() != 0 {
+		return "", nil
 	}
-	return !msg.Bounce && msg.DstAddr.StringRaw() == r.Recipient && msg.Amount.Nano().Cmp(r.Atoms) == 0 && msg.Body.BitsSize() == 0 && msg.Body.RefsNum() == 0, nil
+	return hex.EncodeToString(wire.Hash()), nil
 }

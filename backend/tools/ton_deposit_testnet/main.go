@@ -17,6 +17,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
@@ -41,7 +42,7 @@ func run() error {
 	gross := flag.Int64("max-gross-nano", 0, "maximum user transfer in nanoTON")
 	jetton := flag.Int64("max-jetton-atoms", 0, "maximum test USDT in six-decimal units (Jetton orders only)")
 	fee := flag.Int64("max-fee-nano", 0, "maximum authorized network fee in nanoTON")
-	audit := flag.Bool("audit-authorization", false, "read the payer wallet history for this order without signing, broadcasting or settlement")
+	audit := flag.Bool("audit-authorization", false, "audit the signed payer authorization and final principal receipt for this order (read-only)")
 	idx := flag.String("quote", "", "original TON Testnet deposit quote ID")
 	rpc := flag.String("rpc", "https://testnet.toncenter.com", "trusted TON Center testnet")
 	flag.Parse()
@@ -88,7 +89,7 @@ func run() error {
 		if q.QuoteIdx != *idx {
 			return errors.New("snapshot differs from requested quote")
 		}
-		result, err := node.AuditTONDepositAuthorization(ctx, q, signature, orderSig)
+		result, err := chainreceipt.AuditTONDeposit(ctx, node, q, signature, orderSig)
 		if err != nil {
 			return err
 		}
