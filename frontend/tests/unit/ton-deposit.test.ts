@@ -104,7 +104,7 @@ it('rebuilds the signed test USDT transfer, the refund destination and the indep
 it('checks the platform storage, already-paid wallet fee and recoverable fee against the final receipt', async () => {
   const base = { quoteIdx: q.QuoteIdx, state: 'credited', dispatchBodyHash: 'a'.repeat(64), receiveTxHash: 'b'.repeat(64), creditedUsd: '0.01' };
   for (const parts of [
-    {assetId: q.AssetID, actualFeeNano: '1163296', platformStorageNano: '12', recoverableFeeNano: '1163284'},
+    {assetId: q.AssetID, actualFeeNano: '1163296', platformStorageNano: '12', recoverableFeeNano: '1163284', nativeRelaySurplusNano: '2577587'},
     {assetId: jetton.Quote.AssetID, actualFeeNano: '3546798', platformStorageNano: '27', jettonSenderFeeNano: '12',
       recoverableFeeNano: '3546759', jettonExcessNano: '1', jettonReserveNano: '0', relaySurplusNano: '0'},
   ]) {

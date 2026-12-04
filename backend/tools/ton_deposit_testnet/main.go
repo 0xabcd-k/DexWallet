@@ -67,8 +67,8 @@ func run() error {
 	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&v); err != nil {
 		return err
 	}
-	if v < 73 {
-		return errors.New("TON deposits require clean business schema >=73")
+	if v < 77 {
+		return errors.New("TON deposits require clean business schema >=77")
 	}
 	node, err := chainassets.New(chainassets.Config{Timeout: 20 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: chainassets.TONDepositTestMaster, URL: *rpc}}}, nil)
 	if err != nil {

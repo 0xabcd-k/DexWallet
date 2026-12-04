@@ -236,7 +236,7 @@ func TestLiveTONDepositSizedQuote(t *testing.T) {
 				w5 = w5.Sub(decimal.New(tonJettonActionNano, -9))
 			}
 			if !w5.IsPositive() || !w5.LessThan(decimal.New(TONDepositAttachmentNano, -9)) || surplus.IsNegative() || !surplus.LessThan(w5) ||
-				!q.FeeFundingPending || q.QuoteIdx != "" || q.TON != nil || len(q.EmulatedMessageHash) != 64 || q.ExpiresAt <= time.Now().UnixMilli() {
+				q.TONFailureFeeCapUSD != decimal.RequireFromString(q.GasUSD).Truncate(2).StringFixed(2) || !q.FeeFundingPending || q.QuoteIdx != "" || q.TON != nil || len(q.EmulatedMessageHash) != 64 || q.ExpiresAt <= time.Now().UnixMilli() {
 				t.Fatal("unexpected sized wallet preview", q)
 			}
 			if tc.beneficiary && (q.Beneficiary == nil || q.GrossUSD != "0.02") {

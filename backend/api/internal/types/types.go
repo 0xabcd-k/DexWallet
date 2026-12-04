@@ -549,6 +549,8 @@ type DepositQuoteData struct {
 	TargetUsd            string `json:"targetUsd"`
 	UsdPerCoin           string `json:"usdPerCoin"`
 	PayQuantity          string `json:"payQuantity"`
+	TonFailureFeeCapUsd  string `json:"tonFailureFeeCapUsd,optional,omitempty"`
+	TonGasUsdPerTon      string `json:"tonGasUsdPerTon,optional,omitempty"`
 	GasAssetId           string `json:"gasAssetId"`
 	EstimatedGas         string `json:"estimatedGas"`
 	GasUsd               string `json:"gasUsd"`
@@ -1761,20 +1763,21 @@ type TonDepositAuthorizeRequest struct {
 }
 
 type TonDepositOrderData struct {
-	AssetId             string `json:"assetId"`
-	BeneficiaryIdx      string `json:"beneficiaryIdx,optional,omitempty"`
-	QuoteIdx            string `json:"quoteIdx"`
-	State               string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`
-	DispatchBodyHash    string `json:"dispatchBodyHash,optional,omitempty"`
-	ReceiveTxHash       string `json:"receiveTxHash,optional,omitempty"`
-	JettonSenderFeeNano string `json:"jettonSenderFeeNano,optional,omitempty"`
-	PlatformStorageNano string `json:"platformStorageNano,optional,omitempty"`
-	RecoverableFeeNano  string `json:"recoverableFeeNano,optional,omitempty"`
-	JettonExcessNano    string `json:"jettonExcessNano,optional,omitempty"`
-	JettonReserveNano   string `json:"jettonReserveNano,optional,omitempty"`
-	RelaySurplusNano    string `json:"relaySurplusNano,optional,omitempty"`
-	ActualFeeNano       string `json:"actualFeeNano,optional,omitempty"`
-	CreditedUsd         string `json:"creditedUsd,optional,omitempty"`
+	AssetId                string `json:"assetId"`
+	BeneficiaryIdx         string `json:"beneficiaryIdx,optional,omitempty"`
+	QuoteIdx               string `json:"quoteIdx"`
+	State                  string `json:"state,options=awaiting_signature|expired|accepted|signed|review|credited"`
+	DispatchBodyHash       string `json:"dispatchBodyHash,optional,omitempty"`
+	ReceiveTxHash          string `json:"receiveTxHash,optional,omitempty"`
+	JettonSenderFeeNano    string `json:"jettonSenderFeeNano,optional,omitempty"`
+	PlatformStorageNano    string `json:"platformStorageNano,optional,omitempty"`
+	RecoverableFeeNano     string `json:"recoverableFeeNano,optional,omitempty"`
+	JettonExcessNano       string `json:"jettonExcessNano,optional,omitempty"`
+	JettonReserveNano      string `json:"jettonReserveNano,optional,omitempty"`
+	RelaySurplusNano       string `json:"relaySurplusNano,optional,omitempty"`
+	NativeRelaySurplusNano string `json:"nativeRelaySurplusNano,optional,omitempty"`
+	ActualFeeNano          string `json:"actualFeeNano,optional,omitempty"`
+	CreditedUsd            string `json:"creditedUsd,optional,omitempty"`
 }
 
 type TonDepositOrderResponse struct {

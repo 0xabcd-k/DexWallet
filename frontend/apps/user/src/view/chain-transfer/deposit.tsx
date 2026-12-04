@@ -196,7 +196,7 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
       {quote.maxGas !== undefined && !quote.tonSimulatedGas && <><dt>{t('depositMaxGas')}</dt><dd>{quote.maxGas} {native.symbol}</dd></>}
       {quote.relayAttached && <><dt>{t('depositRelayAttached')}</dt><dd>{quote.relayAttached} {native.symbol}</dd>
         {isTestUSDTJetton(asset) && <><dt>{t('depositRelayJettonForward')}</dt><dd>{fromNano(tonJettonTransferNano)} {native.symbol}</dd></>}
-        <dt>{t('depositRelaySurplus')}</dt><dd>{quote.relaySurplus} {native.symbol}</dd></>}
+        <dt>{t(quote.tonFailureFeeCapUsd !== undefined ? 'depositSizedRelaySurplus' : 'depositRelaySurplus')}</dt><dd>{quote.relaySurplus} {native.symbol}</dd></>}
       {quote.jettonExcess && <><dt>{t('depositJettonExcess')}</dt><dd>{quote.jettonExcess} {native.symbol}</dd></>}
       {quote.accountFunding && <><dt>{t(quote.jettonExcess ? 'depositJettonReserve' : 'depositAccountFunding')}</dt><dd>{quote.accountFunding} {native.symbol} · ${quote.accountFundingUsd}</dd></>}
       <dt>{t(beneficiaryIdx ? 'beneficiaryNet' : 'depositNet')}</dt><dd>${quote.netUsd}</dd>
@@ -204,7 +204,8 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
     </dl>)}
     {quote?.solFailureFeeCapUsd !== undefined && <p role="status">{t(quote.feeFundingPending ? 'solReserveInsufficient' : 'solReserveConsent', {cap:quote.solFailureFeeCapUsd})}</p>}
     {quote?.baseFailureFeeCapUsd !== undefined && <><p>1 ETH = {quote.baseGasUsdPerEth} USD</p><p role="status">{t(quote.feeFundingPending ? 'solReserveInsufficient' : 'solReserveConsent', {cap:quote.baseFailureFeeCapUsd})}</p></>}
-    {quote?.feeFundingPending && quote.baseFailureFeeCapUsd === undefined && quote.solFailureFeeCapUsd === undefined && <p role="status">{t(isNileDepositTRX(native) ? 'nileDepositFeePreview' : 'sponsoredFeePreview')}</p>}
+    {quote?.tonFailureFeeCapUsd !== undefined && <><p>1 TON = {quote.tonGasUsdPerTon} USD</p><p role="status">{t('tonDepositFailureFeePreview', { cap: quote.tonFailureFeeCapUsd })}</p></>}
+    {quote?.feeFundingPending && quote.tonFailureFeeCapUsd === undefined && quote.baseFailureFeeCapUsd === undefined && quote.solFailureFeeCapUsd === undefined && <p role="status">{t(isNileDepositTRX(native) ? 'nileDepositFeePreview' : 'sponsoredFeePreview')}</p>}
     {quote?.quoteIdx && (confirmedAt !== undefined
       ? <p role="status">{t(quote.solOrderIdx && local ? 'solQuoteConfirmed' : quote.baseValidBefore && local ? 'baseQuoteConfirmed' : 'depositQuoteSaved', { idx: quote.quoteIdx, asset: asset.symbol })}</p>
       : (!expired || attempted) && <Button block disabled={busy} onClick={() => void confirm()}>

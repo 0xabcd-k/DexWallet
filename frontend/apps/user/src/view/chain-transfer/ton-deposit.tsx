@@ -43,6 +43,7 @@ export function TonDepositOrder({ idx, local, quote, expired, payment }: {
     {order?.dispatchBodyHash && <dl><dt>{t('tonDispatchBody')}</dt><dd className="chain-address">{order.dispatchBodyHash}</dd>
       {order.receiveTxHash && <><dt>{t('tonReceiveHash')}</dt><dd className="chain-address">{order.receiveTxHash}</dd></>}
       {order.actualFeeNano && <><dt>{t('tonActualTraceFee')}</dt><dd>{order.actualFeeNano} nanoTON</dd></>}
+      {order.nativeRelaySurplusNano !== undefined && <><dt>{t('tonActualSurplus')}</dt><dd>{order.nativeRelaySurplusNano} nanoTON</dd></>}
       {order.platformStorageNano !== undefined && <><dt>{t('tonPlatformDepositStorage')}</dt><dd>{order.platformStorageNano} nanoTON</dd></>}
       {order.recoverableFeeNano !== undefined && <><dt>{t('tonRecoverableCost')}</dt><dd>{order.recoverableFeeNano} nanoTON</dd></>}</dl>}
     {order?.jettonExcessNano && <dl>

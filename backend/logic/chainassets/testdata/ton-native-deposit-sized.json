@@ -137,6 +137,7 @@
     }
   ],
   "Preview": {
+    "TONFailureFeeCapUSD": "0.00",
     "FeeFundingPending": true,
     "BaseValidBefore": 0,
     "SolOrderIdx": "",

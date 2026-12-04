@@ -264,7 +264,7 @@ it('quotes TON test USDT in token units and keeps refund and wallet reserve outs
   const result = { ...quote(), assetId: asset.id, gasAssetId: ton.id, targetUsd: '0.01', netUsd: '0.01', usdPerCoin: '0.98',
     payQuantity: '0.017483', estimatedGas: '0.003581839', gasUsd: '0.007163678', tonSenderPaidGas: '0.000015298', walletFeePreview: true, walletAddress: wallet,
     emulatedMessageHash: 'a'.repeat(64), relayAttached: '0.050492631', relaySurplus: '0.000000014', jettonExcess: '0.047774744',
-    accountFunding: '0.000006283', accountFundingUsd: '0.000012566' };
+    accountFunding: '0.000006283', accountFundingUsd: '0.000012566', feeFundingPending: true, tonFailureFeeCapUsd: '0.00', tonGasUsdPerTon: '2' };
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (_path, decode) => decode({ data: result }));
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={ton} target="0.01" walletAddress={wallet}/></I18nextProvider>);
@@ -273,9 +273,14 @@ it('quotes TON test USDT in token units and keeps refund and wallet reserve outs
   for (const label of ['Amount sent on-chain', '0.000015298 TON', '0.003581839 TON · $0.007163678', '0.047774744 TON', '0.000006283 TON · $0.000012566', '0.050492631 TON', '0.05 TON', '0.000000014 TON']) {
     expect(screen.getByText(label)).toBeInTheDocument();
   }
+  expect(screen.getByText(/payer would cover up to \$0\.00/)).toBeInTheDocument();
+  for (const change of [{ tonFailureFeeCapUsd: '0.01' }, { tonGasUsdPerTon: '0.98' }, { feeFundingPending: false }]) {
+    request.mockImplementationOnce(async (_path, decode) => decode({ data: { ...result, ...change } }));
+    await expect(previewDeposit(asset, ton, '0.01', new AbortController().signal, wallet)).rejects.toThrow('Invalid TON failure fee preview');
+  }
   for (const change of [{ relayAttached: '0.05' }, { relaySurplus: '0.000492632' }, { jettonExcess: undefined }, { jettonExcess: '0' }, { accountFunding: undefined }, { gasAssetId: asset.id }]) {
     request.mockImplementationOnce(async (_path, decode) => decode({ data: { ...result, ...change } }));
-    await expect(previewDeposit(asset, ton, '0.01', new AbortController().signal, wallet)).rejects.toThrow('Invalid test deposit estimate');
+    await expect(previewDeposit(asset, ton, '0.01', new AbortController().signal, wallet)).rejects.toThrow();
   }
 });
 

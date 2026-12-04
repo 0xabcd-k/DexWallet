@@ -42,6 +42,11 @@ func TestTONDepositSizedWalletQuote(t *testing.T) {
 	const unavailable = apperror.ServiceUnavailable
 	testTONDeposit(t, "ton-native-deposit-sized", tonDepositPlatform, []tonDepositCase{
 		{"verified final payment and resized relay", nil, ""},
+		{"failure fee ceiling rounds down at the order rate", func(c *tonCapture) {
+			q := &c.Preview
+			q.USDPerCoin, q.GasUSDPerCoin, q.GasUSD = "100", "100", "0.118257"
+			q.TargetUSD, q.NetUSD, q.TONFailureFeeCapUSD = "1.00", "1.00", "0.11"
+		}, ""},
 		{"baseline trace returned for resized relay", func(c *tonCapture) { c.Attempts[1].Trace = c.Attempts[0].Trace }, unavailable},
 		{"missing W5 storage usage", func(c *tonCapture) { delete(c.Accounts[tonDepositUser], "storage") }, unavailable},
 		{"storage exceeds advance ceiling", func(c *tonCapture) {
@@ -187,7 +192,7 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 				}
 				json.NewEncoder(w).Encode(result)
 			}, func(c *Config) {
-				c.DepositQuotes = &DepositQuoteConfig{Version: f.Preview.Version, AsOf: now.Unix() - 60, ValidUntil: now.Unix() + 180, Assets: []DepositQuoteRate{{tonDepositAsset, "1", "0.001"}}, TONNative: &TONDepositFeeConfig{platform, c.Networks[0].URL}}
+				c.DepositQuotes = &DepositQuoteConfig{Version: f.Preview.Version, AsOf: now.Unix() - 60, ValidUntil: now.Unix() + 180, Assets: []DepositQuoteRate{{tonDepositAsset, f.Preview.GasUSDPerCoin, "0.001"}}, TONNative: &TONDepositFeeConfig{platform, c.Networks[0].URL}}
 				c.DepositQuotes.TONNativeExecution = f.StorageConfig != nil
 				if f.Preview.AssetID != tonDepositAsset {
 					c.Networks[0].TestUSDTContract = tonDepositMaster
@@ -197,7 +202,7 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 				}
 			})
 			rpcTime := now
-			q, err := s.previewTONDeposit(context.Background(), 1, f.Preview.AssetID, depositAmount{usd: "0.01"}, tonDepositUser, func() time.Time {
+			q, err := s.previewTONDeposit(context.Background(), 1, f.Preview.AssetID, depositAmount{usd: f.Preview.TargetUSD}, tonDepositUser, func() time.Time {
 				v := rpcTime
 				head := time.Unix(blockTime, 0)
 				if head.After(rpcTime) {

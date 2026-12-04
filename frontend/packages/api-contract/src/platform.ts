@@ -566,6 +566,8 @@ export interface DepositQuoteData {
 	targetUsd: string
 	usdPerCoin: string
 	payQuantity: string
+	tonFailureFeeCapUsd?: string
+	tonGasUsdPerTon?: string
 	gasAssetId: string
 	estimatedGas: string
 	gasUsd: string
@@ -1823,6 +1825,7 @@ export interface TonDepositOrderData {
 	jettonExcessNano?: string
 	jettonReserveNano?: string
 	relaySurplusNano?: string
+	nativeRelaySurplusNano?: string
 	actualFeeNano?: string
 	creditedUsd?: string
 }

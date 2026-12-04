@@ -39,6 +39,7 @@ func TONJettonPaymentKey(sender, body string) string {
 }
 
 type TONDepositRelay struct {
+	W5AdvanceNano                             uint32
 	SeparatePlatformStorage                   bool
 	Jetton                                    *TONJettonRelay
 	Wire                                      []byte
@@ -97,6 +98,22 @@ func tonQuotedWallet(raw, key string, seq uint32) (tonW5Account, error) {
 	return tonW5Account{addr: addr, seqno: uint64(seq), key: b}, nil
 }
 
+// The platform signature and emulated message hash bind the full attachment.
+func (q DepositPreview) tonW5Advance() (uint32, error) {
+	if !rateSyntax.MatchString(q.RelayAttached) {
+		return 0, errors.New("invalid quoted TON relay attachment")
+	}
+	attachment, _ := decimal.NewFromString(q.RelayAttached)
+	nano := attachment.Shift(9)
+	if q.AssetID == TONDepositTestUSDT {
+		nano = nano.Sub(decimal.NewFromInt(tonJettonActionNano))
+	}
+	if !nano.IsInteger() || !nano.IsPositive() || nano.GreaterThan(decimal.NewFromInt(TONDepositAttachmentNano)) {
+		return 0, errors.New("quoted TON W5 advance outside supported range")
+	}
+	return uint32(nano.IntPart()), nil
+}
+
 // An empty signature builds a digest for signing. A supplied signature must
 // authenticate the exact same W5 payload before its wire or body hash is used.
 func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, error) {
@@ -105,14 +122,17 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 		return r, errors.New("invalid TON deposit beneficiary")
 	}
 	t := q.TON
-	scale, attached := 9, int64(TONDepositAttachmentNano)
+	scale := 9
 	isToken := q.AssetID == TONDepositTestUSDT
 	if isToken {
 		scale = tonJettonDecimals
-		attached += tonJettonActionNano
 	}
-	if t == nil || (!isToken && q.AssetID != tonDepositAsset) || q.GasAssetID != tonDepositAsset || q.PayDecimals != scale || q.GasDecimals != 9 || !q.WalletFeePreview || q.Recipient != q.FeePayer || q.MaxGas != q.EstimatedGas || q.RelayAttached != decimal.New(attached, -9).String() || int64(t.ValidUntil)*1000 <= q.ExpiresAt || !rateSyntax.MatchString(q.PayQuantity) {
+	if t == nil || (!isToken && q.AssetID != tonDepositAsset) || q.GasAssetID != tonDepositAsset || q.PayDecimals != scale || q.GasDecimals != 9 || !q.WalletFeePreview || q.Recipient != q.FeePayer || q.MaxGas != q.EstimatedGas || int64(t.ValidUntil)*1000 <= q.ExpiresAt || !rateSyntax.MatchString(q.PayQuantity) {
 		return r, errors.New("confirmed native TON relay quote required")
+	}
+	advance, err := q.tonW5Advance()
+	if err != nil {
+		return r, err
 	}
 	user, err := tonQuotedWallet(q.WalletAddress, t.UserKey, t.UserSeqno)
 	if err != nil {
@@ -142,7 +162,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 		return r, errors.New("invalid W5 signature length")
 	}
 	blank := make([]byte, 64)
-	unsigned, err := buildTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, TONDepositAttachmentNano, blank, blank)
+	unsigned, err := buildTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, advance, blank, blank)
 	if err != nil {
 		return r, err
 	}
@@ -158,7 +178,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 	if len(ps) == 0 {
 		ps = blank
 	}
-	m, err := buildTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, TONDepositAttachmentNano, us, ps)
+	m, err := buildTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, advance, us, ps)
 	if err != nil {
 		return r, err
 	}
@@ -170,7 +190,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 		internal, notice, excess := TONJettonReceiptBodies(m.queryID, nanos.BigInt(), user.addr, sponsor.addr)
 		jr = &TONJettonRelay{token.sender.StringRaw(), token.receiver.StringRaw(), hex.EncodeToString(m.paymentBody.Hash()), hex.EncodeToString(internal.Hash()), hex.EncodeToString(notice.Hash()), hex.EncodeToString(excess.Hash())}
 	}
-	return TONDepositRelay{SeparatePlatformStorage: t.SeparatePlatformStorage, Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt(), platform: sponsor, validUntil: t.ValidUntil}, nil
+	return TONDepositRelay{W5AdvanceNano: advance, SeparatePlatformStorage: t.SeparatePlatformStorage, Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt(), platform: sponsor, validUntil: t.ValidUntil}, nil
 }
 
 func (s *Service) CheckTONDeposit(ctx context.Context, q DepositPreview, userSig, platformSig []byte) error {
@@ -247,7 +267,7 @@ func (s *Service) checkTONRelay(ctx context.Context, q DepositPreview, userSig, 
 		return err
 	}
 	// Signatures have been checked locally. An emulator must never receive a spendable authorization.
-	m, err := buildTONPreflightMessage(user, sponsor, token, r.Atoms, q.TON.ValidUntil, TONDepositAttachmentNano, at)
+	m, err := buildTONPreflightMessage(user, sponsor, token, r.Atoms, q.TON.ValidUntil, r.W5AdvanceNano, at)
 	if err != nil {
 		return err
 	}
@@ -292,6 +312,24 @@ func (b tonDepositBudget) checkBroadcastBudget(q DepositPreview, platformBalance
 	attached, err := decimal.NewFromString(q.RelayAttached)
 	if err != nil {
 		return err
+	}
+	if q.TONFailureFeeCapUSD != "" {
+		advance, err := q.tonW5Advance()
+		if err != nil {
+			return err
+		}
+		funding := decimal.New(int64(advance), -9)
+		if !rateSyntax.MatchString(q.RelaySurplus) {
+			return errors.New("invalid quoted W5 remainder")
+		}
+		allowance, _ := decimal.NewFromString(q.RelaySurplus)
+		if !allowance.Shift(9).IsInteger() || !allowance.LessThan(funding) {
+			return errors.New("invalid quoted W5 remainder")
+		}
+		remaining := funding.Sub(b.execution)
+		if remaining.IsNegative() || remaining.GreaterThan(allowance) {
+			return apperror.New(apperror.Conflict, errors.New("TON W5 cost changed beyond quoted funding allowance; new quote required"))
+		}
 	}
 	if required := attached.Add(b.dispatch); platformBalance.LessThan(required) {
 		return fmt.Errorf("TON platform balance %s below required %s TON", platformBalance, required)

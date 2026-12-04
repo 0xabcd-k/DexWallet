@@ -231,6 +231,10 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 			if err != nil || o.BeneficiaryIdx != q.Beneficiary.PublicIdx() || o.ReceiveHash.String != req.Hash || o.ActualFeeNano.Int64 != fee.Int64() {
 				t.Fatal("actual cost or receiving identity", err)
 			}
+			if receipt.NativeRelaySurplusNano == nil || !o.RelaySurplusNano.Valid || o.RelaySurplusNano.Int64 != *receipt.NativeRelaySurplusNano ||
+				(caseName == "credit" && o.RelaySurplusNano.Int64 != 2577587) {
+				t.Fatal("native W5 remainder", o.RelaySurplusNano)
+			}
 			if o.PlatformStorageNano.Valid != (caseName == "split") || (caseName == "split" && o.PlatformStorageNano.Int64 != 12) {
 				t.Fatal("platform storage", o.PlatformStorageNano)
 			}
@@ -274,6 +278,14 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 					t.Fatalf("keyless CLI %v %s", e, out)
 				}
 			}
+			if caseName == "credit" {
+				if err = m.Migrate(76); err == nil || !strings.Contains(err.Error(), "Check constraint 'ck_ton_deposit_jetton_costs' is violated") {
+					t.Fatal("downgrade discarded the native W5 remainder", err)
+				}
+				return
+			}
+			// Rows settled before business 77 have no native W5 remainder.
+			mustExec(t, db, "UPDATE ton_deposit_order SET relay_surplus_nano=NULL WHERE quote_idx=?", q.QuoteIdx)
 			guard := "ton_deposit_rollback_guard"
 			if caseName == "split" {
 				guard = "ton_storage_rollback_guard"

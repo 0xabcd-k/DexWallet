@@ -216,6 +216,8 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 			surplus = sql.NullInt64{Int64: costs.Surplus, Valid: true}
 			senderPaid = sql.NullInt64{Int64: costs.SenderPaid, Valid: true}
 			action = tonJettonCreditAction
+		} else if r.NativeRelaySurplusNano != nil {
+			surplus = sql.NullInt64{Int64: *r.NativeRelaySurplusNano, Valid: true}
 		}
 		senderFeeChanged := q.TONDepositSenderFeeChanged(decimal.New(senderPaid.Int64, -9))
 		if !success || cost.GreaterThan(cap) || senderFeeChanged {

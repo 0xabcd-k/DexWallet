@@ -149,7 +149,11 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			if now().UnixMilli() >= next.ExpiresAt {
 				return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON estimate expired"))
 			}
-			// A simulated relay has no authorized source for a failed payment.
+			// Only the order's network budget sets the indicative USD ceiling.
+			// Showing the ceiling does not reserve dollars or authorize a transfer.
+			if sponsored {
+				next.TONFailureFeeCapUSD = estimated.Mul(prices.native).Truncate(2).StringFixed(2)
+			}
 			next.FeeFundingPending = true
 			next.Recipient, next.FeePayer = route.platform, route.platform
 			next.WalletAddress = walletAddress

@@ -1684,6 +1684,8 @@ type DepositQuoteData {
     TargetUsd string `json:"targetUsd"`
     UsdPerCoin string `json:"usdPerCoin"`
     PayQuantity string `json:"payQuantity"`
+    TonFailureFeeCapUsd string `json:"tonFailureFeeCapUsd,optional,omitempty"`
+    TonGasUsdPerTon string `json:"tonGasUsdPerTon,optional,omitempty"`
     GasAssetId string `json:"gasAssetId"`
     EstimatedGas string `json:"estimatedGas"`
     GasUsd string `json:"gasUsd"`
@@ -1765,6 +1767,7 @@ type TonDepositOrderData {
     JettonExcessNano string `json:"jettonExcessNano,optional,omitempty"`
     JettonReserveNano string `json:"jettonReserveNano,optional,omitempty"`
     RelaySurplusNano string `json:"relaySurplusNano,optional,omitempty"`
+    NativeRelaySurplusNano string `json:"nativeRelaySurplusNano,optional,omitempty"`
     ActualFeeNano string `json:"actualFeeNano,optional,omitempty"`
     CreditedUsd string `json:"creditedUsd,optional,omitempty"`
 }

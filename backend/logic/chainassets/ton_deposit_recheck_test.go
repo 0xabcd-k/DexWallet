@@ -87,3 +87,73 @@ func TestTONPreflightPreservesArchivedPayment(t *testing.T) {
 		})
 	}
 }
+
+func TestTONRelayBindsSizedAdvance(t *testing.T) {
+	for _, name := range []string{"ton-self-deposit-credit", "ton-jetton-beneficiary-deposit"} {
+		t.Run(name, func(t *testing.T) {
+			f := loadTONAuditSample(t, name)
+			q := f.Quote
+			old, err := q.BindTONDeposit(f.UserSignature, f.OrderSignature)
+			if err != nil {
+				t.Fatal(err)
+			}
+			user, err := tonQuotedWallet(q.WalletAddress, q.TON.UserKey, q.TON.UserSeqno)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var token *tonDepositJetton
+			const advance = 491207
+			attached := int64(advance)
+			if j := old.Jetton; j != nil {
+				token = &tonDepositJetton{sender: address.MustParseRawAddr(j.SenderWallet), receiver: address.MustParseRawAddr(j.ReceiverWallet)}
+				attached += tonJettonActionNano
+			}
+			q.RelayAttached = decimal.New(attached, -9).String()
+			if _, err := q.TONRelay(nil, nil); err == nil {
+				t.Fatal("resized a previously emulated relay")
+			}
+			m, err := buildTONDepositMessage(user, old.platform, token, old.Atoms, q.TON.ValidUntil, advance)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q.EmulatedMessageHash = hex.EncodeToString(m.external.Hash())
+			r, err := q.TONRelay(nil, nil)
+			if err != nil || r.W5AdvanceNano != advance || !bytes.Equal(r.Wire, m.external.ToBOC()) {
+				t.Fatal("did not reproduce sized relay", err)
+			}
+			u, _ := hex.DecodeString(f.UserSignature)
+			ps, _ := hex.DecodeString(f.PlatformSignature)
+			if _, err := q.TONRelay(u, ps); err == nil {
+				t.Fatal("accepted the platform signature for a different advance")
+			}
+			for _, bad := range []string{"0", "0.003000001", "0.0000000001"} {
+				v := decimal.RequireFromString(bad)
+				if token != nil {
+					v = v.Add(decimal.New(tonJettonActionNano, -9))
+				}
+				q.RelayAttached = v.String()
+				if _, err := q.tonW5Advance(); err == nil {
+					t.Fatal("accepted invalid W5 advance", q.RelayAttached)
+				}
+			}
+		})
+	}
+}
+
+func TestTONDepositRequotesOutsideW5Allowance(t *testing.T) {
+	q := DepositPreview{AssetID: TONTestnetNative, TON: &TONDepositTerms{SeparatePlatformStorage: true}, TONFailureFeeCapUSD: "0.00",
+		RelayAttached: "0.000442244", RelaySurplus: "0.000000014", MaxGas: "0.001183115"}
+	for _, tc := range []struct {
+		costNano int64
+		requote  bool
+	}{
+		{442230, false}, {442244, false}, {442245, true}, {442229, true},
+	} {
+		b := tonDepositBudget{network: decimal.New(1183100, -9), execution: decimal.New(tc.costNano, -9)}
+		err := b.checkBroadcastBudget(q, decimal.NewFromInt(1))
+		var conflict *apperror.Error
+		if tc.requote != (err != nil) || (err != nil && (!errors.As(err, &conflict) || conflict.Code != apperror.Conflict)) {
+			t.Fatalf("W5 cost %d, expected requote %v: %v", tc.costNano, tc.requote, err)
+		}
+	}
+}

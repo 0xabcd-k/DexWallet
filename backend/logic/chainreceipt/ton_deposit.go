@@ -75,7 +75,7 @@ func VerifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) 
 	sentLT, _ := tonNumber(dispatch.LT, 64, true)
 	createdLT, _ := tonNumber(relay.CreatedLT, 64, true)
 	midLT, _ := tonNumber(mid.LT, 64, true)
-	if !reflect.DeepEqual(relay, mid.In) || dispatch.TraceID != mid.TraceID || dispatch.MCSeqno > mid.MCSeqno || sentLT.Cmp(createdLT) >= 0 || createdLT.Cmp(midLT) >= 0 || relay.Source != r.Recipient || mid.Account != r.Sender || relay.Content.Hash != r.AuthHash || relay.Value != strconv.FormatInt(chainassets.TONDepositAttachmentNano, 10) || !isTrue(relay.Bounce) || !isFalse(relay.Bounced) || relay.Init != nil {
+	if !reflect.DeepEqual(relay, mid.In) || dispatch.TraceID != mid.TraceID || dispatch.MCSeqno > mid.MCSeqno || sentLT.Cmp(createdLT) >= 0 || createdLT.Cmp(midLT) >= 0 || relay.Source != r.Recipient || mid.Account != r.Sender || relay.Content.Hash != r.AuthHash || relay.Value != strconv.FormatUint(uint64(r.W5AdvanceNano), 10) || !isTrue(relay.Bounce) || !isFalse(relay.Bounced) || relay.Init != nil {
 		return empty, nil, bad("TON deposit internal authorization differs")
 	}
 	if err = tonSuccessful(mid); err != nil {
@@ -125,9 +125,12 @@ func VerifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) 
 	}
 	exec, _ := tonNumber(mid.TotalFees, 120, false)
 	fwd, _ := tonNumber(payment.ForwardFee, 120, false)
-	if exec.Add(exec, fwd).Cmp(big.NewInt(chainassets.TONDepositAttachmentNano)) > 0 {
+	surplus := new(big.Int).Sub(big.NewInt(int64(r.W5AdvanceNano)), exec.Add(exec, fwd))
+	if surplus.Sign() < 0 {
 		return receipt, total, ErrExecutionFailed
 	}
+	nano := surplus.Int64() // Nonnegative and bounded by the quoted W5 advance.
+	receipt.NativeRelaySurplusNano = &nano
 	return receipt, total, nil
 }
 

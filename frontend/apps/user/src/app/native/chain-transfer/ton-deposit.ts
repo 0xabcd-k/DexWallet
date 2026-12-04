@@ -11,7 +11,7 @@ import { Buffer } from '../local-wallet/buffer';
 import { DERIVATION, WalletError, type WalletMaterial } from '../local-wallet/crypto';
 import { userRequest } from '../../../api/account';
 import { atomicAmount } from './api';
-import { nativeTonAsset, testJettonAsset, testJettonMaster, tonJettonTransferNano } from './ton-deposit-asset';
+import { maxTonW5AdvanceNano, nativeTonAsset, testJettonAsset, testJettonMaster, tonJettonTransferNano } from './ton-deposit-asset';
 import { signWithMaterial } from './sign-with-seed';
 
 const path = '/v1/user/ton-deposit-orders/';
@@ -86,6 +86,9 @@ function orderData(value: unknown, idx: string, quote?: Pick<DepositQuoteData, '
     throw new TypeError('Invalid Jetton accounting');
   if (o.assetId === testJettonAsset && o.state === 'credited' && !hasJettonCosts)
     throw new TypeError('Missing Jetton accounting');
+  if (o.nativeRelaySurplusNano !== undefined && (o.assetId !== nativeTonAsset || hasJettonCosts ||
+      !o.receiveTxHash || !amount(o.actualFeeNano) || !amount(o.nativeRelaySurplusNano) || BigInt(o.nativeRelaySurplusNano) > maxTonW5AdvanceNano))
+    throw new TypeError('Invalid native TON relay remainder');
   if (o.platformStorageNano !== undefined && !amount(o.platformStorageNano))
     throw new TypeError('Invalid TON platform storage');
   if (hasJettonCosts || o.platformStorageNano !== undefined || o.recoverableFeeNano !== undefined) {

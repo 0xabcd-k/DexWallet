@@ -284,6 +284,7 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	TONFailureFeeCapUSD             string              `json:",omitempty"`
 	GrossUSD                        string              `json:",omitempty"`
 	BaseFailureFeeCapUSD            string              `json:",omitempty"`
 	BasePaymentCapUSD               string              `json:",omitempty"`

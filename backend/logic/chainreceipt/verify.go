@@ -65,6 +65,8 @@ type Event struct {
 	Atoms            string `json:"atoms"`
 }
 type Receipt struct {
+	// Actual remainder in the native TON payer W5 after the verified transfer.
+	NativeRelaySurplusNano *int64 `json:"-"`
 	// Storage paid by platform-owned accounts across this verified TON deposit trace.
 	PlatformStorageNano int64       `json:"-"`
 	Transaction         Transaction `json:"transaction"`

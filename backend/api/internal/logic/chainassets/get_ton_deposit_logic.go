@@ -60,6 +60,8 @@ func tonOrderResponse(ctx context.Context, o *deposit.TonOrder) *types.TonDeposi
 		data.JettonExcessNano = strconv.FormatInt(o.JettonExcessNano.Int64, 10)
 		data.JettonReserveNano = strconv.FormatInt(o.JettonReserveNano.Int64, 10)
 		data.RelaySurplusNano = strconv.FormatInt(o.RelaySurplusNano.Int64, 10)
+	} else if o.RelaySurplusNano.Valid {
+		data.NativeRelaySurplusNano = strconv.FormatInt(o.RelaySurplusNano.Int64, 10)
 	}
 	if o.CreditedUsd.Valid {
 		data.CreditedUsd = o.CreditedUsd.Decimal.StringFixed(2)

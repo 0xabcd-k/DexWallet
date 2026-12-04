@@ -6,7 +6,7 @@ import { validBaseDepositReserve, baseDepositETH, baseDepositUSDC, isBaseDeposit
 import { isNileDepositTRX, isNileDepositUSDT, nileDepositTRX } from '../../../api/tron-assets';
 import { atomicAmount } from './api';
 
-import { isNativeTon, isTestUSDTJetton, tonJettonTransferNano } from './ton-deposit-asset';
+import { isNativeTon, isTestUSDTJetton, maxTonW5AdvanceNano, tonJettonTransferNano } from './ton-deposit-asset';
 
 const depositQuoteTTLms = 30_000;
 
@@ -47,7 +47,7 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
     const jettonForward = tonJetton ? tonJettonTransferNano : 0n;
     const validRelay = tonRelay
       ? typeof q.emulatedMessageHash === 'string' && /^[a-f0-9]{64}$/.test(q.emulatedMessageHash) &&
-        attachment !== undefined && attachment > jettonForward && surplus !== undefined && surplus < attachment - jettonForward && (units(q.estimatedGas, native.decimals) ?? 0n) > 0n
+        attachment !== undefined && attachment > jettonForward && attachment - jettonForward <= maxTonW5AdvanceNano && surplus !== undefined && surplus < attachment - jettonForward && (units(q.estimatedGas, native.decimals) ?? 0n) > 0n
       : q.emulatedMessageHash === undefined && q.relayAttached === undefined && q.relaySurplus === undefined;
     const tronTRX = native.id === 'tron-nile:trx' && asset.id === native.id;
     const tronToken = native.id === 'tron-nile:trx' && asset.origin === 'test_fixture' && !!asset.contract && asset.id === 'tron-nile:usdt:' + asset.contract;
@@ -94,6 +94,12 @@ export function previewDeposit(asset: ChainAsset, native: ChainAsset, target: st
       : isNativeTon(native) ? (isNativeTon(asset) || isTestUSDTJetton(asset)) && (!walletAddress || indicative)
       : native.id === nileDepositTRX ? isNileDepositTRX(native) && (isNileDepositTRX(asset) || isNileDepositUSDT(asset)) && (!walletAddress || indicative)
       : native.id === solanaDepositSOL && isSolanaBeneficiaryAsset(asset) && (!walletAddress || indicative || !!q.solOrderIdx);
+    if (q.tonFailureFeeCapUsd !== undefined || q.tonGasUsdPerTon !== undefined) {
+      const rate = units(q.tonGasUsdPerTon, 18), fee = units(q.estimatedGas, 9);
+      if (!tonRelay || !indicative || typeof q.tonFailureFeeCapUsd !== 'string' || !/^(0|[1-9]\d*)\.\d{2}$/.test(q.tonFailureFeeCapUsd) ||
+          !rate || !fee || (!tonJetton && rate !== units(q.usdPerCoin, 18)) || units(q.gasUsd, 27) !== fee * rate ||
+          units(q.tonFailureFeeCapUsd, 2) !== fee * rate / 10n ** 25n) throw new TypeError('Invalid TON failure fee preview');
+    }
     if (((hasBaseTerms || q.baseFailureFeeCapUsd !== undefined || q.baseGasUsdPerEth !== undefined) && !validBaseDepositReserve(q)) || !senderEstimateValid || (q.feeFundingPending !== undefined && !indicative) || q.beneficiaryIdx !== beneficiaryIdx || (beneficiaryIdx !== undefined && !beneficiaryRoute) || !validTon || !validTron || !validBase || !solTerms || !validOffer || !validExcess || !validRelay || !validEnergy || !validBandwidth || !validFunding || !validSource || q.assetId !== asset.id || q.gasAssetId !== native.id || !validAmount ||
       (units(q.payQuantity, asset.decimals) ?? 0n) <= 0n || (units(q.usdPerCoin, 18) ?? 0n) <= 0n ||
       units(q.estimatedGas, native.decimals) === undefined || units(q.gasUsd, native.decimals + 18) === undefined ||

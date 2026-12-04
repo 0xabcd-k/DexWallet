@@ -194,7 +194,7 @@ func VerifyTONJettonDeposit(e chainassets.TONEvidence, r chainassets.TONDepositR
 			return empty, nil, nil, bad("unexpected relay state initialization")
 		}
 	}
-	if len(tr.Transactions) != len(txs) || txs[payerAuthorization].In.Value != strconv.FormatInt(chainassets.TONDepositAttachmentNano+chainassets.TONJettonTransferNano, 10) || txs[senderTransfer].In.Value != strconv.FormatInt(chainassets.TONJettonTransferNano, 10) || txs[ownerNotification].In.Value != "1" {
+	if len(tr.Transactions) != len(txs) || txs[payerAuthorization].In.Value != strconv.FormatInt(int64(r.W5AdvanceNano)+chainassets.TONJettonTransferNano, 10) || txs[senderTransfer].In.Value != strconv.FormatInt(chainassets.TONJettonTransferNano, 10) || txs[ownerNotification].In.Value != "1" {
 		return empty, nil, nil, bad("unexpected Jetton relay amounts/actions")
 	}
 	recv := txs[tokenReceipt]
@@ -255,7 +255,7 @@ func VerifyTONJettonDeposit(e chainassets.TONEvidence, r chainassets.TONDepositR
 	if reserve.Sign() < 0 {
 		reserve.SetInt64(0)
 	}
-	surplus := new(big.Int).Sub(big.NewInt(chainassets.TONDepositAttachmentNano), tonStepCost(txs[payerAuthorization]))
+	surplus := new(big.Int).Sub(big.NewInt(int64(r.W5AdvanceNano)), tonStepCost(txs[payerAuthorization]))
 	if !reserve.IsInt64() || !surplus.IsInt64() || surplus.Sign() < 0 {
 		return empty, nil, nil, ErrExecutionFailed
 	}

@@ -18,9 +18,9 @@ import (
 )
 
 type tonAuditSample struct {
-	Quote                         DepositPreview
-	UserSignature, OrderSignature string
-	Evidence                      struct {
+	Quote                                            DepositPreview
+	UserSignature, OrderSignature, PlatformSignature string
+	Evidence                                         struct {
 		Parent struct{ Transactions []struct{ Hash string } }
 		Trace  struct {
 			Traces []struct {
