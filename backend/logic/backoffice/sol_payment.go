@@ -53,6 +53,27 @@ func (s *Service) canQuoteMerchantChain(row model.MerchantOrder, chain *chainass
 	return s.CanQuoteSol(row, chain, asset)
 }
 
+func (s *Service) checkMerchantQuotePayer(ctx context.Context, row model.MerchantOrder, actor user.Actor) error {
+	active, err := s.merchantAcceptsPayments(ctx, row.MerchantId)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return apperror.New(apperror.PermissionDenied, nil)
+	}
+	// Give the payer a usable confirmation screen. Admission rechecks the same
+	// budget under the payer lock because another payment can win meanwhile.
+	u, err := s.users.FindUserByID(ctx, actor.UserID)
+	if err != nil {
+		return err
+	}
+	policy, _, err := transfer.ReadPolicy(ctx, s.store.conn, u)
+	if err != nil {
+		return err
+	}
+	return policy.CheckOutgoing(row.AmountUsd)
+}
+
 func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet, asset string, includeFeeTerms bool) (chainassets.DepositPreview, error) {
 	var empty chainassets.DepositPreview
 	row, err := s.Checkout(ctx, token)
@@ -62,24 +83,7 @@ func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Ser
 	if !s.canQuoteMerchantChain(row, chain, asset) {
 		return empty, apperror.New(apperror.Unprocessable, nil)
 	}
-	active, err := s.merchantAcceptsPayments(ctx, row.MerchantId)
-	if err != nil {
-		return empty, err
-	}
-	if !active {
-		return empty, apperror.New(apperror.PermissionDenied, nil)
-	}
-	// Give the payer a usable confirmation screen. Admission rechecks the same
-	// budget under the payer lock because another payment can win meanwhile.
-	u, err := s.users.FindUserByID(ctx, actor.UserID)
-	if err != nil {
-		return empty, err
-	}
-	policy, _, err := transfer.ReadPolicy(ctx, s.store.conn, u)
-	if err != nil {
-		return empty, err
-	}
-	if err = policy.CheckOutgoing(row.AmountUsd); err != nil {
+	if err := s.checkMerchantQuotePayer(ctx, row, actor); err != nil {
 		return empty, err
 	}
 	idx, err := s.Idx(OrderRealm, row.Id)

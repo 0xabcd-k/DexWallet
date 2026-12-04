@@ -996,6 +996,7 @@ type MerchantBaseUsdcQuoteResponse struct {
 }
 
 type MerchantCheckoutData struct {
+	NileTrxPreviewAvailable bool                `json:"nileTrxPreviewAvailable,optional,omitempty"`
 	BasePaymentGasOutcome   string              `json:"basePaymentGasOutcome,optional,omitempty"`
 	BaseChangeGasOutcome    string              `json:"baseChangeGasOutcome,optional,omitempty"`
 	BasePaymentChargedUsd   string              `json:"basePaymentChargedUsd,optional,omitempty"`
@@ -1086,6 +1087,32 @@ type MerchantIdentityCheckResponse struct {
 	Message string                    `json:"message"`
 	TraceId string                    `json:"traceId"`
 	Data    MerchantIdentityCheckData `json:"data"`
+}
+
+type MerchantNileTrxPreviewData struct {
+	OrderIdx                string `json:"orderIdx"`
+	WalletAddress           string `json:"walletAddress"`
+	AmountUsd               string `json:"amountUsd"`
+	UsdPerTrx               string `json:"usdPerTrx"`
+	PrincipalTrx            string `json:"principalTrx"`
+	EstimatedBurnTrx        string `json:"estimatedBurnTrx"`
+	BurnWithoutBandwidthTrx string `json:"burnWithoutBandwidthTrx"`
+	EstimatedTotalTrx       string `json:"estimatedTotalTrx"`
+	InsufficientBalance     bool   `json:"insufficientBalance"`
+	ReferenceBlock          int64  `json:"referenceBlock"`
+	ExpiresAt               int64  `json:"expiresAt"`
+}
+
+type MerchantNileTrxPreviewRequest struct {
+	ShareToken    string `json:"shareToken"`
+	WalletAddress string `json:"walletAddress"`
+}
+
+type MerchantNileTrxPreviewResponse struct {
+	Code    string                     `json:"code,options=OK"`
+	Message string                     `json:"message"`
+	TraceId string                     `json:"traceId"`
+	Data    MerchantNileTrxPreviewData `json:"data"`
 }
 
 type MerchantOnboardingData struct {

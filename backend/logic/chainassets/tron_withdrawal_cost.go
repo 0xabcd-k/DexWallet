@@ -91,10 +91,14 @@ func (t nileBandwidthTariffs) apply(c *NileTRXTransferCost) error {
 
 // NileTRXWithdrawalCost estimates a fixed TRX transfer from a platform wallet without signing it.
 func (s *Service) NileTRXWithdrawalCost(ctx context.Context, sender, recipient string, sun int64) (NileTRXTransferCost, error) {
+	return s.estimateNileTRXTransfer(ctx, sender, recipient, sun)
+}
+
+func (s *Service) estimateNileTRXTransfer(ctx context.Context, sender, recipient string, sun int64) (NileTRXTransferCost, error) {
 	var zero NileTRXTransferCost
 	from, err := tronnative.AddressBytes(sender)
 	if err != nil {
-		return zero, badTarget("invalid Nile platform address")
+		return zero, badTarget("invalid Nile sender address")
 	}
 	to, err := tronnative.AddressBytes(recipient)
 	if err != nil || sender == recipient || sun <= 0 {
@@ -149,7 +153,7 @@ func (s *Service) NileTRXWithdrawalCost(ctx context.Context, sender, recipient s
 		return zero, err
 	}
 	if time.Now().UnixMilli() >= head.Timestamp+depositPreviewTTL.Milliseconds() {
-		return zero, nileEstimateUnavailable("Nile withdrawal resource snapshot expired")
+		return zero, nileEstimateUnavailable("Nile transfer resource snapshot expired")
 	}
 	return c, nil
 }
@@ -185,7 +189,7 @@ func readNileTreasury(read nileQuoteRead, address string) (nileQuoteAccount, err
 		return treasury, err
 	}
 	if !strings.EqualFold(treasury.Address, address) || !treasury.singleOwnerWallet(address) || treasury.Balance < 0 {
-		return treasury, nileEstimateUnavailable("expected the configured single-owner Nile treasury")
+		return treasury, nileEstimateUnavailable("expected an active single-owner Nile sender")
 	}
 	return treasury, nil
 }

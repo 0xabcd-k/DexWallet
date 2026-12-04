@@ -1030,6 +1030,7 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantCheckoutData {
+	nileTrxPreviewAvailable?: boolean
 	basePaymentGasOutcome?: string
 	baseChangeGasOutcome?: string
 	basePaymentChargedUsd?: string
@@ -1120,6 +1121,32 @@ export interface MerchantIdentityCheckResponse {
 	message: string
 	traceId: string
 	data: MerchantIdentityCheckData
+}
+
+export interface MerchantNileTrxPreviewData {
+	orderIdx: string
+	walletAddress: string
+	amountUsd: string
+	usdPerTrx: string
+	principalTrx: string
+	estimatedBurnTrx: string
+	burnWithoutBandwidthTrx: string
+	estimatedTotalTrx: string
+	insufficientBalance: boolean
+	referenceBlock: number
+	expiresAt: number
+}
+
+export interface MerchantNileTrxPreviewRequest {
+	shareToken: string
+	walletAddress: string
+}
+
+export interface MerchantNileTrxPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantNileTrxPreviewData
 }
 
 export interface MerchantOnboardingData {

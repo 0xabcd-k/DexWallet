@@ -20,15 +20,8 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func checkNileTRXPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+func nileTRXPreviewNode(t *testing.T, exhausted *atomic.Bool) *httptest.Server {
 	t.Helper()
-	const path = "/v1/user/withdrawals/nile-trx-preview"
-	const recipient = "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio"
-	req := map[string]string{"recipient": recipient, "totalUsd": "5.00"}
-	*origin = "https://mini.example.test"
-	call("POST", path, payer, req, 403, "PERMISSION_DENIED")
-	*origin = "https://localhost"
-	call("POST", path, payer, req, 503, "SERVICE_UNAVAILABLE")
 	var f struct {
 		Genesis, Tariffs, Resources json.RawMessage
 		Head                        struct {
@@ -46,8 +39,7 @@ func checkNileTRXPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer strin
 	if err = json.Unmarshal(b, &f); err != nil {
 		t.Fatal(err)
 	}
-	var exhausted atomic.Bool
-	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var data struct {
 			Address string
 			Num     *int64
@@ -91,6 +83,19 @@ func checkNileTRXPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer strin
 			t.Error(err)
 		}
 	}))
+}
+
+func checkNileTRXPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
+	t.Helper()
+	const path = "/v1/user/withdrawals/nile-trx-preview"
+	const recipient = "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio"
+	req := map[string]string{"recipient": recipient, "totalUsd": "5.00"}
+	*origin = "https://mini.example.test"
+	call("POST", path, payer, req, 403, "PERMISSION_DENIED")
+	*origin = "https://localhost"
+	call("POST", path, payer, req, 503, "SERVICE_UNAVAILABLE")
+	var exhausted atomic.Bool
+	node := nileTRXPreviewNode(t, &exhausted)
 	defer node.Close()
 	now := time.Now().Unix()
 	c, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.TRONNile, URL: node.URL}},

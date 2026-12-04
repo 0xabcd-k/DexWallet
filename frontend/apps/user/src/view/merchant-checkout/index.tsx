@@ -17,6 +17,8 @@ const SolCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./sol')) : u
 
 const BaseCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./base')) : undefined;
 
+const NilePreview = import.meta.env.NATIVE_APP ? lazy(() => import('./nile')) : undefined;
+
 type Budget = { balance: string; policy: TransferPolicyData };
 function paymentProblem(amount: string, { balance, policy }: Budget) {
   const value = cents(amount), min = cents(policy.plan.minAmount), max = cents(policy.plan.maxAmount);
@@ -41,11 +43,16 @@ function Checkout({ token, code }: { token: string; code: string }) {
   const [row, setRow] = useState<MerchantCheckoutData>(), [budget, setBudget] = useState<Budget>();
   const [error, setError] = useState<unknown>(), [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false);
   const [checkResult, setCheckResult] = useState(false);
-  const [network, setNetwork] = useState<'solana' | 'base'>('solana');
+  const [network, setNetwork] = useState('solana');
   const solAvailable = !!(row?.solPaymentAvailable || row?.solUsdcPaymentAvailable || row?.solTestUsdtAssetId);
   const baseAvailable = row?.baseUsdcAvailable || row?.baseEthAvailable;
   const baseSymbol = row?.baseAssetId === baseDepositETH ? 'ETH' : 'USDC';
-  const useBase = baseAvailable && (network === 'base' || !solAvailable);
+  const networks = [
+    ...(solAvailable ? [{ id: 'solana', name: 'Solana Devnet' }] : []),
+    ...(baseAvailable ? [{ id: 'base', name: 'Base Sepolia' }] : []),
+    ...(row?.nileTrxPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),
+  ];
+  const selectedNetwork = networks.find(n => n.id === network)?.id ?? networks[0]?.id;
   const running = useRef(false);
   useEffect(() => {
     const controller = new AbortController(), ticket = session.capture();
@@ -119,16 +126,19 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}
-        {BaseCheckout && solAvailable && baseAvailable && <label>{t('merchantNetwork')} <select value={network} onChange={e => setNetwork(e.target.value === 'base' ? 'base' : 'solana')}><option value="solana">Solana Devnet</option><option value="base">Base Sepolia</option></select></label>}
-        {BaseCheckout && useBase && identity.credential && <Suspense fallback={null}><BaseCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
-        {SolCheckout && !useBase && solAvailable && identity.credential && <Suspense fallback={null}><SolCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)} /></Suspense>}
+        {import.meta.env.NATIVE_APP && networks.length > 1 && <label>{t('merchantNetwork')} <select value={selectedNetwork} onChange={e => setNetwork(e.target.value)}>
+          {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
+        </select></label>}
+        {BaseCheckout && selectedNetwork === 'base' && identity.credential && <Suspense fallback={null}><BaseCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
+        {SolCheckout && selectedNetwork === 'solana' && identity.credential && <Suspense fallback={null}><SolCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)} /></Suspense>}
+        {NilePreview && selectedNetwork === 'nile' && identity.credential && <Suspense fallback={null}><NilePreview row={row} userIdx={identity.credential.idx}/></Suspense>}
         {row.balancePaymentAvailable ? <>
           <p>{t('transferFee')} · 0.00 USD</p>
           {budget && <p>{t('orderAvailable')} · {budget.balance} USD</p>}
           {problem && <p role="alert">{t(problem)} {problem === 'transferRestricted' && new Date(budget!.policy.restrictedUntil).toLocaleString()}</p>}
           {checkResult ? <p>{t('orderCheckResult')}</p> :
-            <Button color="primary" disabled={busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t('confirmPayment')}</Button>}
-        </> : !row.solPaymentAvailable && !row.solUsdcPaymentAvailable && !row.solTestUsdtAssetId && !baseAvailable && <p>{t('orderReadOnly')}</p>}
+            <Button color="primary" disabled={busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t(selectedNetwork === 'nile' ? 'merchantPayUsdBalance' : 'confirmPayment')}</Button>}
+        </> : networks.length === 0 && <p>{t('orderReadOnly')}</p>}
       </>}
     </> : error === undefined && <p role="status">{t('common:loading')}</p>}
     <Button disabled={busy} onClick={() => setRefresh(n => n + 1)}>{t('orderRefresh')}</Button>

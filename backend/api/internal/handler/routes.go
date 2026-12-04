@@ -594,6 +594,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/preview-nile-trx",
+					Handler: checkout.PreviewMerchantNileTrxHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/quote-base-eth",
 					Handler: checkout.QuoteMerchantBaseEthHandler(serverCtx),
 				},
