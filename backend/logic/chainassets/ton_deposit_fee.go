@@ -136,11 +136,6 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 		}
 		billable := budget.network.Sub(budget.platformStorage)
 		estimated := billable.Add(rent.total)
-		if amount.beneficiary == nil && !sponsored {
-			// A standalone simulation covers the full physical cost. Keep its
-			// exact message amount and return any excluded cost in the estimated credit.
-			estimated = budget.network
-		}
 		next, err := s.depositQuote(assetID, amount, estimated, budget.senderPaid, start, prices)
 		if err != nil {
 			return empty, err
@@ -149,12 +144,6 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			attached := decimal.New(int64(advance)+jettonFundingNano, -9)
 			if platform.balance.LessThan(attached.Add(budget.dispatch)) {
 				return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("platform TON balance cannot cover dispatch and relay attachment"))
-			}
-			if amount.beneficiary == nil && !sponsored {
-				next.EstimatedGas = billable.String()
-				next.GasUSD = billable.Mul(prices.native).String()
-				net := pay.Mul(prices.pay).Sub(billable.Sub(budget.senderPaid).Mul(prices.native)).Truncate(2)
-				next.NetUSD = net.StringFixed(2)
 			}
 			next.ExpiresAt = min(next.ExpiresAt, at.Add(depositPreviewTTL).UnixMilli())
 			if now().UnixMilli() >= next.ExpiresAt {

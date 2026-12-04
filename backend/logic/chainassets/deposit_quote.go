@@ -415,7 +415,11 @@ func (s *Service) depositQuote(assetID string, amount depositAmount, gas, sender
 		return empty, badTarget("target USD must be a positive amount in cents")
 	}
 	entry := s.quotes.assets[assetID]
+	if senderPaid.IsNegative() || senderPaid.GreaterThan(gas) {
+		return empty, invalid("inconsistent wallet-paid gas")
+	}
 	gasUSD := gas.Mul(prices.native)
+	walletFeeUSD := senderPaid.Mul(prices.native)
 	scale := int32(entry.asset.Decimals)
 	var quantity, net decimal.Decimal
 	var grossUSD string
@@ -423,12 +427,8 @@ func (s *Service) depositQuote(assetID string, amount depositAmount, gas, sender
 		if err := usd.ValidateBalances(target, decimal.Zero); err != nil {
 			return empty, badTarget("gross USD exceeds account capacity")
 		}
-		if senderPaid.IsNegative() || senderPaid.GreaterThan(gas) {
-			return empty, invalid("inconsistent wallet-paid gas")
-		}
 		// The wallet may pay part of the fee in native coin in addition to the
 		// transfer. Keep both inside the budget and recover only the unpaid fee.
-		walletFeeUSD := senderPaid.Mul(prices.native)
 		var remainder decimal.Decimal
 		quantity, remainder = target.Sub(walletFeeUSD).QuoRem(prices.pay, scale)
 		if remainder.GreaterThanOrEqual(decimal.New(1, -usd.Scale)) {
@@ -445,12 +445,14 @@ func (s *Service) depositQuote(assetID string, amount depositAmount, gas, sender
 		principal, fee := merchantCoinAmounts(target, gasUSD, prices.pay, scale)
 		quantity, net = principal.Add(fee), target
 	} else {
-		rounded, remainder := target.Add(gasUSD).QuoRem(prices.pay, scale)
+		// The sending wallet funds its own share directly in the native coin.
+		recoverableUSD := gasUSD.Sub(walletFeeUSD)
+		rounded, remainder := target.Add(recoverableUSD).QuoRem(prices.pay, scale)
 		if !remainder.IsZero() {
 			rounded = rounded.Add(decimal.New(1, -scale))
 		}
 		quantity = rounded
-		net = quantity.Mul(prices.pay).Sub(gasUSD).Truncate(usd.Scale)
+		net = quantity.Mul(prices.pay).Sub(recoverableUSD).Truncate(usd.Scale)
 	}
 	pay, err := chainQuantity(entry.network, entry.asset, quantity.String())
 	if err != nil {

@@ -120,3 +120,32 @@ func TestBeneficiaryGrossDeposit(t *testing.T) {
 		t.Fatal("credited a short payment")
 	}
 }
+
+func TestSelfDepositWalletPaidGas(t *testing.T) {
+	cfg := DepositQuoteConfig{Version: "fee-split", AsOf: 100, ValidUntil: 200, Assets: []DepositQuoteRate{
+		{TONTestnetNative, "2", "0"}, {TONDepositTestUSDT, "0.98", "0"},
+	}}
+	s, err := New(Config{Networks: []Endpoint{{Network: TONTestnet, URL: "http://127.0.0.1:1", TestUSDTContract: TONDepositTestMaster}}, DepositQuotes: &cfg}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Unix(120, 0)
+	prices := depositPrices{pay: decimal.RequireFromString("0.98"), native: decimal.NewFromInt(2), until: now.Add(time.Minute)}
+	quote := func(senderPaid string) (DepositPreview, error) {
+		return s.depositQuote(TONDepositTestUSDT, depositAmount{usd: "10"}, decimal.RequireFromString("0.5"), decimal.RequireFromString(senderPaid), now, prices)
+	}
+	for _, tc := range []struct{ paid, quantity string }{
+		{"0", "11.22449"}, {"0.2", "10.816327"}, {"0.5", "10.204082"},
+	} {
+		q, err := quote(tc.paid)
+		if err != nil || q.GasUSD != "1" || q.EstimatedGas != "0.5" || q.NetUSD != "10.00" || q.PayQuantity != tc.quantity {
+			t.Fatal(tc, q, err)
+		}
+	}
+	for _, paid := range []string{"-0.01", "0.500000001"} {
+		if _, err := quote(paid); err == nil {
+			t.Fatal("accepted invalid wallet fee", paid)
+		}
+	}
+}

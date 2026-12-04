@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	"github.com/shopspring/decimal"
 	"github.com/xssnick/tonutils-go/tlb"
 )
 
@@ -69,7 +68,7 @@ func TestTONNativeDeposit(t *testing.T) {
 			c.Attempts[0].Trace.Children[0].Children = c.Attempts[1].Trace.Children[0].Children
 		}, unavailable},
 	}
-	testTONDeposit(t, "ton-native-deposit-emulation", tonDepositPlatform, cases)
+	testTONDeposit(t, "ton-native-self-fee", tonDepositPlatform, cases)
 }
 func TestTONJettonDeposit(t *testing.T) {
 	const unavailable = apperror.ServiceUnavailable
@@ -96,10 +95,10 @@ func TestTONJettonDeposit(t *testing.T) {
 		}
 	}
 
-	testTONDeposit(t, "ton-jetton-deposit-existing", tonDepositPlatform, []tonDepositCase{
+	testTONDeposit(t, "ton-jetton-self-fee-existing", tonDepositPlatform, []tonDepositCase{
 		{"reuse receiver", nil, ""},
-		{"exact token balance", setWalletData(sender, 0, 17745), ""},
-		{"one token unit short of gross", setWalletData(sender, 0, 17744), apperror.InsufficientBalance},
+		{"exact token balance", setWalletData(sender, 0, 17483), ""},
+		{"one token unit short of gross", setWalletData(sender, 0, 17482), apperror.InsufficientBalance},
 		{"sender locked", setWalletData(sender, jettonSendLocked, 9000000), apperror.InvalidArgument},
 		{"recipient locked", setWalletData(receiver, jettonReceiveLocked, 999000), unavailable},
 		{"user W5 needs no TON", func(c *tonCapture) { c.Accounts[tonDepositUser]["balance"] = 0 }, ""},
@@ -126,9 +125,9 @@ func TestTONJettonDeposit(t *testing.T) {
 			}
 		}, ""},
 	})
-	const freshPlatform = "0:416e30562661c5df1a0599da1007963d7efed3c1b547d272f24c0cb77765fc93"
-	const freshTokenWallet = "0:ba6991a8db92736776a05d93046372e3c390fa9ac3de821b2bb74eda1c2c6c12"
-	testTONDeposit(t, "ton-jetton-deposit-first", freshPlatform, []tonDepositCase{
+	const freshPlatform = "0:29b38c6fa9e0bdfcc5914e72ab79d2c8b41ea9da4b98817a707c927b7b5e1ae0"
+	const freshTokenWallet = "0:520095e65d0ff79a2df35a8c4f769a16322b4c13b9bf8569dc48a6d2012386cd"
+	testTONDeposit(t, "ton-jetton-self-fee-first", freshPlatform, []tonDepositCase{
 		{"first platform token receipt", nil, ""},
 		{"missing raw state with active summary", func(c *tonCapture) { c.Accounts[freshTokenWallet]["status"] = "active" }, unavailable},
 	})
@@ -212,30 +211,6 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 					t.Fatalf("got %v, want %s", err, tc.want)
 				}
 				return
-			}
-			if f.StorageConfig == nil {
-				// The original RPC capture predates the stored order terms.
-				f.Preview.FeePayer, f.Preview.Recipient = platform, platform
-				f.Preview.FeeFundingPending = true
-				f.Preview.RuleVersion = f.Preview.Version
-				f.Preview.PayDecimals, f.Preview.GasDecimals, f.Preview.GasUSDPerCoin = 9, 9, "1"
-				if f.Preview.AssetID != tonDepositAsset {
-					f.Preview.PayDecimals, f.Preview.GasUSDPerCoin = 6, "2"
-				}
-				// Price the recorded transaction after excluding the sum of the platform
-				// storage phases. Leave the historical capture and its raw BoCs intact.
-				rent := map[string]int64{"ton-native-deposit-emulation": 6890, "ton-jetton-deposit-existing": 12314, "ton-jetton-deposit-first": 206}[name]
-				network, _ := decimal.NewFromString(f.Preview.EstimatedGas)
-				eligible := network.Sub(decimal.New(rent, -9))
-				rate, _ := decimal.NewFromString(f.Preview.GasUSDPerCoin)
-				f.Preview.EstimatedGas, f.Preview.GasUSD = eligible.String(), eligible.Mul(rate).String()
-				if f.Preview.AssetID != tonDepositAsset {
-					f.Preview.EstimatedSenderPaidGas = q.EstimatedSenderPaidGas
-					sender, e := decimal.NewFromString(q.EstimatedSenderPaidGas)
-					if e != nil || sender.IsNegative() || sender.GreaterThan(eligible) {
-						t.Fatal("invalid sending wallet fee", sender, e)
-					}
-				}
 			}
 			if err != nil || q != f.Preview || attempts != len(f.Attempts) {
 				t.Fatal(q, err, attempts)

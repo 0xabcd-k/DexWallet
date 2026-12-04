@@ -242,6 +242,21 @@ func TestLiveTONDepositSizedQuote(t *testing.T) {
 			if tc.beneficiary && (q.Beneficiary == nil || q.GrossUSD != "0.02") {
 				t.Fatal("missing beneficiary gross terms", q)
 			}
+			if !tc.beneficiary {
+				quantity := decimal.RequireFromString(q.PayQuantity)
+				rate := decimal.RequireFromString(q.USDPerCoin)
+				recoverableUSD := decimal.RequireFromString(q.GasUSD)
+				if tc.id == TONDepositTestUSDT {
+					walletPaid := decimal.RequireFromString(q.EstimatedSenderPaidGas)
+					recoverableUSD = recoverableUSD.Sub(walletPaid.Mul(decimal.RequireFromString(q.GasUSDPerCoin)))
+				}
+				net := quantity.Mul(rate).Sub(recoverableUSD)
+				target := decimal.RequireFromString(q.TargetUSD)
+				oneAtomUSD := rate.Shift(-int32(q.PayDecimals))
+				if net.LessThan(target) || !net.Sub(oneAtomUSD).LessThan(target) || net.Truncate(2).StringFixed(2) != q.NetUSD {
+					t.Fatal("payment is not the minimum quantity for the quoted net credit", q, net)
+				}
+			}
 			t.Logf("pay=%s attachedTON=%s w5TON=%s surplusTON=%s networkTON=%s senderPaidTON=%s netUSD=%s simulation=%s", q.PayQuantity, attached, w5, surplus, q.EstimatedGas, q.EstimatedSenderPaidGas, q.NetUSD, q.EmulatedMessageHash)
 		})
 	}
