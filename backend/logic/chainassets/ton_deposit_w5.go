@@ -129,8 +129,12 @@ func buildTONDepositMessage(user, platform tonW5Account, token *tonDepositJetton
 }
 
 func buildTONRelay(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, w5AdvanceNano uint32, userSig, platformSig []byte) (tonDepositMessage, error) {
+	return buildTONRelayWithBody(user, platform, token, atoms, deadline, w5AdvanceNano, cell.BeginCell().EndCell(), userSig, platformSig)
+}
+
+func buildTONRelayWithBody(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, w5AdvanceNano uint32, nativeBody *cell.Cell, userSig, platformSig []byte) (tonDepositMessage, error) {
 	var m tonDepositMessage
-	pay := &tlb.InternalMessage{IHRDisabled: true, DstAddr: platform.addr, Amount: tlb.FromNanoTON(atoms), Body: cell.BeginCell().EndCell()}
+	pay := &tlb.InternalMessage{IHRDisabled: true, DstAddr: platform.addr, Amount: tlb.FromNanoTON(atoms), Body: nativeBody}
 	relayNano := uint64(w5AdvanceNano)
 	if token != nil {
 		body, err := tlb.ToCell(jetton.TransferPayload{QueryID: uint64(deadline), Amount: tlb.FromNanoTON(atoms), Destination: platform.addr, ResponseDestination: platform.addr, ForwardTONAmount: tlb.FromNanoTONU(tonJettonForwardNano), ForwardPayload: cell.BeginCell().EndCell()})

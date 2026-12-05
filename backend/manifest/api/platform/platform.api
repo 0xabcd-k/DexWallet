@@ -390,6 +390,28 @@ type (
         OrderIdx string `json:"orderIdx"`
         AmountUsd string `json:"amountUsd"`
     }
+    MerchantTonPreviewRequest {
+        ShareToken string `json:"shareToken"`
+        WalletAddress string `json:"walletAddress"`
+    }
+    MerchantTonPreviewData {
+        OrderIdx string `json:"orderIdx"`
+        WalletAddress string `json:"walletAddress"`
+        AmountUsd string `json:"amountUsd"`
+        UsdPerTon string `json:"usdPerTon"`
+        PrincipalTon string `json:"principalTon"`
+        SimulatedGasTon string `json:"simulatedGasTon"`
+        GasBudgetTon string `json:"gasBudgetTon"`
+        TotalTon string `json:"totalTon"`
+        FailureBudgetUsd string `json:"failureBudgetUsd"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantTonPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantTonPreviewData `json:"data"`
+    }
     MerchantNileUsdtPreviewData {
         OrderIdx string `json:"orderIdx"`
         WalletAddress string `json:"walletAddress"`
@@ -597,6 +619,7 @@ type (
         FeeWei string `json:"feeWei,optional,omitempty"`
     }
     MerchantCheckoutData {
+        TonPreviewAvailable bool `json:"tonPreviewAvailable,optional,omitempty"`
         NileUsdtPreviewAvailable bool `json:"nileUsdtPreviewAvailable,optional,omitempty"`
         NileTrxPreviewAvailable bool `json:"nileTrxPreviewAvailable,optional,omitempty"`
         BasePaymentGasOutcome string `json:"basePaymentGasOutcome,optional,omitempty"`
@@ -2301,6 +2324,16 @@ service platform {
     post /v1/user/merchant-checkout/pay-balance (PayMerchantBalanceRequest) returns (MerchantCheckoutResponse)
     @handler merchantCheckout
     post /v1/user/merchant-checkout (MerchantCheckoutRequest) returns (MerchantCheckoutResponse)
+}
+
+@server(
+    group: checkout
+    middleware: AuthTransport,UserAuth,AppChain
+    timeout: 30s
+)
+service platform {
+    @handler previewMerchantTon
+    post /v1/user/merchant-checkout/preview-ton (MerchantTonPreviewRequest) returns (MerchantTonPreviewResponse)
 }
 
 @server(group: checkout middleware: AuthTransport,UserAuth,AppChain)

@@ -15,7 +15,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func checkNileMerchantPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call orderHTTPCall) {
+func checkMerchantPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, call orderHTTPCall) {
 	t.Helper()
 	const wallet = "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH"
 	const recipient = "TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio"
@@ -72,6 +72,7 @@ func checkNileMerchantPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer 
 	req["shareToken"] = closed
 	call("POST", path, payer, req, 422, "UNPROCESSABLE")
 	checkNileMerchantUSDT(t, s, payer, share, closed, order, call)
+	checkTONMerchantPreviewHTTP(t, s, payer, share, closed, order, call)
 	if after := count(); after != before {
 		t.Fatalf("preview changed money or quotes: %v => %v", before, after)
 	}

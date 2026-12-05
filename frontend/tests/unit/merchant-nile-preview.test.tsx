@@ -5,11 +5,12 @@ import { ApiError } from '@dexwallet/api-client';
 import { nileDepositUSDTContract } from '../../apps/user/src/api/tron-assets';
 import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
-import NilePreview from '../../apps/user/src/view/merchant-checkout/nile';
+import NetworkPreview from '../../apps/user/src/view/merchant-checkout/preview';
 
 vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
   listWalletRecords: async () => ['payer1', 'payer2'].map(walletId => ({
-    walletId, name: walletId, available: true, state: 'ready', accounts: [{ network: 'tron', address: walletId }],
+    walletId, name: walletId, available: true, state: 'ready', tonVersion: walletId === 'payer1' ? 'v5r1' : 'v4r2',
+    accounts: [{ network: 'tron', address: walletId }, { network: 'ton-testnet', address: walletId + '-test' }, { network: 'ton-mainnet', address: walletId + '-main' }],
   })),
 }));
 
@@ -26,7 +27,7 @@ it('shows a wallet-specific estimate and can only request another preview', asyn
       estimatedTotalTrx: covered ? '0.033334' : '0.300334', insufficientBalance: !covered, referenceBlock: 42, expiresAt: Date.now() + 20000 } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><NilePreview row={row} userIdx="payer"/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><NetworkPreview network="nile" row={row} userIdx="payer"/></I18nextProvider>);
   const button = await screen.findByRole('button', { name: 'Estimate Nile TRX' });
   fireEvent.click(button);
   expect(await screen.findByText('0 TRX')).toBeVisible();
@@ -53,7 +54,7 @@ it('keeps Nile test USDT principal separate from both TRX fees and clears stale 
       referenceBlock:42, expiresAt:Date.now()+20000 } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><NilePreview row={row} userIdx="payer"/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><NetworkPreview network="nile" row={row} userIdx="payer"/></I18nextProvider>);
   fireEvent.change(screen.getByLabelText('Payment asset'), {target:{value:'USDT'}});
   const button = await screen.findByRole('button',{name:'Estimate Nile test USDT'});
   fireEvent.click(button);
@@ -66,4 +67,30 @@ it('keeps Nile test USDT principal separate from both TRX fees and clears stale 
   expect(await screen.findByText(/Insufficient project test USDT/)).toBeVisible();
   expect(screen.queryByText('0.81 TRX')).toBeNull();
   expect(screen.queryByRole('button',{name:'Confirm payment'})).toBeNull();
+});
+
+it('quotes the original TON order from a local testnet W5 and discards a quote from another order', async () => {
+  const row = { idx: 'shop-ton', amountUsd: '0.02', merchantName: 'Shop', title: 'Order', state: 'open' as const,
+    expiresAt: Date.now() + 60000, methods: ['chain'], shareToken: 'c'.repeat(32), tonPreviewAvailable: true, nileUsdtPreviewAvailable: true };
+  let orderIdx = row.idx;
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/preview-ton');
+    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: 'payer1-test' });
+    return decode({ data: { orderIdx, walletAddress: 'payer1-test', amountUsd: '0.02', usdPerTon: '2', principalTon: '0.01',
+      simulatedGasTon: '0.00122417', gasBudgetTon: '0.001224184', totalTon: '0.011224184', failureBudgetUsd: '0.00', expiresAt: Date.now() + 20000 } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><NetworkPreview network="ton" row={row} userIdx="payer"/></I18nextProvider>);
+  const button = await screen.findByRole('button', { name: 'Estimate TON payment' });
+  expect(screen.getAllByRole('option')).toHaveLength(1);
+  fireEvent.click(button);
+  expect(await screen.findByText('0.011224184 TON')).toBeVisible();
+  expect(screen.getByText('0.00122417 TON')).toBeVisible();
+  expect(screen.getByText('0.00 USD')).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  orderIdx = 'another-order';
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByText('0.011224184 TON')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
 });

@@ -218,7 +218,7 @@ func (t tonDepositTrace) budget(m tonDepositMessage, user, platform tonW5Account
 	if err != nil {
 		return b, err
 	}
-	fwd2, err := tonDepositLeg(second, last, user.addr, platform.addr, pay, false, cell.BeginCell().EndCell())
+	fwd2, err := tonDepositLeg(second, last, user.addr, platform.addr, pay, false, m.paymentBody)
 	if err != nil {
 		return b, err
 	}

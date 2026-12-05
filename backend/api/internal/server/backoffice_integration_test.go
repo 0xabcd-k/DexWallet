@@ -294,7 +294,7 @@ func TestBackofficeHTTP(t *testing.T) {
 	}
 	call("GET", "/v1/user/current", productToken, nil, 200, "OK")
 	checkPayerOrder(t, s, productToken, call)
-	checkNileMerchantPreviewHTTP(t, s, productToken, &origin, call)
+	checkMerchantPreviewHTTP(t, s, productToken, &origin, call)
 	call("GET", "/v1/admin/user?idx="+productIdx, token, nil, 200, "OK")
 	checkTransferPlanHTTP(t, s, token, productToken, mt, productIdx, call)
 	checkRewardTransferHTTP(t, s, token, productToken, mt, productIdx, call)

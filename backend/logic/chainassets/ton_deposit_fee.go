@@ -9,6 +9,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/shopspring/decimal"
+	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
 const (
@@ -90,7 +91,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 		balance = token.balance
 		jettonFundingNano = tonJettonActionNano
 	}
-	sponsored := s.quotes.tonExecution[assetID]
+	sponsored := s.quotes.tonExecution[assetID] || amount.merchantOrder != ""
 	var rent tonDepositRent
 	attempts := maxTONFeeSimulations
 	if sponsored {
@@ -102,6 +103,13 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 	}
 	advance := uint32(TONDepositAttachmentNano)
 	deadline := uint32(at.Add(tonRelayValidity).Unix())
+	nativeBody := cell.BeginCell().EndCell()
+	if amount.merchantOrder != "" {
+		nativeBody, err = tonMerchantComment(amount.merchantOrder)
+		if err != nil {
+			return empty, err
+		}
+	}
 	for attempt := 0; attempt < attempts; attempt++ {
 		pay, _ := decimal.NewFromString(q.PayQuantity)
 		if balance.LessThan(pay) {
@@ -112,7 +120,7 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			}
 			pay = balance
 		}
-		message, err := buildTONDepositMessage(source, platform, token, pay.Shift(int32(entry.asset.Decimals)).BigInt(), deadline, advance)
+		message, err := buildTONRelayWithBody(source, platform, token, pay.Shift(int32(entry.asset.Decimals)).BigInt(), deadline, advance, nativeBody, make([]byte, 64), make([]byte, 64))
 		if err != nil {
 			return empty, err
 		}

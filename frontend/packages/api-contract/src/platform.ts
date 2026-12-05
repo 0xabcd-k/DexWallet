@@ -1030,6 +1030,7 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantCheckoutData {
+	tonPreviewAvailable?: boolean
 	nileUsdtPreviewAvailable?: boolean
 	nileTrxPreviewAvailable?: boolean
 	basePaymentGasOutcome?: string
@@ -1317,6 +1318,31 @@ export interface MerchantSolTokenQuoteResponse {
 	message: string
 	traceId: string
 	data: MerchantSolTokenQuoteData
+}
+
+export interface MerchantTonPreviewData {
+	orderIdx: string
+	walletAddress: string
+	amountUsd: string
+	usdPerTon: string
+	principalTon: string
+	simulatedGasTon: string
+	gasBudgetTon: string
+	totalTon: string
+	failureBudgetUsd: string
+	expiresAt: number
+}
+
+export interface MerchantTonPreviewRequest {
+	shareToken: string
+	walletAddress: string
+}
+
+export interface MerchantTonPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantTonPreviewData
 }
 
 export interface MerchantUsdcQuoteData {

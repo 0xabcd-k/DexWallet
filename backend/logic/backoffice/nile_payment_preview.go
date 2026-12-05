@@ -12,23 +12,23 @@ import (
 )
 
 func (s *Service) CanPreviewNileTRX(row model.MerchantOrder, chain *chainassets.Service) bool {
-	return s.nileOrderOpen(row) && chain.SupportsMerchantNileTRXPreview()
+	return s.chainOrderOpen(row) && chain.SupportsMerchantNileTRXPreview()
 }
 
-func (s *Service) nileOrderOpen(row model.MerchantOrder) bool {
+func (s *Service) chainOrderOpen(row model.MerchantOrder) bool {
 	return s.localPaymentsEnabled && row.State == OrderOpen && slices.Contains(strings.Split(row.Methods, ","), OrderChain)
 }
 
 func (s *Service) CanPreviewNileUSDT(row model.MerchantOrder, chain *chainassets.Service) bool {
-	return s.nileOrderOpen(row) && chain.SupportsMerchantNileUSDTPreview()
+	return s.chainOrderOpen(row) && chain.SupportsMerchantNileUSDTPreview()
 }
 
-func (s *Service) nileOrderForPreview(ctx context.Context, actor user.Actor, token string, enabled bool) (model.MerchantOrder, error) {
+func (s *Service) chainOrderForPreview(ctx context.Context, actor user.Actor, token string, enabled bool) (model.MerchantOrder, error) {
 	row, err := s.Checkout(ctx, token)
 	if err != nil {
 		return row, err
 	}
-	if !enabled || !s.nileOrderOpen(row) {
+	if !enabled || !s.chainOrderOpen(row) {
 		return row, apperror.New(apperror.Unprocessable, nil)
 	}
 	return row, s.checkMerchantQuotePayer(ctx, row, actor)
@@ -36,7 +36,7 @@ func (s *Service) nileOrderForPreview(ctx context.Context, actor user.Actor, tok
 
 func (s *Service) PreviewMerchantNileTRX(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (model.MerchantOrder, chainassets.MerchantNileTRXPreview, error) {
 	var empty chainassets.MerchantNileTRXPreview
-	row, err := s.nileOrderForPreview(ctx, actor, token, chain.SupportsMerchantNileTRXPreview())
+	row, err := s.chainOrderForPreview(ctx, actor, token, chain.SupportsMerchantNileTRXPreview())
 	if err != nil {
 		return row, empty, err
 	}
@@ -46,7 +46,7 @@ func (s *Service) PreviewMerchantNileTRX(ctx context.Context, chain *chainassets
 
 func (s *Service) PreviewMerchantNileUSDT(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (model.MerchantOrder, chainassets.MerchantNileUSDTPreview, error) {
 	var empty chainassets.MerchantNileUSDTPreview
-	row, err := s.nileOrderForPreview(ctx, actor, token, chain.SupportsMerchantNileUSDTPreview())
+	row, err := s.chainOrderForPreview(ctx, actor, token, chain.SupportsMerchantNileUSDTPreview())
 	if err != nil {
 		return row, empty, err
 	}

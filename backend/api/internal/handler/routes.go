@@ -579,6 +579,20 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 			[]rest.Route{
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/preview-ton",
+					Handler: checkout.PreviewMerchantTonHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithTimeout(30000*time.Millisecond),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
+			[]rest.Route{
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/authorize-base-eth",
 					Handler: checkout.AuthorizeMerchantBaseEthHandler(serverCtx),
 				},
