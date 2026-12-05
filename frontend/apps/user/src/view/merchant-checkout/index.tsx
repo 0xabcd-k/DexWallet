@@ -50,7 +50,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
   const networks = [
     ...(solAvailable ? [{ id: 'solana', name: 'Solana Devnet' }] : []),
     ...(baseAvailable ? [{ id: 'base', name: 'Base Sepolia' }] : []),
-    ...(row?.nileTrxPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),
+    ...(row?.nileTrxPreviewAvailable || row?.nileUsdtPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),
   ];
   const selectedNetwork = networks.find(n => n.id === network)?.id ?? networks[0]?.id;
   const running = useRef(false);

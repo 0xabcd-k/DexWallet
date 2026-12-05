@@ -996,58 +996,59 @@ type MerchantBaseUsdcQuoteResponse struct {
 }
 
 type MerchantCheckoutData struct {
-	NileTrxPreviewAvailable bool                `json:"nileTrxPreviewAvailable,optional,omitempty"`
-	BasePaymentGasOutcome   string              `json:"basePaymentGasOutcome,optional,omitempty"`
-	BaseChangeGasOutcome    string              `json:"baseChangeGasOutcome,optional,omitempty"`
-	BasePaymentChargedUsd   string              `json:"basePaymentChargedUsd,optional,omitempty"`
-	BaseChangeChargedUsd    string              `json:"baseChangeChargedUsd,optional,omitempty"`
-	BasePaymentCapUsd       string              `json:"basePaymentCapUsd,optional,omitempty"`
-	BaseChangeCapUsd        string              `json:"baseChangeCapUsd,optional,omitempty"`
-	BasePriorRefunds        []BaseRefundAttempt `json:"basePriorRefunds,optional,omitempty"`
-	SolFailureFeeOutcome    string              `json:"solFailureFeeOutcome,optional,omitempty"`
-	SolFailureFeeChargedUsd string              `json:"solFailureFeeChargedUsd,optional,omitempty"`
-	SolFailureFeeCapUsd     string              `json:"solFailureFeeCapUsd,optional,omitempty"`
-	SolAttemptStatus        string              `json:"solAttemptStatus,optional"`
-	SolTxSignature          string              `json:"solTxSignature,optional"`
-	SolNetworkFee           string              `json:"solNetworkFee,optional"`
-	SolPaidUsdc             string              `json:"solPaidUsdc,optional"`
-	SolChargedFeeUsdc       string              `json:"solChargedFeeUsdc,optional"`
-	SolTestUsdtAssetId      string              `json:"solTestUsdtAssetId,optional"`
-	SolTokenAssetId         string              `json:"solTokenAssetId,optional"`
-	SolPaidToken            string              `json:"solPaidToken,optional"`
-	SolChargedFeeToken      string              `json:"solChargedFeeToken,optional"`
-	SolUsdcPaymentAvailable bool                `json:"solUsdcPaymentAvailable,optional"`
-	BaseUsdcAvailable       bool                `json:"baseUsdcAvailable,optional"`
-	BaseEthAvailable        bool                `json:"baseEthAvailable,optional"`
-	BaseAssetId             string              `json:"baseAssetId,optional"`
-	BaseState               string              `json:"baseState,optional"`
-	BaseHash                string              `json:"baseHash,optional"`
-	BaseNetworkFeeWei       string              `json:"baseNetworkFeeWei,optional"`
-	BaseChargedUsdc         string              `json:"baseChargedUsdc,optional"`
-	BaseChargedEth          string              `json:"baseChargedEth,optional"`
-	BaseGrossUsdc           string              `json:"baseGrossUsdc,optional"`
-	BaseGrossEth            string              `json:"baseGrossEth,optional"`
-	BaseRefundUsdc          string              `json:"baseRefundUsdc,optional"`
-	BaseRefundEth           string              `json:"baseRefundEth,optional"`
-	BaseRefundState         string              `json:"baseRefundState,optional"`
-	BaseFeeOutsideBudgetWei string              `json:"baseFeeOutsideBudgetWei,optional"`
-	BaseFeeRoundingUsd      string              `json:"baseFeeRoundingUsd,optional"`
-	BaseRefundNetworkFeeWei string              `json:"baseRefundNetworkFeeWei,optional"`
-	BaseRefundHash          string              `json:"baseRefundHash,optional"`
-	SolPaymentAvailable     bool                `json:"solPaymentAvailable,optional"`
-	BalancePaymentAvailable bool                `json:"balancePaymentAvailable,optional"`
-	PaymentIdx              string              `json:"paymentIdx,optional"`
-	PaidMethod              string              `json:"paidMethod,optional"`
-	FeeUsd                  string              `json:"feeUsd,optional"`
-	PaidAt                  int64               `json:"paidAt,optional"`
-	Idx                     string              `json:"idx"`
-	MerchantName            string              `json:"merchantName"`
-	Title                   string              `json:"title"`
-	AmountUsd               string              `json:"amountUsd"`
-	Methods                 []string            `json:"methods"`
-	State                   string              `json:"state,options=open|closed|expired|paid|processing"`
-	ExpiresAt               int64               `json:"expiresAt"`
-	ShareToken              string              `json:"shareToken"`
+	NileUsdtPreviewAvailable bool                `json:"nileUsdtPreviewAvailable,optional,omitempty"`
+	NileTrxPreviewAvailable  bool                `json:"nileTrxPreviewAvailable,optional,omitempty"`
+	BasePaymentGasOutcome    string              `json:"basePaymentGasOutcome,optional,omitempty"`
+	BaseChangeGasOutcome     string              `json:"baseChangeGasOutcome,optional,omitempty"`
+	BasePaymentChargedUsd    string              `json:"basePaymentChargedUsd,optional,omitempty"`
+	BaseChangeChargedUsd     string              `json:"baseChangeChargedUsd,optional,omitempty"`
+	BasePaymentCapUsd        string              `json:"basePaymentCapUsd,optional,omitempty"`
+	BaseChangeCapUsd         string              `json:"baseChangeCapUsd,optional,omitempty"`
+	BasePriorRefunds         []BaseRefundAttempt `json:"basePriorRefunds,optional,omitempty"`
+	SolFailureFeeOutcome     string              `json:"solFailureFeeOutcome,optional,omitempty"`
+	SolFailureFeeChargedUsd  string              `json:"solFailureFeeChargedUsd,optional,omitempty"`
+	SolFailureFeeCapUsd      string              `json:"solFailureFeeCapUsd,optional,omitempty"`
+	SolAttemptStatus         string              `json:"solAttemptStatus,optional"`
+	SolTxSignature           string              `json:"solTxSignature,optional"`
+	SolNetworkFee            string              `json:"solNetworkFee,optional"`
+	SolPaidUsdc              string              `json:"solPaidUsdc,optional"`
+	SolChargedFeeUsdc        string              `json:"solChargedFeeUsdc,optional"`
+	SolTestUsdtAssetId       string              `json:"solTestUsdtAssetId,optional"`
+	SolTokenAssetId          string              `json:"solTokenAssetId,optional"`
+	SolPaidToken             string              `json:"solPaidToken,optional"`
+	SolChargedFeeToken       string              `json:"solChargedFeeToken,optional"`
+	SolUsdcPaymentAvailable  bool                `json:"solUsdcPaymentAvailable,optional"`
+	BaseUsdcAvailable        bool                `json:"baseUsdcAvailable,optional"`
+	BaseEthAvailable         bool                `json:"baseEthAvailable,optional"`
+	BaseAssetId              string              `json:"baseAssetId,optional"`
+	BaseState                string              `json:"baseState,optional"`
+	BaseHash                 string              `json:"baseHash,optional"`
+	BaseNetworkFeeWei        string              `json:"baseNetworkFeeWei,optional"`
+	BaseChargedUsdc          string              `json:"baseChargedUsdc,optional"`
+	BaseChargedEth           string              `json:"baseChargedEth,optional"`
+	BaseGrossUsdc            string              `json:"baseGrossUsdc,optional"`
+	BaseGrossEth             string              `json:"baseGrossEth,optional"`
+	BaseRefundUsdc           string              `json:"baseRefundUsdc,optional"`
+	BaseRefundEth            string              `json:"baseRefundEth,optional"`
+	BaseRefundState          string              `json:"baseRefundState,optional"`
+	BaseFeeOutsideBudgetWei  string              `json:"baseFeeOutsideBudgetWei,optional"`
+	BaseFeeRoundingUsd       string              `json:"baseFeeRoundingUsd,optional"`
+	BaseRefundNetworkFeeWei  string              `json:"baseRefundNetworkFeeWei,optional"`
+	BaseRefundHash           string              `json:"baseRefundHash,optional"`
+	SolPaymentAvailable      bool                `json:"solPaymentAvailable,optional"`
+	BalancePaymentAvailable  bool                `json:"balancePaymentAvailable,optional"`
+	PaymentIdx               string              `json:"paymentIdx,optional"`
+	PaidMethod               string              `json:"paidMethod,optional"`
+	FeeUsd                   string              `json:"feeUsd,optional"`
+	PaidAt                   int64               `json:"paidAt,optional"`
+	Idx                      string              `json:"idx"`
+	MerchantName             string              `json:"merchantName"`
+	Title                    string              `json:"title"`
+	AmountUsd                string              `json:"amountUsd"`
+	Methods                  []string            `json:"methods"`
+	State                    string              `json:"state,options=open|closed|expired|paid|processing"`
+	ExpiresAt                int64               `json:"expiresAt"`
+	ShareToken               string              `json:"shareToken"`
 }
 
 type MerchantCheckoutRequest struct {
@@ -1113,6 +1114,31 @@ type MerchantNileTrxPreviewResponse struct {
 	Message string                     `json:"message"`
 	TraceId string                     `json:"traceId"`
 	Data    MerchantNileTrxPreviewData `json:"data"`
+}
+
+type MerchantNileUsdtPreviewData struct {
+	OrderIdx                string `json:"orderIdx"`
+	WalletAddress           string `json:"walletAddress"`
+	Contract                string `json:"contract"`
+	AmountUsd               string `json:"amountUsd"`
+	UsdPerUsdt              string `json:"usdPerUsdt"`
+	UsdPerTrx               string `json:"usdPerTrx"`
+	PrincipalUsdt           string `json:"principalUsdt"`
+	EnergyBurnTrx           string `json:"energyBurnTrx"`
+	BandwidthBurnTrx        string `json:"bandwidthBurnTrx"`
+	EstimatedBurnTrx        string `json:"estimatedBurnTrx"`
+	EnergyLimitTrx          string `json:"energyLimitTrx"`
+	BurnWithoutBandwidthTrx string `json:"burnWithoutBandwidthTrx"`
+	InsufficientTrx         bool   `json:"insufficientTrx"`
+	ReferenceBlock          int64  `json:"referenceBlock"`
+	ExpiresAt               int64  `json:"expiresAt"`
+}
+
+type MerchantNileUsdtPreviewResponse struct {
+	Code    string                      `json:"code,options=OK"`
+	Message string                      `json:"message"`
+	TraceId string                      `json:"traceId"`
+	Data    MerchantNileUsdtPreviewData `json:"data"`
 }
 
 type MerchantOnboardingData struct {

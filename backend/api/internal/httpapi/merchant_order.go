@@ -70,6 +70,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
 	}
 	if a.CanUseAppChain(ctx) {
+		data.NileUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewNileUSDT(row, chain)
 		data.NileTrxPreviewAvailable = status.ActiveMerchant && s.CanPreviewNileTRX(row, chain)
 		data.BaseUsdcAvailable = status.ActiveMerchant && s.CanQuoteBase(row, chain, baseusdc.AssetID)
 		data.BaseEthAvailable = status.ActiveMerchant && s.CanQuoteBase(row, chain, chainassets.BaseSepoliaETH)

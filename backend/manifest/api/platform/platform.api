@@ -390,6 +390,29 @@ type (
         OrderIdx string `json:"orderIdx"`
         AmountUsd string `json:"amountUsd"`
     }
+    MerchantNileUsdtPreviewData {
+        OrderIdx string `json:"orderIdx"`
+        WalletAddress string `json:"walletAddress"`
+        Contract string `json:"contract"`
+        AmountUsd string `json:"amountUsd"`
+        UsdPerUsdt string `json:"usdPerUsdt"`
+        UsdPerTrx string `json:"usdPerTrx"`
+        PrincipalUsdt string `json:"principalUsdt"`
+        EnergyBurnTrx string `json:"energyBurnTrx"`
+        BandwidthBurnTrx string `json:"bandwidthBurnTrx"`
+        EstimatedBurnTrx string `json:"estimatedBurnTrx"`
+        EnergyLimitTrx string `json:"energyLimitTrx"`
+        BurnWithoutBandwidthTrx string `json:"burnWithoutBandwidthTrx"`
+        InsufficientTrx bool `json:"insufficientTrx"`
+        ReferenceBlock int64 `json:"referenceBlock"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantNileUsdtPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantNileUsdtPreviewData `json:"data"`
+    }
     MerchantNileTrxPreviewRequest {
         ShareToken string `json:"shareToken"`
         WalletAddress string `json:"walletAddress"`
@@ -574,6 +597,7 @@ type (
         FeeWei string `json:"feeWei,optional,omitempty"`
     }
     MerchantCheckoutData {
+        NileUsdtPreviewAvailable bool `json:"nileUsdtPreviewAvailable,optional,omitempty"`
         NileTrxPreviewAvailable bool `json:"nileTrxPreviewAvailable,optional,omitempty"`
         BasePaymentGasOutcome string `json:"basePaymentGasOutcome,optional,omitempty"`
         BaseChangeGasOutcome string `json:"baseChangeGasOutcome,optional,omitempty"`
@@ -2281,6 +2305,8 @@ service platform {
 
 @server(group: checkout middleware: AuthTransport,UserAuth,AppChain)
 service platform {
+    @handler previewMerchantNileUsdt
+    post /v1/user/merchant-checkout/preview-nile-usdt (MerchantNileTrxPreviewRequest) returns (MerchantNileUsdtPreviewResponse)
     @handler previewMerchantNileTrx
     post /v1/user/merchant-checkout/preview-nile-trx (MerchantNileTrxPreviewRequest) returns (MerchantNileTrxPreviewResponse)
     @handler quoteMerchantBaseUsdc

@@ -48,7 +48,7 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, central
 	q.TRONTRXExecution = true
 	q.TRONTestUSDTExecution = true
 	q.Assets = append(q.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.TRONNileTRX, EstimatedGas: "0.1"}, chainassets.DepositQuoteRate{AssetID: chainassets.NileUSDT(nileToken).ID, EstimatedGas: "0.1"})
-	networks = append(networks, chainassets.Endpoint{Network: chainassets.TRONNile, URL: nileDepositTestEndpoint(t), TestUSDTContract: nileToken})
+	networks = append(networks, chainassets.Endpoint{Network: chainassets.TRONNile, URL: nileDepositTestEndpoint(t, nil), TestUSDTContract: nileToken})
 	service, err := chainassets.NewWithMarketRates(chainassets.Config{DepositQuotes: &q, Networks: networks}, chainassets.NewRedisLimiter(s.Redis, s.Namespace+":market", 1), store)
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func checkMarketRatesHTTP(t *testing.T, s *shared.ServiceContext, token, central
 }
 
 // Replay only the observed read-only node calls and update the head time for today's request.
-func nileDepositTestEndpoint(t *testing.T) string {
+func nileDepositTestEndpoint(t *testing.T, resources map[string]int) string {
 	t.Helper()
 	type nodeCall struct {
 		Path           string
@@ -213,6 +213,14 @@ func nileDepositTestEndpoint(t *testing.T) string {
 		if err = json.Unmarshal(data, &capture); err != nil {
 			t.Fatal(err)
 		}
+		for _, c := range capture.Calls {
+			if c.Path == "/wallet/getchainparameters" {
+				// The deposit fixture only stored Energy parameters. Model the
+				// sampled 1,000 sun per bandwidth point for merchant previews.
+				params := c.Result["chainParameter"].([]any)
+				c.Result["chainParameter"] = append(params, map[string]any{"key": "getTransactionFee", "value": 1000})
+			}
+		}
 		calls = append(calls, capture.Calls...)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +233,10 @@ func nileDepositTestEndpoint(t *testing.T) string {
 			if c.Path == r.URL.Path && reflect.DeepEqual(c.Params, body) {
 				if c.Path == "/wallet/getnowblock" {
 					c.Result["block_header"].(map[string]any)["raw_data"].(map[string]any)["timestamp"] = time.Now().UnixMilli()
+				}
+				if c.Path == "/wallet/getaccountresource" && resources != nil {
+					_ = json.NewEncoder(w).Encode(resources)
+					return
 				}
 				_ = json.NewEncoder(w).Encode(c.Result)
 				return

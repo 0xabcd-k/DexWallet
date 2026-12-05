@@ -48,7 +48,7 @@ func (c *NileUSDTTransferCost) price(usage nileEnergyEstimate, r nileTreasuryRes
 // NileUSDTWithdrawalCost only simulates the verified project token. It has no
 // order, ledger, private key or broadcast dependency.
 func (s *Service) NileUSDTWithdrawalCost(ctx context.Context, sender, recipient, atoms string, feeLimitSun int64) (NileUSDTTransferCost, error) {
-	return s.nileUSDTWithdrawalCost(ctx, sender, recipient, atoms, feeLimitSun, nil)
+	return s.nileUSDTTransferCost(ctx, sender, recipient, atoms, feeLimitSun, nil, nileWithdrawal)
 }
 
 type nileWithdrawalSpend struct {
@@ -56,14 +56,21 @@ type nileWithdrawalSpend struct {
 	prices depositPrices
 }
 
-func (s *Service) nileUSDTWithdrawalCost(ctx context.Context, sender, recipient, atoms string, feeLimitSun int64, spend *nileWithdrawalSpend) (NileUSDTTransferCost, error) {
+type nileCostPurpose int
+
+const (
+	nileWithdrawal nileCostPurpose = iota
+	nileMerchantPayment
+)
+
+func (s *Service) nileUSDTTransferCost(ctx context.Context, sender, recipient, atoms string, feeLimitSun int64, spend *nileWithdrawalSpend, purpose nileCostPurpose) (NileUSDTTransferCost, error) {
 	var empty NileUSDTTransferCost
 	if s.NileUSDTContract() != NileDepositUSDTContract {
 		return empty, nileEstimateUnavailable("configure the verified Nile test USDT contract")
 	}
 	from, err := tronnative.AddressBytes(sender)
 	if err != nil || sender == recipient || feeLimitSun <= 0 {
-		return empty, badTarget("expected a Nile treasury, a distinct payee and a positive Energy fee limit")
+		return empty, badTarget("expected a Nile sender, a distinct payee and a positive Energy fee limit")
 	}
 	to, err := tronnative.AddressBytes(recipient)
 	if err != nil {
@@ -126,15 +133,9 @@ func (s *Service) nileUSDTWithdrawalCost(ctx context.Context, sender, recipient,
 	}
 	usage, err := estimateNileTokenEnergy(read, fromHex, toHex, tx)
 	var ae *apperror.Error
-	if errors.As(err, &ae) && ae.Code == apperror.InsufficientBalance {
+	if purpose == nileWithdrawal && errors.As(err, &ae) && ae.Code == apperror.InsufficientBalance {
 		return empty, nileEstimateUnavailable("insufficient treasury test USDT")
 	}
-	if err != nil {
-		return empty, err
-	}
-	token, _ := tronnative.AddressBytes(tx.TokenContract)
-	balanceCall := nileTriggerValue{Owner: fromHex, Contract: hex.EncodeToString(token), Data: balanceOfSelector + strings.Repeat("0", 24) + toHex[2:]}
-	_, balance, err := balanceCall.simulate(read)
 	if err != nil {
 		return empty, err
 	}
@@ -144,43 +145,15 @@ func (s *Service) nileUSDTWithdrawalCost(ctx context.Context, sender, recipient,
 	}
 	c := NileUSDTTransferCost{
 		Reference: head, Contract: tx.TokenContract, Sender: sender, Recipient: recipient,
-		TokenAtoms: tx.TokenAtoms, RecipientBalanceAtoms: balance.String(), TreasuryBalanceSun: treasury.Balance,
+		TokenAtoms: tx.TokenAtoms, TreasuryBalanceSun: treasury.Balance,
 		Bandwidth: int64(tronnative.SingleSignatureBandwidth(raw)), EnergyFeeLimitSun: feeLimitSun,
 	}
 	if err = c.price(usage, resources); err != nil {
 		return empty, err
 	}
-	if balance.Sign() == 0 && c.ExpectedEnergyBurnSun > 0 {
-		// The reference is an existing holder of this exact Nile test contract.
-		// Only the actual payee can enter the signed transaction.
-		var compared bool
-		for _, wallet := range []string{"TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio", "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH"} {
-			if wallet == recipient || wallet == sender {
-				continue
-			}
-			ctrl, _ := tronnative.AddressBytes(wallet)
-			ctrlHex := hex.EncodeToString(ctrl)
-			balanceCall.Data = balanceOfSelector + strings.Repeat("0", 24) + ctrlHex[2:]
-			_, held, err := balanceCall.simulate(read)
-			if err != nil {
-				return empty, err
-			}
-			if held.Sign() == 0 {
-				continue
-			}
-			reference := tx
-			reference.Recipient = wallet
-			baseline, err := estimateNileTokenEnergy(read, fromHex, ctrlHex, reference)
-			if err != nil {
-				return empty, err
-			}
-			burn := max(0, baseline.Energy-c.AvailableEnergy) * c.SunPerEnergy
-			c.FirstReceiptBurnSun = max(0, c.ExpectedEnergyBurnSun-burn)
-			compared = true
-			break
-		}
-		if !compared {
-			return empty, nileEstimateUnavailable("no funded comparison holder for the Nile test token")
+	if purpose == nileWithdrawal {
+		if err := c.checkFirstReceiptBurn(read, fromHex, toHex, tx); err != nil {
+			return empty, err
 		}
 	}
 	if spend != nil && c.BurnBudgetSun != quotedBudget {
@@ -190,6 +163,51 @@ func (s *Service) nileUSDTWithdrawalCost(ctx context.Context, sender, recipient,
 		return empty, nileEstimateUnavailable("Nile USDT cost snapshot expired")
 	}
 	return c, nil
+}
+
+// Withdrawals disclose the incremental cost of a first receipt before authorization.
+func (c *NileUSDTTransferCost) checkFirstReceiptBurn(read nileQuoteRead, fromHex, toHex string, tx tronnative.Transfer) error {
+	token, _ := tronnative.AddressBytes(tx.TokenContract)
+	balanceCall := nileTriggerValue{Owner: fromHex, Contract: hex.EncodeToString(token), Data: balanceOfSelector + strings.Repeat("0", 24) + toHex[2:]}
+	_, balance, err := balanceCall.simulate(read)
+	if err != nil {
+		return err
+	}
+	c.RecipientBalanceAtoms = balance.String()
+	if balance.Sign() == 0 && c.ExpectedEnergyBurnSun > 0 {
+		// The reference is an existing holder of this exact Nile test contract.
+		// Only the actual payee can enter the signed transaction.
+		var compared bool
+		for _, wallet := range []string{"TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio", "TPDBmTxJWYucGk5VjDsSi6jBdvVjpCnCsH"} {
+			if wallet == tx.Recipient || wallet == tx.Sender {
+				continue
+			}
+			ctrl, _ := tronnative.AddressBytes(wallet)
+			ctrlHex := hex.EncodeToString(ctrl)
+			balanceCall.Data = balanceOfSelector + strings.Repeat("0", 24) + ctrlHex[2:]
+			_, held, err := balanceCall.simulate(read)
+			if err != nil {
+				return err
+			}
+			if held.Sign() == 0 {
+				continue
+			}
+			reference := tx
+			reference.Recipient = wallet
+			baseline, err := estimateNileTokenEnergy(read, fromHex, ctrlHex, reference)
+			if err != nil {
+				return err
+			}
+			burn := max(0, baseline.Energy-c.AvailableEnergy) * c.SunPerEnergy
+			c.FirstReceiptBurnSun = max(0, c.ExpectedEnergyBurnSun-burn)
+			compared = true
+			break
+		}
+		if !compared {
+			return nileEstimateUnavailable("no funded comparison holder for the Nile test token")
+		}
+	}
+	return nil
 }
 
 var errNileEnergyLimit = errors.New("Nile fee limit cannot cover simulated Energy at current chain parameters")
@@ -210,7 +228,7 @@ func (s *Service) QuoteNileUSDTWithdrawal(ctx context.Context, user int64, sende
 	if err != nil {
 		return empty, err
 	}
-	c, err := s.nileUSDTWithdrawalCost(ctx, sender, recipient, "1", limit, &nileWithdrawalSpend{total, prices})
+	c, err := s.nileUSDTTransferCost(ctx, sender, recipient, "1", limit, &nileWithdrawalSpend{total, prices}, nileWithdrawal)
 	if err != nil {
 		return empty, err
 	}
