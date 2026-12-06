@@ -29,7 +29,7 @@ func TestLiveMerchantTONPreview(t *testing.T) {
 	}
 	defer s.Close()
 	s.publicTonAPI.SetLimit(rate.Every(1500 * time.Millisecond))
-	q, err := s.PreviewMerchantTON(context.Background(), 1, "merchant-test-01", decimal.RequireFromString("0.02"), tonDepositUser, start.Add(time.Minute))
+	q, err := s.PreviewMerchantTON(context.Background(), 1, "merchant-test-01", decimal.RequireFromString("0.02"), tonDepositUser, start.Add(time.Minute), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,5 +39,9 @@ func TestLiveMerchantTONPreview(t *testing.T) {
 		!simulated.IsPositive() || simulated.GreaterThan(budget) || q.FailureBudgetUSD != budget.Mul(decimal.NewFromInt(2)).Truncate(2).StringFixed(2) || q.ExpiresAt <= time.Now().UnixMilli() {
 		t.Fatal("unexpected merchant preview", q)
 	}
+	if !decimal.RequireFromString(q.ChangeBudgetTON).IsPositive() {
+		t.Fatal("missing independent change budget", q)
+	}
+	t.Logf("change budget=%s TON / %s USD", q.ChangeBudgetTON, q.ChangeBudgetUSD)
 	t.Logf("order=%s principal=%s TON simulated gas=%s TON fee budget=%s TON total=%s TON failure budget=%s USD expires=%s", q.OrderIdx, q.PrincipalTON, q.SimulatedGasTON, q.GasBudgetTON, q.TotalTON, q.FailureBudgetUSD, time.UnixMilli(q.ExpiresAt).UTC().Format(time.RFC3339))
 }

@@ -1285,7 +1285,24 @@ type MerchantSolTokenQuoteResponse struct {
 	Data    MerchantSolTokenQuoteData `json:"data"`
 }
 
+type MerchantTonFeeStateData struct {
+	QuoteIdx  string `json:"quoteIdx"`
+	State     string `json:"state,options=reserved|released"`
+	ExpiresAt int64  `json:"expiresAt"`
+}
+
+type MerchantTonFeeStateResponse struct {
+	Code    string                  `json:"code,options=OK"`
+	Message string                  `json:"message"`
+	TraceId string                  `json:"traceId"`
+	Data    MerchantTonFeeStateData `json:"data"`
+}
+
 type MerchantTonPreviewData struct {
+	QuoteIdx         string `json:"quoteIdx,optional,omitempty"`
+	ChangeBudgetTon  string `json:"changeBudgetTon,optional,omitempty"`
+	ChangeBudgetUsd  string `json:"changeBudgetUsd,optional,omitempty"`
+	InsufficientUsd  bool   `json:"insufficientUsd,optional,omitempty"`
 	OrderIdx         string `json:"orderIdx"`
 	WalletAddress    string `json:"walletAddress"`
 	AmountUsd        string `json:"amountUsd"`
@@ -1299,8 +1316,9 @@ type MerchantTonPreviewData struct {
 }
 
 type MerchantTonPreviewRequest struct {
-	ShareToken    string `json:"shareToken"`
-	WalletAddress string `json:"walletAddress"`
+	IncludeFeeOffer bool   `json:"includeFeeOffer,optional"`
+	ShareToken      string `json:"shareToken"`
+	WalletAddress   string `json:"walletAddress"`
 }
 
 type MerchantTonPreviewResponse struct {
@@ -1308,6 +1326,18 @@ type MerchantTonPreviewResponse struct {
 	Message string                 `json:"message"`
 	TraceId string                 `json:"traceId"`
 	Data    MerchantTonPreviewData `json:"data"`
+}
+
+type MerchantTonReleaseRequest struct {
+	ShareToken string `json:"shareToken"`
+	QuoteIdx   string `json:"quoteIdx"`
+}
+
+type MerchantTonReserveRequest struct {
+	ShareToken       string `json:"shareToken"`
+	QuoteIdx         string `json:"quoteIdx"`
+	FailureBudgetUsd string `json:"failureBudgetUsd"`
+	ChangeBudgetUsd  string `json:"changeBudgetUsd"`
 }
 
 type MerchantUsdcQuoteData struct {

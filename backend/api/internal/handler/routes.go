@@ -641,6 +641,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/user/merchant-checkout/quote-sol-usdc",
 					Handler: checkout.QuoteMerchantUsdcHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/release-ton-fees",
+					Handler: checkout.ReleaseMerchantTonFeesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/reserve-ton-fees",
+					Handler: checkout.ReserveMerchantTonFeesHandler(serverCtx),
+				},
 			}...,
 		),
 	)

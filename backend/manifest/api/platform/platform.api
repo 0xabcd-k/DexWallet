@@ -391,10 +391,36 @@ type (
         AmountUsd string `json:"amountUsd"`
     }
     MerchantTonPreviewRequest {
+        IncludeFeeOffer bool `json:"includeFeeOffer,optional"`
         ShareToken string `json:"shareToken"`
         WalletAddress string `json:"walletAddress"`
     }
+    MerchantTonReserveRequest {
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+        FailureBudgetUsd string `json:"failureBudgetUsd"`
+        ChangeBudgetUsd string `json:"changeBudgetUsd"`
+    }
+    MerchantTonReleaseRequest {
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+    }
+    MerchantTonFeeStateData {
+        QuoteIdx string `json:"quoteIdx"`
+        State string `json:"state,options=reserved|released"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantTonFeeStateResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantTonFeeStateData `json:"data"`
+    }
     MerchantTonPreviewData {
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
+        ChangeBudgetTon string `json:"changeBudgetTon,optional,omitempty"`
+        ChangeBudgetUsd string `json:"changeBudgetUsd,optional,omitempty"`
+        InsufficientUsd bool `json:"insufficientUsd,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         WalletAddress string `json:"walletAddress"`
         AmountUsd string `json:"amountUsd"`
@@ -2338,6 +2364,10 @@ service platform {
 
 @server(group: checkout middleware: AuthTransport,UserAuth,AppChain)
 service platform {
+    @handler reserveMerchantTonFees
+    post /v1/user/merchant-checkout/reserve-ton-fees (MerchantTonReserveRequest) returns (MerchantTonFeeStateResponse)
+    @handler releaseMerchantTonFees
+    post /v1/user/merchant-checkout/release-ton-fees (MerchantTonReleaseRequest) returns (MerchantTonFeeStateResponse)
     @handler previewMerchantNileUsdt
     post /v1/user/merchant-checkout/preview-nile-usdt (MerchantNileTrxPreviewRequest) returns (MerchantNileUsdtPreviewResponse)
     @handler previewMerchantNileTrx

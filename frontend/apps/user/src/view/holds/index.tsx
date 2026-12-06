@@ -10,6 +10,12 @@ import '../records/style.less';
 
 const statuses: Record<string, string> = { held: 'holdHeld', consumed: 'holdConsumed', released: 'holdReleased' };
 const reasons: Record<string, string> = { completed: 'holdCompleted', cancelled: 'holdCancelled', rejected: 'holdRejected', not_executed: 'holdNotExecuted' };
+const holdTitles: Record<string,string> = {
+  ton_merchant_failure: 'tonMerchantFailureHold', ton_merchant_change: 'tonMerchantChangeHold',
+  base_gas_fee: 'entryBaseGasFee', base_deposit_gas_fee: 'entryBaseGasFee', ton_deposit_gas_fee: 'entryTonGasFee',
+  sol_gas_fee: 'entrySolGasFee', withdrawal_fee: 'entryWithdrawalFee', withdrawal: 'entryWithdrawal',
+};
+
 export default function Holds() {
   const auth = useAuth(); const { t } = useTranslation();
   const [search, setSearch] = useSearchParams(); const selected = search.get('status') ?? '';
@@ -38,7 +44,7 @@ function HoldList({ status }: { status: string }) {
   return <>
     {!state.loading && !state.error && !state.holds.length && <p className="records-empty">{t('noHolds')}</p>}
     <ol className="records-list" aria-label={t('holds')}>{state.holds.map(hold => <li key={hold.idx}><article>
-      <div className="record-title"><strong>{t((hold.businessType === 'base_gas_fee' || hold.businessType === 'base_deposit_gas_fee') ? 'entryBaseGasFee' : hold.businessType === 'ton_deposit_gas_fee' ? 'entryTonGasFee' : hold.businessType === 'sol_gas_fee' ? 'entrySolGasFee' : hold.businessType === 'withdrawal_fee' ? 'entryWithdrawalFee' : hold.businessType === 'withdrawal' ? 'entryWithdrawal' : 'entryPayment')}</strong><span>{t(statuses[hold.status]!)}</span></div>
+      <div className="record-title"><strong>{t(holdTitles[hold.businessType] ?? 'entryPayment')}</strong><span>{t(statuses[hold.status]!)}</span></div>
       <p className="record-amount">{formatAmount(hold.amount, hold.unit)}</p>
       <dl><dt>{t('entryBusinessId')}</dt><dd><BusinessReference type={hold.businessType} idx={hold.businessIdx} /></dd><dt>{t('common:time')}</dt><dd><time dateTime={hold.createdAt}>{time(hold.createdAt)}</time></dd>
         {hold.reason && <><dt>{t('holdReason')}</dt><dd>{t(reasons[hold.reason]!)}</dd><dt>{t('holdResolvedAt')}</dt><dd><time dateTime={hold.resolvedAt}>{time(hold.resolvedAt)}</time></dd></>}

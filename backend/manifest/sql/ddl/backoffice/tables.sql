@@ -178,3 +178,21 @@ CREATE TABLE `merchant_base_gas_grant` (
   UNIQUE KEY uk_base_grant_purpose (quote_idx,purpose),
   UNIQUE KEY uk_base_grant_hold (hold_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE `merchant_ton_fee_quote` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `quote_idx` CHAR(32) NOT NULL,
+  `order_id` BIGINT NOT NULL,
+  `payer_id` BIGINT NOT NULL,
+  `snapshot_json` TEXT NOT NULL,
+  `expires_at` DATETIME(3) NOT NULL,
+  `reserved_at` DATETIME(3) NULL,
+  `released_at` DATETIME(3) NULL,
+  `active_slot` TINYINT NULL,
+  `failure_hold_id` BIGINT NULL,
+  `change_hold_id` BIGINT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY uk_ton_fee_quote (quote_idx),
+  UNIQUE KEY uk_ton_fee_active (payer_id,order_id,active_slot),
+  KEY ix_ton_fee_expiry (active_slot,expires_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

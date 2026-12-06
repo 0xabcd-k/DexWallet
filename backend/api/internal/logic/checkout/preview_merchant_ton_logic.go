@@ -38,13 +38,14 @@ func (l *PreviewMerchantTonLogic) PreviewMerchantTon(req *types.MerchantTonPrevi
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := s.PreviewMerchantTON(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress)
+	q, err := s.PreviewMerchantTON(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, req.IncludeFeeOffer)
 	if err != nil {
 		return nil, err
 	}
 	return &types.MerchantTonPreviewResponse{
 		Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx),
 		Data: types.MerchantTonPreviewData{
+			QuoteIdx: q.QuoteIdx, InsufficientUsd: q.InsufficientUSD, ChangeBudgetTon: q.ChangeBudgetTON, ChangeBudgetUsd: q.ChangeBudgetUSD,
 			OrderIdx: q.OrderIdx, WalletAddress: q.WalletAddress, AmountUsd: q.AmountUSD, UsdPerTon: q.USDPerTON,
 			PrincipalTon: q.PrincipalTON, SimulatedGasTon: q.SimulatedGasTON, GasBudgetTon: q.GasBudgetTON,
 			TotalTon: q.TotalTON, FailureBudgetUsd: q.FailureBudgetUSD, ExpiresAt: q.ExpiresAt,

@@ -20,15 +20,20 @@ func (s *Service) SupportsMerchantTONPreview() bool {
 type MerchantTONPreview struct {
 	OrderIdx, WalletAddress, AmountUSD, USDPerTON                           string
 	PrincipalTON, SimulatedGasTON, GasBudgetTON, TotalTON, FailureBudgetUSD string
+	ChangeBudgetTON, ChangeBudgetUSD                                        string
 	ExpiresAt                                                               int64
 }
 
-func (s *Service) PreviewMerchantTON(ctx context.Context, payer int64, order string, usd decimal.Decimal, address string, orderExpiry time.Time) (MerchantTONPreview, error) {
+func (s *Service) PreviewMerchantTON(ctx context.Context, payer int64, order string, usd decimal.Decimal, address string, orderExpiry time.Time, includeChange bool) (MerchantTONPreview, error) {
 	var empty MerchantTONPreview
 	if !s.SupportsMerchantTONPreview() || order == "" || !orderExpiry.After(time.Now()) {
 		return empty, badTarget("unavailable TON merchant order")
 	}
-	q, err := s.previewTONDeposit(ctx, payer, TONTestnetNative, depositAmount{usd: usd.String(), merchantOrder: order}, address, time.Now)
+	var change *tonMerchantChange
+	if includeChange {
+		change = new(tonMerchantChange)
+	}
+	q, err := s.previewTONDepositWithChange(ctx, payer, TONTestnetNative, depositAmount{usd: usd.String(), merchantOrder: order}, address, time.Now, change)
 	if err != nil {
 		return empty, err
 	}
@@ -38,9 +43,14 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, payer int64, order str
 	}
 	price := decimal.RequireFromString(q.USDPerCoin)
 	principal, _ := merchantCoinAmounts(usd, decimal.Zero, price, int32(q.PayDecimals))
-	return MerchantTONPreview{
+	result := MerchantTONPreview{
 		OrderIdx: order, WalletAddress: address, AmountUSD: q.TargetUSD, USDPerTON: q.USDPerCoin,
 		PrincipalTON: principal.String(), SimulatedGasTON: q.TON.SimulatedGas, GasBudgetTON: q.EstimatedGas,
 		TotalTON: q.PayQuantity, FailureBudgetUSD: q.TONFailureFeeCapUSD, ExpiresAt: expires,
-	}, nil
+	}
+	if change != nil {
+		result.ChangeBudgetTON = change.budget.String()
+		result.ChangeBudgetUSD = change.budget.Mul(price).Truncate(2).StringFixed(2)
+	}
+	return result, nil
 }

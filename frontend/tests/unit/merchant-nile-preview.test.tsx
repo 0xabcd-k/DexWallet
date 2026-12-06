@@ -75,7 +75,7 @@ it('quotes the original TON order from a local testnet W5 and discards a quote f
   let orderIdx = row.idx;
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
     expect(path).toBe('/v1/user/merchant-checkout/preview-ton');
-    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: 'payer1-test' });
+    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: 'payer1-test', includeFeeOffer: true });
     return decode({ data: { orderIdx, walletAddress: 'payer1-test', amountUsd: '0.02', usdPerTon: '2', principalTon: '0.01',
       simulatedGasTon: '0.00122417', gasBudgetTon: '0.001224184', totalTon: '0.011224184', failureBudgetUsd: '0.00', expiresAt: Date.now() + 20000 } });
   });
@@ -93,4 +93,36 @@ it('quotes the original TON order from a local testnet W5 and discards a quote f
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(screen.queryByText('0.011224184 TON')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('requires separate consent for both TON fee reserves and releases the original quote', async () => {
+  const row = { idx: 'order', amountUsd: '12.50', merchantName: 'Shop', title: 'Order', state: 'open' as const,
+    expiresAt: Date.now()+60000, methods: ['chain'], shareToken: 'b'.repeat(32), tonPreviewAvailable: true };
+  const quoteIdx='1'.repeat(32), expiresAt=Date.now()+25000;
+  const id={quoteIdx, shareToken:row.shareToken};
+  const request=vi.spyOn(api,'userRequest').mockImplementation(async(path,decode,options)=>{
+    if(path.endsWith('/preview-ton')) return decode({data:{quoteIdx, expiresAt, walletAddress:'payer1-test', orderIdx:row.idx,
+      amountUsd:row.amountUsd,usdPerTon:'1250',principalTon:'0.01',simulatedGasTon:'0.00123',gasBudgetTon:'0.001230014',
+      totalTon:'0.011230014',failureBudgetUsd:'1.53',changeBudgetTon:'0.000556',changeBudgetUsd:'0.69'}});
+    if(path.endsWith('/reserve-ton-fees')){
+      expect(options?.body).toEqual({...id,failureBudgetUsd:'1.53',changeBudgetUsd:'0.69'});
+      return decode({data:{quoteIdx,expiresAt,state:'reserved'}});
+    }
+    expect(path).toBe('/v1/user/merchant-checkout/release-ton-fees');
+    expect(options?.body).toEqual(id);
+    return decode({data:{quoteIdx,expiresAt,state:'released'}});
+  });
+  const i18n=await createAppI18n('user',appResources,'en');
+  render(<I18nextProvider i18n={i18n}><NetworkPreview network="ton" row={row} userIdx="payer"/></I18nextProvider>);
+  fireEvent.click(await screen.findByRole('button',{name:'Estimate TON payment'}));
+  const reserve=await screen.findByRole('button',{name:'Reserve USD for both fees'});
+  expect(reserve).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/Authorize up to 1.53 USD/));
+  expect(reserve).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/Authorize up to 0.69 USD/));
+  expect(reserve).toBeEnabled();
+  fireEvent.click(reserve);
+  fireEvent.click(await screen.findByRole('button',{name:'Release fee reserves'}));
+  expect(await screen.findByText('Fee reservations released.')).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(3);
 });

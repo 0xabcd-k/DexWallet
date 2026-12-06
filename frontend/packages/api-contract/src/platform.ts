@@ -1320,7 +1320,24 @@ export interface MerchantSolTokenQuoteResponse {
 	data: MerchantSolTokenQuoteData
 }
 
+export interface MerchantTonFeeStateData {
+	quoteIdx: string
+	state: 'reserved' | 'released'
+	expiresAt: number
+}
+
+export interface MerchantTonFeeStateResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantTonFeeStateData
+}
+
 export interface MerchantTonPreviewData {
+	quoteIdx?: string
+	changeBudgetTon?: string
+	changeBudgetUsd?: string
+	insufficientUsd?: boolean
 	orderIdx: string
 	walletAddress: string
 	amountUsd: string
@@ -1334,6 +1351,7 @@ export interface MerchantTonPreviewData {
 }
 
 export interface MerchantTonPreviewRequest {
+	includeFeeOffer?: boolean
 	shareToken: string
 	walletAddress: string
 }
@@ -1343,6 +1361,18 @@ export interface MerchantTonPreviewResponse {
 	message: string
 	traceId: string
 	data: MerchantTonPreviewData
+}
+
+export interface MerchantTonReleaseRequest {
+	shareToken: string
+	quoteIdx: string
+}
+
+export interface MerchantTonReserveRequest {
+	shareToken: string
+	quoteIdx: string
+	failureBudgetUsd: string
+	changeBudgetUsd: string
 }
 
 export interface MerchantUsdcQuoteData {

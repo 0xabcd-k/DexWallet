@@ -7,6 +7,7 @@ import { nileDepositUSDTContract } from '../../api/tron-assets';
 import { userRequest } from '../../api/account';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
+import { TonFeeConsent } from './ton-fees';
 import { Failure } from '../../auth/context';
 
 const tonPreviewTimeoutMs = 30_000;
@@ -50,7 +51,7 @@ export default function NetworkPreview({ row, userIdx, network }: { row: Merchan
     try {
       const options: RequestOptions = { method: 'POST', body: { shareToken: row.shareToken, walletAddress: wallet.address }, signal: controller.signal };
       const q = ton
-        ? await userRequest('/v1/user/merchant-checkout/preview-ton', decodeData<MerchantTonPreviewData>, { ...options, timeoutMs: tonPreviewTimeoutMs })
+        ? await userRequest('/v1/user/merchant-checkout/preview-ton', decodeData<MerchantTonPreviewData>, { ...options, body: { shareToken: row.shareToken, walletAddress: wallet.address, includeFeeOffer: true }, timeoutMs: tonPreviewTimeoutMs })
         : token
         ? await userRequest('/v1/user/merchant-checkout/preview-nile-usdt', decodeData<MerchantNileUsdtPreviewData>, options)
         : await userRequest('/v1/user/merchant-checkout/preview-nile-trx', decodeData<MerchantNileTrxPreviewData>, options);
@@ -76,14 +77,18 @@ export default function NetworkPreview({ row, userIdx, network }: { row: Merchan
       <label>{t(ton ? 'tonMerchantWallet' : 'nileMerchantWallet')} <select value={selected} disabled={busy} onChange={e => { setSelected(e.target.value); setPreview(undefined); setError(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
-      {ton && preview && 'principalTon' in preview && <dl>
+      {ton && preview && 'principalTon' in preview && <><dl>
         <dt>1 TON</dt><dd>{preview.usdPerTon} USD</dd>
         <dt>{t('merchantSolPrincipal')}</dt><dd>{preview.principalTon} TON</dd>
         <dt>{t('tonMerchantSimulatedGas')}</dt><dd>{preview.simulatedGasTon} TON</dd>
         <dt>{t('tonMerchantGasBudget')}</dt><dd>{preview.gasBudgetTon} TON</dd>
         <dt>{t('tonMerchantTotal')}</dt><dd>{preview.totalTon} TON</dd>
         <dt>{t('tonMerchantFailureBudget')}</dt><dd>{preview.failureBudgetUsd} USD</dd>
-      </dl>}
+        {preview.changeBudgetTon && <><dt>{t('tonMerchantChangeBudget')}</dt><dd>{preview.changeBudgetTon} TON · {preview.changeBudgetUsd} USD</dd></>}
+      </dl>
+      {preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
+      {preview.quoteIdx && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken}/>}
+      </>}
       {preview && 'principalUsdt' in preview && token && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>
         <dt>1 TRX</dt><dd>{preview.usdPerTrx} USD</dd>

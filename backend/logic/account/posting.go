@@ -27,18 +27,20 @@ const (
 type BusinessType string
 
 const (
-	BusinessRewardTransfer    BusinessType = "reward_transfer"
-	BusinessDraw              BusinessType = "point_draw"
-	BusinessTransfer          BusinessType = "transfer"
-	BusinessDeposit           BusinessType = "deposit"
-	BusinessReward            BusinessType = "reward"
-	BusinessTONDepositGasFee  BusinessType = "ton_deposit_gas_fee"
-	BusinessBaseDepositGasFee BusinessType = "base_deposit_gas_fee"
-	BusinessBaseGasFee        BusinessType = "base_gas_fee"
-	BusinessSolGasFee         BusinessType = "sol_gas_fee"
-	BusinessWithdrawalFee     BusinessType = "withdrawal_fee"
-	BusinessWithdrawal        BusinessType = "withdrawal"
-	BusinessPayment           BusinessType = "payment"
+	BusinessRewardTransfer     BusinessType = "reward_transfer"
+	BusinessDraw               BusinessType = "point_draw"
+	BusinessTransfer           BusinessType = "transfer"
+	BusinessDeposit            BusinessType = "deposit"
+	BusinessReward             BusinessType = "reward"
+	BusinessTONMerchantFailure BusinessType = "ton_merchant_failure"
+	BusinessTONMerchantChange  BusinessType = "ton_merchant_change"
+	BusinessTONDepositGasFee   BusinessType = "ton_deposit_gas_fee"
+	BusinessBaseDepositGasFee  BusinessType = "base_deposit_gas_fee"
+	BusinessBaseGasFee         BusinessType = "base_gas_fee"
+	BusinessSolGasFee          BusinessType = "sol_gas_fee"
+	BusinessWithdrawalFee      BusinessType = "withdrawal_fee"
+	BusinessWithdrawal         BusinessType = "withdrawal"
+	BusinessPayment            BusinessType = "payment"
 )
 
 func (b BusinessType) IDKind() (idcodec.Kind, bool) {
@@ -55,7 +57,7 @@ func (b BusinessType) IDKind() (idcodec.Kind, bool) {
 		return idcodec.RewardGrant, true
 	case BusinessWithdrawal, BusinessWithdrawalFee:
 		return idcodec.Withdrawal, true
-	case BusinessPayment:
+	case BusinessPayment, BusinessTONMerchantChange, BusinessTONMerchantFailure:
 		return idcodec.Payment, true
 	default:
 		return "", false

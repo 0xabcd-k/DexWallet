@@ -40,6 +40,10 @@ func newTONDepositRoute(c TONDepositFeeConfig, n Network) (*tonDepositRoute, err
 }
 
 func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID string, amount depositAmount, walletAddress string, now func() time.Time) (DepositPreview, error) {
+	return s.previewTONDepositWithChange(ctx, user, assetID, amount, walletAddress, now, nil)
+}
+
+func (s *Service) previewTONDepositWithChange(ctx context.Context, user int64, assetID string, amount depositAmount, walletAddress string, now func() time.Time, change *tonMerchantChange) (DepositPreview, error) {
 	var empty DepositPreview
 	route := s.quotes.ton[assetID]
 	if route == nil {
@@ -152,6 +156,12 @@ func (s *Service) previewTONDeposit(ctx context.Context, user int64, assetID str
 			attached := decimal.New(int64(advance)+jettonFundingNano, -9)
 			if platform.balance.LessThan(attached.Add(budget.dispatch)) {
 				return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("platform TON balance cannot cover dispatch and relay attachment"))
+			}
+			if change != nil {
+				*change, err = s.estimateTONMerchantChange(ctx, n, route.emulator, platform, source, estimated, at, rent.w5)
+				if err != nil {
+					return empty, apperror.New(apperror.ServiceUnavailable, err)
+				}
 			}
 			next.ExpiresAt = min(next.ExpiresAt, at.Add(depositPreviewTTL).UnixMilli())
 			if now().UnixMilli() >= next.ExpiresAt {

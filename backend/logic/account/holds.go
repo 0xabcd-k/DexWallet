@@ -43,7 +43,7 @@ func classifyWriteError(err error) error {
 }
 
 func holdSource(t BusinessType) bool {
-	return t == BusinessTONDepositGasFee || t == BusinessBaseDepositGasFee || t == BusinessBaseGasFee || t == BusinessSolGasFee || t == BusinessWithdrawal || t == BusinessWithdrawalFee || t == BusinessPayment
+	return t == BusinessTONMerchantChange || t == BusinessTONMerchantFailure || t == BusinessTONDepositGasFee || t == BusinessBaseDepositGasFee || t == BusinessBaseGasFee || t == BusinessSolGasFee || t == BusinessWithdrawal || t == BusinessWithdrawalFee || t == BusinessPayment
 }
 
 type HoldRequest struct {
