@@ -40,7 +40,7 @@ func (l *PreviewMerchantTonUsdtLogic) PreviewMerchantTonUsdt(req *types.Merchant
 	if err != nil {
 		return nil, err
 	}
-	return &types.MerchantTonUsdtPreviewResponse{
+	resp = &types.MerchantTonUsdtPreviewResponse{
 		Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx),
 		Data: types.MerchantTonUsdtPreviewData{
 			QuoteIdx: q.QuoteIdx, FailureBudgetUsd: q.FailureBudgetUSD, ChangeBudgetUsd: q.ChangeBudgetUSD, InsufficientUsd: q.InsufficientUSD,
@@ -50,5 +50,12 @@ func (l *PreviewMerchantTonUsdtLogic) PreviewMerchantTonUsdt(req *types.Merchant
 			FeeBudgetUsdt: q.FeeBudgetUSDT, TotalUsdt: q.TotalUSDT, ExpiresAt: q.ExpiresAt,
 			ChangeNetworkTon: q.ChangeNetworkTON, ChangeNetworkUsd: q.ChangeNetworkUSD, ChangeReserveTon: q.ChangeReserveTON,
 		},
-	}, nil
+	}
+	if v := q.Execution; v != nil && q.QuoteIdx != "" {
+		d := &resp.Data
+		d.TonRecipient, d.TonUserSeqno, d.TonValidUntil = v.Recipient, int64(v.TON.UserSeqno), int64(v.TON.ValidUntil)
+		d.TonAuthorizationHash, d.EmulatedMessageHash, d.RelayAttached, d.GasUsd = v.TON.AuthorizationHash, v.EmulatedMessageHash, v.RelayAttached, v.GasUSD
+		d.TonJettonWalletCode = v.TON.JettonWalletCode
+	}
+	return resp, nil
 }

@@ -85,6 +85,9 @@ func (r TONDepositRelay) MatchesNativeBody(body *cell.Cell) bool {
 }
 
 func (q DepositPreview) TONOrderDigest() [32]byte {
+	if q.MerchantOrderIdx != "" && q.AssetID == TONDepositTestUSDT {
+		return sha256.Sum256([]byte(strings.Join([]string{"DexWallet/merchant-ton-usdt/1", q.MerchantOrderIdx, q.QuoteIdx, q.AssetID, q.TON.AuthorizationHash, q.EmulatedMessageHash, q.TargetUSD, q.USDPerCoin, q.GasUSDPerCoin, q.PayQuantity, q.MaxGas, q.EstimatedSenderPaidGas, q.TONFailureFeeCapUSD, q.TONChangeReserve, q.TONChangeBudget, q.TONChangeCapUSD, strconv.FormatInt(q.ExpiresAt, 10)}, "/")))
+	}
 	if q.MerchantOrderIdx != "" {
 		return sha256.Sum256([]byte(strings.Join([]string{"DexWallet/merchant-ton/1", q.MerchantOrderIdx, q.QuoteIdx, q.TON.AuthorizationHash, q.EmulatedMessageHash, q.TargetUSD, q.GasUSDPerCoin, q.TONFailureFeeCapUSD, q.TONChangeBudget, q.TONChangeCapUSD, strconv.FormatInt(q.ExpiresAt, 10)}, "/")))
 	}
@@ -150,7 +153,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 		scale = tonJettonDecimals
 	}
 	if t == nil || (!isToken && q.AssetID != tonDepositAsset) || q.GasAssetID != tonDepositAsset || q.PayDecimals != scale || q.GasDecimals != 9 || !q.WalletFeePreview || q.Recipient != q.FeePayer || q.MaxGas != q.EstimatedGas || int64(t.ValidUntil)*1000 <= q.ExpiresAt || !rateSyntax.MatchString(q.PayQuantity) {
-		return r, errors.New("confirmed native TON relay quote required")
+		return r, errors.New("confirmed TON relay quote required")
 	}
 	advance, err := q.tonW5Advance()
 	if err != nil {
@@ -187,14 +190,16 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 	paymentBody := cell.BeginCell().EndCell()
 	var nativeHash string
 	if q.MerchantOrderIdx != "" {
-		if isToken || q.Beneficiary != nil {
+		if q.Beneficiary != nil {
 			return r, errors.New("invalid TON merchant scope")
 		}
 		paymentBody, err = tonMerchantComment(q.MerchantOrderIdx)
 		if err != nil {
 			return r, err
 		}
-		nativeHash = hex.EncodeToString(paymentBody.Hash())
+		if !isToken {
+			nativeHash = hex.EncodeToString(paymentBody.Hash())
+		}
 	}
 	unsigned, err := buildTONRelayWithBody(user, sponsor, token, nanos.BigInt(), t.ValidUntil, advance, paymentBody, blank, blank)
 	if err != nil {

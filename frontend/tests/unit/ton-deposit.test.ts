@@ -8,6 +8,7 @@ import proof from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit
 import jettonBeneficiary from '../../../backend/logic/chainreceipt/testdata/ton-jetton-beneficiary-deposit.json';
 import beneficiary from '../../../backend/logic/chainreceipt/testdata/ton-beneficiary-deposit.json';
 import jetton from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-jetton-repeat.json';
+import tokenCheckout from '../../../backend/logic/chainreceipt/testdata/ton-merchant-usdt-signing.json';
 import merchant from '../../../backend/logic/chainreceipt/testdata/ton-merchant-payment.json';
 import { authorizeTonDeposit, getTonOrder, tonDepositDigests, merchantTonDigests } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
 import { deriveAccounts, importMaterial } from '../../apps/user/src/app/native/local-wallet/crypto';
@@ -144,4 +145,17 @@ it('rebuilds both W5 signatures from a settled merchant checkout and binds the r
   expect(check({...m,changeBudgetTon:'0.0001',changeBudgetUsd:'0.12'})).toBe(false);
   expect(() => merchantTonDigests({...m,orderIdx:'00277032751826036'})).toThrow();
   expect(() => merchantTonDigests({...m,principalTon:'0.02'})).toThrow();
+});
+
+it('rebuilds the two Go digests for a fixed USDT merchant order and its separate return budget', () => {
+  const q = tokenCheckout.quote;
+  const hashes = merchantTonDigests(q);
+  expect(hashes.user.toString('hex')).toBe(tokenCheckout.userDigest);
+  expect(hashes.order.toString('hex')).toBe(tokenCheckout.orderDigest);
+  expect(() => merchantTonDigests({ ...q, master: q.walletAddress })).toThrow();
+  expect(() => merchantTonDigests({ ...q, orderIdx: '00277032751826036' })).toThrow();
+  expect(() => merchantTonDigests({ ...q, totalUsdt: '0.03' })).toThrow();
+  const other = merchantTonDigests({ ...q, changeNetworkTon: '0.001', changeReserveTon: '0', changeBudgetUsd: '1.25' });
+  expect(other.user).toEqual(hashes.user);
+  expect(other.order).not.toEqual(hashes.order);
 });

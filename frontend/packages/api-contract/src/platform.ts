@@ -1039,6 +1039,7 @@ export interface MerchantCheckoutData {
 	tonChangeChargedUsd?: string
 	tonChangeFailureState?: string
 	tonChangeNetNano?: string
+	tonChangeDueUsdt?: string
 	tonChangeDueNano?: string
 	tonUsdtPreviewAvailable?: boolean
 	tonPreviewAvailable?: boolean
@@ -1332,6 +1333,7 @@ export interface MerchantSolTokenQuoteResponse {
 }
 
 export interface MerchantTonAuthorizeRequest {
+	assetId?: string
 	shareToken: string
 	quoteIdx: string
 	userSignature: string
@@ -1402,6 +1404,14 @@ export interface MerchantTonReserveRequest {
 }
 
 export interface MerchantTonUsdtPreviewData {
+	tonRecipient?: string
+	tonUserSeqno?: number
+	tonValidUntil?: number
+	tonAuthorizationHash?: string
+	emulatedMessageHash?: string
+	relayAttached?: string
+	gasUsd?: string
+	tonJettonWalletCode?: string
 	quoteIdx?: string
 	failureBudgetUsd?: string
 	changeBudgetUsd?: string

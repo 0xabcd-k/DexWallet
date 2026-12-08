@@ -275,3 +275,36 @@ func TestMerchantJettonChangeQuote(t *testing.T) {
 		t.Fatal("zero change must require no return", q, err)
 	}
 }
+
+func TestMerchantJettonSettlement(t *testing.T) {
+	q := DepositPreview{
+		AssetID: TONDepositTestUSDT, MerchantOrderIdx: "00277032751826036", TargetUSD: "12.50",
+		USDPerCoin: "625", PayDecimals: 6, PayQuantity: "0.02718", GasAssetID: TONTestnetNative,
+		GasUSDPerCoin: "1250", EstimatedGas: "0.0036", EstimatedSenderPaidGas: "0.00001",
+		GasUSD: "4.5", TONFailureFeeCapUSD: "4.48", WalletFeePreview: true,
+		TON: &TONDepositTerms{SeparatePlatformStorage: true},
+	}
+	for _, tc := range []struct {
+		name                   string
+		total, storage, paid   int64
+		chargedUSD, changeUSDT string
+	}{
+		{"deduct storage and wallet contribution", 3401000, 1000, 20000, "4.225", "0.00042"},
+		{"above budget", 3800000, 500, 0, "4.4875", "0"},
+		{"wallet paid in full", 2500000, 1000, 2499000, "0", "0.00718"},
+		{"sub-atom network cost", 10499, 1000, 9000, "0", "0.00718"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			charged, due, err := q.MerchantJettonSettlement("27180", tc.total, tc.storage, tc.paid)
+			if err != nil || charged.String() != tc.chargedUSD || due.String() != tc.changeUSDT {
+				t.Fatalf("charged %s USD, due %s USDT: %v", charged, due, err)
+			}
+		})
+	}
+	if _, _, err := q.MerchantJettonSettlement("27179", 1000, 0, 0); err == nil {
+		t.Fatal("accepted partial merchant receipt")
+	}
+	if _, _, err := q.MerchantJettonSettlement("27180", 1000, 700, 400); err == nil {
+		t.Fatal("accepted wallet contribution exceeding attributable fees")
+	}
+}

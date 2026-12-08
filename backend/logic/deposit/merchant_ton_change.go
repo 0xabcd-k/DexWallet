@@ -29,6 +29,12 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
  WHERE g.quote_idx=? AND m.state=? AND o.state=? AND g.accepted_at IS NOT NULL AND o.receive_hash IS NOT NULL AND o.credit_voucher_id IS NOT NULL`, idx, model.OrderPaid, TonCredited); err != nil {
 		return nil, err
 	}
+	if grant.ChangeDueUsdt.Valid {
+		if grant.ChangeDueUsdt.Decimal.IsZero() {
+			return nil, nil
+		}
+		return nil, errors.New("USDT change remains due; the native TON return cannot pay it")
+	}
 	if !grant.ChangeDueNano.Valid || grant.ChangeDueNano.Int64 < 0 {
 		return nil, errors.New("missing merchant change amount")
 	}

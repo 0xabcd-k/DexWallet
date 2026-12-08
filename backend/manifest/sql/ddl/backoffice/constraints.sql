@@ -44,6 +44,7 @@ ALTER TABLE merchant_base_gas_grant
  ((outcome='' AND charged_usd IS NULL) OR (outcome IN ('covered_on_chain','not_executed','ordinary_failure','platform_fault','returned','budget_used') AND charged_usd BETWEEN 0 AND cap_usd AND charged_usd IS NOT NULL)));
 
 ALTER TABLE merchant_ton_fee_quote
+  ADD CONSTRAINT ck_ton_usdt_change CHECK (change_due_usdt IS NULL OR (change_due_usdt >= 0 AND change_due_nano IS NULL AND accepted_at IS NOT NULL)),
   ADD CONSTRAINT fk_ton_fee_order FOREIGN KEY (order_id) REFERENCES merchant_order(id),
   ADD CONSTRAINT fk_ton_fee_failure_hold FOREIGN KEY (failure_hold_id) REFERENCES account_hold(id),
   ADD CONSTRAINT fk_ton_fee_change_hold FOREIGN KEY (change_hold_id) REFERENCES account_hold(id),

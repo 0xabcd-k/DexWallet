@@ -35,7 +35,7 @@ func (l *AuthorizeMerchantTonLogic) AuthorizeMerchantTon(req *types.MerchantTonA
 	if l.svcCtx.Backoffice == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	state, err := l.svcCtx.Backoffice.AuthorizeMerchantTON(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature, req.OrderSignature)
+	state, err := l.svcCtx.Backoffice.AuthorizeMerchantTON(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature, req.OrderSignature, req.AssetId)
 	if err != nil {
 		return nil, err
 	}

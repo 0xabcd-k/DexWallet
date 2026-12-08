@@ -15,11 +15,12 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	dm "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/go-sql-driver/mysql"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, sig, proof string) (TONFeeState, error) {
+func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, sig, proof, assetID string) (TONFeeState, error) {
 	var state TONFeeState
 	if !orderToken.MatchString(token) || !orderToken.MatchString(idx) || len(sig) != 128 || len(proof) != 128 {
 		return state, apperror.New(apperror.InvalidArgument, nil)
@@ -36,7 +37,13 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 	if err != nil {
 		return state, err
 	}
-	var terms chainassets.MerchantTONPreview
+	if assetID == "" {
+		assetID = chainassets.TONTestnetNative
+	}
+	var terms struct {
+		Execution                                  *chainassets.DepositPreview
+		FailureBudgetUSD, ChangeBudgetUSD, AssetID string
+	}
 	if err = json.Unmarshal([]byte(offer.SnapshotJson), &terms); err != nil {
 		return state, err
 	}
@@ -45,7 +52,7 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 	if err != nil {
 		return state, err
 	}
-	if q == nil || q.AssetID != chainassets.TONTestnetNative || q.MerchantOrderIdx != id || q.QuoteIdx != idx || q.ExpiresAt != offer.ExpiresAt.UnixMilli() || q.TargetUSD != order.AmountUsd.StringFixed(2) || q.TONChangeCapUSD != terms.ChangeBudgetUSD || q.TONFailureFeeCapUSD != terms.FailureBudgetUSD {
+	if q == nil || q.AssetID != assetID || (assetID != chainassets.TONTestnetNative && (assetID != chainassets.TONDepositTestUSDT || terms.AssetID != assetID)) || q.MerchantOrderIdx != id || q.QuoteIdx != idx || q.ExpiresAt != offer.ExpiresAt.UnixMilli() || q.TargetUSD != order.AmountUsd.StringFixed(2) || q.TONChangeCapUSD != terms.ChangeBudgetUSD || q.TONFailureFeeCapUSD != terms.FailureBudgetUSD {
 		return state, apperror.New(apperror.Conflict, errors.New("merchant signature terms unavailable"))
 	}
 	cap, err := q.TONFailureBudget()
@@ -64,7 +71,13 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 	if offer.AcceptedAt.Valid {
 		return state, nil
 	}
-	if !offer.ActiveSlot.Valid || time.Now().UnixMilli() >= q.ExpiresAt || !s.CanPreviewTON(order, chain) {
+	canPay := func(row model.MerchantOrder) bool {
+		if assetID == chainassets.TONDepositTestUSDT {
+			return s.chainOrderOpen(row) && chain.SupportsMerchantTONUSDTExecution()
+		}
+		return s.CanPreviewTON(row, chain)
+	}
+	if !offer.ActiveSlot.Valid || time.Now().UnixMilli() >= q.ExpiresAt || !canPay(order) {
 		return state, apperror.New(apperror.Conflict, nil)
 	}
 	if err = chain.AdmitTONDeposit(ctx, actor.UserID, *q, sig); err != nil {
@@ -87,7 +100,7 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 		if r.AcceptedAt.Valid {
 			return nil
 		}
-		if !active || !s.CanPreviewTON(order, chain) || !r.ActiveSlot.Valid || r.ActiveSlot.Int64 != 1 || r.FailureHoldId.Valid != cap.IsPositive() || r.ChangeHoldId.Valid != change.IsPositive() {
+		if !active || !canPay(order) || !r.ActiveSlot.Valid || r.ActiveSlot.Int64 != 1 || r.FailureHoldId.Valid != cap.IsPositive() || r.ChangeHoldId.Valid != change.IsPositive() {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		policy, now, err := transfer.ReadPolicy(ctx, conn, u)
@@ -110,7 +123,15 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 		if err != nil {
 			return err
 		}
-		_, err = dm.NewTonDepositOrderModel(conn).Insert(ctx, &dm.TonDepositOrder{QuoteIdx: idx, AuthHash: relay.AuthHash, UserSignature: strings.ToLower(sig), OrderSignature: strings.ToLower(proof), AcceptedAt: now, State: deposit.Accepted, FailureFeeCapUsd: decimal.NewNullDecimal(cap), FailureFeeHoldId: r.FailureHoldId})
+		var paymentKey sql.NullString
+		if relay.Jetton != nil {
+			paymentKey = sql.NullString{String: chainassets.TONJettonPaymentKey(relay.Sender, relay.Jetton.PaymentHash), Valid: true}
+		}
+		_, err = dm.NewTonDepositOrderModel(conn).Insert(ctx, &dm.TonDepositOrder{JettonPaymentKey: paymentKey, QuoteIdx: idx, AuthHash: relay.AuthHash, UserSignature: strings.ToLower(sig), OrderSignature: strings.ToLower(proof), AcceptedAt: now, State: deposit.Accepted, FailureFeeCapUsd: decimal.NewNullDecimal(cap), FailureFeeHoldId: r.FailureHoldId})
+		var duplicate *mysql.MySQLError
+		if errors.As(err, &duplicate) && duplicate.Number == 1062 {
+			return apperror.New(apperror.Conflict, errors.New("TON authorization already belongs to another order"))
+		}
 		if err != nil {
 			return err
 		}

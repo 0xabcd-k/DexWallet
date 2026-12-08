@@ -16,8 +16,8 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-// Called after verifying all three linked transactions, under the TON order lock.
-func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o dm.TonDepositOrder, q chainassets.DepositPreview, r chainreceipt.Receipt, total, storage, surplus int64) error {
+// Called after verifying the complete transfer trace, under the TON order lock.
+func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o dm.TonDepositOrder, q chainassets.DepositPreview, r chainreceipt.Receipt, total, storage, surplus int64, jetton *chainreceipt.TONJettonCosts) error {
 	var order model.MerchantOrder
 	if err := tx.QueryRowCtx(ctx, &order, "SELECT * FROM merchant_order WHERE ton_quote_idx=? FOR UPDATE", q.QuoteIdx); err != nil {
 		return err
@@ -29,17 +29,37 @@ func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o
 	if order.State != model.OrderProcessing || !grant.AcceptedAt.Valid || grant.FailureHoldId != o.FailureFeeHoldId || order.AmountUsd.StringFixed(2) != q.TargetUSD {
 		return errors.New("TON receipt differs from reserved merchant order")
 	}
-	rate, err := decimal.NewFromString(q.GasUSDPerCoin)
-	if err != nil || !rate.IsPositive() {
-		return errors.New("invalid merchant TON rate")
-	}
-	fees := decimal.New(total-storage, -9)
-	budget := decimal.RequireFromString(q.MaxGas)
-	// The authorized user charge is capped even if network costs increased.
-	charged := decimal.Min(budget, fees)
-	change := budget.Sub(charged).Shift(9)
-	if !change.IsInteger() || !change.BigInt().IsInt64() {
-		return errors.New("invalid merchant change")
+	var senderPaid, excess, reserve sql.NullInt64
+	var changeUpdate string
+	var changeAmount any
+	var chargedUSD decimal.Decimal
+	var changeDue bool
+	if jetton != nil {
+		charged, change, err := q.MerchantJettonSettlement(r.Event.Atoms, total, storage, jetton.SenderPaid)
+		if err != nil {
+			return err
+		}
+		changeUpdate = "UPDATE merchant_ton_fee_quote SET change_due_usdt=? WHERE id=?"
+		chargedUSD, changeAmount, changeDue = charged, change, change.IsPositive()
+		senderPaid = sql.NullInt64{Int64: jetton.SenderPaid, Valid: true}
+		excess = sql.NullInt64{Int64: jetton.Excess, Valid: true}
+		reserve = sql.NullInt64{Int64: jetton.Reserve, Valid: true}
+	} else {
+		if q.AssetID != chainassets.TONTestnetNative {
+			return errors.New("missing merchant Jetton receipt costs")
+		}
+		rate, err := decimal.NewFromString(q.GasUSDPerCoin)
+		if err != nil || !rate.IsPositive() {
+			return errors.New("invalid merchant TON rate")
+		}
+		budget := decimal.RequireFromString(q.MaxGas)
+		charged := decimal.Min(budget, decimal.New(total-storage, -9))
+		change := budget.Sub(charged).Shift(9)
+		if !change.IsInteger() || !change.BigInt().IsInt64() {
+			return errors.New("invalid merchant change")
+		}
+		changeUpdate = "UPDATE merchant_ton_fee_quote SET change_due_nano=? WHERE id=?"
+		chargedUSD, changeAmount, changeDue = charged.Mul(rate), change.IntPart(), change.IsPositive()
 	}
 	voucher, err := s.ledger.Post(ctx, tx, account.Posting{Source: account.Source{Type: account.BusinessPayment, ID: order.Id, Action: account.ActionPost}, Entries: []account.Entry{{System: account.SystemUSDClearing, Side: account.SideDebit, Amount: order.AmountUsd}, {System: account.SystemMerchantPayable, Side: account.SideCredit, Amount: order.AmountUsd}}})
 	if err != nil {
@@ -48,16 +68,16 @@ func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o
 	if _, err = tx.ExecCtx(ctx, "INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(?,?) ON DUPLICATE KEY UPDATE balance_usd=balance_usd+?", order.MerchantId, order.AmountUsd, order.AmountUsd); err != nil {
 		return err
 	}
-	if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,paid_fee_usd=? WHERE id=?", model.OrderPaid, charged.Mul(rate).String(), order.Id); err != nil {
+	if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,paid_fee_usd=? WHERE id=?", model.OrderPaid, chargedUSD.String(), order.Id); err != nil {
 		return err
 	}
-	if _, err = tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,platform_storage_nano=?,relay_surplus_nano=?,credit_voucher_id=?,credited_usd=? WHERE id=?", TonCredited, r.Transaction.Signature, total, storage, surplus, voucher, order.AmountUsd, o.Id); err != nil {
+	if _, err = tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,platform_storage_nano=?,relay_surplus_nano=?,jetton_excess_nano=?,jetton_reserve_nano=?,jetton_sender_fee_nano=?,credit_voucher_id=?,credited_usd=? WHERE id=?", TonCredited, r.Transaction.Signature, total, storage, surplus, excess, reserve, senderPaid, voucher, order.AmountUsd, o.Id); err != nil {
 		return err
 	}
-	if _, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_fee_quote SET change_due_nano=? WHERE id=?", change.IntPart(), grant.Id); err != nil {
+	if _, err = tx.ExecCtx(ctx, changeUpdate, changeAmount, grant.Id); err != nil {
 		return err
 	}
-	if change.IsZero() && grant.ChangeHoldId.Valid {
+	if !changeDue && grant.ChangeHoldId.Valid {
 		if _, err = s.ledger.Release(ctx, tx, grant.ChangeHoldId.Int64, am.HoldNotExecuted); err != nil {
 			return err
 		}

@@ -27,6 +27,7 @@ const PaymentRealm Realm = "merchant_payment"
 const OrderPaid = model.OrderPaid
 
 type CheckoutStatus struct {
+	TONChangeUSDT                                                                  string
 	TONFailureCap, TONFailureCharged, TONFailureOutcome                            string
 	TONState, TONHash, TONChange, TONChangeReceive, TONChangeCharged, TONChangeNet string
 	TONChangeFailureState                                                          string
@@ -49,6 +50,7 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 			Outcome     string       `db:"outcome"`
 			State       string       `db:"state"`
 			Hash        string       `db:"hash"`
+			DueUSDT     string       `db:"due_usdt"`
 			Due         string       `db:"due"`
 			Returned    string       `db:"returned"`
 			Charged     string       `db:"charged"`
@@ -57,7 +59,7 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 			Paid        sql.NullTime `db:"paid"`
 		}
 		err := s.store.conn.QueryRowCtx(ctx, &record, `SELECT COALESCE(CAST(o.failure_fee_cap_usd AS CHAR),'') AS cap,COALESCE(CAST(o.failure_fee_charged_usd AS CHAR),'') AS failure,o.failure_fee_outcome AS outcome,
-        o.state,COALESCE(o.dispatch_hash,'') AS hash, COALESCE(CAST(q.change_due_nano AS CHAR),'') AS due,o.failure_fee_settled_at AS paid,
+        o.state,COALESCE(o.dispatch_hash,'') AS hash, COALESCE(CAST(q.change_due_nano AS CHAR),'') AS due,COALESCE(CAST(q.change_due_usdt AS CHAR),'') AS due_usdt,o.failure_fee_settled_at AS paid,
         COALESCE(c.failure_state,'') AS change_state,COALESCE(c.receive_hash,'') AS returned,COALESCE(CAST(c.charged_usd AS CHAR),'') AS charged,COALESCE(CAST(c.recipient_gain_nano AS CHAR),'') AS net
         FROM merchant_ton_fee_quote q JOIN ton_deposit_order o USING(quote_idx) LEFT JOIN merchant_ton_change c USING(quote_idx) WHERE q.order_id=? AND q.quote_idx=? AND q.payer_id=?`, row.Id, row.TonQuoteIdx.String, actor.UserID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -65,6 +67,7 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 		}
 		if err == nil {
 			result.TONState, result.TONHash, result.TONChange = record.State, record.Hash, record.Due
+			result.TONChangeUSDT = record.DueUSDT
 			result.TONChangeFailureState = record.ChangeState
 			result.TONChangeReceive, result.TONChangeCharged, result.TONChangeNet = record.Returned, record.Charged, record.Net
 			result.TONFailureCap, result.TONFailureCharged, result.TONFailureOutcome = record.Cap, record.Failure, record.Outcome

@@ -128,6 +128,9 @@ func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, chain *chainassets
 	offer.FailureBudgetUSD = unpaidGas.Mul(rate).Truncate(2).StringFixed(2)
 	change := decimal.RequireFromString(q.ChangeNetworkTON).Add(decimal.RequireFromString(q.ChangeReserveTON))
 	offer.ChangeBudgetUSD = change.Mul(rate).Truncate(2).StringFixed(2)
-	offer.tonFeeOfferRef, err = s.saveTONFeeOffer(ctx, row.Id, actor.UserID, q.ExpiresAt, offer.FailureBudgetUSD, offer.ChangeBudgetUSD, offer, nil)
+	if q.Execution != nil {
+		q.Execution.TONFailureFeeCapUSD, q.Execution.TONChangeCapUSD = offer.FailureBudgetUSD, offer.ChangeBudgetUSD
+	}
+	offer.tonFeeOfferRef, err = s.saveTONFeeOffer(ctx, row.Id, actor.UserID, q.ExpiresAt, offer.FailureBudgetUSD, offer.ChangeBudgetUSD, offer, q.Execution)
 	return offer, err
 }

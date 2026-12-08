@@ -16,7 +16,7 @@ export function TonFeeConsent({ quote, token, userIdx, walletId, refresh }: { qu
   const active = useRef<AbortController>();
   useEffect(() => () => active.current?.abort(), []);
   async function pay() {
-    if (running.current || state !== 'reserved' || 'master' in quote || !quote.tonRecipient || !quote.quoteIdx) return;
+    if (running.current || state !== 'reserved' || !quote.tonRecipient || !quote.quoteIdx) return;
     running.current = true;
     const controller = new AbortController();
     active.current = controller;
@@ -25,7 +25,7 @@ export function TonFeeConsent({ quote, token, userIdx, walletId, refresh }: { qu
       const { signMerchantTon } = await import('../../app/native/chain-transfer/ton-deposit');
       const proof = await signMerchantTon(userIdx, walletId, quote, controller.signal);
       const result = await userRequest('/v1/user/merchant-checkout/authorize-ton', decodeData<MerchantTonFeeStateData>, { method: 'POST',
-        body: { shareToken: token, quoteIdx: quote.quoteIdx, ...proof }, signal: controller.signal, timeoutMs: 30_000 });
+        body: { shareToken: token, quoteIdx: quote.quoteIdx, ...('master' in quote && {assetId: testJettonAsset}), ...proof }, signal: controller.signal, timeoutMs: 30_000 });
       if (result.quoteIdx !== quote.quoteIdx || result.state !== 'accepted') throw new Error('Unexpected TON payment receipt');
       setState('accepted'); refresh?.();
     } catch (e) { if (!controller.signal.aborted) setError(e); }
@@ -52,7 +52,7 @@ export function TonFeeConsent({ quote, token, userIdx, walletId, refresh }: { qu
       <label><input type="checkbox" checked={change} disabled={busy} onChange={e => setChange(e.target.checked)}/>{t('master' in quote ? 'tonUsdtChangeConsent' : 'tonChangeConsent',{amount:quote.changeBudgetUsd})}</label>
     </>}
     {state === 'reserved' && <p role="status">{t('tonFeesReserved',{time:new Date(quote.expiresAt).toLocaleTimeString()})}</p>}
-    {state === 'reserved' && !('master' in quote) && quote.tonRecipient && <Button color="primary" disabled={busy} onClick={() => void pay()}>{t('tonMerchantSign')}</Button>}
+    {state === 'reserved' && quote.tonRecipient && <Button color="primary" disabled={busy} onClick={() => void pay()}>{t('master' in quote ? 'tonMerchantSignUsdt' : 'tonMerchantSign')}</Button>}
     {state === 'accepted' ? <p role="status">{t('tonMerchantAccepted')}</p> : state === 'released' ? <p role="status">{t('tonFeesReleased')}</p> :
       <Button disabled={busy || !failure || !change} onClick={() => void submit()}>{t(state === 'reserved' ? 'tonReleaseFees' : 'tonReserveFees')}</Button>}
   </>;

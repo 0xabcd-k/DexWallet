@@ -396,6 +396,7 @@ type (
         WalletAddress string `json:"walletAddress"`
     }
     MerchantTonAuthorizeRequest {
+        AssetId string `json:"assetId,optional"`
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
         UserSignature string `json:"userSignature"`
@@ -459,6 +460,14 @@ type (
         IncludeChangeEstimate bool `json:"includeChangeEstimate,optional"`
     }
     MerchantTonUsdtPreviewData {
+        TonRecipient string `json:"tonRecipient,optional,omitempty"`
+        TonUserSeqno int64 `json:"tonUserSeqno,optional,omitempty"`
+        TonValidUntil int64 `json:"tonValidUntil,optional,omitempty"`
+        TonAuthorizationHash string `json:"tonAuthorizationHash,optional,omitempty"`
+        EmulatedMessageHash string `json:"emulatedMessageHash,optional,omitempty"`
+        RelayAttached string `json:"relayAttached,optional,omitempty"`
+        GasUsd string `json:"gasUsd,optional,omitempty"`
+        TonJettonWalletCode string `json:"tonJettonWalletCode,optional,omitempty"`
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         FailureBudgetUsd string `json:"failureBudgetUsd,optional,omitempty"`
         ChangeBudgetUsd string `json:"changeBudgetUsd,optional,omitempty"`
@@ -703,6 +712,7 @@ type (
         TonChangeChargedUsd string `json:"tonChangeChargedUsd,optional"`
         TonChangeFailureState string `json:"tonChangeFailureState,optional"`
         TonChangeNetNano string `json:"tonChangeNetNano,optional"`
+        TonChangeDueUsdt string `json:"tonChangeDueUsdt,optional,omitempty"`
         TonChangeDueNano string `json:"tonChangeDueNano,optional"`
         TonUsdtPreviewAvailable bool `json:"tonUsdtPreviewAvailable,optional,omitempty"`
         TonPreviewAvailable bool `json:"tonPreviewAvailable,optional,omitempty"`
@@ -2418,6 +2428,8 @@ service platform {
     timeout: 30s
 )
 service platform {
+    @handler authorizeMerchantTon
+    post /v1/user/merchant-checkout/authorize-ton (MerchantTonAuthorizeRequest) returns (MerchantTonFeeStateResponse)
     @handler previewMerchantTonUsdt
     post /v1/user/merchant-checkout/preview-ton-usdt (MerchantTonUsdtPreviewRequest) returns (MerchantTonUsdtPreviewResponse)
     @handler previewMerchantTon
@@ -2426,8 +2438,6 @@ service platform {
 
 @server(group: checkout middleware: AuthTransport,UserAuth,AppChain)
 service platform {
-    @handler authorizeMerchantTon
-    post /v1/user/merchant-checkout/authorize-ton (MerchantTonAuthorizeRequest) returns (MerchantTonFeeStateResponse)
     @handler reserveMerchantTonFees
     post /v1/user/merchant-checkout/reserve-ton-fees (MerchantTonReserveRequest) returns (MerchantTonFeeStateResponse)
     @handler releaseMerchantTonFees

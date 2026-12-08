@@ -6,8 +6,12 @@ import { testJettonMaster } from '../../apps/user/src/app/native/chain-transfer/
 import { nileDepositUSDTContract } from '../../apps/user/src/api/tron-assets';
 import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
+import originalCheckout from '../../../backend/logic/chainreceipt/testdata/ton-merchant-usdt-signing.json';
+import { TonFeeConsent } from '../../apps/user/src/view/merchant-checkout/ton-fees';
+import { signMerchantTon } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
 import NetworkPreview from '../../apps/user/src/view/merchant-checkout/preview';
 
+vi.mock('../../apps/user/src/app/native/chain-transfer/ton-deposit', () => ({ signMerchantTon: vi.fn() }));
 vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
   listWalletRecords: async () => ['payer1', 'payer2'].map(walletId => ({
     walletId, name: walletId, available: true, state: 'ready', tonVersion: walletId === 'payer1' ? 'v5r1' : 'v4r2',
@@ -178,10 +182,38 @@ it('shows the TON test USDT order estimate with wallet-paid gas and rejects a di
   fireEvent.click(screen.getByLabelText(/TON actually added to my token wallet/));
   fireEvent.click(reserve);
   expect(await screen.findByRole('button', { name: 'Release fee reserves' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Sign TON payment' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Sign test USDT payment' })).toBeNull();
   changeRequested = false;
   master = nileDepositUSDTContract;
   fireEvent.click(button);
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(screen.queryByText('0.027647 USDT')).toBeNull();
+});
+
+it('signs the reserved USDT quote with the selected wallet and reloads the original checkout', async () => {
+  const quote = { ...originalCheckout.quote, expiresAt: Date.now() + 30000 };
+  const token = 'e'.repeat(32);
+  const refresh = vi.fn();
+  const proof = { userSignature: 'a'.repeat(128), orderSignature: 'b'.repeat(128) };
+  vi.mocked(signMerchantTon).mockResolvedValue(proof);
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    const id = { shareToken: token, quoteIdx: quote.quoteIdx, assetId: 'ton-testnet:usdt:' + testJettonMaster };
+    if (path.endsWith('/reserve-ton-fees')) {
+      expect(options?.body).toEqual({ ...id, failureBudgetUsd: quote.failureBudgetUsd, changeBudgetUsd: quote.changeBudgetUsd });
+      return decode({ data: { ...id, expiresAt: quote.expiresAt, state: 'reserved' } });
+    }
+    expect(path).toBe('/v1/user/merchant-checkout/authorize-ton');
+    expect(options?.body).toEqual({ ...id, ...proof });
+    return decode({ data: { ...id, expiresAt: quote.expiresAt, state: 'accepted' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><TonFeeConsent quote={quote} token={token} userIdx="payer" walletId="payer1" refresh={refresh}/></I18nextProvider>);
+  expect(screen.queryByRole('button', { name: 'Sign test USDT payment' })).toBeNull();
+  fireEvent.click(screen.getByLabelText(/ordinary final failure after non-delivery/));
+  fireEvent.click(screen.getByLabelText(/TON actually added to my token wallet/));
+  fireEvent.click(screen.getByRole('button', { name: 'Reserve USD for both fees' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign test USDT payment' }));
+  expect(await screen.findByText('TON payment accepted')).toBeVisible();
+  expect(signMerchantTon).toHaveBeenCalledWith('payer', 'payer1', quote, expect.any(AbortSignal));
+  expect(refresh).toHaveBeenCalledOnce();
 });

@@ -283,7 +283,7 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 			if !storage.Valid || !surplus.Valid {
 				return errors.New("missing merchant TON receipt costs")
 			}
-			return s.creditMerchantTON(ctx, tx, cur, q, r, fee.Int64(), storage.Int64, surplus.Int64)
+			return s.creditMerchantTON(ctx, tx, cur, q, r, fee.Int64(), storage.Int64, surplus.Int64, costs)
 		}
 		net, err := tonDepositProceeds(q, r.Event.Atoms, cost, senderPaid.Int64)
 		if err != nil {

@@ -2,6 +2,7 @@ package chainassets
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -61,14 +62,19 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, payer int64, order str
 	return result, nil
 }
 
-// MerchantTONUSDTPreview contains only a fixed order's indicative transfer and costs.
+// MerchantTONUSDTPreview carries a fixed order's estimate and optional W5 terms.
 type MerchantTONUSDTPreview struct {
+	Execution                                                        *DepositPreview `json:",omitempty"`
 	OrderIdx, WalletAddress, AmountUSD, USDPerUSDT, USDPerTON        string
 	PlatformWallet, EmulatedMessageHash                              string
 	PrincipalUSDT, FeeBudgetUSDT, TotalUSDT                          string
 	SimulatedGasTON, GasBudgetTON, WalletPaidTON, PlatformReserveTON string
 	ChangeNetworkTON, ChangeNetworkUSD, ChangeReserveTON             string
 	ExpiresAt                                                        int64
+}
+
+func (s *Service) SupportsMerchantTONUSDTExecution() bool {
+	return s != nil && s.quotes.tonMerchantUSDTExecution
 }
 
 func (s *Service) SupportsMerchantTONUSDTPreview() bool {
@@ -105,6 +111,39 @@ func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, payer int64, order
 		result.ChangeNetworkTON = change.network.String()
 		result.ChangeNetworkUSD = change.network.Mul(decimal.RequireFromString(q.GasUSDPerCoin)).String()
 		result.ChangeReserveTON = change.reserve.String()
+		if s.SupportsMerchantTONUSDTExecution() {
+			q.ExpiresAt, q.MaxGas, q.MerchantOrderIdx = expires, q.EstimatedGas, order
+			q.TONChangeBudget, q.TONChangeReserve = change.network.Add(change.reserve).String(), change.reserve.String()
+			result.Execution = &q
+		}
 	}
 	return result, nil
+}
+
+// Match the received Jettons to the original principal and fee budget before
+// recovering network costs in USDT. The receiving platform's reserve is separate.
+func (q DepositPreview) MerchantJettonSettlement(receivedAtoms string, totalNano, storageNano, walletPaidNano int64) (chargedUSD, changeUSDT decimal.Decimal, err error) {
+	if q.AssetID != TONDepositTestUSDT || q.MerchantOrderIdx == "" || q.PayDecimals != tonJettonDecimals || q.Beneficiary != nil || storageNano < 0 || walletPaidNano < 0 || totalNano < storageNano || totalNano-storageNano < walletPaidNano {
+		return decimal.Zero, decimal.Zero, errors.New("invalid merchant Jetton settlement terms")
+	}
+	if _, err := q.TONFailureBudget(); err != nil {
+		return decimal.Zero, decimal.Zero, err
+	}
+	price, err := decimal.NewFromString(q.USDPerCoin)
+	if err != nil || !price.IsPositive() {
+		return decimal.Zero, decimal.Zero, errors.New("invalid merchant USDT rate")
+	}
+	native := decimal.RequireFromString(q.GasUSDPerCoin)
+	budget := decimal.RequireFromString(q.EstimatedGas)
+	usd := decimal.RequireFromString(q.TargetUSD)
+	principal, fee := merchantCoinAmounts(usd, budget.Sub(decimal.RequireFromString(q.EstimatedSenderPaidGas)).Mul(native), price, tonJettonDecimals)
+	original := principal.Add(fee)
+	if !original.Equal(decimal.RequireFromString(q.PayQuantity)) || original.Shift(tonJettonDecimals).String() != receivedAtoms {
+		return decimal.Zero, decimal.Zero, errors.New("received Jettons differ from original merchant payment")
+	}
+	allowed := decimal.Min(budget, decimal.New(totalNano-storageNano, -9))
+	unpaid := decimal.Max(decimal.Zero, allowed.Sub(decimal.New(walletPaidNano, -9)))
+	_, used := merchantCoinAmounts(decimal.Zero, unpaid.Mul(native), price, tonJettonDecimals)
+	used = decimal.Min(fee, used)
+	return used.Mul(price), fee.Sub(used), nil
 }

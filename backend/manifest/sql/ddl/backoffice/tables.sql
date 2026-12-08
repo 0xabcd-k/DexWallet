@@ -193,6 +193,7 @@ CREATE TABLE `merchant_ton_fee_quote` (
   `active_slot` TINYINT NULL,
   `accepted_at` DATETIME(3) NULL,
   `change_due_nano` BIGINT NULL,
+  `change_due_usdt` DECIMAL(38,6) NULL,
   KEY ix_ton_payment_day (payer_id,accepted_at),
   `failure_hold_id` BIGINT NULL,
   `change_hold_id` BIGINT NULL,

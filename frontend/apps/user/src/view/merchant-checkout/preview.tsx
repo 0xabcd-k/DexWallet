@@ -130,7 +130,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
         <dt>{t('tonUsdtChangeCap')}</dt><dd>{preview.changeBudgetUsd} USD</dd>
       </dl>}
       {preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
-      {preview.quoteIdx && preview.failureBudgetUsd && preview.changeBudgetUsd && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected}/>}
+      {preview.quoteIdx && preview.failureBudgetUsd && preview.changeBudgetUsd && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
       </>}
       {!ton && preview && 'energyBurnTrx' in preview && token && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>

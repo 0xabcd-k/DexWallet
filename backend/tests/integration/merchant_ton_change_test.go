@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
@@ -297,5 +298,42 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 			}
 			assertLedgerBalanced(t, ledger.db)
 		})
+	}
+}
+
+func TestTONMerchantUSDTChangeMigration(t *testing.T) {
+	name, dsn, db, err := testRun.NewDatabase(context.Background(), "ton_usdt_change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for _, version := range []uint{82, 81, 82} {
+		if err := m.Migrate(version); err != nil {
+			t.Fatal(version, err)
+		}
+	}
+	seedBaseMerchant(t, db)
+	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) VALUES(1,'usdt','Shop','Book',12.50,15,'chain',?,'https://example.test','open',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, strings.Repeat("d", 32))
+	mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,expires_at) VALUES(?,1,1,JSON_OBJECT('AssetID',?),UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE)`, strings.Repeat("c", 32), chainassets.TONDepositTestUSDT)
+	if _, err := db.Exec("UPDATE merchant_ton_fee_quote SET change_due_usdt=0.000001"); err == nil {
+		t.Fatal("unaccepted offer recorded USDT change")
+	}
+	mustExec(t, db, "UPDATE merchant_ton_fee_quote SET reserved_at=UTC_TIMESTAMP(3),accepted_at=UTC_TIMESTAMP(3),change_due_usdt=0.000001")
+	for _, update := range []string{"change_due_usdt=-0.000001", "change_due_nano=1"} {
+		if _, err := db.Exec("UPDATE merchant_ton_fee_quote SET " + update); err == nil {
+			t.Fatal("invalid USDT change accepted", update)
+		}
+	}
+	if err = m.Migrate(81); err == nil {
+		t.Fatal("downgrade discarded an accepted token order")
+	}
+	var owed string
+	if err := db.QueryRow("SELECT CAST(change_due_usdt AS CHAR) FROM merchant_ton_fee_quote").Scan(&owed); err != nil || owed != "0.000001" {
+		t.Fatal("lost original USDT liability", owed, err)
 	}
 }

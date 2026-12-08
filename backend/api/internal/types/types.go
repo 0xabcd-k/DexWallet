@@ -1005,6 +1005,7 @@ type MerchantCheckoutData struct {
 	TonChangeChargedUsd      string              `json:"tonChangeChargedUsd,optional"`
 	TonChangeFailureState    string              `json:"tonChangeFailureState,optional"`
 	TonChangeNetNano         string              `json:"tonChangeNetNano,optional"`
+	TonChangeDueUsdt         string              `json:"tonChangeDueUsdt,optional,omitempty"`
 	TonChangeDueNano         string              `json:"tonChangeDueNano,optional"`
 	TonUsdtPreviewAvailable  bool                `json:"tonUsdtPreviewAvailable,optional,omitempty"`
 	TonPreviewAvailable      bool                `json:"tonPreviewAvailable,optional,omitempty"`
@@ -1297,6 +1298,7 @@ type MerchantSolTokenQuoteResponse struct {
 }
 
 type MerchantTonAuthorizeRequest struct {
+	AssetId        string `json:"assetId,optional"`
 	ShareToken     string `json:"shareToken"`
 	QuoteIdx       string `json:"quoteIdx"`
 	UserSignature  string `json:"userSignature"`
@@ -1367,27 +1369,35 @@ type MerchantTonReserveRequest struct {
 }
 
 type MerchantTonUsdtPreviewData struct {
-	QuoteIdx           string `json:"quoteIdx,optional,omitempty"`
-	FailureBudgetUsd   string `json:"failureBudgetUsd,optional,omitempty"`
-	ChangeBudgetUsd    string `json:"changeBudgetUsd,optional,omitempty"`
-	InsufficientUsd    bool   `json:"insufficientUsd,optional,omitempty"`
-	OrderIdx           string `json:"orderIdx"`
-	WalletAddress      string `json:"walletAddress"`
-	Master             string `json:"master"`
-	AmountUsd          string `json:"amountUsd"`
-	UsdPerUsdt         string `json:"usdPerUsdt"`
-	UsdPerTon          string `json:"usdPerTon"`
-	PrincipalUsdt      string `json:"principalUsdt"`
-	SimulatedGasTon    string `json:"simulatedGasTon"`
-	GasBudgetTon       string `json:"gasBudgetTon"`
-	WalletPaidTon      string `json:"walletPaidTon"`
-	PlatformReserveTon string `json:"platformReserveTon"`
-	FeeBudgetUsdt      string `json:"feeBudgetUsdt"`
-	TotalUsdt          string `json:"totalUsdt"`
-	ChangeNetworkTon   string `json:"changeNetworkTon,optional,omitempty"`
-	ChangeNetworkUsd   string `json:"changeNetworkUsd,optional,omitempty"`
-	ChangeReserveTon   string `json:"changeReserveTon,optional,omitempty"`
-	ExpiresAt          int64  `json:"expiresAt"`
+	TonRecipient         string `json:"tonRecipient,optional,omitempty"`
+	TonUserSeqno         int64  `json:"tonUserSeqno,optional,omitempty"`
+	TonValidUntil        int64  `json:"tonValidUntil,optional,omitempty"`
+	TonAuthorizationHash string `json:"tonAuthorizationHash,optional,omitempty"`
+	EmulatedMessageHash  string `json:"emulatedMessageHash,optional,omitempty"`
+	RelayAttached        string `json:"relayAttached,optional,omitempty"`
+	GasUsd               string `json:"gasUsd,optional,omitempty"`
+	TonJettonWalletCode  string `json:"tonJettonWalletCode,optional,omitempty"`
+	QuoteIdx             string `json:"quoteIdx,optional,omitempty"`
+	FailureBudgetUsd     string `json:"failureBudgetUsd,optional,omitempty"`
+	ChangeBudgetUsd      string `json:"changeBudgetUsd,optional,omitempty"`
+	InsufficientUsd      bool   `json:"insufficientUsd,optional,omitempty"`
+	OrderIdx             string `json:"orderIdx"`
+	WalletAddress        string `json:"walletAddress"`
+	Master               string `json:"master"`
+	AmountUsd            string `json:"amountUsd"`
+	UsdPerUsdt           string `json:"usdPerUsdt"`
+	UsdPerTon            string `json:"usdPerTon"`
+	PrincipalUsdt        string `json:"principalUsdt"`
+	SimulatedGasTon      string `json:"simulatedGasTon"`
+	GasBudgetTon         string `json:"gasBudgetTon"`
+	WalletPaidTon        string `json:"walletPaidTon"`
+	PlatformReserveTon   string `json:"platformReserveTon"`
+	FeeBudgetUsdt        string `json:"feeBudgetUsdt"`
+	TotalUsdt            string `json:"totalUsdt"`
+	ChangeNetworkTon     string `json:"changeNetworkTon,optional,omitempty"`
+	ChangeNetworkUsd     string `json:"changeNetworkUsd,optional,omitempty"`
+	ChangeReserveTon     string `json:"changeReserveTon,optional,omitempty"`
+	ExpiresAt            int64  `json:"expiresAt"`
 }
 
 type MerchantTonUsdtPreviewRequest struct {

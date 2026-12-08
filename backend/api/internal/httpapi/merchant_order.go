@@ -71,6 +71,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 	}
 	if a.CanUseAppChain(ctx) {
 		data.TonPaymentState, data.TonDispatchHash, data.TonChangeDueNano = status.TONState, status.TONHash, status.TONChange
+		data.TonChangeDueUsdt = status.TONChangeUSDT
 		data.TonChangeFailureState = status.TONChangeFailureState
 		data.TonChangeReceiveHash, data.TonChangeChargedUsd, data.TonChangeNetNano = status.TONChangeReceive, status.TONChangeCharged, status.TONChangeNet
 		data.TonFailureCapUsd, data.TonFailureChargedUsd, data.TonFailureOutcome = status.TONFailureCap, status.TONFailureCharged, status.TONFailureOutcome

@@ -115,6 +115,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.tonChangeReceiveHash && <><p>{t('tonMerchantReturned')} · {row.tonChangeNetNano} nanoTON</p>
         <p className="chain-address">{row.tonChangeReceiveHash}</p></>}
       {row.tonChangeDueNano && row.tonChangeDueNano !== '0' && !row.tonChangeReceiveHash && <p>{t('tonMerchantChangeDue')} · {row.tonChangeDueNano} nanoTON</p>}
+      {row.tonChangeDueUsdt && row.tonChangeDueUsdt !== '0.000000' && <p>{t('tonMerchantChangeDue')} · {row.tonChangeDueUsdt} USDT</p>}
       {row.tonChangeFailureState && <p role="status">{t('tonMerchantReturnState_' + row.tonChangeFailureState)}</p>}
       {row.tonChangeChargedUsd && <p>{t('tonMerchantReturnFee')} · {row.tonChangeChargedUsd} USD</p>}
       {row.baseHash && <p className="chain-address">{t('solDepositTransaction')} · {row.baseHash}</p>}

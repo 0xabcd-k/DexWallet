@@ -17,6 +17,7 @@ import (
 // Gas estimates are in the network's native coin. Rate inputs come either
 // from the static test sheet (Unix seconds) or from the shared market table.
 type DepositQuoteConfig struct {
+	TONMerchantUSDTExecution  bool                  `json:",optional"`
 	TONTestUSDTBeneficiary    bool                  `json:",optional"`
 	TONNativeBeneficiary      bool                  `json:",optional"`
 	TRONTestUSDTBeneficiary   bool                  `json:",optional"`
@@ -70,6 +71,7 @@ type depositAsset struct {
 }
 
 type depositBook struct {
+	tonMerchantUSDTExecution      bool
 	beneficiaryAssets             map[string]bool
 	tonExecution                  map[string]bool
 	tronExecution                 map[string]bool
@@ -154,7 +156,10 @@ func newDepositBook(c *DepositQuoteConfig, networks []Network, testMint, tonMast
 	if c.TONTestUSDTExecution && (c.TONTestUSDT == nil || tonMaster != TONDepositTestMaster) {
 		return book, fmt.Errorf("Jetton execution requires the canonical test USDT relay route")
 	}
-	book = depositBook{beneficiaryAssets: map[string]bool{tonDepositAsset: c.TONNativeBeneficiary, TONDepositTestUSDT: c.TONTestUSDTBeneficiary, nileDepositUSDTID: c.TRONTestUSDTBeneficiary, TRONNileTRX: c.TRONTRXBeneficiary, BaseSepoliaETH: c.BaseETHBeneficiary, baseusdc.AssetID: c.BaseUSDCBeneficiary, SolanaDevnetSOL: c.SolanaSOLBeneficiary, SolanaDevnetUSDC: c.SolanaUSDCBeneficiary}, tonExecution: map[string]bool{tonDepositAsset: c.TONNativeExecution, TONDepositTestUSDT: c.TONTestUSDTExecution}, tronExecution: map[string]bool{TRONNileTRX: c.TRONTRXExecution, nileDepositUSDTID: c.TRONTestUSDTExecution}, baseETHWindow: c.BaseETHExecutionWindow, baseUSDCWindow: c.BaseUSDCExecutionWindow, solReviewAfter: map[string]time.Duration{SolanaDevnetSOL: c.SolanaSOLReviewAfter, SolanaDevnetUSDC: c.SolanaUSDCReviewAfter}, market: c.Market, version: c.Version, asOf: c.AsOf, until: c.ValidUntil, assets: make(map[string]depositAsset)}
+	if c.TONMerchantUSDTExecution && !c.TONTestUSDTExecution {
+		return book, fmt.Errorf("merchant test USDT execution requires the test USDT relay")
+	}
+	book = depositBook{tonMerchantUSDTExecution: c.TONMerchantUSDTExecution, beneficiaryAssets: map[string]bool{tonDepositAsset: c.TONNativeBeneficiary, TONDepositTestUSDT: c.TONTestUSDTBeneficiary, nileDepositUSDTID: c.TRONTestUSDTBeneficiary, TRONNileTRX: c.TRONTRXBeneficiary, BaseSepoliaETH: c.BaseETHBeneficiary, baseusdc.AssetID: c.BaseUSDCBeneficiary, SolanaDevnetSOL: c.SolanaSOLBeneficiary, SolanaDevnetUSDC: c.SolanaUSDCBeneficiary}, tonExecution: map[string]bool{tonDepositAsset: c.TONNativeExecution, TONDepositTestUSDT: c.TONTestUSDTExecution}, tronExecution: map[string]bool{TRONNileTRX: c.TRONTRXExecution, nileDepositUSDTID: c.TRONTestUSDTExecution}, baseETHWindow: c.BaseETHExecutionWindow, baseUSDCWindow: c.BaseUSDCExecutionWindow, solReviewAfter: map[string]time.Duration{SolanaDevnetSOL: c.SolanaSOLReviewAfter, SolanaDevnetUSDC: c.SolanaUSDCReviewAfter}, market: c.Market, version: c.Version, asOf: c.AsOf, until: c.ValidUntil, assets: make(map[string]depositAsset)}
 	catalog := make(map[string]depositAsset)
 	for _, n := range networks {
 		if n.Testnet {
@@ -284,6 +289,7 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	TONChangeReserve                string              `json:",omitempty"`
 	TONChangeBudget                 string              `json:",omitempty"`
 	TONChangeCapUSD                 string              `json:",omitempty"`
 	TONFailureFeeCapUSD             string              `json:",omitempty"`
@@ -358,7 +364,7 @@ func (q DepositPreview) SolFailureBudget() (decimal.Decimal, error) {
 func (q DepositPreview) TONFailureBudget() (decimal.Decimal, error) {
 	fee, feeErr := decimal.NewFromString(q.EstimatedGas)
 	rate, rateErr := decimal.NewFromString(q.GasUSDPerCoin)
-	if q.TON == nil || !q.TON.SeparatePlatformStorage || !q.WalletFeePreview || (q.MerchantOrderIdx != "" && q.AssetID != TONTestnetNative) ||
+	if q.TON == nil || !q.TON.SeparatePlatformStorage || !q.WalletFeePreview ||
 		(q.AssetID != TONTestnetNative && q.AssetID != TONDepositTestUSDT) || q.GasAssetID != TONTestnetNative ||
 		feeErr != nil || !fee.IsPositive() || !fee.Shift(9).IsInteger() || !fee.Shift(9).BigInt().IsInt64() ||
 		rateErr != nil || !rate.IsPositive() || fee.Mul(rate).String() != q.GasUSD ||
@@ -366,6 +372,13 @@ func (q DepositPreview) TONFailureBudget() (decimal.Decimal, error) {
 		return decimal.Zero, errors.New("invalid TON deposit gas terms")
 	}
 	usd, _ := account.Lookup(account.KindUSD)
+	if q.MerchantOrderIdx != "" && q.AssetID == TONDepositTestUSDT {
+		paid, err := decimal.NewFromString(q.EstimatedSenderPaidGas)
+		if err != nil || paid.IsNegative() || paid.GreaterThan(fee) || !paid.Shift(9).IsInteger() {
+			return decimal.Zero, errors.New("invalid merchant Jetton wallet-paid gas")
+		}
+		fee = fee.Sub(paid)
+	}
 	cap := fee.Mul(rate).Truncate(usd.Scale)
 	if cap.StringFixed(2) != q.TONFailureFeeCapUSD {
 		return decimal.Zero, errors.New("TON failure fee cap differs from locked rate")

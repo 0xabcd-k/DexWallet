@@ -1,6 +1,6 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, MerchantTonPreviewData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
-import { Address, beginCell, Cell, contractAddress, internal, SendMode, WalletContractV5R1 } from '@ton/ton';
+import type { DepositQuoteData, MerchantTonPreviewData, MerchantTonUsdtPreviewData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
+import { Address, beginCell, Cell, contractAddress, fromNano, internal, SendMode, WalletContractV5R1 } from '@ton/ton';
 import { storeOutListExtendedV5R1 } from '@ton/ton/dist/wallets/v5r1/WalletV5R1Actions.js';
 import { storeWalletIdV5R1 } from '@ton/ton/dist/wallets/v5r1/WalletV5R1WalletId.js';
 import { mnemonicToPrivateKey, keyPairFromSeed, sign } from '@ton/crypto';
@@ -24,15 +24,17 @@ const network = { networkGlobalId: -3, context: { walletVersion: 'v5r1' as const
 
 type SignableTON = Pick<DepositQuoteData, 'assetId' | 'beneficiaryIdx' | 'tonFailureFeeCapUsd' | 'relayAttached' | 'estimatedGas' | 'tonGasUsdPerTon' | 'emulatedMessageHash' | 'gasUsd' | 'payQuantity' | 'quoteIdx' | 'gasAssetId' | 'walletFeePreview' | 'walletAddress' | 'tonRecipient' | 'tonAuthorizationHash' | 'maxGas' | 'tonValidUntil' | 'tonUserSeqno' | 'expiresAt' | 'tonJettonWalletCode'>;
 export function tonDepositDigests(q: SignableTON) { return tonDigests(q); }
-function tonDigests(q: SignableTON, merchant?: MerchantTonPreviewData) {
+type MerchantTONQuote = MerchantTonPreviewData | MerchantTonUsdtPreviewData;
+function tonDigests(q: SignableTON, merchant?: MerchantTONQuote) {
   const token = q.assetId === testJettonAsset;
   if (q.beneficiaryIdx !== undefined && !beneficiaryID.test(q.beneficiaryIdx)) throw new TypeError('Invalid TON beneficiary');
   const funded = q.tonFailureFeeCapUsd !== undefined;
   const forward = token ? tonJettonTransferNano : 0n;
   const advance = (typeof q.relayAttached === 'string' ? atomicAmount(q.relayAttached, 9) ?? 0n : 0n) - forward;
   const gas = atomicAmount(q.estimatedGas, 9), rate = q.tonGasUsdPerTon && atomicAmount(q.tonGasUsdPerTon, 18);
-  if (funded && (!q.emulatedMessageHash || !hashPattern.test(q.emulatedMessageHash) || !rate || !gas ||
-      !/^(0|[1-9]\d*)\.\d{2}$/.test(q.tonFailureFeeCapUsd!) || atomicAmount(q.tonFailureFeeCapUsd!, 2) !== gas * rate / 10n ** 25n ||
+  const paid = merchant && 'master' in merchant ? atomicAmount(merchant.walletPaidTon, 9) : 0n;
+  if (funded && (!q.emulatedMessageHash || !hashPattern.test(q.emulatedMessageHash) || !rate || !gas || paid === undefined || paid > gas ||
+      !/^(0|[1-9]\d*)\.\d{2}$/.test(q.tonFailureFeeCapUsd!) || atomicAmount(q.tonFailureFeeCapUsd!, 2) !== (gas - paid) * rate / 10n ** 25n ||
       atomicAmount(q.gasUsd, 27) !== gas * rate || advance <= 0n || advance > maxTonW5AdvanceNano)) throw new TypeError('Invalid TON fee authorization');
   const atoms = atomicAmount(q.payQuantity, token ? 6 : 9);
   if (!q.quoteIdx || !idxPattern.test(q.quoteIdx) || (!token && q.assetId !== 'ton-testnet:ton') || q.gasAssetId !== 'ton-testnet:ton' ||
@@ -50,7 +52,14 @@ function tonDigests(q: SignableTON, merchant?: MerchantTonPreviewData) {
     if (!code || others.length || code.hash().toString('base64') !== 'j0Utek39dAZraCNlF3JZ7QVzRDW+drX9S9XYryt8PWg=') throw new TypeError('Unsupported test Jetton wallet code');
     const data = beginCell().storeUint(0, 4).storeCoins(0).storeAddress(sender).storeAddress(Address.parseRaw(testJettonMaster)).endCell();
     const to = contractAddress(0, { code, data });
-    const body = beginCell().storeUint(0x0f8a7ea5, 32).storeUint(q.tonValidUntil!, 64).storeCoins(atoms)
+    let query = BigInt(q.tonValidUntil!);
+    if (merchant) {
+      const comment = beginCell().storeUint(0, 32).storeStringTail('dexwallet:merchant:' + merchant.orderIdx).endCell();
+      const deadline = Buffer.alloc(4);
+      deadline.writeUInt32BE(q.tonValidUntil!);
+      query = Buffer.from(sha256(Buffer.concat([comment.hash(), deadline]))).readBigUInt64BE();
+    }
+    const body = beginCell().storeUint(0x0f8a7ea5, 32).storeUint(query, 64).storeCoins(atoms)
       .storeAddress(recipient).storeAddress(recipient).storeBit(false).storeCoins(1n).storeBit(false).endCell();
     msg = internal({ to, value: tonJettonTransferNano, bounce: true, body });
   } else {
@@ -61,6 +70,11 @@ function tonDigests(q: SignableTON, merchant?: MerchantTonPreviewData) {
     .store(storeWalletIdV5R1(network)).storeUint(q.tonValidUntil!, 32).storeUint(q.tonUserSeqno!, 32)
     .store(storeOutListExtendedV5R1([{ type: 'sendMsg', mode: SendMode.PAY_GAS_SEPARATELY | SendMode.IGNORE_ERRORS, outMsg: msg }])).endCell();
   if (payload.hash().toString('hex') !== q.tonAuthorizationHash) throw new TypeError('TON payment differs from confirmed quote');
+  if (merchant && 'master' in merchant) {
+    const budget = fromNano(atomicAmount(merchant.changeNetworkTon!, 9)! + atomicAmount(merchant.changeReserveTon!, 9)!);
+    const fields = ['DexWallet/merchant-ton-usdt/1', merchant.orderIdx, q.quoteIdx, testJettonAsset, q.tonAuthorizationHash, q.emulatedMessageHash, merchant.amountUsd, merchant.usdPerUsdt, merchant.usdPerTon, merchant.totalUsdt, merchant.gasBudgetTon, merchant.walletPaidTon, merchant.failureBudgetUsd, merchant.changeReserveTon, budget, merchant.changeBudgetUsd, merchant.expiresAt];
+    return { user: payload.hash(), order: Buffer.from(sha256(new TextEncoder().encode(fields.join('/')))), sender };
+  }
   if (merchant) {
     const original = ['DexWallet/merchant-ton/1', merchant.orderIdx, q.quoteIdx, q.tonAuthorizationHash, q.emulatedMessageHash, merchant.amountUsd, merchant.usdPerTon, merchant.failureBudgetUsd, merchant.changeBudgetTon, merchant.changeBudgetUsd, merchant.expiresAt].join('/');
     return { user: payload.hash(), order: Buffer.from(sha256(new TextEncoder().encode(original))), sender };
@@ -73,7 +87,8 @@ function tonDigests(q: SignableTON, merchant?: MerchantTonPreviewData) {
   return { user: payload.hash(), order: Buffer.from(order), sender };
 }
 
-export function merchantTonDigests(m: MerchantTonPreviewData) {
+export function merchantTonDigests(m: MerchantTONQuote) {
+  if ('master' in m) return merchantJettonDigests(m);
   const rate = atomicAmount(m.usdPerTon, 18), amount = atomicAmount(m.amountUsd, 2), gas = atomicAmount(m.gasBudgetTon, 9), change = atomicAmount(m.changeBudgetTon ?? '', 9);
   if (!m.quoteIdx || !m.tonRecipient || !m.tonUserSeqno || !m.tonValidUntil || !m.tonAuthorizationHash || !m.emulatedMessageHash || !m.relayAttached || !beneficiaryID.test(m.orderIdx) || !rate || !amount || !gas || !change || !m.changeBudgetUsd || !/^\d+\.\d{2}$/.test(m.changeBudgetUsd) ||
       atomicAmount(m.changeBudgetUsd, 2) !== change * rate / 10n ** 25n) throw new TypeError('Invalid merchant TON terms');
@@ -86,7 +101,27 @@ export function merchantTonDigests(m: MerchantTonPreviewData) {
     tonValidUntil: m.tonValidUntil, tonUserSeqno: m.tonUserSeqno, expiresAt: m.expiresAt }, m);
 }
 
-export async function signMerchantTon(user: string, walletId: string, q: MerchantTonPreviewData, signal: AbortSignal) {
+function merchantJettonDigests(m: MerchantTonUsdtPreviewData) {
+  const usd = atomicAmount(m.amountUsd, 2), price = atomicAmount(m.usdPerUsdt, 18), rate = atomicAmount(m.usdPerTon, 18);
+  const gas = atomicAmount(m.gasBudgetTon, 9), paid = atomicAmount(m.walletPaidTon, 9);
+  const networkFee = atomicAmount(m.changeNetworkTon ?? '', 9), reserve = atomicAmount(m.changeReserveTon ?? '', 9);
+  if (m.master !== testJettonMaster || !beneficiaryID.test(m.orderIdx) || !usd || !price || !rate || !gas || paid === undefined || paid > gas ||
+      networkFee === undefined || reserve === undefined || !m.changeBudgetUsd || !/^\d+\.\d{2}$/.test(m.changeBudgetUsd) ||
+      atomicAmount(m.changeBudgetUsd, 2) !== (networkFee + reserve) * rate / 10n ** 25n || !m.failureBudgetUsd ||
+      !m.quoteIdx || !m.tonRecipient || !m.tonValidUntil || !m.tonUserSeqno || !m.tonAuthorizationHash || !m.emulatedMessageHash || !m.relayAttached || !m.tonJettonWalletCode)
+    throw new TypeError('Invalid merchant USDT terms');
+  const principal = (usd * 10n ** 22n + price - 1n) / price;
+  const fee = (gas - paid) * rate / (1000n * price);
+  if (atomicAmount(m.principalUsdt, 6) !== principal || atomicAmount(m.feeBudgetUsdt, 6) !== fee || atomicAmount(m.totalUsdt, 6) !== principal + fee)
+    throw new TypeError('Invalid merchant USDT amount');
+  return tonDigests({ assetId: testJettonAsset, gasAssetId: nativeTonAsset, quoteIdx: m.quoteIdx, tonFailureFeeCapUsd: m.failureBudgetUsd,
+    relayAttached: m.relayAttached, estimatedGas: m.gasBudgetTon, maxGas: m.gasBudgetTon, tonGasUsdPerTon: m.usdPerTon,
+    emulatedMessageHash: m.emulatedMessageHash, gasUsd: m.gasUsd ?? '', payQuantity: m.totalUsdt, walletFeePreview: true,
+    walletAddress: m.walletAddress, tonRecipient: m.tonRecipient, tonAuthorizationHash: m.tonAuthorizationHash, tonJettonWalletCode: m.tonJettonWalletCode,
+    tonValidUntil: m.tonValidUntil, tonUserSeqno: m.tonUserSeqno, expiresAt: m.expiresAt }, m);
+}
+
+export async function signMerchantTon(user: string, walletId: string, q: MerchantTONQuote, signal: AbortSignal) {
   const digest = merchantTonDigests(q);
   const check = () => { signal.throwIfAborted(); if (document.visibilityState === 'hidden' || Date.now() >= q.expiresAt) throw new WalletError('LOCAL_VIEW_CLOSED'); };
   check();
