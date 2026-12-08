@@ -62,7 +62,7 @@ func TestLiveMerchantTONUSDTPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	q, err := s.PreviewMerchantTONUSDT(context.Background(), 1, "merchant-usdt-test-01", decimal.RequireFromString("0.02"), tonDepositUser, start.Add(time.Minute))
+	q, err := s.PreviewMerchantTONUSDT(context.Background(), 1, "merchant-usdt-test-01", decimal.RequireFromString("0.02"), tonDepositUser, start.Add(time.Minute), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,4 +73,8 @@ func TestLiveMerchantTONUSDTPreview(t *testing.T) {
 		t.Fatal(q)
 	}
 	t.Logf("TON test USDT merchant preview: %+v", q)
+	network := decimal.RequireFromString(q.ChangeNetworkTON)
+	if !network.IsPositive() || !network.Mul(decimal.NewFromInt(2)).Equal(decimal.RequireFromString(q.ChangeNetworkUSD)) || decimal.RequireFromString(q.ChangeReserveTON).IsNegative() {
+		t.Fatalf("unexpected reverse transfer estimate: %+v", q)
+	}
 }

@@ -48,19 +48,23 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
     return () => clearTimeout(id);
   }, [preview]);
 
-  async function estimate() {
+  async function estimate(includeChangeEstimate = false) {
     const wallet = wallets?.find(w => w.id === selected);
     if (!wallet || active.current) return;
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true); setError(undefined); setPreview(undefined);
+    setBusy(true); setError(undefined);
+    if (!includeChangeEstimate) setPreview(undefined);
     try {
       const body = { shareToken: row.shareToken, walletAddress: wallet.address };
       const options: RequestOptions = { method: 'POST', body, signal: controller.signal };
       let q: NetworkEstimate;
       if (ton && token) {
-        q = await userRequest('/v1/user/merchant-checkout/preview-ton-usdt', decodeData<MerchantTonUsdtPreviewData>, { ...options, timeoutMs: tonPreviewTimeoutMs });
+        q = await userRequest('/v1/user/merchant-checkout/preview-ton-usdt', decodeData<MerchantTonUsdtPreviewData>, {
+          ...options, body: includeChangeEstimate ? { ...body, includeChangeEstimate } : body, timeoutMs: tonPreviewTimeoutMs,
+        });
         if (q.master !== testJettonMaster) throw new Error('Unexpected TON test USDT master');
+        if (includeChangeEstimate && (!q.changeNetworkTon || !q.changeNetworkUsd || !q.changeReserveTon)) throw new Error('Incomplete TON test USDT change estimate');
       } else if (ton) {
         q = await userRequest('/v1/user/merchant-checkout/preview-ton', decodeData<MerchantTonPreviewData>, {
           ...options, body: { ...body, includeFeeOffer: true }, timeoutMs: tonPreviewTimeoutMs,
@@ -104,7 +108,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       {preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
       {preview.quoteIdx && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
       </>}
-      {ton && token && preview && 'master' in preview && <dl>
+      {ton && token && preview && 'master' in preview && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>
         <dt>1 TON</dt><dd>{preview.usdPerTon} USD</dd>
         <dt>{t('merchantSolPrincipal')}</dt><dd>{preview.principalUsdt} USDT</dd>
@@ -114,7 +118,14 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
         {preview.platformReserveTon !== '0' && <><dt>{t('tonMerchantPlatformReserve')}</dt><dd>{preview.platformReserveTon} TON</dd></>}
         <dt>{t('tonMerchantTokenFeeBudget')}</dt><dd>{preview.feeBudgetUsdt} USDT</dd>
         <dt>{t('tonMerchantTotal')}</dt><dd>{preview.totalUsdt} USDT</dd>
-      </dl>}
+      </dl>
+      {preview.feeBudgetUsdt !== '0' && (preview.changeNetworkTon === undefined
+        ? <Button disabled={busy} onClick={() => void estimate(true)}>{t('tonMerchantEstimateChange')}</Button>
+        : <><p>{t('tonMerchantChangeEstimateAmount', { amount: preview.feeBudgetUsdt })}</p><dl>
+          <dt>{t('tonMerchantChangeNetwork')}</dt><dd>{preview.changeNetworkTon} TON · {preview.changeNetworkUsd} USD</dd>
+          {preview.changeReserveTon !== '0' && <><dt>{t('tonMerchantChangeReserve')}</dt><dd>{preview.changeReserveTon} TON</dd></>}
+        </dl></>)}
+      </>}
       {!ton && preview && 'energyBurnTrx' in preview && token && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>
         <dt>1 TRX</dt><dd>{preview.usdPerTrx} USD</dd>

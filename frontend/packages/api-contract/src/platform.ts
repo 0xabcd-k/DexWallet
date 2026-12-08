@@ -1414,12 +1414,16 @@ export interface MerchantTonUsdtPreviewData {
 	platformReserveTon: string
 	feeBudgetUsdt: string
 	totalUsdt: string
+	changeNetworkTon?: string
+	changeNetworkUsd?: string
+	changeReserveTon?: string
 	expiresAt: number
 }
 
 export interface MerchantTonUsdtPreviewRequest {
 	shareToken: string
 	walletAddress: string
+	includeChangeEstimate?: boolean
 }
 
 export interface MerchantTonUsdtPreviewResponse {

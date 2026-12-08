@@ -2,6 +2,7 @@ package chainassets
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -158,7 +159,13 @@ func (s *Service) previewTONDepositWithChange(ctx context.Context, user int64, a
 				return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("platform TON balance cannot cover dispatch and relay attachment"))
 			}
 			if change != nil {
-				*change, err = s.estimateTONMerchantChange(ctx, n, route.emulator, platform, source, estimated, at, rent.w5)
+				if token == nil {
+					*change, err = s.estimateTONMerchantChange(ctx, n, route.emulator, platform, source, estimated, at, rent.w5)
+				} else {
+					principal, _ := merchantCoinAmounts(decimal.RequireFromString(next.TargetUSD), decimal.Zero, prices.pay, tonJettonDecimals)
+					query := binary.BigEndian.Uint64(message.external.Hash()[:8])
+					*change, err = s.estimateTONMerchantJettonChange(ctx, n, route.emulator, platform, source, token, pay.Sub(principal), query, at)
+				}
 				if err != nil {
 					return empty, apperror.New(apperror.ServiceUnavailable, err)
 				}

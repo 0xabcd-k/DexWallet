@@ -59,11 +59,20 @@ func checkTONMerchantPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer, 
 	call("POST", jettonPath, payer, req, 422, "UNPROCESSABLE")
 	req["shareToken"] = token
 	if tokenLive {
-		for range 2 {
-			_, raw = call("POST", jettonPath, payer, req, 200, "OK")
+		for _, change := range []bool{false, true} {
+			jettonReq := map[string]any{"shareToken": token, "walletAddress": wallet, "amountUsd": "0.01", "includeChangeEstimate": change}
+			_, raw = call("POST", jettonPath, payer, jettonReq, 200, "OK")
 			var q types.MerchantTonUsdtPreviewData
 			if err = json.Unmarshal(raw, &q); err != nil || q.OrderIdx != order.Idx || q.Master != chainassets.TONDepositTestMaster || q.WalletAddress != wallet || q.AmountUsd != order.AmountUsd || q.PrincipalUsdt != "0.02" || q.ExpiresAt > order.ExpiresAt {
 				t.Fatal(q, err)
+			}
+			if change {
+				network := decimal.RequireFromString(q.ChangeNetworkTon)
+				if !network.IsPositive() || !network.Mul(decimal.RequireFromString(q.UsdPerTon)).Equal(decimal.RequireFromString(q.ChangeNetworkUsd)) || decimal.RequireFromString(q.ChangeReserveTon).IsNegative() {
+					t.Fatal("invalid change estimate", q)
+				}
+			} else if q.ChangeNetworkTon != "" || q.ChangeNetworkUsd != "" || q.ChangeReserveTon != "" {
+				t.Fatal("unexpected return estimate", q)
 			}
 			t.Logf("fixed merchant order USDT preview: %+v", q)
 		}

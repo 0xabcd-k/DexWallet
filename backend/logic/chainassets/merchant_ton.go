@@ -66,6 +66,7 @@ type MerchantTONUSDTPreview struct {
 	OrderIdx, WalletAddress, AmountUSD, USDPerUSDT, USDPerTON        string
 	PrincipalUSDT, FeeBudgetUSDT, TotalUSDT                          string
 	SimulatedGasTON, GasBudgetTON, WalletPaidTON, PlatformReserveTON string
+	ChangeNetworkTON, ChangeNetworkUSD, ChangeReserveTON             string
 	ExpiresAt                                                        int64
 }
 
@@ -73,12 +74,16 @@ func (s *Service) SupportsMerchantTONUSDTPreview() bool {
 	return s != nil && s.quotes.ton[TONDepositTestUSDT] != nil
 }
 
-func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, payer int64, order string, usd decimal.Decimal, address string, orderExpiry time.Time) (MerchantTONUSDTPreview, error) {
+func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, payer int64, order string, usd decimal.Decimal, address string, orderExpiry time.Time, includeChange bool) (MerchantTONUSDTPreview, error) {
 	var empty MerchantTONUSDTPreview
 	if !s.SupportsMerchantTONUSDTPreview() || order == "" || !orderExpiry.After(time.Now()) {
 		return empty, badTarget("unavailable TON merchant USDT order")
 	}
-	q, err := s.previewTONDeposit(ctx, payer, TONDepositTestUSDT, depositAmount{usd: usd.String(), merchantOrder: order}, address, time.Now)
+	var change *tonMerchantChange
+	if includeChange {
+		change = new(tonMerchantChange)
+	}
+	q, err := s.previewTONDepositWithChange(ctx, payer, TONDepositTestUSDT, depositAmount{usd: usd.String(), merchantOrder: order}, address, time.Now, change)
 	if err != nil {
 		return empty, err
 	}
@@ -88,10 +93,16 @@ func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, payer int64, order
 	}
 	principal, _ := merchantCoinAmounts(usd, decimal.Zero, decimal.RequireFromString(q.USDPerCoin), int32(q.PayDecimals))
 	total := decimal.RequireFromString(q.PayQuantity)
-	return MerchantTONUSDTPreview{
+	result := MerchantTONUSDTPreview{
 		OrderIdx: order, WalletAddress: address, AmountUSD: q.TargetUSD, USDPerUSDT: q.USDPerCoin, USDPerTON: q.GasUSDPerCoin,
 		PrincipalUSDT: principal.String(), SimulatedGasTON: q.TON.SimulatedGas, GasBudgetTON: q.EstimatedGas,
 		WalletPaidTON: q.EstimatedSenderPaidGas, PlatformReserveTON: q.AccountFunding,
 		FeeBudgetUSDT: total.Sub(principal).String(), TotalUSDT: q.PayQuantity, ExpiresAt: expires,
-	}, nil
+	}
+	if change != nil {
+		result.ChangeNetworkTON = change.network.String()
+		result.ChangeNetworkUSD = change.network.Mul(decimal.RequireFromString(q.GasUSDPerCoin)).String()
+		result.ChangeReserveTON = change.reserve.String()
+	}
+	return result, nil
 }

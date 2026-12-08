@@ -87,7 +87,7 @@ func (s *Service) CanPreviewTONUSDT(row model.MerchantOrder, chain *chainassets.
 	return s.chainOrderOpen(row) && chain.SupportsMerchantTONUSDTPreview()
 }
 
-func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string) (chainassets.MerchantTONUSDTPreview, error) {
+func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string, includeChange bool) (chainassets.MerchantTONUSDTPreview, error) {
 	var empty chainassets.MerchantTONUSDTPreview
 	row, err := s.chainOrderForPreview(ctx, actor, token, chain.SupportsMerchantTONUSDTPreview())
 	if err != nil {
@@ -97,5 +97,5 @@ func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, chain *chainassets
 	if err != nil {
 		return empty, err
 	}
-	return chain.PreviewMerchantTONUSDT(ctx, actor.UserID, order, row.AmountUsd, wallet, row.ExpiresAt)
+	return chain.PreviewMerchantTONUSDT(ctx, actor.UserID, order, row.AmountUsd, wallet, row.ExpiresAt, includeChange)
 }

@@ -198,7 +198,7 @@ func (token *tonDepositJetton) withdrawalCosts(tr tonDepositTrace, external, bod
 	if err != nil || !bytes.Equal(init.Hash(), token.receiver.Data()) {
 		return b, invalid("mismatched recipient Jetton StateInit")
 	}
-	// Platform cost includes its V4R2 and its sending Jetton wallet. The 0.05 TON
+	// Platform cost includes its sending wallet and its Jetton wallet. The 0.05 TON
 	// advance moves between these accounts and cancels from their combined debit.
 	forward := decimal.NewFromBigInt(in.Amount.Nano(), -9)
 	cost := b.dispatch.Add(txFee(sender)).Add(decimal.NewFromBigInt(in.FwdFee.Nano(), -9)).Add(forward)

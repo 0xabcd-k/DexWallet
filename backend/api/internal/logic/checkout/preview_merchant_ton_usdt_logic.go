@@ -36,7 +36,7 @@ func (l *PreviewMerchantTonUsdtLogic) PreviewMerchantTonUsdt(req *types.Merchant
 	if l.svcCtx.Backoffice == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := l.svcCtx.Backoffice.PreviewMerchantTONUSDT(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress)
+	q, err := l.svcCtx.Backoffice.PreviewMerchantTONUSDT(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, req.IncludeChangeEstimate)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +47,7 @@ func (l *PreviewMerchantTonUsdtLogic) PreviewMerchantTonUsdt(req *types.Merchant
 			UsdPerUsdt: q.USDPerUSDT, UsdPerTon: q.USDPerTON, PrincipalUsdt: q.PrincipalUSDT,
 			SimulatedGasTon: q.SimulatedGasTON, GasBudgetTon: q.GasBudgetTON, WalletPaidTon: q.WalletPaidTON, PlatformReserveTon: q.PlatformReserveTON,
 			FeeBudgetUsdt: q.FeeBudgetUSDT, TotalUsdt: q.TotalUSDT, ExpiresAt: q.ExpiresAt,
+			ChangeNetworkTon: q.ChangeNetworkTON, ChangeNetworkUsd: q.ChangeNetworkUSD, ChangeReserveTon: q.ChangeReserveTON,
 		},
 	}, nil
 }

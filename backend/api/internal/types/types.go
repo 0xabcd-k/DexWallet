@@ -1379,12 +1379,16 @@ type MerchantTonUsdtPreviewData struct {
 	PlatformReserveTon string `json:"platformReserveTon"`
 	FeeBudgetUsdt      string `json:"feeBudgetUsdt"`
 	TotalUsdt          string `json:"totalUsdt"`
+	ChangeNetworkTon   string `json:"changeNetworkTon,optional,omitempty"`
+	ChangeNetworkUsd   string `json:"changeNetworkUsd,optional,omitempty"`
+	ChangeReserveTon   string `json:"changeReserveTon,optional,omitempty"`
 	ExpiresAt          int64  `json:"expiresAt"`
 }
 
 type MerchantTonUsdtPreviewRequest struct {
-	ShareToken    string `json:"shareToken"`
-	WalletAddress string `json:"walletAddress"`
+	ShareToken            string `json:"shareToken"`
+	WalletAddress         string `json:"walletAddress"`
+	IncludeChangeEstimate bool   `json:"includeChangeEstimate,optional"`
 }
 
 type MerchantTonUsdtPreviewResponse struct {

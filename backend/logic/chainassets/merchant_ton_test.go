@@ -2,6 +2,7 @@ package chainassets
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -212,5 +213,65 @@ func TestMerchantJettonAmountWithWalletPaidGas(t *testing.T) {
 		if err != nil || q.PayQuantity != tc.total || q.NetUSD != "0.02" {
 			t.Fatal(tc, q, err)
 		}
+	}
+}
+
+func TestMerchantJettonChangeQuote(t *testing.T) {
+	var sample struct {
+		Head                     int64
+		Payment                  []byte
+		Change, Network, Reserve decimal.Decimal
+		Trace                    tonDepositTrace
+	}
+	data, err := os.ReadFile("testdata/ton-usdt-merchant-change.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &sample); err != nil {
+		t.Fatal(err)
+	}
+	main, err := cell.FromBOC(sample.Payment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := binary.BigEndian.Uint64(main.Hash()[:8])
+	root, err := sample.Trace.readTransaction(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	platform := merchantTestW5(tonDepositPlatform, root.IO.In.Msg.(*tlb.ExternalMessage).Body)
+	platform.balance = decimal.NewFromInt(1)
+	payer := tonW5Account{addr: address.MustParseRawAddr(tonDepositUser)}
+	token := tonDepositJetton{
+		sender:           address.MustParseRawAddr("0:90a51a0fd3524a8db2fd03b66567fa3c4c6f5b2153df8340558a440e10e897c2"),
+		receiver:         address.MustParseRawAddr("0:db0cadcf093b72ab1d5cdd0db6daec3be55fab0c6a0665a99cbdc561a81248a0"),
+		senderCanReceive: true, receiverCanSend: true, receiverBalance: decimal.NewFromInt(1),
+	}
+	s := service(t, TONTestnet, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/v2/traces/emulate" || r.URL.Query().Get("ignore_signature_check") != "true" {
+			t.Error("unexpected return request", r.Method, r.URL)
+		}
+		json.NewEncoder(w).Encode(sample.Trace)
+	})
+	quote := func(amount decimal.Decimal, id uint64) (tonMerchantChange, error) {
+		return s.estimateTONMerchantJettonChange(context.Background(), Network{ID: TONTestnet, Family: TON, Testnet: true}, s.endpoints[TONTestnet], platform, payer, &token, amount, id, time.Unix(sample.Head, 0))
+	}
+	q, err := quote(sample.Change, query)
+	if err != nil || !q.network.Equal(sample.Network) || !q.reserve.Equal(sample.Reserve) {
+		t.Fatal(q, err)
+	}
+	if _, err = quote(sample.Change.Add(decimal.New(1, -tonJettonDecimals)), query); err == nil {
+		t.Fatal("accepted a receipt for one atom less than the full change")
+	}
+	if _, err = quote(sample.Change, query+1); err == nil {
+		t.Fatal("accepted a return receipt for another main transfer")
+	}
+	token.receiverBalance = decimal.Zero
+	if _, err = quote(sample.Change, query); err == nil {
+		t.Fatal("quoted a return without platform inventory")
+	}
+	q, err = quote(decimal.Zero, query)
+	if err != nil || !q.network.IsZero() || !q.reserve.IsZero() {
+		t.Fatal("zero change must require no return", q, err)
 	}
 }

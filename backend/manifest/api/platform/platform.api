@@ -454,6 +454,7 @@ type (
     MerchantTonUsdtPreviewRequest {
         ShareToken string `json:"shareToken"`
         WalletAddress string `json:"walletAddress"`
+        IncludeChangeEstimate bool `json:"includeChangeEstimate,optional"`
     }
     MerchantTonUsdtPreviewData {
         OrderIdx string `json:"orderIdx"`
@@ -469,6 +470,9 @@ type (
         PlatformReserveTon string `json:"platformReserveTon"`
         FeeBudgetUsdt string `json:"feeBudgetUsdt"`
         TotalUsdt string `json:"totalUsdt"`
+        ChangeNetworkTon string `json:"changeNetworkTon,optional,omitempty"`
+        ChangeNetworkUsd string `json:"changeNetworkUsd,optional,omitempty"`
+        ChangeReserveTon string `json:"changeReserveTon,optional,omitempty"`
         ExpiresAt int64 `json:"expiresAt"`
     }
     MerchantTonUsdtPreviewResponse {

@@ -135,14 +135,18 @@ it('shows the TON test USDT order estimate with wallet-paid gas and rejects a di
     tonPreviewAvailable: true, tonUsdtPreviewAvailable: true,
   };
   let master = testJettonMaster;
+  let changeRequested = false;
+  let changeAvailable = false;
   vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
     expect(path).toBe('/v1/user/merchant-checkout/preview-ton-usdt');
-    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: 'payer1-test' });
+    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: 'payer1-test', ...(changeRequested && { includeChangeEstimate: true }) });
+    if (changeRequested && !changeAvailable) throw new Error('Change preview unavailable');
     return decode({ data: {
       orderIdx: row.idx, amountUsd: '0.02', walletAddress: 'payer1-test', master,
       principalUsdt: '0.020409', simulatedGasTon: '0.003557814', gasBudgetTon: '0.003557839',
       walletPaidTon: '0.000010823', platformReserveTon: '0', feeBudgetUsdt: '0.007238', totalUsdt: '0.027647',
       usdPerTon: '2', usdPerUsdt: '0.98', expiresAt: Date.now() + 20000,
+      ...(changeRequested && { changeNetworkTon: '0.002891381', changeNetworkUsd: '0.005782762', changeReserveTon: '0.000093763' }),
     } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
@@ -152,7 +156,18 @@ it('shows the TON test USDT order estimate with wallet-paid gas and rejects a di
   fireEvent.click(button);
   expect(await screen.findByText('0.027647 USDT')).toBeVisible();
   expect(screen.getByText('0.000010823 TON')).toBeVisible();
+  const change = screen.getByRole('button', { name: 'Estimate return fee' });
+  changeRequested = true;
+  fireEvent.click(change);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByText('0.027647 USDT')).toBeVisible();
+  changeAvailable = true;
+  fireEvent.click(change);
+  expect(await screen.findByText('0.002891381 TON · 0.005782762 USD')).toBeVisible();
+  expect(screen.getByText('0.000093763 TON')).toBeVisible();
+  expect(screen.getByText(/full 0.007238 USDT fee budget/)).toBeVisible();
   expect(screen.getAllByRole('button')).toHaveLength(1);
+  changeRequested = false;
   master = nileDepositUSDTContract;
   fireEvent.click(button);
   expect(await screen.findByRole('alert')).toBeVisible();

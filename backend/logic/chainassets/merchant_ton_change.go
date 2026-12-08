@@ -18,7 +18,46 @@ import (
 )
 
 type tonMerchantChange struct {
-	budget, sent decimal.Decimal
+	budget, sent     decimal.Decimal
+	network, reserve decimal.Decimal
+}
+
+// The return moves Jettons directly from the platform W5 to the original payer.
+// Use the same accounts as the forward quote and bind its transfer query to that message.
+func (s *Service) estimateTONMerchantJettonChange(ctx context.Context, n Network, ep Endpoint, platform, payer tonW5Account, token *tonDepositJetton, amount decimal.Decimal, query uint64, head time.Time) (tonMerchantChange, error) {
+	var result tonMerchantChange
+	if amount.IsZero() {
+		return result, nil
+	}
+	if !token.receiverCanSend || !token.senderCanReceive || token.receiverBalance.LessThan(amount) {
+		return result, fmt.Errorf("test USDT return unavailable for the quoted wallets or platform inventory")
+	}
+	atoms := amount.Shift(tonJettonDecimals).BigInt()
+	payment, err := tonnative.JettonTransfer(token.receiver, payer.addr, platform.addr, atoms, big.NewInt(TONJettonTransferNano), big.NewInt(tonJettonForwardNano), query)
+	if err != nil {
+		return result, err
+	}
+	payload, err := tonW5Payload(platform.seqno, tonW5SignedExternal, uint32(head.Add(tonRelayValidity).Unix()), payment)
+	if err != nil {
+		return result, err
+	}
+	ext, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: platform.addr, Body: tonSignedBody(payload, make([]byte, ed25519.SignatureSize))})
+	if err != nil {
+		return result, err
+	}
+	trace, err := s.emulateTONDeposit(ctx, n, ep, tonDepositMessage{external: ext})
+	if err != nil {
+		return result, err
+	}
+	reverse := tonDepositJetton{sender: token.receiver, receiver: token.sender, receiverActive: true}
+	costs, err := reverse.withdrawalCosts(trace, ext, payment.Body, platform.addr, payer.addr, "active", query, atoms, head)
+	if err != nil {
+		return result, err
+	}
+	if costs.dispatch.Add(decimal.New(TONJettonTransferNano, -9)).GreaterThan(platform.balance) {
+		return result, fmt.Errorf("insufficient platform TON for test USDT change")
+	}
+	return tonMerchantChange{network: costs.network, reserve: costs.reserve}, nil
 }
 
 // The payment may return up to its entire network budget. Simulate this largest
