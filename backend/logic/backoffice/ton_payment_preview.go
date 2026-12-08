@@ -19,10 +19,14 @@ func (s *Service) CanPreviewTON(row model.MerchantOrder, chain *chainassets.Serv
 	return s.chainOrderOpen(row) && chain.SupportsMerchantTONPreview()
 }
 
-type TONFeeOffer struct {
-	chainassets.MerchantTONPreview
+type tonFeeOfferRef struct {
 	QuoteIdx        string
 	InsufficientUSD bool
+}
+
+type TONFeeOffer struct {
+	chainassets.MerchantTONPreview
+	tonFeeOfferRef
 }
 
 func (s *Service) PreviewMerchantTON(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string, includeOffer bool) (TONFeeOffer, error) {
@@ -43,9 +47,16 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, chain *chainassets.Ser
 	if !includeOffer {
 		return offer, nil
 	}
-	total := decimal.RequireFromString(q.FailureBudgetUSD).Add(decimal.RequireFromString(q.ChangeBudgetUSD))
+	offer.tonFeeOfferRef, err = s.saveTONFeeOffer(ctx, row.Id, actor.UserID, q.ExpiresAt, q.FailureBudgetUSD, q.ChangeBudgetUSD, q, q.Execution)
+	return offer, err
+}
+
+// An offer records immutable terms. Funds are held only on explicit consent in ReserveMerchantTONFees.
+func (s *Service) saveTONFeeOffer(ctx context.Context, orderID, payerID, expiry int64, failureUSD, changeUSD string, terms any, execution *chainassets.DepositPreview) (tonFeeOfferRef, error) {
+	var offer tonFeeOfferRef
+	total := decimal.RequireFromString(failureUSD).Add(decimal.RequireFromString(changeUSD))
 	if total.IsPositive() {
-		if err = s.accounts.CheckAvailableUSD(ctx, actor.UserID, total); err != nil {
+		if err := s.accounts.CheckAvailableUSD(ctx, payerID, total); err != nil {
 			var issue *apperror.Error
 			if errors.As(err, &issue) && issue.Code == apperror.InsufficientBalance {
 				offer.InsufficientUSD = true
@@ -55,20 +66,20 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, chain *chainassets.Ser
 		}
 	}
 	var nonce [16]byte
-	if _, err = rand.Read(nonce[:]); err != nil {
+	if _, err := rand.Read(nonce[:]); err != nil {
 		return offer, err
 	}
 	idx := hex.EncodeToString(nonce[:])
-	if q.Execution != nil {
-		q.Execution.QuoteIdx = idx
+	if execution != nil {
+		execution.QuoteIdx = idx
 	}
-	snapshot, err := json.Marshal(q)
+	snapshot, err := json.Marshal(terms)
 	if err != nil {
 		return offer, err
 	}
-	expires := time.UnixMilli(q.ExpiresAt).UTC()
+	expires := time.UnixMilli(expiry).UTC()
 	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,expires_at)
- SELECT ?,?,?,?,? FROM DUAL WHERE UTC_TIMESTAMP(3) < ?`, idx, row.Id, actor.UserID, string(snapshot), expires, expires)
+ SELECT ?,?,?,?,? FROM DUAL WHERE UTC_TIMESTAMP(3) < ?`, idx, orderID, payerID, string(snapshot), expires, expires)
 	if err != nil {
 		return offer, err
 	}
@@ -87,15 +98,36 @@ func (s *Service) CanPreviewTONUSDT(row model.MerchantOrder, chain *chainassets.
 	return s.chainOrderOpen(row) && chain.SupportsMerchantTONUSDTPreview()
 }
 
-func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string, includeChange bool) (chainassets.MerchantTONUSDTPreview, error) {
-	var empty chainassets.MerchantTONUSDTPreview
+type TONUSDTFeeOffer struct {
+	chainassets.MerchantTONUSDTPreview
+	AssetID, FailureBudgetUSD, ChangeBudgetUSD string
+	tonFeeOfferRef                             `json:"-"`
+}
+
+func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet string, includeChange, includeOffer bool) (TONUSDTFeeOffer, error) {
+	var offer TONUSDTFeeOffer
 	row, err := s.chainOrderForPreview(ctx, actor, token, chain.SupportsMerchantTONUSDTPreview())
 	if err != nil {
-		return empty, err
+		return offer, err
 	}
 	order, err := s.Idx(OrderRealm, row.Id)
 	if err != nil {
-		return empty, err
+		return offer, err
 	}
-	return chain.PreviewMerchantTONUSDT(ctx, actor.UserID, order, row.AmountUsd, wallet, row.ExpiresAt, includeChange)
+	q, err := chain.PreviewMerchantTONUSDT(ctx, actor.UserID, order, row.AmountUsd, wallet, row.ExpiresAt, includeChange || includeOffer)
+	if err != nil {
+		return offer, err
+	}
+	offer.MerchantTONUSDTPreview = q
+	if !includeOffer {
+		return offer, nil
+	}
+	offer.AssetID = chainassets.TONDepositTestUSDT
+	rate := decimal.RequireFromString(q.USDPerTON)
+	unpaidGas := decimal.RequireFromString(q.GasBudgetTON).Sub(decimal.RequireFromString(q.WalletPaidTON))
+	offer.FailureBudgetUSD = unpaidGas.Mul(rate).Truncate(2).StringFixed(2)
+	change := decimal.RequireFromString(q.ChangeNetworkTON).Add(decimal.RequireFromString(q.ChangeReserveTON))
+	offer.ChangeBudgetUSD = change.Mul(rate).Truncate(2).StringFixed(2)
+	offer.tonFeeOfferRef, err = s.saveTONFeeOffer(ctx, row.Id, actor.UserID, q.ExpiresAt, offer.FailureBudgetUSD, offer.ChangeBudgetUSD, offer, nil)
+	return offer, err
 }

@@ -24,7 +24,7 @@ const (
 	TONFeesReleased = "released"
 )
 
-type TONFeeConsent struct{ FailureUSD, ChangeUSD string }
+type TONFeeConsent struct{ AssetID, FailureUSD, ChangeUSD string }
 type TONFeeState struct {
 	State     string
 	ExpiresAt int64
@@ -57,11 +57,22 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 		if err != nil {
 			return err
 		}
-		var q chainassets.MerchantTONPreview
+		var q struct {
+			AssetID, AmountUSD, FailureBudgetUSD, ChangeBudgetUSD string
+		}
 		if err = json.Unmarshal([]byte(r.SnapshotJson), &q); err != nil {
 			return err
 		}
-		if grant.FailureUSD != q.FailureBudgetUSD || grant.ChangeUSD != q.ChangeBudgetUSD {
+		// Native offers written before token fee support have no asset discriminator.
+		asset := q.AssetID
+		if asset == "" {
+			asset = chainassets.TONTestnetNative
+		}
+		consentAsset := grant.AssetID
+		if consentAsset == "" {
+			consentAsset = chainassets.TONTestnetNative
+		}
+		if consentAsset != asset || grant.FailureUSD != q.FailureBudgetUSD || grant.ChangeUSD != q.ChangeBudgetUSD {
 			return apperror.New(apperror.Conflict, errors.New("TON fee consent differs from this quote"))
 		}
 		state.ExpiresAt = r.ExpiresAt.UnixMilli()
@@ -88,7 +99,9 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 			state.State = TONFeesReleased
 			return s.releaseUnsignedTONFees(ctx, tx, r, am.HoldNotExecuted)
 		}
-		if !active || !s.CanPreviewTON(order, chain) || order.AmountUsd.StringFixed(2) != q.AmountUSD || !now.Before(r.ExpiresAt) || !now.Before(order.ExpiresAt) {
+		enabled := (asset == chainassets.TONTestnetNative && s.CanPreviewTON(order, chain)) ||
+			(asset == chainassets.TONDepositTestUSDT && s.CanPreviewTONUSDT(order, chain))
+		if !active || !enabled || order.AmountUsd.StringFixed(2) != q.AmountUSD || !now.Before(r.ExpiresAt) || !now.Before(order.ExpiresAt) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		policy, _, err := transfer.ReadPolicy(ctx, conn, u)

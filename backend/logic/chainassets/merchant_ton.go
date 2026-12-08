@@ -64,6 +64,7 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, payer int64, order str
 // MerchantTONUSDTPreview contains only a fixed order's indicative transfer and costs.
 type MerchantTONUSDTPreview struct {
 	OrderIdx, WalletAddress, AmountUSD, USDPerUSDT, USDPerTON        string
+	PlatformWallet, EmulatedMessageHash                              string
 	PrincipalUSDT, FeeBudgetUSDT, TotalUSDT                          string
 	SimulatedGasTON, GasBudgetTON, WalletPaidTON, PlatformReserveTON string
 	ChangeNetworkTON, ChangeNetworkUSD, ChangeReserveTON             string
@@ -95,6 +96,7 @@ func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, payer int64, order
 	total := decimal.RequireFromString(q.PayQuantity)
 	result := MerchantTONUSDTPreview{
 		OrderIdx: order, WalletAddress: address, AmountUSD: q.TargetUSD, USDPerUSDT: q.USDPerCoin, USDPerTON: q.GasUSDPerCoin,
+		PlatformWallet: q.Recipient, EmulatedMessageHash: q.EmulatedMessageHash,
 		PrincipalUSDT: principal.String(), SimulatedGasTON: q.TON.SimulatedGas, GasBudgetTON: q.EstimatedGas,
 		WalletPaidTON: q.EstimatedSenderPaidGas, PlatformReserveTON: q.AccountFunding,
 		FeeBudgetUSDT: total.Sub(principal).String(), TotalUSDT: q.PayQuantity, ExpiresAt: expires,

@@ -45,7 +45,7 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 	if err != nil {
 		return state, err
 	}
-	if q == nil || q.MerchantOrderIdx != id || q.QuoteIdx != idx || q.ExpiresAt != offer.ExpiresAt.UnixMilli() || q.TargetUSD != order.AmountUsd.StringFixed(2) || q.TONChangeCapUSD != terms.ChangeBudgetUSD || q.TONFailureFeeCapUSD != terms.FailureBudgetUSD {
+	if q == nil || q.AssetID != chainassets.TONTestnetNative || q.MerchantOrderIdx != id || q.QuoteIdx != idx || q.ExpiresAt != offer.ExpiresAt.UnixMilli() || q.TargetUSD != order.AmountUsd.StringFixed(2) || q.TONChangeCapUSD != terms.ChangeBudgetUSD || q.TONFailureFeeCapUSD != terms.FailureBudgetUSD {
 		return state, apperror.New(apperror.Conflict, errors.New("merchant signature terms unavailable"))
 	}
 	cap, err := q.TONFailureBudget()

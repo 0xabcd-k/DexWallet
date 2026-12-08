@@ -61,7 +61,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       let q: NetworkEstimate;
       if (ton && token) {
         q = await userRequest('/v1/user/merchant-checkout/preview-ton-usdt', decodeData<MerchantTonUsdtPreviewData>, {
-          ...options, body: includeChangeEstimate ? { ...body, includeChangeEstimate } : body, timeoutMs: tonPreviewTimeoutMs,
+          ...options, body: includeChangeEstimate ? { ...body, includeChangeEstimate, includeFeeOffer: true } : body, timeoutMs: tonPreviewTimeoutMs,
         });
         if (q.master !== testJettonMaster) throw new Error('Unexpected TON test USDT master');
         if (includeChangeEstimate && (!q.changeNetworkTon || !q.changeNetworkUsd || !q.changeReserveTon)) throw new Error('Incomplete TON test USDT change estimate');
@@ -119,12 +119,18 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
         <dt>{t('tonMerchantTokenFeeBudget')}</dt><dd>{preview.feeBudgetUsdt} USDT</dd>
         <dt>{t('tonMerchantTotal')}</dt><dd>{preview.totalUsdt} USDT</dd>
       </dl>
-      {preview.feeBudgetUsdt !== '0' && (preview.changeNetworkTon === undefined
-        ? <Button disabled={busy} onClick={() => void estimate(true)}>{t('tonMerchantEstimateChange')}</Button>
-        : <><p>{t('tonMerchantChangeEstimateAmount', { amount: preview.feeBudgetUsdt })}</p><dl>
+      {preview.changeNetworkTon === undefined
+        ? <Button disabled={busy} onClick={() => void estimate(true)}>{t('tonUsdtReviewFeeLimits')}</Button>
+        : preview.feeBudgetUsdt !== '0' && <><p>{t('tonMerchantChangeEstimateAmount', { amount: preview.feeBudgetUsdt })}</p><dl>
           <dt>{t('tonMerchantChangeNetwork')}</dt><dd>{preview.changeNetworkTon} TON · {preview.changeNetworkUsd} USD</dd>
           {preview.changeReserveTon !== '0' && <><dt>{t('tonMerchantChangeReserve')}</dt><dd>{preview.changeReserveTon} TON</dd></>}
-        </dl></>)}
+        </dl></>}
+      {preview.failureBudgetUsd && preview.changeBudgetUsd && <dl>
+        <dt>{t('tonMerchantFailureBudget')}</dt><dd>{preview.failureBudgetUsd} USD</dd>
+        <dt>{t('tonUsdtChangeCap')}</dt><dd>{preview.changeBudgetUsd} USD</dd>
+      </dl>}
+      {preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
+      {preview.quoteIdx && preview.failureBudgetUsd && preview.changeBudgetUsd && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected}/>}
       </>}
       {!ton && preview && 'energyBurnTrx' in preview && token && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>

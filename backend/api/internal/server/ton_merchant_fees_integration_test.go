@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,9 +59,11 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 		}
 	}
 	now := time.Now().Unix()
-	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: rpc}}, DepositQuotes: &chainassets.DepositQuoteConfig{
+	cfg := chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: rpc, TestUSDTContract: chainassets.TONDepositTestMaster}}, DepositQuotes: &chainassets.DepositQuoteConfig{
 		TONNativeExecution: payLive, Version: "ton-fee-test", AsOf: now - 1, ValidUntil: now + 600, TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: url},
-		Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1250", EstimatedGas: "0.001"}}}}, solTestLimit{})
+		TONTestUSDT: &chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: url},
+		Assets:      []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1250", EstimatedGas: "0.001"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "625", EstimatedGas: "0.001"}}}}
+	chain, err := chainassets.New(cfg, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,23 +118,49 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 			t.Fatal("unfunded offer", q)
 		}
 	}
+	tokenLive := os.Getenv("DEXWALLET_TEST_TON_MERCHANT_USDT_PREVIEW") == "1"
+	usdtOffer := func() types.MerchantTonUsdtPreviewData {
+		t.Helper()
+		_, raw := call("POST", prefix+"preview-ton-usdt", ticket, map[string]any{"shareToken": share, "walletAddress": wallet, "includeFeeOffer": true}, 200, "OK")
+		var q types.MerchantTonUsdtPreviewData
+		if err := json.Unmarshal(raw, &q); err != nil || q.OrderIdx != order || q.Master != chainassets.TONDepositTestMaster {
+			t.Fatal(q, err)
+		}
+		dec := decimal.RequireFromString
+		failure := dec(q.GasBudgetTon).Sub(dec(q.WalletPaidTon)).Mul(dec(q.UsdPerTon)).Truncate(2)
+		change := dec(q.ChangeNetworkTon).Add(dec(q.ChangeReserveTon)).Mul(dec(q.UsdPerTon)).Truncate(2)
+		if q.ChangeBudgetUsd != change.StringFixed(2) || q.FailureBudgetUsd != failure.StringFixed(2) {
+			t.Fatal("caps do not match the quoted components", q)
+		}
+		return q
+	}
+	if tokenLive {
+		q := usdtOffer()
+		if !q.InsufficientUsd || q.QuoteIdx != "" {
+			t.Fatal("expected estimate only for unfunded test USDT payer", q)
+		}
+	}
 	fund(9700001, "2.00")
 	var serial int
-	makeOffer := func(failure, change string) types.MerchantTonReserveRequest {
+	makeOffer := func(asset, failure, change string) types.MerchantTonReserveRequest {
 		t.Helper()
 		serial++
 		idx := fmt.Sprintf("%032x", serial)
 		q := chainassets.MerchantTONPreview{OrderIdx: order, WalletAddress: wallet, AmountUSD: "12.50", FailureBudgetUSD: failure, ChangeBudgetUSD: change, ExpiresAt: time.Now().Add(time.Minute).UnixMilli()}
-		snapshot, err := json.Marshal(q)
+		var terms any = q
+		if asset == chainassets.TONDepositTestUSDT {
+			terms = backoffice.TONUSDTFeeOffer{MerchantTONUSDTPreview: chainassets.MerchantTONUSDTPreview{OrderIdx: order, WalletAddress: wallet, AmountUSD: q.AmountUSD, ExpiresAt: q.ExpiresAt}, AssetID: asset, FailureBudgetUSD: failure, ChangeBudgetUSD: change}
+		}
+		snapshot, err := json.Marshal(terms)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err = s.DB.Exec("INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,expires_at) VALUES(?,?,?,?,?)", idx, orderID, actor.UserID, string(snapshot), time.UnixMilli(q.ExpiresAt)); err != nil {
 			t.Fatal(err)
 		}
-		return types.MerchantTonReserveRequest{ShareToken: share, QuoteIdx: idx, FailureBudgetUsd: failure, ChangeBudgetUsd: change}
+		return types.MerchantTonReserveRequest{AssetId: asset, ShareToken: share, QuoteIdx: idx, FailureBudgetUsd: failure, ChangeBudgetUsd: change}
 	}
-	req := makeOffer("1.53", "0.69")
+	req := makeOffer("", "1.53", "0.69")
 	call("POST", prefix+"reserve-ton-fees", ticket, req, 422, "INSUFFICIENT_BALANCE")
 	a, h := balances()
 	if a.String() != "2" || !h.IsZero() {
@@ -179,8 +208,10 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	if !h.Equal(total) || !a.Add(h).Equal(decimal.NewFromInt(10)) {
 		t.Fatal("duplicate or missing reserve", a, h)
 	}
-	second := makeOffer("0.00", "0.00")
+	second := makeOffer("", "0.00", "0.00")
 	call("POST", prefix+"reserve-ton-fees", ticket, second, 409, "CONFLICT")
+	tokenCancel := makeOffer(chainassets.TONDepositTestUSDT, "0.30", "0.15")
+	call("POST", prefix+"reserve-ton-fees", ticket, tokenCancel, 409, "CONFLICT")
 	cancel := types.MerchantTonReleaseRequest{ShareToken: share, QuoteIdx: req.QuoteIdx}
 	call("POST", prefix+"release-ton-fees", other, cancel, 404, "NOT_FOUND")
 	for range 2 {
@@ -201,8 +232,57 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 		t.Fatal(holds, err)
 	}
 	call("POST", prefix+"release-ton-fees", ticket, types.MerchantTonReleaseRequest{ShareToken: share, QuoteIdx: second.QuoteIdx}, 200, "OK")
-	due := makeOffer("1.00", "0.35")
-	call("POST", prefix+"reserve-ton-fees", ticket, due, 200, "OK")
+	// A deployment can enable only test USDT. Its grant must not depend on the native route.
+	tokenRoutes := *cfg.DepositQuotes
+	tokenRoutes.TONNative, tokenRoutes.TONNativeExecution = nil, false
+	cfg.DepositQuotes = &tokenRoutes
+	tokenOnly, err := chainassets.New(cfg, solTestLimit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tokenOnly.Close()
+	s.ChainAssets = tokenOnly
+	call("POST", prefix+"reserve-ton-fees", ticket, tokenCancel, 200, "OK")
+	for range 2 {
+		call("POST", prefix+"release-ton-fees", ticket, types.MerchantTonReleaseRequest{ShareToken: share, QuoteIdx: tokenCancel.QuoteIdx}, 200, "OK")
+	}
+	if a, h := balances(); !h.IsZero() || !a.Equal(decimal.NewFromInt(10)) {
+		t.Fatal("test USDT cancellation did not restore both holds", a, h)
+	}
+	var due types.MerchantTonReserveRequest
+	if tokenLive {
+		q := usdtOffer()
+		if q.QuoteIdx == "" || q.InsufficientUsd {
+			t.Fatal("missing funded test USDT offer", q)
+		}
+		due = types.MerchantTonReserveRequest{AssetId: chainassets.TONDepositTestUSDT, QuoteIdx: q.QuoteIdx, ShareToken: share, FailureBudgetUsd: q.FailureBudgetUsd, ChangeBudgetUsd: q.ChangeBudgetUsd}
+		var data []byte
+		if err := s.DB.QueryRow("SELECT snapshot_json FROM merchant_ton_fee_quote WHERE quote_idx=?", q.QuoteIdx).Scan(&data); err != nil {
+			t.Fatal(err)
+		}
+		var stored backoffice.TONUSDTFeeOffer
+		if err := json.Unmarshal(data, &stored); err != nil || stored.AssetID != due.AssetId || stored.OrderIdx != order || stored.WalletAddress != wallet || stored.PlatformWallet != platform || len(stored.EmulatedMessageHash) != 64 || stored.ChangeReserveTON != q.ChangeReserveTon {
+			t.Fatal("test USDT grant lost the original transfer terms", stored, err)
+		}
+		t.Logf("test USDT fee caps: %s USD failure, %s USD change (network %s TON + wallet funding %s TON at %s USD/TON)", q.FailureBudgetUsd, q.ChangeBudgetUsd, q.ChangeNetworkTon, q.ChangeReserveTon, q.UsdPerTon)
+	} else {
+		due = makeOffer(chainassets.TONDepositTestUSDT, "4.43", "3.73")
+	}
+	wrongAsset := due
+	wrongAsset.AssetId = ""
+	call("POST", prefix+"reserve-ton-fees", ticket, wrongAsset, 409, "CONFLICT")
+	wrongCap := due
+	wrongCap.ChangeBudgetUsd = "0.01"
+	call("POST", prefix+"reserve-ton-fees", ticket, wrongCap, 409, "CONFLICT")
+	for range 2 {
+		call("POST", prefix+"reserve-ton-fees", ticket, due, 200, "OK")
+	}
+	a, h = balances()
+	want := decimal.RequireFromString(due.FailureBudgetUsd).Add(decimal.RequireFromString(due.ChangeBudgetUsd))
+	if !h.Equal(want) || !a.Add(h).Equal(decimal.NewFromInt(10)) {
+		t.Fatal("incorrect test USDT holds", a, h, want)
+	}
+	call("POST", prefix+"authorize-ton", ticket, types.MerchantTonAuthorizeRequest{ShareToken: share, QuoteIdx: due.QuoteIdx, UserSignature: strings.Repeat("0", 128), OrderSignature: strings.Repeat("0", 128)}, 409, "CONFLICT")
 	if _, err = s.DB.Exec("UPDATE merchant_ton_fee_quote SET reserved_at=UTC_TIMESTAMP(3)-INTERVAL 2 SECOND,expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE quote_idx=?", due.QuoteIdx); err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +296,7 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	if a.String() != "10" || !h.IsZero() {
 		t.Fatal("expiry did not restore both fees", a, h)
 	}
+	s.ChainAssets = chain
 	if payLive {
 		checkLiveTONMerchantPayment(t, s, chain, ticket, wallet, platform, orderID, call)
 	} else {

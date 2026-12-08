@@ -1359,6 +1359,7 @@ type MerchantTonReleaseRequest struct {
 }
 
 type MerchantTonReserveRequest struct {
+	AssetId          string `json:"assetId,optional"`
 	ShareToken       string `json:"shareToken"`
 	QuoteIdx         string `json:"quoteIdx"`
 	FailureBudgetUsd string `json:"failureBudgetUsd"`
@@ -1366,6 +1367,10 @@ type MerchantTonReserveRequest struct {
 }
 
 type MerchantTonUsdtPreviewData struct {
+	QuoteIdx           string `json:"quoteIdx,optional,omitempty"`
+	FailureBudgetUsd   string `json:"failureBudgetUsd,optional,omitempty"`
+	ChangeBudgetUsd    string `json:"changeBudgetUsd,optional,omitempty"`
+	InsufficientUsd    bool   `json:"insufficientUsd,optional,omitempty"`
 	OrderIdx           string `json:"orderIdx"`
 	WalletAddress      string `json:"walletAddress"`
 	Master             string `json:"master"`
@@ -1386,6 +1391,7 @@ type MerchantTonUsdtPreviewData struct {
 }
 
 type MerchantTonUsdtPreviewRequest struct {
+	IncludeFeeOffer       bool   `json:"includeFeeOffer,optional"`
 	ShareToken            string `json:"shareToken"`
 	WalletAddress         string `json:"walletAddress"`
 	IncludeChangeEstimate bool   `json:"includeChangeEstimate,optional"`

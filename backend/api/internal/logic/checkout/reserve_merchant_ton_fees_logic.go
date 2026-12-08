@@ -37,7 +37,7 @@ func (l *ReserveMerchantTonFeesLogic) ReserveMerchantTonFees(req *types.Merchant
 	if l.svcCtx.Backoffice == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	state, err := l.svcCtx.Backoffice.ReserveMerchantTONFees(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, backoffice.TONFeeConsent{FailureUSD: req.FailureBudgetUsd, ChangeUSD: req.ChangeBudgetUsd})
+	state, err := l.svcCtx.Backoffice.ReserveMerchantTONFees(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, backoffice.TONFeeConsent{AssetID: req.AssetId, FailureUSD: req.FailureBudgetUsd, ChangeUSD: req.ChangeBudgetUsd})
 	if err != nil {
 		return nil, err
 	}

@@ -137,16 +137,22 @@ it('shows the TON test USDT order estimate with wallet-paid gas and rejects a di
   let master = testJettonMaster;
   let changeRequested = false;
   let changeAvailable = false;
+  const expiresAt = Date.now() + 20000;
+  const quoteIdx = '2'.repeat(32);
   vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/reserve-ton-fees')) {
+      expect(options?.body).toEqual({ shareToken: row.shareToken, quoteIdx, assetId: 'ton-testnet:usdt:' + testJettonMaster, failureBudgetUsd: '0.00', changeBudgetUsd: '0.00' });
+      return decode({ data: { quoteIdx, expiresAt, state: 'reserved' } });
+    }
     expect(path).toBe('/v1/user/merchant-checkout/preview-ton-usdt');
-    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: 'payer1-test', ...(changeRequested && { includeChangeEstimate: true }) });
+    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: 'payer1-test', ...(changeRequested && { includeChangeEstimate: true, includeFeeOffer: true }) });
     if (changeRequested && !changeAvailable) throw new Error('Change preview unavailable');
     return decode({ data: {
       orderIdx: row.idx, amountUsd: '0.02', walletAddress: 'payer1-test', master,
       principalUsdt: '0.020409', simulatedGasTon: '0.003557814', gasBudgetTon: '0.003557839',
       walletPaidTon: '0.000010823', platformReserveTon: '0', feeBudgetUsdt: '0.007238', totalUsdt: '0.027647',
-      usdPerTon: '2', usdPerUsdt: '0.98', expiresAt: Date.now() + 20000,
-      ...(changeRequested && { changeNetworkTon: '0.002891381', changeNetworkUsd: '0.005782762', changeReserveTon: '0.000093763' }),
+      usdPerTon: '2', usdPerUsdt: '0.98', expiresAt,
+      ...(changeRequested && { quoteIdx, changeBudgetUsd: '0.00', failureBudgetUsd: '0.00', changeNetworkTon: '0.002891381', changeNetworkUsd: '0.005782762', changeReserveTon: '0.000093763' }),
     } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
@@ -156,7 +162,7 @@ it('shows the TON test USDT order estimate with wallet-paid gas and rejects a di
   fireEvent.click(button);
   expect(await screen.findByText('0.027647 USDT')).toBeVisible();
   expect(screen.getByText('0.000010823 TON')).toBeVisible();
-  const change = screen.getByRole('button', { name: 'Estimate return fee' });
+  const change = screen.getByRole('button', { name: 'Review fee limits' });
   changeRequested = true;
   fireEvent.click(change);
   expect(await screen.findByRole('alert')).toBeVisible();
@@ -166,7 +172,13 @@ it('shows the TON test USDT order estimate with wallet-paid gas and rejects a di
   expect(await screen.findByText('0.002891381 TON · 0.005782762 USD')).toBeVisible();
   expect(screen.getByText('0.000093763 TON')).toBeVisible();
   expect(screen.getByText(/full 0.007238 USDT fee budget/)).toBeVisible();
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  const reserve = screen.getByRole('button', { name: 'Reserve USD for both fees' });
+  fireEvent.click(screen.getByLabelText(/ordinary final failure after non-delivery/));
+  expect(reserve).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/TON actually added to my token wallet/));
+  fireEvent.click(reserve);
+  expect(await screen.findByRole('button', { name: 'Release fee reserves' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Sign TON payment' })).toBeNull();
   changeRequested = false;
   master = nileDepositUSDTContract;
   fireEvent.click(button);

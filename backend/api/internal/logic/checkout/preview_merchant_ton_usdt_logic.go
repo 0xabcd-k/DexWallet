@@ -36,13 +36,14 @@ func (l *PreviewMerchantTonUsdtLogic) PreviewMerchantTonUsdt(req *types.Merchant
 	if l.svcCtx.Backoffice == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := l.svcCtx.Backoffice.PreviewMerchantTONUSDT(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, req.IncludeChangeEstimate)
+	q, err := l.svcCtx.Backoffice.PreviewMerchantTONUSDT(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, req.IncludeChangeEstimate, req.IncludeFeeOffer)
 	if err != nil {
 		return nil, err
 	}
 	return &types.MerchantTonUsdtPreviewResponse{
 		Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx),
 		Data: types.MerchantTonUsdtPreviewData{
+			QuoteIdx: q.QuoteIdx, FailureBudgetUsd: q.FailureBudgetUSD, ChangeBudgetUsd: q.ChangeBudgetUSD, InsufficientUsd: q.InsufficientUSD,
 			OrderIdx: q.OrderIdx, WalletAddress: q.WalletAddress, Master: chainassets.TONDepositTestMaster, AmountUsd: q.AmountUSD,
 			UsdPerUsdt: q.USDPerUSDT, UsdPerTon: q.USDPerTON, PrincipalUsdt: q.PrincipalUSDT,
 			SimulatedGasTon: q.SimulatedGasTON, GasBudgetTon: q.GasBudgetTON, WalletPaidTon: q.WalletPaidTON, PlatformReserveTon: q.PlatformReserveTON,

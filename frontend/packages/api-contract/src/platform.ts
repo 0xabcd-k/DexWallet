@@ -1394,6 +1394,7 @@ export interface MerchantTonReleaseRequest {
 }
 
 export interface MerchantTonReserveRequest {
+	assetId?: string
 	shareToken: string
 	quoteIdx: string
 	failureBudgetUsd: string
@@ -1401,6 +1402,10 @@ export interface MerchantTonReserveRequest {
 }
 
 export interface MerchantTonUsdtPreviewData {
+	quoteIdx?: string
+	failureBudgetUsd?: string
+	changeBudgetUsd?: string
+	insufficientUsd?: boolean
 	orderIdx: string
 	walletAddress: string
 	master: string
@@ -1421,6 +1426,7 @@ export interface MerchantTonUsdtPreviewData {
 }
 
 export interface MerchantTonUsdtPreviewRequest {
+	includeFeeOffer?: boolean
 	shareToken: string
 	walletAddress: string
 	includeChangeEstimate?: boolean
