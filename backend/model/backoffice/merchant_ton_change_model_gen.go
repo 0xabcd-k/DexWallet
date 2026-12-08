@@ -51,6 +51,8 @@ type (
 		RecipientGainNano sql.NullInt64       `db:"recipient_gain_nano"`
 		FeeNano           sql.NullInt64       `db:"fee_nano"`
 		ChargedUsd        decimal.NullDecimal `db:"charged_usd"`
+		FailureState      string              `db:"failure_state"`
+		UsedFailureNano   int64               `db:"used_failure_nano"`
 	}
 )
 
@@ -110,14 +112,14 @@ func (m *defaultMerchantTonChangeModel) FindOneByReceiveHash(ctx context.Context
 }
 
 func (m *defaultMerchantTonChangeModel) Insert(ctx context.Context, data *MerchantTonChange) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonChangeRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.Seqno, data.ValidUntil, data.SentNano, data.PlatformSignature, data.BodyHash, data.BroadcastAt, data.ReceiveHash, data.RecipientGainNano, data.FeeNano, data.ChargedUsd)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonChangeRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.Seqno, data.ValidUntil, data.SentNano, data.PlatformSignature, data.BodyHash, data.BroadcastAt, data.ReceiveHash, data.RecipientGainNano, data.FeeNano, data.ChargedUsd, data.FailureState, data.UsedFailureNano)
 	return ret, err
 }
 
 func (m *defaultMerchantTonChangeModel) Update(ctx context.Context, newData *MerchantTonChange) error {
 	query := fmt.Sprintf("update %s set %s where `quote_idx` = ?", m.table, merchantTonChangeRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.Seqno, newData.ValidUntil, newData.SentNano, newData.PlatformSignature, newData.BodyHash, newData.BroadcastAt, newData.ReceiveHash, newData.RecipientGainNano, newData.FeeNano, newData.ChargedUsd, newData.QuoteIdx)
+	_, err := m.conn.ExecCtx(ctx, query, newData.Seqno, newData.ValidUntil, newData.SentNano, newData.PlatformSignature, newData.BodyHash, newData.BroadcastAt, newData.ReceiveHash, newData.RecipientGainNano, newData.FeeNano, newData.ChargedUsd, newData.FailureState, newData.UsedFailureNano, newData.QuoteIdx)
 	return err
 }
 

@@ -55,3 +55,14 @@ ALTER TABLE merchant_ton_fee_quote
       OR (accepted_at IS NULL AND released_at IS NOT NULL AND released_at>=reserved_at AND active_slot IS NULL))));
 
 ALTER TABLE merchant_ton_change ADD CONSTRAINT fk_ton_change_quote FOREIGN KEY (quote_idx) REFERENCES merchant_ton_fee_quote(quote_idx);
+
+ALTER TABLE merchant_ton_change ADD CONSTRAINT ck_ton_change_retry CHECK
+  (used_failure_nano>=0 AND failure_state IN ('','awaiting_review','retry_ready','budget_exhausted') AND
+   (failure_state='' OR receive_hash IS NULL) AND (failure_state<>'budget_exhausted' OR charged_usd IS NOT NULL));
+ALTER TABLE merchant_ton_change_failure
+  ADD CONSTRAINT fk_ton_change_failure FOREIGN KEY (quote_idx) REFERENCES merchant_ton_change(quote_idx),
+  ADD CONSTRAINT ck_ton_change_failure_cost CHECK (fee_nano>=storage_nano AND storage_nano>=0 AND platform_shortfall IN (0,1)),
+  ADD CONSTRAINT ck_ton_change_decision CHECK (
+    (decision='' AND reviewed_at IS NULL AND reason='') OR
+    (decision IN ('ordinary_failure','platform_fault') AND reviewed_at IS NOT NULL AND reason<>'' AND
+     (platform_shortfall=0 OR decision='platform_fault')));

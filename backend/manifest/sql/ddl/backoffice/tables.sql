@@ -214,7 +214,29 @@ CREATE TABLE `merchant_ton_change` (
   `recipient_gain_nano` BIGINT NULL,
   `fee_nano` BIGINT NULL,
   `charged_usd` DECIMAL(36,2) NULL,
+  `failure_state` VARCHAR(24) NOT NULL DEFAULT '',
+  `used_failure_nano` BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (quote_idx),
   UNIQUE KEY uk_ton_change_body (body_hash),
   UNIQUE KEY uk_ton_change_receive (receive_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE `merchant_ton_change_failure` (
+  `body_hash` CHAR(64) NOT NULL,
+  `quote_idx` CHAR(32) NOT NULL,
+  `sender_tx` CHAR(64) NOT NULL,
+  `seqno` BIGINT NOT NULL,
+  `valid_until` BIGINT NOT NULL,
+  `sent_nano` BIGINT NOT NULL,
+  `platform_signature` CHAR(128) NOT NULL,
+  `fee_nano` BIGINT NOT NULL,
+  `storage_nano` BIGINT NOT NULL,
+  `platform_shortfall` TINYINT NOT NULL,
+  `evidence_json` JSON NOT NULL,
+  `decision` VARCHAR(24) NOT NULL DEFAULT '',
+  `reason` VARCHAR(512) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
+  `reviewed_at` DATETIME(3) NULL,
+  PRIMARY KEY (body_hash),
+  UNIQUE KEY uk_ton_change_failed_tx (sender_tx),
+  UNIQUE KEY uk_ton_change_failed_seq (quote_idx,seqno)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

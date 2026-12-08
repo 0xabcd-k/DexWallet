@@ -29,6 +29,7 @@ const OrderPaid = model.OrderPaid
 type CheckoutStatus struct {
 	TONFailureCap, TONFailureCharged, TONFailureOutcome                            string
 	TONState, TONHash, TONChange, TONChangeReceive, TONChangeCharged, TONChangeNet string
+	TONChangeFailureState                                                          string
 	SolFailureFeeCapUSD, SolFailureFeeOutcome, SolFailureFeeChargedUSD             string
 	Base                                                                           MerchantBaseStatus
 	ActiveMerchant                                                                 bool
@@ -43,26 +44,28 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 	var result CheckoutStatus
 	if row.TonQuoteIdx.Valid {
 		var record struct {
-			Cap      string       `db:"cap"`
-			Failure  string       `db:"failure"`
-			Outcome  string       `db:"outcome"`
-			State    string       `db:"state"`
-			Hash     string       `db:"hash"`
-			Due      string       `db:"due"`
-			Returned string       `db:"returned"`
-			Charged  string       `db:"charged"`
-			Net      string       `db:"net"`
-			Paid     sql.NullTime `db:"paid"`
+			Cap         string       `db:"cap"`
+			Failure     string       `db:"failure"`
+			Outcome     string       `db:"outcome"`
+			State       string       `db:"state"`
+			Hash        string       `db:"hash"`
+			Due         string       `db:"due"`
+			Returned    string       `db:"returned"`
+			Charged     string       `db:"charged"`
+			Net         string       `db:"net"`
+			ChangeState string       `db:"change_state"`
+			Paid        sql.NullTime `db:"paid"`
 		}
 		err := s.store.conn.QueryRowCtx(ctx, &record, `SELECT COALESCE(CAST(o.failure_fee_cap_usd AS CHAR),'') AS cap,COALESCE(CAST(o.failure_fee_charged_usd AS CHAR),'') AS failure,o.failure_fee_outcome AS outcome,
         o.state,COALESCE(o.dispatch_hash,'') AS hash, COALESCE(CAST(q.change_due_nano AS CHAR),'') AS due,o.failure_fee_settled_at AS paid,
-        COALESCE(c.receive_hash,'') AS returned,COALESCE(CAST(c.charged_usd AS CHAR),'') AS charged,COALESCE(CAST(c.recipient_gain_nano AS CHAR),'') AS net
+        COALESCE(c.failure_state,'') AS change_state,COALESCE(c.receive_hash,'') AS returned,COALESCE(CAST(c.charged_usd AS CHAR),'') AS charged,COALESCE(CAST(c.recipient_gain_nano AS CHAR),'') AS net
         FROM merchant_ton_fee_quote q JOIN ton_deposit_order o USING(quote_idx) LEFT JOIN merchant_ton_change c USING(quote_idx) WHERE q.order_id=? AND q.quote_idx=? AND q.payer_id=?`, row.Id, row.TonQuoteIdx.String, actor.UserID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return result, err
 		}
 		if err == nil {
 			result.TONState, result.TONHash, result.TONChange = record.State, record.Hash, record.Due
+			result.TONChangeFailureState = record.ChangeState
 			result.TONChangeReceive, result.TONChangeCharged, result.TONChangeNet = record.Returned, record.Charged, record.Net
 			result.TONFailureCap, result.TONFailureCharged, result.TONFailureOutcome = record.Cap, record.Failure, record.Outcome
 			if row.State == OrderPaid {

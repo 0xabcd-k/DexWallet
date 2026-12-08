@@ -166,15 +166,53 @@ func verifyTONNativeWithdrawalCost(r TONSentRequest, e chainassets.TONEvidence) 
 	}, nil
 }
 
-// A missing external body can be retried until expiry. Once observed, only
-// the original finalized delivery can settle a merchant change grant.
+// TONMerchantReturnNotSent proves a finalized W5 sequence advance with no outgoing transfer.
+type TONMerchantReturnNotSent struct {
+	SenderTx             string
+	FeeNano, StorageNano int64
+	PlatformShortfall    bool
+}
+
+func (f *TONMerchantReturnNotSent) Error() string {
+	return "finalized TON merchant return skipped its only send: " + f.SenderTx
+}
+func (f *TONMerchantReturnNotSent) Unwrap() error { return ErrExecutionFailed }
+
+// VerifyTONMerchantReturn verifies the final delivery of the original signed return.
 func VerifyTONMerchantReturn(r TONSentRequest, e chainassets.TONEvidence) (TONNativeWithdrawalCost, error) {
-	_, err := tonOneTransaction(e.Parent)
+	return verifyTONMerchantReturn(r, e, nil)
+}
+
+// VerifyTONMerchantReturnAttempt also recognizes a finalized skipped send by the quoted W5.
+// The caller reconstructs r.BodyHash from the stored platform signature on the same plan.
+func VerifyTONMerchantReturnAttempt(r TONSentRequest, e chainassets.TONEvidence, q chainassets.DepositPreview, plan chainassets.TONMerchantReturn) (TONNativeWithdrawalCost, error) {
+	return verifyTONMerchantReturn(r, e, func(at int64) (string, string, string, error) { return plan.PlatformStates(q, at) })
+}
+
+func verifyTONMerchantReturn(r TONSentRequest, e chainassets.TONEvidence, states func(int64) (string, string, string, error)) (TONNativeWithdrawalCost, error) {
+	tx, err := tonOneTransaction(e.Parent)
 	if errors.Is(err, ErrUnconfirmed) {
 		return TONNativeWithdrawalCost{}, ErrTONDispatchAbsent
 	}
 	if err != nil {
 		return TONNativeWithdrawalCost{}, err
+	}
+	if states != nil && tx.Out != nil && len(*tx.Out) == 0 {
+		if err := normalizeTONTransaction(chainassets.TONTestnet, &tx, true); err != nil {
+			return TONNativeWithdrawalCost{}, err
+		}
+		if tx.Account != r.Sender || tx.In.Source != "" || tx.In.Init != nil || tx.In.Content.Hash != r.BodyHash || !nullOrAbsent(e.Dispatch) {
+			return TONNativeWithdrawalCost{}, ErrConflict
+		}
+		sent, err := tonNumber(r.Atoms, 120, true)
+		if err != nil {
+			return TONNativeWithdrawalCost{}, err
+		}
+		f, err := skippedW5Cost(e, e.Parent, tx, states)
+		if err != nil {
+			return TONNativeWithdrawalCost{}, err
+		}
+		return TONNativeWithdrawalCost{}, &TONMerchantReturnNotSent{SenderTx: tx.Hash, FeeNano: f.FeeNano, StorageNano: f.StorageNano, PlatformShortfall: f.remaining.Cmp(sent) < 0}
 	}
 	_, c, err := verifyTONNativeWithdrawalCost(r, e)
 	return c, err

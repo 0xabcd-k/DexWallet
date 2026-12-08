@@ -1037,6 +1037,7 @@ export interface MerchantCheckoutData {
 	tonDispatchHash?: string
 	tonChangeReceiveHash?: string
 	tonChangeChargedUsd?: string
+	tonChangeFailureState?: string
 	tonChangeNetNano?: string
 	tonChangeDueNano?: string
 	tonPreviewAvailable?: boolean

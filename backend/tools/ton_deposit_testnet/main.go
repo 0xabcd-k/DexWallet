@@ -50,7 +50,7 @@ func run() error {
 	dispatch := flag.String("dispatch", "", "original dispatch body hash for the fee decision")
 	reason := flag.String("reason", "", "evidence for the fee decision")
 	flag.Parse()
-	if *change && (*audit || *decision != "" || *dispatch != "" || *reason != "") {
+	if *change && *audit {
 		return errors.New("use one TON operation at a time")
 	}
 	if (*decision != "" || *dispatch != "" || *reason != "") && (*audit || *decision == "" || *dispatch == "" || *reason == "" || *keyFile != "") {
@@ -77,8 +77,8 @@ func run() error {
 	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&v); err != nil {
 		return err
 	}
-	if *change && v < 80 {
-		return errors.New("TON merchant change requires business 80")
+	if *change && v < 81 {
+		return errors.New("TON merchant change requires business 81")
 	}
 	if v < 78 {
 		return errors.New("TON deposits require clean business schema >=78")
@@ -127,9 +127,15 @@ func run() error {
 	}
 	b := deposit.TonBudget{Sender: *payer, Recipient: *platform, MaxGrossNano: *gross, MaxJettonAtoms: *jetton, MaxFeeNano: *fee}
 	exec := deposit.NewTonExecution(conn, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), operator{node, chainassets.TONDepositFeeConfig{PlatformWallet: *platform, TonAPIURL: *emulator}})
+	if *change && *decision != "" {
+		return exec.ResolveMerchantReturnGas(ctx, *idx, *dispatch, *decision, *reason)
+	}
 	if *change {
 		for ctx.Err() == nil {
 			c, e := exec.StepMerchantReturn(ctx, node, *idx, chainassets.TONDepositFeeConfig{PlatformWallet: *platform, TonAPIURL: *emulator}, b, key)
+			if c != nil {
+				fmt.Printf("quote=%s dispatch=%s receive=%s failure_state=%s used_failure_nano=%d\n", c.QuoteIdx, c.BodyHash, c.ReceiveHash.String, c.FailureState, c.UsedFailureNano)
+			}
 			if e != nil {
 				return e
 			}
@@ -137,7 +143,9 @@ func run() error {
 				fmt.Println("No change due")
 				return nil
 			}
-			fmt.Printf("quote=%s dispatch=%s receive=%s\n", c.QuoteIdx, c.BodyHash, c.ReceiveHash.String)
+			if c.ChargedUsd.Valid && !c.ReceiveHash.Valid {
+				return errors.New("change fee budget exhausted; full return is still due")
+			}
 			if c.ReceiveHash.Valid {
 				return nil
 			}

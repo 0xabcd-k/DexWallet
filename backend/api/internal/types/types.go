@@ -1003,6 +1003,7 @@ type MerchantCheckoutData struct {
 	TonDispatchHash          string              `json:"tonDispatchHash,optional"`
 	TonChangeReceiveHash     string              `json:"tonChangeReceiveHash,optional"`
 	TonChangeChargedUsd      string              `json:"tonChangeChargedUsd,optional"`
+	TonChangeFailureState    string              `json:"tonChangeFailureState,optional"`
 	TonChangeNetNano         string              `json:"tonChangeNetNano,optional"`
 	TonChangeDueNano         string              `json:"tonChangeDueNano,optional"`
 	TonPreviewAvailable      bool                `json:"tonPreviewAvailable,optional,omitempty"`

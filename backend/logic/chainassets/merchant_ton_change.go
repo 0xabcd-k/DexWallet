@@ -63,6 +63,18 @@ func (p TONMerchantReturn) message(platform, payer *address.Address, signature [
 	return payload, external, err
 }
 
+// PlatformStates binds a skipped return to this W5 and the consumed signed sequence.
+func (p TONMerchantReturn) PlatformStates(q DepositPreview, blockTime int64) (code, before, after string, err error) {
+	if q.TON == nil {
+		return "", "", "", errors.New("missing merchant W5 terms")
+	}
+	w, err := tonQuotedWallet(q.FeePayer, q.TON.PlatformKey, p.Seqno)
+	if err != nil {
+		return "", "", "", err
+	}
+	return w5DispatchStates(w, p.ValidUntil, blockTime)
+}
+
 func (p TONMerchantReturn) Signed(q DepositPreview, key ed25519.PrivateKey, stored string) (sig, bodyHash string, wire []byte, err error) {
 	if q.TON == nil || q.MerchantOrderIdx == "" || q.AssetID != TONTestnetNative {
 		return "", "", nil, errors.New("expected native merchant TON order")

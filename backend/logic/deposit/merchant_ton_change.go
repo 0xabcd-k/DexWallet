@@ -8,7 +8,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
@@ -17,9 +16,14 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-// StepMerchantReturn always resumes the quote's original signed external message.
-// A new signature after an ambiguous broadcast would risk refunding twice.
-func (s *TonExecution) StepMerchantReturn(ctx context.Context, node *chainassets.Service, idx string, route chainassets.TONDepositFeeConfig, b TonBudget, key ed25519.PrivateKey) (*model.MerchantTonChange, error) {
+type tonMerchantReturnNode interface {
+	CheckMerchantReturn(context.Context, chainassets.DepositPreview, int64, chainassets.TONDepositFeeConfig, *chainassets.TONMerchantReturn) (chainassets.TONMerchantReturn, error)
+	ReadTONSendEvidence(context.Context, string, string) (chainassets.TONEvidence, error)
+	SubmitTON(context.Context, string, []byte) error
+}
+
+// A broadcast attempt can only be replaced after verified non-delivery and fee review.
+func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantReturnNode, idx string, route chainassets.TONDepositFeeConfig, b TonBudget, key ed25519.PrivateKey) (*model.MerchantTonChange, error) {
 	var grant model.MerchantTonFeeQuote
 	if err := s.conn.QueryRowCtx(ctx, &grant, `SELECT g.* FROM merchant_ton_fee_quote g JOIN merchant_order m ON m.ton_quote_idx=g.quote_idx AND m.id=g.order_id JOIN ton_deposit_order o ON o.quote_idx=g.quote_idx
  WHERE g.quote_idx=? AND m.state=? AND o.state=? AND g.accepted_at IS NOT NULL AND o.receive_hash IS NOT NULL AND o.credit_voucher_id IS NOT NULL`, idx, model.OrderPaid, TonCredited); err != nil {
@@ -51,22 +55,53 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node *chainassets
 	rows := model.NewMerchantTonChangeModel(s.conn)
 	row, err := rows.FindOne(ctx, idx)
 	missing := errors.Is(err, sql.ErrNoRows)
-	expiredUnsent := err == nil && !row.BroadcastAt.Valid && !row.ReceiveHash.Valid && time.Now().Unix() >= row.ValidUntil
-	if missing || expiredUnsent {
-		if due > b.MaxGrossNano || b.Sender != relay.Sender || b.Recipient != relay.Recipient || decimal.New(b.MaxFeeNano, -9).LessThan(decimal.RequireFromString(q.TONChangeBudget)) {
-			return nil, errors.New("explicit change recipient, amount and fee bounds required")
+	if !missing && err != nil {
+		return nil, err
+	}
+	if !missing && (row.ReceiveHash.Valid || row.FailureState == tonChangeBudgetExhausted) {
+		return row, nil
+	}
+	if !missing && row.FailureState == tonChangeAwaitingReview {
+		return row, errors.New("finalized TON return was not sent; review its original dispatch fee")
+	}
+	budget, err := merchantReturnBudget(q, &grant)
+	if err != nil {
+		return row, err
+	}
+	used := int64(0)
+	if !missing {
+		used = row.UsedFailureNano
+	}
+	if used < 0 || used >= budget.nano {
+		return row, errors.New("no remaining merchant return budget")
+	}
+	// Keep the signed snapshot intact. Only the preflight ceiling changes on retry.
+	preflight := q
+	preflight.TONChangeBudget = decimal.New(budget.nano-used, -9).String()
+	bounded := due <= b.MaxGrossNano && b.Sender == relay.Sender && b.Recipient == relay.Recipient && b.MaxFeeNano >= budget.nano-used
+	retry := !missing && row.FailureState == tonChangeRetryReady
+	expiredUnsent := !missing && !row.BroadcastAt.Valid && time.Now().Unix() >= row.ValidUntil
+	if missing || expiredUnsent || retry {
+		if !bounded {
+			return row, errors.New("explicit change recipient, amount and remaining fee bounds required")
 		}
-		p, e := node.CheckMerchantReturn(ctx, q, due, route, nil)
+		p, e := node.CheckMerchantReturn(ctx, preflight, due, route, nil)
 		if e != nil {
-			return nil, e
+			return row, e
+		}
+		if retry && int64(p.Seqno) <= row.Seqno || expiredUnsent && int64(p.Seqno) < row.Seqno {
+			return row, errors.New("platform W5 sequence is stale for this return")
 		}
 		sig, hash, _, e := p.Signed(q, key, "")
 		if e != nil {
 			return nil, e
 		}
 		// Concurrent preparation can only keep one plan. Read back the winner before sending.
-		if expiredUnsent {
-			_, e = s.conn.ExecCtx(ctx, "UPDATE merchant_ton_change SET seqno=?,valid_until=?,sent_nano=?,platform_signature=?,body_hash=? WHERE quote_idx=? AND body_hash=? AND broadcast_at IS NULL AND receive_hash IS NULL AND valid_until<=UNIX_TIMESTAMP()", p.Seqno, p.ValidUntil, p.SentNano, sig, hash, idx, row.BodyHash)
+		if retry {
+			_, e = s.conn.ExecCtx(ctx, `UPDATE merchant_ton_change SET seqno=?,valid_until=?,sent_nano=?,platform_signature=?,body_hash=?,broadcast_at=NULL,failure_state=''
+				WHERE quote_idx=? AND body_hash=? AND failure_state=? AND receive_hash IS NULL`, p.Seqno, p.ValidUntil, p.SentNano, sig, hash, idx, row.BodyHash, tonChangeRetryReady)
+		} else if expiredUnsent {
+			_, e = s.conn.ExecCtx(ctx, "UPDATE merchant_ton_change SET seqno=?,valid_until=?,sent_nano=?,platform_signature=?,body_hash=? WHERE quote_idx=? AND body_hash=? AND failure_state='' AND broadcast_at IS NULL AND receive_hash IS NULL AND valid_until<=UNIX_TIMESTAMP()", p.Seqno, p.ValidUntil, p.SentNano, sig, hash, idx, row.BodyHash)
 		} else {
 			_, e = s.conn.ExecCtx(ctx, "INSERT INTO merchant_ton_change(quote_idx,seqno,valid_until,sent_nano,platform_signature,body_hash) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE quote_idx=merchant_ton_change.quote_idx", idx, p.Seqno, p.ValidUntil, p.SentNano, sig, hash)
 		}
@@ -74,9 +109,6 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node *chainassets
 			return nil, e
 		}
 		return rows.FindOne(ctx, idx)
-	}
-	if err != nil || row.ReceiveHash.Valid {
-		return row, err
 	}
 	p := chainassets.TONMerchantReturn{Seqno: uint32(row.Seqno), ValidUntil: uint32(row.ValidUntil), SentNano: row.SentNano}
 	_, hash, wire, err := p.Signed(q, nil, row.PlatformSignature)
@@ -90,19 +122,22 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node *chainassets
 	if err != nil {
 		return row, err
 	}
-	costs, err := chainreceipt.VerifyTONMerchantReturn(chainreceipt.TONSentRequest{Sender: relay.Recipient, Recipient: relay.Sender, Atoms: decimal.NewFromInt(row.SentNano).String(), BodyHash: hash}, e)
+	costs, err := chainreceipt.VerifyTONMerchantReturnAttempt(chainreceipt.TONSentRequest{Sender: relay.Recipient, Recipient: relay.Sender, Atoms: decimal.NewFromInt(row.SentNano).String(), BodyHash: hash}, e, q, p)
 	if errors.Is(err, chainreceipt.ErrTONDispatchAbsent) {
 		if time.Now().Unix() >= row.ValidUntil {
 			return row, errors.New("TON return expired; retain original grant for review")
 		}
-		if _, err = node.CheckMerchantReturn(ctx, q, due, route, &p); err != nil {
+		if !bounded {
+			return row, errors.New("explicit change recipient, amount and remaining fee bounds required")
+		}
+		if _, err = node.CheckMerchantReturn(ctx, preflight, due, route, &p); err != nil {
 			return row, err
 		}
 		if time.Now().Unix() >= row.ValidUntil {
 			return row, errors.New("TON return expired during preflight")
 		}
 		if !row.BroadcastAt.Valid {
-			res, err := s.conn.ExecCtx(ctx, "UPDATE merchant_ton_change SET broadcast_at=UTC_TIMESTAMP(3) WHERE quote_idx=? AND body_hash=? AND broadcast_at IS NULL AND receive_hash IS NULL AND valid_until>UNIX_TIMESTAMP()", idx, hash)
+			res, err := s.conn.ExecCtx(ctx, "UPDATE merchant_ton_change SET broadcast_at=UTC_TIMESTAMP(3) WHERE quote_idx=? AND body_hash=? AND failure_state='' AND broadcast_at IS NULL AND receive_hash IS NULL AND valid_until>UNIX_TIMESTAMP()", idx, hash)
 			if err != nil {
 				return row, err
 			}
@@ -115,6 +150,13 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node *chainassets
 			}
 		}
 		return row, node.SubmitTON(ctx, chainassets.TONTestnet, wire)
+	}
+	var failed *chainreceipt.TONMerchantReturnNotSent
+	if errors.As(err, &failed) {
+		if err = s.recordMerchantReturnFailure(ctx, row, failed, e); err != nil {
+			return row, err
+		}
+		return rows.FindOne(ctx, idx)
 	}
 	if err != nil {
 		return row, err
@@ -132,24 +174,15 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node *chainassets
 		if locked.ReceiveHash.Valid {
 			return nil
 		}
-		if locked.BodyHash != hash {
+		if locked.BodyHash != hash || locked.FailureState != "" {
 			return errors.New("different TON return owns this quote")
 		}
-		cap := decimal.RequireFromString(q.TONChangeCapUSD)
-		charged := decimal.Min(fees.Shift(-9), decimal.RequireFromString(q.TONChangeBudget)).Mul(decimal.RequireFromString(q.GasUSDPerCoin)).Truncate(2)
-		if charged.GreaterThan(cap) || grant.ChangeHoldId.Valid != cap.IsPositive() {
-			return errors.New("invalid original TON change grant")
+		total := locked.UsedFailureNano + min(fees.IntPart(), budget.nano-locked.UsedFailureNano)
+		charged, err := s.settleMerchantReturnBudget(ctx, tx, &grant, budget, total)
+		if err != nil {
+			return err
 		}
-		if grant.ChangeHoldId.Valid {
-			var entries []account.Entry
-			if charged.IsPositive() {
-				entries = []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: charged}}
-			}
-			if _, err := s.ledger.ConsumeWithReturn(ctx, tx, grant.ChangeHoldId.Int64, entries, cap.Sub(charged)); err != nil {
-				return err
-			}
-		}
-		_, err := tx.ExecCtx(ctx, "UPDATE merchant_ton_change SET receive_hash=?,recipient_gain_nano=?,fee_nano=?,charged_usd=? WHERE quote_idx=?", costs.RecipientTx, gain.IntPart(), fees.IntPart(), charged, idx)
+		_, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_change SET receive_hash=?,recipient_gain_nano=?,fee_nano=?,charged_usd=? WHERE quote_idx=?", costs.RecipientTx, gain.IntPart(), fees.IntPart(), charged, idx)
 		return err
 	})
 	if err != nil {

@@ -56,8 +56,11 @@ type TONDepositRelay struct {
 // The standard, extension-free W5 state before and after accepting this
 // signed dispatch. A skipped send alone does not prove the request was used.
 func (r TONDepositRelay) PlatformDispatchStates(blockTime int64) (code, before, after string, err error) {
-	w := r.platform
-	if len(w.key) != ed25519.PublicKeySize || w.seqno == 0 || w.seqno >= math.MaxUint32 || blockTime >= int64(r.validUntil) {
+	return w5DispatchStates(r.platform, r.validUntil, blockTime)
+}
+
+func w5DispatchStates(w tonW5Account, validUntil uint32, blockTime int64) (code, before, after string, err error) {
+	if len(w.key) != ed25519.PublicKeySize || w.seqno == 0 || w.seqno >= math.MaxUint32 || blockTime >= int64(validUntil) {
 		return "", "", "", errors.New("invalid TON platform sequence or dispatch time")
 	}
 	init, err := wallet.GetStateInit(w.key, wallet.ConfigV5R1Final{NetworkGlobalID: tonTestnetGlobalID}, 0)

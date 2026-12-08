@@ -113,8 +113,10 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.tonFailureCapUsd && <p>{t('solReserveReceipt',{cap:row.tonFailureCapUsd,charged:row.tonFailureChargedUsd ?? '—'})} · {t('solGas_' + (row.tonFailureOutcome || 'pending'))}</p>}
       {row.tonDispatchHash && <p className="chain-address">{t('tonMerchantDispatch')} · {row.tonDispatchHash}</p>}
       {row.tonChangeReceiveHash && <><p>{t('tonMerchantReturned')} · {row.tonChangeNetNano} nanoTON</p>
-        <p>{t('tonMerchantReturnFee')} · {row.tonChangeChargedUsd} USD</p><p className="chain-address">{row.tonChangeReceiveHash}</p></>}
+        <p className="chain-address">{row.tonChangeReceiveHash}</p></>}
       {row.tonChangeDueNano && row.tonChangeDueNano !== '0' && !row.tonChangeReceiveHash && <p>{t('tonMerchantChangeDue')} · {row.tonChangeDueNano} nanoTON</p>}
+      {row.tonChangeFailureState && <p role="status">{t('tonMerchantReturnState_' + row.tonChangeFailureState)}</p>}
+      {row.tonChangeChargedUsd && <p>{t('tonMerchantReturnFee')} · {row.tonChangeChargedUsd} USD</p>}
       {row.baseHash && <p className="chain-address">{t('solDepositTransaction')} · {row.baseHash}</p>}
       {row.baseState === 'failed' && row.basePaymentCapUsd === undefined && <p role="status">{t('merchantBaseFailed', { symbol: baseSymbol })}</p>}
       {row.baseNetworkFeeWei && <p>{t('solDepositActualFee')} · {row.baseNetworkFeeWei} wei (ETH)</p>}
