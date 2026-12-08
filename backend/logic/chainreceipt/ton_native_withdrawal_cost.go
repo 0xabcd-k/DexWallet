@@ -166,7 +166,7 @@ func verifyTONNativeWithdrawalCost(r TONSentRequest, e chainassets.TONEvidence) 
 	}, nil
 }
 
-// TONMerchantReturnNotSent proves a finalized W5 sequence advance with no outgoing transfer.
+// TONMerchantReturnNotSent is a finalized skip or a verified Jetton rejection with no outstanding transfer.
 type TONMerchantReturnNotSent struct {
 	SenderTx             string
 	FeeNano, StorageNano int64
@@ -174,7 +174,7 @@ type TONMerchantReturnNotSent struct {
 }
 
 func (f *TONMerchantReturnNotSent) Error() string {
-	return "finalized TON merchant return skipped its only send: " + f.SenderTx
+	return "finalized TON merchant return did not deliver: " + f.SenderTx
 }
 func (f *TONMerchantReturnNotSent) Unwrap() error { return ErrExecutionFailed }
 

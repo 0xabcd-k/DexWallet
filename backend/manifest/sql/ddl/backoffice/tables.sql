@@ -213,6 +213,8 @@ CREATE TABLE `merchant_ton_change` (
   `broadcast_at` DATETIME(3) NULL,
   `receive_hash` CHAR(64) NULL,
   `recipient_gain_nano` BIGINT NULL,
+  `sent_jetton_atoms` BIGINT NULL,
+  `funding_nano` BIGINT NULL,
   `fee_nano` BIGINT NULL,
   `charged_usd` DECIMAL(36,2) NULL,
   `failure_state` VARCHAR(24) NOT NULL DEFAULT '',

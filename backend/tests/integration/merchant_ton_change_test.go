@@ -312,7 +312,7 @@ func TestTONMerchantUSDTChangeMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, version := range []uint{82, 81, 82} {
+	for _, version := range []uint{82, 81, 82, 83, 82} {
 		if err := m.Migrate(version); err != nil {
 			t.Fatal(version, err)
 		}

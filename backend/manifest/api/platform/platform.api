@@ -712,6 +712,8 @@ type (
         TonChangeChargedUsd string `json:"tonChangeChargedUsd,optional"`
         TonChangeFailureState string `json:"tonChangeFailureState,optional"`
         TonChangeNetNano string `json:"tonChangeNetNano,optional"`
+        TonChangeNetworkNano string `json:"tonChangeNetworkNano,optional,omitempty"`
+        TonChangeFundingNano string `json:"tonChangeFundingNano,optional,omitempty"`
         TonChangeDueUsdt string `json:"tonChangeDueUsdt,optional,omitempty"`
         TonChangeDueNano string `json:"tonChangeDueNano,optional"`
         TonUsdtPreviewAvailable bool `json:"tonUsdtPreviewAvailable,optional,omitempty"`

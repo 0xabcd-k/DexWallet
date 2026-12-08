@@ -42,7 +42,7 @@ func run() error {
 	gross := flag.Int64("max-gross-nano", 0, "maximum user transfer in nanoTON")
 	jetton := flag.Int64("max-jetton-atoms", 0, "maximum test USDT in six-decimal units (Jetton orders only)")
 	fee := flag.Int64("max-fee-nano", 0, "maximum authorized network fee in nanoTON")
-	change := flag.Bool("merchant-change", false, "execute or recover the original merchant return; max-gross-nano bounds the change due")
+	change := flag.Bool("merchant-change", false, "execute or recover the original merchant return; bound TON with max-gross-nano or USDT with max-jetton-atoms")
 	audit := flag.Bool("audit-authorization", false, "audit payer authorization, W5 relay funding and final principal receipt (read-only)")
 	idx := flag.String("quote", "", "original TON Testnet deposit quote ID")
 	rpc := flag.String("rpc", "https://testnet.toncenter.com", "trusted TON Center testnet")
@@ -77,8 +77,8 @@ func run() error {
 	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&v); err != nil {
 		return err
 	}
-	if *change && v < 81 {
-		return errors.New("TON merchant change requires business 81")
+	if *change && v < 83 {
+		return errors.New("TON merchant change requires business 83")
 	}
 	if v < 78 {
 		return errors.New("TON deposits require clean business schema >=78")
@@ -147,6 +147,9 @@ func run() error {
 				return errors.New("change fee budget exhausted; full return is still due")
 			}
 			if c.ReceiveHash.Valid {
+				if c.SentJettonAtoms.Valid {
+					fmt.Printf("returned_usdt_atoms=%d network_nano=%d funding_nano=%d charged_usd=%s\n", c.SentJettonAtoms.Int64, c.FeeNano.Int64, c.FundingNano.Int64, c.ChargedUsd.Decimal.StringFixed(2))
+				}
 				return nil
 			}
 			time.Sleep(3 * time.Second)

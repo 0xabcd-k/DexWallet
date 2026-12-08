@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strconv"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/tonnative"
@@ -33,15 +34,18 @@ func (s *Service) estimateTONMerchantJettonChange(ctx context.Context, n Network
 		return result, fmt.Errorf("test USDT return unavailable for the quoted wallets or platform inventory")
 	}
 	atoms := amount.Shift(tonJettonDecimals).BigInt()
-	payment, err := tonnative.JettonTransfer(token.receiver, payer.addr, platform.addr, atoms, big.NewInt(TONJettonTransferNano), big.NewInt(tonJettonForwardNano), query)
+	plan := TONMerchantReturn{Seqno: uint32(platform.seqno), ValidUntil: uint32(head.Add(tonRelayValidity).Unix())}
+	reverse := tonDepositJetton{sender: token.receiver, receiver: token.sender, receiverActive: true}
+	return s.emulateMerchantJettonReturn(ctx, n, ep, platform, payer, reverse, plan, query, atoms, head)
+}
+
+func (s *Service) emulateMerchantJettonReturn(ctx context.Context, n Network, ep Endpoint, platform, payer tonW5Account, token tonDepositJetton, p TONMerchantReturn, query uint64, atoms *big.Int, head time.Time) (tonMerchantChange, error) {
+	var result tonMerchantChange
+	payment, err := merchantJettonTransfer(token.sender, payer.addr, platform.addr, atoms, query)
 	if err != nil {
 		return result, err
 	}
-	payload, err := tonW5Payload(platform.seqno, tonW5SignedExternal, uint32(head.Add(tonRelayValidity).Unix()), payment)
-	if err != nil {
-		return result, err
-	}
-	ext, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: platform.addr, Body: tonSignedBody(payload, make([]byte, ed25519.SignatureSize))})
+	_, ext, err := p.external(platform.addr, payment, make([]byte, ed25519.SignatureSize))
 	if err != nil {
 		return result, err
 	}
@@ -49,8 +53,7 @@ func (s *Service) estimateTONMerchantJettonChange(ctx context.Context, n Network
 	if err != nil {
 		return result, err
 	}
-	reverse := tonDepositJetton{sender: token.receiver, receiver: token.sender, receiverActive: true}
-	costs, err := reverse.withdrawalCosts(trace, ext, payment.Body, platform.addr, payer.addr, "active", query, atoms, head)
+	costs, err := token.withdrawalCosts(trace, ext, payment.Body, platform.addr, payer.addr, "active", query, atoms, head)
 	if err != nil {
 		return result, err
 	}
@@ -84,17 +87,24 @@ func (s *Service) estimateTONMerchantChange(ctx context.Context, n Network, ep E
 	return empty, fmt.Errorf("TON return does not preserve full change after recipient costs")
 }
 
-// TONMerchantReturn is the immutable external transfer, in nanoTON.
+// SentNano is the native payment or the TON attached to a Jetton transfer.
 type TONMerchantReturn struct {
-	Seqno, ValidUntil uint32
-	SentNano          int64
+	Seqno, ValidUntil     uint32
+	SentNano, JettonAtoms int64
 }
 
 func (p TONMerchantReturn) message(platform, payer *address.Address, signature []byte) (*cell.Cell, *cell.Cell, error) {
-	if p.Seqno == 0 || p.ValidUntil == 0 || p.SentNano <= 0 || len(signature) != ed25519.SignatureSize {
+	if p.SentNano <= 0 || p.JettonAtoms != 0 {
+		return nil, nil, errors.New("invalid native return amount")
+	}
+	return p.external(platform, tonnative.Transfer(payer, big.NewInt(p.SentNano)), signature)
+}
+
+func (p TONMerchantReturn) external(platform *address.Address, payment *tlb.InternalMessage, signature []byte) (*cell.Cell, *cell.Cell, error) {
+	if p.Seqno == 0 || p.ValidUntil == 0 || len(signature) != ed25519.SignatureSize {
 		return nil, nil, errors.New("invalid TON return terms")
 	}
-	payload, err := tonW5Payload(uint64(p.Seqno), tonW5SignedExternal, p.ValidUntil, tonnative.Transfer(payer, big.NewInt(p.SentNano)))
+	payload, err := tonW5Payload(uint64(p.Seqno), tonW5SignedExternal, p.ValidUntil, payment)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -115,8 +125,8 @@ func (p TONMerchantReturn) PlatformStates(q DepositPreview, blockTime int64) (co
 }
 
 func (p TONMerchantReturn) Signed(q DepositPreview, key ed25519.PrivateKey, stored string) (sig, bodyHash string, wire []byte, err error) {
-	if q.TON == nil || q.MerchantOrderIdx == "" || q.AssetID != TONTestnetNative {
-		return "", "", nil, errors.New("expected native merchant TON order")
+	if q.TON == nil || q.MerchantOrderIdx == "" || p.SentNano <= 0 {
+		return "", "", nil, errors.New("missing merchant return terms")
 	}
 	platform, err := tonQuotedWallet(q.FeePayer, q.TON.PlatformKey, p.Seqno)
 	if err != nil {
@@ -126,7 +136,24 @@ func (p TONMerchantReturn) Signed(q DepositPreview, key ed25519.PrivateKey, stor
 	if err != nil {
 		return "", "", nil, err
 	}
-	payload, _, err := p.message(platform.addr, payer.addr, make([]byte, 64))
+	payment := tonnative.Transfer(payer.addr, big.NewInt(p.SentNano))
+	if q.AssetID == TONDepositTestUSDT {
+		r, err := q.TONRelay(nil, nil)
+		if err != nil {
+			return "", "", nil, err
+		}
+		query, err := q.MerchantReturnQuery()
+		if err != nil || p.JettonAtoms <= 0 || p.SentNano != TONJettonTransferNano {
+			return "", "", nil, errors.New("incorrect Jetton return terms")
+		}
+		payment, err = merchantJettonTransfer(address.MustParseRawAddr(r.Jetton.ReceiverWallet), payer.addr, platform.addr, big.NewInt(p.JettonAtoms), query)
+		if err != nil {
+			return "", "", nil, err
+		}
+	} else if q.AssetID != TONTestnetNative || p.JettonAtoms != 0 {
+		return "", "", nil, errors.New("incorrect native return terms")
+	}
+	payload, _, err := p.external(platform.addr, payment, make([]byte, ed25519.SignatureSize))
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -139,7 +166,7 @@ func (p TONMerchantReturn) Signed(q DepositPreview, key ed25519.PrivateKey, stor
 	if err != nil || !ed25519.Verify(platform.key, payload.Hash(), signature) {
 		return "", "", nil, errors.New("incorrect platform W5 change signature")
 	}
-	_, external, err := p.message(platform.addr, payer.addr, signature)
+	_, external, err := p.external(platform.addr, payment, signature)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -163,8 +190,21 @@ func (s *Service) emulateMerchantReturn(ctx context.Context, n Network, ep Endpo
 func (s *Service) CheckMerchantReturn(ctx context.Context, q DepositPreview, due int64, c TONDepositFeeConfig, original *TONMerchantReturn) (TONMerchantReturn, error) {
 	var p TONMerchantReturn
 	cap, err := decimal.NewFromString(q.TONChangeBudget)
-	if err != nil || !cap.IsPositive() || q.MerchantOrderIdx == "" || q.TON == nil || q.AssetID != TONTestnetNative || due <= 0 || decimal.New(due, -9).GreaterThan(decimal.RequireFromString(q.MaxGas)) {
+	if err != nil || !cap.IsPositive() || q.MerchantOrderIdx == "" || q.TON == nil || due <= 0 {
 		return p, errors.New("invalid TON merchant change authorization")
+	}
+	switch q.AssetID {
+	case TONTestnetNative:
+		if decimal.New(due, -9).GreaterThan(decimal.RequireFromString(q.MaxGas)) {
+			return p, errors.New("native change exceeds original fee")
+		}
+	case TONDepositTestUSDT:
+		_, maximum, err := q.merchantJettonAmounts()
+		if err != nil || decimal.New(due, -tonJettonDecimals).GreaterThan(maximum) {
+			return p, errors.New("Jetton change exceeds original fee")
+		}
+	default:
+		return p, errors.New("unsupported merchant return asset")
 	}
 	n, _, err := s.tonTestnet()
 	if err != nil {
@@ -196,6 +236,10 @@ func (s *Service) CheckMerchantReturn(ctx context.Context, q DepositPreview, due
 	if src.seqno >= math.MaxUint32 {
 		return p, errors.New("W5 sequence outside supported range")
 	}
+	if q.AssetID == TONDepositTestUSDT {
+		return s.checkMerchantJettonReturn(ctx, n, route.emulator, src, dst, q, due, cap, original, at)
+	}
+
 	amount := decimal.New(due, -9)
 	if original == nil {
 		rent, err := s.tonStorageAllowance(ctx, n, route.emulator, dst, at, nil)
@@ -209,7 +253,7 @@ func (s *Service) CheckMerchantReturn(ctx context.Context, q DepositPreview, due
 		if quote.budget.Add(rent.w5).GreaterThan(cap) {
 			return p, errors.New("change cost exceeds authorized TON budget")
 		}
-		return TONMerchantReturn{uint32(src.seqno), uint32(at.Add(tonRelayValidity).Unix()), quote.sent.Shift(9).IntPart()}, nil
+		return TONMerchantReturn{Seqno: uint32(src.seqno), ValidUntil: uint32(at.Add(tonRelayValidity).Unix()), SentNano: quote.sent.Shift(9).IntPart()}, nil
 	}
 	p = *original
 	if src.seqno != uint64(p.Seqno) || time.Now().Unix() >= int64(p.ValidUntil) {
@@ -224,4 +268,46 @@ func (s *Service) CheckMerchantReturn(ctx context.Context, q DepositPreview, due
 		return p, errors.New("original return cannot deliver the full change within budget")
 	}
 	return p, nil
+}
+
+func merchantJettonTransfer(wallet, payer, platform *address.Address, atoms *big.Int, query uint64) (*tlb.InternalMessage, error) {
+	return tonnative.JettonTransfer(wallet, payer, platform, atoms, big.NewInt(TONJettonTransferNano), big.NewInt(tonJettonForwardNano), query)
+}
+
+// The original emulation fixes the return query ID before the payer signs.
+func (q DepositPreview) MerchantReturnQuery() (uint64, error) {
+	if len(q.EmulatedMessageHash) != 64 {
+		return 0, errors.New("missing original merchant message digest")
+	}
+	return strconv.ParseUint(q.EmulatedMessageHash[:16], 16, 64)
+}
+
+func (s *Service) checkMerchantJettonReturn(ctx context.Context, n Network, emulator Endpoint, src, dst tonW5Account, q DepositPreview, due int64, cap decimal.Decimal, original *TONMerchantReturn, at time.Time) (TONMerchantReturn, error) {
+	plan := TONMerchantReturn{Seqno: uint32(src.seqno), ValidUntil: uint32(at.Add(tonRelayValidity).Unix()), SentNano: TONJettonTransferNano, JettonAtoms: due}
+	if original != nil {
+		plan = *original
+		if plan.Seqno != uint32(src.seqno) || time.Now().Unix() >= int64(plan.ValidUntil) || plan.JettonAtoms != due || plan.SentNano != TONJettonTransferNano {
+			return plan, errors.New("original Jetton return differs or expired")
+		}
+	}
+	token, err := s.tonDepositJetton(ctx, n, emulator, src.addr, dst.addr)
+	if err != nil {
+		return plan, err
+	}
+	if token.balance.LessThan(decimal.New(due, -tonJettonDecimals)) {
+		return plan, errors.New("insufficient platform Jettons for return")
+	}
+	query, err := q.MerchantReturnQuery()
+	if err != nil {
+		return plan, err
+	}
+	atoms := big.NewInt(due)
+	cost, err := s.emulateMerchantJettonReturn(ctx, n, emulator, src, dst, *token, plan, query, atoms, at)
+	if err != nil {
+		return plan, err
+	}
+	if cost.network.Add(cost.reserve).GreaterThan(cap) {
+		return plan, errors.New("Jetton return exceeds remaining network and funding budget")
+	}
+	return plan, nil
 }

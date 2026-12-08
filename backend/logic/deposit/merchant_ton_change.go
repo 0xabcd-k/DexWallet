@@ -29,16 +29,21 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
  WHERE g.quote_idx=? AND m.state=? AND o.state=? AND g.accepted_at IS NOT NULL AND o.receive_hash IS NOT NULL AND o.credit_voucher_id IS NOT NULL`, idx, model.OrderPaid, TonCredited); err != nil {
 		return nil, err
 	}
-	if grant.ChangeDueUsdt.Valid {
-		if grant.ChangeDueUsdt.Decimal.IsZero() {
-			return nil, nil
+	jetton := grant.ChangeDueUsdt.Valid
+	due := grant.ChangeDueNano.Int64
+	if jetton {
+		units := grant.ChangeDueUsdt.Decimal.Shift(6)
+		if !units.IsInteger() || !units.BigInt().IsInt64() || grant.ChangeDueNano.Valid {
+			return nil, errors.New("invalid merchant USDT change amount")
 		}
-		return nil, errors.New("USDT change remains due; the native TON return cannot pay it")
-	}
-	if !grant.ChangeDueNano.Valid || grant.ChangeDueNano.Int64 < 0 {
+		due = units.IntPart()
+	} else if !grant.ChangeDueNano.Valid {
 		return nil, errors.New("missing merchant change amount")
 	}
-	if grant.ChangeDueNano.Int64 == 0 {
+	if due < 0 {
+		return nil, errors.New("negative merchant change amount")
+	}
+	if due == 0 {
 		return nil, nil
 	}
 	record, err := dm.NewDepositQuoteConfirmationModel(s.conn).FindOne(ctx, idx)
@@ -49,8 +54,7 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 	if err = json.Unmarshal([]byte(record.SnapshotJson), &q); err != nil {
 		return nil, err
 	}
-	due := grant.ChangeDueNano.Int64
-	if q.QuoteIdx != idx || record.UserId != grant.PayerId || q.MerchantOrderIdx == "" || q.TON == nil {
+	if jetton != (q.AssetID == chainassets.TONDepositTestUSDT) || q.QuoteIdx != idx || record.UserId != grant.PayerId || q.MerchantOrderIdx == "" || q.TON == nil {
 		return nil, errors.New("merchant change identity mismatch")
 	}
 	// Quote input may use a friendly address. Operator budgets and receipts use raw W5 addresses.
@@ -68,7 +72,7 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 		return row, nil
 	}
 	if !missing && row.FailureState == tonChangeAwaitingReview {
-		return row, errors.New("finalized TON return was not sent; review its original dispatch fee")
+		return row, errors.New("finalized TON return did not deliver; review its original fee")
 	}
 	budget, err := merchantReturnBudget(q, &grant)
 	if err != nil {
@@ -84,7 +88,11 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 	// Keep the signed snapshot intact. Only the preflight ceiling changes on retry.
 	preflight := q
 	preflight.TONChangeBudget = decimal.New(budget.nano-used, -9).String()
-	bounded := due <= b.MaxGrossNano && b.Sender == relay.Sender && b.Recipient == relay.Recipient && b.MaxFeeNano >= budget.nano-used
+	maxDue := b.MaxGrossNano
+	if jetton {
+		maxDue = b.MaxJettonAtoms
+	}
+	bounded := due <= maxDue && b.Sender == relay.Sender && b.Recipient == relay.Recipient && b.MaxFeeNano >= budget.nano-used
 	retry := !missing && row.FailureState == tonChangeRetryReady
 	expiredUnsent := !missing && !row.BroadcastAt.Valid && time.Now().Unix() >= row.ValidUntil
 	if missing || expiredUnsent || retry {
@@ -98,25 +106,32 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 		if retry && int64(p.Seqno) <= row.Seqno || expiredUnsent && int64(p.Seqno) < row.Seqno {
 			return row, errors.New("platform W5 sequence is stale for this return")
 		}
+		if jetton && p.JettonAtoms != due || !jetton && (p.JettonAtoms != 0 || p.SentNano < due) {
+			return row, errors.New("return plan differs from original liability")
+		}
+		atoms := sql.NullInt64{Valid: jetton, Int64: p.JettonAtoms}
 		sig, hash, _, e := p.Signed(q, key, "")
 		if e != nil {
 			return nil, e
 		}
 		// Concurrent preparation can only keep one plan. Read back the winner before sending.
 		if retry {
-			_, e = s.conn.ExecCtx(ctx, `UPDATE merchant_ton_change SET seqno=?,valid_until=?,sent_nano=?,platform_signature=?,body_hash=?,broadcast_at=NULL,failure_state=''
-				WHERE quote_idx=? AND body_hash=? AND failure_state=? AND receive_hash IS NULL`, p.Seqno, p.ValidUntil, p.SentNano, sig, hash, idx, row.BodyHash, tonChangeRetryReady)
+			_, e = s.conn.ExecCtx(ctx, `UPDATE merchant_ton_change SET seqno=?,valid_until=?,sent_nano=?,sent_jetton_atoms=?,platform_signature=?,body_hash=?,broadcast_at=NULL,failure_state=''
+				WHERE quote_idx=? AND body_hash=? AND failure_state=? AND receive_hash IS NULL`, p.Seqno, p.ValidUntil, p.SentNano, atoms, sig, hash, idx, row.BodyHash, tonChangeRetryReady)
 		} else if expiredUnsent {
-			_, e = s.conn.ExecCtx(ctx, "UPDATE merchant_ton_change SET seqno=?,valid_until=?,sent_nano=?,platform_signature=?,body_hash=? WHERE quote_idx=? AND body_hash=? AND failure_state='' AND broadcast_at IS NULL AND receive_hash IS NULL AND valid_until<=UNIX_TIMESTAMP()", p.Seqno, p.ValidUntil, p.SentNano, sig, hash, idx, row.BodyHash)
+			_, e = s.conn.ExecCtx(ctx, "UPDATE merchant_ton_change SET seqno=?,valid_until=?,sent_nano=?,sent_jetton_atoms=?,platform_signature=?,body_hash=? WHERE quote_idx=? AND body_hash=? AND failure_state='' AND broadcast_at IS NULL AND receive_hash IS NULL AND valid_until<=UNIX_TIMESTAMP()", p.Seqno, p.ValidUntil, p.SentNano, atoms, sig, hash, idx, row.BodyHash)
 		} else {
-			_, e = s.conn.ExecCtx(ctx, "INSERT INTO merchant_ton_change(quote_idx,seqno,valid_until,sent_nano,platform_signature,body_hash) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE quote_idx=merchant_ton_change.quote_idx", idx, p.Seqno, p.ValidUntil, p.SentNano, sig, hash)
+			_, e = s.conn.ExecCtx(ctx, "INSERT INTO merchant_ton_change(quote_idx,seqno,valid_until,sent_nano,sent_jetton_atoms,platform_signature,body_hash) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE quote_idx=merchant_ton_change.quote_idx", idx, p.Seqno, p.ValidUntil, p.SentNano, atoms, sig, hash)
 		}
 		if e != nil {
 			return nil, e
 		}
 		return rows.FindOne(ctx, idx)
 	}
-	p := chainassets.TONMerchantReturn{Seqno: uint32(row.Seqno), ValidUntil: uint32(row.ValidUntil), SentNano: row.SentNano}
+	p := chainassets.TONMerchantReturn{Seqno: uint32(row.Seqno), ValidUntil: uint32(row.ValidUntil), SentNano: row.SentNano, JettonAtoms: row.SentJettonAtoms.Int64}
+	if row.SentJettonAtoms.Valid != jetton || jetton && p.JettonAtoms != due {
+		return row, errors.New("stored return differs from original liability")
+	}
 	_, hash, wire, err := p.Signed(q, nil, row.PlatformSignature)
 	if err != nil {
 		return row, err
@@ -124,11 +139,7 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 	if hash != row.BodyHash {
 		return row, errors.New("original TON return hash differs")
 	}
-	e, err := node.ReadTONSendEvidence(ctx, chainassets.TONTestnet, hash)
-	if err != nil {
-		return row, err
-	}
-	costs, err := chainreceipt.VerifyTONMerchantReturnAttempt(chainreceipt.TONSentRequest{Sender: relay.Recipient, Recipient: relay.Sender, Atoms: decimal.NewFromInt(row.SentNano).String(), BodyHash: hash}, e, q, p)
+	costs, e, err := readMerchantReturn(ctx, node, q, relay, p, hash)
 	if errors.Is(err, chainreceipt.ErrTONDispatchAbsent) {
 		if time.Now().Unix() >= row.ValidUntil {
 			return row, errors.New("TON return expired; retain original grant for review")
@@ -167,10 +178,8 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 	if err != nil {
 		return row, err
 	}
-	gain := decimal.RequireFromString(costs.RecipientGainNano)
-	fees := decimal.RequireFromString(costs.ChargeableNano).Add(decimal.RequireFromString(costs.RecipientFeeNano))
-	if !gain.BigInt().IsInt64() || !fees.BigInt().IsInt64() || gain.LessThan(decimal.NewFromInt(due)) {
-		return row, errors.New("TON return net credit below change owed or outside accounting range")
+	if costs.gain < due || jetton && costs.gain != due {
+		return row, errors.New("return receipt differs from change owed")
 	}
 	err = s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		var locked model.MerchantTonChange
@@ -183,16 +192,64 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 		if locked.BodyHash != hash || locked.FailureState != "" {
 			return errors.New("different TON return owns this quote")
 		}
-		total := locked.UsedFailureNano + min(fees.IntPart(), budget.nano-locked.UsedFailureNano)
+		total := locked.UsedFailureNano + min(costs.network, budget.nano-locked.UsedFailureNano)
+		total += min(costs.funding, budget.nano-total)
 		charged, err := s.settleMerchantReturnBudget(ctx, tx, &grant, budget, total)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_change SET receive_hash=?,recipient_gain_nano=?,fee_nano=?,charged_usd=? WHERE quote_idx=?", costs.RecipientTx, gain.IntPart(), fees.IntPart(), charged, idx)
+		_, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_change SET receive_hash=?,recipient_gain_nano=?,fee_nano=?,funding_nano=?,charged_usd=? WHERE quote_idx=?", costs.hash, sql.NullInt64{Int64: costs.gain, Valid: !jetton}, costs.network, sql.NullInt64{Int64: costs.funding, Valid: jetton}, charged, idx)
 		return err
 	})
 	if err != nil {
 		return row, err
 	}
 	return rows.FindOne(ctx, idx)
+}
+
+type merchantReturnReceipt struct {
+	hash                   string
+	gain, network, funding int64
+}
+
+type merchantJettonReturnNode interface {
+	ReadTONJettonWithdrawalEvidence(context.Context, string, string) (chainassets.TONEvidence, error)
+	ReadTONJettonWalletHistory(context.Context, string, uint64, uint64, int64) (*chainassets.TONJettonWalletHistory, error)
+}
+
+func readMerchantReturn(ctx context.Context, node tonMerchantReturnNode, q chainassets.DepositPreview, relay chainassets.TONDepositRelay, p chainassets.TONMerchantReturn, hash string) (receipt merchantReturnReceipt, e chainassets.TONEvidence, err error) {
+	var gain, network, funding decimal.Decimal
+	if relay.Jetton != nil {
+		src, ok := node.(merchantJettonReturnNode)
+		if !ok {
+			return receipt, e, errors.New("Jetton return evidence unavailable")
+		}
+		e, err = src.ReadTONJettonWithdrawalEvidence(ctx, hash, relay.Sender)
+		if err != nil {
+			return receipt, e, err
+		}
+		c, err := chainreceipt.VerifyTONMerchantJettonReturn(ctx, src, q, p, hash, &e)
+		if err != nil {
+			return receipt, e, err
+		}
+		receipt.hash = c.RecipientTx
+		gain, network, funding = decimal.RequireFromString(c.Atoms), decimal.RequireFromString(c.NetworkNano), decimal.RequireFromString(c.FundingNano)
+	} else {
+		e, err = node.ReadTONSendEvidence(ctx, chainassets.TONTestnet, hash)
+		if err != nil {
+			return receipt, e, err
+		}
+		c, err := chainreceipt.VerifyTONMerchantReturnAttempt(chainreceipt.TONSentRequest{Sender: relay.Recipient, Recipient: relay.Sender, Atoms: decimal.NewFromInt(p.SentNano).String(), BodyHash: hash}, e, q, p)
+		if err != nil {
+			return receipt, e, err
+		}
+		receipt.hash = c.RecipientTx
+		gain = decimal.RequireFromString(c.RecipientGainNano)
+		network = decimal.RequireFromString(c.ChargeableNano).Add(decimal.RequireFromString(c.RecipientFeeNano))
+	}
+	if !gain.BigInt().IsInt64() || !network.BigInt().IsInt64() || !funding.BigInt().IsInt64() {
+		return receipt, e, errors.New("return outside accounting range")
+	}
+	receipt.gain, receipt.network, receipt.funding = gain.IntPart(), network.IntPart(), funding.IntPart()
+	return receipt, e, nil
 }

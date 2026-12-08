@@ -126,17 +126,13 @@ func (q DepositPreview) MerchantJettonSettlement(receivedAtoms string, totalNano
 	if q.AssetID != TONDepositTestUSDT || q.MerchantOrderIdx == "" || q.PayDecimals != tonJettonDecimals || q.Beneficiary != nil || storageNano < 0 || walletPaidNano < 0 || totalNano < storageNano || totalNano-storageNano < walletPaidNano {
 		return decimal.Zero, decimal.Zero, errors.New("invalid merchant Jetton settlement terms")
 	}
-	if _, err := q.TONFailureBudget(); err != nil {
+	principal, fee, err := q.merchantJettonAmounts()
+	if err != nil {
 		return decimal.Zero, decimal.Zero, err
 	}
-	price, err := decimal.NewFromString(q.USDPerCoin)
-	if err != nil || !price.IsPositive() {
-		return decimal.Zero, decimal.Zero, errors.New("invalid merchant USDT rate")
-	}
+	price := decimal.RequireFromString(q.USDPerCoin)
 	native := decimal.RequireFromString(q.GasUSDPerCoin)
 	budget := decimal.RequireFromString(q.EstimatedGas)
-	usd := decimal.RequireFromString(q.TargetUSD)
-	principal, fee := merchantCoinAmounts(usd, budget.Sub(decimal.RequireFromString(q.EstimatedSenderPaidGas)).Mul(native), price, tonJettonDecimals)
 	original := principal.Add(fee)
 	if !original.Equal(decimal.RequireFromString(q.PayQuantity)) || original.Shift(tonJettonDecimals).String() != receivedAtoms {
 		return decimal.Zero, decimal.Zero, errors.New("received Jettons differ from original merchant payment")
@@ -146,4 +142,17 @@ func (q DepositPreview) MerchantJettonSettlement(receivedAtoms string, totalNano
 	_, used := merchantCoinAmounts(decimal.Zero, unpaid.Mul(native), price, tonJettonDecimals)
 	used = decimal.Min(fee, used)
 	return used.Mul(price), fee.Sub(used), nil
+}
+
+func (q DepositPreview) merchantJettonAmounts() (principal, fee decimal.Decimal, err error) {
+	if _, err := q.TONFailureBudget(); err != nil {
+		return decimal.Zero, decimal.Zero, err
+	}
+	price, err := decimal.NewFromString(q.USDPerCoin)
+	if err != nil || !price.IsPositive() {
+		return decimal.Zero, decimal.Zero, errors.New("invalid merchant USDT rate")
+	}
+	unpaid := decimal.RequireFromString(q.EstimatedGas).Sub(decimal.RequireFromString(q.EstimatedSenderPaidGas))
+	principal, fee = merchantCoinAmounts(decimal.RequireFromString(q.TargetUSD), unpaid.Mul(decimal.RequireFromString(q.GasUSDPerCoin)), price, tonJettonDecimals)
+	return principal, fee, nil
 }

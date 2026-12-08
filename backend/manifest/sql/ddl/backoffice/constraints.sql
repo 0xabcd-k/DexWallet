@@ -57,6 +57,9 @@ ALTER TABLE merchant_ton_fee_quote
 
 ALTER TABLE merchant_ton_change ADD CONSTRAINT fk_ton_change_quote FOREIGN KEY (quote_idx) REFERENCES merchant_ton_fee_quote(quote_idx);
 
+ALTER TABLE merchant_ton_change ADD CONSTRAINT ck_ton_change_jetton CHECK ((sent_jetton_atoms IS NULL AND funding_nano IS NULL) OR
+   (sent_jetton_atoms IS NOT NULL AND sent_jetton_atoms>0 AND recipient_gain_nano IS NULL AND
+    ((receive_hash IS NULL AND funding_nano IS NULL) OR (receive_hash IS NOT NULL AND funding_nano IS NOT NULL AND funding_nano>=0))));
 ALTER TABLE merchant_ton_change ADD CONSTRAINT ck_ton_change_retry CHECK
   (used_failure_nano>=0 AND failure_state IN ('','awaiting_review','retry_ready','budget_exhausted') AND
    (failure_state='' OR receive_hash IS NULL) AND (failure_state<>'budget_exhausted' OR charged_usd IS NOT NULL));
