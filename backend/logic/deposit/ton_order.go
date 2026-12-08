@@ -56,6 +56,9 @@ func (s *TonOrders) Get(ctx context.Context, owner int64, idx string) (*TonOrder
 	if err != nil {
 		return nil, err
 	}
+	if record.Quote.MerchantOrderIdx != "" {
+		return nil, apperror.New(apperror.NotFound, nil)
+	}
 	if _, err := record.Quote.TONRelay(nil, nil); err != nil {
 		return nil, apperror.New(apperror.Unprocessable, err)
 	}
@@ -90,6 +93,9 @@ func (s *TonOrders) Authorize(ctx context.Context, actor user.Actor, idx, signat
 		return nil, err
 	}
 	q := record.Quote
+	if q.MerchantOrderIdx != "" {
+		return nil, apperror.New(apperror.NotFound, nil)
+	}
 	if consent != q.TONFailureFeeCapUSD {
 		return nil, apperror.New(apperror.Conflict, errors.New("TON failure fee consent differs from quote"))
 	}

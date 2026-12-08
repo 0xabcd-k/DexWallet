@@ -260,7 +260,7 @@ func (t tonDepositTrace) withdrawalFees(external *cell.Cell, from, to *address.A
 	if !bytes.Equal(in.Hash(), external.Hash()) {
 		return fees, invalid("TON emulation does not match payout request")
 	}
-	step := tonSendStep
+	step := tonCreditActive
 	if recipientState != "active" {
 		step = tonCreditUndeployed
 	}

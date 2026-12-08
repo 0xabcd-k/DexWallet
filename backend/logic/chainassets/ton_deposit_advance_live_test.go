@@ -150,7 +150,7 @@ func checkLiveGrossJettonRecheck(t *testing.T, ctx context.Context, node *Servic
 	if _, err = repeated.budget(m, payer, platform, token, pay, head, true); (err == nil) == stale {
 		t.Fatalf("unexpected replay result for head %d, trace %d: %v", head.Unix(), replayedRoot.Now, err)
 	}
-	fresh, err := buildTONPreflightMessage(payer, platform, token, pay.Shift(tonJettonDecimals).BigInt(), uint32(m.queryID), m.w5AdvanceNano, head)
+	fresh, err := buildTONPreflightMessage(payer, platform, token, pay.Shift(tonJettonDecimals).BigInt(), uint32(m.queryID), m.w5AdvanceNano, head, "")
 	if err != nil {
 		t.Fatal(err)
 	}

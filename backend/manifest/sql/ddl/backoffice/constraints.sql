@@ -48,7 +48,10 @@ ALTER TABLE merchant_ton_fee_quote
   ADD CONSTRAINT fk_ton_fee_failure_hold FOREIGN KEY (failure_hold_id) REFERENCES account_hold(id),
   ADD CONSTRAINT fk_ton_fee_change_hold FOREIGN KEY (change_hold_id) REFERENCES account_hold(id),
   ADD CONSTRAINT ck_ton_fee_lifecycle CHECK (
-    (reserved_at IS NULL AND released_at IS NULL AND active_slot IS NULL AND failure_hold_id IS NULL AND change_hold_id IS NULL)
+    (accepted_at IS NULL AND reserved_at IS NULL AND released_at IS NULL AND active_slot IS NULL AND failure_hold_id IS NULL AND change_hold_id IS NULL)
     OR (reserved_at IS NOT NULL AND reserved_at < expires_at AND (
-      (released_at IS NULL AND active_slot IS NOT NULL AND active_slot=1)
-      OR (released_at IS NOT NULL AND released_at>=reserved_at AND active_slot IS NULL))));
+      (accepted_at IS NULL AND released_at IS NULL AND active_slot IS NOT NULL AND active_slot=1)
+      OR (accepted_at IS NOT NULL AND accepted_at >= reserved_at AND accepted_at < expires_at AND active_slot IS NULL AND released_at IS NULL)
+      OR (accepted_at IS NULL AND released_at IS NOT NULL AND released_at>=reserved_at AND active_slot IS NULL))));
+
+ALTER TABLE merchant_ton_change ADD CONSTRAINT fk_ton_change_quote FOREIGN KEY (quote_idx) REFERENCES merchant_ton_fee_quote(quote_idx);

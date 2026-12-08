@@ -1,0 +1,93 @@
+package deposit
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/0xabcd-k/DexWallet/backend/event"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
+	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	dm "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+// Called after verifying all three linked transactions, under the TON order lock.
+func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o dm.TonDepositOrder, q chainassets.DepositPreview, r chainreceipt.Receipt, total, storage, surplus int64) error {
+	var order model.MerchantOrder
+	if err := tx.QueryRowCtx(ctx, &order, "SELECT * FROM merchant_order WHERE ton_quote_idx=? FOR UPDATE", q.QuoteIdx); err != nil {
+		return err
+	}
+	var grant model.MerchantTonFeeQuote
+	if err := tx.QueryRowCtx(ctx, &grant, "SELECT * FROM merchant_ton_fee_quote WHERE quote_idx=? AND order_id=? FOR UPDATE", q.QuoteIdx, order.Id); err != nil {
+		return err
+	}
+	if order.State != model.OrderProcessing || !grant.AcceptedAt.Valid || grant.FailureHoldId != o.FailureFeeHoldId || order.AmountUsd.StringFixed(2) != q.TargetUSD {
+		return errors.New("TON receipt differs from reserved merchant order")
+	}
+	rate, err := decimal.NewFromString(q.GasUSDPerCoin)
+	if err != nil || !rate.IsPositive() {
+		return errors.New("invalid merchant TON rate")
+	}
+	fees := decimal.New(total-storage, -9)
+	budget := decimal.RequireFromString(q.MaxGas)
+	// The authorized user charge is capped even if network costs increased.
+	charged := decimal.Min(budget, fees)
+	change := budget.Sub(charged).Shift(9)
+	if !change.IsInteger() || !change.BigInt().IsInt64() {
+		return errors.New("invalid merchant change")
+	}
+	voucher, err := s.ledger.Post(ctx, tx, account.Posting{Source: account.Source{Type: account.BusinessPayment, ID: order.Id, Action: account.ActionPost}, Entries: []account.Entry{{System: account.SystemUSDClearing, Side: account.SideDebit, Amount: order.AmountUsd}, {System: account.SystemMerchantPayable, Side: account.SideCredit, Amount: order.AmountUsd}}})
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecCtx(ctx, "INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(?,?) ON DUPLICATE KEY UPDATE balance_usd=balance_usd+?", order.MerchantId, order.AmountUsd, order.AmountUsd); err != nil {
+		return err
+	}
+	if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,paid_fee_usd=? WHERE id=?", model.OrderPaid, charged.Mul(rate).String(), order.Id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,platform_storage_nano=?,relay_surplus_nano=?,credit_voucher_id=?,credited_usd=? WHERE id=?", TonCredited, r.Transaction.Signature, total, storage, surplus, voucher, order.AmountUsd, o.Id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_fee_quote SET change_due_nano=? WHERE id=?", change.IntPart(), grant.Id); err != nil {
+		return err
+	}
+	if change.IsZero() && grant.ChangeHoldId.Valid {
+		if _, err = s.ledger.Release(ctx, tx, grant.ChangeHoldId.Int64, am.HoldNotExecuted); err != nil {
+			return err
+		}
+	}
+	return event.Append(ctx, tx, event.MerchantTONPaid, order.Id, event.MerchantTONPaidVersion, event.MerchantPayment{MerchantID: order.MerchantId, PayerID: grant.PayerId, VoucherID: voucher, AmountUSD: q.TargetUSD})
+}
+
+// A proven unsent or finally failed payment can no longer require change.
+// Keep the last attempt visible until another payment takes the open order.
+func (s *TonExecution) releaseMerchantTONOrder(ctx context.Context, tx sqlx.Session, q chainassets.DepositPreview) error {
+	if q.MerchantOrderIdx == "" {
+		return nil
+	}
+	var id int64
+	err := tx.QueryRowCtx(ctx, &id, "SELECT id FROM merchant_order WHERE ton_quote_idx=? AND state=? FOR UPDATE", q.QuoteIdx, model.OrderProcessing)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var grant model.MerchantTonFeeQuote
+	if err = tx.QueryRowCtx(ctx, &grant, "SELECT * FROM merchant_ton_fee_quote WHERE order_id=? AND quote_idx=? FOR UPDATE", id, q.QuoteIdx); err != nil {
+		return err
+	}
+	if grant.ChangeHoldId.Valid {
+		if _, err = s.ledger.Release(ctx, tx, grant.ChangeHoldId.Int64, am.HoldNotExecuted); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=? WHERE id=?", model.OrderOpen, id)
+	return err
+}

@@ -21,6 +21,7 @@ type MerchantTONPreview struct {
 	OrderIdx, WalletAddress, AmountUSD, USDPerTON                           string
 	PrincipalTON, SimulatedGasTON, GasBudgetTON, TotalTON, FailureBudgetUSD string
 	ChangeBudgetTON, ChangeBudgetUSD                                        string
+	Execution                                                               *DepositPreview `json:",omitempty"`
 	ExpiresAt                                                               int64
 }
 
@@ -51,6 +52,11 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, payer int64, order str
 	if change != nil {
 		result.ChangeBudgetTON = change.budget.String()
 		result.ChangeBudgetUSD = change.budget.Mul(price).Truncate(2).StringFixed(2)
+		if s.quotes.tonExecution[TONTestnetNative] {
+			q.ExpiresAt, q.MaxGas, q.MerchantOrderIdx = expires, q.EstimatedGas, order
+			q.TONChangeBudget, q.TONChangeCapUSD = result.ChangeBudgetTON, result.ChangeBudgetUSD
+			result.Execution = &q
+		}
 	}
 	return result, nil
 }

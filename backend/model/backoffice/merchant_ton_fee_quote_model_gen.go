@@ -48,6 +48,8 @@ type (
 		ReservedAt    sql.NullTime  `db:"reserved_at"`
 		ReleasedAt    sql.NullTime  `db:"released_at"`
 		ActiveSlot    sql.NullInt64 `db:"active_slot"`
+		AcceptedAt    sql.NullTime  `db:"accepted_at"`
+		ChangeDueNano sql.NullInt64 `db:"change_due_nano"`
 		FailureHoldId sql.NullInt64 `db:"failure_hold_id"`
 		ChangeHoldId  sql.NullInt64 `db:"change_hold_id"`
 	}
@@ -109,14 +111,14 @@ func (m *defaultMerchantTonFeeQuoteModel) FindOneByQuoteIdx(ctx context.Context,
 }
 
 func (m *defaultMerchantTonFeeQuoteModel) Insert(ctx context.Context, data *MerchantTonFeeQuote) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonFeeQuoteRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.OrderId, data.PayerId, data.SnapshotJson, data.ExpiresAt, data.ReservedAt, data.ReleasedAt, data.ActiveSlot, data.FailureHoldId, data.ChangeHoldId)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonFeeQuoteRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.OrderId, data.PayerId, data.SnapshotJson, data.ExpiresAt, data.ReservedAt, data.ReleasedAt, data.ActiveSlot, data.AcceptedAt, data.ChangeDueNano, data.FailureHoldId, data.ChangeHoldId)
 	return ret, err
 }
 
 func (m *defaultMerchantTonFeeQuoteModel) Update(ctx context.Context, newData *MerchantTonFeeQuote) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantTonFeeQuoteRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.OrderId, newData.PayerId, newData.SnapshotJson, newData.ExpiresAt, newData.ReservedAt, newData.ReleasedAt, newData.ActiveSlot, newData.FailureHoldId, newData.ChangeHoldId, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.OrderId, newData.PayerId, newData.SnapshotJson, newData.ExpiresAt, newData.ReservedAt, newData.ReleasedAt, newData.ActiveSlot, newData.AcceptedAt, newData.ChangeDueNano, newData.FailureHoldId, newData.ChangeHoldId, newData.Id)
 	return err
 }
 

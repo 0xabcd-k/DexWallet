@@ -10,6 +10,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	am "github.com/0xabcd-k/DexWallet/backend/model/account"
@@ -64,6 +65,10 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 			return apperror.New(apperror.Conflict, errors.New("TON fee consent differs from this quote"))
 		}
 		state.ExpiresAt = r.ExpiresAt.UnixMilli()
+		if r.AcceptedAt.Valid {
+			state.State = deposit.Accepted
+			return nil
+		}
 		if r.ReleasedAt.Valid {
 			state.State = TONFeesReleased
 			return nil
@@ -177,8 +182,7 @@ func (s *Service) ReleaseMerchantTONFees(ctx context.Context, actor user.Actor, 
 	return state, err
 }
 
-// An active slot is an unsigned fee reservation. A future payment must take
-// ownership of the holds atomically before a signature can reach an executor.
+// Only unsigned reservations may be released here.
 func (s *Service) releaseUnsignedTONFees(ctx context.Context, tx sqlx.Session, r model.MerchantTonFeeQuote, reason string) error {
 	if !r.ActiveSlot.Valid || r.ActiveSlot.Int64 != 1 {
 		return apperror.New(apperror.Conflict, nil)

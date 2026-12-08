@@ -27,18 +27,54 @@ const PaymentRealm Realm = "merchant_payment"
 const OrderPaid = model.OrderPaid
 
 type CheckoutStatus struct {
-	SolFailureFeeCapUSD, SolFailureFeeOutcome, SolFailureFeeChargedUSD string
-	Base                                                               MerchantBaseStatus
-	ActiveMerchant                                                     bool
-	SolAttemptStatus, SolTxSignature, SolNetworkFee                    string
-	SolTokenAssetID, SolPaidToken, SolChargedFeeToken                  string
-	Available                                                          bool
-	PaymentIdx                                                         string
-	PaidAt                                                             int64
+	TONFailureCap, TONFailureCharged, TONFailureOutcome                            string
+	TONState, TONHash, TONChange, TONChangeReceive, TONChangeCharged, TONChangeNet string
+	SolFailureFeeCapUSD, SolFailureFeeOutcome, SolFailureFeeChargedUSD             string
+	Base                                                                           MerchantBaseStatus
+	ActiveMerchant                                                                 bool
+	SolAttemptStatus, SolTxSignature, SolNetworkFee                                string
+	SolTokenAssetID, SolPaidToken, SolChargedFeeToken                              string
+	Available                                                                      bool
+	PaymentIdx                                                                     string
+	PaidAt                                                                         int64
 }
 
 func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (CheckoutStatus, error) {
 	var result CheckoutStatus
+	if row.TonQuoteIdx.Valid {
+		var record struct {
+			Cap      string       `db:"cap"`
+			Failure  string       `db:"failure"`
+			Outcome  string       `db:"outcome"`
+			State    string       `db:"state"`
+			Hash     string       `db:"hash"`
+			Due      string       `db:"due"`
+			Returned string       `db:"returned"`
+			Charged  string       `db:"charged"`
+			Net      string       `db:"net"`
+			Paid     sql.NullTime `db:"paid"`
+		}
+		err := s.store.conn.QueryRowCtx(ctx, &record, `SELECT COALESCE(CAST(o.failure_fee_cap_usd AS CHAR),'') AS cap,COALESCE(CAST(o.failure_fee_charged_usd AS CHAR),'') AS failure,o.failure_fee_outcome AS outcome,
+        o.state,COALESCE(o.dispatch_hash,'') AS hash, COALESCE(CAST(q.change_due_nano AS CHAR),'') AS due,o.failure_fee_settled_at AS paid,
+        COALESCE(c.receive_hash,'') AS returned,COALESCE(CAST(c.charged_usd AS CHAR),'') AS charged,COALESCE(CAST(c.recipient_gain_nano AS CHAR),'') AS net
+        FROM merchant_ton_fee_quote q JOIN ton_deposit_order o USING(quote_idx) LEFT JOIN merchant_ton_change c USING(quote_idx) WHERE q.order_id=? AND q.quote_idx=? AND q.payer_id=?`, row.Id, row.TonQuoteIdx.String, actor.UserID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return result, err
+		}
+		if err == nil {
+			result.TONState, result.TONHash, result.TONChange = record.State, record.Hash, record.Due
+			result.TONChangeReceive, result.TONChangeCharged, result.TONChangeNet = record.Returned, record.Charged, record.Net
+			result.TONFailureCap, result.TONFailureCharged, result.TONFailureOutcome = record.Cap, record.Failure, record.Outcome
+			if row.State == OrderPaid {
+				result.PaymentIdx, err = s.Idx(PaymentRealm, row.Id)
+				result.PaidAt = record.Paid.Time.UnixMilli()
+				return result, err
+			}
+		}
+		if row.State == OrderPaid {
+			return result, nil
+		}
+	}
 	if row.BaseQuoteIdx.Valid {
 		var err error
 		result.Base, err = s.basePaymentStatus(ctx, row.BaseQuoteIdx.String, actor.UserID)
@@ -144,7 +180,7 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if row.State == OrderPaid {
-			if row.SolQuoteIdx.Valid || row.BaseQuoteIdx.Valid {
+			if row.TonQuoteIdx.Valid || row.SolQuoteIdx.Valid || row.BaseQuoteIdx.Valid {
 				return apperror.New(apperror.Conflict, nil)
 			}
 			// Current read: a different payer may have committed after our ownership lookup.
@@ -192,10 +228,11 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 		if _, err = tx.ExecCtx(ctx, `INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(?,?) ON DUPLICATE KEY UPDATE balance_usd=balance_usd+?`, row.MerchantId, amount, amount); err != nil {
 			return err
 		}
-		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,base_quote_idx=NULL,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE id=?", OrderPaid, orderID); err != nil {
+		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,ton_quote_idx=NULL,base_quote_idx=NULL,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE id=?", OrderPaid, orderID); err != nil {
 			return err
 		}
 		row.State = OrderPaid
+		row.TonQuoteIdx = sql.NullString{}
 		row.BaseQuoteIdx = sql.NullString{}
 		row.SolQuoteIdx = sql.NullString{}
 		row.SolPayerId = sql.NullInt64{}

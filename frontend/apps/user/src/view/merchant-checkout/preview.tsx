@@ -12,7 +12,7 @@ import { Failure } from '../../auth/context';
 
 const tonPreviewTimeoutMs = 30_000;
 
-export default function NetworkPreview({ row, userIdx, network }: { row: MerchantCheckoutData; userIdx: string; network: 'ton' | 'nile' }) {
+export default function NetworkPreview({ row, userIdx, network, refresh }: { row: MerchantCheckoutData; userIdx: string; network: 'ton' | 'nile'; refresh?: () => void }) {
   const { t } = useTranslation();
   const [wallets, setWallets] = useState<{ id: string; name: string; address: string }[]>();
   const [selected, setSelected] = useState('');
@@ -87,7 +87,7 @@ export default function NetworkPreview({ row, userIdx, network }: { row: Merchan
         {preview.changeBudgetTon && <><dt>{t('tonMerchantChangeBudget')}</dt><dd>{preview.changeBudgetTon} TON · {preview.changeBudgetUsd} USD</dd></>}
       </dl>
       {preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
-      {preview.quoteIdx && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken}/>}
+      {preview.quoteIdx && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
       </>}
       {preview && 'principalUsdt' in preview && token && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>

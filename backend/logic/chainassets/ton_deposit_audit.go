@@ -295,7 +295,7 @@ func (m *TONAuthorizationMatch) readForwardedPayment(r TONDepositRelay, tx *tlb.
 			return nil
 		}
 		jettonForward = msg.Amount.Nano()
-	} else if msg.Bounce || msg.DstAddr.StringRaw() != r.Recipient || msg.Amount.Nano().Cmp(r.Atoms) != 0 || msg.Body.BitsSize() != 0 || msg.Body.RefsNum() != 0 {
+	} else if msg.Bounce || msg.DstAddr.StringRaw() != r.Recipient || msg.Amount.Nano().Cmp(r.Atoms) != 0 || !r.MatchesNativeBody(msg.Body) {
 		return nil
 	}
 	m.PaymentForwarded = true

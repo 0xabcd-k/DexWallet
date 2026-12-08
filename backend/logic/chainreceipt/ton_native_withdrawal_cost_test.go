@@ -122,3 +122,32 @@ func TestTONWithdrawalCostRequiresOriginalAndBalancedEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestTONMerchantTinyReturnNetAndOriginalHash(t *testing.T) {
+	var sample tonWithdrawalSample
+	raw, err := os.ReadFile("testdata/ton-merchant-return.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(raw, &sample); err != nil {
+		t.Fatal(err)
+	}
+	costs, err := VerifyTONMerchantReturn(sample.Request, sample.Evidence)
+	if err != nil || costs.RecipientGainNano != "27" || costs.SentNano != "37" || costs.RecipientFeeNano != "10" || costs.ChargeableNano != "511403" {
+		t.Fatal(costs, err)
+	}
+	wrong := sample.Request
+	wrong.BodyHash = costs.MessageHash
+	if _, err = VerifyTONMerchantReturn(wrong, sample.Evidence); err == nil || errors.Is(err, ErrTONDispatchAbsent) {
+		t.Fatal("different external body accepted or treated as absent", err)
+	}
+	empty := chainassets.TONEvidence{Parent: json.RawMessage(`{"transactions":[]}`)}
+	if _, err = VerifyTONMerchantReturn(sample.Request, empty); !errors.Is(err, ErrTONDispatchAbsent) {
+		t.Fatal("absent", err)
+	}
+	missing := sample.Evidence
+	missing.Transaction = nil
+	if _, err = VerifyTONMerchantReturn(sample.Request, missing); !errors.Is(err, ErrUnconfirmed) || errors.Is(err, ErrTONDispatchAbsent) {
+		t.Fatal("observed sender must wait for delivery", err)
+	}
+}

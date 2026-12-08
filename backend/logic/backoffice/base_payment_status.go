@@ -134,7 +134,8 @@ func reserveMerchantBase(ctx context.Context, conn sqlx.SqlConn, row *model.Merc
 	if _, err = conn.ExecCtx(ctx, "INSERT INTO merchant_base_payment(quote_idx,order_id,payer_id,accepted_at) VALUES(?,?,?,?)", q.QuoteIdx, row.Id, payer, now); err != nil {
 		return err
 	}
-	_, err = conn.ExecCtx(ctx, "UPDATE merchant_order SET state=?,base_quote_idx=?,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE id=?", OrderProcessing, q.QuoteIdx, row.Id)
+	_, err = conn.ExecCtx(ctx, "UPDATE merchant_order SET state=?,ton_quote_idx=NULL,base_quote_idx=?,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE id=?", OrderProcessing, q.QuoteIdx, row.Id)
+	row.TonQuoteIdx = sql.NullString{}
 	row.State, row.BaseQuoteIdx = OrderProcessing, sql.NullString{String: q.QuoteIdx, Valid: true}
 	row.SolQuoteIdx, row.SolPayerId, row.SolAcceptedAt = sql.NullString{}, sql.NullInt64{}, sql.NullTime{}
 	return err

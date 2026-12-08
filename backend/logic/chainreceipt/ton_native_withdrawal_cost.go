@@ -165,3 +165,17 @@ func verifyTONNativeWithdrawalCost(r TONSentRequest, e chainassets.TONEvidence) 
 		ChargeableNano: new(big.Int).Sub(fee, storage).String(), RecipientFeeNano: receiveFee.String(), RecipientGainNano: gain.String(),
 	}, nil
 }
+
+// A missing external body can be retried until expiry. Once observed, only
+// the original finalized delivery can settle a merchant change grant.
+func VerifyTONMerchantReturn(r TONSentRequest, e chainassets.TONEvidence) (TONNativeWithdrawalCost, error) {
+	_, err := tonOneTransaction(e.Parent)
+	if errors.Is(err, ErrUnconfirmed) {
+		return TONNativeWithdrawalCost{}, ErrTONDispatchAbsent
+	}
+	if err != nil {
+		return TONNativeWithdrawalCost{}, err
+	}
+	_, c, err := verifyTONNativeWithdrawalCost(r, e)
+	return c, err
+}

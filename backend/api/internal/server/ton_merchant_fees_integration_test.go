@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,11 +17,13 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	am "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/0xabcd-k/DexWallet/backend/session"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 	"github.com/shopspring/decimal"
+	"github.com/xssnick/tonutils-go/ton/wallet"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -45,9 +49,17 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	if url == "" {
 		url = "https://testnet.tonapi.io"
 	}
+	payLive := os.Getenv("DEXWALLET_TEST_TON_MERCHANT_PAYMENT") == "1"
+	rpc := url
+	if payLive {
+		rpc = "https://testnet.toncenter.com"
+		if alt := os.Getenv("DEXWALLET_TEST_TON_CENTER"); alt != "" {
+			rpc = alt
+		}
+	}
 	now := time.Now().Unix()
-	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: url}}, DepositQuotes: &chainassets.DepositQuoteConfig{
-		Version: "ton-fee-test", AsOf: now - 1, ValidUntil: now + 600, TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: url},
+	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: rpc}}, DepositQuotes: &chainassets.DepositQuoteConfig{
+		TONNativeExecution: payLive, Version: "ton-fee-test", AsOf: now - 1, ValidUntil: now + 600, TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: url},
 		Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1250", EstimatedGas: "0.001"}}}}, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
@@ -204,4 +216,139 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	if a.String() != "10" || !h.IsZero() {
 		t.Fatal("expiry did not restore both fees", a, h)
 	}
+	if payLive {
+		checkLiveTONMerchantPayment(t, s, chain, ticket, wallet, platform, orderID, call)
+	} else {
+		checkUnsentMerchantTON(t, s, actor.UserID, orderID, ticket, call)
+	}
+}
+
+// The operator must explicitly opt into spending a bounded amount of dedicated test TON.
+func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *chainassets.Service, ticket, walletAddress, platform string, sourceID int64, call orderHTTPCall) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	b, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_TON_MERCHANT_KEYS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys struct{ UserMnemonic, PlatformMnemonic []string }
+	if err = json.Unmarshal(b, &keys); err != nil {
+		t.Fatal(err)
+	}
+	clear(b)
+	payer, err := wallet.SeedToPrivateKey(keys.UserMnemonic, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(payer)
+	sponsor, err := wallet.SeedToPrivateKey(keys.PlatformMnemonic, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(sponsor)
+	const share = "a41e44092c314bebaa19cceb0400931e"
+	res, err := s.DB.Exec(`INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) SELECT merchant_id,'ton-live',merchant_name,title,12.50,15,methods,?,pay_url,'open',UTC_TIMESTAMP()+INTERVAL 15 MINUTE FROM merchant_order WHERE id=?`, share, sourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oid, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "/v1/user/merchant-checkout/"
+	_, raw := call("POST", prefix+"preview-ton", ticket, types.MerchantTonPreviewRequest{ShareToken: share, WalletAddress: walletAddress, IncludeFeeOffer: true}, 200, "OK")
+	var offer types.MerchantTonPreviewData
+	if err = json.Unmarshal(raw, &offer); err != nil || offer.TonRecipient != platform || offer.QuoteIdx == "" || offer.PrincipalTon != "0.01" {
+		t.Fatal("invalid live TON offer", err)
+	}
+	var data string
+	if err = s.DB.QueryRow("SELECT snapshot_json FROM merchant_ton_fee_quote WHERE quote_idx=?", offer.QuoteIdx).Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	var stored chainassets.MerchantTONPreview
+	if err = json.Unmarshal([]byte(data), &stored); err != nil {
+		t.Fatal(err)
+	}
+	q := stored.Execution
+	r, err := q.TONRelay(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := q.TONOrderDigest()
+	req := types.MerchantTonAuthorizeRequest{ShareToken: share, QuoteIdx: offer.QuoteIdx, UserSignature: hex.EncodeToString(ed25519.Sign(payer, r.UserDigest)), OrderSignature: hex.EncodeToString(ed25519.Sign(payer, digest[:]))}
+	call("POST", prefix+"authorize-ton", ticket, req, 409, "CONFLICT")
+	call("POST", prefix+"reserve-ton-fees", ticket, types.MerchantTonReserveRequest{ShareToken: share, QuoteIdx: offer.QuoteIdx, FailureBudgetUsd: offer.FailureBudgetUsd, ChangeBudgetUsd: offer.ChangeBudgetUsd}, 200, "OK")
+	bad := req
+	bad.OrderSignature = req.UserSignature
+	call("POST", prefix+"authorize-ton", ticket, bad, 400, "INVALID_ARGUMENT")
+	call("POST", prefix+"authorize-ton", ticket, req, 200, "OK")
+	call("POST", prefix+"authorize-ton", ticket, req, 200, "OK")
+	call("POST", prefix+"release-ton-fees", ticket, types.MerchantTonReleaseRequest{ShareToken: share, QuoteIdx: req.QuoteIdx}, 409, "CONFLICT")
+	call("POST", prefix+"pay-balance", ticket, types.PayMerchantBalanceRequest{ShareToken: share, OrderIdx: offer.OrderIdx, AmountUsd: offer.AmountUsd}, 409, "CONFLICT")
+	bgt := deposit.TonBudget{Sender: walletAddress, Recipient: platform, MaxGrossNano: 12000000, MaxFeeNano: 2000000}
+	var before decimal.Decimal
+	if err = s.DB.QueryRow("SELECT COALESCE(SUM(balance_usd),0) FROM merchant_payable WHERE merchant_id=(SELECT merchant_id FROM merchant_order WHERE id=?)", oid).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	exec := deposit.NewTonExecution(sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Accounts, chain)
+	for ctx.Err() == nil {
+		o, e := exec.Step(ctx, offer.QuoteIdx, bgt, sponsor)
+		if e != nil {
+			t.Log("reconcile", e)
+		}
+		if o != nil && o.DispatchHash.Valid {
+			t.Logf("original quote=%s dispatch=%s state=%s", offer.QuoteIdx, o.DispatchHash.String, o.State)
+		}
+		if o != nil && (o.State == deposit.TonReview || o.State == deposit.TonFailed) {
+			t.Fatal("TON payment requires review", e)
+		}
+		if o != nil && o.State == deposit.TonCredited {
+			repeat, e := exec.Step(ctx, offer.QuoteIdx, bgt, nil)
+			if e != nil || repeat.CreditVoucherId != o.CreditVoucherId {
+				t.Fatal("recovery", e)
+			}
+			var after decimal.Decimal
+			var due int64
+			if err = s.DB.QueryRow("SELECT m.balance_usd,q.change_due_nano FROM merchant_payable m JOIN merchant_order o USING(merchant_id) JOIN merchant_ton_fee_quote q ON q.quote_idx=o.ton_quote_idx WHERE o.id=? AND o.state='paid'", oid).Scan(&after, &due); err != nil || !after.Sub(before).Equal(decimal.RequireFromString("12.50")) {
+				t.Fatal("merchant settlement", err, after, before)
+			}
+			t.Logf("TON merchant credited: quote=%s dispatch=%s receive=%s principal=%s gas_budget=%s actual_nano=%d platform_storage=%d change_due=%d", q.QuoteIdx, o.DispatchHash.String, o.ReceiveHash.String, offer.PrincipalTon, q.MaxGas, o.ActualFeeNano.Int64, o.PlatformStorageNano.Int64, due)
+			if due > 0 {
+				verifyLiveMerchantReturn(t, ctx, s, exec, chain, q.QuoteIdx, chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: os.Getenv("DEXWALLET_TEST_TON_EMULATOR")}, bgt, sponsor, due)
+			}
+			_, raw = call("POST", "/v1/user/merchant-checkout", ticket, map[string]string{"code": share}, 200, "OK")
+			var receipt types.MerchantCheckoutData
+			if err = json.Unmarshal(raw, &receipt); err != nil || receipt.PaidMethod != "chain" || receipt.State != "paid" || receipt.TonPaymentState != deposit.TonCredited || receipt.PaymentIdx == "" || (due > 0 && receipt.TonChangeReceiveHash == "") {
+				t.Fatal("original merchant receipt", receipt, err)
+			}
+			return
+		}
+		time.Sleep(3 * time.Second)
+	}
+	t.Fatal(ctx.Err())
+}
+
+func verifyLiveMerchantReturn(t *testing.T, ctx context.Context, s *shared.ServiceContext, exec *deposit.TonExecution, node *chainassets.Service, idx string, route chainassets.TONDepositFeeConfig, b deposit.TonBudget, key ed25519.PrivateKey, due int64) {
+	t.Helper()
+	for ctx.Err() == nil {
+		c, err := exec.StepMerchantReturn(ctx, node, idx, route, b, key)
+		if err != nil {
+			t.Log("return reconcile", err)
+		}
+		if c != nil && c.ReceiveHash.Valid {
+			again, err := exec.StepMerchantReturn(ctx, node, idx, route, b, nil)
+			if err != nil || again.ReceiveHash != c.ReceiveHash || c.RecipientGainNano.Int64 < due || !c.ChargedUsd.Valid {
+				t.Fatal("return recovery", c.ReceiveHash, err)
+			}
+			var held decimal.Decimal
+			if err = s.DB.QueryRow("SELECT a.held_balance FROM user_account a JOIN merchant_ton_fee_quote q ON q.payer_id=a.user_id WHERE q.quote_idx=? AND a.kind='usd_balance'", idx).Scan(&held); err != nil || !held.IsZero() {
+				t.Fatal("TON holds after final return", held, err)
+			}
+			t.Logf("TON merchant return: due=%d sent=%d net=%d fee=%d charged=%s dispatch=%s receive=%s", due, c.SentNano, c.RecipientGainNano.Int64, c.FeeNano.Int64, c.ChargedUsd.Decimal.StringFixed(2), c.BodyHash, c.ReceiveHash.String)
+			return
+		}
+		time.Sleep(3 * time.Second)
+	}
+	t.Fatal(ctx.Err())
 }

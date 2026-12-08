@@ -3,16 +3,22 @@ package chainassets
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/tonnative"
 	"github.com/shopspring/decimal"
+	"github.com/xssnick/tonutils-go/address"
 	"github.com/xssnick/tonutils-go/tlb"
+	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
 type tonMerchantChange struct {
-	budget decimal.Decimal
+	budget, sent decimal.Decimal
 }
 
 // The payment may return up to its entire network budget. Simulate this largest
@@ -22,21 +28,8 @@ func (s *Service) estimateTONMerchantChange(ctx context.Context, n Network, ep E
 	var empty tonMerchantChange
 	sent := change
 	for range maxTONFeeSimulations {
-		action := tonnative.Transfer(payer.addr, sent.Shift(9).BigInt())
-		payload, err := tonW5Payload(platform.seqno, tonW5SignedExternal, uint32(head.Add(tonRelayValidity).Unix()), action)
-		if err != nil {
-			return empty, err
-		}
-		body := tonSignedBody(payload, make([]byte, ed25519.SignatureSize))
-		external, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: platform.addr, Body: body})
-		if err != nil {
-			return empty, err
-		}
-		trace, err := s.emulateTONDeposit(ctx, n, ep, tonDepositMessage{external: external})
-		if err != nil {
-			return empty, err
-		}
-		fees, err := trace.withdrawalFees(external, platform.addr, payer.addr, "active", sent, head)
+		plan := TONMerchantReturn{Seqno: uint32(platform.seqno), ValidUntil: uint32(head.Add(tonRelayValidity).Unix()), SentNano: sent.Shift(9).IntPart()}
+		fees, err := s.emulateMerchantReturn(ctx, n, ep, platform, payer.addr, plan, head)
 		if err != nil {
 			return empty, err
 		}
@@ -45,9 +38,139 @@ func (s *Service) estimateTONMerchantChange(ctx context.Context, n Network, ep E
 		}
 		next := change.Add(fees.recipient)
 		if sent.Equal(next) {
-			return tonMerchantChange{budget: fees.sender.Sub(fees.storage).Add(fees.recipient).Add(storageAllowance)}, nil
+			return tonMerchantChange{sent: sent, budget: fees.sender.Sub(fees.storage).Add(fees.recipient).Add(storageAllowance)}, nil
 		}
 		sent = next
 	}
 	return empty, fmt.Errorf("TON return does not preserve full change after recipient costs")
+}
+
+// TONMerchantReturn is the immutable external transfer, in nanoTON.
+type TONMerchantReturn struct {
+	Seqno, ValidUntil uint32
+	SentNano          int64
+}
+
+func (p TONMerchantReturn) message(platform, payer *address.Address, signature []byte) (*cell.Cell, *cell.Cell, error) {
+	if p.Seqno == 0 || p.ValidUntil == 0 || p.SentNano <= 0 || len(signature) != ed25519.SignatureSize {
+		return nil, nil, errors.New("invalid TON return terms")
+	}
+	payload, err := tonW5Payload(uint64(p.Seqno), tonW5SignedExternal, p.ValidUntil, tonnative.Transfer(payer, big.NewInt(p.SentNano)))
+	if err != nil {
+		return nil, nil, err
+	}
+	external, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: platform, Body: tonSignedBody(payload, signature)})
+	return payload, external, err
+}
+
+func (p TONMerchantReturn) Signed(q DepositPreview, key ed25519.PrivateKey, stored string) (sig, bodyHash string, wire []byte, err error) {
+	if q.TON == nil || q.MerchantOrderIdx == "" || q.AssetID != TONTestnetNative {
+		return "", "", nil, errors.New("expected native merchant TON order")
+	}
+	platform, err := tonQuotedWallet(q.FeePayer, q.TON.PlatformKey, p.Seqno)
+	if err != nil {
+		return "", "", nil, err
+	}
+	payer, err := tonQuotedWallet(q.WalletAddress, q.TON.UserKey, q.TON.UserSeqno)
+	if err != nil {
+		return "", "", nil, err
+	}
+	payload, _, err := p.message(platform.addr, payer.addr, make([]byte, 64))
+	if err != nil {
+		return "", "", nil, err
+	}
+	var signature []byte
+	if stored != "" {
+		signature, err = hex.DecodeString(stored)
+	} else if len(key) == ed25519.PrivateKeySize {
+		signature = ed25519.Sign(key, payload.Hash())
+	}
+	if err != nil || !ed25519.Verify(platform.key, payload.Hash(), signature) {
+		return "", "", nil, errors.New("incorrect platform W5 change signature")
+	}
+	_, external, err := p.message(platform.addr, payer.addr, signature)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return hex.EncodeToString(signature), hex.EncodeToString(tonSignedBody(payload, signature).Hash()), external.ToBOC(), nil
+}
+
+func (s *Service) emulateMerchantReturn(ctx context.Context, n Network, ep Endpoint, src tonW5Account, dst *address.Address, p TONMerchantReturn, head time.Time) (tonWithdrawalCosts, error) {
+	_, external, err := p.message(src.addr, dst, make([]byte, 64))
+	if err != nil {
+		return tonWithdrawalCosts{}, err
+	}
+	trace, err := s.emulateTONDeposit(ctx, n, ep, tonDepositMessage{external: external})
+	if err != nil {
+		return tonWithdrawalCosts{}, err
+	}
+	return trace.withdrawalFees(external, src.addr, dst, "active", decimal.New(p.SentNano, -9), head)
+}
+
+// Recheck the actual change against the original grant. The extra recipient rent
+// through expiry protects the net return. Any overdelivery stays with the payer.
+func (s *Service) CheckMerchantReturn(ctx context.Context, q DepositPreview, due int64, c TONDepositFeeConfig, original *TONMerchantReturn) (TONMerchantReturn, error) {
+	var p TONMerchantReturn
+	cap, err := decimal.NewFromString(q.TONChangeBudget)
+	if err != nil || !cap.IsPositive() || q.MerchantOrderIdx == "" || q.TON == nil || q.AssetID != TONTestnetNative || due <= 0 || decimal.New(due, -9).GreaterThan(decimal.RequireFromString(q.MaxGas)) {
+		return p, errors.New("invalid TON merchant change authorization")
+	}
+	n, _, err := s.tonTestnet()
+	if err != nil {
+		return p, err
+	}
+	route, err := newTONDepositRoute(c, n)
+	if err != nil {
+		return p, err
+	}
+	if route.platform != q.FeePayer {
+		return p, errors.New("merchant return platform changed")
+	}
+	at, err := s.tonDepositHead(ctx, n, route.emulator, time.Now)
+	if err != nil {
+		return p, err
+	}
+	src, err := s.tonDepositWallet(ctx, n, route.emulator, q.FeePayer)
+	if err != nil {
+		return p, err
+	}
+	dest, err := tonQuotedWallet(q.WalletAddress, q.TON.UserKey, q.TON.UserSeqno)
+	if err != nil {
+		return p, err
+	}
+	dst, err := s.tonDepositWallet(ctx, n, route.emulator, dest.addr.StringRaw())
+	if err != nil {
+		return p, err
+	}
+	if src.seqno >= math.MaxUint32 {
+		return p, errors.New("W5 sequence outside supported range")
+	}
+	amount := decimal.New(due, -9)
+	if original == nil {
+		rent, err := s.tonStorageAllowance(ctx, n, route.emulator, dst, at, nil)
+		if err != nil {
+			return p, err
+		}
+		quote, err := s.estimateTONMerchantChange(ctx, n, route.emulator, src, dst, amount.Add(rent.w5), at, decimal.Zero)
+		if err != nil {
+			return p, err
+		}
+		if quote.budget.Add(rent.w5).GreaterThan(cap) {
+			return p, errors.New("change cost exceeds authorized TON budget")
+		}
+		return TONMerchantReturn{uint32(src.seqno), uint32(at.Add(tonRelayValidity).Unix()), quote.sent.Shift(9).IntPart()}, nil
+	}
+	p = *original
+	if src.seqno != uint64(p.Seqno) || time.Now().Unix() >= int64(p.ValidUntil) {
+		return p, errors.New("original return sequence or deadline unavailable")
+	}
+	fees, err := s.emulateMerchantReturn(ctx, n, route.emulator, src, dst.addr, p, at)
+	if err != nil {
+		return p, err
+	}
+	sent := decimal.New(p.SentNano, -9)
+	if sent.Sub(fees.recipient).LessThan(amount) || sent.Sub(amount).Add(fees.sender).Sub(fees.storage).GreaterThan(cap) || src.balance.LessThan(sent.Add(fees.sender)) {
+		return p, errors.New("original return cannot deliver the full change within budget")
+	}
+	return p, nil
 }

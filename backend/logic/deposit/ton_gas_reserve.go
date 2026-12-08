@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
@@ -121,6 +122,20 @@ func (s *TonExecution) settleGas(ctx context.Context, tx sqlx.Session, o *model.
 // The row lock serializes expiry/refund with the last database write before
 // handing the original signed bytes to the RPC.
 func (s *TonExecution) stopTONBeforeSend(ctx context.Context, o *model.TonDepositOrder, q chainassets.DepositPreview) error {
+	release := true
+	if q.MerchantOrderIdx != "" && !o.FeeBroadcastAt.Valid {
+		// A W5 internal signature can also reach the payer through another relay.
+		// Exclusivity ends only after the payer's finalized history proves non-use.
+		release = false
+		if time.Now().Unix() >= int64(q.TON.ValidUntil) {
+			audit, err := s.chain.AuditTONDepositAuthorization(ctx, q, o.UserSignature, o.OrderSignature)
+			if err != nil {
+				return err
+			}
+			root, err := base64.StdEncoding.DecodeString(audit.ShardRoot)
+			release = audit.Complete && audit.AuthHash == o.AuthHash && audit.Status == chainassets.TONAuthorizationUnused && len(audit.Matches) == 0 && audit.MasterSeqno > 0 && audit.ShardTime >= q.TON.ValidUntil && err == nil && len(root) == 32
+		}
+	}
 	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		var row model.TonDepositOrder
 		if err := tx.QueryRowCtx(ctx, &row, "SELECT * FROM ton_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
@@ -129,7 +144,10 @@ func (s *TonExecution) stopTONBeforeSend(ctx context.Context, o *model.TonDeposi
 		if row.DispatchHash != o.DispatchHash || row.ReceiveHash.Valid || row.ExecutionFailed != 0 || row.State == TonCredited || row.State == TonFailed {
 			return nil
 		}
-		if !row.FeeBroadcastAt.Valid {
+		if !row.FeeBroadcastAt.Valid && release {
+			if err := s.releaseMerchantTONOrder(ctx, tx, q); err != nil {
+				return err
+			}
 			if err := s.settleGas(ctx, tx, &row, q, tonGasUnsent, ""); err != nil {
 				return err
 			}
@@ -184,6 +202,9 @@ func (s *TonExecution) checkTONNonDelivery(ctx context.Context, o *model.TonDepo
 		}
 		_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,failure_audit_seqno=?,failure_audit_shard=? WHERE id=?", TonFailed, audit.MasterSeqno, audit.ShardRoot, row.Id)
 		if err != nil {
+			return err
+		}
+		if err = s.releaseMerchantTONOrder(ctx, tx, q); err != nil {
 			return err
 		}
 		row.State = TonFailed

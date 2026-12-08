@@ -1030,6 +1030,15 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantCheckoutData {
+	tonFailureCapUsd?: string
+	tonFailureChargedUsd?: string
+	tonFailureOutcome?: string
+	tonPaymentState?: string
+	tonDispatchHash?: string
+	tonChangeReceiveHash?: string
+	tonChangeChargedUsd?: string
+	tonChangeNetNano?: string
+	tonChangeDueNano?: string
 	tonPreviewAvailable?: boolean
 	nileUsdtPreviewAvailable?: boolean
 	nileTrxPreviewAvailable?: boolean
@@ -1320,9 +1329,16 @@ export interface MerchantSolTokenQuoteResponse {
 	data: MerchantSolTokenQuoteData
 }
 
+export interface MerchantTonAuthorizeRequest {
+	shareToken: string
+	quoteIdx: string
+	userSignature: string
+	orderSignature: string
+}
+
 export interface MerchantTonFeeStateData {
 	quoteIdx: string
-	state: 'reserved' | 'released'
+	state: 'reserved' | 'released' | 'accepted'
 	expiresAt: number
 }
 
@@ -1334,6 +1350,13 @@ export interface MerchantTonFeeStateResponse {
 }
 
 export interface MerchantTonPreviewData {
+	tonRecipient?: string
+	tonUserSeqno?: number
+	tonValidUntil?: number
+	tonAuthorizationHash?: string
+	emulatedMessageHash?: string
+	relayAttached?: string
+	gasUsd?: string
 	quoteIdx?: string
 	changeBudgetTon?: string
 	changeBudgetUsd?: string

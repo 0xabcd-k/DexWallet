@@ -284,9 +284,10 @@ func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets
 		if err = deposit.ReserveSolGas(ctx, tx, s.accounts, u.Id, oid, q, consent); err != nil {
 			return err
 		}
-		_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,base_quote_idx=NULL,sol_quote_idx=?,sol_payer_id=?,sol_accepted_at=? WHERE id=?", OrderProcessing, quoteIdx, u.Id, accepted, id)
+		_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,ton_quote_idx=NULL,base_quote_idx=NULL,sol_quote_idx=?,sol_payer_id=?,sol_accepted_at=? WHERE id=?", OrderProcessing, quoteIdx, u.Id, accepted, id)
 		if err == nil {
 			row.BaseQuoteIdx = sql.NullString{}
+			row.TonQuoteIdx = sql.NullString{}
 			row.State = OrderProcessing
 			row.SolQuoteIdx = sql.NullString{String: quoteIdx, Valid: true}
 			row.SolPayerId = sql.NullInt64{Int64: u.Id, Valid: true}

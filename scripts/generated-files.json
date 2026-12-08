@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "2e11688dbd8380388c4d102ba09bc07cc3f901334261c4ecd7dbd37161240aef",
-    "backend/api/internal/types/types.go": "e98a0b2c00bffb0029b03cb728afd8d317aab16aba771e5ea0b85e738fa98475",
+    "backend/api/internal/handler/routes.go": "d81c156a436c8c456613735a300779cf856e823259d0c6d4d770d745ce51df40",
+    "backend/api/internal/types/types.go": "5e13d96b876c2055baace9541db267108f9d68e8235b0294ddb8825723b66c58",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -18,11 +18,12 @@
     "backend/model/backoffice/merchant_base_nonce_model_gen.go": "1fcabd38650a9e076d55c8963eee60bb1f8d91c07e7743c51e0cb622f18a2cd4",
     "backend/model/backoffice/merchant_base_payment_model_gen.go": "1290b926046f95afcc8cbd7cf32669e81f324d1d4302093fd756cb00c40d4f07",
     "backend/model/backoffice/merchant_enterprise_model_gen.go": "ac6aabd61407abe478c74bcddddfee1460132f43993187aa95b660c367e359aa",
-    "backend/model/backoffice/merchant_order_model_gen.go": "6828c924efd186112de6ccd5d0931d4802dd67ab1f5eb65e32ae0af12b3f6be2",
+    "backend/model/backoffice/merchant_order_model_gen.go": "7053f149e3581abdf089099d058834e1f9c62a350ea30ec5b407367d62817d63",
     "backend/model/backoffice/merchant_payable_model_gen.go": "5a97f15bba7f2f5e43847c1637e8d845123d854c1fef9266fbbf5faf5a3097c3",
     "backend/model/backoffice/merchant_profile_model_gen.go": "2273fb3832f3b7ed98ee9644e226993c4b51a3f3d541426052af9cdec4c2945f",
     "backend/model/backoffice/merchant_settlement_address_model_gen.go": "70c4d1033b08f928cf8fe285c69a4cc34f683a907eb7292f6c8cce61618e29e7",
-    "backend/model/backoffice/merchant_ton_fee_quote_model_gen.go": "094afba95284de42eae911d4626913584ac505685164b8c18f1761c96953da06",
+    "backend/model/backoffice/merchant_ton_change_model_gen.go": "0e708d1728d907c11b85043e24a035503e1f9dad200f532a6612c31dea38b543",
+    "backend/model/backoffice/merchant_ton_fee_quote_model_gen.go": "d6b1badc30a1572b760dc46edf98ced3d6c2c46e65516837de964269f7cdd887",
     "backend/model/backoffice/merchant_user_model_gen.go": "cae3d2365267248dff497a58a2d71cb2fe116b221510426073f4f59e1be82e84",
     "backend/model/chainreceipt/base_receive_candidate_model_gen.go": "8aeb6972d26e36a64eda44f285b9ccad667dd0bfb4ab9443bbdc9298d7708e7e",
     "backend/model/chainreceipt/base_receive_cursor_model_gen.go": "426ab5f92c78542e7315f43a9cabf17a0bf9e30eeb588ef1348fe81c138fbe5e",
@@ -64,7 +65,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "da97a227051e61b29fe190d7d9319069fbd02c5082d84b97da6cd941da261ec4"
+    "frontend/packages/api-contract/src/platform.ts": "c3488dc781a5af38dbe5284e6fff294156ff3848f915ad6b61e28134fe0501af"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -149,6 +150,7 @@
     "backend/api/internal/handler/checkout/authorize_merchant_base_eth_handler.go",
     "backend/api/internal/handler/checkout/authorize_merchant_base_usdc_handler.go",
     "backend/api/internal/handler/checkout/authorize_merchant_sol_handler.go",
+    "backend/api/internal/handler/checkout/authorize_merchant_ton_handler.go",
     "backend/api/internal/handler/checkout/merchant_checkout_handler.go",
     "backend/api/internal/handler/checkout/pay_merchant_balance_handler.go",
     "backend/api/internal/handler/checkout/preview_merchant_nile_trx_handler.go",
@@ -293,6 +295,7 @@
     "backend/api/internal/logic/checkout/authorize_merchant_base_eth_logic.go",
     "backend/api/internal/logic/checkout/authorize_merchant_base_usdc_logic.go",
     "backend/api/internal/logic/checkout/authorize_merchant_sol_logic.go",
+    "backend/api/internal/logic/checkout/authorize_merchant_ton_logic.go",
     "backend/api/internal/logic/checkout/merchant_checkout_logic.go",
     "backend/api/internal/logic/checkout/pay_merchant_balance_logic.go",
     "backend/api/internal/logic/checkout/preview_merchant_nile_trx_logic.go",
@@ -386,6 +389,7 @@
     "backend/model/backoffice/merchant_payable_model.go",
     "backend/model/backoffice/merchant_profile_model.go",
     "backend/model/backoffice/merchant_settlement_address_model.go",
+    "backend/model/backoffice/merchant_ton_change_model.go",
     "backend/model/backoffice/merchant_ton_fee_quote_model.go",
     "backend/model/backoffice/merchant_user_model.go",
     "backend/model/backoffice/vars.go",

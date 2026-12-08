@@ -8,7 +8,8 @@ import proof from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit
 import jettonBeneficiary from '../../../backend/logic/chainreceipt/testdata/ton-jetton-beneficiary-deposit.json';
 import beneficiary from '../../../backend/logic/chainreceipt/testdata/ton-beneficiary-deposit.json';
 import jetton from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-jetton-repeat.json';
-import { authorizeTonDeposit, getTonOrder, tonDepositDigests } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
+import merchant from '../../../backend/logic/chainreceipt/testdata/ton-merchant-payment.json';
+import { authorizeTonDeposit, getTonOrder, tonDepositDigests, merchantTonDigests } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
 import { deriveAccounts, importMaterial } from '../../apps/user/src/app/native/local-wallet/crypto';
 import * as client from '../../apps/user/src/api/account';
 import { mnemonic, tonMnemonic } from './local-wallet-fixture';
@@ -131,4 +132,16 @@ it.each([fundedNative, fundedToken])('checks the funded order signature against 
   expect(verify(null, tonDepositDigests(input).order, pub, sig)).toBe(true);
   expect(verify(null, tonDepositDigests({...input, emulatedMessageHash: '0'.repeat(64)}).order, pub, sig)).toBe(false);
   expect(() => tonDepositDigests({...input, tonFailureFeeCapUsd: '0.00'})).toThrow();
+});
+
+it('rebuilds both W5 signatures from a settled merchant checkout and binds the return grant', () => {
+  const m = merchant.quote;
+  const key = createPublicKey({key:Buffer.from('302a300506032b6570032100'+merchant.userKey,'hex'),type:'spki',format:'der'});
+  const check = (q:typeof m) => verify(null,merchantTonDigests(q).order,key,Buffer.from(merchant.orderSignature,'hex'));
+  expect(verify(null,merchantTonDigests(m).user,key,Buffer.from(merchant.userSignature,'hex'))).toBe(true);
+  expect(check(m)).toBe(true);
+  expect(check({...m,quoteIdx:'9'.repeat(32)})).toBe(false);
+  expect(check({...m,changeBudgetTon:'0.0001',changeBudgetUsd:'0.12'})).toBe(false);
+  expect(() => merchantTonDigests({...m,orderIdx:'00277032751826036'})).toThrow();
+  expect(() => merchantTonDigests({...m,principalTon:'0.02'})).toThrow();
 });

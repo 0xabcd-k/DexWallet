@@ -72,7 +72,7 @@ func sameOrder(a, b model.MerchantOrder) bool {
 
 // All checkout reads and close decisions use database time. Expiry can be observed without a worker.
 const orderSelect = `SELECT id,merchant_id,order_no,merchant_name,title,note,amount_usd,valid_minutes,methods,share_token,pay_url,telegram_url,
-	CASE WHEN state='open' AND expires_at<=UTC_TIMESTAMP(3) THEN 'expired' ELSE state END AS state,created_at,expires_at,base_quote_idx,sol_quote_idx,sol_payer_id,sol_accepted_at,paid_fee_usd FROM merchant_order`
+	CASE WHEN state='open' AND expires_at<=UTC_TIMESTAMP(3) THEN 'expired' ELSE state END AS state,created_at,expires_at,ton_quote_idx,base_quote_idx,sol_quote_idx,sol_payer_id,sol_accepted_at,paid_fee_usd FROM merchant_order`
 
 func (m *store) order(ctx context.Context, id int64, no string) (row model.MerchantOrder, err error) {
 	err = m.conn.QueryRowCtx(ctx, &row, orderSelect+" WHERE merchant_id=? AND order_no=?", id, no)

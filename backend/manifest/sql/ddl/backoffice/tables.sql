@@ -114,6 +114,8 @@ CREATE TABLE `merchant_order` (
   `sol_payer_id` bigint DEFAULT NULL,
   `sol_accepted_at` datetime(3) DEFAULT NULL,
   `paid_fee_usd` varchar(80) NOT NULL DEFAULT '0.00',
+  `ton_quote_idx` CHAR(32) DEFAULT NULL,
+  UNIQUE KEY uk_order_ton_quote (ton_quote_idx),
   `base_quote_idx` char(32) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_merchant_order_no` (`merchant_id`,`order_no`),
@@ -189,10 +191,30 @@ CREATE TABLE `merchant_ton_fee_quote` (
   `reserved_at` DATETIME(3) NULL,
   `released_at` DATETIME(3) NULL,
   `active_slot` TINYINT NULL,
+  `accepted_at` DATETIME(3) NULL,
+  `change_due_nano` BIGINT NULL,
+  KEY ix_ton_payment_day (payer_id,accepted_at),
   `failure_hold_id` BIGINT NULL,
   `change_hold_id` BIGINT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY uk_ton_fee_quote (quote_idx),
   UNIQUE KEY uk_ton_fee_active (payer_id,order_id,active_slot),
   KEY ix_ton_fee_expiry (active_slot,expires_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE `merchant_ton_change` (
+  `quote_idx` CHAR(32) NOT NULL,
+  `seqno` BIGINT NOT NULL,
+  `valid_until` BIGINT NOT NULL,
+  `sent_nano` BIGINT NOT NULL,
+  `platform_signature` CHAR(128) NOT NULL,
+  `body_hash` CHAR(64) NOT NULL,
+  `broadcast_at` DATETIME(3) NULL,
+  `receive_hash` CHAR(64) NULL,
+  `recipient_gain_nano` BIGINT NULL,
+  `fee_nano` BIGINT NULL,
+  `charged_usd` DECIMAL(36,2) NULL,
+  PRIMARY KEY (quote_idx),
+  UNIQUE KEY uk_ton_change_body (body_hash),
+  UNIQUE KEY uk_ton_change_receive (receive_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

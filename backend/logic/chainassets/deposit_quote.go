@@ -284,6 +284,8 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	TONChangeBudget                 string              `json:",omitempty"`
+	TONChangeCapUSD                 string              `json:",omitempty"`
 	TONFailureFeeCapUSD             string              `json:",omitempty"`
 	GrossUSD                        string              `json:",omitempty"`
 	BaseFailureFeeCapUSD            string              `json:",omitempty"`
@@ -356,7 +358,7 @@ func (q DepositPreview) SolFailureBudget() (decimal.Decimal, error) {
 func (q DepositPreview) TONFailureBudget() (decimal.Decimal, error) {
 	fee, feeErr := decimal.NewFromString(q.EstimatedGas)
 	rate, rateErr := decimal.NewFromString(q.GasUSDPerCoin)
-	if q.TON == nil || !q.TON.SeparatePlatformStorage || !q.WalletFeePreview || q.MerchantOrderIdx != "" ||
+	if q.TON == nil || !q.TON.SeparatePlatformStorage || !q.WalletFeePreview || (q.MerchantOrderIdx != "" && q.AssetID != TONTestnetNative) ||
 		(q.AssetID != TONTestnetNative && q.AssetID != TONDepositTestUSDT) || q.GasAssetID != TONTestnetNative ||
 		feeErr != nil || !fee.IsPositive() || !fee.Shift(9).IsInteger() || !fee.Shift(9).BigInt().IsInt64() ||
 		rateErr != nil || !rate.IsPositive() || fee.Mul(rate).String() != q.GasUSD ||

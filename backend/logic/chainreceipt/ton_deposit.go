@@ -102,7 +102,7 @@ func VerifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) 
 	}
 	payment := &(*mid.Out)[0]
 	body, err := tonBody(payment)
-	if err != nil || body.BitsSize() != 0 || body.RefsNum() != 0 || !isFalse(payment.Bounce) || payment.Init != nil || receipt.Event.SourceOwner != r.Sender || len(*tx.Out) != 0 {
+	if err != nil || !r.MatchesNativeBody(body) || !isFalse(payment.Bounce) || payment.Init != nil || receipt.Event.SourceOwner != r.Sender || len(*tx.Out) != 0 {
 		return empty, nil, bad("unexpected TON deposit payment action")
 	}
 	if err = tonSuccessful(tx); err != nil {

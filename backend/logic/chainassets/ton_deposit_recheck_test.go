@@ -69,7 +69,7 @@ func TestTONPreflightPreservesArchivedPayment(t *testing.T) {
 			last := quote.external.Hash()
 			for _, seconds := range []int64{0, 60} {
 				head := time.UnixMilli(q.QuotedAt).Add(time.Duration(seconds) * time.Second)
-				m, err := buildTONPreflightMessage(user, platform, token, relay.Atoms, q.TON.ValidUntil, TONDepositAttachmentNano, head)
+				m, err := buildTONPreflightMessage(user, platform, token, relay.Atoms, q.TON.ValidUntil, TONDepositAttachmentNano, head, "")
 				if err != nil {
 					t.Fatal(err)
 				}

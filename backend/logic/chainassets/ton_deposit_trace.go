@@ -63,6 +63,7 @@ const (
 	tonReceiveJettons
 	tonNotifyOwner
 	tonCreditUndeployed
+	tonCreditActive
 	tonNotifyUndeployed
 )
 
@@ -115,6 +116,13 @@ func checkTONTraceStep(tx tlb.Transaction, owner *address.Address, children int,
 		return tx, invalid("unexpected TON relay account activation")
 	}
 	d, ok := tx.Description.(tlb.TransactionDescriptionOrdinary)
+	if step == tonCreditActive && ok && d.Aborted {
+		skip, skipped := d.ComputePhase.Phase.(tlb.ComputePhaseSkipped)
+		if !skipped || skip.Reason.Type != tlb.ComputeSkipReasonNoGas || d.Destroyed || d.BouncePhase != nil || d.ActionPhase != nil || d.CreditPhase == nil || children != 0 {
+			return tx, invalid("active TON wallet did not retain its credit")
+		}
+		return tx, nil
+	}
 	if step == tonNotifyOwner && ok && d.Aborted {
 		skip, ok := d.ComputePhase.Phase.(tlb.ComputePhaseSkipped)
 		if !ok || skip.Reason.Type != tlb.ComputeSkipReasonNoGas || d.Destroyed || d.BouncePhase != nil || d.ActionPhase != nil || d.CreditPhase == nil || d.CreditPhase.Credit.Coins.Nano().Cmp(big.NewInt(tonJettonForwardNano)) != 0 {

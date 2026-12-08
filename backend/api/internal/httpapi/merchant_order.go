@@ -33,7 +33,7 @@ func OrderData(s *backoffice.Service, r model.MerchantOrder) (types.MerchantOrde
 }
 
 func paidMethod(r model.MerchantOrder) string {
-	if r.SolQuoteIdx.Valid || r.BaseQuoteIdx.Valid {
+	if r.TonQuoteIdx.Valid || r.SolQuoteIdx.Valid || r.BaseQuoteIdx.Valid {
 		return backoffice.OrderChain
 	}
 	return backoffice.OrderBalance
@@ -70,6 +70,9 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
 	}
 	if a.CanUseAppChain(ctx) {
+		data.TonPaymentState, data.TonDispatchHash, data.TonChangeDueNano = status.TONState, status.TONHash, status.TONChange
+		data.TonChangeReceiveHash, data.TonChangeChargedUsd, data.TonChangeNetNano = status.TONChangeReceive, status.TONChangeCharged, status.TONChangeNet
+		data.TonFailureCapUsd, data.TonFailureChargedUsd, data.TonFailureOutcome = status.TONFailureCap, status.TONFailureCharged, status.TONFailureOutcome
 		data.TonPreviewAvailable = status.ActiveMerchant && s.CanPreviewTON(row, chain)
 		data.NileUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewNileUSDT(row, chain)
 		data.NileTrxPreviewAvailable = status.ActiveMerchant && s.CanPreviewNileTRX(row, chain)

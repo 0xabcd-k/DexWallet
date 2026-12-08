@@ -109,6 +109,12 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.solAttemptStatus === 'failed' && !row.solFailureFeeCapUsd && <p role="status">{t('merchantSolFailed')}</p>}
       {row.solFailureFeeCapUsd && <p>{t('solReserveReceipt', {cap:row.solFailureFeeCapUsd,charged:row.solFailureFeeChargedUsd ?? '—'})} · {t('solGas_' + (row.solFailureFeeOutcome || 'pending'))}</p>}
       {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
+      {row.tonPaymentState && <p role="status">TON · {(row.tonFailureOutcome === 'not_executed' ? t('solGas_not_executed') : t('tonMerchantStatus', {context: row.tonPaymentState}))}</p>}
+      {row.tonFailureCapUsd && <p>{t('solReserveReceipt',{cap:row.tonFailureCapUsd,charged:row.tonFailureChargedUsd ?? '—'})} · {t('solGas_' + (row.tonFailureOutcome || 'pending'))}</p>}
+      {row.tonDispatchHash && <p className="chain-address">{t('tonMerchantDispatch')} · {row.tonDispatchHash}</p>}
+      {row.tonChangeReceiveHash && <><p>{t('tonMerchantReturned')} · {row.tonChangeNetNano} nanoTON</p>
+        <p>{t('tonMerchantReturnFee')} · {row.tonChangeChargedUsd} USD</p><p className="chain-address">{row.tonChangeReceiveHash}</p></>}
+      {row.tonChangeDueNano && row.tonChangeDueNano !== '0' && !row.tonChangeReceiveHash && <p>{t('tonMerchantChangeDue')} · {row.tonChangeDueNano} nanoTON</p>}
       {row.baseHash && <p className="chain-address">{t('solDepositTransaction')} · {row.baseHash}</p>}
       {row.baseState === 'failed' && row.basePaymentCapUsd === undefined && <p role="status">{t('merchantBaseFailed', { symbol: baseSymbol })}</p>}
       {row.baseNetworkFeeWei && <p>{t('solDepositActualFee')} · {row.baseNetworkFeeWei} wei (ETH)</p>}
@@ -132,7 +138,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
         </select></label>}
         {BaseCheckout && selectedNetwork === 'base' && identity.credential && <Suspense fallback={null}><BaseCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
         {SolCheckout && selectedNetwork === 'solana' && identity.credential && <Suspense fallback={null}><SolCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)} /></Suspense>}
-        {NetworkPreview && (selectedNetwork === 'ton' || selectedNetwork === 'nile') && identity.credential && <Suspense fallback={null}><NetworkPreview key={selectedNetwork} network={selectedNetwork} row={row} userIdx={identity.credential.idx}/></Suspense>}
+        {NetworkPreview && (selectedNetwork === 'ton' || selectedNetwork === 'nile') && identity.credential && <Suspense fallback={null}><NetworkPreview refresh={() => setRefresh(n => n + 1)} key={selectedNetwork} network={selectedNetwork} row={row} userIdx={identity.credential.idx}/></Suspense>}
         {row.balancePaymentAvailable ? <>
           <p>{t('transferFee')} · 0.00 USD</p>
           {budget && <p>{t('orderAvailable')} · {budget.balance} USD</p>}

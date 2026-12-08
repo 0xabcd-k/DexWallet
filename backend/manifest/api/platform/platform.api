@@ -395,6 +395,12 @@ type (
         ShareToken string `json:"shareToken"`
         WalletAddress string `json:"walletAddress"`
     }
+    MerchantTonAuthorizeRequest {
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+        UserSignature string `json:"userSignature"`
+        OrderSignature string `json:"orderSignature"`
+    }
     MerchantTonReserveRequest {
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
@@ -407,7 +413,7 @@ type (
     }
     MerchantTonFeeStateData {
         QuoteIdx string `json:"quoteIdx"`
-        State string `json:"state,options=reserved|released"`
+        State string `json:"state,options=reserved|released|accepted"`
         ExpiresAt int64 `json:"expiresAt"`
     }
     MerchantTonFeeStateResponse {
@@ -417,6 +423,13 @@ type (
         Data MerchantTonFeeStateData `json:"data"`
     }
     MerchantTonPreviewData {
+        TonRecipient string `json:"tonRecipient,optional"`
+        TonUserSeqno int64 `json:"tonUserSeqno,optional"`
+        TonValidUntil int64 `json:"tonValidUntil,optional"`
+        TonAuthorizationHash string `json:"tonAuthorizationHash,optional"`
+        EmulatedMessageHash string `json:"emulatedMessageHash,optional"`
+        RelayAttached string `json:"relayAttached,optional"`
+        GasUsd string `json:"gasUsd,optional"`
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         ChangeBudgetTon string `json:"changeBudgetTon,optional,omitempty"`
         ChangeBudgetUsd string `json:"changeBudgetUsd,optional,omitempty"`
@@ -645,6 +658,15 @@ type (
         FeeWei string `json:"feeWei,optional,omitempty"`
     }
     MerchantCheckoutData {
+        TonFailureCapUsd string `json:"tonFailureCapUsd,optional"`
+        TonFailureChargedUsd string `json:"tonFailureChargedUsd,optional"`
+        TonFailureOutcome string `json:"tonFailureOutcome,optional"`
+        TonPaymentState string `json:"tonPaymentState,optional"`
+        TonDispatchHash string `json:"tonDispatchHash,optional"`
+        TonChangeReceiveHash string `json:"tonChangeReceiveHash,optional"`
+        TonChangeChargedUsd string `json:"tonChangeChargedUsd,optional"`
+        TonChangeNetNano string `json:"tonChangeNetNano,optional"`
+        TonChangeDueNano string `json:"tonChangeDueNano,optional"`
         TonPreviewAvailable bool `json:"tonPreviewAvailable,optional,omitempty"`
         NileUsdtPreviewAvailable bool `json:"nileUsdtPreviewAvailable,optional,omitempty"`
         NileTrxPreviewAvailable bool `json:"nileTrxPreviewAvailable,optional,omitempty"`
@@ -2364,6 +2386,8 @@ service platform {
 
 @server(group: checkout middleware: AuthTransport,UserAuth,AppChain)
 service platform {
+    @handler authorizeMerchantTon
+    post /v1/user/merchant-checkout/authorize-ton (MerchantTonAuthorizeRequest) returns (MerchantTonFeeStateResponse)
     @handler reserveMerchantTonFees
     post /v1/user/merchant-checkout/reserve-ton-fees (MerchantTonReserveRequest) returns (MerchantTonFeeStateResponse)
     @handler releaseMerchantTonFees

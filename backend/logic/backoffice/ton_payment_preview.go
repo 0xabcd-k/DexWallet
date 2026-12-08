@@ -59,6 +59,9 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, chain *chainassets.Ser
 		return offer, err
 	}
 	idx := hex.EncodeToString(nonce[:])
+	if q.Execution != nil {
+		q.Execution.QuoteIdx = idx
+	}
 	snapshot, err := json.Marshal(q)
 	if err != nil {
 		return offer, err

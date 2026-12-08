@@ -54,7 +54,7 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	if err != nil {
 		return nil, err
 	}
-	if (o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && !o.FailureFeeCapUsd.Valid) || o.State == TonFailed || o.State == TonCredited || (o.State == TonReview && (!o.DispatchHash.Valid || o.ReceiveHash.Valid)) {
+	if (o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && !o.FailureFeeCapUsd.Valid) || o.State == TonFailed || o.State == TonCredited || (o.State == TonReview && (o.ReceiveHash.Valid || (!o.DispatchHash.Valid && (o.FailureFeeOutcome != "" || !o.FailureFeeCapUsd.Valid)))) {
 		return o, nil
 	}
 	record, err := model.NewDepositQuoteConfirmationModel(s.conn).FindOne(ctx, idx)
@@ -103,6 +103,14 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 			}
 		}
 		return rows.FindOne(ctx, o.Id)
+	}
+	if o.State == TonReview && !o.FeeBroadcastAt.Valid && !o.ReceiveHash.Valid && o.ExecutionFailed == 0 {
+		if q.MerchantOrderIdx != "" && o.FailureFeeOutcome == "" && time.Now().Unix() >= int64(q.TON.ValidUntil) {
+			return stopBeforeSend()
+		}
+		if !o.DispatchHash.Valid || q.MerchantOrderIdx != "" {
+			return o, nil
+		}
 	}
 	if !o.DispatchHash.Valid {
 		if time.Now().Unix() >= int64(q.TON.ValidUntil) {
@@ -260,7 +268,7 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 			surplus = sql.NullInt64{Int64: *r.NativeRelaySurplusNano, Valid: true}
 		}
 		senderFeeChanged := q.TONDepositSenderFeeChanged(decimal.New(senderPaid.Int64, -9))
-		if !success || cost.GreaterThan(cap) || senderFeeChanged {
+		if !success || (q.MerchantOrderIdx == "" && cost.GreaterThan(cap)) || senderFeeChanged {
 			_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,receive_hash=?,actual_fee_nano=?,platform_storage_nano=?,jetton_excess_nano=?,jetton_reserve_nano=?,jetton_sender_fee_nano=?,relay_surplus_nano=? WHERE id=?", TonReview, r.Transaction.Signature, fee.Int64(), storage, excess, reserve, senderPaid, surplus, o.Id)
 			return err
 		}
@@ -270,6 +278,12 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 		}
 		if assigned {
 			return chainreceipt.ErrReceiveConflict
+		}
+		if q.MerchantOrderIdx != "" {
+			if !storage.Valid || !surplus.Valid {
+				return errors.New("missing merchant TON receipt costs")
+			}
+			return s.creditMerchantTON(ctx, tx, cur, q, r, fee.Int64(), storage.Int64, surplus.Int64)
 		}
 		net, err := tonDepositProceeds(q, r.Event.Atoms, cost, senderPaid.Int64)
 		if err != nil {

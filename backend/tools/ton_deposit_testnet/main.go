@@ -42,6 +42,7 @@ func run() error {
 	gross := flag.Int64("max-gross-nano", 0, "maximum user transfer in nanoTON")
 	jetton := flag.Int64("max-jetton-atoms", 0, "maximum test USDT in six-decimal units (Jetton orders only)")
 	fee := flag.Int64("max-fee-nano", 0, "maximum authorized network fee in nanoTON")
+	change := flag.Bool("merchant-change", false, "execute or recover the original merchant return; max-gross-nano bounds the change due")
 	audit := flag.Bool("audit-authorization", false, "audit payer authorization, W5 relay funding and final principal receipt (read-only)")
 	idx := flag.String("quote", "", "original TON Testnet deposit quote ID")
 	rpc := flag.String("rpc", "https://testnet.toncenter.com", "trusted TON Center testnet")
@@ -49,6 +50,9 @@ func run() error {
 	dispatch := flag.String("dispatch", "", "original dispatch body hash for the fee decision")
 	reason := flag.String("reason", "", "evidence for the fee decision")
 	flag.Parse()
+	if *change && (*audit || *decision != "" || *dispatch != "" || *reason != "") {
+		return errors.New("use one TON operation at a time")
+	}
 	if (*decision != "" || *dispatch != "" || *reason != "") && (*audit || *decision == "" || *dispatch == "" || *reason == "" || *keyFile != "") {
 		return errors.New("fee review requires a separate decision, dispatch and reason")
 	}
@@ -72,6 +76,9 @@ func run() error {
 	var v int
 	if err = db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&v); err != nil {
 		return err
+	}
+	if *change && v < 80 {
+		return errors.New("TON merchant change requires business 80")
 	}
 	if v < 78 {
 		return errors.New("TON deposits require clean business schema >=78")
@@ -120,6 +127,24 @@ func run() error {
 	}
 	b := deposit.TonBudget{Sender: *payer, Recipient: *platform, MaxGrossNano: *gross, MaxJettonAtoms: *jetton, MaxFeeNano: *fee}
 	exec := deposit.NewTonExecution(conn, transaction.New(db), account.New(accounts.NewUserAccountModel(conn)), operator{node, chainassets.TONDepositFeeConfig{PlatformWallet: *platform, TonAPIURL: *emulator}})
+	if *change {
+		for ctx.Err() == nil {
+			c, e := exec.StepMerchantReturn(ctx, node, *idx, chainassets.TONDepositFeeConfig{PlatformWallet: *platform, TonAPIURL: *emulator}, b, key)
+			if e != nil {
+				return e
+			}
+			if c == nil {
+				fmt.Println("No change due")
+				return nil
+			}
+			fmt.Printf("quote=%s dispatch=%s receive=%s\n", c.QuoteIdx, c.BodyHash, c.ReceiveHash.String)
+			if c.ReceiveHash.Valid {
+				return nil
+			}
+			time.Sleep(3 * time.Second)
+		}
+		return ctx.Err()
+	}
 	if *decision != "" {
 		return exec.ResolveDepositGas(ctx, *idx, *dispatch, *decision, *reason)
 	}

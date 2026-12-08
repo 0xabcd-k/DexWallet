@@ -42,7 +42,7 @@ func (l *PreviewMerchantTonLogic) PreviewMerchantTon(req *types.MerchantTonPrevi
 	if err != nil {
 		return nil, err
 	}
-	return &types.MerchantTonPreviewResponse{
+	resp = &types.MerchantTonPreviewResponse{
 		Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx),
 		Data: types.MerchantTonPreviewData{
 			QuoteIdx: q.QuoteIdx, InsufficientUsd: q.InsufficientUSD, ChangeBudgetTon: q.ChangeBudgetTON, ChangeBudgetUsd: q.ChangeBudgetUSD,
@@ -50,5 +50,11 @@ func (l *PreviewMerchantTonLogic) PreviewMerchantTon(req *types.MerchantTonPrevi
 			PrincipalTon: q.PrincipalTON, SimulatedGasTon: q.SimulatedGasTON, GasBudgetTon: q.GasBudgetTON,
 			TotalTon: q.TotalTON, FailureBudgetUsd: q.FailureBudgetUSD, ExpiresAt: q.ExpiresAt,
 		},
-	}, nil
+	}
+	if v := q.Execution; v != nil && q.QuoteIdx != "" {
+		d := &resp.Data
+		d.TonRecipient, d.TonUserSeqno, d.TonValidUntil = v.Recipient, int64(v.TON.UserSeqno), int64(v.TON.ValidUntil)
+		d.TonAuthorizationHash, d.EmulatedMessageHash, d.RelayAttached, d.GasUsd = v.TON.AuthorizationHash, v.EmulatedMessageHash, v.RelayAttached, v.GasUSD
+	}
+	return resp, nil
 }
