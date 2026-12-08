@@ -582,6 +582,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/user/merchant-checkout/preview-ton",
 					Handler: checkout.PreviewMerchantTonHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/preview-ton-usdt",
+					Handler: checkout.PreviewMerchantTonUsdtHandler(serverCtx),
+				},
 			}...,
 		),
 		rest.WithTimeout(30000*time.Millisecond),

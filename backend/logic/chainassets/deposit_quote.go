@@ -467,7 +467,7 @@ func (s *Service) depositQuote(assetID string, amount depositAmount, gas, sender
 		// Older history readers display TargetUSD as the quoted recipient credit.
 		target = net
 	} else if amount.merchantOrder != "" {
-		principal, fee := merchantCoinAmounts(target, gasUSD, prices.pay, scale)
+		principal, fee := merchantCoinAmounts(target, gasUSD.Sub(walletFeeUSD), prices.pay, scale)
 		quantity, net = principal.Add(fee), target
 	} else {
 		// The sending wallet funds its own share directly in the native coin.

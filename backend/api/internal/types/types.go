@@ -1006,6 +1006,7 @@ type MerchantCheckoutData struct {
 	TonChangeFailureState    string              `json:"tonChangeFailureState,optional"`
 	TonChangeNetNano         string              `json:"tonChangeNetNano,optional"`
 	TonChangeDueNano         string              `json:"tonChangeDueNano,optional"`
+	TonUsdtPreviewAvailable  bool                `json:"tonUsdtPreviewAvailable,optional,omitempty"`
 	TonPreviewAvailable      bool                `json:"tonPreviewAvailable,optional,omitempty"`
 	NileUsdtPreviewAvailable bool                `json:"nileUsdtPreviewAvailable,optional,omitempty"`
 	NileTrxPreviewAvailable  bool                `json:"nileTrxPreviewAvailable,optional,omitempty"`
@@ -1362,6 +1363,35 @@ type MerchantTonReserveRequest struct {
 	QuoteIdx         string `json:"quoteIdx"`
 	FailureBudgetUsd string `json:"failureBudgetUsd"`
 	ChangeBudgetUsd  string `json:"changeBudgetUsd"`
+}
+
+type MerchantTonUsdtPreviewData struct {
+	OrderIdx           string `json:"orderIdx"`
+	WalletAddress      string `json:"walletAddress"`
+	Master             string `json:"master"`
+	AmountUsd          string `json:"amountUsd"`
+	UsdPerUsdt         string `json:"usdPerUsdt"`
+	UsdPerTon          string `json:"usdPerTon"`
+	PrincipalUsdt      string `json:"principalUsdt"`
+	SimulatedGasTon    string `json:"simulatedGasTon"`
+	GasBudgetTon       string `json:"gasBudgetTon"`
+	WalletPaidTon      string `json:"walletPaidTon"`
+	PlatformReserveTon string `json:"platformReserveTon"`
+	FeeBudgetUsdt      string `json:"feeBudgetUsdt"`
+	TotalUsdt          string `json:"totalUsdt"`
+	ExpiresAt          int64  `json:"expiresAt"`
+}
+
+type MerchantTonUsdtPreviewRequest struct {
+	ShareToken    string `json:"shareToken"`
+	WalletAddress string `json:"walletAddress"`
+}
+
+type MerchantTonUsdtPreviewResponse struct {
+	Code    string                     `json:"code,options=OK"`
+	Message string                     `json:"message"`
+	TraceId string                     `json:"traceId"`
+	Data    MerchantTonUsdtPreviewData `json:"data"`
 }
 
 type MerchantUsdcQuoteData struct {

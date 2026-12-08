@@ -60,3 +60,38 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, payer int64, order str
 	}
 	return result, nil
 }
+
+// MerchantTONUSDTPreview contains only a fixed order's indicative transfer and costs.
+type MerchantTONUSDTPreview struct {
+	OrderIdx, WalletAddress, AmountUSD, USDPerUSDT, USDPerTON        string
+	PrincipalUSDT, FeeBudgetUSDT, TotalUSDT                          string
+	SimulatedGasTON, GasBudgetTON, WalletPaidTON, PlatformReserveTON string
+	ExpiresAt                                                        int64
+}
+
+func (s *Service) SupportsMerchantTONUSDTPreview() bool {
+	return s != nil && s.quotes.ton[TONDepositTestUSDT] != nil
+}
+
+func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, payer int64, order string, usd decimal.Decimal, address string, orderExpiry time.Time) (MerchantTONUSDTPreview, error) {
+	var empty MerchantTONUSDTPreview
+	if !s.SupportsMerchantTONUSDTPreview() || order == "" || !orderExpiry.After(time.Now()) {
+		return empty, badTarget("unavailable TON merchant USDT order")
+	}
+	q, err := s.previewTONDeposit(ctx, payer, TONDepositTestUSDT, depositAmount{usd: usd.String(), merchantOrder: order}, address, time.Now)
+	if err != nil {
+		return empty, err
+	}
+	expires := min(q.ExpiresAt, orderExpiry.UnixMilli())
+	if time.Now().UnixMilli() >= expires {
+		return empty, badTarget("expired TON merchant USDT order")
+	}
+	principal, _ := merchantCoinAmounts(usd, decimal.Zero, decimal.RequireFromString(q.USDPerCoin), int32(q.PayDecimals))
+	total := decimal.RequireFromString(q.PayQuantity)
+	return MerchantTONUSDTPreview{
+		OrderIdx: order, WalletAddress: address, AmountUSD: q.TargetUSD, USDPerUSDT: q.USDPerCoin, USDPerTON: q.GasUSDPerCoin,
+		PrincipalUSDT: principal.String(), SimulatedGasTON: q.TON.SimulatedGas, GasBudgetTON: q.EstimatedGas,
+		WalletPaidTON: q.EstimatedSenderPaidGas, PlatformReserveTON: q.AccountFunding,
+		FeeBudgetUSDT: total.Sub(principal).String(), TotalUSDT: q.PayQuantity, ExpiresAt: expires,
+	}, nil
+}

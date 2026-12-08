@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '@dexwallet/api-client';
+import { testJettonMaster } from '../../apps/user/src/app/native/chain-transfer/ton-deposit-asset';
 import { nileDepositUSDTContract } from '../../apps/user/src/api/tron-assets';
 import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
@@ -125,4 +126,35 @@ it('requires separate consent for both TON fee reserves and releases the origina
   fireEvent.click(await screen.findByRole('button',{name:'Release fee reserves'}));
   expect(await screen.findByText('Fee reservations released.')).toBeVisible();
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('shows the TON test USDT order estimate with wallet-paid gas and rejects a different master', async () => {
+  const row = {
+    idx: 'order-usdt', amountUsd: '0.02', merchantName: 'Shop', title: 'Order', state: 'open' as const,
+    expiresAt: Date.now() + 60000, methods: ['chain'], shareToken: 'f'.repeat(32),
+    tonPreviewAvailable: true, tonUsdtPreviewAvailable: true,
+  };
+  let master = testJettonMaster;
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/preview-ton-usdt');
+    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: 'payer1-test' });
+    return decode({ data: {
+      orderIdx: row.idx, amountUsd: '0.02', walletAddress: 'payer1-test', master,
+      principalUsdt: '0.020409', simulatedGasTon: '0.003557814', gasBudgetTon: '0.003557839',
+      walletPaidTon: '0.000010823', platformReserveTon: '0', feeBudgetUsdt: '0.007238', totalUsdt: '0.027647',
+      usdPerTon: '2', usdPerUsdt: '0.98', expiresAt: Date.now() + 20000,
+    } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><NetworkPreview network="ton" row={row} userIdx="payer"/></I18nextProvider>);
+  fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: 'USDT' } });
+  const button = await screen.findByRole('button', { name: 'Estimate TON test USDT' });
+  fireEvent.click(button);
+  expect(await screen.findByText('0.027647 USDT')).toBeVisible();
+  expect(screen.getByText('0.000010823 TON')).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  master = nileDepositUSDTContract;
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByText('0.027647 USDT')).toBeNull();
 });

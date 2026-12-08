@@ -3,6 +3,8 @@ package chainassets
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"math/big"
@@ -132,12 +134,21 @@ func buildTONRelay(user, platform tonW5Account, token *tonDepositJetton, atoms *
 	return buildTONRelayWithBody(user, platform, token, atoms, deadline, w5AdvanceNano, cell.BeginCell().EndCell(), userSig, platformSig)
 }
 
-func buildTONRelayWithBody(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, w5AdvanceNano uint32, nativeBody *cell.Cell, userSig, platformSig []byte) (tonDepositMessage, error) {
+func buildTONRelayWithBody(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, w5AdvanceNano uint32, orderBody *cell.Cell, userSig, platformSig []byte) (tonDepositMessage, error) {
 	var m tonDepositMessage
-	pay := &tlb.InternalMessage{IHRDisabled: true, DstAddr: platform.addr, Amount: tlb.FromNanoTON(atoms), Body: nativeBody}
+	pay := &tlb.InternalMessage{IHRDisabled: true, DstAddr: platform.addr, Amount: tlb.FromNanoTON(atoms), Body: orderBody}
 	relayNano := uint64(w5AdvanceNano)
+	query := uint64(deadline)
 	if token != nil {
-		body, err := tlb.ToCell(jetton.TransferPayload{QueryID: uint64(deadline), Amount: tlb.FromNanoTON(atoms), Destination: platform.addr, ResponseDestination: platform.addr, ForwardTONAmount: tlb.FromNanoTONU(tonJettonForwardNano), ForwardPayload: cell.BeginCell().EndCell()})
+		// Include the order in all three Jetton receipt legs. Historical deposits use the deadline alone.
+		if orderBody.BitsSize() != 0 {
+			var scope [sha256.Size + 4]byte
+			copy(scope[:], orderBody.Hash())
+			binary.BigEndian.PutUint32(scope[sha256.Size:], deadline)
+			digest := sha256.Sum256(scope[:])
+			query = binary.BigEndian.Uint64(digest[:8])
+		}
+		body, err := tlb.ToCell(jetton.TransferPayload{QueryID: query, Amount: tlb.FromNanoTON(atoms), Destination: platform.addr, ResponseDestination: platform.addr, ForwardTONAmount: tlb.FromNanoTONU(tonJettonForwardNano), ForwardPayload: cell.BeginCell().EndCell()})
 		if err != nil {
 			return m, err
 		}
@@ -156,5 +167,5 @@ func buildTONRelayWithBody(user, platform tonW5Account, token *tonDepositJetton,
 	}
 	dispatch := tonSignedBody(platformPayload, platformSig)
 	ext, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: platform.addr, Body: dispatch})
-	return tonDepositMessage{w5AdvanceNano: w5AdvanceNano, external: ext, authorization: auth, paymentBody: pay.Body, queryID: uint64(deadline), userPayload: userPayload, platformPayload: platformPayload, dispatch: dispatch}, err
+	return tonDepositMessage{w5AdvanceNano: w5AdvanceNano, external: ext, authorization: auth, paymentBody: pay.Body, queryID: query, userPayload: userPayload, platformPayload: platformPayload, dispatch: dispatch}, err
 }

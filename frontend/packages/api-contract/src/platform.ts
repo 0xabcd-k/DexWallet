@@ -1040,6 +1040,7 @@ export interface MerchantCheckoutData {
 	tonChangeFailureState?: string
 	tonChangeNetNano?: string
 	tonChangeDueNano?: string
+	tonUsdtPreviewAvailable?: boolean
 	tonPreviewAvailable?: boolean
 	nileUsdtPreviewAvailable?: boolean
 	nileTrxPreviewAvailable?: boolean
@@ -1397,6 +1398,35 @@ export interface MerchantTonReserveRequest {
 	quoteIdx: string
 	failureBudgetUsd: string
 	changeBudgetUsd: string
+}
+
+export interface MerchantTonUsdtPreviewData {
+	orderIdx: string
+	walletAddress: string
+	master: string
+	amountUsd: string
+	usdPerUsdt: string
+	usdPerTon: string
+	principalUsdt: string
+	simulatedGasTon: string
+	gasBudgetTon: string
+	walletPaidTon: string
+	platformReserveTon: string
+	feeBudgetUsdt: string
+	totalUsdt: string
+	expiresAt: number
+}
+
+export interface MerchantTonUsdtPreviewRequest {
+	shareToken: string
+	walletAddress: string
+}
+
+export interface MerchantTonUsdtPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantTonUsdtPreviewData
 }
 
 export interface MerchantUsdcQuoteData {

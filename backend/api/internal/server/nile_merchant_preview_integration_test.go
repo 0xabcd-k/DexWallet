@@ -48,8 +48,8 @@ func checkMerchantPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer stri
 	if err := json.Unmarshal(raw, &order); err != nil || !order.NileTrxPreviewAvailable {
 		t.Fatalf("order preview availability: %+v %v", order, err)
 	}
-	count := func() (n [3]int) {
-		if err := s.DB.QueryRow("SELECT (SELECT COUNT(*) FROM deposit_quote_confirmation),(SELECT COUNT(*) FROM ledger_voucher),(SELECT COUNT(*) FROM account_hold)").Scan(&n[0], &n[1], &n[2]); err != nil {
+	count := func() (n [4]int) {
+		if err := s.DB.QueryRow("SELECT (SELECT COUNT(*) FROM deposit_quote_confirmation),(SELECT COUNT(*) FROM ledger_voucher),(SELECT COUNT(*) FROM account_hold),(SELECT COUNT(*) FROM merchant_ton_fee_quote)").Scan(&n[0], &n[1], &n[2], &n[3]); err != nil {
 			t.Fatal(err)
 		}
 		return n

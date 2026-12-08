@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { ApiError, decodeData, type RequestOptions } from '@dexwallet/api-client';
-import type { MerchantCheckoutData, MerchantTonPreviewData, MerchantNileTrxPreviewData, MerchantNileUsdtPreviewData } from '@dexwallet/api-contract/platform';
+import type { MerchantCheckoutData, MerchantTonPreviewData, MerchantTonUsdtPreviewData, MerchantNileTrxPreviewData, MerchantNileUsdtPreviewData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
+import { testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { nileDepositUSDTContract } from '../../api/tron-assets';
 import { userRequest } from '../../api/account';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
@@ -10,16 +11,21 @@ import { listWalletRecords } from '../../app/native/local-wallet/repository';
 import { TonFeeConsent } from './ton-fees';
 import { Failure } from '../../auth/context';
 
+type NetworkEstimate = MerchantTonPreviewData | MerchantTonUsdtPreviewData | MerchantNileTrxPreviewData | MerchantNileUsdtPreviewData;
+
 const tonPreviewTimeoutMs = 30_000;
 
 export default function NetworkPreview({ row, userIdx, network, refresh }: { row: MerchantCheckoutData; userIdx: string; network: 'ton' | 'nile'; refresh?: () => void }) {
   const { t } = useTranslation();
   const [wallets, setWallets] = useState<{ id: string; name: string; address: string }[]>();
   const [selected, setSelected] = useState('');
-  const [preferred, setPreferred] = useState<'TRX' | 'USDT'>('TRX');
+  const [preferToken, setPreferToken] = useState(false);
   const ton = network === 'ton';
-  const token = !ton && !!row.nileUsdtPreviewAvailable && (!row.nileTrxPreviewAvailable || preferred === 'USDT');
-  const [preview, setPreview] = useState<MerchantTonPreviewData | MerchantNileTrxPreviewData | MerchantNileUsdtPreviewData>();
+  const hasNative = ton ? row.tonPreviewAvailable : row.nileTrxPreviewAvailable;
+  const hasToken = ton ? row.tonUsdtPreviewAvailable : row.nileUsdtPreviewAvailable;
+  const token = !!hasToken && (!hasNative || preferToken);
+  const nativeSymbol = ton ? 'TON' : 'TRX';
+  const [preview, setPreview] = useState<NetworkEstimate>();
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController>();
@@ -49,13 +55,22 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
     active.current = controller;
     setBusy(true); setError(undefined); setPreview(undefined);
     try {
-      const options: RequestOptions = { method: 'POST', body: { shareToken: row.shareToken, walletAddress: wallet.address }, signal: controller.signal };
-      const q = ton
-        ? await userRequest('/v1/user/merchant-checkout/preview-ton', decodeData<MerchantTonPreviewData>, { ...options, body: { shareToken: row.shareToken, walletAddress: wallet.address, includeFeeOffer: true }, timeoutMs: tonPreviewTimeoutMs })
-        : token
-        ? await userRequest('/v1/user/merchant-checkout/preview-nile-usdt', decodeData<MerchantNileUsdtPreviewData>, options)
-        : await userRequest('/v1/user/merchant-checkout/preview-nile-trx', decodeData<MerchantNileTrxPreviewData>, options);
-      if (token && (!('contract' in q) || q.contract !== nileDepositUSDTContract)) throw new Error('Unexpected Nile token contract');
+      const body = { shareToken: row.shareToken, walletAddress: wallet.address };
+      const options: RequestOptions = { method: 'POST', body, signal: controller.signal };
+      let q: NetworkEstimate;
+      if (ton && token) {
+        q = await userRequest('/v1/user/merchant-checkout/preview-ton-usdt', decodeData<MerchantTonUsdtPreviewData>, { ...options, timeoutMs: tonPreviewTimeoutMs });
+        if (q.master !== testJettonMaster) throw new Error('Unexpected TON test USDT master');
+      } else if (ton) {
+        q = await userRequest('/v1/user/merchant-checkout/preview-ton', decodeData<MerchantTonPreviewData>, {
+          ...options, body: { ...body, includeFeeOffer: true }, timeoutMs: tonPreviewTimeoutMs,
+        });
+      } else if (token) {
+        q = await userRequest('/v1/user/merchant-checkout/preview-nile-usdt', decodeData<MerchantNileUsdtPreviewData>, options);
+        if (q.contract !== nileDepositUSDTContract) throw new Error('Unexpected Nile token contract');
+      } else {
+        q = await userRequest('/v1/user/merchant-checkout/preview-nile-trx', decodeData<MerchantNileTrxPreviewData>, options);
+      }
       controller.signal.throwIfAborted();
       if (q.orderIdx !== row.idx || q.amountUsd !== row.amountUsd || q.walletAddress !== wallet.address ||
           !Number.isSafeInteger(q.expiresAt) || q.expiresAt <= Date.now() || q.expiresAt > row.expiresAt) throw new Error('Unexpected merchant estimate');
@@ -65,19 +80,19 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
   }
 
   return <section>
-    <p role="status">{t(ton ? 'tonMerchantPreviewOnly' : 'nileMerchantPreviewOnly')}</p>
+    <p role="status">{t(ton && token ? 'tonUsdtMerchantPreviewOnly' : ton ? 'tonMerchantPreviewOnly' : 'nileMerchantPreviewOnly')}</p>
     {token && error instanceof ApiError && error.code === 'INSUFFICIENT_BALANCE'
-      ? <p role="alert">{t('nileMerchantInsufficientToken')}</p> : error !== undefined && <Failure error={error}/>}
-    {!ton && row.nileTrxPreviewAvailable && row.nileUsdtPreviewAvailable && <label>{t('payAsset')} <select value={token ? 'USDT' : 'TRX'} disabled={busy}
-      onChange={e => { setPreferred(e.target.value === 'USDT' ? 'USDT' : 'TRX'); setPreview(undefined); setError(undefined); }}>
-      <option value="TRX">TRX</option><option value="USDT">{t('merchantTestUsdt')}</option>
+      ? <p role="alert">{t(ton ? 'tonMerchantInsufficientToken' : 'nileMerchantInsufficientToken')}</p> : error !== undefined && <Failure error={error}/>}
+    {hasNative && hasToken && <label>{t('payAsset')} <select value={token ? 'USDT' : nativeSymbol} disabled={busy}
+      onChange={e => { setPreferToken(e.target.value === 'USDT'); setPreview(undefined); setError(undefined); }}>
+      <option value={nativeSymbol}>{nativeSymbol}</option><option value="USDT">{t('merchantTestUsdt')}</option>
     </select></label>}
-    {token && <p className="chain-address">{t('merchantTestUsdt')} · {nileDepositUSDTContract}</p>}
+    {token && <p className="chain-address">{t('merchantTestUsdt')} · {ton ? testJettonMaster : nileDepositUSDTContract}</p>}
     {wallets?.length ? <>
       <label>{t(ton ? 'tonMerchantWallet' : 'nileMerchantWallet')} <select value={selected} disabled={busy} onChange={e => { setSelected(e.target.value); setPreview(undefined); setError(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
-      {ton && preview && 'principalTon' in preview && <><dl>
+      {ton && !token && preview && 'principalTon' in preview && <><dl>
         <dt>1 TON</dt><dd>{preview.usdPerTon} USD</dd>
         <dt>{t('merchantSolPrincipal')}</dt><dd>{preview.principalTon} TON</dd>
         <dt>{t('tonMerchantSimulatedGas')}</dt><dd>{preview.simulatedGasTon} TON</dd>
@@ -89,7 +104,18 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       {preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
       {preview.quoteIdx && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
       </>}
-      {preview && 'principalUsdt' in preview && token && <><dl>
+      {ton && token && preview && 'master' in preview && <dl>
+        <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>
+        <dt>1 TON</dt><dd>{preview.usdPerTon} USD</dd>
+        <dt>{t('merchantSolPrincipal')}</dt><dd>{preview.principalUsdt} USDT</dd>
+        <dt>{t('tonMerchantSimulatedGas')}</dt><dd>{preview.simulatedGasTon} TON</dd>
+        <dt>{t('tonMerchantGasBudget')}</dt><dd>{preview.gasBudgetTon} TON</dd>
+        {preview.walletPaidTon !== '0' && <><dt>{t('tonMerchantWalletPaid')}</dt><dd>{preview.walletPaidTon} TON</dd></>}
+        {preview.platformReserveTon !== '0' && <><dt>{t('tonMerchantPlatformReserve')}</dt><dd>{preview.platformReserveTon} TON</dd></>}
+        <dt>{t('tonMerchantTokenFeeBudget')}</dt><dd>{preview.feeBudgetUsdt} USDT</dd>
+        <dt>{t('tonMerchantTotal')}</dt><dd>{preview.totalUsdt} USDT</dd>
+      </dl>}
+      {!ton && preview && 'energyBurnTrx' in preview && token && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>
         <dt>1 TRX</dt><dd>{preview.usdPerTrx} USD</dd>
         <dt>{t('merchantSolPrincipal')}</dt><dd>{preview.principalUsdt} USDT</dd>
@@ -106,7 +132,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
         <dt>{t('nileMerchantFullBurn')}</dt><dd>{preview.burnWithoutBandwidthTrx} TRX</dd>
         <dt>{t('nileMerchantTotal')}</dt><dd>{preview.estimatedTotalTrx} TRX</dd>
       </dl>{preview.insufficientBalance && <p role="alert">{t('transferInsufficient')}</p>}</>}
-      <Button disabled={busy} onClick={() => void estimate()}>{t(ton ? 'tonMerchantEstimate' : token ? 'nileMerchantUsdtEstimate' : 'nileMerchantEstimate')}</Button>
+      <Button disabled={busy} onClick={() => void estimate()}>{t(ton && token ? 'tonMerchantUsdtEstimate' : ton ? 'tonMerchantEstimate' : token ? 'nileMerchantUsdtEstimate' : 'nileMerchantEstimate')}</Button>
     </> : wallets && <p>{t(ton ? 'tonMerchantEmpty' : 'nileMerchantEmpty')}</p>}
   </section>;
 }

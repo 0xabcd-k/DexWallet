@@ -14,6 +14,12 @@ import (
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
+func merchantTestW5(raw string, payload *cell.Cell) tonW5Account {
+	s := payload.BeginParse()
+	s.MustLoadSlice(96) // W5 opcode, wallet ID, deadline
+	return tonW5Account{addr: address.MustParseRawAddr(raw), seqno: s.MustLoadUInt(32)}
+}
+
 func TestTONMerchantReceiptBelongsToOriginalOrder(t *testing.T) {
 	var capture struct {
 		Head  int64
@@ -37,13 +43,8 @@ func TestTONMerchantReceiptBelongsToOriginalOrder(t *testing.T) {
 	}
 	relay := middle.IO.In.Msg.(*tlb.InternalMessage)
 	advance := uint32(relay.Amount.Nano().Uint64())
-	account := func(raw string, payload *cell.Cell) tonW5Account {
-		s := payload.BeginParse()
-		s.MustLoadSlice(96) // W5 opcode, wallet ID, deadline
-		return tonW5Account{addr: address.MustParseRawAddr(raw), seqno: s.MustLoadUInt(32)}
-	}
-	user := account(tonDepositUser, relay.Body)
-	platform := account(tonDepositPlatform, root.IO.In.Msg.(*tlb.ExternalMessage).Body)
+	user := merchantTestW5(tonDepositUser, relay.Body)
+	platform := merchantTestW5(tonDepositPlatform, root.IO.In.Msg.(*tlb.ExternalMessage).Body)
 	total := decimal.RequireFromString("0.011224184")
 	blank := make([]byte, 64)
 	for _, order := range []string{"merchant-test-01", "merchant-test-02", ""} {
@@ -132,6 +133,84 @@ func TestTONMerchantChangeReachesOriginalWalletInFull(t *testing.T) {
 			}
 		} else if err != nil || !actual.budget.Equal(sample.Budget) || index != len(sample.Attempts) {
 			t.Fatal(actual, err, index)
+		}
+	}
+}
+
+func TestMerchantTONUSDTOrderTrace(t *testing.T) {
+	var capture struct {
+		Head  int64
+		Trace tonDepositTrace
+	}
+	raw, err := os.ReadFile("testdata/ton-usdt-merchant-preview.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(raw, &capture); err != nil {
+		t.Fatal(err)
+	}
+	trace := capture.Trace
+	root, err := trace.readTransaction(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid, err := trace.Children[0].readTransaction(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay := mid.IO.In.Msg.(*tlb.InternalMessage)
+	platform := merchantTestW5(tonDepositPlatform, root.IO.In.Msg.(*tlb.ExternalMessage).Body)
+	user := merchantTestW5(tonDepositUser, relay.Body)
+	advance := uint32(relay.Amount.Nano().Uint64() - tonJettonActionNano)
+	token := &tonDepositJetton{sender: address.MustParseRawAddr("0:90a51a0fd3524a8db2fd03b66567fa3c4c6f5b2153df8340558a440e10e897c2"), receiver: address.MustParseRawAddr("0:db0cadcf093b72ab1d5cdd0db6daec3be55fab0c6a0665a99cbdc561a81248a0"), receiverActive: true}
+	at := time.Unix(capture.Head, 0)
+	quantity := decimal.RequireFromString("0.027647")
+	for _, order := range []string{"merchant-usdt-test-01", "merchant-usdt-test-02", ""} {
+		body := cell.BeginCell().EndCell()
+		if order != "" {
+			body, err = tonMerchantComment(order)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		m, err := buildTONRelayWithBody(user, platform, token, quantity.Shift(6).BigInt(), uint32(at.Add(tonRelayValidity).Unix()), advance, body, make([]byte, 64), make([]byte, 64))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := trace.budget(m, user, platform, token, quantity, at, true)
+		if order != "merchant-usdt-test-01" {
+			if err == nil {
+				t.Fatalf("accepted merchant trace for %q", order)
+			}
+			continue
+		}
+		if err != nil || b.network.Sub(b.platformStorage).String() != "0.003557814" || b.senderPaid.String() != "0.000010823" || !b.reserve.IsZero() {
+			t.Fatal(b, err)
+		}
+	}
+}
+
+// The simulated merchant order pays only the part that was not already taken in TON.
+func TestMerchantJettonAmountWithWalletPaidGas(t *testing.T) {
+	at := time.Unix(1796704696, 0)
+	s := service(t, TONTestnet, nil, func(c *Config) {
+		c.Networks[0].TestUSDTContract = TONDepositTestMaster
+		c.DepositQuotes = &DepositQuoteConfig{
+			Version: "merchant-sizing", AsOf: at.Unix() - 1, ValidUntil: at.Unix() + 60,
+			Assets: []DepositQuoteRate{{TONTestnetNative, "2", "0.001"}, {TONDepositTestUSDT, "0.98", "0.001"}},
+		}
+	})
+	prices, err := s.depositPrices(context.Background(), TONDepositTestUSDT, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gas := decimal.RequireFromString("0.003557839")
+	for _, tc := range []struct{ paid, total string }{
+		{"0.000010823", "0.027647"}, {"0.003557839", "0.020409"},
+	} {
+		q, err := s.depositQuote(TONDepositTestUSDT, depositAmount{usd: "0.02", merchantOrder: "merchant-usdt-test-01"}, gas, decimal.RequireFromString(tc.paid), at, prices)
+		if err != nil || q.PayQuantity != tc.total || q.NetUSD != "0.02" {
+			t.Fatal(tc, q, err)
 		}
 	}
 }
