@@ -124,6 +124,7 @@ CREATE TABLE `ton_deposit_order` (
     fee_broadcast_at DATETIME(3) NULL,
     failure_audit_seqno BIGINT NULL,
     failure_audit_shard CHAR(44) NULL,
+    failure_platform_shortfall TINYINT NULL,
     UNIQUE KEY uk_ton_deposit_fee_hold (failure_fee_hold_id),
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_ton_jetton_payment` (`jetton_payment_key`),

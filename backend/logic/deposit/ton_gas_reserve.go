@@ -12,6 +12,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -23,6 +24,7 @@ const (
 	tonGasBelowCent       = "below_cent"
 	TonGasOrdinaryFailure = "ordinary_failure"
 	TonGasPlatformFault   = "platform_fault"
+	tonShortfallReason    = "Finalized platform wallet balance could not cover the signed relay attachment."
 )
 
 func OfferTONReserve(ctx context.Context, ledger *account.Service, payer int64, q *chainassets.DepositPreview) error {
@@ -69,6 +71,43 @@ func acceptedTONReserve(o *model.TonDepositOrder, q chainassets.DepositPreview) 
 	return cap, nil
 }
 
+// Older receipts recorded the fee but did not retain the platform's ability
+// to fund the send. Re-read the original dispatch while the grant is unsettled.
+func needsTONShortfallProof(o *model.TonDepositOrder) bool {
+	return o.ExecutionFailed == 1 && o.ActualFeeNano.Valid && o.FailureFeeCapUsd.Valid && o.FailureFeeOutcome == "" && !o.FailurePlatformShortfall.Valid
+}
+
+func (s *TonExecution) recordTONSkippedDispatch(ctx context.Context, o *model.TonDepositOrder, q chainassets.DepositPreview, proof *chainreceipt.TONDepositDispatchNotSent) error {
+	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		var row model.TonDepositOrder
+		if err := tx.QueryRowCtx(ctx, &row, "SELECT * FROM ton_deposit_order WHERE id=? FOR UPDATE", o.Id); err != nil {
+			return err
+		}
+		if row.DispatchHash != o.DispatchHash || row.ReceiveHash.Valid || (row.State != TonSigned && row.State != TonReview && row.State != TonFailed) {
+			return errors.New("skipped TON dispatch conflicts with order")
+		}
+		if row.ActualFeeNano.Valid && (row.ActualFeeNano.Int64 != proof.FeeNano || !row.PlatformStorageNano.Valid || row.PlatformStorageNano.Int64 != proof.PlatformStorageNano) {
+			return errors.New("skipped TON dispatch differs from recorded costs")
+		}
+		if row.FailurePlatformShortfall.Valid && (row.FailurePlatformShortfall.Int64 != 0) != proof.PlatformShortfall {
+			return errors.New("skipped TON dispatch conflicts with recorded platform balance")
+		}
+		if row.FailureFeeOutcome != "" || row.FailurePlatformShortfall.Valid {
+			return nil
+		}
+		state := TonReview
+		if row.State == TonFailed {
+			state = TonFailed
+		}
+		_, err := tx.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,execution_failed=1,actual_fee_nano=?,platform_storage_nano=?,failure_platform_shortfall=? WHERE id=?", state, proof.FeeNano, proof.PlatformStorageNano, proof.PlatformShortfall, row.Id)
+		if err != nil || state != TonFailed || !proof.PlatformShortfall {
+			return err
+		}
+		// This legacy row already has its final payer non-use checkpoint.
+		return s.settleGas(ctx, tx, &row, q, TonGasPlatformFault, tonShortfallReason)
+	})
+}
+
 // The caller holds the order row lock. A final non-delivery with an unknown
 // cause keeps the grant pending when there are chargeable cents.
 func (s *TonExecution) settleGas(ctx context.Context, tx sqlx.Session, o *model.TonDepositOrder, q chainassets.DepositPreview, outcome, reason string) error {
@@ -92,6 +131,12 @@ func (s *TonExecution) settleGas(ctx context.Context, tx sqlx.Session, o *model.
 		if o.State != TonFailed || o.ExecutionFailed != 1 || o.ReceiveHash.Valid || !o.FailureAuditSeqno.Valid || !o.FailureAuditShard.Valid ||
 			!o.ActualFeeNano.Valid || !o.PlatformStorageNano.Valid || o.PlatformStorageNano.Int64 < 0 || o.ActualFeeNano.Int64 < o.PlatformStorageNano.Int64 {
 			return errors.New("verified original non-delivery and platform fee required")
+		}
+		if outcome == TonGasOrdinaryFailure && (!o.FailurePlatformShortfall.Valid || o.FailurePlatformShortfall.Int64 != 0) {
+			return errors.New("cannot charge payer for an unverified or underfunded platform relay")
+		}
+		if outcome == "" && o.FailurePlatformShortfall.Int64 == 1 {
+			outcome, reason = TonGasPlatformFault, tonShortfallReason
 		}
 		rate, _ := decimal.NewFromString(q.GasUSDPerCoin) // Validated by acceptedTONReserve.
 		actual := decimal.Min(cap, decimal.New(o.ActualFeeNano.Int64-o.PlatformStorageNano.Int64, -9).Mul(rate).Truncate(2))
@@ -218,6 +263,18 @@ func (s *TonExecution) ResolveDepositGas(ctx context.Context, idx, hash, decisio
 	reason = strings.TrimSpace(reason)
 	if !idxSyntax.MatchString(idx) || len(hash) != 64 || reason == "" || utf8.RuneCountInString(reason) > 512 || (decision != TonGasOrdinaryFailure && decision != TonGasPlatformFault) {
 		return errors.New("original quote, dispatch, final cause and evidence required")
+	}
+	if decision == TonGasOrdinaryFailure {
+		row, err := model.NewTonDepositOrderModel(s.conn).FindOneByQuoteIdx(ctx, idx)
+		if err != nil {
+			return err
+		}
+		if row.State == TonFailed && row.DispatchHash.String == hash && needsTONShortfallProof(row) {
+			// Fetch historical chain evidence outside the settlement transaction.
+			if _, err := s.Step(ctx, idx, TonBudget{}, nil); err != nil {
+				return err
+			}
+		}
 	}
 	return s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		var o model.TonDepositOrder

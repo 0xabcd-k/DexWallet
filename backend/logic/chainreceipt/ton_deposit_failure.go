@@ -11,6 +11,7 @@ import (
 // receipt, not a fee authorized against either user's USD balance.
 type TONDepositDispatchNotSent struct {
 	FeeNano, PlatformStorageNano int64
+	PlatformShortfall            bool
 }
 
 func (*TONDepositDispatchNotSent) Error() string {
@@ -28,7 +29,7 @@ func verifySkippedDepositDispatch(e chainassets.TONEvidence, r chainassets.TONDe
 	if err != nil {
 		return err
 	}
-	return &TONDepositDispatchNotSent{FeeNano: f.FeeNano, PlatformStorageNano: f.StorageNano}
+	return &TONDepositDispatchNotSent{FeeNano: f.FeeNano, PlatformStorageNano: f.StorageNano, PlatformShortfall: f.remaining.Cmp(big.NewInt(r.RelayAttachedNano)) < 0}
 }
 
 type skippedW5 struct {

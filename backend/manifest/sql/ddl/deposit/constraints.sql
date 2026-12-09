@@ -107,3 +107,7 @@ ALTER TABLE ton_deposit_order
    (failure_audit_seqno IS NULL AND failure_audit_shard IS NULL AND state <> 'failed') OR
    (failure_audit_seqno IS NOT NULL AND failure_audit_seqno > 0 AND failure_audit_shard IS NOT NULL AND state = 'failed'
     AND execution_failed = 1 AND receive_hash IS NULL AND actual_fee_nano IS NOT NULL AND platform_storage_nano IS NOT NULL AND failure_fee_cap_usd IS NOT NULL));
+
+ALTER TABLE ton_deposit_order ADD CONSTRAINT ck_ton_relay_shortfall CHECK (failure_platform_shortfall IS NULL OR
+    (failure_platform_shortfall IN (0,1) AND execution_failed=1 AND actual_fee_nano IS NOT NULL AND platform_storage_nano IS NOT NULL AND receive_hash IS NULL
+     AND (failure_platform_shortfall=0 OR failure_fee_outcome IN ('','platform_fault'))));

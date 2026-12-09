@@ -54,7 +54,7 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	if err != nil {
 		return nil, err
 	}
-	if (o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && !o.FailureFeeCapUsd.Valid) || o.State == TonFailed || o.State == TonCredited || (o.State == TonReview && (o.ReceiveHash.Valid || (!o.DispatchHash.Valid && (o.FailureFeeOutcome != "" || !o.FailureFeeCapUsd.Valid)))) {
+	if (o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && !o.FailureFeeCapUsd.Valid) || (o.State == TonFailed && !needsTONShortfallProof(o)) || o.State == TonCredited || (o.State == TonReview && (o.ReceiveHash.Valid || (!o.DispatchHash.Valid && (o.FailureFeeOutcome != "" || !o.FailureFeeCapUsd.Valid)))) {
 		return o, nil
 	}
 	record, err := model.NewDepositQuoteConfirmationModel(s.conn).FindOne(ctx, idx)
@@ -143,7 +143,7 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	if err != nil || r.DispatchHash != o.DispatchHash.String {
 		return o, errors.New("signed TON dispatch differs from stored hash")
 	}
-	if o.ExecutionFailed != 0 && o.ActualFeeNano.Valid {
+	if o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && o.State != TonFailed {
 		if time.Now().Unix() <= int64(q.TON.ValidUntil) {
 			return o, nil
 		}
@@ -171,8 +171,7 @@ func (s *TonExecution) Step(ctx context.Context, idx string, b TonBudget, key ed
 	var notSent *chainreceipt.TONDepositDispatchNotSent
 	switch {
 	case errors.As(err, &notSent):
-		_, err = s.conn.ExecCtx(ctx, "UPDATE ton_deposit_order SET state=?,execution_failed=1,actual_fee_nano=?,platform_storage_nano=? WHERE id=? AND state IN (?,?) AND receive_hash IS NULL AND actual_fee_nano IS NULL", TonReview, notSent.FeeNano, notSent.PlatformStorageNano, o.Id, TonSigned, TonReview)
-		if err != nil {
+		if err = s.recordTONSkippedDispatch(ctx, o, q, notSent); err != nil {
 			return o, err
 		}
 		return rows.FindOne(ctx, o.Id)

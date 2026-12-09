@@ -43,6 +43,7 @@ func TONJettonPaymentKey(sender, body string) string {
 type TONDepositRelay struct {
 	NativePaymentHash                         string
 	W5AdvanceNano                             uint32
+	RelayAttachedNano                         int64
 	SeparatePlatformStorage                   bool
 	Jetton                                    *TONJettonRelay
 	Wire                                      []byte
@@ -229,7 +230,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 		internal, notice, excess := TONJettonReceiptBodies(m.queryID, nanos.BigInt(), user.addr, sponsor.addr)
 		jr = &TONJettonRelay{token.sender.StringRaw(), token.receiver.StringRaw(), hex.EncodeToString(m.paymentBody.Hash()), hex.EncodeToString(internal.Hash()), hex.EncodeToString(notice.Hash()), hex.EncodeToString(excess.Hash())}
 	}
-	return TONDepositRelay{NativePaymentHash: nativeHash, W5AdvanceNano: advance, SeparatePlatformStorage: t.SeparatePlatformStorage, Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt(), platform: sponsor, validUntil: t.ValidUntil}, nil
+	return TONDepositRelay{NativePaymentHash: nativeHash, W5AdvanceNano: advance, RelayAttachedNano: m.relayNano, SeparatePlatformStorage: t.SeparatePlatformStorage, Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt(), platform: sponsor, validUntil: t.ValidUntil}, nil
 }
 
 func (s *Service) CheckTONDeposit(ctx context.Context, q DepositPreview, userSig, platformSig []byte) error {

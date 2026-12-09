@@ -118,7 +118,7 @@ func TestTONRelayBindsSizedAdvance(t *testing.T) {
 			}
 			q.EmulatedMessageHash = hex.EncodeToString(m.external.Hash())
 			r, err := q.TONRelay(nil, nil)
-			if err != nil || r.W5AdvanceNano != advance || !bytes.Equal(r.Wire, m.external.ToBOC()) {
+			if err != nil || r.W5AdvanceNano != advance || r.RelayAttachedNano != attached || !bytes.Equal(r.Wire, m.external.ToBOC()) {
 				t.Fatal("did not reproduce sized relay", err)
 			}
 			u, _ := hex.DecodeString(f.UserSignature)

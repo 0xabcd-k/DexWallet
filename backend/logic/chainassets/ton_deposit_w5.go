@@ -110,6 +110,7 @@ type tonDepositMessage struct {
 	external, authorization, paymentBody   *cell.Cell
 	queryID                                uint64
 	w5AdvanceNano                          uint32
+	relayNano                              int64
 	userPayload, platformPayload, dispatch *cell.Cell
 }
 
@@ -167,5 +168,5 @@ func buildTONRelayWithBody(user, platform tonW5Account, token *tonDepositJetton,
 	}
 	dispatch := tonSignedBody(platformPayload, platformSig)
 	ext, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: platform.addr, Body: dispatch})
-	return tonDepositMessage{w5AdvanceNano: w5AdvanceNano, external: ext, authorization: auth, paymentBody: pay.Body, queryID: query, userPayload: userPayload, platformPayload: platformPayload, dispatch: dispatch}, err
+	return tonDepositMessage{w5AdvanceNano: w5AdvanceNano, relayNano: int64(relayNano), external: ext, authorization: auth, paymentBody: pay.Body, queryID: query, userPayload: userPayload, platformPayload: platformPayload, dispatch: dispatch}, err
 }

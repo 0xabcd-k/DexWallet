@@ -44,7 +44,7 @@
     "backend/model/deposit/base_deposit_order_model_gen.go": "2f0605948f5cbb8b0401f2de66958be4abfdb4113b419aa432ce7a3b5be0c1fd",
     "backend/model/deposit/deposit_quote_confirmation_model_gen.go": "fab1590524b76cebac0068bd9dbced02c327b8c927fb90840a94a41261090030",
     "backend/model/deposit/sol_deposit_order_model_gen.go": "8e77eedadff1f80887ea120ebe1619f59094f0c1c97a29d77c2b977c1c4c7bd2",
-    "backend/model/deposit/ton_deposit_order_model_gen.go": "d0a194954fa7642b02e6617067af31367d6e6a86e07f6bfa39eccb7942f373e3",
+    "backend/model/deposit/ton_deposit_order_model_gen.go": "318b1fa2ad65e9042783a4cecb93dd0a3e6d2da7350e024e0089b82273712ad4",
     "backend/model/deposit/tron_deposit_order_model_gen.go": "0c415ef38ab6c9d97a4ea067a02f6ad76fa8b800897213c17bfe0c984bf557a0",
     "backend/model/draw/draw_control_model_gen.go": "74c5701f90ce50253e2ddb38b63d3de3022c9cf164c191264370c5cc1d3bf801",
     "backend/model/draw/draw_rule_version_model_gen.go": "3109b1b77332d01f6a73dba64dca0c1f2573701e20e3a9567e2d71def0fc5dc8",

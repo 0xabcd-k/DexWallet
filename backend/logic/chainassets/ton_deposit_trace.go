@@ -206,11 +206,7 @@ func (t tonDepositTrace) budget(m tonDepositMessage, user, platform tonW5Account
 	if err != nil {
 		return b, err
 	}
-	attachmentNano := int64(m.w5AdvanceNano)
-	if token != nil {
-		attachmentNano += tonJettonActionNano
-	}
-	attached := decimal.New(attachmentNano, -9)
+	attached := decimal.New(m.relayNano, -9)
 	fwd1, err := tonDepositLeg(first, second, platform.addr, user.addr, attached, true, m.authorization)
 	if err != nil {
 		return b, err

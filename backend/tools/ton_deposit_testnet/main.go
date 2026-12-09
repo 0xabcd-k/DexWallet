@@ -80,6 +80,9 @@ func run() error {
 	if *change && v < 83 {
 		return errors.New("TON merchant change requires business 83")
 	}
+	if !*change && !*audit && v < 84 {
+		return errors.New("TON main payment execution requires clean business schema >=84")
+	}
 	if v < 78 {
 		return errors.New("TON deposits require clean business schema >=78")
 	}
@@ -168,6 +171,9 @@ func run() error {
 			}
 			if o.ExecutionFailed != 0 && o.ActualFeeNano.Valid && !o.ReceiveHash.Valid {
 				fmt.Printf(" dispatch_not_sent=true platform_storage_nano=%d", o.PlatformStorageNano.Int64)
+				if o.FailurePlatformShortfall.Valid {
+					fmt.Printf(" platform_shortfall=%t", o.FailurePlatformShortfall.Int64 != 0)
+				}
 			}
 			if o.FailureFeeCapUsd.Valid {
 				fmt.Printf(" failure_cap_usd=%s outcome=%s", o.FailureFeeCapUsd.Decimal.StringFixed(2), o.FailureFeeOutcome)

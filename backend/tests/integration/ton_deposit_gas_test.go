@@ -146,7 +146,7 @@ func TestTONDepositUSDReserve(t *testing.T) {
 			if tc.asset == "other-jetton" && tc.mode == "ordinary_failure" {
 				fee = 9000000
 			} // Above the cap.
-			mustExec(t, db, "UPDATE ton_deposit_order SET state='review',execution_failed=1,actual_fee_nano=?,platform_storage_nano=101,fee_broadcast_at=UTC_TIMESTAMP(3)", fee)
+			mustExec(t, db, "UPDATE ton_deposit_order SET state='review',execution_failed=1,actual_fee_nano=?,platform_storage_nano=101,failure_platform_shortfall=0,fee_broadcast_at=UTC_TIMESTAMP(3)", fee)
 			history.audit = chainassets.TONAuthorizationAudit{AuthHash: r.AuthHash, Status: chainassets.TONAuthorizationUnknown}
 			step()
 			if err := worker.ResolveDepositGas(ctx, q.QuoteIdx, r.DispatchHash, deposit.TonGasOrdinaryFailure, "incomplete audit"); err == nil {
@@ -246,5 +246,41 @@ func TestTONZeroCentGrantMigration(t *testing.T) {
 	}
 	if err = m.Migrate(77); err == nil || !strings.Contains(err.Error(), "ton_deposit_gas_rollback_guard") {
 		t.Fatal("dropped explicit zero-cent grant", err)
+	}
+}
+
+func TestTONShortfallMigration(t *testing.T) {
+	name, dsn, db, err := testRun.NewDatabase(context.Background(), "ton_relay_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err := m.Migrate(83); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+	idx := strings.Repeat("b", 32)
+	mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,'{}',UTC_TIMESTAMP()+INTERVAL 1 MINUTE,UTC_TIMESTAMP())", idx)
+	mustExec(t, db, "INSERT INTO ton_deposit_order(quote_idx,auth_hash,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash,execution_failed,actual_fee_nano,platform_storage_nano) VALUES(?,?,?,?,UTC_TIMESTAMP(),'review',?,?,1,410000,521)", idx, strings.Repeat("a", 64), strings.Repeat("a", 128), strings.Repeat("b", 128), strings.Repeat("c", 128), strings.Repeat("d", 64))
+	for _, version := range []uint{84, 83, 84} {
+		if err := m.Migrate(version); err != nil {
+			t.Fatal(version, err)
+		}
+	}
+	var flag sql.NullInt64
+	if err := db.QueryRow("SELECT failure_platform_shortfall FROM ton_deposit_order").Scan(&flag); err != nil || flag.Valid {
+		t.Fatal("legacy receipt misclassified", err)
+	}
+	mustExec(t, db, "UPDATE ton_deposit_order SET failure_platform_shortfall=1")
+	if err := m.Migrate(83); err == nil || !strings.Contains(err.Error(), "ck_ton_relay_shortfall_rollback") {
+		t.Fatal("downgrade discarded verified receipt", err)
+	}
+	if err := db.QueryRow("SELECT failure_platform_shortfall FROM ton_deposit_order").Scan(&flag); err != nil || !flag.Valid || flag.Int64 != 1 {
+		t.Fatal("lost platform fault", err)
 	}
 }

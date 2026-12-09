@@ -46,35 +46,36 @@ type (
 	}
 
 	TonDepositOrder struct {
-		Id                     int64               `db:"id"`
-		QuoteIdx               string              `db:"quote_idx"`
-		AuthHash               string              `db:"auth_hash"`
-		UserSignature          string              `db:"user_signature"`
-		OrderSignature         string              `db:"order_signature"`
-		AcceptedAt             time.Time           `db:"accepted_at"`
-		State                  string              `db:"state"`
-		PlatformSignature      sql.NullString      `db:"platform_signature"`
-		DispatchHash           sql.NullString      `db:"dispatch_hash"`
-		ReceiveHash            sql.NullString      `db:"receive_hash"`
-		ExecutionFailed        int64               `db:"execution_failed"`
-		ActualFeeNano          sql.NullInt64       `db:"actual_fee_nano"`
-		PlatformStorageNano    sql.NullInt64       `db:"platform_storage_nano"`
-		CreditVoucherId        sql.NullInt64       `db:"credit_voucher_id"`
-		CreditedUsd            decimal.NullDecimal `db:"credited_usd"`
-		JettonPaymentKey       sql.NullString      `db:"jetton_payment_key"`
-		JettonSenderFeeNano    sql.NullInt64       `db:"jetton_sender_fee_nano"`
-		JettonExcessNano       sql.NullInt64       `db:"jetton_excess_nano"`
-		JettonReserveNano      sql.NullInt64       `db:"jetton_reserve_nano"`
-		RelaySurplusNano       sql.NullInt64       `db:"relay_surplus_nano"`
-		FailureFeeCapUsd       decimal.NullDecimal `db:"failure_fee_cap_usd"`
-		FailureFeeHoldId       sql.NullInt64       `db:"failure_fee_hold_id"`
-		FailureFeeOutcome      string              `db:"failure_fee_outcome"`
-		FailureFeeChargedUsd   decimal.NullDecimal `db:"failure_fee_charged_usd"`
-		FailureFeeReviewReason string              `db:"failure_fee_review_reason"`
-		FailureFeeSettledAt    sql.NullTime        `db:"failure_fee_settled_at"`
-		FeeBroadcastAt         sql.NullTime        `db:"fee_broadcast_at"`
-		FailureAuditSeqno      sql.NullInt64       `db:"failure_audit_seqno"`
-		FailureAuditShard      sql.NullString      `db:"failure_audit_shard"`
+		Id                       int64               `db:"id"`
+		QuoteIdx                 string              `db:"quote_idx"`
+		AuthHash                 string              `db:"auth_hash"`
+		UserSignature            string              `db:"user_signature"`
+		OrderSignature           string              `db:"order_signature"`
+		AcceptedAt               time.Time           `db:"accepted_at"`
+		State                    string              `db:"state"`
+		PlatformSignature        sql.NullString      `db:"platform_signature"`
+		DispatchHash             sql.NullString      `db:"dispatch_hash"`
+		ReceiveHash              sql.NullString      `db:"receive_hash"`
+		ExecutionFailed          int64               `db:"execution_failed"`
+		ActualFeeNano            sql.NullInt64       `db:"actual_fee_nano"`
+		PlatformStorageNano      sql.NullInt64       `db:"platform_storage_nano"`
+		CreditVoucherId          sql.NullInt64       `db:"credit_voucher_id"`
+		CreditedUsd              decimal.NullDecimal `db:"credited_usd"`
+		JettonPaymentKey         sql.NullString      `db:"jetton_payment_key"`
+		JettonSenderFeeNano      sql.NullInt64       `db:"jetton_sender_fee_nano"`
+		JettonExcessNano         sql.NullInt64       `db:"jetton_excess_nano"`
+		JettonReserveNano        sql.NullInt64       `db:"jetton_reserve_nano"`
+		RelaySurplusNano         sql.NullInt64       `db:"relay_surplus_nano"`
+		FailureFeeCapUsd         decimal.NullDecimal `db:"failure_fee_cap_usd"`
+		FailureFeeHoldId         sql.NullInt64       `db:"failure_fee_hold_id"`
+		FailureFeeOutcome        string              `db:"failure_fee_outcome"`
+		FailureFeeChargedUsd     decimal.NullDecimal `db:"failure_fee_charged_usd"`
+		FailureFeeReviewReason   string              `db:"failure_fee_review_reason"`
+		FailureFeeSettledAt      sql.NullTime        `db:"failure_fee_settled_at"`
+		FeeBroadcastAt           sql.NullTime        `db:"fee_broadcast_at"`
+		FailureAuditSeqno        sql.NullInt64       `db:"failure_audit_seqno"`
+		FailureAuditShard        sql.NullString      `db:"failure_audit_shard"`
+		FailurePlatformShortfall sql.NullInt64       `db:"failure_platform_shortfall"`
 	}
 )
 
@@ -204,14 +205,14 @@ func (m *defaultTonDepositOrderModel) FindOneByReceiveHash(ctx context.Context, 
 }
 
 func (m *defaultTonDepositOrderModel) Insert(ctx context.Context, data *TonDepositOrder) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, tonDepositOrderRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.AuthHash, data.UserSignature, data.OrderSignature, data.AcceptedAt, data.State, data.PlatformSignature, data.DispatchHash, data.ReceiveHash, data.ExecutionFailed, data.ActualFeeNano, data.PlatformStorageNano, data.CreditVoucherId, data.CreditedUsd, data.JettonPaymentKey, data.JettonSenderFeeNano, data.JettonExcessNano, data.JettonReserveNano, data.RelaySurplusNano, data.FailureFeeCapUsd, data.FailureFeeHoldId, data.FailureFeeOutcome, data.FailureFeeChargedUsd, data.FailureFeeReviewReason, data.FailureFeeSettledAt, data.FeeBroadcastAt, data.FailureAuditSeqno, data.FailureAuditShard)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, tonDepositOrderRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.AuthHash, data.UserSignature, data.OrderSignature, data.AcceptedAt, data.State, data.PlatformSignature, data.DispatchHash, data.ReceiveHash, data.ExecutionFailed, data.ActualFeeNano, data.PlatformStorageNano, data.CreditVoucherId, data.CreditedUsd, data.JettonPaymentKey, data.JettonSenderFeeNano, data.JettonExcessNano, data.JettonReserveNano, data.RelaySurplusNano, data.FailureFeeCapUsd, data.FailureFeeHoldId, data.FailureFeeOutcome, data.FailureFeeChargedUsd, data.FailureFeeReviewReason, data.FailureFeeSettledAt, data.FeeBroadcastAt, data.FailureAuditSeqno, data.FailureAuditShard, data.FailurePlatformShortfall)
 	return ret, err
 }
 
 func (m *defaultTonDepositOrderModel) Update(ctx context.Context, newData *TonDepositOrder) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, tonDepositOrderRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.AuthHash, newData.UserSignature, newData.OrderSignature, newData.AcceptedAt, newData.State, newData.PlatformSignature, newData.DispatchHash, newData.ReceiveHash, newData.ExecutionFailed, newData.ActualFeeNano, newData.PlatformStorageNano, newData.CreditVoucherId, newData.CreditedUsd, newData.JettonPaymentKey, newData.JettonSenderFeeNano, newData.JettonExcessNano, newData.JettonReserveNano, newData.RelaySurplusNano, newData.FailureFeeCapUsd, newData.FailureFeeHoldId, newData.FailureFeeOutcome, newData.FailureFeeChargedUsd, newData.FailureFeeReviewReason, newData.FailureFeeSettledAt, newData.FeeBroadcastAt, newData.FailureAuditSeqno, newData.FailureAuditShard, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.AuthHash, newData.UserSignature, newData.OrderSignature, newData.AcceptedAt, newData.State, newData.PlatformSignature, newData.DispatchHash, newData.ReceiveHash, newData.ExecutionFailed, newData.ActualFeeNano, newData.PlatformStorageNano, newData.CreditVoucherId, newData.CreditedUsd, newData.JettonPaymentKey, newData.JettonSenderFeeNano, newData.JettonExcessNano, newData.JettonReserveNano, newData.RelaySurplusNano, newData.FailureFeeCapUsd, newData.FailureFeeHoldId, newData.FailureFeeOutcome, newData.FailureFeeChargedUsd, newData.FailureFeeReviewReason, newData.FailureFeeSettledAt, newData.FeeBroadcastAt, newData.FailureAuditSeqno, newData.FailureAuditShard, newData.FailurePlatformShortfall, newData.Id)
 	return err
 }
 
