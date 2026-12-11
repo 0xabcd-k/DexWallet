@@ -42,6 +42,10 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 			result = map[string]any{"value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
 		case "getFeeForMessage":
 			result = map[string]any{"context": map[string]int{"slot": 100}, "value": fee.Load()}
+		case "getBlockHeight":
+			result = 499
+		case "simulateTransaction":
+			result = map[string]any{"context": map[string]int{"slot": 100}, "value": map[string]any{"err": nil}}
 		case "getBalance":
 			var addr string
 			if len(req.Params) == 0 || json.Unmarshal(req.Params[0], &addr) != nil || addr != wallet {
@@ -148,4 +152,9 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	call("POST", path, payer, req, 422, "UNPROCESSABLE")
 	exec("UPDATE merchant_order SET methods='combined', expires_at=UTC_TIMESTAMP(3) WHERE share_token=?", share)
 	call("POST", path, payer, req, 422, "UNPROCESSABLE")
+
+	funds.Store(10000000)
+	fee.Store(10000)
+	exec("UPDATE merchant_order SET methods='balance,combined', expires_at=UTC_TIMESTAMP(3)+INTERVAL 2 MINUTE WHERE share_token=?", share)
+	checkCombinedReservations(t, s, call, wallet, share, payer, payerID, &fee)
 }

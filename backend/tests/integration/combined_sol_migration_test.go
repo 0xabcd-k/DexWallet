@@ -1,0 +1,70 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+func TestCombinedSolReserveMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "combined_sol_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(84); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+	mustExec(t, db, "INSERT INTO merchant_user(email,password_hash) VALUES('shop@example.test','unused')")
+	mustExec(t, db, "INSERT INTO merchant_enterprise(main_account_id) VALUES(1)")
+	mustExec(t, db, "INSERT INTO merchant_profile(enterprise_id,state,revision,details_json) VALUES(1,'active',1,'{}')")
+	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
+ VALUES(1,'legacy','Shop','Book',10,15,'combined',?,'https://example.test','open',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, strings.Repeat("a", 32))
+	for _, v := range []uint{85, 84, 85} {
+		if err = m.Migrate(v); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err = db.QueryRow("SELECT COUNT(*) FROM merchant_order WHERE order_no='legacy' AND state='open' AND amount_usd=10").Scan(&n); err != nil || n != 1 {
+			t.Fatal(n, err)
+		}
+	}
+	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',3.00)")
+	mustExec(t, db, `INSERT INTO merchant_combined_sol_quote(id,quote_idx,order_id,payer_id,balance_usd,failure_cap_usd,snapshot_json,state,expires_at)
+ VALUES(1,?,1,1,3,0,'{}','offered',UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE)`, strings.Repeat("b", 32))
+	accounts := account.New(am.NewUserAccountModel(sqlx.NewSqlConnFromDB(db)))
+	err = transaction.New(db).TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		id, err := accounts.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessID: 1, BusinessType: account.BusinessCombinedSolPrincipal, Amount: decimal.NewFromInt(3)})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecCtx(ctx, "UPDATE merchant_combined_sol_quote SET state='reserved_unsigned',reserved_at=UTC_TIMESTAMP(3),principal_hold_id=? WHERE id=1", id)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Migrate(84); err == nil || !strings.Contains(err.Error(), "combined_sol_rollback_guard") {
+		t.Fatal("expected reservation history guard", err)
+	}
+	var held bool
+	if err = db.QueryRow("SELECT balance=0 AND held_balance=3 FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&held); err != nil || !held {
+		t.Fatal("downgrade changed reserved funds", err)
+	}
+}

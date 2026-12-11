@@ -11,7 +11,7 @@ import '../records/style.less';
 const statuses: Record<string, string> = { held: 'holdHeld', consumed: 'holdConsumed', released: 'holdReleased' };
 const reasons: Record<string, string> = { completed: 'holdCompleted', cancelled: 'holdCancelled', rejected: 'holdRejected', not_executed: 'holdNotExecuted' };
 const holdTitles: Record<string,string> = {
-  ton_merchant_failure: 'tonMerchantFailureHold', ton_merchant_change: 'tonMerchantChangeHold',
+  combined_sol_principal: 'combinedPrincipalHold', combined_sol_failure: 'combinedFailureHoldTitle', ton_merchant_failure: 'tonMerchantFailureHold', ton_merchant_change: 'tonMerchantChangeHold',
   base_gas_fee: 'entryBaseGasFee', base_deposit_gas_fee: 'entryBaseGasFee', ton_deposit_gas_fee: 'entryTonGasFee',
   sol_gas_fee: 'entrySolGasFee', withdrawal_fee: 'entryWithdrawalFee', withdrawal: 'entryWithdrawal',
 };

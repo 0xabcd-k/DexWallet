@@ -105,8 +105,8 @@ type ServiceContext struct {
 	mqAdmin               admin.Admin
 	Namespace             string
 	checks                []health.Check
-	stopTONFees           context.CancelFunc
-	tonFeesDone           chan struct{}
+	stopMerchantExpiry    context.CancelFunc
+	merchantExpiryDone    chan struct{}
 	stopProbe             context.CancelFunc
 	probeDone             chan struct{}
 	once                  sync.Once

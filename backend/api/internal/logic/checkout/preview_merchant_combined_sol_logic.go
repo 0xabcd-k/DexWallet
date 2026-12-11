@@ -38,13 +38,13 @@ func (l *PreviewMerchantCombinedSolLogic) PreviewMerchantCombinedSol(req *types.
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := s.PreviewCombinedSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.BalanceUsd, req.WalletAddress)
+	q, err := s.PreviewCombinedSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.BalanceUsd, req.WalletAddress, req.IncludeOffer)
 	if err != nil {
 		return nil, err
 	}
 	e := q.Estimate
 	data := types.MerchantCombinedSolPreviewData{
-		OrderIdx: q.OrderIdx, WalletAddress: req.WalletAddress, AmountUsd: q.OrderUSD.StringFixed(2),
+		QuoteIdx: q.QuoteIdx, OrderIdx: q.OrderIdx, WalletAddress: req.WalletAddress, AmountUsd: q.OrderUSD.StringFixed(2),
 		BalanceUsd: q.BalanceUSD.StringFixed(2), ChainUsd: q.ChainUSD.StringFixed(2), UsdPerSol: e.USDPerSOL,
 		PrincipalSol: e.PrincipalSOL, EstimatedFeeSol: e.EstimatedFeeSOL, MaxFeeSol: e.MaxFeeSOL, TotalSol: e.TotalSOL,
 		FailureFeeCapUsd: e.FailureCapUSD.StringFixed(2), RequiredUsd: q.RequiredUSD.StringFixed(2),

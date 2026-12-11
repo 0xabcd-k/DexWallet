@@ -80,7 +80,7 @@ export default function SolCheckout({ row, userIdx, refresh, combined = false }:
       <label>{t('merchantSolWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
-      {combined ? wallet && <CombinedSolPreview key={wallet.address} row={row} wallet={wallet.address}/> : <>
+      {combined ? wallet && <CombinedSolPreview key={wallet.address} row={row} wallet={wallet.address} refresh={refresh}/> : <>
         {quote && amounts && <dl><dt>1 SOL</dt><dd>{quote.usdPerSol} USD</dd>
           {currency !== 'SOL' && <><dt>1 {currencyLabel}</dt><dd>{amounts.price} USD</dd></>}
           <dt>{t('merchantSolPrincipal')}</dt><dd>{amounts.principal} {currencyLabel}</dd>

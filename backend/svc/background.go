@@ -18,7 +18,7 @@ import (
 // yet; production publishes facts, and registered business handlers come later.
 func (d *ServiceContext) StartBackground(ctx context.Context) error {
 	if d.Backoffice != nil && d.Config.Environment == "local" && d.Config.Mode == "dev" {
-		d.startTONFeeExpiry()
+		d.startMerchantReservationExpiry()
 	}
 	if c := d.Config.TRONReceiptListener; c != nil {
 		listener := chainreceipt.NewTRONListener(d.DB, d.ChainAssets)
@@ -140,8 +140,8 @@ func (d *ServiceContext) startEvents(ctx context.Context) error {
 // Admission closes for every pool before waiting. Dependencies outlive all
 // in-flight RPC and SQL work, including partial startup or a timed-out drain.
 func (d *ServiceContext) StopBackground() {
-	if d.stopTONFees != nil {
-		d.stopTONFees()
+	if d.stopMerchantExpiry != nil {
+		d.stopMerchantExpiry()
 	}
 	if d.TRONListener != nil {
 		d.TRONListener.Stop()
@@ -173,9 +173,9 @@ func (d *ServiceContext) StopBackground() {
 }
 func (d *ServiceContext) WaitBackground(ctx context.Context) error {
 	var err error
-	if d.tonFeesDone != nil {
+	if d.merchantExpiryDone != nil {
 		select {
-		case <-d.tonFeesDone:
+		case <-d.merchantExpiryDone:
 		case <-ctx.Done():
 			err = ctx.Err()
 		}

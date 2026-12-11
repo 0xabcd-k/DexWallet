@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
-import type { MerchantCheckoutData, MerchantCombinedSolPreviewData } from '@dexwallet/api-contract/platform';
+import type { MerchantCheckoutData, MerchantCombinedSolPreviewData, MerchantCombinedSolReservationData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
 import { cents } from '../../api/transfers';
 import { Failure } from '../../auth/context';
 
-export function CombinedSolPreview({ row, wallet }: { row: MerchantCheckoutData; wallet: string }) {
+export function CombinedSolPreview({ row, wallet, refresh }: { row: MerchantCheckoutData; wallet: string; refresh: () => void }) {
   const { t } = useTranslation();
   const [balance, setBalance] = useState('');
   const [quote, setQuote] = useState<MerchantCombinedSolPreviewData>();
@@ -29,7 +29,7 @@ export function CombinedSolPreview({ row, wallet }: { row: MerchantCheckoutData;
     setBusy(true); setError(undefined); setQuote(undefined);
     try {
       const q = await userRequest('/v1/user/merchant-checkout/preview-combined-sol', decodeData<MerchantCombinedSolPreviewData>, {
-        method: 'POST', body: { shareToken: row.shareToken, walletAddress: wallet, balanceUsd: balance }, signal: controller.signal,
+        method: 'POST', body: { shareToken: row.shareToken, walletAddress: wallet, balanceUsd: balance, includeOffer: true }, signal: controller.signal,
       });
       controller.signal.throwIfAborted();
       if (q.orderIdx !== row.idx || q.amountUsd !== row.amountUsd || q.walletAddress !== wallet ||
@@ -37,6 +37,25 @@ export function CombinedSolPreview({ row, wallet }: { row: MerchantCheckoutData;
         throw new Error('Unexpected combined SOL estimate');
       }
       setQuote(q);
+    } catch (e) { if (!controller.signal.aborted) setError(e); }
+    finally { if (!controller.signal.aborted) { active.current = undefined; setBusy(false); } }
+  }
+
+  async function reserve() {
+    if (!quote?.quoteIdx || quote.insufficientUsd || quote.insufficientSol || active.current || Date.now() >= quote.expiresAt) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true); setError(undefined);
+    try {
+      const result = await userRequest('/v1/user/merchant-checkout/reserve-combined-sol', decodeData<MerchantCombinedSolReservationData>, {
+        method: 'POST', body: { shareToken: row.shareToken, quoteIdx: quote.quoteIdx, balanceUsd: quote.balanceUsd, failureFeeCapUsd: quote.failureFeeCapUsd }, signal: controller.signal,
+      });
+      controller.signal.throwIfAborted();
+      if (result.quoteIdx !== quote.quoteIdx || result.balanceUsd !== quote.balanceUsd || result.failureFeeCapUsd !== quote.failureFeeCapUsd ||
+        result.totalSol !== quote.totalSol || result.walletAddress !== wallet || !['reserved_unsigned', 'released'].includes(result.state)) {
+        throw new Error('Unexpected combined reservation receipt');
+      }
+      refresh();
     } catch (e) { if (!controller.signal.aborted) setError(e); }
     finally { if (!controller.signal.aborted) { active.current = undefined; setBusy(false); } }
   }
@@ -55,8 +74,46 @@ export function CombinedSolPreview({ row, wallet }: { row: MerchantCheckoutData;
         <dt>{t('combinedWalletTotal')}</dt><dd>{quote.totalSol} SOL</dd>
         <dt>{t('combinedFailureHold')}</dt><dd>{quote.failureFeeCapUsd} USD</dd>
         <dt>{t('combinedRequiredUsd')}</dt><dd>{quote.requiredUsd} USD</dd></dl>
+      {quote.quoteIdx && !quote.insufficientUsd && !quote.insufficientSol && <>
+        <p>{t('combinedReserveConsent', { principal: quote.balanceUsd, fee: quote.failureFeeCapUsd })}</p>
+        <Button color="primary" disabled={busy} onClick={() => void reserve()}>{t('combinedReserveAction')}</Button>
+      </>}
       {quote.insufficientUsd && <p role="alert">{t('combinedInsufficientUsd')}</p>}
       {quote.insufficientSol && <p role="alert">{t('combinedInsufficientSol')}</p>}
     </>}
+  </section>;
+}
+
+export function CombinedSolReceipt({ row, refresh }: { row: MerchantCheckoutData; refresh: () => void }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const active = useRef<AbortController>();
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    if (busy || !row.combinedSolReserveExpiresAt) return;
+    const timer = setTimeout(refresh, Math.max(5000, row.combinedSolReserveExpiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [busy, row.combinedSolReserveExpiresAt, refresh]);
+  async function release() {
+    if (!row.combinedSolReservedQuoteIdx || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true); setError(undefined);
+    try {
+      const result = await userRequest('/v1/user/merchant-checkout/release-combined-sol', decodeData<MerchantCombinedSolReservationData>, {
+        method: 'POST', body: { shareToken: row.shareToken, quoteIdx: row.combinedSolReservedQuoteIdx }, signal: controller.signal,
+      });
+      controller.signal.throwIfAborted();
+      if (result.quoteIdx !== row.combinedSolReservedQuoteIdx || result.state !== 'released') throw new Error('Unexpected combined release receipt');
+      refresh();
+    } catch (e) { if (!controller.signal.aborted) setError(e); }
+    finally { if (!controller.signal.aborted) { active.current = undefined; setBusy(false); } }
+  }
+  return <section>
+    <p role="status">{t('combinedReservedStatus', { principal: row.combinedSolReservedBalanceUsd, fee: row.combinedSolReservedFailureUsd,
+      expiry: new Date(row.combinedSolReserveExpiresAt!).toLocaleString() })}</p>
+    <p className="chain-address">{row.combinedSolReservedWallet} · {row.combinedSolReservedTotalSol} SOL</p>
+    {error !== undefined && <Failure error={error}/>}
+    <Button disabled={busy} onClick={() => void release()}>{t('combinedReleaseAction')}</Button>
   </section>;
 }

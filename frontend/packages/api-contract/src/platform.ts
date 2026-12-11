@@ -1046,6 +1046,12 @@ export interface MerchantCheckoutData {
 	tonUsdtPreviewAvailable?: boolean
 	tonPreviewAvailable?: boolean
 	nileUsdtPreviewAvailable?: boolean
+	combinedSolReservedQuoteIdx?: string
+	combinedSolReservedBalanceUsd?: string
+	combinedSolReservedFailureUsd?: string
+	combinedSolReservedTotalSol?: string
+	combinedSolReservedWallet?: string
+	combinedSolReserveExpiresAt?: number
 	combinedSolPreviewAvailable?: boolean
 	nileTrxPreviewAvailable?: boolean
 	basePaymentGasOutcome?: string
@@ -1113,6 +1119,7 @@ export interface MerchantCheckoutResponse {
 }
 
 export interface MerchantCombinedSolPreviewData {
+	quoteIdx?: string
 	orderIdx: string
 	walletAddress: string
 	amountUsd: string
@@ -1131,6 +1138,7 @@ export interface MerchantCombinedSolPreviewData {
 }
 
 export interface MerchantCombinedSolPreviewRequest {
+	includeOffer?: boolean
 	shareToken: string
 	walletAddress: string
 	balanceUsd: string
@@ -1141,6 +1149,35 @@ export interface MerchantCombinedSolPreviewResponse {
 	message: string
 	traceId: string
 	data: MerchantCombinedSolPreviewData
+}
+
+export interface MerchantCombinedSolReleaseRequest {
+	shareToken: string
+	quoteIdx: string
+}
+
+export interface MerchantCombinedSolReservationData {
+	quoteIdx: string
+	state: string
+	balanceUsd: string
+	failureFeeCapUsd: string
+	totalSol: string
+	walletAddress: string
+	expiresAt: number
+}
+
+export interface MerchantCombinedSolReservationResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantCombinedSolReservationData
+}
+
+export interface MerchantCombinedSolReserveRequest {
+	shareToken: string
+	quoteIdx: string
+	balanceUsd: string
+	failureFeeCapUsd: string
 }
 
 export interface MerchantDetails {

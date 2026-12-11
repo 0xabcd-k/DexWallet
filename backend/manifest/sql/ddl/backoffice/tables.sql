@@ -110,6 +110,8 @@ CREATE TABLE `merchant_order` (
   `state` varchar(16) NOT NULL,
   `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `expires_at` datetime(3) NOT NULL,
+  `combined_attempt_id` BIGINT DEFAULT NULL,
+  UNIQUE KEY uk_order_combined_sol (combined_attempt_id),
   `sol_quote_idx` char(32) DEFAULT NULL,
   `sol_payer_id` bigint DEFAULT NULL,
   `sol_accepted_at` datetime(3) DEFAULT NULL,
@@ -242,4 +244,23 @@ CREATE TABLE `merchant_ton_change_failure` (
   PRIMARY KEY (body_hash),
   UNIQUE KEY uk_ton_change_failed_tx (sender_tx),
   UNIQUE KEY uk_ton_change_failed_seq (quote_idx,seqno)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE `merchant_combined_sol_quote` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `quote_idx` CHAR(32) NOT NULL,
+  `order_id` BIGINT NOT NULL,
+  `payer_id` BIGINT NOT NULL,
+  `balance_usd` DECIMAL(20,2) NOT NULL,
+  `failure_cap_usd` DECIMAL(20,2) NOT NULL,
+  `snapshot_json` TEXT NOT NULL,
+  `state` VARCHAR(20) NOT NULL,
+  `expires_at` DATETIME(3) NOT NULL,
+  `reserved_at` DATETIME(3) NULL,
+  `released_at` DATETIME(3) NULL,
+  `principal_hold_id` BIGINT NULL,
+  `failure_hold_id` BIGINT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_combined_sol_quote (quote_idx),
+  KEY ix_combined_sol_expiry (state,expires_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

@@ -658,8 +658,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/release-combined-sol",
+					Handler: checkout.ReleaseMerchantCombinedSolHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/release-ton-fees",
 					Handler: checkout.ReleaseMerchantTonFeesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/reserve-combined-sol",
+					Handler: checkout.ReserveMerchantCombinedSolHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

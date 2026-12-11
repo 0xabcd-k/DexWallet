@@ -48,8 +48,9 @@ func (s *Service) priceMerchantSol(ctx context.Context, payer int64, asset, orde
 	return q, payment, err
 }
 
-// Only display terms cross the read-only combined checkout boundary.
+// The execution snapshot stays on the server. The checkout API returns display fields separately.
 type CombinedSolEstimate struct {
+	Snapshot                                                      DepositPreview
 	USDPerSOL, PrincipalSOL, EstimatedFeeSOL, MaxFeeSOL, TotalSOL string
 	FailureCapUSD                                                 decimal.Decimal
 	InsufficientSOL                                               bool
@@ -78,7 +79,7 @@ func (s *Service) EstimateCombinedSol(ctx context.Context, payer int64, order, c
 		return empty, err
 	}
 	return CombinedSolEstimate{
-		USDPerSOL: q.USDPerCoin, PrincipalSOL: payment.Principal.String(), EstimatedFeeSOL: q.EstimatedGas,
+		Snapshot: q, USDPerSOL: q.USDPerCoin, PrincipalSOL: payment.Principal.String(), EstimatedFeeSOL: q.EstimatedGas,
 		MaxFeeSOL: q.MaxGas, TotalSOL: q.PayQuantity, FailureCapUSD: cap, ExpiresAt: q.ExpiresAt,
 		InsufficientSOL: balance.LessThan(payment.Principal.Add(payment.FeeQuantity)),
 	}, nil

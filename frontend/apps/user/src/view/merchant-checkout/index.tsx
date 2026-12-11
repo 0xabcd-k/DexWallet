@@ -15,6 +15,8 @@ import { appDownloadPath } from '../transfers/app-download';
 
 const SolCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./sol')) : undefined;
 
+const CombinedReceipt = import.meta.env.NATIVE_APP ? lazy(() => import('./combined-sol').then(m => ({ default: m.CombinedSolReceipt }))) : undefined;
+
 const BaseCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./base')) : undefined;
 
 const NetworkPreview = import.meta.env.NATIVE_APP ? lazy(() => import('./preview')) : undefined;
@@ -45,6 +47,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
   const [checkResult, setCheckResult] = useState(false);
   const [network, setNetwork] = useState('solana');
   const solAvailable = !!(row?.solPaymentAvailable || row?.solUsdcPaymentAvailable || row?.solTestUsdtAssetId);
+  const trackOriginal = row && (!row.methods.includes('combined') || row.solAttemptStatus || row.baseState || row.tonPaymentState);
   const baseAvailable = row?.baseUsdcAvailable || row?.baseEthAvailable;
   const baseSymbol = row?.baseAssetId === baseDepositETH ? 'ETH' : 'USDC';
   const networks = [
@@ -135,7 +138,8 @@ function Checkout({ token, code }: { token: string; code: string }) {
         {t('merchantPriorRefund', {number:attempt.attempt})} · {attempt.feeWei === undefined ? t('merchantRefundFeeUnknown') : attempt.feeWei + ' wei (ETH)'}<br/>{attempt.hash}
       </p>)}
       {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange', { symbol: baseSymbol })} · {baseSymbol === 'ETH' ? row.baseRefundEth : row.baseRefundUsdc} {baseSymbol} · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}{row.baseRefundNetworkFeeWei && <><br/>{t('merchantRefundFee')} · {row.baseRefundNetworkFeeWei} wei</>}</p>}
-      {row.state === 'processing' && <p role="status">{t('merchantChainTracking')}</p>}
+      {row.combinedSolReservedQuoteIdx && CombinedReceipt && <Suspense fallback={null}><CombinedReceipt row={row} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
+      {row.state === 'processing' && trackOriginal && !row.combinedSolReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}

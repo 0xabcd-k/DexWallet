@@ -70,6 +70,14 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
 	}
 	if a.CanUseAppChain(ctx) {
+		r, err := s.CurrentCombinedSol(ctx, row, a.Actor.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if r != nil {
+			data.CombinedSolReservedQuoteIdx, data.CombinedSolReservedBalanceUsd, data.CombinedSolReservedFailureUsd = r.QuoteIdx, r.BalanceUSD, r.FailureCapUSD
+			data.CombinedSolReservedTotalSol, data.CombinedSolReservedWallet, data.CombinedSolReserveExpiresAt = r.TotalSOL, r.Wallet, r.ExpiresAt
+		}
 		data.TonPaymentState, data.TonDispatchHash, data.TonChangeDueNano = status.TONState, status.TONHash, status.TONChange
 		data.TonChangeDueUsdt, data.TonChangeFundingNano, data.TonChangeNetworkNano = status.TONChangeUSDT, status.TONChangeFundingNano, status.TONChangeNetworkNano
 		data.TonChangeFailureState = status.TONChangeFailureState
@@ -114,4 +122,13 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		data.FeeUsd = row.PaidFeeUsd
 	}
 	return &types.MerchantCheckoutResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: data}, nil
+}
+
+func CombinedSolReservationReply(ctx context.Context, r backoffice.CombinedSolReservation, err error) (*types.MerchantCombinedSolReservationResponse, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &types.MerchantCombinedSolReservationResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: types.MerchantCombinedSolReservationData{
+		QuoteIdx: r.QuoteIdx, State: r.State, BalanceUsd: r.BalanceUSD, FailureFeeCapUsd: r.FailureCapUSD, TotalSol: r.TotalSOL, WalletAddress: r.Wallet, ExpiresAt: r.ExpiresAt,
+	}}, nil
 }

@@ -70,3 +70,15 @@ ALTER TABLE merchant_ton_change_failure
     (decision='' AND reviewed_at IS NULL AND reason='') OR
     (decision IN ('ordinary_failure','platform_fault') AND reviewed_at IS NOT NULL AND reason<>'' AND
      (platform_shortfall=0 OR decision='platform_fault')));
+
+ALTER TABLE merchant_combined_sol_quote
+  ADD CONSTRAINT fk_combined_sol_order FOREIGN KEY (order_id) REFERENCES merchant_order(id),
+  ADD CONSTRAINT fk_combined_sol_principal FOREIGN KEY (principal_hold_id) REFERENCES account_hold(id),
+  ADD CONSTRAINT fk_combined_sol_fee FOREIGN KEY (failure_hold_id) REFERENCES account_hold(id),
+  ADD CONSTRAINT ck_combined_sol_funds CHECK (balance_usd>0 AND failure_cap_usd>=0),
+  ADD CONSTRAINT ck_combined_sol_lifecycle CHECK (
+    (state='offered' AND reserved_at IS NULL AND released_at IS NULL AND principal_hold_id IS NULL AND failure_hold_id IS NULL)
+    OR (reserved_at IS NOT NULL AND reserved_at<expires_at AND principal_hold_id IS NOT NULL
+      AND ((failure_cap_usd=0 AND failure_hold_id IS NULL) OR (failure_cap_usd>0 AND failure_hold_id IS NOT NULL))
+      AND ((state='reserved_unsigned' AND released_at IS NULL) OR (state='released' AND released_at IS NOT NULL AND released_at>=reserved_at))));
+ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_sol FOREIGN KEY (combined_attempt_id) REFERENCES merchant_combined_sol_quote(id);
