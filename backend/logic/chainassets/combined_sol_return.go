@@ -12,24 +12,34 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type SolReturnTransfer struct {
+	Block         SolanaBlock
+	BlockhashSlot int64
+	Message       []byte
+	Fee           int64
+}
+
 // A return fixes the recipient's full SOL amount. The single-signer fee is extra.
-func (s *Service) SolReturnTransfer(ctx context.Context, sender, recipient, atoms string) (SolanaBlock, []byte, int64, error) {
-	var empty SolanaBlock
+func (s *Service) SolReturnTransfer(ctx context.Context, sender, recipient, atoms string) (SolReturnTransfer, error) {
+	var empty SolReturnTransfer
 	src, err := depositKey(sender, true)
 	if err != nil {
-		return empty, nil, 0, err
+		return empty, err
 	}
 	dst, err := depositKey(recipient, true)
 	if err != nil {
-		return empty, nil, 0, err
+		return empty, err
 	}
 	qty, err := strconv.ParseUint(atoms, 10, 64)
 	if err != nil || qty == 0 || src == dst || strconv.FormatUint(qty, 10) != atoms {
-		return empty, nil, 0, errors.New("invalid native SOL return")
+		return empty, errors.New("invalid native SOL return")
 	}
-	block, err := s.LatestSolanaBlock(ctx)
+	block, slot, err := s.latestSolanaBlockContext(ctx)
 	if err != nil {
-		return empty, nil, 0, err
+		return empty, err
+	}
+	if slot <= 0 {
+		return empty, errors.New("missing refund blockhash slot")
 	}
 	hash, _ := base58.Decode(block.Blockhash)
 	msg := solanaspl.NativeMessage(src[:], dst[:], hash, qty)
@@ -39,17 +49,17 @@ func (s *Service) SolReturnTransfer(ctx context.Context, sender, recipient, atom
 		}
 		fee, e := s.messageFee(ctx, n, msg)
 		if e != nil {
-			return empty, nil, 0, e
+			return empty, e
 		}
 		if fee == 0 || fee > math.MaxInt64 || qty > math.MaxUint64-fee {
-			return empty, nil, 0, errors.New("invalid SOL return fee")
+			return empty, errors.New("invalid SOL return fee")
 		}
 		if e = s.withdrawalNativeFunds(ctx, n, sender, recipient, qty+fee, qty); e != nil {
-			return empty, nil, 0, e
+			return empty, e
 		}
-		return block, msg, int64(fee), nil
+		return SolReturnTransfer{block, slot, msg, int64(fee)}, nil
 	}
-	return empty, nil, 0, errors.New("Devnet route required")
+	return empty, errors.New("Devnet route required")
 }
 
 type SolReturnQuote struct {
@@ -71,10 +81,11 @@ func (s *Service) QuoteSolReturn(ctx context.Context, user int64, sender, recipi
 	if err != nil {
 		return out, err
 	}
-	_, _, fee, err := s.SolReturnTransfer(ctx, sender, recipient, atoms)
+	transfer, err := s.SolReturnTransfer(ctx, sender, recipient, atoms)
 	if err != nil {
 		return out, err
 	}
+	fee := transfer.Fee
 	out = SolReturnQuote{Rate: prices.native, USD: decimal.New(fee, -9).Mul(prices.native).Truncate(2), Fee: fee, Expires: now.Add(depositPreviewTTL)}
 	if prices.until.Before(out.Expires) {
 		out.Expires = prices.until

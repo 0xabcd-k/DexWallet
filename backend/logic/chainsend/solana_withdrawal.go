@@ -85,14 +85,18 @@ func (s *Solana) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, or
 }
 
 // InsertSignedReturn commits the wire in the same transaction as the refund case and fee hold.
-func (s *Solana) InsertSignedReturn(ctx context.Context, tx sqlx.Session, caseID int64, recipient, atoms string, block chainassets.SolanaBlock, sig string) (int64, error) {
+func (s *Solana) InsertSignedReturn(ctx context.Context, tx sqlx.Session, caseID, previousPayoutID int64, recipient, atoms string, block chainassets.SolanaBlock, sig string) (int64, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, err
 	}
-	if caseID <= 0 || block.LastValidBlockHeight <= 0 {
+	if caseID <= 0 || previousPayoutID < 0 || block.LastValidBlockHeight <= 0 {
 		return 0, ErrSolanaIntent
 	}
-	row := &model.SolanaPayout{RequestKey: SolanaReturnKey(caseID), Sender: s.sender, Recipient: recipient, AssetId: chainassets.SolanaDevnetSOL, Lamports: atoms, Blockhash: block.Blockhash}
+	key := SolanaReturnKey(caseID)
+	if previousPayoutID > 0 {
+		key += fmt.Sprintf(":%d", previousPayoutID)
+	}
+	row := &model.SolanaPayout{RequestKey: key, Sender: s.sender, Recipient: recipient, AssetId: chainassets.SolanaDevnetSOL, Lamports: atoms, Blockhash: block.Blockhash}
 	msg, err := payoutMessage(row)
 	if err != nil {
 		return 0, err
@@ -102,6 +106,12 @@ func (s *Solana) InsertSignedReturn(ctx context.Context, tx sqlx.Session, caseID
 		return 0, err
 	}
 	return s.insertSignedPayout(ctx, tx, row, block, sig)
+}
+
+// ValidateSignedPayout verifies the stored signature against the reconstructed single payout message.
+func (s *Solana) ValidateSignedPayout(p *model.SolanaPayout) error {
+	_, err := s.signedWire(p, p.Signature)
+	return err
 }
 func SolanaReturnKey(caseID int64) string {
 	return "combined-sol-return:" + strconv.FormatInt(caseID, 10)

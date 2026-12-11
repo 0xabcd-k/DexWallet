@@ -162,7 +162,7 @@ it('signs only the reserved SOL difference and tracks the accepted checkout thro
 it('requires separate fee consent tied to the incoming transfer and its verified refund wallet', async () => {
   const shareToken = 'b'.repeat(32);
   const receipt = { signature: 'incoming', instruction: 1, amountSol: '0.0001', refundAddress: 'original-wallet', state: 'needs_consent', responsibility: 'payer' };
-  const quoted = { ...receipt, feeQuoteIdx: 'c'.repeat(32), feeCapUsd: '0.03', feeSol: '0.00001', usdPerSol: '3000', expiresAt: Date.now() + 30_000 };
+  const quoted = { ...receipt, feeRule: 'cumulative_v1', feeQuoteIdx: 'c'.repeat(32), feeCapUsd: '0.03', feeSol: '0.00001', usdPerSol: '3000', expiresAt: Date.now() + 30_000 };
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
     if (path.endsWith('/combined-sol-returns')) return decode({ data: { items: [receipt] } });
     const key = { shareToken, signature: receipt.signature, instruction: 1 };
@@ -171,7 +171,7 @@ it('requires separate fee consent tied to the incoming transfer and its verified
       return decode({ data: quoted });
     }
     expect(path).toMatch(/authorize-combined-sol-return$/);
-    expect(options?.body).toEqual({ ...key, feeQuoteIdx: quoted.feeQuoteIdx, feeCapUsd: '0.03' });
+    expect(options?.body).toEqual({ ...key, feeQuoteIdx: quoted.feeQuoteIdx, feeCapUsd: '0.03', feeRule: 'cumulative_v1' });
     return decode({ data: { ...quoted, state: 'authorized' } });
   });
   try {
@@ -183,9 +183,24 @@ it('requires separate fee consent tied to the incoming transfer and its verified
     fireEvent.click(screen.getByRole('button', { name: 'Get a new fee quote' }));
     const authorize = await screen.findByRole('button', { name: 'Authorize up to 0.03 USD' });
     await waitFor(() => expect(authorize).toBeEnabled());
+    expect(screen.getByText(/Ordinary failed refunds and retries share your total limit of 0.03 USD/)).toBeVisible();
     expect(request).toHaveBeenCalledTimes(2);
     fireEvent.click(authorize);
     expect(await screen.findByText('Ready for platform signing')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Authorize up to/ })).toBeNull();
+  } finally { request.mockRestore(); }
+});
+
+it('shows the retired refund, its actual network fee and the active replacement separately', async () => {
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (_path, decode) => decode({ data: { items: [{
+    signature: 'incoming', instruction: 0, amountSol: '0.0001', state: 'signed', responsibility: 'payer', returnSignature: 'active-transfer',
+    priorAttempts: [{ signature: 'retired-transfer', outcome: 'failed', networkFeeSol: '0.000005', feeBearer: 'platform' }],
+  }] } }));
+  try {
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><CombinedSolReturns shareToken={'a'.repeat(32)} refresh={0}/></I18nextProvider>);
+    expect(await screen.findByText(/Earlier refund failed on-chain.*retired-transfer/)).toHaveTextContent('0.000005 SOL Covered by the platform');
+    expect(screen.getByText(/Return transaction.*active-transfer/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Authorize/ })).toBeNull();
   } finally { request.mockRestore(); }
 });

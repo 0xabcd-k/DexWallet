@@ -17,13 +17,14 @@ import (
 )
 
 func TestCombinedSolReserveMigration(t *testing.T) {
-	for _, target := range []uint{84, 85, 86, 87} {
+	for _, target := range []uint{84, 85, 86, 87, 88} {
 		name := fmt.Sprintf("to_%d", target)
-		t.Run(name, func(t *testing.T) { checkCombinedDowngrade(t, target, name) })
+		t.Run(name, func(t *testing.T) { checkCombinedDowngrade(t, target, name, false) })
 	}
+	t.Run("consent", func(t *testing.T) { checkCombinedDowngrade(t, 88, "consent", true) })
 }
 
-func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string) {
+func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string, consent bool) {
 	ctx := context.Background()
 	name, dsn, db, err := testRun.NewDatabase(ctx, "combined_sol_upgrade_"+nameSuffix)
 	if err != nil {
@@ -87,7 +88,7 @@ func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string) {
 		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET state='accepted',expiry_scan_json='{}' WHERE id=1")
 		guard = "combined_expiry_rollback_guard"
 	}
-	if target == 87 {
+	if target >= 87 {
 		const collector = "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
 		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET snapshot_json=JSON_OBJECT('Recipient',?) WHERE id=1", collector)
 		for _, v := range []uint{88, 87, 88} {
@@ -103,6 +104,28 @@ func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string) {
 		mustExec(t, db, `INSERT INTO chain_transfer_event(transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms) VALUES(1,0,'solana-devnet:sol','system','',9,'src','src','dst','dst','100000')`)
 		mustExec(t, db, "INSERT INTO merchant_combined_sol_return(event_id,attempt_id,eligibility) VALUES(1,1,'timing_review')")
 		guard = "combined_return_rollback_guard"
+	}
+	if target == 88 {
+		mustExec(t, db, `INSERT INTO solana_payout(request_key,sender,recipient,lamports,blockhash,last_valid_height,message_hash,signature,state)
+            VALUES('combined-sol-return:1','treasury','original-wallet','100000','hash',500,REPEAT('f',64),REPEAT('1',64),'signed')`)
+		mustExec(t, db, `UPDATE merchant_combined_sol_return SET eligibility='verified',responsibility='platform',reviewed_by='ops',review_reason='fixture',reviewed_at=UTC_TIMESTAMP(3),payout_id=1 WHERE id=1`)
+		for _, v := range []uint{89, 88, 89} {
+			if err = m.Migrate(v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var restored bool
+		if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM merchant_sol_return_attempt WHERE return_id=1 AND payout_id=1 AND blockhash_slot=0 AND outcome='pending')").Scan(&restored); err != nil || !restored {
+			t.Fatal("lost legacy refund linkage", err)
+		}
+		if consent {
+			mustExec(t, db, `UPDATE merchant_combined_sol_return SET responsibility='payer',fee_rule='cumulative_v1',fee_quote_idx=REPEAT('c',32),
+            usd_per_sol=100,fee_cap_lamports=5000,fee_cap_usd=0,quote_expires_at=UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,authorized_at=UTC_TIMESTAMP(3) WHERE id=1`)
+			guard = "sol_return_consent_guard"
+		} else {
+			mustExec(t, db, `UPDATE merchant_sol_return_attempt SET outcome='failed',network_fee=5000,failure_json='{}' WHERE payout_id=1`)
+			guard = "sol_return_history_guard"
+		}
 	}
 	if err = m.Migrate(target); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("expected reservation history guard", err)

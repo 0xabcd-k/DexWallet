@@ -483,6 +483,10 @@ export interface ClaimPreviewResponse {
 }
 
 export interface CombinedSolReturnData {
+	feeRule?: string
+	priorPayerFeeSol?: string
+	remainingFeeSol?: string
+	priorAttempts?: Array<SolReturnPriorAttempt>
 	signature: string
 	instruction: number
 	amountSol: string
@@ -499,6 +503,7 @@ export interface CombinedSolReturnData {
 }
 
 export interface CombinedSolReturnRequest {
+	feeRule?: string
 	shareToken: string
 	signature: string
 	instruction: number
@@ -1942,6 +1947,13 @@ export interface SolDepositOrderResponse {
 	message: string
 	traceId: string
 	data: SolDepositOrderData
+}
+
+export interface SolReturnPriorAttempt {
+	signature: string
+	outcome: string
+	networkFeeSol: string
+	feeBearer: string
 }
 
 export interface SubmitSettlementAddressRequest {

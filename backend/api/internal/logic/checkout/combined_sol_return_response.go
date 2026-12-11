@@ -35,6 +35,16 @@ func combinedReturnView(r solreturn.Case) types.CombinedSolReturnData {
 		d.RefundAddress = r.Source
 	}
 	if r.FeeQuoteIdx.Valid {
+		d.FeeRule = r.FeeRule
+		if !r.AuthorizedAt.Valid {
+			d.FeeRule = solreturn.Cumulative
+		}
+		if r.PriorPayerFee > 0 {
+			d.PriorPayerFeeSol = decimal.New(r.PriorPayerFee, -9).String()
+			if !r.ReturnedAt.Valid {
+				d.RemainingFeeSol = decimal.New(max(0, r.FeeCapLamports.Int64-r.PriorPayerFee), -9).String()
+			}
+		}
 		d.FeeQuoteIdx = r.FeeQuoteIdx.String
 		d.FeeCapUsd = r.FeeCapUsd.Decimal.StringFixed(2)
 		d.FeeSol = decimal.New(r.FeeCapLamports.Int64, -9).String()
@@ -46,6 +56,15 @@ func combinedReturnView(r solreturn.Case) types.CombinedSolReturnData {
 		d.State = "returned"
 		d.ChargedUsd = r.ChargedUsd.Decimal.StringFixed(2)
 		d.FeeSol = decimal.New(r.PaidFeeLamports.Int64, -9).String()
+	case r.PayoutOutcome.String == solreturn.ExpiredUnpaid:
+		d.State = "expired_unpaid"
+		d.FeeSol = "0"
+	case r.PayoutOutcome.String == solreturn.FinalFailure:
+		d.State = "refund_failed"
+		d.FeeSol = decimal.New(r.ActiveNetworkFee.Int64, -9).String()
+		if r.ActiveFeeBearer.String != "" {
+			d.State = "retry_pending"
+		}
 	case r.PayoutRecovery.String == chainsend.RecoveryReview || r.PayoutRecovery.String == chainsend.RecoveryFailed:
 		d.State = "payout_review"
 	case r.PayoutId.Valid:

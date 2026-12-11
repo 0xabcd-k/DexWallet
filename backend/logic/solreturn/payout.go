@@ -14,6 +14,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	am "github.com/0xabcd-k/DexWallet/backend/model/account"
 	bm "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	pm "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
 	"github.com/mr-tron/base58"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -28,8 +29,8 @@ func (s *Service) Sign(ctx context.Context, chain *chainassets.Service, k Key, p
 	if err != nil {
 		return Case{}, err
 	}
-	if len(private) != ed25519.PrivateKeySize || !private.Equal(ed25519.NewKeyFromSeed(private.Seed())) || base58.Encode(private.Public().(ed25519.PublicKey)) != q.FeePayer {
-		return Case{}, errors.New("original Devnet sponsor key required")
+	if err = checkSigner(private, q.FeePayer); err != nil {
+		return Case{}, err
 	}
 	if r.PayoutId.Valid {
 		return r, nil
@@ -37,11 +38,11 @@ func (s *Service) Sign(ctx context.Context, chain *chainassets.Service, k Key, p
 	if !r.ReviewedAt.Valid || (r.Responsibility == bm.CombinedReturnPayer && !r.AuthorizedAt.Valid) {
 		return Case{}, conflict("return awaits review or separate payer consent")
 	}
-	block, msg, fee, err := chain.SolReturnTransfer(ctx, q.FeePayer, r.Source, r.Atoms)
+	plan, err := chain.SolReturnTransfer(ctx, q.FeePayer, r.Source, r.Atoms)
 	if err != nil {
 		return Case{}, err
 	}
-	if fee > maxFee || (r.Responsibility == bm.CombinedReturnPayer && fee > r.FeeCapLamports.Int64) {
+	if plan.Fee > maxFee || (r.Responsibility == bm.CombinedReturnPayer && plan.Fee > r.FeeCapLamports.Int64) {
 		return Case{}, conflict("return network fee exceeds authorization")
 	}
 	send, err := chainsend.NewSolana(s.conn, q.FeePayer, chain, chainreceipt.New(s.conn, s.tx, chain))
@@ -67,7 +68,7 @@ func (s *Service) Sign(ctx context.Context, chain *chainassets.Service, k Key, p
 			}
 			hold = sql.NullInt64{Int64: id, Valid: true}
 		}
-		id, e := send.InsertSignedReturn(ctx, tx, r.Id, r.Source, r.Atoms, block, base58.Encode(ed25519.Sign(private, msg)))
+		id, e := insertAttempt(ctx, tx, send, r, 0, plan, private)
 		if e != nil {
 			return e
 		}
@@ -78,6 +79,33 @@ func (s *Service) Sign(ctx context.Context, chain *chainassets.Service, k Key, p
 		return Case{}, err
 	}
 	return s.Find(ctx, k)
+}
+
+func checkSigner(private ed25519.PrivateKey, sender string) error {
+	if len(private) != ed25519.PrivateKeySize || !private.Equal(ed25519.NewKeyFromSeed(private.Seed())) || base58.Encode(private.Public().(ed25519.PublicKey)) != sender {
+		return errors.New("original Devnet sponsor key required")
+	}
+	return nil
+}
+
+func insertAttempt(ctx context.Context, tx sqlx.Session, send *chainsend.Solana, r Case, previous int64, plan chainassets.SolReturnTransfer, private ed25519.PrivateKey) (int64, error) {
+	id, err := send.InsertSignedReturn(ctx, tx, r.Id, previous, r.Source, r.Atoms, plan.Block, base58.Encode(ed25519.Sign(private, plan.Message)))
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecCtx(ctx, "INSERT INTO merchant_sol_return_attempt(payout_id,return_id,blockhash_slot) VALUES(?,?,?)", id, r.Id, plan.BlockhashSlot)
+	return id, err
+}
+
+func (s *Service) currentPayout(ctx context.Context, r Case, sender string) (*pm.SolanaPayout, error) {
+	p, err := pm.NewSolanaPayoutModel(s.conn).FindOne(ctx, r.PayoutId.Int64)
+	if err != nil {
+		return nil, err
+	}
+	if p.Sender != sender || p.Recipient != r.Source || p.Lamports != r.Atoms || p.AssetId != chainassets.SolanaDevnetSOL || p.Signature != r.PayoutSignature.String {
+		return nil, conflict("return differs from authorized payout")
+	}
+	return p, nil
 }
 
 // Step uses the original persisted signature before any retransmission. A verified
@@ -102,32 +130,28 @@ func (s *Service) Step(ctx context.Context, chain *chainassets.Service, k Key) (
 	if err != nil {
 		return Case{}, err
 	}
-	key := chainsend.SolanaReturnKey(r.Id)
-	payout, err := send.Find(ctx, key)
+	payout, err := s.currentPayout(ctx, r, q.FeePayer)
 	if err != nil {
-		return Case{}, err
+		return r, err
 	}
-	if payout.Id != r.PayoutId.Int64 || payout.Recipient != r.Source || payout.Lamports != r.Atoms || payout.AssetId != chainassets.SolanaDevnetSOL || payout.Signature != r.PayoutSignature.String {
-		return Case{}, conflict("return differs from authorized payout")
-	}
-	payout, err = send.Step(ctx, key)
+	payout, err = send.Step(ctx, payout.RequestKey)
 	if err != nil {
 		// Preserve the signed attempt and its fee funding for a human decision. Even
 		// an expired blockhash by itself does not prove the original return was absent.
 		var failure *chainreceipt.SolanaPayoutFailure
-		var detail string
 		if errors.As(err, &failure) {
-			facts := failure.Facts()
-			detail = fmt.Sprintf("Finalized return %s failed at slot %d, network fee %d lamports; review required", facts.Signature, facts.Slot, facts.Fee)
-		} else if errors.Is(err, chainsend.ErrSolanaExpired) {
-			detail = fmt.Sprintf("Return %s past last valid height; review original history", r.PayoutSignature.String)
+			return r, errors.Join(err, s.saveFailure(ctx, r, failure))
 		}
-		if detail != "" {
+		if errors.Is(err, chainsend.ErrSolanaExpired) {
+			detail := fmt.Sprintf("Return %s past last valid height; review original history", r.PayoutSignature.String)
 			_, updateErr := s.conn.ExecCtx(ctx, `UPDATE solana_payout SET recovery_state=?,recovery_error=?,recovery_checked_at=UTC_TIMESTAMP(6),recovery_lease_until=NULL
             WHERE id=? AND state IN (?,?) AND recovery_state<>?`, chainsend.RecoveryReview, detail, r.PayoutId.Int64, chainsend.Signed, chainsend.Submitted, chainsend.RecoveryRunning)
 			return r, errors.Join(err, updateErr)
 		}
 		return r, err
+	}
+	if payout.State == chainsend.SolanaFailed {
+		return r, conflict("original refund terminated; inspect its proof before retrying")
 	}
 	if payout.State != chainsend.SolanaConfirmed {
 		return r, nil
@@ -136,7 +160,14 @@ func (s *Service) Step(ctx context.Context, chain *chainassets.Service, k Key) (
 	if err != nil {
 		return r, err
 	}
-	fee, err := strconv.ParseInt(proof.Receipt.Transaction.FeeAtoms, 10, 64)
+	return s.settleConfirmed(ctx, k, r, proof.Receipt)
+}
+
+func (s *Service) settleConfirmed(ctx context.Context, k Key, r Case, receipt chainreceipt.Receipt) (Case, error) {
+	if receipt.Transaction.Signature != r.PayoutSignature.String {
+		return r, conflict("confirmed refund signature differs")
+	}
+	fee, err := strconv.ParseInt(receipt.Transaction.FeeAtoms, 10, 64)
 	if err != nil || fee <= 0 {
 		return r, errors.New("invalid finalized return fee")
 	}
@@ -145,15 +176,38 @@ func (s *Service) Step(ctx context.Context, chain *chainassets.Service, k Key) (
 		if e != nil {
 			return e
 		}
+		if locked.PayoutId != r.PayoutId {
+			return conflict("active payout changed during settlement")
+		}
 		if locked.ReturnedAt.Valid {
 			return nil
+		}
+		// A read-only archive check can finish a payment even if the broadcast
+		// worker never observed its acknowledgement. Commit the marker with its fee.
+		var state string
+		if e = tx.QueryRowCtx(ctx, &state, "SELECT state FROM solana_payout WHERE id=? FOR UPDATE", r.PayoutId.Int64); e != nil {
+			return e
+		}
+		switch state {
+		case chainsend.Signed, chainsend.Submitted:
+			if _, e = tx.ExecCtx(ctx, "UPDATE solana_payout SET state=?,recovery_state=?,recovery_checked_at=UTC_TIMESTAMP(6),recovery_lease_until=NULL,recovery_error='' WHERE id=?", chainsend.SolanaConfirmed, chainsend.RecoveryConfirmed, r.PayoutId.Int64); e != nil {
+				return e
+			}
+		case chainsend.SolanaConfirmed:
+		default:
+			return conflict("refund outcome conflicts with previous evidence")
 		}
 		charged := decimal.Zero
 		if locked.Responsibility == bm.CombinedReturnPayer {
 			if !locked.AuthorizedAt.Valid || !locked.FeeCapUsd.Valid || !locked.UsdPerSol.Valid || locked.FeeCapUsd.Decimal.IsPositive() != locked.FeeHoldId.Valid {
 				return conflict("missing independent return fee funding")
 			}
-			charged = decimal.Min(decimal.New(min(fee, locked.FeeCapLamports.Int64), -9).Mul(locked.UsdPerSol.Decimal).Truncate(2), locked.FeeCapUsd.Decimal)
+			if locked.PriorPayerFee > 0 && locked.FeeRule != Cumulative {
+				return conflict("prior failed refund fee lacks cumulative consent")
+			}
+			prior := min(locked.PriorPayerFee, locked.FeeCapLamports.Int64)
+			billable := prior + min(fee, locked.FeeCapLamports.Int64-prior)
+			charged = decimal.Min(decimal.New(billable, -9).Mul(locked.UsdPerSol.Decimal).Truncate(2), locked.FeeCapUsd.Decimal)
 			if locked.FeeHoldId.Valid {
 				if charged.IsZero() {
 					_, e = s.ledger.Release(ctx, tx, locked.FeeHoldId.Int64, am.HoldNotExecuted)

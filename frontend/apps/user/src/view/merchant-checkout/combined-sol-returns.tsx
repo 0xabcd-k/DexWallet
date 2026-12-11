@@ -6,6 +6,8 @@ import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
 import { Failure } from '../../auth/context';
 
+const cumulativeFeeRule = 'cumulative_v1';
+const successOnlyFeeRule = 'success_only';
 const checkout = '/v1/user/merchant-checkout/';
 
 export default function CombinedSolReturns({ shareToken, refresh }: { shareToken: string; refresh: number }) {
@@ -29,6 +31,7 @@ function ReturnCase({ row, shareToken, update }: { row: CombinedSolReturnData; s
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const running = useRef(false);
+  const knownRule = !row.feeRule || row.feeRule === successOnlyFeeRule || row.feeRule === cumulativeFeeRule;
   const payer = row.responsibility === 'payer';
   const [expired, setExpired] = useState(false);
   useEffect(() => {
@@ -41,16 +44,16 @@ function ReturnCase({ row, shareToken, update }: { row: CombinedSolReturnData; s
   }, [row.expiresAt]);
   async function submit(authorize: boolean) {
     if (running.current || !payer || !row.refundAddress) return;
-    if (authorize && (row.state !== 'needs_consent' || !row.feeQuoteIdx || row.feeCapUsd === undefined || (row.expiresAt ?? 0) <= Date.now())) return;
+    if (authorize && (!knownRule || row.state !== 'needs_consent' || !row.feeQuoteIdx || row.feeCapUsd === undefined || (row.expiresAt ?? 0) <= Date.now())) return;
     running.current = true; setBusy(true); setError(undefined);
     try {
       const next = await userRequest(checkout + (authorize ? 'authorize-combined-sol-return' : 'quote-combined-sol-return'), decodeData<CombinedSolReturnData>, {
         method: 'POST', body: { shareToken, signature: row.signature, instruction: row.instruction,
-          ...(authorize && { feeQuoteIdx: row.feeQuoteIdx, feeCapUsd: row.feeCapUsd }) },
+          ...(authorize && { feeQuoteIdx: row.feeQuoteIdx, feeCapUsd: row.feeCapUsd, ...(row.feeRule && { feeRule: row.feeRule }) }) },
       });
       if (next.signature !== row.signature || next.instruction !== row.instruction || next.refundAddress !== row.refundAddress ||
         next.amountSol !== row.amountSol || next.responsibility !== 'payer' || !next.feeQuoteIdx || next.feeCapUsd === undefined ||
-        (authorize && (next.feeQuoteIdx !== row.feeQuoteIdx || next.feeCapUsd !== row.feeCapUsd || !['authorized','signed','returned'].includes(next.state)))) {
+        (authorize && (next.feeQuoteIdx !== row.feeQuoteIdx || next.feeCapUsd !== row.feeCapUsd || (next.feeRule ?? successOnlyFeeRule) !== (row.feeRule ?? successOnlyFeeRule) || !['authorized','signed','returned'].includes(next.state)))) {
         throw new Error('Unexpected SOL return receipt');
       }
       update(next);
@@ -65,13 +68,18 @@ function ReturnCase({ row, shareToken, update }: { row: CombinedSolReturnData; s
     {row.responsibility && <p>{t('lateSolFee_' + row.responsibility)}</p>}
     {row.usdPerSol && <p>1 SOL = {row.usdPerSol} USD · {t('lateSolCap')} {row.feeCapUsd} USD</p>}
     {row.feeSol && <p>{t('transferFee')} · {row.feeSol} SOL</p>}
+    {payer && row.feeRule === cumulativeFeeRule && <p>{t('lateSolCumulative', { cap: row.feeCapUsd })}</p>}
+    {row.priorPayerFeeSol && <p>{t('lateSolPriorTotal')} · {row.priorPayerFeeSol} SOL</p>}
+    {row.remainingFeeSol && <p>{t('lateSolRemainingFee')} · {row.remainingFeeSol} SOL</p>}
     {row.chargedUsd !== undefined && <p>{t('lateSolCharged')} · {row.chargedUsd} USD</p>}
+    {row.priorAttempts?.map(a => <p key={a.signature} className="chain-address">{t('lateSolPrior_' + a.outcome)} · {a.signature}<br/>
+      {t('transferFee')} · {a.networkFeeSol} SOL {a.feeBearer !== 'none' && t('lateSolPriorFee_' + a.feeBearer)}</p>)}
     {row.returnSignature && <p className="chain-address">{t('lateSolOutgoing')} · {row.returnSignature}</p>}
     {error !== undefined && <Failure error={error}/>}
     {payer && ['needs_consent', 'authorized'].includes(row.state) && <>
       <Button disabled={busy} onClick={() => void submit(false)}>{t('lateSolQuote')}</Button>
       {row.state === 'needs_consent' && row.feeQuoteIdx && row.feeCapUsd !== undefined &&
-        <Button color="primary" disabled={busy || expired} onClick={() => void submit(true)}>{t('lateSolAuthorize', { cap: row.feeCapUsd })}</Button>}
+        <Button color="primary" disabled={busy || expired || !knownRule} onClick={() => void submit(true)}>{t('lateSolAuthorize', { cap: row.feeCapUsd })}</Button>}
     </>}
   </section>;
 }

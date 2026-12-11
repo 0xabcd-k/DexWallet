@@ -57,6 +57,7 @@ type (
 		FeeCapUsd       decimal.NullDecimal `db:"fee_cap_usd"`
 		QuoteExpiresAt  sql.NullTime        `db:"quote_expires_at"`
 		AuthorizedAt    sql.NullTime        `db:"authorized_at"`
+		FeeRule         string              `db:"fee_rule"`
 		FeeHoldId       sql.NullInt64       `db:"fee_hold_id"`
 		PayoutId        sql.NullInt64       `db:"payout_id"`
 		PaidFeeLamports sql.NullInt64       `db:"paid_fee_lamports"`
@@ -150,14 +151,14 @@ func (m *defaultMerchantCombinedSolReturnModel) FindOneByPayoutId(ctx context.Co
 }
 
 func (m *defaultMerchantCombinedSolReturnModel) Insert(ctx context.Context, data *MerchantCombinedSolReturn) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantCombinedSolReturnRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.AttemptId, data.Eligibility, data.Responsibility, data.ReviewedBy, data.ReviewReason, data.ReviewedAt, data.FeeQuoteIdx, data.UsdPerSol, data.FeeCapLamports, data.FeeCapUsd, data.QuoteExpiresAt, data.AuthorizedAt, data.FeeHoldId, data.PayoutId, data.PaidFeeLamports, data.ChargedUsd, data.ReturnedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantCombinedSolReturnRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.AttemptId, data.Eligibility, data.Responsibility, data.ReviewedBy, data.ReviewReason, data.ReviewedAt, data.FeeQuoteIdx, data.UsdPerSol, data.FeeCapLamports, data.FeeCapUsd, data.QuoteExpiresAt, data.AuthorizedAt, data.FeeRule, data.FeeHoldId, data.PayoutId, data.PaidFeeLamports, data.ChargedUsd, data.ReturnedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantCombinedSolReturnModel) Update(ctx context.Context, newData *MerchantCombinedSolReturn) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantCombinedSolReturnRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.EventId, newData.AttemptId, newData.Eligibility, newData.Responsibility, newData.ReviewedBy, newData.ReviewReason, newData.ReviewedAt, newData.FeeQuoteIdx, newData.UsdPerSol, newData.FeeCapLamports, newData.FeeCapUsd, newData.QuoteExpiresAt, newData.AuthorizedAt, newData.FeeHoldId, newData.PayoutId, newData.PaidFeeLamports, newData.ChargedUsd, newData.ReturnedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.EventId, newData.AttemptId, newData.Eligibility, newData.Responsibility, newData.ReviewedBy, newData.ReviewReason, newData.ReviewedAt, newData.FeeQuoteIdx, newData.UsdPerSol, newData.FeeCapLamports, newData.FeeCapUsd, newData.QuoteExpiresAt, newData.AuthorizedAt, newData.FeeRule, newData.FeeHoldId, newData.PayoutId, newData.PaidFeeLamports, newData.ChargedUsd, newData.ReturnedAt, newData.Id)
 	return err
 }
 

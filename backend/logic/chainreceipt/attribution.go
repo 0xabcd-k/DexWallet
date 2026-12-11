@@ -426,7 +426,11 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 		}
 		if version >= combinedReturnVersion {
 			var refund bool
-			if err := a.conn.QueryRowCtx(ctx, &refund, "SELECT EXISTS(SELECT 1 FROM solana_payout p JOIN merchant_combined_sol_return r ON r.payout_id=p.id WHERE p.signature=?)", k.Signature); err != nil {
+			query := "SELECT EXISTS(SELECT 1 FROM solana_payout p JOIN merchant_combined_sol_return r ON r.payout_id=p.id WHERE p.signature=?)"
+			if version >= 89 {
+				query = "SELECT EXISTS(SELECT 1 FROM solana_payout p JOIN merchant_sol_return_attempt a ON a.payout_id=p.id WHERE p.signature=?)"
+			}
+			if err := a.conn.QueryRowCtx(ctx, &refund, query, k.Signature); err != nil {
 				return empty, err
 			}
 			if refund {

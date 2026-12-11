@@ -546,13 +546,24 @@ type (
         ShareToken string `json:"shareToken"`
     }
     CombinedSolReturnRequest {
+        FeeRule string `json:"feeRule,optional"`
         ShareToken string `json:"shareToken"`
         Signature string `json:"signature"`
         Instruction int `json:"instruction"`
         FeeQuoteIdx string `json:"feeQuoteIdx,optional"`
         FeeCapUsd string `json:"feeCapUsd,optional"`
     }
+    SolReturnPriorAttempt {
+        Signature string `json:"signature"`
+        Outcome string `json:"outcome"`
+        NetworkFeeSol string `json:"networkFeeSol"`
+        FeeBearer string `json:"feeBearer"`
+    }
     CombinedSolReturnData {
+        FeeRule string `json:"feeRule,optional"`
+        PriorPayerFeeSol string `json:"priorPayerFeeSol,optional"`
+        RemainingFeeSol string `json:"remainingFeeSol,optional"`
+        PriorAttempts []SolReturnPriorAttempt `json:"priorAttempts,optional"`
         Signature string `json:"signature"`
         Instruction int `json:"instruction"`
         AmountSol string `json:"amountSol"`

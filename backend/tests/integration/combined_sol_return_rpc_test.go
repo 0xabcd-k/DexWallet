@@ -59,11 +59,24 @@ func refundEvidence(t *testing.T, src, dst, sig, memo string, when int64) chaina
 	return chainassets.SolanaEvidence{Transaction: raw, Status: json.RawMessage(`{"context":{"slot":910},"value":[{"slot":900,"err":null,"confirmationStatus":"finalized"}]}`)}
 }
 
-func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service, *atomic.Int64, *atomic.Int64) {
+type refundBlock struct {
+	hash        string
+	slot, valid int64
+}
+type refundNetwork struct {
+	fee, submits atomic.Int64
+	gap, expired atomic.Bool
+	block        atomic.Value // refundBlock
+	failedSig    atomic.Value // signature of the observed failed transaction
+}
+
+func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service, *refundNetwork) {
 	t.Helper()
-	var submits, fee atomic.Int64
+	node := new(refundNetwork)
+	node.block.Store(refundBlock{refundTestHash, 850, 500})
+	node.failedSig.Store("")
 	var signed atomic.Value
-	fee.Store(10000)
+	node.fee.Store(10000)
 	signed.Store("")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -79,11 +92,16 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 		case "getGenesisHash":
 			result = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
 		case "getLatestBlockhash":
-			result = map[string]any{"context": map[string]int{"slot": 850}, "value": chainassets.SolanaBlock{Blockhash: refundTestHash, LastValidBlockHeight: 500}}
+			b := node.block.Load().(refundBlock)
+			result = map[string]any{"context": map[string]int64{"slot": b.slot}, "value": chainassets.SolanaBlock{Blockhash: b.hash, LastValidBlockHeight: b.valid}}
 		case "getBlockHeight":
-			result = 400
+			if node.expired.Load() {
+				result = 600
+			} else {
+				result = 400
+			}
 		case "getFeeForMessage":
-			result = map[string]any{"context": map[string]int{"slot": 850}, "value": fee.Load()}
+			result = map[string]any{"context": map[string]int{"slot": 850}, "value": node.fee.Load()}
 		case "getMultipleAccounts":
 			a := map[string]any{"owner": solanaspl.SystemProgram, "lamports": 1000000000, "executable": false, "space": 0}
 			result = map[string]any{"context": map[string]int{"slot": 850}, "value": []any{a, a}}
@@ -102,13 +120,36 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 				return
 			}
 			signed.Store(base58.Encode(wire[1:65]))
-			submits.Add(1)
+			node.submits.Add(1)
 			http.Error(w, "lost acknowledgement", http.StatusBadGateway)
 			return
 		case "getTransaction", "getSignatureStatuses":
-			signature := signed.Load().(string)
-			if signature != "" {
+			var signature string
+			if req.Method == "getTransaction" {
+				json.Unmarshal(req.Params[0], &signature)
+			} else {
+				var ids []string
+				json.Unmarshal(req.Params[0], &ids)
+				if len(ids) > 0 {
+					signature = ids[0]
+				}
+			}
+			failed := signature != "" && signature == node.failedSig.Load().(string)
+			if signature != "" && (failed || signature == signed.Load().(string)) {
 				proof := refundEvidence(t, q.FeePayer, q.WalletAddress, signature, "", time.Now().Unix())
+				var tx map[string]any
+				json.Unmarshal(proof.Transaction, &tx)
+				msg := tx["transaction"].(map[string]any)["message"].(map[string]any)
+				if !failed {
+					msg["recentBlockhash"] = node.block.Load().(refundBlock).hash
+				}
+				if failed {
+					meta := tx["meta"].(map[string]any)
+					meta["err"] = "AccountNotFound"
+					meta["postBalances"] = []int{3995000, 1000000, 1}
+					proof.Status = json.RawMessage(`{"context":{"slot":910},"value":[{"slot":900,"err":"AccountNotFound","confirmationStatus":"finalized"}]}`)
+				}
+				proof.Transaction, _ = json.Marshal(tx)
 				if req.Method == "getTransaction" {
 					result = proof.Transaction
 				} else {
@@ -118,8 +159,12 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 				result = json.RawMessage(`{"context":{"slot":850},"value":[null]}`)
 			}
 		default:
-			t.Errorf("unexpected return RPC %s", req.Method)
-			return
+			var e error
+			result, e = refundArchive(req.Method, req.Params, node.gap.Load())
+			if e != nil {
+				t.Error(e)
+				return
+			}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": result})
 	}))
@@ -131,7 +176,7 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { svc.Close() })
-	return svc, &fee, &submits
+	return svc, node
 }
 
 func TestCombinedSolLateReturn(t *testing.T) {
@@ -209,7 +254,8 @@ func TestCombinedSolLateReturn(t *testing.T) {
 		if _, e = contradicted.Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: q.AssetID, Recipient: q.Recipient, Atoms: "100000", Signature: signature}); !errors.Is(e, chainreceipt.ErrConflict) {
 			t.Fatal("replayed receipt changed original timing", e)
 		}
-		chain, fee, submits := refundRPC(t, q)
+		chain, node := refundRPC(t, q)
+		fee, submits := &node.fee, &node.submits
 		if row, e := returns.List(ctx, 2, combinedTestToken); e != nil || len(row) != 0 {
 			t.Fatal("payer isolation", len(row), e)
 		}
@@ -236,11 +282,11 @@ func TestCombinedSolLateReturn(t *testing.T) {
 		if e != nil || r.FeeCapUsd.Decimal.StringFixed(2) != "0.03" {
 			t.Fatal("return quote", r.FeeCapUsd, e)
 		}
-		if _, e = returns.Authorize(ctx, f.users, actor, combinedTestToken, key, r.FeeQuoteIdx.String, "0.04"); e == nil {
+		if _, e = returns.Authorize(ctx, f.users, actor, combinedTestToken, key, r.FeeQuoteIdx.String, "0.04", ""); e == nil {
 			t.Fatal("altered fee cap")
 		}
 		authorize := func() error {
-			_, e := returns.Authorize(ctx, f.users, actor, combinedTestToken, key, r.FeeQuoteIdx.String, "0.03")
+			_, e := returns.Authorize(ctx, f.users, actor, combinedTestToken, key, r.FeeQuoteIdx.String, "0.03", "")
 			return e
 		}
 		for range 2 {

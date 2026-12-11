@@ -84,6 +84,7 @@ ALTER TABLE merchant_combined_sol_quote
 ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_sol FOREIGN KEY (combined_attempt_id) REFERENCES merchant_combined_sol_quote(id);
 
 ALTER TABLE merchant_combined_sol_return
+ ADD CONSTRAINT ck_sol_return_fee_rule CHECK (fee_rule='success_only' OR (fee_rule='cumulative_v1' AND responsibility='payer' AND authorized_at IS NOT NULL)),
  ADD CONSTRAINT fk_combined_return_event FOREIGN KEY(event_id) REFERENCES chain_transfer_event(id),
  ADD CONSTRAINT fk_combined_return_attempt FOREIGN KEY(attempt_id) REFERENCES merchant_combined_sol_quote(id),
  ADD CONSTRAINT fk_combined_return_hold FOREIGN KEY(fee_hold_id) REFERENCES account_hold(id),
@@ -103,3 +104,16 @@ ALTER TABLE merchant_combined_sol_return
    (returned_at IS NULL AND paid_fee_lamports IS NULL AND charged_usd IS NULL) OR
    (returned_at IS NOT NULL AND payout_id IS NOT NULL AND paid_fee_lamports IS NOT NULL AND paid_fee_lamports>0 AND charged_usd IS NOT NULL AND charged_usd>=0 AND
     ((responsibility='platform' AND charged_usd=0) OR (responsibility='payer' AND charged_usd<=fee_cap_usd))));
+
+ALTER TABLE merchant_sol_return_attempt
+ ADD CONSTRAINT fk_sol_return_attempt_payout FOREIGN KEY(payout_id) REFERENCES solana_payout(id),
+ ADD CONSTRAINT fk_sol_return_attempt_case FOREIGN KEY(return_id) REFERENCES merchant_combined_sol_return(id),
+ ADD CONSTRAINT fk_sol_return_replacement FOREIGN KEY(replacement_id) REFERENCES solana_payout(id),
+ ADD CONSTRAINT ck_sol_return_attempt_proof CHECK (blockhash_slot>=0 AND
+    ((outcome='pending' AND failure_json IS NULL AND network_fee=0) OR
+     (outcome='absent' AND scan_json IS NOT NULL AND failure_json IS NULL AND network_fee=0) OR
+     (outcome='failed' AND failure_json IS NOT NULL AND network_fee>0))),
+ ADD CONSTRAINT ck_sol_return_attempt_review CHECK (
+    (replacement_id IS NULL AND fee_bearer='' AND operator_name='' AND decision_reason='') OR
+    ((replacement_id IS NULL OR replacement_id<>payout_id) AND operator_name<>'' AND decision_reason<>'' AND
+      ((outcome='absent' AND fee_bearer='none') OR (outcome='failed' AND fee_bearer IN ('payer','platform')))));

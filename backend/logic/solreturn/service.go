@@ -30,25 +30,34 @@ func New(conn sqlx.SqlConn, tx *transaction.Runner, ledger *account.Service) *Se
 	return &Service{conn, tx, ledger}
 }
 
+const (
+	SuccessOnly = "success_only"
+	Cumulative  = "cumulative_v1"
+)
+
 type Key struct {
 	Signature   string
 	Instruction int
 }
 type Case struct {
 	model.MerchantCombinedSolReturn
-	Signature       string         `db:"incoming_signature"`
-	Instruction     int            `db:"instruction_index"`
-	Atoms           string         `db:"amount_atoms"`
-	Source          string         `db:"source_owner"`
-	Snapshot        string         `db:"snapshot_json"`
-	Payer           int64          `db:"payer_id"`
-	PayoutRecovery  sql.NullString `db:"payout_recovery"`
-	PayoutSignature sql.NullString `db:"payout_signature"`
+	Signature        string         `db:"incoming_signature"`
+	Instruction      int            `db:"instruction_index"`
+	Atoms            string         `db:"amount_atoms"`
+	Source           string         `db:"source_owner"`
+	Snapshot         string         `db:"snapshot_json"`
+	Payer            int64          `db:"payer_id"`
+	ActiveNetworkFee sql.NullInt64  `db:"active_network_fee"`
+	ActiveFeeBearer  sql.NullString `db:"active_fee_bearer"`
+	PriorPayerFee    int64          `db:"prior_payer_fee"`
+	PayoutOutcome    sql.NullString `db:"payout_outcome"`
+	PayoutRecovery   sql.NullString `db:"payout_recovery"`
+	PayoutSignature  sql.NullString `db:"payout_signature"`
 }
 
-const caseSelect = `SELECT r.*,t.signature AS incoming_signature,e.instruction_index,e.amount_atoms,e.source_owner,c.snapshot_json,c.payer_id,p.signature AS payout_signature,p.recovery_state AS payout_recovery
+const caseSelect = `SELECT r.*,t.signature AS incoming_signature,e.instruction_index,e.amount_atoms,e.source_owner,c.snapshot_json,c.payer_id,p.signature AS payout_signature,(SELECT COALESCE(SUM(old.network_fee),0) FROM merchant_sol_return_attempt old WHERE old.return_id=r.id AND old.fee_bearer='payer') AS prior_payer_fee,p.recovery_state AS payout_recovery,a.outcome AS payout_outcome,a.network_fee AS active_network_fee,a.fee_bearer AS active_fee_bearer
  FROM merchant_combined_sol_return r JOIN chain_transfer_event e ON e.id=r.event_id JOIN chain_observed_transaction t ON t.id=e.transaction_id
- JOIN merchant_combined_sol_quote c ON c.id=r.attempt_id JOIN merchant_order m ON m.id=c.order_id LEFT JOIN solana_payout p ON p.id=r.payout_id `
+ JOIN merchant_combined_sol_quote c ON c.id=r.attempt_id JOIN merchant_order m ON m.id=c.order_id LEFT JOIN solana_payout p ON p.id=r.payout_id LEFT JOIN merchant_sol_return_attempt a ON a.payout_id=p.id `
 
 func (s *Service) List(ctx context.Context, payer int64, share string) ([]Case, error) {
 	var out []Case
@@ -135,7 +144,7 @@ func (s *Service) Quote(ctx context.Context, chain *chainassets.Service, actor u
 		return Case{}, err
 	}
 	// An explicit re-quote supersedes previous consent only while no payout or hold exists.
-	result, err := s.conn.ExecCtx(ctx, `UPDATE merchant_combined_sol_return SET fee_quote_idx=?,fee_cap_usd=?,fee_cap_lamports=?,usd_per_sol=?,quote_expires_at=?,authorized_at=NULL
+	result, err := s.conn.ExecCtx(ctx, `UPDATE merchant_combined_sol_return SET fee_quote_idx=?,fee_cap_usd=?,fee_cap_lamports=?,usd_per_sol=?,quote_expires_at=?,authorized_at=NULL,fee_rule='success_only'
  WHERE id=? AND payout_id IS NULL AND responsibility=? AND fee_quote_idx <=> ? AND authorized_at <=> ? AND UTC_TIMESTAMP(3)<?`,
 		hex.EncodeToString(nonce[:]), quote.USD, quote.Fee, quote.Rate, quote.Expires.UTC(), r.Id, model.CombinedReturnPayer, r.FeeQuoteIdx, r.AuthorizedAt, quote.Expires.UTC())
 	if err != nil {
@@ -146,7 +155,13 @@ func (s *Service) Quote(ctx context.Context, chain *chainassets.Service, actor u
 	}
 	return find(ctx, s.conn, k, actor.UserID, share, false)
 }
-func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user.Actor, share string, k Key, quote, cap string) (Case, error) {
+func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user.Actor, share string, k Key, quote, cap, rule string) (Case, error) {
+	if rule == "" {
+		rule = SuccessOnly
+	}
+	if rule != SuccessOnly && rule != Cumulative {
+		return Case{}, conflict("unknown refund fee rule")
+	}
 	if len(quote) != 32 {
 		return Case{}, conflict("original return quote required")
 	}
@@ -162,6 +177,9 @@ func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user
 			return conflict("return fee differs from consent")
 		}
 		if r.AuthorizedAt.Valid {
+			if r.FeeRule != rule {
+				return conflict("original fee authorization differs")
+			}
 			return nil
 		}
 		if !r.QuoteExpiresAt.Valid || !time.Now().Before(r.QuoteExpiresAt.Time) {
@@ -172,7 +190,7 @@ func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user
 				return e
 			}
 		}
-		res, e := tx.ExecCtx(ctx, "UPDATE merchant_combined_sol_return SET authorized_at=UTC_TIMESTAMP(3) WHERE id=? AND quote_expires_at>UTC_TIMESTAMP(3) AND payout_id IS NULL", r.Id)
+		res, e := tx.ExecCtx(ctx, "UPDATE merchant_combined_sol_return SET authorized_at=UTC_TIMESTAMP(3),fee_rule=? WHERE id=? AND quote_expires_at>UTC_TIMESTAMP(3) AND payout_id IS NULL", rule, r.Id)
 		if e != nil {
 			return e
 		}
@@ -189,4 +207,23 @@ func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user
 		return Case{}, err
 	}
 	return find(ctx, s.conn, k, actor.UserID, share, false)
+}
+
+type PriorAttempt struct {
+	Signature  string `db:"signature"`
+	Outcome    string `db:"outcome"`
+	NetworkFee int64  `db:"network_fee"`
+	Bearer     string `db:"fee_bearer"`
+}
+
+// Include only predecessors of the payout the payer just read. A concurrent retry
+// will appear together with its replacement on the following refresh.
+func (s *Service) PriorAttempts(ctx context.Context, r Case) ([]PriorAttempt, error) {
+	if !r.PayoutId.Valid {
+		return nil, nil
+	}
+	var out []PriorAttempt
+	err := s.conn.QueryRowsCtx(ctx, &out, `SELECT p.signature,a.outcome,a.network_fee,a.fee_bearer FROM merchant_sol_return_attempt a
+ JOIN solana_payout p ON a.payout_id=p.id WHERE a.return_id=? AND a.replacement_id IS NOT NULL AND a.replacement_id<=? ORDER BY a.payout_id`, r.Id, r.PayoutId.Int64)
+	return out, err
 }

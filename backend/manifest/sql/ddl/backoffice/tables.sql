@@ -287,6 +287,7 @@ CREATE TABLE `merchant_combined_sol_return` (
   fee_cap_usd DECIMAL(20,2) NULL,
   quote_expires_at DATETIME(3) NULL,
   authorized_at DATETIME(3) NULL,
+  fee_rule VARCHAR(20) NOT NULL DEFAULT 'success_only',
   fee_hold_id BIGINT NULL,
   payout_id BIGINT NULL,
   paid_fee_lamports BIGINT NULL,
@@ -299,4 +300,21 @@ CREATE TABLE `merchant_combined_sol_return` (
   UNIQUE KEY uk_combined_return_hold (fee_hold_id),
   UNIQUE KEY uk_combined_return_payout (payout_id),
   KEY ix_combined_return_attempt (attempt_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_sol_return_attempt` (
+  payout_id BIGINT NOT NULL,
+  return_id BIGINT NOT NULL,
+  blockhash_slot BIGINT NOT NULL DEFAULT 0,
+  scan_json MEDIUMTEXT NULL,
+  outcome VARCHAR(16) NOT NULL DEFAULT 'pending',
+  failure_json MEDIUMTEXT NULL,
+  network_fee BIGINT NOT NULL DEFAULT 0,
+  replacement_id BIGINT NULL,
+  fee_bearer VARCHAR(12) NOT NULL DEFAULT '',
+  operator_name VARCHAR(96) NOT NULL DEFAULT '',
+  decision_reason VARCHAR(512) NOT NULL DEFAULT '',
+  PRIMARY KEY (payout_id),
+  UNIQUE KEY uk_sol_return_replacement(replacement_id),
+  KEY ix_sol_return_attempts(return_id,payout_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

@@ -468,22 +468,27 @@ type ClaimPreviewResponse struct {
 }
 
 type CombinedSolReturnData struct {
-	Signature       string `json:"signature"`
-	Instruction     int    `json:"instruction"`
-	AmountSol       string `json:"amountSol"`
-	RefundAddress   string `json:"refundAddress,optional"`
-	State           string `json:"state"`
-	Responsibility  string `json:"responsibility,optional"`
-	FeeQuoteIdx     string `json:"feeQuoteIdx,optional"`
-	FeeCapUsd       string `json:"feeCapUsd,optional"`
-	FeeSol          string `json:"feeSol,optional"`
-	UsdPerSol       string `json:"usdPerSol,optional"`
-	ExpiresAt       int64  `json:"expiresAt,optional"`
-	ReturnSignature string `json:"returnSignature,optional"`
-	ChargedUsd      string `json:"chargedUsd,optional"`
+	FeeRule          string                  `json:"feeRule,optional"`
+	PriorPayerFeeSol string                  `json:"priorPayerFeeSol,optional"`
+	RemainingFeeSol  string                  `json:"remainingFeeSol,optional"`
+	PriorAttempts    []SolReturnPriorAttempt `json:"priorAttempts,optional"`
+	Signature        string                  `json:"signature"`
+	Instruction      int                     `json:"instruction"`
+	AmountSol        string                  `json:"amountSol"`
+	RefundAddress    string                  `json:"refundAddress,optional"`
+	State            string                  `json:"state"`
+	Responsibility   string                  `json:"responsibility,optional"`
+	FeeQuoteIdx      string                  `json:"feeQuoteIdx,optional"`
+	FeeCapUsd        string                  `json:"feeCapUsd,optional"`
+	FeeSol           string                  `json:"feeSol,optional"`
+	UsdPerSol        string                  `json:"usdPerSol,optional"`
+	ExpiresAt        int64                   `json:"expiresAt,optional"`
+	ReturnSignature  string                  `json:"returnSignature,optional"`
+	ChargedUsd       string                  `json:"chargedUsd,optional"`
 }
 
 type CombinedSolReturnRequest struct {
+	FeeRule     string `json:"feeRule,optional"`
 	ShareToken  string `json:"shareToken"`
 	Signature   string `json:"signature"`
 	Instruction int    `json:"instruction"`
@@ -1900,6 +1905,13 @@ type SolDepositOrderResponse struct {
 	Message string              `json:"message"`
 	TraceId string              `json:"traceId"`
 	Data    SolDepositOrderData `json:"data"`
+}
+
+type SolReturnPriorAttempt struct {
+	Signature     string `json:"signature"`
+	Outcome       string `json:"outcome"`
+	NetworkFeeSol string `json:"networkFeeSol"`
+	FeeBearer     string `json:"feeBearer"`
 }
 
 type SubmitSettlementAddressRequest struct {
