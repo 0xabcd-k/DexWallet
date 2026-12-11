@@ -318,3 +318,18 @@ CREATE TABLE `merchant_sol_return_attempt` (
   UNIQUE KEY uk_sol_return_replacement(replacement_id),
   KEY ix_sol_return_attempts(return_id,payout_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_sol_evidence_review` (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  attempt_kind VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  source_id BIGINT NOT NULL,
+  signature VARCHAR(88) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  revision BIGINT NOT NULL,
+  operator_name VARCHAR(96) NOT NULL,
+  owner_name VARCHAR(96) NOT NULL,
+  missing_evidence VARCHAR(512) NOT NULL,
+  next_check_at DATETIME(3) NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_sol_review_revision (attempt_kind,source_id,revision)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
