@@ -15,6 +15,8 @@ import { appDownloadPath } from '../transfers/app-download';
 
 const SolCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./sol')) : undefined;
 
+const CombinedReturns = import.meta.env.NATIVE_APP ? lazy(() => import('./combined-sol-returns')) : undefined;
+
 const CombinedReceipt = import.meta.env.NATIVE_APP ? lazy(() => import('./combined-sol').then(m => ({ default: m.CombinedSolReceipt }))) : undefined;
 
 const BaseCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./base')) : undefined;
@@ -138,6 +140,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
         {t('merchantPriorRefund', {number:attempt.attempt})} · {attempt.feeWei === undefined ? t('merchantRefundFeeUnknown') : attempt.feeWei + ' wei (ETH)'}<br/>{attempt.hash}
       </p>)}
       {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange', { symbol: baseSymbol })} · {baseSymbol === 'ETH' ? row.baseRefundEth : row.baseRefundUsdc} {baseSymbol} · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}{row.baseRefundNetworkFeeWei && <><br/>{t('merchantRefundFee')} · {row.baseRefundNetworkFeeWei} wei</>}</p>}
+      {CombinedReturns && identity.credential && row.methods.includes('combined') && <Suspense fallback={null}><CombinedReturns shareToken={token} refresh={refresh}/></Suspense>}
       {row.combinedSolReservedQuoteIdx && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
       {row.state === 'processing' && trackOriginal && !row.combinedSolReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
       {row.state === 'open' && <>

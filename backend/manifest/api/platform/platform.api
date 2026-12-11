@@ -542,6 +542,46 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantNileTrxPreviewData `json:"data"`
     }
+    CombinedSolReturnsRequest {
+        ShareToken string `json:"shareToken"`
+    }
+    CombinedSolReturnRequest {
+        ShareToken string `json:"shareToken"`
+        Signature string `json:"signature"`
+        Instruction int `json:"instruction"`
+        FeeQuoteIdx string `json:"feeQuoteIdx,optional"`
+        FeeCapUsd string `json:"feeCapUsd,optional"`
+    }
+    CombinedSolReturnData {
+        Signature string `json:"signature"`
+        Instruction int `json:"instruction"`
+        AmountSol string `json:"amountSol"`
+        RefundAddress string `json:"refundAddress,optional"`
+        State string `json:"state"`
+        Responsibility string `json:"responsibility,optional"`
+        FeeQuoteIdx string `json:"feeQuoteIdx,optional"`
+        FeeCapUsd string `json:"feeCapUsd,optional"`
+        FeeSol string `json:"feeSol,optional"`
+        UsdPerSol string `json:"usdPerSol,optional"`
+        ExpiresAt int64 `json:"expiresAt,optional"`
+        ReturnSignature string `json:"returnSignature,optional"`
+        ChargedUsd string `json:"chargedUsd,optional"`
+    }
+    CombinedSolReturnsData {
+        Items []CombinedSolReturnData `json:"items"`
+    }
+    CombinedSolReturnsResponse {
+        Code string `json:"code"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data CombinedSolReturnsData `json:"data"`
+    }
+    CombinedSolReturnResponse {
+        Code string `json:"code"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data CombinedSolReturnData `json:"data"`
+    }
     MerchantCombinedSolPreviewRequest {
         IncludeOffer bool `json:"includeOffer,optional"`
         ShareToken string `json:"shareToken"`
@@ -2515,6 +2555,12 @@ service platform {
     post /v1/user/merchant-checkout/preview-nile-usdt (MerchantNileTrxPreviewRequest) returns (MerchantNileUsdtPreviewResponse)
     @handler prepareCombinedSolSigning
     post /v1/user/merchant-checkout/prepare-combined-sol-signing (MerchantCombinedSolSigningRequest) returns (MerchantSolQuoteResponse)
+    @handler listCombinedSolReturns
+    post /v1/user/merchant-checkout/combined-sol-returns (CombinedSolReturnsRequest) returns (CombinedSolReturnsResponse)
+    @handler quoteCombinedSolReturn
+    post /v1/user/merchant-checkout/quote-combined-sol-return (CombinedSolReturnRequest) returns (CombinedSolReturnResponse)
+    @handler authorizeCombinedSolReturn
+    post /v1/user/merchant-checkout/authorize-combined-sol-return (CombinedSolReturnRequest) returns (CombinedSolReturnResponse)
     @handler authorizeMerchantCombinedSol
     post /v1/user/merchant-checkout/authorize-combined-sol (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler reserveMerchantCombinedSol

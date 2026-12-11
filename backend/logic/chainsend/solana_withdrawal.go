@@ -81,10 +81,36 @@ func (s *Solana) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, or
 	if _, err = s.signedWire(row, sig); err != nil {
 		return 0, err
 	}
-	result, err := tx.ExecCtx(ctx, "INSERT INTO solana_payout (request_key,sender,recipient,lamports,asset_id,mint,token_atoms,create_ata,blockhash,last_valid_height,message_hash,signature,state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		row.RequestKey, sender, recipient, row.Lamports, row.AssetId, row.Mint, row.TokenAtoms, row.CreateAta, block.Blockhash, block.LastValidBlockHeight, row.MessageHash, sig, Signed)
+	return s.insertSignedPayout(ctx, tx, row, block, sig)
+}
+
+// InsertSignedReturn commits the wire in the same transaction as the refund case and fee hold.
+func (s *Solana) InsertSignedReturn(ctx context.Context, tx sqlx.Session, caseID int64, recipient, atoms string, block chainassets.SolanaBlock, sig string) (int64, error) {
+	if err := transaction.RequireSession(ctx, tx); err != nil {
+		return 0, err
+	}
+	if caseID <= 0 || block.LastValidBlockHeight <= 0 {
+		return 0, ErrSolanaIntent
+	}
+	row := &model.SolanaPayout{RequestKey: SolanaReturnKey(caseID), Sender: s.sender, Recipient: recipient, AssetId: chainassets.SolanaDevnetSOL, Lamports: atoms, Blockhash: block.Blockhash}
+	msg, err := payoutMessage(row)
 	if err != nil {
-		return 0, fmt.Errorf("reserve signed withdrawal %d: %w", orderID, err)
+		return 0, err
+	}
+	row.MessageHash = solanaDigest(msg)
+	if _, err = s.signedWire(row, sig); err != nil {
+		return 0, err
+	}
+	return s.insertSignedPayout(ctx, tx, row, block, sig)
+}
+func SolanaReturnKey(caseID int64) string {
+	return "combined-sol-return:" + strconv.FormatInt(caseID, 10)
+}
+func (s *Solana) insertSignedPayout(ctx context.Context, tx sqlx.Session, row *model.SolanaPayout, block chainassets.SolanaBlock, sig string) (int64, error) {
+	result, err := tx.ExecCtx(ctx, "INSERT INTO solana_payout (request_key,sender,recipient,lamports,asset_id,mint,token_atoms,create_ata,blockhash,last_valid_height,message_hash,signature,state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		row.RequestKey, row.Sender, row.Recipient, row.Lamports, row.AssetId, row.Mint, row.TokenAtoms, row.CreateAta, block.Blockhash, block.LastValidBlockHeight, row.MessageHash, sig, Signed)
+	if err != nil {
+		return 0, fmt.Errorf("reserve signed payout %s: %w", row.RequestKey, err)
 	}
 	return result.LastInsertId()
 }

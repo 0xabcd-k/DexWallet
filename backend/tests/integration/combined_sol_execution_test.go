@@ -42,7 +42,7 @@ func TestCombinedSolDevnet(t *testing.T) {
 
 const combinedTestToken = "21f3bc708baf1291abff90346901d803"
 
-func (f merchantSolFixture) acceptCombined(t *testing.T, ctx context.Context) chainassets.DepositPreview {
+func (f merchantSolFixture) reserveCombined(t *testing.T, ctx context.Context) chainassets.DepositPreview {
 	t.Helper()
 	const token = combinedTestToken
 	const principal = "0.01"
@@ -71,6 +71,14 @@ func (f merchantSolFixture) acceptCombined(t *testing.T, ctx context.Context) ch
 	if _, err = s.PrepareCombinedSolSigning(ctx, user.Actor{UserID: 2}, token, idx); err == nil {
 		t.Fatal("disclosed original message to another payer")
 	}
+	return q
+}
+func (f merchantSolFixture) acceptCombined(t *testing.T, ctx context.Context) chainassets.DepositPreview {
+	t.Helper()
+	q := f.reserveCombined(t, ctx)
+	s, db, idx, cap := f.service, f.db, q.QuoteIdx, q.SolFailureFeeCapUSD
+	actor := user.Actor{UserID: 1, AuthVersion: 1}
+	const token = combinedTestToken
 	msg, err := base64.StdEncoding.DecodeString(q.SolMessage)
 	if err != nil {
 		t.Fatal(err)

@@ -28,7 +28,7 @@ ALTER TABLE `account_hold`
     ADD CONSTRAINT `fk_hold_account` FOREIGN KEY (`account_id`) REFERENCES `user_account` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
     ADD CONSTRAINT `fk_hold_voucher` FOREIGN KEY (`hold_voucher_id`) REFERENCES `ledger_voucher` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
     ADD CONSTRAINT `fk_hold_resolved_voucher` FOREIGN KEY (`resolved_voucher_id`) REFERENCES `ledger_voucher` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
-    ADD CONSTRAINT `ck_hold_source` CHECK (`business_id` > 0 AND `business_type` IN ('withdrawal', 'payment', 'withdrawal_fee', 'sol_gas_fee', 'base_gas_fee', 'base_deposit_gas_fee', 'ton_deposit_gas_fee', 'ton_merchant_failure', 'ton_merchant_change', 'combined_sol_principal', 'combined_sol_failure')),
+    ADD CONSTRAINT `ck_hold_source` CHECK (`business_id` > 0 AND `business_type` IN ('withdrawal', 'payment', 'withdrawal_fee', 'sol_gas_fee', 'base_gas_fee', 'base_deposit_gas_fee', 'ton_deposit_gas_fee', 'ton_merchant_failure', 'ton_merchant_change', 'combined_sol_principal', 'combined_sol_failure', 'combined_sol_return')),
     ADD CONSTRAINT `ck_hold_amount` CHECK (`amount` > 0 AND `amount` = TRUNCATE(`amount`, 2)),
     ADD CONSTRAINT `ck_hold_resolution` CHECK (
         (`status` = 'held' AND `resolved_voucher_id` IS NULL AND `resolved_at` IS NULL AND `reason` = '') OR

@@ -23,6 +23,7 @@ ALTER TABLE `solana_receive_cursor`
 
 ALTER TABLE `solana_receive_candidate`
  ADD CONSTRAINT `fk_sol_receive_request` FOREIGN KEY (`request_id`) REFERENCES `chain_receive_request` (`id`),
+ ADD CONSTRAINT ck_sol_receive_target CHECK ((request_id IS NULL)=(combined_collector IS NOT NULL)),
  ADD CONSTRAINT `ck_sol_receive_status` CHECK (`status` IN ('pending','matched','unmatched','ignored'));
 
 ALTER TABLE `base_receive_cursor`

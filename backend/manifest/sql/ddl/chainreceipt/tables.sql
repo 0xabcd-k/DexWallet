@@ -105,7 +105,8 @@ CREATE TABLE `solana_receive_cursor` (
 
 CREATE TABLE `solana_receive_candidate` (
     `id` BIGINT NOT NULL AUTO_INCREMENT,
-    `request_id` BIGINT NOT NULL,
+    `request_id` BIGINT NULL,
+    `combined_collector` VARCHAR(44) NULL,
     `signature` VARCHAR(88) NOT NULL,
     `slot` BIGINT NOT NULL,
     `block_time` BIGINT NOT NULL,
@@ -116,6 +117,7 @@ CREATE TABLE `solana_receive_candidate` (
     `next_try` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `detail` VARCHAR(512) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
     PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_sol_receive_combined_tx` (`combined_collector`,`signature`),
     UNIQUE KEY `uk_sol_receive_request_tx` (`request_id`,`signature`),
     KEY `idx_sol_receive_due` (`status`,`next_try`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

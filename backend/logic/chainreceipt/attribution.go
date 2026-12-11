@@ -380,6 +380,21 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 	if err != nil {
 		return empty, err
 	}
+	if k.Network == chainassets.SolanaDevnet && ev.AssetId == chainassets.SolanaDevnetSOL {
+		_, ref, e := combinedMemo([]byte(tx.EvidenceJson))
+		if e != nil {
+			return empty, e
+		}
+		if ref != nil {
+			origin, _, e := combinedOrigin(ctx, a.conn, ref, ev.RecipientOwner, false)
+			if e != nil {
+				return empty, e
+			}
+			if origin != nil {
+				return empty, ErrReceiveConflict
+			}
+		}
+	}
 	addr, err := a.addresses.FindOneByNetworkOwner(ctx, k.Network, ev.RecipientOwner)
 	if errors.Is(err, model.ErrNotFound) {
 		return empty, ErrNoReceiveRequest
@@ -403,6 +418,21 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 	}
 	if when < row.OpensAt || when >= row.ExpiresAt {
 		return empty, ErrReceiveWindow
+	}
+	if k.Network == chainassets.SolanaDevnet && ev.AssetId == chainassets.SolanaDevnetSOL && tx.FeePayer == ev.SourceOwner {
+		var version int
+		if err := a.conn.QueryRowCtx(ctx, &version, "SELECT version FROM schema_migrations_business WHERE dirty=0"); err != nil {
+			return empty, err
+		}
+		if version >= combinedReturnVersion {
+			var refund bool
+			if err := a.conn.QueryRowCtx(ctx, &refund, "SELECT EXISTS(SELECT 1 FROM solana_payout p JOIN merchant_combined_sol_return r ON r.payout_id=p.id WHERE p.signature=?)", k.Signature); err != nil {
+				return empty, err
+			}
+			if refund {
+				return empty, ErrReceiveConflict
+			}
+		}
 	}
 	if k.Network == chainassets.SolanaDevnet && k.Kind == SolanaInstruction && tx.FeePayer != ev.SourceOwner {
 		if err := a.checkSolDepositReservation(ctx, k.Signature); err != nil {

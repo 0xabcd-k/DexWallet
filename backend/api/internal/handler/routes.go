@@ -618,8 +618,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/authorize-combined-sol-return",
+					Handler: checkout.AuthorizeCombinedSolReturnHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/authorize-sol",
 					Handler: checkout.AuthorizeMerchantSolHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/combined-sol-returns",
+					Handler: checkout.ListCombinedSolReturnsHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -650,6 +660,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/quote-base-usdc",
 					Handler: checkout.QuoteMerchantBaseUsdcHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/quote-combined-sol-return",
+					Handler: checkout.QuoteCombinedSolReturnHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

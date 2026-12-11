@@ -27,7 +27,8 @@ type (
 	solanaReceiveCandidateModel interface {
 		Insert(ctx context.Context, data *SolanaReceiveCandidate) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*SolanaReceiveCandidate, error)
-		FindOneByRequestIdSignature(ctx context.Context, requestId int64, signature string) (*SolanaReceiveCandidate, error)
+		FindOneByCombinedCollectorSignature(ctx context.Context, combinedCollector sql.NullString, signature string) (*SolanaReceiveCandidate, error)
+		FindOneByRequestIdSignature(ctx context.Context, requestId sql.NullInt64, signature string) (*SolanaReceiveCandidate, error)
 		Update(ctx context.Context, data *SolanaReceiveCandidate) error
 		Delete(ctx context.Context, id int64) error
 	}
@@ -38,17 +39,18 @@ type (
 	}
 
 	SolanaReceiveCandidate struct {
-		Id              int64     `db:"id"`
-		RequestId       int64     `db:"request_id"`
-		Signature       string    `db:"signature"`
-		Slot            int64     `db:"slot"`
-		BlockTime       int64     `db:"block_time"`
-		Status          string    `db:"status"`
-		MatchedEvents   int64     `db:"matched_events"`
-		UnmatchedEvents int64     `db:"unmatched_events"`
-		Attempts        int64     `db:"attempts"`
-		NextTry         time.Time `db:"next_try"`
-		Detail          string    `db:"detail"`
+		Id                int64          `db:"id"`
+		RequestId         sql.NullInt64  `db:"request_id"`
+		CombinedCollector sql.NullString `db:"combined_collector"`
+		Signature         string         `db:"signature"`
+		Slot              int64          `db:"slot"`
+		BlockTime         int64          `db:"block_time"`
+		Status            string         `db:"status"`
+		MatchedEvents     int64          `db:"matched_events"`
+		UnmatchedEvents   int64          `db:"unmatched_events"`
+		Attempts          int64          `db:"attempts"`
+		NextTry           time.Time      `db:"next_try"`
+		Detail            string         `db:"detail"`
 	}
 )
 
@@ -79,7 +81,21 @@ func (m *defaultSolanaReceiveCandidateModel) FindOne(ctx context.Context, id int
 	}
 }
 
-func (m *defaultSolanaReceiveCandidateModel) FindOneByRequestIdSignature(ctx context.Context, requestId int64, signature string) (*SolanaReceiveCandidate, error) {
+func (m *defaultSolanaReceiveCandidateModel) FindOneByCombinedCollectorSignature(ctx context.Context, combinedCollector sql.NullString, signature string) (*SolanaReceiveCandidate, error) {
+	var resp SolanaReceiveCandidate
+	query := fmt.Sprintf("select %s from %s where `combined_collector` = ? and `signature` = ? limit 1", solanaReceiveCandidateRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, combinedCollector, signature)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+func (m *defaultSolanaReceiveCandidateModel) FindOneByRequestIdSignature(ctx context.Context, requestId sql.NullInt64, signature string) (*SolanaReceiveCandidate, error) {
 	var resp SolanaReceiveCandidate
 	query := fmt.Sprintf("select %s from %s where `request_id` = ? and `signature` = ? limit 1", solanaReceiveCandidateRows, m.table)
 	err := m.conn.QueryRowCtx(ctx, &resp, query, requestId, signature)
@@ -94,14 +110,14 @@ func (m *defaultSolanaReceiveCandidateModel) FindOneByRequestIdSignature(ctx con
 }
 
 func (m *defaultSolanaReceiveCandidateModel) Insert(ctx context.Context, data *SolanaReceiveCandidate) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, solanaReceiveCandidateRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RequestId, data.Signature, data.Slot, data.BlockTime, data.Status, data.MatchedEvents, data.UnmatchedEvents, data.Attempts, data.NextTry, data.Detail)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, solanaReceiveCandidateRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.RequestId, data.CombinedCollector, data.Signature, data.Slot, data.BlockTime, data.Status, data.MatchedEvents, data.UnmatchedEvents, data.Attempts, data.NextTry, data.Detail)
 	return ret, err
 }
 
 func (m *defaultSolanaReceiveCandidateModel) Update(ctx context.Context, newData *SolanaReceiveCandidate) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, solanaReceiveCandidateRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.RequestId, newData.Signature, newData.Slot, newData.BlockTime, newData.Status, newData.MatchedEvents, newData.UnmatchedEvents, newData.Attempts, newData.NextTry, newData.Detail, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.RequestId, newData.CombinedCollector, newData.Signature, newData.Slot, newData.BlockTime, newData.Status, newData.MatchedEvents, newData.UnmatchedEvents, newData.Attempts, newData.NextTry, newData.Detail, newData.Id)
 	return err
 }
 

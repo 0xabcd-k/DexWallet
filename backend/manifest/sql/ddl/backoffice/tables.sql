@@ -265,3 +265,38 @@ CREATE TABLE `merchant_combined_sol_quote` (
   UNIQUE KEY uk_combined_sol_quote (quote_idx),
   KEY ix_combined_sol_expiry (state,expires_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE `merchant_combined_sol_collector` (
+  `owner` VARCHAR(44) NOT NULL,
+  `first_reserved_at` DATETIME(3) NOT NULL,
+  PRIMARY KEY (`owner`)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE `merchant_combined_sol_return` (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  event_id BIGINT NOT NULL,
+  attempt_id BIGINT NOT NULL,
+  eligibility VARCHAR(24) NOT NULL,
+  responsibility VARCHAR(16) NOT NULL DEFAULT '',
+  reviewed_by VARCHAR(96) NOT NULL DEFAULT '',
+  review_reason VARCHAR(512) NOT NULL DEFAULT '',
+  reviewed_at DATETIME(3) NULL,
+  fee_quote_idx CHAR(32) NULL,
+  usd_per_sol DECIMAL(36,18) NULL,
+  fee_cap_lamports BIGINT NULL,
+  fee_cap_usd DECIMAL(20,2) NULL,
+  quote_expires_at DATETIME(3) NULL,
+  authorized_at DATETIME(3) NULL,
+  fee_hold_id BIGINT NULL,
+  payout_id BIGINT NULL,
+  paid_fee_lamports BIGINT NULL,
+  charged_usd DECIMAL(20,2) NULL,
+  returned_at DATETIME(3) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_combined_return_event (event_id),
+  UNIQUE KEY uk_combined_return_quote (fee_quote_idx),
+  UNIQUE KEY uk_combined_return_hold (fee_hold_id),
+  UNIQUE KEY uk_combined_return_payout (payout_id),
+  KEY ix_combined_return_attempt (attempt_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

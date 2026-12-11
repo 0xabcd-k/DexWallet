@@ -467,6 +467,52 @@ type ClaimPreviewResponse struct {
 	Data    ClaimPreviewData `json:"data"`
 }
 
+type CombinedSolReturnData struct {
+	Signature       string `json:"signature"`
+	Instruction     int    `json:"instruction"`
+	AmountSol       string `json:"amountSol"`
+	RefundAddress   string `json:"refundAddress,optional"`
+	State           string `json:"state"`
+	Responsibility  string `json:"responsibility,optional"`
+	FeeQuoteIdx     string `json:"feeQuoteIdx,optional"`
+	FeeCapUsd       string `json:"feeCapUsd,optional"`
+	FeeSol          string `json:"feeSol,optional"`
+	UsdPerSol       string `json:"usdPerSol,optional"`
+	ExpiresAt       int64  `json:"expiresAt,optional"`
+	ReturnSignature string `json:"returnSignature,optional"`
+	ChargedUsd      string `json:"chargedUsd,optional"`
+}
+
+type CombinedSolReturnRequest struct {
+	ShareToken  string `json:"shareToken"`
+	Signature   string `json:"signature"`
+	Instruction int    `json:"instruction"`
+	FeeQuoteIdx string `json:"feeQuoteIdx,optional"`
+	FeeCapUsd   string `json:"feeCapUsd,optional"`
+}
+
+type CombinedSolReturnResponse struct {
+	Code    string                `json:"code"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    CombinedSolReturnData `json:"data"`
+}
+
+type CombinedSolReturnsData struct {
+	Items []CombinedSolReturnData `json:"items"`
+}
+
+type CombinedSolReturnsRequest struct {
+	ShareToken string `json:"shareToken"`
+}
+
+type CombinedSolReturnsResponse struct {
+	Code    string                 `json:"code"`
+	Message string                 `json:"message"`
+	TraceId string                 `json:"traceId"`
+	Data    CombinedSolReturnsData `json:"data"`
+}
+
 type CompletionListRequest struct {
 	Before  string `form:"before,optional"`
 	TaskIdx string `form:"taskIdx,optional"`

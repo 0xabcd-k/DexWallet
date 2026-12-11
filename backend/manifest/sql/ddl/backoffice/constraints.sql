@@ -82,3 +82,24 @@ ALTER TABLE merchant_combined_sol_quote
       AND ((failure_cap_usd=0 AND failure_hold_id IS NULL) OR (failure_cap_usd>0 AND failure_hold_id IS NOT NULL))
       AND ((state IN ('reserved_unsigned','accepted','settled','failed') AND released_at IS NULL) OR (state='released' AND released_at IS NOT NULL AND released_at>=reserved_at))));
 ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_sol FOREIGN KEY (combined_attempt_id) REFERENCES merchant_combined_sol_quote(id);
+
+ALTER TABLE merchant_combined_sol_return
+ ADD CONSTRAINT fk_combined_return_event FOREIGN KEY(event_id) REFERENCES chain_transfer_event(id),
+ ADD CONSTRAINT fk_combined_return_attempt FOREIGN KEY(attempt_id) REFERENCES merchant_combined_sol_quote(id),
+ ADD CONSTRAINT fk_combined_return_hold FOREIGN KEY(fee_hold_id) REFERENCES account_hold(id),
+ ADD CONSTRAINT fk_combined_return_payout FOREIGN KEY(payout_id) REFERENCES solana_payout(id),
+ ADD CONSTRAINT ck_combined_return_review CHECK (
+   eligibility IN ('verified','source_review','timing_review','transfer_review','ownership_review') AND
+   ((responsibility='' AND reviewed_at IS NULL AND reviewed_by='' AND review_reason='') OR
+    (eligibility='verified' AND responsibility IN ('payer','platform') AND reviewed_at IS NOT NULL AND reviewed_by<>'' AND review_reason<>''))),
+ ADD CONSTRAINT ck_combined_return_quote CHECK (
+   (fee_quote_idx IS NULL AND usd_per_sol IS NULL AND fee_cap_lamports IS NULL AND fee_cap_usd IS NULL AND quote_expires_at IS NULL AND authorized_at IS NULL) OR
+   (responsibility='payer' AND fee_quote_idx IS NOT NULL AND usd_per_sol IS NOT NULL AND usd_per_sol>0 AND fee_cap_lamports IS NOT NULL AND fee_cap_lamports>0 AND fee_cap_usd IS NOT NULL AND fee_cap_usd>=0 AND quote_expires_at IS NOT NULL AND (authorized_at IS NULL OR authorized_at<quote_expires_at))),
+ ADD CONSTRAINT ck_combined_return_payout CHECK (
+   (payout_id IS NULL AND fee_hold_id IS NULL) OR
+   (payout_id IS NOT NULL AND ((responsibility='platform' AND fee_hold_id IS NULL) OR
+    (responsibility='payer' AND authorized_at IS NOT NULL AND ((fee_cap_usd=0 AND fee_hold_id IS NULL) OR (fee_cap_usd>0 AND fee_hold_id IS NOT NULL)))))),
+ ADD CONSTRAINT ck_combined_return_settled CHECK (
+   (returned_at IS NULL AND paid_fee_lamports IS NULL AND charged_usd IS NULL) OR
+   (returned_at IS NOT NULL AND payout_id IS NOT NULL AND paid_fee_lamports IS NOT NULL AND paid_fee_lamports>0 AND charged_usd IS NOT NULL AND charged_usd>=0 AND
+    ((responsibility='platform' AND charged_usd=0) OR (responsibility='payer' AND charged_usd<=fee_cap_usd))));

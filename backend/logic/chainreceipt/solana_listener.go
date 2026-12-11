@@ -67,10 +67,19 @@ func (s *SolanaListener) initialize(ctx context.Context, anchor int64) error {
 	if json.Unmarshal(raw, &b) != nil || b.BlockTime <= 0 || !key(b.Blockhash, 32) {
 		return bad("incomplete Solana anchor block")
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO solana_receive_cursor(id,last_slot,last_hash)
-		SELECT 1,?,? WHERE ?<=UNIX_TIMESTAMP() AND NOT EXISTS (SELECT 1 FROM chain_receive_request r JOIN chain_receive_address a
-		ON a.id=r.address_id WHERE a.network=? AND r.opens_at<=?)
-		ON DUPLICATE KEY UPDATE id=solana_receive_cursor.id`, anchor, b.Blockhash, b.BlockTime, chainassets.SolanaDevnet, b.BlockTime)
+	haveReturns, err := supportsCombinedReturns(ctx, s.db)
+	if err != nil {
+		return err
+	}
+	query := `INSERT INTO solana_receive_cursor(id,last_slot,last_hash)
+        SELECT 1,?,? WHERE ?<=UNIX_TIMESTAMP() AND NOT EXISTS (SELECT 1 FROM chain_receive_request r JOIN chain_receive_address a
+        ON a.id=r.address_id WHERE a.network=? AND r.opens_at<=?)`
+	args := []any{anchor, b.Blockhash, b.BlockTime, chainassets.SolanaDevnet, b.BlockTime}
+	if haveReturns {
+		query += " AND NOT EXISTS (SELECT 1 FROM merchant_combined_sol_collector WHERE first_reserved_at<FROM_UNIXTIME(?+1))"
+		args = append(args, b.BlockTime)
+	}
+	_, err = s.db.ExecContext(ctx, query+" ON DUPLICATE KEY UPDATE id=solana_receive_cursor.id", args...)
 	if err != nil {
 		return err
 	}
@@ -186,6 +195,15 @@ func (s *SolanaListener) saveBlock(ctx context.Context, previous solPosition, sl
 		if err = rows.Close(); err != nil {
 			return false, err
 		}
+		combined, err := supportsCombinedReturns(ctx, tx)
+		if err != nil {
+			return false, err
+		}
+		if combined {
+			if err = queueCombinedCollectors(ctx, tx, owners, slot, b.BlockTime); err != nil {
+				return false, err
+			}
+		}
 		for _, dest := range targets {
 			for sig := range owners[dest.owner] {
 				_, err = tx.ExecContext(ctx, `INSERT INTO solana_receive_candidate(request_id,signature,slot,block_time,next_try) VALUES (?,?,?,?,UTC_TIMESTAMP(6))`, dest.id, sig, slot, b.BlockTime)
@@ -242,13 +260,27 @@ func (s *SolanaListener) Scan(ctx context.Context, anchor int64) (bool, error) {
 type solWork struct {
 	id, attempt, slot, blockTime int64
 	signature, owner, assetID    string
+	collector                    bool
 }
 
 func (s *SolanaListener) Process(ctx context.Context, retry time.Duration) (bool, error) {
 	var w solWork
-	err := s.db.QueryRowContext(ctx, `SELECT p.id,p.attempts,p.signature,p.slot,p.block_time,a.owner,r.asset_id
-		FROM solana_receive_candidate p JOIN chain_receive_request r ON p.request_id=r.id JOIN chain_receive_address a ON r.address_id=a.id
-		WHERE p.status=? AND p.next_try<=UTC_TIMESTAMP(6) ORDER BY p.next_try,p.id LIMIT 1`, listenerPending).Scan(&w.id, &w.attempt, &w.signature, &w.slot, &w.blockTime, &w.owner, &w.assetID)
+	enabled, err := supportsCombinedReturns(ctx, s.db)
+	if err != nil {
+		return false, err
+	}
+	query := `SELECT p.id,p.attempts,p.signature,p.slot,p.block_time,a.owner,r.asset_id,FALSE
+        FROM solana_receive_candidate p JOIN chain_receive_request r ON p.request_id=r.id JOIN chain_receive_address a ON r.address_id=a.id`
+	if enabled {
+		query = `SELECT p.id,p.attempts,p.signature,p.slot,p.block_time,COALESCE(p.combined_collector,a.owner),COALESCE(r.asset_id,?),p.combined_collector IS NOT NULL
+        FROM solana_receive_candidate p LEFT JOIN chain_receive_request r ON p.request_id=r.id LEFT JOIN chain_receive_address a ON r.address_id=a.id`
+	}
+	var args []any
+	if enabled {
+		args = append(args, chainassets.SolanaDevnetSOL)
+	}
+	args = append(args, listenerPending)
+	err = s.db.QueryRowContext(ctx, query+" WHERE p.status=? AND p.next_try<=UTC_TIMESTAMP(6) ORDER BY p.next_try,p.id LIMIT 1", args...).Scan(&w.id, &w.attempt, &w.signature, &w.slot, &w.blockTime, &w.owner, &w.assetID, &w.collector)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -318,6 +350,19 @@ func (s *SolanaListener) processTransfer(ctx context.Context, w solWork) (matche
 	if ixs == nil {
 		return 0, 0, "", bad("missing Solana instruction list")
 	}
+	if w.collector {
+		_, ref, e := returnMemoFromTransaction(proof.Transaction)
+		if errors.Is(e, ErrReceiveMismatch) {
+			return 0, 1, "ambiguous merchant memo", nil
+		}
+		if e != nil || ref == nil {
+			return 0, 0, "", e
+		}
+		origin, _, e := combinedOrigin(ctx, s.receipts.conn, ref, w.owner, false)
+		if e != nil || origin == nil {
+			return 0, 0, "", e
+		}
+	}
 	for i, ix := range ixs {
 		amount, e := solanaIncomingAmount(ix, tx, asset, w.owner)
 		if e != nil {
@@ -335,6 +380,18 @@ func (s *SolanaListener) processTransfer(ctx context.Context, w solWork) (matche
 		}
 		if _, e = s.receipts.record(ctx, v); e != nil {
 			return matched, unmatched, "", e
+		}
+		if w.collector {
+			var registered bool
+			if e = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM merchant_combined_sol_return c
+                JOIN chain_transfer_event e ON e.id=c.event_id JOIN chain_observed_transaction t ON t.id=e.transaction_id
+                WHERE t.network=? AND t.signature=? AND e.event_kind=? AND e.instruction_index=?)`, req.Network, req.Signature, SolanaInstruction, i).Scan(&registered); e != nil {
+				return matched, unmatched, "", e
+			}
+			if registered {
+				matched++
+			}
+			continue
 		}
 		_, e = s.attribution.Match(ctx, EventKey{Network: req.Network, Signature: req.Signature, Kind: SolanaInstruction, Index: i})
 		switch {

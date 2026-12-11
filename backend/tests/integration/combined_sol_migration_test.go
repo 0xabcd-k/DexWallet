@@ -17,7 +17,7 @@ import (
 )
 
 func TestCombinedSolReserveMigration(t *testing.T) {
-	for _, target := range []uint{84, 85, 86} {
+	for _, target := range []uint{84, 85, 86, 87} {
 		name := fmt.Sprintf("to_%d", target)
 		t.Run(name, func(t *testing.T) { checkCombinedDowngrade(t, target, name) })
 	}
@@ -86,6 +86,23 @@ func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string) {
 		}
 		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET state='accepted',expiry_scan_json='{}' WHERE id=1")
 		guard = "combined_expiry_rollback_guard"
+	}
+	if target == 87 {
+		const collector = "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
+		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET snapshot_json=JSON_OBJECT('Recipient',?) WHERE id=1", collector)
+		for _, v := range []uint{88, 87, 88} {
+			if err = m.Migrate(v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var restored bool
+		if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM merchant_combined_sol_collector w JOIN merchant_combined_sol_quote q ON q.reserved_at=w.first_reserved_at WHERE w.owner=? AND q.id=1)", collector).Scan(&restored); err != nil || !restored {
+			t.Fatal("legacy collection wallet missing after upgrade", err)
+		}
+		mustExec(t, db, `INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json) VALUES('solana-devnet','migration-fixture',1,'source','5000',REPEAT('a',64),'{}')`)
+		mustExec(t, db, `INSERT INTO chain_transfer_event(transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms) VALUES(1,0,'solana-devnet:sol','system','',9,'src','src','dst','dst','100000')`)
+		mustExec(t, db, "INSERT INTO merchant_combined_sol_return(event_id,attempt_id,eligibility) VALUES(1,1,'timing_review')")
+		guard = "combined_return_rollback_guard"
 	}
 	if err = m.Migrate(target); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("expected reservation history guard", err)

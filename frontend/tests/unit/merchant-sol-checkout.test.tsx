@@ -5,6 +5,7 @@ import captured from '../../../backend/logic/chainassets/testdata/merchant-test-
 import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
 import * as signing from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
+import CombinedSolReturns from '../../apps/user/src/view/merchant-checkout/combined-sol-returns';
 import SolCheckout from '../../apps/user/src/view/merchant-checkout/sol';
 
 vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
@@ -155,4 +156,36 @@ it('signs only the reserved SOL difference and tracks the accepted checkout thro
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
   ui.rerender(receipt('settled'));
   expect(screen.getByRole('status')).toHaveTextContent('The USD balance paid 3.00 USD');
+});
+
+
+it('requires separate fee consent tied to the incoming transfer and its verified refund wallet', async () => {
+  const shareToken = 'b'.repeat(32);
+  const receipt = { signature: 'incoming', instruction: 1, amountSol: '0.0001', refundAddress: 'original-wallet', state: 'needs_consent', responsibility: 'payer' };
+  const quoted = { ...receipt, feeQuoteIdx: 'c'.repeat(32), feeCapUsd: '0.03', feeSol: '0.00001', usdPerSol: '3000', expiresAt: Date.now() + 30_000 };
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/combined-sol-returns')) return decode({ data: { items: [receipt] } });
+    const key = { shareToken, signature: receipt.signature, instruction: 1 };
+    if (path.endsWith('/quote-combined-sol-return')) {
+      expect(options?.body).toEqual(key);
+      return decode({ data: quoted });
+    }
+    expect(path).toMatch(/authorize-combined-sol-return$/);
+    expect(options?.body).toEqual({ ...key, feeQuoteIdx: quoted.feeQuoteIdx, feeCapUsd: '0.03' });
+    return decode({ data: { ...quoted, state: 'authorized' } });
+  });
+  try {
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><CombinedSolReturns shareToken={shareToken} refresh={0}/></I18nextProvider>);
+    expect(await screen.findByText(/original-wallet/)).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /Authorize up to/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Get a new fee quote' }));
+    const authorize = await screen.findByRole('button', { name: 'Authorize up to 0.03 USD' });
+    await waitFor(() => expect(authorize).toBeEnabled());
+    expect(request).toHaveBeenCalledTimes(2);
+    fireEvent.click(authorize);
+    expect(await screen.findByText('Ready for platform signing')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Authorize up to/ })).toBeNull();
+  } finally { request.mockRestore(); }
 });

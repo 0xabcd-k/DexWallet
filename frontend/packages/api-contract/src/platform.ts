@@ -482,6 +482,52 @@ export interface ClaimPreviewResponse {
 	data: ClaimPreviewData
 }
 
+export interface CombinedSolReturnData {
+	signature: string
+	instruction: number
+	amountSol: string
+	refundAddress?: string
+	state: string
+	responsibility?: string
+	feeQuoteIdx?: string
+	feeCapUsd?: string
+	feeSol?: string
+	usdPerSol?: string
+	expiresAt?: number
+	returnSignature?: string
+	chargedUsd?: string
+}
+
+export interface CombinedSolReturnRequest {
+	shareToken: string
+	signature: string
+	instruction: number
+	feeQuoteIdx?: string
+	feeCapUsd?: string
+}
+
+export interface CombinedSolReturnResponse {
+	code: string
+	message: string
+	traceId: string
+	data: CombinedSolReturnData
+}
+
+export interface CombinedSolReturnsData {
+	items: Array<CombinedSolReturnData>
+}
+
+export interface CombinedSolReturnsRequest {
+	shareToken: string
+}
+
+export interface CombinedSolReturnsResponse {
+	code: string
+	message: string
+	traceId: string
+	data: CombinedSolReturnsData
+}
+
 export interface CompletionListRequest {
 }
 export interface CompletionListRequestParams {

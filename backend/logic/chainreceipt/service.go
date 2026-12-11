@@ -55,7 +55,11 @@ func (s *Service) record(ctx context.Context, receipt Receipt) (Stored, error) {
 	var result Stored
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		var writeErr error
-		result, writeErr = storeReceipt(ctx, sqlx.NewSqlConnFromSession(session), receipt, raw)
+		conn := sqlx.NewSqlConnFromSession(session)
+		result, writeErr = storeReceipt(ctx, conn, receipt, raw)
+		if writeErr == nil {
+			writeErr = registerCombinedReturn(ctx, conn, receipt, raw, result.Reused)
+		}
 		return writeErr
 	})
 	if err == nil {
@@ -65,6 +69,17 @@ func (s *Service) record(ctx context.Context, receipt Receipt) (Stored, error) {
 	if errors.As(err, &failure) && failure.Unknown() {
 		found, lookupErr := s.findEvent(ctx, receipt.Transaction.Network, receipt.Transaction.Signature, receipt.Event.Kind, receipt.Event.Instruction)
 		if lookupErr == nil && found.Transaction == receipt.Transaction && found.Event == receipt.Event && found.traceFingerprint == receipt.traceFingerprint {
+			// A prior listener may already have saved this receipt before the return was registered.
+			if receipt.Event.AssetID == chainassets.SolanaDevnetSOL {
+				_, ref, parseErr := combinedMemo(raw)
+				if parseErr == nil && ref != nil {
+					if retryErr := s.tx.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+						return registerCombinedReturn(ctx, sqlx.NewSqlConnFromSession(session), receipt, raw, true)
+					}); retryErr != nil {
+						return Stored{}, fmt.Errorf("%w: %w", ErrOutcomeUnknown, retryErr)
+					}
+				}
+			}
 			return Stored{Receipt: found, Reused: true}, nil
 		}
 		if lookupErr == nil {

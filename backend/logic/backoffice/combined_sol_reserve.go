@@ -142,6 +142,11 @@ func (s *Service) ReserveCombinedSol(ctx context.Context, chain *chainassets.Ser
 			}
 			failure = sql.NullInt64{Int64: id, Valid: true}
 		}
+		// A shared collection wallet needs one watcher across all reservations.
+		if _, err = tx.ExecCtx(ctx, `INSERT INTO merchant_combined_sol_collector(owner,first_reserved_at) VALUES(?,UTC_TIMESTAMP(3))
+            ON DUPLICATE KEY UPDATE owner=merchant_combined_sol_collector.owner`, q.Recipient); err != nil {
+			return err
+		}
 		err = combinedOneRow(tx.ExecCtx(ctx, `UPDATE merchant_combined_sol_quote SET state=?,reserved_at=UTC_TIMESTAMP(3),principal_hold_id=?,failure_hold_id=?
 			WHERE id=? AND state=? AND expires_at>UTC_TIMESTAMP(3)`, combinedReserved, principal, failure, r.Id, combinedOffered))
 		if err != nil {
