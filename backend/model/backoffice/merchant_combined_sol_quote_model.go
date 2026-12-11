@@ -2,6 +2,12 @@ package backoffice
 
 import "github.com/zeromicro/go-zero/core/stores/sqlx"
 
+const (
+	CombinedSolAccepted = "accepted"
+	CombinedSolSettled  = "settled"
+	CombinedSolFailed   = "failed"
+)
+
 var _ MerchantCombinedSolQuoteModel = (*customMerchantCombinedSolQuoteModel)(nil)
 
 type (

@@ -89,6 +89,11 @@ func TestMerchantTestUSDTDevnet(t *testing.T) {
 
 func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 	t.Helper()
+	withMerchantSolFixture(t, live, failed, asset, "", merchantSolFixture.checkOrder)
+}
+
+func withMerchantSolFixture(t *testing.T, live, failed bool, asset, suffix string, check func(merchantSolFixture, *testing.T, context.Context, int)) {
+	t.Helper()
 	recipient := "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
 	var existing atomic.Bool
 	mint, isToken := chainassets.SolanaTokenMint(asset)
@@ -131,6 +136,8 @@ func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 			switch req.Method {
 			case "getGenesisHash":
 				result = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+			case "getBalance":
+				result = map[string]any{"value": uint64(1000000000)}
 			case "getBlockHeight":
 				result = 100
 			case "getLatestBlockhash":
@@ -173,7 +180,7 @@ func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 	} else if asset == merchantTestUSDT {
 		resource += "_usdt"
 	}
-	db, users := userDatabase(t, resource)
+	db, users := userDatabase(t, resource+suffix)
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 	mustExec(t, db, "INSERT INTO merchant_user(email,password_hash) VALUES('shop@example.test','unused')")
 	mustExec(t, db, "INSERT INTO merchant_enterprise(main_account_id) VALUES(1)")
@@ -226,7 +233,7 @@ func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 		rounds = 2
 	}
 	for n := 1; n <= rounds; n++ {
-		if !t.Run(fmt.Sprintf("order%d", n), func(t *testing.T) { f.checkOrder(t, ctx, n) }) {
+		if !t.Run(fmt.Sprintf("order%d", n), func(t *testing.T) { check(f, t, ctx, n) }) {
 			return
 		}
 		existing.Store(true)

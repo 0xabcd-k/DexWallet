@@ -11,6 +11,8 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
+	merchant "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/shopspring/decimal"
@@ -143,7 +145,11 @@ func settleSolGas(ctx context.Context, tx sqlx.Session, ledger *account.Service,
 	if decision != "" && outcome != decision {
 		return apperror.New(apperror.Conflict, errors.New("review requires chargeable finalized failure"))
 	}
-	if o.FailureFeeHoldId.Valid {
+	if o.FailureFeeHoldId.Valid && q.CombinedBalanceUSD != "" && charged.IsZero() {
+		if _, err := ledger.Release(ctx, tx, o.FailureFeeHoldId.Int64, am.HoldNotExecuted); err != nil {
+			return err
+		}
+	} else if o.FailureFeeHoldId.Valid {
 		var credits []account.Entry
 		if charged.IsPositive() {
 			credits = []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: charged}}
@@ -184,6 +190,17 @@ func ResolveSolGas(ctx context.Context, runner *transaction.Runner, ledger *acco
 		var q chainassets.DepositPreview
 		if err = json.Unmarshal([]byte(record.SnapshotJson), &q); err != nil {
 			return err
+		}
+		if q.CombinedBalanceUSD != "" {
+			// The merchant failure transaction releases principal first. A separate
+			// operator decision may only resolve the remaining authorized fee.
+			var state string
+			if err := tx.QueryRowCtx(ctx, &state, "SELECT state FROM merchant_combined_sol_quote WHERE quote_idx=? FOR UPDATE", idx); err != nil {
+				return err
+			}
+			if state != merchant.CombinedSolFailed {
+				return apperror.New(apperror.Conflict, errors.New("settle combined payment result before reviewing its fee"))
+			}
 		}
 		return settleSolGas(ctx, tx, ledger, o, q, decision, reason)
 	})

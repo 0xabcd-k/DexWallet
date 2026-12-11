@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
-import type { MerchantCheckoutData, MerchantCombinedSolPreviewData, MerchantCombinedSolReservationData } from '@dexwallet/api-contract/platform';
+import type { MerchantCheckoutData, MerchantCombinedSolPreviewData, MerchantCombinedSolReservationData, MerchantSolQuoteData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
 import { cents } from '../../api/transfers';
+import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
+import { listWalletRecords } from '../../app/native/local-wallet/repository';
+import { signLocalMerchantSol } from '../../app/native/chain-transfer/sol-deposit';
 import { Failure } from '../../auth/context';
 
 export function CombinedSolPreview({ row, wallet, refresh }: { row: MerchantCheckoutData; wallet: string; refresh: () => void }) {
@@ -52,7 +55,7 @@ export function CombinedSolPreview({ row, wallet, refresh }: { row: MerchantChec
       });
       controller.signal.throwIfAborted();
       if (result.quoteIdx !== quote.quoteIdx || result.balanceUsd !== quote.balanceUsd || result.failureFeeCapUsd !== quote.failureFeeCapUsd ||
-        result.totalSol !== quote.totalSol || result.walletAddress !== wallet || !['reserved_unsigned', 'released'].includes(result.state)) {
+        result.totalSol !== quote.totalSol || result.walletAddress !== wallet || !['reserved_unsigned', 'released', 'accepted', 'settled', 'failed'].includes(result.state)) {
         throw new Error('Unexpected combined reservation receipt');
       }
       refresh();
@@ -84,16 +87,52 @@ export function CombinedSolPreview({ row, wallet, refresh }: { row: MerchantChec
   </section>;
 }
 
-export function CombinedSolReceipt({ row, refresh }: { row: MerchantCheckoutData; refresh: () => void }) {
+export function CombinedSolReceipt({ row, userIdx, refresh }: { row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const active = useRef<AbortController>();
   useEffect(() => () => active.current?.abort(), []);
+  const [submitted, setSubmitted] = useState(false);
+  const unsigned = !row.combinedSolState || row.combinedSolState === 'reserved_unsigned';
   useEffect(() => {
-    if (busy || !row.combinedSolReserveExpiresAt) return;
+    if (busy || !unsigned || !row.combinedSolReserveExpiresAt) return;
     const timer = setTimeout(refresh, Math.max(5000, row.combinedSolReserveExpiresAt - Date.now()));
     return () => clearTimeout(timer);
-  }, [busy, row.combinedSolReserveExpiresAt, refresh]);
+  }, [busy, unsigned, row.combinedSolReserveExpiresAt, refresh]);
+  async function sign() {
+    const quoteIdx = row.combinedSolReservedQuoteIdx, wallet = row.combinedSolReservedWallet;
+    if (active.current || submitted || !unsigned || !quoteIdx || !wallet) return;
+    const controller = new AbortController(), { signal } = controller;
+    active.current = controller;
+    setBusy(true); setError(undefined);
+    try {
+      const q = await userRequest('/v1/user/merchant-checkout/prepare-combined-sol-signing', decodeData<MerchantSolQuoteData>,
+        { method: 'POST', body: { shareToken: row.shareToken, quoteIdx }, signal });
+      const full = cents(row.amountUsd), balance = cents(row.combinedSolReservedBalanceUsd!);
+      if (full === undefined || !balance || balance >= full || cents(q.amountUsd) !== full - balance ||
+        q.quoteIdx !== quoteIdx || q.walletAddress !== wallet || q.totalSol !== row.combinedSolReservedTotalSol ||
+        q.solFailureFeeCapUsd !== row.combinedSolReservedFailureUsd || q.expiresAt !== row.combinedSolReserveExpiresAt) {
+        throw new Error('Combined SOL signing terms differ from reserved order');
+      }
+      const wallets = await listWalletRecords(userIdx, nativeCatalog, nativeVault);
+      const local = wallets.find(w => w.available && w.state === 'ready' && w.accounts.some(a => a.network === 'solana' && a.address === wallet));
+      if (!local) throw new Error(t('combinedWalletMissing'));
+      signal.throwIfAborted();
+      const userSignature = await signLocalMerchantSol(userIdx, local.walletId, q, row.idx, q.amountUsd, wallet, signal, 'SOL');
+      signal.throwIfAborted();
+      if (Date.now() >= q.expiresAt) { refresh(); return; }
+      setSubmitted(true);
+      const receipt = await userRequest('/v1/user/merchant-checkout/authorize-combined-sol', decodeData<MerchantCheckoutData>, {
+        method: 'POST', body: { shareToken: row.shareToken, quoteIdx, userSignature, solFailureFeeCapUsd: q.solFailureFeeCapUsd }, signal,
+      });
+      signal.throwIfAborted();
+      if (receipt.idx !== row.idx || receipt.shareToken !== row.shareToken || receipt.amountUsd !== row.amountUsd) {
+        throw new Error('Unexpected combined payment receipt');
+      }
+      refresh();
+    } catch (e) { if (!signal.aborted) setError(e); }
+    finally { if (!signal.aborted) { active.current = undefined; setBusy(false); } }
+  }
   async function release() {
     if (!row.combinedSolReservedQuoteIdx || active.current) return;
     const controller = new AbortController();
@@ -110,10 +149,14 @@ export function CombinedSolReceipt({ row, refresh }: { row: MerchantCheckoutData
     finally { if (!controller.signal.aborted) { active.current = undefined; setBusy(false); } }
   }
   return <section>
-    <p role="status">{t('combinedReservedStatus', { principal: row.combinedSolReservedBalanceUsd, fee: row.combinedSolReservedFailureUsd,
+    <p role="status">{t(unsigned ? 'combinedReservedStatus' : row.combinedSolState === 'settled' ? 'combinedSettledStatus' : 'combinedSignedStatus', { principal: row.combinedSolReservedBalanceUsd, fee: row.combinedSolReservedFailureUsd,
       expiry: new Date(row.combinedSolReserveExpiresAt!).toLocaleString() })}</p>
     <p className="chain-address">{row.combinedSolReservedWallet} · {row.combinedSolReservedTotalSol} SOL</p>
     {error !== undefined && <Failure error={error}/>}
-    <Button disabled={busy} onClick={() => void release()}>{t('combinedReleaseAction')}</Button>
+    {submitted && <p>{t('orderCheckResult')}</p>}
+    {unsigned && !submitted && <>
+      {row.combinedSolState === 'reserved_unsigned' && <Button color="primary" disabled={busy || Date.now() >= row.combinedSolReserveExpiresAt!} onClick={() => void sign()}>{t('combinedSignAction')}</Button>}
+      <Button disabled={busy} onClick={() => void release()}>{t('combinedReleaseAction')}</Button>
+    </>}
   </section>;
 }

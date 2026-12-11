@@ -108,7 +108,7 @@ it('reserves the displayed principal and failure fee, then releases the recovere
   fireEvent.click(screen.getByRole('button', { name: 'Preview USD balance + SOL' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm USD reservation' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
-  ui.rerender(<I18nextProvider i18n={i18n}><CombinedSolReceipt refresh={refresh} row={{ ...row, state: 'processing',
+  ui.rerender(<I18nextProvider i18n={i18n}><CombinedSolReceipt userIdx="payer" refresh={refresh} row={{ ...row, state: 'processing',
     combinedSolReservedQuoteIdx: quoteIdx, combinedSolReservedBalanceUsd: '3.00', combinedSolReservedFailureUsd: '0.02',
     combinedSolReservedTotalSol: '0.00351', combinedSolReservedWallet: walletAddress, combinedSolReserveExpiresAt: expiresAt }}/></I18nextProvider>);
   expect(screen.getByRole('status')).toHaveTextContent('Reserved 3.00 USD of principal and 0.02 USD for failure fees');
@@ -116,4 +116,43 @@ it('reserves the displayed principal and failure fee, then releases the recovere
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
   expect(request).toHaveBeenCalledTimes(3);
   expect(sign).not.toHaveBeenCalled();
+});
+
+it('signs only the reserved SOL difference and tracks the accepted checkout through settlement', async () => {
+  const { CombinedSolReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-sol');
+  const wallet = captured.quote.walletAddress, quoteIdx = '4'.repeat(32), expiresAt = Date.now() + 45_000;
+  const row = { idx: captured.quote.orderIdx, amountUsd: '10.00', merchantName: 'Shop', title: 'Combined order',
+    methods: ['combined'], state: 'processing' as const, expiresAt, shareToken: '3'.repeat(32), combinedSolState: 'reserved_unsigned',
+    combinedSolReservedQuoteIdx: quoteIdx, combinedSolReservedBalanceUsd: '3.00', combinedSolReservedFailureUsd: '0.02',
+    combinedSolReservedTotalSol: '0.00351', combinedSolReservedWallet: wallet, combinedSolReserveExpiresAt: expiresAt };
+  const terms = { quoteIdx, orderIdx: row.idx, walletAddress: wallet, totalSol: '0.00351', amountUsd: '7.00', solFailureFeeCapUsd: '0.02', expiresAt };
+  let stale = true;
+  const sign = vi.spyOn(signing, 'signLocalMerchantSol').mockResolvedValue('signed-original');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/prepare-combined-sol-signing')) {
+      expect(options?.body).toEqual({ shareToken: row.shareToken, quoteIdx });
+      return decode({ data: stale ? { ...terms, amountUsd: row.amountUsd } : terms });
+    }
+    expect(path).toBe('/v1/user/merchant-checkout/authorize-combined-sol');
+    expect(options?.body).toEqual({ shareToken: row.shareToken, quoteIdx, userSignature: 'signed-original', solFailureFeeCapUsd: '0.02' });
+    return decode({ data: { ...row, combinedSolState: 'accepted' } });
+  });
+  const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
+  const receipt = (state: string) => <I18nextProvider i18n={i18n}><CombinedSolReceipt userIdx="payer" refresh={refresh}
+    row={{ ...row, combinedSolState: state, state: state === 'settled' ? 'paid' : 'processing' }}/></I18nextProvider>;
+  const ui = render(receipt('reserved_unsigned'));
+  const button = screen.getByRole('button', { name: 'Sign SOL payment with the reserved wallet' });
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.getByRole('alert')).toBeVisible());
+  expect(sign).not.toHaveBeenCalled();
+  stale = false;
+  fireEvent.click(button);
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(sign).toHaveBeenCalledWith('payer', 'local', terms, row.idx, '7.00', wallet, expect.any(AbortSignal), 'SOL');
+  ui.rerender(receipt('accepted'));
+  expect(screen.getByRole('status')).toHaveTextContent('Wallet signature accepted');
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  ui.rerender(receipt('settled'));
+  expect(screen.getByRole('status')).toHaveTextContent('The USD balance paid 3.00 USD');
 });

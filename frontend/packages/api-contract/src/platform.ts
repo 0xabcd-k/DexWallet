@@ -1046,6 +1046,7 @@ export interface MerchantCheckoutData {
 	tonUsdtPreviewAvailable?: boolean
 	tonPreviewAvailable?: boolean
 	nileUsdtPreviewAvailable?: boolean
+	combinedSolState?: string
 	combinedSolReservedQuoteIdx?: string
 	combinedSolReservedBalanceUsd?: string
 	combinedSolReservedFailureUsd?: string
@@ -1178,6 +1179,11 @@ export interface MerchantCombinedSolReserveRequest {
 	quoteIdx: string
 	balanceUsd: string
 	failureFeeCapUsd: string
+}
+
+export interface MerchantCombinedSolSigningRequest {
+	shareToken: string
+	quoteIdx: string
 }
 
 export interface MerchantDetails {

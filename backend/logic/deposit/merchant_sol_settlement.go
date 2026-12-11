@@ -9,6 +9,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/event"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	accountmodel "github.com/0xabcd-k/DexWallet/backend/model/account"
 	merchant "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
@@ -70,7 +71,7 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 		if err != nil {
 			return err
 		}
-		if order.Payer != quote.UserId || order.Amount.StringFixed(2) != q.TargetUSD {
+		if order.Payer != quote.UserId || (q.CombinedBalanceUSD == "" && order.Amount.StringFixed(2) != q.TargetUSD) {
 			return errors.New("merchant principal or payer mismatch")
 		}
 		if o.CreditVoucherId.Valid && order.State == merchant.OrderPaid && !failed {
@@ -81,6 +82,11 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 		}
 		if order.State != merchant.OrderProcessing || o.CreditVoucherId.Valid {
 			return errors.New("merchant order no longer reserved for settlement")
+		}
+		if q.CombinedBalanceUSD != "" {
+			if err = resolveCombinedPrincipal(ctx, session, ledger, order.ID, order.Amount, o, q, failed); err != nil {
+				return err
+			}
 		}
 		if err = settleSolGas(ctx, session, ledger, o, q, "", ""); err != nil {
 			return err
@@ -105,6 +111,36 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 		if err = rows.MarkCredited(ctx, o.Id, voucher, order.Amount); err != nil {
 			return err
 		}
-		return event.Append(ctx, session, event.MerchantSolPaid, order.ID, event.MerchantSolPaidVersion, event.MerchantPayment{MerchantID: order.Merchant, PayerID: order.Payer, VoucherID: voucher, AmountUSD: q.TargetUSD})
+		return event.Append(ctx, session, event.MerchantSolPaid, order.ID, event.MerchantSolPaidVersion, event.MerchantPayment{MerchantID: order.Merchant, PayerID: order.Payer, VoucherID: voucher, AmountUSD: order.Amount.StringFixed(2)})
 	})
+}
+
+// The balance share clears into the same account that funds the full merchant
+// voucher. Its net debit is exactly the chain share. Both postings, fee release,
+// merchant payable and outbox commit in the enclosing settlement transaction.
+func resolveCombinedPrincipal(ctx context.Context, tx sqlx.Session, ledger *account.Service, orderID int64, total decimal.Decimal, o *model.SolDepositOrder, q chainassets.DepositPreview, failed bool) error {
+	var r merchant.MerchantCombinedSolQuote
+	if err := tx.QueryRowCtx(ctx, &r, `SELECT c.* FROM merchant_combined_sol_quote c JOIN merchant_order m ON m.combined_attempt_id=c.id
+ WHERE m.id=? AND c.order_id=m.id AND c.payer_id=m.sol_payer_id AND c.quote_idx=? FOR UPDATE`, orderID, o.QuoteIdx); err != nil {
+		return err
+	}
+	if r.State != merchant.CombinedSolAccepted || r.BalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || total.Sub(r.BalanceUsd).StringFixed(2) != q.TargetUSD || !r.PrincipalHoldId.Valid || r.FailureHoldId != o.FailureFeeHoldId || r.FailureCapUsd.StringFixed(2) != q.SolFailureFeeCapUSD {
+		return errors.New("combined SOL settlement differs from original reservation")
+	}
+	state := merchant.CombinedSolSettled
+	if failed {
+		state = merchant.CombinedSolFailed
+		if _, err := ledger.Release(ctx, tx, r.PrincipalHoldId.Int64, accountmodel.HoldNotExecuted); err != nil {
+			return err
+		}
+		if _, err := tx.ExecCtx(ctx, "UPDATE merchant_order SET combined_attempt_id=NULL WHERE id=?", orderID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := ledger.Consume(ctx, tx, r.PrincipalHoldId.Int64, []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: r.BalanceUsd}}); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecCtx(ctx, "UPDATE merchant_combined_sol_quote SET state=? WHERE id=?", state, r.Id)
+	return err
 }

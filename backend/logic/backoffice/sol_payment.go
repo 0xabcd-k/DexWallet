@@ -181,7 +181,7 @@ func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets
 	if err = json.Unmarshal([]byte(rec.SnapshotJson), &q); err != nil {
 		return row, err
 	}
-	if q.FeeFundingPending || q.MerchantOrderIdx == "" || q.QuoteIdx != quoteIdx {
+	if q.CombinedBalanceUSD != "" || q.FeeFundingPending || q.MerchantOrderIdx == "" || q.QuoteIdx != quoteIdx {
 		return row, apperror.New(apperror.NotFound, nil)
 	}
 	if (!base && consent != q.SolFailureFeeCapUSD) || (base && (grant.PaymentUSD != q.BasePaymentCapUSD || grant.ChangeUSD != q.BaseChangeCapUSD)) {

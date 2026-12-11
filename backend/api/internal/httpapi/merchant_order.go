@@ -33,6 +33,9 @@ func OrderData(s *backoffice.Service, r model.MerchantOrder) (types.MerchantOrde
 }
 
 func paidMethod(r model.MerchantOrder) string {
+	if r.CombinedAttemptId.Valid {
+		return backoffice.OrderCombined
+	}
 	if r.TonQuoteIdx.Valid || r.SolQuoteIdx.Valid || r.BaseQuoteIdx.Valid {
 		return backoffice.OrderChain
 	}
@@ -75,6 +78,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 			return nil, err
 		}
 		if r != nil {
+			data.CombinedSolState = r.State
 			data.CombinedSolReservedQuoteIdx, data.CombinedSolReservedBalanceUsd, data.CombinedSolReservedFailureUsd = r.QuoteIdx, r.BalanceUSD, r.FailureCapUSD
 			data.CombinedSolReservedTotalSol, data.CombinedSolReservedWallet, data.CombinedSolReserveExpiresAt = r.TotalSOL, r.Wallet, r.ExpiresAt
 		}

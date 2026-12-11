@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -16,8 +17,15 @@ import (
 )
 
 func TestCombinedSolReserveMigration(t *testing.T) {
+	for _, target := range []uint{84, 85} {
+		name := fmt.Sprintf("to_%d", target)
+		t.Run(name, func(t *testing.T) { checkCombinedDowngrade(t, target, name) })
+	}
+}
+
+func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string) {
 	ctx := context.Background()
-	name, dsn, db, err := testRun.NewDatabase(ctx, "combined_sol_upgrade")
+	name, dsn, db, err := testRun.NewDatabase(ctx, "combined_sol_upgrade_"+nameSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +68,17 @@ func TestCombinedSolReserveMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = m.Migrate(84); err == nil || !strings.Contains(err.Error(), "combined_sol_rollback_guard") {
+	guard := "combined_sol_rollback_guard"
+	if target == 85 {
+		for _, v := range []uint{86, 85, 86} {
+			if err = m.Migrate(v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET state='accepted' WHERE id=1")
+		guard = "ck_combined_sol_lifecycle"
+	}
+	if err = m.Migrate(target); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("expected reservation history guard", err)
 	}
 	var held bool

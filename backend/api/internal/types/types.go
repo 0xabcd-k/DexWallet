@@ -1012,6 +1012,7 @@ type MerchantCheckoutData struct {
 	TonUsdtPreviewAvailable       bool                `json:"tonUsdtPreviewAvailable,optional,omitempty"`
 	TonPreviewAvailable           bool                `json:"tonPreviewAvailable,optional,omitempty"`
 	NileUsdtPreviewAvailable      bool                `json:"nileUsdtPreviewAvailable,optional,omitempty"`
+	CombinedSolState              string              `json:"combinedSolState,optional,omitempty"`
 	CombinedSolReservedQuoteIdx   string              `json:"combinedSolReservedQuoteIdx,optional,omitempty"`
 	CombinedSolReservedBalanceUsd string              `json:"combinedSolReservedBalanceUsd,optional,omitempty"`
 	CombinedSolReservedFailureUsd string              `json:"combinedSolReservedFailureUsd,optional,omitempty"`
@@ -1144,6 +1145,11 @@ type MerchantCombinedSolReserveRequest struct {
 	QuoteIdx         string `json:"quoteIdx"`
 	BalanceUsd       string `json:"balanceUsd"`
 	FailureFeeCapUsd string `json:"failureFeeCapUsd"`
+}
+
+type MerchantCombinedSolSigningRequest struct {
+	ShareToken string `json:"shareToken"`
+	QuoteIdx   string `json:"quoteIdx"`
 }
 
 type MerchantDetails struct {

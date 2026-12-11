@@ -49,7 +49,7 @@ func (s *Service) CurrentCombinedSol(ctx context.Context, order model.MerchantOr
 		return nil, nil
 	}
 	var r model.MerchantCombinedSolQuote
-	err := s.store.conn.QueryRowCtx(ctx, &r, "SELECT * FROM merchant_combined_sol_quote WHERE id=? AND payer_id=? AND order_id=? AND state=?", order.CombinedAttemptId.Int64, payer, order.Id, combinedReserved)
+	err := s.store.conn.QueryRowCtx(ctx, &r, "SELECT * FROM merchant_combined_sol_quote WHERE id=? AND payer_id=? AND order_id=? AND state IN (?,?,?)", order.CombinedAttemptId.Int64, payer, order.Id, combinedReserved, model.CombinedSolAccepted, model.CombinedSolSettled)
 	if errors.Is(err, sqlx.ErrNotFound) {
 		return nil, nil
 	} // A cancellation may have committed since checkout read the order.
@@ -206,7 +206,8 @@ func (s *Service) releaseUnsignedCombined(ctx context.Context, tx sqlx.Session, 
 	return err
 }
 
-// Only this unsigned state is eligible. No signing payload has been issued.
+// No platform signature can exist before acceptance commits an execution row.
+// Cancellation removes admission for any user-only signature still in flight.
 func (s *Service) ExpireUnsignedCombinedSol(ctx context.Context) (bool, error) {
 	var r model.MerchantCombinedSolQuote
 	err := s.store.conn.QueryRowCtx(ctx, &r, "SELECT * FROM merchant_combined_sol_quote WHERE state=? AND expires_at<=UTC_TIMESTAMP(3) ORDER BY expires_at,id LIMIT 1", combinedReserved)

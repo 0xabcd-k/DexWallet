@@ -1,0 +1,225 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
+	"github.com/0xabcd-k/DexWallet/backend/logic/user"
+	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	"github.com/mr-tron/base58"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+func TestCombinedSolExecution(t *testing.T) {
+	for _, tc := range []struct{ name, decision string }{
+		{"success", ""}, {"ordinary", deposit.SolGasOrdinaryFailure}, {"platform", deposit.SolGasPlatformFault},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withMerchantSolFixture(t, false, tc.decision != "", chainassets.SolanaDevnetSOL, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+				f.checkCombined(t, ctx, tc.decision)
+			})
+		})
+	}
+}
+
+func TestCombinedSolDevnet(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_SOL_EXECUTE") != "1" {
+		t.Skip("requires a dedicated Devnet transfer")
+	}
+	withMerchantSolFixture(t, true, false, chainassets.SolanaDevnetSOL, "_mix", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+		f.checkCombined(t, ctx, "")
+	})
+}
+
+func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, decision string) {
+	t.Helper()
+	const token = "21f3bc708baf1291abff90346901d803"
+	const principal = "0.01"
+	db, s := f.db, f.service
+	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
+ VALUES(1,'combined','Shop','Book',0.03,15,'combined',?,'https://example.test','open',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, token)
+	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',1.00)")
+	actor := user.Actor{UserID: 1, AuthVersion: 1}
+	wallet := base58.Encode(f.payer.Public().(ed25519.PublicKey))
+	offer, err := s.PreviewCombinedSol(ctx, f.chain, actor, token, principal, wallet, true)
+	if err != nil || offer.QuoteIdx == "" {
+		t.Fatal("combined offer", err)
+	}
+	idx, cap := offer.QuoteIdx, offer.Estimate.FailureCapUSD.StringFixed(2)
+	_, err = s.PrepareCombinedSolSigning(ctx, actor, token, idx)
+	if err == nil {
+		t.Fatal("issued signing terms before reservation")
+	}
+	if _, err = s.ReserveCombinedSol(ctx, f.chain, actor, token, idx, principal, cap); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.PrepareCombinedSolSigning(ctx, actor, token, idx)
+	if err != nil || q.TargetUSD != "0.02" || q.CombinedBalanceUSD != principal || q.SolFailureFeeCapUSD != cap || q.WalletAddress != wallet || q.PayQuantity != offer.Estimate.TotalSOL {
+		t.Fatal("wrong signing terms", err)
+	}
+	if _, err = s.PrepareCombinedSolSigning(ctx, user.Actor{UserID: 2}, token, idx); err == nil {
+		t.Fatal("disclosed original message to another payer")
+	}
+	msg, err := base64.StdEncoding.DecodeString(q.SolMessage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := base58.Encode(ed25519.Sign(f.payer, msg))
+	wrong := base58.Encode(ed25519.Sign(f.payer, []byte("other order")))
+	if _, err = s.AuthorizeCombinedSol(ctx, f.chain, actor, token, idx, wrong, cap); err == nil {
+		t.Fatal("accepted another order signature")
+	}
+	if _, err = s.AuthorizeCombinedSol(ctx, f.chain, actor, token, idx, sig, ""); err == nil {
+		t.Fatal("accepted missing fee consent")
+	}
+	for range 2 {
+		row, e := s.AuthorizeCombinedSol(ctx, f.chain, actor, token, idx, sig, cap)
+		if e != nil || row.SolQuoteIdx.String != idx || row.State != model.OrderProcessing {
+			t.Fatal("admission or replay", e)
+		}
+	}
+	if _, err = s.AuthorizeSol(ctx, f.chain, actor, token, idx, sig, cap); err == nil {
+		t.Fatal("combined signature accepted by standalone checkout")
+	}
+	if _, err = s.ReleaseCombinedSol(ctx, actor, token, idx); err == nil {
+		t.Fatal("released accepted signature")
+	}
+	if !f.live {
+		var reservedAt, expiresAt time.Time
+		if err = db.QueryRow("SELECT reserved_at,expires_at FROM merchant_combined_sol_quote WHERE quote_idx=?", idx).Scan(&reservedAt, &expiresAt); err != nil {
+			t.Fatal(err)
+		}
+		// Move just the reservation deadline past the scanner clock; execution terms are immutable.
+		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND,reserved_at=UTC_TIMESTAMP(3)-INTERVAL 2 SECOND WHERE quote_idx=?", idx)
+		if found, e := s.ExpireUnsignedCombinedSol(ctx); e != nil || found {
+			t.Fatal("expiry released accepted signature", found, e)
+		}
+		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET reserved_at=?,expires_at=? WHERE quote_idx=?", reservedAt, expiresAt, idx)
+	}
+	payment, err := q.MerchantSolPayment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	net := deposit.SolDepositNetwork(&merchantTestNetwork{Service: f.chain, failed: f.failed})
+	if f.live {
+		net = &lostDevnetAck{Service: f.chain}
+	}
+	worker := func() *deposit.SolExecution {
+		t.Helper()
+		w, e := deposit.NewSolExecution(sqlx.NewSqlConnFromDB(db), net, idx, payment.Terms, f.sponsor)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return w
+	}
+	work := worker()
+	first, err := work.Step(ctx)
+	if err != nil || !first.TxSignature.Valid || first.ExecutionState != deposit.SolSigned {
+		t.Fatal("sponsor signature", err)
+	}
+	if _, err = work.Step(ctx); !errors.Is(err, errLostDevnetAck) {
+		t.Fatal("missing lost broadcast acknowledgement", err)
+	}
+	if err = deposit.SettleMerchantSol(ctx, f.tx, f.ledger, idx, q.MerchantOrderIdx); !errors.Is(err, deposit.ErrSolNotFinalized) {
+		t.Fatal("settled pending receipt", err)
+	}
+	original := first.TxSignature.String
+	work = worker()
+	for {
+		rec, e := work.Step(ctx)
+		if rec == nil || rec.TxSignature.String != original {
+			t.Fatal("changed original transaction", e)
+		}
+		if e == nil && (rec.ExecutionState == deposit.SolFinalized || rec.ExecutionState == deposit.SolFailed) {
+			if f.failed != (rec.ExecutionState == deposit.SolFailed) {
+				t.Fatal("wrong outcome", rec.ExecutionState)
+			}
+			t.Logf("quote=%s merchant=%s tx=%s slot=%d actual_lamports=%d total_sol=%s", idx, q.MerchantOrderIdx, original, rec.FinalizedSlot, rec.ActualLamportsFee, q.PayQuantity)
+			break
+		}
+		if !f.live || ctx.Err() != nil {
+			t.Fatal("lost original result", e)
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if f.failed {
+		if e := deposit.ResolveSolGas(ctx, f.tx, f.ledger, idx, original, decision, "verified test failure"); e == nil {
+			t.Fatal("charged failure fee before the merchant transaction released principal")
+		}
+	}
+	checkFunds := func(avail, held string) {
+		t.Helper()
+		var ok bool
+		if e := db.QueryRow("SELECT balance=? AND held_balance=? FROM user_account WHERE user_id=1 AND kind='usd_balance'", avail, held).Scan(&ok); e != nil || !ok {
+			t.Fatal("incorrect balance", avail, held, e)
+		}
+	}
+	checkMerchant := func(state, total string, events int) {
+		t.Helper()
+		var ok bool
+		if e := db.QueryRow(`SELECT state=? AND (SELECT COALESCE(SUM(balance_usd),0) FROM merchant_payable)=?
+    AND (SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.sol_paid')=? FROM merchant_order WHERE share_token=?`, state, total, events, token).Scan(&ok); e != nil || !ok {
+			t.Fatal("merchant state, payable or outbox", state, total, events, e)
+		}
+	}
+	if !f.live && !f.failed {
+		checkSolCreditAttribution(t, db, sqlx.NewSqlConnFromDB(db), q, original, payment.Terms.GrossLamports, func() error {
+			return deposit.SettleMerchantSol(ctx, f.tx, f.ledger, idx, q.MerchantOrderIdx)
+		})
+		checkFunds("0.98", "0.02")
+		checkMerchant("processing", "0", 0)
+		mustExec(t, db, "ALTER TABLE event_outbox ADD CONSTRAINT test_combined_rollback CHECK(kind<>'merchant.sol_paid')")
+		if err = deposit.SettleMerchantSol(ctx, f.tx, f.ledger, idx, q.MerchantOrderIdx); err == nil {
+			t.Fatal("settled without outbox")
+		}
+		checkFunds("0.98", "0.02")
+		checkMerchant("processing", "0", 0)
+		mustExec(t, db, "ALTER TABLE event_outbox DROP CHECK test_combined_rollback")
+	}
+	for range 2 {
+		if err = deposit.SettleMerchantSol(ctx, f.tx, f.ledger, idx, q.MerchantOrderIdx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = deposit.CreditSol(ctx, f.tx, f.ledger, idx); err == nil {
+		t.Fatal("merchant receipt also credited as deposit")
+	}
+	if f.failed {
+		checkFunds("0.99", "0.01")
+		checkMerchant("open", "0", 0)
+		for range 2 {
+			if e := deposit.ResolveSolGas(ctx, f.tx, f.ledger, idx, original, decision, "verified test failure"); e != nil {
+				t.Fatal(e)
+			}
+		}
+		if decision == deposit.SolGasPlatformFault {
+			checkFunds("1.00", "0")
+		} else {
+			checkFunds("0.99", "0")
+		}
+	} else {
+		checkFunds("0.99", "0")
+		checkMerchant("paid", "0.03", 1)
+		var amount string
+		if err = db.QueryRow("SELECT JSON_UNQUOTE(JSON_EXTRACT(payload,'$.amountUsd')) FROM event_outbox WHERE kind='merchant.sol_paid'").Scan(&amount); err != nil || amount != "0.03" {
+			t.Fatal("wrong merchant notification amount", amount, err)
+		}
+	}
+	row, err := s.Checkout(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := s.CheckoutStatus(ctx, row, actor)
+	if err != nil || status.SolTxSignature != original || (!f.failed && status.PaymentIdx == "") {
+		t.Fatal("payer receipt", status, err)
+	}
+}

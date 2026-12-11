@@ -80,5 +80,5 @@ ALTER TABLE merchant_combined_sol_quote
     (state='offered' AND reserved_at IS NULL AND released_at IS NULL AND principal_hold_id IS NULL AND failure_hold_id IS NULL)
     OR (reserved_at IS NOT NULL AND reserved_at<expires_at AND principal_hold_id IS NOT NULL
       AND ((failure_cap_usd=0 AND failure_hold_id IS NULL) OR (failure_cap_usd>0 AND failure_hold_id IS NOT NULL))
-      AND ((state='reserved_unsigned' AND released_at IS NULL) OR (state='released' AND released_at IS NOT NULL AND released_at>=reserved_at))));
+      AND ((state IN ('reserved_unsigned','accepted','settled','failed') AND released_at IS NULL) OR (state='released' AND released_at IS NOT NULL AND released_at>=reserved_at))));
 ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_sol FOREIGN KEY (combined_attempt_id) REFERENCES merchant_combined_sol_quote(id);

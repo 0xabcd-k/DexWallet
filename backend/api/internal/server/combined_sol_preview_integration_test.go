@@ -3,6 +3,8 @@
 package server
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,12 +17,18 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
+	"github.com/mr-tron/base58"
 )
 
 func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, payerID int64, origin *string, call orderHTTPCall) {
 	t.Helper()
 	const path = "/v1/user/merchant-checkout/preview-combined-sol"
-	const wallet = "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf"
+	pub, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(privateKey)
+	wallet := base58.Encode(pub)
 	const share = "46efdfc119224eae9baae7b855e32c80"
 	var funds, fee atomic.Uint64
 	funds.Store(3510000)
@@ -156,5 +164,5 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	funds.Store(10000000)
 	fee.Store(10000)
 	exec("UPDATE merchant_order SET methods='balance,combined', expires_at=UTC_TIMESTAMP(3)+INTERVAL 2 MINUTE WHERE share_token=?", share)
-	checkCombinedReservations(t, s, call, wallet, share, payer, payerID, &fee)
+	checkCombinedReservations(t, s, call, wallet, share, payer, payerID, &fee, privateKey)
 }

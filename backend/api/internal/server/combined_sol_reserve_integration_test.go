@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,9 +17,10 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	"github.com/0xabcd-k/DexWallet/backend/session"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
+	"github.com/mr-tron/base58"
 )
 
-func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orderHTTPCall, wallet, share, otherToken string, otherID int64, fee *atomic.Uint64) {
+func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orderHTTPCall, wallet, share, otherToken string, otherID int64, fee *atomic.Uint64, privateKey ed25519.PrivateKey) {
 	t.Helper()
 	ctx := context.Background()
 	const prefix = "/v1/user/merchant-checkout/"
@@ -204,5 +207,78 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	checkDaily(winner.payer.token, "0.00")
 	if merchantLedger() != beforeLedger {
 		t.Fatal("unsigned reservation changed merchant payable")
+	}
+	// Exercise the real App routes, then race another payer's cancellation and
+	// signature on an independent order with the same fixture wallet.
+	fee.Store(10000)
+	terms := offer(a.token)
+	prepare := func(p payer, idx string) types.MerchantSolQuoteData {
+		t.Helper()
+		_, data := call("POST", prefix+"prepare-combined-sol-signing", p.token, types.MerchantCombinedSolSigningRequest{ShareToken: share, QuoteIdx: idx}, 200, "OK")
+		var original types.MerchantSolQuoteData
+		if err := json.Unmarshal(data, &original); err != nil || original.QuoteIdx != idx || original.WalletAddress != wallet || original.AmountUsd != "7.00" || original.TotalSol != "0.00351" {
+			t.Fatal("signing payload", original, err)
+		}
+		return original
+	}
+	sign := func(q types.MerchantSolQuoteData) string {
+		t.Helper()
+		msg, e := base64.StdEncoding.DecodeString(q.MessageBase64)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return base58.Encode(ed25519.Sign(privateKey, msg))
+	}
+	call("POST", prefix+"reserve-combined-sol", a.token, consent(terms), 200, "OK")
+	original := prepare(a, terms.QuoteIdx)
+	req := types.AuthorizeMerchantSolRequest{QuoteIdx: original.QuoteIdx, ShareToken: share, UserSignature: sign(original), SolFailureFeeCapUsd: terms.FailureFeeCapUsd}
+	call("POST", prefix+"authorize-combined-sol", b.token, req, 404, "NOT_FOUND")
+	for range 2 {
+		call("POST", prefix+"authorize-combined-sol", a.token, req, 200, "OK")
+	}
+	signed := checkout(a.token)
+	if signed.CombinedSolState != "accepted" || signed.SolAttemptStatus != "waiting" || signed.State != "processing" {
+		t.Fatal("missing accepted original", signed)
+	}
+	call("POST", prefix+"release-combined-sol", a.token, types.MerchantCombinedSolReleaseRequest{ShareToken: share, QuoteIdx: req.QuoteIdx}, 409, "CONFLICT")
+	funds(a.actor.UserID, "0", "3.02")
+	previous := share
+	share = "11777777777777777777777777777777"
+	exec(`INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
+    SELECT merchant_id,'combined-sol-race',merchant_name,title,amount_usd,valid_minutes,methods,?,pay_url,'open',UTC_TIMESTAMP(3)+INTERVAL 2 MINUTE FROM merchant_order WHERE share_token=?`, share, previous)
+	contender := offer(b.token)
+	call("POST", prefix+"reserve-combined-sol", b.token, consent(contender), 200, "OK")
+	signature := sign(prepare(b, contender.QuoteIdx))
+	signing, cancelling := make(chan error, 1), make(chan error, 1)
+	gate := make(chan struct{})
+	go func() {
+		<-gate
+		_, err := s.Backoffice.AuthorizeCombinedSol(ctx, s.ChainAssets, b.actor, share, contender.QuoteIdx, signature, contender.FailureFeeCapUsd)
+		signing <- err
+	}()
+	go func() {
+		<-gate
+		_, err := s.Backoffice.ReleaseCombinedSol(ctx, b.actor, share, contender.QuoteIdx)
+		cancelling <- err
+	}()
+	close(gate)
+	signErr, cancelErr := <-signing, <-cancelling
+	if (signErr == nil) == (cancelErr == nil) {
+		t.Fatal("cancel and signature must be mutually exclusive", signErr, cancelErr)
+	}
+	var executions int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM sol_deposit_order WHERE quote_idx=?", contender.QuoteIdx).Scan(&executions); err != nil {
+		t.Fatal(err)
+	}
+	if signErr == nil {
+		funds(b.actor.UserID, "0", "3.02")
+		if executions != 1 {
+			t.Fatal("lost accepted execution")
+		}
+	} else {
+		funds(b.actor.UserID, "3.02", "0")
+		if executions != 0 {
+			t.Fatal("released executable signature")
+		}
 	}
 }

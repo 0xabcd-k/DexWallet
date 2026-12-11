@@ -572,6 +572,10 @@ type (
         BalanceUsd string `json:"balanceUsd"`
         FailureFeeCapUsd string `json:"failureFeeCapUsd"`
     }
+    MerchantCombinedSolSigningRequest {
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+    }
     MerchantCombinedSolReleaseRequest {
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
@@ -774,6 +778,7 @@ type (
         TonUsdtPreviewAvailable bool `json:"tonUsdtPreviewAvailable,optional,omitempty"`
         TonPreviewAvailable bool `json:"tonPreviewAvailable,optional,omitempty"`
         NileUsdtPreviewAvailable bool `json:"nileUsdtPreviewAvailable,optional,omitempty"`
+        CombinedSolState string `json:"combinedSolState,optional,omitempty"`
         CombinedSolReservedQuoteIdx string `json:"combinedSolReservedQuoteIdx,optional,omitempty"`
         CombinedSolReservedBalanceUsd string `json:"combinedSolReservedBalanceUsd,optional,omitempty"`
         CombinedSolReservedFailureUsd string `json:"combinedSolReservedFailureUsd,optional,omitempty"`
@@ -2508,6 +2513,10 @@ service platform {
     post /v1/user/merchant-checkout/release-ton-fees (MerchantTonReleaseRequest) returns (MerchantTonFeeStateResponse)
     @handler previewMerchantNileUsdt
     post /v1/user/merchant-checkout/preview-nile-usdt (MerchantNileTrxPreviewRequest) returns (MerchantNileUsdtPreviewResponse)
+    @handler prepareCombinedSolSigning
+    post /v1/user/merchant-checkout/prepare-combined-sol-signing (MerchantCombinedSolSigningRequest) returns (MerchantSolQuoteResponse)
+    @handler authorizeMerchantCombinedSol
+    post /v1/user/merchant-checkout/authorize-combined-sol (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler reserveMerchantCombinedSol
     post /v1/user/merchant-checkout/reserve-combined-sol (MerchantCombinedSolReserveRequest) returns (MerchantCombinedSolReservationResponse)
     @handler releaseMerchantCombinedSol

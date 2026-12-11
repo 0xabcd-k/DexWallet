@@ -298,6 +298,7 @@ type DepositPreview struct {
 	BasePaymentCapUSD               string              `json:",omitempty"`
 	BaseChangeCapUSD                string              `json:",omitempty"`
 	BaseChangeGas                   *BaseChangeGasQuote `json:",omitempty"`
+	CombinedBalanceUSD              string              `json:",omitempty"`
 	SolFailureFeeCapUSD             string              `json:",omitempty"`
 	FeeFundingPending               bool                `json:",omitempty"`
 	MerchantOrderIdx                string              `json:",omitempty"`
