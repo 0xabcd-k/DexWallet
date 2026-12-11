@@ -542,6 +542,34 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantNileTrxPreviewData `json:"data"`
     }
+    MerchantCombinedSolPreviewRequest {
+        ShareToken string `json:"shareToken"`
+        WalletAddress string `json:"walletAddress"`
+        BalanceUsd string `json:"balanceUsd"`
+    }
+    MerchantCombinedSolPreviewData {
+        OrderIdx string `json:"orderIdx"`
+        WalletAddress string `json:"walletAddress"`
+        AmountUsd string `json:"amountUsd"`
+        BalanceUsd string `json:"balanceUsd"`
+        ChainUsd string `json:"chainUsd"`
+        UsdPerSol string `json:"usdPerSol"`
+        PrincipalSol string `json:"principalSol"`
+        EstimatedFeeSol string `json:"estimatedFeeSol"`
+        MaxFeeSol string `json:"maxFeeSol"`
+        TotalSol string `json:"totalSol"`
+        FailureFeeCapUsd string `json:"failureFeeCapUsd"`
+        RequiredUsd string `json:"requiredUsd"`
+        InsufficientUsd bool `json:"insufficientUsd"`
+        InsufficientSol bool `json:"insufficientSol"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantCombinedSolPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCombinedSolPreviewData `json:"data"`
+    }
     MerchantSolQuoteRequest {
         SupportsBaseGasReserve bool `json:"supportsBaseGasReserve,optional"`
     SupportsSolGasReserve bool `json:"supportsSolGasReserve,optional"`
@@ -719,6 +747,7 @@ type (
         TonUsdtPreviewAvailable bool `json:"tonUsdtPreviewAvailable,optional,omitempty"`
         TonPreviewAvailable bool `json:"tonPreviewAvailable,optional,omitempty"`
         NileUsdtPreviewAvailable bool `json:"nileUsdtPreviewAvailable,optional,omitempty"`
+        CombinedSolPreviewAvailable bool `json:"combinedSolPreviewAvailable,optional,omitempty"`
         NileTrxPreviewAvailable bool `json:"nileTrxPreviewAvailable,optional,omitempty"`
         BasePaymentGasOutcome string `json:"basePaymentGasOutcome,optional,omitempty"`
         BaseChangeGasOutcome string `json:"baseChangeGasOutcome,optional,omitempty"`
@@ -2446,6 +2475,8 @@ service platform {
     post /v1/user/merchant-checkout/release-ton-fees (MerchantTonReleaseRequest) returns (MerchantTonFeeStateResponse)
     @handler previewMerchantNileUsdt
     post /v1/user/merchant-checkout/preview-nile-usdt (MerchantNileTrxPreviewRequest) returns (MerchantNileUsdtPreviewResponse)
+    @handler previewMerchantCombinedSol
+    post /v1/user/merchant-checkout/preview-combined-sol (MerchantCombinedSolPreviewRequest) returns (MerchantCombinedSolPreviewResponse)
     @handler previewMerchantNileTrx
     post /v1/user/merchant-checkout/preview-nile-trx (MerchantNileTrxPreviewRequest) returns (MerchantNileTrxPreviewResponse)
     @handler quoteMerchantBaseUsdc

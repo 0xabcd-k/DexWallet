@@ -45,3 +45,39 @@ it('shows the selected project mint, principal and fee before authorizing the or
   expect(sign).toHaveBeenCalledWith('payer', 'local', q, q.orderIdx, q.amountUsd, q.walletAddress, expect.any(AbortSignal), q.assetId);
   expect(request).toHaveBeenCalledTimes(2);
 });
+
+it('updates the combined estimate after changing the USD share and never offers signing', async () => {
+  const walletAddress = captured.quote.walletAddress;
+  const row = { idx: captured.quote.orderIdx, amountUsd: '10.00', merchantName: 'Shop', title: 'Combined order',
+    expiresAt: Date.now() + 120_000, state: 'open' as const, methods: ['combined'], shareToken: '2'.repeat(32), combinedSolPreviewAvailable: true };
+  const sign = vi.spyOn(signing, 'signLocalMerchantSol');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-sol');
+    const balanceUsd = request.mock.calls.length === 1 ? '3.00' : '2.98';
+    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress, balanceUsd });
+    const first = balanceUsd === '3.00';
+    return decode({ data: { orderIdx: row.idx, walletAddress, amountUsd: '10.00', balanceUsd, chainUsd: first ? '7.00' : '7.02',
+      usdPerSol: '2000', principalSol: first ? '0.0035' : '0.00351', estimatedFeeSol: '0.00001', maxFeeSol: '0.00001',
+      totalSol: first ? '0.00351' : '0.00352', requiredUsd: first ? '3.02' : '3.00', failureFeeCapUsd: '0.02',
+      insufficientUsd: first, insufficientSol: !first, expiresAt: Date.now() + 30_000 } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><SolCheckout combined row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  const share = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
+  const preview = screen.getByRole('button', { name: 'Preview USD balance + SOL' });
+  expect(preview).toBeDisabled();
+  fireEvent.change(share, { target: { value: '10.00' } });
+  expect(preview).toBeDisabled();
+  fireEvent.change(share, { target: { value: '3.00' } });
+  fireEvent.click(preview);
+  expect(await screen.findByText('3.02 USD')).toBeVisible();
+  expect(screen.getByText(/Insufficient available USD/)).toBeVisible();
+  fireEvent.change(share, { target: { value: '2.98' } });
+  expect(screen.queryByText('3.02 USD')).not.toBeInTheDocument();
+  fireEvent.click(preview);
+  expect(await screen.findByText('7.02 USD · 0.00351 SOL')).toBeVisible();
+  expect(screen.getByText(/insufficient SOL/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /confirm payment/i })).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(sign).not.toHaveBeenCalled();
+});

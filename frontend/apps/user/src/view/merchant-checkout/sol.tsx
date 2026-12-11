@@ -8,9 +8,10 @@ import { Failure } from '../../auth/context';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
 import { checkedMerchantSolMessage, signLocalMerchantSol, isMerchantTestUsdt, merchantSolanaAmounts, type MerchantSolanaCurrency, type MerchantSolanaQuote } from '../../app/native/chain-transfer/sol-deposit';
+import { CombinedSolPreview } from './combined-sol';
 
 type Wallet = { id: string; name: string; address: string };
-export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
+export default function SolCheckout({ row, userIdx, refresh, combined = false }: { combined?: boolean; row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
   const { t } = useTranslation();
   const [wallets, setWallets] = useState<Wallet[]>(), [selected, setSelected] = useState('');
   const currencies: MerchantSolanaCurrency[] = [];
@@ -68,24 +69,27 @@ export default function SolCheckout({ row, userIdx, refresh }: { row: MerchantCh
     } catch (e) { if (!signal.aborted) setError(e); }
     finally { active.current = undefined; if (!signal.aborted) setBusy(false); }
   }
+  const wallet = wallets?.find(w => w.id === selected);
   return <section>{error !== undefined && <Failure error={error}/>}
     {wallets?.length ? <>
-      {currencies.length > 1 && <label>{t('merchantSolAsset')} <select value={currency} disabled={busy || lookup}
+      {!combined && currencies.length > 1 && <label>{t('merchantSolAsset')} <select value={currency} disabled={busy || lookup}
         onChange={e => { const next = currencies.find(id => id === e.target.value); if (next) { setCurrency(next); setQuote(undefined); } }}>
         {currencies.map(id => <option key={id} value={id}>{label(id)}</option>)}
       </select></label>}
-      {isMerchantTestUsdt(currency) && <p className="chain-address">{currencyLabel} · {currency.slice(currency.lastIndexOf(':') + 1)}</p>}
+      {!combined && isMerchantTestUsdt(currency) && <p className="chain-address">{currencyLabel} · {currency.slice(currency.lastIndexOf(':') + 1)}</p>}
       <label>{t('merchantSolWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
-      {quote && amounts && <dl><dt>1 SOL</dt><dd>{quote.usdPerSol} USD</dd>
-        {currency !== 'SOL' && <><dt>1 {currencyLabel}</dt><dd>{amounts.price} USD</dd></>}
-        <dt>{t('merchantSolPrincipal')}</dt><dd>{amounts.principal} {currencyLabel}</dd>
-        <dt>{t('transferFee')}</dt><dd>{amounts.fee} {currencyLabel}{currency !== 'SOL' && ` (${quote.feeSol} SOL)`}</dd>
-        <dt>{t('merchantSolTotal')}</dt><dd>{amounts.total} {currencyLabel}</dd>
-        <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>}
-      {quote?.solFailureFeeCapUsd !== undefined && !quote.feeFundingPending && <p>{t('solReserveConsent', {cap:quote.solFailureFeeCapUsd})}</p>}
-      {quote?.feeFundingPending ? <p role="status">{quote.solFailureFeeCapUsd === undefined ? t('sponsoredFeePreview') : t('solReserveInsufficient', {cap:quote.solFailureFeeCapUsd})}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
+      {combined ? wallet && <CombinedSolPreview key={wallet.address} row={row} wallet={wallet.address}/> : <>
+        {quote && amounts && <dl><dt>1 SOL</dt><dd>{quote.usdPerSol} USD</dd>
+          {currency !== 'SOL' && <><dt>1 {currencyLabel}</dt><dd>{amounts.price} USD</dd></>}
+          <dt>{t('merchantSolPrincipal')}</dt><dd>{amounts.principal} {currencyLabel}</dd>
+          <dt>{t('transferFee')}</dt><dd>{amounts.fee} {currencyLabel}{currency !== 'SOL' && ` (${quote.feeSol} SOL)`}</dd>
+          <dt>{t('merchantSolTotal')}</dt><dd>{amounts.total} {currencyLabel}</dd>
+          <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>}
+        {quote?.solFailureFeeCapUsd !== undefined && !quote.feeFundingPending && <p>{t('solReserveConsent', {cap:quote.solFailureFeeCapUsd})}</p>}
+        {quote?.feeFundingPending ? <p role="status">{quote.solFailureFeeCapUsd === undefined ? t('sponsoredFeePreview') : t('solReserveInsufficient', {cap:quote.solFailureFeeCapUsd})}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
+      </>}
     </> : wallets && <p>{t('merchantSolEmpty')}</p>}
   </section>;
 }

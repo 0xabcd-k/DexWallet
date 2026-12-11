@@ -78,6 +78,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		data.TonUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewTONUSDT(row, chain)
 		data.TonPreviewAvailable = status.ActiveMerchant && s.CanPreviewTON(row, chain)
 		data.NileUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewNileUSDT(row, chain)
+		data.CombinedSolPreviewAvailable = status.ActiveMerchant && s.CanPreviewCombinedSol(row, chain)
 		data.NileTrxPreviewAvailable = status.ActiveMerchant && s.CanPreviewNileTRX(row, chain)
 		data.BaseUsdcAvailable = status.ActiveMerchant && s.CanQuoteBase(row, chain, baseusdc.AssetID)
 		data.BaseEthAvailable = status.ActiveMerchant && s.CanQuoteBase(row, chain, chainassets.BaseSepoliaETH)
