@@ -37,16 +37,23 @@ func (s *Service) devnetRPCRaw(ctx context.Context, method string, params any) (
 	return nil, fmt.Errorf("Solana Devnet endpoint required")
 }
 func (s *Service) LatestSolanaBlock(ctx context.Context) (SolanaBlock, error) {
-	var response struct{ Value SolanaBlock }
+	block, _, err := s.latestSolanaBlockContext(ctx)
+	return block, err
+}
+func (s *Service) latestSolanaBlockContext(ctx context.Context) (SolanaBlock, int64, error) {
+	var response struct {
+		Context struct{ Slot int64 }
+		Value   SolanaBlock
+	}
 	err := s.devnetRPC(ctx, "getLatestBlockhash", []any{map[string]string{"commitment": "confirmed"}}, &response)
 	if err != nil {
-		return SolanaBlock{}, err
+		return SolanaBlock{}, 0, err
 	}
 	raw, err := base58.Decode(response.Value.Blockhash)
 	if err != nil || len(raw) != 32 || response.Value.LastValidBlockHeight <= 0 {
-		return SolanaBlock{}, invalid("invalid latest Solana block")
+		return SolanaBlock{}, 0, invalid("invalid latest Solana block")
 	}
-	return response.Value, nil
+	return response.Value, response.Context.Slot, nil
 }
 func (s *Service) SolanaBlockHeight(ctx context.Context) (int64, error) {
 	var height int64

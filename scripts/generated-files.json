@@ -17,7 +17,7 @@
     "backend/model/backoffice/merchant_base_gas_grant_model_gen.go": "4c3b7e91a1cab1f8c2c6f6fa841ab3521216b27e4fc5b3c6cc3b47b8ddbaab65",
     "backend/model/backoffice/merchant_base_nonce_model_gen.go": "1fcabd38650a9e076d55c8963eee60bb1f8d91c07e7743c51e0cb622f18a2cd4",
     "backend/model/backoffice/merchant_base_payment_model_gen.go": "1290b926046f95afcc8cbd7cf32669e81f324d1d4302093fd756cb00c40d4f07",
-    "backend/model/backoffice/merchant_combined_sol_quote_model_gen.go": "871ed280f46c14c3455c7ced2722bd4427fa215a91a49c1775bea609aac13157",
+    "backend/model/backoffice/merchant_combined_sol_quote_model_gen.go": "55f2aa66edcdcde05862c0479a3722087a09daa5c1cf0842052b0dc32f3e4634",
     "backend/model/backoffice/merchant_enterprise_model_gen.go": "ac6aabd61407abe478c74bcddddfee1460132f43993187aa95b660c367e359aa",
     "backend/model/backoffice/merchant_order_model_gen.go": "314d519170eb2f7685f14176f86cf098886b7bbf3ba6482e0937310b37d3878a",
     "backend/model/backoffice/merchant_payable_model_gen.go": "5a97f15bba7f2f5e43847c1637e8d845123d854c1fef9266fbbf5faf5a3097c3",

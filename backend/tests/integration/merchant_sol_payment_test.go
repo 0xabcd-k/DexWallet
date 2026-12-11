@@ -141,7 +141,7 @@ func withMerchantSolFixture(t *testing.T, live, failed bool, asset, suffix strin
 			case "getBlockHeight":
 				result = 100
 			case "getLatestBlockhash":
-				result = map[string]any{"value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
+				result = map[string]any{"context": map[string]int{"slot": 1000}, "value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
 			case "getMultipleAccounts":
 				tokenAccount := func(owner string) any {
 					return map[string]any{"owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": mint, "state": "initialized", "tokenAmount": map[string]any{"amount": "1000000", "decimals": 6}}}}}

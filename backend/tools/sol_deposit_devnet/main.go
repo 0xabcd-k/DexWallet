@@ -40,7 +40,12 @@ func run() error {
 	decision := flag.String("gas-decision", "", "ordinary_failure or platform_fault after checking cause")
 	reason := flag.String("gas-reason", "", "evidence for the failure decision")
 	original := flag.String("gas-signature", "", "exact finalized transaction ID under review")
+	checkExpiry := flag.Bool("check-expiry", false, "recover one signed combined SOL merchant order from finalized history without signing or broadcasting")
+	blockhashSlot := flag.Int64("blockhash-slot", 0, "verified original blockhash slot for a legacy combined order")
 	flag.Parse()
+	if (*checkExpiry && (*settleOnly || *resolveGas || *keyFile != "" || *merchant == "")) || (*blockhashSlot != 0 && !*checkExpiry) {
+		return errors.New("expiry recovery requires a merchant order and a separate keyless invocation")
+	}
 	dsn, err := testenv.ValidateDSN(os.Getenv("DEXWALLET_MYSQL_DSN"), "deposit-credit")
 	if err != nil {
 		return err
@@ -51,9 +56,9 @@ func run() error {
 		return err
 	}
 	defer db.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	parent, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
 	var version int
 	var dirty bool
@@ -79,7 +84,7 @@ func run() error {
 	if *decision != "" || *reason != "" || *original != "" {
 		return errors.New("fee decision requires -resolve-gas")
 	}
-	credit := func() error {
+	credit := func(ctx context.Context) error {
 		if *merchant != "" {
 			return deposit.SettleMerchantSol(ctx, runner, ledger, *idx, *merchant)
 		}
@@ -91,7 +96,37 @@ func run() error {
 		return nil
 	}
 	if *settleOnly {
-		return credit()
+		return credit(ctx)
+	}
+	cfg := chainassets.Config{Timeout: 10 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: *rpc}}}
+	assets, err := chainassets.New(cfg, nil)
+	if err != nil {
+		return err
+	}
+	defer assets.Close()
+	recoverExpiry := func() error {
+		ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
+		defer cancel()
+		if version < 87 {
+			return errors.New("clean business schema >=87 required for combined SOL expiry recovery")
+		}
+		for {
+			row, err := deposit.CheckCombinedSolExpiry(ctx, conn, runner, assets, *idx, *merchant, *blockhashSlot)
+			if err != nil {
+				return err
+			}
+			switch row.ExecutionState {
+			case deposit.SolExpiredUnpaid, deposit.SolFailed, deposit.SolFinalized:
+				if err = credit(ctx); err != nil {
+					return err
+				}
+				fmt.Printf("quote=%s state=%s tx=%s settled=true\n", *idx, row.ExecutionState, row.TxSignature.String)
+				return nil
+			}
+		}
+	}
+	if *checkExpiry {
+		return recoverExpiry()
 	}
 	terms := chainassets.SolDepositTerms{MerchantOrderIdx: *merchant, Recipient: *recipient, GrossLamports: *gross, FeeLamports: *fee, MaxFundingLamports: *funding}
 	if *usdc > 0 {
@@ -116,12 +151,6 @@ func run() error {
 		return errors.New("invalid Devnet CLI key file")
 	}
 	defer clear(key)
-	cfg := chainassets.Config{Timeout: 10 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: *rpc}}}
-	assets, err := chainassets.New(cfg, nil)
-	if err != nil {
-		return err
-	}
-	defer assets.Close()
 	work, err := deposit.NewSolExecution(conn, assets, *idx, terms, key)
 	if err != nil {
 		return err
@@ -140,15 +169,24 @@ func run() error {
 			fmt.Fprintln(os.Stderr, err)
 		}
 		switch row.ExecutionState {
-		case deposit.SolFinalized:
-			return credit()
+		case deposit.SolExpiredUnpaid, deposit.SolFinalized:
+			return credit(ctx)
 		case deposit.SolFailed, deposit.SolReview:
 			if *merchant != "" && (row.ExecutionState == deposit.SolFailed || !row.TxSignature.Valid) {
-				return credit()
+				return credit(ctx)
 			}
 			if row.ExecutionState == deposit.SolFailed || !row.TxSignature.Valid {
 				if err := deposit.ResolveSolGas(ctx, runner, ledger, *idx, "", "", ""); err != nil {
 					return err
+				}
+			}
+			if *merchant != "" && row.TxSignature.Valid && version >= 87 {
+				var combined bool
+				if err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM merchant_combined_sol_quote WHERE quote_idx=? AND state='accepted')", *idx).Scan(&combined); err != nil {
+					return err
+				}
+				if combined {
+					return recoverExpiry()
 				}
 			}
 			return fmt.Errorf("order requires inspection: %s", row.ExecutionState)

@@ -46,6 +46,7 @@ type (
 		PayerId         int64           `db:"payer_id"`
 		BalanceUsd      decimal.Decimal `db:"balance_usd"`
 		FailureCapUsd   decimal.Decimal `db:"failure_cap_usd"`
+		ExpiryScanJson  sql.NullString  `db:"expiry_scan_json"`
 		SnapshotJson    string          `db:"snapshot_json"`
 		State           string          `db:"state"`
 		ExpiresAt       time.Time       `db:"expires_at"`
@@ -98,14 +99,14 @@ func (m *defaultMerchantCombinedSolQuoteModel) FindOneByQuoteIdx(ctx context.Con
 }
 
 func (m *defaultMerchantCombinedSolQuoteModel) Insert(ctx context.Context, data *MerchantCombinedSolQuote) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantCombinedSolQuoteRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.OrderId, data.PayerId, data.BalanceUsd, data.FailureCapUsd, data.SnapshotJson, data.State, data.ExpiresAt, data.ReservedAt, data.ReleasedAt, data.PrincipalHoldId, data.FailureHoldId)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantCombinedSolQuoteRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.OrderId, data.PayerId, data.BalanceUsd, data.FailureCapUsd, data.ExpiryScanJson, data.SnapshotJson, data.State, data.ExpiresAt, data.ReservedAt, data.ReleasedAt, data.PrincipalHoldId, data.FailureHoldId)
 	return ret, err
 }
 
 func (m *defaultMerchantCombinedSolQuoteModel) Update(ctx context.Context, newData *MerchantCombinedSolQuote) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantCombinedSolQuoteRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.OrderId, newData.PayerId, newData.BalanceUsd, newData.FailureCapUsd, newData.SnapshotJson, newData.State, newData.ExpiresAt, newData.ReservedAt, newData.ReleasedAt, newData.PrincipalHoldId, newData.FailureHoldId, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.OrderId, newData.PayerId, newData.BalanceUsd, newData.FailureCapUsd, newData.ExpiryScanJson, newData.SnapshotJson, newData.State, newData.ExpiresAt, newData.ReservedAt, newData.ReleasedAt, newData.PrincipalHoldId, newData.FailureHoldId, newData.Id)
 	return err
 }
 

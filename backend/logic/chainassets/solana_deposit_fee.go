@@ -158,7 +158,7 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID 
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	block, err := s.LatestSolanaBlock(ctx) // verifies the Devnet genesis and blockhash
+	block, blockSlot, err := s.latestSolanaBlockContext(ctx) // verifies the Devnet genesis and blockhash
 	if err != nil {
 		return empty, apperror.New(apperror.ServiceUnavailable, err)
 	}
@@ -213,6 +213,9 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID 
 	}
 	if draft.orderIdx != "" {
 		q.SolOrderIdx, q.SolMessage = draft.orderIdx, base64.StdEncoding.EncodeToString(msg)
+		if amount.merchantOrder != "" && assetID == SolanaDevnetSOL {
+			q.SolBlockhashSlot = blockSlot
+		}
 		q.SolLastValidHeight, q.SolReviewAt = block.LastValidBlockHeight, time.UnixMilli(q.ExpiresAt).Add(s.quotes.solReviewAfter[assetID]).UnixMilli()
 	}
 	q.MerchantOrderIdx = amount.merchantOrder

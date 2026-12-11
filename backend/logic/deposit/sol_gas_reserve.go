@@ -121,6 +121,9 @@ func settleSolGas(ctx context.Context, tx sqlx.Session, ledger *account.Service,
 	outcome := decision
 	charged := decimal.Zero
 	switch {
+	case o.ExecutionState == SolExpiredUnpaid && q.CombinedBalanceUSD != "":
+		// The enclosing merchant transaction verified the full finalized window.
+		outcome = SolGasNotExecuted
 	case o.ExecutionState == SolReview && !o.TxSignature.Valid && o.SponsorPolicy == "" && o.ActualLamportsFee == 0:
 		outcome = SolGasNotExecuted
 	case o.ExecutionState == SolFinalized || o.ExecutionState == SolFailed:

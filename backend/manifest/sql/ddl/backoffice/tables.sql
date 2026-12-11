@@ -253,6 +253,7 @@ CREATE TABLE `merchant_combined_sol_quote` (
   `payer_id` BIGINT NOT NULL,
   `balance_usd` DECIMAL(20,2) NOT NULL,
   `failure_cap_usd` DECIMAL(20,2) NOT NULL,
+  `expiry_scan_json` TEXT NULL,
   `snapshot_json` TEXT NOT NULL,
   `state` VARCHAR(20) NOT NULL,
   `expires_at` DATETIME(3) NOT NULL,

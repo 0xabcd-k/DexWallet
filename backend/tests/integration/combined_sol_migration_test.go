@@ -17,7 +17,7 @@ import (
 )
 
 func TestCombinedSolReserveMigration(t *testing.T) {
-	for _, target := range []uint{84, 85} {
+	for _, target := range []uint{84, 85, 86} {
 		name := fmt.Sprintf("to_%d", target)
 		t.Run(name, func(t *testing.T) { checkCombinedDowngrade(t, target, name) })
 	}
@@ -77,6 +77,15 @@ func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string) {
 		}
 		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET state='accepted' WHERE id=1")
 		guard = "ck_combined_sol_lifecycle"
+	}
+	if target == 86 {
+		for _, v := range []uint{86, 87, 86, 87} {
+			if err = m.Migrate(v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET state='accepted',expiry_scan_json='{}' WHERE id=1")
+		guard = "combined_expiry_rollback_guard"
 	}
 	if err = m.Migrate(target); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("expected reservation history guard", err)

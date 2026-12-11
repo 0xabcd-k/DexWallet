@@ -52,7 +52,8 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 		unsigned := o.ExecutionState == SolReview && !o.TxSignature.Valid && o.SponsorPolicy == ""
 		final := o.ExecutionState == SolFailed || o.ExecutionState == SolFinalized
 		verified := final && o.TxSignature.Valid && o.FinalizedSlot > 0 && o.SponsorPolicy == devnetSponsorPolicy && o.ActualLamportsFee == terms.FeeLamports && o.ActualFundingLamports >= 0 && o.ActualFundingLamports <= terms.MaxFundingLamports && (o.ExecutionState != SolFailed || o.ActualFundingLamports == 0)
-		if !unsigned && !verified {
+		expired := o.ExecutionState == SolExpiredUnpaid && q.CombinedBalanceUSD != ""
+		if !unsigned && !verified && !expired {
 			return ErrSolNotFinalized
 		}
 		var order struct {
@@ -62,7 +63,7 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 			State    string          `db:"state"`
 			Amount   decimal.Decimal `db:"amount_usd"`
 		}
-		failed := unsigned || o.ExecutionState == SolFailed
+		failed := unsigned || expired || o.ExecutionState == SolFailed
 		err = conn.QueryRowCtx(ctx, &order, "SELECT id,merchant_id,sol_payer_id,state,amount_usd FROM merchant_order WHERE sol_quote_idx=? FOR UPDATE", idx)
 		// A later attempt may already own a released checkout.
 		if failed && errors.Is(err, sql.ErrNoRows) {
@@ -126,6 +127,14 @@ func resolveCombinedPrincipal(ctx context.Context, tx sqlx.Session, ledger *acco
 	}
 	if r.State != merchant.CombinedSolAccepted || r.BalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || total.Sub(r.BalanceUsd).StringFixed(2) != q.TargetUSD || !r.PrincipalHoldId.Valid || r.FailureHoldId != o.FailureFeeHoldId || r.FailureCapUsd.StringFixed(2) != q.SolFailureFeeCapUSD {
 		return errors.New("combined SOL settlement differs from original reservation")
+	}
+	if o.ExecutionState == SolExpiredUnpaid {
+		if err := checkNoObservedSol(ctx, tx, o.TxSignature.String); err != nil {
+			return err
+		}
+		if err := checkCombinedSolExpiryProof(r, q, o); err != nil {
+			return err
+		}
 	}
 	state := merchant.CombinedSolSettled
 	if failed {

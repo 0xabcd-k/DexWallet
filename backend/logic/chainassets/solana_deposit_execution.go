@@ -67,6 +67,10 @@ func (t SolDepositTerms) token(sender string) (solanaspl.Transfer, error) {
 	return solanaspl.New(sender, t.Recipient, mint, strconv.FormatUint(t.TokenAtoms, 10), t.MaxFundingLamports > 0)
 }
 
+// The supported native message has a three-byte header, one-byte account count
+// and five public keys before the recent blockhash.
+const nativeSolBlockhashOffset = 4 + 5*32
+
 // Reconstruct the quoted message independently of the stored wire.
 // Only the original recent blockhash comes from the signed bytes.
 func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([]byte, error) {
@@ -115,7 +119,7 @@ func (t SolDepositTerms) Check(q DepositPreview, payer, userSignature string) ([
 			return nil, err
 		}
 	} else {
-		const offset = 4 + 5*32
+		const offset = nativeSolBlockhashOffset
 		if q.AssetID != SolanaDevnetSOL || q.AccountFunding != "" || decimal.New(t.GrossLamports, -9).String() != q.PayQuantity || len(msg) < offset+32 {
 			return nil, errors.New("invalid SOL deposit terms")
 		}

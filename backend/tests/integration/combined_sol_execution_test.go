@@ -40,9 +40,11 @@ func TestCombinedSolDevnet(t *testing.T) {
 	})
 }
 
-func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, decision string) {
+const combinedTestToken = "21f3bc708baf1291abff90346901d803"
+
+func (f merchantSolFixture) acceptCombined(t *testing.T, ctx context.Context) chainassets.DepositPreview {
 	t.Helper()
-	const token = "21f3bc708baf1291abff90346901d803"
+	const token = combinedTestToken
 	const principal = "0.01"
 	db, s := f.db, f.service
 	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
@@ -105,6 +107,14 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 		}
 		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET reserved_at=?,expires_at=? WHERE quote_idx=?", reservedAt, expiresAt, idx)
 	}
+	return q
+}
+
+func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, decision string) {
+	t.Helper()
+	q := f.acceptCombined(t, ctx)
+	db, s, idx := f.db, f.service, q.QuoteIdx
+	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	payment, err := q.MerchantSolPayment()
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +177,7 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 		t.Helper()
 		var ok bool
 		if e := db.QueryRow(`SELECT state=? AND (SELECT COALESCE(SUM(balance_usd),0) FROM merchant_payable)=?
-    AND (SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.sol_paid')=? FROM merchant_order WHERE share_token=?`, state, total, events, token).Scan(&ok); e != nil || !ok {
+    AND (SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.sol_paid')=? FROM merchant_order WHERE share_token=?`, state, total, events, combinedTestToken).Scan(&ok); e != nil || !ok {
 			t.Fatal("merchant state, payable or outbox", state, total, events, e)
 		}
 	}
@@ -214,7 +224,7 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 			t.Fatal("wrong merchant notification amount", amount, err)
 		}
 	}
-	row, err := s.Checkout(ctx, token)
+	row, err := s.Checkout(ctx, combinedTestToken)
 	if err != nil {
 		t.Fatal(err)
 	}

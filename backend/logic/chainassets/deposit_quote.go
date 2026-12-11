@@ -308,6 +308,7 @@ type DepositPreview struct {
 	BaseValidBefore                 int64
 	SolOrderIdx, SolMessage         string
 	SolLastValidHeight, SolReviewAt int64
+	SolBlockhashSlot                int64 `json:",omitempty"`
 	QuoteIdx, MaxGas                string
 	// Server-side terms retained with a wallet quote for subsequent order checks.
 	Recipient, FeePayer, GasUSDPerCoin, RuleVersion  string

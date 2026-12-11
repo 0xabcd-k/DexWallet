@@ -17,12 +17,13 @@ import (
 const devnetSponsorPolicy = "devnet-sol-single-order-v1"
 
 const (
-	SolWaiting   = "waiting"
-	SolSigned    = "signed"
-	SolSubmitted = "submitted"
-	SolReview    = "review"
-	SolFinalized = "finalized"
-	SolFailed    = "failed"
+	SolWaiting       = "waiting"
+	SolSigned        = "signed"
+	SolSubmitted     = "submitted"
+	SolReview        = "review"
+	SolFinalized     = "finalized"
+	SolFailed        = "failed"
+	SolExpiredUnpaid = "expired_unpaid"
 )
 
 type SolDepositNetwork interface {
@@ -115,7 +116,7 @@ func (s *SolExecution) Step(ctx context.Context) (*model.SolDepositOrder, error)
 		if err != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(pub, msg, sig) {
 			return o, errors.New("invalid durable sponsor signature")
 		}
-		if o.ExecutionState == SolFinalized || o.ExecutionState == SolFailed {
+		if o.ExecutionState == SolFinalized || o.ExecutionState == SolFailed || o.ExecutionState == SolExpiredUnpaid {
 			return o, nil
 		}
 		userSig, _ := base58.Decode(o.UserSignature) // verified against msg above
