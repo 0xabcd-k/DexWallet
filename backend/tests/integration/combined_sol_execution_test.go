@@ -52,7 +52,7 @@ func (f merchantSolFixture) reserveCombined(t *testing.T, ctx context.Context) c
 	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',1.00)")
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	wallet := base58.Encode(f.payer.Public().(ed25519.PublicKey))
-	offer, err := s.PreviewCombinedSol(ctx, f.chain, actor, token, principal, wallet, true)
+	offer, err := s.PreviewCombinedSol(ctx, f.chain, actor, token, principal, wallet, chainassets.SolanaDevnetSOL, true)
 	if err != nil || offer.QuoteIdx == "" {
 		t.Fatal("combined offer", err)
 	}
@@ -65,7 +65,7 @@ func (f merchantSolFixture) reserveCombined(t *testing.T, ctx context.Context) c
 		t.Fatal(err)
 	}
 	q, err := s.PrepareCombinedSolSigning(ctx, actor, token, idx)
-	if err != nil || q.TargetUSD != "0.02" || q.CombinedBalanceUSD != principal || q.SolFailureFeeCapUSD != cap || q.WalletAddress != wallet || q.PayQuantity != offer.Estimate.TotalSOL {
+	if err != nil || q.TargetUSD != "0.02" || q.CombinedBalanceUSD != principal || q.SolFailureFeeCapUSD != cap || q.WalletAddress != wallet || q.PayQuantity != offer.Estimate.Snapshot.PayQuantity {
 		t.Fatal("wrong signing terms", err)
 	}
 	if _, err = s.PrepareCombinedSolSigning(ctx, user.Actor{UserID: 2}, token, idx); err == nil {

@@ -63,7 +63,7 @@ it('updates the combined estimate after changing the USD share and never offers 
       insufficientUsd: first, insufficientSol: !first, expiresAt: Date.now() + 30_000 } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><SolCheckout combined row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><SolCheckout combined="SOL" row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
   const share = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
   const preview = screen.getByRole('button', { name: 'Preview USD balance + SOL' });
   expect(preview).toBeDisabled();
@@ -79,6 +79,37 @@ it('updates the combined estimate after changing the USD share and never offers 
   expect(await screen.findByText('7.02 USD · 0.00351 SOL')).toBeVisible();
   expect(screen.getByText(/insufficient SOL/)).toBeVisible();
   expect(screen.queryByRole('button', { name: /confirm payment/i })).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(sign).not.toHaveBeenCalled();
+});
+
+it('quotes the USDC share and distinguishes platform funding from wallet costs', async () => {
+  const walletAddress = captured.quote.walletAddress;
+  const row = { idx: captured.quote.orderIdx, amountUsd: '10.00', merchantName: 'Shop', title: 'Mixed payment',
+    expiresAt: Date.now() + 120_000, state: 'open' as const, methods: ['combined'], shareToken: '2'.repeat(32), combinedUsdcPreviewAvailable: true };
+  const sign = vi.spyOn(signing, 'signLocalMerchantSol');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-usdc');
+    expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress, balanceUsd: '3.00' });
+    const first = request.mock.calls.length === 1;
+    return decode({ data: { orderIdx: row.idx, walletAddress, amountUsd: row.amountUsd, balanceUsd: '3.00', chainUsd: '7.00',
+      usdPerSol: '2000', usdPerUsdc: '0.97', principalUsdc: '7.216495', feeUsdc: '0.020618', totalUsdc: '7.237113',
+      estimatedFeeSol: '0.00001', maxFeeSol: '0.00001', platformFundingSol: first ? '0.000754475' : '0',
+      failureFeeCapUsd: '0.02', requiredUsd: '3.02', insufficientUsd: false, insufficientUsdc: !first, expiresAt: row.expiresAt } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><SolCheckout combined="USDC" row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
+  const preview = screen.getByRole('button', { name: 'Preview USD balance + USDC' });
+  fireEvent.click(preview);
+  expect(await screen.findByText('7.237113 USDC')).toBeVisible();
+  expect(screen.getByText('0.020618 USDC')).toBeVisible();
+  expect(screen.getByText('3.02 USD')).toBeVisible();
+  expect(screen.getByText(/0.000754475 SOL.*Your cost is zero/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /confirm/i })).not.toBeInTheDocument();
+  fireEvent.click(preview);
+  expect(await screen.findByText(/insufficient USDC/)).toBeVisible();
+  expect(screen.queryByText(/Your cost is zero/)).not.toBeInTheDocument();
   expect(request).toHaveBeenCalledTimes(2);
   expect(sign).not.toHaveBeenCalled();
 });
@@ -104,7 +135,7 @@ it('reserves the displayed principal and failure fee, then releases the recovere
     return decode({ data: { ...q, state: 'released' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined="SOL" row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview USD balance + SOL' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm USD reservation' }));

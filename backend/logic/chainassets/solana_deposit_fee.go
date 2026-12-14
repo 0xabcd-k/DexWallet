@@ -128,84 +128,91 @@ func solMemoReference(orderIdx string, b *DepositBeneficiary) string {
 }
 
 func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID string, amount depositAmount, address string) (DepositPreview, error) {
+	q, _, err := s.estimateSolanaDeposit(ctx, user, assetID, amount, address, true)
+	return q, err
+}
+
+// Price the full message even for an unfunded source ATA. Only read-only callers
+// may use an insufficient estimate; ordinary wallet quotes reject it.
+func (s *Service) estimateSolanaDeposit(ctx context.Context, user int64, assetID string, amount depositAmount, address string, requireFunds bool) (DepositPreview, bool, error) {
 	var empty DepositPreview
 	route := s.quotes.solana[assetID]
 	if route == nil {
 		mint := s.endpoints[SolanaDevnet].TestUSDTContract
 		if assetID != SolanaDevnetSOL && assetID != SolanaDevnetUSDC && (mint == "" || assetID != SolanaDevnetTestUSDTPrefix+mint) {
-			return empty, badTarget("wallet fee preview unsupported for asset")
+			return empty, false, badTarget("wallet fee preview unsupported for asset")
 		}
-		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Solana wallet fee preview disabled"))
+		return empty, false, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Solana wallet fee preview disabled"))
 	}
 	source, err := depositKey(address, true)
 	if err != nil || source == route.payer || source == route.recipient {
-		return empty, badTarget("invalid deposit source wallet")
+		return empty, false, badTarget("invalid deposit source wallet")
 	}
 	start := time.Now()
 	prices, err := s.depositPrices(ctx, assetID, start)
 	if err != nil {
-		return empty, err
+		return empty, false, err
 	}
 	q, err := s.depositQuote(assetID, amount, decimal.Zero, decimal.Zero, start, prices)
 	if err != nil {
-		return empty, err
+		return empty, false, err
 	}
 	if s.limiter == nil {
-		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("chain query limiter not configured"))
+		return empty, false, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("chain query limiter not configured"))
 	}
 	if err := s.limiter.Allow(ctx, user); err != nil {
-		return empty, err
+		return empty, false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	block, blockSlot, err := s.latestSolanaBlockContext(ctx) // verifies the Devnet genesis and blockhash
 	if err != nil {
-		return empty, apperror.New(apperror.ServiceUnavailable, err)
+		return empty, false, apperror.New(apperror.ServiceUnavailable, err)
 	}
 	entry := s.quotes.assets[assetID]
 	draft := solanaDepositDraft{merchantOrder: amount.merchantOrder, beneficiary: amount.beneficiary, route: route, source: source, blockhash: block.Blockhash, decimals: entry.asset.Decimals}
 	if s.quotes.solReviewAfter[assetID] > 0 {
 		var nonce [16]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
-			return empty, err
+			return empty, false, err
 		}
 		draft.orderIdx = hex.EncodeToString(nonce[:])
 	}
 	if entry.asset.Contract != "" {
-		draft.token, err = s.depositTokenAccounts(ctx, entry, address, base58.Encode(route.recipient[:]), draft.atoms(q))
+		draft.token, err = s.depositTokenAccounts(ctx, entry, address, base58.Encode(route.recipient[:]), draft.atoms(q), requireFunds)
 		if err != nil {
-			return empty, err
+			return empty, false, err
 		}
 	}
-	msg, err := draft.message(q)
+	msg, err := draft.message(q, requireFunds)
 	if err != nil {
-		return empty, err
+		return empty, false, err
 	}
 	fee, err := s.messageFee(ctx, entry.network, msg)
 	if err != nil {
-		return empty, apperror.New(apperror.ServiceUnavailable, err)
+		return empty, false, apperror.New(apperror.ServiceUnavailable, err)
 	}
 	solScale := -int32(entry.native.Decimals)
 	gas := decimal.NewFromBigInt(new(big.Int).SetUint64(fee), solScale)
 	q, err = s.depositQuote(assetID, amount, gas, decimal.Zero, start, prices)
 	if err != nil {
-		return empty, err
+		return empty, false, err
 	}
 	if fee != 0 {
-		msg, err = draft.message(q)
+		msg, err = draft.message(q, requireFunds)
 		if err != nil {
-			return empty, err
+			return empty, false, err
 		}
 		finalFee, err := s.messageFee(ctx, entry.network, msg)
 		if err != nil {
-			return empty, apperror.New(apperror.ServiceUnavailable, err)
+			return empty, false, apperror.New(apperror.ServiceUnavailable, err)
 		}
 		if finalFee != fee {
-			return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Solana fee changed for final deposit message"))
+			return empty, false, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Solana fee changed for final deposit message"))
 		}
 	}
 	if time.Now().UnixMilli() >= q.ExpiresAt {
-		return empty, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Solana deposit quote expired during estimation"))
+		return empty, false, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("Solana deposit quote expired during estimation"))
 	}
 	if draft.token != nil {
 		funding := decimal.NewFromBigInt(new(big.Int).SetUint64(draft.token.rent), solScale)
@@ -221,7 +228,7 @@ func (s *Service) previewSolanaDeposit(ctx context.Context, user int64, assetID 
 	q.MerchantOrderIdx = amount.merchantOrder
 	q.Recipient, q.FeePayer = base58.Encode(route.recipient[:]), base58.Encode(route.payer[:])
 	q.WalletAddress, q.MessageSHA256 = address, fmt.Sprintf("%x", sha256.Sum256(msg))
-	return q, nil
+	return q, draft.token != nil && draft.atoms(q) > draft.token.balance, nil
 }
 
 type solanaDepositDraft struct {
@@ -241,14 +248,14 @@ func (d solanaDepositDraft) atoms(q DepositPreview) uint64 {
 	return quantity.Shift(int32(d.decimals)).BigInt().Uint64()
 }
 
-func (d solanaDepositDraft) message(q DepositPreview) ([]byte, error) {
+func (d solanaDepositDraft) message(q DepositPreview, requireFunds bool) ([]byte, error) {
 	amount := d.atoms(q)
 	reference := solMemoReference(d.orderIdx, d.beneficiary)
 	if d.token == nil {
 		hash, _ := base58.Decode(d.blockhash) // LatestSolanaBlock validated the blockhash.
 		return d.route.nativeMessage(d.source, hash, amount, solPaymentMemo(reference, d.merchantOrder)), nil
 	}
-	if amount > d.token.balance {
+	if requireFunds && amount > d.token.balance {
 		return nil, apperror.New(apperror.InsufficientBalance, nil)
 	}
 	transfer := d.token.transfer
@@ -266,7 +273,7 @@ type depositTokenAccounts struct {
 	balance, rent uint64
 }
 
-func (s *Service) depositTokenAccounts(ctx context.Context, entry depositAsset, source, recipient string, amount uint64) (*depositTokenAccounts, error) {
+func (s *Service) depositTokenAccounts(ctx context.Context, entry depositAsset, source, recipient string, amount uint64, requireFunds bool) (*depositTokenAccounts, error) {
 	t, err := solanaspl.New(source, recipient, entry.asset.Contract, strconv.FormatUint(amount, 10), false)
 	if err != nil {
 		return nil, badTarget(err.Error())
@@ -283,12 +290,16 @@ func (s *Service) depositTokenAccounts(ctx context.Context, entry depositAsset, 
 	if snapshot.Context.Slot == 0 || len(snapshot.Value) != 2 {
 		return nil, apperror.New(apperror.ServiceUnavailable, invalid("incomplete SPL account observation"))
 	}
+	var balance uint64
 	if string(snapshot.Value[0]) == "null" {
-		return nil, apperror.New(apperror.InsufficientBalance, nil)
-	}
-	balance, err := solanaTokenBalance(snapshot.Value[0], source, t.Mint)
-	if err != nil {
-		return nil, apperror.New(apperror.ServiceUnavailable, err)
+		if requireFunds {
+			return nil, apperror.New(apperror.InsufficientBalance, nil)
+		}
+	} else {
+		balance, err = solanaTokenBalance(snapshot.Value[0], source, t.Mint)
+		if err != nil {
+			return nil, apperror.New(apperror.ServiceUnavailable, err)
+		}
 	}
 	t.CreateATA = string(snapshot.Value[1]) == "null"
 	result := &depositTokenAccounts{transfer: t, balance: balance}

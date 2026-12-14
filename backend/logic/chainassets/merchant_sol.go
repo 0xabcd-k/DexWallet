@@ -31,35 +31,35 @@ func (s *Service) MerchantTestUSDTAssetID() string {
 }
 
 func (s *Service) PreviewMerchantSol(ctx context.Context, payer int64, asset, order, usd, wallet string) (DepositPreview, error) {
-	q, _, err := s.priceMerchantSol(ctx, payer, asset, order, usd, wallet)
+	q, _, _, err := s.priceMerchantSol(ctx, payer, asset, order, usd, wallet, true)
 	return q, err
 }
 
-func (s *Service) priceMerchantSol(ctx context.Context, payer int64, asset, order, usd, wallet string) (DepositPreview, MerchantSolPayment, error) {
+func (s *Service) priceMerchantSol(ctx context.Context, payer int64, asset, order, usd, wallet string, requireFunds bool) (DepositPreview, MerchantSolPayment, bool, error) {
 	if order == "" || !s.SupportsMerchantSol(asset) {
-		return DepositPreview{}, MerchantSolPayment{}, badTarget("merchant Solana route unavailable")
+		return DepositPreview{}, MerchantSolPayment{}, false, badTarget("merchant Solana route unavailable")
 	}
-	q, err := s.previewSolanaDeposit(ctx, payer, asset, depositAmount{usd: usd, merchantOrder: order}, wallet)
+	q, insufficient, err := s.estimateSolanaDeposit(ctx, payer, asset, depositAmount{usd: usd, merchantOrder: order}, wallet, requireFunds)
 	if err != nil {
-		return q, MerchantSolPayment{}, err
+		return q, MerchantSolPayment{}, false, err
 	}
 	q.QuoteIdx, q.MaxGas = q.SolOrderIdx, q.EstimatedGas
 	payment, err := q.MerchantSolPayment()
-	return q, payment, err
+	return q, payment, insufficient, err
 }
 
 // The execution snapshot stays on the server. The checkout API returns display fields separately.
 type CombinedSolEstimate struct {
-	Snapshot                                                      DepositPreview
-	USDPerSOL, PrincipalSOL, EstimatedFeeSOL, MaxFeeSOL, TotalSOL string
-	FailureCapUSD                                                 decimal.Decimal
-	InsufficientSOL                                               bool
-	ExpiresAt                                                     int64
+	Snapshot          DepositPreview
+	Payment           MerchantSolPayment
+	FailureCapUSD     decimal.Decimal
+	InsufficientAsset bool
+	ExpiresAt         int64
 }
 
-func (s *Service) EstimateCombinedSol(ctx context.Context, payer int64, order, chainUSD, wallet string) (CombinedSolEstimate, error) {
+func (s *Service) EstimateCombinedSol(ctx context.Context, payer int64, asset, order, chainUSD, wallet string) (CombinedSolEstimate, error) {
 	var empty CombinedSolEstimate
-	q, payment, err := s.priceMerchantSol(ctx, payer, SolanaDevnetSOL, order, chainUSD, wallet)
+	q, payment, insufficient, err := s.priceMerchantSol(ctx, payer, asset, order, chainUSD, wallet, false)
 	if err != nil {
 		return empty, err
 	}
@@ -67,22 +67,22 @@ func (s *Service) EstimateCombinedSol(ctx context.Context, payer int64, order, c
 	if err != nil {
 		return empty, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-	entry := s.quotes.assets[SolanaDevnetSOL]
-	raw, err := s.solana(ctx, entry.network, s.endpoints[SolanaDevnet], wallet, entry.asset)
-	if err != nil {
-		return empty, apperror.New(apperror.ServiceUnavailable, err)
+	// SPL quotes already observed the exact source ATA while building the transfer.
+	if asset == SolanaDevnetSOL {
+		ctx, cancel := context.WithTimeout(ctx, s.timeout)
+		defer cancel()
+		entry := s.quotes.assets[asset]
+		raw, err := s.solana(ctx, entry.network, s.endpoints[SolanaDevnet], wallet, entry.asset)
+		if err != nil {
+			return empty, apperror.New(apperror.ServiceUnavailable, err)
+		}
+		balance, err := decimal.NewFromString(raw)
+		if err != nil {
+			return empty, err
+		}
+		insufficient = balance.LessThan(payment.Principal.Add(payment.FeeQuantity))
 	}
-	balance, err := decimal.NewFromString(raw)
-	if err != nil {
-		return empty, err
-	}
-	return CombinedSolEstimate{
-		Snapshot: q, USDPerSOL: q.USDPerCoin, PrincipalSOL: payment.Principal.String(), EstimatedFeeSOL: q.EstimatedGas,
-		MaxFeeSOL: q.MaxGas, TotalSOL: q.PayQuantity, FailureCapUSD: cap, ExpiresAt: q.ExpiresAt,
-		InsufficientSOL: balance.LessThan(payment.Principal.Add(payment.FeeQuantity)),
-	}, nil
+	return CombinedSolEstimate{Snapshot: q, Payment: payment, FailureCapUSD: cap, ExpiresAt: q.ExpiresAt, InsufficientAsset: insufficient}, nil
 }
 
 // Principal covers the fixed merchant receivable. Fee recovery never exceeds

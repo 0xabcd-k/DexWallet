@@ -117,7 +117,7 @@ func (s *Service) ReserveCombinedSol(ctx context.Context, chain *chainassets.Ser
 		if r.State != combinedOffered {
 			return nil
 		}
-		if !active || !s.CanPreviewCombinedSol(order, chain) || order.CombinedAttemptId.Valid {
+		if !active || !s.CanPreviewCombinedSol(order, chain, chainassets.SolanaDevnetSOL) || order.CombinedAttemptId.Valid {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		policy, now, err := transfer.ReadPolicy(ctx, conn, u)

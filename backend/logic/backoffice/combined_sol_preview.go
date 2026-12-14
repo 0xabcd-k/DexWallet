@@ -16,9 +16,9 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func (s *Service) CanPreviewCombinedSol(row model.MerchantOrder, chain *chainassets.Service) bool {
+func (s *Service) CanPreviewCombinedSol(row model.MerchantOrder, chain *chainassets.Service, asset string) bool {
 	return s.localPaymentsEnabled && row.State == OrderOpen && row.AmountUsd.GreaterThan(decimal.New(1, -2)) &&
-		slices.Contains(strings.Split(row.Methods, ","), OrderCombined) && chain.SupportsMerchantSol(chainassets.SolanaDevnetSOL)
+		slices.Contains(strings.Split(row.Methods, ","), OrderCombined) && (asset == chainassets.SolanaDevnetSOL || asset == chainassets.SolanaDevnetUSDC) && chain.SupportsMerchantSol(asset)
 }
 
 type CombinedSolPreview struct {
@@ -28,13 +28,13 @@ type CombinedSolPreview struct {
 	InsufficientUSD                             bool
 }
 
-func (s *Service) PreviewCombinedSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet string, includeOffer bool) (CombinedSolPreview, error) {
+func (s *Service) PreviewCombinedSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet, asset string, includeOffer bool) (CombinedSolPreview, error) {
 	var empty CombinedSolPreview
 	row, err := s.Checkout(ctx, token)
 	if err != nil {
 		return empty, err
 	}
-	if !s.CanPreviewCombinedSol(row, chain) {
+	if !s.CanPreviewCombinedSol(row, chain, asset) {
 		return empty, apperror.New(apperror.Unprocessable, nil)
 	}
 	principal, err := transfer.ParseAmount(balance)
@@ -49,7 +49,7 @@ func (s *Service) PreviewCombinedSol(ctx context.Context, chain *chainassets.Ser
 		return empty, err
 	}
 	remainder := row.AmountUsd.Sub(principal)
-	q, err := chain.EstimateCombinedSol(ctx, actor.UserID, idx, remainder.StringFixed(2), wallet)
+	q, err := chain.EstimateCombinedSol(ctx, actor.UserID, asset, idx, remainder.StringFixed(2), wallet)
 	if err != nil {
 		return empty, err
 	}
@@ -64,7 +64,7 @@ func (s *Service) PreviewCombinedSol(ctx context.Context, chain *chainassets.Ser
 		return empty, apperror.New(apperror.Conflict, errors.New("combined quote expired"))
 	}
 	result := CombinedSolPreview{OrderIdx: idx, OrderUSD: row.AmountUsd, BalanceUSD: principal, ChainUSD: remainder, RequiredUSD: required, Estimate: q, InsufficientUSD: err != nil}
-	if !includeOffer || result.InsufficientUSD || q.InsufficientSOL {
+	if asset != chainassets.SolanaDevnetSOL || !includeOffer || result.InsufficientUSD || q.InsufficientAsset {
 		return result, nil
 	}
 	snapshot := q.Snapshot

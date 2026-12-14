@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "eb416c716bb7f2a3fa5228b49b13812fce6a4cd67177be9284adb99c9ef156bc",
-    "backend/api/internal/types/types.go": "2860c51f759e1d0bc5ded61760ec11b6b7ebca899d4ea43884058e6fe946e3f6",
+    "backend/api/internal/handler/routes.go": "1815cc1c5417a2d22d064a67966b2d81fc932f7112e29137625800ef6ea51625",
+    "backend/api/internal/types/types.go": "f7344c2eabd889a2163be29abbce46b2472a9229555344f3b0f8b4e4d513a28a",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -71,7 +71,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "587a73e069e142c2314a656235ec17cfc00c2fbe4a1f95818ef417b8703909c1"
+    "frontend/packages/api-contract/src/platform.ts": "193eefb85d3b03bc278b06dfa32cfc54e8fc601178d34a2b9d8831385e870776"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -164,6 +164,7 @@
     "backend/api/internal/handler/checkout/pay_merchant_balance_handler.go",
     "backend/api/internal/handler/checkout/prepare_combined_sol_signing_handler.go",
     "backend/api/internal/handler/checkout/preview_merchant_combined_sol_handler.go",
+    "backend/api/internal/handler/checkout/preview_merchant_combined_usdc_handler.go",
     "backend/api/internal/handler/checkout/preview_merchant_nile_trx_handler.go",
     "backend/api/internal/handler/checkout/preview_merchant_nile_usdt_handler.go",
     "backend/api/internal/handler/checkout/preview_merchant_ton_handler.go",
@@ -318,6 +319,7 @@
     "backend/api/internal/logic/checkout/pay_merchant_balance_logic.go",
     "backend/api/internal/logic/checkout/prepare_combined_sol_signing_logic.go",
     "backend/api/internal/logic/checkout/preview_merchant_combined_sol_logic.go",
+    "backend/api/internal/logic/checkout/preview_merchant_combined_usdc_logic.go",
     "backend/api/internal/logic/checkout/preview_merchant_nile_trx_logic.go",
     "backend/api/internal/logic/checkout/preview_merchant_nile_usdt_logic.go",
     "backend/api/internal/logic/checkout/preview_merchant_ton_logic.go",

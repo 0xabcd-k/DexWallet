@@ -11,7 +11,7 @@ import { checkedMerchantSolMessage, signLocalMerchantSol, isMerchantTestUsdt, me
 import { CombinedSolPreview } from './combined-sol';
 
 type Wallet = { id: string; name: string; address: string };
-export default function SolCheckout({ row, userIdx, refresh, combined = false }: { combined?: boolean; row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
+export default function SolCheckout({ row, userIdx, refresh, combined }: { combined?: 'SOL' | 'USDC' | undefined; row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
   const { t } = useTranslation();
   const [wallets, setWallets] = useState<Wallet[]>(), [selected, setSelected] = useState('');
   const currencies: MerchantSolanaCurrency[] = [];
@@ -80,7 +80,7 @@ export default function SolCheckout({ row, userIdx, refresh, combined = false }:
       <label>{t('merchantSolWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
-      {combined ? wallet && <CombinedSolPreview key={wallet.address} row={row} wallet={wallet.address} refresh={refresh}/> : <>
+      {combined ? wallet && <CombinedSolPreview key={combined + wallet.address} asset={combined} row={row} wallet={wallet.address} refresh={refresh}/> : <>
         {quote && amounts && <dl><dt>1 SOL</dt><dd>{quote.usdPerSol} USD</dd>
           {currency !== 'SOL' && <><dt>1 {currencyLabel}</dt><dd>{amounts.price} USD</dd></>}
           <dt>{t('merchantSolPrincipal')}</dt><dd>{amounts.principal} {currencyLabel}</dd>

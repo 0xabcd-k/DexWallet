@@ -1070,6 +1070,7 @@ type MerchantCheckoutData struct {
 	CombinedSolReservedTotalSol   string              `json:"combinedSolReservedTotalSol,optional,omitempty"`
 	CombinedSolReservedWallet     string              `json:"combinedSolReservedWallet,optional,omitempty"`
 	CombinedSolReserveExpiresAt   int64               `json:"combinedSolReserveExpiresAt,optional,omitempty"`
+	CombinedUsdcPreviewAvailable  bool                `json:"combinedUsdcPreviewAvailable,optional,omitempty"`
 	CombinedSolPreviewAvailable   bool                `json:"combinedSolPreviewAvailable,optional,omitempty"`
 	NileTrxPreviewAvailable       bool                `json:"nileTrxPreviewAvailable,optional,omitempty"`
 	BasePaymentGasOutcome         string              `json:"basePaymentGasOutcome,optional,omitempty"`
@@ -1201,6 +1202,40 @@ type MerchantCombinedSolReserveRequest struct {
 type MerchantCombinedSolSigningRequest struct {
 	ShareToken string `json:"shareToken"`
 	QuoteIdx   string `json:"quoteIdx"`
+}
+
+type MerchantCombinedUsdcPreviewData struct {
+	OrderIdx           string `json:"orderIdx"`
+	WalletAddress      string `json:"walletAddress"`
+	AmountUsd          string `json:"amountUsd"`
+	BalanceUsd         string `json:"balanceUsd"`
+	ChainUsd           string `json:"chainUsd"`
+	UsdPerUsdc         string `json:"usdPerUsdc"`
+	FeeUsdc            string `json:"feeUsdc"`
+	PlatformFundingSol string `json:"platformFundingSol"`
+	UsdPerSol          string `json:"usdPerSol"`
+	PrincipalUsdc      string `json:"principalUsdc"`
+	EstimatedFeeSol    string `json:"estimatedFeeSol"`
+	MaxFeeSol          string `json:"maxFeeSol"`
+	TotalUsdc          string `json:"totalUsdc"`
+	FailureFeeCapUsd   string `json:"failureFeeCapUsd"`
+	RequiredUsd        string `json:"requiredUsd"`
+	InsufficientUsd    bool   `json:"insufficientUsd"`
+	InsufficientUsdc   bool   `json:"insufficientUsdc"`
+	ExpiresAt          int64  `json:"expiresAt"`
+}
+
+type MerchantCombinedUsdcPreviewRequest struct {
+	ShareToken    string `json:"shareToken"`
+	WalletAddress string `json:"walletAddress"`
+	BalanceUsd    string `json:"balanceUsd"`
+}
+
+type MerchantCombinedUsdcPreviewResponse struct {
+	Code    string                          `json:"code,options=OK"`
+	Message string                          `json:"message"`
+	TraceId string                          `json:"traceId"`
+	Data    MerchantCombinedUsdcPreviewData `json:"data"`
 }
 
 type MerchantDetails struct {

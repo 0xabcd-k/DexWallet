@@ -76,18 +76,11 @@ func TestCombinedUSDCDevnetFeePreview(t *testing.T) {
 				}
 			} else {
 				// A $10 order with $3 paid from the balance. Exercise the production token message builder on $7.
-				q, err := s.PreviewMerchantSol(ctx, 1, SolanaDevnetUSDC, "04677764173951804", "7.00", payer)
-				if err != nil {
-					t.Fatal(err)
+				estimate, err := s.EstimateCombinedSol(ctx, 1, SolanaDevnetUSDC, "04677764173951804", "7.00", payer)
+				if err != nil || estimate.InsufficientAsset {
+					t.Fatal("funded USDC combined quote", err)
 				}
-				p, err := q.MerchantSolPayment()
-				if err != nil {
-					t.Fatal(err)
-				}
-				failure, err := q.SolFailureBudget()
-				if err != nil {
-					t.Fatal(err)
-				}
+				q, p, failure := estimate.Snapshot, estimate.Payment, estimate.FailureCapUSD
 				expectedFeeUSD := decimal.New(p.Terms.FeeLamports, -9).Mul(decimal.NewFromInt(2000))
 				price := decimal.New(97, -2)
 				if p.Principal.String() != "7.216495" || p.Terms.FeeLamports <= 0 || !failure.Equal(expectedFeeUSD.Truncate(2)) || p.ChargedFeeUSD.GreaterThan(expectedFeeUSD) || expectedFeeUSD.Sub(p.ChargedFeeUSD).GreaterThanOrEqual(price.Shift(-6)) {
