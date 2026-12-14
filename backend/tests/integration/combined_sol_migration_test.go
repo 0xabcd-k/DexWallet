@@ -156,3 +156,50 @@ func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string, consen
 		t.Fatal("downgrade changed reserved funds", err)
 	}
 }
+
+func TestCombinedBaseETHMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "combined_base_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(91); err != nil {
+		t.Fatal(err)
+	}
+	seedBaseMerchant(t, db)
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
+		VALUES(1,'base','Shop','Book',10,15,'combined',?,'https://example.test','open',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, strings.Repeat("a", 32))
+	for _, version := range []uint{92, 91, 92} {
+		if err = m.Migrate(version); err != nil {
+			t.Fatal(err)
+		}
+		var intact bool
+		if err = db.QueryRow("SELECT state='open' AND amount_usd=10 AND methods='combined' FROM merchant_order WHERE order_no='base'").Scan(&intact); err != nil || !intact {
+			t.Fatal("legacy order lost", err)
+		}
+	}
+	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',3.00)")
+	ledger := account.New(am.NewUserAccountModel(sqlx.NewSqlConnFromDB(db)))
+	err = transaction.New(db).TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		hold, e := ledger.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessID: 1, BusinessType: account.BusinessCombinedBasePrincipal, Amount: decimal.NewFromInt(3)})
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecCtx(ctx, `INSERT INTO merchant_combined_base_quote(quote_idx,order_id,payer_id,balance_usd,snapshot_json,state,expires_at,reserved_at,principal_hold_id)
+			VALUES(?,1,1,3,'{}','reserved_unsigned',UTC_TIMESTAMP(3)+INTERVAL 30 SECOND,UTC_TIMESTAMP(3),?)`, strings.Repeat("b", 32), hold)
+		return e
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Migrate(91); err == nil || !strings.Contains(err.Error(), "combined_base_rollback_guard") {
+		t.Fatal("reserved funds lost on downgrade", err)
+	}
+}

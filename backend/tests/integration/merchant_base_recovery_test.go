@@ -43,9 +43,12 @@ type merchantBaseHistory struct {
 	loseAck   bool
 }
 
-func (n merchantBaseHistory) MerchantBaseNonceUsed(_ context.Context, _ chainassets.DepositPreview, block string) (bool, error) {
+func (n merchantBaseHistory) MerchantBaseNonceUsed(ctx context.Context, q chainassets.DepositPreview, block string) (bool, error) {
 	if block == "" {
 		return n.used, nil
+	}
+	if q.CombinedBalanceUSD != "" {
+		return n.BaseAuthorizationUsed(ctx, q, block)
 	}
 	var receipt struct{ BlockHash string }
 	if err := json.Unmarshal(n.e.Receipt, &receipt); err != nil || block == "" || block != receipt.BlockHash {
@@ -91,12 +94,21 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 		t.Fatal(err)
 	}
 	q := f.Quote
-	for _, mode := range []string{"success", "revert", "used", "unknown", "unsent", "unsigned", "preflight", "lost_ack", "refund_revert", "grant_success", "grant_revert", "grant_refund_revert", "grant_exhausted", "grant_lost_ack"} {
+	modes := []string{"success", "revert", "used", "unknown", "unsent", "unsigned", "preflight", "lost_ack", "refund_revert", "grant_success", "grant_revert", "grant_refund_revert", "grant_exhausted", "grant_lost_ack"}
+	if coin == "eth" {
+		modes = append(modes, "split_success", "split_preflight", "split_unsent", "split_revert", "split_platform", "split_lost_ack", "split_refund_revert", "split_exhausted")
+	}
+	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			db, users := userDatabase(t, "mb_"+coin+"_"+mode)
 			seedBaseMerchant(t, db)
-			funded := strings.HasPrefix(mode, "grant_")
-			mode := strings.TrimPrefix(mode, "grant_")
+			combined := strings.HasPrefix(mode, "split_")
+			funded := combined || strings.HasPrefix(mode, "grant_")
+			mode := strings.TrimPrefix(strings.TrimPrefix(mode, "grant_"), "split_")
+			platformFailure := mode == "platform"
+			if platformFailure {
+				mode = "revert"
+			}
 			q, signed, wireHex, signature := q, &original, f.Wire, f.Signature
 			fresh := mode == "preflight" || mode == "lost_ack"
 			if fresh {
@@ -150,6 +162,12 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 				}
 				q.BasePaymentCapUSD, q.BaseChangeCapUSD = a.PaymentUSD.StringFixed(2), a.ChangeUSD.StringFixed(2)
 			}
+			total := "0.01"
+			if combined {
+				q.CombinedBalanceUSD = "0.20"
+				total = "0.21"
+				mustExec(t, db, "UPDATE merchant_order SET amount_usd=?,methods='combined'", total)
+			}
 			snap, _ := json.Marshal(q)
 			at := time.UnixMilli(q.QuotedAt).UTC()
 			mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", q.QuoteIdx, snap, time.UnixMilli(q.ExpiresAt).UTC(), at)
@@ -202,15 +220,56 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 				if err := reserve(); err != nil {
 					t.Fatal(err)
 				}
+				if combined {
+					if err = tx.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+						hold, e := ledger.Hold(ctx, session, account.HoldRequest{UserID: 1, BusinessID: 1, BusinessType: account.BusinessCombinedBasePrincipal, Amount: decimal.RequireFromString(q.CombinedBalanceUSD)})
+						if e != nil {
+							return e
+						}
+						_, e = session.ExecCtx(ctx, `INSERT INTO merchant_combined_base_quote(id,quote_idx,order_id,payer_id,balance_usd,snapshot_json,state,expires_at,reserved_at,principal_hold_id)
+						  VALUES(1,?,1,1,?,?,'accepted',?,?,?)`, q.QuoteIdx, q.CombinedBalanceUSD, snap, time.UnixMilli(q.ExpiresAt).UTC(), at, hold)
+						return e
+					}); err != nil {
+						t.Fatal(err)
+					}
+					mustExec(t, db, "UPDATE merchant_order SET combined_base_id=1")
+				}
 			}
 			step := func() error { _, e := w.Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil); return e }
+			if combined && mode == "revert" {
+				// First replay a finalized revert while its wallet authorization is still valid.
+				assertPending := func() {
+					t.Helper()
+					if err := step(); err != nil {
+						t.Fatal(err)
+					}
+					var pending bool
+					if err := db.QueryRow("SELECT state='processing' AND (SELECT held_balance FROM user_account WHERE user_id=1)=0.27 FROM merchant_order").Scan(&pending); err != nil || !pending {
+						t.Fatal("released a still-usable or ambiguous authorization", err)
+					}
+				}
+				assertPending()
+				var final map[string]json.RawMessage
+				if e := json.Unmarshal(n.e.Finalized, &final); e != nil {
+					t.Fatal(e)
+				}
+				final["timestamp"], _ = json.Marshal(hexutil.EncodeUint64(uint64(q.BaseValidBefore + 1)))
+				n.e.Finalized, _ = json.Marshal(final)
+				if e := json.Unmarshal(final["hash"], &n.lookupBlock); e != nil {
+					t.Fatal(e)
+				}
+				n.lookupQuote = q.QuoteIdx
+				n.historicalBaseDeposit.used = true
+				assertPending()
+				n.historicalBaseDeposit.used = false
+			}
 			if mode == "success" {
 				mustExec(t, db, "ALTER TABLE event_outbox ADD CONSTRAINT test_base_paid_event CHECK (kind <> 'merchant.base_paid')")
 				if err := step(); err == nil {
 					t.Fatal("failed event write committed")
 				}
 				var changed int
-				if err := db.QueryRow("SELECT (SELECT COUNT(*) FROM ledger_voucher WHERE business_type<>'base_gas_fee')+(SELECT COUNT(*) FROM merchant_payable)+(SELECT COUNT(*) FROM merchant_base_payment WHERE settled_at IS NOT NULL)").Scan(&changed); err != nil || changed != 0 {
+				if err := db.QueryRow("SELECT (SELECT COUNT(*) FROM ledger_voucher WHERE business_type NOT IN ('base_gas_fee','combined_base_principal'))+(SELECT COUNT(*) FROM merchant_payable)+(SELECT COUNT(*) FROM merchant_base_payment WHERE settled_at IS NOT NULL)").Scan(&changed); err != nil || changed != 0 {
 					t.Fatal("partial settlement", changed, err)
 				}
 				mustExec(t, db, "ALTER TABLE event_outbox DROP CHECK test_base_paid_event")
@@ -231,10 +290,29 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 			var events, vouchers int
 			err := db.QueryRow(`SELECT m.state,o.actual_fee_wei,b.charged_atoms,b.refund_atoms,
      (SELECT COALESCE(SUM(balance_usd),0.00) FROM merchant_payable),
-     (SELECT COUNT(*) FROM event_outbox),(SELECT COUNT(*) FROM ledger_voucher WHERE business_type<>'base_gas_fee')
+     (SELECT COUNT(*) FROM event_outbox),(SELECT COUNT(*) FROM ledger_voucher WHERE business_type NOT IN ('base_gas_fee','combined_base_principal'))
      FROM merchant_base_payment b JOIN merchant_order m ON m.id=b.order_id JOIN base_deposit_order o ON o.quote_idx=b.quote_idx`).Scan(&state, &fee, &charge, &refund, &amount, &events, &vouchers)
 			if err != nil {
 				t.Fatal(err)
+			}
+			client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+			defer client.Close()
+			service, e := bo.New(bo.Config{AdminSecret: strings.Repeat("a", 32), MerchantSecret: strings.Repeat("m", 32)}, auth.Config{Secret: strings.Repeat("s", 32)}, conn, transaction.New(db), users, nil, client, "fee_replay", strings.Repeat("i", 32), nil, nil, true)
+			if e != nil {
+				t.Fatal(e)
+			}
+			original, e := service.Checkout(ctx, strings.Repeat("a", 32))
+			if e != nil {
+				t.Fatal(e)
+			}
+			if combined {
+				attempt, err := service.CurrentCombinedBaseETH(ctx, original, 1)
+				if err != nil || attempt == nil || attempt.QuoteIdx != q.QuoteIdx || attempt.Quote.CombinedBalanceUSD != q.CombinedBalanceUSD || attempt.State != map[string]string{"processing": "accepted", "open": "failed", "paid": "settled"}[state] {
+					t.Fatal("missing original payer receipt", state, err)
+				}
+				if private, err := service.CurrentCombinedBaseETH(ctx, original, 2); err != nil || private != nil {
+					t.Fatal("private split receipt exposed", err)
+				}
 			}
 			if mode == "success" || mode == "refund_revert" || mode == "exhausted" {
 				if mode == "success" {
@@ -272,16 +350,6 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 				if funded {
 					checkGrantBalance(t, db, q, w, mode, fee, originalHash)
 				}
-				client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
-				defer client.Close()
-				service, e := bo.New(bo.Config{AdminSecret: strings.Repeat("a", 32), MerchantSecret: strings.Repeat("m", 32)}, auth.Config{Secret: strings.Repeat("s", 32)}, conn, transaction.New(db), users, nil, client, "fee_replay", strings.Repeat("i", 32), nil, nil, true)
-				if e != nil {
-					t.Fatal(e)
-				}
-				original, e := service.Checkout(ctx, strings.Repeat("a", 32))
-				if e != nil {
-					t.Fatal(e)
-				}
 				payer := user.Actor{UserID: 1}
 				status, e := service.CheckoutStatus(ctx, original, payer)
 				if e != nil || status.Base.FeeWei != fee || status.Base.RoundingUSD == "" || status.Base.OutsideWei == "" || status.Base.RefundFeeWei == "" {
@@ -304,7 +372,7 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 						t.Fatal("old confirmed refund evidence", legacy.Base, e)
 					}
 				}
-				if state != "paid" || amount != "0.01" || charge == "" || refund == "" || events != 1 || vouchers != 1 {
+				if state != "paid" || amount != total || charge == "" || refund == "" || events != 1 || vouchers != 1 {
 					t.Fatal("success", state, amount, charge, refund, events, vouchers)
 				}
 			} else if mode == "unknown" || mode == "used" || mode == "lost_ack" {
@@ -322,8 +390,22 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 			if e != nil || (state == "open") != policy.Used.IsZero() {
 				t.Fatal("payer daily usage", state, policy, e)
 			}
+			if combined {
+				if state != "open" && policy.Used.StringFixed(2) != total {
+					t.Fatal("whole order limit", policy.Used)
+				}
+				if state == "processing" {
+					var held string
+					if err := db.QueryRow("SELECT CAST(held_balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=1").Scan(&held); err != nil || held != "0.27" {
+						t.Fatal("lost acknowledgment released a hold", held, err)
+					}
+				}
+			}
 			if funded {
 				if state != "paid" {
+					if platformFailure {
+						mode = "platform"
+					}
 					checkGrantBalance(t, db, q, w, mode, fee, originalHash)
 				}
 				return
@@ -450,7 +532,11 @@ func checkBaseChangeRecovery(t *testing.T, db *sql.DB, q chainassets.DepositPrev
 	var due, state, merchantUSD string
 	err = db.QueryRow(`SELECT (SELECT COUNT(*) FROM base_payout),b.refund_atoms,m.state,(SELECT balance_usd FROM merchant_payable WHERE merchant_id=m.merchant_id)
  FROM merchant_base_payment b JOIN merchant_order m ON m.base_quote_idx=b.quote_idx WHERE b.quote_idx=?`, q.QuoteIdx).Scan(&payments, &due, &state, &merchantUSD)
-	if err != nil || payments != 1 || due != atoms || state != "paid" || merchantUSD != "0.01" {
+	total := "0.01"
+	if q.CombinedBalanceUSD != "" {
+		total = "0.21"
+	}
+	if err != nil || payments != 1 || due != atoms || state != "paid" || merchantUSD != total {
 		t.Fatal("refund altered merchant payment", payments, due, state, merchantUSD, err)
 	}
 }
@@ -493,14 +579,17 @@ func checkGrantBalance(t *testing.T, db *sql.DB, q chainassets.DepositPreview, w
 	rate, _ := decimal.NewFromString(q.GasUSDPerCoin)
 	net := decimal.Zero
 	switch mode {
-	case "revert":
+	case "unsent", "preflight":
+		check("payment", "not_executed", "0.00")
+		check("change", "not_executed", "0.00")
+	case "revert", "platform":
 		check("change", "not_executed", "0.00")
 		check("payment", "", "")
 		if e := w.ResolveMerchantGas(ctx, q.QuoteIdx, "payment", "0x"+strings.Repeat("f", 64), "ordinary", "evidence"); e == nil {
 			t.Fatal("accepted unrelated transaction")
 		}
 		decision, outcome := "ordinary", "ordinary_failure"
-		if q.AssetID == baseusdc.AssetID {
+		if q.AssetID == baseusdc.AssetID || mode == "platform" {
 			decision, outcome = "platform_fault", "platform_fault"
 		} else {
 			cap, _ := decimal.NewFromString(q.BasePaymentCapUSD)
@@ -579,6 +668,9 @@ func checkGrantBalance(t *testing.T, db *sql.DB, q chainassets.DepositPreview, w
 		check("payment", "covered_on_chain", "0.00")
 		net = decimal.RequireFromString("0.01")
 		check("change", "returned", "0.01")
+	}
+	if q.CombinedBalanceUSD != "" && (mode == "success" || mode == "refund_revert" || mode == "exhausted") {
+		net = net.Add(decimal.RequireFromString(q.CombinedBalanceUSD))
 	}
 	var available, held string
 	if err := db.QueryRow("SELECT CAST(balance AS DECIMAL(20,2)),CAST(held_balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=1 AND kind='usd_balance'").Scan(&available, &held); err != nil || held != "0.00" || available != decimal.NewFromInt(1).Sub(net).StringFixed(2) {

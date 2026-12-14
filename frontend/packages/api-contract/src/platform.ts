@@ -1131,6 +1131,12 @@ export interface MerchantCheckoutData {
 	combinedTokenReserveExpiresAt?: number
 	combinedTestUsdtAssetId?: string
 	combinedUsdcPreviewAvailable?: boolean
+	combinedBaseEthState?: string
+	combinedBaseEthQuoteIdx?: string
+	combinedBaseEthBalanceUsd?: string
+	combinedBaseEthWallet?: string
+	combinedBaseEthTotal?: string
+	combinedBaseEthExpiresAt?: number
 	combinedBaseEthPreviewAvailable?: boolean
 	combinedSolPreviewAvailable?: boolean
 	nileTrxPreviewAvailable?: boolean
@@ -1198,7 +1204,13 @@ export interface MerchantCheckoutResponse {
 	data: MerchantCheckoutData
 }
 
+export interface MerchantCombinedBaseEthAttemptRequest {
+	shareToken: string
+	quoteIdx: string
+}
+
 export interface MerchantCombinedBaseEthPreviewData {
+	quoteIdx?: string
 	orderIdx: string
 	walletAddress: string
 	amountUsd: string
@@ -1231,6 +1243,14 @@ export interface MerchantCombinedBaseEthPreviewResponse {
 	message: string
 	traceId: string
 	data: MerchantCombinedBaseEthPreviewData
+}
+
+export interface MerchantCombinedBaseEthReserveRequest {
+	shareToken: string
+	quoteIdx: string
+	balanceUsd: string
+	basePaymentCapUsd: string
+	baseChangeCapUsd: string
 }
 
 export interface MerchantCombinedSolPreviewData {

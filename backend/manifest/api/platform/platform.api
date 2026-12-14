@@ -606,7 +606,19 @@ type (
         WalletAddress string `json:"walletAddress"`
         BalanceUsd string `json:"balanceUsd"`
     }
+    MerchantCombinedBaseEthReserveRequest {
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+        BalanceUsd string `json:"balanceUsd"`
+        BasePaymentCapUsd string `json:"basePaymentCapUsd"`
+        BaseChangeCapUsd string `json:"baseChangeCapUsd"`
+    }
+    MerchantCombinedBaseEthAttemptRequest {
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+    }
     MerchantCombinedBaseEthPreviewData {
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         WalletAddress string `json:"walletAddress"`
         AmountUsd string `json:"amountUsd"`
@@ -998,6 +1010,12 @@ type (
         CombinedTokenReserveExpiresAt int64 `json:"combinedTokenReserveExpiresAt,optional,omitempty"`
         CombinedTestUsdtAssetId string `json:"combinedTestUsdtAssetId,optional,omitempty"`
         CombinedUsdcPreviewAvailable bool `json:"combinedUsdcPreviewAvailable,optional,omitempty"`
+        CombinedBaseEthState string `json:"combinedBaseEthState,optional,omitempty"`
+        CombinedBaseEthQuoteIdx string `json:"combinedBaseEthQuoteIdx,optional,omitempty"`
+        CombinedBaseEthBalanceUsd string `json:"combinedBaseEthBalanceUsd,optional,omitempty"`
+        CombinedBaseEthWallet string `json:"combinedBaseEthWallet,optional,omitempty"`
+        CombinedBaseEthTotal string `json:"combinedBaseEthTotal,optional,omitempty"`
+        CombinedBaseEthExpiresAt int64 `json:"combinedBaseEthExpiresAt,optional,omitempty"`
         CombinedBaseEthPreviewAvailable bool `json:"combinedBaseEthPreviewAvailable,optional,omitempty"`
         CombinedSolPreviewAvailable bool `json:"combinedSolPreviewAvailable,optional,omitempty"`
         NileTrxPreviewAvailable bool `json:"nileTrxPreviewAvailable,optional,omitempty"`
@@ -2765,6 +2783,16 @@ service platform {
     post /v1/user/merchant-checkout/preview-combined-usdc (MerchantCombinedUsdcPreviewRequest) returns (MerchantCombinedUsdcPreviewResponse)
     @handler previewMerchantCombinedSolToken
     post /v1/user/merchant-checkout/preview-combined-sol-token (MerchantCombinedSolTokenPreviewRequest) returns (MerchantCombinedSolTokenPreviewResponse)
+    @handler offerMerchantCombinedBaseEth
+    post /v1/user/merchant-checkout/offer-combined-base-eth (MerchantCombinedBaseEthPreviewRequest) returns (MerchantCombinedBaseEthPreviewResponse)
+    @handler reserveMerchantCombinedBaseEth
+    post /v1/user/merchant-checkout/reserve-combined-base-eth (MerchantCombinedBaseEthReserveRequest) returns (MerchantCheckoutResponse)
+    @handler releaseMerchantCombinedBaseEth
+    post /v1/user/merchant-checkout/release-combined-base-eth (MerchantCombinedBaseEthAttemptRequest) returns (MerchantCheckoutResponse)
+    @handler prepareCombinedBaseEthSigning
+    post /v1/user/merchant-checkout/prepare-combined-base-eth-signing (MerchantCombinedBaseEthAttemptRequest) returns (MerchantBaseEthQuoteResponse)
+    @handler authorizeMerchantCombinedBaseEth
+    post /v1/user/merchant-checkout/authorize-combined-base-eth (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler previewMerchantCombinedBaseEth
     post /v1/user/merchant-checkout/preview-combined-base-eth (MerchantCombinedBaseEthPreviewRequest) returns (MerchantCombinedBaseEthPreviewResponse)
     @handler previewMerchantCombinedSol

@@ -108,15 +108,18 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID st
 	if estimate.insufficient {
 		return DepositPreview{}, apperror.New(apperror.InsufficientBalance, nil)
 	}
-	q := estimate.quote
+	return s.basePaymentTerms(estimate.quote)
+}
+
+func (s *Service) basePaymentTerms(q DepositPreview) (DepositPreview, error) {
 	if q.MerchantOrderIdx != "" {
 		var id [16]byte
-		if _, err = rand.Read(id[:]); err != nil {
+		if _, err := rand.Read(id[:]); err != nil {
 			return DepositPreview{}, err
 		}
 		q.QuoteIdx = hex.EncodeToString(id[:])
 	}
-	if window := s.quotes.baseExecutionWindow(assetID); window > 0 {
+	if window := s.quotes.baseExecutionWindow(q.AssetID); window > 0 {
 		q.BaseValidBefore = time.UnixMilli(q.ExpiresAt).Add(window).Unix()
 	}
 	return q, nil

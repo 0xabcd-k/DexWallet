@@ -124,3 +124,14 @@ ALTER TABLE merchant_sol_return_attempt
     (replacement_id IS NULL AND fee_bearer='' AND operator_name='' AND decision_reason='') OR
     ((replacement_id IS NULL OR replacement_id<>payout_id) AND operator_name<>'' AND decision_reason<>'' AND
       ((outcome='absent' AND fee_bearer='none') OR (outcome='failed' AND fee_bearer IN ('payer','platform')))));
+
+ALTER TABLE merchant_combined_base_quote
+  ADD CONSTRAINT fk_combined_base_order FOREIGN KEY (order_id) REFERENCES merchant_order(id),
+  ADD CONSTRAINT fk_combined_base_payer FOREIGN KEY (payer_id) REFERENCES user(id),
+  ADD CONSTRAINT fk_combined_base_principal FOREIGN KEY (principal_hold_id) REFERENCES account_hold(id),
+  ADD CONSTRAINT ck_combined_base_funds CHECK (balance_usd>0),
+  ADD CONSTRAINT ck_combined_base_lifecycle CHECK (
+    (state='offered' AND reserved_at IS NULL AND principal_hold_id IS NULL)
+    OR (state IN ('reserved_unsigned','accepted','settled','failed','released')
+      AND reserved_at IS NOT NULL AND reserved_at<expires_at AND principal_hold_id IS NOT NULL));
+ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_base FOREIGN KEY (combined_base_id) REFERENCES merchant_combined_base_quote(id);

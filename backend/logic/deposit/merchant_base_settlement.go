@@ -2,7 +2,7 @@ package deposit
 
 import (
 	"context"
-
+	"database/sql"
 	"errors"
 	"math/big"
 
@@ -10,6 +10,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
 	merchant "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -92,23 +93,47 @@ func (s *BaseExecution) postMerchantOutcome(ctx context.Context, tx sqlx.Session
 	var err error
 	var order struct {
 		ID       int64           `db:"id"`
+		Combined sql.NullInt64   `db:"combined_base_id"`
 		Merchant int64           `db:"merchant_id"`
 		Payer    int64           `db:"payer_id"`
 		State    string          `db:"state"`
 		Amount   decimal.Decimal `db:"amount_usd"`
 	}
-	if err := tx.QueryRowCtx(ctx, &order, `SELECT m.id,m.merchant_id,b.payer_id,m.state,m.amount_usd FROM merchant_order m JOIN merchant_base_payment b ON b.order_id=m.id AND b.quote_idx=m.base_quote_idx WHERE b.quote_idx=? FOR UPDATE`, o.QuoteIdx); err != nil {
+	if err := tx.QueryRowCtx(ctx, &order, `SELECT m.id,m.combined_base_id,m.merchant_id,b.payer_id,m.state,m.amount_usd FROM merchant_order m JOIN merchant_base_payment b ON b.order_id=m.id AND b.quote_idx=m.base_quote_idx WHERE b.quote_idx=? FOR UPDATE`, o.QuoteIdx); err != nil {
 		return err
 	}
-	if order.State != merchant.OrderProcessing || order.Payer != payer || order.Amount.StringFixed(2) != q.TargetUSD {
+	if order.State != merchant.OrderProcessing || order.Payer != payer || order.Combined.Valid != (q.CombinedBalanceUSD != "") || (!order.Combined.Valid && order.Amount.StringFixed(2) != q.TargetUSD) {
 		return errors.New("merchant payment reservation differs from quote")
+	}
+	if order.Combined.Valid {
+		var c merchant.MerchantCombinedBaseQuote
+		if err = tx.QueryRowCtx(ctx, &c, "SELECT * FROM merchant_combined_base_quote WHERE id=? AND order_id=? AND payer_id=? AND quote_idx=? FOR UPDATE", order.Combined.Int64, order.ID, payer, o.QuoteIdx); err != nil {
+			return err
+		}
+		if c.State != merchant.CombinedBaseAccepted || !c.PrincipalHoldId.Valid || c.BalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || order.Amount.Sub(c.BalanceUsd).StringFixed(2) != q.TargetUSD || q.BasePaymentCapUSD == "" || q.BaseChangeCapUSD == "" || q.AssetID != chainassets.BaseSepoliaETH {
+			return errors.New("combined ETH order differs from held amounts")
+		}
+		next := merchant.CombinedBaseSettled
+		if failed {
+			next = merchant.CombinedBaseFailed
+			_, err = s.ledger.Release(ctx, tx, c.PrincipalHoldId.Int64, am.HoldNotExecuted)
+		} else {
+			// Together with the full payable below, clearing funds only the chain share.
+			_, err = s.ledger.Consume(ctx, tx, c.PrincipalHoldId.Int64, []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: c.BalanceUsd}})
+		}
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_combined_base_quote SET state=? WHERE id=?", next, c.Id); err != nil {
+			return err
+		}
 	}
 	charged, refund, usd := decimal.Zero, decimal.Zero, decimal.Zero
 	if failed {
 		if _, err = tx.ExecCtx(ctx, "UPDATE base_deposit_order SET state=?,actual_fee_wei=?,finalized_height=?,sponsor_nonce=IF(?=0,NULL,sponsor_nonce) WHERE id=?", BaseMerchantFailed, fee.String(), r.Transaction.Slot, r.Transaction.Slot, o.Id); err != nil {
 			return err
 		}
-		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=? WHERE id=?", merchant.OrderOpen, order.ID); err != nil {
+		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,combined_base_id=NULL WHERE id=?", merchant.OrderOpen, order.ID); err != nil {
 			return err
 		}
 	} else {
@@ -129,7 +154,7 @@ func (s *BaseExecution) postMerchantOutcome(ctx context.Context, tx sqlx.Session
 		if _, err = tx.ExecCtx(ctx, "UPDATE base_deposit_order SET state=?,actual_fee_wei=?,finalized_height=?,credit_voucher_id=?,credited_usd=? WHERE id=?", BaseCredited, fee.String(), r.Transaction.Slot, voucher, order.Amount, o.Id); err != nil {
 			return err
 		}
-		if err = event.Append(ctx, tx, event.MerchantBasePaid, order.ID, event.MerchantBasePaidVersion, event.MerchantPayment{MerchantID: order.Merchant, PayerID: payer, VoucherID: voucher, AmountUSD: q.TargetUSD}); err != nil {
+		if err = event.Append(ctx, tx, event.MerchantBasePaid, order.ID, event.MerchantBasePaidVersion, event.MerchantPayment{MerchantID: order.Merchant, PayerID: payer, VoucherID: voucher, AmountUSD: order.Amount.StringFixed(2)}); err != nil {
 			return err
 		}
 	}

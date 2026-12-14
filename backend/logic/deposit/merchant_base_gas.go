@@ -332,3 +332,25 @@ func (s *BaseExecution) SettleMerchantChange(ctx context.Context, p *payout.Base
 		return nil
 	})
 }
+
+// Release both fee holds without charging when a combined reservation never reached signing.
+func ReleaseUnsignedBaseGas(ctx context.Context, tx sqlx.Session, ledger *account.Service, q chainassets.DepositPreview, reason string) error {
+	for _, purpose := range []string{BaseGasPayment, BaseGasChange} {
+		g, err := lockBaseGrant(ctx, tx, q, purpose)
+		if err != nil {
+			return err
+		}
+		if g.Outcome != "" || g.used.Sign() != 0 {
+			return errors.New("Base reservation already used")
+		}
+		if g.HoldId.Valid {
+			if _, err = ledger.Release(ctx, tx, g.HoldId.Int64, reason); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_base_gas_grant SET outcome=?,charged_usd=0 WHERE id=?", baseGasUnsent, g.Id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

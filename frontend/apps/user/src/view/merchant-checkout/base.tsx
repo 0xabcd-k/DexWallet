@@ -84,7 +84,7 @@ function BasePayment({ row, userIdx, refresh, symbol, combined }: Props & { symb
       <label>{t('merchantBaseWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
-      {combined ? wallet && <CombinedBaseEthPreview key={wallet.id} row={row} wallet={wallet.address}/> : <>
+      {combined ? wallet && <CombinedBaseEthPreview refresh={refresh} key={wallet.id} row={row} wallet={wallet.address}/> : <>
       {quote && <><dl><dt>1 ETH</dt><dd>{quote.usdPerEth} USD</dd>
         {'usdPerUsdc' in quote && <><dt>1 USDC</dt><dd>{quote.usdPerUsdc} USD</dd></>}
         <dt>{t('merchantSolPrincipal')}</dt><dd>{'principalEth' in quote ? quote.principalEth : quote.principalUsdc} {symbol}</dd>

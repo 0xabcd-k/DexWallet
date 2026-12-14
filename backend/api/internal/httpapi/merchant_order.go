@@ -33,7 +33,7 @@ func OrderData(s *backoffice.Service, r model.MerchantOrder) (types.MerchantOrde
 }
 
 func paidMethod(r model.MerchantOrder) string {
-	if r.CombinedAttemptId.Valid {
+	if r.CombinedAttemptId.Valid || r.CombinedBaseId.Valid {
 		return backoffice.OrderCombined
 	}
 	if r.TonQuoteIdx.Valid || r.SolQuoteIdx.Valid || r.BaseQuoteIdx.Valid {
@@ -115,6 +115,18 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		data.BaseState, data.BaseHash, data.BaseNetworkFeeWei = b.State, b.Hash, b.FeeWei
 		data.BaseAssetId = b.AssetID
 		data.BasePaymentCapUsd, data.BaseChangeCapUsd = b.PaymentCapUSD, b.ChangeCapUSD
+		attempt, err := s.CurrentCombinedBaseETH(ctx, row, a.Actor.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if attempt != nil {
+			q := attempt.Quote
+			data.BaseAssetId = q.AssetID
+			data.CombinedBaseEthState, data.CombinedBaseEthQuoteIdx = attempt.State, q.QuoteIdx
+			data.CombinedBaseEthBalanceUsd, data.CombinedBaseEthWallet = q.CombinedBalanceUSD, q.WalletAddress
+			data.CombinedBaseEthTotal, data.CombinedBaseEthExpiresAt = q.PayQuantity, q.ExpiresAt
+			data.BasePaymentCapUsd, data.BaseChangeCapUsd = q.BasePaymentCapUSD, q.BaseChangeCapUSD
+		}
 		data.BasePaymentGasOutcome, data.BaseChangeGasOutcome = b.PaymentOutcome, b.ChangeOutcome
 		data.BasePaymentChargedUsd, data.BaseChangeChargedUsd = b.PaymentChargedUSD, b.ChangeChargedUSD
 		if b.AssetID == chainassets.BaseSepoliaETH {

@@ -3,7 +3,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,16 +16,40 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseeth"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/user"
+	"github.com/0xabcd-k/DexWallet/backend/session"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/crypto"
 )
 
-func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, payerID int64, origin *string, call orderHTTPCall) {
+func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, other string, origin *string, call orderHTTPCall) {
 	t.Helper()
+	u, err := s.Users.ResolveOrCreateVerifiedEmail(context.Background(), normalizedEmail(t, "combined-eth@example.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payerID := u.User.Id
+	payer, _, err := s.Tokens.IssueForClient(payerID, u.User.AuthVersion, session.TestAppClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = testRun.Record("redis", s.RedisKey("user", fmt.Sprint(payerID))); err != nil {
+		t.Fatal(err)
+	}
 	const share = "816b93106336462bada33e04b9f931dc"
 	const path = "/v1/user/merchant-checkout/preview-combined-base-eth"
 	const exactWei = 3_578_334_600_000_002 // $7 at 2000 USD/ETH plus the main fee
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := crypto.PubkeyToAddress(key.PublicKey).Hex()
+	var pauseSimulation atomic.Bool
+	started, resume := make(chan struct{}), make(chan struct{})
 	var funds, price atomic.Uint64
 	funds.Store(exactWei)
 	price.Store(200_000_000)
@@ -50,11 +76,13 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 				BlockHash        string
 				RequireCanonical bool
 			}
-			if len(req.Params) != 2 || json.Unmarshal(req.Params[1], &tag) != nil || tag.BlockHash != baseFeeHash || !tag.RequireCanonical {
+			pending := len(req.Params) == 2 && string(req.Params[1]) == `"pending"` && (req.Method == "eth_getCode" || req.Method == "eth_call" || req.Method == "eth_getTransactionCount")
+			estimate := req.Method == "eth_estimateGas" && len(req.Params) == 1
+			if !pending && !estimate && (len(req.Params) != 2 || json.Unmarshal(req.Params[1], &tag) != nil || tag.BlockHash != baseFeeHash || !tag.RequireCanonical) {
 				t.Error("expected one canonical fee block", req.Method)
 				return
 			}
-			wallet := strings.EqualFold(string(req.Params[0]), fmt.Sprintf("%q", baseFeeWallet))
+			wallet := strings.EqualFold(string(req.Params[0]), fmt.Sprintf("%q", address))
 			switch req.Method {
 			case "eth_getCode":
 				result = "0x"
@@ -78,8 +106,18 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 				}
 				if strings.EqualFold(msg.To, chainassets.BaseGasPriceOracle) {
 					result = fmt.Sprintf("0x%064x", 1)
+				} else if pending && strings.EqualFold(msg.To, baseeth.Manager) && strings.EqualFold(msg.From, baseFeePayer) {
+					if pauseSimulation.CompareAndSwap(true, false) {
+						close(started)
+						select {
+						case <-resume:
+						case <-r.Context().Done():
+							return
+						}
+					}
+					result = "0x"
 				} else {
-					if !strings.EqualFold(msg.To, baseFeeWallet) || !strings.EqualFold(msg.From, baseFeePayer) {
+					if !strings.EqualFold(msg.To, address) || !strings.EqualFold(msg.From, baseFeePayer) {
 						t.Error("change simulation must return ETH to the original wallet")
 					}
 					result = "0x"
@@ -113,7 +151,7 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 	}
 	exec("INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) SELECT merchant_id,'combined-eth',merchant_name,title,10.00,15,'combined',?,pay_url,'open',UTC_TIMESTAMP(3)+INTERVAL 20 SECOND FROM merchant_order WHERE order_no='shop-001' ORDER BY id LIMIT 1", share)
 	exec("INSERT INTO user_account(user_id,kind,balance) VALUES(?,'usd_balance',3.15)", payerID)
-	defer exec("DELETE FROM user_account WHERE user_id=? AND kind='usd_balance'", payerID)
+
 	checkout := func() types.MerchantCheckoutData {
 		t.Helper()
 		_, raw := call("POST", "/v1/user/merchant-checkout", payer, map[string]string{"code": share}, 200, "OK")
@@ -138,7 +176,7 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 		return n
 	}
 	before := count()
-	req := map[string]any{"walletAddress": baseFeeWallet, "shareToken": share, "amountUsd": "0.01", "includeOffer": true, "balanceUsd": "3"}
+	req := map[string]any{"walletAddress": address, "shareToken": share, "amountUsd": "0.01", "includeOffer": true, "balanceUsd": "3"}
 	preview := func() types.MerchantCombinedBaseEthPreviewData {
 		t.Helper()
 		_, raw := call("POST", path, payer, req, 200, "OK")
@@ -146,7 +184,7 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 		if err := json.Unmarshal(raw, &q); err != nil {
 			t.Fatal(err)
 		}
-		if q.OrderIdx != order.Idx || q.AmountUsd != "10.00" || q.BalanceUsd != "3.00" || q.ChainUsd != "7.00" || q.WalletAddress != baseFeeWallet || q.UsdPerEth != "2000" || q.PrincipalEth != "0.0035" || q.ExpiresAt != order.ExpiresAt || strings.Contains(string(raw), "quoteIdx") || strings.Contains(string(raw), "digest") {
+		if q.OrderIdx != order.Idx || q.AmountUsd != "10.00" || q.BalanceUsd != "3.00" || q.ChainUsd != "7.00" || q.WalletAddress != address || q.UsdPerEth != "2000" || q.PrincipalEth != "0.0035" || q.ExpiresAt != order.ExpiresAt || strings.Contains(string(raw), "quoteIdx") || strings.Contains(string(raw), "digest") {
 			t.Fatal("unexpected ETH estimate", q)
 		}
 		return q
@@ -172,10 +210,101 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 	req["balanceUsd"] = "3"
 	req["walletAddress"] = baseFeePayer
 	call("POST", path, payer, req, 400, "INVALID_ARGUMENT")
-	req["walletAddress"] = baseFeeWallet
+	req["walletAddress"] = address
 	var intact bool
 	if err := s.DB.QueryRow("SELECT balance=3.16 AND held_balance=0 FROM user_account WHERE user_id=? AND kind='usd_balance'", payerID).Scan(&intact); err != nil || !intact || before != count() || checkout().State != "open" {
 		t.Fatal("preview changed accounting or order state", err)
+	}
+	const prefix = "/v1/user/merchant-checkout/"
+	offer := func() types.MerchantCombinedBaseEthPreviewData {
+		t.Helper()
+		_, raw := call("POST", prefix+"offer-combined-base-eth", payer, req, 200, "OK")
+		var v types.MerchantCombinedBaseEthPreviewData
+		if err := json.Unmarshal(raw, &v); err != nil || strings.Contains(string(raw), "digest") {
+			t.Fatal("unexpected offer", err)
+		}
+		return v
+	}
+	price.Store(200_000_000)
+	if v := offer(); !v.InsufficientEth || v.QuoteIdx != "" {
+		t.Fatal("insufficient wallet offered payment", v)
+	}
+	funds.Store(exactWei)
+	exec("UPDATE user_account SET balance=3.15 WHERE user_id=? AND kind='usd_balance'", payerID)
+	if v := offer(); !v.InsufficientUsd || v.QuoteIdx != "" {
+		t.Fatal("insufficient USD offered payment", v)
+	}
+	exec("UPDATE user_account SET balance=3.16 WHERE user_id=? AND kind='usd_balance'", payerID)
+	q = offer()
+	if q.QuoteIdx == "" || q.InsufficientEth || q.InsufficientUsd {
+		t.Fatal("missing combined offer")
+	}
+	reserve := prefix + "reserve-combined-base-eth"
+	release := prefix + "release-combined-base-eth"
+	prepare := prefix + "prepare-combined-base-eth-signing"
+	consent := types.MerchantCombinedBaseEthReserveRequest{ShareToken: share, QuoteIdx: q.QuoteIdx, BalanceUsd: "3.00", BasePaymentCapUsd: "0.15", BaseChangeCapUsd: "0.01"}
+	attempt := types.MerchantCombinedBaseEthAttemptRequest{ShareToken: share, QuoteIdx: q.QuoteIdx}
+	call("POST", reserve, other, consent, 404, "NOT_FOUND")
+	call("POST", prepare, payer, attempt, 409, "CONFLICT")
+	for i := 0; i < 3; i++ {
+		wrong := consent
+		switch i {
+		case 0:
+			wrong.BalanceUsd = "2.99"
+		case 1:
+			wrong.BasePaymentCapUsd = "0.14"
+		case 2:
+			wrong.BaseChangeCapUsd = "0.00"
+		}
+		call("POST", reserve, payer, wrong, 409, "CONFLICT")
+	}
+	funds.Store(exactWei - 1)
+	call("POST", reserve, payer, consent, 422, "INSUFFICIENT_BALANCE")
+	funds.Store(exactWei)
+	exec("UPDATE user_account SET balance=3.15 WHERE user_id=? AND kind='usd_balance'", payerID)
+	call("POST", reserve, payer, consent, 422, "INSUFFICIENT_BALANCE")
+	if before != count() || checkout().State != "open" {
+		t.Fatal("failed third hold should roll back all postings")
+	}
+	exec("UPDATE user_account SET balance=3.16 WHERE user_id=? AND kind='usd_balance'", payerID)
+	for i := 0; i < 2; i++ {
+		call("POST", reserve, payer, consent, 200, "OK")
+	}
+	_, private := call("POST", "/v1/user/merchant-checkout", other, map[string]string{"code": share}, 200, "OK")
+	if strings.Contains(string(private), q.QuoteIdx) || strings.Contains(string(private), address) {
+		t.Fatal("leaked reservation to another payer")
+	}
+	view := checkout()
+	if view.State != "processing" || view.CombinedBaseEthQuoteIdx != q.QuoteIdx || view.CombinedBaseEthBalanceUsd != "3.00" || view.CombinedBaseEthWallet != address || view.CombinedBaseEthTotal != q.TotalEth || view.BasePaymentCapUsd != "0.15" || view.BaseChangeCapUsd != "0.01" || view.CombinedBaseEthState != "reserved_unsigned" {
+		t.Fatal("reservation lookup", view)
+	}
+	if err := s.DB.QueryRow("SELECT held_balance=3.16 AND balance=0 FROM user_account WHERE user_id=? AND kind='usd_balance'", payerID).Scan(&intact); err != nil || !intact || count()[1] != before[1]+3 {
+		t.Fatal("three holds required once", err)
+	}
+	_, raw := call("POST", prepare, payer, attempt, 200, "OK")
+	var grant types.MerchantBaseEthQuoteData
+	if err := json.Unmarshal(raw, &grant); err != nil || grant.QuoteIdx != q.QuoteIdx || grant.AmountUsd != "7.00" || grant.TotalEth != q.TotalEth || grant.Digest == "" {
+		t.Fatal("expected ETH grant for the remainder", err)
+	}
+	sig := types.AuthorizeMerchantSolRequest{ShareToken: share, QuoteIdx: q.QuoteIdx, BasePaymentCapUsd: "0.15", BaseChangeCapUsd: "0.01", UserSignature: "0x" + strings.Repeat("0", 130)}
+	call("POST", prefix+"authorize-combined-base-eth", payer, sig, 400, "INVALID_ARGUMENT")
+	call("POST", prefix+"authorize-base-eth", payer, sig, 404, "NOT_FOUND")
+	for i := 0; i < 2; i++ {
+		call("POST", release, payer, attempt, 200, "OK")
+	}
+	call("POST", prepare, payer, attempt, 409, "CONFLICT")
+	call("POST", reserve, payer, consent, 200, "OK")
+	if checkout().State != "open" {
+		t.Fatal("old consent reused")
+	}
+	consent.QuoteIdx = offer().QuoteIdx
+	call("POST", reserve, payer, consent, 200, "OK")
+	exec("UPDATE merchant_combined_base_quote SET expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND,reserved_at=UTC_TIMESTAMP(3)-INTERVAL 2 SECOND WHERE quote_idx=?", consent.QuoteIdx)
+	if _, err := s.Backoffice.ExpireUnsignedCombinedBase(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.QueryRow("SELECT held_balance=0 AND balance=3.16 FROM user_account WHERE user_id=? AND kind='usd_balance'", payerID).Scan(&intact); err != nil || !intact || checkout().State != "open" || count()[3] != before[3] {
+		t.Fatal("unsigned expiry should return all reserves", err)
 	}
 	for _, change := range []string{"methods='chain'", "methods='combined',amount_usd=0.01", "amount_usd=10.00,expires_at=UTC_TIMESTAMP(3)"} {
 		exec("UPDATE merchant_order SET "+change+" WHERE share_token=?", share)
@@ -183,5 +312,67 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 			t.Fatal("unexpected offer", change)
 		}
 		call("POST", path, payer, req, 422, "UNPROCESSABLE")
+	}
+
+	exec("UPDATE merchant_order SET methods='combined',amount_usd=10.00,expires_at=UTC_TIMESTAMP(3)+INTERVAL 20 SECOND WHERE share_token=?", share)
+	signedAttempt := func() types.AuthorizeMerchantSolRequest {
+		t.Helper()
+		consent.QuoteIdx = offer().QuoteIdx
+		call("POST", reserve, payer, consent, 200, "OK")
+		attempt.QuoteIdx = consent.QuoteIdx
+		_, raw := call("POST", prepare, payer, attempt, 200, "OK")
+		var g types.MerchantBaseEthQuoteData
+		if err := json.Unmarshal(raw, &g); err != nil {
+			t.Fatal(err)
+		}
+		digest, err := hexutil.Decode(g.Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signed, err := crypto.Sign(digest, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signed[64] += 27
+		return types.AuthorizeMerchantSolRequest{ShareToken: share, QuoteIdx: g.QuoteIdx, UserSignature: hexutil.Encode(signed), BasePaymentCapUsd: consent.BasePaymentCapUsd, BaseChangeCapUsd: consent.BaseChangeCapUsd}
+	}
+
+	// Cancel after the wallet signature was verified but before the RPC returns.
+	cancelled := signedAttempt()
+	pauseSimulation.Store(true)
+	done := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go func() {
+		_, err := s.Backoffice.AuthorizeCombinedBaseETH(ctx, chain, user.Actor{UserID: payerID, AuthVersion: u.User.AuthVersion}, share, cancelled.QuoteIdx, cancelled.UserSignature, chainassets.BaseGasConsent{PaymentUSD: cancelled.BasePaymentCapUsd, ChangeUSD: cancelled.BaseChangeCapUsd})
+		done <- err
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatal("admission ended before simulation", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	call("POST", release, payer, attempt, 200, "OK")
+	close(resume)
+	var conflict *apperror.Error
+	if err := <-done; !errors.As(err, &conflict) || conflict.Code != apperror.Conflict || count()[3] != before[3] || checkout().State != "open" {
+		t.Fatal("cancelled quote admitted", err)
+	}
+
+	valid := signedAttempt()
+	endpoint := prefix + "authorize-combined-base-eth"
+	cancelled.QuoteIdx = valid.QuoteIdx
+	call("POST", endpoint, payer, cancelled, 400, "INVALID_ARGUMENT")
+	altered := valid
+	altered.BaseChangeCapUsd = "0.00"
+	call("POST", endpoint, payer, altered, 409, "CONFLICT")
+	for i := 0; i < 2; i++ {
+		call("POST", endpoint, payer, valid, 200, "OK")
+	}
+	call("POST", release, payer, attempt, 409, "CONFLICT")
+	if view := checkout(); view.CombinedBaseEthState != "accepted" || view.CombinedBaseEthQuoteIdx != valid.QuoteIdx || count()[3] != before[3]+1 {
+		t.Fatal("only one execution may be admitted")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/ethereum/go-ethereum/common"
@@ -130,7 +131,7 @@ func (s *Service) MerchantBaseChangeEnvelope(ctx context.Context, asset, from, t
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	if err = limitBaseWithdrawalFee(sim.tx, sim.next, sim.l1Budget, sim.operator, decimal.NewFromBigInt(maxFee, 0)); err != nil {
+	if err = sim.limitFee(maxFee); err != nil {
 		return nil, time.Time{}, err
 	}
 	pending, err := s.PendingBaseNonce(ctx, from)
@@ -147,6 +148,25 @@ type baseChangeSimulation struct {
 	tx                       *types.DynamicFeeTx
 	gasUsed                  uint64
 	next, l1Budget, operator *big.Int
+}
+
+func (sim baseChangeSimulation) limitFee(maxFee *big.Int) error {
+	// The signed return is immutable. Leave room for L1 to rise between
+	// signing and the broadcast check, without increasing the user's limit.
+	needed := new(big.Int).Add(sim.next, sim.tx.GasTipCap)
+	needed.Mul(needed, new(big.Int).SetUint64(sim.tx.Gas))
+	needed.Add(needed, sim.l1Budget).Add(needed, sim.operator)
+	spare := new(big.Int).Sub(maxFee, needed)
+	if spare.Sign() < 0 {
+		return ErrBaseWithdrawalTermsChanged
+	}
+	// Keep at least half the spare for L2, and at most one extra L1 estimate.
+	buffer := spare.Rsh(spare, 1)
+	if buffer.Cmp(sim.l1Budget) > 0 {
+		buffer = sim.l1Budget
+	}
+	l1 := new(big.Int).Add(sim.l1Budget, buffer)
+	return limitBaseWithdrawalFee(sim.tx, sim.next, l1, sim.operator, decimal.NewFromBigInt(maxFee, 0))
 }
 
 // Both quote and execution simulate a return to the original payer. At quote
@@ -304,6 +324,50 @@ func (s *Service) CheckBaseChangeBudget(ctx context.Context, tx *types.Transacti
 	}
 	if len(wire.Data) == 0 && len(result) != 0 || len(wire.Data) > 0 && !bytes.Equal(result, common.LeftPadBytes([]byte{1}, 32)) {
 		return errors.New("signed refund simulation failed")
+	}
+	return nil
+}
+
+func (s *Service) CombinedBaseETHOffer(e CombinedBaseETHEstimate, balance string, expires int64) (DepositPreview, error) {
+	q := e.Snapshot
+	if e.InsufficientETH || q.AssetID != BaseSepoliaETH || !s.SupportsMerchantBase(q.AssetID) || expires > q.ExpiresAt || expires <= time.Now().UnixMilli() {
+		return DepositPreview{}, apperror.New(apperror.Conflict, nil)
+	}
+	q.ExpiresAt = expires
+	q.CombinedBalanceUSD = balance
+	q.BasePaymentCapUSD = e.Budgets.PaymentUSD.StringFixed(2)
+	q.BaseChangeCapUSD = e.Budgets.ChangeUSD.StringFixed(2)
+	return s.basePaymentTerms(q)
+}
+
+// Recheck the original wallet and the exact ETH requirement before taking SQL locks.
+// Signed calldata and live network costs are checked again at admission.
+func (s *Service) CheckCombinedBaseETH(ctx context.Context, user int64, q DepositPreview) error {
+	if !s.SupportsMerchantBase(BaseSepoliaETH) || q.Recipient != s.quotes.base[BaseSepoliaETH].Recipient || q.AssetID != BaseSepoliaETH || s.limiter == nil {
+		return apperror.New(apperror.Unprocessable, nil)
+	}
+	a, err := q.BaseAuthorization()
+	if err != nil {
+		return err
+	}
+	if err = s.limiter.Allow(ctx, user); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[q.AssetID].network)
+	if err != nil {
+		return err
+	}
+	if err = s.checkNativeDepositAccounts(ctx, q, n.tag); err != nil {
+		return err
+	}
+	var funds hexutil.Big
+	if err = n.rpc("eth_getBalance", []any{q.WalletAddress, n.tag}, &funds); err != nil {
+		return err
+	}
+	if funds.ToInt().Cmp(a.Amount) < 0 {
+		return apperror.New(apperror.InsufficientBalance, nil)
 	}
 	return nil
 }

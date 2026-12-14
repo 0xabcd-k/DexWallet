@@ -5,7 +5,7 @@ import { userRequest } from './account';
 // Keep aligned with AccountHoldsRequest in platform.api.
 export const HOLD_PAGE_SIZE = 20;
 const holdTypes = new Set([
-  'combined_sol_principal', 'combined_sol_failure', 'combined_sol_return', 'combined_return_ata',
+  'combined_base_principal', 'combined_sol_principal', 'combined_sol_failure', 'combined_sol_return', 'combined_return_ata',
   'withdrawal', 'withdrawal_fee', 'ton_merchant_failure', 'ton_merchant_change', 'ton_deposit_gas_fee',
   'base_deposit_gas_fee', 'base_gas_fee', 'sol_gas_fee', 'payment',
 ]);

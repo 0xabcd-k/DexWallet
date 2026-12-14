@@ -613,6 +613,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/authorize-combined-base-eth",
+					Handler: checkout.AuthorizeMerchantCombinedBaseEthHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/authorize-combined-sol",
 					Handler: checkout.AuthorizeMerchantCombinedSolHandler(serverCtx),
 				},
@@ -643,6 +648,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/offer-combined-base-eth",
+					Handler: checkout.OfferMerchantCombinedBaseEthHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/offer-combined-sol-token",
 					Handler: checkout.OfferMerchantCombinedSolTokenHandler(serverCtx),
 				},
@@ -650,6 +660,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/offer-combined-usdc",
 					Handler: checkout.OfferMerchantCombinedUsdcHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/prepare-combined-base-eth-signing",
+					Handler: checkout.PrepareCombinedBaseEthSigningHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -728,6 +743,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/release-combined-base-eth",
+					Handler: checkout.ReleaseMerchantCombinedBaseEthHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/release-combined-sol",
 					Handler: checkout.ReleaseMerchantCombinedSolHandler(serverCtx),
 				},
@@ -745,6 +765,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/release-ton-fees",
 					Handler: checkout.ReleaseMerchantTonFeesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/reserve-combined-base-eth",
+					Handler: checkout.ReserveMerchantCombinedBaseEthHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

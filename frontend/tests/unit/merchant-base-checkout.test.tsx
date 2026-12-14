@@ -134,7 +134,7 @@ it('checks the split, wei, two separate USD limits and order deadline before dis
 it('previews only the ETH remainder and clears the result after changing the split or wallet', async () => {
   const sign = vi.spyOn(signing, 'signMerchantBase');
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
-    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-base-eth');
+    expect(path).toBe('/v1/user/merchant-checkout/offer-combined-base-eth');
     const second = request.mock.calls.length === 2;
     const balanceUsd = second ? '2.99' : '3';
     expect(options?.body).toEqual({ shareToken: splitRow.shareToken, walletAddress: q.walletAddress, balanceUsd });
@@ -163,5 +163,74 @@ it('previews only the ETH remainder and clears the result after changing the spl
   expect(screen.queryByText('3.15 USD')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
   expect(sign).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
+const reserved = {
+  ...splitRow, state: 'processing' as const, combinedBaseEthQuoteIdx: q.quoteIdx, combinedBaseEthState: 'reserved_unsigned',
+  combinedBaseEthBalanceUsd: split.balanceUsd, combinedBaseEthWallet: split.walletAddress, combinedBaseEthTotal: split.totalEth,
+  combinedBaseEthExpiresAt: split.expiresAt, basePaymentCapUsd: split.basePaymentCapUsd, baseChangeCapUsd: split.baseChangeCapUsd,
+};
+
+it('requires explicit consent to hold the USD share and both fee budgets without signing', async () => {
+  const sign = vi.spyOn(signing, 'signMerchantBase');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/offer-combined-base-eth')) return decode({ data: { ...split, quoteIdx: q.quoteIdx, insufficientUsd: false } });
+    expect(path).toBe('/v1/user/merchant-checkout/reserve-combined-base-eth');
+    expect(options?.body).toEqual({ shareToken: splitRow.shareToken, quoteIdx: q.quoteIdx, balanceUsd: '3.00',
+      basePaymentCapUsd: '0.15', baseChangeCapUsd: '0.01' });
+    return decode({ data: reserved });
+  });
+  const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BaseCheckout combined row={splitRow} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
+  expect(await screen.findByText(/Reserve 3.16 USD in total/)).toBeVisible();
+  expect(request).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm USD reservation' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(sign).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
+it.each(['authorize', 'cancel', 'changed budget', 'lost reply'])('recovers the original Base ETH reservation for %s', async action => {
+  const { CombinedBaseEthReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-base-eth');
+  const prepared = {
+    ...ethQuote, ...split, amountUsd: split.chainUsd, baseChangeCapUsd: action === 'changed budget' ? '0.02' : '0.01',
+    walletAddress: split.walletAddress, quoteIdx: q.quoteIdx, orderIdx: splitRow.idx,
+  };
+  const attempt = { quoteIdx: q.quoteIdx, shareToken: splitRow.shareToken };
+  const sign = vi.spyOn(signing, 'signMerchantBase').mockResolvedValue('test-signature');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/prepare-combined-base-eth-signing')) {
+      expect(options?.body).toEqual(attempt);
+      return decode({ data: prepared });
+    }
+    if (action === 'cancel') {
+      expect(path).toBe('/v1/user/merchant-checkout/release-combined-base-eth');
+      expect(options?.body).toEqual(attempt);
+      return decode({ data: splitRow });
+    }
+    expect(path).toBe('/v1/user/merchant-checkout/authorize-combined-base-eth');
+    expect(options?.body).toEqual({ ...attempt, userSignature: 'test-signature', basePaymentCapUsd: '0.15', baseChangeCapUsd: '0.01' });
+    if (action === 'lost reply') throw new Error('network');
+    return decode({ data: { ...reserved, combinedBaseEthState: 'accepted' } });
+  });
+  const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><CombinedBaseEthReceipt row={reserved} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: action === 'cancel' ? 'Cancel reservation' : /Sign ETH payment/ }));
+  if (action === 'changed budget') {
+    await screen.findByRole('alert');
+    expect(request).toHaveBeenCalledOnce();
+    expect(sign).not.toHaveBeenCalled();
+  } else if (action === 'lost reply') {
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: /Sign ETH payment|Cancel reservation/ })).toBeNull();
+    expect(sign).toHaveBeenCalledOnce();
+  } else {
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    if (action === 'cancel') expect(sign).not.toHaveBeenCalled();
+    else expect(sign).toHaveBeenCalledWith('payer', 'local', prepared, splitRow.idx, '7.00', split.walletAddress, expect.any(AbortSignal));
+  }
   vi.restoreAllMocks();
 });

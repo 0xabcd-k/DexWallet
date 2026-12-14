@@ -1097,6 +1097,12 @@ type MerchantCheckoutData struct {
 	CombinedTokenReserveExpiresAt     int64               `json:"combinedTokenReserveExpiresAt,optional,omitempty"`
 	CombinedTestUsdtAssetId           string              `json:"combinedTestUsdtAssetId,optional,omitempty"`
 	CombinedUsdcPreviewAvailable      bool                `json:"combinedUsdcPreviewAvailable,optional,omitempty"`
+	CombinedBaseEthState              string              `json:"combinedBaseEthState,optional,omitempty"`
+	CombinedBaseEthQuoteIdx           string              `json:"combinedBaseEthQuoteIdx,optional,omitempty"`
+	CombinedBaseEthBalanceUsd         string              `json:"combinedBaseEthBalanceUsd,optional,omitempty"`
+	CombinedBaseEthWallet             string              `json:"combinedBaseEthWallet,optional,omitempty"`
+	CombinedBaseEthTotal              string              `json:"combinedBaseEthTotal,optional,omitempty"`
+	CombinedBaseEthExpiresAt          int64               `json:"combinedBaseEthExpiresAt,optional,omitempty"`
 	CombinedBaseEthPreviewAvailable   bool                `json:"combinedBaseEthPreviewAvailable,optional,omitempty"`
 	CombinedSolPreviewAvailable       bool                `json:"combinedSolPreviewAvailable,optional,omitempty"`
 	NileTrxPreviewAvailable           bool                `json:"nileTrxPreviewAvailable,optional,omitempty"`
@@ -1164,7 +1170,13 @@ type MerchantCheckoutResponse struct {
 	Data    MerchantCheckoutData `json:"data"`
 }
 
+type MerchantCombinedBaseEthAttemptRequest struct {
+	ShareToken string `json:"shareToken"`
+	QuoteIdx   string `json:"quoteIdx"`
+}
+
 type MerchantCombinedBaseEthPreviewData struct {
+	QuoteIdx             string `json:"quoteIdx,optional,omitempty"`
 	OrderIdx             string `json:"orderIdx"`
 	WalletAddress        string `json:"walletAddress"`
 	AmountUsd            string `json:"amountUsd"`
@@ -1197,6 +1209,14 @@ type MerchantCombinedBaseEthPreviewResponse struct {
 	Message string                             `json:"message"`
 	TraceId string                             `json:"traceId"`
 	Data    MerchantCombinedBaseEthPreviewData `json:"data"`
+}
+
+type MerchantCombinedBaseEthReserveRequest struct {
+	ShareToken        string `json:"shareToken"`
+	QuoteIdx          string `json:"quoteIdx"`
+	BalanceUsd        string `json:"balanceUsd"`
+	BasePaymentCapUsd string `json:"basePaymentCapUsd"`
+	BaseChangeCapUsd  string `json:"baseChangeCapUsd"`
 }
 
 type MerchantCombinedSolPreviewData struct {

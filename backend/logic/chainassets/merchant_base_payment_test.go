@@ -16,9 +16,43 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/shopspring/decimal"
 )
+
+func TestMerchantChangeL1MovementBeforeBroadcast(t *testing.T) {
+	// A signed Sepolia return previously used almost the entire cap for L2.
+	const gas = 23342
+	const capWei = 256767534112
+	const laterL1 = 10694646
+	const minPrice = 8000000
+	const l1 = 9688988
+	simulate := func() baseChangeSimulation {
+		return baseChangeSimulation{
+			tx:   &types.DynamicFeeTx{Gas: gas, GasFeeCap: big.NewInt(15000000), GasTipCap: big.NewInt(1000000)},
+			next: big.NewInt(7000000), l1Budget: big.NewInt(l1), operator: new(big.Int),
+		}
+	}
+	sim := simulate()
+	cap := big.NewInt(capWei)
+	if err := sim.limitFee(cap); err != nil {
+		t.Fatal(err)
+	}
+	price := sim.tx.GasFeeCap.Int64()
+	if price < minPrice || price*gas+laterL1 > capWei || cap.Int64() != capWei {
+		t.Fatal("signed return cannot accommodate the observed L1 increase within authorization", price)
+	}
+	exact := simulate()
+	exact.operator = big.NewInt(123)
+	const minimum = minPrice*gas + l1 + 123
+	if err := exact.limitFee(big.NewInt(minimum)); err != nil || exact.tx.GasFeeCap.Int64() != minPrice {
+		t.Fatal("optional margin must not prevent an affordable return", err)
+	}
+	if err := exact.limitFee(big.NewInt(minimum - 1)); !errors.Is(err, ErrBaseWithdrawalTermsChanged) {
+		t.Fatal("cannot cover even the quoted fees", err)
+	}
+}
 
 // Both funding and the refund are expressed in the contract's indivisible USDC units.
 func TestMerchantBaseFeeSettlement(t *testing.T) {

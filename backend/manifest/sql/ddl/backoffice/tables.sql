@@ -110,6 +110,8 @@ CREATE TABLE `merchant_order` (
   `state` varchar(16) NOT NULL,
   `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `expires_at` datetime(3) NOT NULL,
+  `combined_base_id` BIGINT DEFAULT NULL,
+  UNIQUE KEY uk_order_combined_base (combined_base_id),
   `combined_attempt_id` BIGINT DEFAULT NULL,
   UNIQUE KEY uk_order_combined_sol (combined_attempt_id),
   `sol_quote_idx` char(32) DEFAULT NULL,
@@ -338,3 +340,20 @@ CREATE TABLE `merchant_sol_evidence_review` (
   PRIMARY KEY (id),
   UNIQUE KEY uk_sol_review_revision (attempt_kind,source_id,revision)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_combined_base_quote` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `quote_idx` CHAR(32) NOT NULL,
+  `order_id` BIGINT NOT NULL,
+  `payer_id` BIGINT NOT NULL,
+  `balance_usd` DECIMAL(20,2) NOT NULL,
+  `snapshot_json` TEXT NOT NULL,
+  `state` VARCHAR(20) NOT NULL,
+  `expires_at` DATETIME(3) NOT NULL,
+  `reserved_at` DATETIME(3) NULL,
+  `principal_hold_id` BIGINT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_combined_base_quote (quote_idx),
+  UNIQUE KEY uk_combined_base_hold (principal_hold_id),
+  KEY ix_combined_base_expiry (state,expires_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

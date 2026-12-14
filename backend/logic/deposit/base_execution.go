@@ -213,7 +213,23 @@ func (s *BaseExecution) Step(ctx context.Context, idx string, budget BaseBudget,
 			if !ok {
 				return o, errors.New("merchant authorization lookup unavailable")
 			}
-			used, e := node.MerchantBaseNonceUsed(ctx, q, r.Transaction.BlockHash)
+			block := r.Transaction.BlockHash
+			if q.CombinedBalanceUSD != "" {
+				// The reverted transaction does not consume the wallet permission.
+				// Require a finalized head beyond its window before releasing the principal.
+				var head struct {
+					Hash      common.Hash
+					Timestamp *hexutil.Uint64
+				}
+				if json.Unmarshal(e.Finalized, &head) != nil || head.Hash == (common.Hash{}) || head.Timestamp == nil {
+					return o, errors.New("missing finalized Base combined authorization block")
+				}
+				if uint64(*head.Timestamp) <= uint64(q.BaseValidBefore) {
+					return mark(BaseReview)
+				}
+				block = head.Hash.Hex()
+			}
+			used, e := node.MerchantBaseNonceUsed(ctx, q, block)
 			if e != nil {
 				return o, e
 			}

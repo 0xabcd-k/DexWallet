@@ -32,19 +32,34 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+type baseMerchantTestRPC struct {
+	*chainassets.Service
+	history *chainassets.Service
+}
+
+func (r baseMerchantTestRPC) ReadBaseDepositETHEvidence(ctx context.Context, network, hash string) (chainassets.BaseEvidence, error) {
+	return r.history.ReadBaseDepositETHEvidence(ctx, network, hash)
+}
+
 func TestMerchantBaseUSDCSepolia(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_MERCHANT_BASE_USDC_EXECUTE") != "1" {
 		t.Skip("explicit Base Sepolia merchant transfer and platform-funded change required")
 	}
-	testMerchantBaseSepolia(t, baseusdc.AssetID)
+	testMerchantBaseSepolia(t, baseusdc.AssetID, false)
 }
 func TestMerchantBaseETHSepolia(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_MERCHANT_BASE_ETH_EXECUTE") != "1" {
 		t.Skip("explicit native ETH merchant test required")
 	}
-	testMerchantBaseSepolia(t, chainassets.BaseSepoliaETH)
+	testMerchantBaseSepolia(t, chainassets.BaseSepoliaETH, false)
 }
-func testMerchantBaseSepolia(t *testing.T, asset string) {
+func TestCombinedBaseETHSepolia(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_BASE_ETH_EXECUTE") != "1" {
+		t.Skip("explicit combined Base Sepolia ETH payment and return required")
+	}
+	testMerchantBaseSepolia(t, chainassets.BaseSepoliaETH, true)
+}
+func testMerchantBaseSepolia(t *testing.T, asset string, combined bool) {
 	raw, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_BASE_DEPOSIT_KEY_FILE"))
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +81,9 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 	userKey, sponsor := read("user", wallet), read("sponsor", payer)
 	native := asset == chainassets.BaseSepoliaETH
 	resource := "merchant_base_usdc"
-	if native {
+	if combined {
+		resource = "combined_base_eth"
+	} else if native {
 		resource = "merchant_base_eth"
 	}
 	db, users := userDatabase(t, resource)
@@ -108,7 +125,26 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 	if native {
 		quote, authorize = service.QuoteBaseETH, service.AuthorizeBaseETH
 	}
-	q, err := quote(ctx, chain, actor, token, wallet, true)
+	total := "0.01"
+	var q chainassets.DepositPreview
+	if combined {
+		total = "0.02"
+		mustExec(t, db, "UPDATE merchant_order SET amount_usd=?,methods='combined' WHERE share_token=?", total, token)
+		v, e := service.OfferCombinedBaseETH(ctx, chain, actor, token, "0.01", wallet)
+		if e != nil || v.InsufficientUSD || v.Estimate.InsufficientETH {
+			t.Fatal("combined estimate", e, v.InsufficientUSD, v.Estimate.InsufficientETH)
+		}
+		offer := v.Estimate.Snapshot
+		caps := chainassets.BaseGasConsent{PaymentUSD: offer.BasePaymentCapUSD, ChangeUSD: offer.BaseChangeCapUSD}
+		row, e := service.ReserveCombinedBaseETH(ctx, chain, actor, token, offer.QuoteIdx, "0.01", caps)
+		if e != nil || !row.CombinedBaseId.Valid {
+			t.Fatal("combined reservation", e)
+		}
+		q, err = service.PrepareCombinedBaseETH(ctx, chain, actor, token, offer.QuoteIdx)
+		authorize = service.AuthorizeCombinedBaseETH
+	} else {
+		q, err = quote(ctx, chain, actor, token, wallet, true)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +170,21 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 	if err != nil || row.State != bo.OrderProcessing {
 		t.Fatal("admission", err)
 	}
-	node := deposit.NewBaseExecution(conn, tx, ledger, chain)
+	// The public submission endpoint may reject debug_traceTransaction.
+	// Use the same independent history RPC as tools/base_deposit_sepolia.
+	history := chain
+	if native {
+		endpoint := os.Getenv("DEXWALLET_TEST_BASE_TRACE_RPC")
+		if endpoint == "" {
+			endpoint = "https://base-testnet.api.pocket.network"
+		}
+		history, err = chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: endpoint}}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer history.Close()
+	}
+	node := deposit.NewBaseExecution(conn, tx, ledger, baseMerchantTestRPC{chain, history})
 	budget := deposit.BaseBudget{MerchantOrderIdx: q.MerchantOrderIdx, Recipient: payer, USDCAtoms: a.Amount, MaxFeeWei: cap}
 	if native {
 		budget.ETHWei, budget.USDCAtoms = a.Amount, nil
@@ -156,13 +206,13 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 		} else if o.State == deposit.BaseMerchantFailed {
 			t.Fatalf("merchant payment released: quote=%s hash=%s finalized_height=%d fee_wei=%s", q.QuoteIdx, o.TxHash.String, o.FinalizedHeight, o.ActualFeeWei)
 		} else if o.State == deposit.BaseCredited {
-			if !o.CreditVoucherId.Valid || !o.CreditedUsd.Valid || o.CreditedUsd.Decimal.StringFixed(2) != "0.01" {
+			if !o.CreditVoucherId.Valid || !o.CreditedUsd.Valid || o.CreditedUsd.Decimal.StringFixed(2) != total {
 				t.Fatal("merchant credit", o)
 			}
 			if dir := os.Getenv("DEXWALLET_TEST_MERCHANT_BASE_EVIDENCE_DIR"); dir != "" {
 				read := chain.ReadBaseEvidence
 				if native {
-					read = chain.ReadBaseDepositETHEvidence
+					read = history.ReadBaseDepositETHEvidence
 				}
 				e, err := read(ctx, chainassets.BaseSepolia, o.TxHash.String)
 				if err != nil {
@@ -173,7 +223,7 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 					t.Fatal(err)
 				}
 			}
-			t.Logf("credited merchant=0.01 USD height=%d fee_wei=%s", o.FinalizedHeight, o.ActualFeeWei)
+			t.Logf("credited merchant=%s USD height=%d fee_wei=%s", total, o.FinalizedHeight, o.ActualFeeWei)
 			break
 		}
 		time.Sleep(12 * time.Second)
@@ -215,8 +265,17 @@ func testMerchantBaseSepolia(t *testing.T, asset string) {
 					t.Fatal("private receipt", e)
 				}
 				var balance string
-				if e = db.QueryRow("SELECT balance_usd FROM merchant_payable WHERE merchant_id=1").Scan(&balance); e != nil || balance != "0.01" {
+				if e = db.QueryRow("SELECT balance_usd FROM merchant_payable WHERE merchant_id=1").Scan(&balance); e != nil || balance != total {
 					t.Fatal(balance, e)
+				}
+				if combined {
+					var intact bool
+					if e = db.QueryRow("SELECT balance=0.19-? AND held_balance=0 FROM user_account WHERE user_id=1 AND kind='usd_balance'", st.Base.ChangeChargedUSD).Scan(&intact); e != nil || !intact || !row.CombinedBaseId.Valid || st.Base.PaymentChargedUSD != "0.00" || st.Base.ChangeChargedUSD == "" {
+						t.Fatal("combined principal and gas settlement", e, st.Base)
+					}
+					if _, e = authorize(ctx, chain, actor, token, q.QuoteIdx, signature, chainassets.BaseGasConsent{PaymentUSD: q.BasePaymentCapUSD, ChangeUSD: q.BaseChangeCapUSD}); e != nil {
+						t.Fatal("admission replay", e)
+					}
 				}
 				if st.Base.AssetID != asset {
 					t.Fatal("wrong settled asset", st.Base)

@@ -10,6 +10,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -40,6 +41,10 @@ func (l *QuoteMerchantBaseEthLogic) QuoteMerchantBaseEth(req *types.MerchantSolQ
 	if err != nil {
 		return nil, err
 	}
+	return merchantBaseETHSigningReply(l.ctx, q)
+}
+
+func merchantBaseETHSigningReply(ctx context.Context, q chainassets.DepositPreview) (*types.MerchantBaseEthQuoteResponse, error) {
 	payment, err := q.MerchantBasePayment()
 	if err != nil {
 		return nil, err
@@ -64,5 +69,5 @@ func (l *QuoteMerchantBaseEthLogic) QuoteMerchantBaseEth(req *types.MerchantSolQ
 		data.FeeFundingPending = true
 		data.QuoteIdx, data.Digest = "", ""
 	}
-	return &types.MerchantBaseEthQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+	return &types.MerchantBaseEthQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}, nil
 }

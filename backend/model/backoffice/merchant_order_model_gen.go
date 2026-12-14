@@ -31,6 +31,7 @@ type (
 		FindOne(ctx context.Context, id int64) (*MerchantOrder, error)
 		FindOneByBaseQuoteIdx(ctx context.Context, baseQuoteIdx sql.NullString) (*MerchantOrder, error)
 		FindOneByCombinedAttemptId(ctx context.Context, combinedAttemptId sql.NullInt64) (*MerchantOrder, error)
+		FindOneByCombinedBaseId(ctx context.Context, combinedBaseId sql.NullInt64) (*MerchantOrder, error)
 		FindOneByMerchantIdOrderNo(ctx context.Context, merchantId int64, orderNo string) (*MerchantOrder, error)
 		FindOneByShareToken(ctx context.Context, shareToken string) (*MerchantOrder, error)
 		FindOneBySolQuoteIdx(ctx context.Context, solQuoteIdx sql.NullString) (*MerchantOrder, error)
@@ -60,6 +61,7 @@ type (
 		State             string          `db:"state"`
 		CreatedAt         time.Time       `db:"created_at"`
 		ExpiresAt         time.Time       `db:"expires_at"`
+		CombinedBaseId    sql.NullInt64   `db:"combined_base_id"`
 		CombinedAttemptId sql.NullInt64   `db:"combined_attempt_id"`
 		SolQuoteIdx       sql.NullString  `db:"sol_quote_idx"`
 		SolPayerId        sql.NullInt64   `db:"sol_payer_id"`
@@ -115,6 +117,20 @@ func (m *defaultMerchantOrderModel) FindOneByCombinedAttemptId(ctx context.Conte
 	var resp MerchantOrder
 	query := fmt.Sprintf("select %s from %s where `combined_attempt_id` = ? limit 1", merchantOrderRows, m.table)
 	err := m.conn.QueryRowCtx(ctx, &resp, query, combinedAttemptId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+func (m *defaultMerchantOrderModel) FindOneByCombinedBaseId(ctx context.Context, combinedBaseId sql.NullInt64) (*MerchantOrder, error) {
+	var resp MerchantOrder
+	query := fmt.Sprintf("select %s from %s where `combined_base_id` = ? limit 1", merchantOrderRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, combinedBaseId)
 	switch err {
 	case nil:
 		return &resp, nil
@@ -182,14 +198,14 @@ func (m *defaultMerchantOrderModel) FindOneByTonQuoteIdx(ctx context.Context, to
 }
 
 func (m *defaultMerchantOrderModel) Insert(ctx context.Context, data *MerchantOrder) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantOrderRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.MerchantId, data.OrderNo, data.MerchantName, data.Title, data.Note, data.AmountUsd, data.ValidMinutes, data.Methods, data.ShareToken, data.PayUrl, data.TelegramUrl, data.State, data.ExpiresAt, data.CombinedAttemptId, data.SolQuoteIdx, data.SolPayerId, data.SolAcceptedAt, data.PaidFeeUsd, data.TonQuoteIdx, data.BaseQuoteIdx)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantOrderRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.MerchantId, data.OrderNo, data.MerchantName, data.Title, data.Note, data.AmountUsd, data.ValidMinutes, data.Methods, data.ShareToken, data.PayUrl, data.TelegramUrl, data.State, data.ExpiresAt, data.CombinedBaseId, data.CombinedAttemptId, data.SolQuoteIdx, data.SolPayerId, data.SolAcceptedAt, data.PaidFeeUsd, data.TonQuoteIdx, data.BaseQuoteIdx)
 	return ret, err
 }
 
 func (m *defaultMerchantOrderModel) Update(ctx context.Context, newData *MerchantOrder) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantOrderRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.MerchantId, newData.OrderNo, newData.MerchantName, newData.Title, newData.Note, newData.AmountUsd, newData.ValidMinutes, newData.Methods, newData.ShareToken, newData.PayUrl, newData.TelegramUrl, newData.State, newData.ExpiresAt, newData.CombinedAttemptId, newData.SolQuoteIdx, newData.SolPayerId, newData.SolAcceptedAt, newData.PaidFeeUsd, newData.TonQuoteIdx, newData.BaseQuoteIdx, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.MerchantId, newData.OrderNo, newData.MerchantName, newData.Title, newData.Note, newData.AmountUsd, newData.ValidMinutes, newData.Methods, newData.ShareToken, newData.PayUrl, newData.TelegramUrl, newData.State, newData.ExpiresAt, newData.CombinedBaseId, newData.CombinedAttemptId, newData.SolQuoteIdx, newData.SolPayerId, newData.SolAcceptedAt, newData.PaidFeeUsd, newData.TonQuoteIdx, newData.BaseQuoteIdx, newData.Id)
 	return err
 }
 

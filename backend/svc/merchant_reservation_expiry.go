@@ -20,7 +20,7 @@ func (d *ServiceContext) startMerchantReservationExpiry() {
 		defer ticker.Stop()
 		for ctx.Err() == nil {
 			didWork := false
-			for _, release := range []func(context.Context) (bool, error){d.Backoffice.ExpireMerchantTONFees, d.Backoffice.ExpireUnsignedCombinedSol} {
+			for _, release := range []func(context.Context) (bool, error){d.Backoffice.ExpireMerchantTONFees, d.Backoffice.ExpireUnsignedCombinedSol, d.Backoffice.ExpireUnsignedCombinedBase} {
 				op, stop := context.WithTimeout(ctx, d.Config.DependencyTimeout)
 				work, err := release(op)
 				stop()
