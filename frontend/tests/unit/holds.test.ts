@@ -10,6 +10,13 @@ it('preserves exact held amounts and distinguishes completed and released funds'
     expect(decode(resolved).holds[0]).toEqual(resolved);
   }
 });
+it('shows network fees and account funding as two independent refund holds', () => {
+  const holds = [
+    { ...held, businessType: 'combined_sol_return', amount: '0.03' },
+    { ...held, idx: 'storage', holdVoucherIdx: 'storageVoucher', businessType: 'combined_return_ata', amount: '2.67' },
+  ];
+  expect(decodeHolds({ data: { holds, nextCursor: '' } }).holds).toEqual(holds);
+});
 it('rejects impossible reservation states and invalid amounts', () => {
   for (const change of [{ amount: 10 }, { amount: '1.001' }, { amount: '0.00' }, { amount: '-1.00' }, { status: 'unknown' }, { status: 'consumed' }, { reason: 'completed' }, { unit: 'POINT' }, { businessType: 'reward' }, { resolvedVoucherIdx: 'already-done' }, { createdAt: 'bad' }]) expect(() => decode({ ...held, ...change })).toThrow();
   expect(() => decodeHolds({ data: { holds: [] } })).toThrow();

@@ -546,6 +546,7 @@ type (
         ShareToken string `json:"shareToken"`
     }
     CombinedSolReturnRequest {
+        FundingCapUsd string `json:"fundingCapUsd,optional"`
         FeeRule string `json:"feeRule,optional"`
         ShareToken string `json:"shareToken"`
         Signature string `json:"signature"`
@@ -560,13 +561,19 @@ type (
         FeeBearer string `json:"feeBearer"`
     }
     CombinedSolReturnData {
+        AssetId string `json:"assetId"`
+        AmountUsdc string `json:"amountUsdc,optional"`
+        FundingCapUsd string `json:"fundingCapUsd,optional"`
+        FundingCapSol string `json:"fundingCapSol,optional"`
+        FundedSol string `json:"fundedSol,optional"`
+        ChargedFundingUsd string `json:"chargedFundingUsd,optional"`
         FeeRule string `json:"feeRule,optional"`
         PriorPayerFeeSol string `json:"priorPayerFeeSol,optional"`
         RemainingFeeSol string `json:"remainingFeeSol,optional"`
         PriorAttempts []SolReturnPriorAttempt `json:"priorAttempts,optional"`
         Signature string `json:"signature"`
         Instruction int `json:"instruction"`
-        AmountSol string `json:"amountSol"`
+        AmountSol string `json:"amountSol,optional"`
         RefundAddress string `json:"refundAddress,optional"`
         State string `json:"state"`
         Responsibility string `json:"responsibility,optional"`

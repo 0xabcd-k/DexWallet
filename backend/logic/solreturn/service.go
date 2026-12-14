@@ -43,6 +43,9 @@ type Case struct {
 	model.MerchantCombinedSolReturn
 	Signature        string         `db:"incoming_signature"`
 	Instruction      int            `db:"instruction_index"`
+	AssetID          string         `db:"asset_id"`
+	Mint             string         `db:"mint"`
+	Funded           sql.NullInt64  `db:"funded"`
 	Atoms            string         `db:"amount_atoms"`
 	Source           string         `db:"source_owner"`
 	Snapshot         string         `db:"snapshot_json"`
@@ -55,7 +58,7 @@ type Case struct {
 	PayoutSignature  sql.NullString `db:"payout_signature"`
 }
 
-const caseSelect = `SELECT r.*,t.signature AS incoming_signature,e.instruction_index,e.amount_atoms,e.source_owner,c.snapshot_json,c.payer_id,p.signature AS payout_signature,(SELECT COALESCE(SUM(old.network_fee),0) FROM merchant_sol_return_attempt old WHERE old.return_id=r.id AND old.fee_bearer='payer') AS prior_payer_fee,p.recovery_state AS payout_recovery,a.outcome AS payout_outcome,a.network_fee AS active_network_fee,a.fee_bearer AS active_fee_bearer
+const caseSelect = `SELECT r.*,t.signature AS incoming_signature,e.instruction_index,e.asset_id,e.mint,p.ata_funding_lamports AS funded,e.amount_atoms,e.source_owner,c.snapshot_json,c.payer_id,p.signature AS payout_signature,(SELECT COALESCE(SUM(old.network_fee),0) FROM merchant_sol_return_attempt old WHERE old.return_id=r.id AND old.fee_bearer='payer') AS prior_payer_fee,p.recovery_state AS payout_recovery,a.outcome AS payout_outcome,a.network_fee AS active_network_fee,a.fee_bearer AS active_fee_bearer
  FROM merchant_combined_sol_return r JOIN chain_transfer_event e ON e.id=r.event_id JOIN chain_observed_transaction t ON t.id=e.transaction_id
  JOIN merchant_combined_sol_quote c ON c.id=r.attempt_id JOIN merchant_order m ON m.id=c.order_id LEFT JOIN solana_payout p ON p.id=r.payout_id LEFT JOIN merchant_sol_return_attempt a ON a.payout_id=p.id `
 
@@ -85,7 +88,8 @@ func conflict(msg string) error { return apperror.New(apperror.Conflict, errors.
 func (r Case) origin() (chainassets.DepositPreview, error) {
 	var q chainassets.DepositPreview
 	err := json.Unmarshal([]byte(r.Snapshot), &q)
-	if err == nil && (r.Eligibility != model.CombinedReturnVerified || q.AssetID != chainassets.SolanaDevnetSOL || q.WalletAddress != r.Source || q.FeePayer == r.Source) {
+	validAsset := (r.AssetID == chainassets.SolanaDevnetSOL && r.Mint == "") || (r.AssetID == chainassets.SolanaDevnetUSDC && r.Mint == chainassets.DevnetUSDCMint)
+	if err == nil && (r.Eligibility != model.CombinedReturnVerified || !validAsset || q.AssetID != r.AssetID || q.WalletAddress != r.Source || q.FeePayer == r.Source) {
 		err = conflict("unverified SOL return wallet")
 	}
 	return q, err
@@ -135,7 +139,7 @@ func (s *Service) Quote(ctx context.Context, chain *chainassets.Service, actor u
 	if err != nil {
 		return Case{}, err
 	}
-	quote, err := chain.QuoteSolReturn(ctx, actor.UserID, q.FeePayer, r.Source, r.Atoms)
+	quote, err := chain.QuoteSolReturn(ctx, actor.UserID, q.AssetID, q.FeePayer, r.Source, r.Atoms)
 	if err != nil {
 		return Case{}, err
 	}
@@ -144,9 +148,9 @@ func (s *Service) Quote(ctx context.Context, chain *chainassets.Service, actor u
 		return Case{}, err
 	}
 	// An explicit re-quote supersedes previous consent only while no payout or hold exists.
-	result, err := s.conn.ExecCtx(ctx, `UPDATE merchant_combined_sol_return SET fee_quote_idx=?,fee_cap_usd=?,fee_cap_lamports=?,usd_per_sol=?,quote_expires_at=?,authorized_at=NULL,fee_rule='success_only'
+	result, err := s.conn.ExecCtx(ctx, `UPDATE merchant_combined_sol_return SET fee_quote_idx=?,fee_cap_usd=?,fee_cap_lamports=?,funding_cap_lamports=?,funding_cap_usd=?,usd_per_sol=?,quote_expires_at=?,authorized_at=NULL,fee_rule='success_only'
  WHERE id=? AND payout_id IS NULL AND responsibility=? AND fee_quote_idx <=> ? AND authorized_at <=> ? AND UTC_TIMESTAMP(3)<?`,
-		hex.EncodeToString(nonce[:]), quote.USD, quote.Fee, quote.Rate, quote.Expires.UTC(), r.Id, model.CombinedReturnPayer, r.FeeQuoteIdx, r.AuthorizedAt, quote.Expires.UTC())
+		hex.EncodeToString(nonce[:]), quote.USD, quote.Fee, quote.Funding, quote.FundingUSD, quote.Rate, quote.Expires.UTC(), r.Id, model.CombinedReturnPayer, r.FeeQuoteIdx, r.AuthorizedAt, quote.Expires.UTC())
 	if err != nil {
 		return Case{}, err
 	}
@@ -155,7 +159,7 @@ func (s *Service) Quote(ctx context.Context, chain *chainassets.Service, actor u
 	}
 	return find(ctx, s.conn, k, actor.UserID, share, false)
 }
-func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user.Actor, share string, k Key, quote, cap, rule string) (Case, error) {
+func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user.Actor, share string, k Key, quote, cap, fundingCap, rule string) (Case, error) {
 	if rule == "" {
 		rule = SuccessOnly
 	}
@@ -176,6 +180,9 @@ func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user
 		if r.Responsibility != model.CombinedReturnPayer || r.FeeQuoteIdx.String != quote || !r.FeeCapUsd.Valid || r.FeeCapUsd.Decimal.StringFixed(2) != cap {
 			return conflict("return fee differs from consent")
 		}
+		if r.AssetID == chainassets.SolanaDevnetUSDC && (rule != Cumulative || fundingCap != r.FundingCapUsd.StringFixed(2)) {
+			return conflict("separate USDC return funding consent required")
+		}
 		if r.AuthorizedAt.Valid {
 			if r.FeeRule != rule {
 				return conflict("original fee authorization differs")
@@ -185,8 +192,8 @@ func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user
 		if !r.QuoteExpiresAt.Valid || !time.Now().Before(r.QuoteExpiresAt.Time) {
 			return conflict("return quote expired")
 		}
-		if r.FeeCapUsd.Decimal.IsPositive() {
-			if e = s.ledger.CheckAvailableUSD(ctx, actor.UserID, r.FeeCapUsd.Decimal); e != nil {
+		if total := r.FeeCapUsd.Decimal.Add(r.FundingCapUsd); total.IsPositive() {
+			if e = s.ledger.CheckAvailableUSD(ctx, actor.UserID, total); e != nil {
 				return e
 			}
 		}

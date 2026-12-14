@@ -72,6 +72,21 @@ func TestAuthorizedATAAlreadyCreatedHasZeroFunding(t *testing.T) {
 	if err != nil || funding != 0 {
 		t.Fatal(funding, err)
 	}
+	// Even matching SOL movements cannot justify a second storage charge
+	// when the receipt shows the original ATA was already initialized.
+	destAfter, err := after[dest].(json.Number).Int64()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before[dest] = destAfter - 1
+	before[0] = paid + fee + 1
+	modified, err = json.Marshal(tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = verifySPLPayout(transfer, capture.Receipt, p.Blockhash, modified); err == nil {
+		t.Fatal("charged storage twice for an existing ATA")
+	}
 }
 
 // Replay the exact finalized A05 transfer with the original asset and fee payer.

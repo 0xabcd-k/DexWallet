@@ -32,6 +32,7 @@ type (
 		FindOneByEventId(ctx context.Context, eventId int64) (*MerchantCombinedSolReturn, error)
 		FindOneByFeeHoldId(ctx context.Context, feeHoldId sql.NullInt64) (*MerchantCombinedSolReturn, error)
 		FindOneByFeeQuoteIdx(ctx context.Context, feeQuoteIdx sql.NullString) (*MerchantCombinedSolReturn, error)
+		FindOneByFundingHoldId(ctx context.Context, fundingHoldId sql.NullInt64) (*MerchantCombinedSolReturn, error)
 		FindOneByPayoutId(ctx context.Context, payoutId sql.NullInt64) (*MerchantCombinedSolReturn, error)
 		Update(ctx context.Context, data *MerchantCombinedSolReturn) error
 		Delete(ctx context.Context, id int64) error
@@ -43,27 +44,31 @@ type (
 	}
 
 	MerchantCombinedSolReturn struct {
-		Id              int64               `db:"id"`
-		EventId         int64               `db:"event_id"`
-		AttemptId       int64               `db:"attempt_id"`
-		Eligibility     string              `db:"eligibility"`
-		Responsibility  string              `db:"responsibility"`
-		ReviewedBy      string              `db:"reviewed_by"`
-		ReviewReason    string              `db:"review_reason"`
-		ReviewedAt      sql.NullTime        `db:"reviewed_at"`
-		FeeQuoteIdx     sql.NullString      `db:"fee_quote_idx"`
-		UsdPerSol       decimal.NullDecimal `db:"usd_per_sol"`
-		FeeCapLamports  sql.NullInt64       `db:"fee_cap_lamports"`
-		FeeCapUsd       decimal.NullDecimal `db:"fee_cap_usd"`
-		QuoteExpiresAt  sql.NullTime        `db:"quote_expires_at"`
-		AuthorizedAt    sql.NullTime        `db:"authorized_at"`
-		FeeRule         string              `db:"fee_rule"`
-		FeeHoldId       sql.NullInt64       `db:"fee_hold_id"`
-		PayoutId        sql.NullInt64       `db:"payout_id"`
-		PaidFeeLamports sql.NullInt64       `db:"paid_fee_lamports"`
-		ChargedUsd      decimal.NullDecimal `db:"charged_usd"`
-		ReturnedAt      sql.NullTime        `db:"returned_at"`
-		CreatedAt       time.Time           `db:"created_at"`
+		Id                 int64               `db:"id"`
+		EventId            int64               `db:"event_id"`
+		AttemptId          int64               `db:"attempt_id"`
+		Eligibility        string              `db:"eligibility"`
+		Responsibility     string              `db:"responsibility"`
+		ReviewedBy         string              `db:"reviewed_by"`
+		ReviewReason       string              `db:"review_reason"`
+		ReviewedAt         sql.NullTime        `db:"reviewed_at"`
+		FeeQuoteIdx        sql.NullString      `db:"fee_quote_idx"`
+		UsdPerSol          decimal.NullDecimal `db:"usd_per_sol"`
+		FeeCapLamports     sql.NullInt64       `db:"fee_cap_lamports"`
+		FeeCapUsd          decimal.NullDecimal `db:"fee_cap_usd"`
+		QuoteExpiresAt     sql.NullTime        `db:"quote_expires_at"`
+		AuthorizedAt       sql.NullTime        `db:"authorized_at"`
+		FeeRule            string              `db:"fee_rule"`
+		FeeHoldId          sql.NullInt64       `db:"fee_hold_id"`
+		PayoutId           sql.NullInt64       `db:"payout_id"`
+		PaidFeeLamports    sql.NullInt64       `db:"paid_fee_lamports"`
+		ChargedUsd         decimal.NullDecimal `db:"charged_usd"`
+		ReturnedAt         sql.NullTime        `db:"returned_at"`
+		CreatedAt          time.Time           `db:"created_at"`
+		FundingCapLamports int64               `db:"funding_cap_lamports"`
+		FundingCapUsd      decimal.Decimal     `db:"funding_cap_usd"`
+		FundingHoldId      sql.NullInt64       `db:"funding_hold_id"`
+		ChargedFundingUsd  decimal.Decimal     `db:"charged_funding_usd"`
 	}
 )
 
@@ -136,6 +141,20 @@ func (m *defaultMerchantCombinedSolReturnModel) FindOneByFeeQuoteIdx(ctx context
 	}
 }
 
+func (m *defaultMerchantCombinedSolReturnModel) FindOneByFundingHoldId(ctx context.Context, fundingHoldId sql.NullInt64) (*MerchantCombinedSolReturn, error) {
+	var resp MerchantCombinedSolReturn
+	query := fmt.Sprintf("select %s from %s where `funding_hold_id` = ? limit 1", merchantCombinedSolReturnRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, fundingHoldId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultMerchantCombinedSolReturnModel) FindOneByPayoutId(ctx context.Context, payoutId sql.NullInt64) (*MerchantCombinedSolReturn, error) {
 	var resp MerchantCombinedSolReturn
 	query := fmt.Sprintf("select %s from %s where `payout_id` = ? limit 1", merchantCombinedSolReturnRows, m.table)
@@ -151,14 +170,14 @@ func (m *defaultMerchantCombinedSolReturnModel) FindOneByPayoutId(ctx context.Co
 }
 
 func (m *defaultMerchantCombinedSolReturnModel) Insert(ctx context.Context, data *MerchantCombinedSolReturn) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantCombinedSolReturnRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.AttemptId, data.Eligibility, data.Responsibility, data.ReviewedBy, data.ReviewReason, data.ReviewedAt, data.FeeQuoteIdx, data.UsdPerSol, data.FeeCapLamports, data.FeeCapUsd, data.QuoteExpiresAt, data.AuthorizedAt, data.FeeRule, data.FeeHoldId, data.PayoutId, data.PaidFeeLamports, data.ChargedUsd, data.ReturnedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantCombinedSolReturnRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.AttemptId, data.Eligibility, data.Responsibility, data.ReviewedBy, data.ReviewReason, data.ReviewedAt, data.FeeQuoteIdx, data.UsdPerSol, data.FeeCapLamports, data.FeeCapUsd, data.QuoteExpiresAt, data.AuthorizedAt, data.FeeRule, data.FeeHoldId, data.PayoutId, data.PaidFeeLamports, data.ChargedUsd, data.ReturnedAt, data.FundingCapLamports, data.FundingCapUsd, data.FundingHoldId, data.ChargedFundingUsd)
 	return ret, err
 }
 
 func (m *defaultMerchantCombinedSolReturnModel) Update(ctx context.Context, newData *MerchantCombinedSolReturn) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantCombinedSolReturnRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.EventId, newData.AttemptId, newData.Eligibility, newData.Responsibility, newData.ReviewedBy, newData.ReviewReason, newData.ReviewedAt, newData.FeeQuoteIdx, newData.UsdPerSol, newData.FeeCapLamports, newData.FeeCapUsd, newData.QuoteExpiresAt, newData.AuthorizedAt, newData.FeeRule, newData.FeeHoldId, newData.PayoutId, newData.PaidFeeLamports, newData.ChargedUsd, newData.ReturnedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.EventId, newData.AttemptId, newData.Eligibility, newData.Responsibility, newData.ReviewedBy, newData.ReviewReason, newData.ReviewedAt, newData.FeeQuoteIdx, newData.UsdPerSol, newData.FeeCapLamports, newData.FeeCapUsd, newData.QuoteExpiresAt, newData.AuthorizedAt, newData.FeeRule, newData.FeeHoldId, newData.PayoutId, newData.PaidFeeLamports, newData.ChargedUsd, newData.ReturnedAt, newData.FundingCapLamports, newData.FundingCapUsd, newData.FundingHoldId, newData.ChargedFundingUsd, newData.Id)
 	return err
 }
 

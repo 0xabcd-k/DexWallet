@@ -1,4 +1,4 @@
-// Inspect and resolve an independently verified late Devnet SOL receipt.
+// Inspect and resolve an independently verified late Devnet SOL or USDC receipt.
 package main
 
 import (
@@ -35,6 +35,7 @@ func run() error {
 	operator := flag.String("operator", "", "reviewer")
 	reason := flag.String("evidence", "", "evidence supporting the responsibility decision")
 	keyfile := flag.String("sponsor-key-file", "", "dedicated Devnet sponsor CLI key file, sign only")
+	funding := flag.Int64("max-funding-lamports", 0, "separate ATA funding limit for a USDC return")
 	fee := flag.Int64("max-fee-lamports", 0, "operator ceiling for this single return")
 	rpc := flag.String("rpc", "https://api.devnet.solana.com", "trusted Devnet RPC")
 	flag.Parse()
@@ -62,11 +63,11 @@ func run() error {
 	ctx, end := context.WithTimeout(ctx, 3*time.Minute)
 	defer end()
 	var ok bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=89 AND dirty=0 FROM schema_migrations_business").Scan(&ok); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=91 AND dirty=0 FROM schema_migrations_business").Scan(&ok); err != nil {
 		return err
 	}
 	if !ok {
-		return errors.New("clean business schema >=89 required")
+		return errors.New("clean business schema >=91 required")
 	}
 	conn := sqlx.NewSqlConnFromDB(db)
 	service := solreturn.New(conn, transaction.New(db), account.New(am.NewUserAccountModel(conn)))
@@ -102,9 +103,9 @@ func run() error {
 			}
 			defer clear(key)
 			if *mode == "retry" {
-				row, err = service.Retry(ctx, chain, k, *outgoing, solreturn.RetryDecision{Bearer: *fault, Operator: *operator, Reason: *reason}, key, *fee)
+				row, err = service.Retry(ctx, chain, k, *outgoing, solreturn.RetryDecision{Bearer: *fault, Operator: *operator, Reason: *reason}, key, solreturn.Limits{Fee: *fee, Funding: *funding})
 			} else {
-				row, err = service.Sign(ctx, chain, k, key, *fee)
+				row, err = service.Sign(ctx, chain, k, key, solreturn.Limits{Fee: *fee, Funding: *funding})
 			}
 		} else if *mode == "check" {
 			row, attempt, err = service.Check(ctx, chain, k, *outgoing, *slot)
@@ -133,7 +134,7 @@ func run() error {
 	if attempt.PayoutId != 0 {
 		fmt.Printf("checked_signature=%s outcome=%s spent_lamports=%d bearer=%s reviewer=%q reason=%q blockhash_slot=%d scan=%s replacement_id=%d\n", *outgoing, attempt.Outcome, attempt.NetworkFee, attempt.FeeBearer, attempt.OperatorName, attempt.DecisionReason, attempt.BlockhashSlot, attempt.ScanJson.String, attempt.ReplacementId.Int64)
 	}
-	fmt.Printf("incoming=%s instruction=%d amount_lamports=%s source=%s eligibility=%s responsibility=%s operator=%q evidence=%q fee_consent=%t fee_rule=%s assessed_lamports=%d payout=%s recovery=%s returned=%t charged_usd=%s\n", row.Signature, row.Instruction, row.Atoms, row.Source, row.Eligibility, row.Responsibility, row.ReviewedBy, row.ReviewReason, row.AuthorizedAt.Valid, row.FeeRule, row.PriorPayerFee, row.PayoutSignature.String, row.PayoutRecovery.String, row.ReturnedAt.Valid, row.ChargedUsd.Decimal.StringFixed(2))
+	fmt.Printf("incoming=%s instruction=%d asset=%s amount_atoms=%s source=%s eligibility=%s responsibility=%s operator=%q evidence=%q fee_consent=%t fee_rule=%s assessed_lamports=%d payout=%s recovery=%s returned=%t charged_usd=%s funding_cap_lamports=%d funded_lamports=%d charged_funding_usd=%s\n", row.Signature, row.Instruction, row.AssetID, row.Atoms, row.Source, row.Eligibility, row.Responsibility, row.ReviewedBy, row.ReviewReason, row.AuthorizedAt.Valid, row.FeeRule, row.PriorPayerFee, row.PayoutSignature.String, row.PayoutRecovery.String, row.ReturnedAt.Valid, row.ChargedUsd.Decimal.StringFixed(2), row.FundingCapLamports, row.Funded.Int64, row.ChargedFundingUsd.StringFixed(2))
 	return nil
 }
 func main() {

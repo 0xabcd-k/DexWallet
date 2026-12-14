@@ -3,6 +3,7 @@ import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
 import type { CombinedSolReturnData, CombinedSolReturnsData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
+import { solanaDepositUSDC, solanaDepositSOL } from '../../api/solana-assets';
 import { userRequest } from '../../api/account';
 import { Failure } from '../../auth/context';
 
@@ -33,6 +34,14 @@ function ReturnCase({ row, shareToken, update }: { row: CombinedSolReturnData; s
   const running = useRef(false);
   const knownRule = !row.feeRule || row.feeRule === successOnlyFeeRule || row.feeRule === cumulativeFeeRule;
   const payer = row.responsibility === 'payer';
+  const usdc = row.assetId === solanaDepositUSDC;
+  const native = (row.assetId ?? solanaDepositSOL) === solanaDepositSOL;
+  const [fundingConsent, setFundingConsent] = useState<string>();
+  const fundingRequired = usdc && !!row.fundingCapSol;
+  const ready = usdc
+    ? row.feeRule === cumulativeFeeRule && row.fundingCapUsd !== undefined &&
+      (fundingRequired ? fundingConsent === row.feeQuoteIdx : row.fundingCapUsd === '0.00')
+    : knownRule;
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     const remaining = (row.expiresAt ?? 0) - Date.now();
@@ -44,24 +53,31 @@ function ReturnCase({ row, shareToken, update }: { row: CombinedSolReturnData; s
   }, [row.expiresAt]);
   async function submit(authorize: boolean) {
     if (running.current || !payer || !row.refundAddress) return;
-    if (authorize && (!knownRule || row.state !== 'needs_consent' || !row.feeQuoteIdx || row.feeCapUsd === undefined || (row.expiresAt ?? 0) <= Date.now())) return;
+    if (authorize && (!ready || row.state !== 'needs_consent' || !row.feeQuoteIdx || row.feeCapUsd === undefined || (row.expiresAt ?? 0) <= Date.now())) return;
     running.current = true; setBusy(true); setError(undefined);
     try {
       const next = await userRequest(checkout + (authorize ? 'authorize-combined-sol-return' : 'quote-combined-sol-return'), decodeData<CombinedSolReturnData>, {
         method: 'POST', body: { shareToken, signature: row.signature, instruction: row.instruction,
-          ...(authorize && { feeQuoteIdx: row.feeQuoteIdx, feeCapUsd: row.feeCapUsd, ...(row.feeRule && { feeRule: row.feeRule }) }) },
+          ...(authorize && { feeQuoteIdx: row.feeQuoteIdx, feeCapUsd: row.feeCapUsd, ...(usdc && { fundingCapUsd: row.fundingCapUsd }), ...(row.feeRule && { feeRule: row.feeRule }) }) },
       });
       if (next.signature !== row.signature || next.instruction !== row.instruction || next.refundAddress !== row.refundAddress ||
-        next.amountSol !== row.amountSol || next.responsibility !== 'payer' || !next.feeQuoteIdx || next.feeCapUsd === undefined ||
-        (authorize && (next.feeQuoteIdx !== row.feeQuoteIdx || next.feeCapUsd !== row.feeCapUsd || (next.feeRule ?? successOnlyFeeRule) !== (row.feeRule ?? successOnlyFeeRule) || !['authorized','signed','returned'].includes(next.state)))) {
-        throw new Error('Unexpected SOL return receipt');
+        next.assetId !== row.assetId || next.amountUsdc !== row.amountUsdc || next.amountSol !== row.amountSol || next.responsibility !== 'payer' || !next.feeQuoteIdx || next.feeCapUsd === undefined ||
+        (usdc && (next.feeRule !== cumulativeFeeRule || next.fundingCapUsd === undefined)) ||
+        (authorize && (next.fundingCapUsd !== row.fundingCapUsd || next.fundingCapSol !== row.fundingCapSol ||
+          next.feeQuoteIdx !== row.feeQuoteIdx || next.feeCapUsd !== row.feeCapUsd ||
+          (next.feeRule ?? successOnlyFeeRule) !== (row.feeRule ?? successOnlyFeeRule) ||
+          !['authorized','signed','returned'].includes(next.state)))) {
+        throw new Error('Unexpected Solana return receipt');
       }
       update(next);
     } catch (e) { setError(e); }
     finally { running.current = false; setBusy(false); }
   }
+  if (usdc ? !row.amountUsdc : !native || !row.amountSol) {
+    return <Failure error={new Error('Unexpected refund asset')}/>;
+  }
   return <section>
-    <h3>{t('lateSolTitle')} · {row.amountSol} SOL</h3>
+    <h3>{usdc ? t('lateUsdcTitle') : t('lateSolTitle')} · {usdc ? row.amountUsdc + ' USDC' : row.amountSol + ' SOL'}</h3>
     <p role="status">{t('lateSol_' + row.state)}</p>
     <p className="chain-address">{t('lateSolIncoming')} · {row.signature} #{row.instruction}</p>
     {row.refundAddress && <p className="chain-address">{t('lateSolAddress')} · {row.refundAddress}</p>}
@@ -71,15 +87,23 @@ function ReturnCase({ row, shareToken, update }: { row: CombinedSolReturnData; s
     {payer && row.feeRule === cumulativeFeeRule && <p>{t('lateSolCumulative', { cap: row.feeCapUsd })}</p>}
     {row.priorPayerFeeSol && <p>{t('lateSolPriorTotal')} · {row.priorPayerFeeSol} SOL</p>}
     {row.remainingFeeSol && <p>{t('lateSolRemainingFee')} · {row.remainingFeeSol} SOL</p>}
-    {row.chargedUsd !== undefined && <p>{t('lateSolCharged')} · {row.chargedUsd} USD</p>}
+    {fundingRequired && row.state !== 'returned' && <p>{t('lateUsdcFunding', { sol: row.fundingCapSol, cap: row.fundingCapUsd })}</p>}
+    {row.fundedSol !== undefined && <p>{t('lateUsdcFunded', { sol: row.fundedSol, charged: row.chargedFundingUsd })}</p>}
+    {row.chargedUsd !== undefined && <p>{usdc ? t('lateUsdcGasCharged') : t('lateSolCharged')} · {row.chargedUsd} USD</p>}
     {row.priorAttempts?.map(a => <p key={a.signature} className="chain-address">{t('lateSolPrior_' + a.outcome)} · {a.signature}<br/>
       {t('transferFee')} · {a.networkFeeSol} SOL {a.feeBearer !== 'none' && t('lateSolPriorFee_' + a.feeBearer)}</p>)}
     {row.returnSignature && <p className="chain-address">{t('lateSolOutgoing')} · {row.returnSignature}</p>}
     {error !== undefined && <Failure error={error}/>}
     {payer && ['needs_consent', 'authorized'].includes(row.state) && <>
       <Button disabled={busy} onClick={() => void submit(false)}>{t('lateSolQuote')}</Button>
-      {row.state === 'needs_consent' && row.feeQuoteIdx && row.feeCapUsd !== undefined &&
-        <Button color="primary" disabled={busy || expired || !knownRule} onClick={() => void submit(true)}>{t('lateSolAuthorize', { cap: row.feeCapUsd })}</Button>}
+      {row.state === 'needs_consent' && row.feeQuoteIdx && row.feeCapUsd !== undefined && <>
+        {fundingRequired && <label><input type="checkbox" checked={fundingConsent === row.feeQuoteIdx} disabled={busy || expired}
+          onChange={e => setFundingConsent(e.target.checked ? row.feeQuoteIdx : undefined)}/>
+          {t('lateUsdcFundingConsent', { cap: row.fundingCapUsd })}</label>}
+        <Button color="primary" disabled={busy || expired || !ready} onClick={() => void submit(true)}>
+          {fundingRequired ? t('lateUsdcAuthorize', { fee: row.feeCapUsd, funding: row.fundingCapUsd }) : t('lateSolAuthorize', { cap: row.feeCapUsd })}
+        </Button>
+      </>}
     </>}
   </section>;
 }

@@ -84,6 +84,13 @@ ALTER TABLE merchant_combined_sol_quote
 ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_sol FOREIGN KEY (combined_attempt_id) REFERENCES merchant_combined_sol_quote(id);
 
 ALTER TABLE merchant_combined_sol_return
+ ADD CONSTRAINT fk_return_funding_hold FOREIGN KEY(funding_hold_id) REFERENCES account_hold(id),
+ ADD CONSTRAINT ck_return_funding CHECK (
+   funding_cap_lamports>=0 AND funding_cap_usd>=0 AND charged_funding_usd BETWEEN 0 AND funding_cap_usd AND
+   (funding_cap_lamports=0 OR (responsibility='payer' AND fee_quote_idx IS NOT NULL)) AND
+   (funding_cap_usd=0 OR funding_cap_lamports>0) AND
+   ((payout_id IS NOT NULL AND funding_cap_usd>0)=(funding_hold_id IS NOT NULL)) AND
+   (charged_funding_usd=0 OR returned_at IS NOT NULL)),
  ADD CONSTRAINT ck_sol_return_fee_rule CHECK (fee_rule='success_only' OR (fee_rule='cumulative_v1' AND responsibility='payer' AND authorized_at IS NOT NULL)),
  ADD CONSTRAINT fk_combined_return_event FOREIGN KEY(event_id) REFERENCES chain_transfer_event(id),
  ADD CONSTRAINT fk_combined_return_attempt FOREIGN KEY(attempt_id) REFERENCES merchant_combined_sol_quote(id),

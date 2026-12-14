@@ -70,6 +70,13 @@ func verifySPLPayout(t solanaspl.Transfer, receipt Receipt, blockhash string, ra
 		return 0, bad("unexpected destination ATA funding")
 	}
 	funding := after - before
+	if funding > 0 {
+		for _, b := range meta.PreTokenBalances {
+			if b.AccountIndex != nil && *b.AccountIndex == dest {
+				return 0, bad("existing destination ATA cannot incur a new storage reserve")
+			}
+		}
+	}
 	fee, err := strconv.ParseUint(receipt.Transaction.FeeAtoms, 10, 64)
 	payerBefore, payerAfter := *meta.PreBalances[0], *meta.PostBalances[0]
 	if err != nil || payerBefore < payerAfter || payerBefore-payerAfter < fee || payerBefore-payerAfter-fee != funding {

@@ -331,10 +331,6 @@ func (s *SolanaListener) processTransfer(ctx context.Context, w solWork) (matche
 		return 0, 0, "", err
 	}
 	template := Request{Network: chainassets.SolanaDevnet, Signature: w.signature, Recipient: w.owner, AssetID: w.assetID}
-	asset, err := s.receipts.verifier.solanaAsset(template)
-	if err != nil {
-		return 0, 0, "", err
-	}
 	tx, err := confirmedSolanaTransaction(w.signature, proof)
 	if errors.Is(err, ErrUnsupported) {
 		return 0, 0, "", bad("receipt version differs from supported block summary")
@@ -358,10 +354,15 @@ func (s *SolanaListener) processTransfer(ctx context.Context, w solWork) (matche
 		if e != nil || ref == nil {
 			return 0, 0, "", e
 		}
-		origin, _, e := combinedOrigin(ctx, s.receipts.conn, ref, w.owner, false)
+		origin, q, e := combinedOrigin(ctx, s.receipts.conn, ref, w.owner, false)
 		if e != nil || origin == nil {
 			return 0, 0, "", e
 		}
+		template.AssetID = q.AssetID
+	}
+	asset, err := s.receipts.verifier.solanaAsset(template)
+	if err != nil {
+		return 0, 0, "", err
 	}
 	for i, ix := range ixs {
 		amount, e := solanaIncomingAmount(ix, tx, asset, w.owner)

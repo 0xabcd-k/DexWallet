@@ -4,13 +4,18 @@ import { userRequest } from './account';
 
 // Keep aligned with AccountHoldsRequest in platform.api.
 export const HOLD_PAGE_SIZE = 20;
+const holdTypes = new Set([
+  'combined_sol_principal', 'combined_sol_failure', 'combined_sol_return', 'combined_return_ata',
+  'withdrawal', 'withdrawal_fee', 'ton_merchant_failure', 'ton_merchant_change', 'ton_deposit_gas_fee',
+  'base_deposit_gas_fee', 'base_gas_fee', 'sol_gas_fee', 'payment',
+]);
 const amountPattern = /^(0|[1-9]\d{0,17})\.\d{2}$/;
 export const decodeHolds: Decoder<AccountHoldsData> = value => {
   if (!isRecord(value) || !isRecord(value.data) || !Array.isArray(value.data.holds) || typeof value.data.nextCursor !== 'string') throw new TypeError('Missing holds page');
   const holds = value.data.holds.map((item: unknown): AccountHold => {
     if (!isRecord(item)) throw new TypeError('Invalid hold');
     const { idx, businessType, businessIdx, amount, unit, status, reason, holdVoucherIdx, resolvedVoucherIdx, createdAt, resolvedAt } = item;
-    if (typeof idx !== 'string' || !idx || (businessType !== 'combined_sol_principal' && businessType !== 'combined_sol_failure' && businessType !== 'withdrawal' && businessType !== 'withdrawal_fee' && businessType !== 'ton_merchant_failure' && businessType !== 'ton_merchant_change' && businessType !== 'ton_deposit_gas_fee' && businessType !== 'base_deposit_gas_fee' && businessType !== 'base_gas_fee' && businessType !== 'sol_gas_fee' && businessType !== 'payment') || typeof businessIdx !== 'string' || !businessIdx ||
+    if (typeof idx !== 'string' || !idx || typeof businessType !== 'string' || !holdTypes.has(businessType) || typeof businessIdx !== 'string' || !businessIdx ||
       typeof amount !== 'string' || !amountPattern.test(amount) || !/[1-9]/.test(amount) || unit !== 'USD' ||
       (status !== 'held' && status !== 'consumed' && status !== 'released') || typeof reason !== 'string' ||
       typeof holdVoucherIdx !== 'string' || !holdVoucherIdx || typeof resolvedVoucherIdx !== 'string' ||

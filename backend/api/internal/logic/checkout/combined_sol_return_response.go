@@ -7,6 +7,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/solreturn"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
@@ -30,7 +31,22 @@ func combinedReturnService(ctx context.Context, s *svc.ServiceContext) (*solretu
 }
 func combinedReturnView(r solreturn.Case) types.CombinedSolReturnData {
 	qty, _ := decimal.NewFromString(r.Atoms)
-	d := types.CombinedSolReturnData{Signature: r.Signature, Instruction: r.Instruction, AmountSol: qty.Shift(-9).String(), Responsibility: r.Responsibility, State: "review", ReturnSignature: r.PayoutSignature.String}
+	d := types.CombinedSolReturnData{Signature: r.Signature, Instruction: r.Instruction, AssetId: r.AssetID, Responsibility: r.Responsibility, State: "review", ReturnSignature: r.PayoutSignature.String}
+	if r.AssetID == chainassets.SolanaDevnetUSDC {
+		d.AmountUsdc = qty.Shift(-6).String()
+		if r.FeeQuoteIdx.Valid {
+			d.FundingCapUsd = r.FundingCapUsd.StringFixed(2)
+			if r.FundingCapLamports > 0 {
+				d.FundingCapSol = decimal.New(r.FundingCapLamports, -9).String()
+			}
+		}
+		if r.ReturnedAt.Valid && (r.Funded.Int64 > 0 || r.FundingCapLamports > 0) {
+			d.FundedSol = decimal.New(r.Funded.Int64, -9).String()
+			d.ChargedFundingUsd = r.ChargedFundingUsd.StringFixed(2)
+		}
+	} else {
+		d.AmountSol = qty.Shift(-9).String()
+	}
 	if r.Eligibility == model.CombinedReturnVerified {
 		d.RefundAddress = r.Source
 	}

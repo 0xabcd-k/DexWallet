@@ -110,7 +110,7 @@ func (s *Service) RecordSolanaTokenPayout(ctx context.Context, r Request, sender
 	if err != nil {
 		return Stored{}, 0, err
 	}
-	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset, r.AssetID == chainassets.SolanaDevnetUSDC && r.Instruction == 0)
+	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset, r.AssetID == chainassets.SolanaDevnetUSDC)
 }
 
 // RecordWithdrawalTokenPayout verifies a previously signed order even when its

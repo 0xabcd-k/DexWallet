@@ -188,7 +188,7 @@ func TestCombinedSolRefundReview(t *testing.T) {
 		reviewQueue(t, ctx, s, "", false, 0)
 		node.block.Store(refundBlock{refundHash(1100), 1100, 850})
 		node.fee.Store(5000)
-		next, err := refunds.Retry(ctx, chain, k, key.Signature, solreturn.RetryDecision{Bearer: bm.CombinedReturnPayer, Operator: "auditor", Reason: "verified ordinary failure"}, f.sponsor, 10000)
+		next, err := refunds.Retry(ctx, chain, k, key.Signature, solreturn.RetryDecision{Bearer: bm.CombinedReturnPayer, Operator: "auditor", Reason: "verified ordinary failure"}, f.sponsor, solreturn.Limits{Fee: 10000})
 		if err != nil {
 			t.Fatal(err)
 		}

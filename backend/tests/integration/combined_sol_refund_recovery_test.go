@@ -44,17 +44,17 @@ func signedRecoveryCase(t *testing.T, ctx context.Context, f merchantSolFixture,
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = service.Authorize(ctx, f.users, actor, combinedTestToken, k, r.FeeQuoteIdx.String, r.FeeCapUsd.Decimal.StringFixed(2), rule); e != nil {
+	if _, e = service.Authorize(ctx, f.users, actor, combinedTestToken, k, r.FeeQuoteIdx.String, r.FeeCapUsd.Decimal.StringFixed(2), "", rule); e != nil {
 		t.Fatal(e)
 	}
 	other := solreturn.Cumulative
 	if rule == solreturn.Cumulative {
 		other = solreturn.SuccessOnly
 	}
-	if _, e = service.Authorize(ctx, f.users, actor, combinedTestToken, k, r.FeeQuoteIdx.String, r.FeeCapUsd.Decimal.StringFixed(2), other); e == nil {
+	if _, e = service.Authorize(ctx, f.users, actor, combinedTestToken, k, r.FeeQuoteIdx.String, r.FeeCapUsd.Decimal.StringFixed(2), "", other); e == nil {
 		t.Fatal("changed fee rule by replaying an old consent")
 	}
-	r, e = service.Sign(ctx, chain, k, f.sponsor, 10000)
+	r, e = service.Sign(ctx, chain, k, f.sponsor, solreturn.Limits{Fee: 10000})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -106,7 +106,7 @@ func TestCombinedSolRefundRecovery(t *testing.T) {
 				service := f.service.CombinedSolReturns()
 				sig := r.PayoutSignature.String
 				platform := solreturn.RetryDecision{Bearer: bm.CombinedReturnPlatform, Operator: "auditor", Reason: "Platform execution failure"}
-				if _, e := service.Retry(ctx, chain, k, sig, platform, f.sponsor, 10000); e == nil {
+				if _, e := service.Retry(ctx, chain, k, sig, platform, f.sponsor, solreturn.Limits{Fee: 10000}); e == nil {
 					t.Fatal("replaced without proof")
 				}
 				if which == "late_success" {
@@ -117,7 +117,7 @@ func TestCombinedSolRefundRecovery(t *testing.T) {
 					if e != nil || !got.ReturnedAt.Valid || got.PayoutId != r.PayoutId || node.submits.Load() != 1 {
 						t.Fatal("late receipt", e)
 					}
-					if _, e = service.Retry(ctx, chain, k, sig, platform, f.sponsor, 10000); e == nil {
+					if _, e = service.Retry(ctx, chain, k, sig, platform, f.sponsor, solreturn.Limits{Fee: 10000}); e == nil {
 						t.Fatal("retried a delivered refund")
 					}
 					return
@@ -139,7 +139,7 @@ func TestCombinedSolRefundRecovery(t *testing.T) {
 						if _, _, e = service.Assess(ctx, k, sig, platform); e == nil {
 							t.Fatal("overwrote cost attribution")
 						}
-					} else if _, e = service.Retry(ctx, chain, k, sig, ordinary, f.sponsor, 10000); e == nil {
+					} else if _, e = service.Retry(ctx, chain, k, sig, ordinary, f.sponsor, solreturn.Limits{Fee: 10000}); e == nil {
 						t.Fatal("legacy consent charged failure")
 					}
 				} else {
@@ -165,7 +165,7 @@ func TestCombinedSolRefundRecovery(t *testing.T) {
 						t.Fatal("lost checkpoint", e)
 					}
 					decision.Bearer = solreturn.NoFee
-					if _, e = service.Retry(ctx, chain, k, sig, decision, f.sponsor, 10000); e == nil {
+					if _, e = service.Retry(ctx, chain, k, sig, decision, f.sponsor, solreturn.Limits{Fee: 10000}); e == nil {
 						t.Fatal("replaced across archive gap")
 					}
 					node.gap.Store(false)
@@ -186,14 +186,17 @@ func TestCombinedSolRefundRecovery(t *testing.T) {
 				} else {
 					node.fee.Store(11000)
 				}
-				if _, e := service.Retry(ctx, chain, k, sig, decision, f.sponsor, 12000); e == nil {
+				if _, e := service.Retry(ctx, chain, k, sig, decision, f.sponsor, solreturn.Limits{Fee: 12000}); e == nil {
 					t.Fatal("replacement exceeded original cap")
 				}
 				node.fee.Store(5000)
 				// Two reviewers submit the identical original-signature command concurrently.
 				results := make(chan error, 2)
 				for range 2 {
-					go func() { _, e := service.Retry(ctx, chain, k, sig, decision, f.sponsor, 10000); results <- e }()
+					go func() {
+						_, e := service.Retry(ctx, chain, k, sig, decision, f.sponsor, solreturn.Limits{Fee: 10000})
+						results <- e
+					}()
 				}
 				for range 2 {
 					if e := <-results; e != nil {
@@ -219,7 +222,7 @@ func TestCombinedSolRefundRecovery(t *testing.T) {
 						t.Fatal("replacement settlement", e)
 					}
 				}
-				if _, e = service.Retry(ctx, chain, k, sig, decision, f.sponsor, 10000); e != nil {
+				if _, e = service.Retry(ctx, chain, k, sig, decision, f.sponsor, solreturn.Limits{Fee: 10000}); e != nil {
 					t.Fatal("late command replay", e)
 				}
 				var ok bool

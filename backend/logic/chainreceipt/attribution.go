@@ -380,17 +380,17 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 	if err != nil {
 		return empty, err
 	}
-	if k.Network == chainassets.SolanaDevnet && ev.AssetId == chainassets.SolanaDevnetSOL {
+	if k.Network == chainassets.SolanaDevnet && combinedReturnAsset(ev.AssetId) {
 		_, ref, e := combinedMemo([]byte(tx.EvidenceJson))
 		if e != nil {
 			return empty, e
 		}
 		if ref != nil {
-			origin, _, e := combinedOrigin(ctx, a.conn, ref, ev.RecipientOwner, false)
+			origin, q, e := combinedOrigin(ctx, a.conn, ref, ev.RecipientOwner, false)
 			if e != nil {
 				return empty, e
 			}
-			if origin != nil {
+			if origin != nil && ev.AssetId == q.AssetID {
 				return empty, ErrReceiveConflict
 			}
 		}
@@ -419,7 +419,7 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 	if when < row.OpensAt || when >= row.ExpiresAt {
 		return empty, ErrReceiveWindow
 	}
-	if k.Network == chainassets.SolanaDevnet && ev.AssetId == chainassets.SolanaDevnetSOL && tx.FeePayer == ev.SourceOwner {
+	if k.Network == chainassets.SolanaDevnet && combinedReturnAsset(ev.AssetId) && tx.FeePayer == ev.SourceOwner {
 		var version int
 		if err := a.conn.QueryRowCtx(ctx, &version, "SELECT version FROM schema_migrations_business WHERE dirty=0"); err != nil {
 			return empty, err

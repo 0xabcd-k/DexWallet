@@ -64,10 +64,12 @@ type refundBlock struct {
 	slot, valid int64
 }
 type refundNetwork struct {
-	fee, submits atomic.Int64
-	gap, expired atomic.Bool
-	block        atomic.Value // refundBlock
-	failedSig    atomic.Value // signature of the observed failed transaction
+	fee, submits            atomic.Int64
+	gap, expired            atomic.Bool
+	missingATA, restoredATA atomic.Bool
+	funding                 atomic.Int64
+	block                   atomic.Value // refundBlock
+	failedSig               atomic.Value // signature of the observed failed transaction
 }
 
 func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service, *refundNetwork) {
@@ -77,6 +79,7 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 	node.failedSig.Store("")
 	var signed atomic.Value
 	node.fee.Store(10000)
+	node.funding.Store(890880)
 	signed.Store("")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -103,10 +106,23 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 		case "getFeeForMessage":
 			result = map[string]any{"context": map[string]int{"slot": 850}, "value": node.fee.Load()}
 		case "getMultipleAccounts":
+			var opts struct{ Encoding string }
+			json.Unmarshal(req.Params[1], &opts)
+			if opts.Encoding == "jsonParsed" && q.AssetID == chainassets.SolanaDevnetUSDC {
+				account := func(owner string) any {
+					return map[string]any{"owner": solanaspl.Program, "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": chainassets.DevnetUSDCMint, "state": "initialized", "tokenAmount": map[string]any{"amount": "1000000", "decimals": 6}}}}}
+				}
+				dest := account(q.WalletAddress)
+				if node.missingATA.Load() {
+					dest = nil
+				}
+				result = map[string]any{"context": map[string]int{"slot": 850}, "value": []any{account(q.FeePayer), dest}}
+				break
+			}
 			a := map[string]any{"owner": solanaspl.SystemProgram, "lamports": 1000000000, "executable": false, "space": 0}
 			result = map[string]any{"context": map[string]int{"slot": 850}, "value": []any{a, a}}
 		case "getMinimumBalanceForRentExemption":
-			result = 890880
+			result = node.funding.Load()
 		case "sendTransaction":
 			var data string
 			if e := json.Unmarshal(req.Params[0], &data); e != nil {
@@ -136,6 +152,24 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 			}
 			failed := signature != "" && signature == node.failedSig.Load().(string)
 			if signature != "" && (failed || signature == signed.Load().(string)) {
+				if q.AssetID == chainassets.SolanaDevnetUSDC {
+					transfer, e := solanaspl.New(q.FeePayer, q.WalletAddress, chainassets.DevnetUSDCMint, "100000", node.missingATA.Load())
+					if e != nil {
+						t.Error(e)
+						return
+					}
+					funding := int64(0)
+					if transfer.CreateATA && !node.restoredATA.Load() && !failed {
+						funding = node.funding.Load()
+					}
+					proof := refundTokenEvidence(transfer, signature, "", node.block.Load().(refundBlock).hash, time.Now().Unix(), funding, failed)
+					if req.Method == "getTransaction" {
+						result = proof.Transaction
+					} else {
+						result = proof.Status
+					}
+					break
+				}
 				proof := refundEvidence(t, q.FeePayer, q.WalletAddress, signature, "", time.Now().Unix())
 				var tx map[string]any
 				json.Unmarshal(proof.Transaction, &tx)
@@ -171,6 +205,11 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 	t.Cleanup(server.Close)
 	now := time.Now().Unix()
 	config := chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: server.URL}}, Timeout: 5 * time.Second, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "return-rate", AsOf: now - 20, ValidUntil: now + 300, SolanaSOL: &chainassets.SolanaDepositFeeConfig{Recipient: q.Recipient, FeePayer: q.FeePayer}, SolanaSOLReviewAfter: time.Minute, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "3000", EstimatedGas: "0"}}}}
+	if q.AssetID == chainassets.SolanaDevnetUSDC {
+		config.DepositQuotes.SolanaUSDC = config.DepositQuotes.SolanaSOL
+		config.DepositQuotes.SolanaUSDCReviewAfter = time.Minute
+		config.DepositQuotes.Assets = append(config.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: q.AssetID, USDPerCoin: "0.97", EstimatedGas: "0"})
+	}
 	svc, e := chainassets.New(config, wdTestLimiter{})
 	if e != nil {
 		t.Fatal(e)
@@ -227,31 +266,12 @@ func TestCombinedSolLateReturn(t *testing.T) {
 		signature := base58.Encode(ed25519.Sign(f.payer, []byte("late receipt")))
 		key := solreturn.Key{Signature: signature}
 		proof := refundEvidence(t, q.WalletAddress, q.Recipient, signature, memo, future)
-		history := &solHistoryFake{receiptSource: &receiptSource{catalog: f.chain.Catalog(), proof: proof}}
-		blockHash := base58.Encode(ed25519.PublicKey(f.sponsor[32:]))
-		summary := map[string]any{"parentSlot": 899, "previousBlockhash": refundTestHash, "blockhash": blockHash, "blockTime": future, "transactions": []any{map[string]any{
-			"version": "legacy", "meta": map[string]any{"err": nil, "postTokenBalances": []any{}}, "transaction": map[string]any{"signatures": []string{signature}, "accountKeys": []any{map[string]any{"pubkey": q.Recipient}}}}}}
-		raw, e := json.Marshal(summary)
-		if e != nil {
-			t.Fatal(e)
-		}
-		history.blocks = []historicalSolBlock{{Slot: 900, Block: raw}}
-		mustExec(t, f.db, "INSERT INTO solana_receive_cursor(id,last_slot,last_hash) VALUES(1,899,?)", refundTestHash)
-		listener := chainreceipt.NewSolanaListener(f.db, history, chainreceipt.New(conn, f.tx, history), chainreceipt.NewAttribution(conn, f.chain.Catalog()))
-		if _, e = listener.Scan(ctx, 899); e != nil {
-			t.Fatal("collector discovery", e)
-		}
-		if processed, e := listener.Process(ctx, time.Second); e != nil || !processed {
-			t.Fatal("shared collector receipt", e)
-		}
-		if another, e := listener.Process(ctx, time.Second); e != nil || another {
-			t.Fatal("queued twice", e)
-		}
+		f.scanReturn(t, ctx, q, signature, proof, future)
 		// Backfilling the same finalized event preserves its original case.
 		record("late receipt", q.WalletAddress, memo, future)
 		changed := refundEvidence(t, q.WalletAddress, q.Recipient, signature, memo, future+3)
 		contradicted := chainreceipt.New(conn, f.tx, solReturnProof{f.chain, changed})
-		if _, e = contradicted.Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: q.AssetID, Recipient: q.Recipient, Atoms: "100000", Signature: signature}); !errors.Is(e, chainreceipt.ErrConflict) {
+		if _, e := contradicted.Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: q.AssetID, Recipient: q.Recipient, Atoms: "100000", Signature: signature}); !errors.Is(e, chainreceipt.ErrConflict) {
 			t.Fatal("replayed receipt changed original timing", e)
 		}
 		chain, node := refundRPC(t, q)
@@ -266,13 +286,13 @@ func TestCombinedSolLateReturn(t *testing.T) {
 		if _, e := attr.Match(ctx, chainreceipt.EventKey{Network: chainassets.SolanaDevnet, Signature: key.Signature, Kind: chainreceipt.SolanaInstruction}); !errors.Is(e, chainreceipt.ErrReceiveConflict) {
 			t.Fatal("generic receipt claim", e)
 		}
-		if _, e := returns.Sign(ctx, chain, key, f.sponsor, 10000); e == nil {
+		if _, e := returns.Sign(ctx, chain, key, f.sponsor, solreturn.Limits{Fee: 10000}); e == nil {
 			t.Fatal("signed before review")
 		}
 		if _, e := returns.Review(ctx, key, bm.CombinedReturnPayer, "operator", "Wallet initiated an independent second transfer"); e != nil {
 			t.Fatal(e)
 		}
-		if _, e := returns.Sign(ctx, chain, key, f.sponsor, 10000); e == nil {
+		if _, e := returns.Sign(ctx, chain, key, f.sponsor, solreturn.Limits{Fee: 10000}); e == nil {
 			t.Fatal("reused old order fee consent")
 		}
 		if _, e := returns.Quote(ctx, chain, user.Actor{UserID: 2}, combinedTestToken, key); e == nil {
@@ -282,11 +302,11 @@ func TestCombinedSolLateReturn(t *testing.T) {
 		if e != nil || r.FeeCapUsd.Decimal.StringFixed(2) != "0.03" {
 			t.Fatal("return quote", r.FeeCapUsd, e)
 		}
-		if _, e = returns.Authorize(ctx, f.users, actor, combinedTestToken, key, r.FeeQuoteIdx.String, "0.04", ""); e == nil {
+		if _, e = returns.Authorize(ctx, f.users, actor, combinedTestToken, key, r.FeeQuoteIdx.String, "0.04", "", ""); e == nil {
 			t.Fatal("altered fee cap")
 		}
 		authorize := func() error {
-			_, e := returns.Authorize(ctx, f.users, actor, combinedTestToken, key, r.FeeQuoteIdx.String, "0.03", "")
+			_, e := returns.Authorize(ctx, f.users, actor, combinedTestToken, key, r.FeeQuoteIdx.String, "0.03", "", "")
 			return e
 		}
 		for range 2 {
@@ -295,21 +315,21 @@ func TestCombinedSolLateReturn(t *testing.T) {
 			}
 		}
 		fee.Store(20000)
-		if _, e = returns.Sign(ctx, chain, key, f.sponsor, 20000); e == nil {
+		if _, e = returns.Sign(ctx, chain, key, f.sponsor, solreturn.Limits{Fee: 20000}); e == nil {
 			t.Fatal("over-budget signing")
 		}
 		fee.Store(5000)
 		mustExec(t, f.db, "UPDATE user_account SET balance=0.02 WHERE user_id=1 AND kind='usd_balance'")
-		if _, e = returns.Sign(ctx, chain, key, f.sponsor, 10000); e == nil {
+		if _, e = returns.Sign(ctx, chain, key, f.sponsor, solreturn.Limits{Fee: 10000}); e == nil {
 			t.Fatal("signed without funds")
 		}
 		mustExec(t, f.db, "UPDATE user_account SET balance=1.00 WHERE user_id=1 AND kind='usd_balance'")
-		r, e = returns.Sign(ctx, chain, key, f.sponsor, 10000)
+		r, e = returns.Sign(ctx, chain, key, f.sponsor, solreturn.Limits{Fee: 10000})
 		if e != nil || !r.FeeHoldId.Valid {
 			t.Fatal("sign", e)
 		}
 		signed := r.PayoutId
-		if r, e = returns.Sign(ctx, chain, key, f.sponsor, 10000); e != nil || r.PayoutId != signed {
+		if r, e = returns.Sign(ctx, chain, key, f.sponsor, solreturn.Limits{Fee: 10000}); e != nil || r.PayoutId != signed {
 			t.Fatal("repeat sign", e)
 		}
 		if _, e = returns.Step(ctx, chain, key); !errors.Is(e, chainsend.ErrOutcomeUnknown) {
@@ -330,4 +350,37 @@ func TestCombinedSolLateReturn(t *testing.T) {
 			t.Fatal("refund affected original order or duplicated", ok, submits.Load(), e)
 		}
 	})
+}
+
+func (f merchantSolFixture) scanReturn(t *testing.T, ctx context.Context, q chainassets.DepositPreview, signature string, proof chainassets.SolanaEvidence, future int64) {
+	t.Helper()
+	conn := sqlx.NewSqlConnFromDB(f.db)
+	history := &solHistoryFake{receiptSource: &receiptSource{catalog: f.chain.Catalog(), proof: proof}}
+	var balances []any
+	wallet := q.Recipient
+	if q.AssetID == chainassets.SolanaDevnetUSDC {
+		wallet = q.WalletAddress
+		balances = []any{map[string]any{"owner": q.Recipient, "programId": solanaspl.Program}}
+	} else {
+		balances = []any{}
+	}
+	blockHash := base58.Encode(ed25519.PublicKey(f.sponsor[32:]))
+	summary := map[string]any{"parentSlot": 899, "previousBlockhash": refundTestHash, "blockhash": blockHash, "blockTime": future, "transactions": []any{map[string]any{
+		"version": "legacy", "meta": map[string]any{"err": nil, "postTokenBalances": balances}, "transaction": map[string]any{"signatures": []string{signature}, "accountKeys": []any{map[string]any{"pubkey": wallet}}}}}}
+	raw, e := json.Marshal(summary)
+	if e != nil {
+		t.Fatal(e)
+	}
+	history.blocks = []historicalSolBlock{{Slot: 900, Block: raw}}
+	mustExec(t, f.db, "INSERT INTO solana_receive_cursor(id,last_slot,last_hash) VALUES(1,899,?)", refundTestHash)
+	listener := chainreceipt.NewSolanaListener(f.db, history, chainreceipt.New(conn, f.tx, history), chainreceipt.NewAttribution(conn, f.chain.Catalog()))
+	if _, e = listener.Scan(ctx, 899); e != nil {
+		t.Fatal("collector discovery", e)
+	}
+	if processed, e := listener.Process(ctx, time.Second); e != nil || !processed {
+		t.Fatal("shared collector receipt", e)
+	}
+	if another, e := listener.Process(ctx, time.Second); e != nil || another {
+		t.Fatal("queued twice", e)
+	}
 }

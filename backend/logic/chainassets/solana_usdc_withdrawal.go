@@ -72,36 +72,9 @@ func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, send
 	if err != nil {
 		return empty, badTarget(err.Error())
 	}
-	var snapshot struct {
-		Context struct{ Slot uint64 }
-		Value   []json.RawMessage
-	}
-	if err = s.rpc(ctx, n, s.endpoints[n.ID], "getMultipleAccounts", []any{[]string{t.SourceATA, t.DestinationATA}, map[string]string{"encoding": "jsonParsed", "commitment": "confirmed"}}, &snapshot); err != nil {
-		return empty, err
-	}
-	if snapshot.Context.Slot == 0 || len(snapshot.Value) != 2 {
-		return empty, invalid("incomplete token withdrawal accounts")
-	}
-	var funding uint64
-	var prefund uint64
-	t.CreateATA, prefund, err = withdrawalATAState(snapshot.Value[1], recipient, t.Mint)
+	t, balance, funding, err := s.tokenPayoutAccounts(ctx, n, t)
 	if err != nil {
 		return empty, err
-	}
-	if t.CreateATA {
-		err = s.rpc(ctx, n, s.endpoints[n.ID], "getMinimumBalanceForRentExemption", []any{legacyTokenAccountSize, map[string]string{"commitment": "confirmed"}}, &funding)
-		if err != nil {
-			return empty, err
-		}
-		if funding == 0 || funding > math.MaxInt64 {
-			return empty, invalid("invalid withdrawal ATA rent")
-		}
-		funding -= min(funding, prefund)
-	}
-
-	balance, err := solanaTokenBalance(snapshot.Value[0], sender, t.Mint)
-	if err != nil {
-		return empty, apperror.New(apperror.ServiceUnavailable, err)
 	}
 	feeFor := func(transfer solanaspl.Transfer) (uint64, error) {
 		msg, e := transfer.Message(block.Blockhash)
@@ -172,4 +145,42 @@ func withdrawalATAState(raw json.RawMessage, owner, mint string) (bool, uint64, 
 		return false, 0, badTarget("recipient token account is unusable")
 	}
 	return false, 0, nil
+}
+
+// Check the exact source and destination ATAs in one snapshot. Only the
+// additional lamports needed after existing prefunding are chargeable.
+func (s *Service) tokenPayoutAccounts(ctx context.Context, n Network, t solanaspl.Transfer) (solanaspl.Transfer, uint64, uint64, error) {
+	var snapshot struct {
+		Context struct{ Slot uint64 }
+		Value   []json.RawMessage
+	}
+	if err := s.rpc(ctx, n, s.endpoints[n.ID], "getMultipleAccounts", []any{[]string{t.SourceATA, t.DestinationATA}, map[string]string{"encoding": "jsonParsed", "commitment": "confirmed"}}, &snapshot); err != nil {
+		return t, 0, 0, err
+	}
+	if snapshot.Context.Slot == 0 || len(snapshot.Value) != 2 {
+		return t, 0, 0, invalid("incomplete token withdrawal accounts")
+	}
+	var funding uint64
+	var prefund uint64
+	var err error
+	t.CreateATA, prefund, err = withdrawalATAState(snapshot.Value[1], t.Recipient, t.Mint)
+	if err != nil {
+		return t, 0, 0, err
+	}
+	if t.CreateATA {
+		err = s.rpc(ctx, n, s.endpoints[n.ID], "getMinimumBalanceForRentExemption", []any{legacyTokenAccountSize, map[string]string{"commitment": "confirmed"}}, &funding)
+		if err != nil {
+			return t, 0, 0, err
+		}
+		if funding == 0 || funding > math.MaxInt64 {
+			return t, 0, 0, invalid("invalid withdrawal ATA rent")
+		}
+		funding -= min(funding, prefund)
+	}
+
+	balance, err := solanaTokenBalance(snapshot.Value[0], t.Sender, t.Mint)
+	if err != nil {
+		return t, 0, 0, apperror.New(apperror.ServiceUnavailable, err)
+	}
+	return t, balance, funding, nil
 }

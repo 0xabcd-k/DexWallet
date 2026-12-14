@@ -246,3 +246,61 @@ it('shows the retired refund, its actual network fee and the active replacement 
     expect(screen.queryByRole('button', { name: /Authorize/ })).toBeNull();
   } finally { request.mockRestore(); }
 });
+
+it.each([false, true])('binds the separate USDC storage consent to one refund quote (reopen %s)', async reopen => {
+  const shareToken = 'b'.repeat(32);
+  const receipt = { assetId: 'solana-devnet:usdc', signature: 'incoming', instruction: 0, amountUsdc: '0.1',
+    refundAddress: 'original-wallet', state: 'needs_consent', responsibility: 'payer' };
+  let quote = 0;
+  const quoted = () => ({ ...receipt, feeRule: 'cumulative_v1', feeQuoteIdx: String(quote).repeat(32),
+    feeCapUsd: '0.03', feeSol: '0.00001', usdPerSol: '3000', expiresAt: Date.now() + 30_000,
+    fundingCapUsd: reopen ? '2.67' : '0.00', ...(reopen && { fundingCapSol: '0.00089088' }) });
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/combined-sol-returns')) return decode({ data: { items: [receipt] } });
+    if (path.endsWith('/quote-combined-sol-return')) {
+      quote++;
+      return decode({ data: quoted() });
+    }
+    expect(options?.body).toEqual({ shareToken, signature: receipt.signature, instruction: 0, feeQuoteIdx: quoted().feeQuoteIdx,
+      feeCapUsd: '0.03', fundingCapUsd: quoted().fundingCapUsd, feeRule: 'cumulative_v1' });
+    return decode({ data: { ...quoted(), state: 'authorized' } });
+  });
+  try {
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><CombinedSolReturns shareToken={shareToken} refresh={0}/></I18nextProvider>);
+    expect(await screen.findByText(/Separate USDC return.*0.1 USDC/)).toBeVisible();
+    const reprice = screen.getByRole('button', { name: 'Get a new fee quote' });
+    fireEvent.click(reprice);
+    const authorize = await screen.findByRole('button', { name: /Authorize up to 0.03 USD/ });
+    if (reopen) {
+      expect(authorize).toBeDisabled();
+      expect(authorize).toHaveTextContent('2.67 USD for storage');
+      fireEvent.click(screen.getByRole('checkbox'));
+      await waitFor(() => expect(authorize).toBeEnabled());
+      fireEvent.click(reprice);
+      await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked());
+      expect(authorize).toBeDisabled();
+      fireEvent.click(screen.getByRole('checkbox'));
+    } else {
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      expect(screen.queryByText(/storage reserve/)).toBeNull();
+    }
+    await waitFor(() => expect(authorize).toBeEnabled());
+    fireEvent.click(authorize);
+    expect(await screen.findByText('Ready for platform signing')).toBeVisible();
+  } finally { request.mockRestore(); }
+});
+
+it('shows zero actual funding after an account was restored without another opening request', async () => {
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (_path, decode) => decode({ data: { items: [{
+    signature: 'incoming', instruction: 0, assetId: 'solana-devnet:usdc', amountUsdc: '0.03', state: 'returned',
+    responsibility: 'payer', fundingCapSol: '0.000754475', fundingCapUsd: '0.07', fundedSol: '0', chargedFundingUsd: '0.00',
+  }] } }));
+  try {
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><CombinedSolReturns shareToken={'a'.repeat(32)} refresh={0}/></I18nextProvider>);
+    expect(await screen.findByText(/Storage added: 0 SOL. You paid 0.00 USD/)).toBeVisible();
+    expect(screen.queryByText(/needs to be reopened/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  } finally { request.mockRestore(); }
+});

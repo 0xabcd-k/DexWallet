@@ -17,7 +17,7 @@ import (
 )
 
 func TestCombinedSolReserveMigration(t *testing.T) {
-	for _, target := range []uint{84, 85, 86, 87, 88} {
+	for _, target := range []uint{84, 85, 86, 87, 88, 90} {
 		name := fmt.Sprintf("to_%d", target)
 		t.Run(name, func(t *testing.T) { checkCombinedDowngrade(t, target, name, false) })
 	}
@@ -126,6 +126,27 @@ func checkCombinedDowngrade(t *testing.T, target uint, nameSuffix string, consen
 			mustExec(t, db, `UPDATE merchant_sol_return_attempt SET outcome='failed',network_fee=5000,failure_json='{}' WHERE payout_id=1`)
 			guard = "sol_return_history_guard"
 		}
+	}
+	if target == 90 {
+		if err = m.Migrate(90); err != nil {
+			t.Fatal(err)
+		}
+		// The previous release only registered native collectors.
+		const collector = "BCtgf5ehAvGft18x6wdc2DrxFo2ZVYLNYS4XzrNXjsrs"
+		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET snapshot_json=JSON_OBJECT('Recipient',?,'AssetID','solana-devnet:usdc') WHERE id=1", collector)
+		for _, v := range []uint{91, 90, 91} {
+			if err = m.Migrate(v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var count int
+		if err = db.QueryRow("SELECT COUNT(*) FROM merchant_combined_sol_collector WHERE owner=?", collector).Scan(&count); err != nil || count != 1 {
+			t.Fatal("USDC collector not restored", err, count)
+		}
+		mustExec(t, db, `UPDATE merchant_combined_sol_return SET eligibility='verified',responsibility='payer',reviewed_by='ops',review_reason='fixture',reviewed_at=UTC_TIMESTAMP(3),
+			fee_quote_idx=REPEAT('c',32),usd_per_sol=100,fee_cap_lamports=5000,fee_cap_usd=0,quote_expires_at=UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,
+			funding_cap_lamports=754475,funding_cap_usd=0.07 WHERE id=1`)
+		guard = "return_funding_guard"
 	}
 	if err = m.Migrate(target); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("expected reservation history guard", err)

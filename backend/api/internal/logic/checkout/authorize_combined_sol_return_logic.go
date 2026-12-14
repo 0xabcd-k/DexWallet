@@ -33,7 +33,7 @@ func (l *AuthorizeCombinedSolReturnLogic) AuthorizeCombinedSolReturn(req *types.
 	if e != nil {
 		return nil, e
 	}
-	r, e := svc.Authorize(l.ctx, l.svcCtx.Users, actor, req.ShareToken, solreturn.Key{Signature: req.Signature, Instruction: req.Instruction}, req.FeeQuoteIdx, req.FeeCapUsd, req.FeeRule)
+	r, e := svc.Authorize(l.ctx, l.svcCtx.Users, actor, req.ShareToken, solreturn.Key{Signature: req.Signature, Instruction: req.Instruction}, req.FeeQuoteIdx, req.FeeCapUsd, req.FundingCapUsd, req.FeeRule)
 	if e != nil {
 		return nil, e
 	}

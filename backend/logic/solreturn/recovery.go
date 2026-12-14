@@ -124,11 +124,11 @@ func (s *Service) Check(ctx context.Context, chain *chainassets.Service, k Key, 
 	if err = send.ValidateSignedPayout(p); err != nil {
 		return r, a, err
 	}
-	proof, err := receipts.RecordSolanaPayout(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, Signature: signature, AssetID: p.AssetId, Recipient: p.Recipient, Atoms: p.Lamports}, p.Sender, p.Blockhash)
+	proof, funding, err := returnReceipt(ctx, receipts, p)
 	var failure *chainreceipt.SolanaPayoutFailure
 	switch {
 	case err == nil:
-		_, err = s.settleConfirmed(ctx, k, r, proof.Receipt)
+		_, err = s.settleConfirmed(ctx, k, r, proof.Receipt, funding)
 	case errors.As(err, &failure):
 		err = s.saveFailure(ctx, r, failure)
 	case errors.Is(err, chainreceipt.ErrSolanaSignatureAbsent):
@@ -232,7 +232,7 @@ func (s *Service) Assess(ctx context.Context, k Key, signature string, d RetryDe
 	return r, a, err
 }
 
-func (s *Service) Retry(ctx context.Context, chain *chainassets.Service, k Key, signature string, decision RetryDecision, private ed25519.PrivateKey, maxFee int64) (Case, error) {
+func (s *Service) Retry(ctx context.Context, chain *chainassets.Service, k Key, signature string, decision RetryDecision, private ed25519.PrivateKey, limits Limits) (Case, error) {
 	r, a, err := s.Assess(ctx, k, signature, decision)
 	if err != nil || a.ReplacementId.Valid {
 		return r, err
@@ -244,15 +244,15 @@ func (s *Service) Retry(ctx context.Context, chain *chainassets.Service, k Key, 
 	if err = checkSigner(private, q.FeePayer); err != nil {
 		return r, err
 	}
-	plan, err := chain.SolReturnTransfer(ctx, q.FeePayer, r.Source, r.Atoms)
+	plan, err := chain.SolReturnTransfer(ctx, q.AssetID, q.FeePayer, r.Source, r.Atoms)
 	if err != nil {
 		return r, err
 	}
 	if base58.Encode(ed25519.Sign(private, plan.Message)) == signature {
 		return r, conflict("replacement requires a fresh blockhash")
 	}
-	if plan.Fee > maxFee || (r.Responsibility == bm.CombinedReturnPayer && (!r.AuthorizedAt.Valid || plan.Fee > r.FeeCapLamports.Int64-r.PriorPayerFee)) {
-		return r, conflict("replacement exceeds original fee funding")
+	if err = r.checkBudget(plan, limits); err != nil {
+		return r, err
 	}
 	send, err := chainsend.NewSolana(s.conn, q.FeePayer, chain, chainreceipt.New(s.conn, s.tx, chain))
 	if err != nil {
@@ -273,14 +273,14 @@ func (s *Service) Retry(ctx context.Context, chain *chainassets.Service, k Key, 
 		if previous.OperatorName != a.OperatorName || previous.DecisionReason != a.DecisionReason || previous.FeeBearer != a.FeeBearer {
 			return conflict("refund fee decision changed")
 		}
-		if active.Responsibility == bm.CombinedReturnPayer && plan.Fee > active.FeeCapLamports.Int64-active.PriorPayerFee {
-			return conflict("replacement exceeds remaining refund budget")
+		if e = active.checkBudget(plan, limits); e != nil {
+			return e
 		}
 
 		if active.PayoutId != r.PayoutId || active.ReturnedAt.Valid || previous.Outcome != a.Outcome {
 			return conflict("refund changed during retry")
 		}
-		if r.Responsibility == bm.CombinedReturnPayer && (!active.AuthorizedAt.Valid || !active.FeeCapUsd.Valid || active.FeeCapUsd.Decimal.IsPositive() != active.FeeHoldId.Valid) {
+		if r.Responsibility == bm.CombinedReturnPayer && (!active.AuthorizedAt.Valid || !active.FeeCapUsd.Valid || active.FeeCapUsd.Decimal.IsPositive() != active.FeeHoldId.Valid || active.FundingCapUsd.IsPositive() != active.FundingHoldId.Valid) {
 			return conflict("missing original refund fee reserve")
 		}
 		id, e := insertAttempt(ctx, tx, send, r, previous.PayoutId, plan, private)

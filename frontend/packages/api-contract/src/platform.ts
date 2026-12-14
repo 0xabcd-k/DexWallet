@@ -483,13 +483,19 @@ export interface ClaimPreviewResponse {
 }
 
 export interface CombinedSolReturnData {
+	assetId: string
+	amountUsdc?: string
+	fundingCapUsd?: string
+	fundingCapSol?: string
+	fundedSol?: string
+	chargedFundingUsd?: string
 	feeRule?: string
 	priorPayerFeeSol?: string
 	remainingFeeSol?: string
 	priorAttempts?: Array<SolReturnPriorAttempt>
 	signature: string
 	instruction: number
-	amountSol: string
+	amountSol?: string
 	refundAddress?: string
 	state: string
 	responsibility?: string
@@ -503,6 +509,7 @@ export interface CombinedSolReturnData {
 }
 
 export interface CombinedSolReturnRequest {
+	fundingCapUsd?: string
 	feeRule?: string
 	shareToken: string
 	signature: string
