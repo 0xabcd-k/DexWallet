@@ -40,7 +40,7 @@ func run() error {
 	decision := flag.String("gas-decision", "", "ordinary_failure or platform_fault after checking cause")
 	reason := flag.String("gas-reason", "", "evidence for the failure decision")
 	original := flag.String("gas-signature", "", "exact finalized transaction ID under review")
-	checkExpiry := flag.Bool("check-expiry", false, "recover one signed combined SOL merchant order from finalized history without signing or broadcasting")
+	checkExpiry := flag.Bool("check-expiry", false, "recover one signed combined SOL or USDC merchant order from finalized history without signing or broadcasting")
 	blockhashSlot := flag.Int64("blockhash-slot", 0, "verified original blockhash slot for a legacy combined order")
 	flag.Parse()
 	if (*checkExpiry && (*settleOnly || *resolveGas || *keyFile != "" || *merchant == "")) || (*blockhashSlot != 0 && !*checkExpiry) {
@@ -108,7 +108,7 @@ func run() error {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 		defer cancel()
 		if version < 87 {
-			return errors.New("clean business schema >=87 required for combined SOL expiry recovery")
+			return errors.New("clean business schema >=87 required for combined Solana expiry recovery")
 		}
 		for {
 			row, err := deposit.CheckCombinedSolExpiry(ctx, conn, runner, assets, *idx, *merchant, *blockhashSlot)

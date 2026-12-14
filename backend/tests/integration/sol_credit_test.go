@@ -10,11 +10,13 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
+	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -97,7 +99,7 @@ func TestSolDepositCreditRecovery(t *testing.T) {
 	conn := sqlx.NewSqlConnFromDB(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
 	credit := func() error { _, err := deposit.CreditSol(ctx, transaction.New(db), ledger, q.QuoteIdx); return err }
-	checkSolCreditAttribution(t, db, conn, q, fixture.TxSignature, terms.GrossLamports, credit)
+	checkSolCreditAttribution(t, db, conn, q, fixture.TxSignature, terms, credit)
 
 	// An altered snapshot cannot credit a higher gross amount, even when its
 	// USD arithmetic still balances. It must agree with the signed transfer.
@@ -132,17 +134,30 @@ func TestSolDepositCreditRecovery(t *testing.T) {
 	}
 }
 
-func checkSolCreditAttribution(t *testing.T, db *sql.DB, conn sqlx.SqlConn, q chainassets.DepositPreview, sig string, grossLamports int64, credit func() error) {
+func checkSolCreditAttribution(t *testing.T, db *sql.DB, conn sqlx.SqlConn, q chainassets.DepositPreview, sig string, terms chainassets.SolDepositTerms, credit func() error) {
 	t.Helper()
 	// A synthetic competing merchant request matches every transfer field.
 	// Its attribution must yield to the previously persisted sponsor signature.
+	program, decimals := solanaspl.SystemProgram, 9
+	source, destination := q.WalletAddress, q.Recipient
+	amount := strconv.FormatInt(terms.GrossLamports, 10)
+	mint, token := chainassets.SolanaTokenMint(q.AssetID)
+	if token {
+		amount = strconv.FormatUint(terms.TokenAtoms, 10)
+		transfer, err := solanaspl.New(q.WalletAddress, q.Recipient, mint, amount, terms.MaxFundingLamports > 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		program, decimals = solanaspl.Program, solanaspl.Decimals
+		source, destination = transfer.SourceATA, transfer.DestinationATA
+	}
 	mustExec(t, db, `INSERT INTO chain_observed_transaction(id,network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
 	VALUES(1,?,?,526729996,?,'10000',?,?)`, chainassets.SolanaDevnet, sig, q.FeePayer, strings.Repeat("a", 64), `{"transaction":{"blockTime":1795749355}}`)
 	mustExec(t, db, `INSERT INTO chain_transfer_event(id,transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
-	VALUES(1,1,0,?,'11111111111111111111111111111111','',9,?,?,?,?,?)`, q.AssetID, q.WalletAddress, q.WalletAddress, q.Recipient, q.Recipient, grossLamports)
+	VALUES(1,1,0,?,?,?,?,?,?,?,?,?)`, q.AssetID, program, mint, decimals, source, q.WalletAddress, destination, q.Recipient, amount)
 	mustExec(t, db, "INSERT INTO chain_receive_address(id,network,owner,route) VALUES(1,?,?,'single_use')", chainassets.SolanaDevnet, q.Recipient)
 	mustExec(t, db, `INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at)
-	VALUES('test-merchant',1,'','merchant_payment',2,?,?,?,1,4102444800)`, q.WalletAddress, q.AssetID, grossLamports)
+	VALUES('test-merchant',1,'','merchant_payment',2,?,?,?,1,4102444800)`, q.WalletAddress, q.AssetID, amount)
 	key := chainreceipt.EventKey{Network: chainassets.SolanaDevnet, Signature: sig, Kind: chainreceipt.SolanaInstruction}
 	if _, err := chainreceipt.NewAttribution(conn, nil).Match(context.Background(), key); !errors.Is(err, chainreceipt.ErrReceiveConflict) {
 		t.Fatal("merchant attribution", err)

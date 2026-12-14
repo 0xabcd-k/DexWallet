@@ -21,12 +21,21 @@ import (
 )
 
 func TestCombinedSolExecution(t *testing.T) {
+	testCombinedExecution(t, chainassets.SolanaDevnetSOL)
+}
+
+func TestCombinedUSDCExecution(t *testing.T) {
+	testCombinedExecution(t, chainassets.SolanaDevnetUSDC)
+}
+
+func testCombinedExecution(t *testing.T, asset string) {
+	t.Helper()
 	for _, tc := range []struct{ name, decision string }{
 		{"success", ""}, {"ordinary", deposit.SolGasOrdinaryFailure}, {"platform", deposit.SolGasPlatformFault},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			withMerchantSolFixture(t, false, tc.decision != "", chainassets.SolanaDevnetSOL, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
-				f.checkCombined(t, ctx, tc.decision)
+			withMerchantSolFixture(t, false, tc.decision != "", asset, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+				f.checkCombined(t, ctx, tc.decision, asset == chainassets.SolanaDevnetUSDC)
 			})
 		})
 	}
@@ -37,8 +46,25 @@ func TestCombinedSolDevnet(t *testing.T) {
 		t.Skip("requires a dedicated Devnet transfer")
 	}
 	withMerchantSolFixture(t, true, false, chainassets.SolanaDevnetSOL, "_mix", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
-		f.checkCombined(t, ctx, "")
+		f.checkCombined(t, ctx, "", false)
 	})
+}
+
+func TestCombinedUSDCDevnetExecution(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_USDC_EXECUTE") != "1" {
+		t.Skip("requires a dedicated Devnet collection wallet and real test USDC transfers")
+	}
+	// Both orders pay the same wallet. A fixed test SOL rate makes the failure
+	// reserve a full cent, so its release is observable even on a small order.
+	for _, name := range []string{"open", "reuse"} {
+		if !t.Run(name, func(t *testing.T) {
+			merchantSolFixtureRounds(t, true, false, chainassets.SolanaDevnetUSDC, "_x"+name, 1, "1800", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+				f.checkCombined(t, ctx, "", name == "open")
+			})
+		}) {
+			return
+		}
+	}
 }
 
 // The live variant signs only as the payer. The node simulates the reserved message;
@@ -164,7 +190,7 @@ func (f merchantSolFixture) acceptCombined(t *testing.T, ctx context.Context) ch
 	return q
 }
 
-func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, decision string) {
+func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, decision string, createATA bool) {
 	t.Helper()
 	q := f.acceptCombined(t, ctx)
 	db, s, idx := f.db, f.service, q.QuoteIdx
@@ -172,6 +198,20 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 	payment, err := q.MerchantSolPayment()
 	if err != nil {
 		t.Fatal(err)
+	}
+	checkFunds := func(avail, held string) {
+		t.Helper()
+		var ok bool
+		if e := db.QueryRow("SELECT balance=? AND held_balance=? FROM user_account WHERE user_id=1 AND kind='usd_balance'", avail, held).Scan(&ok); e != nil || !ok {
+			t.Fatal("incorrect balance", avail, held, e)
+		}
+	}
+	if f.asset == chainassets.SolanaDevnetUSDC {
+		if payment.Terms.TokenAtoms != 39175 || payment.Terms.FeeLamports != 10000 ||
+			(payment.Terms.MaxFundingLamports > 0) != createATA || q.SolFailureFeeCapUSD != "0.01" {
+			t.Fatal("unexpected USDC authorization", payment.Terms, q.SolFailureFeeCapUSD)
+		}
+		checkFunds("0.98", "0.02")
 	}
 	net := deposit.SolDepositNetwork(&merchantTestNetwork{Service: f.chain, failed: f.failed})
 	if f.live {
@@ -190,13 +230,17 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 	if err != nil || !first.TxSignature.Valid || first.ExecutionState != deposit.SolSigned {
 		t.Fatal("sponsor signature", err)
 	}
+	original := first.TxSignature.String
+	t.Logf("quote=%s merchant=%s original_tx=%s", idx, q.MerchantOrderIdx, original)
 	if _, err = work.Step(ctx); !errors.Is(err, errLostDevnetAck) {
-		t.Fatal("missing lost broadcast acknowledgement", err)
+		if !f.live || err == nil {
+			t.Fatal("missing lost broadcast acknowledgement", err)
+		}
+		t.Logf("broadcast uncertain, recovering original transaction: %v", err)
 	}
 	if err = deposit.SettleMerchantSol(ctx, f.tx, f.ledger, idx, q.MerchantOrderIdx); !errors.Is(err, deposit.ErrSolNotFinalized) {
 		t.Fatal("settled pending receipt", err)
 	}
-	original := first.TxSignature.String
 	work = worker()
 	for {
 		rec, e := work.Step(ctx)
@@ -207,7 +251,14 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 			if f.failed != (rec.ExecutionState == deposit.SolFailed) {
 				t.Fatal("wrong outcome", rec.ExecutionState)
 			}
-			t.Logf("quote=%s merchant=%s tx=%s slot=%d actual_lamports=%d total_sol=%s", idx, q.MerchantOrderIdx, original, rec.FinalizedSlot, rec.ActualLamportsFee, q.PayQuantity)
+			funding := payment.Terms.MaxFundingLamports
+			if f.failed {
+				funding = 0
+			}
+			if rec.ActualFundingLamports != funding || rec.ActualLamportsFee != payment.Terms.FeeLamports {
+				t.Fatal("unexpected account funding or network fee", rec.ActualFundingLamports, rec.ActualLamportsFee)
+			}
+			t.Logf("slot=%d fee_lamports=%d funding_lamports=%d asset=%s total=%s", rec.FinalizedSlot, rec.ActualLamportsFee, rec.ActualFundingLamports, f.asset, q.PayQuantity)
 			break
 		}
 		if !f.live || ctx.Err() != nil {
@@ -220,13 +271,6 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 			t.Fatal("charged failure fee before the merchant transaction released principal")
 		}
 	}
-	checkFunds := func(avail, held string) {
-		t.Helper()
-		var ok bool
-		if e := db.QueryRow("SELECT balance=? AND held_balance=? FROM user_account WHERE user_id=1 AND kind='usd_balance'", avail, held).Scan(&ok); e != nil || !ok {
-			t.Fatal("incorrect balance", avail, held, e)
-		}
-	}
 	checkMerchant := func(state, total string, events int) {
 		t.Helper()
 		var ok bool
@@ -235,8 +279,12 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 			t.Fatal("merchant state, payable or outbox", state, total, events, e)
 		}
 	}
+	checkMerchant("processing", "0", 0)
+	if f.asset == chainassets.SolanaDevnetUSDC {
+		checkFunds("0.98", "0.02")
+	}
 	if !f.live && !f.failed {
-		checkSolCreditAttribution(t, db, sqlx.NewSqlConnFromDB(db), q, original, payment.Terms.GrossLamports, func() error {
+		checkSolCreditAttribution(t, db, sqlx.NewSqlConnFromDB(db), q, original, payment.Terms, func() error {
 			return deposit.SettleMerchantSol(ctx, f.tx, f.ledger, idx, q.MerchantOrderIdx)
 		})
 		checkFunds("0.98", "0.02")
@@ -285,5 +333,22 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 	status, err := s.CheckoutStatus(ctx, row, actor)
 	if err != nil || status.SolTxSignature != original || (!f.failed && status.PaymentIdx == "") {
 		t.Fatal("payer receipt", status, err)
+	}
+	outcome, charged := deposit.SolGasCoveredOnChain, "0.00"
+	if f.failed {
+		outcome = decision
+		if decision == deposit.SolGasOrdinaryFailure {
+			charged = "0.01"
+		}
+		if status.PaymentIdx != "" || status.SolPaidToken != "" || status.SolChargedFeeToken != "" {
+			t.Fatal("failed transfer reported as paid", status)
+		}
+	} else if f.asset == chainassets.SolanaDevnetUSDC {
+		if status.SolTokenAssetID != f.asset || status.SolPaidToken != "0.039175" || status.SolChargedFeeToken != "0.018556" || row.PaidFeeUsd != "0.01799932" {
+			t.Fatal("wrong USDC total or fee", status, row.PaidFeeUsd)
+		}
+	}
+	if status.SolFailureFeeOutcome != outcome || status.SolFailureFeeChargedUSD != charged || status.SolFailureFeeCapUSD != q.SolFailureFeeCapUSD || status.SolNetworkFee != "0.00001" {
+		t.Fatal("wrong gas outcome", status)
 	}
 }

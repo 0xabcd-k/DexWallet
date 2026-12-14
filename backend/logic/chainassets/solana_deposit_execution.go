@@ -307,6 +307,11 @@ func (terms SolDepositTerms) checkTokenReceipt(t solanaspl.Transfer, failed bool
 		}
 	}
 	if failed {
+		// Nil means the RPC omitted balance evidence. Two absent sets would
+		// otherwise compare equal and allow a failure fee to be settled.
+		if preTokens == nil || postTokens == nil {
+			return 0, errors.New("missing failed SPL transaction token balances")
+		}
 		if funding != 0 || !reflect.DeepEqual(preTokens, postTokens) {
 			return 0, errors.New("failed token deposit moved funds")
 		}

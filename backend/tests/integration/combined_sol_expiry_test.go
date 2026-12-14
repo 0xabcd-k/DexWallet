@@ -40,11 +40,16 @@ func (a *combinedArchive) ScanCombinedSolExpiry(_ context.Context, sig, hash str
 
 func TestCombinedSolExpiryRecovery(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		late bool
-	}{{"absence", false}, {"legacy", true}} {
+		name, asset string
+		late        bool
+	}{
+		{"absence", chainassets.SolanaDevnetSOL, false},
+		{"legacy", chainassets.SolanaDevnetSOL, true},
+		{"usdc", chainassets.SolanaDevnetUSDC, false},
+		{"late", chainassets.SolanaDevnetUSDC, true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetSOL, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+			withMerchantSolFixture(t, false, false, tc.asset, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 				q := f.acceptCombined(t, ctx)
 				conn := sqlx.NewSqlConnFromDB(f.db)
 				pmt, err := q.MerchantSolPayment()
@@ -71,6 +76,8 @@ func TestCombinedSolExpiryRecovery(t *testing.T) {
 				if tc.late {
 					pending = deposit.SolReview
 					mustExec(t, f.db, "UPDATE sol_deposit_order SET execution_state='review' WHERE quote_idx=?", q.QuoteIdx)
+				}
+				if tc.late && tc.asset == chainassets.SolanaDevnetSOL {
 					mustExec(t, f.db, "UPDATE deposit_quote_confirmation SET snapshot_json=JSON_REMOVE(snapshot_json,'$.SolBlockhashSlot') WHERE quote_idx=?", q.QuoteIdx)
 					if _, err = step(0); err == nil {
 						t.Fatal("legacy scan without a verified anchor")

@@ -93,15 +93,23 @@ func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 	if _, token := chainassets.SolanaTokenMint(asset); token && !failed {
 		rounds = 2
 	}
-	merchantSolFixtureRounds(t, live, failed, asset, "", rounds, merchantSolFixture.checkOrder)
+	solUSD := "100"
+	if !live && asset == chainassets.SolanaDevnetSOL {
+		solUSD = "1800"
+	}
+	merchantSolFixtureRounds(t, live, failed, asset, "", rounds, solUSD, merchantSolFixture.checkOrder)
 }
 
 func withMerchantSolFixture(t *testing.T, live, failed bool, asset, suffix string, check func(merchantSolFixture, *testing.T, context.Context, int)) {
 	t.Helper()
-	merchantSolFixtureRounds(t, live, failed, asset, suffix, 1, check)
+	solUSD := "100"
+	if !live {
+		solUSD = "1800"
+	}
+	merchantSolFixtureRounds(t, live, failed, asset, suffix, 1, solUSD, check)
 }
 
-func merchantSolFixtureRounds(t *testing.T, live, failed bool, asset, suffix string, rounds int, check func(merchantSolFixture, *testing.T, context.Context, int)) {
+func merchantSolFixtureRounds(t *testing.T, live, failed bool, asset, suffix string, rounds int, solUSD string, check func(merchantSolFixture, *testing.T, context.Context, int)) {
 	t.Helper()
 	recipient := "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
 	var existing atomic.Bool
@@ -177,12 +185,13 @@ func merchantSolFixtureRounds(t *testing.T, live, failed bool, asset, suffix str
 	}
 	defer clear(payer)
 	defer clear(sponsor)
-	resource := "merchant_sol_ok"
+	// Leave room for the run ID, asset and scenario in MySQL's 64-byte database name.
+	resource := "shop_sol_ok"
 	if failed {
-		resource = "merchant_sol_fail"
+		resource = "shop_sol_fail"
 	}
 	if live {
-		resource = "merchant_sol_live"
+		resource = "shop_sol_live"
 	}
 	if asset == chainassets.SolanaDevnetUSDC {
 		resource += "_usdc"
@@ -207,7 +216,7 @@ func merchantSolFixtureRounds(t *testing.T, live, failed bool, asset, suffix str
 	defer cancel()
 	now := time.Now().Unix()
 	route := &chainassets.SolanaDepositFeeConfig{Recipient: recipient, FeePayer: base58.Encode(sponsor.Public().(ed25519.PublicKey))}
-	config := &chainassets.DepositQuoteConfig{Version: "merchant-devnet-fixture", AsOf: now - 20, ValidUntil: now + 300, SolanaSOL: route, SolanaSOLReviewAfter: 10 * time.Minute, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "100", EstimatedGas: "0"}}}
+	config := &chainassets.DepositQuoteConfig{Version: "merchant-devnet-fixture", AsOf: now - 20, ValidUntil: now + 300, SolanaSOL: route, SolanaSOLReviewAfter: 10 * time.Minute, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: solUSD, EstimatedGas: "0"}}}
 	node := chainassets.Endpoint{Network: chainassets.SolanaDevnet, URL: endpoint}
 	switch asset {
 	case chainassets.SolanaDevnetUSDC:
@@ -217,9 +226,6 @@ func merchantSolFixtureRounds(t *testing.T, live, failed bool, asset, suffix str
 		node.TestUSDTContract = liveTestUSDTMint
 		config.SolanaTestUSDT, config.SolanaTestUSDTReviewAfter = route, 10*time.Minute
 		config.Assets = append(config.Assets, chainassets.DepositQuoteRate{AssetID: asset, USDPerCoin: "0.98", EstimatedGas: "0"})
-	}
-	if !live && asset == chainassets.SolanaDevnetSOL {
-		config.Assets[0].USDPerCoin = "1800"
 	}
 	var limit chainassets.Limiter = wdTestLimiter{}
 	if live {

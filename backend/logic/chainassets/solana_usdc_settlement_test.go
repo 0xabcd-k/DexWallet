@@ -159,6 +159,10 @@ func TestSolanaDepositSPL(t *testing.T) {
 			m.PostBalances[0] -= 10000
 			m.PostTokenBalances = m.PreTokenBalances
 			check(0, true)
+			// Two missing RPC fields cannot demonstrate that the token balances
+			// stayed unchanged before releasing principal and reviewing Gas.
+			m.PreTokenBalances, m.PostTokenBalances = nil, nil
+			reject()
 		})
 	}
 }
