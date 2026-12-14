@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"sync/atomic"
 	"testing"
 
@@ -114,7 +115,7 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	for _, r := range []result{{a, qa, nil}, {b, qb, nil}} {
 		go func(r result) {
 			<-start
-			_, r.err = s.Backoffice.ReserveCombinedSol(ctx, s.ChainAssets, r.payer.actor, share, r.q.QuoteIdx, r.q.BalanceUsd, r.q.FailureFeeCapUsd)
+			_, r.err = s.Backoffice.ReserveCombinedSolana(ctx, s.ChainAssets, r.payer.actor, share, r.q.QuoteIdx, r.q.BalanceUsd, r.q.FailureFeeCapUsd, chainassets.SolanaDevnetSOL)
 			done <- r
 		}(r)
 	}
@@ -174,7 +175,7 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	for range 2 {
 		go func() {
 			<-ready
-			r, err := s.Backoffice.ReserveCombinedSol(ctx, s.ChainAssets, a.actor, share, zero.QuoteIdx, zero.BalanceUsd, zero.FailureFeeCapUsd)
+			r, err := s.Backoffice.ReserveCombinedSolana(ctx, s.ChainAssets, a.actor, share, zero.QuoteIdx, zero.BalanceUsd, zero.FailureFeeCapUsd, chainassets.SolanaDevnetSOL)
 			if err == nil && (r.State != "reserved_unsigned" || r.QuoteIdx != zero.QuoteIdx) {
 				err = fmt.Errorf("unexpected retry receipt: %+v", r)
 			}
@@ -207,6 +208,12 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	checkDaily(winner.payer.token, "0.00")
 	if merchantLedger() != beforeLedger {
 		t.Fatal("unsigned reservation changed merchant payable")
+	}
+	fee.Store(10000)
+	checkCombinedUSDCReservations(t, s, call, wallet, share, a.token, b.token, a.actor.UserID, fee)
+	checkDaily(a.token, "0.00")
+	if merchantLedger() != beforeLedger {
+		t.Fatal("unsigned USDC reservation changed merchant payable")
 	}
 	// Exercise the real App routes, then race another payer's cancellation and
 	// signature on an independent order with the same fixture wallet.
@@ -258,7 +265,7 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	}()
 	go func() {
 		<-gate
-		_, err := s.Backoffice.ReleaseCombinedSol(ctx, b.actor, share, contender.QuoteIdx)
+		_, err := s.Backoffice.ReleaseCombinedSolana(ctx, b.actor, share, contender.QuoteIdx, chainassets.SolanaDevnetSOL)
 		cancelling <- err
 	}()
 	close(gate)

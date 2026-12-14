@@ -24,8 +24,8 @@ const (
 )
 
 type CombinedSolReservation struct {
-	QuoteIdx, State, BalanceUSD, FailureCapUSD, TotalSOL, Wallet string
-	ExpiresAt                                                    int64
+	QuoteIdx, State, BalanceUSD, FailureCapUSD, AssetID, Total, Wallet string
+	ExpiresAt                                                          int64
 }
 
 func combinedOneRow(result sql.Result, err error) error {
@@ -40,7 +40,7 @@ func combinedOneRow(result sql.Result, err error) error {
 }
 
 func reservationView(r model.MerchantCombinedSolQuote, q chainassets.DepositPreview) CombinedSolReservation {
-	return CombinedSolReservation{QuoteIdx: r.QuoteIdx, State: r.State, BalanceUSD: r.BalanceUsd.StringFixed(2), FailureCapUSD: r.FailureCapUsd.StringFixed(2), TotalSOL: q.PayQuantity, Wallet: q.WalletAddress, ExpiresAt: r.ExpiresAt.UnixMilli()}
+	return CombinedSolReservation{QuoteIdx: r.QuoteIdx, State: r.State, BalanceUSD: r.BalanceUsd.StringFixed(2), FailureCapUSD: r.FailureCapUsd.StringFixed(2), AssetID: q.AssetID, Total: q.PayQuantity, Wallet: q.WalletAddress, ExpiresAt: r.ExpiresAt.UnixMilli()}
 }
 
 // Both checkout and an idempotent confirmation can recover the payer's original attempt.
@@ -64,7 +64,7 @@ func (s *Service) CurrentCombinedSol(ctx context.Context, order model.MerchantOr
 	return &view, nil
 }
 
-func (s *Service) combinedOffer(ctx context.Context, actor user.Actor, token, idx string) (r model.MerchantCombinedSolQuote, q chainassets.DepositPreview, err error) {
+func (s *Service) combinedOffer(ctx context.Context, actor user.Actor, token, idx, asset string) (r model.MerchantCombinedSolQuote, q chainassets.DepositPreview, err error) {
 	if !orderToken.MatchString(token) || !orderToken.MatchString(idx) {
 		return r, q, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -75,12 +75,15 @@ func (s *Service) combinedOffer(ctx context.Context, actor user.Actor, token, id
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(r.SnapshotJson), &q)
+		if err == nil && q.AssetID != asset {
+			err = apperror.New(apperror.Conflict, errors.New("combined quote belongs to a different payment asset"))
+		}
 	}
 	return
 }
 
-func (s *Service) ReserveCombinedSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, balance, failureCap string) (state CombinedSolReservation, err error) {
-	r, q, err := s.combinedOffer(ctx, actor, token, idx)
+func (s *Service) ReserveCombinedSolana(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, balance, failureCap, asset string) (state CombinedSolReservation, err error) {
+	r, q, err := s.combinedOffer(ctx, actor, token, idx, asset)
 	if err != nil {
 		return state, err
 	}
@@ -90,7 +93,7 @@ func (s *Service) ReserveCombinedSol(ctx context.Context, chain *chainassets.Ser
 	if r.State != combinedOffered {
 		return reservationView(r, q), nil
 	}
-	if !chain.SupportsMerchantSol(chainassets.SolanaDevnetSOL) || !s.localPaymentsEnabled {
+	if !chain.SupportsMerchantSol(asset) || !s.localPaymentsEnabled {
 		return state, apperror.New(apperror.Unprocessable, nil)
 	}
 	msg, err := base64.StdEncoding.DecodeString(q.SolMessage)
@@ -117,7 +120,7 @@ func (s *Service) ReserveCombinedSol(ctx context.Context, chain *chainassets.Ser
 		if r.State != combinedOffered {
 			return nil
 		}
-		if !active || !s.CanPreviewCombinedSol(order, chain, chainassets.SolanaDevnetSOL) || order.CombinedAttemptId.Valid {
+		if !active || !s.CanPreviewCombinedSol(order, chain, asset) || order.CombinedAttemptId.Valid {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		policy, now, err := transfer.ReadPolicy(ctx, conn, u)
@@ -142,10 +145,12 @@ func (s *Service) ReserveCombinedSol(ctx context.Context, chain *chainassets.Ser
 			}
 			failure = sql.NullInt64{Int64: id, Valid: true}
 		}
-		// A shared collection wallet needs one watcher across all reservations.
-		if _, err = tx.ExecCtx(ctx, `INSERT INTO merchant_combined_sol_collector(owner,first_reserved_at) VALUES(?,UTC_TIMESTAMP(3))
+		// The late-payment watcher currently tracks native SOL transfers.
+		if asset == chainassets.SolanaDevnetSOL {
+			if _, err = tx.ExecCtx(ctx, `INSERT INTO merchant_combined_sol_collector(owner,first_reserved_at) VALUES(?,UTC_TIMESTAMP(3))
             ON DUPLICATE KEY UPDATE owner=merchant_combined_sol_collector.owner`, q.Recipient); err != nil {
-			return err
+				return err
+			}
 		}
 		err = combinedOneRow(tx.ExecCtx(ctx, `UPDATE merchant_combined_sol_quote SET state=?,reserved_at=UTC_TIMESTAMP(3),principal_hold_id=?,failure_hold_id=?
 			WHERE id=? AND state=? AND expires_at>UTC_TIMESTAMP(3)`, combinedReserved, principal, failure, r.Id, combinedOffered))
@@ -166,8 +171,8 @@ func (s *Service) ReserveCombinedSol(ctx context.Context, chain *chainassets.Ser
 	return reservationView(r, q), err
 }
 
-func (s *Service) ReleaseCombinedSol(ctx context.Context, actor user.Actor, token, idx string) (state CombinedSolReservation, err error) {
-	r, q, err := s.combinedOffer(ctx, actor, token, idx)
+func (s *Service) ReleaseCombinedSolana(ctx context.Context, actor user.Actor, token, idx, asset string) (state CombinedSolReservation, err error) {
+	r, q, err := s.combinedOffer(ctx, actor, token, idx, asset)
 	if err != nil {
 		return state, err
 	}

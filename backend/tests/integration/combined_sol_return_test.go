@@ -25,7 +25,7 @@ import (
 func (f merchantSolFixture) releaseCombined(t *testing.T, ctx context.Context) chainassets.DepositPreview {
 	t.Helper()
 	q := f.reserveCombined(t, ctx)
-	if _, err := f.service.ReleaseCombinedSol(ctx, user.Actor{UserID: 1, AuthVersion: 1}, combinedTestToken, q.QuoteIdx); err != nil {
+	if _, err := f.service.ReleaseCombinedSolana(ctx, user.Actor{UserID: 1, AuthVersion: 1}, combinedTestToken, q.QuoteIdx, chainassets.SolanaDevnetSOL); err != nil {
 		t.Fatal(err)
 	}
 	return q

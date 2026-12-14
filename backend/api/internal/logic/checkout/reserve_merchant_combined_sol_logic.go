@@ -5,8 +5,10 @@ package checkout
 
 import (
 	"context"
+
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -36,6 +38,6 @@ func (l *ReserveMerchantCombinedSolLogic) ReserveMerchantCombinedSol(req *types.
 	if l.svcCtx.Backoffice == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	state, err := l.svcCtx.Backoffice.ReserveCombinedSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.BalanceUsd, req.FailureFeeCapUsd)
+	state, err := l.svcCtx.Backoffice.ReserveCombinedSolana(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.BalanceUsd, req.FailureFeeCapUsd, chainassets.SolanaDevnetSOL)
 	return httpapi.CombinedSolReservationReply(l.ctx, state, err)
 }

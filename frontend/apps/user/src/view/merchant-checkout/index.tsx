@@ -143,8 +143,8 @@ function Checkout({ token, code }: { token: string; code: string }) {
       </p>)}
       {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange', { symbol: baseSymbol })} · {baseSymbol === 'ETH' ? row.baseRefundEth : row.baseRefundUsdc} {baseSymbol} · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}{row.baseRefundNetworkFeeWei && <><br/>{t('merchantRefundFee')} · {row.baseRefundNetworkFeeWei} wei</>}</p>}
       {CombinedReturns && identity.credential && row.methods.includes('combined') && <Suspense fallback={null}><CombinedReturns shareToken={token} refresh={refresh}/></Suspense>}
-      {row.combinedSolReservedQuoteIdx && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
-      {row.state === 'processing' && trackOriginal && !row.combinedSolReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
+      {(row.combinedSolReservedQuoteIdx || row.combinedUsdcReservedQuoteIdx) && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
+      {row.state === 'processing' && trackOriginal && !row.combinedSolReservedQuoteIdx && !row.combinedUsdcReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}

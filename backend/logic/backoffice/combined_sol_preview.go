@@ -64,7 +64,7 @@ func (s *Service) PreviewCombinedSol(ctx context.Context, chain *chainassets.Ser
 		return empty, apperror.New(apperror.Conflict, errors.New("combined quote expired"))
 	}
 	result := CombinedSolPreview{OrderIdx: idx, OrderUSD: row.AmountUsd, BalanceUSD: principal, ChainUSD: remainder, RequiredUSD: required, Estimate: q, InsufficientUSD: err != nil}
-	if asset != chainassets.SolanaDevnetSOL || !includeOffer || result.InsufficientUSD || q.InsufficientAsset {
+	if !includeOffer || result.InsufficientUSD || q.InsufficientAsset {
 		return result, nil
 	}
 	snapshot := q.Snapshot

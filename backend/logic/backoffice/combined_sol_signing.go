@@ -25,7 +25,7 @@ func combinedSignatureAccepted(state string) bool {
 
 // Use the terms already reserved, including for reservations created before signature support.
 func (s *Service) combinedSigningTerms(ctx context.Context, actor user.Actor, token, idx string) (r model.MerchantCombinedSolQuote, q chainassets.DepositPreview, err error) {
-	r, q, err = s.combinedOffer(ctx, actor, token, idx)
+	r, q, err = s.combinedOffer(ctx, actor, token, idx, chainassets.SolanaDevnetSOL)
 	if err != nil {
 		return
 	}
@@ -37,7 +37,7 @@ func (s *Service) combinedSigningTerms(ctx context.Context, actor user.Actor, to
 	if err != nil {
 		return r, q, err
 	}
-	if q.AssetID != chainassets.SolanaDevnetSOL || q.MerchantOrderIdx != order || q.Beneficiary != nil || q.QuoteIdx != idx || q.SolOrderIdx != idx || !r.FailureCapUsd.Equal(cap) || q.ExpiresAt != r.ExpiresAt.UnixMilli() {
+	if q.MerchantOrderIdx != order || q.Beneficiary != nil || q.QuoteIdx != idx || q.SolOrderIdx != idx || !r.FailureCapUsd.Equal(cap) || q.ExpiresAt != r.ExpiresAt.UnixMilli() {
 		return r, q, errors.New("combined reservation and SOL terms disagree")
 	}
 	q.CombinedBalanceUSD = r.BalanceUsd.StringFixed(2)

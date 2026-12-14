@@ -623,6 +623,7 @@ type (
         BalanceUsd string `json:"balanceUsd"`
     }
     MerchantCombinedUsdcPreviewData {
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         WalletAddress string `json:"walletAddress"`
         AmountUsd string `json:"amountUsd"`
@@ -676,6 +677,21 @@ type (
         Message string `json:"message"`
         TraceId string `json:"traceId"`
         Data MerchantCombinedSolReservationData `json:"data"`
+    }
+    MerchantCombinedUsdcReservationData {
+        QuoteIdx string `json:"quoteIdx"`
+        State string `json:"state"`
+        BalanceUsd string `json:"balanceUsd"`
+        FailureFeeCapUsd string `json:"failureFeeCapUsd"`
+        TotalUsdc string `json:"totalUsdc"`
+        WalletAddress string `json:"walletAddress"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantCombinedUsdcReservationResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCombinedUsdcReservationData `json:"data"`
     }
     MerchantCombinedSolPreviewResponse {
         Code string `json:"code,options=OK"`
@@ -867,6 +883,13 @@ type (
         CombinedSolReservedTotalSol string `json:"combinedSolReservedTotalSol,optional,omitempty"`
         CombinedSolReservedWallet string `json:"combinedSolReservedWallet,optional,omitempty"`
         CombinedSolReserveExpiresAt int64 `json:"combinedSolReserveExpiresAt,optional,omitempty"`
+        CombinedUsdcState string `json:"combinedUsdcState,optional,omitempty"`
+        CombinedUsdcReservedQuoteIdx string `json:"combinedUsdcReservedQuoteIdx,optional,omitempty"`
+        CombinedUsdcReservedBalanceUsd string `json:"combinedUsdcReservedBalanceUsd,optional,omitempty"`
+        CombinedUsdcReservedFailureUsd string `json:"combinedUsdcReservedFailureUsd,optional,omitempty"`
+        CombinedUsdcReservedTotalUsdc string `json:"combinedUsdcReservedTotalUsdc,optional,omitempty"`
+        CombinedUsdcReservedWallet string `json:"combinedUsdcReservedWallet,optional,omitempty"`
+        CombinedUsdcReserveExpiresAt int64 `json:"combinedUsdcReserveExpiresAt,optional,omitempty"`
         CombinedUsdcPreviewAvailable bool `json:"combinedUsdcPreviewAvailable,optional,omitempty"`
         CombinedSolPreviewAvailable bool `json:"combinedSolPreviewAvailable,optional,omitempty"`
         NileTrxPreviewAvailable bool `json:"nileTrxPreviewAvailable,optional,omitempty"`
@@ -2610,6 +2633,12 @@ service platform {
     post /v1/user/merchant-checkout/reserve-combined-sol (MerchantCombinedSolReserveRequest) returns (MerchantCombinedSolReservationResponse)
     @handler releaseMerchantCombinedSol
     post /v1/user/merchant-checkout/release-combined-sol (MerchantCombinedSolReleaseRequest) returns (MerchantCombinedSolReservationResponse)
+    @handler offerMerchantCombinedUsdc
+    post /v1/user/merchant-checkout/offer-combined-usdc (MerchantCombinedUsdcPreviewRequest) returns (MerchantCombinedUsdcPreviewResponse)
+    @handler reserveMerchantCombinedUsdc
+    post /v1/user/merchant-checkout/reserve-combined-usdc (MerchantCombinedSolReserveRequest) returns (MerchantCombinedUsdcReservationResponse)
+    @handler releaseMerchantCombinedUsdc
+    post /v1/user/merchant-checkout/release-combined-usdc (MerchantCombinedSolReleaseRequest) returns (MerchantCombinedUsdcReservationResponse)
     @handler previewMerchantCombinedUsdc
     post /v1/user/merchant-checkout/preview-combined-usdc (MerchantCombinedUsdcPreviewRequest) returns (MerchantCombinedUsdcPreviewResponse)
     @handler previewMerchantCombinedSol

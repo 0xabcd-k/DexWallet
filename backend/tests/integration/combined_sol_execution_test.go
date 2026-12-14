@@ -61,7 +61,7 @@ func (f merchantSolFixture) reserveCombined(t *testing.T, ctx context.Context) c
 	if err == nil {
 		t.Fatal("issued signing terms before reservation")
 	}
-	if _, err = s.ReserveCombinedSol(ctx, f.chain, actor, token, idx, principal, cap); err != nil {
+	if _, err = s.ReserveCombinedSolana(ctx, f.chain, actor, token, idx, principal, cap, chainassets.SolanaDevnetSOL); err != nil {
 		t.Fatal(err)
 	}
 	q, err := s.PrepareCombinedSolSigning(ctx, actor, token, idx)
@@ -100,7 +100,7 @@ func (f merchantSolFixture) acceptCombined(t *testing.T, ctx context.Context) ch
 	if _, err = s.AuthorizeSol(ctx, f.chain, actor, token, idx, sig, cap); err == nil {
 		t.Fatal("combined signature accepted by standalone checkout")
 	}
-	if _, err = s.ReleaseCombinedSol(ctx, actor, token, idx); err == nil {
+	if _, err = s.ReleaseCombinedSolana(ctx, actor, token, idx, chainassets.SolanaDevnetSOL); err == nil {
 		t.Fatal("released accepted signature")
 	}
 	if !f.live {

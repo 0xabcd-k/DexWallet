@@ -77,10 +77,14 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		if err != nil {
 			return nil, err
 		}
-		if r != nil {
+		if r != nil && r.AssetID == chainassets.SolanaDevnetUSDC {
+			data.CombinedUsdcState = r.State
+			data.CombinedUsdcReservedQuoteIdx, data.CombinedUsdcReservedBalanceUsd, data.CombinedUsdcReservedFailureUsd = r.QuoteIdx, r.BalanceUSD, r.FailureCapUSD
+			data.CombinedUsdcReservedTotalUsdc, data.CombinedUsdcReservedWallet, data.CombinedUsdcReserveExpiresAt = r.Total, r.Wallet, r.ExpiresAt
+		} else if r != nil && r.AssetID == chainassets.SolanaDevnetSOL {
 			data.CombinedSolState = r.State
 			data.CombinedSolReservedQuoteIdx, data.CombinedSolReservedBalanceUsd, data.CombinedSolReservedFailureUsd = r.QuoteIdx, r.BalanceUSD, r.FailureCapUSD
-			data.CombinedSolReservedTotalSol, data.CombinedSolReservedWallet, data.CombinedSolReserveExpiresAt = r.TotalSOL, r.Wallet, r.ExpiresAt
+			data.CombinedSolReservedTotalSol, data.CombinedSolReservedWallet, data.CombinedSolReserveExpiresAt = r.Total, r.Wallet, r.ExpiresAt
 		}
 		data.TonPaymentState, data.TonDispatchHash, data.TonChangeDueNano = status.TONState, status.TONHash, status.TONChange
 		data.TonChangeDueUsdt, data.TonChangeFundingNano, data.TonChangeNetworkNano = status.TONChangeUSDT, status.TONChangeFundingNano, status.TONChangeNetworkNano
@@ -134,6 +138,15 @@ func CombinedSolReservationReply(ctx context.Context, r backoffice.CombinedSolRe
 		return nil, err
 	}
 	return &types.MerchantCombinedSolReservationResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: types.MerchantCombinedSolReservationData{
-		QuoteIdx: r.QuoteIdx, State: r.State, BalanceUsd: r.BalanceUSD, FailureFeeCapUsd: r.FailureCapUSD, TotalSol: r.TotalSOL, WalletAddress: r.Wallet, ExpiresAt: r.ExpiresAt,
+		QuoteIdx: r.QuoteIdx, State: r.State, BalanceUsd: r.BalanceUSD, FailureFeeCapUsd: r.FailureCapUSD, TotalSol: r.Total, WalletAddress: r.Wallet, ExpiresAt: r.ExpiresAt,
+	}}, nil
+}
+
+func CombinedUsdcReservationReply(ctx context.Context, r backoffice.CombinedSolReservation, err error) (*types.MerchantCombinedUsdcReservationResponse, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &types.MerchantCombinedUsdcReservationResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: types.MerchantCombinedUsdcReservationData{
+		QuoteIdx: r.QuoteIdx, State: r.State, BalanceUsd: r.BalanceUSD, FailureFeeCapUsd: r.FailureCapUSD, TotalUsdc: r.Total, WalletAddress: r.Wallet, ExpiresAt: r.ExpiresAt,
 	}}, nil
 }

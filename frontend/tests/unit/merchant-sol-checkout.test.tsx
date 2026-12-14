@@ -89,7 +89,7 @@ it('quotes the USDC share and distinguishes platform funding from wallet costs',
     expiresAt: Date.now() + 120_000, state: 'open' as const, methods: ['combined'], shareToken: '2'.repeat(32), combinedUsdcPreviewAvailable: true };
   const sign = vi.spyOn(signing, 'signLocalMerchantSol');
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
-    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-usdc');
+    expect(path).toBe('/v1/user/merchant-checkout/offer-combined-usdc');
     expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress, balanceUsd: '3.00' });
     const first = request.mock.calls.length === 1;
     return decode({ data: { orderIdx: row.idx, walletAddress, amountUsd: row.amountUsd, balanceUsd: '3.00', chainUsd: '7.00',
@@ -114,36 +114,45 @@ it('quotes the USDC share and distinguishes platform funding from wallet costs',
   expect(sign).not.toHaveBeenCalled();
 });
 
-it('reserves the displayed principal and failure fee, then releases the recovered attempt without signing', async () => {
+it.each(['SOL', 'USDC'] as const)('reserves and releases the original %s combination without signing', async asset => {
+  const usdc = asset === 'USDC';
   const { CombinedSolReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-sol');
   const walletAddress = captured.quote.walletAddress, quoteIdx = 'e'.repeat(32);
   const expiresAt = Date.now() + 45_000;
   const row = { idx: captured.quote.orderIdx, shareToken: '3'.repeat(32), amountUsd: '10.00', merchantName: 'Shop', title: 'Order',
-    expiresAt, state: 'open' as const, methods: ['combined'], combinedSolPreviewAvailable: true };
+    expiresAt, state: 'open' as const, methods: ['combined'], combinedSolPreviewAvailable: !usdc, combinedUsdcPreviewAvailable: usdc };
   const q = { quoteIdx, orderIdx: row.idx, walletAddress, amountUsd: row.amountUsd, balanceUsd: '3.00', chainUsd: '7.00',
-    usdPerSol: '2000', principalSol: '0.0035', estimatedFeeSol: '0.00001', maxFeeSol: '0.00001', totalSol: '0.00351',
-    requiredUsd: '3.02', failureFeeCapUsd: '0.02', insufficientUsd: false, insufficientSol: false, expiresAt };
+    usdPerSol: '2000', estimatedFeeSol: '0.00001', maxFeeSol: '0.00001',
+    ...(usdc ? { principalUsdc: '7.216495', totalUsdc: '7.237113', feeUsdc: '0.020618', usdPerUsdc: '0.97', platformFundingSol: '0', insufficientUsdc: false } :
+      { principalSol: '0.0035', totalSol: '0.00351', insufficientSol: false }),
+    requiredUsd: '3.02', failureFeeCapUsd: '0.02', insufficientUsd: false, expiresAt };
   const refresh = vi.fn(), sign = vi.spyOn(signing, 'signLocalMerchantSol');
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, opt) => {
-    if (path.endsWith('/preview-combined-sol')) return decode({ data: q });
-    if (path.endsWith('/reserve-combined-sol')) {
+    if (path.endsWith(usdc ? '/offer-combined-usdc' : '/preview-combined-sol')) return decode({ data: q });
+    if (path.endsWith('/reserve-combined-' + asset.toLowerCase())) {
       expect(opt?.body).toEqual({ shareToken: row.shareToken, quoteIdx, balanceUsd: '3.00', failureFeeCapUsd: '0.02' });
       return decode({ data: { ...q, state: 'reserved_unsigned' } });
     }
-    expect(path).toBe('/v1/user/merchant-checkout/release-combined-sol');
+    expect(path).toBe('/v1/user/merchant-checkout/release-combined-' + asset.toLowerCase());
     expect(opt?.body).toEqual({ shareToken: row.shareToken, quoteIdx });
     return decode({ data: { ...q, state: 'released' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined="SOL" row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined={asset} row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Preview USD balance + SOL' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Preview USD balance + ' + asset }));
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm USD reservation' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   ui.rerender(<I18nextProvider i18n={i18n}><CombinedSolReceipt userIdx="payer" refresh={refresh} row={{ ...row, state: 'processing',
-    combinedSolReservedQuoteIdx: quoteIdx, combinedSolReservedBalanceUsd: '3.00', combinedSolReservedFailureUsd: '0.02',
-    combinedSolReservedTotalSol: '0.00351', combinedSolReservedWallet: walletAddress, combinedSolReserveExpiresAt: expiresAt }}/></I18nextProvider>);
+    ...(usdc ? { combinedUsdcState: 'reserved_unsigned', combinedUsdcReservedQuoteIdx: quoteIdx, combinedUsdcReservedBalanceUsd: '3.00',
+      combinedUsdcReservedFailureUsd: '0.02', combinedUsdcReservedTotalUsdc: '7.237113', combinedUsdcReservedWallet: walletAddress, combinedUsdcReserveExpiresAt: expiresAt } :
+      { combinedSolReservedQuoteIdx: quoteIdx, combinedSolReservedBalanceUsd: '3.00', combinedSolReservedFailureUsd: '0.02',
+    combinedSolReservedTotalSol: '0.00351', combinedSolReservedWallet: walletAddress, combinedSolReserveExpiresAt: expiresAt }) }}/></I18nextProvider>);
   expect(screen.getByRole('status')).toHaveTextContent('Reserved 3.00 USD of principal and 0.02 USD for failure fees');
+  if (usdc) {
+    expect(screen.getByText(/7.237113 USDC/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Sign .*payment/i })).not.toBeInTheDocument();
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Cancel reservation' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
   expect(request).toHaveBeenCalledTimes(3);

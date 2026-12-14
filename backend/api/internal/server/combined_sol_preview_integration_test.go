@@ -229,5 +229,7 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	funds.Store(10000000)
 	fee.Store(10000)
 	exec("UPDATE merchant_order SET methods='balance,combined', expires_at=UTC_TIMESTAMP(3)+INTERVAL 2 MINUTE WHERE share_token=?", share)
+	tokenAtoms.Store(7237113)
+	missingSource.Store(false)
 	checkCombinedReservations(t, s, call, wallet, share, payer, payerID, &fee, privateKey)
 }
