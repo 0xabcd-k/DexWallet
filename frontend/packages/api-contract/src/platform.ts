@@ -1131,6 +1131,7 @@ export interface MerchantCheckoutData {
 	combinedTokenReserveExpiresAt?: number
 	combinedTestUsdtAssetId?: string
 	combinedUsdcPreviewAvailable?: boolean
+	combinedBaseEthPreviewAvailable?: boolean
 	combinedSolPreviewAvailable?: boolean
 	nileTrxPreviewAvailable?: boolean
 	basePaymentGasOutcome?: string
@@ -1195,6 +1196,41 @@ export interface MerchantCheckoutResponse {
 	message: string
 	traceId: string
 	data: MerchantCheckoutData
+}
+
+export interface MerchantCombinedBaseEthPreviewData {
+	orderIdx: string
+	walletAddress: string
+	amountUsd: string
+	balanceUsd: string
+	chainUsd: string
+	usdPerEth: string
+	principalEth: string
+	feeCapEth: string
+	totalEth: string
+	changeGasEstimateEth: string
+	changeGasBudgetEth: string
+	changeGasEstimateUsd: string
+	changeGasBudgetUsd: string
+	basePaymentCapUsd: string
+	baseChangeCapUsd: string
+	requiredUsd: string
+	insufficientUsd: boolean
+	insufficientEth: boolean
+	expiresAt: number
+}
+
+export interface MerchantCombinedBaseEthPreviewRequest {
+	shareToken: string
+	walletAddress: string
+	balanceUsd: string
+}
+
+export interface MerchantCombinedBaseEthPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantCombinedBaseEthPreviewData
 }
 
 export interface MerchantCombinedSolPreviewData {

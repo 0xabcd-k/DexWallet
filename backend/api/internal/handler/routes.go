@@ -668,6 +668,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/preview-combined-base-eth",
+					Handler: checkout.PreviewMerchantCombinedBaseEthHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/preview-combined-sol",
 					Handler: checkout.PreviewMerchantCombinedSolHandler(serverCtx),
 				},

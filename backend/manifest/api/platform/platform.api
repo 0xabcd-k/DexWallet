@@ -601,6 +601,38 @@ type (
         TraceId string `json:"traceId"`
         Data CombinedSolReturnData `json:"data"`
     }
+    MerchantCombinedBaseEthPreviewRequest {
+        ShareToken string `json:"shareToken"`
+        WalletAddress string `json:"walletAddress"`
+        BalanceUsd string `json:"balanceUsd"`
+    }
+    MerchantCombinedBaseEthPreviewData {
+        OrderIdx string `json:"orderIdx"`
+        WalletAddress string `json:"walletAddress"`
+        AmountUsd string `json:"amountUsd"`
+        BalanceUsd string `json:"balanceUsd"`
+        ChainUsd string `json:"chainUsd"`
+        UsdPerEth string `json:"usdPerEth"`
+        PrincipalEth string `json:"principalEth"`
+        FeeCapEth string `json:"feeCapEth"`
+        TotalEth string `json:"totalEth"`
+        ChangeGasEstimateEth string `json:"changeGasEstimateEth"`
+        ChangeGasBudgetEth string `json:"changeGasBudgetEth"`
+        ChangeGasEstimateUsd string `json:"changeGasEstimateUsd"`
+        ChangeGasBudgetUsd string `json:"changeGasBudgetUsd"`
+        BasePaymentCapUsd string `json:"basePaymentCapUsd"`
+        BaseChangeCapUsd string `json:"baseChangeCapUsd"`
+        RequiredUsd string `json:"requiredUsd"`
+        InsufficientUsd bool `json:"insufficientUsd"`
+        InsufficientEth bool `json:"insufficientEth"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantCombinedBaseEthPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCombinedBaseEthPreviewData `json:"data"`
+    }
     MerchantCombinedSolPreviewRequest {
         IncludeOffer bool `json:"includeOffer,optional"`
         ShareToken string `json:"shareToken"`
@@ -966,6 +998,7 @@ type (
         CombinedTokenReserveExpiresAt int64 `json:"combinedTokenReserveExpiresAt,optional,omitempty"`
         CombinedTestUsdtAssetId string `json:"combinedTestUsdtAssetId,optional,omitempty"`
         CombinedUsdcPreviewAvailable bool `json:"combinedUsdcPreviewAvailable,optional,omitempty"`
+        CombinedBaseEthPreviewAvailable bool `json:"combinedBaseEthPreviewAvailable,optional,omitempty"`
         CombinedSolPreviewAvailable bool `json:"combinedSolPreviewAvailable,optional,omitempty"`
         NileTrxPreviewAvailable bool `json:"nileTrxPreviewAvailable,optional,omitempty"`
         BasePaymentGasOutcome string `json:"basePaymentGasOutcome,optional,omitempty"`
@@ -2732,6 +2765,8 @@ service platform {
     post /v1/user/merchant-checkout/preview-combined-usdc (MerchantCombinedUsdcPreviewRequest) returns (MerchantCombinedUsdcPreviewResponse)
     @handler previewMerchantCombinedSolToken
     post /v1/user/merchant-checkout/preview-combined-sol-token (MerchantCombinedSolTokenPreviewRequest) returns (MerchantCombinedSolTokenPreviewResponse)
+    @handler previewMerchantCombinedBaseEth
+    post /v1/user/merchant-checkout/preview-combined-base-eth (MerchantCombinedBaseEthPreviewRequest) returns (MerchantCombinedBaseEthPreviewResponse)
     @handler previewMerchantCombinedSol
     post /v1/user/merchant-checkout/preview-combined-sol (MerchantCombinedSolPreviewRequest) returns (MerchantCombinedSolPreviewResponse)
     @handler previewMerchantNileTrx

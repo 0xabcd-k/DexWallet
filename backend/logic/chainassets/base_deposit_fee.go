@@ -101,7 +101,36 @@ type baseDepositBudget struct {
 }
 
 func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID string, amount depositAmount, address string, includeChangeGas bool) (DepositPreview, error) {
-	var empty DepositPreview
+	estimate, err := s.estimateBasePayment(ctx, user, assetID, amount, address, includeChangeGas)
+	if err != nil {
+		return DepositPreview{}, err
+	}
+	if estimate.insufficient {
+		return DepositPreview{}, apperror.New(apperror.InsufficientBalance, nil)
+	}
+	q := estimate.quote
+	if q.MerchantOrderIdx != "" {
+		var id [16]byte
+		if _, err = rand.Read(id[:]); err != nil {
+			return DepositPreview{}, err
+		}
+		q.QuoteIdx = hex.EncodeToString(id[:])
+	}
+	if window := s.quotes.baseExecutionWindow(assetID); window > 0 {
+		q.BaseValidBefore = time.UnixMilli(q.ExpiresAt).Add(window).Unix()
+	}
+	return q, nil
+}
+
+type basePaymentEstimate struct {
+	quote        DepositPreview
+	insufficient bool
+}
+
+// Use the payer balance from the same block as both fee calculations. Only
+// funded, executable quotes receive an authorization ID and validity window.
+func (s *Service) estimateBasePayment(ctx context.Context, user int64, assetID string, amount depositAmount, address string, includeChangeGas bool) (basePaymentEstimate, error) {
+	var empty basePaymentEstimate
 	order := amount.merchantOrder
 	route := s.quotes.base[assetID]
 	if route == nil {
@@ -158,11 +187,7 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID st
 	}
 	q.Recipient, q.FeePayer, q.WalletAddress = route.Recipient, route.FeePayer, address
 	if order != "" {
-		var id [16]byte
-		if _, err = rand.Read(id[:]); err != nil {
-			return empty, err
-		}
-		q.MerchantOrderIdx, q.QuoteIdx, q.MaxGas, q.NetUSD = order, hex.EncodeToString(id[:]), q.EstimatedGas, q.TargetUSD
+		q.MerchantOrderIdx, q.MaxGas, q.NetUSD = order, q.EstimatedGas, q.TargetUSD
 		terms, err := merchantBaseTerms(q)
 		if err != nil {
 			return empty, err
@@ -176,17 +201,12 @@ func (s *Service) previewBasePayment(ctx context.Context, user int64, assetID st
 		}
 	}
 	gross, _ := decimal.NewFromString(q.PayQuantity)
-	if gross.Shift(int32(entry.asset.Decimals)).BigInt().Cmp(budget.balance) > 0 {
-		return empty, apperror.New(apperror.InsufficientBalance, nil)
-	}
-	if window := s.quotes.baseExecutionWindow(assetID); window > 0 {
-		q.BaseValidBefore = time.UnixMilli(q.ExpiresAt).Add(window).Unix()
-	}
+	insufficient := gross.Shift(int32(entry.asset.Decimals)).BigInt().Cmp(budget.balance) > 0
 	q.FeeBlockHash = node.block.Hash.Hex()
 	if time.Now().UnixMilli() >= q.ExpiresAt {
 		return empty, apperror.New(apperror.ServiceUnavailable, invalid("Base quote expired"))
 	}
-	return q, nil
+	return basePaymentEstimate{quote: q, insufficient: insufficient}, nil
 }
 
 type baseFeeSnapshot struct {

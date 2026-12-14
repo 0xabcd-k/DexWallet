@@ -4,27 +4,28 @@ import { decodeData } from '@dexwallet/api-client';
 import type { MerchantCheckoutData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
+import { CombinedBaseEthPreview } from './combined-base-eth';
 import { Failure } from '../../auth/context';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
 import { type MerchantBaseQuote, checkMerchantBaseGas, merchantBaseDigest, signMerchantBase } from '../../app/native/chain-transfer/base-deposit';
 
 type Wallet = { id: string; name: string; address: string };
-type Props = { row: MerchantCheckoutData; userIdx: string; refresh: () => void };
+type Props = { combined?: boolean; row: MerchantCheckoutData; userIdx: string; refresh: () => void };
 type Currency = 'USDC' | 'ETH';
 export default function BaseCheckout(props: Props) {
   const { t } = useTranslation();
   const [preferred, setPreferred] = useState<Currency>('USDC');
   const { row } = props;
-  const symbol = row.baseEthAvailable && (!row.baseUsdcAvailable || preferred === 'ETH') ? 'ETH' : 'USDC';
+  const symbol = props.combined || (row.baseEthAvailable && (!row.baseUsdcAvailable || preferred === 'ETH')) ? 'ETH' : 'USDC';
   return <>
-    {row.baseEthAvailable && row.baseUsdcAvailable && <label>{t('payAsset')} <select value={symbol} onChange={e => setPreferred(e.target.value === 'ETH' ? 'ETH' : 'USDC')}>
+    {!props.combined && row.baseEthAvailable && row.baseUsdcAvailable && <label>{t('payAsset')} <select value={symbol} onChange={e => setPreferred(e.target.value === 'ETH' ? 'ETH' : 'USDC')}>
       <option>USDC</option><option>ETH</option>
     </select></label>}
     <BasePayment key={row.idx + ':' + symbol} {...props} symbol={symbol}/>
   </>;
 }
-function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Currency }) {
+function BasePayment({ row, userIdx, refresh, symbol, combined }: Props & { symbol: Currency }) {
   const { t } = useTranslation();
   const [wallets, setWallets] = useState<Wallet[]>(), [selected, setSelected] = useState('');
   const [quote, setQuote] = useState<MerchantBaseQuote>(), [error, setError] = useState<unknown>();
@@ -48,8 +49,8 @@ function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Curren
     return () => clearTimeout(timeout);
   }, [quote]);
 
+  const wallet = wallets?.find(w => w.id === selected);
   async function act() {
-    const wallet = wallets?.find(w => w.id === selected);
     if (!wallet || active.current || lookup) return;
     const ctrl = new AbortController(), { signal } = ctrl;
     active.current = ctrl; setBusy(true); setError(undefined);
@@ -83,6 +84,7 @@ function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Curren
       <label>{t('merchantBaseWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
+      {combined ? wallet && <CombinedBaseEthPreview key={wallet.id} row={row} wallet={wallet.address}/> : <>
       {quote && <><dl><dt>1 ETH</dt><dd>{quote.usdPerEth} USD</dd>
         {'usdPerUsdc' in quote && <><dt>1 USDC</dt><dd>{quote.usdPerUsdc} USD</dd></>}
         <dt>{t('merchantSolPrincipal')}</dt><dd>{'principalEth' in quote ? quote.principalEth : quote.principalUsdc} {symbol}</dd>
@@ -95,6 +97,7 @@ function BasePayment({ row, userIdx, refresh, symbol }: Props & { symbol: Curren
         <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>
         {quote.basePaymentCapUsd !== undefined && <p>{t('baseMerchantGasConsent', {main:quote.basePaymentCapUsd, change:quote.baseChangeCapUsd, symbol})}</p>}</>}
       {quote?.feeFundingPending ? <p role="status">{t(quote.basePaymentCapUsd === undefined ? 'merchantBaseFeePreview' : 'baseMerchantGasInsufficient')}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantBaseQuote', { symbol })}</Button>}
+      </>}
     </> : wallets && <p>{t('merchantBaseEmpty', { symbol })}</p>}
   </section>;
 }

@@ -10,7 +10,9 @@ import BaseCheckout from '../../apps/user/src/view/merchant-checkout/base';
 
 vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
   listWalletRecords: async () => [{ walletId: 'local', name: 'Base test wallet', available: true, state: 'ready',
-    accounts: [{ network: 'base', address: fixture.authorizer }] }],
+    accounts: [{ network: 'base', address: fixture.authorizer }] },
+    { walletId: 'second', name: 'Other wallet', available: true, state: 'ready',
+      accounts: [{ network: 'base', address: '0x' + '1'.repeat(40) }] }],
 }));
 
 const changeGas = {
@@ -106,4 +108,60 @@ it('rejects changed dollar authorizations or inconsistent ETH conversions before
     { basePaymentCapUsd: '0.01' }, { baseChangeCapUsd: '0.03' }, { changeGasBudgetUsd: '0.03' },
     { changeGasEstimateUsd: '0.02' }, { changeGasBudgetEth: '' }, { changeGasEstimateEth: '0.00002' },
   ]) expect(() => signing.checkMerchantBaseGas({ ...q, ...change })).toThrow();
+});
+
+const splitRow = {
+  idx: q.orderIdx, amountUsd: '10.00', merchantName: 'Shop', title: 'Book', state: 'open' as const,
+  methods: ['combined'], combinedBaseEthPreviewAvailable: true, shareToken: '2'.repeat(32), expiresAt: Date.now() + 120_000,
+};
+const split = {
+  orderIdx: splitRow.idx, walletAddress: q.walletAddress, amountUsd: '10.00', balanceUsd: '3.00', chainUsd: '7.00',
+  usdPerEth: '2000', principalEth: '0.0035', feeCapEth: '0.000078334600000002', totalEth: '0.003578334600000002',
+  changeGasEstimateEth: '0.0000042', changeGasBudgetEth: '0.00000924', changeGasEstimateUsd: '0.0084',
+  changeGasBudgetUsd: '0.01848', basePaymentCapUsd: '0.15', baseChangeCapUsd: '0.01', requiredUsd: '3.16',
+  insufficientUsd: true, insufficientEth: false, expiresAt: splitRow.expiresAt - 1000,
+};
+it('checks the split, wei, two separate USD limits and order deadline before displaying an ETH estimate', () => {
+  const check = (value: typeof split) => signing.checkCombinedBaseEth(value, splitRow, 300n, q.walletAddress);
+  expect(() => check(split)).not.toThrow();
+  for (const change of [
+    { balanceUsd: '2.99' }, { chainUsd: '7.01' }, { requiredUsd: '3.17' }, { baseChangeCapUsd: '0.02' },
+    { orderIdx: '0'.repeat(17) }, { walletAddress: q.recipient }, { expiresAt: splitRow.expiresAt + 1 },
+    { totalEth: '0.003578334600000001' }, { principalEth: '0.0034', totalEth: '0.003478334600000002' },
+  ]) expect(() => check({ ...split, ...change })).toThrow();
+});
+
+it('previews only the ETH remainder and clears the result after changing the split or wallet', async () => {
+  const sign = vi.spyOn(signing, 'signMerchantBase');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-base-eth');
+    const second = request.mock.calls.length === 2;
+    const balanceUsd = second ? '2.99' : '3';
+    expect(options?.body).toEqual({ shareToken: splitRow.shareToken, walletAddress: q.walletAddress, balanceUsd });
+    return decode({ data: second ? { ...split, balanceUsd, chainUsd: '7.01', principalEth: '0.003505',
+      totalEth: '0.003583334600000002', requiredUsd: '3.15', insufficientUsd: false, insufficientEth: true } : split });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BaseCheckout combined row={splitRow} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  const input = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
+  const preview = screen.getByRole('button', { name: 'Preview USD balance + Base Sepolia ETH' });
+  fireEvent.change(input, { target: { value: '10.00' } });
+  expect(preview).toBeDisabled();
+  fireEvent.change(input, { target: { value: '3' } });
+  fireEvent.click(preview);
+  expect(await screen.findByText('3.16 USD')).toBeVisible();
+  expect(screen.getByText('7.00 USD · 0.0035 ETH')).toBeVisible();
+  expect(screen.getByText('0.003578334600000002 ETH')).toBeVisible();
+  expect(screen.getByText(/Insufficient available USD/)).toBeVisible();
+  fireEvent.change(input, { target: { value: '2.99' } });
+  expect(screen.queryByText('3.16 USD')).toBeNull();
+  fireEvent.click(preview);
+  expect(await screen.findByText('3.15 USD')).toBeVisible();
+  expect(screen.getByText(/insufficient ETH/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /confirm payment/i })).toBeNull();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'second' } });
+  expect(screen.queryByText('3.15 USD')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(sign).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
 });

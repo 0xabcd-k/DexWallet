@@ -1097,6 +1097,7 @@ type MerchantCheckoutData struct {
 	CombinedTokenReserveExpiresAt     int64               `json:"combinedTokenReserveExpiresAt,optional,omitempty"`
 	CombinedTestUsdtAssetId           string              `json:"combinedTestUsdtAssetId,optional,omitempty"`
 	CombinedUsdcPreviewAvailable      bool                `json:"combinedUsdcPreviewAvailable,optional,omitempty"`
+	CombinedBaseEthPreviewAvailable   bool                `json:"combinedBaseEthPreviewAvailable,optional,omitempty"`
 	CombinedSolPreviewAvailable       bool                `json:"combinedSolPreviewAvailable,optional,omitempty"`
 	NileTrxPreviewAvailable           bool                `json:"nileTrxPreviewAvailable,optional,omitempty"`
 	BasePaymentGasOutcome             string              `json:"basePaymentGasOutcome,optional,omitempty"`
@@ -1161,6 +1162,41 @@ type MerchantCheckoutResponse struct {
 	Message string               `json:"message"`
 	TraceId string               `json:"traceId"`
 	Data    MerchantCheckoutData `json:"data"`
+}
+
+type MerchantCombinedBaseEthPreviewData struct {
+	OrderIdx             string `json:"orderIdx"`
+	WalletAddress        string `json:"walletAddress"`
+	AmountUsd            string `json:"amountUsd"`
+	BalanceUsd           string `json:"balanceUsd"`
+	ChainUsd             string `json:"chainUsd"`
+	UsdPerEth            string `json:"usdPerEth"`
+	PrincipalEth         string `json:"principalEth"`
+	FeeCapEth            string `json:"feeCapEth"`
+	TotalEth             string `json:"totalEth"`
+	ChangeGasEstimateEth string `json:"changeGasEstimateEth"`
+	ChangeGasBudgetEth   string `json:"changeGasBudgetEth"`
+	ChangeGasEstimateUsd string `json:"changeGasEstimateUsd"`
+	ChangeGasBudgetUsd   string `json:"changeGasBudgetUsd"`
+	BasePaymentCapUsd    string `json:"basePaymentCapUsd"`
+	BaseChangeCapUsd     string `json:"baseChangeCapUsd"`
+	RequiredUsd          string `json:"requiredUsd"`
+	InsufficientUsd      bool   `json:"insufficientUsd"`
+	InsufficientEth      bool   `json:"insufficientEth"`
+	ExpiresAt            int64  `json:"expiresAt"`
+}
+
+type MerchantCombinedBaseEthPreviewRequest struct {
+	ShareToken    string `json:"shareToken"`
+	WalletAddress string `json:"walletAddress"`
+	BalanceUsd    string `json:"balanceUsd"`
+}
+
+type MerchantCombinedBaseEthPreviewResponse struct {
+	Code    string                             `json:"code,options=OK"`
+	Message string                             `json:"message"`
+	TraceId string                             `json:"traceId"`
+	Data    MerchantCombinedBaseEthPreviewData `json:"data"`
 }
 
 type MerchantCombinedSolPreviewData struct {

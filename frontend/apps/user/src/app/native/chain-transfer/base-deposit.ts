@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, BaseDepositOrderData, MerchantBaseUsdcQuoteData, MerchantBaseEthQuoteData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, BaseDepositOrderData, MerchantBaseUsdcQuoteData, MerchantBaseEthQuoteData, MerchantCombinedBaseEthPreviewData, MerchantCheckoutData } from '@dexwallet/api-contract/platform';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
@@ -135,7 +135,7 @@ function signBaseDigest(userIdx: string, walletId: string, wallet: string, diges
 
 const receiveType = hashText('ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)');
 export type MerchantBaseQuote = MerchantBaseUsdcQuoteData | MerchantBaseEthQuoteData;
-export function checkMerchantBaseGas(q: MerchantBaseQuote) {
+export function checkMerchantBaseGas(q: MerchantBaseQuote | MerchantCombinedBaseEthPreviewData) {
   const units = (v: unknown, n: number) => typeof v === 'string' ? atomicAmount(v, n) : undefined;
   const rate = units(q.usdPerEth, 18), main = units(q.feeCapEth, 18);
   const estimate = units(q.changeGasEstimateEth, 18), cap = units(q.changeGasBudgetEth, 18);
@@ -144,6 +144,21 @@ export function checkMerchantBaseGas(q: MerchantBaseQuote) {
     units(q.basePaymentCapUsd,2) !== main * rate / (10n ** 34n) ||
     units(q.baseChangeCapUsd,2) !== cap * rate / (10n ** 34n)) throw new TypeError('Inconsistent Base gas authorization');
 }
+export function checkCombinedBaseEth(q: MerchantCombinedBaseEthPreviewData, order: MerchantCheckoutData, balanceCents: bigint, wallet: string) {
+  checkMerchantBaseGas(q);
+  const chain = atomicAmount(q.chainUsd, 2), eth = atomicAmount(q.usdPerEth, 18);
+  const main = atomicAmount(q.basePaymentCapUsd, 2), change = atomicAmount(q.baseChangeCapUsd, 2);
+  const principal = atomicAmount(q.principalEth, 18), fee = atomicAmount(q.feeCapEth, 18);
+  if (q.orderIdx !== order.idx || q.amountUsd !== order.amountUsd || !address(q.walletAddress) ||
+      q.walletAddress.toLowerCase() !== wallet.toLowerCase() || !Number.isSafeInteger(q.expiresAt) ||
+      q.expiresAt <= Date.now() || q.expiresAt > order.expiresAt || typeof q.insufficientEth !== 'boolean' ||
+      typeof q.insufficientUsd !== 'boolean' || atomicAmount(q.balanceUsd, 2) !== balanceCents ||
+      !chain || chain + balanceCents !== atomicAmount(order.amountUsd, 2) ||
+      main === undefined || change === undefined || atomicAmount(q.requiredUsd, 2) !== balanceCents + main + change ||
+      !principal || !eth || !fee || principal !== (chain * 10n ** 34n + eth - 1n) / eth ||
+      atomicAmount(q.totalEth, 18) !== principal + fee) throw new TypeError('Inconsistent combined Base ETH estimate');
+}
+
 export function merchantBaseDigest(q: MerchantBaseQuote, order: string, usd: string, wallet: string) {
   if (!/^0\d{16,19}$/.test(order) || q.orderIdx !== order || q.amountUsd !== usd || !idFormat.test(q.quoteIdx) ||
       !address(wallet) || !address(q.walletAddress) || !address(q.recipient) || wallet.toLowerCase() !== q.walletAddress.toLowerCase() ||

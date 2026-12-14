@@ -12,12 +12,14 @@ import (
 )
 
 // Only reads the testnet RPC and simulates calls. No test keys are required.
-func TestLiveMerchantBaseGasQuotes(t *testing.T) {
+const liveBaseMerchantWallet = "0xecd14f7586f5053cecae148ae26309c2277d86a8"
+
+func liveBaseMerchantService(t *testing.T) *Service {
+	t.Helper()
 	rpc := os.Getenv("DEXWALLET_TEST_BASE_MERCHANT_QUOTE_RPC")
 	if rpc == "" {
 		t.Skip("explicit read-only Base Sepolia RPC required")
 	}
-	const wallet = "0xecd14f7586f5053cecae148ae26309c2277d86a8"
 	now := time.Now().Unix()
 	route := &BaseDepositFeeConfig{FeePayer: depositFeePayer, Recipient: depositFeePayer}
 	cfg := DepositQuoteConfig{Version: "merchant-base-gas-preview", AsOf: now - 10, ValidUntil: now + 300,
@@ -28,10 +30,15 @@ func TestLiveMerchantBaseGasQuotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer service.Close()
+	t.Cleanup(func() { service.Close() })
+	return service
+}
+
+func TestLiveMerchantBaseGasQuotes(t *testing.T) {
+	service := liveBaseMerchantService(t)
 	for _, asset := range []string{BaseSepoliaETH, baseusdc.AssetID} {
 		t.Run(asset, func(t *testing.T) {
-			q, err := service.PreviewMerchantBase(context.Background(), 1, asset, "04677764173951804", "0.01", wallet, true)
+			q, err := service.PreviewMerchantBase(context.Background(), 1, asset, "04677764173951804", "0.01", liveBaseMerchantWallet, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -42,4 +49,18 @@ func TestLiveMerchantBaseGasQuotes(t *testing.T) {
 			t.Logf("block=%s main_limit_wei=%s change_estimate_eth=%s change_limit_wei=%s main_usd_cap=%s change_usd_cap=%s", q.FeeBlockHash, b.PaymentWei, q.BaseChangeGas.EstimateETH, b.ChangeWei, b.PaymentUSD.StringFixed(2), b.ChangeUSD.StringFixed(2))
 		})
 	}
+}
+
+func TestLiveCombinedBaseETHPreview(t *testing.T) {
+	service := liveBaseMerchantService(t)
+	// A $0.02 order, with $0.01 covered by the balance.
+	e, err := service.EstimateCombinedBaseETH(context.Background(), 1, "04677764173951804", "0.01", liveBaseMerchantWallet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := e.Snapshot
+	if q.QuoteIdx != "" || q.BaseValidBefore != 0 || q.TargetUSD != "0.01" || e.Payment.Principal.String() != "0.000005" || e.Payment.Principal.Add(e.Payment.FeeCap).String() != q.PayQuantity || q.FeeBlockHash == "" || q.ExpiresAt <= time.Now().UnixMilli() {
+		t.Fatal("unexpected Base ETH split pricing")
+	}
+	t.Logf("block=%s principal_eth=%s wallet_total_eth=%s main_cap_wei=%s change_estimate_eth=%s change_cap_wei=%s failure_cap_usd=%s change_cap_usd=%s insufficient_eth=%t", q.FeeBlockHash, e.Payment.Principal, q.PayQuantity, e.Budgets.PaymentWei, q.BaseChangeGas.EstimateETH, e.Budgets.ChangeWei, e.Budgets.PaymentUSD.StringFixed(2), e.Budgets.ChangeUSD.StringFixed(2), e.InsufficientETH)
 }

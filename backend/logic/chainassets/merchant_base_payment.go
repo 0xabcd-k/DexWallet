@@ -31,6 +31,34 @@ func (s *Service) PreviewMerchantBase(ctx context.Context, user int64, asset, or
 	return s.previewBasePayment(ctx, user, asset, depositAmount{usd: usd, merchantOrder: order}, wallet, includeChangeGas)
 }
 
+type CombinedBaseETHEstimate struct {
+	Snapshot        DepositPreview
+	Payment         MerchantBaseTerms
+	Budgets         BaseGasAllowance
+	InsufficientETH bool
+}
+
+func (s *Service) EstimateCombinedBaseETH(ctx context.Context, payer int64, order, chainUSD, wallet string) (CombinedBaseETHEstimate, error) {
+	var empty CombinedBaseETHEstimate
+	if order == "" || !s.SupportsMerchantBase(BaseSepoliaETH) {
+		return empty, badTarget("merchant Base ETH route unavailable")
+	}
+	estimate, err := s.estimateBasePayment(ctx, payer, BaseSepoliaETH, depositAmount{usd: chainUSD, merchantOrder: order}, wallet, true)
+	if err != nil {
+		return empty, err
+	}
+	q := estimate.quote
+	terms, err := q.MerchantBasePayment()
+	if err != nil {
+		return empty, err
+	}
+	budgets, err := q.baseGasBudgets(terms)
+	if err != nil {
+		return empty, err
+	}
+	return CombinedBaseETHEstimate{Snapshot: q, Payment: terms, Budgets: budgets, InsufficientETH: estimate.insufficient}, nil
+}
+
 type MerchantBaseTerms struct {
 	Principal, FeeCap          decimal.Decimal
 	Decimals                   int32
@@ -216,9 +244,16 @@ type BaseGasAllowance struct {
 type BaseGasConsent struct{ PaymentUSD, ChangeUSD string }
 
 func (q DepositPreview) BaseGasBudgets() (BaseGasAllowance, error) {
-	var empty BaseGasAllowance
 	terms, err := q.MerchantBasePayment()
-	if err != nil || q.BaseChangeGas == nil {
+	if err != nil {
+		return BaseGasAllowance{}, err
+	}
+	return q.baseGasBudgets(terms)
+}
+
+func (q DepositPreview) baseGasBudgets(terms MerchantBaseTerms) (BaseGasAllowance, error) {
+	var empty BaseGasAllowance
+	if q.BaseChangeGas == nil {
 		return empty, errors.New("missing merchant Base change terms")
 	}
 	change, err := decimal.NewFromString(q.BaseChangeGas.BudgetETH)
