@@ -42,6 +42,10 @@ func (l *QuoteMerchantUsdcLogic) QuoteMerchantUsdc(req *types.MerchantSolQuoteRe
 	if err != nil {
 		return nil, err
 	}
+	return merchantUSDCQuoteReply(l.ctx, q)
+}
+
+func merchantUSDCQuoteReply(ctx context.Context, q chainassets.DepositPreview) (*types.MerchantUsdcQuoteResponse, error) {
 	payment, err := q.MerchantSolPayment()
 	if err != nil {
 		return nil, err
@@ -62,5 +66,5 @@ func (l *QuoteMerchantUsdcLogic) QuoteMerchantUsdc(req *types.MerchantSolQuoteRe
 		data.FeeFundingPending = true
 		data.QuoteIdx, data.MessageBase64, data.MessageSha256 = "", "", ""
 	}
-	return &types.MerchantUsdcQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+	return &types.MerchantUsdcQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}, nil
 }

@@ -68,6 +68,9 @@ func (s *Service) PreviewCombinedSol(ctx context.Context, chain *chainassets.Ser
 		return result, nil
 	}
 	snapshot := q.Snapshot
+	if asset == chainassets.SolanaDevnetUSDC && snapshot.SolBlockhashSlot <= 0 {
+		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("missing USDC quote blockhash slot"))
+	}
 	snapshot.ExpiresAt = q.ExpiresAt
 	raw, err := json.Marshal(snapshot)
 	if err != nil {

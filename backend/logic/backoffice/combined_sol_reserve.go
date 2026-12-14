@@ -24,8 +24,8 @@ const (
 )
 
 type CombinedSolReservation struct {
-	QuoteIdx, State, BalanceUSD, FailureCapUSD, AssetID, Total, Wallet string
-	ExpiresAt                                                          int64
+	QuoteIdx, State, BalanceUSD, FailureCapUSD, AssetID, Total, Wallet, SigningMessageSHA256 string
+	ExpiresAt                                                                                int64
 }
 
 func combinedOneRow(result sql.Result, err error) error {
@@ -61,6 +61,9 @@ func (s *Service) CurrentCombinedSol(ctx context.Context, order model.MerchantOr
 		return nil, err
 	}
 	view := reservationView(r, q)
+	if s.localPaymentsEnabled && r.State == combinedReserved && q.AssetID == chainassets.SolanaDevnetUSDC && q.SolBlockhashSlot > 0 {
+		view.SigningMessageSHA256 = q.MessageSHA256
+	}
 	return &view, nil
 }
 

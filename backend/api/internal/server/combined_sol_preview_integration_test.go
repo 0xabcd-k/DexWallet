@@ -58,7 +58,7 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 		case "getGenesisHash":
 			result = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
 		case "getLatestBlockhash":
-			result = map[string]any{"value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
+			result = map[string]any{"context": map[string]int{"slot": 100}, "value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
 		case "getFeeForMessage":
 			result = map[string]any{"context": map[string]int{"slot": 100}, "value": fee.Load()}
 		case "getBlockHeight":

@@ -27,11 +27,11 @@ func (p SolExpiryScan) Complete() bool {
 	return p.CheckedHeight > p.LastValidHeight && p.InvalidAtSlot >= p.CheckedSlot
 }
 
-// Bind the absence scan to the original signed native transfer before touching
+// Bind the absence scan to the original signed transfer before touching
 // history. The blockhash is taken from the independently reconstructed message.
 func (q DepositPreview) CombinedSolExpiryWire(userSignature, signature string) ([]byte, string, error) {
-	if q.AssetID != SolanaDevnetSOL || q.CombinedBalanceUSD == "" {
-		return nil, "", errors.New("expected native combined SOL merchant payment")
+	if (q.AssetID != SolanaDevnetSOL && q.AssetID != SolanaDevnetUSDC) || q.CombinedBalanceUSD == "" {
+		return nil, "", errors.New("expected combined SOL or USDC merchant payment")
 	}
 	payment, err := q.MerchantSolPayment()
 	if err != nil {
@@ -49,7 +49,10 @@ func (q DepositPreview) CombinedSolExpiryWire(userSignature, signature string) (
 	userSig, _ := base58.Decode(userSignature)
 	wire := append([]byte{2}, sig...)
 	wire = append(wire, userSig...)
-	return append(wire, msg...), base58.Encode(msg[nativeSolBlockhashOffset : nativeSolBlockhashOffset+32]), nil
+	// Terms.Check reconstructed the entire supported legacy message. All three
+	// layouts (SOL, SPL, SPL with ATA creation) have a one-byte account count.
+	offset := 4 + 32*int(msg[3])
+	return append(wire, msg...), base58.Encode(msg[offset : offset+32]), nil
 }
 
 type solExpiryBlock struct {

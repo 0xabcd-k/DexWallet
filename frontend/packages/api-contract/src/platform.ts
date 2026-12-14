@@ -1105,6 +1105,7 @@ export interface MerchantCheckoutData {
 	combinedSolReservedWallet?: string
 	combinedSolReserveExpiresAt?: number
 	combinedUsdcState?: string
+	combinedUsdcSigningMessageSha256?: string
 	combinedUsdcReservedQuoteIdx?: string
 	combinedUsdcReservedBalanceUsd?: string
 	combinedUsdcReservedFailureUsd?: string

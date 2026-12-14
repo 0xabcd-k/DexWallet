@@ -31,20 +31,24 @@ func NewPrepareCombinedSolSigningLogic(ctx context.Context, svcCtx *svc.ServiceC
 }
 
 func (l *PrepareCombinedSolSigningLogic) PrepareCombinedSolSigning(req *types.MerchantCombinedSolSigningRequest) (resp *types.MerchantSolQuoteResponse, err error) {
-	a, err := httpapi.Authorized(l.ctx)
-	if err != nil {
-		return nil, err
-	}
-	s := l.svcCtx.Backoffice
-	if s == nil || l.svcCtx.ChainAssets == nil {
-		return nil, apperror.New(apperror.ServiceUnavailable, nil)
-	}
-	if !l.svcCtx.ChainAssets.SupportsMerchantSol(chainassets.SolanaDevnetSOL) {
-		return nil, apperror.New(apperror.Unprocessable, nil)
-	}
-	q, err := s.PrepareCombinedSolSigning(l.ctx, a.Actor, req.ShareToken, req.QuoteIdx)
+	q, err := prepareCombinedSigning(l.ctx, l.svcCtx, req, chainassets.SolanaDevnetSOL)
 	if err != nil {
 		return nil, err
 	}
 	return merchantSOLQuoteReply(l.ctx, q)
+}
+
+func prepareCombinedSigning(ctx context.Context, services *svc.ServiceContext, req *types.MerchantCombinedSolSigningRequest, asset string) (chainassets.DepositPreview, error) {
+	a, err := httpapi.Authorized(ctx)
+	if err != nil {
+		return chainassets.DepositPreview{}, err
+	}
+	s := services.Backoffice
+	if s == nil || services.ChainAssets == nil {
+		return chainassets.DepositPreview{}, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if !services.ChainAssets.SupportsMerchantSol(asset) {
+		return chainassets.DepositPreview{}, apperror.New(apperror.Unprocessable, nil)
+	}
+	return s.PrepareCombinedSigning(ctx, a.Actor, req.ShareToken, req.QuoteIdx, asset)
 }

@@ -215,6 +215,10 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	if merchantLedger() != beforeLedger {
 		t.Fatal("unsigned USDC reservation changed merchant payable")
 	}
+	for _, race := range []bool{false, true} {
+		p := fresh(fmt.Sprintf("combined-usdc-sign-%t@example.com", race))
+		checkCombinedUSDCSigning(t, s, call, share, p.token, b.token, p.actor, privateKey, fee, race)
+	}
 	// Exercise the real App routes, then race another payer's cancellation and
 	// signature on an independent order with the same fixture wallet.
 	fee.Store(10000)
@@ -260,7 +264,7 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	gate := make(chan struct{})
 	go func() {
 		<-gate
-		_, err := s.Backoffice.AuthorizeCombinedSol(ctx, s.ChainAssets, b.actor, share, contender.QuoteIdx, signature, contender.FailureFeeCapUsd)
+		_, err := s.Backoffice.AuthorizeCombinedSolana(ctx, s.ChainAssets, b.actor, share, contender.QuoteIdx, signature, contender.FailureFeeCapUsd, chainassets.SolanaDevnetSOL)
 		signing <- err
 	}()
 	go func() {

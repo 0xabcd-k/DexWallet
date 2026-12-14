@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -40,6 +41,51 @@ func TestCombinedSolDevnet(t *testing.T) {
 	})
 }
 
+// The live variant signs only as the payer. The node simulates the reserved message;
+// the sponsor never signs, submits or broadcasts it.
+func TestCombinedUSDCDevnetAdmission(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_USDC_ADMISSION") != "1" {
+		t.Skip("requires dedicated Devnet payer and RPC")
+	}
+	for _, tc := range []struct {
+		name, owner string
+		create      bool
+	}{
+		{"reuse", "BS8ixAGFJDWJT5i92GSUw5zWt1x2TtENQG4HTQaHMkvr", false},
+		{"open", "ChgLxYVNZWx1PJMxwT7WLaGtFhme7jgM4bo6uGwieinR", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DEXWALLET_TEST_MERCHANT_USDC_RECIPIENT", tc.owner)
+			withMerchantSolFixture(t, true, false, chainassets.SolanaDevnetUSDC, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+				q := f.acceptCombined(t, ctx)
+				if q.SolBlockhashSlot <= 0 || (q.AccountFunding != "0") != tc.create {
+					t.Fatal("unexpected USDC payment window or ATA", q.SolBlockhashSlot, q.AccountFunding)
+				}
+				var state string
+				if err := f.db.QueryRow("SELECT execution_state FROM sol_deposit_order WHERE quote_idx=? AND tx_signature IS NULL", q.QuoteIdx).Scan(&state); err != nil || state != deposit.SolWaiting {
+					t.Fatal(state, err)
+				}
+				t.Logf("quote=%s slot=%d amount_usdc=%s platform_funding_sol=%s state=%s", q.QuoteIdx, q.SolBlockhashSlot, q.PayQuantity, q.AccountFunding, state)
+			})
+		})
+	}
+}
+
+func TestCombinedUSDCOriginalWindow(t *testing.T) {
+	withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetUSDC, "_window", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+		q := f.acceptCombined(t, ctx)
+		msg, err := base64.StdEncoding.DecodeString(q.SolMessage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		userSig, sponsorSig := ed25519.Sign(f.payer, msg), ed25519.Sign(f.sponsor, msg)
+		wire, hash, err := q.CombinedSolExpiryWire(base58.Encode(userSig), base58.Encode(sponsorSig))
+		if err != nil || hash != "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA" || q.SolBlockhashSlot != 1000 || !bytes.Equal(wire, append(append(append([]byte{2}, sponsorSig...), userSig...), msg...)) {
+			t.Fatal("wrong signed SPL expiry window", hash, err)
+		}
+	})
+}
+
 const combinedTestToken = "21f3bc708baf1291abff90346901d803"
 
 func (f merchantSolFixture) reserveCombined(t *testing.T, ctx context.Context) chainassets.DepositPreview {
@@ -52,23 +98,23 @@ func (f merchantSolFixture) reserveCombined(t *testing.T, ctx context.Context) c
 	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',1.00)")
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	wallet := base58.Encode(f.payer.Public().(ed25519.PublicKey))
-	offer, err := s.PreviewCombinedSol(ctx, f.chain, actor, token, principal, wallet, chainassets.SolanaDevnetSOL, true)
+	offer, err := s.PreviewCombinedSol(ctx, f.chain, actor, token, principal, wallet, f.asset, true)
 	if err != nil || offer.QuoteIdx == "" {
 		t.Fatal("combined offer", err)
 	}
 	idx, cap := offer.QuoteIdx, offer.Estimate.FailureCapUSD.StringFixed(2)
-	_, err = s.PrepareCombinedSolSigning(ctx, actor, token, idx)
+	_, err = s.PrepareCombinedSigning(ctx, actor, token, idx, f.asset)
 	if err == nil {
 		t.Fatal("issued signing terms before reservation")
 	}
-	if _, err = s.ReserveCombinedSolana(ctx, f.chain, actor, token, idx, principal, cap, chainassets.SolanaDevnetSOL); err != nil {
+	if _, err = s.ReserveCombinedSolana(ctx, f.chain, actor, token, idx, principal, cap, f.asset); err != nil {
 		t.Fatal(err)
 	}
-	q, err := s.PrepareCombinedSolSigning(ctx, actor, token, idx)
+	q, err := s.PrepareCombinedSigning(ctx, actor, token, idx, f.asset)
 	if err != nil || q.TargetUSD != "0.02" || q.CombinedBalanceUSD != principal || q.SolFailureFeeCapUSD != cap || q.WalletAddress != wallet || q.PayQuantity != offer.Estimate.Snapshot.PayQuantity {
 		t.Fatal("wrong signing terms", err)
 	}
-	if _, err = s.PrepareCombinedSolSigning(ctx, user.Actor{UserID: 2}, token, idx); err == nil {
+	if _, err = s.PrepareCombinedSigning(ctx, user.Actor{UserID: 2}, token, idx, f.asset); err == nil {
 		t.Fatal("disclosed original message to another payer")
 	}
 	return q
@@ -85,14 +131,14 @@ func (f merchantSolFixture) acceptCombined(t *testing.T, ctx context.Context) ch
 	}
 	sig := base58.Encode(ed25519.Sign(f.payer, msg))
 	wrong := base58.Encode(ed25519.Sign(f.payer, []byte("other order")))
-	if _, err = s.AuthorizeCombinedSol(ctx, f.chain, actor, token, idx, wrong, cap); err == nil {
+	if _, err = s.AuthorizeCombinedSolana(ctx, f.chain, actor, token, idx, wrong, cap, f.asset); err == nil {
 		t.Fatal("accepted another order signature")
 	}
-	if _, err = s.AuthorizeCombinedSol(ctx, f.chain, actor, token, idx, sig, ""); err == nil {
+	if _, err = s.AuthorizeCombinedSolana(ctx, f.chain, actor, token, idx, sig, "", f.asset); err == nil {
 		t.Fatal("accepted missing fee consent")
 	}
 	for range 2 {
-		row, e := s.AuthorizeCombinedSol(ctx, f.chain, actor, token, idx, sig, cap)
+		row, e := s.AuthorizeCombinedSolana(ctx, f.chain, actor, token, idx, sig, cap, f.asset)
 		if e != nil || row.SolQuoteIdx.String != idx || row.State != model.OrderProcessing {
 			t.Fatal("admission or replay", e)
 		}
@@ -100,7 +146,7 @@ func (f merchantSolFixture) acceptCombined(t *testing.T, ctx context.Context) ch
 	if _, err = s.AuthorizeSol(ctx, f.chain, actor, token, idx, sig, cap); err == nil {
 		t.Fatal("combined signature accepted by standalone checkout")
 	}
-	if _, err = s.ReleaseCombinedSolana(ctx, actor, token, idx, chainassets.SolanaDevnetSOL); err == nil {
+	if _, err = s.ReleaseCombinedSolana(ctx, actor, token, idx, f.asset); err == nil {
 		t.Fatal("released accepted signature")
 	}
 	if !f.live {

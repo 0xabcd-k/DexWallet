@@ -220,7 +220,7 @@ func (s *Service) estimateSolanaDeposit(ctx context.Context, user int64, assetID
 	}
 	if draft.orderIdx != "" {
 		q.SolOrderIdx, q.SolMessage = draft.orderIdx, base64.StdEncoding.EncodeToString(msg)
-		if amount.merchantOrder != "" && assetID == SolanaDevnetSOL {
+		if amount.merchantOrder != "" && (assetID == SolanaDevnetSOL || assetID == SolanaDevnetUSDC) {
 			q.SolBlockhashSlot = blockSlot
 		}
 		q.SolLastValidHeight, q.SolReviewAt = block.LastValidBlockHeight, time.UnixMilli(q.ExpiresAt).Add(s.quotes.solReviewAfter[assetID]).UnixMilli()

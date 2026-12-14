@@ -102,6 +102,14 @@ func checkCombinedUSDCReservations(t *testing.T, s *shared.ServiceContext, call 
 		call("POST", prefix+"release-combined-sol", payer, ref, 409, "CONFLICT")
 		call("POST", prefix+"release-combined-usdc", other, ref, 404, "NOT_FOUND")
 		if expire {
+			// Reservations created by the previous App have no stored blockhash slot.
+			if _, err := s.DB.Exec("UPDATE merchant_combined_sol_quote SET snapshot_json=JSON_REMOVE(snapshot_json,'$.SolBlockhashSlot') WHERE quote_idx=?", q.QuoteIdx); err != nil {
+				t.Fatal(err)
+			}
+			if checkout(payer).CombinedUsdcSigningMessageSha256 != "" {
+				t.Fatal("legacy reservation exposed signing")
+			}
+			call("POST", prefix+"prepare-combined-usdc-signing", payer, ref, 409, "CONFLICT")
 			if _, err := s.DB.Exec("UPDATE merchant_order SET expires_at=UTC_TIMESTAMP(3) WHERE share_token=?", share); err != nil {
 				t.Fatal(err)
 			}

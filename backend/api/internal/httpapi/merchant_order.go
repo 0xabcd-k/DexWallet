@@ -79,6 +79,9 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		}
 		if r != nil && r.AssetID == chainassets.SolanaDevnetUSDC {
 			data.CombinedUsdcState = r.State
+            if chain.SupportsMerchantSol(r.AssetID) {
+                data.CombinedUsdcSigningMessageSha256 = r.SigningMessageSHA256
+            }
 			data.CombinedUsdcReservedQuoteIdx, data.CombinedUsdcReservedBalanceUsd, data.CombinedUsdcReservedFailureUsd = r.QuoteIdx, r.BalanceUSD, r.FailureCapUSD
 			data.CombinedUsdcReservedTotalUsdc, data.CombinedUsdcReservedWallet, data.CombinedUsdcReserveExpiresAt = r.Total, r.Wallet, r.ExpiresAt
 		} else if r != nil && r.AssetID == chainassets.SolanaDevnetSOL {

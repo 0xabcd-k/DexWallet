@@ -6,6 +6,8 @@ package checkout
 import (
 	"context"
 
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -29,14 +31,18 @@ func NewAuthorizeMerchantCombinedSolLogic(ctx context.Context, svcCtx *svc.Servi
 }
 
 func (l *AuthorizeMerchantCombinedSolLogic) AuthorizeMerchantCombinedSol(req *types.AuthorizeMerchantSolRequest) (resp *types.MerchantCheckoutResponse, err error) {
-	a, err := httpapi.Authorized(l.ctx)
+	return authorizeCombined(l.ctx, l.svcCtx, req, chainassets.SolanaDevnetSOL)
+}
+
+func authorizeCombined(ctx context.Context, services *svc.ServiceContext, req *types.AuthorizeMerchantSolRequest, asset string) (*types.MerchantCheckoutResponse, error) {
+	a, err := httpapi.Authorized(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s := l.svcCtx.Backoffice
-	if s == nil || l.svcCtx.ChainAssets == nil {
+	s := services.Backoffice
+	if s == nil || services.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	row, err := s.AuthorizeCombinedSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature, req.SolFailureFeeCapUsd)
-	return httpapi.CheckoutReply(l.ctx, s, l.svcCtx.ChainAssets, a, row, err)
+	row, err := s.AuthorizeCombinedSolana(ctx, services.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature, req.SolFailureFeeCapUsd, asset)
+	return httpapi.CheckoutReply(ctx, s, services.ChainAssets, a, row, err)
 }

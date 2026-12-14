@@ -884,6 +884,7 @@ type (
         CombinedSolReservedWallet string `json:"combinedSolReservedWallet,optional,omitempty"`
         CombinedSolReserveExpiresAt int64 `json:"combinedSolReserveExpiresAt,optional,omitempty"`
         CombinedUsdcState string `json:"combinedUsdcState,optional,omitempty"`
+        CombinedUsdcSigningMessageSha256 string `json:"combinedUsdcSigningMessageSha256,optional,omitempty"`
         CombinedUsdcReservedQuoteIdx string `json:"combinedUsdcReservedQuoteIdx,optional,omitempty"`
         CombinedUsdcReservedBalanceUsd string `json:"combinedUsdcReservedBalanceUsd,optional,omitempty"`
         CombinedUsdcReservedFailureUsd string `json:"combinedUsdcReservedFailureUsd,optional,omitempty"`
@@ -2619,6 +2620,10 @@ service platform {
     post /v1/user/merchant-checkout/release-ton-fees (MerchantTonReleaseRequest) returns (MerchantTonFeeStateResponse)
     @handler previewMerchantNileUsdt
     post /v1/user/merchant-checkout/preview-nile-usdt (MerchantNileTrxPreviewRequest) returns (MerchantNileUsdtPreviewResponse)
+    @handler prepareCombinedUsdcSigning
+    post /v1/user/merchant-checkout/prepare-combined-usdc-signing (MerchantCombinedSolSigningRequest) returns (MerchantUsdcQuoteResponse)
+    @handler authorizeMerchantCombinedUsdc
+    post /v1/user/merchant-checkout/authorize-combined-usdc (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler prepareCombinedSolSigning
     post /v1/user/merchant-checkout/prepare-combined-sol-signing (MerchantCombinedSolSigningRequest) returns (MerchantSolQuoteResponse)
     @handler listCombinedSolReturns

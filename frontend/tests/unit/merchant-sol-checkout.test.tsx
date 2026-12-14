@@ -159,30 +159,32 @@ it.each(['SOL', 'USDC'] as const)('reserves and releases the original %s combina
   expect(sign).not.toHaveBeenCalled();
 });
 
-it('signs only the reserved SOL difference and tracks the accepted checkout through settlement', async () => {
+it.each(['SOL', 'USDC'] as const)('signs only the reserved %s difference and tracks the accepted checkout', async asset => {
+  const usdc = asset === 'USDC', hash = 'b'.repeat(64);
   const { CombinedSolReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-sol');
   const wallet = captured.quote.walletAddress, quoteIdx = '4'.repeat(32), expiresAt = Date.now() + 45_000;
   const row = { idx: captured.quote.orderIdx, amountUsd: '10.00', merchantName: 'Shop', title: 'Combined order',
-    methods: ['combined'], state: 'processing' as const, expiresAt, shareToken: '3'.repeat(32), combinedSolState: 'reserved_unsigned',
+    methods: ['combined'], state: 'processing' as const, expiresAt, shareToken: '3'.repeat(32), ...(usdc ? { combinedUsdcSigningMessageSha256: hash, combinedUsdcReservedQuoteIdx: quoteIdx, combinedUsdcReservedBalanceUsd: '3.00',
+      combinedUsdcReservedFailureUsd: '0.02', combinedUsdcReservedTotalUsdc: '7.237113', combinedUsdcReservedWallet: wallet, combinedUsdcReserveExpiresAt: expiresAt } : {
     combinedSolReservedQuoteIdx: quoteIdx, combinedSolReservedBalanceUsd: '3.00', combinedSolReservedFailureUsd: '0.02',
-    combinedSolReservedTotalSol: '0.00351', combinedSolReservedWallet: wallet, combinedSolReserveExpiresAt: expiresAt };
-  const terms = { quoteIdx, orderIdx: row.idx, walletAddress: wallet, totalSol: '0.00351', amountUsd: '7.00', solFailureFeeCapUsd: '0.02', expiresAt };
+    combinedSolReservedTotalSol: '0.00351', combinedSolReservedWallet: wallet, combinedSolReserveExpiresAt: expiresAt }) };
+  const terms = { quoteIdx, orderIdx: row.idx, walletAddress: wallet, ...(usdc ? { totalUsdc: '7.237113', messageSha256: hash } : { totalSol: '0.00351' }), amountUsd: '7.00', solFailureFeeCapUsd: '0.02', expiresAt };
   let stale = true;
   const sign = vi.spyOn(signing, 'signLocalMerchantSol').mockResolvedValue('signed-original');
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
-    if (path.endsWith('/prepare-combined-sol-signing')) {
+    if (path.endsWith('/prepare-combined-' + asset.toLowerCase() + '-signing')) {
       expect(options?.body).toEqual({ shareToken: row.shareToken, quoteIdx });
-      return decode({ data: stale ? { ...terms, amountUsd: row.amountUsd } : terms });
+      return decode({ data: stale ? (usdc ? { ...terms, messageSha256: '0'.repeat(64) } : { ...terms, amountUsd: row.amountUsd }) : terms });
     }
-    expect(path).toBe('/v1/user/merchant-checkout/authorize-combined-sol');
+    expect(path).toBe('/v1/user/merchant-checkout/authorize-combined-' + asset.toLowerCase());
     expect(options?.body).toEqual({ shareToken: row.shareToken, quoteIdx, userSignature: 'signed-original', solFailureFeeCapUsd: '0.02' });
-    return decode({ data: { ...row, combinedSolState: 'accepted' } });
+    return decode({ data: { ...row, [usdc ? 'combinedUsdcState' : 'combinedSolState']: 'accepted' } });
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
   const receipt = (state: string) => <I18nextProvider i18n={i18n}><CombinedSolReceipt userIdx="payer" refresh={refresh}
-    row={{ ...row, combinedSolState: state, state: state === 'settled' ? 'paid' : 'processing' }}/></I18nextProvider>;
+    row={{ ...row, [usdc ? 'combinedUsdcState' : 'combinedSolState']: state, state: state === 'settled' ? 'paid' : 'processing' }}/></I18nextProvider>;
   const ui = render(receipt('reserved_unsigned'));
-  const button = screen.getByRole('button', { name: 'Sign SOL payment with the reserved wallet' });
+  const button = screen.getByRole('button', { name: 'Sign ' + asset + ' payment with the reserved wallet' });
   fireEvent.click(button);
   await waitFor(() => expect(screen.getByRole('alert')).toBeVisible());
   expect(sign).not.toHaveBeenCalled();
@@ -190,7 +192,7 @@ it('signs only the reserved SOL difference and tracks the accepted checkout thro
   fireEvent.click(button);
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(request).toHaveBeenCalledTimes(3);
-  expect(sign).toHaveBeenCalledWith('payer', 'local', terms, row.idx, '7.00', wallet, expect.any(AbortSignal), 'SOL');
+  expect(sign).toHaveBeenCalledWith('payer', 'local', terms, row.idx, '7.00', wallet, expect.any(AbortSignal), asset);
   ui.rerender(receipt('accepted'));
   expect(screen.getByRole('status')).toHaveTextContent('Wallet signature accepted');
   expect(screen.queryByRole('button')).not.toBeInTheDocument();

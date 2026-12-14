@@ -89,10 +89,19 @@ func TestMerchantTestUSDTDevnet(t *testing.T) {
 
 func merchantSolOrder(t *testing.T, live, failed bool, asset string) {
 	t.Helper()
-	withMerchantSolFixture(t, live, failed, asset, "", merchantSolFixture.checkOrder)
+	rounds := 1
+	if _, token := chainassets.SolanaTokenMint(asset); token && !failed {
+		rounds = 2
+	}
+	merchantSolFixtureRounds(t, live, failed, asset, "", rounds, merchantSolFixture.checkOrder)
 }
 
 func withMerchantSolFixture(t *testing.T, live, failed bool, asset, suffix string, check func(merchantSolFixture, *testing.T, context.Context, int)) {
+	t.Helper()
+	merchantSolFixtureRounds(t, live, failed, asset, suffix, 1, check)
+}
+
+func merchantSolFixtureRounds(t *testing.T, live, failed bool, asset, suffix string, rounds int, check func(merchantSolFixture, *testing.T, context.Context, int)) {
 	t.Helper()
 	recipient := "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
 	var existing atomic.Bool
@@ -228,10 +237,6 @@ func withMerchantSolFixture(t *testing.T, live, failed bool, asset, suffix strin
 		t.Fatal("wrong merchant test mint", id)
 	}
 	f := merchantSolFixture{db, service, chain, tx, ledger, users, payer, sponsor, ns, client, asset, live, failed}
-	rounds := 1
-	if isToken && !failed {
-		rounds = 2
-	}
 	for n := 1; n <= rounds; n++ {
 		if !t.Run(fmt.Sprintf("order%d", n), func(t *testing.T) { check(f, t, ctx, n) }) {
 			return

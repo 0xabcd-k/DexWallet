@@ -24,8 +24,8 @@ func combinedSignatureAccepted(state string) bool {
 }
 
 // Use the terms already reserved, including for reservations created before signature support.
-func (s *Service) combinedSigningTerms(ctx context.Context, actor user.Actor, token, idx string) (r model.MerchantCombinedSolQuote, q chainassets.DepositPreview, err error) {
-	r, q, err = s.combinedOffer(ctx, actor, token, idx, chainassets.SolanaDevnetSOL)
+func (s *Service) combinedSigningTerms(ctx context.Context, actor user.Actor, token, idx, asset string) (r model.MerchantCombinedSolQuote, q chainassets.DepositPreview, err error) {
+	r, q, err = s.combinedOffer(ctx, actor, token, idx, asset)
 	if err != nil {
 		return
 	}
@@ -40,13 +40,16 @@ func (s *Service) combinedSigningTerms(ctx context.Context, actor user.Actor, to
 	if q.MerchantOrderIdx != order || q.Beneficiary != nil || q.QuoteIdx != idx || q.SolOrderIdx != idx || !r.FailureCapUsd.Equal(cap) || q.ExpiresAt != r.ExpiresAt.UnixMilli() {
 		return r, q, errors.New("combined reservation and SOL terms disagree")
 	}
+	if asset == chainassets.SolanaDevnetUSDC && q.SolBlockhashSlot <= 0 {
+		return r, q, apperror.New(apperror.Conflict, errors.New("USDC reservation predates the signed payment window; cancel and quote again"))
+	}
 	q.CombinedBalanceUSD = r.BalanceUsd.StringFixed(2)
 	q.SolFailureFeeCapUSD = cap.StringFixed(2)
 	return
 }
 
-func (s *Service) PrepareCombinedSolSigning(ctx context.Context, actor user.Actor, token, idx string) (chainassets.DepositPreview, error) {
-	r, q, err := s.combinedSigningTerms(ctx, actor, token, idx)
+func (s *Service) PrepareCombinedSigning(ctx context.Context, actor user.Actor, token, idx, asset string) (chainassets.DepositPreview, error) {
+	r, q, err := s.combinedSigningTerms(ctx, actor, token, idx, asset)
 	if err != nil {
 		return chainassets.DepositPreview{}, err
 	}
@@ -56,12 +59,12 @@ func (s *Service) PrepareCombinedSolSigning(ctx context.Context, actor user.Acto
 	return q, nil
 }
 
-func (s *Service) AuthorizeCombinedSol(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, signature, consent string) (model.MerchantOrder, error) {
+func (s *Service) AuthorizeCombinedSolana(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, signature, consent, asset string) (model.MerchantOrder, error) {
 	var row model.MerchantOrder
 	if len(signature) > 88 || signature == "" {
 		return row, apperror.New(apperror.InvalidArgument, nil)
 	}
-	r, q, err := s.combinedSigningTerms(ctx, actor, token, idx)
+	r, q, err := s.combinedSigningTerms(ctx, actor, token, idx, asset)
 	if err != nil {
 		return row, err
 	}
