@@ -4,7 +4,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import { decodeData } from '@dexwallet/api-client';
 import type { MerchantCheckoutData, TransferPolicyData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
-import { solanaTestUSDTPrefix } from '../../api/solana-assets';
+import { isMerchantTestUsdt, solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { userRequest } from '../../api/account';
 import { getBalances, AccountKind } from '../../api/balances';
 import { cents, getTransferPolicy } from '../../api/transfers';
@@ -52,16 +52,19 @@ function Checkout({ token, code }: { token: string; code: string }) {
   const trackOriginal = row && (!row.methods.includes('combined') || row.solAttemptStatus || row.baseState || row.tonPaymentState);
   const baseAvailable = row?.baseUsdcAvailable || row?.baseEthAvailable;
   const baseSymbol = row?.baseAssetId === baseDepositETH ? 'ETH' : 'USDC';
+  const combinedTestAsset = isMerchantTestUsdt(row?.combinedTestUsdtAssetId) ? row.combinedTestUsdtAssetId : undefined;
   const networks = [
     ...(row?.combinedSolPreviewAvailable ? [{ id: 'combined-sol', name: t('combinedSolMode') }] : []),
     ...(row?.combinedUsdcPreviewAvailable ? [{ id: 'combined-usdc', name: t('combinedUsdcMode') }] : []),
+    ...(combinedTestAsset ? [{ id: 'combined-test-usdt', name: t('combinedTestUsdtMode') }] : []),
     ...(solAvailable ? [{ id: 'solana', name: 'Solana Devnet' }] : []),
     ...(baseAvailable ? [{ id: 'base', name: 'Base Sepolia' }] : []),
     ...(row?.nileTrxPreviewAvailable || row?.nileUsdtPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),
     ...(row?.tonPreviewAvailable || row?.tonUsdtPreviewAvailable ? [{ id: 'ton', name: 'TON Testnet' }] : []),
   ];
   const selectedNetwork = networks.find(n => n.id === network)?.id ?? networks[0]?.id;
-  const combinedAsset = selectedNetwork === 'combined-usdc' ? 'USDC' : selectedNetwork === 'combined-sol' ? 'SOL' : undefined;
+  const combinedAsset = selectedNetwork === 'combined-test-usdt' ? combinedTestAsset :
+    selectedNetwork === 'combined-usdc' ? 'USDC' : selectedNetwork === 'combined-sol' ? 'SOL' : undefined;
   const running = useRef(false);
   useEffect(() => {
     const controller = new AbortController(), ticket = session.capture();
@@ -143,12 +146,12 @@ function Checkout({ token, code }: { token: string; code: string }) {
       </p>)}
       {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange', { symbol: baseSymbol })} · {baseSymbol === 'ETH' ? row.baseRefundEth : row.baseRefundUsdc} {baseSymbol} · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}{row.baseRefundNetworkFeeWei && <><br/>{t('merchantRefundFee')} · {row.baseRefundNetworkFeeWei} wei</>}</p>}
       {CombinedReturns && identity.credential && row.methods.includes('combined') && <Suspense fallback={null}><CombinedReturns shareToken={token} refresh={refresh}/></Suspense>}
-      {(row.combinedSolReservedQuoteIdx || row.combinedUsdcReservedQuoteIdx) && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
-      {row.state === 'processing' && trackOriginal && !row.combinedSolReservedQuoteIdx && !row.combinedUsdcReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
+      {(row.combinedSolReservedQuoteIdx || row.combinedUsdcReservedQuoteIdx || row.combinedTokenReservedQuoteIdx) && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
+      {row.state === 'processing' && trackOriginal && !row.combinedSolReservedQuoteIdx && !row.combinedUsdcReservedQuoteIdx && !row.combinedTokenReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}
-        {import.meta.env.NATIVE_APP && networks.length > 1 && <label>{t(row.combinedSolPreviewAvailable || row.combinedUsdcPreviewAvailable ? 'combinedMethodSelector' : 'merchantNetwork')} <select value={selectedNetwork} onChange={e => setNetwork(e.target.value)}>
+        {import.meta.env.NATIVE_APP && networks.length > 1 && <label>{t(row.combinedSolPreviewAvailable || row.combinedUsdcPreviewAvailable || combinedTestAsset ? 'combinedMethodSelector' : 'merchantNetwork')} <select value={selectedNetwork} onChange={e => setNetwork(e.target.value)}>
           {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
         </select></label>}
         {BaseCheckout && selectedNetwork === 'base' && identity.credential && <Suspense fallback={null}><BaseCheckout row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/></Suspense>}

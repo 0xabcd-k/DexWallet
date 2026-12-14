@@ -110,7 +110,7 @@ func (s *Service) RecordSolanaTokenPayout(ctx context.Context, r Request, sender
 	if err != nil {
 		return Stored{}, 0, err
 	}
-	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset, r.AssetID == chainassets.SolanaDevnetUSDC)
+	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset)
 }
 
 // RecordWithdrawalTokenPayout verifies a previously signed order even when its
@@ -121,9 +121,9 @@ func (s *Service) RecordWithdrawalTokenPayout(ctx context.Context, r Request, se
 		return Stored{}, 0, ErrInvalidRequest
 	}
 	asset := chainassets.Asset{ID: r.AssetID, Contract: mint, Decimals: solanaspl.Decimals}
-	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset, true)
+	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset)
 }
-func (s *Service) recordSolanaTokenPayout(ctx context.Context, r Request, sender, blockhash, mint string, asset chainassets.Asset, verifyFailure bool) (Stored, int64, error) {
+func (s *Service) recordSolanaTokenPayout(ctx context.Context, r Request, sender, blockhash, mint string, asset chainassets.Asset) (Stored, int64, error) {
 	if asset.Contract != mint || mint == "" || asset.Decimals != solanaspl.Decimals {
 		return Stored{}, 0, ErrInvalidRequest
 	}
@@ -136,7 +136,7 @@ func (s *Service) recordSolanaTokenPayout(ctx context.Context, r Request, sender
 		return Stored{}, 0, err
 	}
 	receipt, err := verify(r, asset, evidence)
-	if verifyFailure && errors.Is(err, ErrExecutionFailed) {
+	if errors.Is(err, ErrExecutionFailed) {
 		return Stored{}, 0, verifyFailedSolanaPayout(r, sender, blockhash, evidence)
 	}
 	if err != nil {

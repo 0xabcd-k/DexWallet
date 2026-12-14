@@ -1,23 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
-import type { MerchantCheckoutData, MerchantCombinedSolPreviewData, MerchantCombinedUsdcPreviewData, MerchantCombinedSolReservationData, MerchantCombinedUsdcReservationData, MerchantSolQuoteData, MerchantUsdcQuoteData } from '@dexwallet/api-contract/platform';
+import type { MerchantCheckoutData, MerchantCombinedSolPreviewData, MerchantCombinedSolTokenPreviewData, MerchantCombinedUsdcPreviewData, MerchantCombinedSolReservationData, MerchantCombinedUsdcReservationData, MerchantCombinedSolTokenReservationData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
 import { cents } from '../../api/transfers';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
-import { signLocalMerchantSol } from '../../app/native/chain-transfer/sol-deposit';
+import { isMerchantTestUsdt, solanaTestUSDTPrefix } from '../../api/solana-assets';
+import { signLocalMerchantSol, type MerchantSolanaCurrency, type MerchantSolanaQuote } from '../../app/native/chain-transfer/sol-deposit';
 import { Failure } from '../../auth/context';
 
-export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: 'SOL' | 'USDC'; row: MerchantCheckoutData; wallet: string; refresh: () => void }) {
+type Reservation = MerchantCombinedSolReservationData | MerchantCombinedUsdcReservationData | MerchantCombinedSolTokenReservationData;
+function routeFor(asset: MerchantSolanaCurrency) {
+  return asset === 'SOL' ? 'sol' : asset === 'USDC' ? 'usdc' : 'sol-token';
+}
+
+export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: MerchantSolanaCurrency; row: MerchantCheckoutData; wallet: string; refresh: () => void }) {
   const { t } = useTranslation();
+  const testToken = isMerchantTestUsdt(asset);
+  const label = testToken ? t('merchantTestUsdt') : asset;
   const [balance, setBalance] = useState('');
-  const [quote, setQuote] = useState<MerchantCombinedSolPreviewData | MerchantCombinedUsdcPreviewData>();
+  const [quote, setQuote] = useState<MerchantCombinedSolPreviewData | MerchantCombinedUsdcPreviewData | MerchantCombinedSolTokenPreviewData>();
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const active = useRef<AbortController>();
   const sol = asset === 'SOL' && quote && 'totalSol' in quote ? quote : undefined;
   const usdc = asset === 'USDC' && quote && 'totalUsdc' in quote ? quote : undefined;
+  const token = testToken && quote && 'totalToken' in quote ? quote : undefined;
+  const funding = token?.platformFundingSol ?? usdc?.platformFundingSol;
   const share = cents(balance), total = cents(row.amountUsd);
   const valid = share !== undefined && total !== undefined && share > 0n && share < total;
   useEffect(() => () => active.current?.abort(), []);
@@ -34,15 +44,24 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: 'SO
     setBusy(true); setError(undefined); setQuote(undefined);
     try {
       const body = { shareToken: row.shareToken, walletAddress: wallet, balanceUsd: balance };
-      const q = asset === 'USDC'
-        ? await userRequest('/v1/user/merchant-checkout/offer-combined-usdc', decodeData<MerchantCombinedUsdcPreviewData>, {
-          method: 'POST', body, signal: controller.signal,
-        })
-        : await userRequest('/v1/user/merchant-checkout/preview-combined-sol', decodeData<MerchantCombinedSolPreviewData>, {
-          method: 'POST', body: { ...body, includeOffer: true }, signal: controller.signal,
-        });
+      const options = { method: 'POST' as const, signal: controller.signal };
+      let q: NonNullable<typeof quote>;
+      if (testToken) {
+        q = await userRequest('/v1/user/merchant-checkout/offer-combined-sol-token', decodeData<MerchantCombinedSolTokenPreviewData>,
+          { ...options, body: { ...body, assetId: asset } });
+        if (q.assetId !== asset || q.mint !== asset.slice(solanaTestUSDTPrefix.length) || !('totalToken' in q)) {
+          throw new Error('Unexpected test token in combined estimate');
+        }
+      } else if (asset === 'USDC') {
+        q = await userRequest('/v1/user/merchant-checkout/offer-combined-usdc', decodeData<MerchantCombinedUsdcPreviewData>, { ...options, body });
+        if (!('totalUsdc' in q)) throw new Error('Missing USDC total');
+      } else {
+        q = await userRequest('/v1/user/merchant-checkout/preview-combined-sol', decodeData<MerchantCombinedSolPreviewData>,
+          { ...options, body: { ...body, includeOffer: true } });
+        if (!('totalSol' in q)) throw new Error('Missing SOL total');
+      }
       controller.signal.throwIfAborted();
-      if ((asset === 'USDC' ? !('totalUsdc' in q) : !('totalSol' in q)) || q.orderIdx !== row.idx || q.amountUsd !== row.amountUsd || q.walletAddress !== wallet ||
+      if (q.orderIdx !== row.idx || q.amountUsd !== row.amountUsd || q.walletAddress !== wallet ||
         cents(q.balanceUsd) !== share || cents(q.chainUsd) !== total - share || q.expiresAt > row.expiresAt || q.expiresAt <= Date.now()) {
         throw new Error('Unexpected combined payment estimate');
       }
@@ -51,8 +70,8 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: 'SO
     finally { if (!controller.signal.aborted) { active.current = undefined; setBusy(false); } }
   }
 
-  const offer = usdc ?? sol;
-  const canReserve = offer?.quoteIdx && !offer.insufficientUsd && !(usdc?.insufficientUsdc ?? sol?.insufficientSol);
+  const offer = token ?? usdc ?? sol;
+  const canReserve = offer?.quoteIdx && !offer.insufficientUsd && !(token?.insufficientToken ?? usdc?.insufficientUsdc ?? sol?.insufficientSol);
   async function reserve() {
     if (!canReserve || !offer || active.current || Date.now() >= offer.expiresAt) return;
     const controller = new AbortController();
@@ -61,11 +80,10 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: 'SO
     try {
       const options = { method: 'POST' as const, body: { shareToken: row.shareToken, quoteIdx: offer.quoteIdx,
         balanceUsd: offer.balanceUsd, failureFeeCapUsd: offer.failureFeeCapUsd }, signal: controller.signal };
-      const result = usdc
-        ? await userRequest('/v1/user/merchant-checkout/reserve-combined-usdc', decodeData<MerchantCombinedUsdcReservationData>, options)
-        : await userRequest('/v1/user/merchant-checkout/reserve-combined-sol', decodeData<MerchantCombinedSolReservationData>, options);
+      const result = await userRequest('/v1/user/merchant-checkout/reserve-combined-' + routeFor(asset), decodeData<Reservation>, options);
       controller.signal.throwIfAborted();
-      const sameTotal = usdc ? 'totalUsdc' in result && result.totalUsdc === usdc.totalUsdc : 'totalSol' in result && result.totalSol === sol?.totalSol;
+      const sameTotal = token ? 'totalToken' in result && result.assetId === token.assetId && result.totalToken === token.totalToken :
+        usdc ? 'totalUsdc' in result && result.totalUsdc === usdc.totalUsdc : 'totalSol' in result && result.totalSol === sol?.totalSol;
       if (!sameTotal || result.quoteIdx !== offer.quoteIdx || result.balanceUsd !== offer.balanceUsd || result.failureFeeCapUsd !== offer.failureFeeCapUsd ||
         result.walletAddress !== wallet || result.expiresAt !== offer.expiresAt || !['reserved_unsigned', 'released', 'accepted', 'settled', 'failed'].includes(result.state)) {
         throw new Error('Unexpected combined reservation receipt');
@@ -79,27 +97,45 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: 'SO
     <label>{t('combinedBalanceShare')} <input inputMode="decimal" value={balance} disabled={busy}
       onChange={e => { setBalance(e.target.value); setQuote(undefined); setError(undefined); }}/></label>
     {balance && !valid && <p role="alert">{t('combinedInvalidShare', { total: row.amountUsd })}</p>}
-    <Button disabled={!valid || busy || Date.now() >= row.expiresAt} onClick={() => void preview()}>{t(asset === 'USDC' ? 'combinedUsdcMode' : 'combinedSolMode')}</Button>
+    <Button disabled={!valid || busy || Date.now() >= row.expiresAt} onClick={() => void preview()}>{t(testToken ? 'combinedTestUsdtMode' : asset === 'USDC' ? 'combinedUsdcMode' : 'combinedSolMode')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {quote && <>
       <dl><dt>{t('combinedBalanceShare')}</dt><dd>{quote.balanceUsd} USD</dd>
-        <dt>{t('combinedChainShare', { asset })}</dt><dd>{quote.chainUsd} USD · {usdc?.principalUsdc ?? sol?.principalSol} {asset}</dd>
-        {usdc && <><dt>1 USDC</dt><dd>{usdc.usdPerUsdc} USD</dd></>}
+        <dt>{t('combinedChainShare', { asset: label })}</dt><dd>{quote.chainUsd} USD · {token?.principalToken ?? usdc?.principalUsdc ?? sol?.principalSol} {label}</dd>
+        {(usdc || token) && <><dt>1 {label}</dt><dd>{token?.usdPerToken ?? usdc?.usdPerUsdc} USD</dd></>}
         <dt>1 SOL</dt><dd>{quote.usdPerSol} USD</dd>
         <dt>{t('combinedNetworkFee')}</dt><dd>{quote.estimatedFeeSol} SOL · {t('combinedCap', { fee: quote.maxFeeSol })}</dd>
-        {usdc && <><dt>{t('combinedFeeInUsdc')}</dt><dd>{usdc.feeUsdc} USDC</dd></>}
-        <dt>{t('combinedWalletTotal', { asset })}</dt><dd>{usdc?.totalUsdc ?? sol?.totalSol} {asset}</dd>
+        {(usdc || token) && <><dt>{t('combinedFeeInToken')}</dt><dd>{token?.feeToken ?? usdc?.feeUsdc} {label}</dd></>}
+        <dt>{t('combinedWalletTotal', { asset: label })}</dt><dd>{token?.totalToken ?? usdc?.totalUsdc ?? sol?.totalSol} {label}</dd>
         <dt>{t('combinedFailureHold')}</dt><dd>{quote.failureFeeCapUsd} USD</dd>
         <dt>{t('combinedRequiredUsd')}</dt><dd>{quote.requiredUsd} USD</dd></dl>
-      {usdc && usdc.platformFundingSol !== '0' && <p>{t('combinedPlatformFunding', { funding: usdc.platformFundingSol })}</p>}
+      {funding && funding !== '0' && <p>{t('combinedPlatformFunding', { funding, asset: label })}</p>}
       {canReserve && <>
         <p>{t('combinedReserveConsent', { principal: quote.balanceUsd, fee: quote.failureFeeCapUsd })}</p>
         <Button color="primary" disabled={busy} onClick={() => void reserve()}>{t('combinedReserveAction')}</Button>
       </>}
       {quote.insufficientUsd && <p role="alert">{t('combinedInsufficientUsd')}</p>}
-      {(usdc?.insufficientUsdc || sol?.insufficientSol) && <p role="alert">{t('combinedInsufficientAsset', { asset })}</p>}
+      {(token?.insufficientToken || usdc?.insufficientUsdc || sol?.insufficientSol) && <p role="alert">{t('combinedInsufficientAsset', { asset: label })}</p>}
     </>}
   </section>;
+}
+
+function reservedPayment(row: MerchantCheckoutData) {
+  if (row.combinedTokenReservedQuoteIdx) {
+    const asset = row.combinedTokenReservedAssetId;
+    if (!isMerchantTestUsdt(asset)) return;
+    return { asset, quoteIdx: row.combinedTokenReservedQuoteIdx, expiresAt: row.combinedTokenReserveExpiresAt,
+      state: row.combinedTokenState, wallet: row.combinedTokenReservedWallet, balanceUsd: row.combinedTokenReservedBalanceUsd,
+      failureUsd: row.combinedTokenReservedFailureUsd, totalAsset: row.combinedTokenReservedTotalToken, hash: row.combinedTokenSigningMessageSha256 };
+  }
+  if (row.combinedUsdcReservedQuoteIdx) {
+    return { asset: 'USDC' as const, quoteIdx: row.combinedUsdcReservedQuoteIdx, expiresAt: row.combinedUsdcReserveExpiresAt,
+      state: row.combinedUsdcState, wallet: row.combinedUsdcReservedWallet, balanceUsd: row.combinedUsdcReservedBalanceUsd,
+      failureUsd: row.combinedUsdcReservedFailureUsd, totalAsset: row.combinedUsdcReservedTotalUsdc, hash: row.combinedUsdcSigningMessageSha256 };
+  }
+  return { asset: 'SOL' as const, quoteIdx: row.combinedSolReservedQuoteIdx, expiresAt: row.combinedSolReserveExpiresAt,
+    state: row.combinedSolState, wallet: row.combinedSolReservedWallet, balanceUsd: row.combinedSolReservedBalanceUsd,
+    failureUsd: row.combinedSolReservedFailureUsd, totalAsset: row.combinedSolReservedTotalSol, hash: undefined };
 }
 
 export function CombinedSolReceipt({ row, userIdx, refresh }: { row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
@@ -108,22 +144,20 @@ export function CombinedSolReceipt({ row, userIdx, refresh }: { row: MerchantChe
   const active = useRef<AbortController>();
   useEffect(() => () => active.current?.abort(), []);
   const [submitted, setSubmitted] = useState(false);
-  const usdc = Boolean(row.combinedUsdcReservedQuoteIdx);
-  const quoteIdx = usdc ? row.combinedUsdcReservedQuoteIdx : row.combinedSolReservedQuoteIdx;
-  const expiresAt = usdc ? row.combinedUsdcReserveExpiresAt : row.combinedSolReserveExpiresAt;
-  const state = usdc ? row.combinedUsdcState : row.combinedSolState;
-  const wallet = usdc ? row.combinedUsdcReservedWallet : row.combinedSolReservedWallet;
-  const balanceUsd = usdc ? row.combinedUsdcReservedBalanceUsd : row.combinedSolReservedBalanceUsd;
-  const failureUsd = usdc ? row.combinedUsdcReservedFailureUsd : row.combinedSolReservedFailureUsd;
-  const totalAsset = usdc ? row.combinedUsdcReservedTotalUsdc : row.combinedSolReservedTotalSol;
-  const asset = usdc ? 'USDC' : 'SOL';
-  const canSign = state === 'reserved_unsigned' && (!usdc || !!row.combinedUsdcSigningMessageSha256);
+  const reservation = reservedPayment(row);
+  const { expiresAt, state } = reservation ?? {};
   const unsigned = !state || state === 'reserved_unsigned';
   useEffect(() => {
     if (busy || !unsigned || !expiresAt) return;
     const timer = setTimeout(refresh, Math.max(5000, expiresAt - Date.now()));
     return () => clearTimeout(timer);
   }, [busy, unsigned, expiresAt, refresh]);
+  if (!reservation) return <Failure error={new Error('Invalid combined reservation asset')}/>;
+  const { asset, quoteIdx, wallet, balanceUsd, failureUsd, totalAsset, hash } = reservation;
+  const testToken = isMerchantTestUsdt(asset);
+  const label = testToken ? t('merchantTestUsdt') : asset;
+  const route = routeFor(asset);
+  const canSign = state === 'reserved_unsigned' && (asset === 'SOL' || !!hash);
   async function sign() {
     if (!canSign || active.current || submitted || !quoteIdx || !wallet) return;
     const controller = new AbortController(), { signal } = controller;
@@ -131,12 +165,12 @@ export function CombinedSolReceipt({ row, userIdx, refresh }: { row: MerchantChe
     setBusy(true); setError(undefined);
     try {
       const options = { method: 'POST' as const, body: { shareToken: row.shareToken, quoteIdx }, signal };
-      const q = usdc
-        ? await userRequest('/v1/user/merchant-checkout/prepare-combined-usdc-signing', decodeData<MerchantUsdcQuoteData>, options)
-        : await userRequest('/v1/user/merchant-checkout/prepare-combined-sol-signing', decodeData<MerchantSolQuoteData>, options);
+      const q = await userRequest('/v1/user/merchant-checkout/prepare-combined-' + route + '-signing', decodeData<MerchantSolanaQuote>, options);
       const full = cents(row.amountUsd), balance = cents(balanceUsd ?? '');
-      const sameAsset = usdc ? 'totalUsdc' in q && q.totalUsdc === totalAsset && q.messageSha256 === row.combinedUsdcSigningMessageSha256
-        : 'totalSol' in q && q.totalSol === totalAsset;
+      const sameAsset = testToken ? 'totalToken' in q && q.totalToken === totalAsset && q.assetId === asset &&
+        q.mint === asset.slice(solanaTestUSDTPrefix.length) && q.messageSha256 === hash :
+        asset === 'USDC' ? 'totalUsdc' in q && q.totalUsdc === totalAsset && q.messageSha256 === hash :
+        'totalSol' in q && q.totalSol === totalAsset;
       if (!sameAsset || full === undefined || !balance || balance >= full || cents(q.amountUsd) !== full - balance ||
         q.quoteIdx !== quoteIdx || q.orderIdx !== row.idx || q.walletAddress !== wallet || q.solFailureFeeCapUsd !== failureUsd || q.expiresAt !== expiresAt) {
         throw new Error('Combined signing terms differ from reserved order');
@@ -149,7 +183,7 @@ export function CombinedSolReceipt({ row, userIdx, refresh }: { row: MerchantChe
       signal.throwIfAborted();
       if (Date.now() >= q.expiresAt) { refresh(); return; }
       setSubmitted(true);
-      const receipt = await userRequest(usdc ? '/v1/user/merchant-checkout/authorize-combined-usdc' : '/v1/user/merchant-checkout/authorize-combined-sol', decodeData<MerchantCheckoutData>, {
+      const receipt = await userRequest('/v1/user/merchant-checkout/authorize-combined-' + route, decodeData<MerchantCheckoutData>, {
         method: 'POST', body: { shareToken: row.shareToken, quoteIdx, userSignature, solFailureFeeCapUsd: q.solFailureFeeCapUsd }, signal,
       });
       signal.throwIfAborted();
@@ -166,12 +200,11 @@ export function CombinedSolReceipt({ row, userIdx, refresh }: { row: MerchantChe
     active.current = controller;
     setBusy(true); setError(undefined);
     try {
-      const options = { method: 'POST' as const, body: { shareToken: row.shareToken, quoteIdx }, signal: controller.signal };
-      const result = usdc
-        ? await userRequest('/v1/user/merchant-checkout/release-combined-usdc', decodeData<MerchantCombinedUsdcReservationData>, options)
-        : await userRequest('/v1/user/merchant-checkout/release-combined-sol', decodeData<MerchantCombinedSolReservationData>, options);
+      const result = await userRequest('/v1/user/merchant-checkout/release-combined-' + route, decodeData<Reservation>, {
+        method: 'POST', body: { shareToken: row.shareToken, quoteIdx, ...(testToken && { assetId: asset }) }, signal: controller.signal,
+      });
       controller.signal.throwIfAborted();
-      if (result.quoteIdx !== quoteIdx || result.state !== 'released') throw new Error('Unexpected combined release receipt');
+      if (result.quoteIdx !== quoteIdx || result.state !== 'released' || (testToken && (!('assetId' in result) || result.assetId !== asset))) { throw new Error('Unexpected combined release receipt'); }
       refresh();
     } catch (e) { if (!controller.signal.aborted) setError(e); }
     finally { if (!controller.signal.aborted) { active.current = undefined; setBusy(false); } }
@@ -179,12 +212,13 @@ export function CombinedSolReceipt({ row, userIdx, refresh }: { row: MerchantChe
   return <section>
     <p role="status">{t(unsigned ? 'combinedReservedStatus' : state === 'settled' ? 'combinedSettledStatus' : 'combinedSignedStatus', { principal: balanceUsd, fee: failureUsd,
       expiry: new Date(expiresAt!).toLocaleString() })}</p>
-    <p className="chain-address">{wallet} · {totalAsset} {asset}</p>
+    <p className="chain-address">{wallet} · {totalAsset} {label}</p>
+    {testToken && <p className="chain-address">{asset.slice(solanaTestUSDTPrefix.length)}</p>}
     {error !== undefined && <Failure error={error}/>}
     {submitted && <p>{t('orderCheckResult')}</p>}
     {unsigned && !submitted && <>
-      {usdc && !canSign && <p>{t('combinedUsdcRequote')}</p>}
-      {canSign && <Button color="primary" disabled={busy || Date.now() >= expiresAt!} onClick={() => void sign()}>{t('combinedSignAction', { asset })}</Button>}
+      {asset !== 'SOL' && !canSign && <p>{t('combinedTokenRequote', { asset: label })}</p>}
+      {canSign && <Button color="primary" disabled={busy || Date.now() >= expiresAt!} onClick={() => void sign()}>{t('combinedSignAction', { asset: label })}</Button>}
       <Button disabled={busy} onClick={() => void release()}>{t('combinedReleaseAction')}</Button>
     </>}
   </section>;

@@ -28,6 +28,10 @@ const (
 // stays outside the repository so the returned Devnet tokens remain accessible.
 func (f merchantSolFixture) freshRefundWallet(t *testing.T, ctx context.Context) (ed25519.PrivateKey, func()) {
 	t.Helper()
+	mint, ok := chainassets.SolanaTokenMint(f.asset)
+	if !ok {
+		t.Fatal("expected test token")
+	}
 	dir := os.Getenv("DEXWALLET_TEST_NEW_WALLET_DIR")
 	if dir == "" {
 		t.Fatal("private Devnet key directory required")
@@ -44,19 +48,19 @@ func (f merchantSolFixture) freshRefundWallet(t *testing.T, ctx context.Context)
 	if err = errors.Join(json.NewEncoder(file).Encode(private), file.Close()); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := f.chain.SolReturnTransfer(ctx, chainassets.SolanaDevnetUSDC, sponsor, wallet, freshRefundAtoms)
+	plan, err := f.chain.SolReturnTransfer(ctx, f.asset, sponsor, wallet, freshRefundAtoms)
 	if err != nil || !plan.CreateATA || plan.Funding <= 0 || plan.Funding > testFundingLimit || plan.Fee > 10000 {
 		t.Fatal("new wallet funding", err)
 	}
 	signature := ed25519.Sign(f.sponsor, plan.Message)
-	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: chainassets.SolanaDevnetUSDC, Signature: base58.Encode(signature), Recipient: wallet, Atoms: freshRefundAtoms, Instruction: 1}
+	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: f.asset, Signature: base58.Encode(signature), Recipient: wallet, Atoms: freshRefundAtoms, Instruction: 1}
 	t.Log("new wallet", wallet, "setup", req.Signature)
 	if err = f.chain.SubmitSolana(ctx, append(append([]byte{1}, signature...), plan.Message...)); err != nil {
 		t.Log("checking setup signature", err)
 	}
 	receipts := chainreceipt.New(sqlx.NewSqlConnFromDB(f.db), f.tx, f.chain)
 	for {
-		_, funding, e := receipts.RecordSolanaTokenPayout(ctx, req, sponsor, plan.Block.Blockhash, chainassets.DevnetUSDCMint)
+		_, funding, e := receipts.RecordSolanaTokenPayout(ctx, req, sponsor, plan.Block.Blockhash, mint)
 		if e == nil && funding == plan.Funding {
 			break
 		}
@@ -67,7 +71,7 @@ func (f merchantSolFixture) freshRefundWallet(t *testing.T, ctx context.Context)
 	}
 	return private, func() {
 		t.Helper()
-		transfer, e := solanaspl.New(wallet, sponsor, chainassets.DevnetUSDCMint, freshRefundAtoms, false)
+		transfer, e := solanaspl.New(wallet, sponsor, mint, freshRefundAtoms, false)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -75,7 +79,7 @@ func (f merchantSolFixture) freshRefundWallet(t *testing.T, ctx context.Context)
 		if e != nil {
 			t.Fatal(e)
 		}
-		// SPL CloseAccount rejects a non-empty USDC account. Refund the initial
+		// SPL CloseAccount rejects a non-empty token account. Refund the initial
 		// rent to the same sponsor that just funded this new ATA.
 		const closeAccount = 9
 		msg := []byte{2, 1, 1, 4}

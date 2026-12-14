@@ -33,8 +33,12 @@ func (s *Service) SolReturnTransfer(ctx context.Context, asset, sender, recipien
 		return empty, err
 	}
 	qty, err := strconv.ParseUint(atoms, 10, 64)
-	if err != nil || qty == 0 || (asset != SolanaDevnetSOL && asset != SolanaDevnetUSDC) || src == dst || strconv.FormatUint(qty, 10) != atoms {
+	if err != nil || qty == 0 || !merchantSolAsset(asset) || src == dst || strconv.FormatUint(qty, 10) != atoms {
 		return empty, errors.New("invalid Devnet return")
+	}
+	mint, token := SolanaTokenMint(asset)
+	if token && asset != SolanaDevnetUSDC && mint != s.endpoints[SolanaDevnet].TestUSDTContract {
+		return empty, errors.New("Devnet return mint differs from configured test USDT")
 	}
 	block, slot, err := s.latestSolanaBlockContext(ctx)
 	if err != nil {
@@ -49,8 +53,8 @@ func (s *Service) SolReturnTransfer(ctx context.Context, asset, sender, recipien
 		}
 		out := SolReturnTransfer{Block: block, BlockhashSlot: slot}
 		native := qty
-		if asset == SolanaDevnetUSDC {
-			t, err := solanaspl.New(sender, recipient, DevnetUSDCMint, atoms, false)
+		if token {
+			t, err := solanaspl.New(sender, recipient, mint, atoms, false)
 			if err != nil {
 				return empty, err
 			}
@@ -59,7 +63,7 @@ func (s *Service) SolReturnTransfer(ctx context.Context, asset, sender, recipien
 				return empty, err
 			}
 			if balance < qty {
-				return empty, errors.New("insufficient Devnet USDC for full refund")
+				return empty, errors.New("insufficient Devnet tokens for full refund")
 			}
 			out.Funding, out.CreateATA = int64(funding), t.CreateATA
 			out.Message, err = t.Message(block.Blockhash)

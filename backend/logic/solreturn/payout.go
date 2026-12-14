@@ -125,7 +125,7 @@ func (s *Service) currentPayout(ctx context.Context, r Case, sender string) (*pm
 		return nil, err
 	}
 	amount := p.Lamports
-	if r.AssetID == chainassets.SolanaDevnetUSDC {
+	if r.Mint != "" {
 		amount = p.TokenAtoms
 	}
 	if p.Sender != sender || p.Recipient != r.Source || amount != r.Atoms || p.AssetId != r.AssetID || p.Mint != r.Mint || p.Signature != r.PayoutSignature.String {
@@ -136,7 +136,7 @@ func (s *Service) currentPayout(ctx context.Context, r Case, sender string) (*pm
 
 func returnReceipt(ctx context.Context, receipts *chainreceipt.Service, p *pm.SolanaPayout) (chainreceipt.Stored, int64, error) {
 	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: p.AssetId, Signature: p.Signature, Recipient: p.Recipient, Atoms: p.Lamports}
-	if p.AssetId == chainassets.SolanaDevnetUSDC {
+	if p.Mint != "" {
 		req.Atoms = p.TokenAtoms
 		req.Instruction = int(p.CreateAta)
 		return receipts.RecordSolanaTokenPayout(ctx, req, p.Sender, p.Blockhash, p.Mint)

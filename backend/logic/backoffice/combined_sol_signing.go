@@ -40,8 +40,8 @@ func (s *Service) combinedSigningTerms(ctx context.Context, actor user.Actor, to
 	if q.MerchantOrderIdx != order || q.Beneficiary != nil || q.QuoteIdx != idx || q.SolOrderIdx != idx || !r.FailureCapUsd.Equal(cap) || q.ExpiresAt != r.ExpiresAt.UnixMilli() {
 		return r, q, errors.New("combined reservation and SOL terms disagree")
 	}
-	if asset == chainassets.SolanaDevnetUSDC && q.SolBlockhashSlot <= 0 {
-		return r, q, apperror.New(apperror.Conflict, errors.New("USDC reservation predates the signed payment window; cancel and quote again"))
+	if asset != chainassets.SolanaDevnetSOL && q.SolBlockhashSlot <= 0 {
+		return r, q, apperror.New(apperror.Conflict, errors.New("SPL reservation predates the signed payment window; cancel and quote again"))
 	}
 	q.CombinedBalanceUSD = r.BalanceUsd.StringFixed(2)
 	q.SolFailureFeeCapUSD = cap.StringFixed(2)

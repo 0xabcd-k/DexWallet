@@ -32,6 +32,9 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	defer clear(privateKey)
 	wallet := base58.Encode(pub)
 	const share = "46efdfc119224eae9baae7b855e32c80"
+	const tokenPath = "/v1/user/merchant-checkout/preview-combined-sol-token"
+	const testMint = "2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5"
+	const testID = chainassets.SolanaDevnetTestUSDTPrefix + testMint
 	const usdcPath = "/v1/user/merchant-checkout/preview-combined-usdc"
 	const recipient = "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
 	var hasDestination, missingSource atomic.Bool
@@ -39,6 +42,10 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	tokenAtoms.Store(7237113)
 	mint, _ := chainassets.SolanaTokenMint(chainassets.SolanaDevnetUSDC)
 	transfer, err := solanaspl.New(wallet, recipient, mint, "1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testTransfer, err := solanaspl.New(wallet, recipient, testMint, "1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,12 +74,19 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 			result = map[string]any{"context": map[string]int{"slot": 100}, "value": map[string]any{"err": nil}}
 		case "getMultipleAccounts":
 			var atas []string
-			if len(req.Params) == 0 || json.Unmarshal(req.Params[0], &atas) != nil || len(atas) != 2 || atas[0] != transfer.SourceATA || atas[1] != transfer.DestinationATA {
-				t.Error("expected canonical USDC accounts")
+			if len(req.Params) == 0 || json.Unmarshal(req.Params[0], &atas) != nil || len(atas) != 2 {
+				t.Error("missing requested token accounts")
+				return
+			}
+			requestedMint := mint
+			if atas[0] == testTransfer.SourceATA && atas[1] == testTransfer.DestinationATA {
+				requestedMint = testMint
+			} else if atas[0] != transfer.SourceATA || atas[1] != transfer.DestinationATA {
+				t.Error("expected canonical accounts for one mint")
 				return
 			}
 			account := func(owner string, atoms uint64) any {
-				return map[string]any{"owner": solanaspl.Program, "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": mint, "state": "initialized", "tokenAmount": map[string]any{"decimals": 6, "amount": strconv.FormatUint(atoms, 10)}}}}}
+				return map[string]any{"owner": solanaspl.Program, "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": requestedMint, "state": "initialized", "tokenAmount": map[string]any{"decimals": 6, "amount": strconv.FormatUint(atoms, 10)}}}}}
 			}
 			var source, destination any
 			if !missingSource.Load() {
@@ -100,10 +114,10 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	defer rpc.Close()
 	now := time.Now().Unix()
 	route := &chainassets.SolanaDepositFeeConfig{FeePayer: "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN", Recipient: recipient}
-	chain, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: rpc.URL}}, DepositQuotes: &chainassets.DepositQuoteConfig{
+	chain, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: rpc.URL, TestUSDTContract: testMint}}, DepositQuotes: &chainassets.DepositQuoteConfig{
 		Version: "combined-http", AsOf: now - 1, ValidUntil: now + 120, SolanaSOLReviewAfter: time.Minute,
-		SolanaSOL: route, SolanaUSDC: route, SolanaUSDCReviewAfter: time.Minute,
-		Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "2000", EstimatedGas: "0"}, {AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "0.97", EstimatedGas: "0"}}}}, solTestLimit{})
+		SolanaSOL: route, SolanaTestUSDT: route, SolanaTestUSDTReviewAfter: time.Minute, SolanaUSDC: route, SolanaUSDCReviewAfter: time.Minute,
+		Assets: []chainassets.DepositQuoteRate{{AssetID: testID, USDPerCoin: "0.98", EstimatedGas: "0"}, {AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "2000", EstimatedGas: "0"}, {AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "0.97", EstimatedGas: "0"}}}}, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,12 +143,12 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 		}
 		return data
 	}
-	if view := checkout(); view.CombinedSolPreviewAvailable || view.CombinedUsdcPreviewAvailable {
+	if view := checkout(); view.CombinedSolPreviewAvailable || view.CombinedUsdcPreviewAvailable || view.CombinedTestUsdtAssetId != "" {
 		t.Fatal("exposed App preview to central client origin")
 	}
 	*origin = httpapi.TestAppOrigin
 	order := checkout()
-	if !order.CombinedSolPreviewAvailable || !order.CombinedUsdcPreviewAvailable || order.SolPaymentAvailable || order.BalancePaymentAvailable {
+	if !order.CombinedSolPreviewAvailable || !order.CombinedUsdcPreviewAvailable || order.CombinedTestUsdtAssetId != testID || order.SolTestUsdtAssetId != "" || order.SolPaymentAvailable || order.BalancePaymentAvailable {
 		t.Fatal("incorrect combined-only availability", order)
 	}
 	count := func() (n [6]int) {
@@ -184,10 +198,40 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	if usdc.UsdPerUsdc != "0.97" || usdc.UsdPerSol != "2000" || usdc.PrincipalUsdc != "7.216495" || usdc.FeeUsdc != "0.020618" || usdc.TotalUsdc != "7.237113" || usdc.EstimatedFeeSol != "0.00001" || usdc.MaxFeeSol != usdc.EstimatedFeeSol || usdc.FailureFeeCapUsd != "0.02" || usdc.RequiredUsd != "3.02" || !usdc.InsufficientUsd || usdc.InsufficientUsdc || usdc.PlatformFundingSol != "0.000754475" {
 		t.Fatal("USDC quote with platform-funded ATA", usdc)
 	}
+	tokenReq := map[string]any{"assetId": testID, "shareToken": share, "balanceUsd": "3.00", "walletAddress": wallet, "amountUsd": "0.01", "includeOffer": true}
+	previewToken := func() types.MerchantCombinedSolTokenPreviewData {
+		t.Helper()
+		_, raw := call("POST", tokenPath, payer, tokenReq, 200, "OK")
+		var v types.MerchantCombinedSolTokenPreviewData
+		if e := json.Unmarshal(raw, &v); e != nil {
+			t.Fatal(e)
+		}
+		if v.OrderIdx != order.Idx || v.AmountUsd != "10.00" || v.BalanceUsd != "3.00" || v.ChainUsd != "7.00" || v.AssetId != testID || v.Mint != testMint || v.WalletAddress != wallet || v.ExpiresAt > order.ExpiresAt || v.ExpiresAt <= time.Now().UnixMilli() || strings.Contains(string(raw), "quoteIdx") || strings.Contains(string(raw), "messageBase64") {
+			t.Fatal("test token preview lost its binding or exposed execution fields", v)
+		}
+		return v
+	}
+	token := previewToken()
+	if token.UsdPerToken != "0.98" || token.UsdPerSol != "2000" || token.PrincipalToken != "7.142858" || token.FeeToken != "0.020408" || token.TotalToken != "7.163266" || token.MaxFeeSol != "0.00001" || token.EstimatedFeeSol != token.MaxFeeSol || token.FailureFeeCapUsd != "0.02" || token.RequiredUsd != "3.02" || !token.InsufficientUsd || token.InsufficientToken || token.PlatformFundingSol != "0.000754475" {
+		t.Fatal("bad test USDT estimate", token)
+	}
+	for _, invalid := range []string{chainassets.SolanaDevnetUSDC, chainassets.SolanaDevnetTestUSDTPrefix + mint, chainassets.SolanaDevnetTestUSDTPrefix + wallet} {
+		tokenReq["assetId"] = invalid
+		call("POST", tokenPath, payer, tokenReq, 400, "INVALID_ARGUMENT")
+	}
+	tokenReq["assetId"] = testID
 	hasDestination.Store(true)
 	exec("UPDATE user_account SET balance=3.02 WHERE user_id=? AND kind='usd_balance'", payerID)
 	if v := previewUSDC(); v.InsufficientUsd || v.InsufficientUsdc || v.PlatformFundingSol != "0" || count() != before {
 		t.Fatal("fully funded USDC preview changed terms or created an executable offer", v)
+	}
+	tokenAtoms.Store(7163266)
+	if v := previewToken(); v.InsufficientToken || v.InsufficientUsd || v.PlatformFundingSol != "0" || count() != before {
+		t.Fatal("fully funded test USDT preview must remain read-only", v)
+	}
+	tokenAtoms.Store(7163265)
+	if v := previewToken(); !v.InsufficientToken || v.InsufficientUsd {
+		t.Fatal("test USDT one atom below total", v)
 	}
 	tokenAtoms.Store(7237112)
 	usdc = previewUSDC()
@@ -195,6 +239,9 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 		t.Fatal("fee pushes wallet one atom below total", usdc)
 	}
 	missingSource.Store(true)
+	if v := previewToken(); !v.InsufficientToken {
+		t.Fatal("missing test USDT account", v)
+	}
 	if v := previewUSDC(); !v.InsufficientUsdc {
 		t.Fatal("missing source ATA should show insufficient USDC", v)
 	}
@@ -217,14 +264,16 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	}
 	req["balanceUsd"] = "3"
 	exec("UPDATE merchant_order SET methods='chain' WHERE share_token=?", share)
-	if view := checkout(); view.CombinedSolPreviewAvailable || view.CombinedUsdcPreviewAvailable {
+	if view := checkout(); view.CombinedSolPreviewAvailable || view.CombinedUsdcPreviewAvailable || view.CombinedTestUsdtAssetId != "" {
 		t.Fatal("combined shown on chain-only order")
 	}
 	call("POST", path, payer, req, 422, "UNPROCESSABLE")
 	call("POST", usdcPath, payer, req, 422, "UNPROCESSABLE")
+	call("POST", tokenPath, payer, tokenReq, 422, "UNPROCESSABLE")
 	exec("UPDATE merchant_order SET methods='combined', expires_at=UTC_TIMESTAMP(3) WHERE share_token=?", share)
 	call("POST", path, payer, req, 422, "UNPROCESSABLE")
 	call("POST", usdcPath, payer, req, 422, "UNPROCESSABLE")
+	call("POST", tokenPath, payer, tokenReq, 422, "UNPROCESSABLE")
 
 	funds.Store(10000000)
 	fee.Store(10000)

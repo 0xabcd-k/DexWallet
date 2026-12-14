@@ -61,7 +61,7 @@ func (s *Service) CurrentCombinedSol(ctx context.Context, order model.MerchantOr
 		return nil, err
 	}
 	view := reservationView(r, q)
-	if s.localPaymentsEnabled && r.State == combinedReserved && q.AssetID == chainassets.SolanaDevnetUSDC && q.SolBlockhashSlot > 0 {
+	if s.localPaymentsEnabled && r.State == combinedReserved && q.AssetID != chainassets.SolanaDevnetSOL && q.SolBlockhashSlot > 0 {
 		view.SigningMessageSHA256 = q.MessageSHA256
 	}
 	return &view, nil

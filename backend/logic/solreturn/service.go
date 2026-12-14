@@ -88,7 +88,8 @@ func conflict(msg string) error { return apperror.New(apperror.Conflict, errors.
 func (r Case) origin() (chainassets.DepositPreview, error) {
 	var q chainassets.DepositPreview
 	err := json.Unmarshal([]byte(r.Snapshot), &q)
-	validAsset := (r.AssetID == chainassets.SolanaDevnetSOL && r.Mint == "") || (r.AssetID == chainassets.SolanaDevnetUSDC && r.Mint == chainassets.DevnetUSDCMint)
+	mint, token := chainassets.SolanaTokenMint(r.AssetID)
+	validAsset := (r.AssetID == chainassets.SolanaDevnetSOL && r.Mint == "") || (token && r.Mint == mint)
 	if err == nil && (r.Eligibility != model.CombinedReturnVerified || !validAsset || q.AssetID != r.AssetID || q.WalletAddress != r.Source || q.FeePayer == r.Source) {
 		err = conflict("unverified SOL return wallet")
 	}
@@ -180,8 +181,8 @@ func (s *Service) Authorize(ctx context.Context, users *user.Service, actor user
 		if r.Responsibility != model.CombinedReturnPayer || r.FeeQuoteIdx.String != quote || !r.FeeCapUsd.Valid || r.FeeCapUsd.Decimal.StringFixed(2) != cap {
 			return conflict("return fee differs from consent")
 		}
-		if r.AssetID == chainassets.SolanaDevnetUSDC && (rule != Cumulative || fundingCap != r.FundingCapUsd.StringFixed(2)) {
-			return conflict("separate USDC return funding consent required")
+		if r.AssetID != chainassets.SolanaDevnetSOL && (rule != Cumulative || fundingCap != r.FundingCapUsd.StringFixed(2)) {
+			return conflict("separate token return funding consent required")
 		}
 		if r.AuthorizedAt.Valid {
 			if r.FeeRule != rule {

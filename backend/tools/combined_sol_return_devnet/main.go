@@ -1,4 +1,4 @@
-// Inspect and resolve an independently verified late Devnet SOL or USDC receipt.
+// Inspect and resolve an independently verified late Devnet SOL or SPL token receipt.
 package main
 
 import (
@@ -35,8 +35,9 @@ func run() error {
 	operator := flag.String("operator", "", "reviewer")
 	reason := flag.String("evidence", "", "evidence supporting the responsibility decision")
 	keyfile := flag.String("sponsor-key-file", "", "dedicated Devnet sponsor CLI key file, sign only")
-	funding := flag.Int64("max-funding-lamports", 0, "separate ATA funding limit for a USDC return")
+	funding := flag.Int64("max-funding-lamports", 0, "separate ATA funding limit for an SPL token return")
 	fee := flag.Int64("max-fee-lamports", 0, "operator ceiling for this single return")
+	mint := flag.String("test-usdt-mint", "", "Devnet project mint for a test USDT return")
 	rpc := flag.String("rpc", "https://api.devnet.solana.com", "trusted Devnet RPC")
 	flag.Parse()
 	if *sig == "" || *ix < 0 || (*mode != "sign" && *mode != "retry" && *keyfile != "") {
@@ -86,7 +87,7 @@ func run() error {
 	case "review":
 		row, err = service.Review(ctx, k, *fault, *operator, *reason)
 	case "sign", "recover", "check", "retry":
-		chain, e := chainassets.New(chainassets.Config{Timeout: 15 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: *rpc}}}, nil)
+		chain, e := chainassets.New(chainassets.Config{Timeout: 15 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: *rpc, TestUSDTContract: *mint}}}, nil)
 		if e != nil {
 			return e
 		}

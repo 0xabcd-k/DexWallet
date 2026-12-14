@@ -38,13 +38,20 @@ func (l *QuoteMerchantSolTokenLogic) QuoteMerchantSolToken(req *types.MerchantSo
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	mint, ok := chainassets.SolanaTokenMint(req.AssetId)
-	if !ok {
+	if _, ok := chainassets.SolanaTokenMint(req.AssetId); !ok {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
 	q, err := s.QuoteSol(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.WalletAddress, req.AssetId, req.SupportsSolGasReserve)
 	if err != nil {
 		return nil, err
+	}
+	return merchantSolTokenQuoteReply(l.ctx, q)
+}
+
+func merchantSolTokenQuoteReply(ctx context.Context, q chainassets.DepositPreview) (*types.MerchantSolTokenQuoteResponse, error) {
+	mint, ok := chainassets.SolanaTokenMint(q.AssetID)
+	if !ok {
+		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
 	payment, err := q.MerchantSolPayment()
 	if err != nil {
@@ -66,5 +73,5 @@ func (l *QuoteMerchantSolTokenLogic) QuoteMerchantSolToken(req *types.MerchantSo
 		data.FeeFundingPending = true
 		data.QuoteIdx, data.MessageBase64, data.MessageSha256 = "", "", ""
 	}
-	return &types.MerchantSolTokenQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+	return &types.MerchantSolTokenQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}, nil
 }

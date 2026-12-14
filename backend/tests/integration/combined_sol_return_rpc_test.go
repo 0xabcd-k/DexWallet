@@ -74,6 +74,7 @@ type refundNetwork struct {
 
 func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service, *refundNetwork) {
 	t.Helper()
+	mint, token := chainassets.SolanaTokenMint(q.AssetID)
 	node := new(refundNetwork)
 	node.block.Store(refundBlock{refundTestHash, 850, 500})
 	node.failedSig.Store("")
@@ -108,9 +109,9 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 		case "getMultipleAccounts":
 			var opts struct{ Encoding string }
 			json.Unmarshal(req.Params[1], &opts)
-			if opts.Encoding == "jsonParsed" && q.AssetID == chainassets.SolanaDevnetUSDC {
+			if opts.Encoding == "jsonParsed" && token {
 				account := func(owner string) any {
-					return map[string]any{"owner": solanaspl.Program, "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": chainassets.DevnetUSDCMint, "state": "initialized", "tokenAmount": map[string]any{"amount": "1000000", "decimals": 6}}}}}
+					return map[string]any{"owner": solanaspl.Program, "data": map[string]any{"parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": mint, "state": "initialized", "tokenAmount": map[string]any{"amount": "1000000", "decimals": 6}}}}}
 				}
 				dest := account(q.WalletAddress)
 				if node.missingATA.Load() {
@@ -152,8 +153,8 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 			}
 			failed := signature != "" && signature == node.failedSig.Load().(string)
 			if signature != "" && (failed || signature == signed.Load().(string)) {
-				if q.AssetID == chainassets.SolanaDevnetUSDC {
-					transfer, e := solanaspl.New(q.FeePayer, q.WalletAddress, chainassets.DevnetUSDCMint, "100000", node.missingATA.Load())
+				if token {
+					transfer, e := solanaspl.New(q.FeePayer, q.WalletAddress, mint, "100000", node.missingATA.Load())
 					if e != nil {
 						t.Error(e)
 						return
@@ -209,6 +210,12 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 		config.DepositQuotes.SolanaUSDC = config.DepositQuotes.SolanaSOL
 		config.DepositQuotes.SolanaUSDCReviewAfter = time.Minute
 		config.DepositQuotes.Assets = append(config.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: q.AssetID, USDPerCoin: "0.97", EstimatedGas: "0"})
+	}
+	if q.AssetID == merchantTestUSDT {
+		config.Networks[0].TestUSDTContract = mint
+		config.DepositQuotes.SolanaTestUSDT = config.DepositQuotes.SolanaSOL
+		config.DepositQuotes.SolanaTestUSDTReviewAfter = time.Minute
+		config.DepositQuotes.Assets = append(config.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: q.AssetID, USDPerCoin: "0.98", EstimatedGas: "0"})
 	}
 	svc, e := chainassets.New(config, wdTestLimiter{})
 	if e != nil {
@@ -358,7 +365,7 @@ func (f merchantSolFixture) scanReturn(t *testing.T, ctx context.Context, q chai
 	history := &solHistoryFake{receiptSource: &receiptSource{catalog: f.chain.Catalog(), proof: proof}}
 	var balances []any
 	wallet := q.Recipient
-	if q.AssetID == chainassets.SolanaDevnetUSDC {
+	if _, token := chainassets.SolanaTokenMint(q.AssetID); token {
 		wallet = q.WalletAddress
 		balances = []any{map[string]any{"owner": q.Recipient, "programId": solanaspl.Program}}
 	} else {

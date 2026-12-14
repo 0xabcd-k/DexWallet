@@ -18,10 +18,11 @@ import (
 )
 
 const combinedReturnVersion = 88
-const combinedUSDCReturnVersion = 91
+const combinedTokenReturnVersion = 91
 
 func combinedReturnAsset(asset string) bool {
-	return asset == chainassets.SolanaDevnetSOL || asset == chainassets.SolanaDevnetUSDC
+	_, token := chainassets.SolanaTokenMint(asset)
+	return asset == chainassets.SolanaDevnetSOL || token
 }
 
 var merchantSolMemo = regexp.MustCompile(`^dexwallet:merchant:([0-9]{17}):([0-9a-f]{32})$`)
@@ -112,7 +113,7 @@ func combinedOrigin(ctx context.Context, conn sqlx.SqlConn, ref []string, recipi
 	if err = json.Unmarshal([]byte(o.Snapshot), &q); err != nil {
 		return nil, q, err
 	}
-	if q.MerchantOrderIdx != ref[1] || q.QuoteIdx != ref[2] || q.Recipient != recipient || !combinedReturnAsset(q.AssetID) || (q.AssetID == chainassets.SolanaDevnetUSDC && version < combinedUSDCReturnVersion) {
+	if q.MerchantOrderIdx != ref[1] || q.QuoteIdx != ref[2] || q.Recipient != recipient || !combinedReturnAsset(q.AssetID) || (q.AssetID != chainassets.SolanaDevnetSOL && version < combinedTokenReturnVersion) {
 		return nil, q, nil
 	}
 	return &o, q, nil
@@ -123,10 +124,10 @@ func combinedOrigin(ctx context.Context, conn sqlx.SqlConn, ref []string, recipi
 func (e solReturnEvidence) verifiedAmount(r Receipt) bool {
 	keys := e.Transaction.Message.AccountKeys
 	pre, post := e.Meta.PreBalances, e.Meta.PostBalances
-	if r.Event.AssetID == chainassets.SolanaDevnetUSDC {
+	if mint, token := chainassets.SolanaTokenMint(r.Event.AssetID); token {
 		ixs := e.Transaction.Message.Instructions
 		create := len(ixs) == 3
-		if (!create && len(ixs) != 2) || r.Event.Instruction >= len(ixs) || r.Event.Mint != chainassets.DevnetUSDCMint {
+		if (!create && len(ixs) != 2) || r.Event.Instruction >= len(ixs) || r.Event.Mint != mint {
 			return false
 		}
 		t, err := solanaspl.New(r.Event.SourceOwner, r.Event.RecipientOwner, r.Event.Mint, r.Event.Atoms, create)

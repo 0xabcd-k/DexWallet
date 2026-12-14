@@ -73,6 +73,15 @@ func refundTokenEvidence(tr solanaspl.Transfer, sig, memo, hash string, when, fu
 }
 
 func TestCombinedUSDCLateReturn(t *testing.T) {
+	checkCombinedTokenLateReturn(t, chainassets.SolanaDevnetUSDC)
+}
+func TestCombinedTestUSDTLateReturn(t *testing.T) {
+	checkCombinedTokenLateReturn(t, merchantTestUSDT)
+}
+
+func checkCombinedTokenLateReturn(t *testing.T, asset string) {
+	t.Helper()
+	mint, _ := chainassets.SolanaTokenMint(asset)
 	for _, tc := range []struct {
 		name                              string
 		create, restored, retry, platform bool
@@ -84,13 +93,13 @@ func TestCombinedUSDCLateReturn(t *testing.T) {
 		{"platform", true, false, false, true, "0.00", "0.00", "5.00"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetUSDC, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+			withMerchantSolFixture(t, false, false, asset, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 				q := f.releaseCombined(t, ctx)
 				svc := f.service.CombinedSolReturns()
 				actor := user.Actor{UserID: 1, AuthVersion: 1}
 				when := time.Now().Add(time.Second).Unix()
 				memo := "dexwallet:merchant:" + q.MerchantOrderIdx + ":" + q.QuoteIdx
-				transfer, e := solanaspl.New(q.WalletAddress, q.Recipient, chainassets.DevnetUSDCMint, "100000", tc.create)
+				transfer, e := solanaspl.New(q.WalletAddress, q.Recipient, mint, "100000", tc.create)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -107,7 +116,7 @@ func TestCombinedUSDCLateReturn(t *testing.T) {
 					t.Fatal("replayed receipt", e)
 				}
 				if rows, e := svc.List(ctx, 1, combinedTestToken); e != nil || len(rows) != 1 || rows[0].AssetID != q.AssetID || rows[0].Atoms != "100000" || rows[0].Eligibility != bm.CombinedReturnVerified {
-					t.Fatal("late USDC receipt", len(rows), e)
+					t.Fatal("late token receipt", len(rows), e)
 				}
 				attr := chainreceipt.NewAttribution(conn, f.chain.Catalog())
 				if _, e = attr.Match(ctx, chainreceipt.EventKey{Network: req.Network, Signature: k.Signature, Kind: chainreceipt.SolanaInstruction, Index: k.Instruction}); !errors.Is(e, chainreceipt.ErrReceiveConflict) {
@@ -130,17 +139,17 @@ func TestCombinedUSDCLateReturn(t *testing.T) {
 						t.Fatal(e)
 					}
 					if observed, e := svc.Find(ctx, badKey); e != nil || observed.Eligibility != bm.CombinedReturnTransferReview {
-						t.Fatal("unverified USDC amount", e)
+						t.Fatal("unverified token amount", e)
 					}
 					if _, e = svc.Review(ctx, badKey, bm.CombinedReturnPlatform, "ops", "mismatched amount"); e == nil {
-						t.Fatal("approved a mismatched USDC transfer")
+						t.Fatal("approved a mismatched token transfer")
 					}
 				}
 				responsibility := bm.CombinedReturnPayer
 				if tc.platform {
 					responsibility = bm.CombinedReturnPlatform
 				}
-				if _, e = svc.Review(ctx, k, responsibility, "ops", "verified independent USDC"); e != nil {
+				if _, e = svc.Review(ctx, k, responsibility, "ops", "verified independent token"); e != nil {
 					t.Fatal(e)
 				}
 				chain, node := refundRPC(t, q)

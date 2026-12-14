@@ -14,8 +14,9 @@ import usdtCreated from '../../../backend/logic/chainassets/testdata/test-usdt-s
 import usdtExisting from '../../../backend/logic/chainassets/testdata/test-usdt-self-deposit-existing.json';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DepositQuoteData, SolDepositOrderData } from '../../packages/api-contract/src/platform';
+import { isMerchantTestUsdt } from '../../apps/user/src/api/solana-assets';
 import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/deposit';
-import { authorizeSolDeposit, checkedMerchantSolMessage, checkedSolMessage, isMerchantTestUsdt } from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
+import { authorizeSolDeposit, checkedMerchantSolMessage, checkedSolMessage } from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
 import { mnemonic } from './local-wallet-fixture';
 import * as client from '../../apps/user/src/api/account';
 

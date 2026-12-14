@@ -211,6 +211,7 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	}
 	fee.Store(10000)
 	checkCombinedUSDCReservations(t, s, call, wallet, share, a.token, b.token, a.actor.UserID, fee)
+	checkCombinedTestUSDT(t, s, call, share, fresh("combined-test-usdt@example.com").token, privateKey)
 	checkDaily(a.token, "0.00")
 	if merchantLedger() != beforeLedger {
 		t.Fatal("unsigned USDC reservation changed merchant payable")

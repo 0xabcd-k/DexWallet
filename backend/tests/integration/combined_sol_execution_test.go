@@ -28,6 +28,10 @@ func TestCombinedUSDCExecution(t *testing.T) {
 	testCombinedExecution(t, chainassets.SolanaDevnetUSDC)
 }
 
+func TestCombinedTestUSDTExecution(t *testing.T) {
+	testCombinedExecution(t, merchantTestUSDT)
+}
+
 func testCombinedExecution(t *testing.T, asset string) {
 	t.Helper()
 	for _, tc := range []struct{ name, decision string }{
@@ -35,7 +39,7 @@ func testCombinedExecution(t *testing.T, asset string) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withMerchantSolFixture(t, false, tc.decision != "", asset, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
-				f.checkCombined(t, ctx, tc.decision, asset == chainassets.SolanaDevnetUSDC)
+				f.checkCombined(t, ctx, tc.decision, asset != chainassets.SolanaDevnetSOL)
 			})
 		})
 	}
@@ -54,11 +58,23 @@ func TestCombinedUSDCDevnetExecution(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_COMBINED_USDC_EXECUTE") != "1" {
 		t.Skip("requires a dedicated Devnet collection wallet and real test USDC transfers")
 	}
+	testCombinedTokenDevnet(t, chainassets.SolanaDevnetUSDC)
+}
+
+func TestCombinedTestUSDTDevnetExecution(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_TEST_USDT_EXECUTE") != "1" {
+		t.Skip("requires dedicated Devnet test USDT wallets")
+	}
+	testCombinedTokenDevnet(t, merchantTestUSDT)
+}
+
+func testCombinedTokenDevnet(t *testing.T, asset string) {
+	t.Helper()
 	// Both orders pay the same wallet. A fixed test SOL rate makes the failure
 	// reserve a full cent, so its release is observable even on a small order.
 	for _, name := range []string{"open", "reuse"} {
 		if !t.Run(name, func(t *testing.T) {
-			merchantSolFixtureRounds(t, true, false, chainassets.SolanaDevnetUSDC, "_x"+name, 1, "1800", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+			merchantSolFixtureRounds(t, true, false, asset, "_x"+name, 1, "1800", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 				f.checkCombined(t, ctx, "", name == "open")
 			})
 		}) {
@@ -98,7 +114,16 @@ func TestCombinedUSDCDevnetAdmission(t *testing.T) {
 }
 
 func TestCombinedUSDCOriginalWindow(t *testing.T) {
-	withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetUSDC, "_window", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+	testCombinedTokenWindow(t, chainassets.SolanaDevnetUSDC)
+}
+
+func TestCombinedTestUSDTOriginalWindow(t *testing.T) {
+	testCombinedTokenWindow(t, merchantTestUSDT)
+}
+
+func testCombinedTokenWindow(t *testing.T, asset string) {
+	t.Helper()
+	withMerchantSolFixture(t, false, false, asset, "_window", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 		q := f.acceptCombined(t, ctx)
 		msg, err := base64.StdEncoding.DecodeString(q.SolMessage)
 		if err != nil {
@@ -206,10 +231,14 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 			t.Fatal("incorrect balance", avail, held, e)
 		}
 	}
-	if f.asset == chainassets.SolanaDevnetUSDC {
-		if payment.Terms.TokenAtoms != 39175 || payment.Terms.FeeLamports != 10000 ||
+	if f.asset != chainassets.SolanaDevnetSOL {
+		expectedAtoms := uint64(39175)
+		if f.asset == merchantTestUSDT {
+			expectedAtoms = 38776
+		}
+		if payment.Terms.TokenAssetID != f.asset || payment.Terms.TokenAtoms != expectedAtoms || payment.Terms.FeeLamports != 10000 ||
 			(payment.Terms.MaxFundingLamports > 0) != createATA || q.SolFailureFeeCapUSD != "0.01" {
-			t.Fatal("unexpected USDC authorization", payment.Terms, q.SolFailureFeeCapUSD)
+			t.Fatal("unexpected SPL authorization", payment.Terms, q.SolFailureFeeCapUSD)
 		}
 		checkFunds("0.98", "0.02")
 	}
@@ -280,7 +309,7 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 		}
 	}
 	checkMerchant("processing", "0", 0)
-	if f.asset == chainassets.SolanaDevnetUSDC {
+	if f.asset != chainassets.SolanaDevnetSOL {
 		checkFunds("0.98", "0.02")
 	}
 	if !f.live && !f.failed {
@@ -342,6 +371,10 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 		}
 		if status.PaymentIdx != "" || status.SolPaidToken != "" || status.SolChargedFeeToken != "" {
 			t.Fatal("failed transfer reported as paid", status)
+		}
+	} else if f.asset == merchantTestUSDT {
+		if status.SolTokenAssetID != f.asset || status.SolPaidToken != "0.038776" || status.SolChargedFeeToken != "0.018367" || row.PaidFeeUsd != "0.01799966" {
+			t.Fatal("wrong test USDT total or fee", status, row.PaidFeeUsd)
 		}
 	} else if f.asset == chainassets.SolanaDevnetUSDC {
 		if status.SolTokenAssetID != f.asset || status.SolPaidToken != "0.039175" || status.SolChargedFeeToken != "0.018556" || row.PaidFeeUsd != "0.01799932" {

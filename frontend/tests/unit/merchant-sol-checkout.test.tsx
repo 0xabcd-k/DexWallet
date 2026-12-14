@@ -3,6 +3,7 @@ import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { expect, it, vi } from 'vitest';
 import captured from '../../../backend/logic/chainassets/testdata/merchant-test-usdt-existing.json';
 import { appResources } from '../../apps/user/src/locales';
+import { isMerchantTestUsdt } from '../../apps/user/src/api/solana-assets';
 import * as api from '../../apps/user/src/api/account';
 import * as signing from '../../apps/user/src/app/native/chain-transfer/sol-deposit';
 import CombinedSolReturns from '../../apps/user/src/view/merchant-checkout/combined-sol-returns';
@@ -112,6 +113,92 @@ it('quotes the USDC share and distinguishes platform funding from wallet costs',
   expect(screen.queryByText(/Your cost is zero/)).not.toBeInTheDocument();
   expect(request).toHaveBeenCalledTimes(2);
   expect(sign).not.toHaveBeenCalled();
+});
+
+it('binds the combined test USDT estimate to its mint and never signs during preview', async () => {
+  const { assetId, mint, walletAddress } = captured.quote;
+  if (!isMerchantTestUsdt(assetId)) throw new Error('Invalid test asset');
+  const row = { idx: captured.quote.orderIdx, amountUsd: '10.00', merchantName: 'Shop', title: 'Mixed payment',
+    expiresAt: Date.now() + 120_000, state: 'open' as const, methods: ['combined'], shareToken: '2'.repeat(32), combinedTestUsdtAssetId: assetId };
+  const sign = vi.spyOn(signing, 'signLocalMerchantSol');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/offer-combined-sol-token');
+    expect(options?.body).toEqual({ assetId, shareToken: row.shareToken, walletAddress, balanceUsd: '3.00' });
+    const attempt = request.mock.calls.length;
+    return decode({ data: { assetId, mint: attempt === 3 ? walletAddress : mint, orderIdx: row.idx, walletAddress,
+      amountUsd: row.amountUsd, balanceUsd: '3.00', chainUsd: '7.00', usdPerSol: '2000', usdPerToken: '0.98',
+      principalToken: '7.142858', feeToken: '0.020408', totalToken: '7.163266', estimatedFeeSol: '0.00001', maxFeeSol: '0.00001',
+      platformFundingSol: attempt === 1 ? '0.000754475' : '0', failureFeeCapUsd: '0.02', requiredUsd: '3.02',
+      insufficientUsd: false, insufficientToken: attempt === 2, expiresAt: row.expiresAt } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><SolCheckout combined={assetId} row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
+  expect(screen.getByText(mint, { exact: false })).toBeVisible();
+  const preview = screen.getByRole('button', { name: 'Preview USD balance + Project test USDT' });
+  fireEvent.click(preview);
+  expect(await screen.findByText('7.163266 Project test USDT')).toBeVisible();
+  expect(screen.getByText('7.00 USD · 7.142858 Project test USDT')).toBeVisible();
+  expect(screen.getByText('0.020408 Project test USDT')).toBeVisible();
+  expect(screen.getByText('3.02 USD')).toBeVisible();
+  expect(screen.getByText(/0.000754475 SOL.*Your cost is zero/)).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  fireEvent.click(preview);
+  expect(await screen.findByText(/insufficient Project test USDT/)).toBeVisible();
+  expect(screen.queryByText(/Your cost is zero/)).not.toBeInTheDocument();
+  fireEvent.click(preview);
+  expect(await screen.findByRole('alert')).not.toHaveTextContent('insufficient');
+  expect(screen.queryByText('7.163266 Project test USDT')).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(sign).not.toHaveBeenCalled();
+});
+
+it('recovers a test USDT reservation and refuses a different mint before unlocking the wallet', async () => {
+  const { CombinedSolReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-sol');
+  const { assetId, mint, walletAddress } = captured.quote;
+  if (!isMerchantTestUsdt(assetId)) throw new Error('Invalid test asset');
+  const quoteIdx = 'f'.repeat(32), shareToken = '4'.repeat(32), hash = 'c'.repeat(64);
+  const row = { idx: captured.quote.orderIdx, amountUsd: '10.00', merchantName: 'Shop', title: 'Mixed payment',
+    expiresAt: Date.now() + 30_000, state: 'open' as const, methods: ['combined'], shareToken, combinedTestUsdtAssetId: assetId };
+  const q = { assetId, mint, quoteIdx, walletAddress, amountUsd: row.amountUsd, orderIdx: row.idx, balanceUsd: '3.00',
+    chainUsd: '7.00', failureFeeCapUsd: '0.02', requiredUsd: '3.02', expiresAt: row.expiresAt, principalToken: '7.142858',
+    totalToken: '7.163266', feeToken: '0.020408', usdPerToken: '0.98', estimatedFeeSol: '0.00001', maxFeeSol: '0.00001',
+    usdPerSol: '2000', platformFundingSol: '0', insufficientUsd: false, insufficientToken: false };
+  const reserved = { ...row, state: 'processing' as const, combinedTokenState: 'reserved_unsigned', combinedTokenReservedAssetId: assetId,
+    combinedTokenReservedQuoteIdx: quoteIdx, combinedTokenReservedBalanceUsd: '3.00', combinedTokenReservedFailureUsd: '0.02',
+    combinedTokenReserveExpiresAt: row.expiresAt, combinedTokenReservedTotalToken: q.totalToken, combinedTokenReservedWallet: walletAddress,
+    combinedTokenSigningMessageSha256: hash };
+  let wrongMint = true;
+  const sign = vi.spyOn(signing, 'signLocalMerchantSol').mockResolvedValue('user-signed');
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/offer-combined-sol-token')) return decode({ data: q });
+    if (path.endsWith('/reserve-combined-sol-token')) {
+      expect(options?.body).toEqual({ shareToken, quoteIdx, balanceUsd: '3.00', failureFeeCapUsd: '0.02' });
+      return decode({ data: { ...q, state: 'reserved_unsigned' } });
+    }
+    if (path.endsWith('/prepare-combined-sol-token-signing')) {
+      expect(options?.body).toEqual({ shareToken, quoteIdx });
+      return decode({ data: { ...q, amountUsd: q.chainUsd, mint: wrongMint ? walletAddress : mint, solFailureFeeCapUsd: '0.02', messageSha256: hash } });
+    }
+    expect(path).toBe('/v1/user/merchant-checkout/authorize-combined-sol-token');
+    expect(options?.body).toEqual({ shareToken, quoteIdx, userSignature: 'user-signed', solFailureFeeCapUsd: '0.02' });
+    return decode({ data: { ...reserved, combinedTokenState: 'accepted' } });
+  });
+  const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
+  const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined={assetId} row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
+  fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm USD reservation' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  ui.rerender(<I18nextProvider i18n={i18n}><CombinedSolReceipt userIdx="payer" row={reserved} refresh={refresh}/></I18nextProvider>);
+  const button = screen.getByRole('button', { name: 'Sign Project test USDT payment with the reserved wallet' });
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(sign).not.toHaveBeenCalled();
+  wrongMint = false;
+  fireEvent.click(button);
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+  expect(sign).toHaveBeenCalledWith('payer', 'local', expect.objectContaining({ assetId, mint }), row.idx, '7.00', walletAddress, expect.any(AbortSignal), assetId);
 });
 
 it.each(['SOL', 'USDC'] as const)('reserves and releases the original %s combination without signing', async asset => {
@@ -247,9 +334,12 @@ it('shows the retired refund, its actual network fee and the active replacement 
   } finally { request.mockRestore(); }
 });
 
-it.each([false, true])('binds the separate USDC storage consent to one refund quote (reopen %s)', async reopen => {
+it.each([
+  { test: false, reopen: false }, { test: false, reopen: true }, { test: true, reopen: true }, { test: true, reopen: false },
+])('binds storage consent to the current token refund (test USDT $test, reopen $reopen)', async ({ test, reopen }) => {
   const shareToken = 'b'.repeat(32);
-  const receipt = { assetId: 'solana-devnet:usdc', signature: 'incoming', instruction: 0, amountUsdc: '0.1',
+  const receipt = { ...(test ? { assetId: captured.quote.assetId, amountToken: '0.1' } : { assetId: 'solana-devnet:usdc', amountUsdc: '0.1' }),
+    signature: 'incoming', instruction: 0,
     refundAddress: 'original-wallet', state: 'needs_consent', responsibility: 'payer' };
   let quote = 0;
   const quoted = () => ({ ...receipt, feeRule: 'cumulative_v1', feeQuoteIdx: String(quote).repeat(32),
@@ -268,7 +358,9 @@ it.each([false, true])('binds the separate USDC storage consent to one refund qu
   try {
     const i18n = await createAppI18n('user', appResources, 'en');
     render(<I18nextProvider i18n={i18n}><CombinedSolReturns shareToken={shareToken} refresh={0}/></I18nextProvider>);
-    expect(await screen.findByText(/Separate USDC return.*0.1 USDC/)).toBeVisible();
+    const label = test ? 'Project test USDT' : 'USDC';
+    expect(await screen.findByText('Separate ' + label + ' return · 0.1 ' + label)).toBeVisible();
+    if (test) expect(screen.getByText(captured.quote.mint)).toBeVisible();
     const reprice = screen.getByRole('button', { name: 'Get a new fee quote' });
     fireEvent.click(reprice);
     const authorize = await screen.findByRole('button', { name: /Authorize up to 0.03 USD/ });

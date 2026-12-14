@@ -623,6 +623,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/authorize-combined-sol-token",
+					Handler: checkout.AuthorizeMerchantCombinedSolTokenHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/authorize-combined-usdc",
 					Handler: checkout.AuthorizeMerchantCombinedUsdcHandler(serverCtx),
 				},
@@ -638,6 +643,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/offer-combined-sol-token",
+					Handler: checkout.OfferMerchantCombinedSolTokenHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/offer-combined-usdc",
 					Handler: checkout.OfferMerchantCombinedUsdcHandler(serverCtx),
 				},
@@ -648,6 +658,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/prepare-combined-sol-token-signing",
+					Handler: checkout.PrepareCombinedSolTokenSigningHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/prepare-combined-usdc-signing",
 					Handler: checkout.PrepareCombinedUsdcSigningHandler(serverCtx),
 				},
@@ -655,6 +670,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/preview-combined-sol",
 					Handler: checkout.PreviewMerchantCombinedSolHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/preview-combined-sol-token",
+					Handler: checkout.PreviewMerchantCombinedSolTokenHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -708,6 +728,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/release-combined-sol-token",
+					Handler: checkout.ReleaseMerchantCombinedSolTokenHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/release-combined-usdc",
 					Handler: checkout.ReleaseMerchantCombinedUsdcHandler(serverCtx),
 				},
@@ -720,6 +745,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/reserve-combined-sol",
 					Handler: checkout.ReserveMerchantCombinedSolHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/reserve-combined-sol-token",
+					Handler: checkout.ReserveMerchantCombinedSolTokenHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

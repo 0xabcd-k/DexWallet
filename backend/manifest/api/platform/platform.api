@@ -562,6 +562,7 @@ type (
     }
     CombinedSolReturnData {
         AssetId string `json:"assetId"`
+        AmountToken string `json:"amountToken,optional,omitempty"`
         AmountUsdc string `json:"amountUsdc,optional"`
         FundingCapUsd string `json:"fundingCapUsd,optional"`
         FundingCapSol string `json:"fundingCapSol,optional"`
@@ -656,6 +657,41 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantCombinedUsdcPreviewData `json:"data"`
     }
+    MerchantCombinedSolTokenPreviewRequest {
+        AssetId string `json:"assetId"`
+        ShareToken string `json:"shareToken"`
+        WalletAddress string `json:"walletAddress"`
+        BalanceUsd string `json:"balanceUsd"`
+    }
+    MerchantCombinedSolTokenPreviewData {
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
+        AssetId string `json:"assetId"`
+        Mint string `json:"mint"`
+        OrderIdx string `json:"orderIdx"`
+        WalletAddress string `json:"walletAddress"`
+        AmountUsd string `json:"amountUsd"`
+        BalanceUsd string `json:"balanceUsd"`
+        ChainUsd string `json:"chainUsd"`
+        UsdPerToken string `json:"usdPerToken"`
+        FeeToken string `json:"feeToken"`
+        PlatformFundingSol string `json:"platformFundingSol"`
+        UsdPerSol string `json:"usdPerSol"`
+        PrincipalToken string `json:"principalToken"`
+        EstimatedFeeSol string `json:"estimatedFeeSol"`
+        MaxFeeSol string `json:"maxFeeSol"`
+        TotalToken string `json:"totalToken"`
+        FailureFeeCapUsd string `json:"failureFeeCapUsd"`
+        RequiredUsd string `json:"requiredUsd"`
+        InsufficientUsd bool `json:"insufficientUsd"`
+        InsufficientToken bool `json:"insufficientToken"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantCombinedSolTokenPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCombinedSolTokenPreviewData `json:"data"`
+    }
     MerchantCombinedSolReserveRequest {
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
@@ -699,6 +735,27 @@ type (
         Message string `json:"message"`
         TraceId string `json:"traceId"`
         Data MerchantCombinedUsdcReservationData `json:"data"`
+    }
+    MerchantCombinedSolTokenReleaseRequest {
+        AssetId string `json:"assetId"`
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+    }
+    MerchantCombinedSolTokenReservationData {
+        AssetId string `json:"assetId"`
+        QuoteIdx string `json:"quoteIdx"`
+        State string `json:"state"`
+        BalanceUsd string `json:"balanceUsd"`
+        FailureFeeCapUsd string `json:"failureFeeCapUsd"`
+        TotalToken string `json:"totalToken"`
+        WalletAddress string `json:"walletAddress"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantCombinedSolTokenReservationResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCombinedSolTokenReservationData `json:"data"`
     }
     MerchantCombinedSolPreviewResponse {
         Code string `json:"code,options=OK"`
@@ -898,6 +955,16 @@ type (
         CombinedUsdcReservedTotalUsdc string `json:"combinedUsdcReservedTotalUsdc,optional,omitempty"`
         CombinedUsdcReservedWallet string `json:"combinedUsdcReservedWallet,optional,omitempty"`
         CombinedUsdcReserveExpiresAt int64 `json:"combinedUsdcReserveExpiresAt,optional,omitempty"`
+        CombinedTokenReservedAssetId string `json:"combinedTokenReservedAssetId,optional,omitempty"`
+        CombinedTokenState string `json:"combinedTokenState,optional,omitempty"`
+        CombinedTokenSigningMessageSha256 string `json:"combinedTokenSigningMessageSha256,optional,omitempty"`
+        CombinedTokenReservedQuoteIdx string `json:"combinedTokenReservedQuoteIdx,optional,omitempty"`
+        CombinedTokenReservedBalanceUsd string `json:"combinedTokenReservedBalanceUsd,optional,omitempty"`
+        CombinedTokenReservedFailureUsd string `json:"combinedTokenReservedFailureUsd,optional,omitempty"`
+        CombinedTokenReservedTotalToken string `json:"combinedTokenReservedTotalToken,optional,omitempty"`
+        CombinedTokenReservedWallet string `json:"combinedTokenReservedWallet,optional,omitempty"`
+        CombinedTokenReserveExpiresAt int64 `json:"combinedTokenReserveExpiresAt,optional,omitempty"`
+        CombinedTestUsdtAssetId string `json:"combinedTestUsdtAssetId,optional,omitempty"`
         CombinedUsdcPreviewAvailable bool `json:"combinedUsdcPreviewAvailable,optional,omitempty"`
         CombinedSolPreviewAvailable bool `json:"combinedSolPreviewAvailable,optional,omitempty"`
         NileTrxPreviewAvailable bool `json:"nileTrxPreviewAvailable,optional,omitempty"`
@@ -2651,8 +2718,20 @@ service platform {
     post /v1/user/merchant-checkout/reserve-combined-usdc (MerchantCombinedSolReserveRequest) returns (MerchantCombinedUsdcReservationResponse)
     @handler releaseMerchantCombinedUsdc
     post /v1/user/merchant-checkout/release-combined-usdc (MerchantCombinedSolReleaseRequest) returns (MerchantCombinedUsdcReservationResponse)
+    @handler offerMerchantCombinedSolToken
+    post /v1/user/merchant-checkout/offer-combined-sol-token (MerchantCombinedSolTokenPreviewRequest) returns (MerchantCombinedSolTokenPreviewResponse)
+    @handler reserveMerchantCombinedSolToken
+    post /v1/user/merchant-checkout/reserve-combined-sol-token (MerchantCombinedSolReserveRequest) returns (MerchantCombinedSolTokenReservationResponse)
+    @handler releaseMerchantCombinedSolToken
+    post /v1/user/merchant-checkout/release-combined-sol-token (MerchantCombinedSolTokenReleaseRequest) returns (MerchantCombinedSolTokenReservationResponse)
+    @handler prepareCombinedSolTokenSigning
+    post /v1/user/merchant-checkout/prepare-combined-sol-token-signing (MerchantCombinedSolSigningRequest) returns (MerchantSolTokenQuoteResponse)
+    @handler authorizeMerchantCombinedSolToken
+    post /v1/user/merchant-checkout/authorize-combined-sol-token (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler previewMerchantCombinedUsdc
     post /v1/user/merchant-checkout/preview-combined-usdc (MerchantCombinedUsdcPreviewRequest) returns (MerchantCombinedUsdcPreviewResponse)
+    @handler previewMerchantCombinedSolToken
+    post /v1/user/merchant-checkout/preview-combined-sol-token (MerchantCombinedSolTokenPreviewRequest) returns (MerchantCombinedSolTokenPreviewResponse)
     @handler previewMerchantCombinedSol
     post /v1/user/merchant-checkout/preview-combined-sol (MerchantCombinedSolPreviewRequest) returns (MerchantCombinedSolPreviewResponse)
     @handler previewMerchantNileTrx

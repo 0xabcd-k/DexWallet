@@ -30,8 +30,8 @@ func (p SolExpiryScan) Complete() bool {
 // Bind the absence scan to the original signed transfer before touching
 // history. The blockhash is taken from the independently reconstructed message.
 func (q DepositPreview) CombinedSolExpiryWire(userSignature, signature string) ([]byte, string, error) {
-	if (q.AssetID != SolanaDevnetSOL && q.AssetID != SolanaDevnetUSDC) || q.CombinedBalanceUSD == "" {
-		return nil, "", errors.New("expected combined SOL or USDC merchant payment")
+	if !merchantSolAsset(q.AssetID) || q.CombinedBalanceUSD == "" {
+		return nil, "", errors.New("expected combined Solana merchant payment")
 	}
 	payment, err := q.MerchantSolPayment()
 	if err != nil {

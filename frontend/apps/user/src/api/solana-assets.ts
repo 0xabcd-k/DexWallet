@@ -13,6 +13,10 @@ export function isSolanaBeneficiaryAsset(asset: ChainAsset) {
       asset.id === solanaTestUSDTPrefix + asset.contract && !!depositTokenMint(asset.id);
 }
 
+export function isMerchantTestUsdt(id?: string): id is `${typeof solanaTestUSDTPrefix}${string}` {
+  return !!id && id.startsWith(solanaTestUSDTPrefix) && !!depositTokenMint(id);
+}
+
 export function solanaAssetSymbol(assetId?: string) {
   if (assetId === solanaDepositSOL) return 'SOL';
   if (assetId === solanaDepositUSDC) return 'USDC';

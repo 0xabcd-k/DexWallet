@@ -99,7 +99,7 @@ func (s *Solana) InsertSignedReturn(ctx context.Context, tx sqlx.Session, caseID
 	if previousPayoutID > 0 {
 		key += fmt.Sprintf(":%d", previousPayoutID)
 	}
-	if assetID != chainassets.SolanaDevnetSOL && assetID != chainassets.SolanaDevnetUSDC {
+	if _, token := chainassets.SolanaTokenMint(assetID); assetID != chainassets.SolanaDevnetSOL && !token {
 		return 0, ErrSolanaIntent
 	}
 	return s.insertSignedTransfer(ctx, tx, key, assetID, recipient, atoms, block, sig, createATA)

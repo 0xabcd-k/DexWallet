@@ -7,11 +7,12 @@ import { userRequest } from '../../api/account';
 import { Failure } from '../../auth/context';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
-import { checkedMerchantSolMessage, signLocalMerchantSol, isMerchantTestUsdt, merchantSolanaAmounts, type MerchantSolanaCurrency, type MerchantSolanaQuote } from '../../app/native/chain-transfer/sol-deposit';
+import { checkedMerchantSolMessage, signLocalMerchantSol, merchantSolanaAmounts, type MerchantSolanaCurrency, type MerchantSolanaQuote } from '../../app/native/chain-transfer/sol-deposit';
+import { isMerchantTestUsdt, solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { CombinedSolPreview } from './combined-sol';
 
 type Wallet = { id: string; name: string; address: string };
-export default function SolCheckout({ row, userIdx, refresh, combined }: { combined?: 'SOL' | 'USDC' | undefined; row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
+export default function SolCheckout({ row, userIdx, refresh, combined }: { combined?: MerchantSolanaCurrency | undefined; row: MerchantCheckoutData; userIdx: string; refresh: () => void }) {
   const { t } = useTranslation();
   const [wallets, setWallets] = useState<Wallet[]>(), [selected, setSelected] = useState('');
   const currencies: MerchantSolanaCurrency[] = [];
@@ -21,6 +22,7 @@ export default function SolCheckout({ row, userIdx, refresh, combined }: { combi
   const [currency, setCurrency] = useState<MerchantSolanaCurrency>(currencies[0] ?? 'SOL');
   const label = (id: MerchantSolanaCurrency) => isMerchantTestUsdt(id) ? t('merchantTestUsdt') : id;
   const currencyLabel = label(currency);
+  const selectedAsset = combined ?? currency;
   const [quote, setQuote] = useState<MerchantSolanaQuote>(), [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false), [lookup, setLookup] = useState(false);
   const amounts = quote && merchantSolanaAmounts(quote);
@@ -76,7 +78,7 @@ export default function SolCheckout({ row, userIdx, refresh, combined }: { combi
         onChange={e => { const next = currencies.find(id => id === e.target.value); if (next) { setCurrency(next); setQuote(undefined); } }}>
         {currencies.map(id => <option key={id} value={id}>{label(id)}</option>)}
       </select></label>}
-      {!combined && isMerchantTestUsdt(currency) && <p className="chain-address">{currencyLabel} · {currency.slice(currency.lastIndexOf(':') + 1)}</p>}
+      {isMerchantTestUsdt(selectedAsset) && <p className="chain-address">{t('merchantTestUsdt')} · {selectedAsset.slice(solanaTestUSDTPrefix.length)}</p>}
       <label>{t('merchantSolWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>

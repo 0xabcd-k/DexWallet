@@ -484,6 +484,7 @@ export interface ClaimPreviewResponse {
 
 export interface CombinedSolReturnData {
 	assetId: string
+	amountToken?: string
 	amountUsdc?: string
 	fundingCapUsd?: string
 	fundingCapSol?: string
@@ -1119,6 +1120,16 @@ export interface MerchantCheckoutData {
 	combinedUsdcReservedTotalUsdc?: string
 	combinedUsdcReservedWallet?: string
 	combinedUsdcReserveExpiresAt?: number
+	combinedTokenReservedAssetId?: string
+	combinedTokenState?: string
+	combinedTokenSigningMessageSha256?: string
+	combinedTokenReservedQuoteIdx?: string
+	combinedTokenReservedBalanceUsd?: string
+	combinedTokenReservedFailureUsd?: string
+	combinedTokenReservedTotalToken?: string
+	combinedTokenReservedWallet?: string
+	combinedTokenReserveExpiresAt?: number
+	combinedTestUsdtAssetId?: string
 	combinedUsdcPreviewAvailable?: boolean
 	combinedSolPreviewAvailable?: boolean
 	nileTrxPreviewAvailable?: boolean
@@ -1251,6 +1262,68 @@ export interface MerchantCombinedSolReserveRequest {
 export interface MerchantCombinedSolSigningRequest {
 	shareToken: string
 	quoteIdx: string
+}
+
+export interface MerchantCombinedSolTokenPreviewData {
+	quoteIdx?: string
+	assetId: string
+	mint: string
+	orderIdx: string
+	walletAddress: string
+	amountUsd: string
+	balanceUsd: string
+	chainUsd: string
+	usdPerToken: string
+	feeToken: string
+	platformFundingSol: string
+	usdPerSol: string
+	principalToken: string
+	estimatedFeeSol: string
+	maxFeeSol: string
+	totalToken: string
+	failureFeeCapUsd: string
+	requiredUsd: string
+	insufficientUsd: boolean
+	insufficientToken: boolean
+	expiresAt: number
+}
+
+export interface MerchantCombinedSolTokenPreviewRequest {
+	assetId: string
+	shareToken: string
+	walletAddress: string
+	balanceUsd: string
+}
+
+export interface MerchantCombinedSolTokenPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantCombinedSolTokenPreviewData
+}
+
+export interface MerchantCombinedSolTokenReleaseRequest {
+	assetId: string
+	shareToken: string
+	quoteIdx: string
+}
+
+export interface MerchantCombinedSolTokenReservationData {
+	assetId: string
+	quoteIdx: string
+	state: string
+	balanceUsd: string
+	failureFeeCapUsd: string
+	totalToken: string
+	walletAddress: string
+	expiresAt: number
+}
+
+export interface MerchantCombinedSolTokenReservationResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantCombinedSolTokenReservationData
 }
 
 export interface MerchantCombinedUsdcPreviewData {

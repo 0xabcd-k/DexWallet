@@ -75,9 +75,27 @@ func TestCombinedUSDCReopenDevnet(t *testing.T) {
 	testLateReturnDevnet(t, chainassets.SolanaDevnetUSDC, true)
 }
 
+func TestCombinedTestUSDTLateReturnDevnet(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_TEST_USDT_RETURN") != "1" {
+		t.Skip("requires independent Devnet test USDT transfer and refund")
+	}
+	testLateReturnDevnet(t, merchantTestUSDT, false)
+}
+
+func TestCombinedTestUSDTReopenDevnet(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_TEST_USDT_REOPEN") != "1" {
+		t.Skip("requires disposable Devnet test USDT account")
+	}
+	testLateReturnDevnet(t, merchantTestUSDT, true)
+}
+
 func testLateReturnDevnet(t *testing.T, asset string, reopen bool) {
 	t.Helper()
-	withMerchantSolFixture(t, true, false, asset, "_refund", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+	suffix := "_refund"
+	if reopen {
+		suffix = "_reopen"
+	}
+	withMerchantSolFixture(t, true, false, asset, suffix, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 		var closeEmpty func()
 		if reopen {
 			f.payer, closeEmpty = f.freshRefundWallet(t, ctx)
@@ -94,7 +112,7 @@ func testLateReturnDevnet(t *testing.T, asset string, reopen bool) {
 		var wire []byte
 		var sig string
 		atoms := "100000"
-		if asset == chainassets.SolanaDevnetUSDC {
+		if mint, token := chainassets.SolanaTokenMint(asset); token {
 			atoms = "10000"
 			if reopen {
 				atoms = freshRefundAtoms
@@ -109,7 +127,7 @@ func testLateReturnDevnet(t *testing.T, asset string, reopen bool) {
 			}
 			// A separate transfer to the same collector, independently sponsored
 			// for this test. Never submit the original checkout message.
-			tr, err := solanaspl.New(q.WalletAddress, q.Recipient, chainassets.DevnetUSDCMint, atoms, false)
+			tr, err := solanaspl.New(q.WalletAddress, q.Recipient, mint, atoms, false)
 			if err != nil {
 				t.Fatal(err)
 			}

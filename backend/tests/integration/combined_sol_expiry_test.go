@@ -47,6 +47,8 @@ func TestCombinedSolExpiryRecovery(t *testing.T) {
 		{"legacy", chainassets.SolanaDevnetSOL, true},
 		{"usdc", chainassets.SolanaDevnetUSDC, false},
 		{"late", chainassets.SolanaDevnetUSDC, true},
+		{"usdt", merchantTestUSDT, false},
+		{"usdt_late", merchantTestUSDT, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withMerchantSolFixture(t, false, false, tc.asset, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {

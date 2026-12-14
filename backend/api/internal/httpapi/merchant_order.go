@@ -79,15 +79,23 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		}
 		if r != nil && r.AssetID == chainassets.SolanaDevnetUSDC {
 			data.CombinedUsdcState = r.State
-            if chain.SupportsMerchantSol(r.AssetID) {
-                data.CombinedUsdcSigningMessageSha256 = r.SigningMessageSHA256
-            }
+			if chain.SupportsMerchantSol(r.AssetID) {
+				data.CombinedUsdcSigningMessageSha256 = r.SigningMessageSHA256
+			}
 			data.CombinedUsdcReservedQuoteIdx, data.CombinedUsdcReservedBalanceUsd, data.CombinedUsdcReservedFailureUsd = r.QuoteIdx, r.BalanceUSD, r.FailureCapUSD
 			data.CombinedUsdcReservedTotalUsdc, data.CombinedUsdcReservedWallet, data.CombinedUsdcReserveExpiresAt = r.Total, r.Wallet, r.ExpiresAt
 		} else if r != nil && r.AssetID == chainassets.SolanaDevnetSOL {
 			data.CombinedSolState = r.State
 			data.CombinedSolReservedQuoteIdx, data.CombinedSolReservedBalanceUsd, data.CombinedSolReservedFailureUsd = r.QuoteIdx, r.BalanceUSD, r.FailureCapUSD
 			data.CombinedSolReservedTotalSol, data.CombinedSolReservedWallet, data.CombinedSolReserveExpiresAt = r.Total, r.Wallet, r.ExpiresAt
+		} else if r != nil {
+			data.CombinedTokenReservedAssetId = r.AssetID
+			data.CombinedTokenState = r.State
+			if chain.SupportsMerchantSol(r.AssetID) {
+				data.CombinedTokenSigningMessageSha256 = r.SigningMessageSHA256
+			}
+			data.CombinedTokenReservedQuoteIdx, data.CombinedTokenReservedBalanceUsd, data.CombinedTokenReservedFailureUsd = r.QuoteIdx, r.BalanceUSD, r.FailureCapUSD
+			data.CombinedTokenReservedTotalToken, data.CombinedTokenReservedWallet, data.CombinedTokenReserveExpiresAt = r.Total, r.Wallet, r.ExpiresAt
 		}
 		data.TonPaymentState, data.TonDispatchHash, data.TonChangeDueNano = status.TONState, status.TONHash, status.TONChange
 		data.TonChangeDueUsdt, data.TonChangeFundingNano, data.TonChangeNetworkNano = status.TONChangeUSDT, status.TONChangeFundingNano, status.TONChangeNetworkNano
@@ -119,8 +127,13 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 			data.BasePriorRefunds = append(data.BasePriorRefunds, types.BaseRefundAttempt{Attempt: prior.Attempt + 1, Hash: prior.Hash, FeeWei: prior.FeeWei})
 		}
 		data.BaseFeeOutsideBudgetWei, data.BaseFeeRoundingUsd = b.OutsideWei, b.RoundingUSD
-		if id := chain.MerchantTestUSDTAssetID(); id != "" && status.ActiveMerchant && s.CanQuoteSol(row, chain, id) {
-			data.SolTestUsdtAssetId = id
+		if id := chain.MerchantTestUSDTAssetID(); id != "" && status.ActiveMerchant {
+			if s.CanQuoteSol(row, chain, id) {
+				data.SolTestUsdtAssetId = id
+			}
+			if s.CanPreviewCombinedSol(row, chain, id) {
+				data.CombinedTestUsdtAssetId = id
+			}
 		}
 		data.SolTokenAssetId, data.SolPaidToken, data.SolChargedFeeToken = status.SolTokenAssetID, status.SolPaidToken, status.SolChargedFeeToken
 		if status.SolTokenAssetID == chainassets.SolanaDevnetUSDC {
@@ -151,5 +164,14 @@ func CombinedUsdcReservationReply(ctx context.Context, r backoffice.CombinedSolR
 	}
 	return &types.MerchantCombinedUsdcReservationResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: types.MerchantCombinedUsdcReservationData{
 		QuoteIdx: r.QuoteIdx, State: r.State, BalanceUsd: r.BalanceUSD, FailureFeeCapUsd: r.FailureCapUSD, TotalUsdc: r.Total, WalletAddress: r.Wallet, ExpiresAt: r.ExpiresAt,
+	}}, nil
+}
+
+func CombinedSolTokenReservationReply(ctx context.Context, r backoffice.CombinedSolReservation, err error) (*types.MerchantCombinedSolTokenReservationResponse, error) {
+	if err != nil {
+		return nil, err
+	}
+	return &types.MerchantCombinedSolTokenReservationResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: types.MerchantCombinedSolTokenReservationData{
+		QuoteIdx: r.QuoteIdx, State: r.State, BalanceUsd: r.BalanceUSD, FailureFeeCapUsd: r.FailureCapUSD, TotalToken: r.Total, AssetId: r.AssetID, WalletAddress: r.Wallet, ExpiresAt: r.ExpiresAt,
 	}}, nil
 }

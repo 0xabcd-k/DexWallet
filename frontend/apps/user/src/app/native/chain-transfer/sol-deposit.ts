@@ -119,10 +119,6 @@ function nativeSolMessage(msg: Uint8Array, keys: Uint8Array[], quantity: Uint8Ar
 export type MerchantSolanaQuote = MerchantSolQuoteData | MerchantUsdcQuoteData | MerchantSolTokenQuoteData;
 export type MerchantSolanaCurrency = 'SOL' | 'USDC' | `${typeof solanaTestUSDTPrefix}${string}`;
 
-export function isMerchantTestUsdt(id?: string): id is `${typeof solanaTestUSDTPrefix}${string}` {
-  return !!id && id.startsWith(solanaTestUSDTPrefix) && !!depositTokenMint(id);
-}
-
 export function merchantSolanaAmounts(q: MerchantSolanaQuote) {
   if ('totalSol' in q) return { assetId: sol, price: q.usdPerSol, principal: q.principalSol, fee: q.feeSol, total: q.totalSol };
   if ('totalUsdc' in q) return { assetId: solanaDepositUSDC, price: q.usdPerUsdc, principal: q.principalUsdc, fee: q.feeUsdc,

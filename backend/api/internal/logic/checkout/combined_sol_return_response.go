@@ -32,8 +32,12 @@ func combinedReturnService(ctx context.Context, s *svc.ServiceContext) (*solretu
 func combinedReturnView(r solreturn.Case) types.CombinedSolReturnData {
 	qty, _ := decimal.NewFromString(r.Atoms)
 	d := types.CombinedSolReturnData{Signature: r.Signature, Instruction: r.Instruction, AssetId: r.AssetID, Responsibility: r.Responsibility, State: "review", ReturnSignature: r.PayoutSignature.String}
-	if r.AssetID == chainassets.SolanaDevnetUSDC {
-		d.AmountUsdc = qty.Shift(-6).String()
+	if _, token := chainassets.SolanaTokenMint(r.AssetID); token {
+		if r.AssetID == chainassets.SolanaDevnetUSDC {
+			d.AmountUsdc = qty.Shift(-6).String()
+		} else {
+			d.AmountToken = qty.Shift(-6).String()
+		}
 		if r.FeeQuoteIdx.Valid {
 			d.FundingCapUsd = r.FundingCapUsd.StringFixed(2)
 			if r.FundingCapLamports > 0 {
