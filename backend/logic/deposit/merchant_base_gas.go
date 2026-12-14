@@ -267,6 +267,9 @@ func (s *BaseExecution) ResolveMerchantGas(ctx context.Context, idx, purpose, ha
 // SettleMerchantChange commits the verified payout and its fee decision in
 // one transaction. A finalized revert keeps the refund payable for review.
 func (s *BaseExecution) SettleMerchantChange(ctx context.Context, p *payout.BasePayout, stored chainreceipt.Stored, failure *chainreceipt.BasePayoutFailure) error {
+	if strings.HasPrefix(p.RequestKey, baseReturnPrefix) {
+		return s.settleIndependentReturn(ctx, p, stored, failure)
+	}
 	prefix, _, ok := strings.Cut(strings.TrimPrefix(p.RequestKey, chainsend.MerchantChangePrefix), ":")
 	if !ok || !idxSyntax.MatchString(prefix) || !p.MerchantBudgetWei.Valid {
 		return errors.New("missing merchant refund grant")

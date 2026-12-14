@@ -43,6 +43,7 @@ func historyBlock(raw json.RawMessage) (baseHistoryBlock, error) {
 type baseIncoming struct {
 	hash, kind, owner, atoms string
 	index                    int
+	quote                    string
 }
 
 // A successful contract creation has an explicit null destination. A missing
@@ -128,7 +129,7 @@ func baseIncomingEvents(b baseHistoryBlock, asset string, receiptsRaw, callsRaw 
 				return nil, e
 			}
 			if from != zeroEVMAddress && from != to && amount != "0" {
-				events = append(events, baseIncoming{hash, EVMLog, to, amount, pos})
+				events = append(events, baseIncoming{hash, EVMLog, to, amount, pos, ""})
 			}
 		}
 	}
@@ -161,7 +162,9 @@ func discoverBaseCalls(c *baseCall, hash string, position *int, blocked bool, de
 				event = EVMValue
 			}
 			if i > 0 || c.Input == "0x" {
-				*events = append(*events, baseIncoming{hash, event, strings.ToLower(c.To), amount.String(), i})
+				*events = append(*events, baseIncoming{hash, event, strings.ToLower(c.To), amount.String(), i, ""})
+			} else if ref := baseReturnReference(c.Input); ref != nil {
+				*events = append(*events, baseIncoming{hash, event, strings.ToLower(c.To), amount.String(), i, ref[2]})
 			}
 		}
 	}

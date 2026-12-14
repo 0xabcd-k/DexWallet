@@ -467,6 +467,52 @@ type ClaimPreviewResponse struct {
 	Data    ClaimPreviewData `json:"data"`
 }
 
+type CombinedBaseReturnAttempt struct {
+	Hash     string `json:"hash"`
+	State    string `json:"state"`
+	FeeWei   string `json:"feeWei,optional"`
+	Decision string `json:"decision,optional"`
+}
+
+type CombinedBaseReturnData struct {
+	IncomingHash   string                      `json:"incomingHash"`
+	AmountWei      string                      `json:"amountWei"`
+	RefundAddress  string                      `json:"refundAddress"`
+	State          string                      `json:"state"`
+	Responsibility string                      `json:"responsibility,optional"`
+	FeeQuoteIdx    string                      `json:"feeQuoteIdx,optional"`
+	FeeCapUsd      string                      `json:"feeCapUsd,optional"`
+	FeeCapWei      string                      `json:"feeCapWei,optional"`
+	UsdPerEth      string                      `json:"usdPerEth,optional"`
+	UsedWei        string                      `json:"usedWei"`
+	ExpiresAt      int64                       `json:"expiresAt,optional"`
+	ChargedUsd     string                      `json:"chargedUsd,optional"`
+	Attempts       []CombinedBaseReturnAttempt `json:"attempts"`
+}
+
+type CombinedBaseReturnRequest struct {
+	ShareToken   string `json:"shareToken"`
+	IncomingHash string `json:"incomingHash"`
+	FeeQuoteIdx  string `json:"feeQuoteIdx,optional"`
+	FeeCapUsd    string `json:"feeCapUsd,optional"`
+	FeeRule      string `json:"feeRule,optional"`
+}
+
+type CombinedBaseReturnsData struct {
+	Items []CombinedBaseReturnData `json:"items"`
+}
+
+type CombinedBaseReturnsRequest struct {
+	ShareToken string `json:"shareToken"`
+}
+
+type CombinedBaseReturnsResponse struct {
+	Code    string                  `json:"code"`
+	Message string                  `json:"message"`
+	TraceId string                  `json:"traceId"`
+	Data    CombinedBaseReturnsData `json:"data"`
+}
+
 type CombinedSolReturnData struct {
 	AssetId           string                  `json:"assetId"`
 	AmountToken       string                  `json:"amountToken,optional,omitempty"`

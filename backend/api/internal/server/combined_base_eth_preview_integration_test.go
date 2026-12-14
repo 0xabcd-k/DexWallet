@@ -361,6 +361,45 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 		t.Fatal("cancelled quote admitted", err)
 	}
 
+	// Seed a verified post-release event. Chain proof and ownership are tested
+	// separately with signed ETH evidence in TestCombinedBaseReturn.
+	incoming := "0x" + strings.Repeat("8", 64)
+	exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+	 VALUES(?,?,1,?,'10',REPEAT('8',64),'{}')`, chainassets.BaseSepolia, incoming, strings.ToLower(address))
+	exec(`INSERT INTO chain_transfer_event(transaction_id,event_kind,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+	SELECT id,'evm_value',0,?,'evm','',18,fee_payer,fee_payer,?,?,'987654321' FROM chain_observed_transaction WHERE signature=?`,
+		chainassets.BaseSepoliaETH, baseFeePayer, baseFeePayer, incoming)
+	exec(`INSERT INTO merchant_combined_base_return(event_id,attempt_id,eligibility)
+	SELECT e.id,c.id,'verified' FROM chain_transfer_event e JOIN chain_observed_transaction t ON t.id=e.transaction_id
+	JOIN merchant_combined_base_quote c ON c.quote_idx=? WHERE t.signature=?`, cancelled.QuoteIdx, incoming)
+	returns := s.Backoffice.CombinedBaseReturns()
+	if err = returns.Review(context.Background(), incoming, "payer", "test", "independent transfer"); err != nil {
+		t.Fatal(err)
+	}
+	shareReq := types.CombinedBaseReturnsRequest{ShareToken: share}
+	_, otherData := call("POST", prefix+"combined-base-returns", other, shareReq, 200, "OK")
+	if strings.Contains(string(otherData), incoming) {
+		t.Fatal("private refund history leaked")
+	}
+	quotePath, authPath := prefix+"quote-combined-base-return", prefix+"authorize-combined-base-return"
+	refundReq := types.CombinedBaseReturnRequest{ShareToken: share, IncomingHash: incoming}
+	call("POST", quotePath, other, refundReq, 404, "NOT_FOUND")
+	_, reply := call("POST", quotePath, payer, refundReq, 200, "OK")
+	var list types.CombinedBaseReturnsData
+	if err = json.Unmarshal(reply, &list); err != nil || len(list.Items) != 1 || list.Items[0].AmountWei != "987654321" || list.Items[0].FeeCapUsd != "0.01" || list.Items[0].State != "needs_consent" {
+		t.Fatal("independent quote", list, err)
+	}
+	refundReq.FeeQuoteIdx, refundReq.FeeCapUsd = list.Items[0].FeeQuoteIdx, list.Items[0].FeeCapUsd
+	call("POST", authPath, payer, refundReq, 409, "CONFLICT")
+	refundReq.FeeRule = "cumulative_v1"
+	call("POST", authPath, other, refundReq, 404, "NOT_FOUND")
+	for range 2 {
+		_, reply = call("POST", authPath, payer, refundReq, 200, "OK")
+		if err = json.Unmarshal(reply, &list); err != nil || len(list.Items) != 1 || list.Items[0].State != "authorized" {
+			t.Fatal("refund authorization", list, err)
+		}
+	}
+
 	valid := signedAttempt()
 	endpoint := prefix + "authorize-combined-base-eth"
 	cancelled.QuoteIdx = valid.QuoteIdx

@@ -135,3 +135,13 @@ ALTER TABLE merchant_combined_base_quote
     OR (state IN ('reserved_unsigned','accepted','settled','failed','released')
       AND reserved_at IS NOT NULL AND reserved_at<expires_at AND principal_hold_id IS NOT NULL));
 ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_base FOREIGN KEY (combined_base_id) REFERENCES merchant_combined_base_quote(id);
+
+ALTER TABLE merchant_combined_base_return
+ ADD CONSTRAINT fk_base_return_event FOREIGN KEY (event_id) REFERENCES chain_transfer_event(id),
+ ADD CONSTRAINT fk_base_return_origin FOREIGN KEY (attempt_id) REFERENCES merchant_combined_base_quote(id),
+ ADD CONSTRAINT fk_base_return_hold FOREIGN KEY (fee_hold_id) REFERENCES account_hold(id),
+ ADD CONSTRAINT fk_base_return_payout FOREIGN KEY (payout_id) REFERENCES base_payout(id),
+ ADD CONSTRAINT ck_base_return_review CHECK ((responsibility='' AND reviewed_at IS NULL) OR (eligibility='verified' AND responsibility IN ('payer','platform') AND reviewed_at IS NOT NULL AND reviewed_by<>'' AND review_reason<>'')),
+ ADD CONSTRAINT ck_base_return_consent CHECK (authorized_at IS NULL OR (responsibility='payer' AND fee_quote_idx IS NOT NULL AND usd_per_eth IS NOT NULL AND usd_per_eth>0 AND fee_cap_wei<>'' AND fee_cap_usd IS NOT NULL AND fee_cap_usd>=0 AND quote_expires_at IS NOT NULL AND authorized_at<quote_expires_at)),
+ ADD CONSTRAINT ck_base_return_signed CHECK (payout_id IS NULL OR responsibility='platform' OR (authorized_at IS NOT NULL AND (fee_hold_id IS NOT NULL)=(fee_cap_usd>0))),
+ ADD CONSTRAINT ck_base_return_paid CHECK ((returned_at IS NULL AND charged_usd IS NULL) OR ((returned_at IS NOT NULL OR (used_wei=fee_cap_wei AND responsibility='payer')) AND payout_id IS NOT NULL AND charged_usd IS NOT NULL AND charged_usd>=0 AND charged_usd<=COALESCE(fee_cap_usd,0)));

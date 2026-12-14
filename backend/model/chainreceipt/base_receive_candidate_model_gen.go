@@ -38,19 +38,20 @@ type (
 	}
 
 	BaseReceiveCandidate struct {
-		Id          int64     `db:"id"`
-		RequestId   int64     `db:"request_id"`
-		TxHash      string    `db:"tx_hash"`
-		EventKind   string    `db:"event_kind"`
-		EventIndex  int64     `db:"event_index"`
-		AmountAtoms string    `db:"amount_atoms"`
-		Height      int64     `db:"height"`
-		BlockHash   string    `db:"block_hash"`
-		BlockTime   int64     `db:"block_time"`
-		Status      string    `db:"status"`
-		Attempts    int64     `db:"attempts"`
-		NextTry     time.Time `db:"next_try"`
-		Detail      string    `db:"detail"`
+		Id               int64          `db:"id"`
+		RequestId        sql.NullInt64  `db:"request_id"`
+		CombinedQuoteIdx sql.NullString `db:"combined_quote_idx"`
+		TxHash           string         `db:"tx_hash"`
+		EventKind        string         `db:"event_kind"`
+		EventIndex       int64          `db:"event_index"`
+		AmountAtoms      string         `db:"amount_atoms"`
+		Height           int64          `db:"height"`
+		BlockHash        string         `db:"block_hash"`
+		BlockTime        int64          `db:"block_time"`
+		Status           string         `db:"status"`
+		Attempts         int64          `db:"attempts"`
+		NextTry          time.Time      `db:"next_try"`
+		Detail           string         `db:"detail"`
 	}
 )
 
@@ -96,14 +97,14 @@ func (m *defaultBaseReceiveCandidateModel) FindOneByTxHashEventKindEventIndex(ct
 }
 
 func (m *defaultBaseReceiveCandidateModel) Insert(ctx context.Context, data *BaseReceiveCandidate) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, baseReceiveCandidateRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RequestId, data.TxHash, data.EventKind, data.EventIndex, data.AmountAtoms, data.Height, data.BlockHash, data.BlockTime, data.Status, data.Attempts, data.NextTry, data.Detail)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, baseReceiveCandidateRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.RequestId, data.CombinedQuoteIdx, data.TxHash, data.EventKind, data.EventIndex, data.AmountAtoms, data.Height, data.BlockHash, data.BlockTime, data.Status, data.Attempts, data.NextTry, data.Detail)
 	return ret, err
 }
 
 func (m *defaultBaseReceiveCandidateModel) Update(ctx context.Context, newData *BaseReceiveCandidate) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, baseReceiveCandidateRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.RequestId, newData.TxHash, newData.EventKind, newData.EventIndex, newData.AmountAtoms, newData.Height, newData.BlockHash, newData.BlockTime, newData.Status, newData.Attempts, newData.NextTry, newData.Detail, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.RequestId, newData.CombinedQuoteIdx, newData.TxHash, newData.EventKind, newData.EventIndex, newData.AmountAtoms, newData.Height, newData.BlockHash, newData.BlockTime, newData.Status, newData.Attempts, newData.NextTry, newData.Detail, newData.Id)
 	return err
 }
 

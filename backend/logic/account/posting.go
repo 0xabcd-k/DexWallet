@@ -35,6 +35,7 @@ const (
 	BusinessCombinedBasePrincipal BusinessType = "combined_base_principal"
 	BusinessCombinedSolPrincipal  BusinessType = "combined_sol_principal"
 	BusinessCombinedReturnATA     BusinessType = "combined_return_ata"
+	BusinessCombinedBaseReturn    BusinessType = "combined_base_return"
 	BusinessCombinedSolReturn     BusinessType = "combined_sol_return"
 	BusinessCombinedSolFailure    BusinessType = "combined_sol_failure"
 	BusinessTONMerchantFailure    BusinessType = "ton_merchant_failure"
@@ -62,7 +63,7 @@ func (b BusinessType) IDKind() (idcodec.Kind, bool) {
 		return idcodec.RewardGrant, true
 	case BusinessWithdrawal, BusinessWithdrawalFee:
 		return idcodec.Withdrawal, true
-	case BusinessCombinedBasePrincipal, BusinessCombinedReturnATA, BusinessCombinedSolReturn, BusinessCombinedSolPrincipal, BusinessCombinedSolFailure, BusinessPayment, BusinessTONMerchantChange, BusinessTONMerchantFailure:
+	case BusinessCombinedBaseReturn, BusinessCombinedBasePrincipal, BusinessCombinedReturnATA, BusinessCombinedSolReturn, BusinessCombinedSolPrincipal, BusinessCombinedSolFailure, BusinessPayment, BusinessTONMerchantChange, BusinessTONMerchantFailure:
 		return idcodec.Payment, true
 	default:
 		return "", false

@@ -25,7 +25,7 @@ func combinedReturnAsset(asset string) bool {
 	return asset == chainassets.SolanaDevnetSOL || token
 }
 
-var merchantSolMemo = regexp.MustCompile(`^dexwallet:merchant:([0-9]{17}):([0-9a-f]{32})$`)
+var merchantPaymentReference = regexp.MustCompile(`^dexwallet:merchant:([0-9]{17}):([0-9a-f]{32})$`)
 
 type solReturnEvidence struct {
 	BlockTime int64
@@ -66,7 +66,7 @@ func returnMemoFromTransaction(raw json.RawMessage) (solReturnEvidence, []string
 		if json.Unmarshal(ix.Parsed, &text) != nil {
 			continue
 		}
-		m := merchantSolMemo.FindStringSubmatch(text)
+		m := merchantPaymentReference.FindStringSubmatch(text)
 		if m != nil {
 			if reference != nil {
 				return e, nil, ErrReceiveMismatch

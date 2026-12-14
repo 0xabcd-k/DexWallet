@@ -163,6 +163,7 @@ const (
 	baseTransferSuccess baseOutcomeMode = iota
 	baseRevertedPayout
 	baseSignedCollection
+	baseTaggedReturn
 )
 
 func verifyBase(r BaseRequest, asset chainassets.Asset, e chainassets.BaseEvidence) (Receipt, error) {
@@ -337,7 +338,16 @@ func verifyBaseOutcome(r BaseRequest, asset chainassets.Asset, e chainassets.Bas
 	}
 	event := Event{AssetID: asset.ID, Decimals: asset.Decimals}
 	var traceFingerprint string
-	if r.CallIndex != nil {
+	if mode == baseTaggedReturn {
+		if baseReturnReference(tx.Input) == nil || len(*receipt.Logs) != 0 {
+			return out, ErrReceiveMismatch
+		}
+		event, traceFingerprint, err = verifyBaseCall(0, asset, tx, receipt, e.CallTrace)
+		if err != nil {
+			return out, err
+		}
+		event.Kind = EVMValue
+	} else if r.CallIndex != nil {
 		event, traceFingerprint, err = verifyBaseCall(*r.CallIndex, asset, tx, receipt, e.CallTrace)
 		if err != nil {
 			return out, err

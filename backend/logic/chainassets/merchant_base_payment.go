@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
@@ -238,8 +239,7 @@ func (n baseFeeSnapshot) merchantChangeQuote(q DepositPreview, terms MerchantBas
 	l2.Mul(l2, new(big.Int).SetUint64(sim.gasUsed))
 	estimate := new(big.Int).Add(l2, l1)
 	estimate.Add(estimate, operatorEstimate)
-	budget := new(big.Int).Mul(sim.tx.GasFeeCap, new(big.Int).SetUint64(sim.tx.Gas))
-	budget.Add(budget, sim.l1Budget).Add(budget, sim.operator)
+	budget := sim.budget()
 	if estimate.Cmp(budget) > 0 || budget.BitLen() > 256 || budget.Sign() <= 0 {
 		return nil, errors.New("Base change fee outside quoted budget")
 	}
@@ -370,4 +370,54 @@ func (s *Service) CheckCombinedBaseETH(ctx context.Context, user int64, q Deposi
 		return apperror.New(apperror.InsufficientBalance, nil)
 	}
 	return nil
+}
+
+// The independent receipt has its own fee quote and exchange rate.
+type BaseReturnQuote struct {
+	Rate, USD decimal.Decimal
+	Wei       string
+	Expires   time.Time
+}
+
+func (s *Service) QuoteBaseReturn(ctx context.Context, user int64, from, to, amount string) (BaseReturnQuote, error) {
+	var out BaseReturnQuote
+	if !s.SupportsMerchantBase(BaseSepoliaETH) || s.limiter == nil || !strings.EqualFold(from, s.quotes.base[BaseSepoliaETH].FeePayer) {
+		return out, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if err := s.limiter.Allow(ctx, user); err != nil {
+		return out, err
+	}
+	atoms, ok := new(big.Int).SetString(amount, 10)
+	if !ok || atoms.Sign() <= 0 || atoms.BitLen() > 256 {
+		return out, errors.New("invalid independent ETH receipt")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	prices, err := s.depositPrices(ctx, BaseSepoliaETH, time.Now())
+	if err != nil {
+		return out, err
+	}
+	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[BaseSepoliaETH].network)
+	if err != nil {
+		return out, err
+	}
+	sim, err := n.simulateChange(BaseSepoliaETH, from, to, atoms)
+	if err != nil {
+		return out, err
+	}
+	budget := sim.budget()
+	if budget.Sign() <= 0 || budget.BitLen() > 256 {
+		return out, errors.New("invalid Base return fee")
+	}
+	expires := n.block.expiresAt()
+	if prices.until.Before(expires) {
+		expires = prices.until
+	}
+	return BaseReturnQuote{Rate: prices.native, USD: decimal.NewFromBigInt(budget, -18).Mul(prices.native).Truncate(2), Wei: budget.String(), Expires: expires}, nil
+}
+
+func (sim baseChangeSimulation) budget() *big.Int {
+	budget := new(big.Int).Mul(sim.tx.GasFeeCap, new(big.Int).SetUint64(sim.tx.Gas))
+	budget.Add(budget, sim.l1Budget).Add(budget, sim.operator)
+	return budget
 }

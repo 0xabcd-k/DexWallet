@@ -38,3 +38,7 @@ ALTER TABLE `chain_receive_request` ADD KEY `idx_receive_asset_open` (`asset_id`
 
 ALTER TABLE `tron_receive_cursor`
  ADD CONSTRAINT `ck_tron_receive_height` CHECK (`height`>0);
+
+ALTER TABLE base_receive_candidate
+ ADD CONSTRAINT fk_base_candidate_quote FOREIGN KEY (combined_quote_idx) REFERENCES merchant_combined_base_quote(quote_idx),
+ ADD CONSTRAINT ck_base_candidate_owner CHECK ((request_id IS NULL)<>(combined_quote_idx IS NULL) AND (combined_quote_idx IS NULL OR event_kind='evm_value'));

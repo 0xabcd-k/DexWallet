@@ -6,6 +6,7 @@ const (
 	CombinedBaseAccepted = "accepted"
 	CombinedBaseSettled  = "settled"
 	CombinedBaseFailed   = "failed"
+	CombinedBaseReleased = "released"
 )
 
 var _ MerchantCombinedBaseQuoteModel = (*customMerchantCombinedBaseQuoteModel)(nil)

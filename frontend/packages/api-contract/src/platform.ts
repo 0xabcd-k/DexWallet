@@ -482,6 +482,52 @@ export interface ClaimPreviewResponse {
 	data: ClaimPreviewData
 }
 
+export interface CombinedBaseReturnAttempt {
+	hash: string
+	state: string
+	feeWei?: string
+	decision?: string
+}
+
+export interface CombinedBaseReturnData {
+	incomingHash: string
+	amountWei: string
+	refundAddress: string
+	state: string
+	responsibility?: string
+	feeQuoteIdx?: string
+	feeCapUsd?: string
+	feeCapWei?: string
+	usdPerEth?: string
+	usedWei: string
+	expiresAt?: number
+	chargedUsd?: string
+	attempts: Array<CombinedBaseReturnAttempt>
+}
+
+export interface CombinedBaseReturnRequest {
+	shareToken: string
+	incomingHash: string
+	feeQuoteIdx?: string
+	feeCapUsd?: string
+	feeRule?: string
+}
+
+export interface CombinedBaseReturnsData {
+	items: Array<CombinedBaseReturnData>
+}
+
+export interface CombinedBaseReturnsRequest {
+	shareToken: string
+}
+
+export interface CombinedBaseReturnsResponse {
+	code: string
+	message: string
+	traceId: string
+	data: CombinedBaseReturnsData
+}
+
 export interface CombinedSolReturnData {
 	assetId: string
 	amountToken?: string

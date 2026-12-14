@@ -542,6 +542,46 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantNileTrxPreviewData `json:"data"`
     }
+    CombinedBaseReturnsRequest {
+        ShareToken string `json:"shareToken"`
+    }
+    CombinedBaseReturnRequest {
+        ShareToken string `json:"shareToken"`
+        IncomingHash string `json:"incomingHash"`
+        FeeQuoteIdx string `json:"feeQuoteIdx,optional"`
+        FeeCapUsd string `json:"feeCapUsd,optional"`
+        FeeRule string `json:"feeRule,optional"`
+    }
+    CombinedBaseReturnAttempt {
+        Hash string `json:"hash"`
+        State string `json:"state"`
+        FeeWei string `json:"feeWei,optional"`
+        Decision string `json:"decision,optional"`
+    }
+    CombinedBaseReturnData {
+        IncomingHash string `json:"incomingHash"`
+        AmountWei string `json:"amountWei"`
+        RefundAddress string `json:"refundAddress"`
+        State string `json:"state"`
+        Responsibility string `json:"responsibility,optional"`
+        FeeQuoteIdx string `json:"feeQuoteIdx,optional"`
+        FeeCapUsd string `json:"feeCapUsd,optional"`
+        FeeCapWei string `json:"feeCapWei,optional"`
+        UsdPerEth string `json:"usdPerEth,optional"`
+        UsedWei string `json:"usedWei"`
+        ExpiresAt int64 `json:"expiresAt,optional"`
+        ChargedUsd string `json:"chargedUsd,optional"`
+        Attempts []CombinedBaseReturnAttempt `json:"attempts"`
+    }
+    CombinedBaseReturnsData {
+        Items []CombinedBaseReturnData `json:"items"`
+    }
+    CombinedBaseReturnsResponse {
+        Code string `json:"code"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data CombinedBaseReturnsData `json:"data"`
+    }
     CombinedSolReturnsRequest {
         ShareToken string `json:"shareToken"`
     }
@@ -2751,6 +2791,12 @@ service platform {
     post /v1/user/merchant-checkout/authorize-combined-usdc (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler prepareCombinedSolSigning
     post /v1/user/merchant-checkout/prepare-combined-sol-signing (MerchantCombinedSolSigningRequest) returns (MerchantSolQuoteResponse)
+    @handler listCombinedBaseReturns
+    post /v1/user/merchant-checkout/combined-base-returns (CombinedBaseReturnsRequest) returns (CombinedBaseReturnsResponse)
+    @handler quoteCombinedBaseReturn
+    post /v1/user/merchant-checkout/quote-combined-base-return (CombinedBaseReturnRequest) returns (CombinedBaseReturnsResponse)
+    @handler authorizeCombinedBaseReturn
+    post /v1/user/merchant-checkout/authorize-combined-base-return (CombinedBaseReturnRequest) returns (CombinedBaseReturnsResponse)
     @handler listCombinedSolReturns
     post /v1/user/merchant-checkout/combined-sol-returns (CombinedSolReturnsRequest) returns (CombinedSolReturnsResponse)
     @handler quoteCombinedSolReturn

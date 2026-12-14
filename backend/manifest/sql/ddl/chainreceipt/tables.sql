@@ -131,7 +131,8 @@ CREATE TABLE `base_receive_cursor` (
 
 CREATE TABLE `base_receive_candidate` (
     `id` BIGINT NOT NULL AUTO_INCREMENT,
-    `request_id` BIGINT NOT NULL,
+    `request_id` BIGINT NULL,
+    `combined_quote_idx` CHAR(32) NULL,
     `tx_hash` CHAR(66) NOT NULL,
     `event_kind` VARCHAR(16) NOT NULL,
     `event_index` INT NOT NULL,

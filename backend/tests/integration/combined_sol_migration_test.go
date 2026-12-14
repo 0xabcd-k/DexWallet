@@ -176,7 +176,7 @@ func TestCombinedBaseETHMigration(t *testing.T) {
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
 		VALUES(1,'base','Shop','Book',10,15,'combined',?,'https://example.test','open',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, strings.Repeat("a", 32))
-	for _, version := range []uint{92, 91, 92} {
+	for _, version := range []uint{92, 93, 92, 91, 92} {
 		if err = m.Migrate(version); err != nil {
 			t.Fatal(err)
 		}

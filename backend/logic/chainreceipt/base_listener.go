@@ -10,6 +10,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	bm "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 )
 
 type BaseHistorySource interface {
@@ -81,8 +82,14 @@ func (s *BaseListener) Scan(ctx context.Context, asset string, anchor int64) (bo
 	}
 	if initial {
 		var requested bool
-		if err = s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM chain_receive_request WHERE asset_id=?)", asset).Scan(&requested); err != nil || !requested {
+		if err = s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM chain_receive_request WHERE asset_id=?)", asset).Scan(&requested); err != nil {
 			return false, err
+		}
+		if !requested {
+			released, e := s.hasCombinedRelease(ctx, asset, 0)
+			if e != nil || !released {
+				return false, e
+			}
 		}
 	}
 	raw, err := s.source.ReadBaseHistoryHead(ctx)
@@ -120,7 +127,14 @@ func (s *BaseListener) Scan(ctx context.Context, asset string, anchor int64) (bo
 	if b.height != next || !initial && b.ParentHash != parent {
 		return false, bad("disconnected Base finalized block")
 	}
+	combined, err := s.hasCombinedRelease(ctx, asset, b.at)
+	if err != nil {
+		return false, err
+	}
 	if initial {
+		if combined {
+			return false, fmt.Errorf("Base anchor %d must precede the first combined ETH release", anchor)
+		}
 		_, err = s.db.ExecContext(ctx, `INSERT INTO base_receive_cursor(asset_id,height,block_hash)
 			SELECT ?,?,? WHERE ?<=UNIX_TIMESTAMP() AND NOT EXISTS(SELECT 1 FROM chain_receive_request WHERE asset_id=? AND opens_at<=?)
 			ON DUPLICATE KEY UPDATE asset_id=base_receive_cursor.asset_id`, asset, next, b.Hash, b.at, asset, b.at)
@@ -141,14 +155,31 @@ func (s *BaseListener) Scan(ctx context.Context, asset string, anchor int64) (bo
 		return false, bad("Base finalized timestamp in the future")
 	}
 	var events []baseIncoming
-	if issued {
+	if issued || combined {
 		events, err = s.discover(ctx, asset, b)
 		if err != nil {
 			return false, fmt.Errorf("discover %s at block %d: %w", asset, next, err)
 		}
 	}
-	return s.save(ctx, asset, last, parent, b, events)
+	return s.save(ctx, asset, last, parent, b, events, combined)
 }
+
+// A zero timestamp checks whether an ETH cursor is needed at all. After
+// startup, only check for eligible releases when advancing to a new block.
+func (s *BaseListener) hasCombinedRelease(ctx context.Context, asset string, through int64) (bool, error) {
+	if asset != chainassets.BaseSepoliaETH {
+		return false, nil
+	}
+	var version int
+	if err := s.db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&version); err != nil || version < combinedBaseReturnVersion {
+		return false, err
+	}
+	var released bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM merchant_combined_base_quote c JOIN account_hold h ON h.id=c.principal_hold_id
+		WHERE c.state IN (?,?) AND (?=0 OR h.resolved_at<FROM_UNIXTIME(?+1)))`, bm.CombinedBaseReleased, bm.CombinedBaseFailed, through, through).Scan(&released)
+	return released, err
+}
+
 func (s *BaseListener) discover(ctx context.Context, asset string, b baseHistoryBlock) ([]baseIncoming, error) {
 	receipts, err := s.source.ReadBaseBlockReceipts(ctx, b.height)
 	if err != nil {
@@ -163,7 +194,7 @@ func (s *BaseListener) discover(ctx context.Context, asset string, b baseHistory
 	}
 	return baseIncomingEvents(b, asset, receipts, calls)
 }
-func (s *BaseListener) save(ctx context.Context, asset string, last int64, parent string, b baseHistoryBlock, events []baseIncoming) (bool, error) {
+func (s *BaseListener) save(ctx context.Context, asset string, last int64, parent string, b baseHistoryBlock, events []baseIncoming, combined bool) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -177,6 +208,18 @@ func (s *BaseListener) save(ctx context.Context, asset string, last int64, paren
 		return false, e
 	}
 	for _, v := range events {
+		if v.quote != "" {
+			if !combined {
+				continue
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO base_receive_candidate(combined_quote_idx,tx_hash,event_kind,event_index,amount_atoms,height,block_hash,block_time)
+				SELECT quote_idx,?,?,?,?,?,?,? FROM merchant_combined_base_quote WHERE quote_idx=? AND state IN (?,?)
+				AND LOWER(snapshot_json->>'$.Recipient')=?`, v.hash, v.kind, v.index, v.atoms, b.height, b.Hash, b.at, v.quote, bm.CombinedBaseReleased, bm.CombinedBaseFailed, v.owner)
+			if err != nil {
+				return false, err
+			}
+			continue
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO base_receive_candidate(request_id,tx_hash,event_kind,event_index,amount_atoms,height,block_hash,block_time)
 			SELECT r.id,?,?,?,?,?,?,? FROM chain_receive_address a JOIN chain_receive_request r ON r.address_id=a.id
 			WHERE a.network=? AND a.owner=? AND r.asset_id=? AND r.opens_at<=?`, v.hash, v.kind, v.index, v.atoms, b.height, b.Hash, b.at, chainassets.BaseSepolia, v.owner, asset, b.at)
@@ -190,7 +233,7 @@ func (s *BaseListener) save(ctx context.Context, asset string, last int64, paren
 
 type baseWork struct {
 	id, attempt, height, at int64
-	blockHash, kind         string
+	blockHash, kind, quote  string
 	index                   int
 	req                     BaseRequest
 }
@@ -198,9 +241,17 @@ type baseWork struct {
 func (s *BaseListener) Process(ctx context.Context, retry time.Duration) (bool, error) {
 	var w baseWork
 	w.req.Network = chainassets.BaseSepolia
-	err := s.db.QueryRowContext(ctx, `SELECT c.id,c.attempts,c.tx_hash,c.event_kind,c.event_index,c.amount_atoms,c.height,c.block_hash,c.block_time,a.owner,r.asset_id
-		FROM base_receive_candidate c JOIN chain_receive_request r ON r.id=c.request_id JOIN chain_receive_address a ON a.id=r.address_id
-		WHERE c.status=? AND c.next_try<=UTC_TIMESTAMP(6) ORDER BY c.next_try,c.id LIMIT 1`, listenerPending).Scan(&w.id, &w.attempt, &w.req.Hash, &w.kind, &w.index, &w.req.Atoms, &w.height, &w.blockHash, &w.at, &w.req.Recipient, &w.req.AssetID)
+	var version int
+	if err := s.db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&version); err != nil {
+		return false, err
+	}
+	quote := "''"
+	if version >= combinedBaseReturnVersion {
+		quote = "COALESCE(c.combined_quote_idx,'')"
+	}
+	err := s.db.QueryRowContext(ctx, `SELECT c.id,c.attempts,c.tx_hash,c.event_kind,c.event_index,c.amount_atoms,c.height,c.block_hash,c.block_time,COALESCE(a.owner,''),COALESCE(r.asset_id,''),`+quote+`
+		FROM base_receive_candidate c LEFT JOIN chain_receive_request r ON r.id=c.request_id LEFT JOIN chain_receive_address a ON a.id=r.address_id
+		WHERE c.status=? AND c.next_try<=UTC_TIMESTAMP(6) ORDER BY c.next_try,c.id LIMIT 1`, listenerPending).Scan(&w.id, &w.attempt, &w.req.Hash, &w.kind, &w.index, &w.req.Atoms, &w.height, &w.blockHash, &w.at, &w.req.Recipient, &w.req.AssetID, &w.quote)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -235,6 +286,16 @@ func (s *BaseListener) Process(ctx context.Context, retry time.Duration) (bool, 
 }
 
 func (s *BaseListener) checkCandidate(ctx context.Context, w baseWork) (string, error) {
+	if w.quote != "" {
+		_, err := s.receipts.recordBaseReturn(ctx, w.req.Hash, &w)
+		if errors.Is(err, ErrReceiveMismatch) || errors.Is(err, ErrReceiveConflict) {
+			return listenerUnmatched, err
+		}
+		if err != nil {
+			return listenerPending, err
+		}
+		return listenerMatched, nil
+	}
 	switch w.kind {
 	case EVMLog:
 		w.req.LogIndex = &w.index

@@ -465,6 +465,15 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 		if err := a.conn.QueryRowCtx(ctx, &version, "SELECT version FROM schema_migrations_business WHERE dirty=0"); err != nil {
 			return empty, err
 		}
+		if version >= combinedBaseReturnVersion {
+			var separate bool
+			if err := a.conn.QueryRowCtx(ctx, &separate, "SELECT EXISTS(SELECT 1 FROM merchant_combined_base_return WHERE event_id=?)", ev.Id); err != nil {
+				return empty, err
+			}
+			if separate {
+				return empty, ErrReceiveConflict
+			}
+		}
 		if version >= 72 {
 			var change bool
 			if err := a.conn.QueryRowCtx(ctx, &change, "SELECT EXISTS(SELECT 1 FROM base_payout WHERE tx_hash=? AND request_key LIKE 'merchant-change:%')", k.Signature); err != nil {
