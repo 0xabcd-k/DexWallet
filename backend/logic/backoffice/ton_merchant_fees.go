@@ -57,6 +57,9 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 		if err != nil {
 			return err
 		}
+		if r.ReturnEventId.Valid {
+			return apperror.New(apperror.Conflict, nil)
+		}
 		var q struct {
 			AssetID, AmountUSD, FailureBudgetUSD, ChangeBudgetUSD string
 		}

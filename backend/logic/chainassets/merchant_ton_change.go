@@ -195,7 +195,11 @@ func (s *Service) CheckMerchantReturn(ctx context.Context, q DepositPreview, due
 	}
 	switch q.AssetID {
 	case TONTestnetNative:
-		if decimal.New(due, -9).GreaterThan(decimal.RequireFromString(q.MaxGas)) {
+		if q.IndependentTONReturnNano != 0 {
+			if due != q.IndependentTONReturnNano {
+				return p, errors.New("TON refund must return the exact independent receipt")
+			}
+		} else if decimal.New(due, -9).GreaterThan(decimal.RequireFromString(q.MaxGas)) {
 			return p, errors.New("native change exceeds original fee")
 		}
 	case TONDepositTestUSDT:

@@ -609,6 +609,41 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantCombinedNileUsdtPreviewData `json:"data"`
     }
+    CombinedTonReturnsRequest {
+        ShareToken string `json:"shareToken"`
+    }
+    CombinedTonReturnRequest {
+        ShareToken string `json:"shareToken"`
+        IncomingHash string `json:"incomingHash"`
+        FeeQuoteIdx string `json:"feeQuoteIdx"`
+        FeeCapUsd string `json:"feeCapUsd"`
+        FeeRule string `json:"feeRule"`
+    }
+    CombinedTonReturnData {
+        IncomingHash string `json:"incomingHash"`
+        AmountNano string `json:"amountNano"`
+        RefundAddress string `json:"refundAddress"`
+        Responsibility string `json:"responsibility"`
+        FeeQuoteIdx string `json:"feeQuoteIdx"`
+        FeeCapNano string `json:"feeCapNano"`
+        FeeCapUsd string `json:"feeCapUsd"`
+        UsdPerTon string `json:"usdPerTon"`
+        ExpiresAt int64 `json:"expiresAt"`
+        Authorized bool `json:"authorized"`
+        UsedFailureNano string `json:"usedFailureNano"`
+        FailureState string `json:"failureState,optional"`
+        ReceiveHash string `json:"receiveHash,optional"`
+        ChargedUsd string `json:"chargedUsd,optional"`
+    }
+    CombinedTonReturnsData {
+        Items []CombinedTonReturnData `json:"items"`
+    }
+    CombinedTonReturnsResponse {
+        Code string `json:"code"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data CombinedTonReturnsData `json:"data"`
+    }
     CombinedBaseReturnsRequest {
         ShareToken string `json:"shareToken"`
     }
@@ -2929,6 +2964,10 @@ service platform {
     post /v1/user/merchant-checkout/authorize-combined-usdc (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler prepareCombinedSolSigning
     post /v1/user/merchant-checkout/prepare-combined-sol-signing (MerchantCombinedSolSigningRequest) returns (MerchantSolQuoteResponse)
+    @handler listCombinedTonReturns
+    post /v1/user/merchant-checkout/combined-ton-returns (CombinedTonReturnsRequest) returns (CombinedTonReturnsResponse)
+    @handler authorizeCombinedTonReturn
+    post /v1/user/merchant-checkout/authorize-combined-ton-return (CombinedTonReturnRequest) returns (CombinedTonReturnsResponse)
     @handler listCombinedBaseReturns
     post /v1/user/merchant-checkout/combined-base-returns (CombinedBaseReturnsRequest) returns (CombinedBaseReturnsResponse)
     @handler quoteCombinedBaseReturn

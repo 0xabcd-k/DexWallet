@@ -21,7 +21,9 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	"github.com/shopspring/decimal"
 	"github.com/xssnick/tonutils-go/tlb"
@@ -115,7 +117,7 @@ func (n *changeTestNode) receipt(t *testing.T, q chainassets.DepositPreview, fai
 }
 
 func TestTONMerchantChangeRetry(t *testing.T) {
-	for _, mode := range []string{"delivery", "exhausted", "insufficient"} {
+	for _, mode := range []string{"delivery", "exhausted", "insufficient", "independent", "platform"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			ledger := newLedger(t, "ton_change_"+mode)
@@ -147,23 +149,69 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var hold int64
-			err = ledger.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
-				var e error
-				hold, e = ledger.accounts.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessType: account.BusinessTONMerchantChange, BusinessID: 1, Amount: decimal.RequireFromString(q.TONChangeCapUSD)})
-				return e
-			})
-			if err != nil {
-				t.Fatal(err)
+			independent := mode == "independent" || mode == "platform"
+			if independent {
+				q.CombinedBalanceUSD = "0.01"
+				origin, err := json.Marshal(chainassets.MerchantTONPreview{Execution: &q})
+				if err != nil {
+					t.Fatal(err)
+				}
+				hash := strings.Repeat("c", 64)
+				terms := chainreceipt.TONReturnTerms{Responsibility: model.CombinedReturnPayer, IncomingHash: hash, RefundAddress: r.Sender, USDPerTON: q.GasUSDPerCoin, FeeCapNano: 548892, FeeCapUSD: q.TONChangeCapUSD}
+				var principal int64
+				var hold any
+				err = ledger.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+					var e error
+					principal, e = ledger.accounts.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessType: account.BusinessCombinedTONPrincipal, BusinessID: 1, Amount: decimal.New(1, -2)})
+					if e != nil {
+						return e
+					}
+					if _, e = ledger.accounts.Release(ctx, tx, principal, am.HoldCancelled); e != nil {
+						return e
+					}
+					if mode == "platform" {
+						terms.Responsibility = model.CombinedReturnPlatform
+						terms.FeeCapUSD = "0.00"
+						return nil
+					}
+					hold, e = ledger.accounts.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessType: account.BusinessCombinedTONReturn, BusinessID: 2, Amount: decimal.RequireFromString(q.TONChangeCapUSD)})
+					return e
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) VALUES(1,'order','Shop','Book',12.51,15,'combined',?,'https://example.test','open',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, strings.Repeat("b", 32))
+				mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,combined_balance_usd,principal_hold_id,reserved_at,released_at,expires_at) VALUES(?,1,1,?,0.01,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE)`, idx, origin, principal)
+				mustExec(t, db, `INSERT INTO chain_observed_transaction(id,network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+                    VALUES(1,?,?,100,?,'1000',?,'{}')`, chainassets.TONTestnet, hash, r.Recipient, hash)
+				mustExec(t, db, `INSERT INTO chain_transfer_event(id,transaction_id,event_kind,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+                    VALUES(1,1,?,0,?,'ton','',9,?,?,?,?,'27')`, chainreceipt.TONIncoming, q.AssetID, r.Sender, r.Sender, r.Recipient, r.Recipient)
+				idx = strings.Repeat("d", 32)
+				snap, err := json.Marshal(terms)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_due_nano,change_hold_id,return_event_id,return_origin_id,return_reason)
+                    VALUES(?,1,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,27,?,1,1,'fixture')`, idx, snap, hold)
+			} else {
+				var hold int64
+				err = ledger.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+					var e error
+					hold, e = ledger.accounts.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessType: account.BusinessTONMerchantChange, BusinessID: 1, Amount: decimal.RequireFromString(q.TONChangeCapUSD)})
+					return e
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				snap, err := json.Marshal(q)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", idx, snap, time.UnixMilli(q.ExpiresAt), time.UnixMilli(q.QuotedAt))
+				mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at,ton_quote_idx) VALUES(1,'order','Shop','Book',12.50,15,'chain',?,'https://example.test','paid',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE,?)`, strings.Repeat("b", 32), idx)
+				mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_due_nano,change_hold_id) VALUES(?,1,1,'{}',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,27,?)`, idx, hold)
+				mustExec(t, db, `INSERT INTO ton_deposit_order(quote_idx,auth_hash,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash,receive_hash,actual_fee_nano,credit_voucher_id,credited_usd) VALUES(?,'a','u','o',UTC_TIMESTAMP(3),'credited','p','d','r',1,?,12.50)`, idx, voucher)
 			}
-			snap, err := json.Marshal(q)
-			if err != nil {
-				t.Fatal(err)
-			}
-			mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", idx, snap, time.UnixMilli(q.ExpiresAt), time.UnixMilli(q.QuotedAt))
-			mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at,ton_quote_idx) VALUES(1,'order','Shop','Book',12.50,15,'chain',?,'https://example.test','paid',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE,?)`, strings.Repeat("b", 32), idx)
-			mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_due_nano,change_hold_id) VALUES(?,1,1,'{}',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,27,?)`, idx, hold)
-			mustExec(t, db, `INSERT INTO ton_deposit_order(quote_idx,auth_hash,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash,receive_hash,actual_fee_nano,credit_voucher_id,credited_usd) VALUES(?,'a','u','o',UTC_TIMESTAMP(3),'credited','p','d','r',1,?,12.50)`, idx, voucher)
 			conn := sqlx.NewSqlConnFromDB(db)
 			worker := deposit.NewTonExecution(conn, ledger.tx, ledger.accounts, nil)
 			bounds := deposit.TonBudget{Sender: r.Sender, Recipient: r.Recipient, MaxGrossNano: 27, MaxFeeNano: 548892}
@@ -259,7 +307,11 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 			node.plan.Seqno++
 			node.evidence = absent
 			switch mode {
-			case "delivery":
+			case "delivery", "independent", "platform":
+				wantCharge, wantBalance := "0.64", "0.36"
+				if mode == "platform" {
+					wantCharge, wantBalance = "0.00", "1.00"
+				}
 				if c := advance(); c.UsedFailureNano != 2600 || node.lastBudget != "0.000546292" {
 					t.Fatal(c, node.lastBudget)
 				}
@@ -267,11 +319,11 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 				node.evidence = node.receipt(t, q, false, 0, false)
 				for range 2 {
 					c := advance()
-					if !c.ReceiveHash.Valid || c.RecipientGainNano.Int64 != 27 || c.ChargedUsd.Decimal.StringFixed(2) != "0.64" {
+					if !c.ReceiveHash.Valid || c.RecipientGainNano.Int64 != 27 || c.ChargedUsd.Decimal.StringFixed(2) != wantCharge {
 						t.Fatal(c)
 					}
 				}
-				ledgerBalance(t, ledger, 1, "0.36")
+				ledgerBalance(t, ledger, 1, wantBalance)
 			case "exhausted":
 				for range 2 {
 					c := advance()

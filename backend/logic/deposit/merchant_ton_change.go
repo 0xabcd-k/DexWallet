@@ -4,14 +4,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
-	dm "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
@@ -25,9 +23,18 @@ type tonMerchantReturnNode interface {
 // A broadcast attempt can only be replaced after verified non-delivery and fee review.
 func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantReturnNode, idx string, route chainassets.TONDepositFeeConfig, b TonBudget, key ed25519.PrivateKey) (*model.MerchantTonChange, error) {
 	var grant model.MerchantTonFeeQuote
-	if err := s.conn.QueryRowCtx(ctx, &grant, `SELECT g.* FROM merchant_ton_fee_quote g JOIN merchant_order m ON m.ton_quote_idx=g.quote_idx AND m.id=g.order_id JOIN ton_deposit_order o ON o.quote_idx=g.quote_idx
- WHERE g.quote_idx=? AND m.state=? AND o.state=? AND g.accepted_at IS NOT NULL AND o.receive_hash IS NOT NULL AND o.credit_voucher_id IS NOT NULL`, idx, model.OrderPaid, TonCredited); err != nil {
+	if err := s.conn.QueryRowCtx(ctx, &grant, "SELECT * FROM merchant_ton_fee_quote WHERE quote_idx=? AND accepted_at IS NOT NULL", idx); err != nil {
 		return nil, err
+	}
+	if !grant.ReturnEventId.Valid {
+		var credited bool
+		if err := s.conn.QueryRowCtx(ctx, &credited, `SELECT EXISTS(SELECT 1 FROM merchant_order m JOIN ton_deposit_order o ON o.quote_idx=m.ton_quote_idx
+            WHERE m.ton_quote_idx=? AND m.id=? AND m.state=? AND o.state=? AND o.receive_hash IS NOT NULL AND o.credit_voucher_id IS NOT NULL)`, idx, grant.OrderId, model.OrderPaid, TonCredited); err != nil {
+			return nil, err
+		}
+		if !credited {
+			return nil, sql.ErrNoRows
+		}
 	}
 	jetton := grant.ChangeDueUsdt.Valid
 	due := grant.ChangeDueNano.Int64
@@ -46,15 +53,11 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 	if due == 0 {
 		return nil, nil
 	}
-	record, err := dm.NewDepositQuoteConfirmationModel(s.conn).FindOne(ctx, idx)
+	q, err := merchantReturnTerms(ctx, s.conn, &grant)
 	if err != nil {
 		return nil, err
 	}
-	var q chainassets.DepositPreview
-	if err = json.Unmarshal([]byte(record.SnapshotJson), &q); err != nil {
-		return nil, err
-	}
-	if jetton != (q.AssetID == chainassets.TONDepositTestUSDT) || q.QuoteIdx != idx || record.UserId != grant.PayerId || q.MerchantOrderIdx == "" || q.TON == nil {
+	if jetton != (q.AssetID == chainassets.TONDepositTestUSDT) || q.QuoteIdx != idx || q.MerchantOrderIdx == "" || q.TON == nil {
 		return nil, errors.New("merchant change identity mismatch")
 	}
 	// Quote input may use a friendly address. Operator budgets and receipts use raw W5 addresses.
@@ -129,7 +132,7 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 		return rows.FindOne(ctx, idx)
 	}
 	p := chainassets.TONMerchantReturn{Seqno: uint32(row.Seqno), ValidUntil: uint32(row.ValidUntil), SentNano: row.SentNano, JettonAtoms: row.SentJettonAtoms.Int64}
-	if row.SentJettonAtoms.Valid != jetton || jetton && p.JettonAtoms != due {
+	if row.SentJettonAtoms.Valid != jetton || jetton && p.JettonAtoms != due || !jetton && p.SentNano < due {
 		return row, errors.New("stored return differs from original liability")
 	}
 	_, hash, wire, err := p.Signed(q, nil, row.PlatformSignature)

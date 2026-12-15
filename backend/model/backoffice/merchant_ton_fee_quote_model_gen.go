@@ -32,6 +32,7 @@ type (
 		FindOneByPayerIdOrderIdActiveSlot(ctx context.Context, payerId int64, orderId int64, activeSlot sql.NullInt64) (*MerchantTonFeeQuote, error)
 		FindOneByPrincipalHoldId(ctx context.Context, principalHoldId sql.NullInt64) (*MerchantTonFeeQuote, error)
 		FindOneByQuoteIdx(ctx context.Context, quoteIdx string) (*MerchantTonFeeQuote, error)
+		FindOneByReturnEventId(ctx context.Context, returnEventId sql.NullInt64) (*MerchantTonFeeQuote, error)
 		Update(ctx context.Context, data *MerchantTonFeeQuote) error
 		Delete(ctx context.Context, id int64) error
 	}
@@ -56,6 +57,9 @@ type (
 		ChangeDueUsdt      decimal.NullDecimal `db:"change_due_usdt"`
 		CombinedBalanceUsd decimal.Decimal     `db:"combined_balance_usd"`
 		PrincipalHoldId    sql.NullInt64       `db:"principal_hold_id"`
+		ReturnEventId      sql.NullInt64       `db:"return_event_id"`
+		ReturnOriginId     sql.NullInt64       `db:"return_origin_id"`
+		ReturnReason       sql.NullString      `db:"return_reason"`
 		FailureHoldId      sql.NullInt64       `db:"failure_hold_id"`
 		ChangeHoldId       sql.NullInt64       `db:"change_hold_id"`
 	}
@@ -130,15 +134,29 @@ func (m *defaultMerchantTonFeeQuoteModel) FindOneByQuoteIdx(ctx context.Context,
 	}
 }
 
+func (m *defaultMerchantTonFeeQuoteModel) FindOneByReturnEventId(ctx context.Context, returnEventId sql.NullInt64) (*MerchantTonFeeQuote, error) {
+	var resp MerchantTonFeeQuote
+	query := fmt.Sprintf("select %s from %s where `return_event_id` = ? limit 1", merchantTonFeeQuoteRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, returnEventId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultMerchantTonFeeQuoteModel) Insert(ctx context.Context, data *MerchantTonFeeQuote) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonFeeQuoteRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.OrderId, data.PayerId, data.SnapshotJson, data.ExpiresAt, data.ReservedAt, data.ReleasedAt, data.ActiveSlot, data.AcceptedAt, data.ChangeDueNano, data.ChangeDueUsdt, data.CombinedBalanceUsd, data.PrincipalHoldId, data.FailureHoldId, data.ChangeHoldId)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonFeeQuoteRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.OrderId, data.PayerId, data.SnapshotJson, data.ExpiresAt, data.ReservedAt, data.ReleasedAt, data.ActiveSlot, data.AcceptedAt, data.ChangeDueNano, data.ChangeDueUsdt, data.CombinedBalanceUsd, data.PrincipalHoldId, data.ReturnEventId, data.ReturnOriginId, data.ReturnReason, data.FailureHoldId, data.ChangeHoldId)
 	return ret, err
 }
 
 func (m *defaultMerchantTonFeeQuoteModel) Update(ctx context.Context, newData *MerchantTonFeeQuote) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantTonFeeQuoteRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.OrderId, newData.PayerId, newData.SnapshotJson, newData.ExpiresAt, newData.ReservedAt, newData.ReleasedAt, newData.ActiveSlot, newData.AcceptedAt, newData.ChangeDueNano, newData.ChangeDueUsdt, newData.CombinedBalanceUsd, newData.PrincipalHoldId, newData.FailureHoldId, newData.ChangeHoldId, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.OrderId, newData.PayerId, newData.SnapshotJson, newData.ExpiresAt, newData.ReservedAt, newData.ReleasedAt, newData.ActiveSlot, newData.AcceptedAt, newData.ChangeDueNano, newData.ChangeDueUsdt, newData.CombinedBalanceUsd, newData.PrincipalHoldId, newData.ReturnEventId, newData.ReturnOriginId, newData.ReturnReason, newData.FailureHoldId, newData.ChangeHoldId, newData.Id)
 	return err
 }
 

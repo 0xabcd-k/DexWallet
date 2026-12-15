@@ -69,6 +69,9 @@ func checkUnsentMerchantTON(t *testing.T, s *shared.ServiceContext, payerID, sou
 		t.Helper()
 		temp := time.Now().Add(time.Minute)
 		offer := chainassets.MerchantTONPreview{OrderIdx: q.MerchantOrderIdx, AmountUSD: chain, FailureBudgetUSD: q.TONFailureFeeCapUSD, ChangeBudgetUSD: q.TONChangeCapUSD, ExpiresAt: temp.UnixMilli()}
+		if combined && idx == q.QuoteIdx {
+			offer.Execution = &q
+		}
 		snapshot, _ := json.Marshal(offer)
 		req := types.MerchantTonReserveRequest{ShareToken: share, QuoteIdx: idx, BalanceUsd: principal, FailureBudgetUsd: q.TONFailureFeeCapUSD, ChangeBudgetUsd: q.TONChangeCapUSD}
 		if principal == "" {
@@ -165,4 +168,7 @@ func checkUnsentMerchantTON(t *testing.T, s *shared.ServiceContext, payerID, sou
 	history.audit.ShardTime = q.TON.ValidUntil + 1
 	check("open", "not_executed")
 	check("open", "not_executed")
+	if combined {
+		checkCombinedTONRefund(t, s, share, ticket, other, q, call)
+	}
 }

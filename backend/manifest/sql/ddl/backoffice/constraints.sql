@@ -45,6 +45,13 @@ ALTER TABLE merchant_base_gas_grant
 
 ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_ton FOREIGN KEY (combined_ton_id) REFERENCES merchant_ton_fee_quote(id);
 ALTER TABLE merchant_ton_fee_quote
+  ADD CONSTRAINT fk_ton_return_event FOREIGN KEY (return_event_id) REFERENCES chain_transfer_event(id),
+  ADD CONSTRAINT fk_ton_return_origin FOREIGN KEY (return_origin_id) REFERENCES merchant_ton_fee_quote(id),
+  ADD CONSTRAINT ck_ton_return CHECK (
+    (return_event_id IS NULL AND return_origin_id IS NULL AND return_reason IS NULL) OR
+    (return_event_id IS NOT NULL AND return_origin_id IS NOT NULL AND return_reason IS NOT NULL AND return_reason<>'' AND
+     change_due_nano IS NOT NULL AND change_due_nano>0 AND change_due_usdt IS NULL AND combined_balance_usd=0 AND
+     active_slot IS NULL AND failure_hold_id IS NULL AND released_at IS NULL AND (reserved_at IS NULL OR accepted_at IS NOT NULL))),
   ADD CONSTRAINT fk_ton_principal_hold FOREIGN KEY (principal_hold_id) REFERENCES account_hold(id),
   ADD CONSTRAINT ck_ton_combined CHECK (
     (combined_balance_usd=0 AND principal_hold_id IS NULL) OR

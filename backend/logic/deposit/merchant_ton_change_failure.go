@@ -32,6 +32,21 @@ func merchantReturnBudget(q chainassets.DepositPreview, g *model.MerchantTonFeeQ
 	rate, e2 := decimal.NewFromString(q.GasUSDPerCoin)
 	usd, e3 := decimal.NewFromString(q.TONChangeCapUSD)
 	atoms := n.Shift(9)
+	if g.ReturnEventId.Valid {
+		var terms chainreceipt.TONReturnTerms
+		if err := json.Unmarshal([]byte(g.SnapshotJson), &terms); err != nil {
+			return b, err
+		}
+		if terms.Responsibility == model.CombinedReturnPlatform {
+			if g.ChangeHoldId.Valid || !usd.IsZero() || terms.FeeCapNano <= 0 {
+				return b, errors.New("platform refund cannot use payer funds")
+			}
+			return tonReturnBudget{nano: terms.FeeCapNano}, nil
+		}
+		if terms.Responsibility != model.CombinedReturnPayer {
+			return b, errors.New("unreviewed independent refund")
+		}
+	}
 	if e1 != nil || e2 != nil || e3 != nil || !rate.IsPositive() || !atoms.IsPositive() || !atoms.IsInteger() || !atoms.BigInt().IsInt64() || !usd.Equal(n.Mul(rate).Truncate(2)) || g.ChangeHoldId.Valid != usd.IsPositive() || q.QuoteIdx != g.QuoteIdx {
 		return b, errors.New("invalid original merchant change budget")
 	}
@@ -110,12 +125,8 @@ func (s *TonExecution) ResolveMerchantReturnGas(ctx context.Context, idx, hash, 
 		if err := tx.QueryRowCtx(ctx, &grant, "SELECT * FROM merchant_ton_fee_quote WHERE quote_idx=? AND accepted_at IS NOT NULL", idx); err != nil {
 			return err
 		}
-		var raw string
-		if err := tx.QueryRowCtx(ctx, &raw, "SELECT snapshot_json FROM deposit_quote_confirmation WHERE quote_idx=? AND user_id=?", idx, grant.PayerId); err != nil {
-			return err
-		}
-		var q chainassets.DepositPreview
-		if err := json.Unmarshal([]byte(raw), &q); err != nil {
+		q, err := merchantReturnTerms(ctx, tx, &grant)
+		if err != nil {
 			return err
 		}
 		b, err := merchantReturnBudget(q, &grant)

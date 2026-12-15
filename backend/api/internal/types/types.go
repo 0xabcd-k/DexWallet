@@ -574,6 +574,46 @@ type CombinedSolReturnsResponse struct {
 	Data    CombinedSolReturnsData `json:"data"`
 }
 
+type CombinedTonReturnData struct {
+	IncomingHash    string `json:"incomingHash"`
+	AmountNano      string `json:"amountNano"`
+	RefundAddress   string `json:"refundAddress"`
+	Responsibility  string `json:"responsibility"`
+	FeeQuoteIdx     string `json:"feeQuoteIdx"`
+	FeeCapNano      string `json:"feeCapNano"`
+	FeeCapUsd       string `json:"feeCapUsd"`
+	UsdPerTon       string `json:"usdPerTon"`
+	ExpiresAt       int64  `json:"expiresAt"`
+	Authorized      bool   `json:"authorized"`
+	UsedFailureNano string `json:"usedFailureNano"`
+	FailureState    string `json:"failureState,optional"`
+	ReceiveHash     string `json:"receiveHash,optional"`
+	ChargedUsd      string `json:"chargedUsd,optional"`
+}
+
+type CombinedTonReturnRequest struct {
+	ShareToken   string `json:"shareToken"`
+	IncomingHash string `json:"incomingHash"`
+	FeeQuoteIdx  string `json:"feeQuoteIdx"`
+	FeeCapUsd    string `json:"feeCapUsd"`
+	FeeRule      string `json:"feeRule"`
+}
+
+type CombinedTonReturnsData struct {
+	Items []CombinedTonReturnData `json:"items"`
+}
+
+type CombinedTonReturnsRequest struct {
+	ShareToken string `json:"shareToken"`
+}
+
+type CombinedTonReturnsResponse struct {
+	Code    string                 `json:"code"`
+	Message string                 `json:"message"`
+	TraceId string                 `json:"traceId"`
+	Data    CombinedTonReturnsData `json:"data"`
+}
+
 type CompletionListRequest struct {
 	Before  string `form:"before,optional"`
 	TaskIdx string `form:"taskIdx,optional"`

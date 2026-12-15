@@ -49,11 +49,19 @@ func run() error {
 	decision := flag.String("fee-decision", "", "ordinary_failure or platform_fault after finalized non-delivery")
 	dispatch := flag.String("dispatch", "", "original dispatch body hash for the fee decision")
 	reason := flag.String("reason", "", "evidence for the fee decision")
+	refundHash := flag.String("independent-receipt", "", "review a separate TON recipient transaction after a terminated combined checkout")
+	liability := flag.String("responsibility", "", "payer or platform for the independent return")
+	reviewer := flag.String("reviewer", "", "operator recording the responsibility decision")
+	until := flag.Int64("approve-until", 0, "independent refund fee approval deadline, Unix seconds")
 	flag.Parse()
+	review := *refundHash != ""
+	if review && (*change || *audit || *keyFile != "" || *dispatch != "" || *decision != "" || *jetton != 0) || !review && (*liability != "" || *reviewer != "" || *until != 0) {
+		return errors.New("independent receipt review must run separately without a signing key")
+	}
 	if *change && *audit {
 		return errors.New("use one TON operation at a time")
 	}
-	if (*decision != "" || *dispatch != "" || *reason != "") && (*audit || *decision == "" || *dispatch == "" || *reason == "" || *keyFile != "") {
+	if !review && (*decision != "" || *dispatch != "" || *reason != "") && (*audit || *decision == "" || *dispatch == "" || *reason == "" || *keyFile != "") {
 		return errors.New("fee review requires a separate decision, dispatch and reason")
 	}
 	if len(*idx) != 32 {
@@ -115,6 +123,19 @@ func run() error {
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
 	conn := sqlx.NewSqlConnFromDB(db)
+	if review {
+		if v < 96 {
+			return errors.New("TON independent returns require business 96")
+		}
+		ref, err := chainreceipt.NewTON(conn, transaction.New(db), node).ReviewCombinedReturn(ctx, chainreceipt.TONReturnReview{
+			QuoteIdx: *idx, Hash: *refundHash, Responsibility: *liability, Reviewer: *reviewer, Reason: *reason, AmountNano: *gross, FeeCapNano: *fee, ApproveUntil: *until,
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("independent TON refund quote %s\n", ref)
+		return nil
+	}
 	var key ed25519.PrivateKey
 	if *keyFile != "" {
 		raw, e := os.ReadFile(*keyFile)

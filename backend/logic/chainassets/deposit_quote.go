@@ -289,6 +289,8 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	IndependentTONReturnNano int64 `json:"-"` // set only from a verified refund event
+
 	TONChangeReserve                string              `json:",omitempty"`
 	TONChangeBudget                 string              `json:",omitempty"`
 	TONChangeCapUSD                 string              `json:",omitempty"`

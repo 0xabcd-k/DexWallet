@@ -380,6 +380,20 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 	if err != nil {
 		return empty, err
 	}
+	// The merchant reference reserves this transfer even before operator review.
+	if k.Network == chainassets.TONTestnet && k.Kind == TONIncoming {
+		var proof chainassets.TONEvidence
+		if err = json.Unmarshal([]byte(tx.EvidenceJson), &proof); err != nil {
+			return empty, err
+		}
+		ref, e := tonReturnReference(proof)
+		if e != nil {
+			return empty, e
+		}
+		if ref != nil {
+			return empty, ErrReceiveConflict
+		}
+	}
 	if k.Network == chainassets.SolanaDevnet && combinedReturnAsset(ev.AssetId) {
 		_, ref, e := combinedMemo([]byte(tx.EvidenceJson))
 		if e != nil {

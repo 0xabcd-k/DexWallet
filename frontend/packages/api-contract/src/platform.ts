@@ -589,6 +589,46 @@ export interface CombinedSolReturnsResponse {
 	data: CombinedSolReturnsData
 }
 
+export interface CombinedTonReturnData {
+	incomingHash: string
+	amountNano: string
+	refundAddress: string
+	responsibility: string
+	feeQuoteIdx: string
+	feeCapNano: string
+	feeCapUsd: string
+	usdPerTon: string
+	expiresAt: number
+	authorized: boolean
+	usedFailureNano: string
+	failureState?: string
+	receiveHash?: string
+	chargedUsd?: string
+}
+
+export interface CombinedTonReturnRequest {
+	shareToken: string
+	incomingHash: string
+	feeQuoteIdx: string
+	feeCapUsd: string
+	feeRule: string
+}
+
+export interface CombinedTonReturnsData {
+	items: Array<CombinedTonReturnData>
+}
+
+export interface CombinedTonReturnsRequest {
+	shareToken: string
+}
+
+export interface CombinedTonReturnsResponse {
+	code: string
+	message: string
+	traceId: string
+	data: CombinedTonReturnsData
+}
+
 export interface CompletionListRequest {
 }
 export interface CompletionListRequestParams {

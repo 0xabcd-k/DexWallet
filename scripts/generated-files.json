@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "1addb0534ef45e1cd25b3f47aec8d65fa5a4390f715e1622c3a6683100548da6",
-    "backend/api/internal/types/types.go": "8698085b2e69092f9ce007c4f5c507cdbe1e1a70f76255be1d2b1abd244ca114",
+    "backend/api/internal/handler/routes.go": "4d60b49fd7c615b93ebdfb5dc69099875a89577b8048855eca48695f49beb7b8",
+    "backend/api/internal/types/types.go": "1cba9a266f979a0851953e168aa34943b1dbd43b275407bfc6e674252da395e1",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -31,7 +31,7 @@
     "backend/model/backoffice/merchant_sol_return_attempt_model_gen.go": "37b00ba1b3d4edf8c2114bdc3f43516889ba969df31041ff93ca3408059cd28c",
     "backend/model/backoffice/merchant_ton_change_failure_model_gen.go": "32ab4c4f087bc860c1c02a5127b231b2be792dc85effd80a1ac1ddc149ec8e99",
     "backend/model/backoffice/merchant_ton_change_model_gen.go": "a937f7bd543976ec17797aedd6584097ac2efde29e75b5adf8209f2d59cf644c",
-    "backend/model/backoffice/merchant_ton_fee_quote_model_gen.go": "76e4a79d77c4f088d3fd2a2ded029e54853bd22632a49ea242f48b7774ad0e33",
+    "backend/model/backoffice/merchant_ton_fee_quote_model_gen.go": "1a0f7b0ec2153934ac8ead2d98382f6bd6fbcf1adebc56af5f63fe6e712f3343",
     "backend/model/backoffice/merchant_user_model_gen.go": "cae3d2365267248dff497a58a2d71cb2fe116b221510426073f4f59e1be82e84",
     "backend/model/chainreceipt/base_receive_candidate_model_gen.go": "9d7150db56c5bac4c09379f8739834360ab334f532db84a9e8f057fee61ca266",
     "backend/model/chainreceipt/base_receive_cursor_model_gen.go": "426ab5f92c78542e7315f43a9cabf17a0bf9e30eeb588ef1348fe81c138fbe5e",
@@ -73,7 +73,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "5e7767f9cfdb8e055dcd791dfd7d4f01ef79a9f3f9bda9e9e46df7093229dca6"
+    "frontend/packages/api-contract/src/platform.ts": "2991cf74c7631bbe5c257eb972f07fadfe8c730d5492f4c310c856730ce0e8b5"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -157,6 +157,7 @@
     "backend/api/internal/handler/chainassets/prepare_sol_deposit_handler.go",
     "backend/api/internal/handler/checkout/authorize_combined_base_return_handler.go",
     "backend/api/internal/handler/checkout/authorize_combined_sol_return_handler.go",
+    "backend/api/internal/handler/checkout/authorize_combined_ton_return_handler.go",
     "backend/api/internal/handler/checkout/authorize_merchant_base_eth_handler.go",
     "backend/api/internal/handler/checkout/authorize_merchant_base_usdc_handler.go",
     "backend/api/internal/handler/checkout/authorize_merchant_combined_base_eth_handler.go",
@@ -168,6 +169,7 @@
     "backend/api/internal/handler/checkout/authorize_merchant_ton_handler.go",
     "backend/api/internal/handler/checkout/list_combined_base_returns_handler.go",
     "backend/api/internal/handler/checkout/list_combined_sol_returns_handler.go",
+    "backend/api/internal/handler/checkout/list_combined_ton_returns_handler.go",
     "backend/api/internal/handler/checkout/merchant_checkout_handler.go",
     "backend/api/internal/handler/checkout/offer_merchant_combined_base_eth_handler.go",
     "backend/api/internal/handler/checkout/offer_merchant_combined_base_usdc_handler.go",
@@ -343,6 +345,7 @@
     "backend/api/internal/logic/chainassets/prepare_sol_deposit_logic.go",
     "backend/api/internal/logic/checkout/authorize_combined_base_return_logic.go",
     "backend/api/internal/logic/checkout/authorize_combined_sol_return_logic.go",
+    "backend/api/internal/logic/checkout/authorize_combined_ton_return_logic.go",
     "backend/api/internal/logic/checkout/authorize_merchant_base_eth_logic.go",
     "backend/api/internal/logic/checkout/authorize_merchant_base_usdc_logic.go",
     "backend/api/internal/logic/checkout/authorize_merchant_combined_base_eth_logic.go",
@@ -354,6 +357,7 @@
     "backend/api/internal/logic/checkout/authorize_merchant_ton_logic.go",
     "backend/api/internal/logic/checkout/list_combined_base_returns_logic.go",
     "backend/api/internal/logic/checkout/list_combined_sol_returns_logic.go",
+    "backend/api/internal/logic/checkout/list_combined_ton_returns_logic.go",
     "backend/api/internal/logic/checkout/merchant_checkout_logic.go",
     "backend/api/internal/logic/checkout/offer_merchant_combined_base_eth_logic.go",
     "backend/api/internal/logic/checkout/offer_merchant_combined_base_usdc_logic.go",
