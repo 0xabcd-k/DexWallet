@@ -52,32 +52,32 @@ func (s *Service) checkSplitFunding(ctx context.Context, payer int64, required d
 	return err != nil, nil
 }
 
-func (s *Service) CanPreviewCombinedBaseETH(row model.MerchantOrder, chain *chainassets.Service) bool {
-	return s.canSplitOrder(row) && chain.SupportsMerchantBase(chainassets.BaseSepoliaETH)
+func (s *Service) CanPreviewCombinedBase(row model.MerchantOrder, chain *chainassets.Service, asset string) bool {
+	return s.canSplitOrder(row) && chain.SupportsMerchantBase(asset)
 }
 
-type CombinedBaseETHPreview struct {
+type CombinedBasePreview struct {
 	combinedSplit
-	Estimate        chainassets.CombinedBaseETHEstimate
+	Estimate        chainassets.CombinedBaseEstimate
 	RequiredUSD     decimal.Decimal
 	InsufficientUSD bool
 	ExpiresAt       int64
 }
 
-func (s *Service) PreviewCombinedBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet string) (CombinedBaseETHPreview, error) {
-	var empty CombinedBaseETHPreview
+func (s *Service) PreviewCombinedBase(ctx context.Context, chain *chainassets.Service, actor user.Actor, asset, token, balance, wallet string) (CombinedBasePreview, error) {
+	var empty CombinedBasePreview
 	row, err := s.Checkout(ctx, token)
 	if err != nil {
 		return empty, err
 	}
-	if !s.CanPreviewCombinedBaseETH(row, chain) {
+	if !s.CanPreviewCombinedBase(row, chain, asset) {
 		return empty, apperror.New(apperror.Unprocessable, nil)
 	}
 	split, err := s.splitOrder(ctx, row, actor, balance)
 	if err != nil {
 		return empty, err
 	}
-	q, err := chain.EstimateCombinedBaseETH(ctx, actor.UserID, split.OrderIdx, split.ChainUSD.StringFixed(2), wallet)
+	q, err := chain.EstimateCombinedBase(ctx, actor.UserID, asset, split.OrderIdx, split.ChainUSD.StringFixed(2), wallet)
 	if err != nil {
 		return empty, err
 	}
@@ -88,5 +88,5 @@ func (s *Service) PreviewCombinedBaseETH(ctx context.Context, chain *chainassets
 	if err != nil {
 		return empty, err
 	}
-	return CombinedBaseETHPreview{combinedSplit: split, Estimate: q, RequiredUSD: required, InsufficientUSD: insufficient, ExpiresAt: expires}, nil
+	return CombinedBasePreview{combinedSplit: split, Estimate: q, RequiredUSD: required, InsufficientUSD: insufficient, ExpiresAt: expires}, nil
 }

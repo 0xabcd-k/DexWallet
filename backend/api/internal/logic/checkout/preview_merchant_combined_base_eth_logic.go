@@ -9,6 +9,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -39,14 +40,14 @@ func (l *PreviewMerchantCombinedBaseEthLogic) PreviewMerchantCombinedBaseEth(req
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := s.PreviewCombinedBaseETH(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.BalanceUsd, req.WalletAddress)
+	q, err := s.PreviewCombinedBase(l.ctx, l.svcCtx.ChainAssets, a.Actor, chainassets.BaseSepoliaETH, req.ShareToken, req.BalanceUsd, req.WalletAddress)
 	if err != nil {
 		return nil, err
 	}
 	return combinedBasePreviewReply(l.ctx, q), nil
 }
 
-func combinedBasePreviewReply(ctx context.Context, q backoffice.CombinedBaseETHPreview) *types.MerchantCombinedBaseEthPreviewResponse {
+func combinedBasePreviewReply(ctx context.Context, q backoffice.CombinedBasePreview) *types.MerchantCombinedBaseEthPreviewResponse {
 	e := q.Estimate
 	change := e.Snapshot.BaseChangeGas
 	data := types.MerchantCombinedBaseEthPreviewData{
@@ -56,7 +57,7 @@ func combinedBasePreviewReply(ctx context.Context, q backoffice.CombinedBaseETHP
 		ChangeGasEstimateEth: change.EstimateETH, ChangeGasBudgetEth: change.BudgetETH,
 		ChangeGasEstimateUsd: change.EstimateUSD, ChangeGasBudgetUsd: change.BudgetUSD,
 		BasePaymentCapUsd: e.Budgets.PaymentUSD.StringFixed(2), BaseChangeCapUsd: e.Budgets.ChangeUSD.StringFixed(2),
-		RequiredUsd: q.RequiredUSD.StringFixed(2), InsufficientUsd: q.InsufficientUSD, InsufficientEth: e.InsufficientETH, ExpiresAt: q.ExpiresAt,
+		RequiredUsd: q.RequiredUSD.StringFixed(2), InsufficientUsd: q.InsufficientUSD, InsufficientEth: e.InsufficientAsset, ExpiresAt: q.ExpiresAt,
 	}
 	return &types.MerchantCombinedBaseEthPreviewResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}
 }

@@ -122,13 +122,63 @@ const split = {
   insufficientUsd: true, insufficientEth: false, expiresAt: splitRow.expiresAt - 1000,
 };
 it('checks the split, wei, two separate USD limits and order deadline before displaying an ETH estimate', () => {
-  const check = (value: typeof split) => signing.checkCombinedBaseEth(value, splitRow, 300n, q.walletAddress);
+  const check = (value: typeof split) => signing.checkCombinedBase(value, splitRow, 300n, q.walletAddress, 'ETH');
   expect(() => check(split)).not.toThrow();
   for (const change of [
     { balanceUsd: '2.99' }, { chainUsd: '7.01' }, { requiredUsd: '3.17' }, { baseChangeCapUsd: '0.02' },
     { orderIdx: '0'.repeat(17) }, { walletAddress: q.recipient }, { expiresAt: splitRow.expiresAt + 1 },
     { totalEth: '0.003578334600000001' }, { principalEth: '0.0034', totalEth: '0.003478334600000002' },
   ]) expect(() => check({ ...split, ...change })).toThrow();
+});
+
+const baseTokenSplit = {
+  orderIdx: splitRow.idx, walletAddress: q.walletAddress, amountUsd: '10.00', balanceUsd: '3.00', chainUsd: '7.00',
+  usdPerEth: '2000', usdPerUsdc: '0.98', principalUsdc: '7.142858', feeCapUsdc: '0.051357', totalUsdc: '7.194215',
+  feeCapEth: '0.000025164600000002', changeGasEstimateEth: '0.000011300000000002', changeGasBudgetEth: '0.000024860000000002',
+  changeGasEstimateUsd: '0.022600000000004', changeGasBudgetUsd: '0.049720000000004',
+  basePaymentCapUsd: '0.05', baseChangeCapUsd: '0.04', requiredUsd: '3.09',
+  insufficientUsd: false, insufficientUsdc: false, expiresAt: splitRow.expiresAt - 1000,
+};
+it('checks Base USDC against both rates and rejects a signable or wrong-asset split preview', () => {
+  const check = (value: signing.CombinedBaseQuote) => signing.checkCombinedBase(value, splitRow, 300n, q.walletAddress, 'USDC');
+  expect(() => check(baseTokenSplit)).not.toThrow();
+  expect(() => check(split)).toThrow();
+  for (const change of [
+    { usdPerUsdc: '1' }, { usdPerEth: '2010' }, { feeCapUsdc: '0.051356', totalUsdc: '7.194214' },
+    { principalUsdc: '7.142857', totalUsdc: '7.194214' }, { totalUsdc: '7.194214' }, { requiredUsd: '3.10' },
+    { walletAddress: q.recipient }, { quoteIdx: q.quoteIdx }, { digest: q.digest }, { expiresAt: Date.now() - 1 },
+  ]) expect(() => check({ ...baseTokenSplit, ...change })).toThrow();
+});
+
+it('previews Base USDC without reserving or signing, and clears the estimate on wallet change', async () => {
+  const sign = vi.spyOn(signing, 'signMerchantBase');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-base-usdc');
+    expect(options?.body).toEqual({ shareToken: splitRow.shareToken, walletAddress: q.walletAddress, balanceUsd: '3' });
+    const short = request.mock.calls.length > 1;
+    return decode({ data: { ...baseTokenSplit, insufficientUsd: short, insufficientUsdc: short } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BaseCheckout combined="USDC" row={{ ...splitRow, combinedBaseUsdcPreviewAvailable: true }}
+    userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  const input = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
+  const button = screen.getByRole('button', { name: 'Preview USD balance + Base Sepolia USDC' });
+  fireEvent.change(input, { target: { value: '3' } });
+  fireEvent.click(button);
+  expect(await screen.findByText('7.194215 USDC')).toBeVisible();
+  expect(screen.getByText('7.00 USD · 7.142858 USDC')).toBeVisible();
+  expect(screen.getByText('0.051357 USDC (0.000025164600000002 ETH)')).toBeVisible();
+  expect(screen.getByText('0.98 USD')).toBeVisible();
+  expect(screen.getByText('3.09 USD')).toBeVisible();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  fireEvent.click(button);
+  expect(await screen.findByText(/insufficient USDC/)).toBeVisible();
+  expect(screen.getByText(/Insufficient available USD/)).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'second' } });
+  expect(screen.queryByText('7.194215 USDC')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(sign).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
 });
 
 it('previews only the ETH remainder and clears the result after changing the split or wallet', async () => {
@@ -142,7 +192,7 @@ it('previews only the ETH remainder and clears the result after changing the spl
       totalEth: '0.003583334600000002', requiredUsd: '3.15', insufficientUsd: false, insufficientEth: true } : split });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><BaseCheckout combined row={splitRow} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><BaseCheckout combined="ETH" row={splitRow} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
   const input = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
   const preview = screen.getByRole('button', { name: 'Preview USD balance + Base Sepolia ETH' });
   fireEvent.change(input, { target: { value: '10.00' } });
@@ -182,7 +232,7 @@ it('requires explicit consent to hold the USD share and both fee budgets without
     return decode({ data: reserved });
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><BaseCheckout combined row={splitRow} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><BaseCheckout combined="ETH" row={splitRow} userIdx="payer" refresh={refresh}/></I18nextProvider>);
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
   expect(await screen.findByText(/Reserve 3.16 USD in total/)).toBeVisible();
@@ -194,7 +244,7 @@ it('requires explicit consent to hold the USD share and both fee budgets without
 });
 
 it.each(['authorize', 'cancel', 'changed budget', 'lost reply'])('recovers the original Base ETH reservation for %s', async action => {
-  const { CombinedBaseEthReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-base-eth');
+  const { CombinedBaseEthReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-base');
   const prepared = {
     ...ethQuote, ...split, amountUsd: split.chainUsd, baseChangeCapUsd: action === 'changed budget' ? '0.02' : '0.01',
     walletAddress: split.walletAddress, quoteIdx: q.quoteIdx, orderIdx: splitRow.idx,

@@ -18,6 +18,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseeth"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	"github.com/0xabcd-k/DexWallet/backend/session"
@@ -26,7 +27,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
-func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, other string, origin *string, call orderHTTPCall) {
+func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other string, origin *string, call orderHTTPCall) {
 	t.Helper()
 	u, err := s.Users.ResolveOrCreateVerifiedEmail(context.Background(), normalizedEmail(t, "combined-eth@example.com"))
 	if err != nil {
@@ -42,6 +43,8 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 	}
 	const share = "816b93106336462bada33e04b9f931dc"
 	const path = "/v1/user/merchant-checkout/preview-combined-base-eth"
+	const usdcPath = "/v1/user/merchant-checkout/preview-combined-base-usdc"
+	const exactUsdc = 7194215
 	const exactWei = 3_578_334_600_000_002 // $7 at 2000 USD/ETH plus the main fee
 	key, err := crypto.GenerateKey()
 	if err != nil {
@@ -50,7 +53,8 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 	address := crypto.PubkeyToAddress(key.PublicKey).Hex()
 	var pauseSimulation atomic.Bool
 	started, resume := make(chan struct{}), make(chan struct{})
-	var funds, price atomic.Uint64
+	var funds, price, tokens atomic.Uint64
+	tokens.Store(exactUsdc)
 	funds.Store(exactWei)
 	price.Store(200_000_000)
 	rpc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +82,8 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 			}
 			pending := len(req.Params) == 2 && string(req.Params[1]) == `"pending"` && (req.Method == "eth_getCode" || req.Method == "eth_call" || req.Method == "eth_getTransactionCount")
 			estimate := req.Method == "eth_estimateGas" && len(req.Params) == 1
-			if !pending && !estimate && (len(req.Params) != 2 || json.Unmarshal(req.Params[1], &tag) != nil || tag.BlockHash != baseFeeHash || !tag.RequireCanonical) {
+			emptyUSDC := len(req.Params) == 3 && strings.Contains(string(req.Params[2]), "stateDiff") && strings.Contains(string(req.Params[2]), "0x"+strings.Repeat("0", 64))
+			if !pending && !estimate && (len(req.Params) != 2 && !emptyUSDC || json.Unmarshal(req.Params[1], &tag) != nil || tag.BlockHash != baseFeeHash || !tag.RequireCanonical) {
 				t.Error("expected one canonical fee block", req.Method)
 				return
 			}
@@ -98,14 +103,33 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 				result = "0x1"
 			case "eth_estimateGas":
 				result = "0x5208"
+				var msg struct{ To string }
+				if json.Unmarshal(req.Params[0], &msg) == nil && strings.EqualFold(msg.To, baseusdc.SepoliaContract) {
+					result = hexutil.EncodeUint64(39000)
+					if emptyUSDC {
+						result = hexutil.EncodeUint64(56500)
+					}
+				}
 			case "eth_call":
-				var msg struct{ From, To string }
+				var msg struct{ From, To, Data string }
 				if err := json.Unmarshal(req.Params[0], &msg); err != nil {
 					t.Error(err)
 					return
 				}
 				if strings.EqualFold(msg.To, chainassets.BaseGasPriceOracle) {
 					result = fmt.Sprintf("0x%064x", 1)
+				} else if strings.EqualFold(msg.To, baseusdc.SepoliaContract) {
+					switch {
+					case strings.EqualFold(msg.Data, "0x70a08231"+strings.Repeat("0", 24)+address[2:]):
+						result = fmt.Sprintf("0x%064x", tokens.Load())
+						if emptyUSDC {
+							result = fmt.Sprintf("0x%064x", 0)
+						}
+					case strings.EqualFold(msg.From, baseFeePayer) && strings.EqualFold(msg.Data, "0xa9059cbb"+strings.Repeat("0", 24)+address[2:]+fmt.Sprintf("%064x", 51357)):
+						result = fmt.Sprintf("0x%064x", 1)
+					default:
+						t.Error("USDC quote must check payer balance and simulate exact maximum change to that wallet", msg)
+					}
 				} else if pending && strings.EqualFold(msg.To, baseeth.Manager) && strings.EqualFold(msg.From, baseFeePayer) {
 					if pauseSimulation.CompareAndSwap(true, false) {
 						close(started)
@@ -132,9 +156,10 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 	defer rpc.Close()
 	now := time.Now().Unix()
 	chain, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: rpc.URL}}, DepositQuotes: &chainassets.DepositQuoteConfig{
-		Version: "combined-eth", AsOf: now - 10, ValidUntil: now + 300, BaseETHExecutionWindow: time.Minute,
-		BaseETH: &chainassets.BaseDepositFeeConfig{FeePayer: baseFeePayer, Recipient: baseFeePayer},
-		Assets:  []chainassets.DepositQuoteRate{{AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"}},
+		Version: "combined-eth", AsOf: now - 10, ValidUntil: now + 300, BaseETHExecutionWindow: time.Minute, BaseUSDCExecutionWindow: time.Minute,
+		BaseUSDC: &chainassets.BaseDepositFeeConfig{FeePayer: baseFeePayer, Recipient: baseFeePayer},
+		BaseETH:  &chainassets.BaseDepositFeeConfig{FeePayer: baseFeePayer, Recipient: baseFeePayer},
+		Assets:   []chainassets.DepositQuoteRate{{AssetID: baseusdc.AssetID, USDPerCoin: "0.98", EstimatedGas: "0"}, {AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"}},
 	}}, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
@@ -161,16 +186,16 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 		}
 		return data
 	}
-	if checkout().CombinedBaseEthPreviewAvailable {
+	if v := checkout(); v.CombinedBaseEthPreviewAvailable || v.CombinedBaseUsdcPreviewAvailable {
 		t.Fatal("ETH preview available outside App")
 	}
 	*origin = httpapi.TestAppOrigin
 	order := checkout()
-	if !order.CombinedBaseEthPreviewAvailable || order.BaseEthAvailable || order.BalancePaymentAvailable {
+	if !order.CombinedBaseEthPreviewAvailable || !order.CombinedBaseUsdcPreviewAvailable || order.BaseUsdcAvailable || order.BaseEthAvailable || order.BalancePaymentAvailable {
 		t.Fatal("wrong methods on combined-only order", order)
 	}
-	count := func() (n [5]int) {
-		if err := s.DB.QueryRow("SELECT (SELECT COUNT(*) FROM deposit_quote_confirmation),(SELECT COUNT(*) FROM account_hold),(SELECT COUNT(*) FROM ledger_voucher),(SELECT COUNT(*) FROM base_deposit_order),(SELECT COUNT(*) FROM merchant_payable)").Scan(&n[0], &n[1], &n[2], &n[3], &n[4]); err != nil {
+	count := func() (n [6]int) {
+		if err := s.DB.QueryRow("SELECT (SELECT COUNT(*) FROM deposit_quote_confirmation),(SELECT COUNT(*) FROM account_hold),(SELECT COUNT(*) FROM ledger_voucher),(SELECT COUNT(*) FROM base_deposit_order),(SELECT COUNT(*) FROM merchant_payable),(SELECT COUNT(*) FROM merchant_combined_base_quote)").Scan(&n[0], &n[1], &n[2], &n[3], &n[4], &n[5]); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -189,6 +214,54 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 		}
 		return q
 	}
+	// Normal USDC wallets do not need ETH for a sponsored payment.
+	// With these rates, rounding the combined USDC amount would underquote
+	// by one atom. Adding the USD fee limits before truncation would overhold by one cent.
+	tokenPreview := func() types.MerchantCombinedBaseUsdcPreviewData {
+		t.Helper()
+		_, raw := call("POST", usdcPath, payer, req, 200, "OK")
+		var v types.MerchantCombinedBaseUsdcPreviewData
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatal(err)
+		}
+		if v.OrderIdx != order.Idx || v.WalletAddress != address || v.AmountUsd != "10.00" || v.BalanceUsd != "3.00" || v.ChainUsd != "7.00" ||
+			v.UsdPerEth != "2000" || v.UsdPerUsdc != "0.98" || v.PrincipalUsdc != "7.142858" || v.FeeCapUsdc != "0.051357" || v.TotalUsdc != "7.194215" ||
+			v.FeeCapEth != "0.000025164600000002" || v.BasePaymentCapUsd != "0.05" || v.ExpiresAt != order.ExpiresAt ||
+			strings.Contains(string(raw), "quoteIdx") || strings.Contains(string(raw), "digest") {
+			t.Fatal("unexpected Base USDC estimate", v)
+		}
+		if tokens.Load() == exactUsdc {
+			if v.ChangeGasEstimateEth != "0.000011300000000002" || v.ChangeGasBudgetEth != "0.000024860000000002" || v.RequiredUsd != "3.09" || v.BaseChangeCapUsd != "0.04" {
+				t.Fatal("return to an emptied USDC wallet must include the higher gas cost", v)
+			}
+		} else if v.RequiredUsd != "3.08" || v.BaseChangeCapUsd != "0.03" {
+			t.Fatal("unexpected empty-wallet charge", v)
+		}
+		return v
+	}
+	funds.Store(0)
+	exec("UPDATE user_account SET balance=3.08 WHERE user_id=? AND kind='usd_balance'", payerID)
+	if v := tokenPreview(); !v.InsufficientUsd || v.InsufficientUsdc {
+		t.Fatal("one cent short", v)
+	}
+	exec("UPDATE user_account SET balance=3.09 WHERE user_id=? AND kind='usd_balance'", payerID)
+	if v := tokenPreview(); v.InsufficientUsd || v.InsufficientUsdc {
+		t.Fatal("exact USD and USDC should suffice", v)
+	}
+	tokens.Store(exactUsdc + 1)
+	if v := tokenPreview(); v.InsufficientUsd || v.InsufficientUsdc {
+		t.Fatal("wallet retains one USDC atom", v)
+	}
+	tokens.Store(exactUsdc - 1)
+	if v := tokenPreview(); v.InsufficientUsd || !v.InsufficientUsdc {
+		t.Fatal("one USDC atom short", v)
+	}
+	var unchanged bool
+	if err := s.DB.QueryRow("SELECT balance=3.09 AND held_balance=0 FROM user_account WHERE user_id=? AND kind='usd_balance'", payerID).Scan(&unchanged); err != nil || !unchanged || before != count() || checkout().State != "open" {
+		t.Fatal("USDC preview created a grant or changed funds", err)
+	}
+	exec("UPDATE user_account SET balance=3.15 WHERE user_id=? AND kind='usd_balance'", payerID)
+	funds.Store(exactWei)
 	q := preview()
 	// $0.1566692... and $0.01848... truncate independently. Adding before truncation would reserve $0.17.
 	if q.BasePaymentCapUsd != "0.15" || q.BaseChangeCapUsd != "0.01" || q.RequiredUsd != "3.16" || !q.InsufficientUsd || q.InsufficientEth || q.TotalEth != "0.003578334600000002" || q.FeeCapEth != "0.000078334600000002" || q.ChangeGasBudgetEth != "0.000009240000000002" || q.ChangeGasEstimateEth != "0.000004200000000002" {
@@ -206,10 +279,12 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 	for _, invalid := range []string{"0", "-1", "10.00", "10.01", "3.001"} {
 		req["balanceUsd"] = invalid
 		call("POST", path, payer, req, 400, "INVALID_ARGUMENT")
+		call("POST", usdcPath, payer, req, 400, "INVALID_ARGUMENT")
 	}
 	req["balanceUsd"] = "3"
 	req["walletAddress"] = baseFeePayer
 	call("POST", path, payer, req, 400, "INVALID_ARGUMENT")
+	call("POST", usdcPath, payer, req, 400, "INVALID_ARGUMENT")
 	req["walletAddress"] = address
 	var intact bool
 	if err := s.DB.QueryRow("SELECT balance=3.16 AND held_balance=0 FROM user_account WHERE user_id=? AND kind='usd_balance'", payerID).Scan(&intact); err != nil || !intact || before != count() || checkout().State != "open" {
@@ -239,6 +314,7 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 	if q.QuoteIdx == "" || q.InsufficientEth || q.InsufficientUsd {
 		t.Fatal("missing combined offer")
 	}
+	before[5]++ // Only the funded ETH offer may persist a quote.
 	reserve := prefix + "reserve-combined-base-eth"
 	release := prefix + "release-combined-base-eth"
 	prepare := prefix + "prepare-combined-base-eth-signing"
@@ -308,10 +384,11 @@ func checkCombinedBaseETHPreviewHTTP(t *testing.T, s *shared.ServiceContext, oth
 	}
 	for _, change := range []string{"methods='chain'", "methods='combined',amount_usd=0.01", "amount_usd=10.00,expires_at=UTC_TIMESTAMP(3)"} {
 		exec("UPDATE merchant_order SET "+change+" WHERE share_token=?", share)
-		if checkout().CombinedBaseEthPreviewAvailable {
+		if v := checkout(); v.CombinedBaseEthPreviewAvailable || v.CombinedBaseUsdcPreviewAvailable {
 			t.Fatal("unexpected offer", change)
 		}
 		call("POST", path, payer, req, 422, "UNPROCESSABLE")
+		call("POST", usdcPath, payer, req, 422, "UNPROCESSABLE")
 	}
 
 	exec("UPDATE merchant_order SET methods='combined',amount_usd=10.00,expires_at=UTC_TIMESTAMP(3)+INTERVAL 20 SECOND WHERE share_token=?", share)

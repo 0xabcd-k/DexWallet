@@ -20,9 +20,9 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func (s *Service) OfferCombinedBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet string) (CombinedBaseETHPreview, error) {
-	v, err := s.PreviewCombinedBaseETH(ctx, chain, actor, token, balance, wallet)
-	if err != nil || v.InsufficientUSD || v.Estimate.InsufficientETH {
+func (s *Service) OfferCombinedBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet string) (CombinedBasePreview, error) {
+	v, err := s.PreviewCombinedBase(ctx, chain, actor, chainassets.BaseSepoliaETH, token, balance, wallet)
+	if err != nil || v.InsufficientUSD || v.Estimate.InsufficientAsset {
 		return v, err
 	}
 	id, err := s.Decode(OrderRealm, v.OrderIdx)

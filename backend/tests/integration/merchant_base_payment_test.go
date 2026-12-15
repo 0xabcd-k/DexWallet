@@ -131,8 +131,8 @@ func testMerchantBaseSepolia(t *testing.T, asset string, combined bool) {
 		total = "0.02"
 		mustExec(t, db, "UPDATE merchant_order SET amount_usd=?,methods='combined' WHERE share_token=?", total, token)
 		v, e := service.OfferCombinedBaseETH(ctx, chain, actor, token, "0.01", wallet)
-		if e != nil || v.InsufficientUSD || v.Estimate.InsufficientETH {
-			t.Fatal("combined estimate", e, v.InsufficientUSD, v.Estimate.InsufficientETH)
+		if e != nil || v.InsufficientUSD || v.Estimate.InsufficientAsset {
+			t.Fatal("combined estimate", e, v.InsufficientUSD, v.Estimate.InsufficientAsset)
 		}
 		offer := v.Estimate.Snapshot
 		caps := chainassets.BaseGasConsent{PaymentUSD: offer.BasePaymentCapUSD, ChangeUSD: offer.BaseChangeCapUSD}

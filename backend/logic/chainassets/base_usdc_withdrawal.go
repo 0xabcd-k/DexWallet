@@ -220,37 +220,46 @@ func (n baseFeeSnapshot) usdcFirstReceiptFee(from, to string, tx *types.DynamicF
 	if err != nil || balance.Sign() != 0 {
 		return decimal.Zero, err
 	}
+	standard, err := n.usdcGasAtBalance(from, to, tx, common.BigToHash(big.NewInt(1)))
+	if err != nil {
+		return decimal.Zero, err
+	}
+	if standard >= actual {
+		return decimal.Zero, nil
+	}
+	ordinaryOperator, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", new(big.Int).SetUint64(standard)))
+	if err != nil {
+		return decimal.Zero, err
+	}
+	delta := new(big.Int).Mul(new(big.Int).SetUint64(actual-standard), price)
+	delta.Add(delta, operator).Sub(delta, ordinaryOperator)
+	return decimal.Max(decimal.Zero, decimal.NewFromBigInt(delta, 0)), nil
+}
+
+// Verify the effective USDC balance before using an alternate state for gas
+// estimation. An RPC that ignores the override must not set a fee budget.
+func (n baseFeeSnapshot) usdcGasAtBalance(from, to string, tx *types.DynamicFeeTx, unit common.Hash) (uint64, error) {
 	const sepoliaUSDCBalanceSlot = 9
 	addrWord := common.HexToHash(to)
 	slotWord := common.BigToHash(big.NewInt(sepoliaUSDCBalanceSlot))
 	key := crypto.Keccak256Hash(addrWord[:], slotWord[:])
-	unit := common.BigToHash(big.NewInt(1))
 	override := map[string]any{baseusdc.SepoliaContract: map[string]any{"stateDiff": map[string]common.Hash{key.Hex(): unit}}}
 	read := map[string]string{"to": baseusdc.SepoliaContract, "data": "0x" + balanceOfSelector + addrWord.Hex()[2:]}
 	var observed common.Hash
 	if err := n.rpc("eth_call", []any{read, n.tag, override}, &observed); err != nil {
-		return decimal.Zero, err
+		return 0, err
 	}
 	if observed != unit {
-		return decimal.Zero, invalid("Base USDC comparison balance does not match the simulated storage slot")
+		return 0, invalid("Base USDC comparison balance does not match the simulated storage slot")
 	}
 	control := *tx
 	control.Gas = 0
-	var standard hexutil.Uint64
-	if err := n.rpc("eth_estimateGas", []any{withdrawalCall(from, &control), n.tag, override}, &standard); err != nil {
-		return decimal.Zero, err
+	var gas hexutil.Uint64
+	if err := n.rpc("eth_estimateGas", []any{withdrawalCall(from, &control), n.tag, override}, &gas); err != nil {
+		return 0, err
 	}
-	if uint64(standard) < params.TxGas {
-		return decimal.Zero, invalid("incomplete Base USDC comparison gas")
+	if uint64(gas) < params.TxGas {
+		return 0, invalid("incomplete Base USDC comparison gas")
 	}
-	if uint64(standard) >= actual {
-		return decimal.Zero, nil
-	}
-	ordinaryOperator, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", new(big.Int).SetUint64(uint64(standard))))
-	if err != nil {
-		return decimal.Zero, err
-	}
-	delta := new(big.Int).Mul(new(big.Int).SetUint64(actual-uint64(standard)), price)
-	delta.Add(delta, operator).Sub(delta, ordinaryOperator)
-	return decimal.Max(decimal.Zero, decimal.NewFromBigInt(delta, 0)), nil
+	return uint64(gas), nil
 }

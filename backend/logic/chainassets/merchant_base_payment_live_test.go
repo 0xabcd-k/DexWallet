@@ -4,6 +4,7 @@ package chainassets
 
 import (
 	"context"
+	"math/big"
 	"os"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestLiveMerchantBaseGasQuotes(t *testing.T) {
 func TestLiveCombinedBaseETHPreview(t *testing.T) {
 	service := liveBaseMerchantService(t)
 	// A $0.02 order, with $0.01 covered by the balance.
-	e, err := service.EstimateCombinedBaseETH(context.Background(), 1, "04677764173951804", "0.01", liveBaseMerchantWallet)
+	e, err := service.EstimateCombinedBase(context.Background(), 1, BaseSepoliaETH, "04677764173951804", "0.01", liveBaseMerchantWallet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,5 +63,47 @@ func TestLiveCombinedBaseETHPreview(t *testing.T) {
 	if q.QuoteIdx != "" || q.BaseValidBefore != 0 || q.TargetUSD != "0.01" || e.Payment.Principal.String() != "0.000005" || e.Payment.Principal.Add(e.Payment.FeeCap).String() != q.PayQuantity || q.FeeBlockHash == "" || q.ExpiresAt <= time.Now().UnixMilli() {
 		t.Fatal("unexpected Base ETH split pricing")
 	}
-	t.Logf("block=%s principal_eth=%s wallet_total_eth=%s main_cap_wei=%s change_estimate_eth=%s change_cap_wei=%s failure_cap_usd=%s change_cap_usd=%s insufficient_eth=%t", q.FeeBlockHash, e.Payment.Principal, q.PayQuantity, e.Budgets.PaymentWei, q.BaseChangeGas.EstimateETH, e.Budgets.ChangeWei, e.Budgets.PaymentUSD.StringFixed(2), e.Budgets.ChangeUSD.StringFixed(2), e.InsufficientETH)
+	t.Logf("block=%s principal_eth=%s wallet_total_eth=%s main_cap_wei=%s change_estimate_eth=%s change_cap_wei=%s failure_cap_usd=%s change_cap_usd=%s insufficient_eth=%t", q.FeeBlockHash, e.Payment.Principal, q.PayQuantity, e.Budgets.PaymentWei, q.BaseChangeGas.EstimateETH, e.Budgets.ChangeWei, e.Budgets.PaymentUSD.StringFixed(2), e.Budgets.ChangeUSD.StringFixed(2), e.InsufficientAsset)
+}
+
+func TestLiveCombinedBaseUSDCPreview(t *testing.T) {
+	service := liveBaseMerchantService(t)
+	e, err := service.EstimateCombinedBase(context.Background(), 1, baseusdc.AssetID, "04677764173951804", "0.01", liveBaseMerchantWallet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := e.Snapshot
+	if q.QuoteIdx != "" || q.BaseValidBefore != 0 || q.AssetID != baseusdc.AssetID || q.TargetUSD != "0.01" ||
+		e.Payment.Principal.String() != "0.010205" || e.Payment.Principal.Add(e.Payment.FeeCap).String() != q.PayQuantity ||
+		q.FeeBlockHash == "" || q.ExpiresAt <= time.Now().UnixMilli() {
+		t.Fatal("unexpected Base USDC split pricing")
+	}
+	t.Logf("block=%s principal_usdc=%s fee_cap_usdc=%s wallet_total_usdc=%s main_cap_wei=%s change_estimate_eth=%s change_cap_wei=%s failure_cap_usd=%s change_cap_usd=%s insufficient_usdc=%t", q.FeeBlockHash, e.Payment.Principal, e.Payment.FeeCap, q.PayQuantity, e.Budgets.PaymentWei, q.BaseChangeGas.EstimateETH, e.Budgets.ChangeWei, e.Budgets.PaymentUSD.StringFixed(2), e.Budgets.ChangeUSD.StringFixed(2), e.InsufficientAsset)
+}
+
+func TestLiveCombinedBaseUSDCChangeGas(t *testing.T) {
+	s := liveBaseMerchantService(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[baseusdc.AssetID].network)
+	if err != nil {
+		t.Fatal(err)
+	}
+	balance, err := n.usdcBalance(liveBaseMerchantWallet)
+	if err != nil || balance.Sign() == 0 {
+		t.Fatal("positive control balance required", err)
+	}
+	amount := big.NewInt(1541)
+	normal, err := n.simulateChange(baseusdc.AssetID, depositFeePayer, liveBaseMerchantWallet, amount, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := n.simulateChange(baseusdc.AssetID, depositFeePayer, liveBaseMerchantWallet, amount, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.gasUsed <= normal.gasUsed || empty.budget().Cmp(normal.budget()) <= 0 {
+		t.Fatal("expected higher cost when the payment empties the token balance")
+	}
+	t.Logf("block=%s amount_atoms=%s funded_gas=%d empty_gas=%d funded_cap_wei=%s empty_cap_wei=%s", n.block.Hash.Hex(), amount, normal.gasUsed, empty.gasUsed, normal.budget(), empty.budget())
 }

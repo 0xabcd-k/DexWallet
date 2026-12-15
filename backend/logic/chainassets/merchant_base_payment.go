@@ -33,19 +33,19 @@ func (s *Service) PreviewMerchantBase(ctx context.Context, user int64, asset, or
 	return s.previewBasePayment(ctx, user, asset, depositAmount{usd: usd, merchantOrder: order}, wallet, includeChangeGas)
 }
 
-type CombinedBaseETHEstimate struct {
-	Snapshot        DepositPreview
-	Payment         MerchantBaseTerms
-	Budgets         BaseGasAllowance
-	InsufficientETH bool
+type CombinedBaseEstimate struct {
+	Snapshot          DepositPreview
+	Payment           MerchantBaseTerms
+	Budgets           BaseGasAllowance
+	InsufficientAsset bool
 }
 
-func (s *Service) EstimateCombinedBaseETH(ctx context.Context, payer int64, order, chainUSD, wallet string) (CombinedBaseETHEstimate, error) {
-	var empty CombinedBaseETHEstimate
-	if order == "" || !s.SupportsMerchantBase(BaseSepoliaETH) {
-		return empty, badTarget("merchant Base ETH route unavailable")
+func (s *Service) EstimateCombinedBase(ctx context.Context, payer int64, asset, order, chainUSD, wallet string) (CombinedBaseEstimate, error) {
+	var empty CombinedBaseEstimate
+	if order == "" || !s.SupportsMerchantBase(asset) {
+		return empty, badTarget("merchant Base route unavailable")
 	}
-	estimate, err := s.estimateBasePayment(ctx, payer, BaseSepoliaETH, depositAmount{usd: chainUSD, merchantOrder: order}, wallet, true)
+	estimate, err := s.estimateBasePayment(ctx, payer, asset, depositAmount{usd: chainUSD, merchantOrder: order}, wallet, true)
 	if err != nil {
 		return empty, err
 	}
@@ -58,7 +58,7 @@ func (s *Service) EstimateCombinedBaseETH(ctx context.Context, payer int64, orde
 	if err != nil {
 		return empty, err
 	}
-	return CombinedBaseETHEstimate{Snapshot: q, Payment: terms, Budgets: budgets, InsufficientETH: estimate.insufficient}, nil
+	return CombinedBaseEstimate{Snapshot: q, Payment: terms, Budgets: budgets, InsufficientAsset: estimate.insufficient}, nil
 }
 
 type MerchantBaseTerms struct {
@@ -128,7 +128,7 @@ func (s *Service) MerchantBaseChangeEnvelope(ctx context.Context, asset, from, t
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	sim, err := n.simulateChange(asset, from, to, atoms)
+	sim, err := n.simulateChange(asset, from, to, atoms, false)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -172,7 +172,7 @@ func (sim baseChangeSimulation) limitFee(maxFee *big.Int) error {
 
 // Both quote and execution simulate a return to the original payer. At quote
 // time the largest possible change is the fee precollected in the payment coin.
-func (n baseFeeSnapshot) simulateChange(asset, from, to string, atoms *big.Int) (baseChangeSimulation, error) {
+func (n baseFeeSnapshot) simulateChange(asset, from, to string, atoms *big.Int, emptiesUSDC bool) (baseChangeSimulation, error) {
 	target := to
 	if asset == baseusdc.AssetID {
 		target = baseusdc.SepoliaContract
@@ -188,7 +188,14 @@ func (n baseFeeSnapshot) simulateChange(asset, from, to string, atoms *big.Int) 
 		tx.Value = new(big.Int)
 		tx.Data = baseusdc.TransferData(common.HexToAddress(to), atoms)
 	}
-	gas, err := n.estimateWithdrawalGas(from, tx)
+	var gas uint64
+	if emptiesUSDC {
+		// A payment spending the last USDC atom leaves a zero balance
+		// before change is sent. Simulate the more expensive return leg.
+		gas, err = n.usdcGasAtBalance(from, to, tx, common.Hash{})
+	} else {
+		gas, err = n.estimateWithdrawalGas(from, tx)
+	}
 	if err != nil {
 		return baseChangeSimulation{}, err
 	}
@@ -218,12 +225,13 @@ type BaseChangeGasQuote struct {
 	EstimateETH, BudgetETH, EstimateUSD, BudgetUSD string
 }
 
-func (n baseFeeSnapshot) merchantChangeQuote(q DepositPreview, terms MerchantBaseTerms) (*BaseChangeGasQuote, error) {
+func (n baseFeeSnapshot) merchantChangeQuote(q DepositPreview, terms MerchantBaseTerms, walletBalance *big.Int) (*BaseChangeGasQuote, error) {
 	atoms := terms.FeeCap.Shift(terms.Decimals).BigInt()
 	if atoms.Sign() <= 0 || atoms.BitLen() > 256 {
 		return nil, errors.New("invalid prospective change quantity")
 	}
-	sim, err := n.simulateChange(q.AssetID, q.FeePayer, q.WalletAddress, atoms)
+	emptiesUSDC := q.AssetID == baseusdc.AssetID && terms.Principal.Add(terms.FeeCap).Shift(terms.Decimals).BigInt().Cmp(walletBalance) == 0
+	sim, err := n.simulateChange(q.AssetID, q.FeePayer, q.WalletAddress, atoms, emptiesUSDC)
 	if err != nil {
 		return nil, err
 	}
@@ -328,9 +336,9 @@ func (s *Service) CheckBaseChangeBudget(ctx context.Context, tx *types.Transacti
 	return nil
 }
 
-func (s *Service) CombinedBaseETHOffer(e CombinedBaseETHEstimate, balance string, expires int64) (DepositPreview, error) {
+func (s *Service) CombinedBaseETHOffer(e CombinedBaseEstimate, balance string, expires int64) (DepositPreview, error) {
 	q := e.Snapshot
-	if e.InsufficientETH || q.AssetID != BaseSepoliaETH || !s.SupportsMerchantBase(q.AssetID) || expires > q.ExpiresAt || expires <= time.Now().UnixMilli() {
+	if e.InsufficientAsset || q.AssetID != BaseSepoliaETH || !s.SupportsMerchantBase(q.AssetID) || expires > q.ExpiresAt || expires <= time.Now().UnixMilli() {
 		return DepositPreview{}, apperror.New(apperror.Conflict, nil)
 	}
 	q.ExpiresAt = expires
@@ -401,7 +409,7 @@ func (s *Service) QuoteBaseReturn(ctx context.Context, user int64, from, to, amo
 	if err != nil {
 		return out, err
 	}
-	sim, err := n.simulateChange(BaseSepoliaETH, from, to, atoms)
+	sim, err := n.simulateChange(BaseSepoliaETH, from, to, atoms, false)
 	if err != nil {
 		return out, err
 	}

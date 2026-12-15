@@ -1,25 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
-import type { MerchantCheckoutData, MerchantCombinedBaseEthPreviewData, MerchantBaseEthQuoteData } from '@dexwallet/api-contract/platform';
+import type { MerchantCheckoutData, MerchantBaseEthQuoteData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
 import { cents } from '../../api/transfers';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
-import { checkCombinedBaseEth, signMerchantBase } from '../../app/native/chain-transfer/base-deposit';
+import { checkCombinedBase, type CombinedBaseQuote, signMerchantBase } from '../../app/native/chain-transfer/base-deposit';
 import { Failure } from '../../auth/context';
 
 const prefix = '/v1/user/merchant-checkout/';
 type Props = { row: MerchantCheckoutData; refresh: () => void };
 
-export function CombinedBaseEthPreview({ row, wallet, refresh }: Props & { wallet: string }) {
+export function CombinedBasePreview({ row, wallet, refresh, asset }: Props & { wallet: string; asset: 'ETH' | 'USDC' }) {
   const { t } = useTranslation();
   const [balance, setBalance] = useState('');
-  const [quote, setQuote] = useState<MerchantCombinedBaseEthPreviewData>();
+  const [quote, setQuote] = useState<CombinedBaseQuote>();
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const [checkOrder, setCheckOrder] = useState(false);
   const active = useRef<AbortController>();
+  const usdc = asset === 'USDC';
   const share = cents(balance), total = cents(row.amountUsd);
   const valid = share !== undefined && total !== undefined && share > 0n && share < total;
 
@@ -36,11 +37,11 @@ export function CombinedBaseEthPreview({ row, wallet, refresh }: Props & { walle
     active.current = controller;
     setBusy(true); setQuote(undefined); setError(undefined);
     try {
-      const q = await userRequest(prefix + 'offer-combined-base-eth', decodeData<MerchantCombinedBaseEthPreviewData>, {
+      const q = await userRequest(prefix + (usdc ? 'preview-combined-base-usdc' : 'offer-combined-base-eth'), decodeData<CombinedBaseQuote>, {
         method: 'POST', signal: controller.signal, body: { shareToken: row.shareToken, walletAddress: wallet, balanceUsd: balance },
       });
       controller.signal.throwIfAborted();
-      checkCombinedBaseEth(q, row, share, wallet);
+      checkCombinedBase(q, row, share, wallet, asset);
       setQuote(q);
     } catch (e) {
       if (!controller.signal.aborted) setError(e);
@@ -51,7 +52,7 @@ export function CombinedBaseEthPreview({ row, wallet, refresh }: Props & { walle
   }
 
   async function reserve() {
-    if (!quote?.quoteIdx || active.current || quote.insufficientUsd || quote.insufficientEth || Date.now() >= quote.expiresAt) return;
+    if (usdc || !quote || !('totalEth' in quote) || !quote.quoteIdx || active.current || quote.insufficientUsd || quote.insufficientEth || Date.now() >= quote.expiresAt) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy(true); setError(undefined); setCheckOrder(true);
@@ -75,30 +76,32 @@ export function CombinedBaseEthPreview({ row, wallet, refresh }: Props & { walle
     }
   }
 
+  const shortAsset = quote && ('totalUsdc' in quote ? quote.insufficientUsdc : quote.insufficientEth);
   if (checkOrder) return <>{error !== undefined && <Failure error={error}/>}<p role="status">{t('orderCheckResult')}</p></>;
   return <section>
-    <p>{t('combinedBaseEthNotice')}</p>
+    <p>{t(usdc ? 'combinedBaseUsdcNotice' : 'combinedBaseEthNotice')}</p>
     <label>{t('combinedBalanceShare')} <input inputMode="decimal" value={balance} disabled={busy}
       onChange={e => { setBalance(e.target.value); setQuote(undefined); setError(undefined); }}/></label>
     {balance && !valid && <p role="alert">{t('combinedInvalidShare', { total: row.amountUsd })}</p>}
-    <Button loading={busy} disabled={!valid || busy || Date.now() >= row.expiresAt} onClick={() => void preview()}>{t('combinedBaseEthMode')}</Button>
+    <Button loading={busy} disabled={!valid || busy || Date.now() >= row.expiresAt} onClick={() => void preview()}>{t(usdc ? 'combinedBaseUsdcMode' : 'combinedBaseEthMode')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {quote && <>
       <dl>
         <dt>{t('combinedBalanceShare')}</dt><dd>{quote.balanceUsd} USD</dd>
         <dt>1 ETH</dt><dd>{quote.usdPerEth} USD</dd>
-        <dt>{t('combinedChainShare', { asset: 'ETH' })}</dt><dd>{quote.chainUsd} USD · {quote.principalEth} ETH</dd>
-        <dt>{t('merchantBaseFeeCap')}</dt><dd>{quote.feeCapEth} ETH</dd>
-        <dt>{t('combinedWalletTotal', { asset: 'ETH' })}</dt><dd>{quote.totalEth} ETH</dd>
+        {'totalUsdc' in quote && <><dt>1 USDC</dt><dd>{quote.usdPerUsdc} USD</dd></>}
+        <dt>{t('combinedChainShare', { asset })}</dt><dd>{quote.chainUsd} USD · {'totalUsdc' in quote ? quote.principalUsdc : quote.principalEth} {asset}</dd>
+        <dt>{t('merchantBaseFeeCap')}</dt><dd>{'totalUsdc' in quote ? quote.feeCapUsdc + ' USDC (' + quote.feeCapEth + ' ETH)' : quote.feeCapEth + ' ETH'}</dd>
+        <dt>{t('combinedWalletTotal', { asset })}</dt><dd style={shortAsset ? { color: 'var(--adm-color-danger)' } : undefined}>{'totalUsdc' in quote ? quote.totalUsdc : quote.totalEth} {asset}</dd>
         <dt>{t('merchantChangeEstimate')}</dt><dd>{quote.changeGasEstimateEth} ETH · {quote.changeGasEstimateUsd} USD</dd>
         <dt>{t('merchantChangeBudget')}</dt><dd>{quote.changeGasBudgetEth} ETH · {quote.changeGasBudgetUsd} USD</dd>
         <dt>{t('combinedFailureHold')}</dt><dd>{quote.basePaymentCapUsd} USD</dd>
         <dt>{t('baseReturnGas')}</dt><dd>{quote.baseChangeCapUsd} USD</dd>
-        <dt>{t('combinedRequiredUsd')}</dt><dd>{quote.requiredUsd} USD</dd>
+        <dt>{t('combinedRequiredUsd')}</dt><dd style={quote.insufficientUsd ? { color: 'var(--adm-color-danger)' } : undefined}>{quote.requiredUsd} USD</dd>
       </dl>
       {quote.insufficientUsd && <p role="alert">{t('combinedInsufficientUsd')}</p>}
-      {quote.insufficientEth && <p role="alert">{t('combinedInsufficientAsset', { asset: 'ETH' })}</p>}
-      {quote.quoteIdx && !quote.insufficientUsd && !quote.insufficientEth && <>
+      {shortAsset && <p role="alert">{t('combinedInsufficientAsset', { asset })}</p>}
+      {!usdc && 'totalEth' in quote && quote.quoteIdx && !quote.insufficientUsd && !quote.insufficientEth && <>
         <p>{t('combinedBaseEthConsent', { required: quote.requiredUsd })}</p>
         <Button color="primary" disabled={busy} onClick={() => void reserve()}>{t('combinedReserveAction')}</Button>
       </>}

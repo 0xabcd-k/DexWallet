@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, BaseDepositOrderData, MerchantBaseUsdcQuoteData, MerchantBaseEthQuoteData, MerchantCombinedBaseEthPreviewData, MerchantCheckoutData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, BaseDepositOrderData, MerchantBaseUsdcQuoteData, MerchantBaseEthQuoteData, MerchantCombinedBaseEthPreviewData, MerchantCombinedBaseUsdcPreviewData, MerchantCheckoutData } from '@dexwallet/api-contract/platform';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js';
@@ -135,7 +135,8 @@ function signBaseDigest(userIdx: string, walletId: string, wallet: string, diges
 
 const receiveType = hashText('ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)');
 export type MerchantBaseQuote = MerchantBaseUsdcQuoteData | MerchantBaseEthQuoteData;
-export function checkMerchantBaseGas(q: MerchantBaseQuote | MerchantCombinedBaseEthPreviewData) {
+export type CombinedBaseQuote = MerchantCombinedBaseEthPreviewData | MerchantCombinedBaseUsdcPreviewData;
+export function checkMerchantBaseGas(q: MerchantBaseQuote | CombinedBaseQuote) {
   const units = (v: unknown, n: number) => typeof v === 'string' ? atomicAmount(v, n) : undefined;
   const rate = units(q.usdPerEth, 18), main = units(q.feeCapEth, 18);
   const estimate = units(q.changeGasEstimateEth, 18), cap = units(q.changeGasBudgetEth, 18);
@@ -144,19 +145,42 @@ export function checkMerchantBaseGas(q: MerchantBaseQuote | MerchantCombinedBase
     units(q.basePaymentCapUsd,2) !== main * rate / (10n ** 34n) ||
     units(q.baseChangeCapUsd,2) !== cap * rate / (10n ** 34n)) throw new TypeError('Inconsistent Base gas authorization');
 }
-export function checkCombinedBaseEth(q: MerchantCombinedBaseEthPreviewData, order: MerchantCheckoutData, balanceCents: bigint, wallet: string) {
+const ceil = (n: bigint, d: bigint) => (n + d - 1n) / d;
+
+// Round the USDC principal and the ETH fee independently to whole token atoms.
+function checkedUsdcTotal(q: MerchantBaseUsdcQuoteData | MerchantCombinedBaseUsdcPreviewData, cents: bigint, eth: bigint, wei: bigint) {
+  const usdc = atomicAmount(q.usdPerUsdc, 18), fee = atomicAmount(q.feeCapUsdc, 6);
+  const principal = atomicAmount(q.principalUsdc, 6), total = atomicAmount(q.totalUsdc, 6);
+  if (!usdc || !fee || !principal || !total || total >= 1n << 256n || total !== principal + fee ||
+      principal !== ceil(cents * 10n ** 22n, usdc) || fee !== ceil(wei * eth, usdc * 10n ** 12n)) {
+    throw new TypeError('Base merchant amount differs from locked rates');
+  }
+  return total;
+}
+
+export function checkCombinedBase(q: CombinedBaseQuote, order: MerchantCheckoutData, balanceCents: bigint, wallet: string, asset: 'ETH' | 'USDC') {
   checkMerchantBaseGas(q);
   const chain = atomicAmount(q.chainUsd, 2), eth = atomicAmount(q.usdPerEth, 18);
   const main = atomicAmount(q.basePaymentCapUsd, 2), change = atomicAmount(q.baseChangeCapUsd, 2);
-  const principal = atomicAmount(q.principalEth, 18), fee = atomicAmount(q.feeCapEth, 18);
+  const fee = atomicAmount(q.feeCapEth, 18);
   if (q.orderIdx !== order.idx || q.amountUsd !== order.amountUsd || !address(q.walletAddress) ||
       q.walletAddress.toLowerCase() !== wallet.toLowerCase() || !Number.isSafeInteger(q.expiresAt) ||
-      q.expiresAt <= Date.now() || q.expiresAt > order.expiresAt || typeof q.insufficientEth !== 'boolean' ||
+      q.expiresAt <= Date.now() || q.expiresAt > order.expiresAt || !eth || !fee ||
       typeof q.insufficientUsd !== 'boolean' || atomicAmount(q.balanceUsd, 2) !== balanceCents ||
       !chain || chain + balanceCents !== atomicAmount(order.amountUsd, 2) ||
-      main === undefined || change === undefined || atomicAmount(q.requiredUsd, 2) !== balanceCents + main + change ||
-      !principal || !eth || !fee || principal !== (chain * 10n ** 34n + eth - 1n) / eth ||
-      atomicAmount(q.totalEth, 18) !== principal + fee) throw new TypeError('Inconsistent combined Base ETH estimate');
+      main === undefined || change === undefined || atomicAmount(q.requiredUsd, 2) !== balanceCents + main + change) {
+    throw new TypeError('Inconsistent combined Base estimate');
+  }
+  if ('totalUsdc' in q) {
+    if (asset !== 'USDC' || typeof q.insufficientUsdc !== 'boolean' || 'totalEth' in q || 'quoteIdx' in q || 'digest' in q) {
+      throw new TypeError('Unexpected Base USDC preview');
+    }
+    checkedUsdcTotal(q, chain, eth, fee);
+  } else {
+    const principal = atomicAmount(q.principalEth, 18);
+    if (asset !== 'ETH' || typeof q.insufficientEth !== 'boolean' || !principal || principal !== ceil(chain * 10n ** 34n, eth) ||
+        atomicAmount(q.totalEth, 18) !== principal + fee) throw new TypeError('Inconsistent combined Base ETH estimate');
+  }
 }
 
 export function merchantBaseDigest(q: MerchantBaseQuote, order: string, usd: string, wallet: string) {
@@ -167,7 +191,6 @@ export function merchantBaseDigest(q: MerchantBaseQuote, order: string, usd: str
   if (q.basePaymentCapUsd !== undefined || q.baseChangeCapUsd !== undefined) checkMerchantBaseGas(q);
   const cents = atomicAmount(usd, 2), eth = atomicAmount(q.usdPerEth, 18), wei = atomicAmount(q.feeCapEth, 18);
   if (!cents || !eth || !wei) throw new TypeError('Invalid Base price or budget');
-  const ceil = (n: bigint, d: bigint) => (n + d - 1n) / d;
   const native = 'totalEth' in q;
   const salt = hashText('dexwallet:merchant:' + (native ? ethAsset : baseDepositUSDC) + ':' + order + ':' + q.quoteIdx);
   let message: Uint8Array;
@@ -178,12 +201,7 @@ export function merchantBaseDigest(q: MerchantBaseQuote, order: string, usd: str
         q.quotedAt <= 0 || q.quotedAt >= q.expiresAt) throw new TypeError('Invalid native ETH merchant grant');
     message = ethGrant(wallet, q.recipient, total, Math.floor(q.quotedAt / 1000), q.validBefore, salt, true);
   } else {
-    const usdc = atomicAmount(q.usdPerUsdc, 18), fee = atomicAmount(q.feeCapUsdc, 6);
-    const principal = atomicAmount(q.principalUsdc, 6), total = atomicAmount(q.totalUsdc, 6);
-    if (!usdc || !fee || !principal || !total || total >= 1n << 256n || total !== principal + fee ||
-        principal !== ceil(cents * 10n ** 22n, usdc) || fee !== ceil(wei * eth, usdc * 10n ** 12n)) {
-      throw new TypeError('Base merchant amount differs from locked rates');
-    }
+    const total = checkedUsdcTotal(q, cents, eth, wei);
     message = keccak_256(concatBytes(receiveType, word(wallet.slice(2)), word(q.recipient.slice(2)), word(total.toString(16)), word('0'), word(q.validBefore.toString(16)), salt));
   }
   const digest = keccak_256(concatBytes(Uint8Array.of(25, 1), native ? ethDomain : usdcDomain, message));

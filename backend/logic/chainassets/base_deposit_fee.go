@@ -197,7 +197,7 @@ func (s *Service) estimateBasePayment(ctx context.Context, user int64, assetID s
 		}
 		q.PayQuantity = terms.Principal.Add(terms.FeeCap).String()
 		if includeChangeGas {
-			q.BaseChangeGas, err = node.merchantChangeQuote(q, terms)
+			q.BaseChangeGas, err = node.merchantChangeQuote(q, terms, budget.balance)
 			if err != nil {
 				return empty, fmt.Errorf("quote Base merchant change: %w", err)
 			}

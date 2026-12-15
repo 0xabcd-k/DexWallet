@@ -254,7 +254,7 @@ func TestMerchantBaseChangeQuote(t *testing.T) {
 				*out.(*common.Hash) = common.BigToHash(big.NewInt(fee))
 				return nil
 			}
-			quote, err := node.merchantChangeQuote(q, terms)
+			quote, err := node.merchantChangeQuote(q, terms, big.NewInt(100))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -263,7 +263,7 @@ func TestMerchantBaseChangeQuote(t *testing.T) {
 				t.Fatal("change fee components", quote, want)
 			}
 			allow = false
-			if quote, err = node.merchantChangeQuote(q, terms); err == nil || quote != nil {
+			if quote, err = node.merchantChangeQuote(q, terms, big.NewInt(100)); err == nil || quote != nil {
 				t.Fatal("missing L1 fee produced a quote", quote, err)
 			}
 		})

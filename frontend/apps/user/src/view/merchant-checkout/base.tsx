@@ -4,20 +4,20 @@ import { decodeData } from '@dexwallet/api-client';
 import type { MerchantCheckoutData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
-import { CombinedBaseEthPreview } from './combined-base-eth';
+import { CombinedBasePreview } from './combined-base';
 import { Failure } from '../../auth/context';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
 import { type MerchantBaseQuote, checkMerchantBaseGas, merchantBaseDigest, signMerchantBase } from '../../app/native/chain-transfer/base-deposit';
 
 type Wallet = { id: string; name: string; address: string };
-type Props = { combined?: boolean; row: MerchantCheckoutData; userIdx: string; refresh: () => void };
+type Props = { combined?: Currency | undefined; row: MerchantCheckoutData; userIdx: string; refresh: () => void };
 type Currency = 'USDC' | 'ETH';
 export default function BaseCheckout(props: Props) {
   const { t } = useTranslation();
   const [preferred, setPreferred] = useState<Currency>('USDC');
   const { row } = props;
-  const symbol = props.combined || (row.baseEthAvailable && (!row.baseUsdcAvailable || preferred === 'ETH')) ? 'ETH' : 'USDC';
+  const symbol = props.combined ?? (row.baseEthAvailable && (!row.baseUsdcAvailable || preferred === 'ETH') ? 'ETH' : 'USDC');
   return <>
     {!props.combined && row.baseEthAvailable && row.baseUsdcAvailable && <label>{t('payAsset')} <select value={symbol} onChange={e => setPreferred(e.target.value === 'ETH' ? 'ETH' : 'USDC')}>
       <option>USDC</option><option>ETH</option>
@@ -84,7 +84,7 @@ function BasePayment({ row, userIdx, refresh, symbol, combined }: Props & { symb
       <label>{t('merchantBaseWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
         {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
       </select></label>
-      {combined ? wallet && <CombinedBaseEthPreview refresh={refresh} key={wallet.id} row={row} wallet={wallet.address}/> : <>
+      {combined ? wallet && <CombinedBasePreview asset={combined} refresh={refresh} key={wallet.id} row={row} wallet={wallet.address}/> : <>
       {quote && <><dl><dt>1 ETH</dt><dd>{quote.usdPerEth} USD</dd>
         {'usdPerUsdc' in quote && <><dt>1 USDC</dt><dd>{quote.usdPerUsdc} USD</dd></>}
         <dt>{t('merchantSolPrincipal')}</dt><dd>{'principalEth' in quote ? quote.principalEth : quote.principalUsdc} {symbol}</dd>
