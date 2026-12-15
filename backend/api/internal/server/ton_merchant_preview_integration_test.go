@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
@@ -20,8 +22,7 @@ func checkTONMerchantPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer, 
 	t.Helper()
 	const path = "/v1/user/merchant-checkout/preview-ton"
 	const jettonPath = path + "-usdt"
-	const wallet = "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a"
-	const treasury = "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0"
+	const wallet, treasury = tonPreviewWallet, tonPreviewTreasury
 	req := map[string]string{"shareToken": token, "walletAddress": wallet, "amountUsd": "0.01"}
 	call("POST", path, payer, req, 422, "UNPROCESSABLE") // Only the Nile routes are configured.
 	call("POST", jettonPath, payer, req, 422, "UNPROCESSABLE")
@@ -97,4 +98,124 @@ func checkTONMerchantPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer, 
 		}
 		t.Logf("TON App checkout: %s amount=%s USD principal=%s TON gas=%s TON budget=%s TON total=%s TON failure cap=%s USD", q.OrderIdx, q.AmountUsd, q.PrincipalTon, q.SimulatedGasTon, q.GasBudgetTon, q.TotalTon, q.FailureBudgetUsd)
 	}
+}
+
+const (
+	tonPreviewWallet   = "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a"
+	tonPreviewTreasury = "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0"
+)
+
+func checkCombinedTONPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, payerID int64, origin *string, single string, call orderHTTPCall) {
+	t.Helper()
+	const path = "/v1/user/merchant-checkout/preview-combined-ton"
+	const token = "50fb38f8443997bb59ca5b381844def9"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) SELECT merchant_id,'combined-ton',merchant_name,title,12.51,15,'combined',?,pay_url,'open',UTC_TIMESTAMP(3)+INTERVAL 3 MINUTE FROM merchant_order WHERE share_token=?", token, single)
+	req := map[string]any{"shareToken": token, "walletAddress": tonPreviewWallet, "balanceUsd": "3.00", "amountUsd": "0.01", "chainUsd": "0.01", "includeFeeOffer": true}
+	call("POST", path, payer, req, 422, "UNPROCESSABLE") // Only Nile is configured.
+	live := os.Getenv("DEXWALLET_TEST_COMBINED_TON_PREVIEW") == "1"
+	var url string
+	if live {
+		url = os.Getenv("DEXWALLET_TEST_TON_EMULATOR")
+		if url == "" {
+			url = "https://testnet.tonapi.io"
+		}
+	} else {
+		offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+		defer offline.Close()
+		url = offline.URL
+	}
+	now := time.Now().Unix()
+	c, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: url}},
+		DepositQuotes: &chainassets.DepositQuoteConfig{Version: "combined-ton", AsOf: now - 1, ValidUntil: now + 180,
+			TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: tonPreviewTreasury, TonAPIURL: url},
+			Assets:    []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1200", EstimatedGas: "0.001"}}}}, solTestLimit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior, app := s.ChainAssets, *origin
+	defer func() { s.ChainAssets = prior; *origin = app; c.Close() }()
+	s.ChainAssets = c
+	checkout := func() types.MerchantCheckoutData {
+		t.Helper()
+		_, data := call("POST", "/v1/user/merchant-checkout", payer, map[string]string{"code": token}, 200, "OK")
+		var row types.MerchantCheckoutData
+		if err := json.Unmarshal(data, &row); err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	*origin = ""
+	if checkout().CombinedTonPreviewAvailable {
+		t.Fatal("TON split outside app")
+	}
+	*origin = httpapi.TestAppOrigin
+	row := checkout()
+	if !row.CombinedTonPreviewAvailable || row.TonPreviewAvailable || row.TonUsdtPreviewAvailable || row.CombinedNileTrxPreviewAvailable {
+		t.Fatal("wrong TON checkout options", row)
+	}
+	req["shareToken"] = single
+	call("POST", path, payer, req, 422, "UNPROCESSABLE")
+	req["shareToken"] = token
+	for _, invalid := range []string{"0", "0.001", "12.51", "12.52"} {
+		req["balanceUsd"] = invalid
+		call("POST", path, payer, req, 400, "INVALID_ARGUMENT")
+	}
+	req["balanceUsd"] = "3.00"
+	req["walletAddress"] = tonPreviewTreasury
+	call("POST", path, payer, req, 400, "INVALID_ARGUMENT")
+	req["walletAddress"] = tonPreviewWallet
+	if !live {
+		call("POST", path, payer, req, 503, "SERVICE_UNAVAILABLE")
+	} else {
+		for i, tc := range []struct {
+			balance, chain, principal string
+			insufficient              bool
+		}{
+			{"3.00", "9.51", "0.007925", false},
+			{"12.50", "0.01", "0.000008334", true},
+		} {
+			// Each live estimate makes several calls against the same public quota.
+			if i > 0 && url == "https://testnet.tonapi.io" {
+				time.Sleep(10 * time.Second)
+			}
+			req["balanceUsd"] = tc.balance
+			_, data := call("POST", path, payer, req, 200, "OK")
+			var q types.MerchantCombinedTonPreviewData
+			if err := json.Unmarshal(data, &q); err != nil {
+				t.Fatal(err)
+			}
+			if q.OrderIdx != row.Idx || q.AmountUsd != "12.51" || q.WalletAddress != tonPreviewWallet || q.BalanceUsd != tc.balance || q.ChainUsd != tc.chain || q.UsdPerTon != "1200" || q.PrincipalTon != tc.principal || q.ExpiresAt > row.ExpiresAt || q.ExpiresAt <= time.Now().UnixMilli() || strings.Contains(string(data), "quoteIdx") || strings.Contains(string(data), "tonAuthorizationHash") {
+				t.Fatal("wrong TON split", q)
+			}
+			amount := decimal.RequireFromString
+			rate := amount(q.UsdPerTon)
+			gas, change := amount(q.GasBudgetTon), amount(q.ChangeBudgetTon)
+			failureUSD, changeUSD := gas.Mul(rate).Truncate(2), change.Mul(rate).Truncate(2)
+			if !change.IsPositive() || !amount(q.SimulatedGasTon).IsPositive() || gas.LessThan(amount(q.SimulatedGasTon)) || !gas.Add(amount(tc.principal)).Equal(amount(q.TotalTon)) ||
+				q.FailureBudgetUsd != failureUSD.StringFixed(2) || q.ChangeBudgetUsd != changeUSD.StringFixed(2) || q.RequiredUsd != amount(tc.balance).Add(failureUSD).Add(changeUSD).StringFixed(2) || q.InsufficientUsd != tc.insufficient {
+				t.Fatal("invalid TON costs", q)
+			}
+			t.Logf("TON split preview: %+v", q)
+		}
+	}
+	var intact bool
+	if err = s.DB.QueryRow("SELECT balance=12.50 AND held_balance=0 FROM user_account WHERE user_id=? AND kind='usd_balance'", payerID).Scan(&intact); err != nil || !intact || checkout().State != "open" {
+		t.Fatal("TON estimate changed funds or order", err)
+	}
+	exec("UPDATE merchant_order SET amount_usd=1000000.01 WHERE share_token=?", token)
+	req["balanceUsd"] = "1000000"
+	call("POST", path, payer, req, 422, "TRANSFER_AMOUNT_LIMIT")
+	exec("UPDATE merchant_order SET amount_usd=0.01 WHERE share_token=?", token)
+	if checkout().CombinedTonPreviewAvailable {
+		t.Fatal("one cent cannot split")
+	}
+	exec("UPDATE merchant_order SET amount_usd=12.51,expires_at=UTC_TIMESTAMP(3) WHERE share_token=?", token)
+	req["balanceUsd"] = "3.00"
+	call("POST", path, payer, req, 422, "UNPROCESSABLE")
 }

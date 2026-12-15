@@ -123,7 +123,11 @@ func TestBackofficeHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt.Report = func(context.Context, httpapi.Event) {}
+	rt.Report = func(_ context.Context, event httpapi.Event) {
+		if event.Status >= http.StatusInternalServerError && strings.HasSuffix(event.Route, "/preview-combined-ton") {
+			t.Logf("TON split estimate rejected after %s: %v", event.Duration, event.Cause)
+		}
+	}
 	adapter, err := rest.NewServerless(app)
 	if err != nil {
 		t.Fatal(err)

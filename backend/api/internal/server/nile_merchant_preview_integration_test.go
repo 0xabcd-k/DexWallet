@@ -136,6 +136,7 @@ func checkMerchantPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer stri
 	splitReq["balanceUsd"] = "12.50"
 	call("POST", trxPath, payer, splitReq, 422, "UNPROCESSABLE")
 	checkTONMerchantPreviewHTTP(t, s, payer, share, closed, order, call)
+	checkCombinedTONPreviewHTTP(t, s, payer, payerID, origin, share, call)
 	if after := count(); after != before {
 		t.Fatalf("preview changed money or quotes: %v => %v", before, after)
 	}

@@ -21,6 +21,7 @@ const tonDepositUser = "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd9552
 const tonDepositPlatform = "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0"
 
 type tonCapture struct {
+	MerchantOrder string
 	StorageConfig json.RawMessage
 	Absent        []string
 	Head          map[string]any
@@ -36,6 +37,15 @@ type tonDepositCase struct {
 	name   string
 	change func(*tonCapture)
 	want   apperror.Code
+}
+
+func TestTONMerchantCentShortfall(t *testing.T) {
+	testTONDeposit(t, "ton-native-merchant-cent", tonDepositPlatform, []tonDepositCase{
+		{"one cent rounds up to 8334 nanoton plus the simulated fee", nil, ""},
+		{"initial probe cannot stand in for final payment", func(c *tonCapture) {
+			c.Attempts[1].Trace = c.Attempts[0].Trace
+		}, apperror.ServiceUnavailable},
+	})
 }
 
 func TestTONDepositSizedWalletQuote(t *testing.T) {
@@ -202,7 +212,7 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 				}
 			})
 			rpcTime := now
-			q, err := s.previewTONDeposit(context.Background(), 1, f.Preview.AssetID, depositAmount{usd: f.Preview.TargetUSD}, tonDepositUser, func() time.Time {
+			q, err := s.previewTONDeposit(context.Background(), 1, f.Preview.AssetID, depositAmount{usd: f.Preview.TargetUSD, merchantOrder: f.MerchantOrder}, tonDepositUser, func() time.Time {
 				v := rpcTime
 				head := time.Unix(blockTime, 0)
 				if head.After(rpcTime) {

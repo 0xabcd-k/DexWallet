@@ -1191,6 +1191,7 @@ export interface MerchantCheckoutData {
 	combinedBaseUsdcWallet?: string
 	combinedBaseUsdcTotal?: string
 	combinedBaseUsdcExpiresAt?: number
+	combinedTonPreviewAvailable?: boolean
 	combinedNileTrxPreviewAvailable?: boolean
 	combinedNileUsdtPreviewAvailable?: boolean
 	combinedBaseEthPreviewAvailable?: boolean
@@ -1522,6 +1523,38 @@ export interface MerchantCombinedSolTokenReservationResponse {
 	message: string
 	traceId: string
 	data: MerchantCombinedSolTokenReservationData
+}
+
+export interface MerchantCombinedTonPreviewData {
+	orderIdx: string
+	walletAddress: string
+	amountUsd: string
+	balanceUsd: string
+	chainUsd: string
+	usdPerTon: string
+	principalTon: string
+	simulatedGasTon: string
+	gasBudgetTon: string
+	totalTon: string
+	failureBudgetUsd: string
+	changeBudgetTon: string
+	changeBudgetUsd: string
+	requiredUsd: string
+	insufficientUsd: boolean
+	expiresAt: number
+}
+
+export interface MerchantCombinedTonPreviewRequest {
+	shareToken: string
+	walletAddress: string
+	balanceUsd: string
+}
+
+export interface MerchantCombinedTonPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantCombinedTonPreviewData
 }
 
 export interface MerchantCombinedUsdcPreviewData {

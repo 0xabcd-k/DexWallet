@@ -297,3 +297,70 @@ it('discards old Nile fees on share edits and rejects a different USD split, rou
     expect(screen.queryByText('0.01 USD')).toBeNull();
   }
 });
+
+const tonSplitOrder = {
+  idx: 'ton-split', merchantName: 'Shop', title: 'Item', amountUsd: '12.51', state: 'open' as const, methods: ['combined'],
+  shareToken: 'e'.repeat(32), combinedTonPreviewAvailable: true, tonUsdtPreviewAvailable: true,
+};
+
+async function renderTonSplit() {
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={{ ...tonSplitOrder, expiresAt: Date.now() + 60000 }} userIdx="payer"/></I18nextProvider>);
+  return screen.findByRole('button', { name: 'Estimate TON payment' });
+}
+
+function tonSplitEstimate() {
+  return {
+    orderIdx: tonSplitOrder.idx, walletAddress: 'payer1-test', amountUsd: '12.51', balanceUsd: '12.50', chainUsd: '0.01',
+    usdPerTon: '1200', principalTon: '0.000008334', simulatedGasTon: '0.001247514', gasBudgetTon: '0.001247528',
+    totalTon: '0.001255862', changeBudgetTon: '0.000576059', failureBudgetUsd: '1.49', changeBudgetUsd: '0.69',
+    requiredUsd: '14.68', insufficientUsd: true, expiresAt: Date.now() + 20000,
+  };
+}
+
+it('previews only the TON shortfall from W5 and includes both independently rounded fee limits in available USD', async () => {
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-ton');
+    expect(options?.body).toEqual({ shareToken: tonSplitOrder.shareToken, walletAddress: 'payer1-test', balanceUsd: '12.5' });
+    return decode({ data: tonSplitEstimate() });
+  });
+  const button = await renderTonSplit();
+  const balance = screen.getByLabelText('Order amount paid from USD balance');
+  expect(button).toBeDisabled();
+  expect(screen.getAllByRole('option')).toHaveLength(1);
+  fireEvent.change(balance, { target: { value: '12.5' } });
+  fireEvent.click(button);
+  expect(await screen.findByText('0.000008334 TON')).toBeVisible();
+  for (const text of ['0.01 USD', '12.50 USD', '1.49 USD', '0.000576059 TON · 0.69 USD', '14.68 USD', '0.001255862 TON']) {
+    expect(screen.getByText(text)).toBeVisible();
+  }
+  expect(screen.getByRole('alert')).toHaveTextContent('Insufficient available USD');
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.change(balance, { target: { value: '12.51' } });
+  expect(button).toBeDisabled();
+  expect(screen.queryByText('14.68 USD')).toBeNull();
+  fireEvent.change(balance, { target: { value: '3' } });
+  request.mockRejectedValueOnce(new ApiError('business', 422, 'INSUFFICIENT_BALANCE'));
+  fireEvent.click(button);
+  expect(await screen.findByRole('alert')).toHaveTextContent('insufficient TON');
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('rejects mismatched or executable TON splits, including a one-nanoton underpayment and pooled fee rounding', async () => {
+  const request = vi.spyOn(api, 'userRequest');
+  const button = await renderTonSplit();
+  const balance = screen.getByLabelText('Order amount paid from USD balance');
+  fireEvent.change(balance, { target: { value: '12.50' } });
+  for (const changed of [
+    { chainUsd: '0.02' }, { walletAddress: 'payer2-test' }, { orderIdx: 'other' }, { expiresAt: Date.now() - 1 },
+    { principalTon: '0.000008333', totalTon: '0.001255861' }, { totalTon: '0.001247528' },
+    { failureBudgetUsd: '1.50', requiredUsd: '14.69' }, { requiredUsd: '12.50' }, { quoteIdx: 'bad-offer' },
+  ]) {
+    request.mockResolvedValueOnce({ ...tonSplitEstimate(), ...changed, insufficientUsd: false });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText('0.01 USD')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  }
+});

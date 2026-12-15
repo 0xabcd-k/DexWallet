@@ -117,6 +117,13 @@ func (s *Service) previewTONDepositWithChange(ctx context.Context, user int64, a
 	}
 	for attempt := 0; attempt < attempts; attempt++ {
 		pay, _ := decimal.NewFromString(q.PayQuantity)
+		if attempt == 0 && amount.merchantOrder != "" && token == nil {
+			// A tiny principal alone can exhaust the recipient W5's gas. Size
+			// only the first probe from the relay advance. The final trace must
+			// still match the exact principal plus the computed fee budget.
+			probe := decimal.Min(balance, decimal.New(int64(advance), -9))
+			pay = decimal.Max(pay, probe)
+		}
 		if balance.LessThan(pay) {
 			// A Jetton wallet may pay part of its gas separately. Its final
 			// token amount can fit even when the initial zero-fee probe cannot.

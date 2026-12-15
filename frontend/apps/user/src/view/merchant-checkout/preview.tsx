@@ -7,6 +7,7 @@ import { testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-as
 import { nileDepositUSDTContract } from '../../api/tron-assets';
 import { cents } from '../../api/transfers';
 import { previewCombinedNile } from './combined-nile';
+import { previewCombinedTon } from './combined-ton';
 import { userRequest } from '../../api/account';
 import { nativeCatalog, nativeVault } from '../../app/native/local-wallet/bridge';
 import { listWalletRecords } from '../../app/native/local-wallet/repository';
@@ -14,22 +15,24 @@ import { TonFeeConsent } from './ton-fees';
 import { Failure } from '../../auth/context';
 
 type NetworkEstimate = MerchantTonPreviewData | MerchantTonUsdtPreviewData | MerchantNileTrxPreviewData |
-  MerchantNileUsdtPreviewData | Awaited<ReturnType<typeof previewCombinedNile>>;
+  MerchantNileUsdtPreviewData | Awaited<ReturnType<typeof previewCombinedNile>> | Awaited<ReturnType<typeof previewCombinedTon>>;
 
 const tonPreviewTimeoutMs = 30_000;
 
-export default function NetworkPreview({ row, userIdx, network, refresh }: { row: MerchantCheckoutData; userIdx: string; network: 'ton' | 'nile' | 'combined-nile'; refresh?: () => void }) {
+export default function NetworkPreview({ row, userIdx, network, refresh }: { row: MerchantCheckoutData; userIdx: string; network: 'ton' | 'nile' | 'combined-nile' | 'combined-ton'; refresh?: () => void }) {
   const { t } = useTranslation();
   const [wallets, setWallets] = useState<{ id: string; name: string; address: string }[]>();
   const [selected, setSelected] = useState('');
   const [preferToken, setPreferToken] = useState(false);
-  const ton = network === 'ton';
-  const combined = network === 'combined-nile';
+  const ton = network === 'ton' || network === 'combined-ton';
+  const combined = network === 'combined-nile' || network === 'combined-ton';
   const [balance, setBalance] = useState('');
   const share = cents(balance), total = cents(row.amountUsd);
   const validShare = share !== undefined && total !== undefined && share > 0n && share < total;
-  const hasNative = combined ? row.combinedNileTrxPreviewAvailable : ton ? row.tonPreviewAvailable : row.nileTrxPreviewAvailable;
-  const hasToken = combined ? row.combinedNileUsdtPreviewAvailable : ton ? row.tonUsdtPreviewAvailable : row.nileUsdtPreviewAvailable;
+  const hasNative = ton ? (combined ? row.combinedTonPreviewAvailable : row.tonPreviewAvailable)
+    : (combined ? row.combinedNileTrxPreviewAvailable : row.nileTrxPreviewAvailable);
+  const hasToken = ton ? (!combined && row.tonUsdtPreviewAvailable)
+    : (combined ? row.combinedNileUsdtPreviewAvailable : row.nileUsdtPreviewAvailable);
   const token = !!hasToken && (!hasNative || preferToken);
   const nativeSymbol = ton ? 'TON' : 'TRX';
   const [preview, setPreview] = useState<NetworkEstimate>();
@@ -66,7 +69,9 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       const body = { shareToken: row.shareToken, walletAddress: wallet.address };
       const options: RequestOptions = { method: 'POST', body, signal: controller.signal };
       let q: NetworkEstimate;
-      if (combined) {
+      if (network === 'combined-ton') {
+        q = await previewCombinedTon({ ...body, balanceUsd: balance }, row.amountUsd, controller.signal);
+      } else if (network === 'combined-nile') {
         q = await previewCombinedNile({ ...body, balanceUsd: balance }, token, row.amountUsd, controller.signal);
       } else if (ton && token) {
         q = await userRequest('/v1/user/merchant-checkout/preview-ton-usdt', decodeData<MerchantTonUsdtPreviewData>, {
@@ -93,9 +98,9 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
   }
 
   return <section>
-    <p role="status">{t(combined ? 'combinedNileNotice' : ton && token ? 'tonUsdtMerchantPreviewOnly' : ton ? 'tonMerchantPreviewOnly' : 'nileMerchantPreviewOnly')}</p>
-    {token && error instanceof ApiError && error.code === 'INSUFFICIENT_BALANCE'
-      ? <p role="alert">{t(ton ? 'tonMerchantInsufficientToken' : 'nileMerchantInsufficientToken')}</p> : error !== undefined && <Failure error={error}/>}
+    <p role="status">{t(combined ? (ton ? 'combinedTonNotice' : 'combinedNileNotice') : ton && token ? 'tonUsdtMerchantPreviewOnly' : ton ? 'tonMerchantPreviewOnly' : 'nileMerchantPreviewOnly')}</p>
+    {(token || network === 'combined-ton') && error instanceof ApiError && error.code === 'INSUFFICIENT_BALANCE'
+      ? <p role="alert">{network === 'combined-ton' ? t('combinedInsufficientAsset', { asset: 'TON' }) : t(ton ? 'tonMerchantInsufficientToken' : 'nileMerchantInsufficientToken')}</p> : error !== undefined && <Failure error={error}/>}
     {combined && <>
       <label>{t('combinedBalanceShare')} <input inputMode="decimal" value={balance} disabled={busy}
         onChange={e => { setBalance(e.target.value); setPreview(undefined); setError(undefined); }}/></label>
@@ -113,21 +118,22 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       {preview && 'split' in preview && <>
         <dl>
           <dt>{t('combinedBalanceShare')}</dt><dd style={preview.split.insufficientUsd ? { color: 'var(--adm-color-danger)' } : undefined}>{preview.split.balanceUsd} USD</dd>
-          <dt>{t('combinedChainShare', { asset: token ? 'USDT' : 'TRX' })}</dt><dd>{preview.amountUsd} USD</dd>
+          <dt>{t('combinedChainShare', { asset: token ? 'USDT' : nativeSymbol })}</dt><dd>{'chainUsd' in preview ? preview.chainUsd : preview.amountUsd} USD</dd>
         </dl>
         {preview.split.insufficientUsd && <p role="alert">{t('combinedInsufficientUsd')}</p>}
       </>}
       {ton && !token && preview && 'principalTon' in preview && <><dl>
         <dt>1 TON</dt><dd>{preview.usdPerTon} USD</dd>
-        <dt>{t('merchantSolPrincipal')}</dt><dd>{preview.principalTon} TON</dd>
+        <dt>{t(combined ? 'combinedWalletPrincipal' : 'merchantSolPrincipal')}</dt><dd>{preview.principalTon} TON</dd>
         <dt>{t('tonMerchantSimulatedGas')}</dt><dd>{preview.simulatedGasTon} TON</dd>
         <dt>{t('tonMerchantGasBudget')}</dt><dd>{preview.gasBudgetTon} TON</dd>
-        <dt>{t('tonMerchantTotal')}</dt><dd>{preview.totalTon} TON</dd>
+        <dt>{combined ? t('combinedWalletTotal', { asset: 'TON' }) : t('tonMerchantTotal')}</dt><dd>{preview.totalTon} TON</dd>
         <dt>{t('tonMerchantFailureBudget')}</dt><dd>{preview.failureBudgetUsd} USD</dd>
         {preview.changeBudgetTon && <><dt>{t('tonMerchantChangeBudget')}</dt><dd>{preview.changeBudgetTon} TON · {preview.changeBudgetUsd} USD</dd></>}
+        {'requiredUsd' in preview && <><dt>{t('combinedRequiredUsd')}</dt><dd style={preview.insufficientUsd ? { color: 'var(--adm-color-danger)' } : undefined}>{preview.requiredUsd} USD</dd></>}
       </dl>
-      {preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
-      {preview.quoteIdx && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
+      {!combined && preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
+      {!combined && 'quoteIdx' in preview && preview.quoteIdx && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
       </>}
       {ton && token && preview && 'master' in preview && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>
@@ -156,7 +162,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       {!ton && preview && 'energyBurnTrx' in preview && token && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>
         <dt>1 TRX</dt><dd>{preview.usdPerTrx} USD</dd>
-        <dt>{t(combined ? 'combinedNilePrincipal' : 'merchantSolPrincipal')}</dt><dd>{preview.principalUsdt} USDT</dd>
+        <dt>{t(combined ? 'combinedWalletPrincipal' : 'merchantSolPrincipal')}</dt><dd>{preview.principalUsdt} USDT</dd>
         <dt>{t('nileMerchantEnergyBurn')}</dt><dd>{preview.energyBurnTrx} TRX</dd>
         <dt>{t('nileMerchantBandwidthBurn')}</dt><dd>{preview.bandwidthBurnTrx} TRX</dd>
         <dt>{t('nileMerchantGasTotal')}</dt><dd style={preview.insufficientTrx ? { color: 'var(--adm-color-danger)' } : undefined}>{preview.estimatedBurnTrx} TRX</dd>
@@ -165,7 +171,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       </dl>{preview.insufficientTrx && <p role="alert">{t('nileMerchantInsufficientTrx')}</p>}</>}
       {preview && 'principalTrx' in preview && !token && <><dl>
         <dt>1 TRX</dt><dd>{preview.usdPerTrx} USD</dd>
-        <dt>{t(combined ? 'combinedNilePrincipal' : 'merchantSolPrincipal')}</dt><dd>{preview.principalTrx} TRX</dd>
+        <dt>{t(combined ? 'combinedWalletPrincipal' : 'merchantSolPrincipal')}</dt><dd>{preview.principalTrx} TRX</dd>
         <dt>{t('nileMerchantBurn')}</dt><dd>{preview.estimatedBurnTrx} TRX</dd>
         <dt>{t('nileMerchantFullBurn')}</dt><dd>{preview.burnWithoutBandwidthTrx} TRX</dd>
         <dt>{t('nileMerchantTotal')}</dt><dd style={preview.insufficientBalance ? { color: 'var(--adm-color-danger)' } : undefined}>{preview.estimatedTotalTrx} TRX</dd>
