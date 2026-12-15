@@ -127,14 +127,20 @@ func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, chain *chainassets
 		return offer, nil
 	}
 	offer.AssetID = chainassets.TONDepositTestUSDT
-	rate := decimal.RequireFromString(q.USDPerTON)
-	unpaidGas := decimal.RequireFromString(q.GasBudgetTON).Sub(decimal.RequireFromString(q.WalletPaidTON))
-	offer.FailureBudgetUSD = unpaidGas.Mul(rate).Truncate(2).StringFixed(2)
-	change := decimal.RequireFromString(q.ChangeNetworkTON).Add(decimal.RequireFromString(q.ChangeReserveTON))
-	offer.ChangeBudgetUSD = change.Mul(rate).Truncate(2).StringFixed(2)
+	failure, change := tonUSDTFeeCaps(q)
+	offer.FailureBudgetUSD, offer.ChangeBudgetUSD = failure.StringFixed(2), change.StringFixed(2)
 	if q.Execution != nil {
 		q.Execution.TONFailureFeeCapUSD, q.Execution.TONChangeCapUSD = offer.FailureBudgetUSD, offer.ChangeBudgetUSD
 	}
 	offer.tonFeeOfferRef, err = s.saveTONFeeOffer(ctx, row.Id, actor.UserID, q.ExpiresAt, offer.FailureBudgetUSD, offer.ChangeBudgetUSD, offer, q.Execution)
 	return offer, err
+}
+
+// Called only after simulating the payment and the maximum possible change.
+// Round each grant separately and never bill the wallet's direct TON spend twice.
+func tonUSDTFeeCaps(q chainassets.MerchantTONUSDTPreview) (failure, change decimal.Decimal) {
+	rate := decimal.RequireFromString(q.USDPerTON)
+	unpaid := decimal.RequireFromString(q.GasBudgetTON).Sub(decimal.RequireFromString(q.WalletPaidTON))
+	refund := decimal.RequireFromString(q.ChangeNetworkTON).Add(decimal.RequireFromString(q.ChangeReserveTON))
+	return unpaid.Mul(rate).Truncate(2), refund.Mul(rate).Truncate(2)
 }

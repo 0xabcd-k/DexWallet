@@ -580,6 +580,37 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantCombinedTonPreviewData `json:"data"`
     }
+    MerchantCombinedTonUsdtPreviewData {
+        OrderIdx string `json:"orderIdx"`
+        WalletAddress string `json:"walletAddress"`
+        Master string `json:"master"`
+        AmountUsd string `json:"amountUsd"`
+        BalanceUsd string `json:"balanceUsd"`
+        ChainUsd string `json:"chainUsd"`
+        UsdPerUsdt string `json:"usdPerUsdt"`
+        UsdPerTon string `json:"usdPerTon"`
+        PrincipalUsdt string `json:"principalUsdt"`
+        SimulatedGasTon string `json:"simulatedGasTon"`
+        GasBudgetTon string `json:"gasBudgetTon"`
+        WalletPaidTon string `json:"walletPaidTon"`
+        PlatformReserveTon string `json:"platformReserveTon"`
+        FeeBudgetUsdt string `json:"feeBudgetUsdt"`
+        TotalUsdt string `json:"totalUsdt"`
+        ChangeNetworkTon string `json:"changeNetworkTon"`
+        ChangeNetworkUsd string `json:"changeNetworkUsd"`
+        ChangeReserveTon string `json:"changeReserveTon"`
+        FailureBudgetUsd string `json:"failureBudgetUsd"`
+        ChangeBudgetUsd string `json:"changeBudgetUsd"`
+        RequiredUsd string `json:"requiredUsd"`
+        InsufficientUsd bool `json:"insufficientUsd"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantCombinedTonUsdtPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCombinedTonUsdtPreviewData `json:"data"`
+    }
     MerchantCombinedNilePreviewRequest {
         ShareToken string `json:"shareToken"`
         WalletAddress string `json:"walletAddress"`
@@ -1215,6 +1246,7 @@ type (
         CombinedTonPaymentAvailable bool `json:"combinedTonPaymentAvailable,optional,omitempty"`
         CombinedTonReservedQuoteIdx string `json:"combinedTonReservedQuoteIdx,optional,omitempty"`
         CombinedTonBalanceUsd string `json:"combinedTonBalanceUsd,optional,omitempty"`
+        CombinedTonUsdtPreviewAvailable bool `json:"combinedTonUsdtPreviewAvailable,optional,omitempty"`
         CombinedTonPreviewAvailable bool `json:"combinedTonPreviewAvailable,optional,omitempty"`
         CombinedNileTrxPreviewAvailable bool `json:"combinedNileTrxPreviewAvailable,optional,omitempty"`
         CombinedNileUsdtPreviewAvailable bool `json:"combinedNileUsdtPreviewAvailable,optional,omitempty"`
@@ -2940,6 +2972,8 @@ service platform {
     post /v1/user/merchant-checkout/prepare-combined-ton-signing (MerchantTonReleaseRequest) returns (MerchantCombinedTonPreviewResponse)
     @handler previewMerchantCombinedTon
     post /v1/user/merchant-checkout/preview-combined-ton (MerchantCombinedTonPreviewRequest) returns (MerchantCombinedTonPreviewResponse)
+    @handler previewMerchantCombinedTonUsdt
+    post /v1/user/merchant-checkout/preview-combined-ton-usdt (MerchantCombinedTonPreviewRequest) returns (MerchantCombinedTonUsdtPreviewResponse)
     @handler previewMerchantTonUsdt
     post /v1/user/merchant-checkout/preview-ton-usdt (MerchantTonUsdtPreviewRequest) returns (MerchantTonUsdtPreviewResponse)
     @handler previewMerchantTon

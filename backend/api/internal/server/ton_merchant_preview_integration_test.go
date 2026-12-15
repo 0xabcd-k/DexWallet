@@ -156,7 +156,7 @@ func checkCombinedTONPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	}
 	*origin = httpapi.TestAppOrigin
 	row := checkout()
-	if !row.CombinedTonPreviewAvailable || row.TonPreviewAvailable || row.TonUsdtPreviewAvailable || row.CombinedNileTrxPreviewAvailable {
+	if !row.CombinedTonPreviewAvailable || row.CombinedTonUsdtPreviewAvailable || row.TonPreviewAvailable || row.TonUsdtPreviewAvailable || row.CombinedNileTrxPreviewAvailable {
 		t.Fatal("wrong TON checkout options", row)
 	}
 	req["shareToken"] = single
@@ -204,6 +204,7 @@ func checkCombinedTONPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 			t.Logf("TON split preview: %+v", q)
 		}
 	}
+	checkCombinedTONUSDTPreviewHTTP(t, s, payer, origin, token, single, checkout, call)
 	var intact bool
 	if err = s.DB.QueryRow("SELECT balance=12.50 AND held_balance=0 FROM user_account WHERE user_id=? AND kind='usd_balance'", payerID).Scan(&intact); err != nil || !intact || checkout().State != "open" {
 		t.Fatal("TON estimate changed funds or order", err)
@@ -218,4 +219,102 @@ func checkCombinedTONPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	exec("UPDATE merchant_order SET amount_usd=12.51,expires_at=UTC_TIMESTAMP(3) WHERE share_token=?", token)
 	req["balanceUsd"] = "3.00"
 	call("POST", path, payer, req, 422, "UNPROCESSABLE")
+}
+
+func checkCombinedTONUSDTPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, origin *string, token, single string, checkout func() types.MerchantCheckoutData, call orderHTTPCall) {
+	t.Helper()
+	const path = "/v1/user/merchant-checkout/preview-combined-ton-usdt"
+	req := map[string]any{"shareToken": token, "walletAddress": tonPreviewWallet, "balanceUsd": "3.00", "amountUsd": "0.01", "chainUsd": "0.01", "includeFeeOffer": true}
+	call("POST", path, payer, req, 422, "UNPROCESSABLE") // Native TON alone cannot price USDT.
+	live := os.Getenv("DEXWALLET_TEST_COMBINED_TON_USDT_PREVIEW") == "1"
+	var url string
+	if live {
+		url = os.Getenv("DEXWALLET_TEST_TON_EMULATOR")
+		if url == "" {
+			url = "https://testnet.tonapi.io"
+		}
+	} else {
+		offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+		defer offline.Close()
+		url = offline.URL
+	}
+	now := time.Now().Unix()
+	// Enable single-asset execution, but no native TON route. The split must remain read-only.
+	c, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: url, TestUSDTContract: chainassets.TONDepositTestMaster}},
+		DepositQuotes: &chainassets.DepositQuoteConfig{Version: "combined-ton-usdt", AsOf: now - 1, ValidUntil: now + 180,
+			TONTestUSDTExecution: true, TONMerchantUSDTExecution: true,
+			TONTestUSDT: &chainassets.TONDepositFeeConfig{PlatformWallet: tonPreviewTreasury, TonAPIURL: url},
+			Assets:      []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "625", EstimatedGas: "0.001"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "610", EstimatedGas: "0.001"}}}}, solTestLimit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior, app := s.ChainAssets, *origin
+	defer func() { s.ChainAssets = prior; *origin = app; c.Close() }()
+	s.ChainAssets = c
+	*origin = ""
+	if checkout().CombinedTonUsdtPreviewAvailable {
+		t.Fatal("TON USDT split outside App")
+	}
+	*origin = httpapi.TestAppOrigin
+	row := checkout()
+	if !row.CombinedTonUsdtPreviewAvailable || row.CombinedTonPreviewAvailable || row.CombinedTonPaymentAvailable || row.TonUsdtPreviewAvailable {
+		t.Fatal("wrong TON USDT split routes", row)
+	}
+	req["shareToken"] = single
+	call("POST", path, payer, req, 422, "UNPROCESSABLE")
+	req["shareToken"] = token
+	for _, share := range []string{"0", "0.001", "12.51"} {
+		req["balanceUsd"] = share
+		call("POST", path, payer, req, 400, "INVALID_ARGUMENT")
+	}
+	req["balanceUsd"] = "3.00"
+	req["walletAddress"] = tonPreviewTreasury
+	call("POST", path, payer, req, 400, "INVALID_ARGUMENT")
+	req["walletAddress"] = tonPreviewWallet
+	if !live {
+		call("POST", path, payer, req, 503, "SERVICE_UNAVAILABLE")
+	} else {
+		for i, tc := range []struct {
+			balance, chain, principal string
+			insufficient              bool
+		}{
+			{"3.00", "9.51", "0.015591", false}, {"12.50", "0.01", "0.000017", true},
+		} {
+			if i > 0 && url == "https://testnet.tonapi.io" {
+				time.Sleep(10 * time.Second)
+			}
+			req["balanceUsd"] = tc.balance
+			_, data := call("POST", path, payer, req, 200, "OK")
+			var q types.MerchantCombinedTonUsdtPreviewData
+			if err = json.Unmarshal(data, &q); err != nil {
+				t.Fatal(err)
+			}
+			if q.OrderIdx != row.Idx || q.AmountUsd != "12.51" || q.WalletAddress != tonPreviewWallet || q.Master != chainassets.TONDepositTestMaster ||
+				q.BalanceUsd != tc.balance || q.ChainUsd != tc.chain || q.PrincipalUsdt != tc.principal || q.UsdPerUsdt != "610" || q.UsdPerTon != "625" ||
+				q.ExpiresAt > row.ExpiresAt || q.ExpiresAt <= time.Now().UnixMilli() || strings.Contains(string(data), "quoteIdx") || strings.Contains(string(data), "tonAuthorizationHash") {
+				t.Fatal("wrong USDT split", q)
+			}
+			dec := decimal.RequireFromString
+			rate := dec(q.UsdPerTon)
+			gas, paid := dec(q.GasBudgetTon), dec(q.WalletPaidTon)
+			unpaid := gas.Sub(paid).Mul(rate)
+			fee, _ := unpaid.QuoRem(dec(q.UsdPerUsdt), 6)
+			network, reserve := dec(q.ChangeNetworkTon), dec(q.ChangeReserveTon)
+			failureUSD, changeUSD := unpaid.Truncate(2), network.Add(reserve).Mul(rate).Truncate(2)
+			if !dec(q.SimulatedGasTon).IsPositive() || gas.LessThan(dec(q.SimulatedGasTon)) || paid.IsNegative() || paid.GreaterThan(gas) || !fee.Equal(dec(q.FeeBudgetUsdt)) ||
+				!dec(q.TotalUsdt).Equal(fee.Add(dec(q.PrincipalUsdt))) || !network.IsPositive() || reserve.IsNegative() || !network.Mul(rate).Equal(dec(q.ChangeNetworkUsd)) ||
+				q.FailureBudgetUsd != failureUSD.StringFixed(2) || q.ChangeBudgetUsd != changeUSD.StringFixed(2) || q.RequiredUsd != dec(tc.balance).Add(failureUSD).Add(changeUSD).StringFixed(2) || q.InsufficientUsd != tc.insufficient {
+				t.Fatal("wrong USDT split costs", q)
+			}
+			t.Logf("TON USDT split preview: %s", data)
+		}
+	}
+	if _, err = s.DB.Exec("UPDATE merchant_order SET amount_usd=1000000.01 WHERE share_token=?", token); err != nil {
+		t.Fatal(err)
+	}
+	req["balanceUsd"] = "1000000"
+	call("POST", path, payer, req, 422, "TRANSFER_AMOUNT_LIMIT")
+	if _, err = s.DB.Exec("UPDATE merchant_order SET amount_usd=12.51 WHERE share_token=?", token); err != nil {
+		t.Fatal(err)
+	}
 }

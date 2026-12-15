@@ -414,3 +414,84 @@ it('requires the split and both fee grants, then restores the same W5 payment be
   expect(request).toHaveBeenCalledTimes(4);
   expect(refresh).toHaveBeenCalledTimes(2);
 });
+
+// The two exchange rates intentionally differ so rounding and wallet-paid TON remain visible.
+function tonUsdtSplitEstimate() {
+  return {
+    orderIdx: tonSplitOrder.idx, walletAddress: 'payer1-test', master: testJettonMaster, amountUsd: '12.51',
+    balanceUsd: '3.00', chainUsd: '9.51', usdPerUsdt: '610', usdPerTon: '625',
+    principalUsdt: '0.015591', simulatedGasTon: '0.003568088', gasBudgetTon: '0.003568113',
+    walletPaidTon: '0.000021185', platformReserveTon: '0.000000002', feeBudgetUsdt: '0.003634', totalUsdt: '0.019225',
+    changeNetworkTon: '0.002901527', changeNetworkUsd: '1.813454375', changeReserveTon: '0',
+    failureBudgetUsd: '2.21', changeBudgetUsd: '1.81', requiredUsd: '7.02', insufficientUsd: false, expiresAt: Date.now() + 20000,
+  };
+}
+
+async function renderTonUsdtSplit(native: boolean) {
+  const row = { ...tonSplitOrder, combinedTonPreviewAvailable: native, combinedTonPaymentAvailable: native,
+    combinedTonUsdtPreviewAvailable: true, expiresAt: Date.now() + 60000 };
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={row} userIdx="payer"/></I18nextProvider>);
+  if (native) fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: 'USDT' } });
+  const button = await screen.findByRole('button', { name: 'Estimate TON test USDT' });
+  fireEvent.change(screen.getByLabelText('Order amount paid from USD balance'), { target: { value: '3' } });
+  return button;
+}
+
+it('estimates the USDT shortfall without enabling native TON signing or charging wallet-paid TON twice', async () => {
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-ton-usdt');
+    expect(options?.body).toEqual({ shareToken: tonSplitOrder.shareToken, walletAddress: 'payer1-test', balanceUsd: '3' });
+    return decode({ data: tonUsdtSplitEstimate() });
+  });
+  const button = await renderTonUsdtSplit(true);
+  expect(screen.getByRole('status')).toHaveTextContent('Estimate only');
+  fireEvent.click(button);
+  expect(await screen.findByText('0.019225 USDT')).toBeVisible();
+  for (const value of ['9.51 USD', '0.015591 USDT', '0.003634 USDT', '0.000021185 TON', '0.000000002 TON', '2.21 USD', '1.81 USD', '7.02 USD']) {
+    expect(screen.getByText(value)).toBeVisible();
+  }
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  request.mockResolvedValueOnce({ ...tonUsdtSplitEstimate(), changeReserveTon: '0.000012', changeBudgetUsd: '1.82', requiredUsd: '7.03' });
+  fireEvent.click(button);
+  expect(await screen.findByText('0.000012 TON')).toBeVisible();
+  expect(screen.getByText('7.03 USD')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: 'TON' } });
+  expect(screen.queryByText('7.03 USD')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Estimate TON payment' })).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a one-cent USDT shortfall visible with insufficient USD and distinguishes a short token balance', async () => {
+  const request = vi.spyOn(api, 'userRequest').mockResolvedValueOnce({ ...tonUsdtSplitEstimate(), balanceUsd: '12.50',
+    chainUsd: '0.01', principalUsdt: '0.000017', totalUsdt: '0.003651', requiredUsd: '16.52', insufficientUsd: true });
+  const button = await renderTonUsdtSplit(false);
+  expect(screen.queryByLabelText('Payment asset')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Order amount paid from USD balance'), { target: { value: '12.50' } });
+  fireEvent.click(button);
+  expect(await screen.findByText('0.000017 USDT')).toBeVisible();
+  expect(screen.getByText('16.52 USD')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Insufficient available USD');
+  request.mockRejectedValueOnce(new ApiError('business', 422, 'INSUFFICIENT_BALANCE'));
+  fireEvent.click(button);
+  expect(await screen.findByText(/Insufficient project test USDT/)).toBeVisible();
+  expect(screen.queryByText('16.52 USD')).toBeNull();
+});
+
+it('rejects other Jettons, substituted amounts, pooled USD limits and executable responses for the read-only split', async () => {
+  const request = vi.spyOn(api, 'userRequest');
+  const button = await renderTonUsdtSplit(false);
+  for (const changed of [
+    { master: '0:' + '0'.repeat(64) }, { walletAddress: 'payer2-test' }, { chainUsd: '12.51' },
+    { principalUsdt: '0.01559', totalUsdt: '0.019224' }, { walletPaidTon: '0' }, { totalUsdt: '0.019226' },
+    { changeReserveTon: '0.000012' }, { changeNetworkUsd: '1.81' }, { requiredUsd: '7.03' },
+    { quoteIdx: 'a'.repeat(32) }, { tonAuthorizationHash: 'b'.repeat(64) },
+  ]) {
+    request.mockResolvedValueOnce({ ...tonUsdtSplitEstimate(), ...changed });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText('9.51 USD')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  }
+});

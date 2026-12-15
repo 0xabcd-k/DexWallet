@@ -67,7 +67,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
     ...(row?.combinedBaseEthPreviewAvailable ? [{ id: 'combined-base-eth', name: t('combinedBaseEthMode') }] : []),
     ...(row?.combinedBaseUsdcPreviewAvailable ? [{ id: 'combined-base-usdc', name: t('combinedBaseUsdcMode') }] : []),
     ...(combinedNile ? [{ id: 'combined-nile', name: t('combinedNileMode') }] : []),
-    ...(row?.combinedTonPreviewAvailable ? [{ id: 'combined-ton', name: t(row.combinedTonPaymentAvailable ? 'combinedTonPayMode' : 'combinedTonMode') }] : []),
+    ...(row?.combinedTonPreviewAvailable || row?.combinedTonUsdtPreviewAvailable ? [{ id: 'combined-ton', name: t(row.combinedTonPaymentAvailable ? 'combinedTonPayMode' : 'combinedTonMode') }] : []),
     ...(solAvailable ? [{ id: 'solana', name: 'Solana Devnet' }] : []),
     ...(baseAvailable ? [{ id: 'base', name: 'Base Sepolia' }] : []),
     ...(row?.nileTrxPreviewAvailable || row?.nileUsdtPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),

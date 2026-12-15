@@ -90,3 +90,40 @@ func (s *Service) PrepareCombinedTON(ctx context.Context, actor user.Actor, toke
 	out.RequiredUSD = out.BalanceUSD.Add(decimal.RequireFromString(q.FailureBudgetUSD)).Add(decimal.RequireFromString(q.ChangeBudgetUSD))
 	return out, nil
 }
+
+func (s *Service) CanPreviewCombinedTONUSDT(row model.MerchantOrder, chain *chainassets.Service) bool {
+	return s.canSplitOrder(row) && chain.SupportsMerchantTONUSDTPreview()
+}
+
+type CombinedTONUSDTPreview struct {
+	combinedSplit
+	Estimate                           chainassets.MerchantTONUSDTPreview
+	FailureUSD, ChangeUSD, RequiredUSD decimal.Decimal
+	InsufficientUSD                    bool
+}
+
+func (s *Service) PreviewCombinedTONUSDT(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet string) (CombinedTONUSDTPreview, error) {
+	var out CombinedTONUSDTPreview
+	row, err := s.Checkout(ctx, token)
+	if err != nil {
+		return out, err
+	}
+	if !s.CanPreviewCombinedTONUSDT(row, chain) {
+		return out, apperror.New(apperror.Unprocessable, nil)
+	}
+	out.combinedSplit, err = s.splitOrder(ctx, row, actor, balance)
+	if err != nil {
+		return out, err
+	}
+	q, err := chain.PreviewMerchantTONUSDT(ctx, actor.UserID, out.OrderIdx, out.ChainUSD, wallet, row.ExpiresAt, true)
+	if err != nil {
+		return out, err
+	}
+	// Single-asset merchant execution can be enabled independently of this estimate.
+	q.Execution = nil
+	out.Estimate = q
+	out.FailureUSD, out.ChangeUSD = tonUSDTFeeCaps(q)
+	out.RequiredUSD = out.BalanceUSD.Add(out.FailureUSD).Add(out.ChangeUSD)
+	out.InsufficientUSD, err = s.checkSplitFunding(ctx, actor.UserID, out.RequiredUSD, q.ExpiresAt)
+	return out, err
+}

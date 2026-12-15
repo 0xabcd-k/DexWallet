@@ -104,6 +104,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		data.TonFailureCapUsd, data.TonFailureChargedUsd, data.TonFailureOutcome = status.TONFailureCap, status.TONFailureCharged, status.TONFailureOutcome
 		data.TonUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewTONUSDT(row, chain)
 		data.TonPreviewAvailable = status.ActiveMerchant && s.CanPreviewTON(row, chain)
+		data.CombinedTonUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewCombinedTONUSDT(row, chain)
 		data.CombinedTonPreviewAvailable = status.ActiveMerchant && s.CanPreviewCombinedTON(row, chain)
 		data.CombinedTonPaymentAvailable = data.CombinedTonPreviewAvailable && chain.SupportsMerchantTONExecution()
 		data.CombinedTonReservedQuoteIdx, data.CombinedTonBalanceUsd = status.TONReservedQuoteIdx, status.TONBalanceUSD

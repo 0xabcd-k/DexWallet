@@ -1234,6 +1234,7 @@ export interface MerchantCheckoutData {
 	combinedTonPaymentAvailable?: boolean
 	combinedTonReservedQuoteIdx?: string
 	combinedTonBalanceUsd?: string
+	combinedTonUsdtPreviewAvailable?: boolean
 	combinedTonPreviewAvailable?: boolean
 	combinedNileTrxPreviewAvailable?: boolean
 	combinedNileUsdtPreviewAvailable?: boolean
@@ -1606,6 +1607,39 @@ export interface MerchantCombinedTonPreviewResponse {
 	message: string
 	traceId: string
 	data: MerchantCombinedTonPreviewData
+}
+
+export interface MerchantCombinedTonUsdtPreviewData {
+	orderIdx: string
+	walletAddress: string
+	master: string
+	amountUsd: string
+	balanceUsd: string
+	chainUsd: string
+	usdPerUsdt: string
+	usdPerTon: string
+	principalUsdt: string
+	simulatedGasTon: string
+	gasBudgetTon: string
+	walletPaidTon: string
+	platformReserveTon: string
+	feeBudgetUsdt: string
+	totalUsdt: string
+	changeNetworkTon: string
+	changeNetworkUsd: string
+	changeReserveTon: string
+	failureBudgetUsd: string
+	changeBudgetUsd: string
+	requiredUsd: string
+	insufficientUsd: boolean
+	expiresAt: number
+}
+
+export interface MerchantCombinedTonUsdtPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantCombinedTonUsdtPreviewData
 }
 
 export interface MerchantCombinedUsdcPreviewData {
