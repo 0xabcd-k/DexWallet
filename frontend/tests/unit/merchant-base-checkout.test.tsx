@@ -352,16 +352,21 @@ it.each(['authorize', 'cancel', 'wrong asset', 'different total', 'different cap
 });
 
 const independent = {
+  assetId: baseDepositETH,
   incomingHash: '0x' + 'b'.repeat(64), refundAddress: '0x' + 'd'.repeat(40), amountWei: '5000000000001',
   state: 'needs_consent', responsibility: 'payer', usedWei: '0', attempts: [],
 };
-it('binds independent ETH return consent to the incoming hash and its own cumulative fee quote', async () => {
+const independentUSDC = { ...independent, assetId: baseDepositUSDC, amountWei: undefined, usdcAtoms: '10001' };
+it.each([
+  [independent, '0.000005000000000001 ETH'],
+  [independentUSDC, '0.010001 USDC'],
+] as const)('binds independent return consent to the incoming hash and its own cumulative fee quote %s', async (receipt, amount) => {
   const { default: Returns } = await import('../../apps/user/src/view/merchant-checkout/combined-base-returns');
   const shareToken = splitRow.shareToken, feeQuoteIdx = '3'.repeat(32);
-  const quoted = { ...independent, feeQuoteIdx, feeCapUsd: '0.04', feeCapWei: '23100000000000',
+  const quoted = { ...receipt, feeQuoteIdx, feeCapUsd: '0.04', feeCapWei: '23100000000000',
     usdPerEth: '2000', expiresAt: Date.now() + 30_000 };
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
-    if (path.endsWith('/combined-base-returns')) return decode({ data: { items: [independent] } });
+    if (path.endsWith('/combined-base-returns')) return decode({ data: { items: [receipt] } });
     if (path.endsWith('/quote-combined-base-return')) {
       expect(options?.body).toEqual({ shareToken, incomingHash: independent.incomingHash });
       return decode({ data: { items: [quoted] } });
@@ -373,7 +378,7 @@ it('binds independent ETH return consent to the incoming hash and its own cumula
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><Returns shareToken={shareToken} refresh={1}/></I18nextProvider>);
-  expect(await screen.findByText(/0.000005000000000001 ETH/)).toBeTruthy();
+  expect(await screen.findByText(text => text.endsWith(amount))).toBeTruthy();
   fireEvent.click(screen.getByText('Get a new fee quote'));
   const authorize = await screen.findByText('Authorize up to 0.04 USD');
   expect(screen.getByText(/failed refunds and retries share/)).toBeTruthy();
@@ -394,6 +399,24 @@ it('does not authorize an inconsistent ETH cap, or bill a platform refund to the
     return decode({ data: { items: data } });
   });
   render(<I18nextProvider i18n={i18n}><Returns shareToken={splitRow.shareToken} refresh={2}/></I18nextProvider>);
+  fireEvent.click(await screen.findByText('Get a new fee quote'));
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/Authorize up to/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+  request.mockRestore();
+});
+
+it.each([independent, { ...independentUSDC, usdcAtoms: '10000' }])('blocks a change of refund currency or amount during a USDC fee quote', async changed => {
+  const { default: Returns } = await import('../../apps/user/src/view/merchant-checkout/combined-base-returns');
+  const i18n = await createAppI18n('user', appResources, 'en');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode) => {
+    const receipt = path.endsWith('/combined-base-returns') ? independentUSDC : {
+      ...changed, feeQuoteIdx: '5'.repeat(32), feeCapUsd: '0.04', feeCapWei: '23100000000000',
+      usdPerEth: '2000', expiresAt: Date.now() + 30000,
+    };
+    return decode({ data: { items: [receipt] } });
+  });
+  render(<I18nextProvider i18n={i18n}><Returns shareToken={splitRow.shareToken} refresh={3}/></I18nextProvider>);
   fireEvent.click(await screen.findByText('Get a new fee quote'));
   await screen.findByRole('alert');
   expect(screen.queryByText(/Authorize up to/)).toBeNull();

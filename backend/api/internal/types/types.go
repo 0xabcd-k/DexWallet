@@ -476,7 +476,9 @@ type CombinedBaseReturnAttempt struct {
 
 type CombinedBaseReturnData struct {
 	IncomingHash   string                      `json:"incomingHash"`
-	AmountWei      string                      `json:"amountWei"`
+	AssetId        string                      `json:"assetId"`
+	AmountWei      string                      `json:"amountWei,optional,omitempty"`
+	UsdcAtoms      string                      `json:"usdcAtoms,optional,omitempty"`
 	RefundAddress  string                      `json:"refundAddress"`
 	State          string                      `json:"state"`
 	Responsibility string                      `json:"responsibility,optional"`

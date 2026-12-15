@@ -1,4 +1,4 @@
-// Inspect, review and recover a separate ETH receipt after a cancelled split payment.
+// Inspect, review and recover a separate Base receipt after a cancelled split payment.
 package main
 
 import (
@@ -34,7 +34,8 @@ func run() error {
 	operator := flag.String("operator", "", "reviewer")
 	reason := flag.String("evidence", "", "reason for the decision")
 	decision := flag.String("decision", "", "ordinary or platform_fault for a failed refund")
-	amount := flag.String("wei", "", "exact amount to return in wei")
+	amount := flag.String("wei", "", "exact ETH amount to return in wei")
+	usdc := flag.String("usdc-atoms", "", "exact USDC amount to return in millionths")
 	budget := flag.String("max-fee-wei", "", "operator fee limit on this attempt")
 	keyfile := flag.String("sponsor-key-file", "", "testnet hex private key for sign or retry only")
 	rpc := flag.String("rpc", "https://sepolia.base.org", "trusted Base Sepolia endpoint")
@@ -57,11 +58,11 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=93 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=94 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=93 required")
+		return errors.New("clean business schema >=94 required")
 	}
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := account.New(am.NewUserAccountModel(conn))
@@ -110,7 +111,7 @@ func run() error {
 			if e != nil {
 				return errors.New("invalid Base test key")
 			}
-			_, err = service.Sign(ctx, node, send, deposit.BaseReturnLimits{IncomingHash: *incoming, PreviousHash: *outgoing, AmountWei: *amount, MaxFeeWei: cap}, key)
+			_, err = service.Sign(ctx, node, send, deposit.BaseReturnLimits{IncomingHash: *incoming, PreviousHash: *outgoing, AmountWei: *amount, USDCAtoms: *usdc, MaxFeeWei: cap}, key)
 		} else {
 			_, err = service.Observe(ctx, send, *incoming)
 		}
@@ -125,7 +126,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("incoming=%s eligibility=%s from=%s amount_wei=%s responsibility=%s authorized=%v limit_wei=%s used_wei=%s returned=%v charged_usd=%v\n", r.Hash, r.Eligibility, r.From, r.Amount, r.Responsibility, r.AuthorizedAt.Valid, r.FeeCapWei, r.UsedWei, r.ReturnedAt.Valid, r.ChargedUsd)
+	fmt.Printf("incoming=%s eligibility=%s from=%s asset=%s amount_atoms=%s responsibility=%s authorized=%v limit_wei=%s used_wei=%s returned=%v charged_usd=%v\n", r.Hash, r.Eligibility, r.From, r.AssetID, r.Amount, r.Responsibility, r.AuthorizedAt.Valid, r.FeeCapWei, r.UsedWei, r.ReturnedAt.Valid, r.ChargedUsd)
 	attempts, err := service.Attempts(ctx, r)
 	if err != nil {
 		return err

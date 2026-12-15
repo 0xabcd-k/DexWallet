@@ -14,15 +14,17 @@
 
 游标与该区块的候选事件同事务提交。核验后台按独立的事件位置重读交易，核对其金额、目标、区块哈希、高度和时间，再按已有流程保存实收、核对请求中的付款人、资产、金额和有效期。中途重启可复用已保存的交易证据。两笔付款竞争同一请求时只有一笔归属成功，其余实收保留待核查。
 
-## 组合付款终止后的独立 ETH
+## 组合付款终止后的独立 ETH 和 USDC
 
 business 93 起，ETH 游标也负责发现[组合付款已安全终止后的独立入款](../design/工程工作记录/06-商户与支付结算/6.6-组合支付/03实施记录.md#base-sepolia-eth-独立入款退款)。即使没有普通 ETH 收款请求，已有释放本金的组合付款也会启动扫描。首次建立游标时，锚点还必须严格早于第一笔组合本金的释放秒。已有游标保持原位，历史遗漏用原交易哈希定向补查。
 
-根调用带有订单和报价标识的交易按 `combined_quote_idx` 登记候选，普通候选沿用 `request_id`，二者互斥。只有交易签名、原单来源、目标、时间和实收符合条件才允许退款。候选已处理仍可能需要复核归属或判责，可按哈希查 `merchant_combined_base_return` 的 `eligibility` 和 `responsibility`。此类实收不会触发普通收款入账。
+business 94 起，USDC 游标同样检查[组合付款终止后的独立 USDC 转账](../design/工程工作记录/06-商户与支付结算/6.6-组合支付/03实施记录.md#base-sepolia-usdc-独立入款退款)。按资产分别检查首次本金释放时间和扫描起点。检查指定 USDC 合约同笔交易的 `AuthorizationUsed` 和 `Transfer`，根据授权编号中的 `DXR1` 及原报价号筛选候选。再查原交易，验证付款钱包签署的授权、完整订单和报价、实收数量与转账日志位置。普通 USDC 转账没有该标识，不凭同额、同地址自动认领。
+
+带有订单和报价标识的交易按 `combined_quote_idx` 登记候选，普通候选沿用 `request_id`，二者互斥。只有交易签名、原单来源、目标、时间和实收符合条件才允许退款。候选已处理仍可能需要复核归属或判责，可按哈希查 `merchant_combined_base_return` 的 `eligibility` 和 `responsibility`。此类实收不会触发普通收款入账。
 
 ## 启用与排查
 
-运行环境为 local 或 dev，服务处于 dev 模式，业务库已迁至 business 35，Redis 已启用。设置 `DEXWALLET_CHAIN_BASE_SEPOLIA_RPC_URL`，选用支持历史区块、交易回执、历史费用查询的可信节点。ETH 还需要 `debug_traceBlockByHash` 和 `debug_traceTransaction` 两项 callTracer 能力。区块证据和交易核验均使用配置节点并核对 chain ID 84532。
+运行环境为 local 或 dev，服务处于 dev 模式，普通收款要求业务库至少为 business 35，组合退款按上节版本启用，Redis 已启用。设置 `DEXWALLET_CHAIN_BASE_SEPOLIA_RPC_URL`，选用支持历史区块、交易回执、历史费用查询的可信节点。ETH 还需要 `debug_traceBlockByHash` 和 `debug_traceTransaction` 两项 callTracer 能力。区块证据和交易核验均使用配置节点并核对 chain ID 84532。
 
 监听默认关闭。配置中的 `AnchorHeight` 是已经确认且时间**严格早于最早收款请求生效秒**的区块。Base 的多个连续区块可能共享同一秒，填写时应检查区块时间。下面的锚点适用于本次 USDC 历史样例。
 

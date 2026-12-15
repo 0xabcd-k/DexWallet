@@ -129,7 +129,19 @@ func baseIncomingEvents(b baseHistoryBlock, asset string, receiptsRaw, callsRaw 
 				return nil, e
 			}
 			if from != zeroEVMAddress && from != to && amount != "0" {
-				events = append(events, baseIncoming{hash, EVMLog, to, amount, pos, ""})
+				// Only the signed order tag is a candidate. The transaction-level
+				// verifier will also check the EIP-3009 signature and exact calldata.
+				var quote string
+				if strings.EqualFold(r.To, baseusdc.SepoliaContract) && len(*r.Logs) == 2 {
+					nonces, err := baseAuthorizationNonces(r.baseReceipt, from)
+					if err != nil {
+						return nil, err
+					}
+					if len(nonces) == 1 {
+						_, quote, _ = baseusdc.ReturnReference(nonces[0])
+					}
+				}
+				events = append(events, baseIncoming{hash, EVMLog, to, amount, pos, quote})
 			}
 		}
 	}
@@ -164,7 +176,7 @@ func discoverBaseCalls(c *baseCall, hash string, position *int, blocked bool, de
 			if i > 0 || c.Input == "0x" {
 				*events = append(*events, baseIncoming{hash, event, strings.ToLower(c.To), amount.String(), i, ""})
 			} else if ref := baseReturnReference(c.Input); ref != nil {
-				*events = append(*events, baseIncoming{hash, event, strings.ToLower(c.To), amount.String(), i, ref[2]})
+				*events = append(*events, baseIncoming{hash, event, strings.ToLower(c.To), amount.String(), i, ref.quote})
 			}
 		}
 	}

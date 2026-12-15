@@ -598,6 +598,11 @@ func (a *Attribution) checkBaseDepositReservation(ctx context.Context, raw, sour
 		}
 	}
 	for _, nonce := range nonces {
+		// Reserve signed independent receipts even before the listener has
+		// processed them. A generic receive request cannot claim the same log.
+		if _, _, ok := baseusdc.ReturnReference(nonce); ok && version >= combinedBaseUSDCReturnVersion {
+			return ErrReceiveConflict
+		}
 		// The last 16 bytes locate a candidate. Only the complete signed nonce reserves it.
 		id := hex.EncodeToString(nonce[16:])
 		var beneficiary string

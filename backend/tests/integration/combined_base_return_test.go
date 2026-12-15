@@ -6,7 +6,9 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -35,6 +37,45 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+func returnUSDCLogs(tx *types.Transaction, source common.Address, block string) []any {
+	var logs []any
+	add := func(index string, topics []string, data string) {
+		logs = append(logs, map[string]any{
+			"address": baseusdc.SepoliaContract, "blockHash": block, "blockNumber": "0x64", "transactionHash": tx.Hash().Hex(),
+			"transactionIndex": "0x0", "logIndex": index, "removed": false, "topics": topics, "data": data,
+		})
+	}
+	topic := func(a common.Address) string { return common.BytesToHash(a.Bytes()).Hex() }
+	recipient, amount, direct := baseusdc.ParseTransfer(tx)
+	if !direct {
+		data := tx.Data()[4:]
+		source = common.BytesToAddress(data[:32])
+		recipient, amount = common.BytesToAddress(data[32:64]), new(big.Int).SetBytes(data[64:96])
+		add("0x4", []string{baseusdc.AuthorizationUsedTopic.Hex(), topic(source), common.BytesToHash(data[160:192]).Hex()}, "0x")
+	}
+	add("0x5", []string{chainreceipt.ERC20TransferTopic, topic(source), topic(recipient)}, common.BigToHash(amount).Hex())
+	return logs
+}
+
+func taggedReturnUSDC(t *testing.T, k *ecdsa.PrivateKey, to common.Address, quote string, n uint64, stamp int64) []byte {
+	t.Helper()
+	a := baseusdc.Authorization{From: crypto.PubkeyToAddress(k.PublicKey), To: to, Amount: big.NewInt(8765), ValidBefore: stamp + 600}
+	copy(a.Nonce[:4], "DXR1")
+	binary.BigEndian.PutUint64(a.Nonce[4:12], 4677764173951804)
+	copy(a.Nonce[12:28], hexutil.MustDecode("0x"+quote))
+	binary.BigEndian.PutUint32(a.Nonce[28:], uint32(n))
+	sig, err := crypto.Sign(a.Digest().Bytes(), k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig[64] += 27
+	data, err := a.Data(hexutil.Encode(sig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func returnEvidence(t *testing.T, tx *types.Transaction, at int64, success bool) chainassets.BaseEvidence {
 	t.Helper()
 	source, err := types.Sender(types.LatestSignerForChainID(tx.ChainId()), tx)
@@ -59,9 +100,21 @@ func returnEvidence(t *testing.T, tx *types.Transaction, at int64, success bool)
 		status = "0x0"
 	}
 	receipt := map[string]any{"type": "0x2", "blockHash": b, "blockNumber": "0x64", "transactionHash": tx.Hash().Hex(), "transactionIndex": "0x0", "status": status, "gasUsed": "0x5208", "effectiveGasPrice": "0xbebc200", "l1Fee": "0x0", "from": source.Hex(), "to": tx.To().Hex(), "logs": []any{}}
+	if success && *tx.To() == common.HexToAddress(baseusdc.SepoliaContract) {
+		receipt["logs"] = returnUSDCLogs(tx, source, b)
+	}
 	block := raw(map[string]any{"hash": b, "number": "0x64", "parentHash": common.HexToHash("0x122").Hex(), "timestamp": hexutil.EncodeUint64(uint64(at)), "transactions": []string{tx.Hash().Hex()}})
 	trace := raw(map[string]any{"from": source.Hex(), "to": tx.To().Hex(), "value": m["value"], "gas": m["gas"], "gasUsed": "0x5208", "input": m["input"], "type": "CALL"})
 	return chainassets.BaseEvidence{Transaction: raw(m), Receipt: raw(receipt), Block: block, Finalized: block, OperatorFee: raw(common.Hash{}.Hex()), CallTrace: trace}
+}
+
+type baseReturnSource struct{ *baseReceiptSource }
+
+// The normal RPC read omits the trace. Native transfers must fetch it explicitly.
+func (s baseReturnSource) ReadBaseEvidence(context.Context, string, string) (chainassets.BaseEvidence, error) {
+	e := s.proof
+	e.CallTrace = nil
+	return e, nil
 }
 
 type baseReturnHistory struct{ *baseHistoryFake }
@@ -100,6 +153,8 @@ func baseReturnFeeNode(t *testing.T, from string, nonce *atomic.Uint64) *chainas
 			out = "0x"
 			if strings.Contains(string(q.Params[0]), chainassets.BaseGasPriceOracle) {
 				out = common.Hash{}.Hex()
+			} else if strings.Contains(strings.ToLower(string(q.Params[0])), strings.ToLower(baseusdc.SepoliaContract)) {
+				out = common.BigToHash(big.NewInt(1)).Hex()
 			}
 		default:
 			t.Errorf("unexpected RPC %s", q.Method)
@@ -110,6 +165,9 @@ func baseReturnFeeNode(t *testing.T, from string, nonce *atomic.Uint64) *chainas
 	t.Cleanup(rpc.Close)
 	now := time.Now().Unix()
 	quotes := chainassets.DepositQuoteConfig{Version: "test", AsOf: now - 10, ValidUntil: now + 600, BaseETHExecutionWindow: time.Minute, BaseETH: &chainassets.BaseDepositFeeConfig{FeePayer: from, Recipient: from}, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"}}}
+	quotes.BaseUSDC = quotes.BaseETH
+	quotes.BaseUSDCExecutionWindow = time.Minute
+	quotes.Assets = append(quotes.Assets, chainassets.DepositQuoteRate{AssetID: baseusdc.AssetID, USDPerCoin: "0.98", EstimatedGas: "0"})
 	node, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: rpc.URL}}, DepositQuotes: &quotes}, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
@@ -149,9 +207,21 @@ func seedBaseReturnOrigin(t *testing.T, db *sql.DB, share string, q chainassets.
 	mustExec(t, db, "UPDATE account_hold SET resolved_at=?", released.UTC())
 }
 
-func TestCombinedBaseReturn(t *testing.T) {
+func TestCombinedBaseReturn(t *testing.T)     { checkCombinedBaseReturn(t, chainassets.BaseSepoliaETH) }
+func TestCombinedBaseUSDCReturn(t *testing.T) { checkCombinedBaseReturn(t, baseusdc.AssetID) }
+
+func checkCombinedBaseReturn(t *testing.T, asset string) {
+	token := asset == baseusdc.AssetID
+	otherAsset, kind, idx := baseusdc.AssetID, chainreceipt.EVMValue, 0
+	if token {
+		otherAsset, kind, idx = chainassets.BaseSepoliaETH, chainreceipt.EVMLog, 5
+	}
 	ctx := context.Background()
-	db, users := userDatabase(t, "combined_base_return")
+	schema := "combined_base_return"
+	if token {
+		schema = "combined_base_usdc_return"
+	}
+	db, users := userDatabase(t, schema)
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := account.New(am.NewUserAccountModel(conn))
 	svc := deposit.NewBaseReturns(conn, tx, ledger)
@@ -171,14 +241,25 @@ func TestCombinedBaseReturn(t *testing.T) {
 	wallet := crypto.PubkeyToAddress(sender.PublicKey)
 	collector := crypto.PubkeyToAddress(sponsor.PublicKey)
 	at := time.Now().Unix() - 60
-	seedBaseReturnOrigin(t, db, share, chainassets.DepositPreview{AssetID: chainassets.BaseSepoliaETH, MerchantOrderIdx: order, QuoteIdx: quote, CombinedBalanceUSD: "1.00", WalletAddress: wallet.Hex(), Recipient: collector.Hex(), FeePayer: collector.Hex()}, time.Unix(at-10, 0))
+	seedBaseReturnOrigin(t, db, share, chainassets.DepositPreview{AssetID: asset, MerchantOrderIdx: order, QuoteIdx: quote, CombinedBalanceUSD: "1.00", WalletAddress: wallet.Hex(), Recipient: collector.Hex(), FeePayer: collector.Hex()}, time.Unix(at-10, 0))
 	var nonce atomic.Uint64
 	chain := baseReturnFeeNode(t, collector.Hex(), &nonce)
 	source := &baseReceiptSource{catalog: chain.Catalog()}
-	proofs := chainreceipt.NewBase(conn, tx, source)
+	relayer := generate()
+	proofs := chainreceipt.NewBase(conn, tx, baseReturnSource{source})
 	makeIncoming := func(k *ecdsa.PrivateKey, data string, n uint64, stamp int64) string {
 		cid := big.NewInt(chainassets.BaseSepoliaChainID)
-		signed, err := types.SignNewTx(k, types.LatestSignerForChainID(cid), &types.DynamicFeeTx{ChainID: cid, To: &collector, Nonce: n, Gas: 30000, GasFeeCap: big.NewInt(500000000), Value: big.NewInt(8765), Data: []byte(data)})
+		message := &types.DynamicFeeTx{ChainID: cid, To: &collector, Nonce: n, Gas: 30000, GasFeeCap: big.NewInt(500000000), Value: big.NewInt(8765), Data: []byte(data)}
+		if token {
+			contract := common.HexToAddress(baseusdc.SepoliaContract)
+			message.To, message.Value, message.Gas = &contract, big.NewInt(0), 120000
+			message.Data = baseusdc.TransferData(collector, big.NewInt(8765))
+			if data != "" {
+				message.Data = taggedReturnUSDC(t, k, collector, quote, n, stamp)
+				k = relayer // Transaction sender and token owner need not coincide.
+			}
+		}
+		signed, err := types.SignNewTx(k, types.LatestSignerForChainID(cid), message)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -209,25 +290,43 @@ func TestCombinedBaseReturn(t *testing.T) {
 	}
 	hash := makeIncoming(sender, memo, 4, at)
 	e := source.proof
+	if token {
+		source.proof.Block = json.RawMessage(strings.ReplaceAll(string(e.Block), hexutil.EncodeUint64(uint64(at)), hexutil.EncodeUint64(uint64(at+600))))
+		if _, err := proofs.RecordCombinedBaseReturn(ctx, hash); err == nil {
+			t.Fatal("accepted expired transfer")
+		}
+		source.proof = e
+		for _, pair := range [][2]string{{common.BigToHash(big.NewInt(8765)).Hex(), common.BigToHash(big.NewInt(8764)).Hex()}, {baseusdc.AuthorizationUsedTopic.Hex(), common.Hash{}.Hex()}, {quote + "00000004", quote + "00000005"}} {
+			source.proof.Receipt = json.RawMessage(strings.ReplaceAll(string(e.Receipt), pair[0], pair[1]))
+			if _, err := proofs.RecordCombinedBaseReturn(ctx, hash); err == nil {
+				t.Fatal("accepted mismatched USDC proof", pair)
+			}
+		}
+		source.proof = e
+	}
 	anchor := json.RawMessage(fmt.Sprintf(`{"hash":"%s","parentHash":"%s","number":"0x63","timestamp":"%s","transactions":[]}`, common.HexToHash("0x122").Hex(), common.HexToHash("0x121").Hex(), hexutil.EncodeUint64(uint64(at-20))))
 	list, _ := json.Marshal([]json.RawMessage{e.Receipt})
 	f := baseReturnHistory{&baseHistoryFake{baseReceiptSource: source, height: 100, anchor: anchor, block: e.Block, receipts: list}}
 	attr := chainreceipt.NewAttribution(conn, chain.Catalog())
 	listener := chainreceipt.NewBaseListener(db, f, proofs, attr)
-	const setAsset = "UPDATE merchant_combined_base_quote SET snapshot_json=JSON_SET(snapshot_json,'$.AssetID',?) WHERE quote_idx=?"
-	mustExec(t, db, setAsset, baseusdc.AssetID, quote)
-	if ok, err := listener.Scan(ctx, chainassets.BaseSepoliaETH, 100); ok || err != nil {
-		t.Fatal("a released USDC order must not require an ETH history cursor", err)
+	if ok, err := listener.Scan(ctx, otherAsset, 100); ok || err != nil {
+		t.Fatal("other asset should not require history cursor", err)
 	}
-	mustExec(t, db, setAsset, chainassets.BaseSepoliaETH, quote)
-	if ok, err := listener.Scan(ctx, chainassets.BaseSepoliaETH, 100); ok || err == nil {
-		t.Fatal("late anchor skipped independent ETH receipt")
+	if ok, err := listener.Scan(ctx, asset, 100); ok || err == nil {
+		t.Fatal("late anchor skipped independent receipt")
 	}
 	for range 2 {
-		ok, err := listener.Scan(ctx, chainassets.BaseSepoliaETH, 99)
+		ok, err := listener.Scan(ctx, asset, 99)
 		if !ok || err != nil {
 			t.Fatal("scan", err)
 		}
+	}
+	if token {
+		// Even if a generic verifier indexed the same log first, it cannot
+		// be used to satisfy an unrelated single-use receive request.
+		_, err := proofs.Record(ctx, chainreceipt.BaseRequest{Network: chainassets.BaseSepolia, AssetID: asset, Hash: hash, LogIndex: &idx, Recipient: collector.Hex(), Atoms: "8765"})
+		check(err)
+		rejectMerchantAttribution(t, db, kind, "independent", wallet.Hex(), collector.Hex(), asset, "8765", hash, idx)
 	}
 	if ok, err := listener.Process(ctx, time.Second); !ok || err != nil {
 		t.Fatal("process", err)
@@ -235,10 +334,12 @@ func TestCombinedBaseReturn(t *testing.T) {
 	if again, err := proofs.RecordCombinedBaseReturn(ctx, hash); err != nil || !again.Reused {
 		t.Fatal("replay", err)
 	}
-	rejectMerchantAttribution(t, db, chainreceipt.EVMValue, "independent-eth", wallet.Hex(), collector.Hex(), chainassets.BaseSepoliaETH, "8765", hash, 0)
+	if !token {
+		rejectMerchantAttribution(t, db, kind, "independent", wallet.Hex(), collector.Hex(), asset, "8765", hash, idx)
+	}
 	rows, err := svc.List(ctx, 1, share)
 	check(err)
-	if len(rows) != 1 || rows[0].Hash != hash || rows[0].Amount != "8765" {
+	if len(rows) != 1 || rows[0].Hash != hash || !strings.EqualFold(rows[0].From, wallet.Hex()) || rows[0].AssetID != asset || rows[0].Amount != "8765" {
 		t.Fatal("wrong payer receipt")
 	}
 	if others, e := svc.List(ctx, 2, share); e != nil || len(others) != 0 {
@@ -270,6 +371,16 @@ func TestCombinedBaseReturn(t *testing.T) {
 	check(err)
 	send.WithChangeSettlement(deposit.NewBaseExecution(conn, tx, ledger, nil).SettleMerchantChange)
 	limits := deposit.BaseReturnLimits{IncomingHash: hash, AmountWei: "8765", MaxFeeWei: big.NewInt(30000000000000)}
+	if token {
+		if _, err = svc.Sign(ctx, chain, send, limits, sponsor); err == nil {
+			t.Fatal("signed USDC as wei")
+		}
+		limits.AmountWei, limits.USDCAtoms = "", "8764"
+		if _, err = svc.Sign(ctx, chain, send, limits, sponsor); err == nil {
+			t.Fatal("deducted from return principal")
+		}
+		limits.USDCAtoms = "8765"
+	}
 	mustExec(t, db, "UPDATE user_account SET balance=0.03 WHERE user_id=1")
 	if _, err = svc.Sign(ctx, chain, send, limits, sponsor); err == nil {
 		t.Fatal("signed without required USD")
@@ -290,7 +401,7 @@ func TestCombinedBaseReturn(t *testing.T) {
 		for range 2 {
 			p, e := svc.Observe(ctx, send, limits.IncomingHash)
 			check(e)
-			if p.TxHash != obs.hash || p.WeiAmount != "8765" {
+			if p.TxHash != obs.hash || p.AssetId != asset || (!token && p.WeiAmount != "8765") || (token && (p.WeiAmount != "0" || p.TokenAtoms != "8765" || p.TransferLogIndex.Valid != success || success && p.TransferLogIndex.Int64 != 5)) {
 				t.Fatal("refund changed")
 			}
 		}
@@ -348,7 +459,7 @@ func TestCombinedBaseReturn(t *testing.T) {
 	}
 
 	// A failed refund can spend the whole authorization. It does not prove
-	// that the original ETH was returned, nor allow a second authorization.
+	// that the original asset was returned, nor allow a second authorization.
 	hash = makeIncoming(sender, memo, 6, at)
 	_, err = proofs.RecordCombinedBaseReturn(ctx, hash)
 	check(err)
@@ -382,22 +493,73 @@ func TestLiveCombinedBaseReturnHistory(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_BASE_RETURN_HISTORY") != "1" {
 		t.Skip("opt-in read-only historical Base Sepolia RPC")
 	}
+	checkBaseReturnHistory(t, baseReturnReplay{
+		asset: chainassets.BaseSepoliaETH, height: 71536065, quote: "437d8d8e10956115df8c10a37f5f2053",
+		released: time.Date(2026, 12, 14, 6, 17, 39, 741106000, time.UTC),
+		incoming: "0x04dab0e25b19c33c3523411471f0b936f909ea9e532cc984d1dc347cf5373e53",
+		refund:   "0xfccd28fff8e06e9455429d2014530f2a5c63f31ef98a9c344151293b3717f53b",
+		atoms:    "5000000000000", incomingFee: "143053881929", refundFee: "126348850075",
+	})
+}
+
+func TestLiveCombinedBaseUSDCReturnHistory(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_BASE_USDC_RETURN_HISTORY") != "1" {
+		t.Skip("opt-in read-only historical Base Sepolia USDC RPC")
+	}
+	index := 1
+	checkBaseReturnHistory(t, baseReturnReplay{
+		asset: baseusdc.AssetID, height: 71980342, quote: "25547d5dc57fbc0d30fb3b0a7dce0e2a",
+		released: time.Date(2026, 12, 15, 6, 58, 26, 948476000, time.UTC),
+		incoming: "0xbe38d11681114ec88cc77941bb7ea440cddc690b06adc9f0455db17caa899e45", incomingIndex: 6,
+		refund: "0x973be51507ab98bb1a06396b20185401b127a7802ffd96a810969c7a69d4604b", refundIndex: &index,
+		atoms: "10000", incomingFee: "532067767059", refundFee: "270287760322",
+	})
+}
+
+type baseReturnReplay struct {
+	asset, quote, incoming, refund string
+	atoms, incomingFee, refundFee  string
+	height                         int64
+	released                       time.Time
+	incomingIndex                  int
+	refundIndex                    *int
+}
+
+// A public archive may return null for a historical transaction while still
+// serving its receipt. Retry incomplete reads only, never conflicting evidence.
+func readReturnHistory[T any](ctx context.Context, read func() (T, error)) (T, error) {
+	for attempt := 1; ; attempt++ {
+		value, err := read()
+		if attempt >= 5 || !errors.Is(err, chainreceipt.ErrUnconfirmed) {
+			return value, err
+		}
+		select {
+		case <-ctx.Done():
+			return value, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func checkBaseReturnHistory(t *testing.T, c baseReturnReplay) {
 	const (
-		height    = 71536065
-		incoming  = "0x04dab0e25b19c33c3523411471f0b936f909ea9e532cc984d1dc347cf5373e53"
-		refund    = "0xfccd28fff8e06e9455429d2014530f2a5c63f31ef98a9c344151293b3717f53b"
 		collector = "0xa59C992Aa84657df4EbFF6F04E11a1632f6DB1FA"
 		wallet    = "0xecd14F7586f5053CECae148Ae26309C2277D86A8"
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	db, _ := userDatabase(t, "base_return_history")
+	schema, url := "base_return_history", "https://base-testnet.api.pocket.network"
+	if c.asset == baseusdc.AssetID {
+		schema, url = "usdc_return_history", "https://sepolia.base.org"
+	}
+	db, _ := userDatabase(t, schema)
+	height, incoming := c.height, c.incoming
 	q := chainassets.DepositPreview{
-		AssetID: chainassets.BaseSepoliaETH, MerchantOrderIdx: "04677764173951804", QuoteIdx: "437d8d8e10956115df8c10a37f5f2053",
+		AssetID: c.asset, MerchantOrderIdx: "04677764173951804", QuoteIdx: c.quote,
 		CombinedBalanceUSD: "0.01", WalletAddress: wallet, Recipient: collector, FeePayer: collector,
 	}
-	seedBaseReturnOrigin(t, db, strings.Repeat("a", 32), q, time.Date(2026, 12, 14, 6, 17, 39, 741106000, time.UTC))
-	cfg := chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: "https://base-testnet.api.pocket.network"}}}
+	seedBaseReturnOrigin(t, db, strings.Repeat("a", 32), q, c.released)
+	cfg := chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: url}}}
 	cfg.LoadEnvironment()
 	node, err := chainassets.New(cfg, nil)
 	if err != nil {
@@ -414,14 +576,14 @@ func TestLiveCombinedBaseReturnHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b struct{ Hash, Number string }
-	if err = json.Unmarshal(prev, &b); err != nil || b.Number != hexutil.EncodeUint64(height-1) {
+	if err = json.Unmarshal(prev, &b); err != nil || b.Number != hexutil.EncodeUint64(uint64(height-1)) {
 		t.Fatal("wrong prior block", err)
 	}
-	mustExec(t, db, "INSERT INTO base_receive_cursor(asset_id,height,block_hash) VALUES(?,?,?)", chainassets.BaseSepoliaETH, height-1, b.Hash)
-	if ok, e := listener.Scan(ctx, chainassets.BaseSepoliaETH, height-1); e != nil || !ok {
+	mustExec(t, db, "INSERT INTO base_receive_cursor(asset_id,height,block_hash) VALUES(?,?,?)", c.asset, height-1, b.Hash)
+	if ok, e := listener.Scan(ctx, c.asset, height-1); e != nil || !ok {
 		t.Fatal("discovery", e)
 	}
-	if ok, e := listener.Process(ctx, time.Second); e != nil || !ok {
+	if ok, e := readReturnHistory(ctx, func() (bool, error) { return listener.Process(ctx, time.Second) }); e != nil || !ok {
 		t.Fatal("verification", e)
 	}
 	var matched bool
@@ -431,14 +593,16 @@ func TestLiveCombinedBaseReturnHistory(t *testing.T) {
 	if err != nil || !matched {
 		t.Fatal("missing automatic match", err)
 	}
-	replay, err := service.RecordCombinedBaseReturn(ctx, incoming)
-	if err != nil || !replay.Reused || replay.Receipt.Event.Atoms != "5000000000000" || replay.Receipt.Transaction.FeeAtoms != "143053881929" {
+	replay, err := readReturnHistory(ctx, func() (chainreceipt.Stored, error) { return service.RecordCombinedBaseReturn(ctx, incoming) })
+	if err != nil || !replay.Reused || replay.Receipt.Event.Atoms != c.atoms || replay.Receipt.Event.Instruction != c.incomingIndex || replay.Receipt.Transaction.FeeAtoms != c.incomingFee {
 		t.Fatal("incorrect incoming replay", err)
 	}
-	out, err := chainreceipt.NewBaseVerifier(node).Verify(ctx, chainreceipt.BaseRequest{
-		Network: chainassets.BaseSepolia, AssetID: q.AssetID, Hash: refund, Recipient: wallet, Atoms: replay.Receipt.Event.Atoms,
+	out, err := readReturnHistory(ctx, func() (chainreceipt.Receipt, error) {
+		return chainreceipt.NewBaseVerifier(node).Verify(ctx, chainreceipt.BaseRequest{
+			Network: chainassets.BaseSepolia, AssetID: q.AssetID, Hash: c.refund, LogIndex: c.refundIndex, Recipient: wallet, Atoms: replay.Receipt.Event.Atoms,
+		})
 	})
-	if err != nil || !strings.EqualFold(out.Event.SourceOwner, collector) || out.Transaction.FeeAtoms != "126348850075" {
+	if err != nil || !strings.EqualFold(out.Event.SourceOwner, collector) || out.Transaction.FeeAtoms != c.refundFee {
 		t.Fatal("wrong finalized return or fee", err)
 	}
 }

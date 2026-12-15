@@ -8,6 +8,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
@@ -38,7 +39,12 @@ func baseReturnList(ctx context.Context, s *deposit.BaseReturns, payer int64, sh
 		if err != nil {
 			return nil, err
 		}
-		v := types.CombinedBaseReturnData{IncomingHash: r.Hash, AmountWei: r.Amount, RefundAddress: r.From, State: baseReturnState(r, attempts, time.Now()), Responsibility: r.Responsibility, UsedWei: r.UsedWei, Attempts: []types.CombinedBaseReturnAttempt{}}
+		v := types.CombinedBaseReturnData{IncomingHash: r.Hash, AssetId: r.AssetID, RefundAddress: r.From, State: baseReturnState(r, attempts, time.Now()), Responsibility: r.Responsibility, UsedWei: r.UsedWei, Attempts: []types.CombinedBaseReturnAttempt{}}
+		if r.AssetID == baseusdc.AssetID {
+			v.UsdcAtoms = r.Amount
+		} else {
+			v.AmountWei = r.Amount
+		}
 		for _, p := range attempts {
 			v.Attempts = append(v.Attempts, types.CombinedBaseReturnAttempt{Hash: p.Hash, State: p.State, FeeWei: p.Cost, Decision: p.Decision})
 		}

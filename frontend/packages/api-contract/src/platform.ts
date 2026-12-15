@@ -491,7 +491,9 @@ export interface CombinedBaseReturnAttempt {
 
 export interface CombinedBaseReturnData {
 	incomingHash: string
-	amountWei: string
+	assetId: string
+	amountWei?: string
+	usdcAtoms?: string
 	refundAddress: string
 	state: string
 	responsibility?: string

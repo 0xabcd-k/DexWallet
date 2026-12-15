@@ -6,24 +6,36 @@ import { useTranslation } from '@dexwallet/i18n';
 import { userRequest } from '../../api/account';
 import { cents } from '../../api/transfers';
 import { atomicAmount } from '../../app/native/chain-transfer/api';
+import { baseDepositETH, baseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
 import { Failure } from '../../auth/context';
 
 const prefix = '/v1/user/merchant-checkout/';
 const cumulativeFeeRule = 'cumulative_v1';
-const positiveWei = /^[1-9]\d{0,77}$/;
+const positiveAtoms = /^[1-9]\d{0,77}$/;
 
-function eth(wei: string) {
-  const digits = wei.padStart(19, '0');
-  return digits.slice(0, -18) + '.' + digits.slice(-18).replace(/0+$/, '').padEnd(1, '0');
+function units(atoms: string, decimals: number) {
+  const digits = atoms.padStart(decimals + 1, '0');
+  return digits.slice(0, -decimals) + '.' + digits.slice(-decimals).replace(/0+$/, '').padEnd(1, '0');
+}
+
+function principal(r: CombinedBaseReturnData) {
+  const token = r.assetId === baseDepositUSDC;
+  const atoms = token ? r.usdcAtoms : r.amountWei;
+  if ((!token && r.assetId !== baseDepositETH) || (token ? r.amountWei : r.usdcAtoms) !== undefined ||
+      typeof atoms !== 'string' || !positiveAtoms.test(atoms) || BigInt(atoms) >= (1n << 256n)) {
+    throw new Error('Invalid Base refund asset or amount');
+  }
+  return { asset: token ? 'USDC' : 'ETH', amount: units(atoms, token ? 6 : 18) };
 }
 
 function checkReceipt(r: CombinedBaseReturnData) {
+  principal(r);
   if (!/^0x[a-f0-9]{64}$/.test(r.incomingHash) || !/^0x[a-f0-9]{40}$/.test(r.refundAddress) ||
-      !positiveWei.test(r.amountWei) || !Array.isArray(r.attempts)) throw new Error('Invalid independent ETH receipt');
+      !Array.isArray(r.attempts)) throw new Error('Invalid independent Base receipt');
   if (!r.feeQuoteIdx) return;
   const rate = atomicAmount(r.usdPerEth ?? '', 18);
   if (r.responsibility !== 'payer' || !rate || !/^[0-9a-f]{32}$/.test(r.feeQuoteIdx) || !r.expiresAt ||
-      !r.feeCapWei || !positiveWei.test(r.feeCapWei) || !r.feeCapUsd ||
+      !r.feeCapWei || !positiveAtoms.test(r.feeCapWei) || !r.feeCapUsd ||
       !/^(0|[1-9]\d{0,77})$/.test(r.usedWei) || BigInt(r.usedWei) > BigInt(r.feeCapWei) ||
       BigInt(r.feeCapWei) * rate / (10n ** 34n) !== cents(r.feeCapUsd)) throw new Error('Inconsistent ETH refund fee');
 }
@@ -77,10 +89,11 @@ function Refund({ row, shareToken, update }: Props) {
         } });
       if (controller.signal.aborted) return;
       const next = data.items.find(v => v.incomingHash === row.incomingHash);
-      if (!next || next.amountWei !== row.amountWei || next.refundAddress !== row.refundAddress ||
+      if (!next || next.assetId !== row.assetId || next.usdcAtoms !== row.usdcAtoms ||
+          next.amountWei !== row.amountWei || next.refundAddress !== row.refundAddress ||
           next.responsibility !== 'payer' || !next.feeQuoteIdx || (authorize && (next.feeQuoteIdx !== row.feeQuoteIdx ||
           next.feeCapWei !== row.feeCapWei || next.feeCapUsd !== row.feeCapUsd || next.usdPerEth !== row.usdPerEth ||
-          next.state === 'needs_consent'))) throw new Error('Unexpected ETH refund receipt');
+          next.state === 'needs_consent'))) throw new Error('Unexpected Base refund receipt');
       checkReceipt(next);
       update(next);
     } catch (e) {
@@ -91,16 +104,17 @@ function Refund({ row, shareToken, update }: Props) {
     }
   }
 
+  const { asset, amount } = principal(row);
   return <section>
-    <h3>{t('lateBaseTitle')} · {eth(row.amountWei)} ETH</h3>
+    <h3>{t('lateBaseTitle', { asset })} · {amount} {asset}</h3>
     <p role="status">{t('lateSol_' + row.state)}</p>
     <p className="chain-address">{t('lateSolIncoming')} · {row.incomingHash}</p>
     <p className="chain-address">{t('lateSolAddress')} · {row.refundAddress}</p>
     {row.responsibility && <p>{t('lateSolFee_' + row.responsibility)}</p>}
     {row.feeCapWei && <>
-      <p>1 ETH = {row.usdPerEth} USD · {t('lateSolCap')} {eth(row.feeCapWei)} ETH / {row.feeCapUsd} USD</p>
+      <p>1 ETH = {row.usdPerEth} USD · {t('lateSolCap')} {units(row.feeCapWei, 18)} ETH / {row.feeCapUsd} USD</p>
       {needs && <p>{t('lateSolCumulative', { cap: row.feeCapUsd })}</p>}
-      {!row.chargedUsd && <p>{t('lateSolRemainingFee')} · {eth(String(BigInt(row.feeCapWei) - BigInt(row.usedWei)))} ETH</p>}
+      {!row.chargedUsd && <p>{t('lateSolRemainingFee')} · {units(String(BigInt(row.feeCapWei) - BigInt(row.usedWei)), 18)} ETH</p>}
     </>}
     {row.attempts.map(a => <p key={a.hash} className="chain-address">{t('lateSolOutgoing')} · {a.hash}
       {a.feeWei && <> · {a.feeWei} wei</>}

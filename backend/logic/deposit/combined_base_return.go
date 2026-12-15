@@ -41,6 +41,7 @@ func NewBaseReturns(conn sqlx.SqlConn, db *transaction.Runner, ledger *account.S
 type BaseReturn struct {
 	bm.MerchantCombinedBaseReturn
 	Hash      string `db:"incoming_hash"`
+	AssetID   string `db:"asset_id"`
 	From      string `db:"source_owner"`
 	Collector string `db:"recipient_owner"`
 	Amount    string `db:"amount_atoms"`
@@ -54,7 +55,7 @@ type BaseReturnAttempt struct {
 	Decision string `db:"merchant_cost_decision"`
 }
 
-const returnSelect = `SELECT r.*,t.signature AS incoming_hash,e.source_owner,e.recipient_owner,e.amount_atoms,c.payer_id
+const returnSelect = `SELECT r.*,t.signature AS incoming_hash,e.source_owner,e.recipient_owner,e.asset_id,e.amount_atoms,c.payer_id
  FROM merchant_combined_base_return r JOIN chain_transfer_event e ON e.id=r.event_id
  JOIN chain_observed_transaction t ON t.id=e.transaction_id JOIN merchant_combined_base_quote c ON c.id=r.attempt_id
  JOIN merchant_order m ON m.id=c.order_id `
@@ -117,7 +118,7 @@ func (s *BaseReturns) Review(ctx context.Context, hash, fault, operator, reason 
 			return err
 		}
 		if r.Eligibility != bm.CombinedReturnVerified {
-			return returnConflict("independent ETH receipt not verified")
+			return returnConflict("independent Base receipt not verified")
 		}
 		if r.ReviewedAt.Valid {
 			if r.Responsibility == fault && r.ReviewedBy == operator && r.ReviewReason == reason {
@@ -140,7 +141,7 @@ func (s *BaseReturns) Quote(ctx context.Context, chain *chainassets.Service, act
 	if r.Responsibility != bm.CombinedReturnPayer || r.PayoutId.Valid {
 		return returnConflict("no refund fee quote available")
 	}
-	q, err := chain.QuoteBaseReturn(ctx, actor.UserID, r.Collector, r.From, r.Amount)
+	q, err := chain.QuoteBaseReturn(ctx, actor.UserID, r.AssetID, r.Collector, r.From, r.Amount)
 	if err != nil {
 		return err
 	}
@@ -172,7 +173,7 @@ func (s *BaseReturns) Authorize(ctx context.Context, users *user.Service, actor 
 			return err
 		}
 		if r.Responsibility != bm.CombinedReturnPayer || r.FeeQuoteIdx.String != quote || !r.FeeCapUsd.Valid || r.FeeCapUsd.Decimal.StringFixed(2) != cap {
-			return returnConflict("wrong ETH refund authorization")
+			return returnConflict("wrong Base refund authorization")
 		}
 		if r.AuthorizedAt.Valid {
 			return nil

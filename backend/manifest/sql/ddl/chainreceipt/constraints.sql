@@ -41,4 +41,4 @@ ALTER TABLE `tron_receive_cursor`
 
 ALTER TABLE base_receive_candidate
  ADD CONSTRAINT fk_base_candidate_quote FOREIGN KEY (combined_quote_idx) REFERENCES merchant_combined_base_quote(quote_idx),
- ADD CONSTRAINT ck_base_candidate_owner CHECK ((request_id IS NULL)<>(combined_quote_idx IS NULL) AND (combined_quote_idx IS NULL OR event_kind='evm_value'));
+ ADD CONSTRAINT ck_base_candidate_owner CHECK ((request_id IS NULL)<>(combined_quote_idx IS NULL) AND (combined_quote_idx IS NULL OR event_kind IN ('evm_value','evm_log')));

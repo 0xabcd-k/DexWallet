@@ -418,9 +418,9 @@ type BaseReturnQuote struct {
 	Expires   time.Time
 }
 
-func (s *Service) QuoteBaseReturn(ctx context.Context, user int64, from, to, amount string) (BaseReturnQuote, error) {
+func (s *Service) QuoteBaseReturn(ctx context.Context, user int64, asset, from, to, amount string) (BaseReturnQuote, error) {
 	var out BaseReturnQuote
-	if !s.SupportsMerchantBase(BaseSepoliaETH) || s.limiter == nil || !strings.EqualFold(from, s.quotes.base[BaseSepoliaETH].FeePayer) {
+	if !s.SupportsMerchantBase(asset) || s.limiter == nil || !strings.EqualFold(from, s.quotes.base[asset].FeePayer) {
 		return out, apperror.New(apperror.ServiceUnavailable, nil)
 	}
 	if err := s.limiter.Allow(ctx, user); err != nil {
@@ -428,7 +428,7 @@ func (s *Service) QuoteBaseReturn(ctx context.Context, user int64, from, to, amo
 	}
 	atoms, ok := new(big.Int).SetString(amount, 10)
 	if !ok || atoms.Sign() <= 0 || atoms.BitLen() > 256 {
-		return out, errors.New("invalid independent ETH receipt")
+		return out, errors.New("invalid independent Base receipt")
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -440,7 +440,7 @@ func (s *Service) QuoteBaseReturn(ctx context.Context, user int64, from, to, amo
 	if err != nil {
 		return out, err
 	}
-	sim, err := n.simulateChange(BaseSepoliaETH, from, to, atoms, false)
+	sim, err := n.simulateChange(asset, from, to, atoms, false)
 	if err != nil {
 		return out, err
 	}

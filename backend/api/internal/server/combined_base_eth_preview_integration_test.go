@@ -465,7 +465,7 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 	call("POST", quotePath, other, refundReq, 404, "NOT_FOUND")
 	_, reply := call("POST", quotePath, payer, refundReq, 200, "OK")
 	var list types.CombinedBaseReturnsData
-	if err = json.Unmarshal(reply, &list); err != nil || len(list.Items) != 1 || list.Items[0].AmountWei != "987654321" || list.Items[0].FeeCapUsd != "0.01" || list.Items[0].State != "needs_consent" {
+	if err = json.Unmarshal(reply, &list); err != nil || len(list.Items) != 1 || list.Items[0].AssetId != chainassets.BaseSepoliaETH || list.Items[0].UsdcAtoms != "" || list.Items[0].AmountWei != "987654321" || list.Items[0].FeeCapUsd != "0.01" || list.Items[0].State != "needs_consent" {
 		t.Fatal("independent quote", list, err)
 	}
 	refundReq.FeeQuoteIdx, refundReq.FeeCapUsd = list.Items[0].FeeQuoteIdx, list.Items[0].FeeCapUsd
@@ -548,6 +548,39 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 		call("POST", tokenRelease, payer, tokenAttempt, 200, "OK")
 	}
 	call("POST", tokenPrepare, payer, tokenAttempt, 409, "CONFLICT")
+	// An independent receipt on the released token quote is returned in
+	// USDC. Its separate ETH network fee needs a new USD authorization.
+	incoming = "0x" + strings.Repeat("9", 64)
+	contract := strings.ToLower(baseusdc.SepoliaContract)
+	exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+  VALUES(?,?,2,?,'10',REPEAT('9',64),'{}')`, chainassets.BaseSepolia, incoming, strings.ToLower(address))
+	exec(`INSERT INTO chain_transfer_event(transaction_id,event_kind,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+ SELECT id,'evm_log',6,?,?,?,6,fee_payer,fee_payer,?,?,'51357' FROM chain_observed_transaction WHERE signature=?`, baseusdc.AssetID, contract, contract, baseFeePayer, baseFeePayer, incoming)
+	exec(`INSERT INTO merchant_combined_base_return(event_id,attempt_id,eligibility)
+ SELECT e.id,c.id,'verified' FROM chain_transfer_event e JOIN chain_observed_transaction t ON t.id=e.transaction_id
+ JOIN merchant_combined_base_quote c ON c.quote_idx=? WHERE t.signature=?`, tokenAttempt.QuoteIdx, incoming)
+	if err = returns.Review(context.Background(), incoming, "payer", "test", "independent USDC transfer"); err != nil {
+		t.Fatal(err)
+	}
+	refundReq = types.CombinedBaseReturnRequest{ShareToken: tokenShare, IncomingHash: incoming}
+	call("POST", quotePath, other, refundReq, 404, "NOT_FOUND")
+	_, reply = call("POST", quotePath, payer, refundReq, 200, "OK")
+	var tokenList types.CombinedBaseReturnsData
+	if err = json.Unmarshal(reply, &tokenList); err != nil || len(tokenList.Items) != 1 {
+		t.Fatal("USDC quote", err)
+	}
+	item := tokenList.Items[0]
+	if item.AssetId != baseusdc.AssetID || item.IncomingHash != incoming || item.UsdcAtoms != "51357" || item.AmountWei != "" || item.FeeCapUsd != "0.03" || item.State != "needs_consent" {
+		t.Fatal("wrong USDC principal or fee", item)
+	}
+	refundReq.FeeQuoteIdx, refundReq.FeeCapUsd, refundReq.FeeRule = item.FeeQuoteIdx, item.FeeCapUsd, "cumulative_v1"
+	call("POST", authPath, other, refundReq, 404, "NOT_FOUND")
+	for range 2 {
+		_, reply = call("POST", authPath, payer, refundReq, 200, "OK")
+		if err = json.Unmarshal(reply, &tokenList); err != nil || len(tokenList.Items) != 1 || tokenList.Items[0].State != "authorized" {
+			t.Fatal("USDC return authorization", err)
+		}
+	}
 	tokenQuote = tokenOffer()
 	tokenConsent.QuoteIdx, tokenAttempt.QuoteIdx = tokenQuote.QuoteIdx, tokenQuote.QuoteIdx
 	before = count()

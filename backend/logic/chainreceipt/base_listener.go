@@ -133,7 +133,7 @@ func (s *BaseListener) Scan(ctx context.Context, asset string, anchor int64) (bo
 	}
 	if initial {
 		if combined {
-			return false, fmt.Errorf("Base anchor %d must precede the first combined ETH release", anchor)
+			return false, fmt.Errorf("Base anchor %d must precede the first combined %s release", anchor, asset)
 		}
 		_, err = s.db.ExecContext(ctx, `INSERT INTO base_receive_cursor(asset_id,height,block_hash)
 			SELECT ?,?,? WHERE ?<=UNIX_TIMESTAMP() AND NOT EXISTS(SELECT 1 FROM chain_receive_request WHERE asset_id=? AND opens_at<=?)
@@ -164,14 +164,15 @@ func (s *BaseListener) Scan(ctx context.Context, asset string, anchor int64) (bo
 	return s.save(ctx, asset, last, parent, b, events, combined)
 }
 
-// A zero timestamp checks whether an ETH cursor is needed at all. After
+// A zero timestamp checks whether an asset cursor is needed at all. After
 // startup, only check for eligible releases when advancing to a new block.
 func (s *BaseListener) hasCombinedRelease(ctx context.Context, asset string, through int64) (bool, error) {
-	if asset != chainassets.BaseSepoliaETH {
-		return false, nil
+	minimum := combinedBaseReturnVersion
+	if asset == baseusdc.AssetID {
+		minimum = combinedBaseUSDCReturnVersion
 	}
 	var version int
-	if err := s.db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&version); err != nil || version < combinedBaseReturnVersion {
+	if err := s.db.QueryRowContext(ctx, "SELECT version FROM schema_migrations_business WHERE dirty=0").Scan(&version); err != nil || version < minimum {
 		return false, err
 	}
 	var released bool

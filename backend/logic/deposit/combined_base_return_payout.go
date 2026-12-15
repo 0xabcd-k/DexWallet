@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -20,8 +21,19 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+func (r BaseReturn) transfer() chainsend.BaseTransfer {
+	t := chainsend.BaseTransfer{AssetID: r.AssetID, Recipient: r.From, WeiAmount: r.Amount}
+	if r.AssetID == baseusdc.AssetID {
+		t.WeiAmount, t.TokenAtoms = "0", r.Amount
+	}
+	return t
+}
+
 func (r BaseReturn) matches(p *pm.BasePayout) bool {
-	return r.PayoutId.Valid && r.PayoutId.Int64 == p.Id && p.RequestKey == r.key(r.PayoutAttempt) && p.AssetId == chainassets.BaseSepoliaETH && p.WeiAmount == r.Amount && p.Recipient == r.From && p.Sender == r.Collector && p.MerchantBudgetWei.Valid
+	t := r.transfer()
+	return r.PayoutId.Valid && r.PayoutId.Int64 == p.Id && p.RequestKey == r.key(r.PayoutAttempt) &&
+		p.AssetId == t.AssetID && p.WeiAmount == t.WeiAmount && p.TokenAtoms == t.TokenAtoms &&
+		p.Recipient == t.Recipient && p.Sender == r.Collector && p.MerchantBudgetWei.Valid
 }
 
 // Observe never signs. A later attempt requires a separate command naming
@@ -42,8 +54,9 @@ func (s *BaseReturns) Observe(ctx context.Context, send *chainsend.Base, hash st
 }
 
 type BaseReturnLimits struct {
-	IncomingHash, PreviousHash, AmountWei string
-	MaxFeeWei                             *big.Int
+	IncomingHash, PreviousHash string
+	AmountWei, USDCAtoms       string
+	MaxFeeWei                  *big.Int
 }
 
 func (s *BaseReturns) Sign(ctx context.Context, chain *chainassets.Service, send *chainsend.Base, limits BaseReturnLimits, key *ecdsa.PrivateKey) (*pm.BasePayout, error) {
@@ -51,7 +64,11 @@ func (s *BaseReturns) Sign(ctx context.Context, chain *chainassets.Service, send
 	if err != nil {
 		return nil, err
 	}
-	if r.Eligibility != bm.CombinedReturnVerified || !r.ReviewedAt.Valid || limits.AmountWei != r.Amount || limits.MaxFeeWei == nil || limits.MaxFeeWei.Sign() <= 0 || limits.MaxFeeWei.BitLen() > 256 {
+	transfer := r.transfer()
+	if r.Eligibility != bm.CombinedReturnVerified || !r.ReviewedAt.Valid || !chainassets.IsBaseWithdrawalAsset(r.AssetID) ||
+		(r.AssetID == baseusdc.AssetID && (limits.USDCAtoms != r.Amount || limits.AmountWei != "")) ||
+		(r.AssetID == chainassets.BaseSepoliaETH && (limits.AmountWei != r.Amount || limits.USDCAtoms != "")) ||
+		limits.MaxFeeWei == nil || limits.MaxFeeWei.Sign() <= 0 || limits.MaxFeeWei.BitLen() > 256 {
 		return nil, returnConflict("verified receipt, full amount and fee budget required")
 	}
 	attempt := r.PayoutAttempt
@@ -87,15 +104,15 @@ func (s *BaseReturns) Sign(ctx context.Context, chain *chainassets.Service, send
 		return nil, returnConflict("missing refund decision")
 	}
 	amount, ok := new(big.Int).SetString(r.Amount, 10)
-	if !ok {
-		return nil, errors.New("invalid ETH receipt amount")
+	if !ok || amount.Sign() <= 0 || amount.BitLen() > 256 {
+		return nil, errors.New("invalid Base receipt amount")
 	}
-	envelope, expiry, err := chain.MerchantBaseChangeEnvelope(ctx, chainassets.BaseSepoliaETH, r.Collector, r.From, amount, cap)
+	envelope, expiry, err := chain.MerchantBaseChangeEnvelope(ctx, r.AssetID, r.Collector, r.From, amount, cap)
 	if err != nil {
 		return nil, err
 	}
 	signing := chainsend.BaseWithdrawalSigning{
-		BaseTransfer: chainsend.BaseTransfer{AssetID: chainassets.BaseSepoliaETH, Recipient: r.From, WeiAmount: r.Amount},
+		BaseTransfer: transfer,
 		Sender:       r.Collector, Nonce: envelope.Nonce, GasLimit: envelope.Gas, MaxFeePerGas: decimal.NewFromBigInt(envelope.GasFeeCap, 0), PriorityFeePerGas: decimal.NewFromBigInt(envelope.GasTipCap, 0), ExpiresAt: expiry,
 	}
 	err = s.db.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -103,7 +120,7 @@ func (s *BaseReturns) Sign(ctx context.Context, chain *chainassets.Service, send
 		if err != nil {
 			return err
 		}
-		if locked.PayoutId != r.PayoutId || locked.FeeQuoteIdx != r.FeeQuoteIdx || locked.AuthorizedAt != r.AuthorizedAt || locked.UsedWei != r.UsedWei || locked.ReturnedAt.Valid {
+		if locked.Id != r.Id || locked.transfer() != transfer || locked.Collector != r.Collector || locked.PayoutId != r.PayoutId || locked.FeeQuoteIdx != r.FeeQuoteIdx || locked.AuthorizedAt != r.AuthorizedAt || locked.UsedWei != r.UsedWei || locked.ReturnedAt.Valid {
 			return returnConflict("refund changed while preparing payout")
 		}
 		hold := locked.FeeHoldId
@@ -144,13 +161,24 @@ func (s *BaseReturns) Sign(ctx context.Context, chain *chainassets.Service, send
 
 // Both manual observation and the normal Base recovery worker use this transaction.
 func (s *BaseExecution) settleIndependentReturn(ctx context.Context, p *pm.BasePayout, stored chainreceipt.Stored, failure *chainreceipt.BasePayoutFailure) error {
+	var index sql.NullInt64
 	facts := stored.Receipt.Transaction
 	state, recovery := chainsend.BaseConfirmed, chainsend.RecoveryConfirmed
 	if failure != nil {
 		facts = failure.Transaction()
 		state, recovery = chainsend.BaseFailed, chainsend.RecoveryFailed
-	} else if e := stored.Receipt.Event; e.AssetID != chainassets.BaseSepoliaETH || e.Kind != chainreceipt.EVMValue || e.Atoms != p.WeiAmount || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient {
-		return errors.New("independent refund does not match verified transfer")
+	} else {
+		e := stored.Receipt.Event
+		if e.AssetID != p.AssetId || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient {
+			return errors.New("independent refund does not match verified transfer")
+		}
+		switch {
+		case e.AssetID == chainassets.BaseSepoliaETH && e.Kind == chainreceipt.EVMValue && e.Atoms == p.WeiAmount:
+		case e.AssetID == baseusdc.AssetID && e.Kind == chainreceipt.EVMLog && e.Atoms == p.TokenAtoms && strings.EqualFold(e.Mint, baseusdc.SepoliaContract):
+			index = sql.NullInt64{Int64: int64(e.Instruction), Valid: true}
+		default:
+			return errors.New("unexpected independent refund asset or quantity")
+		}
 	}
 	if facts.Network != chainassets.BaseSepolia || facts.Signature != p.TxHash || facts.FeePayer != p.Sender || facts.Slot <= 0 {
 		return errors.New("independent refund requires original transaction")
@@ -168,13 +196,13 @@ func (s *BaseExecution) settleIndependentReturn(ctx context.Context, p *pm.BaseP
 		if saved.TxHash != p.TxHash || saved.RequestKey != p.RequestKey {
 			return returnConflict("different refund transaction")
 		}
-		if saved.State == state && saved.MerchantReturnFeeWei.String == facts.FeeAtoms {
+		if saved.State == state && saved.MerchantReturnFeeWei.String == facts.FeeAtoms && saved.TransferLogIndex == index {
 			return nil
 		}
 		if !r.matches(&saved) || (saved.State != chainsend.Signed && saved.State != chainsend.Submitted) {
 			return returnConflict("inactive Base refund")
 		}
-		_, err = tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,merchant_return_fee_wei=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='' WHERE id=?`, state, facts.FeeAtoms, recovery, p.Id)
+		_, err = tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,transfer_log_index=?,merchant_return_fee_wei=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='' WHERE id=?`, state, index, facts.FeeAtoms, recovery, p.Id)
 		if err != nil {
 			return err
 		}
@@ -244,7 +272,7 @@ func applyReturnCost(ctx context.Context, tx sqlx.Session, ledger *account.Servi
 	if _, err := tx.ExecCtx(ctx, "UPDATE base_payout SET merchant_cost_decision=?,merchant_cost_reason=? WHERE id=?", decision, reason, p.Id); err != nil {
 		return err
 	}
-	// Once fully spent, the ordinary fees are final even though the full ETH
+	// Once fully spent, the ordinary fees are final even though the full principal
 	// remains payable. Do not strand a USD hold with no usable retry budget.
 	if p.State != chainsend.BaseConfirmed && used.String() != r.FeeCapWei {
 		_, err := tx.ExecCtx(ctx, "UPDATE merchant_combined_base_return SET used_wei=? WHERE id=?", used.String(), r.Id)
