@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, MerchantTonPreviewData, MerchantTonUsdtPreviewData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, MerchantCombinedTonPreviewData, MerchantTonPreviewData, MerchantTonUsdtPreviewData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
 import { Address, beginCell, Cell, contractAddress, fromNano, internal, SendMode, WalletContractV5R1 } from '@ton/ton';
 import { storeOutListExtendedV5R1 } from '@ton/ton/dist/wallets/v5r1/WalletV5R1Actions.js';
 import { storeWalletIdV5R1 } from '@ton/ton/dist/wallets/v5r1/WalletV5R1WalletId.js';
@@ -24,7 +24,7 @@ const network = { networkGlobalId: -3, context: { walletVersion: 'v5r1' as const
 
 type SignableTON = Pick<DepositQuoteData, 'assetId' | 'beneficiaryIdx' | 'tonFailureFeeCapUsd' | 'relayAttached' | 'estimatedGas' | 'tonGasUsdPerTon' | 'emulatedMessageHash' | 'gasUsd' | 'payQuantity' | 'quoteIdx' | 'gasAssetId' | 'walletFeePreview' | 'walletAddress' | 'tonRecipient' | 'tonAuthorizationHash' | 'maxGas' | 'tonValidUntil' | 'tonUserSeqno' | 'expiresAt' | 'tonJettonWalletCode'>;
 export function tonDepositDigests(q: SignableTON) { return tonDigests(q); }
-type MerchantTONQuote = MerchantTonPreviewData | MerchantTonUsdtPreviewData;
+type MerchantTONQuote = MerchantTonPreviewData | MerchantTonUsdtPreviewData | MerchantCombinedTonPreviewData;
 function tonDigests(q: SignableTON, merchant?: MerchantTONQuote) {
   const token = q.assetId === testJettonAsset;
   if (q.beneficiaryIdx !== undefined && !beneficiaryID.test(q.beneficiaryIdx)) throw new TypeError('Invalid TON beneficiary');
@@ -76,7 +76,9 @@ function tonDigests(q: SignableTON, merchant?: MerchantTONQuote) {
     return { user: payload.hash(), order: Buffer.from(sha256(new TextEncoder().encode(fields.join('/')))), sender };
   }
   if (merchant) {
-    const original = ['DexWallet/merchant-ton/1', merchant.orderIdx, q.quoteIdx, q.tonAuthorizationHash, q.emulatedMessageHash, merchant.amountUsd, merchant.usdPerTon, merchant.failureBudgetUsd, merchant.changeBudgetTon, merchant.changeBudgetUsd, merchant.expiresAt].join('/');
+    const combined = 'chainUsd' in merchant;
+    const parts = combined ? [merchant.balanceUsd, merchant.chainUsd] : [merchant.amountUsd];
+    const original = [combined ? 'DexWallet/combined-ton/1' : 'DexWallet/merchant-ton/1', merchant.orderIdx, q.quoteIdx, q.tonAuthorizationHash, q.emulatedMessageHash, ...parts, merchant.usdPerTon, merchant.failureBudgetUsd, merchant.changeBudgetTon, merchant.changeBudgetUsd, merchant.expiresAt].join('/');
     return { user: payload.hash(), order: Buffer.from(sha256(new TextEncoder().encode(original))), sender };
   }
   const domain = token ? testJettonAsset : 'ton-testnet/ton';
@@ -89,9 +91,14 @@ function tonDigests(q: SignableTON, merchant?: MerchantTONQuote) {
 
 export function merchantTonDigests(m: MerchantTONQuote) {
   if ('master' in m) return merchantJettonDigests(m);
-  const rate = atomicAmount(m.usdPerTon, 18), amount = atomicAmount(m.amountUsd, 2), gas = atomicAmount(m.gasBudgetTon, 9), change = atomicAmount(m.changeBudgetTon ?? '', 9);
+  const rate = atomicAmount(m.usdPerTon, 18), amount = atomicAmount('chainUsd' in m ? m.chainUsd : m.amountUsd, 2), gas = atomicAmount(m.gasBudgetTon, 9), change = atomicAmount(m.changeBudgetTon ?? '', 9);
   if (!m.quoteIdx || !m.tonRecipient || !m.tonUserSeqno || !m.tonValidUntil || !m.tonAuthorizationHash || !m.emulatedMessageHash || !m.relayAttached || !beneficiaryID.test(m.orderIdx) || !rate || !amount || !gas || !change || !m.changeBudgetUsd || !/^\d+\.\d{2}$/.test(m.changeBudgetUsd) ||
       atomicAmount(m.changeBudgetUsd, 2) !== change * rate / 10n ** 25n) throw new TypeError('Invalid merchant TON terms');
+  if ('chainUsd' in m) {
+    const balance = atomicAmount(m.balanceUsd, 2);
+    if (!balance || m.insufficientUsd || balance + amount !== atomicAmount(m.amountUsd, 2) ||
+        balance + gas * rate / 10n ** 25n + change * rate / 10n ** 25n !== atomicAmount(m.requiredUsd, 2)) throw new TypeError('Invalid TON split authorization');
+  }
   const principal = (amount * 10n ** 25n + rate - 1n) / rate;
   if (atomicAmount(m.principalTon, 9) !== principal || atomicAmount(m.totalTon, 9) !== principal + gas) throw new TypeError('Invalid merchant TON amount');
   return tonDigests({ assetId: nativeTonAsset, gasAssetId: nativeTonAsset, quoteIdx: m.quoteIdx, tonFailureFeeCapUsd: m.failureBudgetUsd,

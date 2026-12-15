@@ -24,6 +24,7 @@ const BaseCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./base')) :
 
 const BaseSplitReceipt = import.meta.env.NATIVE_APP ? lazy(() => import('./combined-base').then(m => ({ default: m.CombinedBaseReceipt }))) : undefined;
 
+const TonSplitReceipt = import.meta.env.NATIVE_APP ? lazy(() => import('./combined-ton-reservation')) : undefined;
 const NetworkPreview = import.meta.env.NATIVE_APP ? lazy(() => import('./preview')) : undefined;
 
 type Budget = { balance: string; policy: TransferPolicyData };
@@ -65,7 +66,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
     ...(row?.combinedBaseEthPreviewAvailable ? [{ id: 'combined-base-eth', name: t('combinedBaseEthMode') }] : []),
     ...(row?.combinedBaseUsdcPreviewAvailable ? [{ id: 'combined-base-usdc', name: t('combinedBaseUsdcMode') }] : []),
     ...(combinedNile ? [{ id: 'combined-nile', name: t('combinedNileMode') }] : []),
-    ...(row?.combinedTonPreviewAvailable ? [{ id: 'combined-ton', name: t('combinedTonMode') }] : []),
+    ...(row?.combinedTonPreviewAvailable ? [{ id: 'combined-ton', name: t(row.combinedTonPaymentAvailable ? 'combinedTonPayMode' : 'combinedTonMode') }] : []),
     ...(solAvailable ? [{ id: 'solana', name: 'Solana Devnet' }] : []),
     ...(baseAvailable ? [{ id: 'base', name: 'Base Sepolia' }] : []),
     ...(row?.nileTrxPreviewAvailable || row?.nileUsdtPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),
@@ -132,6 +133,10 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.solAttemptStatus === 'failed' && !row.solFailureFeeCapUsd && <p role="status">{t('merchantSolFailed')}</p>}
       {row.solFailureFeeCapUsd && <p>{t('solReserveReceipt', {cap:row.solFailureFeeCapUsd,charged:row.solFailureFeeChargedUsd ?? '—'})} · {t(row.solAttemptStatus === 'expired_unpaid' && row.solFailureFeeOutcome === 'not_executed' ? 'combinedSolExpiredUnpaid' : 'solGas_' + (row.solFailureFeeOutcome || 'pending'))}</p>}
       {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
+      {row.combinedTonBalanceUsd && <p>{t('combinedBalanceShare')} · {row.combinedTonBalanceUsd} USD</p>}
+      {row.combinedTonReservedQuoteIdx && TonSplitReceipt && identity.credential && <Suspense fallback={null}>
+        <TonSplitReceipt key={row.combinedTonReservedQuoteIdx} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/>
+      </Suspense>}
       {row.tonPaymentState && <p role="status">TON · {(row.tonFailureOutcome === 'not_executed' ? t('solGas_not_executed') : t('tonMerchantStatus', {context: row.tonPaymentState}))}</p>}
       {row.tonFailureCapUsd && <p>{t('solReserveReceipt',{cap:row.tonFailureCapUsd,charged:row.tonFailureChargedUsd ?? '—'})} · {t('solGas_' + (row.tonFailureOutcome || 'pending'))}</p>}
       {row.tonDispatchHash && <p className="chain-address">{t('tonMerchantDispatch')} · {row.tonDispatchHash}</p>}

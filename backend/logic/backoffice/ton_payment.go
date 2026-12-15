@@ -52,7 +52,11 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 	if err != nil {
 		return state, err
 	}
-	if q == nil || q.AssetID != assetID || (assetID != chainassets.TONTestnetNative && (assetID != chainassets.TONDepositTestUSDT || terms.AssetID != assetID)) || q.MerchantOrderIdx != id || q.QuoteIdx != idx || q.ExpiresAt != offer.ExpiresAt.UnixMilli() || q.TargetUSD != order.AmountUsd.StringFixed(2) || q.TONChangeCapUSD != terms.ChangeBudgetUSD || q.TONFailureFeeCapUSD != terms.FailureBudgetUSD {
+	combined := offer.CombinedBalanceUsd.IsPositive()
+	if q == nil || combined != (q.CombinedBalanceUSD != "") || combined && (assetID != chainassets.TONTestnetNative || q.CombinedBalanceUSD != offer.CombinedBalanceUsd.StringFixed(2)) {
+		return state, apperror.New(apperror.Conflict, errors.New("incorrect merchant TON split"))
+	}
+	if q.AssetID != assetID || (assetID != chainassets.TONTestnetNative && (assetID != chainassets.TONDepositTestUSDT || terms.AssetID != assetID)) || q.MerchantOrderIdx != id || q.QuoteIdx != idx || q.ExpiresAt != offer.ExpiresAt.UnixMilli() || q.TargetUSD != order.AmountUsd.Sub(offer.CombinedBalanceUsd).StringFixed(2) || q.TONChangeCapUSD != terms.ChangeBudgetUSD || q.TONFailureFeeCapUSD != terms.FailureBudgetUSD {
 		return state, apperror.New(apperror.Conflict, errors.New("merchant signature terms unavailable"))
 	}
 	cap, err := q.TONFailureBudget()
@@ -72,6 +76,9 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 		return state, nil
 	}
 	canPay := func(row model.MerchantOrder) bool {
+		if combined {
+			return s.localPaymentsEnabled && chain.SupportsMerchantTONExecution() && row.State == OrderProcessing && row.CombinedTonId.Int64 == offer.Id && row.TonQuoteIdx.String == idx
+		}
 		if assetID == chainassets.TONDepositTestUSDT {
 			return s.chainOrderOpen(row) && chain.SupportsMerchantTONUSDTExecution()
 		}
@@ -100,12 +107,16 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 		if r.AcceptedAt.Valid {
 			return nil
 		}
-		if !active || !canPay(order) || !r.ActiveSlot.Valid || r.ActiveSlot.Int64 != 1 || r.FailureHoldId.Valid != cap.IsPositive() || r.ChangeHoldId.Valid != change.IsPositive() {
+		if r.SnapshotJson != offer.SnapshotJson || r.PrincipalHoldId.Valid != combined || r.PrincipalHoldId != offer.PrincipalHoldId || order.AmountUsd.Sub(r.CombinedBalanceUsd).StringFixed(2) != q.TargetUSD || !active || !canPay(order) || !r.ActiveSlot.Valid || r.ActiveSlot.Int64 != 1 || r.FailureHoldId.Valid != cap.IsPositive() || r.ChangeHoldId.Valid != change.IsPositive() {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		policy, now, err := transfer.ReadPolicy(ctx, conn, u)
 		if err != nil {
 			return err
+		}
+		// A combined reservation already counts the entire order for its UTC day.
+		if combined && !r.ReservedAt.Time.Before(policy.ResetAt.AddDate(0, 0, -1)) {
+			policy.Remaining = policy.Plan.DailyOutgoingLimit.Sub(policy.Used.Sub(order.AmountUsd))
 		}
 		if err = policy.CheckOutgoing(order.AmountUsd); err != nil {
 			return err
@@ -135,8 +146,8 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_fee_quote SET active_slot=NULL,accepted_at=? WHERE id=?", now, r.Id)
-		if err != nil {
+		err = combinedOneRow(tx.ExecCtx(ctx, "UPDATE merchant_ton_fee_quote SET active_slot=NULL,accepted_at=? WHERE id=? AND active_slot=1 AND expires_at>UTC_TIMESTAMP(3)", now, r.Id))
+		if err != nil || combined {
 			return err
 		}
 		_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,ton_quote_idx=?,base_quote_idx=NULL,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE id=?", OrderProcessing, idx, order.Id)

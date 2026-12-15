@@ -24,7 +24,7 @@ const (
 	TONFeesReleased = "released"
 )
 
-type TONFeeConsent struct{ AssetID, FailureUSD, ChangeUSD string }
+type TONFeeConsent struct{ AssetID, FailureUSD, ChangeUSD, BalanceUSD string }
 type TONFeeState struct {
 	State     string
 	ExpiresAt int64
@@ -72,6 +72,10 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 		if consentAsset == "" {
 			consentAsset = chainassets.TONTestnetNative
 		}
+		combined := r.CombinedBalanceUsd.IsPositive()
+		if combined != (grant.BalanceUSD != "") || combined && (asset != chainassets.TONTestnetNative || grant.BalanceUSD != r.CombinedBalanceUsd.StringFixed(2)) {
+			return apperror.New(apperror.Conflict, errors.New("TON balance consent differs from this quote"))
+		}
 		if consentAsset != asset || grant.FailureUSD != q.FailureBudgetUSD || grant.ChangeUSD != q.ChangeBudgetUSD {
 			return apperror.New(apperror.Conflict, errors.New("TON fee consent differs from this quote"))
 		}
@@ -101,7 +105,10 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 		}
 		enabled := (asset == chainassets.TONTestnetNative && s.CanPreviewTON(order, chain)) ||
 			(asset == chainassets.TONDepositTestUSDT && s.CanPreviewTONUSDT(order, chain))
-		if !active || !enabled || order.AmountUsd.StringFixed(2) != q.AmountUSD || !now.Before(r.ExpiresAt) || !now.Before(order.ExpiresAt) {
+		if combined {
+			enabled = s.canSplitOrder(order) && chain.SupportsMerchantTONExecution() && !order.CombinedTonId.Valid
+		}
+		if !active || !enabled || order.AmountUsd.Sub(r.CombinedBalanceUsd).StringFixed(2) != q.AmountUSD || !now.Before(r.ExpiresAt) || !now.Before(order.ExpiresAt) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		policy, _, err := transfer.ReadPolicy(ctx, conn, u)
@@ -136,6 +143,18 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 			}
 			return sql.NullInt64{Int64: id, Valid: err == nil}, err
 		}
+		var principal sql.NullInt64
+		if combined {
+			principal, err = hold(account.BusinessCombinedTONPrincipal, grant.BalanceUSD)
+			if err != nil {
+				return err
+			}
+			err = combinedOneRow(tx.ExecCtx(ctx, `UPDATE merchant_order SET state=?,combined_ton_id=?,ton_quote_idx=?,base_quote_idx=NULL,sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL
+				WHERE id=? AND state=? AND expires_at>UTC_TIMESTAMP(3)`, OrderProcessing, r.Id, idx, order.Id, OrderOpen))
+			if err != nil {
+				return err
+			}
+		}
 		failure, err := hold(account.BusinessTONMerchantFailure, grant.FailureUSD)
 		if err != nil {
 			return err
@@ -144,7 +163,7 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecCtx(ctx, "UPDATE merchant_ton_fee_quote SET failure_hold_id=?,change_hold_id=?,reserved_at=UTC_TIMESTAMP(3),active_slot=1 WHERE id=? AND expires_at>UTC_TIMESTAMP(3)", failure, change, r.Id)
+		res, err := tx.ExecCtx(ctx, "UPDATE merchant_ton_fee_quote SET principal_hold_id=?,failure_hold_id=?,change_hold_id=?,reserved_at=UTC_TIMESTAMP(3),active_slot=1 WHERE id=? AND expires_at>UTC_TIMESTAMP(3)", principal, failure, change, r.Id)
 		if err != nil {
 			return err
 		}
@@ -175,6 +194,9 @@ func (s *Service) ReleaseMerchantTONFees(ctx context.Context, actor user.Actor, 
 		if err != nil {
 			return err
 		}
+		if _, _, err = lockOrderForPayment(ctx, sqlx.NewSqlConnFromSession(tx), order.Id, token); err != nil {
+			return err
+		}
 		var r model.MerchantTonFeeQuote
 		err = tx.QueryRowCtx(ctx, &r, "SELECT * FROM merchant_ton_fee_quote WHERE quote_idx=? AND payer_id=? AND order_id=? FOR UPDATE", idx, u.Id, order.Id)
 		if errors.Is(err, sqlx.ErrNotFound) {
@@ -200,7 +222,12 @@ func (s *Service) releaseUnsignedTONFees(ctx context.Context, tx sqlx.Session, r
 	if !r.ActiveSlot.Valid || r.ActiveSlot.Int64 != 1 {
 		return apperror.New(apperror.Conflict, nil)
 	}
-	for _, h := range []sql.NullInt64{r.FailureHoldId, r.ChangeHoldId} {
+	if r.PrincipalHoldId.Valid {
+		if err := combinedOneRow(tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,combined_ton_id=NULL,ton_quote_idx=NULL WHERE id=? AND state=? AND combined_ton_id=? AND ton_quote_idx=?", OrderOpen, r.OrderId, OrderProcessing, r.Id, r.QuoteIdx)); err != nil {
+			return err
+		}
+	}
+	for _, h := range []sql.NullInt64{r.PrincipalHoldId, r.FailureHoldId, r.ChangeHoldId} {
 		if h.Valid {
 			if _, err := s.accounts.Release(ctx, tx, h.Int64, reason); err != nil {
 				return err
@@ -216,7 +243,7 @@ func (s *Service) ExpireMerchantTONFees(ctx context.Context) (bool, error) {
 	var found bool
 	err := s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		var r model.MerchantTonFeeQuote
-		err := tx.QueryRowCtx(ctx, &r, "SELECT * FROM merchant_ton_fee_quote WHERE active_slot=1 AND expires_at<=UTC_TIMESTAMP(3) ORDER BY expires_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")
+		err := tx.QueryRowCtx(ctx, &r, "SELECT t.* FROM merchant_ton_fee_quote t JOIN merchant_order m ON m.id=t.order_id WHERE t.active_slot=1 AND t.expires_at<=UTC_TIMESTAMP(3) ORDER BY t.expires_at,t.id LIMIT 1 FOR UPDATE SKIP LOCKED")
 		if errors.Is(err, sqlx.ErrNotFound) {
 			return nil
 		}

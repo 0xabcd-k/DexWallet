@@ -124,8 +124,8 @@ func TestBackofficeHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt.Report = func(_ context.Context, event httpapi.Event) {
-		if event.Status >= http.StatusInternalServerError && strings.HasSuffix(event.Route, "/preview-combined-ton") {
-			t.Logf("TON split estimate rejected after %s: %v", event.Duration, event.Cause)
+		if event.Status >= http.StatusInternalServerError && (strings.Contains(event.Route, "combined-ton") || strings.HasSuffix(event.Route, "/authorize-ton") || strings.HasSuffix(event.Route, "/reserve-ton-fees")) {
+			t.Logf("TON checkout request rejected after %s: %v", event.Duration, event.Cause)
 		}
 	}
 	adapter, err := rest.NewServerless(app)

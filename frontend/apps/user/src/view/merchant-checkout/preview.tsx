@@ -70,7 +70,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       const options: RequestOptions = { method: 'POST', body, signal: controller.signal };
       let q: NetworkEstimate;
       if (network === 'combined-ton') {
-        q = await previewCombinedTon({ ...body, balanceUsd: balance }, row.amountUsd, controller.signal);
+        q = await previewCombinedTon({ ...body, balanceUsd: balance }, row.amountUsd, controller.signal, row.combinedTonPaymentAvailable);
       } else if (network === 'combined-nile') {
         q = await previewCombinedNile({ ...body, balanceUsd: balance }, token, row.amountUsd, controller.signal);
       } else if (ton && token) {
@@ -98,7 +98,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
   }
 
   return <section>
-    <p role="status">{t(combined ? (ton ? 'combinedTonNotice' : 'combinedNileNotice') : ton && token ? 'tonUsdtMerchantPreviewOnly' : ton ? 'tonMerchantPreviewOnly' : 'nileMerchantPreviewOnly')}</p>
+    <p role="status">{t(network === 'combined-ton' && row.combinedTonPaymentAvailable ? 'combinedTonPayNotice' : combined ? (ton ? 'combinedTonNotice' : 'combinedNileNotice') : ton && token ? 'tonUsdtMerchantPreviewOnly' : ton ? 'tonMerchantPreviewOnly' : 'nileMerchantPreviewOnly')}</p>
     {(token || network === 'combined-ton') && error instanceof ApiError && error.code === 'INSUFFICIENT_BALANCE'
       ? <p role="alert">{network === 'combined-ton' ? t('combinedInsufficientAsset', { asset: 'TON' }) : t(ton ? 'tonMerchantInsufficientToken' : 'nileMerchantInsufficientToken')}</p> : error !== undefined && <Failure error={error}/>}
     {combined && <>
@@ -133,7 +133,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
         {'requiredUsd' in preview && <><dt>{t('combinedRequiredUsd')}</dt><dd style={preview.insufficientUsd ? { color: 'var(--adm-color-danger)' } : undefined}>{preview.requiredUsd} USD</dd></>}
       </dl>
       {!combined && preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
-      {!combined && 'quoteIdx' in preview && preview.quoteIdx && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
+      {preview.quoteIdx && (!combined || (row.combinedTonPaymentAvailable && 'chainUsd' in preview)) && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
       </>}
       {ton && token && preview && 'master' in preview && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>

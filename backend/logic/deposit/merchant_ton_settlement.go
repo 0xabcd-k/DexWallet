@@ -26,8 +26,16 @@ func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o
 	if err := tx.QueryRowCtx(ctx, &grant, "SELECT * FROM merchant_ton_fee_quote WHERE quote_idx=? AND order_id=? FOR UPDATE", q.QuoteIdx, order.Id); err != nil {
 		return err
 	}
-	if order.State != model.OrderProcessing || !grant.AcceptedAt.Valid || grant.FailureHoldId != o.FailureFeeHoldId || order.AmountUsd.StringFixed(2) != q.TargetUSD {
+	if order.State != model.OrderProcessing || !grant.AcceptedAt.Valid || grant.FailureHoldId != o.FailureFeeHoldId || order.AmountUsd.Sub(grant.CombinedBalanceUsd).StringFixed(2) != q.TargetUSD || order.CombinedTonId.Valid != (q.CombinedBalanceUSD != "") {
 		return errors.New("TON receipt differs from reserved merchant order")
+	}
+	if order.CombinedTonId.Valid {
+		if order.CombinedTonId.Int64 != grant.Id || !grant.PrincipalHoldId.Valid || grant.CombinedBalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || q.AssetID != chainassets.TONTestnetNative {
+			return errors.New("TON balance reservation differs from original payment")
+		}
+		if _, err := s.ledger.Consume(ctx, tx, grant.PrincipalHoldId.Int64, []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: grant.CombinedBalanceUsd}}); err != nil {
+			return err
+		}
 	}
 	var senderPaid, excess, reserve sql.NullInt64
 	var changeUpdate string
@@ -82,7 +90,7 @@ func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o
 			return err
 		}
 	}
-	return event.Append(ctx, tx, event.MerchantTONPaid, order.Id, event.MerchantTONPaidVersion, event.MerchantPayment{MerchantID: order.MerchantId, PayerID: grant.PayerId, VoucherID: voucher, AmountUSD: q.TargetUSD})
+	return event.Append(ctx, tx, event.MerchantTONPaid, order.Id, event.MerchantTONPaidVersion, event.MerchantPayment{MerchantID: order.MerchantId, PayerID: grant.PayerId, VoucherID: voucher, AmountUSD: order.AmountUsd.StringFixed(2)})
 }
 
 // A proven unsent or finally failed payment can no longer require change.
@@ -103,11 +111,19 @@ func (s *TonExecution) releaseMerchantTONOrder(ctx context.Context, tx sqlx.Sess
 	if err = tx.QueryRowCtx(ctx, &grant, "SELECT * FROM merchant_ton_fee_quote WHERE order_id=? AND quote_idx=? FOR UPDATE", id, q.QuoteIdx); err != nil {
 		return err
 	}
+	if grant.PrincipalHoldId.Valid {
+		if q.CombinedBalanceUSD != grant.CombinedBalanceUsd.StringFixed(2) {
+			return errors.New("incorrect failed TON split")
+		}
+		if _, err = s.ledger.Release(ctx, tx, grant.PrincipalHoldId.Int64, am.HoldNotExecuted); err != nil {
+			return err
+		}
+	}
 	if grant.ChangeHoldId.Valid {
 		if _, err = s.ledger.Release(ctx, tx, grant.ChangeHoldId.Int64, am.HoldNotExecuted); err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=? WHERE id=?", model.OrderOpen, id)
+	_, err = tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,combined_ton_id=NULL WHERE id=?", model.OrderOpen, id)
 	return err
 }

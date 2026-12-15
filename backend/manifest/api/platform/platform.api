@@ -403,6 +403,7 @@ type (
         OrderSignature string `json:"orderSignature"`
     }
     MerchantTonReserveRequest {
+        BalanceUsd string `json:"balanceUsd,optional"`
         AssetId string `json:"assetId,optional"`
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
@@ -548,6 +549,14 @@ type (
         BalanceUsd string `json:"balanceUsd"`
     }
     MerchantCombinedTonPreviewData {
+        TonRecipient string `json:"tonRecipient,optional,omitempty"`
+        TonUserSeqno int64 `json:"tonUserSeqno,optional,omitempty"`
+        TonValidUntil int64 `json:"tonValidUntil,optional,omitempty"`
+        TonAuthorizationHash string `json:"tonAuthorizationHash,optional,omitempty"`
+        EmulatedMessageHash string `json:"emulatedMessageHash,optional,omitempty"`
+        RelayAttached string `json:"relayAttached,optional,omitempty"`
+        GasUsd string `json:"gasUsd,optional,omitempty"`
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         WalletAddress string `json:"walletAddress"`
         AmountUsd string `json:"amountUsd"`
@@ -1168,6 +1177,9 @@ type (
         CombinedBaseUsdcWallet string `json:"combinedBaseUsdcWallet,optional,omitempty"`
         CombinedBaseUsdcTotal string `json:"combinedBaseUsdcTotal,optional,omitempty"`
         CombinedBaseUsdcExpiresAt int64 `json:"combinedBaseUsdcExpiresAt,optional,omitempty"`
+        CombinedTonPaymentAvailable bool `json:"combinedTonPaymentAvailable,optional,omitempty"`
+        CombinedTonReservedQuoteIdx string `json:"combinedTonReservedQuoteIdx,optional,omitempty"`
+        CombinedTonBalanceUsd string `json:"combinedTonBalanceUsd,optional,omitempty"`
         CombinedTonPreviewAvailable bool `json:"combinedTonPreviewAvailable,optional,omitempty"`
         CombinedNileTrxPreviewAvailable bool `json:"combinedNileTrxPreviewAvailable,optional,omitempty"`
         CombinedNileUsdtPreviewAvailable bool `json:"combinedNileUsdtPreviewAvailable,optional,omitempty"`
@@ -2887,6 +2899,10 @@ service platform {
 service platform {
     @handler authorizeMerchantTon
     post /v1/user/merchant-checkout/authorize-ton (MerchantTonAuthorizeRequest) returns (MerchantTonFeeStateResponse)
+    @handler offerMerchantCombinedTon
+    post /v1/user/merchant-checkout/offer-combined-ton (MerchantCombinedTonPreviewRequest) returns (MerchantCombinedTonPreviewResponse)
+    @handler prepareMerchantCombinedTonSigning
+    post /v1/user/merchant-checkout/prepare-combined-ton-signing (MerchantTonReleaseRequest) returns (MerchantCombinedTonPreviewResponse)
     @handler previewMerchantCombinedTon
     post /v1/user/merchant-checkout/preview-combined-ton (MerchantCombinedTonPreviewRequest) returns (MerchantCombinedTonPreviewResponse)
     @handler previewMerchantTonUsdt

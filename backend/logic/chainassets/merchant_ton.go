@@ -18,6 +18,10 @@ func (s *Service) SupportsMerchantTONPreview() bool {
 	return s != nil && s.quotes.ton[TONTestnetNative] != nil
 }
 
+func (s *Service) SupportsMerchantTONExecution() bool {
+	return s.SupportsMerchantTONPreview() && s.quotes.tonExecution[TONTestnetNative]
+}
+
 type MerchantTONPreview struct {
 	OrderIdx, WalletAddress, AmountUSD, USDPerTON                           string
 	PrincipalTON, SimulatedGasTON, GasBudgetTON, TotalTON, FailureBudgetUSD string

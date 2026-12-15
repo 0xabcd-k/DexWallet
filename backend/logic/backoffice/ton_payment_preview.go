@@ -54,7 +54,11 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, chain *chainassets.Ser
 // An offer records immutable terms. Funds are held only on explicit consent in ReserveMerchantTONFees.
 func (s *Service) saveTONFeeOffer(ctx context.Context, orderID, payerID, expiry int64, failureUSD, changeUSD string, terms any, execution *chainassets.DepositPreview) (tonFeeOfferRef, error) {
 	var offer tonFeeOfferRef
-	total := decimal.RequireFromString(failureUSD).Add(decimal.RequireFromString(changeUSD))
+	balance := decimal.Zero
+	if execution != nil && execution.CombinedBalanceUSD != "" {
+		balance = decimal.RequireFromString(execution.CombinedBalanceUSD)
+	}
+	total := balance.Add(decimal.RequireFromString(failureUSD)).Add(decimal.RequireFromString(changeUSD))
 	if total.IsPositive() {
 		if err := s.accounts.CheckAvailableUSD(ctx, payerID, total); err != nil {
 			var issue *apperror.Error
@@ -78,8 +82,8 @@ func (s *Service) saveTONFeeOffer(ctx context.Context, orderID, payerID, expiry 
 		return offer, err
 	}
 	expires := time.UnixMilli(expiry).UTC()
-	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,expires_at)
- SELECT ?,?,?,?,? FROM DUAL WHERE UTC_TIMESTAMP(3) < ?`, idx, orderID, payerID, string(snapshot), expires, expires)
+	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,combined_balance_usd,snapshot_json,expires_at)
+ SELECT ?,?,?,?,?,? FROM DUAL WHERE UTC_TIMESTAMP(3) < ?`, idx, orderID, payerID, balance, string(snapshot), expires, expires)
 	if err != nil {
 		return offer, err
 	}

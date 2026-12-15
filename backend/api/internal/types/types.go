@@ -1157,6 +1157,9 @@ type MerchantCheckoutData struct {
 	CombinedBaseUsdcWallet            string              `json:"combinedBaseUsdcWallet,optional,omitempty"`
 	CombinedBaseUsdcTotal             string              `json:"combinedBaseUsdcTotal,optional,omitempty"`
 	CombinedBaseUsdcExpiresAt         int64               `json:"combinedBaseUsdcExpiresAt,optional,omitempty"`
+	CombinedTonPaymentAvailable       bool                `json:"combinedTonPaymentAvailable,optional,omitempty"`
+	CombinedTonReservedQuoteIdx       string              `json:"combinedTonReservedQuoteIdx,optional,omitempty"`
+	CombinedTonBalanceUsd             string              `json:"combinedTonBalanceUsd,optional,omitempty"`
 	CombinedTonPreviewAvailable       bool                `json:"combinedTonPreviewAvailable,optional,omitempty"`
 	CombinedNileTrxPreviewAvailable   bool                `json:"combinedNileTrxPreviewAvailable,optional,omitempty"`
 	CombinedNileUsdtPreviewAvailable  bool                `json:"combinedNileUsdtPreviewAvailable,optional,omitempty"`
@@ -1492,22 +1495,30 @@ type MerchantCombinedSolTokenReservationResponse struct {
 }
 
 type MerchantCombinedTonPreviewData struct {
-	OrderIdx         string `json:"orderIdx"`
-	WalletAddress    string `json:"walletAddress"`
-	AmountUsd        string `json:"amountUsd"`
-	BalanceUsd       string `json:"balanceUsd"`
-	ChainUsd         string `json:"chainUsd"`
-	UsdPerTon        string `json:"usdPerTon"`
-	PrincipalTon     string `json:"principalTon"`
-	SimulatedGasTon  string `json:"simulatedGasTon"`
-	GasBudgetTon     string `json:"gasBudgetTon"`
-	TotalTon         string `json:"totalTon"`
-	FailureBudgetUsd string `json:"failureBudgetUsd"`
-	ChangeBudgetTon  string `json:"changeBudgetTon"`
-	ChangeBudgetUsd  string `json:"changeBudgetUsd"`
-	RequiredUsd      string `json:"requiredUsd"`
-	InsufficientUsd  bool   `json:"insufficientUsd"`
-	ExpiresAt        int64  `json:"expiresAt"`
+	TonRecipient         string `json:"tonRecipient,optional,omitempty"`
+	TonUserSeqno         int64  `json:"tonUserSeqno,optional,omitempty"`
+	TonValidUntil        int64  `json:"tonValidUntil,optional,omitempty"`
+	TonAuthorizationHash string `json:"tonAuthorizationHash,optional,omitempty"`
+	EmulatedMessageHash  string `json:"emulatedMessageHash,optional,omitempty"`
+	RelayAttached        string `json:"relayAttached,optional,omitempty"`
+	GasUsd               string `json:"gasUsd,optional,omitempty"`
+	QuoteIdx             string `json:"quoteIdx,optional,omitempty"`
+	OrderIdx             string `json:"orderIdx"`
+	WalletAddress        string `json:"walletAddress"`
+	AmountUsd            string `json:"amountUsd"`
+	BalanceUsd           string `json:"balanceUsd"`
+	ChainUsd             string `json:"chainUsd"`
+	UsdPerTon            string `json:"usdPerTon"`
+	PrincipalTon         string `json:"principalTon"`
+	SimulatedGasTon      string `json:"simulatedGasTon"`
+	GasBudgetTon         string `json:"gasBudgetTon"`
+	TotalTon             string `json:"totalTon"`
+	FailureBudgetUsd     string `json:"failureBudgetUsd"`
+	ChangeBudgetTon      string `json:"changeBudgetTon"`
+	ChangeBudgetUsd      string `json:"changeBudgetUsd"`
+	RequiredUsd          string `json:"requiredUsd"`
+	InsufficientUsd      bool   `json:"insufficientUsd"`
+	ExpiresAt            int64  `json:"expiresAt"`
 }
 
 type MerchantCombinedTonPreviewRequest struct {
@@ -1861,6 +1872,7 @@ type MerchantTonReleaseRequest struct {
 }
 
 type MerchantTonReserveRequest struct {
+	BalanceUsd       string `json:"balanceUsd,optional"`
 	AssetId          string `json:"assetId,optional"`
 	ShareToken       string `json:"shareToken"`
 	QuoteIdx         string `json:"quoteIdx"`

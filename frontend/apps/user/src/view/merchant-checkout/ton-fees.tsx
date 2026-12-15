@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
-import type { MerchantTonFeeStateData, MerchantTonPreviewData, MerchantTonUsdtPreviewData } from '@dexwallet/api-contract/platform';
+import type { MerchantCombinedTonPreviewData, MerchantTonFeeStateData, MerchantTonPreviewData, MerchantTonUsdtPreviewData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { testJettonAsset } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { userRequest } from '../../api/account';
 import { Failure } from '../../auth/context';
 
-export function TonFeeConsent({ quote, token, userIdx, walletId, refresh }: { quote: MerchantTonPreviewData | MerchantTonUsdtPreviewData; token: string; userIdx: string; walletId: string; refresh?: (() => void) | undefined }) {
+export function TonFeeConsent({ quote, token, userIdx, walletId, refresh, reserved = false }: { reserved?: boolean; quote: MerchantCombinedTonPreviewData | MerchantTonPreviewData | MerchantTonUsdtPreviewData; token: string; userIdx: string; walletId: string; refresh?: (() => void) | undefined }) {
   const { t } = useTranslation();
-  const [failure, setFailure] = useState(false), [change, setChange] = useState(false);
-  const [state, setState] = useState<'offered' | 'reserved' | 'released' | 'accepted'>('offered');
+  const combined = 'chainUsd' in quote;
+  const [failure, setFailure] = useState(reserved), [change, setChange] = useState(reserved);
+  const [state, setState] = useState<'offered' | 'reserved' | 'released' | 'accepted'>(reserved ? 'reserved' : 'offered');
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const running = useRef(false);
   const active = useRef<AbortController>();
@@ -39,9 +40,9 @@ export function TonFeeConsent({ quote, token, userIdx, walletId, refresh }: { qu
       const id = { shareToken: token, quoteIdx: quote.quoteIdx };
       const result = state === 'reserved'
         ? await userRequest('/v1/user/merchant-checkout/release-ton-fees', decodeData<MerchantTonFeeStateData>, { method: 'POST', body: id })
-        : await userRequest('/v1/user/merchant-checkout/reserve-ton-fees', decodeData<MerchantTonFeeStateData>, { method: 'POST', body: { ...id, ...('master' in quote && { assetId: testJettonAsset }), failureBudgetUsd: quote.failureBudgetUsd, changeBudgetUsd: quote.changeBudgetUsd } });
+        : await userRequest('/v1/user/merchant-checkout/reserve-ton-fees', decodeData<MerchantTonFeeStateData>, { method: 'POST', body: { ...id, ...(combined && { balanceUsd: quote.balanceUsd }), ...('master' in quote && { assetId: testJettonAsset }), failureBudgetUsd: quote.failureBudgetUsd, changeBudgetUsd: quote.changeBudgetUsd } });
       if (result.quoteIdx !== quote.quoteIdx || result.expiresAt !== quote.expiresAt || !['reserved','released','accepted'].includes(result.state)) throw new Error('Unexpected TON fee reservation');
-      setState(result.state); if (result.state === 'accepted') refresh?.();
+      setState(result.state); if (combined || result.state === 'accepted') refresh?.();
     } catch (e) { setError(e); }
     finally { running.current = false; setBusy(false); }
   }
@@ -52,8 +53,9 @@ export function TonFeeConsent({ quote, token, userIdx, walletId, refresh }: { qu
       <label><input type="checkbox" checked={change} disabled={busy} onChange={e => setChange(e.target.checked)}/>{t('master' in quote ? 'tonUsdtChangeConsent' : 'tonChangeConsent',{amount:quote.changeBudgetUsd})}</label>
     </>}
     {state === 'reserved' && <p role="status">{t('tonFeesReserved',{time:new Date(quote.expiresAt).toLocaleTimeString()})}</p>}
-    {state === 'reserved' && quote.tonRecipient && <Button color="primary" disabled={busy} onClick={() => void pay()}>{t('master' in quote ? 'tonMerchantSignUsdt' : 'tonMerchantSign')}</Button>}
+    {state === 'reserved' && !walletId && <p role="alert">{t('combinedWalletMissing')}</p>}
+    {state === 'reserved' && walletId && quote.tonRecipient && <Button color="primary" disabled={busy} onClick={() => void pay()}>{t('master' in quote ? 'tonMerchantSignUsdt' : 'tonMerchantSign')}</Button>}
     {state === 'accepted' ? <p role="status">{t('tonMerchantAccepted')}</p> : state === 'released' ? <p role="status">{t('tonFeesReleased')}</p> :
-      <Button disabled={busy || !failure || !change} onClick={() => void submit()}>{t(state === 'reserved' ? 'tonReleaseFees' : 'tonReserveFees')}</Button>}
+      <Button disabled={busy || !failure || !change} onClick={() => void submit()}>{combined ? (state === 'reserved' ? t('combinedTonCancel') : t('combinedTonReserve', { amount: quote.requiredUsd })) : t(state === 'reserved' ? 'tonReleaseFees' : 'tonReserveFees')}</Button>}
   </>;
 }

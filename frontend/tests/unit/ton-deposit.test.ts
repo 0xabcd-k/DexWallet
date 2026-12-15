@@ -8,6 +8,7 @@ import proof from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit
 import jettonBeneficiary from '../../../backend/logic/chainreceipt/testdata/ton-jetton-beneficiary-deposit.json';
 import beneficiary from '../../../backend/logic/chainreceipt/testdata/ton-beneficiary-deposit.json';
 import jetton from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-jetton-repeat.json';
+import combinedCheckout from '../../../backend/logic/chainreceipt/testdata/ton-combined-signing.json';
 import tokenCheckout from '../../../backend/logic/chainreceipt/testdata/ton-merchant-usdt-signing.json';
 import merchant from '../../../backend/logic/chainreceipt/testdata/ton-merchant-payment.json';
 import { authorizeTonDeposit, getTonOrder, tonDepositDigests, merchantTonDigests } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
@@ -158,4 +159,16 @@ it('rebuilds the two Go digests for a fixed USDT merchant order and its separate
   const other = merchantTonDigests({ ...q, changeNetworkTon: '0.001', changeReserveTon: '0', changeBudgetUsd: '1.25' });
   expect(other.user).toEqual(hashes.user);
   expect(other.order).not.toEqual(hashes.order);
+});
+
+it('binds both USD shares and the original TON fee limits to the confirmed combination', () => {
+  const q = combinedCheckout.quote;
+  const digest = merchantTonDigests(q);
+  expect(digest.user.toString('hex')).toBe(combinedCheckout.userDigest);
+  expect(digest.order.toString('hex')).toBe(combinedCheckout.orderDigest);
+  expect(() => merchantTonDigests({ ...q, amountUsd: '12.51' })).toThrow();
+  expect(() => merchantTonDigests({ ...q, requiredUsd: '3.00' })).toThrow();
+  expect(() => merchantTonDigests({ ...q, failureBudgetUsd: '0.00' })).toThrow();
+  const shifted = merchantTonDigests({ ...q, amountUsd: '13.50', balanceUsd: '4.00', requiredUsd: '6.28' });
+  expect(shifted.order.equals(digest.order)).toBe(false);
 });

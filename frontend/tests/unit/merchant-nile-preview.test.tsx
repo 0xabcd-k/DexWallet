@@ -6,6 +6,8 @@ import { testJettonMaster } from '../../apps/user/src/app/native/chain-transfer/
 import { nileDepositUSDTContract } from '../../apps/user/src/api/tron-assets';
 import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
+import combinedTon from '../../../backend/logic/chainreceipt/testdata/ton-combined-signing.json';
+import CombinedTonReservation from '../../apps/user/src/view/merchant-checkout/combined-ton-reservation';
 import originalCheckout from '../../../backend/logic/chainreceipt/testdata/ton-merchant-usdt-signing.json';
 import { TonFeeConsent } from '../../apps/user/src/view/merchant-checkout/ton-fees';
 import { signMerchantTon } from '../../apps/user/src/app/native/chain-transfer/ton-deposit';
@@ -363,4 +365,52 @@ it('rejects mismatched or executable TON splits, including a one-nanoton underpa
     expect(screen.queryByText('0.01 USD')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
   }
+});
+
+it('requires the split and both fee grants, then restores the same W5 payment before signing', async () => {
+  const i18n = await createAppI18n('user', appResources, 'en');
+  const quote = { ...combinedTon.quote, walletAddress: 'payer1-test', expiresAt: Date.now() + 30000 };
+  const row = { ...tonSplitOrder, idx: quote.orderIdx, amountUsd: quote.amountUsd, combinedTonPaymentAvailable: true, expiresAt: Date.now() + 60000 };
+  const id = { shareToken: row.shareToken, quoteIdx: quote.quoteIdx };
+  const proof = { userSignature: 'a'.repeat(128), orderSignature: 'b'.repeat(128) };
+  const refresh = vi.fn();
+  vi.mocked(signMerchantTon).mockClear().mockResolvedValue(proof);
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/offer-combined-ton')) {
+      expect(options?.body).toEqual({ shareToken: row.shareToken, walletAddress: quote.walletAddress, balanceUsd: '3' });
+      return decode({ data: quote });
+    }
+    if (path.endsWith('/reserve-ton-fees')) {
+      expect(options?.body).toEqual({ ...id, balanceUsd: '3.00', failureBudgetUsd: '1.56', changeBudgetUsd: '0.72' });
+      return decode({ data: { ...id, expiresAt: quote.expiresAt, state: 'reserved' } });
+    }
+    if (path.endsWith('/prepare-combined-ton-signing')) {
+      expect(options?.body).toEqual(id);
+      return decode({ data: quote });
+    }
+    expect(path).toBe('/v1/user/merchant-checkout/authorize-ton');
+    expect(options?.body).toEqual({ ...id, ...proof });
+    return decode({ data: { ...id, expiresAt: quote.expiresAt, state: 'accepted' } });
+  });
+  const first = render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  const estimate = await screen.findByRole('button', { name: 'Estimate TON payment' });
+  fireEvent.change(screen.getByLabelText('Order amount paid from USD balance'), { target: { value: '3' } });
+  fireEvent.click(estimate);
+  const reserve = await screen.findByRole('button', { name: /Reserve 5.28 USD/ });
+  const [failure, change] = screen.getAllByRole('checkbox');
+  fireEvent.click(failure!);
+  expect(reserve).toBeDisabled();
+  fireEvent.click(change!);
+  fireEvent.click(reserve);
+  expect(await screen.findByRole('button', { name: /Release principal/ })).toBeVisible();
+  expect(signMerchantTon).not.toHaveBeenCalled();
+  expect(refresh).toHaveBeenCalledOnce();
+  first.unmount();
+  render(<I18nextProvider i18n={i18n}><CombinedTonReservation row={{ ...row, state: 'processing', combinedTonBalanceUsd: quote.balanceUsd,
+    combinedTonReservedQuoteIdx: quote.quoteIdx }} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign TON payment' }));
+  expect(await screen.findByText('TON payment accepted')).toBeVisible();
+  expect(signMerchantTon).toHaveBeenCalledWith('payer', 'payer1', quote, expect.any(AbortSignal));
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(refresh).toHaveBeenCalledTimes(2);
 });

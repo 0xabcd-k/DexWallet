@@ -50,7 +50,8 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	if url == "" {
 		url = "https://testnet.tonapi.io"
 	}
-	payLive := os.Getenv("DEXWALLET_TEST_TON_MERCHANT_PAYMENT") == "1"
+	combinedLive := os.Getenv("DEXWALLET_TEST_COMBINED_TON_PAYMENT") == "1"
+	payLive := combinedLive || os.Getenv("DEXWALLET_TEST_TON_MERCHANT_PAYMENT") == "1"
 	jettonReturn := os.Getenv("DEXWALLET_TEST_TON_MERCHANT_USDT_RETURN") == "1"
 	jettonPay := os.Getenv("DEXWALLET_TEST_TON_MERCHANT_USDT_PAYMENT") == "1" || jettonReturn
 	tokenPrice := "625"
@@ -241,8 +242,9 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	// A deployment can enable only test USDT. Its grant must not depend on the native route.
 	tokenRoutes := *cfg.DepositQuotes
 	tokenRoutes.TONNative, tokenRoutes.TONNativeExecution = nil, false
-	cfg.DepositQuotes = &tokenRoutes
-	tokenOnly, err := chainassets.New(cfg, solTestLimit{})
+	tokenConfig := cfg
+	tokenConfig.DepositQuotes = &tokenRoutes
+	tokenOnly, err := chainassets.New(tokenConfig, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,14 +306,25 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	}
 	s.ChainAssets = chain
 	if payLive || jettonPay {
-		checkLiveTONMerchantPayment(t, s, chain, ticket, wallet, platform, orderID, jettonPay, jettonReturn, call)
+		if combinedLive && jettonPay {
+			t.Fatal("select one TON test channel")
+		}
+		checkLiveTONMerchantPayment(t, s, chain, ticket, wallet, platform, orderID, jettonPay, jettonReturn, combinedLive, call)
 	} else {
-		checkUnsentMerchantTON(t, s, actor.UserID, orderID, ticket, call)
+		checkUnsentMerchantTON(t, s, actor.UserID, orderID, ticket, other, call, false)
+		cfg.DepositQuotes.TONNativeExecution = true
+		payments, err := chainassets.New(cfg, solTestLimit{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer payments.Close()
+		s.ChainAssets = payments
+		checkUnsentMerchantTON(t, s, actor.UserID, orderID, ticket, other, call, true)
 	}
 }
 
 // The operator must explicitly opt into spending a bounded amount of dedicated test TON.
-func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *chainassets.Service, ticket, walletAddress, platform string, sourceID int64, jetton, jettonReturn bool, call orderHTTPCall) {
+func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *chainassets.Service, ticket, walletAddress, platform string, sourceID int64, jetton, jettonReturn, combined bool, call orderHTTPCall) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
@@ -345,14 +358,22 @@ func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *
 	}
 	const prefix = "/v1/user/merchant-checkout/"
 	var terms struct {
-		QuoteIdx, FailureBudgetUsd, ChangeBudgetUsd, OrderIdx, AmountUsd string
+		QuoteIdx, FailureBudgetUsd, ChangeBudgetUsd, OrderIdx, AmountUsd, BalanceUsd, ChainUsd, PrincipalTon string
 	}
 	path := "preview-ton"
 	assetID := ""
 	if jetton {
 		path, assetID = "preview-ton-usdt", chainassets.TONDepositTestUSDT
 	}
-	_, raw := call("POST", prefix+path, ticket, types.MerchantTonPreviewRequest{ShareToken: share, WalletAddress: walletAddress, IncludeFeeOffer: true}, 200, "OK")
+	var input any = types.MerchantTonPreviewRequest{ShareToken: share, WalletAddress: walletAddress, IncludeFeeOffer: true}
+	if combined {
+		if _, err = s.DB.Exec("UPDATE merchant_order SET methods='balance,combined' WHERE id=?", oid); err != nil {
+			t.Fatal(err)
+		}
+		path = "offer-combined-ton"
+		input = types.MerchantCombinedTonPreviewRequest{ShareToken: share, WalletAddress: walletAddress, BalanceUsd: "3.00"}
+	}
+	_, raw := call("POST", prefix+path, ticket, input, 200, "OK")
 	if err = json.Unmarshal(raw, &terms); err != nil || terms.QuoteIdx == "" {
 		t.Fatal("missing live merchant fee offer", err)
 	}
@@ -378,11 +399,26 @@ func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *
 	}
 	digest := q.TONOrderDigest()
 	req := types.MerchantTonAuthorizeRequest{AssetId: assetID, ShareToken: share, QuoteIdx: terms.QuoteIdx, UserSignature: hex.EncodeToString(ed25519.Sign(payer, r.UserDigest)), OrderSignature: hex.EncodeToString(ed25519.Sign(payer, digest[:]))}
+	if combined {
+		if terms.AmountUsd != "12.50" || terms.BalanceUsd != "3.00" || terms.ChainUsd != "9.50" || terms.PrincipalTon != "0.0076" || q.TargetUSD != terms.ChainUsd || q.CombinedBalanceUSD != terms.BalanceUsd || r.Atoms.Int64() > 9600000 {
+			t.Fatal("unexpected combined spend", terms)
+		}
+		t.Logf("combined TON signing fixture quote=%s user_digest=%x order_digest=%x", raw, r.UserDigest, digest)
+	}
 	if jetton {
 		t.Logf("USDT signing fixture quote=%s user_digest=%x order_digest=%x", raw, r.UserDigest, digest)
 	}
 	call("POST", prefix+"authorize-ton", ticket, req, 409, "CONFLICT")
-	call("POST", prefix+"reserve-ton-fees", ticket, types.MerchantTonReserveRequest{AssetId: assetID, ShareToken: share, QuoteIdx: terms.QuoteIdx, FailureBudgetUsd: terms.FailureBudgetUsd, ChangeBudgetUsd: terms.ChangeBudgetUsd}, 200, "OK")
+	reservation := types.MerchantTonReserveRequest{AssetId: assetID, ShareToken: share, QuoteIdx: terms.QuoteIdx, BalanceUsd: terms.BalanceUsd, FailureBudgetUsd: terms.FailureBudgetUsd, ChangeBudgetUsd: terms.ChangeBudgetUsd}
+	call("POST", prefix+"reserve-ton-fees", ticket, reservation, 200, "OK")
+	if combined {
+		call("POST", prefix+"reserve-ton-fees", ticket, reservation, 200, "OK")
+		_, prepared := call("POST", prefix+"prepare-combined-ton-signing", ticket, reservation, 200, "OK")
+		if string(prepared) != string(raw) {
+			t.Fatal("changed TON split after reservation", string(prepared))
+		}
+		call("POST", prefix+"pay-balance", ticket, types.PayMerchantBalanceRequest{ShareToken: share, OrderIdx: terms.OrderIdx, AmountUsd: terms.AmountUsd}, 409, "CONFLICT")
+	}
 	bad := req
 	bad.OrderSignature = req.UserSignature
 	call("POST", prefix+"authorize-ton", ticket, bad, 400, "INVALID_ARGUMENT")
@@ -453,13 +489,22 @@ func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *
 			if err = s.DB.QueryRow("SELECT m.balance_usd,q.change_due_nano FROM merchant_payable m JOIN merchant_order o USING(merchant_id) JOIN merchant_ton_fee_quote q ON q.quote_idx=o.ton_quote_idx WHERE o.id=? AND o.state='paid'", oid).Scan(&after, &due); err != nil || !after.Sub(before).Equal(decimal.RequireFromString("12.50")) {
 				t.Fatal("merchant settlement", err, after, before)
 			}
-			t.Logf("TON merchant credited: quote=%s dispatch=%s receive=%s principal=%s gas_budget=%s actual_nano=%d platform_storage=%d change_due=%d", q.QuoteIdx, o.DispatchHash.String, o.ReceiveHash.String, "0.01", q.MaxGas, o.ActualFeeNano.Int64, o.PlatformStorageNano.Int64, due)
+			t.Logf("TON merchant credited: quote=%s dispatch=%s receive=%s principal=%s gas_budget=%s actual_nano=%d platform_storage=%d change_due=%d", q.QuoteIdx, o.DispatchHash.String, o.ReceiveHash.String, terms.PrincipalTon, q.MaxGas, o.ActualFeeNano.Int64, o.PlatformStorageNano.Int64, due)
 			if due > 0 {
 				verifyLiveMerchantReturn(t, ctx, s, exec, chain, q.QuoteIdx, chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: os.Getenv("DEXWALLET_TEST_TON_EMULATOR")}, bgt, sponsor, due)
 			}
 			_, raw = call("POST", "/v1/user/merchant-checkout", ticket, map[string]string{"code": share}, 200, "OK")
 			var receipt types.MerchantCheckoutData
-			if err = json.Unmarshal(raw, &receipt); err != nil || receipt.PaidMethod != "chain" || receipt.State != "paid" || receipt.TonPaymentState != deposit.TonCredited || receipt.PaymentIdx == "" || (due > 0 && receipt.TonChangeReceiveHash == "") {
+			method := "chain"
+			if combined {
+				method = "combined"
+				var balance, held, charged decimal.Decimal
+				if err = s.DB.QueryRow(`SELECT a.balance,a.held_balance,COALESCE(c.charged_usd,0) FROM merchant_ton_fee_quote t JOIN user_account a ON t.payer_id=a.user_id AND a.kind='usd_balance' LEFT JOIN merchant_ton_change c USING(quote_idx) WHERE t.quote_idx=?`, terms.QuoteIdx).Scan(&balance, &held, &charged); err != nil || !held.IsZero() || !balance.Add(charged).Equal(decimal.NewFromInt(7)) {
+					t.Fatal("incorrect TON split charge", balance, held, charged, err)
+				}
+				t.Logf("TON split after return available=%s held=%s return fee=%s", balance, held, charged)
+			}
+			if err = json.Unmarshal(raw, &receipt); err != nil || receipt.PaidMethod != method || receipt.CombinedTonBalanceUsd != terms.BalanceUsd || receipt.State != "paid" || receipt.TonPaymentState != deposit.TonCredited || receipt.PaymentIdx == "" || (due > 0 && receipt.TonChangeReceiveHash == "") {
 				t.Fatal("original merchant receipt", receipt, err)
 			}
 			return

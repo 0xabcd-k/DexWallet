@@ -30,6 +30,7 @@ type (
 		Insert(ctx context.Context, data *MerchantTonFeeQuote) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*MerchantTonFeeQuote, error)
 		FindOneByPayerIdOrderIdActiveSlot(ctx context.Context, payerId int64, orderId int64, activeSlot sql.NullInt64) (*MerchantTonFeeQuote, error)
+		FindOneByPrincipalHoldId(ctx context.Context, principalHoldId sql.NullInt64) (*MerchantTonFeeQuote, error)
 		FindOneByQuoteIdx(ctx context.Context, quoteIdx string) (*MerchantTonFeeQuote, error)
 		Update(ctx context.Context, data *MerchantTonFeeQuote) error
 		Delete(ctx context.Context, id int64) error
@@ -41,20 +42,22 @@ type (
 	}
 
 	MerchantTonFeeQuote struct {
-		Id            int64               `db:"id"`
-		QuoteIdx      string              `db:"quote_idx"`
-		OrderId       int64               `db:"order_id"`
-		PayerId       int64               `db:"payer_id"`
-		SnapshotJson  string              `db:"snapshot_json"`
-		ExpiresAt     time.Time           `db:"expires_at"`
-		ReservedAt    sql.NullTime        `db:"reserved_at"`
-		ReleasedAt    sql.NullTime        `db:"released_at"`
-		ActiveSlot    sql.NullInt64       `db:"active_slot"`
-		AcceptedAt    sql.NullTime        `db:"accepted_at"`
-		ChangeDueNano sql.NullInt64       `db:"change_due_nano"`
-		ChangeDueUsdt decimal.NullDecimal `db:"change_due_usdt"`
-		FailureHoldId sql.NullInt64       `db:"failure_hold_id"`
-		ChangeHoldId  sql.NullInt64       `db:"change_hold_id"`
+		Id                 int64               `db:"id"`
+		QuoteIdx           string              `db:"quote_idx"`
+		OrderId            int64               `db:"order_id"`
+		PayerId            int64               `db:"payer_id"`
+		SnapshotJson       string              `db:"snapshot_json"`
+		ExpiresAt          time.Time           `db:"expires_at"`
+		ReservedAt         sql.NullTime        `db:"reserved_at"`
+		ReleasedAt         sql.NullTime        `db:"released_at"`
+		ActiveSlot         sql.NullInt64       `db:"active_slot"`
+		AcceptedAt         sql.NullTime        `db:"accepted_at"`
+		ChangeDueNano      sql.NullInt64       `db:"change_due_nano"`
+		ChangeDueUsdt      decimal.NullDecimal `db:"change_due_usdt"`
+		CombinedBalanceUsd decimal.Decimal     `db:"combined_balance_usd"`
+		PrincipalHoldId    sql.NullInt64       `db:"principal_hold_id"`
+		FailureHoldId      sql.NullInt64       `db:"failure_hold_id"`
+		ChangeHoldId       sql.NullInt64       `db:"change_hold_id"`
 	}
 )
 
@@ -99,6 +102,20 @@ func (m *defaultMerchantTonFeeQuoteModel) FindOneByPayerIdOrderIdActiveSlot(ctx 
 	}
 }
 
+func (m *defaultMerchantTonFeeQuoteModel) FindOneByPrincipalHoldId(ctx context.Context, principalHoldId sql.NullInt64) (*MerchantTonFeeQuote, error) {
+	var resp MerchantTonFeeQuote
+	query := fmt.Sprintf("select %s from %s where `principal_hold_id` = ? limit 1", merchantTonFeeQuoteRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, principalHoldId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultMerchantTonFeeQuoteModel) FindOneByQuoteIdx(ctx context.Context, quoteIdx string) (*MerchantTonFeeQuote, error) {
 	var resp MerchantTonFeeQuote
 	query := fmt.Sprintf("select %s from %s where `quote_idx` = ? limit 1", merchantTonFeeQuoteRows, m.table)
@@ -114,14 +131,14 @@ func (m *defaultMerchantTonFeeQuoteModel) FindOneByQuoteIdx(ctx context.Context,
 }
 
 func (m *defaultMerchantTonFeeQuoteModel) Insert(ctx context.Context, data *MerchantTonFeeQuote) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonFeeQuoteRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.OrderId, data.PayerId, data.SnapshotJson, data.ExpiresAt, data.ReservedAt, data.ReleasedAt, data.ActiveSlot, data.AcceptedAt, data.ChangeDueNano, data.ChangeDueUsdt, data.FailureHoldId, data.ChangeHoldId)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonFeeQuoteRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.QuoteIdx, data.OrderId, data.PayerId, data.SnapshotJson, data.ExpiresAt, data.ReservedAt, data.ReleasedAt, data.ActiveSlot, data.AcceptedAt, data.ChangeDueNano, data.ChangeDueUsdt, data.CombinedBalanceUsd, data.PrincipalHoldId, data.FailureHoldId, data.ChangeHoldId)
 	return ret, err
 }
 
 func (m *defaultMerchantTonFeeQuoteModel) Update(ctx context.Context, newData *MerchantTonFeeQuote) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantTonFeeQuoteRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.OrderId, newData.PayerId, newData.SnapshotJson, newData.ExpiresAt, newData.ReservedAt, newData.ReleasedAt, newData.ActiveSlot, newData.AcceptedAt, newData.ChangeDueNano, newData.ChangeDueUsdt, newData.FailureHoldId, newData.ChangeHoldId, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.QuoteIdx, newData.OrderId, newData.PayerId, newData.SnapshotJson, newData.ExpiresAt, newData.ReservedAt, newData.ReleasedAt, newData.ActiveSlot, newData.AcceptedAt, newData.ChangeDueNano, newData.ChangeDueUsdt, newData.CombinedBalanceUsd, newData.PrincipalHoldId, newData.FailureHoldId, newData.ChangeHoldId, newData.Id)
 	return err
 }
 

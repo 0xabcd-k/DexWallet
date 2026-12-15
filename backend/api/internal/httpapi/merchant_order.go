@@ -33,7 +33,7 @@ func OrderData(s *backoffice.Service, r model.MerchantOrder) (types.MerchantOrde
 }
 
 func paidMethod(r model.MerchantOrder) string {
-	if r.CombinedAttemptId.Valid || r.CombinedBaseId.Valid {
+	if r.CombinedAttemptId.Valid || r.CombinedBaseId.Valid || r.CombinedTonId.Valid {
 		return backoffice.OrderCombined
 	}
 	if r.TonQuoteIdx.Valid || r.SolQuoteIdx.Valid || r.BaseQuoteIdx.Valid {
@@ -105,6 +105,8 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		data.TonUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewTONUSDT(row, chain)
 		data.TonPreviewAvailable = status.ActiveMerchant && s.CanPreviewTON(row, chain)
 		data.CombinedTonPreviewAvailable = status.ActiveMerchant && s.CanPreviewCombinedTON(row, chain)
+		data.CombinedTonPaymentAvailable = data.CombinedTonPreviewAvailable && chain.SupportsMerchantTONExecution()
+		data.CombinedTonReservedQuoteIdx, data.CombinedTonBalanceUsd = status.TONReservedQuoteIdx, status.TONBalanceUSD
 		data.CombinedNileTrxPreviewAvailable = status.ActiveMerchant && s.CanPreviewCombinedNile(row, chain, chainassets.TRONNileTRX)
 		data.CombinedNileUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewCombinedNile(row, chain, chainassets.NileWithdrawalUSDT)
 		data.NileUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewNileUSDT(row, chain)

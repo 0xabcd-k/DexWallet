@@ -2,6 +2,11 @@ package backoffice
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -16,18 +21,19 @@ func (s *Service) CanPreviewCombinedTON(row model.MerchantOrder, chain *chainass
 
 type CombinedTONPreview struct {
 	combinedSplit
+	QuoteIdx        string
 	Estimate        chainassets.MerchantTONPreview
 	RequiredUSD     decimal.Decimal
 	InsufficientUSD bool
 }
 
-func (s *Service) PreviewCombinedTON(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet string) (CombinedTONPreview, error) {
+func (s *Service) PreviewCombinedTON(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet string, offer bool) (CombinedTONPreview, error) {
 	var out CombinedTONPreview
 	row, err := s.Checkout(ctx, token)
 	if err != nil {
 		return out, err
 	}
-	if !s.CanPreviewCombinedTON(row, chain) {
+	if !s.CanPreviewCombinedTON(row, chain) || offer && !chain.SupportsMerchantTONExecution() {
 		return out, apperror.New(apperror.Unprocessable, nil)
 	}
 	out.combinedSplit, err = s.splitOrder(ctx, row, actor, balance)
@@ -39,10 +45,48 @@ func (s *Service) PreviewCombinedTON(ctx context.Context, chain *chainassets.Ser
 	if err != nil {
 		return out, err
 	}
-	q.Execution = nil
 	out.Estimate = q
+	if !offer {
+		out.Estimate.Execution = nil
+	}
 	// Both caps were independently rounded down to cents at the order rate.
 	out.RequiredUSD = out.BalanceUSD.Add(decimal.RequireFromString(q.FailureBudgetUSD)).Add(decimal.RequireFromString(q.ChangeBudgetUSD))
-	out.InsufficientUSD, err = s.checkSplitFunding(ctx, actor.UserID, out.RequiredUSD, q.ExpiresAt)
+	if !offer {
+		out.InsufficientUSD, err = s.checkSplitFunding(ctx, actor.UserID, out.RequiredUSD, q.ExpiresAt)
+		return out, err
+	}
+	q.Execution.CombinedBalanceUSD = out.BalanceUSD.StringFixed(2)
+	ref, err := s.saveTONFeeOffer(ctx, row.Id, actor.UserID, q.ExpiresAt, q.FailureBudgetUSD, q.ChangeBudgetUSD, q, q.Execution)
+	out.QuoteIdx, out.InsufficientUSD = ref.QuoteIdx, ref.InsufficientUSD
 	return out, err
+}
+
+// Only the original payer can recover the reserved W5 terms. Repricing after a
+// lost response could change the asset total or one of the two fee limits.
+func (s *Service) PrepareCombinedTON(ctx context.Context, actor user.Actor, token, idx string) (CombinedTONPreview, error) {
+	var out CombinedTONPreview
+	if !orderToken.MatchString(idx) || !orderToken.MatchString(token) {
+		return out, apperror.New(apperror.InvalidArgument, nil)
+	}
+	var r model.MerchantTonFeeQuote
+	err := s.store.conn.QueryRowCtx(ctx, &r, `SELECT t.* FROM merchant_ton_fee_quote t JOIN merchant_order m ON m.combined_ton_id=t.id AND m.ton_quote_idx=t.quote_idx AND m.id=t.order_id
+	WHERE m.share_token=? AND t.quote_idx=? AND t.payer_id=? AND m.state=? AND t.active_slot=1 AND t.expires_at>UTC_TIMESTAMP(3) AND m.expires_at>UTC_TIMESTAMP(3)`, token, idx, actor.UserID, OrderProcessing)
+	if errors.Is(err, sqlx.ErrNotFound) {
+		return out, apperror.New(apperror.NotFound, err)
+	}
+	if err != nil {
+		return out, err
+	}
+	q := &out.Estimate
+	if err = json.Unmarshal([]byte(r.SnapshotJson), q); err != nil {
+		return out, err
+	}
+	if q.Execution == nil || q.Execution.QuoteIdx != idx || q.Execution.CombinedBalanceUSD != r.CombinedBalanceUsd.StringFixed(2) || q.ExpiresAt != r.ExpiresAt.UnixMilli() || time.Now().UnixMilli() >= q.ExpiresAt {
+		return out, apperror.New(apperror.Conflict, nil)
+	}
+	out.OrderIdx, out.QuoteIdx = q.OrderIdx, idx
+	out.BalanceUSD, out.ChainUSD = r.CombinedBalanceUsd, decimal.RequireFromString(q.AmountUSD)
+	out.OrderUSD = out.BalanceUSD.Add(out.ChainUSD)
+	out.RequiredUSD = out.BalanceUSD.Add(decimal.RequireFromString(q.FailureBudgetUSD)).Add(decimal.RequireFromString(q.ChangeBudgetUSD))
+	return out, nil
 }

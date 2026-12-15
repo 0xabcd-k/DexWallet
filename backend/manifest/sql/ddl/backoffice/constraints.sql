@@ -43,7 +43,12 @@ ALTER TABLE merchant_base_gas_grant
  ADD CONSTRAINT ck_base_grant CHECK (purpose IN ('payment','change') AND cap_usd>=0 AND REGEXP_LIKE(used_wei,'^(0|[1-9][0-9]{0,77})$') AND
  ((outcome='' AND charged_usd IS NULL) OR (outcome IN ('covered_on_chain','not_executed','ordinary_failure','platform_fault','returned','budget_used') AND charged_usd BETWEEN 0 AND cap_usd AND charged_usd IS NOT NULL)));
 
+ALTER TABLE merchant_order ADD CONSTRAINT fk_order_combined_ton FOREIGN KEY (combined_ton_id) REFERENCES merchant_ton_fee_quote(id);
 ALTER TABLE merchant_ton_fee_quote
+  ADD CONSTRAINT fk_ton_principal_hold FOREIGN KEY (principal_hold_id) REFERENCES account_hold(id),
+  ADD CONSTRAINT ck_ton_combined CHECK (
+    (combined_balance_usd=0 AND principal_hold_id IS NULL) OR
+    (combined_balance_usd>0 AND ((reserved_at IS NULL AND principal_hold_id IS NULL) OR (reserved_at IS NOT NULL AND principal_hold_id IS NOT NULL)))),
   ADD CONSTRAINT ck_ton_usdt_change CHECK (change_due_usdt IS NULL OR (change_due_usdt >= 0 AND change_due_nano IS NULL AND accepted_at IS NOT NULL)),
   ADD CONSTRAINT fk_ton_fee_order FOREIGN KEY (order_id) REFERENCES merchant_order(id),
   ADD CONSTRAINT fk_ton_fee_failure_hold FOREIGN KEY (failure_hold_id) REFERENCES account_hold(id),

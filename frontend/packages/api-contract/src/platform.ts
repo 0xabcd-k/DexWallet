@@ -1191,6 +1191,9 @@ export interface MerchantCheckoutData {
 	combinedBaseUsdcWallet?: string
 	combinedBaseUsdcTotal?: string
 	combinedBaseUsdcExpiresAt?: number
+	combinedTonPaymentAvailable?: boolean
+	combinedTonReservedQuoteIdx?: string
+	combinedTonBalanceUsd?: string
 	combinedTonPreviewAvailable?: boolean
 	combinedNileTrxPreviewAvailable?: boolean
 	combinedNileUsdtPreviewAvailable?: boolean
@@ -1526,6 +1529,14 @@ export interface MerchantCombinedSolTokenReservationResponse {
 }
 
 export interface MerchantCombinedTonPreviewData {
+	tonRecipient?: string
+	tonUserSeqno?: number
+	tonValidUntil?: number
+	tonAuthorizationHash?: string
+	emulatedMessageHash?: string
+	relayAttached?: string
+	gasUsd?: string
+	quoteIdx?: string
 	orderIdx: string
 	walletAddress: string
 	amountUsd: string
@@ -1896,6 +1907,7 @@ export interface MerchantTonReleaseRequest {
 }
 
 export interface MerchantTonReserveRequest {
+	balanceUsd?: string
 	assetId?: string
 	shareToken: string
 	quoteIdx: string
