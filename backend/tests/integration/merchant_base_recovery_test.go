@@ -95,9 +95,7 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 	}
 	q := f.Quote
 	modes := []string{"success", "revert", "used", "unknown", "unsent", "unsigned", "preflight", "lost_ack", "refund_revert", "grant_success", "grant_revert", "grant_refund_revert", "grant_exhausted", "grant_lost_ack"}
-	if coin == "eth" {
-		modes = append(modes, "split_success", "split_preflight", "split_unsent", "split_revert", "split_platform", "split_lost_ack", "split_refund_revert", "split_exhausted")
-	}
+	modes = append(modes, "split_success", "split_preflight", "split_unsent", "split_revert", "split_platform", "split_lost_ack", "split_refund_revert", "split_exhausted")
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			db, users := userDatabase(t, "mb_"+coin+"_"+mode)
@@ -163,7 +161,13 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 				q.BasePaymentCapUSD, q.BaseChangeCapUSD = a.PaymentUSD.StringFixed(2), a.ChangeUSD.StringFixed(2)
 			}
 			total := "0.01"
+			var expectedHeld string
 			if combined {
+				expectedHeld = "0.27"
+				if coin == "usdc" {
+					// The archived USDC transaction has a sub-cent main fee limit.
+					expectedHeld = "0.24"
+				}
 				q.CombinedBalanceUSD = "0.20"
 				total = "0.21"
 				mustExec(t, db, "UPDATE merchant_order SET amount_usd=?,methods='combined'", total)
@@ -244,15 +248,19 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 						t.Fatal(err)
 					}
 					var pending bool
-					if err := db.QueryRow("SELECT state='processing' AND (SELECT held_balance FROM user_account WHERE user_id=1)=0.27 FROM merchant_order").Scan(&pending); err != nil || !pending {
+					if err := db.QueryRow("SELECT state='processing' AND (SELECT held_balance FROM user_account WHERE user_id=1)=? FROM merchant_order", expectedHeld).Scan(&pending); err != nil || !pending {
 						t.Fatal("released a still-usable or ambiguous authorization", err)
 					}
 				}
-				assertPending()
 				var final map[string]json.RawMessage
 				if e := json.Unmarshal(n.e.Finalized, &final); e != nil {
 					t.Fatal(e)
 				}
+				// Archived token evidence omitted the head timestamp. Exercise the boundary
+				// explicitly for both assets before moving past authorization expiry.
+				final["timestamp"], _ = json.Marshal(hexutil.EncodeUint64(uint64(q.BaseValidBefore)))
+				n.e.Finalized, _ = json.Marshal(final)
+				assertPending()
 				final["timestamp"], _ = json.Marshal(hexutil.EncodeUint64(uint64(q.BaseValidBefore + 1)))
 				n.e.Finalized, _ = json.Marshal(final)
 				if e := json.Unmarshal(final["hash"], &n.lookupBlock); e != nil {
@@ -306,11 +314,11 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 				t.Fatal(e)
 			}
 			if combined {
-				attempt, err := service.CurrentCombinedBaseETH(ctx, original, 1)
-				if err != nil || attempt == nil || attempt.QuoteIdx != q.QuoteIdx || attempt.Quote.CombinedBalanceUSD != q.CombinedBalanceUSD || attempt.State != map[string]string{"processing": "accepted", "open": "failed", "paid": "settled"}[state] {
+				attempt, err := service.CurrentCombinedBase(ctx, original, 1)
+				if err != nil || attempt == nil || attempt.QuoteIdx != q.QuoteIdx || attempt.Quote.AssetID != q.AssetID || attempt.Quote.CombinedBalanceUSD != q.CombinedBalanceUSD || attempt.State != map[string]string{"processing": "accepted", "open": "failed", "paid": "settled"}[state] {
 					t.Fatal("missing original payer receipt", state, err)
 				}
-				if private, err := service.CurrentCombinedBaseETH(ctx, original, 2); err != nil || private != nil {
+				if private, err := service.CurrentCombinedBase(ctx, original, 2); err != nil || private != nil {
 					t.Fatal("private split receipt exposed", err)
 				}
 			}
@@ -344,6 +352,12 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 					}
 					if charge != cost.String() || refund != new(big.Int).Sub(cap, cost).String() {
 						t.Fatal("native fee and refund", charge, refund, fee)
+					}
+				} else if combined {
+					// Archived 0.012094 USDC gross covers 10,205 principal atoms.
+					// 634,018,506,060 wei at USD 2,000 / 0.98 rounds down to 1,293 atoms.
+					if charge != "1293" || refund != "596" {
+						t.Fatal("USDC actual fee and full change", charge, refund, fee)
 					}
 				}
 				checkBaseChangeRecovery(t, db, q, w, f.Change, refund, mode)
@@ -396,7 +410,7 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 				}
 				if state == "processing" {
 					var held string
-					if err := db.QueryRow("SELECT CAST(held_balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=1").Scan(&held); err != nil || held != "0.27" {
+					if err := db.QueryRow("SELECT CAST(held_balance AS DECIMAL(20,2)) FROM user_account WHERE user_id=1").Scan(&held); err != nil || held != expectedHeld {
 						t.Fatal("lost acknowledgment released a hold", held, err)
 					}
 				}
@@ -589,7 +603,7 @@ func checkGrantBalance(t *testing.T, db *sql.DB, q chainassets.DepositPreview, w
 			t.Fatal("accepted unrelated transaction")
 		}
 		decision, outcome := "ordinary", "ordinary_failure"
-		if q.AssetID == baseusdc.AssetID || mode == "platform" {
+		if (q.AssetID == baseusdc.AssetID && q.CombinedBalanceUSD == "") || mode == "platform" {
 			decision, outcome = "platform_fault", "platform_fault"
 		} else {
 			cap, _ := decimal.NewFromString(q.BasePaymentCapUSD)

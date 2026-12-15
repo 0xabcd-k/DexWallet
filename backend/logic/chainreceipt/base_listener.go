@@ -176,7 +176,7 @@ func (s *BaseListener) hasCombinedRelease(ctx context.Context, asset string, thr
 	}
 	var released bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM merchant_combined_base_quote c JOIN account_hold h ON h.id=c.principal_hold_id
-		WHERE c.state IN (?,?) AND (?=0 OR h.resolved_at<FROM_UNIXTIME(?+1)))`, bm.CombinedBaseReleased, bm.CombinedBaseFailed, through, through).Scan(&released)
+		WHERE c.state IN (?,?) AND c.snapshot_json->>'$.AssetID'=? AND (?=0 OR h.resolved_at<FROM_UNIXTIME(?+1)))`, bm.CombinedBaseReleased, bm.CombinedBaseFailed, asset, through, through).Scan(&released)
 	return released, err
 }
 
@@ -214,7 +214,7 @@ func (s *BaseListener) save(ctx context.Context, asset string, last int64, paren
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO base_receive_candidate(combined_quote_idx,tx_hash,event_kind,event_index,amount_atoms,height,block_hash,block_time)
 				SELECT quote_idx,?,?,?,?,?,?,? FROM merchant_combined_base_quote WHERE quote_idx=? AND state IN (?,?)
-				AND LOWER(snapshot_json->>'$.Recipient')=?`, v.hash, v.kind, v.index, v.atoms, b.height, b.Hash, b.at, v.quote, bm.CombinedBaseReleased, bm.CombinedBaseFailed, v.owner)
+				AND snapshot_json->>'$.AssetID'=? AND LOWER(snapshot_json->>'$.Recipient')=?`, v.hash, v.kind, v.index, v.atoms, b.height, b.Hash, b.at, v.quote, bm.CombinedBaseReleased, bm.CombinedBaseFailed, asset, v.owner)
 			if err != nil {
 				return false, err
 			}

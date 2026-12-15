@@ -6,6 +6,8 @@ package checkout
 import (
 	"context"
 
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 
@@ -38,7 +40,7 @@ func (l *OfferMerchantCombinedBaseEthLogic) OfferMerchantCombinedBaseEth(req *ty
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := s.OfferCombinedBaseETH(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.BalanceUsd, req.WalletAddress)
+	q, err := s.OfferCombinedBase(l.ctx, l.svcCtx.ChainAssets, a.Actor, chainassets.BaseSepoliaETH, req.ShareToken, req.BalanceUsd, req.WalletAddress)
 	if err != nil {
 		return nil, err
 	}

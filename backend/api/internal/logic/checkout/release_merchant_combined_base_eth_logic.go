@@ -6,6 +6,8 @@ package checkout
 import (
 	"context"
 
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -36,6 +38,6 @@ func (l *ReleaseMerchantCombinedBaseEthLogic) ReleaseMerchantCombinedBaseEth(req
 	if s == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	row, err := s.ReleaseCombinedBaseETH(l.ctx, a.Actor, req.ShareToken, req.QuoteIdx)
+	row, err := s.ReleaseCombinedBase(l.ctx, a.Actor, chainassets.BaseSepoliaETH, req.ShareToken, req.QuoteIdx)
 	return httpapi.CheckoutReply(l.ctx, s, l.svcCtx.ChainAssets, a, row, err)
 }

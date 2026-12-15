@@ -110,8 +110,8 @@ func (s *BaseExecution) postMerchantOutcome(ctx context.Context, tx sqlx.Session
 		if err = tx.QueryRowCtx(ctx, &c, "SELECT * FROM merchant_combined_base_quote WHERE id=? AND order_id=? AND payer_id=? AND quote_idx=? FOR UPDATE", order.Combined.Int64, order.ID, payer, o.QuoteIdx); err != nil {
 			return err
 		}
-		if c.State != merchant.CombinedBaseAccepted || !c.PrincipalHoldId.Valid || c.BalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || order.Amount.Sub(c.BalanceUsd).StringFixed(2) != q.TargetUSD || q.BasePaymentCapUSD == "" || q.BaseChangeCapUSD == "" || q.AssetID != chainassets.BaseSepoliaETH {
-			return errors.New("combined ETH order differs from held amounts")
+		if c.State != merchant.CombinedBaseAccepted || !c.PrincipalHoldId.Valid || c.BalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || order.Amount.Sub(c.BalanceUsd).StringFixed(2) != q.TargetUSD || q.BasePaymentCapUSD == "" || q.BaseChangeCapUSD == "" || !chainassets.IsBaseWithdrawalAsset(q.AssetID) || o.AssetId != q.AssetID {
+			return errors.New("combined Base order differs from held amounts")
 		}
 		next := merchant.CombinedBaseSettled
 		if failed {

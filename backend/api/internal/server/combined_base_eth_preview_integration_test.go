@@ -120,6 +120,8 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 					result = fmt.Sprintf("0x%064x", 1)
 				} else if strings.EqualFold(msg.To, baseusdc.SepoliaContract) {
 					switch {
+					case pending && strings.EqualFold(msg.From, baseFeePayer) && strings.HasPrefix(msg.Data, hexutil.Encode(crypto.Keccak256([]byte("receiveWithAuthorization(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)"))[:4])):
+						result = "0x"
 					case strings.EqualFold(msg.Data, "0x70a08231"+strings.Repeat("0", 24)+address[2:]):
 						result = fmt.Sprintf("0x%064x", tokens.Load())
 						if emptyUSDC {
@@ -421,7 +423,7 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	go func() {
-		_, err := s.Backoffice.AuthorizeCombinedBaseETH(ctx, chain, user.Actor{UserID: payerID, AuthVersion: u.User.AuthVersion}, share, cancelled.QuoteIdx, cancelled.UserSignature, chainassets.BaseGasConsent{PaymentUSD: cancelled.BasePaymentCapUsd, ChangeUSD: cancelled.BaseChangeCapUsd})
+		_, err := s.Backoffice.AuthorizeCombinedBase(ctx, chain, user.Actor{UserID: payerID, AuthVersion: u.User.AuthVersion}, chainassets.BaseSepoliaETH, share, cancelled.QuoteIdx, cancelled.UserSignature, chainassets.BaseGasConsent{PaymentUSD: cancelled.BasePaymentCapUsd, ChangeUSD: cancelled.BaseChangeCapUsd})
 		done <- err
 	}()
 	select {
@@ -491,4 +493,97 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 	if view := checkout(); view.CombinedBaseEthState != "accepted" || view.CombinedBaseEthQuoteIdx != valid.QuoteIdx || count()[3] != before[3]+1 {
 		t.Fatal("only one execution may be admitted")
 	}
+	// A second order exercises the token route with no ETH in the user's wallet.
+	const tokenShare = "12ba93106336462bada33e04b9f931dc"
+	exec("INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) SELECT merchant_id,'combined-usdc-base',merchant_name,title,10.00,15,'combined',?,pay_url,'open',UTC_TIMESTAMP(3)+INTERVAL 20 SECOND FROM merchant_order WHERE share_token=?", tokenShare, share)
+	funds.Store(0)
+	req["shareToken"] = tokenShare
+	tokenOffer := func() types.MerchantCombinedBaseUsdcPreviewData {
+		t.Helper()
+		_, raw := call("POST", prefix+"offer-combined-base-usdc", payer, req, 200, "OK")
+		var v types.MerchantCombinedBaseUsdcPreviewData
+		if err := json.Unmarshal(raw, &v); err != nil || strings.Contains(string(raw), "digest") {
+			t.Fatal("unexpected USDC offer", err)
+		}
+		return v
+	}
+	const tokenReserve = prefix + "reserve-combined-base-usdc"
+	const tokenPrepare = prefix + "prepare-combined-base-usdc-signing"
+	const tokenRelease = prefix + "release-combined-base-usdc"
+	const tokenAuthorize = prefix + "authorize-combined-base-usdc"
+	exec("UPDATE user_account SET balance=3.08 WHERE user_id=? AND kind='usd_balance'", payerID)
+	before = count()
+	tokens.Store(exactUsdc - 1)
+	if v := tokenOffer(); !v.InsufficientUsdc || v.QuoteIdx != "" {
+		t.Fatal("token shortage allowed reservation", v)
+	}
+	tokens.Store(exactUsdc)
+	if v := tokenOffer(); !v.InsufficientUsd || v.QuoteIdx != "" || count() != before {
+		t.Fatal("USD shortage allowed reservation", v)
+	}
+	tokens.Store(exactUsdc + 1)
+	offerWithRemainder := tokenOffer()
+	tokenConsent := types.MerchantCombinedBaseUsdcReserveRequest{ShareToken: tokenShare, QuoteIdx: offerWithRemainder.QuoteIdx, BalanceUsd: "3.00", BasePaymentCapUsd: "0.05", BaseChangeCapUsd: "0.03"}
+	tokens.Store(exactUsdc - 1)
+	call("POST", tokenReserve, payer, tokenConsent, 422, "INSUFFICIENT_BALANCE")
+	tokens.Store(exactUsdc)
+	call("POST", tokenReserve, payer, tokenConsent, 409, "CONFLICT") // Returning to a zero token balance now costs more.
+	exec("UPDATE user_account SET balance=3.09 WHERE user_id=? AND kind='usd_balance'", payerID)
+	tokenQuote := tokenOffer()
+	tokenConsent.QuoteIdx, tokenConsent.BaseChangeCapUsd = tokenQuote.QuoteIdx, "0.04"
+	tokenAttempt := types.MerchantCombinedBaseUsdcAttemptRequest{ShareToken: tokenShare, QuoteIdx: tokenConsent.QuoteIdx}
+	call("POST", reserve, payer, tokenConsent, 409, "CONFLICT")
+	call("POST", tokenReserve, other, tokenConsent, 404, "NOT_FOUND")
+	call("POST", tokenPrepare, payer, tokenAttempt, 409, "CONFLICT")
+	exec("UPDATE user_account SET balance=3.08 WHERE user_id=? AND kind='usd_balance'", payerID)
+	before = count()
+	call("POST", tokenReserve, payer, tokenConsent, 422, "INSUFFICIENT_BALANCE")
+	if count() != before {
+		t.Fatal("USDC third reserve failed without rolling back principal and failure fee")
+	}
+	exec("UPDATE user_account SET balance=3.09 WHERE user_id=? AND kind='usd_balance'", payerID)
+	call("POST", tokenReserve, payer, tokenConsent, 200, "OK")
+	call("POST", release, payer, tokenAttempt, 409, "CONFLICT")
+	for range 2 {
+		call("POST", tokenRelease, payer, tokenAttempt, 200, "OK")
+	}
+	call("POST", tokenPrepare, payer, tokenAttempt, 409, "CONFLICT")
+	tokenQuote = tokenOffer()
+	tokenConsent.QuoteIdx, tokenAttempt.QuoteIdx = tokenQuote.QuoteIdx, tokenQuote.QuoteIdx
+	before = count()
+	for range 2 {
+		call("POST", tokenReserve, payer, tokenConsent, 200, "OK")
+	}
+	_, raw = call("POST", "/v1/user/merchant-checkout", payer, map[string]string{"code": tokenShare}, 200, "OK")
+	var usdcView types.MerchantCheckoutData
+	if err = json.Unmarshal(raw, &usdcView); err != nil || usdcView.CombinedBaseUsdcState != "reserved_unsigned" || usdcView.CombinedBaseUsdcQuoteIdx != tokenQuote.QuoteIdx ||
+		usdcView.CombinedBaseUsdcBalanceUsd != "3.00" || usdcView.CombinedBaseUsdcTotal != "7.194215" || usdcView.CombinedBaseUsdcWallet != address ||
+		usdcView.CombinedBaseUsdcExpiresAt != tokenQuote.ExpiresAt || usdcView.BaseAssetId != baseusdc.AssetID || usdcView.CombinedBaseEthQuoteIdx != "" || count()[1] != before[1]+3 {
+		t.Fatal("expected one USDC reservation", err, usdcView)
+	}
+	call("POST", prepare, payer, tokenAttempt, 409, "CONFLICT")
+	_, raw = call("POST", tokenPrepare, payer, tokenAttempt, 200, "OK")
+	var tokenGrant types.MerchantBaseUsdcQuoteData
+	if err = json.Unmarshal(raw, &tokenGrant); err != nil || tokenGrant.AmountUsd != "7.00" || tokenGrant.QuoteIdx != tokenQuote.QuoteIdx || tokenGrant.TotalUsdc != tokenQuote.TotalUsdc || tokenGrant.Digest == "" {
+		t.Fatal("wrong USDC grant", err)
+	}
+	signed, err := crypto.Sign(hexutil.MustDecode(tokenGrant.Digest), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed[64] += 27
+	auth := types.AuthorizeMerchantSolRequest{ShareToken: tokenShare, QuoteIdx: tokenGrant.QuoteIdx, UserSignature: hexutil.Encode(signed), BasePaymentCapUsd: "0.05", BaseChangeCapUsd: "0.03"}
+	call("POST", tokenAuthorize, payer, auth, 409, "CONFLICT")
+	auth.BaseChangeCapUsd = "0.04"
+	call("POST", endpoint, payer, auth, 409, "CONFLICT")
+	call("POST", prefix+"authorize-base-usdc", payer, auth, 404, "NOT_FOUND")
+	for range 2 {
+		_, raw = call("POST", tokenAuthorize, payer, auth, 200, "OK")
+		var accepted types.MerchantCheckoutData
+		if err := json.Unmarshal(raw, &accepted); err != nil || accepted.CombinedBaseUsdcState != "accepted" || accepted.State != "processing" || count()[3] != before[3]+1 || count()[4] != before[4] {
+			t.Fatal("expected one USDC execution and no early credit", err)
+		}
+	}
+	call("POST", tokenRelease, payer, tokenAttempt, 409, "CONFLICT")
+
 }

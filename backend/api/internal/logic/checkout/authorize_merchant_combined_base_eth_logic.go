@@ -37,6 +37,6 @@ func (l *AuthorizeMerchantCombinedBaseEthLogic) AuthorizeMerchantCombinedBaseEth
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	row, err := s.AuthorizeCombinedBaseETH(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx, req.UserSignature, chainassets.BaseGasConsent{PaymentUSD: req.BasePaymentCapUsd, ChangeUSD: req.BaseChangeCapUsd})
+	row, err := s.AuthorizeCombinedBase(l.ctx, l.svcCtx.ChainAssets, a.Actor, chainassets.BaseSepoliaETH, req.ShareToken, req.QuoteIdx, req.UserSignature, chainassets.BaseGasConsent{PaymentUSD: req.BasePaymentCapUsd, ChangeUSD: req.BaseChangeCapUsd})
 	return httpapi.CheckoutReply(l.ctx, s, l.svcCtx.ChainAssets, a, row, err)
 }

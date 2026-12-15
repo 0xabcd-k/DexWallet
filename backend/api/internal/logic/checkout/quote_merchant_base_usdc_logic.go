@@ -5,6 +5,7 @@ package checkout
 
 import (
 	"context"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
@@ -40,6 +41,10 @@ func (l *QuoteMerchantBaseUsdcLogic) QuoteMerchantBaseUsdc(req *types.MerchantSo
 	if err != nil {
 		return nil, err
 	}
+	return merchantBaseUSDCSigningReply(l.ctx, q)
+}
+
+func merchantBaseUSDCSigningReply(ctx context.Context, q chainassets.DepositPreview) (*types.MerchantBaseUsdcQuoteResponse, error) {
 	payment, err := q.MerchantBasePayment()
 	if err != nil {
 		return nil, err
@@ -58,5 +63,5 @@ func (l *QuoteMerchantBaseUsdcLogic) QuoteMerchantBaseUsdc(req *types.MerchantSo
 		data.FeeFundingPending = true
 		data.QuoteIdx, data.Digest = "", ""
 	}
-	return &types.MerchantBaseUsdcQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+	return &types.MerchantBaseUsdcQuoteResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}, nil
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	accounts "github.com/0xabcd-k/DexWallet/backend/model/account"
+	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -59,6 +60,13 @@ func TestCombinedBaseETHSepolia(t *testing.T) {
 	}
 	testMerchantBaseSepolia(t, chainassets.BaseSepoliaETH, true)
 }
+func TestCombinedBaseUSDCSepolia(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_BASE_USDC_EXECUTE") != "1" {
+		t.Skip("explicit combined Base Sepolia USDC payment and return required")
+	}
+	testMerchantBaseSepolia(t, baseusdc.AssetID, true)
+}
+
 func testMerchantBaseSepolia(t *testing.T, asset string, combined bool) {
 	raw, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_BASE_DEPOSIT_KEY_FILE"))
 	if err != nil {
@@ -81,7 +89,9 @@ func testMerchantBaseSepolia(t *testing.T, asset string, combined bool) {
 	userKey, sponsor := read("user", wallet), read("sponsor", payer)
 	native := asset == chainassets.BaseSepoliaETH
 	resource := "merchant_base_usdc"
-	if combined {
+	if combined && !native {
+		resource = "combined_base_usdc"
+	} else if combined {
 		resource = "combined_base_eth"
 	} else if native {
 		resource = "merchant_base_eth"
@@ -130,18 +140,20 @@ func testMerchantBaseSepolia(t *testing.T, asset string, combined bool) {
 	if combined {
 		total = "0.02"
 		mustExec(t, db, "UPDATE merchant_order SET amount_usd=?,methods='combined' WHERE share_token=?", total, token)
-		v, e := service.OfferCombinedBaseETH(ctx, chain, actor, token, "0.01", wallet)
+		v, e := service.OfferCombinedBase(ctx, chain, actor, asset, token, "0.01", wallet)
 		if e != nil || v.InsufficientUSD || v.Estimate.InsufficientAsset {
 			t.Fatal("combined estimate", e, v.InsufficientUSD, v.Estimate.InsufficientAsset)
 		}
 		offer := v.Estimate.Snapshot
 		caps := chainassets.BaseGasConsent{PaymentUSD: offer.BasePaymentCapUSD, ChangeUSD: offer.BaseChangeCapUSD}
-		row, e := service.ReserveCombinedBaseETH(ctx, chain, actor, token, offer.QuoteIdx, "0.01", caps)
+		row, e := service.ReserveCombinedBase(ctx, chain, actor, asset, token, offer.QuoteIdx, "0.01", caps)
 		if e != nil || !row.CombinedBaseId.Valid {
 			t.Fatal("combined reservation", e)
 		}
-		q, err = service.PrepareCombinedBaseETH(ctx, chain, actor, token, offer.QuoteIdx)
-		authorize = service.AuthorizeCombinedBaseETH
+		q, err = service.PrepareCombinedBase(ctx, chain, actor, asset, token, offer.QuoteIdx)
+		authorize = func(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, signature string, caps chainassets.BaseGasConsent) (model.MerchantOrder, error) {
+			return service.AuthorizeCombinedBase(ctx, chain, actor, asset, token, idx, signature, caps)
+		}
 	} else {
 		q, err = quote(ctx, chain, actor, token, wallet, true)
 	}

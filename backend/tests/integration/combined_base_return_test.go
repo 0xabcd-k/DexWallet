@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -213,6 +214,12 @@ func TestCombinedBaseReturn(t *testing.T) {
 	f := baseReturnHistory{&baseHistoryFake{baseReceiptSource: source, height: 100, anchor: anchor, block: e.Block, receipts: list}}
 	attr := chainreceipt.NewAttribution(conn, chain.Catalog())
 	listener := chainreceipt.NewBaseListener(db, f, proofs, attr)
+	const setAsset = "UPDATE merchant_combined_base_quote SET snapshot_json=JSON_SET(snapshot_json,'$.AssetID',?) WHERE quote_idx=?"
+	mustExec(t, db, setAsset, baseusdc.AssetID, quote)
+	if ok, err := listener.Scan(ctx, chainassets.BaseSepoliaETH, 100); ok || err != nil {
+		t.Fatal("a released USDC order must not require an ETH history cursor", err)
+	}
+	mustExec(t, db, setAsset, chainassets.BaseSepoliaETH, quote)
 	if ok, err := listener.Scan(ctx, chainassets.BaseSepoliaETH, 100); ok || err == nil {
 		t.Fatal("late anchor skipped independent ETH receipt")
 	}

@@ -5,6 +5,7 @@ import ethSample from '../../../scripts/payment_probe/testdata/base-merchant-eth
 import fixture from '../../../scripts/payment_probe/testdata/base-merchant-usdc.json';
 import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
+import { baseDepositETH, baseDepositUSDC } from '../../apps/user/src/app/native/chain-transfer/base-deposit-asset';
 import * as signing from '../../apps/user/src/app/native/chain-transfer/base-deposit';
 import BaseCheckout from '../../apps/user/src/view/merchant-checkout/base';
 
@@ -137,7 +138,7 @@ const baseTokenSplit = {
   feeCapEth: '0.000025164600000002', changeGasEstimateEth: '0.000011300000000002', changeGasBudgetEth: '0.000024860000000002',
   changeGasEstimateUsd: '0.022600000000004', changeGasBudgetUsd: '0.049720000000004',
   basePaymentCapUsd: '0.05', baseChangeCapUsd: '0.04', requiredUsd: '3.09',
-  insufficientUsd: false, insufficientUsdc: false, expiresAt: splitRow.expiresAt - 1000,
+  quoteIdx: q.quoteIdx, insufficientUsd: false, insufficientUsdc: false, expiresAt: splitRow.expiresAt - 1000,
 };
 it('checks Base USDC against both rates and rejects a signable or wrong-asset split preview', () => {
   const check = (value: signing.CombinedBaseQuote) => signing.checkCombinedBase(value, splitRow, 300n, q.walletAddress, 'USDC');
@@ -146,17 +147,17 @@ it('checks Base USDC against both rates and rejects a signable or wrong-asset sp
   for (const change of [
     { usdPerUsdc: '1' }, { usdPerEth: '2010' }, { feeCapUsdc: '0.051356', totalUsdc: '7.194214' },
     { principalUsdc: '7.142857', totalUsdc: '7.194214' }, { totalUsdc: '7.194214' }, { requiredUsd: '3.10' },
-    { walletAddress: q.recipient }, { quoteIdx: q.quoteIdx }, { digest: q.digest }, { expiresAt: Date.now() - 1 },
+    { walletAddress: q.recipient }, { quoteIdx: 'bad' }, { insufficientUsd: true }, { insufficientUsdc: true }, { digest: q.digest }, { expiresAt: Date.now() - 1 },
   ]) expect(() => check({ ...baseTokenSplit, ...change })).toThrow();
 });
 
 it('previews Base USDC without reserving or signing, and clears the estimate on wallet change', async () => {
   const sign = vi.spyOn(signing, 'signMerchantBase');
   const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
-    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-base-usdc');
+    expect(path).toBe('/v1/user/merchant-checkout/offer-combined-base-usdc');
     expect(options?.body).toEqual({ shareToken: splitRow.shareToken, walletAddress: q.walletAddress, balanceUsd: '3' });
     const short = request.mock.calls.length > 1;
-    return decode({ data: { ...baseTokenSplit, insufficientUsd: short, insufficientUsdc: short } });
+    return decode({ data: short ? { ...baseTokenSplit, quoteIdx: undefined, insufficientUsd: true, insufficientUsdc: true } : baseTokenSplit });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout combined="USDC" row={{ ...splitRow, combinedBaseUsdcPreviewAvailable: true }}
@@ -170,9 +171,10 @@ it('previews Base USDC without reserving or signing, and clears the estimate on 
   expect(screen.getByText('0.051357 USDC (0.000025164600000002 ETH)')).toBeVisible();
   expect(screen.getByText('0.98 USD')).toBeVisible();
   expect(screen.getByText('3.09 USD')).toBeVisible();
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Confirm USD reservation' })).toBeEnabled();
   fireEvent.click(button);
   expect(await screen.findByText(/insufficient USDC/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm USD reservation' })).toBeNull();
   expect(screen.getByText(/Insufficient available USD/)).toBeVisible();
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'second' } });
   expect(screen.queryByText('7.194215 USDC')).toBeNull();
@@ -217,7 +219,7 @@ it('previews only the ETH remainder and clears the result after changing the spl
 });
 
 const reserved = {
-  ...splitRow, state: 'processing' as const, combinedBaseEthQuoteIdx: q.quoteIdx, combinedBaseEthState: 'reserved_unsigned',
+  ...splitRow, baseAssetId: baseDepositETH, state: 'processing' as const, combinedBaseEthQuoteIdx: q.quoteIdx, combinedBaseEthState: 'reserved_unsigned',
   combinedBaseEthBalanceUsd: split.balanceUsd, combinedBaseEthWallet: split.walletAddress, combinedBaseEthTotal: split.totalEth,
   combinedBaseEthExpiresAt: split.expiresAt, basePaymentCapUsd: split.basePaymentCapUsd, baseChangeCapUsd: split.baseChangeCapUsd,
 };
@@ -244,7 +246,7 @@ it('requires explicit consent to hold the USD share and both fee budgets without
 });
 
 it.each(['authorize', 'cancel', 'changed budget', 'lost reply'])('recovers the original Base ETH reservation for %s', async action => {
-  const { CombinedBaseEthReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-base');
+  const { CombinedBaseReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-base');
   const prepared = {
     ...ethQuote, ...split, amountUsd: split.chainUsd, baseChangeCapUsd: action === 'changed budget' ? '0.02' : '0.01',
     walletAddress: split.walletAddress, quoteIdx: q.quoteIdx, orderIdx: splitRow.idx,
@@ -267,7 +269,7 @@ it.each(['authorize', 'cancel', 'changed budget', 'lost reply'])('recovers the o
     return decode({ data: { ...reserved, combinedBaseEthState: 'accepted' } });
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><CombinedBaseEthReceipt row={reserved} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><CombinedBaseReceipt row={reserved} userIdx="payer" refresh={refresh}/></I18nextProvider>);
   fireEvent.click(screen.getByRole('button', { name: action === 'cancel' ? 'Cancel reservation' : /Sign ETH payment/ }));
   if (action === 'changed budget') {
     await screen.findByRole('alert');
@@ -281,6 +283,70 @@ it.each(['authorize', 'cancel', 'changed budget', 'lost reply'])('recovers the o
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
     if (action === 'cancel') expect(sign).not.toHaveBeenCalled();
     else expect(sign).toHaveBeenCalledWith('payer', 'local', prepared, splitRow.idx, '7.00', split.walletAddress, expect.any(AbortSignal));
+  }
+  vi.restoreAllMocks();
+});
+
+const reservedToken = {
+  ...splitRow, state: 'processing' as const, baseAssetId: baseDepositUSDC, combinedBaseUsdcQuoteIdx: q.quoteIdx,
+  combinedBaseUsdcState: 'reserved_unsigned', combinedBaseUsdcWallet: q.walletAddress,
+  combinedBaseUsdcBalanceUsd: baseTokenSplit.balanceUsd, combinedBaseUsdcTotal: baseTokenSplit.totalUsdc,
+  combinedBaseUsdcExpiresAt: baseTokenSplit.expiresAt, basePaymentCapUsd: '0.05', baseChangeCapUsd: '0.04',
+};
+it('reserves the USD share and two independent fee limits before requesting a USDC signature', async () => {
+  const sign = vi.spyOn(signing, 'signMerchantBase');
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/offer-combined-base-usdc')) return decode({ data: baseTokenSplit });
+    expect(path).toBe('/v1/user/merchant-checkout/reserve-combined-base-usdc');
+    expect(options?.body).toEqual({ shareToken: splitRow.shareToken, quoteIdx: q.quoteIdx, balanceUsd: '3.00',
+      basePaymentCapUsd: '0.05', baseChangeCapUsd: '0.04' });
+    return decode({ data: reservedToken });
+  });
+  const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><BaseCheckout combined="USDC" row={splitRow} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
+  expect(await screen.findByText(/Reserve 3.09 USD in total.*actual Gas in USDC/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm USD reservation' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(sign).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
+it.each(['authorize', 'cancel', 'wrong asset', 'different total', 'different cap'])('recovers the original Base USDC reservation for %s', async action => {
+  const { CombinedBaseReceipt } = await import('../../apps/user/src/view/merchant-checkout/combined-base');
+  const attempt = { quoteIdx: q.quoteIdx, shareToken: splitRow.shareToken };
+  const prepared = { ...q, ...baseTokenSplit, amountUsd: '7.00' };
+  const sign = vi.spyOn(signing, 'signMerchantBase').mockResolvedValue('test-signature');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/prepare-combined-base-usdc-signing')) {
+      expect(options?.body).toEqual(attempt);
+      if (action === 'wrong asset') return decode({ data: { ...prepared, totalEth: prepared.totalUsdc } });
+      if (action === 'different total') return decode({ data: { ...prepared, totalUsdc: '7.194216' } });
+      if (action === 'different cap') return decode({ data: { ...prepared, baseChangeCapUsd: '0.05' } });
+      return decode({ data: prepared });
+    }
+    if (action === 'cancel') {
+      expect(path).toBe('/v1/user/merchant-checkout/release-combined-base-usdc');
+      expect(options?.body).toEqual(attempt);
+      return decode({ data: splitRow });
+    }
+    expect(path).toBe('/v1/user/merchant-checkout/authorize-combined-base-usdc');
+    expect(options?.body).toEqual({ ...attempt, userSignature: 'test-signature', basePaymentCapUsd: '0.05', baseChangeCapUsd: '0.04' });
+    return decode({ data: { ...reservedToken, combinedBaseUsdcState: 'accepted' } });
+  });
+  const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><CombinedBaseReceipt row={reservedToken} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  expect(screen.getByText(/7.194215 USDC/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: action === 'cancel' ? 'Cancel reservation' : /Sign USDC payment/ }));
+  if (action === 'authorize') {
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(sign).toHaveBeenCalledWith('payer', 'local', prepared, splitRow.idx, '7.00', q.walletAddress, expect.any(AbortSignal));
+  } else {
+    if (action === 'cancel') await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    else await screen.findByRole('alert');
+    expect(request).toHaveBeenCalledOnce();
+    expect(sign).not.toHaveBeenCalled();
   }
   vi.restoreAllMocks();
 });

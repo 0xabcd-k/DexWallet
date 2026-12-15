@@ -171,8 +171,12 @@ export function checkCombinedBase(q: CombinedBaseQuote, order: MerchantCheckoutD
       main === undefined || change === undefined || atomicAmount(q.requiredUsd, 2) !== balanceCents + main + change) {
     throw new TypeError('Inconsistent combined Base estimate');
   }
+  const short = q.insufficientUsd || ('totalUsdc' in q ? q.insufficientUsdc : q.insufficientEth);
+  if ('digest' in q || (short ? q.quoteIdx !== undefined : typeof q.quoteIdx !== 'string' || !idFormat.test(q.quoteIdx))) {
+    throw new TypeError('Unexpected combined Base offer');
+  }
   if ('totalUsdc' in q) {
-    if (asset !== 'USDC' || typeof q.insufficientUsdc !== 'boolean' || 'totalEth' in q || 'quoteIdx' in q || 'digest' in q) {
+    if (asset !== 'USDC' || typeof q.insufficientUsdc !== 'boolean' || 'totalEth' in q) {
       throw new TypeError('Unexpected Base USDC preview');
     }
     checkedUsdcTotal(q, chain, eth, fee);

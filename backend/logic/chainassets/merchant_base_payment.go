@@ -336,9 +336,9 @@ func (s *Service) CheckBaseChangeBudget(ctx context.Context, tx *types.Transacti
 	return nil
 }
 
-func (s *Service) CombinedBaseETHOffer(e CombinedBaseEstimate, balance string, expires int64) (DepositPreview, error) {
+func (s *Service) CombinedBaseOffer(e CombinedBaseEstimate, balance string, expires int64) (DepositPreview, error) {
 	q := e.Snapshot
-	if e.InsufficientAsset || q.AssetID != BaseSepoliaETH || !s.SupportsMerchantBase(q.AssetID) || expires > q.ExpiresAt || expires <= time.Now().UnixMilli() {
+	if e.InsufficientAsset || !IsBaseWithdrawalAsset(q.AssetID) || !s.SupportsMerchantBase(q.AssetID) || expires > q.ExpiresAt || expires <= time.Now().UnixMilli() {
 		return DepositPreview{}, apperror.New(apperror.Conflict, nil)
 	}
 	q.ExpiresAt = expires
@@ -348,10 +348,10 @@ func (s *Service) CombinedBaseETHOffer(e CombinedBaseEstimate, balance string, e
 	return s.basePaymentTerms(q)
 }
 
-// Recheck the original wallet and the exact ETH requirement before taking SQL locks.
+// Recheck the original wallet and the exact asset requirement before taking SQL locks.
 // Signed calldata and live network costs are checked again at admission.
-func (s *Service) CheckCombinedBaseETH(ctx context.Context, user int64, q DepositPreview) error {
-	if !s.SupportsMerchantBase(BaseSepoliaETH) || q.Recipient != s.quotes.base[BaseSepoliaETH].Recipient || q.AssetID != BaseSepoliaETH || s.limiter == nil {
+func (s *Service) CheckCombinedBase(ctx context.Context, user int64, q DepositPreview) error {
+	if !IsBaseWithdrawalAsset(q.AssetID) || !s.SupportsMerchantBase(q.AssetID) || q.Recipient != s.quotes.base[q.AssetID].Recipient || s.limiter == nil {
 		return apperror.New(apperror.Unprocessable, nil)
 	}
 	a, err := q.BaseAuthorization()
@@ -366,6 +366,37 @@ func (s *Service) CheckCombinedBaseETH(ctx context.Context, user int64, q Deposi
 	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[q.AssetID].network)
 	if err != nil {
 		return err
+	}
+	if q.AssetID == baseusdc.AssetID {
+		if err := n.checkBaseSource(q.WalletAddress, false); err != nil {
+			return err
+		}
+		balance, err := n.usdcBalance(q.WalletAddress)
+		if err != nil {
+			return err
+		}
+		if balance.Cmp(a.Amount) < 0 {
+			return apperror.New(apperror.InsufficientBalance, nil)
+		}
+		// Emptying the wallet can increase the cost of sending change back to it.
+		if balance.Cmp(a.Amount) == 0 {
+			terms, err := q.MerchantBasePayment()
+			if err != nil {
+				return err
+			}
+			caps, err := q.baseGasBudgets(terms)
+			if err != nil {
+				return err
+			}
+			sim, err := n.simulateChange(q.AssetID, q.FeePayer, q.WalletAddress, terms.FeeCap.Shift(terms.Decimals).BigInt(), true)
+			if err != nil {
+				return err
+			}
+			if sim.budget().Cmp(caps.ChangeWei) > 0 {
+				return apperror.New(apperror.Conflict, ErrBaseWithdrawalTermsChanged)
+			}
+		}
+		return nil
 	}
 	if err = s.checkNativeDepositAccounts(ctx, q, n.tag); err != nil {
 		return err

@@ -623,6 +623,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/authorize-combined-base-usdc",
+					Handler: checkout.AuthorizeMerchantCombinedBaseUsdcHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/authorize-combined-sol",
 					Handler: checkout.AuthorizeMerchantCombinedSolHandler(serverCtx),
 				},
@@ -663,6 +668,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/offer-combined-base-usdc",
+					Handler: checkout.OfferMerchantCombinedBaseUsdcHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/offer-combined-sol-token",
 					Handler: checkout.OfferMerchantCombinedSolTokenHandler(serverCtx),
 				},
@@ -675,6 +685,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/prepare-combined-base-eth-signing",
 					Handler: checkout.PrepareCombinedBaseEthSigningHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/prepare-combined-base-usdc-signing",
+					Handler: checkout.PrepareCombinedBaseUsdcSigningHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -768,6 +783,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/release-combined-base-usdc",
+					Handler: checkout.ReleaseMerchantCombinedBaseUsdcHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/release-combined-sol",
 					Handler: checkout.ReleaseMerchantCombinedSolHandler(serverCtx),
 				},
@@ -790,6 +810,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/reserve-combined-base-eth",
 					Handler: checkout.ReserveMerchantCombinedBaseEthHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/reserve-combined-base-usdc",
+					Handler: checkout.ReserveMerchantCombinedBaseUsdcHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

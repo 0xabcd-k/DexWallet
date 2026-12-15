@@ -647,6 +647,7 @@ type (
         BalanceUsd string `json:"balanceUsd"`
     }
     MerchantCombinedBaseUsdcPreviewData {
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         WalletAddress string `json:"walletAddress"`
         AmountUsd string `json:"amountUsd"`
@@ -688,6 +689,17 @@ type (
         BaseChangeCapUsd string `json:"baseChangeCapUsd"`
     }
     MerchantCombinedBaseEthAttemptRequest {
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+    }
+    MerchantCombinedBaseUsdcReserveRequest {
+        ShareToken string `json:"shareToken"`
+        QuoteIdx string `json:"quoteIdx"`
+        BalanceUsd string `json:"balanceUsd"`
+        BasePaymentCapUsd string `json:"basePaymentCapUsd"`
+        BaseChangeCapUsd string `json:"baseChangeCapUsd"`
+    }
+    MerchantCombinedBaseUsdcAttemptRequest {
         ShareToken string `json:"shareToken"`
         QuoteIdx string `json:"quoteIdx"`
     }
@@ -1090,6 +1102,12 @@ type (
         CombinedBaseEthWallet string `json:"combinedBaseEthWallet,optional,omitempty"`
         CombinedBaseEthTotal string `json:"combinedBaseEthTotal,optional,omitempty"`
         CombinedBaseEthExpiresAt int64 `json:"combinedBaseEthExpiresAt,optional,omitempty"`
+        CombinedBaseUsdcState string `json:"combinedBaseUsdcState,optional,omitempty"`
+        CombinedBaseUsdcQuoteIdx string `json:"combinedBaseUsdcQuoteIdx,optional,omitempty"`
+        CombinedBaseUsdcBalanceUsd string `json:"combinedBaseUsdcBalanceUsd,optional,omitempty"`
+        CombinedBaseUsdcWallet string `json:"combinedBaseUsdcWallet,optional,omitempty"`
+        CombinedBaseUsdcTotal string `json:"combinedBaseUsdcTotal,optional,omitempty"`
+        CombinedBaseUsdcExpiresAt int64 `json:"combinedBaseUsdcExpiresAt,optional,omitempty"`
         CombinedBaseEthPreviewAvailable bool `json:"combinedBaseEthPreviewAvailable,optional,omitempty"`
         CombinedBaseUsdcPreviewAvailable bool `json:"combinedBaseUsdcPreviewAvailable,optional,omitempty"`
         CombinedSolPreviewAvailable bool `json:"combinedSolPreviewAvailable,optional,omitempty"`
@@ -2874,6 +2892,16 @@ service platform {
     post /v1/user/merchant-checkout/prepare-combined-base-eth-signing (MerchantCombinedBaseEthAttemptRequest) returns (MerchantBaseEthQuoteResponse)
     @handler authorizeMerchantCombinedBaseEth
     post /v1/user/merchant-checkout/authorize-combined-base-eth (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
+    @handler offerMerchantCombinedBaseUsdc
+    post /v1/user/merchant-checkout/offer-combined-base-usdc (MerchantCombinedBaseUsdcPreviewRequest) returns (MerchantCombinedBaseUsdcPreviewResponse)
+    @handler reserveMerchantCombinedBaseUsdc
+    post /v1/user/merchant-checkout/reserve-combined-base-usdc (MerchantCombinedBaseUsdcReserveRequest) returns (MerchantCheckoutResponse)
+    @handler releaseMerchantCombinedBaseUsdc
+    post /v1/user/merchant-checkout/release-combined-base-usdc (MerchantCombinedBaseUsdcAttemptRequest) returns (MerchantCheckoutResponse)
+    @handler prepareCombinedBaseUsdcSigning
+    post /v1/user/merchant-checkout/prepare-combined-base-usdc-signing (MerchantCombinedBaseUsdcAttemptRequest) returns (MerchantBaseUsdcQuoteResponse)
+    @handler authorizeMerchantCombinedBaseUsdc
+    post /v1/user/merchant-checkout/authorize-combined-base-usdc (AuthorizeMerchantSolRequest) returns (MerchantCheckoutResponse)
     @handler previewMerchantCombinedBaseEth
     post /v1/user/merchant-checkout/preview-combined-base-eth (MerchantCombinedBaseEthPreviewRequest) returns (MerchantCombinedBaseEthPreviewResponse)
     @handler previewMerchantCombinedBaseUsdc

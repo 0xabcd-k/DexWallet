@@ -116,16 +116,22 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		data.BaseState, data.BaseHash, data.BaseNetworkFeeWei = b.State, b.Hash, b.FeeWei
 		data.BaseAssetId = b.AssetID
 		data.BasePaymentCapUsd, data.BaseChangeCapUsd = b.PaymentCapUSD, b.ChangeCapUSD
-		attempt, err := s.CurrentCombinedBaseETH(ctx, row, a.Actor.UserID)
+		attempt, err := s.CurrentCombinedBase(ctx, row, a.Actor.UserID)
 		if err != nil {
 			return nil, err
 		}
 		if attempt != nil {
 			q := attempt.Quote
 			data.BaseAssetId = q.AssetID
-			data.CombinedBaseEthState, data.CombinedBaseEthQuoteIdx = attempt.State, q.QuoteIdx
-			data.CombinedBaseEthBalanceUsd, data.CombinedBaseEthWallet = q.CombinedBalanceUSD, q.WalletAddress
-			data.CombinedBaseEthTotal, data.CombinedBaseEthExpiresAt = q.PayQuantity, q.ExpiresAt
+			if q.AssetID == baseusdc.AssetID {
+				data.CombinedBaseUsdcState, data.CombinedBaseUsdcQuoteIdx = attempt.State, q.QuoteIdx
+				data.CombinedBaseUsdcBalanceUsd, data.CombinedBaseUsdcWallet = q.CombinedBalanceUSD, q.WalletAddress
+				data.CombinedBaseUsdcTotal, data.CombinedBaseUsdcExpiresAt = q.PayQuantity, q.ExpiresAt
+			} else {
+				data.CombinedBaseEthState, data.CombinedBaseEthQuoteIdx = attempt.State, q.QuoteIdx
+				data.CombinedBaseEthBalanceUsd, data.CombinedBaseEthWallet = q.CombinedBalanceUSD, q.WalletAddress
+				data.CombinedBaseEthTotal, data.CombinedBaseEthExpiresAt = q.PayQuantity, q.ExpiresAt
+			}
 			data.BasePaymentCapUsd, data.BaseChangeCapUsd = q.BasePaymentCapUSD, q.BaseChangeCapUSD
 		}
 		data.BasePaymentGasOutcome, data.BaseChangeGasOutcome = b.PaymentOutcome, b.ChangeOutcome

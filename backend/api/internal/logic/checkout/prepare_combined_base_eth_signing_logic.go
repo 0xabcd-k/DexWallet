@@ -6,6 +6,8 @@ package checkout
 import (
 	"context"
 
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -36,7 +38,7 @@ func (l *PrepareCombinedBaseEthSigningLogic) PrepareCombinedBaseEthSigning(req *
 	if s == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	q, err := s.PrepareCombinedBaseETH(l.ctx, l.svcCtx.ChainAssets, a.Actor, req.ShareToken, req.QuoteIdx)
+	q, err := s.PrepareCombinedBase(l.ctx, l.svcCtx.ChainAssets, a.Actor, chainassets.BaseSepoliaETH, req.ShareToken, req.QuoteIdx)
 	if err != nil {
 		return nil, err
 	}

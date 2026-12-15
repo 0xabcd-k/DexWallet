@@ -20,8 +20,8 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func (s *Service) OfferCombinedBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, balance, wallet string) (CombinedBasePreview, error) {
-	v, err := s.PreviewCombinedBase(ctx, chain, actor, chainassets.BaseSepoliaETH, token, balance, wallet)
+func (s *Service) OfferCombinedBase(ctx context.Context, chain *chainassets.Service, actor user.Actor, asset, token, balance, wallet string) (CombinedBasePreview, error) {
+	v, err := s.PreviewCombinedBase(ctx, chain, actor, asset, token, balance, wallet)
 	if err != nil || v.InsufficientUSD || v.Estimate.InsufficientAsset {
 		return v, err
 	}
@@ -29,7 +29,7 @@ func (s *Service) OfferCombinedBaseETH(ctx context.Context, chain *chainassets.S
 	if err != nil {
 		return v, err
 	}
-	q, err := chain.CombinedBaseETHOffer(v.Estimate, v.BalanceUSD.StringFixed(2), v.ExpiresAt)
+	q, err := chain.CombinedBaseOffer(v.Estimate, v.BalanceUSD.StringFixed(2), v.ExpiresAt)
 	if err != nil {
 		return v, err
 	}
@@ -75,14 +75,22 @@ func (s *Service) combinedBaseAttempt(ctx context.Context, payer int64, token, i
 	if err != nil {
 		return a, err
 	}
-	if q.QuoteIdx != idx || q.AssetID != chainassets.BaseSepoliaETH || q.MerchantOrderIdx != order || a.BalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || a.ExpiresAt.UnixMilli() != q.ExpiresAt ||
+	if q.QuoteIdx != idx || !chainassets.IsBaseWithdrawalAsset(q.AssetID) || q.MerchantOrderIdx != order || a.BalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || a.ExpiresAt.UnixMilli() != q.ExpiresAt ||
 		q.BasePaymentCapUSD != caps.PaymentUSD.StringFixed(2) || q.BaseChangeCapUSD != caps.ChangeUSD.StringFixed(2) || q.FeeFundingPending {
-		return a, errors.New("combined ETH terms differ from original offer")
+		return a, errors.New("combined Base terms differ from original offer")
 	}
 	return a, nil
 }
 
-func (s *Service) CurrentCombinedBaseETH(ctx context.Context, row model.MerchantOrder, payer int64) (*CombinedBaseAttempt, error) {
+func (s *Service) combinedBaseForAsset(ctx context.Context, payer int64, asset, token, idx string) (CombinedBaseAttempt, error) {
+	a, err := s.combinedBaseAttempt(ctx, payer, token, idx)
+	if err == nil && a.Quote.AssetID != asset {
+		return CombinedBaseAttempt{}, apperror.New(apperror.Conflict, nil)
+	}
+	return a, err
+}
+
+func (s *Service) CurrentCombinedBase(ctx context.Context, row model.MerchantOrder, payer int64) (*CombinedBaseAttempt, error) {
 	// Failure releases the order for a new payment. The last quote still
 	// identifies the payer's receipt until the next reservation.
 	if !row.BaseQuoteIdx.Valid || (!row.CombinedBaseId.Valid && (row.State == OrderPaid || row.State == OrderProcessing)) {
@@ -198,9 +206,9 @@ func (s *Service) reserveCombinedBase(ctx context.Context, tx sqlx.Session, a Co
 			WHERE id=? AND state=? AND expires_at>UTC_TIMESTAMP(3)`, OrderProcessing, a.Id, q.QuoteIdx, a.OrderId, OrderOpen))
 }
 
-func (s *Service) ReserveCombinedBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, balance string, caps chainassets.BaseGasConsent) (model.MerchantOrder, error) {
+func (s *Service) ReserveCombinedBase(ctx context.Context, chain *chainassets.Service, actor user.Actor, asset, token, idx, balance string, caps chainassets.BaseGasConsent) (model.MerchantOrder, error) {
 	var row model.MerchantOrder
-	a, err := s.combinedBaseAttempt(ctx, actor.UserID, token, idx)
+	a, err := s.combinedBaseForAsset(ctx, actor.UserID, asset, token, idx)
 	if err != nil {
 		return row, err
 	}
@@ -213,14 +221,14 @@ func (s *Service) ReserveCombinedBaseETH(ctx context.Context, chain *chainassets
 	if !s.localPaymentsEnabled || time.Now().UnixMilli() >= a.Quote.ExpiresAt {
 		return row, apperror.New(apperror.Conflict, nil)
 	}
-	if err = chain.CheckCombinedBaseETH(ctx, actor.UserID, a.Quote); err != nil {
+	if err = chain.CheckCombinedBase(ctx, actor.UserID, a.Quote); err != nil {
 		return row, err
 	}
 	return s.changeCombinedBase(ctx, actor, token, a, "")
 }
 
-func (s *Service) PrepareCombinedBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx string) (chainassets.DepositPreview, error) {
-	a, err := s.combinedBaseAttempt(ctx, actor.UserID, token, idx)
+func (s *Service) PrepareCombinedBase(ctx context.Context, chain *chainassets.Service, actor user.Actor, asset, token, idx string) (chainassets.DepositPreview, error) {
+	a, err := s.combinedBaseForAsset(ctx, actor.UserID, asset, token, idx)
 	if err != nil {
 		return chainassets.DepositPreview{}, err
 	}
@@ -234,9 +242,9 @@ func combinedBaseAdmitted(state string) bool {
 	return state == model.CombinedBaseAccepted || state == model.CombinedBaseSettled || state == model.CombinedBaseFailed
 }
 
-func (s *Service) AuthorizeCombinedBaseETH(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, idx, signature string, caps chainassets.BaseGasConsent) (model.MerchantOrder, error) {
+func (s *Service) AuthorizeCombinedBase(ctx context.Context, chain *chainassets.Service, actor user.Actor, asset, token, idx, signature string, caps chainassets.BaseGasConsent) (model.MerchantOrder, error) {
 	var row model.MerchantOrder
-	a, err := s.combinedBaseAttempt(ctx, actor.UserID, token, idx)
+	a, err := s.combinedBaseForAsset(ctx, actor.UserID, asset, token, idx)
 	if err != nil {
 		return row, err
 	}
@@ -287,7 +295,7 @@ func (s *Service) releaseCombinedBase(ctx context.Context, tx sqlx.Session, a mo
 		return err
 	}
 	if q.QuoteIdx != a.QuoteIdx {
-		return errors.New("combined ETH reservation mismatch")
+		return errors.New("combined Base reservation mismatch")
 	}
 	if _, err := s.accounts.Release(ctx, tx, a.PrincipalHoldId.Int64, reason); err != nil {
 		return err
@@ -304,8 +312,8 @@ func (s *Service) releaseCombinedBase(ctx context.Context, tx sqlx.Session, a mo
 	return combinedOneRow(tx.ExecCtx(ctx, "UPDATE merchant_order SET state=?,combined_base_id=NULL,base_quote_idx=NULL WHERE id=? AND combined_base_id=?", OrderOpen, row.Id, a.Id))
 }
 
-func (s *Service) ReleaseCombinedBaseETH(ctx context.Context, actor user.Actor, token, idx string) (model.MerchantOrder, error) {
-	a, err := s.combinedBaseAttempt(ctx, actor.UserID, token, idx)
+func (s *Service) ReleaseCombinedBase(ctx context.Context, actor user.Actor, asset, token, idx string) (model.MerchantOrder, error) {
+	a, err := s.combinedBaseForAsset(ctx, actor.UserID, asset, token, idx)
 	if err != nil {
 		return model.MerchantOrder{}, err
 	}

@@ -22,7 +22,7 @@ const CombinedReceipt = import.meta.env.NATIVE_APP ? lazy(() => import('./combin
 
 const BaseCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./base')) : undefined;
 
-const BaseSplitReceipt = import.meta.env.NATIVE_APP ? lazy(() => import('./combined-base').then(m => ({ default: m.CombinedBaseEthReceipt }))) : undefined;
+const BaseSplitReceipt = import.meta.env.NATIVE_APP ? lazy(() => import('./combined-base').then(m => ({ default: m.CombinedBaseReceipt }))) : undefined;
 
 const NetworkPreview = import.meta.env.NATIVE_APP ? lazy(() => import('./preview')) : undefined;
 
@@ -54,6 +54,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
   const solAvailable = !!(row?.solPaymentAvailable || row?.solUsdcPaymentAvailable || row?.solTestUsdtAssetId);
   const trackOriginal = row && (!row.methods.includes('combined') || row.solAttemptStatus || row.baseState || row.tonPaymentState);
   const baseAvailable = row?.baseUsdcAvailable || row?.baseEthAvailable;
+  const combinedBaseIdx = row?.combinedBaseUsdcQuoteIdx ?? row?.combinedBaseEthQuoteIdx;
   const baseSymbol = row?.baseAssetId === baseDepositETH ? 'ETH' : 'USDC';
   const combinedTestAsset = isMerchantTestUsdt(row?.combinedTestUsdtAssetId) ? row.combinedTestUsdtAssetId : undefined;
   const networks = [
@@ -154,10 +155,10 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {BaseReturns && identity.credential && row.methods.includes('combined') && <Suspense fallback={null}><BaseReturns shareToken={token} refresh={refresh}/></Suspense>}
       {CombinedReturns && identity.credential && row.methods.includes('combined') && <Suspense fallback={null}><CombinedReturns shareToken={token} refresh={refresh}/></Suspense>}
       {(row.combinedSolReservedQuoteIdx || row.combinedUsdcReservedQuoteIdx || row.combinedTokenReservedQuoteIdx) && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
-      {row.combinedBaseEthQuoteIdx && BaseSplitReceipt && identity.credential && <Suspense fallback={null}>
-        <BaseSplitReceipt key={row.combinedBaseEthQuoteIdx} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/>
+      {combinedBaseIdx && BaseSplitReceipt && identity.credential && <Suspense fallback={null}>
+        <BaseSplitReceipt key={combinedBaseIdx} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/>
       </Suspense>}
-      {row.state === 'processing' && !row.combinedBaseEthQuoteIdx && trackOriginal && !row.combinedSolReservedQuoteIdx && !row.combinedUsdcReservedQuoteIdx && !row.combinedTokenReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
+      {row.state === 'processing' && !combinedBaseIdx && trackOriginal && !row.combinedSolReservedQuoteIdx && !row.combinedUsdcReservedQuoteIdx && !row.combinedTokenReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}

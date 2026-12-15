@@ -259,19 +259,26 @@ func (node baseFeeSnapshot) readWord(to, data string) (*big.Int, error) {
 	return word.Big(), nil
 }
 
+func (node baseFeeSnapshot) checkBaseSource(wallet string, native bool) error {
+	var code hexutil.Bytes
+	if err := node.rpc("eth_getCode", []any{wallet, node.tag}, &code); err != nil {
+		return err
+	}
+	if code.String() != baseTestedDelegation && (native || len(code) != 0) {
+		return badTarget("unsupported Base deposit source account type")
+	}
+	return nil
+}
+
 // The user has not yet authorized the transfer. Read prices and balances
 // only; exact execution simulation requires the user's later signed calldata.
 func (node baseFeeSnapshot) baseDepositEstimate(entry depositAsset, route *baseDepositRoute, wallet string) (baseDepositBudget, error) {
 	var b baseDepositBudget
 	var err error
 	rpc, tag := node.rpc, node.tag
-	var code hexutil.Bytes
-	if err := rpc("eth_getCode", []any{wallet, tag}, &code); err != nil {
-		return b, err
-	}
 	native := entry.asset.ID == BaseSepoliaETH
-	if code.String() != baseTestedDelegation && (native || len(code) != 0) {
-		return b, badTarget("unsupported Base deposit source account type")
+	if err := node.checkBaseSource(wallet, native); err != nil {
+		return b, err
 	}
 	if native {
 		var payeeCode hexutil.Bytes
