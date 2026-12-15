@@ -57,12 +57,14 @@ function Checkout({ token, code }: { token: string; code: string }) {
   const combinedBaseIdx = row?.combinedBaseUsdcQuoteIdx ?? row?.combinedBaseEthQuoteIdx;
   const baseSymbol = row?.baseAssetId === baseDepositETH ? 'ETH' : 'USDC';
   const combinedTestAsset = isMerchantTestUsdt(row?.combinedTestUsdtAssetId) ? row.combinedTestUsdtAssetId : undefined;
+  const combinedNile = row?.combinedNileTrxPreviewAvailable || row?.combinedNileUsdtPreviewAvailable;
   const networks = [
     ...(row?.combinedSolPreviewAvailable ? [{ id: 'combined-sol', name: t('combinedSolMode') }] : []),
     ...(row?.combinedUsdcPreviewAvailable ? [{ id: 'combined-usdc', name: t('combinedUsdcMode') }] : []),
     ...(combinedTestAsset ? [{ id: 'combined-test-usdt', name: t('combinedTestUsdtMode') }] : []),
     ...(row?.combinedBaseEthPreviewAvailable ? [{ id: 'combined-base-eth', name: t('combinedBaseEthMode') }] : []),
     ...(row?.combinedBaseUsdcPreviewAvailable ? [{ id: 'combined-base-usdc', name: t('combinedBaseUsdcMode') }] : []),
+    ...(combinedNile ? [{ id: 'combined-nile', name: t('combinedNileMode') }] : []),
     ...(solAvailable ? [{ id: 'solana', name: 'Solana Devnet' }] : []),
     ...(baseAvailable ? [{ id: 'base', name: 'Base Sepolia' }] : []),
     ...(row?.nileTrxPreviewAvailable || row?.nileUsdtPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),
@@ -162,18 +164,18 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.state === 'open' && <>
         {row.methods.filter(v => !mini || v === 'balance').map(v => <p key={v}>{t('order_' + v)}</p>)}
         {mini && row.methods.some(v => v !== 'balance') && <Link to={appDownloadPath}>{t('sendChainInApp')}</Link>}
-        {import.meta.env.NATIVE_APP && networks.length > 1 && <label>{t(row.combinedSolPreviewAvailable || row.combinedUsdcPreviewAvailable || combinedTestAsset || row.combinedBaseEthPreviewAvailable || row.combinedBaseUsdcPreviewAvailable ? 'combinedMethodSelector' : 'merchantNetwork')} <select value={selectedNetwork} onChange={e => setNetwork(e.target.value)}>
+        {import.meta.env.NATIVE_APP && networks.length > 1 && <label>{t(row.combinedSolPreviewAvailable || row.combinedUsdcPreviewAvailable || combinedTestAsset || row.combinedBaseEthPreviewAvailable || row.combinedBaseUsdcPreviewAvailable || combinedNile ? 'combinedMethodSelector' : 'merchantNetwork')} <select value={selectedNetwork} onChange={e => setNetwork(e.target.value)}>
           {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
         </select></label>}
         {BaseCheckout && (selectedNetwork === 'base' || combinedBase) && identity.credential && <Suspense fallback={null}><BaseCheckout key={selectedNetwork} combined={combinedBase} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
         {SolCheckout && (selectedNetwork === 'solana' || combinedAsset) && identity.credential && <Suspense fallback={null}><SolCheckout key={selectedNetwork} combined={combinedAsset} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)} /></Suspense>}
-        {NetworkPreview && (selectedNetwork === 'ton' || selectedNetwork === 'nile') && identity.credential && <Suspense fallback={null}><NetworkPreview refresh={() => setRefresh(n => n + 1)} key={selectedNetwork} network={selectedNetwork} row={row} userIdx={identity.credential.idx}/></Suspense>}
+        {NetworkPreview && (selectedNetwork === 'ton' || selectedNetwork === 'nile' || selectedNetwork === 'combined-nile') && identity.credential && <Suspense fallback={null}><NetworkPreview refresh={() => setRefresh(n => n + 1)} key={selectedNetwork} network={selectedNetwork} row={row} userIdx={identity.credential.idx}/></Suspense>}
         {row.balancePaymentAvailable ? <>
           <p>{t('transferFee')} · 0.00 USD</p>
           {budget && <p>{t('orderAvailable')} · {budget.balance} USD</p>}
           {problem && <p role="alert">{t(problem)} {problem === 'transferRestricted' && new Date(budget!.policy.restrictedUntil).toLocaleString()}</p>}
           {checkResult ? <p>{t('orderCheckResult')}</p> :
-            <Button color="primary" disabled={busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t(combinedAsset || combinedBase || selectedNetwork === 'nile' || selectedNetwork === 'ton' ? 'merchantPayUsdBalance' : 'confirmPayment')}</Button>}
+            <Button color="primary" disabled={busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t(combinedAsset || combinedBase || selectedNetwork === 'combined-nile' || selectedNetwork === 'nile' || selectedNetwork === 'ton' ? 'merchantPayUsdBalance' : 'confirmPayment')}</Button>}
         </> : networks.length === 0 && <p>{t('orderReadOnly')}</p>}
       </>}
     </> : error === undefined && <p role="status">{t('common:loading')}</p>}

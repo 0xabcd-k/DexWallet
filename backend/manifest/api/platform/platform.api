@@ -542,6 +542,35 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantNileTrxPreviewData `json:"data"`
     }
+    MerchantCombinedNilePreviewRequest {
+        ShareToken string `json:"shareToken"`
+        WalletAddress string `json:"walletAddress"`
+        BalanceUsd string `json:"balanceUsd"`
+    }
+    MerchantCombinedNileTrxPreviewData {
+        AmountUsd string `json:"amountUsd"`
+        BalanceUsd string `json:"balanceUsd"`
+        InsufficientUsd bool `json:"insufficientUsd"`
+        Chain MerchantNileTrxPreviewData `json:"chain"`
+    }
+    MerchantCombinedNileTrxPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCombinedNileTrxPreviewData `json:"data"`
+    }
+    MerchantCombinedNileUsdtPreviewData {
+        AmountUsd string `json:"amountUsd"`
+        BalanceUsd string `json:"balanceUsd"`
+        InsufficientUsd bool `json:"insufficientUsd"`
+        Chain MerchantNileUsdtPreviewData `json:"chain"`
+    }
+    MerchantCombinedNileUsdtPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantCombinedNileUsdtPreviewData `json:"data"`
+    }
     CombinedBaseReturnsRequest {
         ShareToken string `json:"shareToken"`
     }
@@ -1110,6 +1139,8 @@ type (
         CombinedBaseUsdcWallet string `json:"combinedBaseUsdcWallet,optional,omitempty"`
         CombinedBaseUsdcTotal string `json:"combinedBaseUsdcTotal,optional,omitempty"`
         CombinedBaseUsdcExpiresAt int64 `json:"combinedBaseUsdcExpiresAt,optional,omitempty"`
+        CombinedNileTrxPreviewAvailable bool `json:"combinedNileTrxPreviewAvailable,optional,omitempty"`
+        CombinedNileUsdtPreviewAvailable bool `json:"combinedNileUsdtPreviewAvailable,optional,omitempty"`
         CombinedBaseEthPreviewAvailable bool `json:"combinedBaseEthPreviewAvailable,optional,omitempty"`
         CombinedBaseUsdcPreviewAvailable bool `json:"combinedBaseUsdcPreviewAvailable,optional,omitempty"`
         CombinedSolPreviewAvailable bool `json:"combinedSolPreviewAvailable,optional,omitempty"`
@@ -2838,6 +2869,10 @@ service platform {
     post /v1/user/merchant-checkout/reserve-ton-fees (MerchantTonReserveRequest) returns (MerchantTonFeeStateResponse)
     @handler releaseMerchantTonFees
     post /v1/user/merchant-checkout/release-ton-fees (MerchantTonReleaseRequest) returns (MerchantTonFeeStateResponse)
+    @handler previewMerchantCombinedNileTrx
+    post /v1/user/merchant-checkout/preview-combined-nile-trx (MerchantCombinedNilePreviewRequest) returns (MerchantCombinedNileTrxPreviewResponse)
+    @handler previewMerchantCombinedNileUsdt
+    post /v1/user/merchant-checkout/preview-combined-nile-usdt (MerchantCombinedNilePreviewRequest) returns (MerchantCombinedNileUsdtPreviewResponse)
     @handler previewMerchantNileUsdt
     post /v1/user/merchant-checkout/preview-nile-usdt (MerchantNileTrxPreviewRequest) returns (MerchantNileUsdtPreviewResponse)
     @handler prepareCombinedUsdcSigning

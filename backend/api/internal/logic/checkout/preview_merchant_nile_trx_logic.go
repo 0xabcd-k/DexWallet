@@ -7,12 +7,11 @@ import (
 	"context"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
-	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
-
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
-
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -49,12 +48,16 @@ func (l *PreviewMerchantNileTrxLogic) PreviewMerchantNileTrx(req *types.Merchant
 	}
 	return &types.MerchantNileTrxPreviewResponse{
 		Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx),
-		Data: types.MerchantNileTrxPreviewData{
-			OrderIdx: idx, WalletAddress: req.WalletAddress, AmountUsd: row.AmountUsd.StringFixed(2),
-			UsdPerTrx: q.USDPerTRX.String(), PrincipalTrx: q.PrincipalTRX.String(),
-			EstimatedBurnTrx: q.EstimatedBurnTRX.String(), BurnWithoutBandwidthTrx: q.BurnWithoutBandwidthTRX.String(),
-			EstimatedTotalTrx: q.EstimatedTotalTRX.String(), InsufficientBalance: q.InsufficientBalance,
-			ReferenceBlock: q.ReferenceBlock, ExpiresAt: q.ExpiresAt.UnixMilli(),
-		},
+		Data: nileTrxPreviewData(idx, req.WalletAddress, row.AmountUsd.StringFixed(2), q),
 	}, nil
+}
+
+func nileTrxPreviewData(idx, wallet, usd string, q chainassets.MerchantNileTRXPreview) types.MerchantNileTrxPreviewData {
+	return types.MerchantNileTrxPreviewData{
+		OrderIdx: idx, WalletAddress: wallet, AmountUsd: usd,
+		UsdPerTrx: q.USDPerTRX.String(), PrincipalTrx: q.PrincipalTRX.String(),
+		EstimatedBurnTrx: q.EstimatedBurnTRX.String(), BurnWithoutBandwidthTrx: q.BurnWithoutBandwidthTRX.String(),
+		EstimatedTotalTrx: q.EstimatedTotalTRX.String(), InsufficientBalance: q.InsufficientBalance,
+		ReferenceBlock: q.ReferenceBlock, ExpiresAt: q.ExpiresAt.UnixMilli(),
+	}
 }

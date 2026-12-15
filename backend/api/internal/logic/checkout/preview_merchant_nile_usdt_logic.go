@@ -11,6 +11,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -46,17 +47,21 @@ func (l *PreviewMerchantNileUsdtLogic) PreviewMerchantNileUsdt(req *types.Mercha
 	if err != nil {
 		return nil, err
 	}
-	cost := q.Cost
-	trx := func(sun int64) string { return decimal.New(sun, -6).String() }
 	return &types.MerchantNileUsdtPreviewResponse{
 		Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx),
-		Data: types.MerchantNileUsdtPreviewData{
-			OrderIdx: idx, WalletAddress: req.WalletAddress, AmountUsd: row.AmountUsd.StringFixed(2), Contract: cost.Contract,
-			PrincipalUsdt: q.PrincipalUSDT.String(), UsdPerUsdt: q.USDPerUSDT.String(), UsdPerTrx: q.USDPerTRX.String(),
-			EnergyBurnTrx: trx(cost.ExpectedEnergyBurnSun), BandwidthBurnTrx: trx(cost.ExpectedBandwidthBurnSun),
-			EstimatedBurnTrx: trx(cost.ExpectedBurnSun), EnergyLimitTrx: trx(cost.EnergyFeeLimitSun),
-			BurnWithoutBandwidthTrx: trx(cost.BandwidthFullBurnSun), InsufficientTrx: cost.ExpectedBurnSun > cost.TreasuryBalanceSun,
-			ReferenceBlock: cost.Reference.Height, ExpiresAt: q.ExpiresAt.UnixMilli(),
-		},
+		Data: nileUsdtPreviewData(idx, req.WalletAddress, row.AmountUsd.StringFixed(2), q),
 	}, nil
+}
+
+func nileUsdtPreviewData(idx, wallet, usd string, q chainassets.MerchantNileUSDTPreview) types.MerchantNileUsdtPreviewData {
+	cost := q.Cost
+	trx := func(sun int64) string { return decimal.New(sun, -6).String() }
+	return types.MerchantNileUsdtPreviewData{
+		OrderIdx: idx, WalletAddress: wallet, AmountUsd: usd, Contract: cost.Contract,
+		PrincipalUsdt: q.PrincipalUSDT.String(), UsdPerUsdt: q.USDPerUSDT.String(), UsdPerTrx: q.USDPerTRX.String(),
+		EnergyBurnTrx: trx(cost.ExpectedEnergyBurnSun), BandwidthBurnTrx: trx(cost.ExpectedBandwidthBurnSun),
+		EstimatedBurnTrx: trx(cost.ExpectedBurnSun), EnergyLimitTrx: trx(cost.EnergyFeeLimitSun),
+		BurnWithoutBandwidthTrx: trx(cost.BandwidthFullBurnSun), InsufficientTrx: cost.ExpectedBurnSun > cost.TreasuryBalanceSun,
+		ReferenceBlock: cost.Reference.Height, ExpiresAt: q.ExpiresAt.UnixMilli(),
+	}
 }

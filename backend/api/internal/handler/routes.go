@@ -718,6 +718,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/preview-combined-nile-trx",
+					Handler: checkout.PreviewMerchantCombinedNileTrxHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/preview-combined-nile-usdt",
+					Handler: checkout.PreviewMerchantCombinedNileUsdtHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/preview-combined-sol",
 					Handler: checkout.PreviewMerchantCombinedSolHandler(serverCtx),
 				},

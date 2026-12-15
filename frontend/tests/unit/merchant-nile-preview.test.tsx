@@ -217,3 +217,83 @@ it('signs the reserved USDT quote with the selected wallet and reloads the origi
   expect(signMerchantTon).toHaveBeenCalledWith('payer', 'payer1', quote, expect.any(AbortSignal));
   expect(refresh).toHaveBeenCalledOnce();
 });
+
+const splitOrder = {
+  idx: 'nile-split', merchantName: 'Shop', title: 'Item', amountUsd: '3.01', state: 'open' as const, methods: ['combined'],
+  shareToken: 'a'.repeat(32), combinedNileTrxPreviewAvailable: true, combinedNileUsdtPreviewAvailable: true,
+};
+
+async function renderNileSplit() {
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-nile" row={{ ...splitOrder, expiresAt: Date.now() + 60000 }} userIdx="payer"/></I18nextProvider>);
+  return screen.findByLabelText('Order amount paid from USD balance');
+}
+
+function splitEstimate() {
+  return {
+    amountUsd: '3.01', balanceUsd: '3.00', insufficientUsd: true,
+    chain: {
+      orderIdx: splitOrder.idx, amountUsd: '0.01', walletAddress: 'payer1', referenceBlock: 42, expiresAt: Date.now() + 25000,
+      usdPerTrx: '0.3', estimatedBurnTrx: '0.267', burnWithoutBandwidthTrx: '0.267',
+      principalTrx: '0.033334', estimatedTotalTrx: '0.300334', insufficientBalance: false,
+    },
+  };
+}
+
+it('estimates the shortfall only, keeps Nile USDT and TRX fees distinct, and never requests a reservation', async () => {
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(options?.body).toEqual({ shareToken: splitOrder.shareToken, walletAddress: 'payer1', balanceUsd: '3' });
+    if (path === '/v1/user/merchant-checkout/preview-combined-nile-trx') return decode({ data: splitEstimate() });
+    expect(path).toBe('/v1/user/merchant-checkout/preview-combined-nile-usdt');
+    return decode({ data: { ...splitEstimate(), insufficientUsd: false, chain: {
+      orderIdx: splitOrder.idx, amountUsd: '0.01', walletAddress: 'payer1', referenceBlock: 43, expiresAt: Date.now() + 25000,
+      contract: nileDepositUSDTContract, usdPerTrx: '0.30', usdPerUsdt: '0.98', principalUsdt: '0.010205',
+      energyBurnTrx: '0.465', bandwidthBurnTrx: '0.345', estimatedBurnTrx: '0.81', energyLimitTrx: '15',
+      burnWithoutBandwidthTrx: '0.345', insufficientTrx: true,
+    } } });
+  });
+  const balance = await renderNileSplit();
+  const estimate = await screen.findByRole('button', { name: 'Estimate Nile TRX' });
+  for (const amount of ['0', '3.01', '0.001', '-1']) {
+    fireEvent.change(balance, { target: { value: amount } });
+    expect(estimate).toBeDisabled();
+  }
+  fireEvent.change(balance, { target: { value: '3' } });
+  fireEvent.click(estimate);
+  expect(await screen.findByText('0.033334 TRX')).toBeVisible();
+  expect(screen.getByText('0.01 USD')).toBeVisible();
+  expect(screen.getByText('3.00 USD')).toBeVisible();
+  expect(screen.getByText('0.300334 TRX')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Insufficient available USD');
+  fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: 'USDT' } });
+  expect(screen.queryByText('0.300334 TRX')).toBeNull();
+  const tokenButton = screen.getByRole('button', { name: 'Estimate Nile test USDT' });
+  fireEvent.click(tokenButton);
+  expect(await screen.findByText('0.010205 USDT')).toBeVisible();
+  expect(screen.getByText('0.81 TRX')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('Insufficient TRX');
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  fireEvent.change(screen.getByLabelText('TRON payment wallet'), { target: { value: 'payer2' } });
+  expect(screen.queryByText('0.010205 USDT')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('discards old Nile fees on share edits and rejects a different USD split, rounded-down principal or inconsistent wallet total', async () => {
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (_, decode) => decode({ data: splitEstimate() }));
+  const balance = await renderNileSplit();
+  const button = await screen.findByRole('button', { name: 'Estimate Nile TRX' });
+  fireEvent.change(balance, { target: { value: '3' } });
+  fireEvent.click(button);
+  expect(await screen.findByText('0.033334 TRX')).toBeVisible();
+  fireEvent.change(balance, { target: { value: '2' } });
+  expect(screen.queryByText('0.033334 TRX')).toBeNull();
+  fireEvent.change(balance, { target: { value: '3' } });
+  for (const changed of [{ amountUsd: '3.01' }, { principalTrx: '0.033333', estimatedTotalTrx: '0.300333' },
+    { estimatedTotalTrx: '0.033334' }, { expiresAt: Date.now() - 1 }, { walletAddress: 'payer2' }]) {
+    const q = splitEstimate();
+    request.mockResolvedValueOnce({ ...q, chain: { ...q.chain, ...changed } });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText('0.01 USD')).toBeNull();
+  }
+});
