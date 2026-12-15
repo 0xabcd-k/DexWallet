@@ -10,6 +10,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/zeromicro/go-zero/core/logx"
@@ -38,15 +39,19 @@ func (l *PreviewMerchantCombinedTonUsdtLogic) PreviewMerchantCombinedTonUsdt(req
 	if service == nil || l.svcCtx.ChainAssets == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	split, err := service.PreviewCombinedTONUSDT(l.ctx, l.svcCtx.ChainAssets, auth.Actor, req.ShareToken, req.BalanceUsd, req.WalletAddress)
+	split, err := service.PreviewCombinedTONUSDT(l.ctx, l.svcCtx.ChainAssets, auth.Actor, req.ShareToken, req.BalanceUsd, req.WalletAddress, false)
 	if err != nil {
 		return nil, err
 	}
+	return combinedTONUSDTResponse(l.ctx, split)
+}
+
+func combinedTONUSDTResponse(ctx context.Context, split backoffice.CombinedTONUSDTPreview) (*types.MerchantCombinedTonUsdtPreviewResponse, error) {
 	q := split.Estimate
-	return &types.MerchantCombinedTonUsdtPreviewResponse{
-		Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx),
+	resp := &types.MerchantCombinedTonUsdtPreviewResponse{
+		Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx),
 		Data: types.MerchantCombinedTonUsdtPreviewData{
-			OrderIdx: split.OrderIdx, WalletAddress: q.WalletAddress, Master: chainassets.TONDepositTestMaster,
+			QuoteIdx: split.QuoteIdx, OrderIdx: split.OrderIdx, WalletAddress: q.WalletAddress, Master: chainassets.TONDepositTestMaster,
 			AmountUsd: split.OrderUSD.StringFixed(2), BalanceUsd: split.BalanceUSD.StringFixed(2), ChainUsd: split.ChainUSD.StringFixed(2),
 			UsdPerUsdt: q.USDPerUSDT, UsdPerTon: q.USDPerTON, PrincipalUsdt: q.PrincipalUSDT,
 			SimulatedGasTon: q.SimulatedGasTON, GasBudgetTon: q.GasBudgetTON, WalletPaidTon: q.WalletPaidTON, PlatformReserveTon: q.PlatformReserveTON,
@@ -55,5 +60,12 @@ func (l *PreviewMerchantCombinedTonUsdtLogic) PreviewMerchantCombinedTonUsdt(req
 			FailureBudgetUsd: split.FailureUSD.StringFixed(2), ChangeBudgetUsd: split.ChangeUSD.StringFixed(2),
 			RequiredUsd: split.RequiredUSD.StringFixed(2), InsufficientUsd: split.InsufficientUSD,
 		},
-	}, nil
+	}
+	if v := q.Execution; v != nil && split.QuoteIdx != "" {
+		d := &resp.Data
+		d.TonRecipient, d.TonUserSeqno, d.TonValidUntil = v.Recipient, int64(v.TON.UserSeqno), int64(v.TON.ValidUntil)
+		d.TonAuthorizationHash, d.EmulatedMessageHash, d.RelayAttached, d.GasUsd = v.TON.AuthorizationHash, v.EmulatedMessageHash, v.RelayAttached, v.GasUSD
+		d.TonJettonWalletCode = v.TON.JettonWalletCode
+	}
+	return resp, nil
 }

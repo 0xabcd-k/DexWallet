@@ -8,6 +8,7 @@ import proof from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit
 import jettonBeneficiary from '../../../backend/logic/chainreceipt/testdata/ton-jetton-beneficiary-deposit.json';
 import beneficiary from '../../../backend/logic/chainreceipt/testdata/ton-beneficiary-deposit.json';
 import jetton from '../../../backend/logic/chainreceipt/testdata/ton-self-deposit-jetton-repeat.json';
+import combinedUsdt from '../../../backend/logic/chainreceipt/testdata/ton-combined-usdt-signing.json';
 import combinedCheckout from '../../../backend/logic/chainreceipt/testdata/ton-combined-signing.json';
 import tokenCheckout from '../../../backend/logic/chainreceipt/testdata/ton-merchant-usdt-signing.json';
 import merchant from '../../../backend/logic/chainreceipt/testdata/ton-merchant-payment.json';
@@ -170,5 +171,19 @@ it('binds both USD shares and the original TON fee limits to the confirmed combi
   expect(() => merchantTonDigests({ ...q, requiredUsd: '3.00' })).toThrow();
   expect(() => merchantTonDigests({ ...q, failureBudgetUsd: '0.00' })).toThrow();
   const shifted = merchantTonDigests({ ...q, amountUsd: '13.50', balanceUsd: '4.00', requiredUsd: '6.28' });
+  expect(shifted.order.equals(digest.order)).toBe(false);
+});
+
+it('binds the balance share and the original Jetton fee limits in the Go combined payment digest', () => {
+  const q = combinedUsdt.quote;
+  const digest = merchantTonDigests(q);
+  expect(digest.user.toString('hex')).toBe(combinedUsdt.userDigest);
+  expect(digest.order.toString('hex')).toBe(combinedUsdt.orderDigest);
+  expect(() => merchantTonDigests({ ...q, amountUsd: '12.52' })).toThrow();
+  expect(() => merchantTonDigests({ ...q, requiredUsd: '7.01' })).toThrow();
+  expect(() => merchantTonDigests({ ...q, failureBudgetUsd: '0.00' })).toThrow();
+  expect(() => merchantTonDigests({ ...q, insufficientUsd: true })).toThrow();
+  const shifted = merchantTonDigests({ ...q, amountUsd: '13.51', balanceUsd: '4.00', requiredUsd: '8.02' });
+  expect(shifted.user.equals(digest.user)).toBe(true);
   expect(shifted.order.equals(digest.order)).toBe(false);
 });

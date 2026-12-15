@@ -126,13 +126,18 @@ func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, chain *chainassets
 	if !includeOffer {
 		return offer, nil
 	}
-	offer.AssetID = chainassets.TONDepositTestUSDT
 	failure, change := tonUSDTFeeCaps(q)
+	return s.saveTONUSDTFeeOffer(ctx, row.Id, actor.UserID, q, failure, change)
+}
+
+func (s *Service) saveTONUSDTFeeOffer(ctx context.Context, orderID, payerID int64, q chainassets.MerchantTONUSDTPreview, failure, change decimal.Decimal) (TONUSDTFeeOffer, error) {
+	offer := TONUSDTFeeOffer{MerchantTONUSDTPreview: q, AssetID: chainassets.TONDepositTestUSDT}
 	offer.FailureBudgetUSD, offer.ChangeBudgetUSD = failure.StringFixed(2), change.StringFixed(2)
 	if q.Execution != nil {
 		q.Execution.TONFailureFeeCapUSD, q.Execution.TONChangeCapUSD = offer.FailureBudgetUSD, offer.ChangeBudgetUSD
 	}
-	offer.tonFeeOfferRef, err = s.saveTONFeeOffer(ctx, row.Id, actor.UserID, q.ExpiresAt, offer.FailureBudgetUSD, offer.ChangeBudgetUSD, offer, q.Execution)
+	var err error
+	offer.tonFeeOfferRef, err = s.saveTONFeeOffer(ctx, orderID, payerID, q.ExpiresAt, offer.FailureBudgetUSD, offer.ChangeBudgetUSD, offer, q.Execution)
 	return offer, err
 }
 

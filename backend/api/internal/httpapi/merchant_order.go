@@ -105,6 +105,8 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		data.TonUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewTONUSDT(row, chain)
 		data.TonPreviewAvailable = status.ActiveMerchant && s.CanPreviewTON(row, chain)
 		data.CombinedTonUsdtPreviewAvailable = status.ActiveMerchant && s.CanPreviewCombinedTONUSDT(row, chain)
+		data.CombinedTonUsdtPaymentAvailable = data.CombinedTonUsdtPreviewAvailable && chain.SupportsCombinedTONExecution(chainassets.TONDepositTestUSDT)
+		data.CombinedTonUsdtReservedQuoteIdx = status.TONUSDTReservedQuoteIdx
 		data.CombinedTonPreviewAvailable = status.ActiveMerchant && s.CanPreviewCombinedTON(row, chain)
 		data.CombinedTonPaymentAvailable = data.CombinedTonPreviewAvailable && chain.SupportsMerchantTONExecution()
 		data.CombinedTonReservedQuoteIdx, data.CombinedTonBalanceUsd = status.TONReservedQuoteIdx, status.TONBalanceUSD

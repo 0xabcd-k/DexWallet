@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
-import type { MerchantCombinedTonPreviewData, MerchantTonFeeStateData, MerchantTonPreviewData, MerchantTonUsdtPreviewData } from '@dexwallet/api-contract/platform';
+import type { MerchantCombinedTonPreviewData, MerchantCombinedTonUsdtPreviewData, MerchantTonFeeStateData, MerchantTonPreviewData, MerchantTonUsdtPreviewData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { testJettonAsset } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { userRequest } from '../../api/account';
 import { Failure } from '../../auth/context';
 
-export function TonFeeConsent({ quote, token, userIdx, walletId, refresh, reserved = false }: { reserved?: boolean; quote: MerchantCombinedTonPreviewData | MerchantTonPreviewData | MerchantTonUsdtPreviewData; token: string; userIdx: string; walletId: string; refresh?: (() => void) | undefined }) {
+export function TonFeeConsent({ quote, token, userIdx, walletId, refresh, reserved = false }: { reserved?: boolean; quote: MerchantCombinedTonPreviewData | MerchantCombinedTonUsdtPreviewData | MerchantTonPreviewData | MerchantTonUsdtPreviewData; token: string; userIdx: string; walletId: string; refresh?: (() => void) | undefined }) {
   const { t } = useTranslation();
   const combined = 'chainUsd' in quote;
   const [failure, setFailure] = useState(reserved), [change, setChange] = useState(reserved);

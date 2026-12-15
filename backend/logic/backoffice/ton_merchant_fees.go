@@ -76,7 +76,7 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 			consentAsset = chainassets.TONTestnetNative
 		}
 		combined := r.CombinedBalanceUsd.IsPositive()
-		if combined != (grant.BalanceUSD != "") || combined && (asset != chainassets.TONTestnetNative || grant.BalanceUSD != r.CombinedBalanceUsd.StringFixed(2)) {
+		if combined != (grant.BalanceUSD != "") || combined && grant.BalanceUSD != r.CombinedBalanceUsd.StringFixed(2) {
 			return apperror.New(apperror.Conflict, errors.New("TON balance consent differs from this quote"))
 		}
 		if consentAsset != asset || grant.FailureUSD != q.FailureBudgetUSD || grant.ChangeUSD != q.ChangeBudgetUSD {
@@ -109,7 +109,7 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 		enabled := (asset == chainassets.TONTestnetNative && s.CanPreviewTON(order, chain)) ||
 			(asset == chainassets.TONDepositTestUSDT && s.CanPreviewTONUSDT(order, chain))
 		if combined {
-			enabled = s.canSplitOrder(order) && chain.SupportsMerchantTONExecution() && !order.CombinedTonId.Valid
+			enabled = s.canSplitOrder(order) && chain.SupportsCombinedTONExecution(asset) && !order.CombinedTonId.Valid
 		}
 		if !active || !enabled || order.AmountUsd.Sub(r.CombinedBalanceUsd).StringFixed(2) != q.AmountUSD || !now.Before(r.ExpiresAt) || !now.Before(order.ExpiresAt) {
 			return apperror.New(apperror.Conflict, nil)

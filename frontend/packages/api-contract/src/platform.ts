@@ -1234,6 +1234,8 @@ export interface MerchantCheckoutData {
 	combinedTonPaymentAvailable?: boolean
 	combinedTonReservedQuoteIdx?: string
 	combinedTonBalanceUsd?: string
+	combinedTonUsdtPaymentAvailable?: boolean
+	combinedTonUsdtReservedQuoteIdx?: string
 	combinedTonUsdtPreviewAvailable?: boolean
 	combinedTonPreviewAvailable?: boolean
 	combinedNileTrxPreviewAvailable?: boolean
@@ -1610,6 +1612,15 @@ export interface MerchantCombinedTonPreviewResponse {
 }
 
 export interface MerchantCombinedTonUsdtPreviewData {
+	tonRecipient?: string
+	tonUserSeqno?: number
+	tonValidUntil?: number
+	tonAuthorizationHash?: string
+	emulatedMessageHash?: string
+	relayAttached?: string
+	gasUsd?: string
+	tonJettonWalletCode?: string
+	quoteIdx?: string
 	orderIdx: string
 	walletAddress: string
 	master: string

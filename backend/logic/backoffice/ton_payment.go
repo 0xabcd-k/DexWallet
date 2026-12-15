@@ -53,7 +53,7 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 		return state, err
 	}
 	combined := offer.CombinedBalanceUsd.IsPositive()
-	if q == nil || combined != (q.CombinedBalanceUSD != "") || combined && (assetID != chainassets.TONTestnetNative || q.CombinedBalanceUSD != offer.CombinedBalanceUsd.StringFixed(2)) {
+	if q == nil || combined != (q.CombinedBalanceUSD != "") || combined && q.CombinedBalanceUSD != offer.CombinedBalanceUsd.StringFixed(2) {
 		return state, apperror.New(apperror.Conflict, errors.New("incorrect merchant TON split"))
 	}
 	if q.AssetID != assetID || (assetID != chainassets.TONTestnetNative && (assetID != chainassets.TONDepositTestUSDT || terms.AssetID != assetID)) || q.MerchantOrderIdx != id || q.QuoteIdx != idx || q.ExpiresAt != offer.ExpiresAt.UnixMilli() || q.TargetUSD != order.AmountUsd.Sub(offer.CombinedBalanceUsd).StringFixed(2) || q.TONChangeCapUSD != terms.ChangeBudgetUSD || q.TONFailureFeeCapUSD != terms.FailureBudgetUSD {
@@ -77,7 +77,7 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 	}
 	canPay := func(row model.MerchantOrder) bool {
 		if combined {
-			return s.localPaymentsEnabled && chain.SupportsMerchantTONExecution() && row.State == OrderProcessing && row.CombinedTonId.Int64 == offer.Id && row.TonQuoteIdx.String == idx
+			return s.localPaymentsEnabled && chain.SupportsCombinedTONExecution(assetID) && row.State == OrderProcessing && row.CombinedTonId.Int64 == offer.Id && row.TonQuoteIdx.String == idx
 		}
 		if assetID == chainassets.TONDepositTestUSDT {
 			return s.chainOrderOpen(row) && chain.SupportsMerchantTONUSDTExecution()

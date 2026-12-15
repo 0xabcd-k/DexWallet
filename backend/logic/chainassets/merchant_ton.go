@@ -81,6 +81,17 @@ func (s *Service) SupportsMerchantTONUSDTExecution() bool {
 	return s != nil && s.quotes.tonMerchantUSDTExecution
 }
 
+func (s *Service) SupportsCombinedTONExecution(asset string) bool {
+	switch asset {
+	case TONTestnetNative:
+		return s.SupportsMerchantTONExecution()
+	case TONDepositTestUSDT:
+		return s != nil && s.quotes.tonCombinedUSDTExecution
+	default:
+		return false
+	}
+}
+
 func (s *Service) SupportsMerchantTONUSDTPreview() bool {
 	return s != nil && s.quotes.ton[TONDepositTestUSDT] != nil
 }

@@ -67,7 +67,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
     ...(row?.combinedBaseEthPreviewAvailable ? [{ id: 'combined-base-eth', name: t('combinedBaseEthMode') }] : []),
     ...(row?.combinedBaseUsdcPreviewAvailable ? [{ id: 'combined-base-usdc', name: t('combinedBaseUsdcMode') }] : []),
     ...(combinedNile ? [{ id: 'combined-nile', name: t('combinedNileMode') }] : []),
-    ...(row?.combinedTonPreviewAvailable || row?.combinedTonUsdtPreviewAvailable ? [{ id: 'combined-ton', name: t(row.combinedTonPaymentAvailable ? 'combinedTonPayMode' : 'combinedTonMode') }] : []),
+    ...(row?.combinedTonPreviewAvailable || row?.combinedTonUsdtPreviewAvailable ? [{ id: 'combined-ton', name: t(row.combinedTonPaymentAvailable || row.combinedTonUsdtPaymentAvailable ? 'combinedTonPayMode' : 'combinedTonMode') }] : []),
     ...(solAvailable ? [{ id: 'solana', name: 'Solana Devnet' }] : []),
     ...(baseAvailable ? [{ id: 'base', name: 'Base Sepolia' }] : []),
     ...(row?.nileTrxPreviewAvailable || row?.nileUsdtPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),
@@ -135,8 +135,8 @@ function Checkout({ token, code }: { token: string; code: string }) {
       {row.solFailureFeeCapUsd && <p>{t('solReserveReceipt', {cap:row.solFailureFeeCapUsd,charged:row.solFailureFeeChargedUsd ?? '—'})} · {t(row.solAttemptStatus === 'expired_unpaid' && row.solFailureFeeOutcome === 'not_executed' ? 'combinedSolExpiredUnpaid' : 'solGas_' + (row.solFailureFeeOutcome || 'pending'))}</p>}
       {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
       {row.combinedTonBalanceUsd && <p>{t('combinedBalanceShare')} · {row.combinedTonBalanceUsd} USD</p>}
-      {row.combinedTonReservedQuoteIdx && TonSplitReceipt && identity.credential && <Suspense fallback={null}>
-        <TonSplitReceipt key={row.combinedTonReservedQuoteIdx} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/>
+      {(row.combinedTonReservedQuoteIdx || row.combinedTonUsdtReservedQuoteIdx) && TonSplitReceipt && identity.credential && <Suspense fallback={null}>
+        <TonSplitReceipt key={row.combinedTonReservedQuoteIdx ?? row.combinedTonUsdtReservedQuoteIdx} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/>
       </Suspense>}
       {row.tonPaymentState && <p role="status">TON · {(row.tonFailureOutcome === 'not_executed' ? t('solGas_not_executed') : t('tonMerchantStatus', {context: row.tonPaymentState}))}</p>}
       {row.tonFailureCapUsd && <p>{t('solReserveReceipt',{cap:row.tonFailureCapUsd,charged:row.tonFailureChargedUsd ?? '—'})} · {t('solGas_' + (row.tonFailureOutcome || 'pending'))}</p>}

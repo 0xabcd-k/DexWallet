@@ -3,6 +3,7 @@ package chainassets
 import (
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -306,5 +307,50 @@ func TestMerchantJettonSettlement(t *testing.T) {
 	}
 	if _, _, err := q.MerchantJettonSettlement("27180", 1000, 700, 400); err == nil {
 		t.Fatal("accepted wallet contribution exceeding attributable fees")
+	}
+}
+
+// The App uses the same public, unsigned W5 sample. The user transfer may be
+// identical for two orders with the same shortfall, but their grants must differ.
+func TestCombinedJettonMerchantTerms(t *testing.T) {
+	var sample struct {
+		Quote struct {
+			MerchantTONUSDTPreview
+			QuoteIdx, TonAuthorizationHash, BalanceUSD, ChainUSD, GasUSD, FailureBudgetUSD, ChangeBudgetUSD string
+		}
+		OrderDigest string
+	}
+	raw, err := os.ReadFile("../chainreceipt/testdata/ton-combined-usdt-signing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(raw, &sample); err != nil {
+		t.Fatal(err)
+	}
+	m := sample.Quote
+	q := DepositPreview{
+		AssetID: TONDepositTestUSDT, MerchantOrderIdx: m.OrderIdx, QuoteIdx: m.QuoteIdx,
+		CombinedBalanceUSD: m.BalanceUSD, TargetUSD: m.ChainUSD, USDPerCoin: m.USDPerUSDT,
+		PayQuantity: m.TotalUSDT, PayDecimals: tonJettonDecimals, WalletFeePreview: true,
+		GasAssetID: TONTestnetNative, GasUSDPerCoin: m.USDPerTON, GasUSD: m.GasUSD, MaxGas: m.GasBudgetTON,
+		EstimatedGas: m.GasBudgetTON, EstimatedSenderPaidGas: m.WalletPaidTON, ExpiresAt: m.ExpiresAt,
+		TONFailureFeeCapUSD: m.FailureBudgetUSD, TONChangeCapUSD: m.ChangeBudgetUSD,
+		TONChangeReserve: m.ChangeReserveTON, TONChangeBudget: m.ChangeNetworkTON,
+		EmulatedMessageHash: m.EmulatedMessageHash, TON: &TONDepositTerms{SeparatePlatformStorage: true, AuthorizationHash: m.TonAuthorizationHash},
+	}
+	digest := q.TONOrderDigest()
+	if hex.EncodeToString(digest[:]) != sample.OrderDigest {
+		t.Fatal("different App and server USDT order digests")
+	}
+	// Modeled final cost includes platform storage and wallet-paid TON.
+	charged, due, err := q.MerchantJettonSettlement("19225", 3000000, 1000, 21223)
+	if err != nil || charged.String() != "1.86111" || due.String() != "0.000583" {
+		t.Fatal(charged, due, err)
+	}
+	for _, balance := range []string{"", "4.00"} {
+		q.CombinedBalanceUSD = balance
+		if q.TONOrderDigest() == digest {
+			t.Fatal("accepted original digest with different USD grant")
+		}
 	}
 }

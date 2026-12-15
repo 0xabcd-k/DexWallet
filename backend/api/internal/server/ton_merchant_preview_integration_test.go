@@ -240,11 +240,12 @@ func checkCombinedTONUSDTPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 	}
 	now := time.Now().Unix()
 	// Enable single-asset execution, but no native TON route. The split must remain read-only.
-	c, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: url, TestUSDTContract: chainassets.TONDepositTestMaster}},
+	cfg := chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: url, TestUSDTContract: chainassets.TONDepositTestMaster}},
 		DepositQuotes: &chainassets.DepositQuoteConfig{Version: "combined-ton-usdt", AsOf: now - 1, ValidUntil: now + 180,
 			TONTestUSDTExecution: true, TONMerchantUSDTExecution: true,
 			TONTestUSDT: &chainassets.TONDepositFeeConfig{PlatformWallet: tonPreviewTreasury, TonAPIURL: url},
-			Assets:      []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "625", EstimatedGas: "0.001"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "610", EstimatedGas: "0.001"}}}}, solTestLimit{})
+			Assets:      []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "625", EstimatedGas: "0.001"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "610", EstimatedGas: "0.001"}}}}
+	c, err := chainassets.New(cfg, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,10 +258,23 @@ func checkCombinedTONUSDTPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 	}
 	*origin = httpapi.TestAppOrigin
 	row := checkout()
-	if !row.CombinedTonUsdtPreviewAvailable || row.CombinedTonPreviewAvailable || row.CombinedTonPaymentAvailable || row.TonUsdtPreviewAvailable {
+	if !row.CombinedTonUsdtPreviewAvailable || row.CombinedTonUsdtPaymentAvailable || row.CombinedTonPreviewAvailable || row.CombinedTonPaymentAvailable || row.TonUsdtPreviewAvailable {
 		t.Fatal("wrong TON USDT split routes", row)
 	}
+	const offerPath = "/v1/user/merchant-checkout/offer-combined-ton-usdt"
+	call("POST", offerPath, payer, req, 422, "UNPROCESSABLE")
+	cfg.DepositQuotes.TONCombinedUSDTExecution = true
+	enabled, err := chainassets.New(cfg, solTestLimit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enabled.Close()
+	s.ChainAssets = enabled
+	if !checkout().CombinedTonUsdtPaymentAvailable {
+		t.Fatal("missing USDT payment route")
+	}
 	req["shareToken"] = single
+	call("POST", offerPath, payer, req, 422, "UNPROCESSABLE")
 	call("POST", path, payer, req, 422, "UNPROCESSABLE")
 	req["shareToken"] = token
 	for _, share := range []string{"0", "0.001", "12.51"} {
@@ -273,6 +287,7 @@ func checkCombinedTONUSDTPreviewHTTP(t *testing.T, s *shared.ServiceContext, pay
 	req["walletAddress"] = tonPreviewWallet
 	if !live {
 		call("POST", path, payer, req, 503, "SERVICE_UNAVAILABLE")
+		call("POST", offerPath, payer, req, 503, "SERVICE_UNAVAILABLE")
 	} else {
 		for i, tc := range []struct {
 			balance, chain, principal string

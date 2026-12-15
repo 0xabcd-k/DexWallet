@@ -90,7 +90,12 @@ func (q DepositPreview) TONOrderDigest() [32]byte {
 		return sha256.Sum256([]byte(strings.Join([]string{"DexWallet/combined-ton/1", q.MerchantOrderIdx, q.QuoteIdx, q.TON.AuthorizationHash, q.EmulatedMessageHash, q.CombinedBalanceUSD, q.TargetUSD, q.GasUSDPerCoin, q.TONFailureFeeCapUSD, q.TONChangeBudget, q.TONChangeCapUSD, strconv.FormatInt(q.ExpiresAt, 10)}, "/")))
 	}
 	if q.MerchantOrderIdx != "" && q.AssetID == TONDepositTestUSDT {
-		return sha256.Sum256([]byte(strings.Join([]string{"DexWallet/merchant-ton-usdt/1", q.MerchantOrderIdx, q.QuoteIdx, q.AssetID, q.TON.AuthorizationHash, q.EmulatedMessageHash, q.TargetUSD, q.USDPerCoin, q.GasUSDPerCoin, q.PayQuantity, q.MaxGas, q.EstimatedSenderPaidGas, q.TONFailureFeeCapUSD, q.TONChangeReserve, q.TONChangeBudget, q.TONChangeCapUSD, strconv.FormatInt(q.ExpiresAt, 10)}, "/")))
+		parts := []string{"DexWallet/merchant-ton-usdt/1", q.MerchantOrderIdx, q.QuoteIdx, q.AssetID, q.TON.AuthorizationHash, q.EmulatedMessageHash, q.TargetUSD, q.USDPerCoin, q.GasUSDPerCoin, q.PayQuantity, q.MaxGas, q.EstimatedSenderPaidGas, q.TONFailureFeeCapUSD, q.TONChangeReserve, q.TONChangeBudget, q.TONChangeCapUSD, strconv.FormatInt(q.ExpiresAt, 10)}
+		if q.CombinedBalanceUSD != "" {
+			parts[0] = "DexWallet/combined-ton-usdt/1"
+			parts = append(parts, q.CombinedBalanceUSD)
+		}
+		return sha256.Sum256([]byte(strings.Join(parts, "/")))
 	}
 	if q.MerchantOrderIdx != "" {
 		return sha256.Sum256([]byte(strings.Join([]string{"DexWallet/merchant-ton/1", q.MerchantOrderIdx, q.QuoteIdx, q.TON.AuthorizationHash, q.EmulatedMessageHash, q.TargetUSD, q.GasUSDPerCoin, q.TONFailureFeeCapUSD, q.TONChangeBudget, q.TONChangeCapUSD, strconv.FormatInt(q.ExpiresAt, 10)}, "/")))

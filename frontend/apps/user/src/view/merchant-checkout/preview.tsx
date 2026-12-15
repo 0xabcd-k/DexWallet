@@ -72,7 +72,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
       let q: NetworkEstimate;
       if (network === 'combined-ton') {
         const split = { ...body, balanceUsd: balance };
-        q = token ? await previewCombinedTonUsdt(split, row.amountUsd, controller.signal)
+        q = token ? await previewCombinedTonUsdt(split, row.amountUsd, controller.signal, row.combinedTonUsdtPaymentAvailable)
           : await previewCombinedTon(split, row.amountUsd, controller.signal, row.combinedTonPaymentAvailable);
       } else if (network === 'combined-nile') {
         q = await previewCombinedNile({ ...body, balanceUsd: balance }, token, row.amountUsd, controller.signal);
@@ -100,7 +100,8 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
     finally { active.current = undefined; if (!controller.signal.aborted) setBusy(false); }
   }
 
-  const tonSplitNotice = token ? 'combinedTonUsdtNotice' : row.combinedTonPaymentAvailable ? 'combinedTonPayNotice' : 'combinedTonNotice';
+  const tonSplitNotice = token ? (row.combinedTonUsdtPaymentAvailable ? 'combinedTonUsdtPayNotice' : 'combinedTonUsdtNotice')
+    : row.combinedTonPaymentAvailable ? 'combinedTonPayNotice' : 'combinedTonNotice';
   const notice = combined ? (ton ? tonSplitNotice : 'combinedNileNotice')
     : ton && token ? 'tonUsdtMerchantPreviewOnly' : ton ? 'tonMerchantPreviewOnly' : 'nileMerchantPreviewOnly';
   return <section>
@@ -164,7 +165,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
         {'requiredUsd' in preview && <><dt>{t('combinedRequiredUsd')}</dt><dd style={preview.insufficientUsd ? { color: 'var(--adm-color-danger)' } : undefined}>{preview.requiredUsd} USD</dd></>}
       </dl>}
       {!combined && preview.insufficientUsd && <p role="alert">{t('tonMerchantNoReserve')}</p>}
-      {!combined && 'quoteIdx' in preview && preview.quoteIdx && preview.failureBudgetUsd && preview.changeBudgetUsd && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
+      {(!combined || (row.combinedTonUsdtPaymentAvailable && 'chainUsd' in preview)) && preview.quoteIdx && preview.failureBudgetUsd && preview.changeBudgetUsd && <TonFeeConsent key={preview.quoteIdx} quote={preview} token={row.shareToken} userIdx={userIdx} walletId={selected} refresh={refresh}/>}
       </>}
       {!ton && preview && 'energyBurnTrx' in preview && token && <><dl>
         <dt>1 USDT</dt><dd>{preview.usdPerUsdt} USD</dd>

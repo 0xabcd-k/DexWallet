@@ -50,13 +50,20 @@ function checkedBudgets<T extends TonSplit>(q: T, balance: bigint, failureCost: 
   return { ...q, split: { balanceUsd: q.balanceUsd, insufficientUsd: q.insufficientUsd } };
 }
 
-export async function previewCombinedTonUsdt(body: MerchantCombinedTonPreviewRequest, total: string, signal: AbortSignal) {
-  const q = await userRequest('/v1/user/merchant-checkout/preview-combined-ton-usdt', decodeData<MerchantCombinedTonUsdtPreviewData>,
+export async function previewCombinedTonUsdt(body: MerchantCombinedTonPreviewRequest, total: string, signal: AbortSignal, offer = false) {
+  const path = offer ? 'offer-combined-ton-usdt' : 'preview-combined-ton-usdt';
+  const q = await userRequest('/v1/user/merchant-checkout/' + path, decodeData<MerchantCombinedTonUsdtPreviewData>,
     { method: 'POST', body, signal, timeoutMs: 30_000 });
-  if (q.master !== testJettonMaster || 'quoteIdx' in q || 'tonAuthorizationHash' in q || 'tonRecipient' in q) {
-    throw new Error('Unexpected test USDT payment terms');
-  }
-  const { balance, chain } = splitAmounts(q, total, body.balanceUsd);
+  return validateCombinedTonUsdt(q, total, body.balanceUsd, offer);
+}
+
+export function validateCombinedTonUsdt(q: MerchantCombinedTonUsdtPreviewData, total: string, requested: string, offer: boolean) {
+  if (q.master !== testJettonMaster) throw new Error('Unexpected test USDT master');
+  if (offer && !q.insufficientUsd) {
+    if (!q.quoteIdx || !/^[a-f0-9]{32}$/.test(q.quoteIdx) || !q.tonRecipient || !q.tonAuthorizationHash || !q.emulatedMessageHash ||
+        !q.gasUsd || !q.relayAttached || !q.tonUserSeqno || !q.tonValidUntil || !q.tonJettonWalletCode) throw new Error('Missing W5 Jetton payment terms');
+  } else if ('quoteIdx' in q || 'tonAuthorizationHash' in q || 'tonRecipient' in q) throw new Error('Unexpected test USDT payment terms');
+  const { balance, chain } = splitAmounts(q, total, requested);
   const price = atomicAmount(q.usdPerUsdt, priceDecimals), rate = atomicAmount(q.usdPerTon, priceDecimals);
   const gas = atomicAmount(q.simulatedGasTon, tonDecimals), budget = atomicAmount(q.gasBudgetTon, tonDecimals);
   const paid = atomicAmount(q.walletPaidTon, tonDecimals), network = atomicAmount(q.changeNetworkTon, tonDecimals);

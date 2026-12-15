@@ -30,7 +30,7 @@ func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o
 		return errors.New("TON receipt differs from reserved merchant order")
 	}
 	if order.CombinedTonId.Valid {
-		if order.CombinedTonId.Int64 != grant.Id || !grant.PrincipalHoldId.Valid || grant.CombinedBalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || q.AssetID != chainassets.TONTestnetNative {
+		if order.CombinedTonId.Int64 != grant.Id || !grant.PrincipalHoldId.Valid || grant.CombinedBalanceUsd.StringFixed(2) != q.CombinedBalanceUSD || (q.AssetID != chainassets.TONTestnetNative && q.AssetID != chainassets.TONDepositTestUSDT) {
 			return errors.New("TON balance reservation differs from original payment")
 		}
 		if _, err := s.ledger.Consume(ctx, tx, grant.PrincipalHoldId.Int64, []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: grant.CombinedBalanceUsd}}); err != nil {

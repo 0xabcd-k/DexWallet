@@ -27,7 +27,7 @@ const PaymentRealm Realm = "merchant_payment"
 const OrderPaid = model.OrderPaid
 
 type CheckoutStatus struct {
-	TONReservedQuoteIdx, TONBalanceUSD                                             string
+	TONReservedQuoteIdx, TONUSDTReservedQuoteIdx, TONBalanceUSD                    string
 	TONChangeUSDT, TONChangeFundingNano, TONChangeNetworkNano                      string
 	TONFailureCap, TONFailureCharged, TONFailureOutcome                            string
 	TONState, TONHash, TONChange, TONChangeReceive, TONChangeCharged, TONChangeNet string
@@ -46,17 +46,23 @@ func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, a
 	var result CheckoutStatus
 	if row.CombinedTonId.Valid {
 		var terms struct {
+			AssetID string          `db:"asset_id"`
 			Balance decimal.Decimal `db:"combined_balance_usd"`
 			Active  sql.NullInt64   `db:"active_slot"`
 		}
-		err := s.store.conn.QueryRowCtx(ctx, &terms, "SELECT combined_balance_usd,active_slot FROM merchant_ton_fee_quote WHERE id=? AND payer_id=? AND order_id=? AND quote_idx=?", row.CombinedTonId.Int64, actor.UserID, row.Id, row.TonQuoteIdx.String)
+		err := s.store.conn.QueryRowCtx(ctx, &terms, "SELECT combined_balance_usd,active_slot,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(snapshot_json,'$.AssetID')), '') AS asset_id FROM merchant_ton_fee_quote WHERE id=? AND payer_id=? AND order_id=? AND quote_idx=?", row.CombinedTonId.Int64, actor.UserID, row.Id, row.TonQuoteIdx.String)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return result, err
 		}
 		if err == nil {
 			result.TONBalanceUSD = terms.Balance.StringFixed(2)
 			if terms.Active.Valid {
-				result.TONReservedQuoteIdx = row.TonQuoteIdx.String
+				switch terms.AssetID {
+				case "", chainassets.TONTestnetNative:
+					result.TONReservedQuoteIdx = row.TonQuoteIdx.String
+				case chainassets.TONDepositTestUSDT:
+					result.TONUSDTReservedQuoteIdx = row.TonQuoteIdx.String
+				}
 			}
 		}
 	}

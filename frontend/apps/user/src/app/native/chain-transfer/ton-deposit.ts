@@ -1,5 +1,5 @@
 import { decodeData } from '@dexwallet/api-client';
-import type { DepositQuoteData, MerchantCombinedTonPreviewData, MerchantTonPreviewData, MerchantTonUsdtPreviewData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
+import type { DepositQuoteData, MerchantCombinedTonPreviewData, MerchantCombinedTonUsdtPreviewData, MerchantTonPreviewData, MerchantTonUsdtPreviewData, TonDepositOrderData } from '@dexwallet/api-contract/platform';
 import { Address, beginCell, Cell, contractAddress, fromNano, internal, SendMode, WalletContractV5R1 } from '@ton/ton';
 import { storeOutListExtendedV5R1 } from '@ton/ton/dist/wallets/v5r1/WalletV5R1Actions.js';
 import { storeWalletIdV5R1 } from '@ton/ton/dist/wallets/v5r1/WalletV5R1WalletId.js';
@@ -24,7 +24,7 @@ const network = { networkGlobalId: -3, context: { walletVersion: 'v5r1' as const
 
 type SignableTON = Pick<DepositQuoteData, 'assetId' | 'beneficiaryIdx' | 'tonFailureFeeCapUsd' | 'relayAttached' | 'estimatedGas' | 'tonGasUsdPerTon' | 'emulatedMessageHash' | 'gasUsd' | 'payQuantity' | 'quoteIdx' | 'gasAssetId' | 'walletFeePreview' | 'walletAddress' | 'tonRecipient' | 'tonAuthorizationHash' | 'maxGas' | 'tonValidUntil' | 'tonUserSeqno' | 'expiresAt' | 'tonJettonWalletCode'>;
 export function tonDepositDigests(q: SignableTON) { return tonDigests(q); }
-type MerchantTONQuote = MerchantTonPreviewData | MerchantTonUsdtPreviewData | MerchantCombinedTonPreviewData;
+type MerchantTONQuote = MerchantTonPreviewData | MerchantTonUsdtPreviewData | MerchantCombinedTonPreviewData | MerchantCombinedTonUsdtPreviewData;
 function tonDigests(q: SignableTON, merchant?: MerchantTONQuote) {
   const token = q.assetId === testJettonAsset;
   if (q.beneficiaryIdx !== undefined && !beneficiaryID.test(q.beneficiaryIdx)) throw new TypeError('Invalid TON beneficiary');
@@ -72,7 +72,9 @@ function tonDigests(q: SignableTON, merchant?: MerchantTONQuote) {
   if (payload.hash().toString('hex') !== q.tonAuthorizationHash) throw new TypeError('TON payment differs from confirmed quote');
   if (merchant && 'master' in merchant) {
     const budget = fromNano(atomicAmount(merchant.changeNetworkTon!, 9)! + atomicAmount(merchant.changeReserveTon!, 9)!);
-    const fields = ['DexWallet/merchant-ton-usdt/1', merchant.orderIdx, q.quoteIdx, testJettonAsset, q.tonAuthorizationHash, q.emulatedMessageHash, merchant.amountUsd, merchant.usdPerUsdt, merchant.usdPerTon, merchant.totalUsdt, merchant.gasBudgetTon, merchant.walletPaidTon, merchant.failureBudgetUsd, merchant.changeReserveTon, budget, merchant.changeBudgetUsd, merchant.expiresAt];
+    const combined = 'chainUsd' in merchant;
+    const fields = [combined ? 'DexWallet/combined-ton-usdt/1' : 'DexWallet/merchant-ton-usdt/1', merchant.orderIdx, q.quoteIdx, testJettonAsset, q.tonAuthorizationHash, q.emulatedMessageHash, combined ? merchant.chainUsd : merchant.amountUsd, merchant.usdPerUsdt, merchant.usdPerTon, merchant.totalUsdt, merchant.gasBudgetTon, merchant.walletPaidTon, merchant.failureBudgetUsd, merchant.changeReserveTon, budget, merchant.changeBudgetUsd, merchant.expiresAt];
+    if (combined) fields.push(merchant.balanceUsd);
     return { user: payload.hash(), order: Buffer.from(sha256(new TextEncoder().encode(fields.join('/')))), sender };
   }
   if (merchant) {
@@ -108,8 +110,8 @@ export function merchantTonDigests(m: MerchantTONQuote) {
     tonValidUntil: m.tonValidUntil, tonUserSeqno: m.tonUserSeqno, expiresAt: m.expiresAt }, m);
 }
 
-function merchantJettonDigests(m: MerchantTonUsdtPreviewData) {
-  const usd = atomicAmount(m.amountUsd, 2), price = atomicAmount(m.usdPerUsdt, 18), rate = atomicAmount(m.usdPerTon, 18);
+function merchantJettonDigests(m: MerchantTonUsdtPreviewData | MerchantCombinedTonUsdtPreviewData) {
+  const usd = atomicAmount('chainUsd' in m ? m.chainUsd : m.amountUsd, 2), price = atomicAmount(m.usdPerUsdt, 18), rate = atomicAmount(m.usdPerTon, 18);
   const gas = atomicAmount(m.gasBudgetTon, 9), paid = atomicAmount(m.walletPaidTon, 9);
   const networkFee = atomicAmount(m.changeNetworkTon ?? '', 9), reserve = atomicAmount(m.changeReserveTon ?? '', 9);
   if (m.master !== testJettonMaster || !beneficiaryID.test(m.orderIdx) || !usd || !price || !rate || !gas || paid === undefined || paid > gas ||
@@ -117,6 +119,12 @@ function merchantJettonDigests(m: MerchantTonUsdtPreviewData) {
       atomicAmount(m.changeBudgetUsd, 2) !== (networkFee + reserve) * rate / 10n ** 25n || !m.failureBudgetUsd ||
       !m.quoteIdx || !m.tonRecipient || !m.tonValidUntil || !m.tonUserSeqno || !m.tonAuthorizationHash || !m.emulatedMessageHash || !m.relayAttached || !m.tonJettonWalletCode)
     throw new TypeError('Invalid merchant USDT terms');
+  if ('chainUsd' in m) {
+    const balance = atomicAmount(m.balanceUsd, 2);
+    if (!balance || m.insufficientUsd || balance + usd !== atomicAmount(m.amountUsd, 2) ||
+        balance + (gas - paid) * rate / 10n ** 25n + (networkFee + reserve) * rate / 10n ** 25n !== atomicAmount(m.requiredUsd, 2))
+      throw new TypeError('Invalid USDT split authorization');
+  }
   const principal = (usd * 10n ** 22n + price - 1n) / price;
   const fee = (gas - paid) * rate / (1000n * price);
   if (atomicAmount(m.principalUsdt, 6) !== principal || atomicAmount(m.feeBudgetUsdt, 6) !== fee || atomicAmount(m.totalUsdt, 6) !== principal + fee)

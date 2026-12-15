@@ -50,11 +50,16 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	if url == "" {
 		url = "https://testnet.tonapi.io"
 	}
+	combinedJetton := os.Getenv("DEXWALLET_TEST_COMBINED_TON_USDT_PAYMENT") == "1"
+	combinedOffer := os.Getenv("DEXWALLET_TEST_COMBINED_TON_USDT_OFFER") == "1"
 	combinedLive := os.Getenv("DEXWALLET_TEST_COMBINED_TON_PAYMENT") == "1"
 	payLive := combinedLive || os.Getenv("DEXWALLET_TEST_TON_MERCHANT_PAYMENT") == "1"
 	jettonReturn := os.Getenv("DEXWALLET_TEST_TON_MERCHANT_USDT_RETURN") == "1"
-	jettonPay := os.Getenv("DEXWALLET_TEST_TON_MERCHANT_USDT_PAYMENT") == "1" || jettonReturn
-	tokenPrice := "625"
+	jettonPay := combinedJetton || os.Getenv("DEXWALLET_TEST_TON_MERCHANT_USDT_PAYMENT") == "1" || jettonReturn
+	tokenPrice, tonPrice := "625", "1250"
+	if combinedJetton || combinedOffer {
+		tokenPrice, tonPrice = "610", "625"
+	}
 	if jettonReturn {
 		tokenPrice = "6.25"
 	}
@@ -67,9 +72,9 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	}
 	now := time.Now().Unix()
 	cfg := chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: rpc, TestUSDTContract: chainassets.TONDepositTestMaster}}, DepositQuotes: &chainassets.DepositQuoteConfig{
-		TONMerchantUSDTExecution: jettonPay, TONTestUSDTExecution: jettonPay, TONNativeExecution: payLive, Version: "ton-fee-test", AsOf: now - 1, ValidUntil: now + 600, TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: url},
+		TONCombinedUSDTExecution: combinedJetton || combinedOffer, TONMerchantUSDTExecution: jettonPay || combinedOffer, TONTestUSDTExecution: jettonPay || combinedOffer, TONNativeExecution: payLive, Version: "ton-fee-test", AsOf: now - 1, ValidUntil: now + 600, TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: url},
 		TONTestUSDT: &chainassets.TONDepositFeeConfig{PlatformWallet: platform, TonAPIURL: url},
-		Assets:      []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1250", EstimatedGas: "0.001"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: tokenPrice, EstimatedGas: "0.001"}}}}
+		Assets:      []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: tonPrice, EstimatedGas: "0.001"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: tokenPrice, EstimatedGas: "0.001"}}}}
 	chain, err := chainassets.New(cfg, solTestLimit{})
 	if err != nil {
 		t.Fatal(err)
@@ -306,11 +311,17 @@ func checkTONMerchantFeeReservations(t *testing.T, s *shared.ServiceContext, oth
 	}
 	s.ChainAssets = chain
 	if payLive || jettonPay {
-		if combinedLive && jettonPay {
+		if payLive && jettonPay || combinedJetton && jettonReturn || combinedOffer {
 			t.Fatal("select one TON test channel")
 		}
-		checkLiveTONMerchantPayment(t, s, chain, ticket, wallet, platform, orderID, jettonPay, jettonReturn, combinedLive, call)
+		checkLiveTONMerchantPayment(t, s, chain, ticket, wallet, platform, orderID, jettonPay, jettonReturn, combinedLive || combinedJetton, call)
 	} else {
+		if combinedOffer {
+			checkCombinedJettonReservation(t, s, orderID, ticket, other, call)
+			if a, h := balances(); a.String() != "10" || !h.IsZero() {
+				t.Fatal("USDT release did not restore all holds", a, h)
+			}
+		}
 		checkUnsentMerchantTON(t, s, actor.UserID, orderID, ticket, other, call, false)
 		cfg.DepositQuotes.TONNativeExecution = true
 		payments, err := chainassets.New(cfg, solTestLimit{})
@@ -358,7 +369,7 @@ func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *
 	}
 	const prefix = "/v1/user/merchant-checkout/"
 	var terms struct {
-		QuoteIdx, FailureBudgetUsd, ChangeBudgetUsd, OrderIdx, AmountUsd, BalanceUsd, ChainUsd, PrincipalTon string
+		QuoteIdx, FailureBudgetUsd, ChangeBudgetUsd, OrderIdx, AmountUsd, BalanceUsd, ChainUsd, PrincipalTon, PrincipalUsdt string
 	}
 	path := "preview-ton"
 	assetID := ""
@@ -371,6 +382,9 @@ func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *
 			t.Fatal(err)
 		}
 		path = "offer-combined-ton"
+		if jetton {
+			path = "offer-combined-ton-usdt"
+		}
 		input = types.MerchantCombinedTonPreviewRequest{ShareToken: share, WalletAddress: walletAddress, BalanceUsd: "3.00"}
 	}
 	_, raw := call("POST", prefix+path, ticket, input, 200, "OK")
@@ -400,7 +414,7 @@ func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *
 	digest := q.TONOrderDigest()
 	req := types.MerchantTonAuthorizeRequest{AssetId: assetID, ShareToken: share, QuoteIdx: terms.QuoteIdx, UserSignature: hex.EncodeToString(ed25519.Sign(payer, r.UserDigest)), OrderSignature: hex.EncodeToString(ed25519.Sign(payer, digest[:]))}
 	if combined {
-		if terms.AmountUsd != "12.50" || terms.BalanceUsd != "3.00" || terms.ChainUsd != "9.50" || terms.PrincipalTon != "0.0076" || q.TargetUSD != terms.ChainUsd || q.CombinedBalanceUSD != terms.BalanceUsd || r.Atoms.Int64() > 9600000 {
+		if terms.AmountUsd != "12.50" || terms.BalanceUsd != "3.00" || terms.ChainUsd != "9.50" || (!jetton && (terms.PrincipalTon != "0.0076" || r.Atoms.Int64() > 9600000)) || (jetton && (terms.PrincipalUsdt != "0.015574" || r.Atoms.Int64() > 30000)) || q.TargetUSD != terms.ChainUsd || q.CombinedBalanceUSD != terms.BalanceUsd {
 			t.Fatal("unexpected combined spend", terms)
 		}
 		t.Logf("combined TON signing fixture quote=%s user_digest=%x order_digest=%x", raw, r.UserDigest, digest)
@@ -413,7 +427,11 @@ func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *
 	call("POST", prefix+"reserve-ton-fees", ticket, reservation, 200, "OK")
 	if combined {
 		call("POST", prefix+"reserve-ton-fees", ticket, reservation, 200, "OK")
-		_, prepared := call("POST", prefix+"prepare-combined-ton-signing", ticket, reservation, 200, "OK")
+		preparePath := "prepare-combined-ton-signing"
+		if jetton {
+			preparePath = "prepare-combined-ton-usdt-signing"
+		}
+		_, prepared := call("POST", prefix+preparePath, ticket, reservation, 200, "OK")
 		if string(prepared) != string(raw) {
 			t.Fatal("changed TON split after reservation", string(prepared))
 		}
@@ -466,7 +484,7 @@ func checkLiveTONMerchantPayment(t *testing.T, s *shared.ServiceContext, chain *
 				}
 				_, raw = call("POST", "/v1/user/merchant-checkout", ticket, map[string]string{"code": share}, 200, "OK")
 				var receipt types.MerchantCheckoutData
-				if err = json.Unmarshal(raw, &receipt); err != nil || receipt.State != "paid" || receipt.PaymentIdx == "" || receipt.TonChangeDueUsdt != due.StringFixed(6) || receipt.TonChangeDueNano != "" {
+				if err = json.Unmarshal(raw, &receipt); err != nil || receipt.State != "paid" || receipt.PaymentIdx == "" || receipt.TonChangeDueUsdt != due.StringFixed(6) || receipt.TonChangeDueNano != "" || combined && (receipt.PaidMethod != "combined" || receipt.CombinedTonBalanceUsd != terms.BalanceUsd) {
 					t.Fatal("merchant checkout USDT receipt", receipt, err)
 				}
 				t.Logf("USDT merchant credited: quote=%s dispatch=%s receipt=%s sent=%s USDT total_fee=%d platform_storage=%d wallet_paid=%d platform_reserve=%d fee_usd=%s change_usdt=%s merchant=%s USD", q.QuoteIdx, o.DispatchHash.String, o.ReceiveHash.String, q.PayQuantity, o.ActualFeeNano.Int64, o.PlatformStorageNano.Int64, o.JettonSenderFeeNano.Int64, o.JettonReserveNano.Int64, charged, due, after.Sub(before))
@@ -560,4 +578,91 @@ func verifyLiveMerchantReturn(t *testing.T, ctx context.Context, s *shared.Servi
 		time.Sleep(3 * time.Second)
 	}
 	t.Fatal(ctx.Err())
+}
+
+// Exercise actual emulation and the isolated USD ledger without signing or broadcasting.
+func checkCombinedJettonReservation(t *testing.T, s *shared.ServiceContext, sourceID int64, payer, other string, call orderHTTPCall) {
+	t.Helper()
+	const prefix = "/v1/user/merchant-checkout/"
+	const token = "7d92a34a1d774be69774c62c7ff410fa"
+	if _, err := s.DB.Exec(`INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) SELECT merchant_id,'ton-jetton-split',merchant_name,title,12.51,15,'balance,combined',?,pay_url,'open',UTC_TIMESTAMP()+INTERVAL 15 MINUTE FROM merchant_order WHERE id=?`, token, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	checkout := func() types.MerchantCheckoutData {
+		_, raw := call("POST", "/v1/user/merchant-checkout", payer, map[string]string{"code": token}, 200, "OK")
+		var row types.MerchantCheckoutData
+		if err := json.Unmarshal(raw, &row); err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	offer := func(balance string) (types.MerchantCombinedTonUsdtPreviewData, []byte) {
+		_, raw := call("POST", prefix+"offer-combined-ton-usdt", payer, types.MerchantCombinedTonPreviewRequest{ShareToken: token, WalletAddress: tonPreviewWallet, BalanceUsd: balance}, 200, "OK")
+		var q types.MerchantCombinedTonUsdtPreviewData
+		if err := json.Unmarshal(raw, &q); err != nil {
+			t.Fatal(err)
+		}
+		return q, raw
+	}
+	q, raw := offer("3.00")
+	if q.BalanceUsd != "3.00" || q.ChainUsd != "9.51" || q.PrincipalUsdt != "0.015591" || q.QuoteIdx == "" || q.TonJettonWalletCode == "" || q.InsufficientUsd {
+		t.Fatal("missing Jetton offer")
+	}
+	var data string
+	if err := s.DB.QueryRow("SELECT snapshot_json FROM merchant_ton_fee_quote WHERE quote_idx=?", q.QuoteIdx).Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	var stored struct{ Execution *chainassets.DepositPreview }
+	if err := json.Unmarshal([]byte(data), &stored); err != nil || stored.Execution == nil {
+		t.Fatal("missing Jetton execution terms", err)
+	}
+	v := stored.Execution
+	relay, err := v.TONRelay(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := v.TONOrderDigest()
+	t.Logf("combined USDT signing fixture quote=%s user_digest=%x order_digest=%x", raw, relay.UserDigest, digest)
+	v.CombinedBalanceUSD = ""
+	if v.TONOrderDigest() == digest {
+		t.Fatal("single asset signature reused for split")
+	}
+	req := types.MerchantTonReserveRequest{AssetId: chainassets.TONDepositTestUSDT, ShareToken: token, QuoteIdx: q.QuoteIdx, BalanceUsd: q.BalanceUsd, FailureBudgetUsd: q.FailureBudgetUsd, ChangeBudgetUsd: q.ChangeBudgetUsd}
+	wrong := req
+	wrong.AssetId = ""
+	call("POST", prefix+"reserve-ton-fees", payer, wrong, 409, "CONFLICT")
+	wrong = req
+	wrong.BalanceUsd = "0.01"
+	call("POST", prefix+"reserve-ton-fees", payer, wrong, 409, "CONFLICT")
+	for range 2 {
+		call("POST", prefix+"reserve-ton-fees", payer, req, 200, "OK")
+	}
+	row := checkout()
+	if row.State != "processing" || row.CombinedTonUsdtReservedQuoteIdx != q.QuoteIdx || row.CombinedTonReservedQuoteIdx != "" || row.CombinedTonBalanceUsd != q.BalanceUsd {
+		t.Fatal("wrong USDT reservation", row)
+	}
+	var held decimal.Decimal
+	if err = s.DB.QueryRow("SELECT a.held_balance FROM user_account a JOIN merchant_ton_fee_quote q ON q.payer_id=a.user_id WHERE q.quote_idx=? AND a.kind='usd_balance'", q.QuoteIdx).Scan(&held); err != nil || held.StringFixed(2) != q.RequiredUsd {
+		t.Fatal("unexpected combined USDT holds", held, err)
+	}
+	call("POST", prefix+"prepare-combined-ton-usdt-signing", other, req, 404, "NOT_FOUND")
+	call("POST", prefix+"prepare-combined-ton-signing", payer, req, 409, "CONFLICT")
+	_, restored := call("POST", prefix+"prepare-combined-ton-usdt-signing", payer, req, 200, "OK")
+	if string(raw) != string(restored) {
+		t.Fatal("USDT split was repriced after reservation")
+	}
+	call("POST", prefix+"pay-balance", payer, types.PayMerchantBalanceRequest{ShareToken: token, OrderIdx: q.OrderIdx, AmountUsd: q.AmountUsd}, 409, "CONFLICT")
+	for range 2 {
+		call("POST", prefix+"release-ton-fees", payer, req, 200, "OK")
+	}
+	call("POST", prefix+"prepare-combined-ton-usdt-signing", payer, req, 404, "NOT_FOUND")
+
+	if checkout().State != "open" {
+		t.Fatal("USDT cancellation did not reopen checkout")
+	}
+	time.Sleep(10 * time.Second)
+	short, _ := offer("10.00")
+	if !short.InsufficientUsd || short.QuoteIdx != "" || short.TonAuthorizationHash != "" || short.TonRecipient != "" {
+		t.Fatal("insufficient funds returned signable terms")
+	}
 }

@@ -581,6 +581,15 @@ type (
         Data MerchantCombinedTonPreviewData `json:"data"`
     }
     MerchantCombinedTonUsdtPreviewData {
+        TonRecipient string `json:"tonRecipient,optional,omitempty"`
+        TonUserSeqno int64 `json:"tonUserSeqno,optional,omitempty"`
+        TonValidUntil int64 `json:"tonValidUntil,optional,omitempty"`
+        TonAuthorizationHash string `json:"tonAuthorizationHash,optional,omitempty"`
+        EmulatedMessageHash string `json:"emulatedMessageHash,optional,omitempty"`
+        RelayAttached string `json:"relayAttached,optional,omitempty"`
+        GasUsd string `json:"gasUsd,optional,omitempty"`
+        TonJettonWalletCode string `json:"tonJettonWalletCode,optional,omitempty"`
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         WalletAddress string `json:"walletAddress"`
         Master string `json:"master"`
@@ -1246,6 +1255,8 @@ type (
         CombinedTonPaymentAvailable bool `json:"combinedTonPaymentAvailable,optional,omitempty"`
         CombinedTonReservedQuoteIdx string `json:"combinedTonReservedQuoteIdx,optional,omitempty"`
         CombinedTonBalanceUsd string `json:"combinedTonBalanceUsd,optional,omitempty"`
+        CombinedTonUsdtPaymentAvailable bool `json:"combinedTonUsdtPaymentAvailable,optional,omitempty"`
+        CombinedTonUsdtReservedQuoteIdx string `json:"combinedTonUsdtReservedQuoteIdx,optional,omitempty"`
         CombinedTonUsdtPreviewAvailable bool `json:"combinedTonUsdtPreviewAvailable,optional,omitempty"`
         CombinedTonPreviewAvailable bool `json:"combinedTonPreviewAvailable,optional,omitempty"`
         CombinedNileTrxPreviewAvailable bool `json:"combinedNileTrxPreviewAvailable,optional,omitempty"`
@@ -2972,6 +2983,10 @@ service platform {
     post /v1/user/merchant-checkout/prepare-combined-ton-signing (MerchantTonReleaseRequest) returns (MerchantCombinedTonPreviewResponse)
     @handler previewMerchantCombinedTon
     post /v1/user/merchant-checkout/preview-combined-ton (MerchantCombinedTonPreviewRequest) returns (MerchantCombinedTonPreviewResponse)
+    @handler offerMerchantCombinedTonUsdt
+    post /v1/user/merchant-checkout/offer-combined-ton-usdt (MerchantCombinedTonPreviewRequest) returns (MerchantCombinedTonUsdtPreviewResponse)
+    @handler prepareMerchantCombinedTonUsdtSigning
+    post /v1/user/merchant-checkout/prepare-combined-ton-usdt-signing (MerchantTonReleaseRequest) returns (MerchantCombinedTonUsdtPreviewResponse)
     @handler previewMerchantCombinedTonUsdt
     post /v1/user/merchant-checkout/preview-combined-ton-usdt (MerchantCombinedTonPreviewRequest) returns (MerchantCombinedTonUsdtPreviewResponse)
     @handler previewMerchantTonUsdt

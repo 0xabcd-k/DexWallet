@@ -589,8 +589,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/offer-combined-ton-usdt",
+					Handler: checkout.OfferMerchantCombinedTonUsdtHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/prepare-combined-ton-signing",
 					Handler: checkout.PrepareMerchantCombinedTonSigningHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/merchant-checkout/prepare-combined-ton-usdt-signing",
+					Handler: checkout.PrepareMerchantCombinedTonUsdtSigningHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
