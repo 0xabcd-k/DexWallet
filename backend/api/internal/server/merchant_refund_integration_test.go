@@ -43,6 +43,14 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	cmd.AmountUsd = order.AmountUsd
 	call("POST", "/v1/merchant/orders/chain-only/refund", merchant, cmd, 404, "NOT_FOUND")
 	call("GET", queue, merchant, nil, 401, "UNAUTHENTICATED")
+	// Balance receipts must never expose the native SOL application path.
+	if order.SolRefundPreviewAvailable || order.RefundSol != "" {
+		t.Fatal("balance order exposed SOL refund")
+	}
+	call("GET", "/v1/admin/sol-refunds?page=1", merchant, nil, 401, "UNAUTHENTICATED")
+	call("GET", "/v1/admin/sol-refunds?page=1", admin, nil, 200, "OK")
+	call("POST", path+"/sol-refund-preview", admin, nil, 401, "UNAUTHENTICATED")
+	call("POST", path+"/sol-refund", merchant, types.ApplySolRefundRequest{PaymentIdx: order.PaymentIdx, QuoteIdx: "bad", Reason: "wrong channel", PrincipalSol: "0.1", PrincipalUsd: "12.00", FeeCapSol: "0.000005", FeeCapUsd: "0.00", RefundUsdPerSol: "120"}, 400, "INVALID_ARGUMENT")
 	apply := func(state string) types.MerchantOrderData {
 		t.Helper()
 		_, raw := call("POST", path+"/refund", merchant, cmd, 200, "OK")

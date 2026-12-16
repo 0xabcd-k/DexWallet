@@ -102,6 +102,19 @@ export interface ApplyBalanceRefundRequest {
 export interface ApplyBalanceRefundRequestParams {
 }
 
+export interface ApplySolRefundRequest {
+	quoteIdx: string
+	paymentIdx: string
+	principalSol: string
+	principalUsd: string
+	feeCapSol: string
+	feeCapUsd: string
+	refundUsdPerSol: string
+	reason: string
+}
+export interface ApplySolRefundRequestParams {
+}
+
 export interface AssignLimitPlanRequest {
 	planIdx: string
 	expectedPlanIdx: string
@@ -1253,6 +1266,7 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantCheckoutData {
+	refundSol?: string
 	refundIdx?: string
 	refundState?: string
 	refundAmountUsd?: string
@@ -1894,8 +1908,13 @@ export interface MerchantOnboardingResponse {
 }
 
 export interface MerchantOrderData {
+	refundFeeCapSol?: string
+	refundFeeCapUsd?: string
+	refundUsdPerSol?: string
+	solRefundPreviewAvailable?: boolean
 	refundEnabled?: boolean
 	refundableUsd?: string
+	refundSol?: string
 	refundIdx?: string
 	refundState?: string
 	refundAmountUsd?: string
@@ -1990,6 +2009,36 @@ export interface MerchantSolQuoteResponse {
 	message: string
 	traceId: string
 	data: MerchantSolQuoteData
+}
+
+export interface MerchantSolRefundPreviewData {
+	quoteIdx?: string
+	principalUsd: string
+	orderIdx: string
+	paymentIdx: string
+	orderNo: string
+	amountUsd: string
+	walletHint: string
+	paidSol: string
+	principalSol: string
+	originalGasSol: string
+	originalUsdPerSol: string
+	refundUsdPerSol: string
+	principalValueUsd: string
+	networkFeeSol: string
+	networkFeeUsd: string
+	feeCapUsd: string
+	estimatedDebitUsd: string
+	availableUsd: string
+	shortfallUsd: string
+	expiresAt: number
+}
+
+export interface MerchantSolRefundPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantSolRefundPreviewData
 }
 
 export interface MerchantSolTokenQuoteData {
@@ -2330,6 +2379,15 @@ export interface ReviewSettlementAddressRequest {
 export interface ReviewSettlementAddressRequestParams {
 }
 
+export interface ReviewSolRefundRequest {
+	paymentIdx: string
+	expectedState: 'pending' | 'approved'
+	decision: 'approve' | 'reject'
+	reason: string
+}
+export interface ReviewSolRefundRequestParams {
+}
+
 export interface RewardGrantData {
 	idx: string
 	completionIdx: string
@@ -2560,6 +2618,44 @@ export interface SolDepositOrderResponse {
 	message: string
 	traceId: string
 	data: SolDepositOrderData
+}
+
+export interface SolRefundData {
+	idx: string
+	merchantIdx: string
+	merchantName: string
+	orderNo: string
+	paymentIdx: string
+	recipient: string
+	paymentSignature: string
+	principalSol: string
+	principalUsd: string
+	feeCapSol: string
+	feeCapUsd: string
+	refundUsdPerSol: string
+	state: string
+	reason: string
+	reviewReason: string
+	submittedAt: number
+	reviewedAt?: number
+}
+
+export interface SolRefundListData {
+	items: Array<SolRefundData>
+}
+
+export interface SolRefundListResponse {
+	code: string
+	message: string
+	traceId: string
+	data: SolRefundListData
+}
+
+export interface SolRefundResponse {
+	code: string
+	message: string
+	traceId: string
+	data: SolRefundData
 }
 
 export interface SolReturnPriorAttempt {

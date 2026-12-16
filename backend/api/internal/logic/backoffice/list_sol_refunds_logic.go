@@ -1,0 +1,72 @@
+// Code scaffolded by goctl. Safe to edit.
+// goctl 1.10.2
+
+package backoffice
+
+import (
+	"context"
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
+	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/shopspring/decimal"
+
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+
+	"github.com/zeromicro/go-zero/core/logx"
+)
+
+type ListSolRefundsLogic struct {
+	logx.Logger
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
+}
+
+func NewListSolRefundsLogic(ctx context.Context, svcCtx *svc.ServiceContext) *ListSolRefundsLogic {
+	return &ListSolRefundsLogic{
+		Logger: logx.WithContext(ctx),
+		ctx:    ctx,
+		svcCtx: svcCtx,
+	}
+}
+
+func (l *ListSolRefundsLogic) ListSolRefunds(req *types.MerchantApplicationListRequest) (resp *types.SolRefundListResponse, err error) {
+	a, err := domain.Authorized(l.ctx)
+	if err != nil {
+		return nil, err
+	}
+	s := l.svcCtx.Backoffice
+	rows, err := s.SolRefunds(l.ctx, a.Actor, req.Page)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]types.SolRefundData, 0, len(rows))
+	for _, r := range rows {
+		item, e := solRefundData(s, r)
+		if e != nil {
+			return nil, e
+		}
+		items = append(items, item)
+	}
+	return &types.SolRefundListResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.SolRefundListData{Items: items}}, nil
+}
+
+func solRefundData(s *domain.Service, r domain.SolRefundRecord) (v types.SolRefundData, err error) {
+	if v.Idx, err = s.Idx(domain.SolRefundRealm, r.Id); err != nil {
+		return
+	}
+	if v.PaymentIdx, err = s.Idx(domain.PaymentRealm, r.OrderId); err != nil {
+		return
+	}
+	if v.MerchantIdx, err = s.Idx(domain.MerchantProfile, r.MerchantID); err != nil {
+		return
+	}
+	v.OrderNo, v.MerchantName, v.Recipient, v.PaymentSignature = r.OrderNo, r.MerchantName, r.Recipient, r.PaymentSignature
+	v.FeeCapSol, v.PrincipalSol = decimal.New(r.FeeCapLamports, -9).String(), decimal.New(r.PrincipalLamports, -9).String()
+	v.FeeCapUsd, v.PrincipalUsd, v.RefundUsdPerSol = r.FeeCapUsd.StringFixed(2), r.PrincipalUsd.StringFixed(2), r.UsdPerSol
+	v.State, v.Reason, v.ReviewReason = r.State, r.Reason, r.ReviewReason
+	v.SubmittedAt = r.SubmittedAt.Time.UnixMilli()
+	if r.ReviewedAt.Valid {
+		v.ReviewedAt = r.ReviewedAt.Time.UnixMilli()
+	}
+	return v, nil
+}

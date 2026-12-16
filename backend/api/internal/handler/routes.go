@@ -210,6 +210,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/sol-refund",
+					Handler: backoffice.ApplySolRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/sol-refund-preview",
+					Handler: backoffice.PreviewMerchantSolRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/merchant/password",
 					Handler: backoffice.MerchantPasswordHandler(serverCtx),
 				},
@@ -310,6 +320,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/admin/settlement-addresses/:merchantIdx/:version/review",
 					Handler: backoffice.ReviewSettlementAddressHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/sol-refunds",
+					Handler: backoffice.ListSolRefundsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/sol-refunds/:refundIdx/review",
+					Handler: backoffice.ReviewSolRefundHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodGet,

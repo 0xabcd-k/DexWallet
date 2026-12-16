@@ -5,6 +5,7 @@ package backoffice
 
 import (
 	"context"
+	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
@@ -30,5 +31,16 @@ func NewGetMerchantOrderLogic(ctx context.Context, svcCtx *svc.ServiceContext) *
 func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberRequest) (resp *types.MerchantOrderResponse, err error) {
 	s := l.svcCtx.Backoffice
 	row, err := s.FindOrder(l.ctx, req.OrderNo)
-	return httpapi.OrderReply(l.ctx, s, row, err)
+	resp, err = httpapi.OrderReply(l.ctx, s, row, err)
+	if err != nil {
+		return nil, err
+	}
+	if resp.Data.RefundState != "" && resp.Data.RefundState != domain.RefundRejected {
+		return resp, nil
+	}
+	resp.Data.SolRefundPreviewAvailable, err = s.CanPreviewMerchantSolRefund(l.ctx, l.svcCtx.ChainAssets, row)
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
 }

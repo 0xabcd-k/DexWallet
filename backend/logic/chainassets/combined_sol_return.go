@@ -106,6 +106,11 @@ func (s *Service) QuoteSolReturn(ctx context.Context, user int64, asset, sender,
 	if err := s.limiter.Allow(ctx, user); err != nil {
 		return out, err
 	}
+	return s.priceSolReturn(ctx, asset, sender, recipient, atoms)
+}
+
+func (s *Service) priceSolReturn(ctx context.Context, asset, sender, recipient, atoms string) (SolReturnQuote, error) {
+	var out SolReturnQuote
 	now := time.Now()
 	prices, err := s.depositPrices(ctx, asset, now)
 	if err != nil {

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"github.com/0xabcd-k/DexWallet/backend/event"
+	"github.com/shopspring/decimal"
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -53,6 +54,22 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 	}
 	if row.State == backoffice.OrderPaid {
 		data.EventVersion = event.MerchantBalancePaidVersion
+		if data.PaidMethod == backoffice.OrderChain && row.SolQuoteIdx.Valid {
+			r, e := s.LatestSolRefund(ctx, row.Id)
+			if e != nil {
+				return nil, e
+			}
+			if r.Id != 0 {
+				data.RefundIdx, e = s.Idx(backoffice.SolRefundRealm, r.Id)
+				if e != nil {
+					return nil, e
+				}
+				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerSol = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerSol
+				data.RefundFeeCapSol = decimal.New(r.FeeCapLamports, -9).String()
+				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
+				data.RefundSol, data.RefundState = decimal.New(r.PrincipalLamports, -9).String(), r.State
+			}
+		}
 		if data.PaidMethod == backoffice.OrderBalance {
 			r, e := s.LatestBalanceRefund(ctx, row.Id)
 			if e != nil {
@@ -198,6 +215,19 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 	}
 	if status.PaymentIdx != "" {
 		data.PaidMethod = paidMethod(row)
+		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.SolQuoteIdx.Valid {
+			r, e := s.LatestSolRefund(ctx, row.Id)
+			if e != nil {
+				return nil, e
+			}
+			if r.Id != 0 {
+				data.RefundIdx, e = s.Idx(backoffice.SolRefundRealm, r.Id)
+				if e != nil {
+					return nil, e
+				}
+				data.RefundSol, data.RefundState = decimal.New(r.PrincipalLamports, -9).String(), r.State
+			}
+		}
 		if data.PaidMethod == backoffice.OrderBalance {
 			r, e := s.LatestBalanceRefund(ctx, row.Id)
 			if e != nil {

@@ -1,0 +1,153 @@
+import { useEffect, useState } from 'react';
+import { Button, Input, Popconfirm, Space, Table, Tag } from 'antd';
+import { decodeData, decodeItems } from '@dexwallet/api-client';
+import type {
+  ApplySolRefundRequest, MerchantOrderData, MerchantSolRefundPreviewData, ReviewSolRefundRequest, SolRefundData,
+} from '@dexwallet/api-contract/platform';
+import { useTranslation } from '@dexwallet/i18n';
+import { Failure, useAuth } from './auth';
+import { Paging } from './paging';
+
+const queue = '/sol-refunds';
+
+function Terms({ principalSol, principalUsd, refundUsdPerSol, feeCapSol, feeCapUsd }: Record<'principalSol' | 'principalUsd' | 'refundUsdPerSol' | 'feeCapSol' | 'feeCapUsd', string | undefined>) {
+  const { t } = useTranslation();
+  return <>
+    <div><dt>{t('srPrincipal')}</dt><dd>{principalSol} SOL · {principalUsd} USD</dd></div>
+    <div><dt>{t('srRate')}</dt><dd>{refundUsdPerSol} USD/SOL</dd></div>
+    <div><dt>{t('srCap')}</dt><dd>{feeCapSol} SOL · {feeCapUsd} USD</dd></div>
+  </>;
+}
+
+export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData; reload: () => void }) {
+  const { t } = useTranslation(), { client } = useAuth();
+  const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const [quote, setQuote] = useState<MerchantSolRefundPreviewData>(), [expired, setExpired] = useState(false);
+  const path = '/orders/' + encodeURIComponent(order.orderNo) + '/sol-refund';
+  useEffect(() => {
+    if (!quote) return;
+    const id = setTimeout(() => setExpired(true), Math.max(0, quote.expiresAt - Date.now()));
+    return () => clearTimeout(id);
+  }, [quote]);
+  if (!order.solRefundPreviewAvailable && !order.refundSol) return null;
+  async function preview() {
+    setBusy(true); setError(undefined); setQuote(undefined);
+    try {
+      const v = await client.request(path + '-preview', decodeData<MerchantSolRefundPreviewData>, { method: 'POST' });
+      setQuote(v); setExpired(v.expiresAt <= Date.now());
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  async function apply() {
+    if (busy || !quote?.quoteIdx || quote.expiresAt <= Date.now() || !reason.trim()) return;
+    const body: ApplySolRefundRequest = {
+      quoteIdx: quote.quoteIdx, paymentIdx: quote.paymentIdx, reason: reason.trim(),
+      principalSol: quote.principalSol, principalUsd: quote.principalUsd, refundUsdPerSol: quote.refundUsdPerSol,
+      feeCapSol: quote.networkFeeSol, feeCapUsd: quote.feeCapUsd,
+    };
+    setBusy(true); setError(undefined);
+    try {
+      await client.request(path, decodeData<MerchantOrderData>, { method: 'POST', body });
+      reload();
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  return <section className="bo-form">
+    <h2>{t('srTitle')}</h2>
+    {order.refundSol && <dl className="merchant-summary">
+      <div><dt>{t('rfId')}</dt><dd>{order.refundIdx}</dd></div>
+      <div><dt>{t('rfState')}</dt><dd>{t('rf_' + order.refundState)}</dd></div>
+      <Terms principalSol={order.refundSol} principalUsd={order.refundAmountUsd} feeCapSol={order.refundFeeCapSol}
+        feeCapUsd={order.refundFeeCapUsd} refundUsdPerSol={order.refundUsdPerSol}/>
+      <div><dt>{t('rfReason')}</dt><dd>{order.refundReason}</dd></div>
+      {order.reviewReason && <div><dt>{t('moReviewReason')}</dt><dd>{order.reviewReason}</dd></div>}
+    </dl>}
+    <p>{t('srStage')}</p>
+    {order.solRefundPreviewAvailable && <Button loading={busy} onClick={preview}>{t('srPreview')}</Button>}
+    {quote && <>
+      <dl className="merchant-summary">
+        <div><dt>{t('srWallet')}</dt><dd>{quote.walletHint}</dd></div>
+        <div><dt>{t('srOriginal')}</dt><dd>{quote.paidSol} SOL · {quote.originalUsdPerSol} USD/SOL</dd></div>
+        <div><dt>{t('srSpent')}</dt><dd>{quote.originalGasSol} SOL</dd></div>
+        <Terms {...quote} feeCapSol={quote.networkFeeSol}/>
+        <div><dt>{t('srFeeValue')}</dt><dd>{quote.networkFeeUsd} USD</dd></div>
+        <div><dt>{t('srTotal')}</dt><dd>{quote.estimatedDebitUsd} USD</dd></div>
+        <div><dt>{t('rfAvailable')}</dt><dd>{quote.availableUsd} USD</dd></div>
+        <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
+      </dl>
+      <p>{t('srPolicy')}</p>
+      {expired ? <p role="status">{t('srExpired')}</p> : !quote.quoteIdx ?
+        <p role="status">{quote.principalUsd === '0.00' ? t('srMinimum') : t('srShort', { amount: quote.shortfallUsd })}</p> : <>
+        <label>{t('rfReason')}<Input.TextArea maxLength={512} disabled={busy} value={reason} onChange={e => setReason(e.target.value)}/></label>
+        <Popconfirm key={quote.quoteIdx} title={t('srConfirm')}
+          description={order.orderNo + ' · ' + quote.principalSol + ' SOL → ' + quote.walletHint + ' · ' + quote.estimatedDebitUsd + ' USD'}
+          okText={t('rfSubmit')} cancelText={t('boCancel')} onConfirm={apply}>
+          <Button type="primary" disabled={!reason.trim() || busy}>{t('rfApply')}</Button>
+        </Popconfirm>
+      </>}
+    </>}
+    {error !== undefined && <Failure error={error}/>}
+  </section>;
+}
+
+function Review({ row, reload }: { row: SolRefundData; reload: () => void }) {
+  const { t } = useTranslation(), { client } = useAuth();
+  const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  async function review(decision: ReviewSolRefundRequest['decision']) {
+    if (!reason.trim() || busy || (row.state !== 'pending' && row.state !== 'approved')) return;
+    const body: ReviewSolRefundRequest = { paymentIdx: row.paymentIdx, expectedState: row.state, reason, decision };
+    setBusy(true); setError(undefined);
+    try {
+      await client.request(queue + '/' + encodeURIComponent(row.idx) + '/review', decodeData<SolRefundData>, { method: 'POST', body });
+      reload();
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  return <div className="bo-form">
+    <dl className="merchant-summary">
+      <div><dt>{t('rfId')}</dt><dd>{row.idx}</dd></div>
+      <div><dt>{t('moMerchantId')}</dt><dd>{row.merchantIdx}</dd></div>
+      <div><dt>{t('orReceipt')}</dt><dd>{row.paymentIdx}</dd></div>
+      <div><dt>{t('srWallet')}</dt><dd>{row.recipient}</dd></div>
+      <div><dt>{t('srSignature')}</dt><dd>{row.paymentSignature}</dd></div>
+      <Terms {...row}/>
+      <div><dt>{t('rfReason')}</dt><dd>{row.reason}</dd></div>
+      {!!row.reviewedAt && <div><dt>{t('moReviewReason')}</dt><dd>{row.reviewReason} · {new Date(row.reviewedAt).toLocaleString()}</dd></div>}
+    </dl>
+    {(row.state === 'pending' || row.state === 'approved') && <>
+      <p>{t('srStage')}</p>
+      <label>{t('moReviewReason')}<Input.TextArea disabled={busy} maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/></label>
+      <Space>{(['approve', 'reject'] as const).map(decision =>
+        (decision === 'reject' || row.state === 'pending') && <Popconfirm key={decision} title={t('srConfirm_' + decision)} description={row.orderNo + ' · ' + row.principalSol + ' SOL · ' + row.recipient}
+          okText={t('rfDecision')} cancelText={t('boCancel')} onConfirm={() => review(decision)}>
+          <Button danger={decision === 'reject'} disabled={busy || !reason.trim()}>{t(row.state === 'approved' ? 'srCancel' : 'rf_' + decision)}</Button>
+        </Popconfirm>)}</Space>
+    </>}
+    {error !== undefined && <Failure error={error}/>}
+  </div>;
+}
+
+export function SolRefundQueue() {
+  const { t } = useTranslation(), { client, session } = useAuth();
+  const [page, setPage] = useState(1), [refresh, setRefresh] = useState(0);
+  const [rows, setRows] = useState<SolRefundData[]>(), [error, setError] = useState<unknown>();
+  const reload = () => setRefresh(n => n + 1);
+  useEffect(() => {
+    const c = new AbortController();
+    setRows(undefined); setError(undefined);
+    void client.request(queue + '?page=' + page, decodeItems<SolRefundData>(), { signal: c.signal }).then(
+      v => { if (!c.signal.aborted) setRows(v); }, e => { if (!c.signal.aborted) setError(e); });
+    return () => c.abort();
+  }, [client, session.generation, page, refresh]);
+  return <section className="desktop-page"><h1>{t('srQueue')}</h1>
+    <Button onClick={reload}>{t('opRefresh')}</Button>
+    {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> :
+      <Table rowKey="idx" dataSource={rows} pagination={false} locale={{ emptyText: t('rfEmpty') }}
+        expandable={{ expandedRowRender: row => <Review row={row} reload={reload}/>,
+          expandIcon: ({ record, expanded, onExpand }) => <Button type="link" aria-expanded={expanded} onClick={e => onExpand(record, e)}>{t('rfDetails')}</Button> }}
+        columns={[
+          { title: t('rfMerchant'), dataIndex: 'merchantName' }, { title: t('orNo'), dataIndex: 'orderNo' },
+          { title: t('rfAmount'), render: (_, r) => r.principalSol + ' SOL' },
+          { title: t('rfState'), render: (_, r) => <Tag>{t('rf_' + r.state)}</Tag> },
+          { title: t('whCreated'), render: (_, r) => new Date(r.submittedAt).toLocaleString() },
+        ]}/>}
+    <Paging page={page} count={rows?.length ?? 0} busy={!rows && error === undefined} onPage={setPage}/>
+  </section>;
+}

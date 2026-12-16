@@ -37,6 +37,10 @@ func (q DepositPreview) CombinedSolExpiryWire(userSignature, signature string) (
 	if err != nil {
 		return nil, "", err
 	}
+	return payment.signedWire(q, userSignature, signature)
+}
+
+func (payment MerchantSolPayment) signedWire(q DepositPreview, userSignature, signature string) ([]byte, string, error) {
 	msg, err := payment.Terms.Check(q, q.FeePayer, userSignature)
 	if err != nil {
 		return nil, "", err
