@@ -393,6 +393,38 @@ type (
         RefundUsdPerSol string `json:"refundUsdPerSol"`
         Reason string `json:"reason"`
     }
+    SolRefundFeePreviewData {
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
+        RefundIdx string `json:"refundIdx"`
+        PayoutSignature string `json:"payoutSignature"`
+        RefundUsdPerSol string `json:"refundUsdPerSol"`
+        RemainingSol string `json:"remainingSol"`
+        RetryFeeSol string `json:"retryFeeSol"`
+        AddedSol string `json:"addedSol"`
+        AddedUsd string `json:"addedUsd"`
+        FeeCapSol string `json:"feeCapSol"`
+        FeeCapUsd string `json:"feeCapUsd"`
+        AvailableUsd string `json:"availableUsd"`
+        ShortfallUsd string `json:"shortfallUsd"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    SolRefundFeePreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data SolRefundFeePreviewData `json:"data"`
+    }
+    AuthorizeSolRefundFeeRequest {
+        OrderNo string `path:"orderNo"`
+        QuoteIdx string `json:"quoteIdx"`
+        RefundIdx string `json:"refundIdx"`
+        PayoutSignature string `json:"payoutSignature"`
+        RefundUsdPerSol string `json:"refundUsdPerSol"`
+        AddedSol string `json:"addedSol"`
+        AddedUsd string `json:"addedUsd"`
+        FeeCapSol string `json:"feeCapSol"`
+        FeeCapUsd string `json:"feeCapUsd"`
+    }
     ReviewSolRefundRequest {
         RefundIdx string `path:"refundIdx"`
         PaymentIdx string `json:"paymentIdx"`
@@ -1722,6 +1754,10 @@ service platform {
     post /v1/merchant/orders/:orderNo/close (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
     @handler previewMerchantSolRefund
     post /v1/merchant/orders/:orderNo/sol-refund-preview (MerchantOrderNumberRequest) returns (MerchantSolRefundPreviewResponse)
+    @handler previewSolRefundFee
+    post /v1/merchant/orders/:orderNo/sol-refund-fee-preview (MerchantOrderNumberRequest) returns (SolRefundFeePreviewResponse)
+    @handler authorizeSolRefundFee
+    post /v1/merchant/orders/:orderNo/sol-refund-fee (AuthorizeSolRefundFeeRequest) returns (MerchantOrderResponse)
     @handler applySolRefund
     post /v1/merchant/orders/:orderNo/sol-refund (ApplySolRefundRequest) returns (MerchantOrderResponse)
     @handler applyBalanceRefund

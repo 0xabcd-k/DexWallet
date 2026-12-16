@@ -235,8 +235,19 @@ func (s *Service) ApplySolRefund(ctx context.Context, in ApplySolRefund) (order 
 		if e != nil {
 			return e
 		}
-		if in.PrincipalSOL != decimal.New(r.PrincipalLamports, -9).String() || in.FeeCapSOL != decimal.New(r.FeeCapLamports, -9).String() ||
-			in.PrincipalUSD != r.PrincipalUsd.StringFixed(2) || in.FeeCapUSD != r.FeeCapUsd.StringFixed(2) || in.RefundUSDPerSOL != r.UsdPerSol {
+		// Application replays attest to the first quote, even after later increases.
+		capSOL, capUSD := r.FeeCapLamports, r.FeeCapUsd
+		if r.PayoutId.Valid {
+			var first model.MerchantSolRefundFee
+			e = tx.QueryRowCtx(ctx, &first, "SELECT * FROM merchant_sol_refund_fee WHERE refund_id=? AND authorized_at IS NOT NULL ORDER BY id LIMIT 1 FOR UPDATE", r.Id)
+			if e == nil {
+				capSOL, capUSD = first.PreviousLamports, first.PreviousUsd
+			} else if !errors.Is(e, sqlx.ErrNotFound) {
+				return e
+			}
+		}
+		if in.PrincipalSOL != decimal.New(r.PrincipalLamports, -9).String() || in.FeeCapSOL != decimal.New(capSOL, -9).String() ||
+			in.PrincipalUSD != r.PrincipalUsd.StringFixed(2) || in.FeeCapUSD != capUSD.StringFixed(2) || in.RefundUSDPerSOL != r.UsdPerSol {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if last.Id == r.Id && r.Reason == reason {

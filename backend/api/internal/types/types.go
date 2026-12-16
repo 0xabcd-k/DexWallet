@@ -127,6 +127,18 @@ type AuthorizeMerchantSolRequest struct {
 	UserSignature       string `json:"userSignature"`
 }
 
+type AuthorizeSolRefundFeeRequest struct {
+	OrderNo         string `path:"orderNo"`
+	QuoteIdx        string `json:"quoteIdx"`
+	RefundIdx       string `json:"refundIdx"`
+	PayoutSignature string `json:"payoutSignature"`
+	RefundUsdPerSol string `json:"refundUsdPerSol"`
+	AddedSol        string `json:"addedSol"`
+	AddedUsd        string `json:"addedUsd"`
+	FeeCapSol       string `json:"feeCapSol"`
+	FeeCapUsd       string `json:"feeCapUsd"`
+}
+
 type BackofficeAccount struct {
 	EnterpriseIdx      string `json:"enterpriseIdx,optional,omitempty"`
 	Idx                string `json:"idx"`
@@ -2595,6 +2607,29 @@ type SolRefundData struct {
 	ReviewReason     string `json:"reviewReason"`
 	SubmittedAt      int64  `json:"submittedAt"`
 	ReviewedAt       int64  `json:"reviewedAt,optional,omitempty"`
+}
+
+type SolRefundFeePreviewData struct {
+	QuoteIdx        string `json:"quoteIdx,optional,omitempty"`
+	RefundIdx       string `json:"refundIdx"`
+	PayoutSignature string `json:"payoutSignature"`
+	RefundUsdPerSol string `json:"refundUsdPerSol"`
+	RemainingSol    string `json:"remainingSol"`
+	RetryFeeSol     string `json:"retryFeeSol"`
+	AddedSol        string `json:"addedSol"`
+	AddedUsd        string `json:"addedUsd"`
+	FeeCapSol       string `json:"feeCapSol"`
+	FeeCapUsd       string `json:"feeCapUsd"`
+	AvailableUsd    string `json:"availableUsd"`
+	ShortfallUsd    string `json:"shortfallUsd"`
+	ExpiresAt       int64  `json:"expiresAt"`
+}
+
+type SolRefundFeePreviewResponse struct {
+	Code    string                  `json:"code,options=OK"`
+	Message string                  `json:"message"`
+	TraceId string                  `json:"traceId"`
+	Data    SolRefundFeePreviewData `json:"data"`
 }
 
 type SolRefundListData struct {

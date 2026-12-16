@@ -50,6 +50,10 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	call("GET", "/v1/admin/sol-refunds?page=1", merchant, nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/admin/sol-refunds?page=1", admin, nil, 200, "OK")
 	call("POST", path+"/sol-refund-preview", admin, nil, 401, "UNAUTHENTICATED")
+	call("POST", path+"/sol-refund-fee-preview", admin, nil, 401, "UNAUTHENTICATED")
+	call("POST", path+"/sol-refund-fee-preview", merchant, nil, 409, "CONFLICT")
+	call("POST", path+"/sol-refund-fee", admin, nil, 401, "UNAUTHENTICATED")
+	call("POST", path+"/sol-refund-fee", merchant, types.AuthorizeSolRefundFeeRequest{QuoteIdx: "invalid", RefundIdx: "bad", PayoutSignature: "unknown", RefundUsdPerSol: "120", AddedSol: "0.000005", AddedUsd: "0.00", FeeCapSol: "0.00001", FeeCapUsd: "0.00"}, 400, "INVALID_ARGUMENT")
 	call("POST", path+"/sol-refund", merchant, types.ApplySolRefundRequest{PaymentIdx: order.PaymentIdx, QuoteIdx: "bad", Reason: "wrong channel", PrincipalSol: "0.1", PrincipalUsd: "12.00", FeeCapSol: "0.000005", FeeCapUsd: "0.00", RefundUsdPerSol: "120"}, 400, "INVALID_ARGUMENT")
 	apply := func(state string) types.MerchantOrderData {
 		t.Helper()

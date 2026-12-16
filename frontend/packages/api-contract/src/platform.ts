@@ -132,6 +132,19 @@ export interface AuthorizeMerchantSolRequest {
 	userSignature: string
 }
 
+export interface AuthorizeSolRefundFeeRequest {
+	quoteIdx: string
+	refundIdx: string
+	payoutSignature: string
+	refundUsdPerSol: string
+	addedSol: string
+	addedUsd: string
+	feeCapSol: string
+	feeCapUsd: string
+}
+export interface AuthorizeSolRefundFeeRequestParams {
+}
+
 export interface BackofficeAccount {
 	enterpriseIdx?: string
 	idx: string
@@ -2645,6 +2658,29 @@ export interface SolRefundData {
 	reviewReason: string
 	submittedAt: number
 	reviewedAt?: number
+}
+
+export interface SolRefundFeePreviewData {
+	quoteIdx?: string
+	refundIdx: string
+	payoutSignature: string
+	refundUsdPerSol: string
+	remainingSol: string
+	retryFeeSol: string
+	addedSol: string
+	addedUsd: string
+	feeCapSol: string
+	feeCapUsd: string
+	availableUsd: string
+	shortfallUsd: string
+	expiresAt: number
+}
+
+export interface SolRefundFeePreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: SolRefundFeePreviewData
 }
 
 export interface SolRefundListData {

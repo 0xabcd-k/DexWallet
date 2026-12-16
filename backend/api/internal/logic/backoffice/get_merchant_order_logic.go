@@ -6,6 +6,7 @@ package backoffice
 import (
 	"context"
 	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
@@ -34,6 +35,9 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 	resp, err = httpapi.OrderReply(l.ctx, s, row, err)
 	if err != nil {
 		return nil, err
+	}
+	if resp.Data.RefundState == domain.SolRefundExhausted || resp.Data.RefundState == domain.SolRefundRetryReady {
+		resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantSol(chainassets.SolanaDevnetSOL)
 	}
 	if resp.Data.RefundState != "" && resp.Data.RefundState != domain.RefundRejected {
 		return resp, nil

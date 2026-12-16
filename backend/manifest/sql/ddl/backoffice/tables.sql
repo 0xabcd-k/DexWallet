@@ -505,3 +505,21 @@ CREATE TABLE `merchant_sol_refund_attempt` (
   PRIMARY KEY (`payout_id`),
   KEY `ix_sol_refund_attempt` (`refund_id`,`payout_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_sol_refund_fee` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_id` bigint NOT NULL,
+  `payout_id` bigint NOT NULL,
+  `merchant_lamports` bigint NOT NULL,
+  `previous_lamports` bigint NOT NULL,
+  `cap_lamports` bigint NOT NULL,
+  `usd_per_sol` varchar(80) NOT NULL,
+  `previous_usd` decimal(20,2) NOT NULL,
+  `cap_usd` decimal(20,2) NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `expires_at` datetime(6) NOT NULL,
+  `authorized_by` bigint DEFAULT NULL,
+  `authorized_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_sol_fee_refund` (`refund_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

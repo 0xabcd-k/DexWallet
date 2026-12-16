@@ -62,3 +62,26 @@ func (s *Service) QuoteMerchantSOLRefund(ctx context.Context, merchantID int64, 
 	}
 	return payment, quote, nil
 }
+
+// Requote only network costs. The original USD rate remains binding even when
+// the market feed has moved since the merchant approved the refund.
+func (s *Service) MerchantSOLRetryFee(ctx context.Context, merchantID int64, sender, recipient, atoms string) (int64, time.Time, error) {
+	if !s.SupportsMerchantSol(SolanaDevnetSOL) || s.limiter == nil || merchantID <= 0 {
+		return 0, time.Time{}, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if sender != base58.Encode(s.quotes.solana[SolanaDevnetSOL].payer[:]) {
+		return 0, time.Time{}, apperror.New(apperror.Conflict, errors.New("refund sponsor changed"))
+	}
+	if err := s.limiter.Allow(ctx, -merchantID); err != nil {
+		return 0, time.Time{}, err
+	}
+	expiry := time.Now().Add(depositPreviewTTL).UTC().Truncate(time.Millisecond)
+	transfer, err := s.SolReturnTransfer(ctx, SolanaDevnetSOL, sender, recipient, atoms)
+	if err != nil {
+		return 0, time.Time{}, apperror.New(apperror.ServiceUnavailable, err)
+	}
+	if !time.Now().Before(expiry) {
+		return 0, time.Time{}, apperror.New(apperror.ServiceUnavailable, errors.New("refund gas quote expired"))
+	}
+	return transfer.Fee, expiry, nil
+}

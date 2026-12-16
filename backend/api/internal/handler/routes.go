@@ -215,6 +215,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/sol-refund-fee",
+					Handler: backoffice.AuthorizeSolRefundFeeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/sol-refund-fee-preview",
+					Handler: backoffice.PreviewSolRefundFeeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/merchant/orders/:orderNo/sol-refund-preview",
 					Handler: backoffice.PreviewMerchantSolRefundHandler(serverCtx),
 				},

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Input, Popconfirm, Space, Table, Tag } from 'antd';
 import { decodeData, decodeItems } from '@dexwallet/api-client';
 import type {
-  ApplySolRefundRequest, MerchantOrderData, MerchantSolRefundPreviewData, ReviewSolRefundRequest, SolRefundData,
+  ApplySolRefundRequest, AuthorizeSolRefundFeeRequest, SolRefundFeePreviewData, MerchantOrderData, MerchantSolRefundPreviewData, ReviewSolRefundRequest, SolRefundData,
 } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
@@ -29,22 +29,83 @@ function Execution({ signature, gas, charged }: { signature: string | undefined;
   </>;
 }
 
+function useQuoteExpiry(expiresAt?: number) {
+  const [expiredAt, setExpiredAt] = useState<number>();
+  useEffect(() => {
+    if (!expiresAt) return;
+    const id = setTimeout(() => setExpiredAt(expiresAt), Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(id);
+  }, [expiresAt]);
+  return expiresAt !== undefined && (expiresAt === expiredAt || expiresAt <= Date.now());
+}
+
+function RetryFee({ order, path, reload }: { order: MerchantOrderData; path: string; reload: () => void }) {
+  const { t } = useTranslation(), { client } = useAuth();
+  const [quote, setQuote] = useState<SolRefundFeePreviewData>();
+  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const expired = useQuoteExpiry(quote?.expiresAt);
+  async function preview() {
+    setBusy(true); setError(undefined); setQuote(undefined);
+    try {
+      const v = await client.request(path + '-preview', decodeData<SolRefundFeePreviewData>, { method: 'POST' });
+      if (v.refundIdx !== order.refundIdx || v.payoutSignature !== order.refundSolSignature || v.refundUsdPerSol !== order.refundUsdPerSol) {
+        reload();
+        return;
+      }
+      setQuote(v);
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  async function authorize() {
+    if (busy || !quote?.quoteIdx || quote.expiresAt <= Date.now()) return;
+    const body: AuthorizeSolRefundFeeRequest = {
+      quoteIdx: quote.quoteIdx, refundIdx: quote.refundIdx, payoutSignature: quote.payoutSignature,
+      refundUsdPerSol: quote.refundUsdPerSol, addedSol: quote.addedSol, addedUsd: quote.addedUsd,
+      feeCapSol: quote.feeCapSol, feeCapUsd: quote.feeCapUsd,
+    };
+    setBusy(true); setError(undefined);
+    try {
+      await client.request(path, decodeData<MerchantOrderData>, { method: 'POST', body });
+      reload();
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  return <>
+    <Button loading={busy} onClick={preview}>{t('srRetryQuote')}</Button>
+    {quote && <>
+      <dl className="merchant-summary">
+        <div><dt>{t('srRemaining')}</dt><dd>{quote.remainingSol} SOL</dd></div>
+        <div><dt>{t('srRetryFee')}</dt><dd>{quote.retryFeeSol} SOL</dd></div>
+        <div><dt>{t('srAdded')}</dt><dd>{quote.addedSol} SOL · {quote.addedUsd} USD</dd></div>
+        <div><dt>{t('srNewCap')}</dt><dd>{quote.feeCapSol} SOL · {quote.feeCapUsd} USD</dd></div>
+        <div><dt>{t('srAvailable')}</dt><dd>{quote.availableUsd} USD</dd></div>
+        <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
+      </dl>
+      {expired ? <p role="status">{t('srExpired')}</p> :
+        quote.addedSol === '0' ? <p role="status">{t('srCovered')}</p> :
+        !quote.quoteIdx ? <p role="status">{t('srShort', { amount: quote.shortfallUsd })}</p> : <>
+          <p>{t('srIncreasePolicy')}</p>
+          <Popconfirm key={quote.quoteIdx} title={t('srIncreaseConfirm')}
+            description={order.orderNo + ' · +' + quote.addedSol + ' SOL · +' + quote.addedUsd + ' USD'}
+            okText={t('srIncreaseOK')} cancelText={t('boCancel')} onConfirm={authorize}>
+            <Button type="primary" disabled={busy}>{t('srIncrease')}</Button>
+          </Popconfirm>
+        </>}
+    </>}
+    {error !== undefined && <Failure error={error}/>}
+  </>;
+}
+
 export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData; reload: () => void }) {
   const { t } = useTranslation(), { client } = useAuth();
   const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  const [quote, setQuote] = useState<MerchantSolRefundPreviewData>(), [expired, setExpired] = useState(false);
+  const [quote, setQuote] = useState<MerchantSolRefundPreviewData>();
+  const expired = useQuoteExpiry(quote?.expiresAt);
   const path = '/orders/' + encodeURIComponent(order.orderNo) + '/sol-refund';
-  useEffect(() => {
-    if (!quote) return;
-    const id = setTimeout(() => setExpired(true), Math.max(0, quote.expiresAt - Date.now()));
-    return () => clearTimeout(id);
-  }, [quote]);
   if (!order.solRefundPreviewAvailable && !order.refundSol) return null;
   async function preview() {
     setBusy(true); setError(undefined); setQuote(undefined);
     try {
       const v = await client.request(path + '-preview', decodeData<MerchantSolRefundPreviewData>, { method: 'POST' });
-      setQuote(v); setExpired(v.expiresAt <= Date.now());
+      setQuote(v);
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   async function apply() {
@@ -72,6 +133,8 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
       {order.reviewReason && <div><dt>{t('moReviewReason')}</dt><dd>{order.reviewReason}</dd></div>}
     </dl>}
     {(!order.refundSolSignature || order.refundState === 'paying') && <p>{t('srStage')}</p>}
+    {order.refundEnabled && order.refundSolSignature && (order.refundState === 'exhausted' || order.refundState === 'retry_ready') &&
+      <RetryFee order={order} path={path + '-fee'} reload={reload}/>}
     {order.solRefundPreviewAvailable && <Button loading={busy} onClick={preview}>{t('srPreview')}</Button>}
     {quote && <>
       <dl className="merchant-summary">

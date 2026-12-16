@@ -685,9 +685,11 @@ test('merchant SOL refund locks a quoted principal and shows approval separately
   let state = '', funds = false;
   const terms = { principalSol: '0.1', principalUsd: '12.00', feeCapUsd: '0.00', refundUsdPerSol: '120' };
   const reason = 'duplicate purchase';
+  let increased = false;
   const details = () => ({ ...order, solRefundPreviewAvailable: !state, ...(state && { refundState: state, refundIdx: quoteIdx,
+    ...(['exhausted', 'retry_ready'].includes(state) && { refundEnabled: true, refundSolSignature: 'failed-wire', refundMerchantGasSol: '0.000005' }),
     ...(state === 'refunded' && { refundSolSignature: 'refund-wire', refundMerchantGasSol: '0.000005', refundChargedFeeUsd: '0.00' }),
-    refundSol: '0.1', refundAmountUsd: '12.00', refundFeeCapUsd: '0.00', refundUsdPerSol: '120', refundFeeCapSol: '0.000005', refundReason: reason }) });
+    refundSol: '0.1', refundAmountUsd: '12.00', refundFeeCapUsd: '0.00', refundUsdPerSol: '120', refundFeeCapSol: increased ? '0.00001' : '0.000005', refundReason: reason }) });
   await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
   await page.route('**/api/v1/merchant/orders/book/sol-refund-preview', route => {
     expect(route.request().method()).toBe('POST');
@@ -698,6 +700,22 @@ test('merchant SOL refund locks a quoted principal and shows approval separately
   await page.route('**/api/v1/merchant/orders/book/sol-refund', route => {
     expect(route.request().postDataJSON()).toEqual({ paymentIdx, quoteIdx, ...terms, feeCapSol: '0.000005', reason });
     state = 'pending';
+    return route.fulfill({ json: envelope(details()) });
+  });
+  const increase = { quoteIdx: '03222222222222222', refundIdx: quoteIdx, payoutSignature: 'failed-wire', refundUsdPerSol: '120',
+    addedSol: '0.000005', addedUsd: '0.00', feeCapSol: '0.00001', feeCapUsd: '0.00' };
+  let expired = true;
+  await page.route('**/api/v1/merchant/orders/book/sol-refund-fee-preview', route => {
+    expect(route.request().method()).toBe('POST');
+    return route.fulfill({ json: envelope({ ...increase, remainingSol: '0', retryFeeSol: '0.000005',
+      ...(increased && { quoteIdx: undefined, addedSol: '0', remainingSol: '0.000005' }),
+      availableUsd: '0.00', shortfallUsd: '0.00', expiresAt: Date.now() + (expired ? -1000 : 30000) }) });
+  });
+  await page.route('**/api/v1/merchant/orders/book/sol-refund-fee', route => {
+    expect(route.request().postDataJSON()).toEqual(increase);
+    expect(increased).toBe(false);
+    increased = true;
+    state = 'retry_ready';
     return route.fulfill({ json: envelope(details()) });
   });
   const adminRow = () => ({ ...order, ...terms, state, merchantIdx: userIdx, idx: quoteIdx, reason, feeCapSol: '0.000005',
@@ -738,8 +756,22 @@ test('merchant SOL refund locks a quoted principal and shows approval separately
   await page.reload();
   await expect(page.getByText('Waiting for SOL confirmation · 0.1 SOL')).toBeVisible();
   await expect(page.getByText(/refund-wire/)).toBeVisible();
+  state = 'exhausted';
+  await page.goto(merchant);
+  await button('Estimate retry fee').click();
+  await expect(page.getByText('Quote expired. Request a new quote.')).toBeVisible();
+  await expect(button('Increase Gas limit')).toHaveCount(0);
+  expired = false;
+  await button('Estimate retry fee').click();
+  await expect(page.getByText('0.00001 SOL · 0.00 USD')).toBeVisible();
+  await button('Increase Gas limit').click();
+  await button('Confirm increase').click();
+  await expect(page.getByText('Nonpayment verified, awaiting retry')).toBeVisible();
+  await button('Estimate retry fee').click();
+  await expect(page.getByText(/No increase is needed/)).toBeVisible();
+  await expect(button('Increase Gas limit')).toHaveCount(0);
   state = 'refunded';
-  await page.reload();
+  await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
   await expect(page.getByText('Returned to your original wallet · 0.1 SOL')).toBeVisible();
   await page.goto(merchant);
   await expect(page.getByText('Refunded', { exact: true })).toBeVisible();
