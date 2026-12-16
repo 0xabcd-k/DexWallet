@@ -111,6 +111,7 @@ export function MerchantOrderDetail() {
       ['orAmount', row.amountUsd], ['orMethods', row.methods.map(v => t('or_' + v)).join(' / ')],
       ['orExpires', new Date(row.expiresAt).toLocaleString()], ['orNote', row.note],
     ].filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{t(key!)}</dt><dd>{value}</dd></div>)}</dl>
+      {row.state === 'paid' && <Link to={'/webhook?orderNo=' + encodeURIComponent(row.orderNo)}>{t('whHistory')}</Link>}
       {row.state === 'open' && <><div ref={qr}><QRCode value={row.payUrl} type="canvas" size={256} marginSize={4} color="#000" bgColor="#fff"/></div>
         <p><a href={row.payUrl} target="_blank" rel="noreferrer">{t('orCheckout')}</a>
         {row.telegramUrl && <> · <a href={row.telegramUrl} target="_blank" rel="noreferrer">Telegram</a></>}</p>

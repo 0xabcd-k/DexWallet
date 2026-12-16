@@ -1329,6 +1329,66 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantCheckoutData `json:"data"`
     }
+    MerchantWebhookQuery {
+        Page int64 `form:"page,default=1"`
+        OrderNo string `form:"orderNo,optional"`
+    }
+    MerchantWebhookCommand {
+        MerchantIdx string `json:"merchantIdx"`
+        ExpectedVersion int64 `json:"expectedVersion"`
+        Operation string `json:"operation,options=save|disable|test|retry"`
+        Endpoint string `json:"endpoint,optional"`
+        EventIdx string `json:"eventIdx,optional"`
+        ExpectedAttempts int64 `json:"expectedAttempts,optional"`
+        Reason string `json:"reason"`
+    }
+    MerchantDeliveryData {
+        EventIdx string `json:"eventIdx"`
+        OrderNo string `json:"orderNo"`
+        State string `json:"state,options=pending|sending|delivered|attention"`
+        EndpointVersion int64 `json:"endpointVersion"`
+        Attempts int64 `json:"attempts"`
+        CreatedAt int64 `json:"createdAt"`
+        DueAt int64 `json:"dueAt"`
+        LastOutcome string `json:"lastOutcome"`
+        HttpStatus int64 `json:"httpStatus"`
+    }
+    MerchantWebhookData {
+        MerchantIdx string `json:"merchantIdx"`
+        Available bool `json:"available"`
+        Version int64 `json:"version"`
+        Endpoint string `json:"endpoint"`
+        PublicKey string `json:"publicKey"`
+        Audience string `json:"audience"`
+        Items []MerchantDeliveryData `json:"items"`
+    }
+    MerchantWebhookResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantWebhookData `json:"data"`
+    }
+    MerchantAttemptQuery {
+        EventIdx string `form:"eventIdx"`
+        Page int64 `form:"page,default=1"`
+    }
+    MerchantAttemptData {
+        Attempt int64 `json:"attempt"`
+        EndpointVersion int64 `json:"endpointVersion"`
+        Outcome string `json:"outcome"`
+        HttpStatus int64 `json:"httpStatus"`
+        StartedAt int64 `json:"startedAt"`
+        FinishedAt int64 `json:"finishedAt"`
+    }
+    MerchantAttemptsData {
+        Items []MerchantAttemptData `json:"items"`
+    }
+    MerchantAttemptResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantAttemptsData `json:"data"`
+    }
     MerchantAPICredentialData {
         MerchantIdx string `json:"merchantIdx"`
         CanManage bool `json:"canManage"`
@@ -1510,6 +1570,12 @@ service platform {
     get /v1/merchant/orders/:orderNo (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
     @handler closeMerchantOrder
     post /v1/merchant/orders/:orderNo/close (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
+    @handler getMerchantWebhook
+    get /v1/merchant/webhook (MerchantWebhookQuery) returns (MerchantWebhookResponse)
+    @handler changeMerchantWebhook
+    post /v1/merchant/webhook (MerchantWebhookCommand) returns (MerchantWebhookResponse)
+    @handler listMerchantAttempts
+    get /v1/merchant/webhook/attempts (MerchantAttemptQuery) returns (MerchantAttemptResponse)
     @handler ownMerchantCredential
     get /v1/merchant/api-credential returns (MerchantAPICredentialResponse)
     @handler changeMerchantCredential

@@ -1121,6 +1121,33 @@ export interface MerchantApplicationsResponse {
 	data: MerchantApplicationsData
 }
 
+export interface MerchantAttemptData {
+	attempt: number
+	endpointVersion: number
+	outcome: string
+	httpStatus: number
+	startedAt: number
+	finishedAt: number
+}
+
+export interface MerchantAttemptQuery {
+}
+export interface MerchantAttemptQueryParams {
+	eventIdx: string
+	page: number
+}
+
+export interface MerchantAttemptResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantAttemptsData
+}
+
+export interface MerchantAttemptsData {
+	items: Array<MerchantAttemptData>
+}
+
 export interface MerchantBaseEthQuoteData {
 	basePaymentCapUsd?: string
 	baseChangeCapUsd?: string
@@ -1711,6 +1738,18 @@ export interface MerchantCombinedUsdcReservationResponse {
 	data: MerchantCombinedUsdcReservationData
 }
 
+export interface MerchantDeliveryData {
+	eventIdx: string
+	orderNo: string
+	state: 'pending' | 'sending' | 'delivered' | 'attention'
+	endpointVersion: number
+	attempts: number
+	createdAt: number
+	dueAt: number
+	lastOutcome: string
+	httpStatus: number
+}
+
 export interface MerchantDetails {
 	legalName?: string
 	region?: string
@@ -2079,6 +2118,40 @@ export interface MerchantUsdcQuoteResponse {
 	message: string
 	traceId: string
 	data: MerchantUsdcQuoteData
+}
+
+export interface MerchantWebhookCommand {
+	merchantIdx: string
+	expectedVersion: number
+	operation: 'save' | 'disable' | 'test' | 'retry'
+	endpoint?: string
+	eventIdx?: string
+	expectedAttempts?: number
+	reason: string
+}
+
+export interface MerchantWebhookData {
+	merchantIdx: string
+	available: boolean
+	version: number
+	endpoint: string
+	publicKey: string
+	audience: string
+	items: Array<MerchantDeliveryData>
+}
+
+export interface MerchantWebhookQuery {
+}
+export interface MerchantWebhookQueryParams {
+	page: number
+	orderNo?: string
+}
+
+export interface MerchantWebhookResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantWebhookData
 }
 
 export interface NileTrxWithdrawalPreviewData {

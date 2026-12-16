@@ -543,3 +543,62 @@ test('merchant shares a fixed order and the payer can inspect it and see its clo
   await expect(page.getByText('12.50 USD')).toBeVisible();
   expect(lookups).toContain(share);
 });
+
+test('merchant webhook settings, failed attempts and confirmed redelivery', async ({ page }) => {
+  const merchant = await mockBackoffice(page, 'merchant');
+  merchant.mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'hooks', token: raw })), token('merchant', 1));
+  const url = 'https://shop.example/receive';
+  const row = { eventIdx: 'event123', orderNo: 'books-123', state: 'attention', endpointVersion: 1,
+    attempts: 6, createdAt: Date.now(), dueAt: 0, lastOutcome: 'http_error', httpStatus: 503 };
+  const data = { merchantIdx: userIdx, available: true, publicKey: 'verificationKey', audience: 'local:merchant_webhook',
+    version: 0, endpoint: '', items: [] as typeof row[] };
+  await page.route('**/api/v1/merchant/webhook**', route => {
+    const req = route.request();
+    if (req.url().includes('/attempts?')) {
+      expect(new URL(req.url()).searchParams.get('eventIdx')).toBe(row.eventIdx);
+      return route.fulfill({ json: envelope({ items: [{ attempt: 6, endpointVersion: 1, outcome: 'http_error', httpStatus: 503,
+        startedAt: row.createdAt, finishedAt: row.createdAt + 200 }] }) });
+    }
+    if (req.method() === 'POST') {
+      const cmd = req.postDataJSON();
+      expect(cmd.merchantIdx).toBe(userIdx);
+      expect(cmd.expectedVersion).toBe(data.version);
+      expect(cmd.reason).toBe('approved');
+      if (cmd.operation === 'save') {
+        expect(cmd.endpoint).toBe(url);
+        data.version = 1; data.endpoint = url; data.items = [row];
+      } else if (cmd.operation === 'retry') {
+        expect(cmd.eventIdx).toBe(row.eventIdx);
+        expect(cmd.expectedAttempts).toBe(row.attempts);
+        row.state = 'delivered'; row.lastOutcome = 'accepted'; row.httpStatus = 200; row.attempts++;
+      } else {
+        expect(cmd.operation).toBe('disable');
+        data.version++; data.endpoint = '';
+      }
+    }
+    return route.fulfill({ json: envelope(data) });
+  });
+  await page.goto('http://127.0.0.1:5174/overview');
+  await page.getByRole('link', { name: 'Payment webhooks' }).click();
+  await expect(page.getByText('verificationKey')).toBeVisible();
+  const reason = page.getByLabel('Reason', { exact: true });
+  await page.getByLabel('Callback URL').fill(url);
+  await reason.fill('approved');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Needs attention HTTP error 503' })).toBeVisible();
+  await expect(page.getByRole('link', { name: row.orderNo })).toHaveAttribute('href', '/orders/view/' + row.orderNo);
+  await page.getByRole('button', { name: 'View attempts' }).click();
+  await expect(page.getByRole('cell', { name: '503', exact: true })).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Retry delivery' });
+  await expect(retry).toBeDisabled();
+  await reason.fill('approved');
+  await retry.click();
+  await expect(page.getByText('Confirm resending the original event to the current URL')).toBeVisible();
+  await retry.last().click();
+  await expect(page.getByRole('cell', { name: 'Delivered Accepted 200' })).toBeVisible();
+  await reason.fill('approved');
+  await page.getByRole('button', { name: 'Disable', exact: true }).click();
+  await expect(page.getByLabel('Callback URL')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Send test event' })).toBeDisabled();
+});

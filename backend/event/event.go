@@ -56,3 +56,16 @@ func Append(ctx context.Context, session sqlx.Session, kind Kind, businessID, ve
 	_, err = session.ExecCtx(ctx, "INSERT INTO event_outbox(kind,business_id,version,payload,last_error,retry_reason) VALUES(?,?,?,?,?,?)", string(kind), businessID, version, string(data), "", "")
 	return err
 }
+
+// AppendMerchantPaid snapshots the merchant's opt-in in the payment transaction.
+// HTTP delivery is independent of MQ publication and never holds payment locks.
+func AppendMerchantPaid(ctx context.Context, session sqlx.Session, kind Kind, orderID, version int64, payment MerchantPayment) error {
+	if err := Append(ctx, session, kind, orderID, version, payment); err != nil {
+		return err
+	}
+	_, err := session.ExecCtx(ctx, `INSERT INTO merchant_delivery(merchant_id,order_id,order_no,amount_usd,endpoint_version,due_at)
+   SELECT w.merchant_id,o.id,o.order_no,o.amount_usd,w.version,UTC_TIMESTAMP(6)
+   FROM merchant_webhook w JOIN merchant_order o ON o.merchant_id=w.merchant_id
+   WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, payment.MerchantID, orderID)
+	return err
+}

@@ -95,6 +95,7 @@ func Load(path string) (Config, error) {
 		c.Session.Secret = os.Getenv("DEXWALLET_TOKEN_SECRET")
 	}
 	if c.Backoffice != nil {
+		c.Backoffice.WebhookSeed = os.Getenv("DEXWALLET_MERCHANT_WEBHOOK_SEED")
 		c.Backoffice.AdminSecret = os.Getenv("DEXWALLET_ADMIN_TOKEN_SECRET")
 		c.Backoffice.MerchantSecret = os.Getenv("DEXWALLET_MERCHANT_TOKEN_SECRET")
 	}
@@ -345,6 +346,19 @@ func (c Config) Check() error {
 		}
 		if c.Auth == nil || !c.Redis.Enabled {
 			return fmt.Errorf("backoffice requires Auth and Redis")
+		}
+		if c.Backoffice.WebhookTestURL != "" && (c.Environment != "local" || c.Mode != service.DevMode || c.Backoffice.WebhookSeed == "") {
+			return fmt.Errorf("webhook test receiver requires local development and a signing key")
+		}
+		if seed := c.Backoffice.WebhookSeed; seed != "" {
+			for _, other := range []string{c.IDSecret, c.Auth.Secret, c.Backoffice.AdminSecret, c.Backoffice.MerchantSecret, c.Transfer.ReceiveSecret} {
+				if seed == other {
+					return fmt.Errorf("merchant webhook signing key must be independent")
+				}
+			}
+			if c.Session != nil && c.Session.Secret == seed {
+				return fmt.Errorf("merchant webhook signing key must be independent")
+			}
 		}
 		for _, secret := range []string{c.Backoffice.AdminSecret, c.Backoffice.MerchantSecret} {
 			if secret == c.Auth.Secret || (c.Session != nil && secret == c.Session.Secret) {

@@ -394,3 +394,43 @@ CREATE TABLE `merchant_combined_base_return` (
   UNIQUE KEY uk_base_return_hold (fee_hold_id),
   UNIQUE KEY uk_base_return_payout (payout_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_webhook` (
+  `merchant_id` bigint NOT NULL,
+  `version` bigint NOT NULL,
+  `endpoint` varchar(512) NOT NULL,
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`merchant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_delivery` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `merchant_id` bigint NOT NULL,
+  `order_id` bigint DEFAULT NULL,
+  `order_no` varchar(64) NOT NULL DEFAULT '',
+  `amount_usd` decimal(20,2) NOT NULL DEFAULT 0,
+  `endpoint_version` bigint NOT NULL,
+  `state` varchar(16) NOT NULL DEFAULT 'pending',
+  `attempts` bigint NOT NULL DEFAULT 0,
+  `round_attempts` bigint NOT NULL DEFAULT 0,
+  `due_at` datetime(6) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_delivery_order` (`order_id`),
+  KEY `ix_delivery_due` (`due_at`,`id`),
+  KEY `ix_delivery_merchant` (`merchant_id`,`id`),
+  KEY `ix_delivery_number` (`merchant_id`,`order_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_delivery_attempt` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `delivery_id` bigint NOT NULL,
+  `attempt` bigint NOT NULL,
+  `endpoint_version` bigint NOT NULL,
+  `outcome` varchar(32) NOT NULL,
+  `http_status` int NOT NULL DEFAULT 0,
+  `started_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `finished_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_delivery_attempt` (`delivery_id`,`attempt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

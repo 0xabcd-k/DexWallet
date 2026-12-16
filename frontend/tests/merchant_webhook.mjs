@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { initialize, receive, reconcile } from '../apps/merchant/public/merchant_webhook.mjs';
+
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const expected = { publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), merchantIdx: 'shop', audience: 'local:merchant_webhook' };
+const event = { merchantIdx: expected.merchantIdx, audience: expected.audience, eventIdx: 'event1', type: 'payment.paid',
+  version: 1, createdAt: Date.now(), orderIdx: 'order1', orderNo: 'book', paymentIdx: 'payment1', amount: '12.30', unit: 'USD' };
+const order = { idx: event.orderIdx, orderNo: event.orderNo, paymentIdx: event.paymentIdx, amountUsd: event.amount, state: 'paid' };
+
+function signed(overrides, secondsAgo = 0) {
+  const raw = Buffer.from(JSON.stringify({ ...event, ...overrides }));
+  const stamp = String(Math.floor(Date.now() / 1000) - secondsAgo);
+  const sig = sign(null, Buffer.concat([Buffer.from(stamp + '\n'), raw]), privateKey);
+  return [raw, { 'dexwallet-timestamp': stamp, 'dexwallet-signature': sig.toString('base64') }, expected];
+}
+function setup(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  initialize(db);
+  db.prepare('INSERT INTO orders(order_no, order_idx, amount_usd) VALUES (?, ?, ?)').run(order.orderNo, order.idx, order.amountUsd);
+  return db;
+}
+for (const first of ['callback', 'query']) {
+  test('one fulfillment job with ' + first + ' first', t => {
+    const db = setup(t);
+    if (first === 'query') reconcile(db, order);
+    assert.deepEqual(receive(db, ...signed()), { eventIdx: event.eventIdx });
+    assert.deepEqual(receive(db, ...signed({}, 60)), { eventIdx: event.eventIdx });
+    reconcile(db, order);
+    receive(db, ...signed({ eventIdx: 'another' }));
+    assert.throws(() => receive(db, ...signed({ eventIdx: 'another', paymentIdx: 'conflict' })));
+    assert.throws(() => reconcile(db, { ...order, paymentIdx: 'conflict' }));
+    assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 1);
+  });
+}
+test('bad input never acknowledged or queued', t => {
+  const db = setup(t);
+  const [raw, headers] = signed();
+  assert.throws(() => receive(db, Buffer.concat([raw, Buffer.from(' ')]), headers, expected));
+  assert.throws(() => receive(db, ...signed({}, 360)));
+  for (const change of [{ merchantIdx: 'other' }, { audience: 'other' }, { orderIdx: 'other' }, { type: 'unknown' }, { amount: '12.31' }, { unit: 'EUR' }, { version: 2 }]) {
+    assert.throws(() => receive(db, ...signed(change)));
+  }
+  assert.equal(db.prepare('SELECT count(*) AS n FROM accepted_events').get().n, 0);
+  reconcile(db, { ...order, state: 'open' });
+  receive(db, ...signed({ type: 'webhook.test', eventIdx: 'test' }));
+  db.exec('UPDATE orders SET version = 2');
+  receive(db, ...signed());
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

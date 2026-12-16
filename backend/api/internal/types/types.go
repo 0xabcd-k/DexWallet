@@ -1087,6 +1087,31 @@ type MerchantApplicationsResponse struct {
 	Data    MerchantApplicationsData `json:"data"`
 }
 
+type MerchantAttemptData struct {
+	Attempt         int64  `json:"attempt"`
+	EndpointVersion int64  `json:"endpointVersion"`
+	Outcome         string `json:"outcome"`
+	HttpStatus      int64  `json:"httpStatus"`
+	StartedAt       int64  `json:"startedAt"`
+	FinishedAt      int64  `json:"finishedAt"`
+}
+
+type MerchantAttemptQuery struct {
+	EventIdx string `form:"eventIdx"`
+	Page     int64  `form:"page,default=1"`
+}
+
+type MerchantAttemptResponse struct {
+	Code    string               `json:"code,options=OK"`
+	Message string               `json:"message"`
+	TraceId string               `json:"traceId"`
+	Data    MerchantAttemptsData `json:"data"`
+}
+
+type MerchantAttemptsData struct {
+	Items []MerchantAttemptData `json:"items"`
+}
+
 type MerchantBaseEthQuoteData struct {
 	BasePaymentCapUsd    string `json:"basePaymentCapUsd,optional,omitempty"`
 	BaseChangeCapUsd     string `json:"baseChangeCapUsd,optional,omitempty"`
@@ -1677,6 +1702,18 @@ type MerchantCombinedUsdcReservationResponse struct {
 	Data    MerchantCombinedUsdcReservationData `json:"data"`
 }
 
+type MerchantDeliveryData struct {
+	EventIdx        string `json:"eventIdx"`
+	OrderNo         string `json:"orderNo"`
+	State           string `json:"state,options=pending|sending|delivered|attention"`
+	EndpointVersion int64  `json:"endpointVersion"`
+	Attempts        int64  `json:"attempts"`
+	CreatedAt       int64  `json:"createdAt"`
+	DueAt           int64  `json:"dueAt"`
+	LastOutcome     string `json:"lastOutcome"`
+	HttpStatus      int64  `json:"httpStatus"`
+}
+
 type MerchantDetails struct {
 	LegalName          string `json:"legalName,optional"`
 	Region             string `json:"region,optional"`
@@ -2044,6 +2081,38 @@ type MerchantUsdcQuoteResponse struct {
 	Message string                `json:"message"`
 	TraceId string                `json:"traceId"`
 	Data    MerchantUsdcQuoteData `json:"data"`
+}
+
+type MerchantWebhookCommand struct {
+	MerchantIdx      string `json:"merchantIdx"`
+	ExpectedVersion  int64  `json:"expectedVersion"`
+	Operation        string `json:"operation,options=save|disable|test|retry"`
+	Endpoint         string `json:"endpoint,optional"`
+	EventIdx         string `json:"eventIdx,optional"`
+	ExpectedAttempts int64  `json:"expectedAttempts,optional"`
+	Reason           string `json:"reason"`
+}
+
+type MerchantWebhookData struct {
+	MerchantIdx string                 `json:"merchantIdx"`
+	Available   bool                   `json:"available"`
+	Version     int64                  `json:"version"`
+	Endpoint    string                 `json:"endpoint"`
+	PublicKey   string                 `json:"publicKey"`
+	Audience    string                 `json:"audience"`
+	Items       []MerchantDeliveryData `json:"items"`
+}
+
+type MerchantWebhookQuery struct {
+	Page    int64  `form:"page,default=1"`
+	OrderNo string `form:"orderNo,optional"`
+}
+
+type MerchantWebhookResponse struct {
+	Code    string              `json:"code,options=OK"`
+	Message string              `json:"message"`
+	TraceId string              `json:"traceId"`
+	Data    MerchantWebhookData `json:"data"`
 }
 
 type NileTrxWithdrawalPreviewData struct {

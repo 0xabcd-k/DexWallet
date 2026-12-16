@@ -1,0 +1,82 @@
+// Merchant server example for one merchant and environment per database.
+// Pass the original request Buffer and Node IncomingMessage.headers. Reject
+// oversized bodies at ingress. Pin the verification settings outside the request.
+import { createHash, createPublicKey, verify } from 'node:crypto';
+
+export function verifyWebhook(raw, headers, expected, now = Date.now()) {
+  const stamp = headers['dexwallet-timestamp'], signature = headers['dexwallet-signature'];
+  if (!Buffer.isBuffer(raw) || typeof stamp !== 'string' || !/^[1-9]\d{0,11}$/.test(stamp)
+    || Math.abs(now - Number(stamp) * 1000) > 300_000 || typeof signature !== 'string') {
+    throw new Error('Missing or stale webhook signature');
+  }
+  const key = createPublicKey({ format: 'der', type: 'spki', key: Buffer.from(expected.publicKey, 'base64') });
+  const input = Buffer.concat([Buffer.from(stamp + '\n'), raw]);
+  const sig = Buffer.from(signature, 'base64');
+  if (key.asymmetricKeyType !== 'ed25519' || signature !== sig.toString('base64') || !verify(null, input, key, sig)) {
+    throw new Error('Invalid webhook signature');
+  }
+  const event = JSON.parse(raw.toString('utf8'));
+  if (!expected.merchantIdx || !expected.audience || event.merchantIdx !== expected.merchantIdx
+    || event.audience !== expected.audience || !event.eventIdx || typeof event.eventIdx !== 'string'
+    || event.version !== 1 || !['webhook.test', 'payment.paid'].includes(event.type)) {
+    throw new Error('Unexpected merchant, environment or event');
+  }
+  return event;
+}
+
+// Node 24 DatabaseSync (node:sqlite). When creating an order, save its identifiers
+// and exact USD amount here from your trusted order data, before sharing the QR.
+export function initialize(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS orders (
+    order_no TEXT PRIMARY KEY, order_idx TEXT UNIQUE NOT NULL, amount_usd TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0, payment_idx TEXT UNIQUE);
+  CREATE TABLE IF NOT EXISTS accepted_events (event_idx TEXT PRIMARY KEY, digest TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS fulfillment_jobs (order_no TEXT PRIMARY KEY, payment_idx TEXT UNIQUE NOT NULL);`);
+}
+
+// Call inside a transaction. Never use a browser redirect as a paid order.
+function applyPayment(db, orderNo, idx, amount, paymentIdx, version) {
+  if (![orderNo, idx, amount, paymentIdx].every(v => typeof v === 'string' && v)) throw new Error('Incomplete payment');
+  const row = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+  if (!row || row.order_idx !== idx || row.amount_usd !== amount) throw new Error('Payment does not match local order');
+  if (row.version > version) return;
+  if (row.version === version) {
+    if (row.payment_idx !== paymentIdx) throw new Error('Conflicting payment');
+    return;
+  }
+  db.prepare('UPDATE orders SET version = ?, payment_idx = ? WHERE order_no = ?').run(version, paymentIdx, orderNo);
+  db.prepare('INSERT INTO fulfillment_jobs VALUES (?, ?)').run(orderNo, paymentIdx);
+}
+
+function transaction(db, fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try { fn(); db.exec('COMMIT'); }
+  catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+// Respond with HTTP 200 and this JSON only after commit. On error, return a
+// non-2xx response. Deliver jobs separately using order_no as the idempotency key.
+export function receive(db, raw, headers, expected) {
+  const event = verifyWebhook(raw, headers, expected);
+  const digest = createHash('sha256').update(raw).digest('hex');
+  transaction(db, () => {
+    const seen = db.prepare('SELECT digest FROM accepted_events WHERE event_idx = ?').get(event.eventIdx);
+    if (seen) {
+      if (seen.digest !== digest) throw new Error('Conflicting event');
+      return;
+    }
+    if (event.type === 'payment.paid') {
+      if (event.unit !== 'USD') throw new Error('Unexpected currency');
+      applyPayment(db, event.orderNo, event.orderIdx, event.amount, event.paymentIdx, event.version);
+    }
+    db.prepare('INSERT INTO accepted_events VALUES (?, ?)').run(event.eventIdx, digest);
+  });
+  return { eventIdx: event.eventIdx };
+}
+
+// Only pass a response obtained directly by your own backend from the signed
+// GET /v1/merchant-api/orders/:orderNo request. Only paid v1 is supported.
+export function reconcile(db, order) {
+  if (order.state !== 'paid') return;
+  transaction(db, () => applyPayment(db, order.orderNo, order.idx, order.amountUsd, order.paymentIdx, 1));
+}

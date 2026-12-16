@@ -154,7 +154,7 @@ func (s *BaseExecution) postMerchantOutcome(ctx context.Context, tx sqlx.Session
 		if _, err = tx.ExecCtx(ctx, "UPDATE base_deposit_order SET state=?,actual_fee_wei=?,finalized_height=?,credit_voucher_id=?,credited_usd=? WHERE id=?", BaseCredited, fee.String(), r.Transaction.Slot, voucher, order.Amount, o.Id); err != nil {
 			return err
 		}
-		if err = event.Append(ctx, tx, event.MerchantBasePaid, order.ID, event.MerchantBasePaidVersion, event.MerchantPayment{MerchantID: order.Merchant, PayerID: payer, VoucherID: voucher, AmountUSD: order.Amount.StringFixed(2)}); err != nil {
+		if err = event.AppendMerchantPaid(ctx, tx, event.MerchantBasePaid, order.ID, event.MerchantBasePaidVersion, event.MerchantPayment{MerchantID: order.Merchant, PayerID: payer, VoucherID: voucher, AmountUSD: order.Amount.StringFixed(2)}); err != nil {
 			return err
 		}
 	}

@@ -90,7 +90,7 @@ func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o
 			return err
 		}
 	}
-	return event.Append(ctx, tx, event.MerchantTONPaid, order.Id, event.MerchantTONPaidVersion, event.MerchantPayment{MerchantID: order.MerchantId, PayerID: grant.PayerId, VoucherID: voucher, AmountUSD: order.AmountUsd.StringFixed(2)})
+	return event.AppendMerchantPaid(ctx, tx, event.MerchantTONPaid, order.Id, event.MerchantTONPaidVersion, event.MerchantPayment{MerchantID: order.MerchantId, PayerID: grant.PayerId, VoucherID: voucher, AmountUSD: order.AmountUsd.StringFixed(2)})
 }
 
 // A proven unsent or finally failed payment can no longer require change.

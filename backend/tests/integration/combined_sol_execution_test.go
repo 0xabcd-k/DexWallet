@@ -39,7 +39,15 @@ func testCombinedExecution(t *testing.T, asset string) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withMerchantSolFixture(t, false, tc.decision != "", asset, "_"+tc.name, func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+				mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
 				f.checkCombined(t, ctx, tc.decision, asset != chainassets.SolanaDevnetSOL)
+				var deliveries, expected int
+				if tc.decision == "" {
+					expected = 1
+				}
+				if err := f.db.QueryRow("SELECT COUNT(*) FROM merchant_delivery WHERE order_no='combined' AND amount_usd=0.03 AND state='pending' AND endpoint_version=1").Scan(&deliveries); err != nil || deliveries != expected {
+					t.Fatal("combined payment must notify once for the full order only on success", deliveries, err)
+				}
 			})
 		})
 	}

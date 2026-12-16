@@ -158,3 +158,16 @@ ALTER TABLE merchant_combined_base_return
  ADD CONSTRAINT ck_base_return_consent CHECK (authorized_at IS NULL OR (responsibility='payer' AND fee_quote_idx IS NOT NULL AND usd_per_eth IS NOT NULL AND usd_per_eth>0 AND fee_cap_wei<>'' AND fee_cap_usd IS NOT NULL AND fee_cap_usd>=0 AND quote_expires_at IS NOT NULL AND authorized_at<quote_expires_at)),
  ADD CONSTRAINT ck_base_return_signed CHECK (payout_id IS NULL OR responsibility='platform' OR (authorized_at IS NOT NULL AND (fee_hold_id IS NOT NULL)=(fee_cap_usd>0))),
  ADD CONSTRAINT ck_base_return_paid CHECK ((returned_at IS NULL AND charged_usd IS NULL) OR ((returned_at IS NOT NULL OR (used_wei=fee_cap_wei AND responsibility='payer')) AND payout_id IS NOT NULL AND charged_usd IS NOT NULL AND charged_usd>=0 AND charged_usd<=COALESCE(fee_cap_usd,0)));
+
+ALTER TABLE merchant_webhook
+  ADD CONSTRAINT fk_webhook_merchant FOREIGN KEY (merchant_id) REFERENCES merchant_profile(id),
+  ADD CONSTRAINT ck_webhook_version CHECK (version > 0);
+ALTER TABLE merchant_delivery
+  ADD CONSTRAINT fk_delivery_merchant FOREIGN KEY (merchant_id) REFERENCES merchant_webhook(merchant_id),
+  ADD CONSTRAINT fk_delivery_order FOREIGN KEY (order_id) REFERENCES merchant_order(id),
+  ADD CONSTRAINT ck_delivery_order CHECK ((order_id IS NULL AND order_no='' AND amount_usd=0) OR (order_id IS NOT NULL AND order_no<>'' AND amount_usd>0)),
+  ADD CONSTRAINT ck_delivery_state CHECK ((state IN ('pending','sending') AND due_at IS NOT NULL) OR (state IN ('delivered','attention') AND due_at IS NULL)),
+  ADD CONSTRAINT ck_delivery_attempts CHECK (attempts>=round_attempts AND round_attempts>=0 AND endpoint_version>0);
+ALTER TABLE merchant_delivery_attempt
+  ADD CONSTRAINT fk_attempt_delivery FOREIGN KEY (delivery_id) REFERENCES merchant_delivery(id),
+  ADD CONSTRAINT ck_attempt_outcome CHECK ((outcome='sending' AND finished_at IS NULL) OR (outcome IN ('accepted','http_error','bad_ack','timeout','unreachable','unknown','endpoint_changed') AND finished_at IS NOT NULL));

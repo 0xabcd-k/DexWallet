@@ -38,6 +38,8 @@ const (
 )
 
 type Config struct {
+	WebhookSeed    string `json:",optional"`
+	WebhookTestURL string `json:",optional"`
 	AdminSecret    string `json:",optional"`
 	MerchantSecret string `json:",optional"`
 }
@@ -73,6 +75,7 @@ func Authorized(ctx context.Context) (Authorization, error) {
 }
 
 type Service struct {
+	webhook              *webhookSender
 	accounts             *account.Service
 	localPaymentsEnabled bool
 	merchantAudience     string
@@ -126,8 +129,14 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	if err != nil {
 		return nil, err
 	}
-	for realm, kind := range map[Realm]idcodec.Kind{Task: idcodec.Task, DrawVersion: idcodec.DrawVersion, Enterprise: idcodec.Enterprise, MerchantProfile: idcodec.MerchantProfile, OrderRealm: idcodec.MerchantOrder, PaymentRealm: idcodec.Payment} {
+	for realm, kind := range map[Realm]idcodec.Kind{DeliveryRealm: idcodec.MerchantDelivery, Task: idcodec.Task, DrawVersion: idcodec.DrawVersion, Enterprise: idcodec.Enterprise, MerchantProfile: idcodec.MerchantProfile, OrderRealm: idcodec.MerchantOrder, PaymentRealm: idcodec.Payment} {
 		s.codecs[realm], err = idcodec.New(idSecret, kind)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if c.WebhookSeed != "" {
+		s.webhook, err = newWebhookSender(c, namespace, localPaymentsEnabled)
 		if err != nil {
 			return nil, err
 		}

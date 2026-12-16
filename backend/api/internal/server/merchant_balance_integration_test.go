@@ -22,7 +22,7 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchant string, call orderHTTPCall) {
+func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchant string, call orderHTTPCall, sink *webhookSink) {
 	t.Helper()
 	ctx := context.Background()
 	const checkout = "/v1/user/merchant-checkout"
@@ -117,6 +117,13 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	exec("UPDATE user SET payment_restricted_until=TIMESTAMPADD(HOUR,1,UTC_TIMESTAMP()) WHERE id=?", actors[0].UserID)
 	call("POST", pay, tokens[0], in, 423, "PAYMENT_RESTRICTED")
 	exec("UPDATE user SET payment_restricted_until=NULL WHERE id=?", actors[0].UserID)
+	hook := sink.setup(t, s, merchant, profile.MerchantIdx, call)
+	exec("ALTER TABLE merchant_delivery ADD CONSTRAINT test_webhook_fault CHECK (order_id IS NULL)")
+	call("POST", pay, tokens[0], in, 500, "INTERNAL_ERROR")
+	if read(in, tokens[0]).State != bo.OrderOpen {
+		t.Fatal("broken webhook outbox committed a payment")
+	}
+	exec("ALTER TABLE merchant_delivery DROP CHECK test_webhook_fault")
 	exec("ALTER TABLE event_outbox ADD CONSTRAINT test_payment_event_fault CHECK (kind<>'merchant.balance_paid')")
 	call("POST", pay, tokens[0], in, 500, "INTERNAL_ERROR")
 	if read(in, tokens[0]).State != bo.OrderOpen {
@@ -177,6 +184,7 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	if err := json.Unmarshal(raw, &detail); err != nil || detail.State != bo.OrderPaid || detail.PaymentIdx != paid.PaymentIdx {
 		t.Fatal("merchant receipt", detail, err)
 	}
+	sink.checkPayment(t, s, merchant, hook, detail, call)
 	var amount, payable string
 	var vouchers, events int
 	if err := s.DB.QueryRow(`SELECT a.balance,m.balance_usd,(SELECT COUNT(*) FROM ledger_voucher WHERE business_type='payment'),(SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.balance_paid') FROM user_account a JOIN merchant_payable m WHERE a.kind='usd_balance' AND a.user_id=?`, actors[0].UserID).Scan(&amount, &payable, &vouchers, &events); err != nil || !decimal.RequireFromString(amount).Equal(decimal.RequireFromString("67.50")) || payable != "12.50" || vouchers != 1 || events != 1 {
@@ -214,6 +222,7 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	if winners := race(two, 0, 1); len(winners) != 1 {
 		t.Fatal("competing payers", winners)
 	}
+	hookStep(t, s, false) // payments after disabling the webhook create no deliveries
 	stale := actors[0]
 	stale.AuthVersion++
 	if _, err := s.Backoffice.PayBalance(ctx, stale, next.ShareToken, next.OrderIdx, next.AmountUsd); err == nil {

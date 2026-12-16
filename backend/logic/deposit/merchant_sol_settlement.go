@@ -112,7 +112,7 @@ func SettleMerchantSol(ctx context.Context, tx *transaction.Runner, ledger *acco
 		if err = rows.MarkCredited(ctx, o.Id, voucher, order.Amount); err != nil {
 			return err
 		}
-		return event.Append(ctx, session, event.MerchantSolPaid, order.ID, event.MerchantSolPaidVersion, event.MerchantPayment{MerchantID: order.Merchant, PayerID: order.Payer, VoucherID: voucher, AmountUSD: order.Amount.StringFixed(2)})
+		return event.AppendMerchantPaid(ctx, session, event.MerchantSolPaid, order.ID, event.MerchantSolPaidVersion, event.MerchantPayment{MerchantID: order.Merchant, PayerID: order.Payer, VoucherID: voucher, AmountUSD: order.Amount.StringFixed(2)})
 	})
 }
 

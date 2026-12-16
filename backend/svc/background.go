@@ -14,8 +14,7 @@ import (
 )
 
 // StartBackground is explicit: CLI tools and HTTP unit fixtures do not launch
-// workers just by assembling shared dependencies. No notification channel exists
-// yet; production publishes facts, and registered business handlers come later.
+// workers just by assembling shared dependencies.
 func (d *ServiceContext) StartBackground(ctx context.Context) error {
 	if d.Backoffice != nil && d.Config.Environment == "local" && d.Config.Mode == "dev" {
 		d.startMerchantReservationExpiry()
@@ -63,6 +62,9 @@ func (d *ServiceContext) StartBackground(ctx context.Context) error {
 	}
 	if err := d.startBaseRecovery(ctx); err != nil {
 		return err
+	}
+	if d.Backoffice != nil && d.Backoffice.WebhooksEnabled() {
+		d.startWebhooks()
 	}
 	if d.Config.TRONRecovery == nil {
 		return nil
@@ -140,6 +142,9 @@ func (d *ServiceContext) startEvents(ctx context.Context) error {
 // Admission closes for every pool before waiting. Dependencies outlive all
 // in-flight RPC and SQL work, including partial startup or a timed-out drain.
 func (d *ServiceContext) StopBackground() {
+	if d.stopWebhooks != nil {
+		d.stopWebhooks()
+	}
 	if d.stopMerchantExpiry != nil {
 		d.stopMerchantExpiry()
 	}
@@ -173,6 +178,13 @@ func (d *ServiceContext) StopBackground() {
 }
 func (d *ServiceContext) WaitBackground(ctx context.Context) error {
 	var err error
+	if d.webhooksDone != nil {
+		select {
+		case <-d.webhooksDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	if d.merchantExpiryDone != nil {
 		select {
 		case <-d.merchantExpiryDone:

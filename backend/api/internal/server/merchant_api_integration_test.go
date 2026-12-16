@@ -82,43 +82,6 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Run("enterprise Node client", func(t *testing.T) {
-		node, err := exec.LookPath("node")
-		if err != nil {
-			t.Skip("Node.js is required for the optional enterprise client example")
-		}
-		keyFile := filepath.Join(t.TempDir(), "merchant.pem")
-		der, err := x509.MarshalPKCS8PrivateKey(a)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600); err != nil {
-			t.Fatal(err)
-		}
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Journal the sample's random nonce before the normal HTTP stack verifies it.
-			// This wrapper only exists in the isolated test environment.
-			var c bo.MerchantRequestClaims
-			_, _, err := jwt.NewParser().ParseUnverified(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), &c)
-			if err == nil {
-				err = testRun.Record("redis", fmt.Sprintf("%s:request_nonce:%d:%s", empty.Audience, id, c.ID))
-			}
-			if err != nil {
-				http.Error(w, "test journal error", 500)
-				return
-			}
-			api.ServeHTTP(w, r)
-		}))
-		defer server.Close()
-		out, err := exec.Command(node, "../../../../frontend/apps/merchant/public/merchant_api_check.mjs", server.URL, p.MerchantIdx, "1", empty.Audience, keyFile).CombinedOutput()
-		if err != nil {
-			t.Fatalf("sample failed: %v %s", err, out)
-		}
-		var sample types.MerchantIdentityCheckData
-		if json.Unmarshal(out, &sample) != nil || sample.MerchantIdx != p.MerchantIdx || sample.CredentialVersion != 1 {
-			t.Fatal("unexpected sample response")
-		}
-	})
 	body := types.MerchantIdentityCheckRequest{Challenge: "integration request"}
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -228,6 +191,48 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 		return sign(a, c)
 	}
 	checkMerchantOrders(t, s, merchant, other, orderSignature, call)
+	t.Run("enterprise Node client", func(t *testing.T) {
+		node, err := exec.LookPath("node")
+		if err != nil {
+			t.Skip("Node.js is required for the optional enterprise client example")
+		}
+		keyFile := filepath.Join(t.TempDir(), "merchant.pem")
+		der, err := x509.MarshalPKCS8PrivateKey(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600); err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Journal the sample's random nonce before the normal HTTP stack verifies it.
+			// This wrapper only exists in the isolated test environment.
+			var c bo.MerchantRequestClaims
+			_, _, err := jwt.NewParser().ParseUnverified(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), &c)
+			if err == nil {
+				err = testRun.Record("redis", fmt.Sprintf("%s:request_nonce:%d:%s", empty.Audience, id, c.ID))
+			}
+			if err != nil {
+				http.Error(w, "test journal error", 500)
+				return
+			}
+			api.ServeHTTP(w, r)
+		}))
+		defer server.Close()
+		out, err := exec.Command(node, "../../../../frontend/apps/merchant/public/merchant_api_check.mjs", server.URL, p.MerchantIdx, "1", empty.Audience, keyFile).CombinedOutput()
+		if err != nil {
+			t.Fatalf("sample failed: %v %s", err, out)
+		}
+		var sample types.MerchantIdentityCheckData
+		if json.Unmarshal(out, &sample) != nil || sample.MerchantIdx != p.MerchantIdx || sample.CredentialVersion != 1 {
+			t.Fatal("unexpected sample response")
+		}
+		out, err = exec.Command(node, "../../../../frontend/apps/merchant/public/merchant_api_check.mjs", server.URL, p.MerchantIdx, "1", empty.Audience, keyFile, "shop-001").CombinedOutput()
+		var order types.MerchantOrderData
+		if err != nil || json.Unmarshal(out, &order) != nil || order.OrderNo != "shop-001" || order.Idx == "" {
+			t.Fatalf("sample order lookup: %v %s", err, out)
+		}
+	})
 	staleOrderProof, err := s.Backoffice.VerifyMerchantRequest(ctx, orderSignature("GET", "/v1/merchant-api/orders/shop-001", nil), "GET", "/v1/merchant-api/orders/shop-001", nil)
 	if err != nil {
 		t.Fatal(err)

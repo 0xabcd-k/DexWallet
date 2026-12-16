@@ -268,7 +268,7 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 		row.SolQuoteIdx = sql.NullString{}
 		row.SolPayerId = sql.NullInt64{}
 		row.SolAcceptedAt = sql.NullTime{}
-		return event.Append(ctx, tx, event.MerchantBalancePaid, orderID, event.MerchantBalancePaidVersion, event.MerchantPayment{MerchantID: row.MerchantId, PayerID: u.Id, VoucherID: voucher, AmountUSD: amount.StringFixed(2)})
+		return event.AppendMerchantPaid(ctx, tx, event.MerchantBalancePaid, orderID, event.MerchantBalancePaidVersion, event.MerchantPayment{MerchantID: row.MerchantId, PayerID: u.Id, VoucherID: voucher, AmountUSD: amount.StringFixed(2)})
 	})
 	return row, err
 }

@@ -223,6 +223,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/merchant/settlement-addresses/:version",
 					Handler: backoffice.OwnSettlementAddressVersionHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant/webhook",
+					Handler: backoffice.GetMerchantWebhookHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/webhook",
+					Handler: backoffice.ChangeMerchantWebhookHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/merchant/webhook/attempts",
+					Handler: backoffice.ListMerchantAttemptsHandler(serverCtx),
+				},
 			}...,
 		),
 	)
