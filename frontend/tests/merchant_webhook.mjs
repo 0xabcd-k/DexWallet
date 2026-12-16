@@ -70,3 +70,17 @@ for (const first of ['payment', 'refund', 'query']) {
     assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   });
 }
+
+test('SOL refunds reconcile the merchant FX debit without changing the paid order amount', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'sol-r1', eventVersion: 2,
+    refundAmountUsd: '12.00', refundUsdPerSol: '120.09', refundSol: '0.1', refundSolSignature: 'confirmed' };
+  for (const change of [{ refundSolSignature: '' }, { refundSol: '0.11' }, { refundAmountUsd: order.amountUsd }, { amountUsd: '12.00' }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  reconcile(db, refund);
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: 'sol-r1' }));
+  receive(db, ...signed());
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

@@ -686,6 +686,7 @@ test('merchant SOL refund locks a quoted principal and shows approval separately
   const terms = { principalSol: '0.1', principalUsd: '12.00', feeCapUsd: '0.00', refundUsdPerSol: '120' };
   const reason = 'duplicate purchase';
   const details = () => ({ ...order, solRefundPreviewAvailable: !state, ...(state && { refundState: state, refundIdx: quoteIdx,
+    ...(state === 'refunded' && { refundSolSignature: 'refund-wire', refundMerchantGasSol: '0.000005', refundChargedFeeUsd: '0.00' }),
     refundSol: '0.1', refundAmountUsd: '12.00', refundFeeCapUsd: '0.00', refundUsdPerSol: '120', refundFeeCapSol: '0.000005', refundReason: reason }) });
   await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
   await page.route('**/api/v1/merchant/orders/book/sol-refund-preview', route => {
@@ -707,7 +708,7 @@ test('merchant SOL refund locks a quoted principal and shows approval separately
     state = 'approved';
     return route.fulfill({ json: envelope(adminRow()) });
   });
-  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, refundState: state, refundIdx: quoteIdx, refundSol: '0.1' }) }));
+  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, refundState: state, refundIdx: quoteIdx, refundSol: '0.1', refundSolSignature: state === 'approved' ? '' : 'refund-wire' }) }));
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const merchant = 'http://127.0.0.1:5174/orders/view/book';
   await page.goto(merchant);
@@ -733,4 +734,16 @@ test('merchant SOL refund locks a quoted principal and shows approval separately
   await expect(button('Quote SOL refund')).toHaveCount(0);
   await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
   await expect(page.getByText('Approved, awaiting SOL payout · 0.1 SOL')).toBeVisible();
+  state = 'paying';
+  await page.reload();
+  await expect(page.getByText('Waiting for SOL confirmation · 0.1 SOL')).toBeVisible();
+  await expect(page.getByText(/refund-wire/)).toBeVisible();
+  state = 'refunded';
+  await page.reload();
+  await expect(page.getByText('Returned to your original wallet · 0.1 SOL')).toBeVisible();
+  await page.goto(merchant);
+  await expect(page.getByText('Refunded', { exact: true })).toBeVisible();
+  await expect(page.getByText('refund-wire')).toBeVisible();
+  await expect(page.getByText('Refund fee charged')).toBeVisible();
+  await expect(button('Quote SOL refund')).toHaveCount(0);
 });

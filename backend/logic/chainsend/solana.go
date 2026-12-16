@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -40,6 +41,7 @@ type Solana struct {
 	receipts         *chainreceipt.Service
 	settleWithdrawal SettleWithdrawal
 	failWithdrawal   FailWithdrawal
+	merchantRefund   MerchantRefundSettlement
 }
 
 func solanaKey(s string) ([]byte, error) {
@@ -264,6 +266,15 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	if row.State == SolanaConfirmed || row.State == SolanaFailed {
 		return row, nil
 	}
+	refund := strings.HasPrefix(key, merchantRefundPrefix)
+	if refund {
+		if s.merchantRefund == nil || row.AssetId != solanaNativeAsset {
+			return row, fmt.Errorf("%w: merchant SOL refund settlement required", ErrSolanaIntent)
+		}
+		if err = s.merchantRefund.ValidatePayout(ctx, row); err != nil {
+			return row, err
+		}
+	}
 	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: row.AssetId, Signature: row.Signature, Recipient: row.Recipient, Atoms: row.Lamports}
 	var funding int64
 	var proof chainreceipt.Stored
@@ -278,6 +289,20 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 			record = s.receipts.RecordWithdrawalTokenPayout
 		}
 		proof, funding, err = record(ctx, req, s.sender, row.Blockhash, row.Mint)
+	}
+	if refund {
+		var failure *chainreceipt.SolanaPayoutFailure
+		if err == nil || errors.As(err, &failure) {
+			if failure != nil {
+				err = s.merchantRefund.FailPayout(ctx, row, failure)
+			} else {
+				err = s.merchantRefund.SettlePayout(ctx, row, proof.Receipt)
+			}
+			if err != nil {
+				return row, err
+			}
+			return s.Find(ctx, key)
+		}
 	}
 	if err == nil && bound {
 		row.AtaFundingLamports = funding // Reconciled payer and recipient deltas for this signature.

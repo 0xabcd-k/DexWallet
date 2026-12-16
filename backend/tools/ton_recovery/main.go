@@ -93,6 +93,9 @@ func run() (err error) {
 			return err
 		}
 		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleSolana, s.Withdrawals.FailSolana)
+		if s.Backoffice != nil && s.Backoffice.RefundsEnabled() {
+			recovery.WithMerchantRefund(s.Backoffice.SolPayouts())
+		}
 		return runAction(ctx, recovery, *action, *state, *limit, *key, *reason)
 	}
 	w, err := ton.Wallet()

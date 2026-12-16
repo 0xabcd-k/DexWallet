@@ -65,8 +65,16 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 					return nil, e
 				}
 				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerSol = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerSol
+				if r.PayoutId.Valid {
+					data.RefundMerchantGasSol = decimal.New(r.MerchantLamports, -9).String()
+				}
+				if r.State == backoffice.RefundCompleted {
+					data.RefundChargedFeeUsd = r.ChargedFeeUsd.Decimal.StringFixed(2)
+					data.EventVersion = event.MerchantRefundedVersion
+				}
 				data.RefundFeeCapSol = decimal.New(r.FeeCapLamports, -9).String()
 				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
+				data.RefundSolSignature = r.PayoutSignature
 				data.RefundSol, data.RefundState = decimal.New(r.PrincipalLamports, -9).String(), r.State
 			}
 		}
@@ -225,6 +233,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 				if e != nil {
 					return nil, e
 				}
+				data.RefundSolSignature = r.PayoutSignature
 				data.RefundSol, data.RefundState = decimal.New(r.PrincipalLamports, -9).String(), r.State
 			}
 		}

@@ -64,6 +64,7 @@ type refundBlock struct {
 	slot, valid int64
 }
 type refundNetwork struct {
+	principal               atomic.Int64
 	fee, submits            atomic.Int64
 	gap, expired            atomic.Bool
 	missingATA, restoredATA atomic.Bool
@@ -76,6 +77,7 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 	t.Helper()
 	mint, token := chainassets.SolanaTokenMint(q.AssetID)
 	node := new(refundNetwork)
+	node.principal.Store(100000)
 	node.block.Store(refundBlock{refundTestHash, 850, 500})
 	node.failedSig.Store("")
 	var signed atomic.Value
@@ -175,6 +177,9 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 				var tx map[string]any
 				json.Unmarshal(proof.Transaction, &tx)
 				msg := tx["transaction"].(map[string]any)["message"].(map[string]any)
+				amount := node.principal.Load()
+				msg["instructions"].([]any)[0].(map[string]any)["parsed"].(map[string]any)["info"].(map[string]any)["lamports"] = amount
+				tx["meta"].(map[string]any)["postBalances"] = []int64{3995000 - amount, 1000000 + amount, 1}
 				if !failed {
 					msg["recentBlockhash"] = node.block.Load().(refundBlock).hash
 				}

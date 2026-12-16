@@ -30,6 +30,8 @@ type (
 		Insert(ctx context.Context, data *MerchantSolRefund) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*MerchantSolRefund, error)
 		FindOneByActiveOrderId(ctx context.Context, activeOrderId sql.NullInt64) (*MerchantSolRefund, error)
+		FindOneByPayoutId(ctx context.Context, payoutId sql.NullInt64) (*MerchantSolRefund, error)
+		FindOneByVoucherId(ctx context.Context, voucherId sql.NullInt64) (*MerchantSolRefund, error)
 		Update(ctx context.Context, data *MerchantSolRefund) error
 		Delete(ctx context.Context, id int64) error
 	}
@@ -40,25 +42,31 @@ type (
 	}
 
 	MerchantSolRefund struct {
-		Id                int64           `db:"id"`
-		OrderId           int64           `db:"order_id"`
-		PreviousId        int64           `db:"previous_id"`
-		ActiveOrderId     sql.NullInt64   `db:"active_order_id"`
-		State             string          `db:"state"`
-		PaymentSignature  string          `db:"payment_signature"`
-		Sender            string          `db:"sender"`
-		Recipient         string          `db:"recipient"`
-		PrincipalLamports int64           `db:"principal_lamports"`
-		FeeCapLamports    int64           `db:"fee_cap_lamports"`
-		UsdPerSol         string          `db:"usd_per_sol"`
-		PrincipalUsd      decimal.Decimal `db:"principal_usd"`
-		FeeCapUsd         decimal.Decimal `db:"fee_cap_usd"`
-		ExpiresAt         time.Time       `db:"expires_at"`
-		Reason            string          `db:"reason"`
-		ReviewReason      string          `db:"review_reason"`
-		CreatedAt         time.Time       `db:"created_at"`
-		SubmittedAt       sql.NullTime    `db:"submitted_at"`
-		ReviewedAt        sql.NullTime    `db:"reviewed_at"`
+		PayoutId          sql.NullInt64       `db:"payout_id"`
+		PayoutSignature   string              `db:"payout_signature"`
+		MerchantLamports  int64               `db:"merchant_lamports"`
+		ChargedFeeUsd     decimal.NullDecimal `db:"charged_fee_usd"`
+		VoucherId         sql.NullInt64       `db:"voucher_id"`
+		ReturnedAt        sql.NullTime        `db:"returned_at"`
+		Id                int64               `db:"id"`
+		OrderId           int64               `db:"order_id"`
+		PreviousId        int64               `db:"previous_id"`
+		ActiveOrderId     sql.NullInt64       `db:"active_order_id"`
+		State             string              `db:"state"`
+		PaymentSignature  string              `db:"payment_signature"`
+		Sender            string              `db:"sender"`
+		Recipient         string              `db:"recipient"`
+		PrincipalLamports int64               `db:"principal_lamports"`
+		FeeCapLamports    int64               `db:"fee_cap_lamports"`
+		UsdPerSol         string              `db:"usd_per_sol"`
+		PrincipalUsd      decimal.Decimal     `db:"principal_usd"`
+		FeeCapUsd         decimal.Decimal     `db:"fee_cap_usd"`
+		ExpiresAt         time.Time           `db:"expires_at"`
+		Reason            string              `db:"reason"`
+		ReviewReason      string              `db:"review_reason"`
+		CreatedAt         time.Time           `db:"created_at"`
+		SubmittedAt       sql.NullTime        `db:"submitted_at"`
+		ReviewedAt        sql.NullTime        `db:"reviewed_at"`
 	}
 )
 
@@ -103,15 +111,43 @@ func (m *defaultMerchantSolRefundModel) FindOneByActiveOrderId(ctx context.Conte
 	}
 }
 
+func (m *defaultMerchantSolRefundModel) FindOneByPayoutId(ctx context.Context, payoutId sql.NullInt64) (*MerchantSolRefund, error) {
+	var resp MerchantSolRefund
+	query := fmt.Sprintf("select %s from %s where `payout_id` = ? limit 1", merchantSolRefundRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, payoutId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
+func (m *defaultMerchantSolRefundModel) FindOneByVoucherId(ctx context.Context, voucherId sql.NullInt64) (*MerchantSolRefund, error) {
+	var resp MerchantSolRefund
+	query := fmt.Sprintf("select %s from %s where `voucher_id` = ? limit 1", merchantSolRefundRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, voucherId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultMerchantSolRefundModel) Insert(ctx context.Context, data *MerchantSolRefund) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolRefundRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentSignature, data.Sender, data.Recipient, data.PrincipalLamports, data.FeeCapLamports, data.UsdPerSol, data.PrincipalUsd, data.FeeCapUsd, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolRefundRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.PayoutId, data.PayoutSignature, data.MerchantLamports, data.ChargedFeeUsd, data.VoucherId, data.ReturnedAt, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentSignature, data.Sender, data.Recipient, data.PrincipalLamports, data.FeeCapLamports, data.UsdPerSol, data.PrincipalUsd, data.FeeCapUsd, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantSolRefundModel) Update(ctx context.Context, newData *MerchantSolRefund) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolRefundRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentSignature, newData.Sender, newData.Recipient, newData.PrincipalLamports, newData.FeeCapLamports, newData.UsdPerSol, newData.PrincipalUsd, newData.FeeCapUsd, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.PayoutId, newData.PayoutSignature, newData.MerchantLamports, newData.ChargedFeeUsd, newData.VoucherId, newData.ReturnedAt, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentSignature, newData.Sender, newData.Recipient, newData.PrincipalLamports, newData.FeeCapLamports, newData.UsdPerSol, newData.PrincipalUsd, newData.FeeCapUsd, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.Id)
 	return err
 }
 

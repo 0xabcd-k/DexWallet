@@ -89,96 +89,113 @@ func TestMerchantSolRefundDevnetPreview(t *testing.T) {
 	t.Logf("Devnet slot=%d verified principal=%s SOL, original fee=%d lamports, new fee=%d lamports, fixture USD/SOL=%s", record.Result.Slot, p.Principal, p.Terms.FeeLamports, estimate.Fee, estimate.Rate)
 }
 
-func TestMerchantSolRefundPreview(t *testing.T) {
-	withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetSOL, "_refund", func(f merchantSolFixture, t *testing.T, ctx context.Context, n int) {
-		f.checkOrder(t, ctx, n)
-		mustExec(t, f.db, "UPDATE merchant_user SET must_change_password=0 WHERE id=1")
-		if err := testRun.Record("redis", f.ns+":backoffice:account:merchant:1"); err != nil {
-			t.Fatal(err)
+func merchantRefundContext(t *testing.T, ctx context.Context, f merchantSolFixture) context.Context {
+	t.Helper()
+	mustExec(t, f.db, "UPDATE merchant_user SET must_change_password=0 WHERE id=1")
+	if err := testRun.Record("redis", f.ns+":backoffice:account:merchant:1"); err != nil {
+		t.Fatal(err)
+	}
+	return bo.WithAuthorization(ctx, bo.Authorization{Actor: bo.Actor{ID: 1, Version: 1, Realm: bo.Merchant}})
+}
+
+type merchantRefundNode struct {
+	endpoint, treasury, recipient, source, sponsorSig, userSig string
+	mode                                                       atomic.Value
+	calls                                                      atomic.Int64
+}
+
+func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *merchantRefundNode {
+	node := new(merchantRefundNode)
+	t.Helper()
+	var message string
+	if err := f.db.QueryRow(`SELECT o.tx_signature,o.user_signature,o.message_base64,JSON_UNQUOTE(JSON_EXTRACT(q.snapshot_json,'$.Recipient'))
+   FROM sol_deposit_order o JOIN deposit_quote_confirmation q USING(quote_idx)`).Scan(&node.sponsorSig, &node.userSig, &message, &node.recipient); err != nil {
+		t.Fatal(err)
+	}
+	sig, _ := base58.Decode(node.sponsorSig)
+	user, _ := base58.Decode(node.userSig)
+	msg, _ := base64.StdEncoding.DecodeString(message)
+	wire := append(append(append([]byte{2}, sig...), user...), msg...)
+	node.source = base58.Encode(f.payer.Public().(ed25519.PublicKey))
+	node.treasury = base58.Encode(f.sponsor.Public().(ed25519.PublicKey))
+	node.mode.Store("normal")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		node.calls.Add(1)
+		var req struct {
+			Method string
+			Params []json.RawMessage
 		}
-		ctx = bo.WithAuthorization(ctx, bo.Authorization{Actor: bo.Actor{ID: 1, Version: 1, Realm: bo.Merchant}})
-		var sponsorSig, userSig, message, recipient string
-		if err := f.db.QueryRow(`SELECT o.tx_signature,o.user_signature,o.message_base64,JSON_UNQUOTE(JSON_EXTRACT(q.snapshot_json,'$.Recipient'))
-   FROM sol_deposit_order o JOIN deposit_quote_confirmation q USING(quote_idx)`).Scan(&sponsorSig, &userSig, &message, &recipient); err != nil {
-			t.Fatal(err)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
 		}
-		sig, _ := base58.Decode(sponsorSig)
-		user, _ := base58.Decode(userSig)
-		msg, _ := base64.StdEncoding.DecodeString(message)
-		wire := append(append(append([]byte{2}, sig...), user...), msg...)
-		source := base58.Encode(f.payer.Public().(ed25519.PublicKey))
-		treasury := base58.Encode(f.sponsor.Public().(ed25519.PublicKey))
-		var mode atomic.Value
-		mode.Store("normal")
-		var calls atomic.Int64
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			calls.Add(1)
-			var req struct {
-				Method string
-				Params []json.RawMessage
+		var result any
+		fault := node.mode.Load().(string)
+		switch req.Method {
+		case "getGenesisHash":
+			result = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
+		case "getSignatureStatuses":
+			if !strings.Contains(string(req.Params[0]), node.sponsorSig) {
+				t.Error("wrong payment signature")
 			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			result = map[string]any{"context": map[string]int{"slot": 125}, "value": []any{map[string]any{"slot": 123, "confirmationStatus": "finalized", "err": nil}}}
+		case "getTransaction":
+			if fault == "missing" {
+				break
+			}
+			amount := 15556
+			if fault == "short" {
+				amount--
+			}
+			encoded := base64.StdEncoding.EncodeToString(wire)
+			if fault == "other" {
+				encoded = message
+			}
+			result = map[string]any{"slot": 123, "transaction": []string{encoded, "base64"}, "meta": map[string]any{"err": nil, "fee": 10000,
+				"preBalances": []int{100000, 100000, 100000, 1, 1}, "postBalances": []int{90000, 84444, 100000 + amount, 1, 1}}}
+		case "getLatestBlockhash":
+			result = map[string]any{"context": map[string]int{"slot": 1000}, "value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
+		case "getFeeForMessage":
+			var encoded string
+			if err := json.Unmarshal(req.Params[0], &encoded); err != nil {
 				t.Error(err)
 				return
 			}
-			var result any
-			fault := mode.Load().(string)
-			switch req.Method {
-			case "getGenesisHash":
-				result = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG"
-			case "getSignatureStatuses":
-				if !strings.Contains(string(req.Params[0]), sponsorSig) {
-					t.Error("wrong payment signature")
-				}
-				result = map[string]any{"context": map[string]int{"slot": 125}, "value": []any{map[string]any{"slot": 123, "confirmationStatus": "finalized", "err": nil}}}
-			case "getTransaction":
-				if fault == "missing" {
-					break
-				}
-				amount := 15556
-				if fault == "short" {
-					amount--
-				}
-				encoded := base64.StdEncoding.EncodeToString(wire)
-				if fault == "other" {
-					encoded = message
-				}
-				result = map[string]any{"slot": 123, "transaction": []string{encoded, "base64"}, "meta": map[string]any{"err": nil, "fee": 10000,
-					"preBalances": []int{100000, 100000, 100000, 1, 1}, "postBalances": []int{90000, 84444, 100000 + amount, 1, 1}}}
-			case "getLatestBlockhash":
-				result = map[string]any{"context": map[string]int{"slot": 1000}, "value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
-			case "getFeeForMessage":
-				var encoded string
-				if err := json.Unmarshal(req.Params[0], &encoded); err != nil {
-					t.Error(err)
-					return
-				}
-				refundMsg, _ := base64.StdEncoding.DecodeString(encoded)
-				if len(refundMsg) < 12 || binary.LittleEndian.Uint64(refundMsg[len(refundMsg)-8:]) != 5556 {
-					t.Error("refund includes original Gas or price conversion")
-				}
-				result = map[string]any{"context": map[string]int{"slot": 1000}, "value": 5000}
-			case "getMultipleAccounts":
-				var addresses []string
-				if json.Unmarshal(req.Params[0], &addresses) != nil || len(addresses) != 2 || addresses[0] != treasury || addresses[1] != source {
-					t.Error("unverified refund wallet")
-				}
-				wallet := map[string]any{"owner": "11111111111111111111111111111111", "executable": false, "space": 0, "lamports": 1000000000}
-				dst := map[string]any{"owner": wallet["owner"], "executable": fault == "program", "space": 0, "lamports": 1000000000}
-				if fault == "rent" {
-					dst = nil
-				}
-				result = map[string]any{"context": map[string]int{"slot": 1000}, "value": []any{wallet, dst}}
-			case "getMinimumBalanceForRentExemption":
-				result = 754475
-			default:
-				t.Error("unexpected RPC", req.Method)
-				return
+			refundMsg, _ := base64.StdEncoding.DecodeString(encoded)
+			if len(refundMsg) < 12 || binary.LittleEndian.Uint64(refundMsg[len(refundMsg)-8:]) != 5556 {
+				t.Error("refund includes original Gas or price conversion")
 			}
-			json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": result})
-		}))
-		defer srv.Close()
-		chain := refundPricing(t, srv.URL, treasury, recipient, "3600")
+			result = map[string]any{"context": map[string]int{"slot": 1000}, "value": capLamports}
+		case "getMultipleAccounts":
+			var addresses []string
+			if json.Unmarshal(req.Params[0], &addresses) != nil || len(addresses) != 2 || addresses[0] != node.treasury || addresses[1] != node.source {
+				t.Error("unverified refund wallet")
+			}
+			wallet := map[string]any{"owner": "11111111111111111111111111111111", "executable": false, "space": 0, "lamports": 1000000000}
+			dst := map[string]any{"owner": wallet["owner"], "executable": fault == "program", "space": 0, "lamports": 1000000000}
+			if fault == "rent" {
+				dst = nil
+			}
+			result = map[string]any{"context": map[string]int{"slot": 1000}, "value": []any{wallet, dst}}
+		case "getMinimumBalanceForRentExemption":
+			result = 754475
+		default:
+			t.Error("unexpected RPC", req.Method)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": result})
+	}))
+	t.Cleanup(srv.Close)
+	node.endpoint = srv.URL
+	return node
+}
+
+func TestMerchantSolRefundPreview(t *testing.T) {
+	withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetSOL, "_refund", func(f merchantSolFixture, t *testing.T, ctx context.Context, n int) {
+		f.checkOrder(t, ctx, n)
+		ctx = merchantRefundContext(t, ctx, f)
+		node := merchantRefundRPC(t, f, 5000)
+		chain := refundPricing(t, node.endpoint, node.treasury, node.recipient, "3600")
 		preview := func() (bo.MerchantSolRefundPreview, error) {
 			return f.service.PreviewMerchantSolRefund(ctx, chain, "book-1")
 		}
@@ -194,7 +211,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 			if err != nil || v.QuoteIdx != "" || v.PrincipalSOL != "0.000005556" || v.PaidSOL != "0.000015556" || v.OriginalGasSOL != "0.00001" ||
 				v.OriginalUSDPerSOL != "1800" || v.RefundUSDPerSOL != "3600" || v.PrincipalValueUSD != "0.0200016" || v.NetworkFeeSOL != "0.000005" ||
 				v.NetworkFeeUSD != "0.018" || v.FeeCapUSD != "0.01" || v.EstimatedDebitUSD != "0.03" || v.AvailableUSD != "0.01" || v.ShortfallUSD != "0.02" ||
-				v.WalletHint != source[:5]+"…"+source[len(source)-5:] || v.ExpiresAt <= time.Now().UnixMilli() {
+				v.WalletHint != node.source[:5]+"…"+node.source[len(node.source)-5:] || v.ExpiresAt <= time.Now().UnixMilli() {
 				t.Fatal(v, err)
 			}
 		}
@@ -204,31 +221,31 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 			t.Fatal("preview changed settlement", err)
 		}
 		for _, fault := range []string{"missing", "short", "other", "program", "rent"} {
-			mode.Store(fault)
+			node.mode.Store(fault)
 			if _, err := preview(); err == nil {
 				t.Fatalf("accepted %s", fault)
 			}
 		}
-		mode.Store("normal")
-		before := calls.Load()
+		node.mode.Store("normal")
+		before := node.calls.Load()
 		mustExec(t, f.db, "UPDATE sol_deposit_order SET user_signature=tx_signature")
 		if _, err := preview(); err == nil {
 			t.Fatal("tampered wallet signature")
 		}
-		mustExec(t, f.db, "UPDATE sol_deposit_order SET user_signature=?,tx_signature=?", userSig, userSig)
+		mustExec(t, f.db, "UPDATE sol_deposit_order SET user_signature=?,tx_signature=?", node.userSig, node.userSig)
 		if _, err := preview(); err == nil {
 			t.Fatal("tampered sponsor signature")
 		}
-		mustExec(t, f.db, "UPDATE sol_deposit_order SET tx_signature=?,credited_usd=0.02", sponsorSig)
+		mustExec(t, f.db, "UPDATE sol_deposit_order SET tx_signature=?,credited_usd=0.02", node.sponsorSig)
 		if _, err := preview(); err == nil {
 			t.Fatal("wrong credited USD")
 		}
-		if calls.Load() != before {
+		if node.calls.Load() != before {
 			t.Fatal("invalid original order triggered an external request")
 		}
 		mustExec(t, f.db, "UPDATE sol_deposit_order SET credited_usd=0.01")
 		mustExec(t, f.db, "UPDATE merchant_payable SET balance_usd=0.03")
-		low, err := f.service.PreviewMerchantSolRefund(ctx, refundPricing(t, srv.URL, treasury, recipient, "900"), "book-1")
+		low, err := f.service.PreviewMerchantSolRefund(ctx, refundPricing(t, node.endpoint, node.treasury, node.recipient, "900"), "book-1")
 		if err != nil || low.PrincipalValueUSD != "0.0050004" || low.QuoteIdx != "" || low.FeeCapUSD != "0.00" {
 			t.Fatal(low, err)
 		}
@@ -292,7 +309,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 			t.Fatal("second active refund")
 		}
 		rows, err := f.service.SolRefunds(ctx, admin, 1)
-		if err != nil || len(rows) != 1 || rows[0].State != bo.RefundPending || rows[0].Recipient != source || rows[0].PaymentSignature != sponsorSig || rows[0].PrincipalLamports != 5556 || rows[0].FeeCapLamports != 5000 {
+		if err != nil || len(rows) != 1 || rows[0].State != bo.RefundPending || rows[0].Recipient != node.source || rows[0].PaymentSignature != node.sponsorSig || rows[0].PrincipalLamports != 5556 || rows[0].FeeCapLamports != 5000 {
 			t.Fatal(rows, err)
 		}
 		review := bo.ReviewSolRefund{RefundIdx: req.QuoteIdx, PaymentIdx: req.PaymentIdx, ExpectedState: bo.RefundPending, Decision: bo.RejectRefund, Reason: "declined"}
@@ -313,7 +330,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 		if _, e := f.service.ReviewSolRefund(ctx, admin, review); e == nil {
 			t.Fatal("approved changed payer signature")
 		}
-		mustExec(t, f.db, "UPDATE sol_deposit_order SET user_signature=?", userSig)
+		mustExec(t, f.db, "UPDATE sol_deposit_order SET user_signature=?", node.userSig)
 		mustExec(t, f.db, "UPDATE merchant_payable SET refund_held_usd=0.02")
 		if _, e := f.service.ReviewSolRefund(ctx, admin, review); e == nil {
 			t.Fatal("approved without full reservation")

@@ -24,6 +24,7 @@ const MerchantBasePaidVersion int64 = 1
 const MerchantSolPaid Kind = "merchant.sol_paid"
 const MerchantSolPaidVersion int64 = 1
 
+const MerchantSolRefunded Kind = "merchant.sol_refunded"
 const MerchantBalanceRefunded Kind = "merchant.balance_refunded"
 const MerchantRefundedVersion int64 = 2
 
@@ -83,6 +84,26 @@ func AppendMerchantRefund(ctx context.Context, session sqlx.Session, orderID, re
 		return err
 	}
 	_, err := session.ExecCtx(ctx, `INSERT INTO merchant_delivery(merchant_id,order_id,order_no,amount_usd,endpoint_version,due_at,event_version,refund_id)
+   SELECT w.merchant_id,o.id,o.order_no,o.amount_usd,w.version,UTC_TIMESTAMP(6),?,?
+   FROM merchant_webhook w JOIN merchant_order o ON o.merchant_id=w.merchant_id
+   WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, MerchantRefundedVersion, refundID, payment.MerchantID, orderID)
+	return err
+}
+
+// The webhook carries the original order value. Merchant FX cost and Gas are
+// separate settlement facts, never the amount of the customer's purchase.
+func AppendMerchantSolRefund(ctx context.Context, session sqlx.Session, orderID, refundID int64, payment MerchantPayment, signature, principalSOL, debitUSD, feeUSD string) error {
+	if err := Append(ctx, session, MerchantSolRefunded, orderID, MerchantRefundedVersion, struct {
+		MerchantPayment
+		RefundID     int64  `json:"refundId,string"`
+		Signature    string `json:"signature"`
+		PrincipalSOL string `json:"principalSol"`
+		DebitUSD     string `json:"debitUsd"`
+		FeeUSD       string `json:"feeUsd"`
+	}{payment, refundID, signature, principalSOL, debitUSD, feeUSD}); err != nil {
+		return err
+	}
+	_, err := session.ExecCtx(ctx, `INSERT INTO merchant_delivery(merchant_id,order_id,order_no,amount_usd,endpoint_version,due_at,event_version,sol_refund_id)
    SELECT w.merchant_id,o.id,o.order_no,o.amount_usd,w.version,UTC_TIMESTAMP(6),?,?
    FROM merchant_webhook w JOIN merchant_order o ON o.merchant_id=w.merchant_id
    WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, MerchantRefundedVersion, refundID, payment.MerchantID, orderID)

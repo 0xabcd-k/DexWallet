@@ -19,6 +19,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
+const merchantQueryRateKey = "chain_assets:query:merchant:"
 const queryRateKey = "chain_assets:query:user:"
 const defaultTimeout = 3 * time.Second
 const defaultPerMinute = 30
@@ -97,7 +98,11 @@ func NewRedisLimiter(client *redis.Client, namespace string, rate int) *RedisLim
 	return &RedisLimiter{redis_rate.NewLimiter(client), namespace, rate}
 }
 func (l *RedisLimiter) Allow(ctx context.Context, user int64) error {
-	r, err := l.client.Allow(ctx, l.namespace+":"+queryRateKey+strconv.FormatInt(user, 10), redis_rate.Limit{Rate: l.perMinute, Burst: queryBurst, Period: time.Minute})
+	key := queryRateKey + strconv.FormatInt(user, 10)
+	if user < 0 {
+		key = merchantQueryRateKey + strconv.FormatInt(-user, 10)
+	}
+	r, err := l.client.Allow(ctx, l.namespace+":"+key, redis_rate.Limit{Rate: l.perMinute, Burst: queryBurst, Period: time.Minute})
 	if err != nil {
 		return apperror.New(apperror.ServiceUnavailable, fmt.Errorf("chain query limiter: %w", err))
 	}

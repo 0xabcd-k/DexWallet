@@ -126,6 +126,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
       <strong>{row.amountUsd} USD</strong><p>{t('order_' + row.state)}</p>
       {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p>{row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
         {row.refundSol ? <><p>{t('solOrderRefund_' + row.refundState)} · {row.refundSol} SOL</p>
+          {row.refundSolSignature && <p className="chain-address">{t('solOrderRefundSignature')}<br/>{row.refundSolSignature}</p>}
           <p>{t('solOrderRefundTerms')}</p></> : <p>{t('balanceRefund_' + row.refundState)} · {row.refundAmountUsd} USD</p>}
         <p>{t('balanceRefundId')} · {row.refundIdx}</p></section>}
         {row.paidMethod === 'balance' && <Link to="/balance">{t('orderBill')}</Link>}</>

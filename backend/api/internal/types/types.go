@@ -1228,6 +1228,7 @@ type MerchantBaseUsdcQuoteResponse struct {
 }
 
 type MerchantCheckoutData struct {
+	RefundSolSignature                string              `json:"refundSolSignature,optional,omitempty"`
 	RefundSol                         string              `json:"refundSol,optional,omitempty"`
 	RefundIdx                         string              `json:"refundIdx,optional,omitempty"`
 	RefundState                       string              `json:"refundState,optional,omitempty"`
@@ -1870,12 +1871,15 @@ type MerchantOnboardingResponse struct {
 }
 
 type MerchantOrderData struct {
+	RefundChargedFeeUsd       string   `json:"refundChargedFeeUsd,optional,omitempty"`
+	RefundMerchantGasSol      string   `json:"refundMerchantGasSol,optional,omitempty"`
 	RefundFeeCapSol           string   `json:"refundFeeCapSol,optional,omitempty"`
 	RefundFeeCapUsd           string   `json:"refundFeeCapUsd,optional,omitempty"`
 	RefundUsdPerSol           string   `json:"refundUsdPerSol,optional,omitempty"`
 	SolRefundPreviewAvailable bool     `json:"solRefundPreviewAvailable,optional,omitempty"`
 	RefundEnabled             bool     `json:"refundEnabled,optional,omitempty"`
 	RefundableUsd             string   `json:"refundableUsd,optional,omitempty"`
+	RefundSolSignature        string   `json:"refundSolSignature,optional,omitempty"`
 	RefundSol                 string   `json:"refundSol,optional,omitempty"`
 	RefundIdx                 string   `json:"refundIdx,optional,omitempty"`
 	RefundState               string   `json:"refundState,optional,omitempty"`
@@ -2571,6 +2575,9 @@ type SolDepositOrderResponse struct {
 }
 
 type SolRefundData struct {
+	PayoutSignature  string `json:"payoutSignature,optional,omitempty"`
+	ChargedFeeUsd    string `json:"chargedFeeUsd,optional,omitempty"`
+	MerchantGasSol   string `json:"merchantGasSol,optional,omitempty"`
 	Idx              string `json:"idx"`
 	MerchantIdx      string `json:"merchantIdx"`
 	MerchantName     string `json:"merchantName"`

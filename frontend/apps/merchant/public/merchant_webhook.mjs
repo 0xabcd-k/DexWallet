@@ -86,13 +86,27 @@ export function receive(db, raw, headers, expected) {
   return { eventIdx: event.eventIdx };
 }
 
+// Native SOL refunds return the original coin principal. Reconcile the
+// merchant debit at the refund rate without converting through floating point.
+function fullRefund(order) {
+  if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;
+  const { refundSol, refundSolSignature, refundUsdPerSol, refundAmountUsd } = order;
+  if (![refundSol, refundSolSignature, refundUsdPerSol, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
+  if (!/^\d+(?:\.\d{1,9})?$/.test(refundSol) || !/^\d+(?:\.\d+)?$/.test(refundUsdPerSol) || !/^\d+\.\d{2}$/.test(refundAmountUsd)) return false;
+  const [sol, fraction = ''] = refundSol.split('.');
+  const [rate, decimals = ''] = refundUsdPerSol.split('.');
+  const lamports = BigInt(sol + fraction.padEnd(9, '0'));
+  const cents = lamports * BigInt(rate + decimals) / (10n ** BigInt(7 + decimals.length));
+  return cents > 0n && cents === BigInt(refundAmountUsd.replace('.', ''));
+}
+
 // Only pass a response obtained directly by your own backend from the signed
 // GET /v1/merchant-api/orders/:orderNo request. A refunded order retains its original paid state.
 export function reconcile(db, order) {
   if (order.state !== 'paid') return;
   const refunded = order.refundState === 'refunded';
   const version = order.eventVersion ?? 1;
-  if (version !== (refunded ? 2 : 1) || (refunded && order.refundAmountUsd !== order.amountUsd)) {
+  if (version !== (refunded ? 2 : 1) || (refunded && !fullRefund(order))) {
     throw new Error('Unexpected order version or refund amount');
   }
   transaction(db, () => applyPayment(db, order.orderNo, order.idx, order.amountUsd, order.paymentIdx, version, order.refundIdx));

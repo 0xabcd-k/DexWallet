@@ -422,6 +422,7 @@ CREATE TABLE `merchant_webhook` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_delivery` (
+  `sol_refund_id` bigint DEFAULT NULL,
   `event_version` bigint NOT NULL DEFAULT 1,
   `refund_id` bigint DEFAULT NULL,
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -456,6 +457,12 @@ CREATE TABLE `merchant_delivery_attempt` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_refund` (
+  `payout_id` bigint DEFAULT NULL,
+  `payout_signature` varchar(88) NOT NULL DEFAULT '',
+  `merchant_lamports` bigint NOT NULL DEFAULT 0,
+  `charged_fee_usd` decimal(20,2) DEFAULT NULL,
+  `voucher_id` bigint DEFAULT NULL,
+  `returned_at` datetime(6) DEFAULT NULL,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `order_id` bigint NOT NULL,
   `previous_id` bigint NOT NULL,
@@ -476,7 +483,25 @@ CREATE TABLE `merchant_sol_refund` (
   `submitted_at` datetime(6) DEFAULT NULL,
   `reviewed_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_sol_refund_payout` (`payout_id`),
+  UNIQUE KEY `uk_sol_refund_voucher` (`voucher_id`),
   UNIQUE KEY `uk_sol_refund_active` (`active_order_id`),
   KEY `ix_sol_refund_order` (`order_id`,`id`),
   KEY `ix_sol_refund_queue` (`state`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_sol_refund_attempt` (
+  `payout_id` bigint NOT NULL,
+  `refund_id` bigint NOT NULL,
+  `blockhash_slot` bigint NOT NULL,
+  `scan_json` mediumtext NULL,
+  `outcome` varchar(16) NOT NULL DEFAULT 'pending',
+  `failure_json` mediumtext NULL,
+  `network_fee` bigint NOT NULL DEFAULT 0,
+  `fee_bearer` varchar(12) NOT NULL DEFAULT '',
+  `operator_name` varchar(96) NOT NULL DEFAULT '',
+  `decision_reason` varchar(512) NOT NULL DEFAULT '',
+  `decided_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`payout_id`),
+  KEY `ix_sol_refund_attempt` (`refund_id`,`payout_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

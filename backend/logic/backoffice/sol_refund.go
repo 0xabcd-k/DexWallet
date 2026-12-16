@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/idcodec"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
@@ -163,27 +164,32 @@ func (m *store) lockSolOrder(ctx context.Context, orderID int64) (order model.Me
 // Recheck the stored receipt inside the order lock. No remote calls are made
 // while funds are locked. A rejection can always free an unsigned reservation.
 func (s *Service) verifySolRefund(ctx context.Context, m *store, order model.MerchantOrder, r model.MerchantSolRefund) error {
-	idx, err := s.Idx(OrderRealm, order.Id)
+	_, err := m.verifySolSource(ctx, s.codecs[OrderRealm], order, r)
+	return err
+}
+
+func (m *store) verifySolSource(ctx context.Context, codec *idcodec.Codec, order model.MerchantOrder, r model.MerchantSolRefund) (int64, error) {
+	idx, err := codec.Encode(order.Id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	source, err := deposit.ReadMerchantSOLRefundSource(ctx, m.conn, order, idx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	q, o := source.Snapshot, source.Receipt
 	p, _, err := q.SignedMerchantSOLSource(o.UserSignature, o.TxSignature.String)
 	if err != nil {
-		return apperror.New(apperror.Conflict, err)
+		return 0, apperror.New(apperror.Conflict, err)
 	}
 	rate, err := decimal.NewFromString(r.UsdPerSol)
 	if err != nil || !rate.IsPositive() || r.Sender != q.FeePayer || r.Recipient != q.WalletAddress || r.PaymentSignature != o.TxSignature.String ||
 		p.Terms.FeeLamports != o.ActualLamportsFee || order.PaidFeeUsd != p.ChargedFeeUSD.String() ||
 		!decimal.New(r.PrincipalLamports, -9).Equal(p.Principal) || !p.Principal.Mul(rate).Truncate(2).Equal(r.PrincipalUsd) ||
 		!decimal.New(r.FeeCapLamports, -9).Mul(rate).Truncate(2).Equal(r.FeeCapUsd) {
-		return apperror.New(apperror.Conflict, errors.New("SOL refund differs from original settlement or authorized quote"))
+		return 0, apperror.New(apperror.Conflict, errors.New("SOL refund differs from original settlement or authorized quote"))
 	}
-	return nil
+	return source.Receipt.CreditVoucherId.Int64, nil
 }
 
 func (s *Service) ApplySolRefund(ctx context.Context, in ApplySolRefund) (order model.MerchantOrder, err error) {

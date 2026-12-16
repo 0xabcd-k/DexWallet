@@ -19,6 +19,16 @@ function Terms({ principalSol, principalUsd, refundUsdPerSol, feeCapSol, feeCapU
   </>;
 }
 
+function Execution({ signature, gas, charged }: { signature: string | undefined; gas: string | undefined; charged: string | undefined }) {
+  const { t } = useTranslation();
+  if (!signature) return null;
+  return <>
+    <div><dt>{t('srPayout')}</dt><dd>{signature}</dd></div>
+    {gas && <div><dt>{t('srUsed')}</dt><dd>{gas} SOL</dd></div>}
+    {charged && <div><dt>{t('srCharged')}</dt><dd>{charged} USD</dd></div>}
+  </>;
+}
+
 export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData; reload: () => void }) {
   const { t } = useTranslation(), { client } = useAuth();
   const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
@@ -57,10 +67,11 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
       <div><dt>{t('rfState')}</dt><dd>{t('rf_' + order.refundState)}</dd></div>
       <Terms principalSol={order.refundSol} principalUsd={order.refundAmountUsd} feeCapSol={order.refundFeeCapSol}
         feeCapUsd={order.refundFeeCapUsd} refundUsdPerSol={order.refundUsdPerSol}/>
+      <Execution signature={order.refundSolSignature} gas={order.refundMerchantGasSol} charged={order.refundChargedFeeUsd}/>
       <div><dt>{t('rfReason')}</dt><dd>{order.refundReason}</dd></div>
       {order.reviewReason && <div><dt>{t('moReviewReason')}</dt><dd>{order.reviewReason}</dd></div>}
     </dl>}
-    <p>{t('srStage')}</p>
+    {(!order.refundSolSignature || order.refundState === 'paying') && <p>{t('srStage')}</p>}
     {order.solRefundPreviewAvailable && <Button loading={busy} onClick={preview}>{t('srPreview')}</Button>}
     {quote && <>
       <dl className="merchant-summary">
@@ -108,6 +119,7 @@ function Review({ row, reload }: { row: SolRefundData; reload: () => void }) {
       <div><dt>{t('srWallet')}</dt><dd>{row.recipient}</dd></div>
       <div><dt>{t('srSignature')}</dt><dd>{row.paymentSignature}</dd></div>
       <Terms {...row}/>
+      <Execution signature={row.payoutSignature} gas={row.merchantGasSol} charged={row.chargedFeeUsd}/>
       <div><dt>{t('rfReason')}</dt><dd>{row.reason}</dd></div>
       {!!row.reviewedAt && <div><dt>{t('moReviewReason')}</dt><dd>{row.reviewReason} · {new Date(row.reviewedAt).toLocaleString()}</dd></div>}
     </dl>

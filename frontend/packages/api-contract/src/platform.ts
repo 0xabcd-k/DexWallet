@@ -1266,6 +1266,7 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantCheckoutData {
+	refundSolSignature?: string
 	refundSol?: string
 	refundIdx?: string
 	refundState?: string
@@ -1908,12 +1909,15 @@ export interface MerchantOnboardingResponse {
 }
 
 export interface MerchantOrderData {
+	refundChargedFeeUsd?: string
+	refundMerchantGasSol?: string
 	refundFeeCapSol?: string
 	refundFeeCapUsd?: string
 	refundUsdPerSol?: string
 	solRefundPreviewAvailable?: boolean
 	refundEnabled?: boolean
 	refundableUsd?: string
+	refundSolSignature?: string
 	refundSol?: string
 	refundIdx?: string
 	refundState?: string
@@ -2621,6 +2625,9 @@ export interface SolDepositOrderResponse {
 }
 
 export interface SolRefundData {
+	payoutSignature?: string
+	chargedFeeUsd?: string
+	merchantGasSol?: string
 	idx: string
 	merchantIdx: string
 	merchantName: string
