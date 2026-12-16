@@ -42,31 +42,36 @@ type (
 	}
 
 	MerchantSolRefund struct {
-		PayoutId          sql.NullInt64       `db:"payout_id"`
-		PayoutSignature   string              `db:"payout_signature"`
-		MerchantLamports  int64               `db:"merchant_lamports"`
-		ChargedFeeUsd     decimal.NullDecimal `db:"charged_fee_usd"`
-		VoucherId         sql.NullInt64       `db:"voucher_id"`
-		ReturnedAt        sql.NullTime        `db:"returned_at"`
-		Id                int64               `db:"id"`
-		OrderId           int64               `db:"order_id"`
-		PreviousId        int64               `db:"previous_id"`
-		ActiveOrderId     sql.NullInt64       `db:"active_order_id"`
-		State             string              `db:"state"`
-		PaymentSignature  string              `db:"payment_signature"`
-		Sender            string              `db:"sender"`
-		Recipient         string              `db:"recipient"`
-		PrincipalLamports int64               `db:"principal_lamports"`
-		FeeCapLamports    int64               `db:"fee_cap_lamports"`
-		UsdPerSol         string              `db:"usd_per_sol"`
-		PrincipalUsd      decimal.Decimal     `db:"principal_usd"`
-		FeeCapUsd         decimal.Decimal     `db:"fee_cap_usd"`
-		ExpiresAt         time.Time           `db:"expires_at"`
-		Reason            string              `db:"reason"`
-		ReviewReason      string              `db:"review_reason"`
-		CreatedAt         time.Time           `db:"created_at"`
-		SubmittedAt       sql.NullTime        `db:"submitted_at"`
-		ReviewedAt        sql.NullTime        `db:"reviewed_at"`
+		PrincipalUsdcAtoms int64               `db:"principal_usdc_atoms"`
+		UsdPerUsdc         string              `db:"usd_per_usdc"`
+		FundingCapLamports int64               `db:"funding_cap_lamports"`
+		FundingCapUsd      decimal.Decimal     `db:"funding_cap_usd"`
+		ChargedFundingUsd  decimal.Decimal     `db:"charged_funding_usd"`
+		PayoutId           sql.NullInt64       `db:"payout_id"`
+		PayoutSignature    string              `db:"payout_signature"`
+		MerchantLamports   int64               `db:"merchant_lamports"`
+		ChargedFeeUsd      decimal.NullDecimal `db:"charged_fee_usd"`
+		VoucherId          sql.NullInt64       `db:"voucher_id"`
+		ReturnedAt         sql.NullTime        `db:"returned_at"`
+		Id                 int64               `db:"id"`
+		OrderId            int64               `db:"order_id"`
+		PreviousId         int64               `db:"previous_id"`
+		ActiveOrderId      sql.NullInt64       `db:"active_order_id"`
+		State              string              `db:"state"`
+		PaymentSignature   string              `db:"payment_signature"`
+		Sender             string              `db:"sender"`
+		Recipient          string              `db:"recipient"`
+		PrincipalLamports  int64               `db:"principal_lamports"`
+		FeeCapLamports     int64               `db:"fee_cap_lamports"`
+		UsdPerSol          string              `db:"usd_per_sol"`
+		PrincipalUsd       decimal.Decimal     `db:"principal_usd"`
+		FeeCapUsd          decimal.Decimal     `db:"fee_cap_usd"`
+		ExpiresAt          time.Time           `db:"expires_at"`
+		Reason             string              `db:"reason"`
+		ReviewReason       string              `db:"review_reason"`
+		CreatedAt          time.Time           `db:"created_at"`
+		SubmittedAt        sql.NullTime        `db:"submitted_at"`
+		ReviewedAt         sql.NullTime        `db:"reviewed_at"`
 	}
 )
 
@@ -140,14 +145,14 @@ func (m *defaultMerchantSolRefundModel) FindOneByVoucherId(ctx context.Context, 
 }
 
 func (m *defaultMerchantSolRefundModel) Insert(ctx context.Context, data *MerchantSolRefund) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolRefundRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.PayoutId, data.PayoutSignature, data.MerchantLamports, data.ChargedFeeUsd, data.VoucherId, data.ReturnedAt, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentSignature, data.Sender, data.Recipient, data.PrincipalLamports, data.FeeCapLamports, data.UsdPerSol, data.PrincipalUsd, data.FeeCapUsd, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolRefundRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.PrincipalUsdcAtoms, data.UsdPerUsdc, data.FundingCapLamports, data.FundingCapUsd, data.ChargedFundingUsd, data.PayoutId, data.PayoutSignature, data.MerchantLamports, data.ChargedFeeUsd, data.VoucherId, data.ReturnedAt, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentSignature, data.Sender, data.Recipient, data.PrincipalLamports, data.FeeCapLamports, data.UsdPerSol, data.PrincipalUsd, data.FeeCapUsd, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantSolRefundModel) Update(ctx context.Context, newData *MerchantSolRefund) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolRefundRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.PayoutId, newData.PayoutSignature, newData.MerchantLamports, newData.ChargedFeeUsd, newData.VoucherId, newData.ReturnedAt, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentSignature, newData.Sender, newData.Recipient, newData.PrincipalLamports, newData.FeeCapLamports, newData.UsdPerSol, newData.PrincipalUsd, newData.FeeCapUsd, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.PrincipalUsdcAtoms, newData.UsdPerUsdc, newData.FundingCapLamports, newData.FundingCapUsd, newData.ChargedFundingUsd, newData.PayoutId, newData.PayoutSignature, newData.MerchantLamports, newData.ChargedFeeUsd, newData.VoucherId, newData.ReturnedAt, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentSignature, newData.Sender, newData.Recipient, newData.PrincipalLamports, newData.FeeCapLamports, newData.UsdPerSol, newData.PrincipalUsd, newData.FeeCapUsd, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.Id)
 	return err
 }
 

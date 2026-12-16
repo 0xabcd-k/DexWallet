@@ -54,7 +54,14 @@ func (s *SolPayouts) Advance(ctx context.Context, chain *chainassets.Service, id
 
 func (s *SolPayouts) check(ctx context.Context, chain *chainassets.Service, r bm.MerchantSolRefund, p *pm.SolanaPayout) error {
 	receipts := chainreceipt.New(s.store.conn, s.tx, chain)
-	proof, err := receipts.RecordSolanaPayout(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: p.AssetId, Signature: p.Signature, Recipient: p.Recipient, Atoms: p.Lamports}, p.Sender, p.Blockhash)
+	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: p.AssetId, Signature: p.Signature, Recipient: p.Recipient, Atoms: payoutAtoms(p), Instruction: int(p.CreateAta)}
+	var proof chainreceipt.Stored
+	var err error
+	if p.AssetId == chainassets.SolanaDevnetUSDC {
+		proof, p.AtaFundingLamports, err = receipts.RecordSolanaTokenPayout(ctx, req, p.Sender, p.Blockhash, p.Mint)
+	} else {
+		proof, err = receipts.RecordSolanaPayout(ctx, req, p.Sender, p.Blockhash)
+	}
 	var failure *chainreceipt.SolanaPayoutFailure
 	switch {
 	case err == nil:

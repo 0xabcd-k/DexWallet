@@ -35,6 +35,9 @@ func refundPricing(t *testing.T, endpoint, payer, recipient, price string) *chai
 			Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: price, EstimatedGas: "0"}},
 		},
 	}
+	config.DepositQuotes.SolanaUSDC = config.DepositQuotes.SolanaSOL
+	config.DepositQuotes.SolanaUSDCReviewAfter = time.Minute
+	config.DepositQuotes.Assets = append(config.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "1.01", EstimatedGas: "0"})
 	chain, err := chainassets.New(config, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +146,10 @@ func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *m
 			if fault == "missing" {
 				break
 			}
+			if f.asset == chainassets.SolanaDevnetUSDC {
+				result = node.usdcReceipt(wire, fault)
+				break
+			}
 			amount := 15556
 			if fault == "short" {
 				amount--
@@ -162,11 +169,17 @@ func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *m
 				return
 			}
 			refundMsg, _ := base64.StdEncoding.DecodeString(encoded)
-			if len(refundMsg) < 12 || binary.LittleEndian.Uint64(refundMsg[len(refundMsg)-8:]) != 5556 {
+			if f.asset == chainassets.SolanaDevnetUSDC {
+				node.checkUSDCMessage(t, refundMsg, fault)
+			} else if len(refundMsg) < 12 || binary.LittleEndian.Uint64(refundMsg[len(refundMsg)-8:]) != 5556 {
 				t.Error("refund includes original Gas or price conversion")
 			}
 			result = map[string]any{"context": map[string]int{"slot": 1000}, "value": capLamports}
 		case "getMultipleAccounts":
+			if f.asset == chainassets.SolanaDevnetUSDC && strings.Contains(string(req.Params[1]), "jsonParsed") {
+				result = node.usdcAccounts(fault)
+				break
+			}
 			var addresses []string
 			if json.Unmarshal(req.Params[0], &addresses) != nil || len(addresses) != 2 || addresses[0] != node.treasury || addresses[1] != node.source {
 				t.Error("unverified refund wallet")
@@ -203,7 +216,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if ok, err := f.service.CanPreviewMerchantSolRefund(ctx, chain, order); err != nil || !ok {
+		if asset, err := f.service.MerchantSolanaRefundAsset(ctx, chain, order); err != nil || asset != chainassets.SolanaDevnetSOL {
 			t.Fatal("not offered", err)
 		}
 		for range 2 {

@@ -92,20 +92,24 @@ func AppendMerchantRefund(ctx context.Context, session sqlx.Session, orderID, re
 
 // The webhook carries the original order value. Merchant FX cost and Gas are
 // separate settlement facts, never the amount of the customer's purchase.
-func AppendMerchantSolRefund(ctx context.Context, session sqlx.Session, orderID, refundID int64, payment MerchantPayment, signature, principalSOL, debitUSD, feeUSD string) error {
-	if err := Append(ctx, session, MerchantSolRefunded, orderID, MerchantRefundedVersion, struct {
-		MerchantPayment
-		RefundID     int64  `json:"refundId,string"`
-		Signature    string `json:"signature"`
-		PrincipalSOL string `json:"principalSol"`
-		DebitUSD     string `json:"debitUsd"`
-		FeeUSD       string `json:"feeUsd"`
-	}{payment, refundID, signature, principalSOL, debitUSD, feeUSD}); err != nil {
+type SolanaRefund struct {
+	MerchantPayment
+	RefundID      int64  `json:"refundId,string"`
+	Signature     string `json:"signature"`
+	PrincipalSOL  string `json:"principalSol,omitempty"`
+	PrincipalUSDC string `json:"principalUsdc,omitempty"`
+	DebitUSD      string `json:"debitUsd"`
+	FeeUSD        string `json:"feeUsd"`
+	FundingUSD    string `json:"fundingUsd,omitempty"`
+}
+
+func AppendMerchantSolRefund(ctx context.Context, session sqlx.Session, orderID int64, payment SolanaRefund) error {
+	if err := Append(ctx, session, MerchantSolRefunded, orderID, MerchantRefundedVersion, payment); err != nil {
 		return err
 	}
 	_, err := session.ExecCtx(ctx, `INSERT INTO merchant_delivery(merchant_id,order_id,order_no,amount_usd,endpoint_version,due_at,event_version,sol_refund_id)
    SELECT w.merchant_id,o.id,o.order_no,o.amount_usd,w.version,UTC_TIMESTAMP(6),?,?
    FROM merchant_webhook w JOIN merchant_order o ON o.merchant_id=w.merchant_id
-   WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, MerchantRefundedVersion, refundID, payment.MerchantID, orderID)
+   WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, MerchantRefundedVersion, payment.RefundID, payment.MerchantID, orderID)
 	return err
 }

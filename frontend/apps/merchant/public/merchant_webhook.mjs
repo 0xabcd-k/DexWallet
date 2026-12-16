@@ -86,17 +86,22 @@ export function receive(db, raw, headers, expected) {
   return { eventIdx: event.eventIdx };
 }
 
-// Native SOL refunds return the original coin principal. Reconcile the
-// merchant debit at the refund rate without converting through floating point.
+// Match the original asset precision and refund rate without using floating point.
 function fullRefund(order) {
   if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;
-  const { refundSol, refundSolSignature, refundUsdPerSol, refundAmountUsd } = order;
-  if (![refundSol, refundSolSignature, refundUsdPerSol, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
-  if (!/^\d+(?:\.\d{1,9})?$/.test(refundSol) || !/^\d+(?:\.\d+)?$/.test(refundUsdPerSol) || !/^\d+\.\d{2}$/.test(refundAmountUsd)) return false;
-  const [sol, fraction = ''] = refundSol.split('.');
-  const [rate, decimals = ''] = refundUsdPerSol.split('.');
-  const lamports = BigInt(sol + fraction.padEnd(9, '0'));
-  const cents = lamports * BigInt(rate + decimals) / (10n ** BigInt(7 + decimals.length));
+  const { refundSol, refundUsdc, refundSolSignature, refundUsdPerSol, refundUsdPerUsdc, refundAmountUsd } = order;
+  const usdc = refundUsdc !== undefined;
+  if (usdc === (refundSol !== undefined)) return false;
+  const coin = usdc ? refundUsdc : refundSol;
+  const price = usdc ? refundUsdPerUsdc : refundUsdPerSol;
+  if (![coin, refundSolSignature, price, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
+  if (!/^\d+(?:\.\d+)?$/.test(coin) || !/^\d+(?:\.\d+)?$/.test(price) || !/^\d+\.\d{2}$/.test(refundAmountUsd)) return false;
+  const precision = usdc ? 6 : 9;
+  const [whole, fraction = ''] = coin.split('.');
+  if (fraction.length > precision) return false;
+  const [rate, decimals = ''] = price.split('.');
+  const atoms = BigInt(whole + fraction.padEnd(precision, '0'));
+  const cents = atoms * BigInt(rate + decimals) / (10n ** BigInt(precision - 2 + decimals.length));
   return cents > 0n && cents === BigInt(refundAmountUsd.replace('.', ''));
 }
 

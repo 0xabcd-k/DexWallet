@@ -85,6 +85,10 @@ func (s *SolPayouts) sender(chain *chainassets.Service, sender string) (*chainse
 // Sign uses the same lock order as review. A fresh signature remains private
 // until the exact request, withdrawal attempt and non-cancellable state commit.
 func (s *SolPayouts) Sign(ctx context.Context, chain *chainassets.Service, idx, previous string, key ed25519.PrivateKey, limit int64) (bm.MerchantSolRefund, error) {
+	return s.SignWithFundingLimit(ctx, chain, idx, previous, key, limit, 0)
+}
+
+func (s *SolPayouts) SignWithFundingLimit(ctx context.Context, chain *chainassets.Service, idx, previous string, key ed25519.PrivateKey, limit, fundingLimit int64) (bm.MerchantSolRefund, error) {
 	r, err := s.Find(ctx, idx)
 	if err != nil {
 		return r, err
@@ -98,13 +102,16 @@ func (s *SolPayouts) Sign(ctx context.Context, chain *chainassets.Service, idx, 
 	if !signable(r, previous) {
 		return r, errors.New("not approved for this refund signature")
 	}
-	atoms := strconv.FormatInt(r.PrincipalLamports, 10)
-	plan, err := chain.SolReturnTransfer(ctx, chainassets.SolanaDevnetSOL, r.Sender, r.Recipient, atoms)
+	atoms := refundAtoms(r)
+	plan, err := chain.SolReturnTransfer(ctx, refundAsset(r), r.Sender, r.Recipient, atoms)
 	if err != nil {
 		return r, err
 	}
 	if plan.Fee <= 0 || plan.Fee > limit || plan.Fee > r.FeeCapLamports-r.MerchantLamports {
 		return r, fmt.Errorf("SOL refund needs %d lamports, operator limit %d, remaining merchant limit %d", plan.Fee, limit, r.FeeCapLamports-r.MerchantLamports)
+	}
+	if plan.Funding > r.FundingCapLamports || plan.Funding > fundingLimit {
+		return r, fmt.Errorf("USDC refund requires %d lamports for the original ATA, operator limit %d, merchant limit %d", plan.Funding, fundingLimit, r.FundingCapLamports)
 	}
 	sender, err := s.sender(chain, r.Sender)
 	if err != nil {
@@ -126,7 +133,7 @@ func (s *SolPayouts) Sign(ctx context.Context, chain *chainassets.Service, idx, 
 		if locked.PayoutId != r.PayoutId && locked.PayoutId.Valid {
 			return nil
 		}
-		if !signable(locked, previous) || locked.Sender != r.Sender || locked.Recipient != r.Recipient || locked.PrincipalLamports != r.PrincipalLamports ||
+		if !signable(locked, previous) || locked.Sender != r.Sender || locked.Recipient != r.Recipient || refundAsset(locked) != refundAsset(r) || refundAtoms(locked) != atoms || plan.Funding > locked.FundingCapLamports ||
 			plan.Fee > locked.FeeCapLamports-locked.MerchantLamports {
 			return chainsend.ErrSolanaIntent
 		}
@@ -134,7 +141,7 @@ func (s *SolPayouts) Sign(ctx context.Context, chain *chainassets.Service, idx, 
 			return e
 		}
 		var reserved bool
-		if e = tx.QueryRowCtx(ctx, &reserved, "SELECT refund_held_usd>=? FROM merchant_payable WHERE merchant_id=? FOR UPDATE", locked.PrincipalUsd.Add(locked.FeeCapUsd), order.MerchantId); e != nil {
+		if e = tx.QueryRowCtx(ctx, &reserved, "SELECT refund_held_usd>=? FROM merchant_payable WHERE merchant_id=? FOR UPDATE", refundHold(locked), order.MerchantId); e != nil {
 			return e
 		}
 		if !reserved {
@@ -144,7 +151,7 @@ func (s *SolPayouts) Sign(ctx context.Context, chain *chainassets.Service, idx, 
 		if sig == previous {
 			return errors.New("retry requires a fresh Devnet blockhash")
 		}
-		id, e := sender.InsertMerchantRefund(ctx, tx, r.Id, r.PayoutId.Int64, r.Recipient, atoms, plan.Block, sig)
+		id, e := sender.InsertMerchantRefund(ctx, tx, r.Id, r.PayoutId.Int64, refundAsset(r), r.Recipient, atoms, plan, sig)
 		if e != nil {
 			return e
 		}
@@ -168,8 +175,20 @@ func signable(r bm.MerchantSolRefund, previous string) bool {
 }
 
 func matchesPayout(r bm.MerchantSolRefund, p *pm.SolanaPayout) bool {
-	return r.PayoutId.Int64 == p.Id && r.PayoutSignature == p.Signature && p.Sender == r.Sender && p.Recipient == r.Recipient &&
-		p.AssetId == chainassets.SolanaDevnetSOL && p.Lamports == strconv.FormatInt(r.PrincipalLamports, 10)
+	if r.PayoutId.Int64 != p.Id || r.PayoutSignature != p.Signature || p.Sender != r.Sender || p.Recipient != r.Recipient || p.AssetId != refundAsset(r) || payoutAtoms(p) != refundAtoms(r) {
+		return false
+	}
+	if p.AssetId == chainassets.SolanaDevnetUSDC {
+		return p.Mint == chainassets.DevnetUSDCMint && p.Lamports == "0"
+	}
+	return p.CreateAta == 0 && p.Mint == ""
+}
+
+func payoutAtoms(p *pm.SolanaPayout) string {
+	if p.AssetId == chainassets.SolanaDevnetUSDC {
+		return p.TokenAtoms
+	}
+	return p.Lamports
 }
 
 func (s *SolPayouts) ValidatePayout(ctx context.Context, p *pm.SolanaPayout) error {
@@ -186,7 +205,7 @@ func (s *SolPayouts) ValidatePayout(ctx context.Context, p *pm.SolanaPayout) err
 // The payout receipt may have committed already. Terminal markers, the ledger,
 // the payable and both merchant notifications must commit together.
 func (s *SolPayouts) finish(ctx context.Context, p *pm.SolanaPayout, fee int64, outcome, evidence string) error {
-	if fee < 0 || fee == 0 && outcome != solAttemptAbsent {
+	if fee < 0 || fee == 0 && outcome != solAttemptAbsent || p.AtaFundingLamports < 0 || (p.AtaFundingLamports != 0 && (p.CreateAta != 1 || outcome != solAttemptDelivered)) {
 		return chainsend.ErrSolanaIntent
 	}
 	var orderID int64
@@ -232,8 +251,8 @@ func (s *SolPayouts) finish(ctx context.Context, p *pm.SolanaPayout, fee int64, 
 		default:
 			return chainsend.ErrSolanaIntent
 		}
-		res, err := tx.ExecCtx(ctx, `UPDATE solana_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
- WHERE id=? AND signature=? AND state IN (?,?)`, sendState, recovery, p.Id, p.Signature, chainsend.Signed, chainsend.Submitted)
+		res, err := tx.ExecCtx(ctx, `UPDATE solana_payout SET state=?,ata_funding_lamports=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
+ WHERE id=? AND signature=? AND state IN (?,?)`, sendState, p.AtaFundingLamports, recovery, p.Id, p.Signature, chainsend.Signed, chainsend.Submitted)
 		if err != nil {
 			return err
 		}
@@ -253,11 +272,11 @@ func (s *SolPayouts) finish(ctx context.Context, p *pm.SolanaPayout, fee int64, 
 		if err != nil {
 			return err
 		}
-		return s.postRefund(ctx, tx, r, order, original, fee)
+		return s.postRefund(ctx, tx, r, order, original, fee, p.AtaFundingLamports)
 	})
 }
 
-func (s *SolPayouts) postRefund(ctx context.Context, tx sqlx.Session, r bm.MerchantSolRefund, o bm.MerchantOrder, original, fee int64) error {
+func (s *SolPayouts) postRefund(ctx context.Context, tx sqlx.Session, r bm.MerchantSolRefund, o bm.MerchantOrder, original, fee, funding int64) error {
 	rate, err := decimal.NewFromString(r.UsdPerSol)
 	if err != nil {
 		return err
@@ -266,8 +285,9 @@ func (s *SolPayouts) postRefund(ctx context.Context, tx sqlx.Session, r bm.Merch
 	// remain on the attempt and cannot increase the merchant's debit.
 	billable := r.MerchantLamports + min(fee, r.FeeCapLamports-r.MerchantLamports)
 	charged := decimal.New(billable, -9).Mul(rate).Truncate(2)
-	amount := r.PrincipalUsd.Add(charged)
-	hold := r.PrincipalUsd.Add(r.FeeCapUsd)
+	storage := decimal.New(min(funding, r.FundingCapLamports), -9).Mul(rate).Truncate(2)
+	amount := r.PrincipalUsd.Add(charged).Add(storage)
+	hold := refundHold(r)
 	voucher, err := s.accounts.Post(ctx, tx, account.Posting{
 		Source: account.Source{Type: account.BusinessMerchantSolRefund, ID: r.Id, Action: account.ActionPost}, OriginalVoucherID: original,
 		Entries: []account.Entry{{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: amount}, {System: account.SystemUSDClearing, Side: account.SideCredit, Amount: amount}},
@@ -285,25 +305,32 @@ func (s *SolPayouts) postRefund(ctx context.Context, tx sqlx.Session, r bm.Merch
 	} else if n != 1 {
 		return errors.New("missing merchant SOL refund funds")
 	}
-	_, err = tx.ExecCtx(ctx, "UPDATE merchant_sol_refund SET state=?,merchant_lamports=?,charged_fee_usd=?,voucher_id=?,returned_at=UTC_TIMESTAMP(6) WHERE id=?", RefundCompleted, billable, charged, voucher, r.Id)
+	_, err = tx.ExecCtx(ctx, "UPDATE merchant_sol_refund SET state=?,merchant_lamports=?,charged_fee_usd=?,charged_funding_usd=?,voucher_id=?,returned_at=UTC_TIMESTAMP(6) WHERE id=?", RefundCompleted, billable, charged, storage, voucher, r.Id)
 	if err != nil {
 		return err
 	}
 	payment := event.MerchantPayment{MerchantID: o.MerchantId, PayerID: o.SolPayerId.Int64, VoucherID: voucher, AmountUSD: o.AmountUsd.StringFixed(2)}
-	return event.AppendMerchantSolRefund(ctx, tx, o.Id, r.Id, payment, r.PayoutSignature, decimal.New(r.PrincipalLamports, -9).String(), amount.StringFixed(2), charged.StringFixed(2))
+	settlement := event.SolanaRefund{MerchantPayment: payment, RefundID: r.Id, Signature: r.PayoutSignature, DebitUSD: amount.StringFixed(2), FeeUSD: charged.StringFixed(2)}
+	if r.PrincipalUsdcAtoms > 0 {
+		settlement.PrincipalUSDC = decimal.New(r.PrincipalUsdcAtoms, -6).String()
+		settlement.FundingUSD = storage.StringFixed(2)
+	} else {
+		settlement.PrincipalSOL = decimal.New(r.PrincipalLamports, -9).String()
+	}
+	return event.AppendMerchantSolRefund(ctx, tx, o.Id, settlement)
 }
 
 func (s *SolPayouts) SettlePayout(ctx context.Context, p *pm.SolanaPayout, proof chainreceipt.Receipt) error {
 	t, e := proof.Transaction, proof.Event
 	fee, err := strconv.ParseInt(t.FeeAtoms, 10, 64)
-	if err != nil || t.Network != chainassets.SolanaDevnet || t.Signature != p.Signature || t.FeePayer != p.Sender || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != p.Lamports || e.AssetID != p.AssetId {
+	if err != nil || t.Network != chainassets.SolanaDevnet || t.Signature != p.Signature || t.FeePayer != p.Sender || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != payoutAtoms(p) || e.AssetID != p.AssetId {
 		return chainsend.ErrSolanaIntent
 	}
 	return s.finish(ctx, p, fee, solAttemptDelivered, "")
 }
 func (s *SolPayouts) FailPayout(ctx context.Context, p *pm.SolanaPayout, proof *chainreceipt.SolanaPayoutFailure) error {
 	f := proof.Facts()
-	if f.Fee > math.MaxInt64 || f.Signature != p.Signature || f.Sender != p.Sender || f.Recipient != p.Recipient || f.Atoms != p.Lamports || f.Blockhash != p.Blockhash || f.AssetID != p.AssetId {
+	if f.Fee > math.MaxInt64 || f.Signature != p.Signature || f.Sender != p.Sender || f.Recipient != p.Recipient || f.Atoms != payoutAtoms(p) || f.Blockhash != p.Blockhash || f.AssetID != p.AssetId {
 		return chainsend.ErrSolanaIntent
 	}
 	return s.finish(ctx, p, int64(f.Fee), solAttemptFailed, proof.EvidenceJSON())

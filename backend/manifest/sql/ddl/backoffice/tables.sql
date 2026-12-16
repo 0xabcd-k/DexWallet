@@ -457,6 +457,11 @@ CREATE TABLE `merchant_delivery_attempt` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_refund` (
+  `principal_usdc_atoms` bigint NOT NULL DEFAULT 0,
+  `usd_per_usdc` varchar(80) NOT NULL DEFAULT '',
+  `funding_cap_lamports` bigint NOT NULL DEFAULT 0,
+  `funding_cap_usd` decimal(20,2) NOT NULL DEFAULT 0,
+  `charged_funding_usd` decimal(20,2) NOT NULL DEFAULT 0,
   `payout_id` bigint DEFAULT NULL,
   `payout_signature` varchar(88) NOT NULL DEFAULT '',
   `merchant_lamports` bigint NOT NULL DEFAULT 0,
@@ -507,6 +512,10 @@ CREATE TABLE `merchant_sol_refund_attempt` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_refund_fee` (
+  `previous_funding` bigint NOT NULL DEFAULT 0,
+  `funding_cap` bigint NOT NULL DEFAULT 0,
+  `previous_funding_usd` decimal(20,2) NOT NULL DEFAULT 0,
+  `funding_cap_usd` decimal(20,2) NOT NULL DEFAULT 0,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `refund_id` bigint NOT NULL,
   `payout_id` bigint NOT NULL,

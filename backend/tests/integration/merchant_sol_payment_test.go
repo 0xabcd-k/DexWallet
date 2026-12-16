@@ -267,6 +267,11 @@ type merchantSolFixture struct {
 
 func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int) {
 	t.Helper()
+	f.checkOrderATA(t, ctx, n, n == 1)
+}
+
+func (f merchantSolFixture) checkOrderATA(t *testing.T, ctx context.Context, n int, expectCreate bool) {
+	t.Helper()
 	db, service, chain, tx, ledger := f.db, f.service, f.chain, f.tx, f.ledger
 	payer, sponsor, live, failed := f.payer, f.sponsor, f.live, f.failed
 	conn := sqlx.NewSqlConnFromDB(db)
@@ -305,7 +310,7 @@ func (f merchantSolFixture) checkOrder(t *testing.T, ctx context.Context, n int)
 		if f.asset == merchantTestUSDT {
 			wantAtoms, wantFeeUSD = 11225, "0.0009996"
 		}
-		if terms.TokenAtoms != wantAtoms || terms.TokenAssetID != f.asset || terms.GrossLamports != 0 || (terms.MaxFundingLamports > 0) != (n == 1) || terms.MaxFundingLamports > 3000000 {
+		if terms.TokenAtoms != wantAtoms || terms.TokenAssetID != f.asset || terms.GrossLamports != 0 || (terms.MaxFundingLamports > 0) != expectCreate || terms.MaxFundingLamports > 3000000 {
 			t.Fatal("unexpected token or storage budget", terms)
 		}
 	} else if funded {

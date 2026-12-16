@@ -34,6 +34,7 @@ func (l *PreviewSolRefundFeeLogic) PreviewSolRefundFee(req *types.MerchantOrderN
 		return nil, err
 	}
 	data := types.SolRefundFeePreviewData{
+		AddedFundingSol: v.AddedFundingSOL, AddedFundingUsd: v.AddedFundingUSD, FundingCapSol: v.FundingCapSOL, FundingCapUsd: v.FundingCapUSD,
 		QuoteIdx: v.QuoteIdx, RefundIdx: v.RefundIdx, PayoutSignature: v.PayoutSignature, RefundUsdPerSol: v.RefundUSDPerSOL,
 		RemainingSol: v.RemainingSOL, RetryFeeSol: v.RetryFeeSOL, AddedSol: v.AddedSOL, AddedUsd: v.AddedUSD,
 		FeeCapSol: v.FeeCapSOL, FeeCapUsd: v.FeeCapUSD, AvailableUsd: v.AvailableUSD, ShortfallUsd: v.ShortfallUSD, ExpiresAt: v.ExpiresAt,

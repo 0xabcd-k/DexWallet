@@ -72,10 +72,22 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 					data.RefundChargedFeeUsd = r.ChargedFeeUsd.Decimal.StringFixed(2)
 					data.EventVersion = event.MerchantRefundedVersion
 				}
+				if r.PrincipalUsdcAtoms > 0 {
+					data.RefundUsdPerUsdc = r.UsdPerUsdc
+					data.RefundFundingCapSol, data.RefundFundingCapUsd = decimal.New(r.FundingCapLamports, -9).String(), r.FundingCapUsd.StringFixed(2)
+					if r.ChargedFeeUsd.Valid {
+						data.RefundChargedFundingUsd = r.ChargedFundingUsd.StringFixed(2)
+					}
+				}
 				data.RefundFeeCapSol = decimal.New(r.FeeCapLamports, -9).String()
 				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
 				data.RefundSolSignature = r.PayoutSignature
-				data.RefundSol, data.RefundState = decimal.New(r.PrincipalLamports, -9).String(), r.State
+				data.RefundState = r.State
+				if r.PrincipalUsdcAtoms > 0 {
+					data.RefundUsdc = decimal.New(r.PrincipalUsdcAtoms, -6).String()
+				} else {
+					data.RefundSol = decimal.New(r.PrincipalLamports, -9).String()
+				}
 			}
 		}
 		if data.PaidMethod == backoffice.OrderBalance {
@@ -234,7 +246,12 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 					return nil, e
 				}
 				data.RefundSolSignature = r.PayoutSignature
-				data.RefundSol, data.RefundState = decimal.New(r.PrincipalLamports, -9).String(), r.State
+				data.RefundState = r.State
+				if r.PrincipalUsdcAtoms > 0 {
+					data.RefundUsdc = decimal.New(r.PrincipalUsdcAtoms, -6).String()
+				} else {
+					data.RefundSol = decimal.New(r.PrincipalLamports, -9).String()
+				}
 			}
 		}
 		if data.PaidMethod == backoffice.OrderBalance {

@@ -39,19 +39,23 @@ type (
 	}
 
 	MerchantSolRefundFee struct {
-		Id               int64           `db:"id"`
-		RefundId         int64           `db:"refund_id"`
-		PayoutId         int64           `db:"payout_id"`
-		MerchantLamports int64           `db:"merchant_lamports"`
-		PreviousLamports int64           `db:"previous_lamports"`
-		CapLamports      int64           `db:"cap_lamports"`
-		UsdPerSol        string          `db:"usd_per_sol"`
-		PreviousUsd      decimal.Decimal `db:"previous_usd"`
-		CapUsd           decimal.Decimal `db:"cap_usd"`
-		CreatedAt        time.Time       `db:"created_at"`
-		ExpiresAt        time.Time       `db:"expires_at"`
-		AuthorizedBy     sql.NullInt64   `db:"authorized_by"`
-		AuthorizedAt     sql.NullTime    `db:"authorized_at"`
+		PreviousFunding    int64           `db:"previous_funding"`
+		FundingCap         int64           `db:"funding_cap"`
+		PreviousFundingUsd decimal.Decimal `db:"previous_funding_usd"`
+		FundingCapUsd      decimal.Decimal `db:"funding_cap_usd"`
+		Id                 int64           `db:"id"`
+		RefundId           int64           `db:"refund_id"`
+		PayoutId           int64           `db:"payout_id"`
+		MerchantLamports   int64           `db:"merchant_lamports"`
+		PreviousLamports   int64           `db:"previous_lamports"`
+		CapLamports        int64           `db:"cap_lamports"`
+		UsdPerSol          string          `db:"usd_per_sol"`
+		PreviousUsd        decimal.Decimal `db:"previous_usd"`
+		CapUsd             decimal.Decimal `db:"cap_usd"`
+		CreatedAt          time.Time       `db:"created_at"`
+		ExpiresAt          time.Time       `db:"expires_at"`
+		AuthorizedBy       sql.NullInt64   `db:"authorized_by"`
+		AuthorizedAt       sql.NullTime    `db:"authorized_at"`
 	}
 )
 
@@ -83,14 +87,14 @@ func (m *defaultMerchantSolRefundFeeModel) FindOne(ctx context.Context, id int64
 }
 
 func (m *defaultMerchantSolRefundFeeModel) Insert(ctx context.Context, data *MerchantSolRefundFee) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolRefundFeeRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RefundId, data.PayoutId, data.MerchantLamports, data.PreviousLamports, data.CapLamports, data.UsdPerSol, data.PreviousUsd, data.CapUsd, data.ExpiresAt, data.AuthorizedBy, data.AuthorizedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolRefundFeeRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.PreviousFunding, data.FundingCap, data.PreviousFundingUsd, data.FundingCapUsd, data.RefundId, data.PayoutId, data.MerchantLamports, data.PreviousLamports, data.CapLamports, data.UsdPerSol, data.PreviousUsd, data.CapUsd, data.ExpiresAt, data.AuthorizedBy, data.AuthorizedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantSolRefundFeeModel) Update(ctx context.Context, data *MerchantSolRefundFee) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolRefundFeeRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.RefundId, data.PayoutId, data.MerchantLamports, data.PreviousLamports, data.CapLamports, data.UsdPerSol, data.PreviousUsd, data.CapUsd, data.ExpiresAt, data.AuthorizedBy, data.AuthorizedAt, data.Id)
+	_, err := m.conn.ExecCtx(ctx, query, data.PreviousFunding, data.FundingCap, data.PreviousFundingUsd, data.FundingCapUsd, data.RefundId, data.PayoutId, data.MerchantLamports, data.PreviousLamports, data.CapLamports, data.UsdPerSol, data.PreviousUsd, data.CapUsd, data.ExpiresAt, data.AuthorizedBy, data.AuthorizedAt, data.Id)
 	return err
 }
 

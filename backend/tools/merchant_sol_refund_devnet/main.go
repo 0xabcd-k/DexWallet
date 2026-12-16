@@ -1,4 +1,4 @@
-// Operate a reviewed Devnet SOL merchant refund. Never accepts a destination,
+// Operate a reviewed Devnet SOL or USDC merchant refund. Never accepts a destination,
 // principal, exchange rate or merchant fee authorization from the operator.
 package main
 
@@ -28,6 +28,7 @@ func run() error {
 	signature := flag.String("signature", "", "current outgoing refund signature")
 	keyFile := flag.String("sponsor-key-file", "", "dedicated Devnet CLI key, for sign or retry only")
 	limit := flag.Int64("max-fee-lamports", 0, "operator fee ceiling for this signature")
+	fundingLimit := flag.Int64("max-funding-lamports", 0, "operator limit for the original USDC account reserve")
 	rpc := flag.String("rpc", "https://api.devnet.solana.com", "trusted Devnet endpoint")
 	var d bo.SolRefundDecision
 	flag.StringVar(&d.Bearer, "responsibility", "", "merchant or platform for a finalized failure")
@@ -76,7 +77,7 @@ func run() error {
 			return errors.New("invalid dedicated Devnet sponsor file")
 		}
 		defer clear(key)
-		r, err = svc.Sign(ctx, chain, *idx, *signature, key, *limit)
+		r, err = svc.SignWithFundingLimit(ctx, chain, *idx, *signature, key, *limit, *fundingLimit)
 	case "assess":
 		r, err = svc.Assess(ctx, *idx, *signature, d)
 	case "check":
@@ -106,8 +107,8 @@ func run() error {
 	if r.ChargedFeeUsd.Valid {
 		charged = r.ChargedFeeUsd.Decimal.StringFixed(2)
 	}
-	fmt.Printf("refund_idx=%s state=%s original=%s recipient=%s principal_lamports=%d principal_usd=%s signature=%s merchant_lamports=%d fee_limit_lamports=%d charged_fee_usd=%s\n",
-		*idx, r.State, r.PaymentSignature, r.Recipient, r.PrincipalLamports, r.PrincipalUsd.StringFixed(2), r.PayoutSignature, r.MerchantLamports, r.FeeCapLamports, charged)
+	fmt.Printf("refund_idx=%s state=%s original=%s recipient=%s principal_lamports=%d principal_usdc_atoms=%d principal_usd=%s funding_cap_lamports=%d charged_funding_usd=%s signature=%s merchant_lamports=%d fee_limit_lamports=%d charged_fee_usd=%s\n",
+		*idx, r.State, r.PaymentSignature, r.Recipient, r.PrincipalLamports, r.PrincipalUsdcAtoms, r.PrincipalUsd.StringFixed(2), r.FundingCapLamports, r.ChargedFundingUsd.StringFixed(2), r.PayoutSignature, r.MerchantLamports, r.FeeCapLamports, charged)
 	if r.PayoutId.Valid {
 		var outcome, decision, operator, reason, proof, scan string
 		var fee int64

@@ -115,6 +115,22 @@ export interface ApplySolRefundRequest {
 export interface ApplySolRefundRequestParams {
 }
 
+export interface ApplyUsdcRefundRequest {
+	paymentIdx: string
+	quoteIdx: string
+	principalUsdc: string
+	principalUsd: string
+	refundUsdPerUsdc: string
+	refundUsdPerSol: string
+	feeCapSol: string
+	feeCapUsd: string
+	fundingCapSol: string
+	fundingCapUsd: string
+	reason: string
+}
+export interface ApplyUsdcRefundRequestParams {
+}
+
 export interface AssignLimitPlanRequest {
 	planIdx: string
 	expectedPlanIdx: string
@@ -133,6 +149,10 @@ export interface AuthorizeMerchantSolRequest {
 }
 
 export interface AuthorizeSolRefundFeeRequest {
+	addedFundingSol?: string
+	addedFundingUsd?: string
+	fundingCapSol?: string
+	fundingCapUsd?: string
 	quoteIdx: string
 	refundIdx: string
 	payoutSignature: string
@@ -1280,6 +1300,7 @@ export interface MerchantBaseUsdcQuoteResponse {
 
 export interface MerchantCheckoutData {
 	refundSolSignature?: string
+	refundUsdc?: string
 	refundSol?: string
 	refundIdx?: string
 	refundState?: string
@@ -1922,15 +1943,21 @@ export interface MerchantOnboardingResponse {
 }
 
 export interface MerchantOrderData {
+	refundUsdPerUsdc?: string
+	refundFundingCapSol?: string
+	refundFundingCapUsd?: string
+	refundChargedFundingUsd?: string
 	refundChargedFeeUsd?: string
 	refundMerchantGasSol?: string
 	refundFeeCapSol?: string
 	refundFeeCapUsd?: string
 	refundUsdPerSol?: string
+	usdcRefundPreviewAvailable?: boolean
 	solRefundPreviewAvailable?: boolean
 	refundEnabled?: boolean
 	refundableUsd?: string
 	refundSolSignature?: string
+	refundUsdc?: string
 	refundSol?: string
 	refundIdx?: string
 	refundState?: string
@@ -2240,6 +2267,38 @@ export interface MerchantUsdcQuoteResponse {
 	message: string
 	traceId: string
 	data: MerchantUsdcQuoteData
+}
+
+export interface MerchantUsdcRefundPreviewData {
+	quoteIdx?: string
+	estimatedDebitUsd: string
+	shortfallUsd: string
+	orderNo: string
+	paymentIdx: string
+	walletHint: string
+	paidUsdc: string
+	originalFeeUsdc: string
+	principalUsdc: string
+	originalUsdPerUsdc: string
+	refundUsdPerUsdc: string
+	refundUsdPerSol: string
+	principalValueUsd: string
+	principalUsd: string
+	networkFeeSol: string
+	networkFeeUsd: string
+	feeCapUsd: string
+	fundingSol: string
+	fundingUsd: string
+	fundingCapUsd: string
+	availableUsd: string
+	expiresAt: number
+}
+
+export interface MerchantUsdcRefundPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantUsdcRefundPreviewData
 }
 
 export interface MerchantWebhookCommand {
@@ -2638,6 +2697,11 @@ export interface SolDepositOrderResponse {
 }
 
 export interface SolRefundData {
+	principalUsdc?: string
+	refundUsdPerUsdc?: string
+	fundingCapSol?: string
+	fundingCapUsd?: string
+	chargedFundingUsd?: string
 	payoutSignature?: string
 	chargedFeeUsd?: string
 	merchantGasSol?: string
@@ -2661,6 +2725,10 @@ export interface SolRefundData {
 }
 
 export interface SolRefundFeePreviewData {
+	addedFundingSol?: string
+	addedFundingUsd?: string
+	fundingCapSol?: string
+	fundingCapUsd?: string
 	quoteIdx?: string
 	refundIdx: string
 	payoutSignature: string

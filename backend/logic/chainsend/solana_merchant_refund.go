@@ -28,13 +28,13 @@ func (r *SolanaRecovery) WithMerchantRefund(service MerchantRefundSettlement) *S
 	return r
 }
 
-func (s *Solana) InsertMerchantRefund(ctx context.Context, tx sqlx.Session, refundID, previousID int64, recipient, atoms string, block chainassets.SolanaBlock, signature string) (int64, error) {
+func (s *Solana) InsertMerchantRefund(ctx context.Context, tx sqlx.Session, refundID, previousID int64, asset, recipient, atoms string, plan chainassets.SolReturnTransfer, signature string) (int64, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, err
 	}
-	if refundID <= 0 || previousID < 0 || block.LastValidBlockHeight <= 0 || s.merchantRefund == nil {
+	if refundID <= 0 || previousID < 0 || plan.Block.LastValidBlockHeight <= 0 || s.merchantRefund == nil || (asset != solanaNativeAsset && asset != chainassets.SolanaDevnetUSDC) {
 		return 0, ErrSolanaIntent
 	}
 	key := fmt.Sprintf("%s%d:%d", merchantRefundPrefix, refundID, previousID)
-	return s.insertSignedTransfer(ctx, tx, key, solanaNativeAsset, recipient, atoms, block, signature, false)
+	return s.insertSignedTransfer(ctx, tx, key, asset, recipient, atoms, plan.Block, signature, plan.CreateATA)
 }

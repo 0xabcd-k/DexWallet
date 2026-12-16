@@ -32,6 +32,7 @@ func NewAuthorizeSolRefundFeeLogic(ctx context.Context, svcCtx *svc.ServiceConte
 func (l *AuthorizeSolRefundFeeLogic) AuthorizeSolRefundFee(req *types.AuthorizeSolRefundFeeRequest) (resp *types.MerchantOrderResponse, err error) {
 	s := l.svcCtx.Backoffice
 	row, err := s.AuthorizeSolRefundFee(l.ctx, req.OrderNo, domain.SolRefundFeeConsent{
+		AddedFundingSOL: req.AddedFundingSol, AddedFundingUSD: req.AddedFundingUsd, FundingCapSOL: req.FundingCapSol, FundingCapUSD: req.FundingCapUsd,
 		QuoteIdx: req.QuoteIdx, RefundIdx: req.RefundIdx, PayoutSignature: req.PayoutSignature, RefundUSDPerSOL: req.RefundUsdPerSol,
 		AddedSOL: req.AddedSol, AddedUSD: req.AddedUsd, FeeCapSOL: req.FeeCapSol, FeeCapUSD: req.FeeCapUsd,
 	})

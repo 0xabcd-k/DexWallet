@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"strconv"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -19,8 +18,9 @@ const (
 )
 
 type SolRefundFeeConsent struct {
-	QuoteIdx, RefundIdx, PayoutSignature, RefundUSDPerSOL string
-	AddedSOL, AddedUSD, FeeCapSOL, FeeCapUSD              string
+	AddedFundingSOL, AddedFundingUSD, FundingCapSOL, FundingCapUSD string
+	QuoteIdx, RefundIdx, PayoutSignature, RefundUSDPerSOL          string
+	AddedSOL, AddedUSD, FeeCapSOL, FeeCapUSD                       string
 }
 
 type SolRefundFeePreview struct {
@@ -30,11 +30,22 @@ type SolRefundFeePreview struct {
 }
 
 func feeConsent(q model.MerchantSolRefundFee, quote, refund, signature string) SolRefundFeeConsent {
-	return SolRefundFeeConsent{
+	v := SolRefundFeeConsent{
 		QuoteIdx: quote, RefundIdx: refund, PayoutSignature: signature, RefundUSDPerSOL: q.UsdPerSol,
 		AddedSOL: decimal.New(q.CapLamports-q.PreviousLamports, -9).String(), AddedUSD: q.CapUsd.Sub(q.PreviousUsd).StringFixed(2),
 		FeeCapSOL: decimal.New(q.CapLamports, -9).String(), FeeCapUSD: q.CapUsd.StringFixed(2),
 	}
+	if q.FundingCap > q.PreviousFunding {
+		v.AddedFundingSOL = decimal.New(q.FundingCap-q.PreviousFunding, -9).String()
+		v.AddedFundingUSD = q.FundingCapUsd.Sub(q.PreviousFundingUsd).StringFixed(2)
+		v.FundingCapSOL = decimal.New(q.FundingCap, -9).String()
+		v.FundingCapUSD = q.FundingCapUsd.StringFixed(2)
+	}
+	return v
+}
+
+func additionalReserve(q model.MerchantSolRefundFee) decimal.Decimal {
+	return q.CapUsd.Sub(q.PreviousUsd).Add(q.FundingCapUsd.Sub(q.PreviousFundingUsd))
 }
 
 // Only an already approved refund with a proven nonpayment can be retried.
@@ -76,10 +87,11 @@ func (s *Service) PreviewSolRefundFee(ctx context.Context, chain *chainassets.Se
 	if err != nil {
 		return empty, err
 	}
-	fee, expiry, err := chain.MerchantSOLRetryFee(ctx, p.MerchantID, r.Sender, r.Recipient, strconv.FormatInt(r.PrincipalLamports, 10))
+	plan, expiry, err := chain.MerchantSolanaRetry(ctx, p.MerchantID, refundAsset(r), r.Sender, r.Recipient, refundAtoms(r))
 	if err != nil {
 		return empty, err
 	}
+	fee := plan.Fee
 	if fee > math.MaxInt64-r.MerchantLamports {
 		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("refund fee overflow"))
 	}
@@ -89,7 +101,9 @@ func (s *Service) PreviewSolRefundFee(ctx context.Context, chain *chainassets.Se
 	}
 	// Reuse the unspent amount. Round the combined cap once, never each increase.
 	cap := max(r.FeeCapLamports, r.MerchantLamports+fee)
+	funding := max(plan.Funding, r.FundingCapLamports)
 	q := model.MerchantSolRefundFee{
+		PreviousFunding: r.FundingCapLamports, PreviousFundingUsd: r.FundingCapUsd, FundingCap: funding, FundingCapUsd: decimal.New(funding, -9).Mul(rate).Truncate(2),
 		RefundId: r.Id, PayoutId: r.PayoutId.Int64, MerchantLamports: r.MerchantLamports,
 		PreviousLamports: r.FeeCapLamports, CapLamports: cap, UsdPerSol: r.UsdPerSol,
 		PreviousUsd: r.FeeCapUsd, CapUsd: decimal.New(cap, -9).Mul(rate).Truncate(2), ExpiresAt: expiry,
@@ -100,12 +114,12 @@ func (s *Service) PreviewSolRefundFee(ctx context.Context, chain *chainassets.Se
 	if err = s.store.conn.QueryRowCtx(ctx, &funds, "SELECT balance_usd-refund_held_usd AS available FROM merchant_payable WHERE merchant_id=?", p.MerchantID); err != nil {
 		return empty, err
 	}
-	short := decimal.Max(decimal.Zero, q.CapUsd.Sub(q.PreviousUsd).Sub(funds.Available))
+	short := decimal.Max(decimal.Zero, additionalReserve(q).Sub(funds.Available))
 	var quote string
-	if cap > r.FeeCapLamports && short.IsZero() {
+	if (cap > r.FeeCapLamports || funding > r.FundingCapLamports) && short.IsZero() {
 		res, e := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_sol_refund_fee
- (refund_id,payout_id,merchant_lamports,previous_lamports,cap_lamports,usd_per_sol,previous_usd,cap_usd,expires_at)
- VALUES(?,?,?,?,?,?,?,?,?)`, r.Id, q.PayoutId, q.MerchantLamports, q.PreviousLamports, cap, q.UsdPerSol, q.PreviousUsd, q.CapUsd, expiry)
+ (refund_id,payout_id,merchant_lamports,previous_lamports,cap_lamports,usd_per_sol,previous_usd,cap_usd,expires_at,previous_funding,previous_funding_usd,funding_cap,funding_cap_usd)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.Id, q.PayoutId, q.MerchantLamports, q.PreviousLamports, cap, q.UsdPerSol, q.PreviousUsd, q.CapUsd, expiry, q.PreviousFunding, q.PreviousFundingUsd, q.FundingCap, q.FundingCapUsd)
 		if e != nil {
 			return empty, e
 		}
@@ -183,6 +197,7 @@ func (s *Service) AuthorizeSolRefundFee(ctx context.Context, no string, in SolRe
 			return nil
 		}
 		if !canIncreaseSolFee(r) || q.PayoutId != r.PayoutId.Int64 || in.PayoutSignature != r.PayoutSignature ||
+			q.PreviousFunding != r.FundingCapLamports || !q.PreviousFundingUsd.Equal(r.FundingCapUsd) ||
 			q.MerchantLamports != r.MerchantLamports || q.PreviousLamports != r.FeeCapLamports || !q.PreviousUsd.Equal(r.FeeCapUsd) || q.UsdPerSol != r.UsdPerSol {
 			return apperror.New(apperror.Conflict, errors.New("stale SOL refund fee quote"))
 		}
@@ -190,10 +205,10 @@ func (s *Service) AuthorizeSolRefundFee(ctx context.Context, no string, in SolRe
 			return e
 		}
 		rate, e := decimal.NewFromString(q.UsdPerSol)
-		if e != nil || !decimal.New(q.CapLamports, -9).Mul(rate).Truncate(2).Equal(q.CapUsd) {
+		if e != nil || !decimal.New(q.CapLamports, -9).Mul(rate).Truncate(2).Equal(q.CapUsd) || !decimal.New(q.FundingCap, -9).Mul(rate).Truncate(2).Equal(q.FundingCapUsd) {
 			return apperror.New(apperror.Conflict, errors.New("refund fee cap differs from quote rate"))
 		}
-		if e = reserveSolFee(ctx, tx, p.MerchantID, r.PrincipalUsd.Add(q.PreviousUsd), q.CapUsd.Sub(q.PreviousUsd)); e != nil {
+		if e = reserveSolFee(ctx, tx, p.MerchantID, refundHold(r), additionalReserve(q)); e != nil {
 			return e
 		}
 		res, e := tx.ExecCtx(ctx, `UPDATE merchant_sol_refund_fee SET authorized_at=UTC_TIMESTAMP(6),authorized_by=?
@@ -206,7 +221,7 @@ func (s *Service) AuthorizeSolRefundFee(ctx context.Context, no string, in SolRe
 		} else if n != 1 {
 			return apperror.New(apperror.Conflict, errors.New("expired SOL refund fee quote"))
 		}
-		_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_refund SET state=?,fee_cap_lamports=?,fee_cap_usd=? WHERE id=?", SolRefundRetryReady, q.CapLamports, q.CapUsd, r.Id)
+		_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_refund SET state=?,fee_cap_lamports=?,fee_cap_usd=?,funding_cap_lamports=?,funding_cap_usd=? WHERE id=?", SolRefundRetryReady, q.CapLamports, q.CapUsd, q.FundingCap, q.FundingCapUsd, r.Id)
 		if e != nil {
 			return e
 		}

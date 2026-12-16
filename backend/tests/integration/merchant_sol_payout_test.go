@@ -45,7 +45,7 @@ func verifySolRefundSettlement(t *testing.T, f merchantSolFixture, r bm.Merchant
 	var ok bool
 	err := f.db.QueryRow(`SELECT p.balance_usd=? AND p.refund_held_usd=0 AND o.state='paid' AND
  (SELECT COUNT(*) FROM ledger_voucher WHERE business_type='merchant_sol_refund')=1 AND
- (SELECT COUNT(*) FROM ledger_entry WHERE voucher_id=r.voucher_id AND amount=r.principal_usd+r.charged_fee_usd)=2 AND
+ (SELECT COUNT(*) FROM ledger_entry WHERE voucher_id=r.voucher_id AND amount=r.principal_usd+r.charged_fee_usd+r.charged_funding_usd)=2 AND
  (SELECT COUNT(*) FROM ledger_voucher v JOIN sol_deposit_order s ON s.credit_voucher_id=v.original_voucher_id WHERE v.id=r.voucher_id AND v.business_id=r.id)=1 AND
  (SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.sol_refunded' AND version=2)=1 AND
  (SELECT COUNT(*) FROM merchant_delivery WHERE sol_refund_id=r.id AND amount_usd=o.amount_usd AND event_version=2)=1 AND

@@ -20,10 +20,10 @@ type MerchantSOLRefundSource struct {
 
 // Bind the stored quote, final receipt and credited merchant voucher to the
 // same order before using any wallet or amounts from the original snapshot.
-func ReadMerchantSOLRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx string) (MerchantSOLRefundSource, error) {
+func ReadMerchantSolanaRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx, asset string) (MerchantSOLRefundSource, error) {
 	var empty MerchantSOLRefundSource
 	mismatch := apperror.New(apperror.Conflict, errors.New("SOL refund source differs from settled merchant payment"))
-	if order.State != merchant.OrderPaid || !order.SolQuoteIdx.Valid || !order.SolPayerId.Valid || order.CombinedAttemptId.Valid || order.CombinedBaseId.Valid || order.CombinedTonId.Valid || order.BaseQuoteIdx.Valid || order.TonQuoteIdx.Valid {
+	if (asset != chainassets.SolanaDevnetSOL && asset != chainassets.SolanaDevnetUSDC) || order.State != merchant.OrderPaid || !order.SolQuoteIdx.Valid || !order.SolPayerId.Valid || order.CombinedAttemptId.Valid || order.CombinedBaseId.Valid || order.CombinedTonId.Valid || order.BaseQuoteIdx.Valid || order.TonQuoteIdx.Valid {
 		return empty, mismatch
 	}
 	idx := order.SolQuoteIdx.String
@@ -31,9 +31,9 @@ func ReadMerchantSOLRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 	if err != nil {
 		return empty, err
 	}
-	if o.AssetId != chainassets.SolanaDevnetSOL || o.ExecutionState != SolFinalized || !o.AcceptedAt.Valid ||
+	if o.AssetId != asset || o.ExecutionState != SolFinalized || !o.AcceptedAt.Valid ||
 		!o.CreditedAt.Valid || !o.CreditVoucherId.Valid || !o.CreditedUsd.Valid || !o.CreditedUsd.Decimal.Equal(order.AmountUsd) ||
-		o.FinalizedSlot <= 0 || !o.TxSignature.Valid || o.SponsorPolicy != devnetSponsorPolicy || o.ActualFundingLamports != 0 {
+		o.FinalizedSlot <= 0 || !o.TxSignature.Valid || o.SponsorPolicy != devnetSponsorPolicy || o.ActualFundingLamports < 0 || (asset == chainassets.SolanaDevnetSOL && o.ActualFundingLamports != 0) {
 		return empty, mismatch
 	}
 	quote, err := model.NewDepositQuoteConfirmationModel(conn).FindOne(ctx, idx)

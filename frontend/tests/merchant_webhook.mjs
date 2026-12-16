@@ -84,3 +84,17 @@ test('SOL refunds reconcile the merchant FX debit without changing the paid orde
   assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
+
+test('USDC refund reconciles the six-decimal principal at the USDC rate only', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'usdc-r1', eventVersion: 2,
+    refundAmountUsd: '10.41', refundUsdPerSol: '2000', refundUsdPerUsdc: '1.01', refundUsdc: '10.310001', refundSolSignature: 'confirmed' };
+  for (const change of [{ refundUsdPerUsdc: undefined }, { refundSol: '0.005205' }, { refundSolSignature: '' },
+    { refundUsdc: '10.3100011' }, { refundAmountUsd: '10.42' }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  reconcile(db, refund);
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: 'usdc-r1' }));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

@@ -43,12 +43,15 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	cmd.AmountUsd = order.AmountUsd
 	call("POST", "/v1/merchant/orders/chain-only/refund", merchant, cmd, 404, "NOT_FOUND")
 	call("GET", queue, merchant, nil, 401, "UNAUTHENTICATED")
-	// Balance receipts must never expose the native SOL application path.
-	if order.SolRefundPreviewAvailable || order.RefundSol != "" {
-		t.Fatal("balance order exposed SOL refund")
+	// Balance receipts must never expose a Solana application path.
+	if order.SolRefundPreviewAvailable || order.UsdcRefundPreviewAvailable || order.RefundSol != "" || order.RefundUsdc != "" {
+		t.Fatal("balance order exposed Solana refund")
 	}
 	call("GET", "/v1/admin/sol-refunds?page=1", merchant, nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/admin/sol-refunds?page=1", admin, nil, 200, "OK")
+	call("POST", path+"/usdc-refund-preview", admin, nil, 401, "UNAUTHENTICATED")
+	call("POST", path+"/usdc-refund", admin, nil, 401, "UNAUTHENTICATED")
+	call("POST", path+"/usdc-refund", merchant, types.ApplyUsdcRefundRequest{PaymentIdx: order.PaymentIdx, QuoteIdx: "bad", Reason: "wrong channel", PrincipalUsdc: "0.1", PrincipalUsd: "0.10", FeeCapSol: "0.000005", FeeCapUsd: "0.00", FundingCapSol: "0", FundingCapUsd: "0.00", RefundUsdPerUsdc: "1", RefundUsdPerSol: "120"}, 400, "INVALID_ARGUMENT")
 	call("POST", path+"/sol-refund-preview", admin, nil, 401, "UNAUTHENTICATED")
 	call("POST", path+"/sol-refund-fee-preview", admin, nil, 401, "UNAUTHENTICATED")
 	call("POST", path+"/sol-refund-fee-preview", merchant, nil, 409, "CONFLICT")

@@ -382,6 +382,20 @@ type (
         TraceId string `json:"traceId"`
         Data BalanceRefundListData `json:"data"`
     }
+    ApplyUsdcRefundRequest {
+        OrderNo string `path:"orderNo"`
+        PaymentIdx string `json:"paymentIdx"`
+        QuoteIdx string `json:"quoteIdx"`
+        PrincipalUsdc string `json:"principalUsdc"`
+        PrincipalUsd string `json:"principalUsd"`
+        RefundUsdPerUsdc string `json:"refundUsdPerUsdc"`
+        RefundUsdPerSol string `json:"refundUsdPerSol"`
+        FeeCapSol string `json:"feeCapSol"`
+        FeeCapUsd string `json:"feeCapUsd"`
+        FundingCapSol string `json:"fundingCapSol"`
+        FundingCapUsd string `json:"fundingCapUsd"`
+        Reason string `json:"reason"`
+    }
     ApplySolRefundRequest {
         OrderNo string `path:"orderNo"`
         QuoteIdx string `json:"quoteIdx"`
@@ -394,6 +408,10 @@ type (
         Reason string `json:"reason"`
     }
     SolRefundFeePreviewData {
+        AddedFundingSol string `json:"addedFundingSol,optional,omitempty"`
+        AddedFundingUsd string `json:"addedFundingUsd,optional,omitempty"`
+        FundingCapSol string `json:"fundingCapSol,optional,omitempty"`
+        FundingCapUsd string `json:"fundingCapUsd,optional,omitempty"`
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         RefundIdx string `json:"refundIdx"`
         PayoutSignature string `json:"payoutSignature"`
@@ -415,6 +433,10 @@ type (
         Data SolRefundFeePreviewData `json:"data"`
     }
     AuthorizeSolRefundFeeRequest {
+        AddedFundingSol string `json:"addedFundingSol,optional,omitempty"`
+        AddedFundingUsd string `json:"addedFundingUsd,optional,omitempty"`
+        FundingCapSol string `json:"fundingCapSol,optional,omitempty"`
+        FundingCapUsd string `json:"fundingCapUsd,optional,omitempty"`
         OrderNo string `path:"orderNo"`
         QuoteIdx string `json:"quoteIdx"`
         RefundIdx string `json:"refundIdx"`
@@ -433,6 +455,11 @@ type (
         Reason string `json:"reason"`
     }
     SolRefundData {
+        PrincipalUsdc string `json:"principalUsdc,optional,omitempty"`
+        RefundUsdPerUsdc string `json:"refundUsdPerUsdc,optional,omitempty"`
+        FundingCapSol string `json:"fundingCapSol,optional,omitempty"`
+        FundingCapUsd string `json:"fundingCapUsd,optional,omitempty"`
+        ChargedFundingUsd string `json:"chargedFundingUsd,optional,omitempty"`
         PayoutSignature string `json:"payoutSignature,optional,omitempty"`
         ChargedFeeUsd string `json:"chargedFeeUsd,optional,omitempty"`
         MerchantGasSol string `json:"merchantGasSol,optional,omitempty"`
@@ -469,6 +496,36 @@ type (
         TraceId string `json:"traceId"`
         Data SolRefundListData `json:"data"`
     }
+    MerchantUsdcRefundPreviewData {
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
+        EstimatedDebitUsd string `json:"estimatedDebitUsd"`
+        ShortfallUsd string `json:"shortfallUsd"`
+        OrderNo string `json:"orderNo"`
+        PaymentIdx string `json:"paymentIdx"`
+        WalletHint string `json:"walletHint"`
+        PaidUsdc string `json:"paidUsdc"`
+        OriginalFeeUsdc string `json:"originalFeeUsdc"`
+        PrincipalUsdc string `json:"principalUsdc"`
+        OriginalUsdPerUsdc string `json:"originalUsdPerUsdc"`
+        RefundUsdPerUsdc string `json:"refundUsdPerUsdc"`
+        RefundUsdPerSol string `json:"refundUsdPerSol"`
+        PrincipalValueUsd string `json:"principalValueUsd"`
+        PrincipalUsd string `json:"principalUsd"`
+        NetworkFeeSol string `json:"networkFeeSol"`
+        NetworkFeeUsd string `json:"networkFeeUsd"`
+        FeeCapUsd string `json:"feeCapUsd"`
+        FundingSol string `json:"fundingSol"`
+        FundingUsd string `json:"fundingUsd"`
+        FundingCapUsd string `json:"fundingCapUsd"`
+        AvailableUsd string `json:"availableUsd"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantUsdcRefundPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantUsdcRefundPreviewData `json:"data"`
+    }
     MerchantSolRefundPreviewData {
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         PrincipalUsd string `json:"principalUsd"`
@@ -498,15 +555,21 @@ type (
         Data MerchantSolRefundPreviewData `json:"data"`
     }
     MerchantOrderData {
+        RefundUsdPerUsdc string `json:"refundUsdPerUsdc,optional,omitempty"`
+        RefundFundingCapSol string `json:"refundFundingCapSol,optional,omitempty"`
+        RefundFundingCapUsd string `json:"refundFundingCapUsd,optional,omitempty"`
+        RefundChargedFundingUsd string `json:"refundChargedFundingUsd,optional,omitempty"`
         RefundChargedFeeUsd string `json:"refundChargedFeeUsd,optional,omitempty"`
         RefundMerchantGasSol string `json:"refundMerchantGasSol,optional,omitempty"`
         RefundFeeCapSol string `json:"refundFeeCapSol,optional,omitempty"`
         RefundFeeCapUsd string `json:"refundFeeCapUsd,optional,omitempty"`
         RefundUsdPerSol string `json:"refundUsdPerSol,optional,omitempty"`
+        UsdcRefundPreviewAvailable bool `json:"usdcRefundPreviewAvailable,optional,omitempty"`
         SolRefundPreviewAvailable bool `json:"solRefundPreviewAvailable,optional,omitempty"`
         RefundEnabled bool `json:"refundEnabled,optional,omitempty"`
         RefundableUsd string `json:"refundableUsd,optional,omitempty"`
         RefundSolSignature string `json:"refundSolSignature,optional,omitempty"`
+        RefundUsdc string `json:"refundUsdc,optional,omitempty"`
         RefundSol string `json:"refundSol,optional,omitempty"`
         RefundIdx string `json:"refundIdx,optional,omitempty"`
         RefundState string `json:"refundState,optional,omitempty"`
@@ -1381,6 +1444,7 @@ type (
     }
     MerchantCheckoutData {
         RefundSolSignature string `json:"refundSolSignature,optional,omitempty"`
+        RefundUsdc string `json:"refundUsdc,optional,omitempty"`
         RefundSol string `json:"refundSol,optional,omitempty"`
         RefundIdx string `json:"refundIdx,optional,omitempty"`
         RefundState string `json:"refundState,optional,omitempty"`
@@ -1752,6 +1816,10 @@ service platform {
     get /v1/merchant/orders/:orderNo (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
     @handler closeMerchantOrder
     post /v1/merchant/orders/:orderNo/close (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
+    @handler applyUsdcRefund
+    post /v1/merchant/orders/:orderNo/usdc-refund (ApplyUsdcRefundRequest) returns (MerchantOrderResponse)
+    @handler previewMerchantUsdcRefund
+    post /v1/merchant/orders/:orderNo/usdc-refund-preview (MerchantOrderNumberRequest) returns (MerchantUsdcRefundPreviewResponse)
     @handler previewMerchantSolRefund
     post /v1/merchant/orders/:orderNo/sol-refund-preview (MerchantOrderNumberRequest) returns (MerchantSolRefundPreviewResponse)
     @handler previewSolRefundFee

@@ -37,14 +37,20 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 		return nil, err
 	}
 	if resp.Data.RefundState == domain.SolRefundExhausted || resp.Data.RefundState == domain.SolRefundRetryReady {
-		resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantSol(chainassets.SolanaDevnetSOL)
+		asset := chainassets.SolanaDevnetSOL
+		if resp.Data.RefundUsdc != "" {
+			asset = chainassets.SolanaDevnetUSDC
+		}
+		resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantSol(asset)
 	}
 	if resp.Data.RefundState != "" && resp.Data.RefundState != domain.RefundRejected {
 		return resp, nil
 	}
-	resp.Data.SolRefundPreviewAvailable, err = s.CanPreviewMerchantSolRefund(l.ctx, l.svcCtx.ChainAssets, row)
+	asset, err := s.MerchantSolanaRefundAsset(l.ctx, l.svcCtx.ChainAssets, row)
 	if err != nil {
 		return nil, err
 	}
+	resp.Data.SolRefundPreviewAvailable = asset == chainassets.SolanaDevnetSOL
+	resp.Data.UsdcRefundPreviewAvailable = asset == chainassets.SolanaDevnetUSDC
 	return resp, nil
 }

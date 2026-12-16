@@ -63,6 +63,14 @@ func solRefundData(s *domain.Service, r domain.SolRefundRecord) (v types.SolRefu
 	v.OrderNo, v.MerchantName, v.Recipient, v.PaymentSignature = r.OrderNo, r.MerchantName, r.Recipient, r.PaymentSignature
 	v.FeeCapSol, v.PrincipalSol = decimal.New(r.FeeCapLamports, -9).String(), decimal.New(r.PrincipalLamports, -9).String()
 	v.FeeCapUsd, v.PrincipalUsd, v.RefundUsdPerSol = r.FeeCapUsd.StringFixed(2), r.PrincipalUsd.StringFixed(2), r.UsdPerSol
+	if r.PrincipalUsdcAtoms > 0 {
+		v.PrincipalSol = ""
+		v.PrincipalUsdc, v.RefundUsdPerUsdc = decimal.New(r.PrincipalUsdcAtoms, -6).String(), r.UsdPerUsdc
+		v.FundingCapSol, v.FundingCapUsd = decimal.New(r.FundingCapLamports, -9).String(), r.FundingCapUsd.StringFixed(2)
+		if r.ChargedFeeUsd.Valid {
+			v.ChargedFundingUsd = r.ChargedFundingUsd.StringFixed(2)
+		}
+	}
 	v.State, v.Reason, v.ReviewReason = r.State, r.Reason, r.ReviewReason
 	v.PayoutSignature = r.PayoutSignature
 	if r.PayoutId.Valid {

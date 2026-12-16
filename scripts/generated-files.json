@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "1ab17427e5cd539187254ad1154379e3cba4db57e3e29cb9d3b0202fa0d25216",
-    "backend/api/internal/types/types.go": "262ebc3445c9abc709c2b62297e2bcbd3ac3baa40e328e9a3f8903639a8a5c1d",
+    "backend/api/internal/handler/routes.go": "47792e6709cc84a3ae47333860ab6bb5b9ea99a438a6758a14e416103a35ebae",
+    "backend/api/internal/types/types.go": "8d9dc73ace2ee8ab3d9cbf9e4da4aec4b96da3108a54c1528035c6becbec61aa",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -32,8 +32,8 @@
     "backend/model/backoffice/merchant_settlement_address_model_gen.go": "70c4d1033b08f928cf8fe285c69a4cc34f683a907eb7292f6c8cce61618e29e7",
     "backend/model/backoffice/merchant_sol_evidence_review_model_gen.go": "ebe76b6dd7935e386a61eb0db27d1b0f3844f569966f9481a579cf8f79931db0",
     "backend/model/backoffice/merchant_sol_refund_attempt_model_gen.go": "f325a682a0b066c95d137db4702605e11d58e803c4fcdf17020ac74bd8458520",
-    "backend/model/backoffice/merchant_sol_refund_fee_model_gen.go": "c120b7dc5610a5fb2b9c4bccc31edcc1f9453bfd26ca244c04c92f0f36ff4135",
-    "backend/model/backoffice/merchant_sol_refund_model_gen.go": "5234c17bd6785a204feba564c0581f123e9f7089c7886d249df3790258682112",
+    "backend/model/backoffice/merchant_sol_refund_fee_model_gen.go": "af87d3d867e75133c22e0d7622db77413acd0a642216ba80d603ce5e8bd9621f",
+    "backend/model/backoffice/merchant_sol_refund_model_gen.go": "d555cc7806eaebdc1fb2f6c10e2838831c4384417c3c7b6fa61e6d00332c6c78",
     "backend/model/backoffice/merchant_sol_return_attempt_model_gen.go": "37b00ba1b3d4edf8c2114bdc3f43516889ba969df31041ff93ca3408059cd28c",
     "backend/model/backoffice/merchant_ton_change_failure_model_gen.go": "32ab4c4f087bc860c1c02a5127b231b2be792dc85effd80a1ac1ddc149ec8e99",
     "backend/model/backoffice/merchant_ton_change_model_gen.go": "a937f7bd543976ec17797aedd6584097ac2efde29e75b5adf8209f2d59cf644c",
@@ -80,7 +80,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "3dba9fc13a8d88765c024f0c25577b94cfef9644426bf4b4ee26132fab4c66a6"
+    "frontend/packages/api-contract/src/platform.ts": "d21137f853bfe73608d4602adf5d13d0a7b479538fceaabfea7bfe47e3ee140a"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -100,6 +100,7 @@
     "backend/api/internal/handler/backoffice/admin_password_handler.go",
     "backend/api/internal/handler/backoffice/apply_balance_refund_handler.go",
     "backend/api/internal/handler/backoffice/apply_sol_refund_handler.go",
+    "backend/api/internal/handler/backoffice/apply_usdc_refund_handler.go",
     "backend/api/internal/handler/backoffice/assign_limit_plan_handler.go",
     "backend/api/internal/handler/backoffice/authorize_sol_refund_fee_handler.go",
     "backend/api/internal/handler/backoffice/backoffice_accounts_handler.go",
@@ -136,6 +137,7 @@
     "backend/api/internal/handler/backoffice/own_settlement_addresses_handler.go",
     "backend/api/internal/handler/backoffice/pending_settlement_addresses_handler.go",
     "backend/api/internal/handler/backoffice/preview_merchant_sol_refund_handler.go",
+    "backend/api/internal/handler/backoffice/preview_merchant_usdc_refund_handler.go",
     "backend/api/internal/handler/backoffice/preview_sol_refund_fee_handler.go",
     "backend/api/internal/handler/backoffice/review_balance_refund_handler.go",
     "backend/api/internal/handler/backoffice/review_merchant_application_handler.go",
@@ -303,6 +305,7 @@
     "backend/api/internal/logic/backoffice/admin_password_logic.go",
     "backend/api/internal/logic/backoffice/apply_balance_refund_logic.go",
     "backend/api/internal/logic/backoffice/apply_sol_refund_logic.go",
+    "backend/api/internal/logic/backoffice/apply_usdc_refund_logic.go",
     "backend/api/internal/logic/backoffice/assign_limit_plan_logic.go",
     "backend/api/internal/logic/backoffice/authorize_sol_refund_fee_logic.go",
     "backend/api/internal/logic/backoffice/backoffice_accounts_logic.go",
@@ -339,6 +342,7 @@
     "backend/api/internal/logic/backoffice/own_settlement_addresses_logic.go",
     "backend/api/internal/logic/backoffice/pending_settlement_addresses_logic.go",
     "backend/api/internal/logic/backoffice/preview_merchant_sol_refund_logic.go",
+    "backend/api/internal/logic/backoffice/preview_merchant_usdc_refund_logic.go",
     "backend/api/internal/logic/backoffice/preview_sol_refund_fee_logic.go",
     "backend/api/internal/logic/backoffice/review_balance_refund_logic.go",
     "backend/api/internal/logic/backoffice/review_merchant_application_logic.go",

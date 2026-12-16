@@ -92,10 +92,10 @@ func (s *Service) SolReturnTransfer(ctx context.Context, asset, sender, recipien
 }
 
 type SolReturnQuote struct {
-	Rate, USD, FundingUSD decimal.Decimal
-	Funding               int64
-	Fee                   int64
-	Expires               time.Time
+	AssetRate, Rate, USD, FundingUSD decimal.Decimal
+	Funding                          int64
+	Fee                              int64
+	Expires                          time.Time
 }
 
 func (s *Service) QuoteSolReturn(ctx context.Context, user int64, asset, sender, recipient, atoms string) (SolReturnQuote, error) {
@@ -121,7 +121,7 @@ func (s *Service) priceSolReturn(ctx context.Context, asset, sender, recipient, 
 		return out, err
 	}
 	fee := transfer.Fee
-	out = SolReturnQuote{Rate: prices.native, USD: decimal.New(fee, -9).Mul(prices.native).Truncate(2), Fee: fee, Funding: transfer.Funding, FundingUSD: decimal.New(transfer.Funding, -9).Mul(prices.native).Truncate(2), Expires: now.Add(depositPreviewTTL)}
+	out = SolReturnQuote{AssetRate: prices.pay, Rate: prices.native, USD: decimal.New(fee, -9).Mul(prices.native).Truncate(2), Fee: fee, Funding: transfer.Funding, FundingUSD: decimal.New(transfer.Funding, -9).Mul(prices.native).Truncate(2), Expires: now.Add(depositPreviewTTL)}
 	if prices.until.Before(out.Expires) {
 		out.Expires = prices.until
 	}

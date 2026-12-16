@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -156,7 +157,7 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 			failed := signature != "" && signature == node.failedSig.Load().(string)
 			if signature != "" && (failed || signature == signed.Load().(string)) {
 				if token {
-					transfer, e := solanaspl.New(q.FeePayer, q.WalletAddress, mint, "100000", node.missingATA.Load())
+					transfer, e := solanaspl.New(q.FeePayer, q.WalletAddress, mint, strconv.FormatInt(node.principal.Load(), 10), node.missingATA.Load())
 					if e != nil {
 						t.Error(e)
 						return
