@@ -12,7 +12,7 @@ import (
 )
 
 func (q DepositPreview) SignedMerchantRefundSource(asset, userSignature, signature string) (MerchantSolPayment, []byte, error) {
-	if (asset != SolanaDevnetSOL && asset != SolanaDevnetUSDC) || q.AssetID != asset || q.CombinedBalanceUSD != "" {
+	if !merchantSolAsset(asset) || q.AssetID != asset || q.CombinedBalanceUSD != "" {
 		return MerchantSolPayment{}, nil, errors.New("expected a single-asset merchant payment on the refund route")
 	}
 	payment, err := q.MerchantSolPayment()
@@ -33,6 +33,12 @@ func (s *Service) QuoteMerchantSOLRefund(ctx context.Context, merchantID int64, 
 // Reconcile it against the receipt but never add it to the USDC to return.
 func (s *Service) QuoteMerchantUSDCRefund(ctx context.Context, merchantID int64, q DepositPreview, userSignature, signature string, slot, funding int64) (MerchantSolPayment, SolReturnQuote, error) {
 	return s.quoteMerchantSolanaRefund(ctx, merchantID, SolanaDevnetUSDC, q, userSignature, signature, slot, funding)
+}
+
+// Test USDT is identified by the current Devnet mint and the signed original
+// payment. A similarly named token on another mint cannot supply a price.
+func (s *Service) QuoteMerchantTestUSDTRefund(ctx context.Context, merchantID int64, q DepositPreview, userSignature, signature string, slot, funding int64) (MerchantSolPayment, SolReturnQuote, error) {
+	return s.quoteMerchantSolanaRefund(ctx, merchantID, s.MerchantTestUSDTAssetID(), q, userSignature, signature, slot, funding)
 }
 
 func (s *Service) quoteMerchantSolanaRefund(ctx context.Context, merchantID int64, asset string, q DepositPreview, userSignature, signature string, slot, funding int64) (MerchantSolPayment, SolReturnQuote, error) {
@@ -62,7 +68,7 @@ func (s *Service) quoteMerchantSolanaRefund(ctx context.Context, merchantID int6
 		return empty, none, apperror.New(apperror.Conflict, errors.New("original Solana payment differs from recorded settlement"))
 	}
 	decimals := int32(9)
-	if asset == SolanaDevnetUSDC {
+	if _, token := SolanaTokenMint(asset); token {
 		decimals = solanaspl.Decimals
 	}
 	atoms := payment.Principal.Shift(decimals).String()

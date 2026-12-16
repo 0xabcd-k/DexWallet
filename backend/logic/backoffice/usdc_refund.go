@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
-	"github.com/shopspring/decimal"
 )
 
 // Keep the exact values alongside the
@@ -25,21 +24,18 @@ func (s *Service) PreviewMerchantUSDCRefund(ctx context.Context, chain *chainass
 	if err != nil {
 		return MerchantUSDCRefundPreview{}, err
 	}
-	q, quote := v.source.Snapshot, v.quote
-	wallet := q.WalletAddress
-	principal := v.payment.Principal.Mul(quote.AssetRate)
-	fee, funding := decimal.New(quote.Fee, -9), decimal.New(quote.Funding, -9)
+	terms := v.tokenEstimate()
 	idx, total, short, err := s.saveSolanaRefundQuote(ctx, v)
 	if err != nil {
 		return MerchantUSDCRefundPreview{}, err
 	}
 	return MerchantUSDCRefundPreview{
-		QuoteIdx: idx, EstimatedDebitUSD: total.StringFixed(2), ShortfallUSD: short.StringFixed(2), OrderNo: v.order.OrderNo, PaymentIdx: v.paymentIdx, WalletHint: wallet[:5] + "…" + wallet[len(wallet)-5:],
-		PaidUSDC: q.PayQuantity, OriginalFeeUSDC: v.payment.FeeQuantity.String(), PrincipalUSDC: v.payment.Principal.String(),
-		OriginalUSDPerUSDC: q.USDPerCoin, RefundUSDPerUSDC: quote.AssetRate.String(), RefundUSDPerSOL: quote.Rate.String(),
-		PrincipalValueUSD: principal.String(), PrincipalUSD: principal.Truncate(2).StringFixed(2),
-		NetworkFeeSOL: fee.String(), NetworkFeeUSD: fee.Mul(quote.Rate).String(), FeeCapUSD: quote.USD.StringFixed(2),
-		FundingSOL: funding.String(), FundingUSD: funding.Mul(quote.Rate).String(), FundingCapUSD: quote.FundingUSD.StringFixed(2),
-		AvailableUSD: v.available.StringFixed(2), ExpiresAt: quote.Expires.UnixMilli(),
+		QuoteIdx: idx, EstimatedDebitUSD: total.StringFixed(2), ShortfallUSD: short.StringFixed(2), OrderNo: terms.OrderNo, PaymentIdx: terms.PaymentIdx, WalletHint: terms.WalletHint,
+		PaidUSDC: terms.PaidToken, OriginalFeeUSDC: terms.OriginalFeeToken, PrincipalUSDC: terms.PrincipalToken,
+		OriginalUSDPerUSDC: terms.OriginalUSDPerToken, RefundUSDPerUSDC: terms.RefundUSDPerToken, RefundUSDPerSOL: terms.RefundUSDPerSOL,
+		PrincipalValueUSD: terms.PrincipalValueUSD, PrincipalUSD: v.payment.Principal.Mul(v.quote.AssetRate).Truncate(2).StringFixed(2),
+		NetworkFeeSOL: terms.NetworkFeeSOL, NetworkFeeUSD: terms.NetworkFeeUSD, FeeCapUSD: v.quote.USD.StringFixed(2),
+		FundingSOL: terms.FundingSOL, FundingUSD: terms.FundingUSD, FundingCapUSD: v.quote.FundingUSD.StringFixed(2),
+		AvailableUSD: v.available.StringFixed(2), ExpiresAt: terms.ExpiresAt,
 	}, nil
 }

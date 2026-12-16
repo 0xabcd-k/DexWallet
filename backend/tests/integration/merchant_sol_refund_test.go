@@ -26,6 +26,11 @@ import (
 
 func refundPricing(t *testing.T, endpoint, payer, recipient, price string) *chainassets.Service {
 	t.Helper()
+	return refundPricingWithMint(t, endpoint, payer, recipient, price, "")
+}
+
+func refundPricingWithMint(t *testing.T, endpoint, payer, recipient, price, mint string) *chainassets.Service {
+	t.Helper()
 	now := time.Now().Unix()
 	config := chainassets.Config{
 		Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: endpoint}}, Timeout: 15 * time.Second,
@@ -38,6 +43,12 @@ func refundPricing(t *testing.T, endpoint, payer, recipient, price string) *chai
 	config.DepositQuotes.SolanaUSDC = config.DepositQuotes.SolanaSOL
 	config.DepositQuotes.SolanaUSDCReviewAfter = time.Minute
 	config.DepositQuotes.Assets = append(config.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "1.01", EstimatedGas: "0"})
+	if mint != "" {
+		config.Networks[0].TestUSDTContract = mint
+		config.DepositQuotes.SolanaTestUSDT = config.DepositQuotes.SolanaSOL
+		config.DepositQuotes.SolanaTestUSDTReviewAfter = time.Minute
+		config.DepositQuotes.Assets = append(config.DepositQuotes.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.SolanaDevnetTestUSDTPrefix + mint, USDPerCoin: "1.02", EstimatedGas: "0"})
+	}
 	chain, err := chainassets.New(config, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +113,8 @@ func merchantRefundContext(t *testing.T, ctx context.Context, f merchantSolFixtu
 }
 
 type merchantRefundNode struct {
+	mint                                                       string
+	principal, gross                                           int
 	endpoint, treasury, recipient, source, sponsorSig, userSig string
 	mode                                                       atomic.Value
 	calls                                                      atomic.Int64
@@ -109,6 +122,13 @@ type merchantRefundNode struct {
 
 func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *merchantRefundNode {
 	node := new(merchantRefundNode)
+	node.mint, _ = chainassets.SolanaTokenMint(f.asset)
+	switch f.asset {
+	case merchantTestUSDT:
+		node.principal, node.gross = 10205, 11225
+	case chainassets.SolanaDevnetUSDC:
+		node.principal, node.gross = 10310, 11340
+	}
 	t.Helper()
 	var message string
 	if err := f.db.QueryRow(`SELECT o.tx_signature,o.user_signature,o.message_base64,JSON_UNQUOTE(JSON_EXTRACT(q.snapshot_json,'$.Recipient'))
@@ -146,8 +166,8 @@ func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *m
 			if fault == "missing" {
 				break
 			}
-			if f.asset == chainassets.SolanaDevnetUSDC {
-				result = node.usdcReceipt(wire, fault)
+			if node.mint != "" {
+				result = node.tokenReceipt(wire, fault)
 				break
 			}
 			amount := 15556
@@ -169,15 +189,15 @@ func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *m
 				return
 			}
 			refundMsg, _ := base64.StdEncoding.DecodeString(encoded)
-			if f.asset == chainassets.SolanaDevnetUSDC {
-				node.checkUSDCMessage(t, refundMsg, fault)
+			if node.mint != "" {
+				node.checkTokenMessage(t, refundMsg, fault)
 			} else if len(refundMsg) < 12 || binary.LittleEndian.Uint64(refundMsg[len(refundMsg)-8:]) != 5556 {
 				t.Error("refund includes original Gas or price conversion")
 			}
 			result = map[string]any{"context": map[string]int{"slot": 1000}, "value": capLamports}
 		case "getMultipleAccounts":
-			if f.asset == chainassets.SolanaDevnetUSDC && strings.Contains(string(req.Params[1]), "jsonParsed") {
-				result = node.usdcAccounts(fault)
+			if node.mint != "" && strings.Contains(string(req.Params[1]), "jsonParsed") {
+				result = node.tokenAccounts(fault)
 				break
 			}
 			var addresses []string

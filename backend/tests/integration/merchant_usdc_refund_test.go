@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -18,44 +19,59 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 )
 
-func (n *merchantRefundNode) usdcReceipt(wire []byte, fault string) any {
+func (n *merchantRefundNode) tokenReceipt(wire []byte, fault string) any {
 	type fields = map[string]any
-	balance := func(index int, owner, amount string) fields {
-		return fields{"accountIndex": index, "owner": owner, "mint": chainassets.DevnetUSDCMint, "programId": solanaspl.Program, "uiTokenAmount": fields{"amount": amount, "decimals": 6}}
+	mint := n.mint
+	if fault == "wrong-receipt-mint" {
+		mint = chainassets.DevnetUSDCMint
 	}
-	amount := "11340"
+	balance := func(index int, owner string, amount int) fields {
+		return fields{"accountIndex": index, "owner": owner, "mint": mint, "programId": solanaspl.Program, "uiTokenAmount": fields{"amount": strconv.Itoa(amount), "decimals": 6}}
+	}
+	amount := n.gross
 	if fault == "short" {
-		amount = "11339"
+		amount--
+	}
+	prior := 0
+	pre := []fields{balance(3, n.source, n.gross)}
+	if n.mint == liveTestUSDTMint {
+		// The original payee opened its own account before the idempotent create landed.
+		prior = 754475
+		pre = append(pre, balance(2, n.recipient, 0))
 	}
 	meta := fields{"err": nil, "fee": 10000,
-		"preBalances": []int{3000000, 1, 0, 1, 1, 1, 1, 1, 1, 1}, "postBalances": []int{2235525, 1, 754475, 1, 1, 1, 1, 1, 1, 1},
-		"preTokenBalances": []fields{balance(3, n.source, "11340")}, "postTokenBalances": []fields{balance(3, n.source, "0"), balance(2, n.recipient, amount)}}
+		"preBalances": []int{3000000, 1, prior, 1, 1, 1, 1, 1, 1, 1}, "postBalances": []int{2235525 + prior, 1, 754475, 1, 1, 1, 1, 1, 1, 1},
+		"preTokenBalances": pre, "postTokenBalances": []fields{balance(3, n.source, 0), balance(2, n.recipient, amount)}}
 	return fields{"slot": 123, "transaction": []string{base64.StdEncoding.EncodeToString(wire), "base64"}, "meta": meta}
 }
 
-func (n *merchantRefundNode) usdcAccounts(fault string) any {
+func (n *merchantRefundNode) tokenAccounts(fault string) any {
 	type fields = map[string]any
+	mint := n.mint
+	if fault == "wrong-account-mint" {
+		mint = chainassets.DevnetUSDCMint
+	}
 	account := func(owner, amount string) any {
-		return fields{"owner": solanaspl.Program, "data": fields{"parsed": fields{"type": "account", "info": fields{"owner": owner, "mint": chainassets.DevnetUSDCMint, "state": "initialized", "tokenAmount": fields{"amount": amount, "decimals": 6}}}}}
+		return fields{"owner": solanaspl.Program, "data": fields{"parsed": fields{"type": "account", "info": fields{"owner": owner, "mint": mint, "state": "initialized", "tokenAmount": fields{"amount": amount, "decimals": 6}}}}}
 	}
 	dst := account(n.source, "0")
-	src := account(n.treasury, "10310")
+	src := account(n.treasury, strconv.Itoa(n.principal))
 	switch fault {
 	case "rebuild":
 		dst = nil
 	case "foreign":
 		dst = account(n.treasury, "0")
 	case "insufficient":
-		src = account(n.treasury, "10309")
+		src = account(n.treasury, strconv.Itoa(n.principal-1))
 	case "prefunded":
 		dst = fields{"owner": solanaspl.SystemProgram, "executable": false, "space": 0, "lamports": 250000}
 	}
 	return fields{"context": fields{"slot": 1000}, "value": []any{src, dst}}
 }
 
-func (n *merchantRefundNode) checkUSDCMessage(t *testing.T, raw []byte, fault string) {
+func (n *merchantRefundNode) checkTokenMessage(t *testing.T, raw []byte, fault string) {
 	t.Helper()
-	tr, e := solanaspl.New(n.treasury, n.source, chainassets.DevnetUSDCMint, "10310", fault == "rebuild" || fault == "prefunded")
+	tr, e := solanaspl.New(n.treasury, n.source, n.mint, strconv.Itoa(n.principal), fault == "rebuild" || fault == "prefunded")
 	if e != nil {
 		t.Error(e)
 		return

@@ -1912,6 +1912,7 @@ type MerchantOrderData struct {
 	RefundFeeCapSol            string   `json:"refundFeeCapSol,optional,omitempty"`
 	RefundFeeCapUsd            string   `json:"refundFeeCapUsd,optional,omitempty"`
 	RefundUsdPerSol            string   `json:"refundUsdPerSol,optional,omitempty"`
+	TestUsdtRefundAssetId      string   `json:"testUsdtRefundAssetId,optional,omitempty"`
 	UsdcRefundPreviewAvailable bool     `json:"usdcRefundPreviewAvailable,optional,omitempty"`
 	SolRefundPreviewAvailable  bool     `json:"solRefundPreviewAvailable,optional,omitempty"`
 	RefundEnabled              bool     `json:"refundEnabled,optional,omitempty"`
@@ -2079,6 +2080,32 @@ type MerchantSolTokenQuoteResponse struct {
 	Message string                    `json:"message"`
 	TraceId string                    `json:"traceId"`
 	Data    MerchantSolTokenQuoteData `json:"data"`
+}
+
+type MerchantTestUsdtRefundPreviewData struct {
+	OrderNo                string `json:"orderNo"`
+	PaymentIdx             string `json:"paymentIdx"`
+	WalletHint             string `json:"walletHint"`
+	TestUsdtAssetId        string `json:"testUsdtAssetId"`
+	PaidTestUsdt           string `json:"paidTestUsdt"`
+	OriginalFeeTestUsdt    string `json:"originalFeeTestUsdt"`
+	PrincipalTestUsdt      string `json:"principalTestUsdt"`
+	OriginalUsdPerTestUsdt string `json:"originalUsdPerTestUsdt"`
+	RefundUsdPerTestUsdt   string `json:"refundUsdPerTestUsdt"`
+	RefundUsdPerSol        string `json:"refundUsdPerSol"`
+	PrincipalValueUsd      string `json:"principalValueUsd"`
+	NetworkFeeSol          string `json:"networkFeeSol"`
+	NetworkFeeUsd          string `json:"networkFeeUsd"`
+	FundingSol             string `json:"fundingSol"`
+	FundingUsd             string `json:"fundingUsd"`
+	ExpiresAt              int64  `json:"expiresAt"`
+}
+
+type MerchantTestUsdtRefundPreviewResponse struct {
+	Code    string                            `json:"code,options=OK"`
+	Message string                            `json:"message"`
+	TraceId string                            `json:"traceId"`
+	Data    MerchantTestUsdtRefundPreviewData `json:"data"`
 }
 
 type MerchantTonAuthorizeRequest struct {

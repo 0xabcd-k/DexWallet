@@ -1952,6 +1952,7 @@ export interface MerchantOrderData {
 	refundFeeCapSol?: string
 	refundFeeCapUsd?: string
 	refundUsdPerSol?: string
+	testUsdtRefundAssetId?: string
 	usdcRefundPreviewAvailable?: boolean
 	solRefundPreviewAvailable?: boolean
 	refundEnabled?: boolean
@@ -2120,6 +2121,32 @@ export interface MerchantSolTokenQuoteResponse {
 	message: string
 	traceId: string
 	data: MerchantSolTokenQuoteData
+}
+
+export interface MerchantTestUsdtRefundPreviewData {
+	orderNo: string
+	paymentIdx: string
+	walletHint: string
+	testUsdtAssetId: string
+	paidTestUsdt: string
+	originalFeeTestUsdt: string
+	principalTestUsdt: string
+	originalUsdPerTestUsdt: string
+	refundUsdPerTestUsdt: string
+	refundUsdPerSol: string
+	principalValueUsd: string
+	networkFeeSol: string
+	networkFeeUsd: string
+	fundingSol: string
+	fundingUsd: string
+	expiresAt: number
+}
+
+export interface MerchantTestUsdtRefundPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantTestUsdtRefundPreviewData
 }
 
 export interface MerchantTonAuthorizeRequest {

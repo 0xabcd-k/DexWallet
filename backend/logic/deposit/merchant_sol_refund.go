@@ -23,7 +23,8 @@ type MerchantSOLRefundSource struct {
 func ReadMerchantSolanaRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx, asset string) (MerchantSOLRefundSource, error) {
 	var empty MerchantSOLRefundSource
 	mismatch := apperror.New(apperror.Conflict, errors.New("SOL refund source differs from settled merchant payment"))
-	if (asset != chainassets.SolanaDevnetSOL && asset != chainassets.SolanaDevnetUSDC) || order.State != merchant.OrderPaid || !order.SolQuoteIdx.Valid || !order.SolPayerId.Valid || order.CombinedAttemptId.Valid || order.CombinedBaseId.Valid || order.CombinedTonId.Valid || order.BaseQuoteIdx.Valid || order.TonQuoteIdx.Valid {
+	_, token := chainassets.SolanaTokenMint(asset)
+	if (asset != chainassets.SolanaDevnetSOL && !token) || order.State != merchant.OrderPaid || !order.SolQuoteIdx.Valid || !order.SolPayerId.Valid || order.CombinedAttemptId.Valid || order.CombinedBaseId.Valid || order.CombinedTonId.Valid || order.BaseQuoteIdx.Valid || order.TonQuoteIdx.Valid {
 		return empty, mismatch
 	}
 	idx := order.SolQuoteIdx.String

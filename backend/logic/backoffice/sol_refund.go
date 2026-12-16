@@ -45,7 +45,7 @@ func (s *Service) MerchantSolanaRefundAsset(ctx context.Context, chain *chainass
 	if err != nil {
 		return "", err
 	}
-	if (asset != chainassets.SolanaDevnetSOL && asset != chainassets.SolanaDevnetUSDC) || !chain.SupportsMerchantSol(asset) {
+	if !chain.SupportsMerchantSol(asset) {
 		return "", nil
 	}
 	return asset, nil
@@ -102,10 +102,13 @@ func (s *Service) estimateSolanaRefund(ctx context.Context, chain *chainassets.S
 	q, o := source.Snapshot, source.Receipt
 	var payment chainassets.MerchantSolPayment
 	var quote chainassets.SolReturnQuote
-	if asset == chainassets.SolanaDevnetUSDC {
+	switch asset {
+	case chainassets.SolanaDevnetUSDC:
 		payment, quote, err = chain.QuoteMerchantUSDCRefund(ctx, p.MerchantID, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot, o.ActualFundingLamports)
-	} else {
+	case chainassets.SolanaDevnetSOL:
 		payment, quote, err = chain.QuoteMerchantSOLRefund(ctx, p.MerchantID, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot)
+	default:
+		payment, quote, err = chain.QuoteMerchantTestUSDTRefund(ctx, p.MerchantID, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot, o.ActualFundingLamports)
 	}
 	if err != nil {
 		return empty, err
@@ -154,14 +157,17 @@ func (s *Service) saveSolanaRefundQuote(ctx context.Context, v solanaRefundEstim
 	}
 	var native, usdc int64
 	var tokenRate string
-	if q.AssetID == chainassets.SolanaDevnetUSDC {
+	switch q.AssetID {
+	case chainassets.SolanaDevnetUSDC:
 		atoms := v.payment.Principal.Shift(6)
 		if !atoms.BigInt().IsInt64() {
 			return "", total, short, apperror.New(apperror.Conflict, errors.New("USDC refund exceeds supported amount"))
 		}
 		usdc, tokenRate = atoms.IntPart(), quote.AssetRate.String()
-	} else {
+	case chainassets.SolanaDevnetSOL:
 		native = v.payment.Principal.Shift(9).IntPart()
+	default:
+		return "", total, short, apperror.New(apperror.Conflict, errors.New("Solana refund is estimate-only for this asset"))
 	}
 	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_sol_refund
  (order_id,previous_id,state,payment_signature,sender,recipient,principal_lamports,principal_usdc_atoms,fee_cap_lamports,usd_per_sol,usd_per_usdc,principal_usd,fee_cap_usd,funding_cap_lamports,funding_cap_usd,expires_at)

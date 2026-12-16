@@ -496,6 +496,30 @@ type (
         TraceId string `json:"traceId"`
         Data SolRefundListData `json:"data"`
     }
+    MerchantTestUsdtRefundPreviewData {
+        OrderNo string `json:"orderNo"`
+        PaymentIdx string `json:"paymentIdx"`
+        WalletHint string `json:"walletHint"`
+        TestUsdtAssetId string `json:"testUsdtAssetId"`
+        PaidTestUsdt string `json:"paidTestUsdt"`
+        OriginalFeeTestUsdt string `json:"originalFeeTestUsdt"`
+        PrincipalTestUsdt string `json:"principalTestUsdt"`
+        OriginalUsdPerTestUsdt string `json:"originalUsdPerTestUsdt"`
+        RefundUsdPerTestUsdt string `json:"refundUsdPerTestUsdt"`
+        RefundUsdPerSol string `json:"refundUsdPerSol"`
+        PrincipalValueUsd string `json:"principalValueUsd"`
+        NetworkFeeSol string `json:"networkFeeSol"`
+        NetworkFeeUsd string `json:"networkFeeUsd"`
+        FundingSol string `json:"fundingSol"`
+        FundingUsd string `json:"fundingUsd"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantTestUsdtRefundPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantTestUsdtRefundPreviewData `json:"data"`
+    }
     MerchantUsdcRefundPreviewData {
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         EstimatedDebitUsd string `json:"estimatedDebitUsd"`
@@ -564,6 +588,7 @@ type (
         RefundFeeCapSol string `json:"refundFeeCapSol,optional,omitempty"`
         RefundFeeCapUsd string `json:"refundFeeCapUsd,optional,omitempty"`
         RefundUsdPerSol string `json:"refundUsdPerSol,optional,omitempty"`
+        TestUsdtRefundAssetId string `json:"testUsdtRefundAssetId,optional,omitempty"`
         UsdcRefundPreviewAvailable bool `json:"usdcRefundPreviewAvailable,optional,omitempty"`
         SolRefundPreviewAvailable bool `json:"solRefundPreviewAvailable,optional,omitempty"`
         RefundEnabled bool `json:"refundEnabled,optional,omitempty"`
@@ -1818,6 +1843,8 @@ service platform {
     post /v1/merchant/orders/:orderNo/close (MerchantOrderNumberRequest) returns (MerchantOrderResponse)
     @handler applyUsdcRefund
     post /v1/merchant/orders/:orderNo/usdc-refund (ApplyUsdcRefundRequest) returns (MerchantOrderResponse)
+    @handler previewMerchantTestUsdtRefund
+    post /v1/merchant/orders/:orderNo/test-usdt-refund-preview (MerchantOrderNumberRequest) returns (MerchantTestUsdtRefundPreviewResponse)
     @handler previewMerchantUsdcRefund
     post /v1/merchant/orders/:orderNo/usdc-refund-preview (MerchantOrderNumberRequest) returns (MerchantUsdcRefundPreviewResponse)
     @handler previewMerchantSolRefund

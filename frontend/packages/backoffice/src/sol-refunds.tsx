@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Checkbox, Input, Popconfirm, Space, Table, Tag } from 'antd';
 import { decodeData, decodeItems } from '@dexwallet/api-client';
 import type {
-  ApplySolRefundRequest, ApplyUsdcRefundRequest, MerchantUsdcRefundPreviewData, AuthorizeSolRefundFeeRequest, SolRefundFeePreviewData, MerchantOrderData, MerchantSolRefundPreviewData, ReviewSolRefundRequest, SolRefundData,
+  MerchantTestUsdtRefundPreviewData, ApplySolRefundRequest, ApplyUsdcRefundRequest, MerchantUsdcRefundPreviewData, AuthorizeSolRefundFeeRequest, SolRefundFeePreviewData, MerchantOrderData, MerchantSolRefundPreviewData, ReviewSolRefundRequest, SolRefundData,
 } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
@@ -123,6 +123,45 @@ function RetryFee({ order, path, reload }: { order: MerchantOrderData; path: str
   </>;
 }
 
+function TestUsdtEstimate({ order, reload }: { order: MerchantOrderData; reload: () => void }) {
+  const { t } = useTranslation(), { client } = useAuth();
+  const [quote, setQuote] = useState<MerchantTestUsdtRefundPreviewData>();
+  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const expired = useQuoteExpiry(quote?.expiresAt);
+  async function preview() {
+    setBusy(true); setError(undefined); setQuote(undefined);
+    try {
+      const path = '/orders/' + encodeURIComponent(order.orderNo) + '/test-usdt-refund-preview';
+      const v = await client.request(path, decodeData<MerchantTestUsdtRefundPreviewData>, { method: 'POST' });
+      if (v.orderNo !== order.orderNo || v.paymentIdx !== order.paymentIdx || v.testUsdtAssetId !== order.testUsdtRefundAssetId) {
+        reload();
+        return;
+      }
+      setQuote(v);
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  const token = t('srTestUsdt');
+  return <section className="bo-form">
+    <h2>{t('srTestUsdtTitle')}</h2>
+    <p>{t('srEstimateOnly')}</p>
+    <Button aria-busy={busy} disabled={busy} onClick={preview}>{t('srTestUsdtPreview')}</Button>
+    {quote && (expired ? <p role="status">{t('srExpired')}</p> :
+      <dl className="merchant-summary">
+        <div><dt>{t('srWallet')}</dt><dd>{quote.walletHint}</dd></div>
+        <div><dt>{t('srTokenId')}</dt><dd>{quote.testUsdtAssetId}</dd></div>
+        <div><dt>{t('srOriginal')}</dt><dd>{quote.paidTestUsdt} {token} · {quote.originalUsdPerTestUsdt} USD/{token}</dd></div>
+        <div><dt>{t('srOriginalFee')}</dt><dd>{quote.originalFeeTestUsdt} {token}</dd></div>
+        <div><dt>{t('srOriginalPrincipal')}</dt><dd>{quote.principalTestUsdt} {token} · {quote.principalValueUsd} USD</dd></div>
+        <div><dt>{t('srTokenRate')}</dt><dd>{quote.refundUsdPerTestUsdt} USD/{token}</dd></div>
+        <div><dt>{t('srRate')}</dt><dd>{quote.refundUsdPerSol} USD/SOL</dd></div>
+        <div><dt>{t('srNetworkEstimate')}</dt><dd>{quote.networkFeeSol} SOL · {quote.networkFeeUsd} USD</dd></div>
+        {quote.fundingSol !== '0' && <div><dt>{t('srReserveEstimate')}</dt><dd>{quote.fundingSol} SOL · {quote.fundingUsd} USD</dd></div>}
+        <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
+      </dl>)}
+    {error !== undefined && <Failure error={error}/>}
+  </section>;
+}
+
 export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData; reload: () => void }) {
   const { t } = useTranslation(), { client } = useAuth();
   const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
@@ -133,6 +172,7 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
   const usdc = order.usdcRefundPreviewAvailable || !!order.refundUsdc;
   const path = base + (usdc ? '/usdc-refund' : '/sol-refund');
   const needsFunding = !!quote && 'fundingSol' in quote && quote.fundingSol !== '0';
+  if (order.testUsdtRefundAssetId) return <TestUsdtEstimate order={order} reload={reload}/>;
   if (!order.solRefundPreviewAvailable && !order.refundSol && !usdc) return null;
   async function preview() {
     setBusy(true); setError(undefined); setQuote(undefined); setAccepted(false);

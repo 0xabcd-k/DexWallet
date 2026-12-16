@@ -828,3 +828,36 @@ test('merchant USDC refund requires separate consent only when the original acco
   await expect(page.getByText('Returned to your original wallet · 0.01031 USDC')).toBeVisible();
   await expect(page.getByText(/usdc-refund-wire/)).toBeVisible();
 });
+
+test('merchant test USDT refund separates Gas and the missing reserve without creating a refund', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'usdt-refund', token: raw })), token('merchant', 1));
+  const paymentIdx = '01111111111111111', testUsdtAssetId = 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5';
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '0.01',
+    methods: ['chain'], paidMethod: 'chain', paymentIdx, feeUsd: '0.00', state: 'paid', testUsdtRefundAssetId: testUsdtAssetId, expiresAt: Date.now() + 900000 };
+  let restored = false;
+  await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(order) }));
+  await page.route('**/api/v1/merchant/orders/book/test-usdt-refund-preview', route => {
+    expect(route.request().method()).toBe('POST');
+    return route.fulfill({ json: envelope({
+      orderNo: order.orderNo, paymentIdx, testUsdtAssetId, walletHint: '9ucco…VUVGf',
+      paidTestUsdt: '0.011225', originalFeeTestUsdt: '0.00102', principalTestUsdt: '0.010205',
+      originalUsdPerTestUsdt: '0.98', refundUsdPerTestUsdt: '1.02', refundUsdPerSol: '2000', principalValueUsd: '0.0104091',
+      networkFeeSol: '0.000005', networkFeeUsd: '0.01', fundingSol: restored ? '0' : '0.000504475', fundingUsd: restored ? '0' : '1.00895',
+      expiresAt: Date.now() + 30000,
+    }) });
+  });
+  await page.goto('http://127.0.0.1:5174/orders/view/book');
+  const preview = page.getByRole('button', { name: 'Estimate test USDT refund' });
+  await preview.click();
+  await expect(page.getByText(testUsdtAssetId)).toBeVisible();
+  await expect(page.getByText('0.010205 test USDT · 0.0104091 USD')).toBeVisible();
+  await expect(page.getByText('0.000005 SOL · 0.01 USD')).toBeVisible();
+  await expect(page.getByText('0.000504475 SOL · 1.00895 USD')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Request full refund' })).toHaveCount(0);
+  restored = true;
+  await preview.click();
+  await expect(page.getByText('0.000005 SOL · 0.01 USD')).toBeVisible();
+  await expect(page.getByText(/Additional reserve/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Quote USDC|Quote SOL|Request full refund/ })).toHaveCount(0);
+});
