@@ -124,7 +124,10 @@ function Checkout({ token, code }: { token: string; code: string }) {
     {row ? <>
       <h2>{row.title}</h2><p>{t('orderMerchant')} · {row.merchantName}</p>
       <strong>{row.amountUsd} USD</strong><p>{t('order_' + row.state)}</p>
-      {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p>{row.paidMethod === 'balance' && <Link to="/balance">{t('orderBill')}</Link>}</>
+      {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p>{row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
+        <p>{t('balanceRefund_' + row.refundState)} · {row.refundAmountUsd} USD</p>
+        <p>{t('balanceRefundId')} · {row.refundIdx}</p></section>}
+        {row.paidMethod === 'balance' && <Link to="/balance">{t('orderBill')}</Link>}</>
         : <p>{t('orderDeadline')} · {new Date(row.expiresAt).toLocaleString()}</p>}
       {row.solPaidUsdc && <p>{t('merchantTokenPaid', { total: row.solPaidUsdc, fee: row.solChargedFeeUsdc, asset: 'USDC' })}</p>}
       {row.solTokenAssetId?.startsWith(solanaTestUSDTPrefix) && row.solPaidToken && <p className="chain-address">

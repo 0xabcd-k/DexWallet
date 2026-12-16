@@ -48,11 +48,14 @@ const (
 	BusinessSolGasFee             BusinessType = "sol_gas_fee"
 	BusinessWithdrawalFee         BusinessType = "withdrawal_fee"
 	BusinessWithdrawal            BusinessType = "withdrawal"
+	BusinessMerchantRefund        BusinessType = "merchant_refund"
 	BusinessPayment               BusinessType = "payment"
 )
 
 func (b BusinessType) IDKind() (idcodec.Kind, bool) {
 	switch b {
+	case BusinessMerchantRefund:
+		return idcodec.MerchantRefund, true
 	case BusinessRewardTransfer:
 		return idcodec.RewardTransfer, true
 	case BusinessDraw:

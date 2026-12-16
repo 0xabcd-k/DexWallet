@@ -205,6 +205,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/refund",
+					Handler: backoffice.ApplyBalanceRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/merchant/password",
 					Handler: backoffice.MerchantPasswordHandler(serverCtx),
 				},
@@ -265,6 +270,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodGet,
 					Path:    "/v1/admin/audits",
 					Handler: backoffice.BackofficeAuditsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/balance-refunds",
+					Handler: backoffice.ListBalanceRefundsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/balance-refunds/:refundIdx/review",
+					Handler: backoffice.ReviewBalanceRefundHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

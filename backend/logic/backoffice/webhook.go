@@ -27,6 +27,7 @@ type WebhookCommand struct {
 }
 
 type DeliverySummary struct {
+	IsRefund        bool         `db:"is_refund"`
 	Id              int64        `db:"id"`
 	OrderNo         string       `db:"order_no"`
 	State           string       `db:"state"`
@@ -83,7 +84,7 @@ func (s *Service) Webhook(ctx context.Context, a Actor, page int64, no string) (
 	if s.webhook != nil {
 		v.PublicKey, v.Audience = s.webhook.publicKey, s.webhook.audience
 	}
-	query := `SELECT d.id,d.order_no,d.state,d.endpoint_version,d.attempts,d.created_at,d.due_at,
+	query := `SELECT d.id,d.order_no,(d.refund_id IS NOT NULL) AS is_refund,d.state,d.endpoint_version,d.attempts,d.created_at,d.due_at,
   COALESCE(a.outcome,'') AS last_outcome,COALESCE(a.http_status,0) AS http_status
   FROM merchant_delivery d LEFT JOIN merchant_delivery_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts
   WHERE d.merchant_id=?`

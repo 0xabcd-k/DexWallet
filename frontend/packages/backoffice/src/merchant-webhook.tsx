@@ -89,6 +89,7 @@ export function MerchantWebhook() {
             onClick={e => onExpand(record, e)}>{t('whDetails')}</Button> }}
         columns={[
           { title: t('orNo'), render: (_, r) => r.orderNo ? <Link to={'/orders/view/' + encodeURIComponent(r.orderNo)}>{r.orderNo}</Link> : t('whTestName') },
+          { title: t('whType'), render: (_, r) => t(r.eventType === 'payment.refunded' ? 'rf_refunded' : r.orderNo ? 'or_paid' : 'whTestName') },
           { title: t('whEvent'), dataIndex: 'eventIdx' }, { title: t('whVersion'), dataIndex: 'endpointVersion' },
           { title: t('whCreated'), dataIndex: 'createdAt', render: date }, { title: t('whAttempts'), dataIndex: 'attempts' },
           { title: t('whResult'), render: (_, r) => <>{t('wh_' + r.state)}

@@ -25,8 +25,8 @@ import (
 
 const (
 	WebhookPaid        = "payment.paid"
+	WebhookRefunded    = "payment.refunded"
 	WebhookTest        = "webhook.test"
-	webhookVersion     = 1
 	webhookTimeout     = 5 * time.Second
 	outcomeAccepted    = "accepted"
 	outcomeHTTP        = "http_error"
@@ -133,6 +133,16 @@ func newWebhookSender(c Config, namespace string, local bool) (*webhookSender, e
 	return w, nil
 }
 
+func WebhookType(orderNo string, refund bool) string {
+	if refund {
+		return WebhookRefunded
+	}
+	if orderNo != "" {
+		return WebhookPaid
+	}
+	return WebhookTest
+}
+
 type WebhookMessage struct {
 	Audience    string `json:"audience"`
 	MerchantIdx string `json:"merchantIdx"`
@@ -145,10 +155,11 @@ type WebhookMessage struct {
 	PaymentIdx  string `json:"paymentIdx,omitempty"`
 	Amount      string `json:"amount,omitempty"`
 	Unit        string `json:"unit,omitempty"`
+	RefundIdx   string `json:"refundIdx,omitempty"`
 }
 
 func (s *Service) webhookMessage(d *model.MerchantDelivery) (WebhookMessage, error) {
-	msg := WebhookMessage{Type: WebhookTest, Version: webhookVersion, CreatedAt: d.CreatedAt.UnixMilli(), Audience: s.webhook.audience}
+	msg := WebhookMessage{Type: WebhookType(d.OrderNo, d.RefundId.Valid), Version: d.EventVersion, CreatedAt: d.CreatedAt.UnixMilli(), Audience: s.webhook.audience}
 	var err error
 	if msg.MerchantIdx, err = s.Idx(MerchantProfile, d.MerchantId); err != nil {
 		return msg, err
@@ -157,11 +168,14 @@ func (s *Service) webhookMessage(d *model.MerchantDelivery) (WebhookMessage, err
 		return msg, err
 	}
 	if d.OrderId.Valid {
-		msg.Type, msg.OrderNo, msg.Amount, msg.Unit = WebhookPaid, d.OrderNo, d.AmountUsd.StringFixed(2), "USD"
+		msg.OrderNo, msg.Amount, msg.Unit = d.OrderNo, d.AmountUsd.StringFixed(2), "USD"
 		if msg.OrderIdx, err = s.Idx(OrderRealm, d.OrderId.Int64); err != nil {
 			return msg, err
 		}
 		msg.PaymentIdx, err = s.Idx(PaymentRealm, d.OrderId.Int64)
+		if err == nil && d.RefundId.Valid {
+			msg.RefundIdx, err = s.Idx(RefundRealm, d.RefundId.Int64)
+		}
 	}
 	return msg, err
 }

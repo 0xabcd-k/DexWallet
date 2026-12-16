@@ -91,6 +91,14 @@ type AccountHoldsResponse struct {
 	TraceId string           `json:"traceId"`
 }
 
+type ApplyBalanceRefundRequest struct {
+	OrderNo    string `path:"orderNo"`
+	PaymentIdx string `json:"paymentIdx"`
+	AmountUsd  string `json:"amountUsd"`
+	Attempt    int64  `json:"attempt"`
+	Reason     string `json:"reason"`
+}
+
 type AssignLimitPlanRequest struct {
 	Idx             string `path:"idx"`
 	PlanIdx         string `json:"planIdx"`
@@ -203,6 +211,40 @@ type BackofficeStatusRequest struct {
 	Idx    string `json:"idx"`
 	Status string `json:"status,options=active|disabled"`
 	Reason string `json:"reason"`
+}
+
+type BalanceRefundData struct {
+	Idx          string `json:"idx"`
+	MerchantIdx  string `json:"merchantIdx"`
+	MerchantName string `json:"merchantName"`
+	OrderNo      string `json:"orderNo"`
+	PaymentIdx   string `json:"paymentIdx"`
+	PayerIdx     string `json:"payerIdx"`
+	AmountUsd    string `json:"amountUsd"`
+	Attempt      int64  `json:"attempt"`
+	State        string `json:"state,options=awaiting_funds|pending|rejected|refunded"`
+	Reason       string `json:"reason"`
+	ReviewReason string `json:"reviewReason"`
+	CreatedAt    int64  `json:"createdAt"`
+	ReviewedAt   int64  `json:"reviewedAt"`
+}
+
+type BalanceRefundListData struct {
+	Items []BalanceRefundData `json:"items"`
+}
+
+type BalanceRefundListResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    BalanceRefundListData `json:"data"`
+}
+
+type BalanceRefundResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    BalanceRefundData `json:"data"`
 }
 
 type BaseBeneficiaryPaymentsRequest struct {
@@ -1174,6 +1216,9 @@ type MerchantBaseUsdcQuoteResponse struct {
 }
 
 type MerchantCheckoutData struct {
+	RefundIdx                         string              `json:"refundIdx,optional,omitempty"`
+	RefundState                       string              `json:"refundState,optional,omitempty"`
+	RefundAmountUsd                   string              `json:"refundAmountUsd,optional,omitempty"`
 	TonFailureCapUsd                  string              `json:"tonFailureCapUsd,optional"`
 	TonFailureChargedUsd              string              `json:"tonFailureChargedUsd,optional"`
 	TonFailureOutcome                 string              `json:"tonFailureOutcome,optional"`
@@ -1703,6 +1748,7 @@ type MerchantCombinedUsdcReservationResponse struct {
 }
 
 type MerchantDeliveryData struct {
+	EventType       string `json:"eventType"`
 	EventIdx        string `json:"eventIdx"`
 	OrderNo         string `json:"orderNo"`
 	State           string `json:"state,options=pending|sending|delivered|attention"`
@@ -1811,22 +1857,31 @@ type MerchantOnboardingResponse struct {
 }
 
 type MerchantOrderData struct {
-	Idx          string   `json:"idx"`
-	MerchantName string   `json:"merchantName"`
-	Title        string   `json:"title"`
-	AmountUsd    string   `json:"amountUsd"`
-	Methods      []string `json:"methods"`
-	State        string   `json:"state,options=open|closed|expired|paid|processing"`
-	ExpiresAt    int64    `json:"expiresAt"`
-	OrderNo      string   `json:"orderNo"`
-	Note         string   `json:"note"`
-	ValidMinutes int64    `json:"validMinutes"`
-	PaymentIdx   string   `json:"paymentIdx,optional"`
-	PaidMethod   string   `json:"paidMethod,optional"`
-	FeeUsd       string   `json:"feeUsd,optional"`
-	PayUrl       string   `json:"payUrl"`
-	TelegramUrl  string   `json:"telegramUrl"`
-	CreatedAt    int64    `json:"createdAt"`
+	RefundEnabled   bool     `json:"refundEnabled,optional,omitempty"`
+	RefundableUsd   string   `json:"refundableUsd,optional,omitempty"`
+	RefundIdx       string   `json:"refundIdx,optional,omitempty"`
+	RefundState     string   `json:"refundState,optional,omitempty"`
+	RefundAmountUsd string   `json:"refundAmountUsd,optional,omitempty"`
+	RefundAttempt   int64    `json:"refundAttempt,optional,omitempty"`
+	RefundReason    string   `json:"refundReason,optional,omitempty"`
+	ReviewReason    string   `json:"reviewReason,optional,omitempty"`
+	EventVersion    int64    `json:"eventVersion,optional,omitempty"`
+	Idx             string   `json:"idx"`
+	MerchantName    string   `json:"merchantName"`
+	Title           string   `json:"title"`
+	AmountUsd       string   `json:"amountUsd"`
+	Methods         []string `json:"methods"`
+	State           string   `json:"state,options=open|closed|expired|paid|processing"`
+	ExpiresAt       int64    `json:"expiresAt"`
+	OrderNo         string   `json:"orderNo"`
+	Note            string   `json:"note"`
+	ValidMinutes    int64    `json:"validMinutes"`
+	PaymentIdx      string   `json:"paymentIdx,optional"`
+	PaidMethod      string   `json:"paidMethod,optional"`
+	FeeUsd          string   `json:"feeUsd,optional"`
+	PayUrl          string   `json:"payUrl"`
+	TelegramUrl     string   `json:"telegramUrl"`
+	CreatedAt       int64    `json:"createdAt"`
 }
 
 type MerchantOrderListData struct {
@@ -2207,6 +2262,14 @@ type ReferralFriendsResponse struct {
 	Message string              `json:"message"`
 	Data    ReferralFriendsData `json:"data"`
 	TraceId string              `json:"traceId"`
+}
+
+type ReviewBalanceRefundRequest struct {
+	RefundIdx  string `path:"refundIdx"`
+	PaymentIdx string `json:"paymentIdx"`
+	AmountUsd  string `json:"amountUsd"`
+	Decision   string `json:"decision,options=approve|reject"`
+	Reason     string `json:"reason"`
 }
 
 type ReviewMerchantApplicationRequest struct {

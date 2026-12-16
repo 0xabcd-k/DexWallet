@@ -51,3 +51,22 @@ test('bad input never acknowledged or queued', t => {
   receive(db, ...signed());
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
+
+for (const first of ['payment', 'refund', 'query']) {
+  test('a refund prevents delayed fulfillment with ' + first + ' first', t => {
+    const db = setup(t);
+    const refund = { type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: 'r1' };
+    const refunded = { ...order, refundState: 'refunded', refundAmountUsd: order.amountUsd, refundIdx: 'r1', eventVersion: 2 };
+    if (first === 'payment') receive(db, ...signed());
+    if (first === 'query') reconcile(db, refunded);
+    assert.deepEqual(receive(db, ...signed(refund)), { eventIdx: refund.eventIdx });
+    receive(db, ...signed());
+    reconcile(db, order);
+    reconcile(db, refunded);
+    assert.throws(() => receive(db, ...signed({ ...refund, eventIdx: 'conflict', refundIdx: 'r2' })));
+    assert.throws(() => reconcile(db, { ...refunded, refundAmountUsd: '0.01' }));
+    assert.equal(db.prepare('SELECT version FROM orders').get().version, 2);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  });
+}

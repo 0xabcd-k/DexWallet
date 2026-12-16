@@ -24,6 +24,9 @@ const MerchantBasePaidVersion int64 = 1
 const MerchantSolPaid Kind = "merchant.sol_paid"
 const MerchantSolPaidVersion int64 = 1
 
+const MerchantBalanceRefunded Kind = "merchant.balance_refunded"
+const MerchantRefundedVersion int64 = 2
+
 const MerchantBalancePaid Kind = "merchant.balance_paid"
 const MerchantBalancePaidVersion int64 = 1
 
@@ -67,5 +70,21 @@ func AppendMerchantPaid(ctx context.Context, session sqlx.Session, kind Kind, or
    SELECT w.merchant_id,o.id,o.order_no,o.amount_usd,w.version,UTC_TIMESTAMP(6)
    FROM merchant_webhook w JOIN merchant_order o ON o.merchant_id=w.merchant_id
    WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, payment.MerchantID, orderID)
+	return err
+}
+
+// The refund is a new business fact on the same order. Its notification can
+// arrive before a delayed payment callback, so the order version is explicit.
+func AppendMerchantRefund(ctx context.Context, session sqlx.Session, orderID, refundID int64, payment MerchantPayment) error {
+	if err := Append(ctx, session, MerchantBalanceRefunded, orderID, MerchantRefundedVersion, struct {
+		MerchantPayment
+		RefundID int64 `json:"refundId,string"`
+	}{payment, refundID}); err != nil {
+		return err
+	}
+	_, err := session.ExecCtx(ctx, `INSERT INTO merchant_delivery(merchant_id,order_id,order_no,amount_usd,endpoint_version,due_at,event_version,refund_id)
+   SELECT w.merchant_id,o.id,o.order_no,o.amount_usd,w.version,UTC_TIMESTAMP(6),?,?
+   FROM merchant_webhook w JOIN merchant_order o ON o.merchant_id=w.merchant_id
+   WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, MerchantRefundedVersion, refundID, payment.MerchantID, orderID)
 	return err
 }

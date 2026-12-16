@@ -602,3 +602,71 @@ test('merchant webhook settings, failed attempts and confirmed redelivery', asyn
   await expect(page.getByLabel('Callback URL')).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Send test event' })).toBeDisabled();
 });
+
+test('merchant balance refund reserves the full payment and credits only after admin review', async ({ page }) => {
+  for (const realm of ['merchant', 'admin']) {
+    (await mockBackoffice(page, realm)).mustChangePassword = false;
+    await page.addInitScript(({ key, raw }) => localStorage.setItem(key, JSON.stringify({ generation: 'refund', token: raw })),
+      { key: 'dexwallet:' + realm + ':session', raw: token(realm, 1) });
+  }
+  await mockAccount(page);
+  await seedSession(page);
+  const shareToken = 'a'.repeat(32), paymentIdx = '01111111111111111', refundIdx = '02222222222222222';
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '12.50', paidAt: Date.now(),
+    methods: ['balance'], paidMethod: 'balance', paymentIdx, feeUsd: '0.00', state: 'paid', expiresAt: Date.now() + 900000 };
+  let state = '', attempts = 0;
+  const refund = () => ({ refundState: state, refundIdx, refundAmountUsd: order.amountUsd, refundAttempt: 1, refundReason: 'duplicate purchase' });
+  const details = () => ({ ...order, refundEnabled: true, refundableUsd: state ? '0.00' : order.amountUsd, ...(state && refund()) });
+  await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
+  await page.route('**/api/v1/merchant/orders/book/refund', route => {
+    expect(route.request().postDataJSON()).toEqual({ paymentIdx, amountUsd: order.amountUsd, reason: 'duplicate purchase', attempt: 1 });
+    state = ++attempts === 1 ? 'awaiting_funds' : 'pending';
+    return route.fulfill({ json: envelope(details()) });
+  });
+  const adminRow = () => ({ ...order, state, merchantIdx: userIdx, payerIdx: '03333333333333333', idx: refundIdx, reason: 'duplicate purchase',
+    attempt: 1, createdAt: Date.now(), reviewedAt: state === 'refunded' ? Date.now() : 0 });
+  await page.route('**/api/v1/admin/balance-refunds?*', route => route.fulfill({ json: envelope({ items: [adminRow()] }) }));
+  await page.route('**/api/v1/admin/balance-refunds/*/review', route => {
+    expect(route.request().postDataJSON()).toEqual({ paymentIdx, amountUsd: order.amountUsd, decision: 'approve', reason: 'verified' });
+    state = 'refunded';
+    return route.fulfill({ json: envelope(adminRow()) });
+  });
+  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, ...refund() }) }));
+  await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({ nextCursor: '', entries: [{
+    idx: '04444444444444444', voucherIdx: '05555555555555555', businessType: 'merchant_refund', businessIdx: refundIdx, merchantOrderToken: shareToken,
+    action: 'post', kind: 'usd_balance', unit: 'USD', direction: 'in', amount: '12.50', balanceAfter: '12.50',
+    balancePart: 'available', activity: 'posted', createdAt: new Date().toISOString(),
+  }] }) }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const merchant = 'http://127.0.0.1:5174/orders/view/book', admin = 'http://127.0.0.1:5175/balance-refunds';
+  await page.goto(merchant);
+  await expect(button('Request full refund')).toBeDisabled();
+  await page.getByLabel('Refund reason').fill('duplicate purchase');
+  await button('Request full refund').click();
+  await button('Submit refund request').click();
+  await expect(page.getByText('Awaiting funds', { exact: true })).toBeVisible();
+  await page.goto(admin);
+  await button('View request').click();
+  await page.getByLabel('Decision reason').fill('verified');
+  await expect(button('Approve refund')).toBeDisabled();
+  await page.goto(merchant);
+  await button('Retry reservation').click();
+  await button('Submit refund request').click();
+  await expect(page.getByText('Pending review', { exact: true })).toBeVisible();
+  await page.goto(admin);
+  await button('View request').click();
+  await page.getByLabel('Decision reason').fill('verified');
+  await button('Approve refund').click();
+  await button('Confirm decision').click();
+  await expect(page.getByText('Refunded', { exact: true })).toBeVisible();
+  await page.goto(merchant);
+  await expect(page.getByText('Refunded', { exact: true })).toBeVisible();
+  await expect(button('Request full refund')).toHaveCount(0);
+  await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
+  await expect(page.getByText('Returned to your USD balance with no fee · 12.50 USD')).toBeVisible();
+  await page.getByRole('link', { name: 'View USD statement' }).click();
+  await expect(page.getByText('Merchant refund', { exact: true }).first()).toBeVisible();
+  await page.getByRole('link', { name: refundIdx }).click();
+  await expect(page.getByText('Order paid', { exact: true })).toBeVisible();
+  expect(attempts).toBe(2);
+});

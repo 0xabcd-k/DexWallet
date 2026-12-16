@@ -29,7 +29,7 @@ type (
 	merchantDeliveryModel interface {
 		Insert(ctx context.Context, data *MerchantDelivery) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*MerchantDelivery, error)
-		FindOneByOrderId(ctx context.Context, orderId sql.NullInt64) (*MerchantDelivery, error)
+		FindOneByOrderIdEventVersion(ctx context.Context, orderId sql.NullInt64, eventVersion int64) (*MerchantDelivery, error)
 		Update(ctx context.Context, data *MerchantDelivery) error
 		Delete(ctx context.Context, id int64) error
 	}
@@ -40,6 +40,8 @@ type (
 	}
 
 	MerchantDelivery struct {
+		EventVersion    int64           `db:"event_version"`
+		RefundId        sql.NullInt64   `db:"refund_id"`
 		Id              int64           `db:"id"`
 		MerchantId      int64           `db:"merchant_id"`
 		OrderId         sql.NullInt64   `db:"order_id"`
@@ -81,10 +83,10 @@ func (m *defaultMerchantDeliveryModel) FindOne(ctx context.Context, id int64) (*
 	}
 }
 
-func (m *defaultMerchantDeliveryModel) FindOneByOrderId(ctx context.Context, orderId sql.NullInt64) (*MerchantDelivery, error) {
+func (m *defaultMerchantDeliveryModel) FindOneByOrderIdEventVersion(ctx context.Context, orderId sql.NullInt64, eventVersion int64) (*MerchantDelivery, error) {
 	var resp MerchantDelivery
-	query := fmt.Sprintf("select %s from %s where `order_id` = ? limit 1", merchantDeliveryRows, m.table)
-	err := m.conn.QueryRowCtx(ctx, &resp, query, orderId)
+	query := fmt.Sprintf("select %s from %s where `order_id` = ? and `event_version` = ? limit 1", merchantDeliveryRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, orderId, eventVersion)
 	switch err {
 	case nil:
 		return &resp, nil
@@ -96,14 +98,14 @@ func (m *defaultMerchantDeliveryModel) FindOneByOrderId(ctx context.Context, ord
 }
 
 func (m *defaultMerchantDeliveryModel) Insert(ctx context.Context, data *MerchantDelivery) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantDeliveryRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.MerchantId, data.OrderId, data.OrderNo, data.AmountUsd, data.EndpointVersion, data.State, data.Attempts, data.RoundAttempts, data.DueAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantDeliveryRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventVersion, data.RefundId, data.MerchantId, data.OrderId, data.OrderNo, data.AmountUsd, data.EndpointVersion, data.State, data.Attempts, data.RoundAttempts, data.DueAt)
 	return ret, err
 }
 
 func (m *defaultMerchantDeliveryModel) Update(ctx context.Context, newData *MerchantDelivery) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantDeliveryRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.MerchantId, newData.OrderId, newData.OrderNo, newData.AmountUsd, newData.EndpointVersion, newData.State, newData.Attempts, newData.RoundAttempts, newData.DueAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.EventVersion, newData.RefundId, newData.MerchantId, newData.OrderId, newData.OrderNo, newData.AmountUsd, newData.EndpointVersion, newData.State, newData.Attempts, newData.RoundAttempts, newData.DueAt, newData.Id)
 	return err
 }
 

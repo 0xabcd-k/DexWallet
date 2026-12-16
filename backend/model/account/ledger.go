@@ -54,7 +54,9 @@ func (m *customUserAccountModel) ListEntries(ctx context.Context, userID int64, 
 		FROM user_account a JOIN ledger_entry e ON e.account_id=a.id JOIN ledger_voucher v ON v.id=e.voucher_id
         LEFT JOIN sol_deposit_order d ON d.credit_voucher_id=v.id LEFT JOIN base_deposit_order b ON b.credit_voucher_id=v.id
         LEFT JOIN tron_deposit_order t ON t.credit_voucher_id=v.id LEFT JOIN ton_deposit_order w ON w.credit_voucher_id=v.id
-		LEFT JOIN merchant_balance_payment p ON p.voucher_id=v.id AND p.payer_id=a.user_id
+		LEFT JOIN merchant_balance_refund r ON r.voucher_id=v.id
+        LEFT JOIN merchant_balance_payment p ON p.voucher_id=COALESCE(v.original_voucher_id,v.id) AND p.payer_id=a.user_id
+          AND (p.voucher_id=v.id OR r.order_id=p.id)
         LEFT JOIN merchant_order o ON o.id=p.id
 		LEFT JOIN deposit_quote_confirmation q ON q.quote_idx=COALESCE(d.quote_idx,b.quote_idx,t.quote_idx,w.quote_idx)
 		WHERE a.user_id=? AND NOT(e.balance_part='held' AND v.action IN ('hold','release'))`

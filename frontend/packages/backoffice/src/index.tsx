@@ -39,6 +39,7 @@ export function createBackofficeRouter(
           { path: '/tasks', labelKey: 'boTasks' },
           { path: '/draw-versions', labelKey: 'boDrawVersions' },
           { path: '/accounts', labelKey: 'boAccounts' },
+          { path: '/balance-refunds', labelKey: 'rfQueue' },
           { path: '/merchant-applications', labelKey: 'moQueue' },
           { path: '/users', labelKey: 'boUsers' },
           { path: '/limits', labelKey: 'boLimits' },
@@ -77,6 +78,9 @@ export function createBackofficeRouter(
                 } },
                 ...(realm === 'admin'
                   ? [
+                      {
+                        path: '/balance-refunds', lazy: async () => ({ Component: (await import('./balance-refunds')).BalanceRefundQueue }),
+                      },
                       {
                         path: '/merchant-applications', lazy: async () => ({ Component: (await import('./merchant-onboarding')).MerchantApplications }),
                       },

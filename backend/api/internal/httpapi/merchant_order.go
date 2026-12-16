@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"github.com/0xabcd-k/DexWallet/backend/event"
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -49,6 +50,31 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 	data, err := OrderData(s, row)
 	if err != nil {
 		return nil, err
+	}
+	if row.State == backoffice.OrderPaid {
+		data.EventVersion = event.MerchantBalancePaidVersion
+		if data.PaidMethod == backoffice.OrderBalance {
+			r, e := s.LatestBalanceRefund(ctx, row.Id)
+			if e != nil {
+				return nil, e
+			}
+			data.RefundEnabled = s.RefundsEnabled()
+			data.RefundableUsd = data.AmountUsd
+			if r.Id != 0 {
+				data.RefundIdx, e = s.Idx(backoffice.RefundRealm, r.Id)
+				if e != nil {
+					return nil, e
+				}
+				data.RefundAttempt, data.RefundAmountUsd, data.RefundState = r.Attempt, r.AmountUsd.StringFixed(2), r.State
+				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
+				if r.State != backoffice.RefundRejected {
+					data.RefundableUsd = "0.00"
+				}
+				if r.State == backoffice.RefundCompleted {
+					data.EventVersion = event.MerchantRefundedVersion
+				}
+			}
+		}
 	}
 	return &types.MerchantOrderResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: data}, nil
 }
@@ -172,6 +198,19 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 	}
 	if status.PaymentIdx != "" {
 		data.PaidMethod = paidMethod(row)
+		if data.PaidMethod == backoffice.OrderBalance {
+			r, e := s.LatestBalanceRefund(ctx, row.Id)
+			if e != nil {
+				return nil, e
+			}
+			if r.Id != 0 {
+				data.RefundIdx, e = s.Idx(backoffice.RefundRealm, r.Id)
+				if e != nil {
+					return nil, e
+				}
+				data.RefundAmountUsd, data.RefundState = r.AmountUsd.StringFixed(2), r.State
+			}
+		}
 		data.FeeUsd = row.PaidFeeUsd
 	}
 	return &types.MerchantCheckoutResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: data}, nil

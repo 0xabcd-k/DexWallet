@@ -171,3 +171,16 @@ ALTER TABLE merchant_delivery
 ALTER TABLE merchant_delivery_attempt
   ADD CONSTRAINT fk_attempt_delivery FOREIGN KEY (delivery_id) REFERENCES merchant_delivery(id),
   ADD CONSTRAINT ck_attempt_outcome CHECK ((outcome='sending' AND finished_at IS NULL) OR (outcome IN ('accepted','http_error','bad_ack','timeout','unreachable','unknown','endpoint_changed') AND finished_at IS NOT NULL));
+
+ALTER TABLE merchant_balance_refund
+  ADD CONSTRAINT fk_balance_refund_payment FOREIGN KEY (order_id) REFERENCES merchant_balance_payment(id),
+  ADD CONSTRAINT fk_balance_refund_voucher FOREIGN KEY (voucher_id) REFERENCES ledger_voucher(id),
+  ADD CONSTRAINT ck_balance_refund_amount CHECK (attempt>0 AND amount_usd>0 AND reason<>''),
+  ADD CONSTRAINT ck_balance_refund_state CHECK (
+    (state IN ('awaiting_funds','pending') AND voucher_id IS NULL AND reviewed_at IS NULL AND review_reason='') OR
+    (state='rejected' AND voucher_id IS NULL AND reviewed_at IS NOT NULL AND review_reason<>'') OR
+    (state='refunded' AND voucher_id IS NOT NULL AND reviewed_at IS NOT NULL AND review_reason<>''));
+ALTER TABLE merchant_payable ADD CONSTRAINT ck_merchant_refund_held CHECK (refund_held_usd BETWEEN 0 AND balance_usd);
+ALTER TABLE merchant_delivery
+  ADD CONSTRAINT fk_delivery_refund FOREIGN KEY (refund_id) REFERENCES merchant_balance_refund(id),
+  ADD CONSTRAINT ck_delivery_refund CHECK ((event_version=1 AND refund_id IS NULL) OR (event_version=2 AND refund_id IS NOT NULL AND order_id IS NOT NULL));

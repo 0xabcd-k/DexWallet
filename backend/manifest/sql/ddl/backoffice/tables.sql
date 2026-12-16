@@ -144,7 +144,25 @@ CREATE TABLE `merchant_balance_payment` (
   KEY `idx_payment_payer_day` (`payer_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
+CREATE TABLE `merchant_balance_refund` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `order_id` bigint NOT NULL,
+  `attempt` bigint NOT NULL,
+  `amount_usd` decimal(20,2) NOT NULL,
+  `state` varchar(24) NOT NULL,
+  `reason` varchar(512) NOT NULL,
+  `review_reason` varchar(512) NOT NULL DEFAULT '',
+  `voucher_id` bigint DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `reviewed_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_balance_refund_attempt` (`order_id`,`attempt`),
+  UNIQUE KEY `uk_balance_refund_voucher` (`voucher_id`),
+  KEY `ix_balance_refund_queue` (`state`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
 CREATE TABLE `merchant_payable` (
+  `refund_held_usd` decimal(20,2) NOT NULL DEFAULT 0,
   `merchant_id` bigint NOT NULL,
   `balance_usd` decimal(20,2) NOT NULL,
   PRIMARY KEY (`merchant_id`)
@@ -404,6 +422,8 @@ CREATE TABLE `merchant_webhook` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_delivery` (
+  `event_version` bigint NOT NULL DEFAULT 1,
+  `refund_id` bigint DEFAULT NULL,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `merchant_id` bigint NOT NULL,
   `order_id` bigint DEFAULT NULL,
@@ -416,7 +436,7 @@ CREATE TABLE `merchant_delivery` (
   `due_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_delivery_order` (`order_id`),
+  UNIQUE KEY `uk_delivery_order_version` (`order_id`,`event_version`),
   KEY `ix_delivery_due` (`due_at`,`id`),
   KEY `ix_delivery_merchant` (`merchant_id`,`id`),
   KEY `ix_delivery_number` (`merchant_id`,`order_no`)

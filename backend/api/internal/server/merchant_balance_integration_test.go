@@ -191,6 +191,8 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 		t.Fatal("accounting", amount, payable, vouchers, events, err)
 	}
 
+	checkBalanceRefund(t, s, admin, merchant, tokens, actors[0].UserID, in, detail, call, sink)
+
 	// $12.50 merchant + $7.50 personal consumes the entire $20 UTC budget.
 	exec("INSERT INTO transfer_limit_plan(name,min_amount,max_amount,daily_outgoing_limit,creator_id,request_key) VALUES('Order test',0.01,20,20,0,'merchant-balance-test')")
 	exec("UPDATE user SET transfer_limit_plan_id=(SELECT id FROM transfer_limit_plan WHERE request_key='merchant-balance-test') WHERE id=?", actors[0].UserID)

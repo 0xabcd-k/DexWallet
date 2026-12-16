@@ -52,7 +52,7 @@ func webhookReply(ctx context.Context, s *domain.Service, a domain.Actor, page i
 		if err != nil {
 			return nil, err
 		}
-		item := types.MerchantDeliveryData{EventIdx: id, OrderNo: r.OrderNo, State: r.State, Attempts: r.Attempts, EndpointVersion: r.EndpointVersion, CreatedAt: r.CreatedAt.UnixMilli(), LastOutcome: r.LastOutcome, HttpStatus: r.HTTPStatus}
+		item := types.MerchantDeliveryData{EventType: domain.WebhookType(r.OrderNo, r.IsRefund), EventIdx: id, OrderNo: r.OrderNo, State: r.State, Attempts: r.Attempts, EndpointVersion: r.EndpointVersion, CreatedAt: r.CreatedAt.UnixMilli(), LastOutcome: r.LastOutcome, HttpStatus: r.HTTPStatus}
 		if r.DueAt.Valid {
 			item.DueAt = r.DueAt.Time.UnixMilli()
 		}

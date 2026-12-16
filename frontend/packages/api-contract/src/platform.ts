@@ -93,6 +93,15 @@ export interface AccountHoldsResponse {
 	traceId: string
 }
 
+export interface ApplyBalanceRefundRequest {
+	paymentIdx: string
+	amountUsd: string
+	attempt: number
+	reason: string
+}
+export interface ApplyBalanceRefundRequestParams {
+}
+
 export interface AssignLimitPlanRequest {
 	planIdx: string
 	expectedPlanIdx: string
@@ -213,6 +222,40 @@ export interface BackofficeStatusRequest {
 	idx: string
 	status: 'active' | 'disabled'
 	reason: string
+}
+
+export interface BalanceRefundData {
+	idx: string
+	merchantIdx: string
+	merchantName: string
+	orderNo: string
+	paymentIdx: string
+	payerIdx: string
+	amountUsd: string
+	attempt: number
+	state: 'awaiting_funds' | 'pending' | 'rejected' | 'refunded'
+	reason: string
+	reviewReason: string
+	createdAt: number
+	reviewedAt: number
+}
+
+export interface BalanceRefundListData {
+	items: Array<BalanceRefundData>
+}
+
+export interface BalanceRefundListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BalanceRefundListData
+}
+
+export interface BalanceRefundResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BalanceRefundData
 }
 
 export interface BaseBeneficiaryPaymentsRequest {
@@ -1210,6 +1253,9 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantCheckoutData {
+	refundIdx?: string
+	refundState?: string
+	refundAmountUsd?: string
 	tonFailureCapUsd?: string
 	tonFailureChargedUsd?: string
 	tonFailureOutcome?: string
@@ -1739,6 +1785,7 @@ export interface MerchantCombinedUsdcReservationResponse {
 }
 
 export interface MerchantDeliveryData {
+	eventType: string
 	eventIdx: string
 	orderNo: string
 	state: 'pending' | 'sending' | 'delivered' | 'attention'
@@ -1847,6 +1894,15 @@ export interface MerchantOnboardingResponse {
 }
 
 export interface MerchantOrderData {
+	refundEnabled?: boolean
+	refundableUsd?: string
+	refundIdx?: string
+	refundState?: string
+	refundAmountUsd?: string
+	refundAttempt?: number
+	refundReason?: string
+	reviewReason?: string
+	eventVersion?: number
 	idx: string
 	merchantName: string
 	title: string
@@ -2248,6 +2304,15 @@ export interface ReferralFriendsResponse {
 	message: string
 	data: ReferralFriendsData
 	traceId: string
+}
+
+export interface ReviewBalanceRefundRequest {
+	paymentIdx: string
+	amountUsd: string
+	decision: 'approve' | 'reject'
+	reason: string
+}
+export interface ReviewBalanceRefundRequestParams {
 }
 
 export interface ReviewMerchantApplicationRequest {

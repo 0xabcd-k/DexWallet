@@ -18,7 +18,8 @@ export function verifyWebhook(raw, headers, expected, now = Date.now()) {
   const event = JSON.parse(raw.toString('utf8'));
   if (!expected.merchantIdx || !expected.audience || event.merchantIdx !== expected.merchantIdx
     || event.audience !== expected.audience || !event.eventIdx || typeof event.eventIdx !== 'string'
-    || event.version !== 1 || !['webhook.test', 'payment.paid'].includes(event.type)) {
+    || !(event.version === 1 && ['webhook.test', 'payment.paid'].includes(event.type)
+      || event.version === 2 && event.type === 'payment.refunded')) {
     throw new Error('Unexpected merchant, environment or event');
   }
   return event;
@@ -30,21 +31,32 @@ export function initialize(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS orders (
     order_no TEXT PRIMARY KEY, order_idx TEXT UNIQUE NOT NULL, amount_usd TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 0, payment_idx TEXT UNIQUE);
+  CREATE TABLE IF NOT EXISTS refunds (order_no TEXT PRIMARY KEY, refund_idx TEXT UNIQUE NOT NULL);
   CREATE TABLE IF NOT EXISTS accepted_events (event_idx TEXT PRIMARY KEY, digest TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS fulfillment_jobs (order_no TEXT PRIMARY KEY, payment_idx TEXT UNIQUE NOT NULL);`);
 }
 
 // Call inside a transaction. Never use a browser redirect as a paid order.
-function applyPayment(db, orderNo, idx, amount, paymentIdx, version) {
+function applyPayment(db, orderNo, idx, amount, paymentIdx, version, refundIdx) {
   if (![orderNo, idx, amount, paymentIdx].every(v => typeof v === 'string' && v)) throw new Error('Incomplete payment');
   const row = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
   if (!row || row.order_idx !== idx || row.amount_usd !== amount) throw new Error('Payment does not match local order');
+  if (row.payment_idx && row.payment_idx !== paymentIdx) throw new Error('Conflicting payment');
+  if (version === 2 && (typeof refundIdx !== 'string' || !refundIdx)) throw new Error('Missing refund');
   if (row.version > version) return;
   if (row.version === version) {
-    if (row.payment_idx !== paymentIdx) throw new Error('Conflicting payment');
+    if (version === 2 && db.prepare('SELECT refund_idx FROM refunds WHERE order_no = ?').get(orderNo)?.refund_idx !== refundIdx) {
+      throw new Error('Conflicting refund');
+    }
     return;
   }
   db.prepare('UPDATE orders SET version = ?, payment_idx = ? WHERE order_no = ?').run(version, paymentIdx, orderNo);
+  if (version === 2) {
+    db.prepare('INSERT INTO refunds VALUES (?, ?)').run(orderNo, refundIdx);
+    // Only jobs still waiting in this local queue can be withdrawn.
+    db.prepare('DELETE FROM fulfillment_jobs WHERE order_no = ?').run(orderNo);
+    return;
+  }
   db.prepare('INSERT INTO fulfillment_jobs VALUES (?, ?)').run(orderNo, paymentIdx);
 }
 
@@ -65,9 +77,9 @@ export function receive(db, raw, headers, expected) {
       if (seen.digest !== digest) throw new Error('Conflicting event');
       return;
     }
-    if (event.type === 'payment.paid') {
+    if (event.type !== 'webhook.test') {
       if (event.unit !== 'USD') throw new Error('Unexpected currency');
-      applyPayment(db, event.orderNo, event.orderIdx, event.amount, event.paymentIdx, event.version);
+      applyPayment(db, event.orderNo, event.orderIdx, event.amount, event.paymentIdx, event.version, event.refundIdx);
     }
     db.prepare('INSERT INTO accepted_events VALUES (?, ?)').run(event.eventIdx, digest);
   });
@@ -75,8 +87,13 @@ export function receive(db, raw, headers, expected) {
 }
 
 // Only pass a response obtained directly by your own backend from the signed
-// GET /v1/merchant-api/orders/:orderNo request. Only paid v1 is supported.
+// GET /v1/merchant-api/orders/:orderNo request. A refunded order retains its original paid state.
 export function reconcile(db, order) {
   if (order.state !== 'paid') return;
-  transaction(db, () => applyPayment(db, order.orderNo, order.idx, order.amountUsd, order.paymentIdx, 1));
+  const refunded = order.refundState === 'refunded';
+  const version = order.eventVersion ?? 1;
+  if (version !== (refunded ? 2 : 1) || (refunded && order.refundAmountUsd !== order.amountUsd)) {
+    throw new Error('Unexpected order version or refund amount');
+  }
+  transaction(db, () => applyPayment(db, order.orderNo, order.idx, order.amountUsd, order.paymentIdx, version, order.refundIdx));
 }
