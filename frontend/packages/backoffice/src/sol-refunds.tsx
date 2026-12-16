@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Checkbox, Input, Popconfirm, Space, Table, Tag } from 'antd';
 import { decodeData, decodeItems } from '@dexwallet/api-client';
 import type {
-  MerchantTestUsdtRefundPreviewData, ApplySolRefundRequest, ApplyUsdcRefundRequest, MerchantUsdcRefundPreviewData, AuthorizeSolRefundFeeRequest, SolRefundFeePreviewData, MerchantOrderData, MerchantSolRefundPreviewData, ReviewSolRefundRequest, SolRefundData,
+  MerchantTestUsdtRefundPreviewData, ApplyTestUsdtRefundRequest, ApplySolRefundRequest, ApplyUsdcRefundRequest, MerchantUsdcRefundPreviewData, AuthorizeSolRefundFeeRequest, SolRefundFeePreviewData, MerchantOrderData, MerchantSolRefundPreviewData, ReviewSolRefundRequest, SolRefundData,
 } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
@@ -10,10 +10,11 @@ import { Paging } from './paging';
 
 const queue = '/sol-refunds';
 
-type RefundTerms = Partial<Record<'principalSol' | 'principalUsdc' | 'principalUsd' | 'refundUsdPerSol' | 'refundUsdPerUsdc' |
+type RefundTerms = Partial<Record<'principalSol' | 'principalUsdc' | 'principalTestUsdt' | 'testUsdtAssetId' | 'refundUsdPerTestUsdt' | 'principalUsd' | 'refundUsdPerSol' | 'refundUsdPerUsdc' |
   'feeCapSol' | 'feeCapUsd' | 'fundingCapSol' | 'fundingCapUsd' | 'chargedFundingUsd', string | undefined>>;
 
-function quantity(terms: RefundTerms) {
+function quantity(terms: RefundTerms, testToken: string) {
+  if (terms.principalTestUsdt) return terms.principalTestUsdt + ' ' + testToken;
   return terms.principalUsdc ? terms.principalUsdc + ' USDC' : terms.principalSol + ' SOL';
 }
 
@@ -21,7 +22,9 @@ function Terms(props: RefundTerms) {
   const { t } = useTranslation();
   const { principalUsd, refundUsdPerSol, refundUsdPerUsdc, feeCapSol, feeCapUsd, fundingCapSol, fundingCapUsd, chargedFundingUsd } = props;
   return <>
-    <div><dt>{t('srPrincipal')}</dt><dd>{quantity(props)} · {principalUsd} USD</dd></div>
+    <div><dt>{t('srPrincipal')}</dt><dd>{quantity(props, t('srTestUsdt'))} · {principalUsd} USD</dd></div>
+    {props.testUsdtAssetId && <div><dt>{t('srTokenId')}</dt><dd>{props.testUsdtAssetId}</dd></div>}
+    {props.refundUsdPerTestUsdt && <div><dt>{t('srTokenRate')}</dt><dd>{props.refundUsdPerTestUsdt} USD/{t('srTestUsdt')}</dd></div>}
     {refundUsdPerUsdc && <div><dt>{t('srTokenRate')}</dt><dd>{refundUsdPerUsdc} USD/USDC</dd></div>}
     <div><dt>{t('srRate')}</dt><dd>{refundUsdPerSol} USD/SOL</dd></div>
     <div><dt>{t('srCap')}</dt><dd>{feeCapSol} SOL · {feeCapUsd} USD</dd></div>
@@ -123,29 +126,13 @@ function RetryFee({ order, path, reload }: { order: MerchantOrderData; path: str
   </>;
 }
 
-function TestUsdtEstimate({ order, reload }: { order: MerchantOrderData; reload: () => void }) {
-  const { t } = useTranslation(), { client } = useAuth();
-  const [quote, setQuote] = useState<MerchantTestUsdtRefundPreviewData>();
-  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  const expired = useQuoteExpiry(quote?.expiresAt);
-  async function preview() {
-    setBusy(true); setError(undefined); setQuote(undefined);
-    try {
-      const path = '/orders/' + encodeURIComponent(order.orderNo) + '/test-usdt-refund-preview';
-      const v = await client.request(path, decodeData<MerchantTestUsdtRefundPreviewData>, { method: 'POST' });
-      if (v.orderNo !== order.orderNo || v.paymentIdx !== order.paymentIdx || v.testUsdtAssetId !== order.testUsdtRefundAssetId) {
-        reload();
-        return;
-      }
-      setQuote(v);
-    } catch (e) { setError(e); } finally { setBusy(false); }
-  }
+type Quote = MerchantSolRefundPreviewData | MerchantUsdcRefundPreviewData | MerchantTestUsdtRefundPreviewData;
+
+function TestUsdtEstimate({ quote }: { quote: MerchantTestUsdtRefundPreviewData }) {
+  const { t } = useTranslation();
   const token = t('srTestUsdt');
-  return <section className="bo-form">
-    <h2>{t('srTestUsdtTitle')}</h2>
+  return <>
     <p>{t('srEstimateOnly')}</p>
-    <Button aria-busy={busy} disabled={busy} onClick={preview}>{t('srTestUsdtPreview')}</Button>
-    {quote && (expired ? <p role="status">{t('srExpired')}</p> :
       <dl className="merchant-summary">
         <div><dt>{t('srWallet')}</dt><dd>{quote.walletHint}</dd></div>
         <div><dt>{t('srTokenId')}</dt><dd>{quote.testUsdtAssetId}</dd></div>
@@ -157,40 +144,55 @@ function TestUsdtEstimate({ order, reload }: { order: MerchantOrderData; reload:
         <div><dt>{t('srNetworkEstimate')}</dt><dd>{quote.networkFeeSol} SOL · {quote.networkFeeUsd} USD</dd></div>
         {quote.fundingSol !== '0' && <div><dt>{t('srReserveEstimate')}</dt><dd>{quote.fundingSol} SOL · {quote.fundingUsd} USD</dd></div>}
         <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
-      </dl>)}
-    {error !== undefined && <Failure error={error}/>}
-  </section>;
+      </dl>
+  </>;
 }
 
 export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData; reload: () => void }) {
   const { t } = useTranslation(), { client } = useAuth();
   const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  const [quote, setQuote] = useState<MerchantSolRefundPreviewData | MerchantUsdcRefundPreviewData>();
+  const [quote, setQuote] = useState<Quote>();
   const [accepted, setAccepted] = useState(false);
   const expired = useQuoteExpiry(quote?.expiresAt);
   const base = '/orders/' + encodeURIComponent(order.orderNo);
   const usdc = order.usdcRefundPreviewAvailable || !!order.refundUsdc;
-  const path = base + (usdc ? '/usdc-refund' : '/sol-refund');
+  const testUsdt = !!order.testUsdtRefundAssetId;
+  const canPreview = order.solRefundPreviewAvailable || order.usdcRefundPreviewAvailable ||
+    (testUsdt && (!order.refundState || order.refundState === 'rejected'));
+  const path = base + (testUsdt ? '/test-usdt-refund' : usdc ? '/usdc-refund' : '/sol-refund');
   const needsFunding = !!quote && 'fundingSol' in quote && quote.fundingSol !== '0';
-  if (order.testUsdtRefundAssetId) return <TestUsdtEstimate order={order} reload={reload}/>;
-  if (!order.solRefundPreviewAvailable && !order.refundSol && !usdc) return null;
+  if (!canPreview && !order.refundSol && !order.refundUsdc && !order.refundTestUsdt) return null;
   async function preview() {
     setBusy(true); setError(undefined); setQuote(undefined); setAccepted(false);
     try {
-      const v = await client.request(path + '-preview', decodeData<MerchantSolRefundPreviewData | MerchantUsdcRefundPreviewData>, { method: 'POST' });
+      const v = await client.request(path + '-preview', decodeData<Quote>, { method: 'POST' });
+      if (v.orderNo !== order.orderNo || v.paymentIdx !== order.paymentIdx ||
+        (testUsdt ? !('testUsdtAssetId' in v) || v.testUsdtAssetId !== order.testUsdtRefundAssetId :
+          usdc ? !('principalUsdc' in v) : !('principalSol' in v))) {
+        reload();
+        return;
+      }
       setQuote(v);
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   async function apply() {
     if (busy || !quote?.quoteIdx || quote.expiresAt <= Date.now() || !reason.trim() || (needsFunding && !accepted)) return;
+    if (!quote.principalUsd || !quote.feeCapUsd) return;
     const terms = {
       quoteIdx: quote.quoteIdx, paymentIdx: quote.paymentIdx, reason: reason.trim(),
       principalUsd: quote.principalUsd, refundUsdPerSol: quote.refundUsdPerSol,
       feeCapSol: quote.networkFeeSol, feeCapUsd: quote.feeCapUsd,
     };
-    const body: ApplySolRefundRequest | ApplyUsdcRefundRequest = 'principalUsdc' in quote
-      ? { ...terms, principalUsdc: quote.principalUsdc, refundUsdPerUsdc: quote.refundUsdPerUsdc, fundingCapSol: quote.fundingSol, fundingCapUsd: quote.fundingCapUsd }
-      : { ...terms, principalSol: quote.principalSol };
+    let body: ApplySolRefundRequest | ApplyUsdcRefundRequest | ApplyTestUsdtRefundRequest;
+    if ('principalTestUsdt' in quote) {
+      if (!quote.executionEnabled || !quote.fundingCapUsd) return;
+      body = { ...terms, testUsdtAssetId: quote.testUsdtAssetId, principalTestUsdt: quote.principalTestUsdt,
+        refundUsdPerTestUsdt: quote.refundUsdPerTestUsdt, fundingCapSol: quote.fundingSol, fundingCapUsd: quote.fundingCapUsd };
+    } else if ('principalUsdc' in quote) {
+      body = { ...terms, principalUsdc: quote.principalUsdc, refundUsdPerUsdc: quote.refundUsdPerUsdc, fundingCapSol: quote.fundingSol, fundingCapUsd: quote.fundingCapUsd };
+    } else {
+      body = { ...terms, principalSol: quote.principalSol };
+    }
     setBusy(true); setError(undefined);
     try {
       await client.request(path, decodeData<MerchantOrderData>, { method: 'POST', body });
@@ -198,25 +200,31 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   return <section className="bo-form">
-    <h2>{t(usdc ? 'srUsdcTitle' : 'srTitle')}</h2>
-    {(order.refundSol || order.refundUsdc) && <dl className="merchant-summary">
+    <h2>{t(testUsdt ? 'srTestUsdtTitle' : usdc ? 'srUsdcTitle' : 'srTitle')}</h2>
+    {(order.refundSol || order.refundUsdc || order.refundTestUsdt) && <dl className="merchant-summary">
       <div><dt>{t('rfId')}</dt><dd>{order.refundIdx}</dd></div>
       <div><dt>{t('rfState')}</dt><dd>{t('rf_' + order.refundState)}</dd></div>
-      <Terms principalUsdc={order.refundUsdc} refundUsdPerUsdc={order.refundUsdPerUsdc} fundingCapSol={order.refundFundingCapSol}
+      <Terms principalTestUsdt={order.refundTestUsdt} testUsdtAssetId={order.testUsdtRefundAssetId} refundUsdPerTestUsdt={order.refundUsdPerTestUsdt}
+        principalUsdc={order.refundUsdc} refundUsdPerUsdc={order.refundUsdPerUsdc} fundingCapSol={order.refundFundingCapSol}
         fundingCapUsd={order.refundFundingCapUsd} chargedFundingUsd={order.refundChargedFundingUsd} principalSol={order.refundSol} principalUsd={order.refundAmountUsd} feeCapSol={order.refundFeeCapSol}
         feeCapUsd={order.refundFeeCapUsd} refundUsdPerSol={order.refundUsdPerSol}/>
       <Execution signature={order.refundSolSignature} gas={order.refundMerchantGasSol} charged={order.refundChargedFeeUsd}/>
       <div><dt>{t('rfReason')}</dt><dd>{order.refundReason}</dd></div>
       {order.reviewReason && <div><dt>{t('moReviewReason')}</dt><dd>{order.reviewReason}</dd></div>}
     </dl>}
-    {(!order.refundSolSignature || order.refundState === 'paying') && <p>{t('srStage')}</p>}
+    {(!testUsdt || order.refundState || (quote && 'executionEnabled' in quote && quote.executionEnabled)) && (!order.refundSolSignature || order.refundState === 'paying') && <p>{t('srStage')}</p>}
     {order.refundEnabled && order.refundSolSignature && (order.refundState === 'exhausted' || order.refundState === 'retry_ready') &&
       <RetryFee order={order} path={base + '/sol-refund-fee'} reload={reload}/>}
-    {(order.solRefundPreviewAvailable || order.usdcRefundPreviewAvailable) && <Button aria-busy={busy} disabled={busy} onClick={preview}>{t(usdc ? 'srUsdcPreview' : 'srPreview')}</Button>}
-    {quote && <>
+    {canPreview && <Button aria-busy={busy} disabled={busy} onClick={preview}>{t(testUsdt ? 'srTestUsdtPreview' : usdc ? 'srUsdcPreview' : 'srPreview')}</Button>}
+    {quote && ('principalTestUsdt' in quote && !quote.executionEnabled ?
+      (expired ? <p role="status">{t('srExpired')}</p> : <TestUsdtEstimate quote={quote}/>) : <>
       <dl className="merchant-summary">
         <div><dt>{t('srWallet')}</dt><dd>{quote.walletHint}</dd></div>
-        {'principalUsdc' in quote ? <>
+        {'principalTestUsdt' in quote ? <>
+          <div><dt>{t('srOriginal')}</dt><dd>{quote.paidTestUsdt} {t('srTestUsdt')} · {quote.originalUsdPerTestUsdt} USD/{t('srTestUsdt')}</dd></div>
+          <div><dt>{t('srSpent')}</dt><dd>{quote.originalFeeTestUsdt} {t('srTestUsdt')}</dd></div>
+          <Terms {...quote} feeCapSol={quote.networkFeeSol} fundingCapSol={quote.fundingSol}/>
+        </> : 'principalUsdc' in quote ? <>
           <div><dt>{t('srOriginal')}</dt><dd>{quote.paidUsdc} USDC · {quote.originalUsdPerUsdc} USD/USDC</dd></div>
           <div><dt>{t('srSpent')}</dt><dd>{quote.originalFeeUsdc} USDC</dd></div>
           <Terms {...quote} feeCapSol={quote.networkFeeSol} fundingCapSol={quote.fundingSol}/>
@@ -236,12 +244,12 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
         <p role="status">{quote.principalUsd === '0.00' ? t('srMinimum') : t('srShort', { amount: quote.shortfallUsd })}</p> : <>
         <label>{t('rfReason')}<Input.TextArea maxLength={512} disabled={busy} value={reason} onChange={e => setReason(e.target.value)}/></label>
         <Popconfirm key={quote.quoteIdx} title={t('srConfirm')}
-          description={order.orderNo + ' · ' + quantity(quote) + ' → ' + quote.walletHint + ' · ' + quote.estimatedDebitUsd + ' USD'}
+          description={order.orderNo + ' · ' + quantity(quote, t('srTestUsdt')) + ' → ' + quote.walletHint + ' · ' + quote.estimatedDebitUsd + ' USD'}
           okText={t('rfSubmit')} cancelText={t('boCancel')} onConfirm={apply}>
           <Button type="primary" disabled={!reason.trim() || busy || (needsFunding && !accepted)}>{t('rfApply')}</Button>
         </Popconfirm>
       </>}
-    </>}
+    </>)}
     {error !== undefined && <Failure error={error}/>}
   </section>;
 }
@@ -274,7 +282,7 @@ function Review({ row, reload }: { row: SolRefundData; reload: () => void }) {
       <p>{t('srStage')}</p>
       <label>{t('moReviewReason')}<Input.TextArea disabled={busy} maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/></label>
       <Space>{(['approve', 'reject'] as const).map(decision =>
-        (decision === 'reject' || row.state === 'pending') && <Popconfirm key={decision} title={t('srConfirm_' + decision)} description={row.orderNo + ' · ' + quantity(row) + ' · ' + row.recipient}
+        (decision === 'reject' || row.state === 'pending') && <Popconfirm key={decision} title={t('srConfirm_' + decision)} description={row.orderNo + ' · ' + quantity(row, t('srTestUsdt')) + ' · ' + row.recipient}
           okText={t('rfDecision')} cancelText={t('boCancel')} onConfirm={() => review(decision)}>
           <Button danger={decision === 'reject'} disabled={busy || !reason.trim()}>{t(row.state === 'approved' ? 'srCancel' : 'rf_' + decision)}</Button>
         </Popconfirm>)}</Space>
@@ -303,7 +311,7 @@ export function SolRefundQueue() {
           expandIcon: ({ record, expanded, onExpand }) => <Button type="link" aria-expanded={expanded} onClick={e => onExpand(record, e)}>{t('rfDetails')}</Button> }}
         columns={[
           { title: t('rfMerchant'), dataIndex: 'merchantName' }, { title: t('orNo'), dataIndex: 'orderNo' },
-          { title: t('rfAmount'), render: (_, r) => quantity(r) },
+          { title: t('rfAmount'), render: (_, r) => quantity(r, t('srTestUsdt')) },
           { title: t('rfState'), render: (_, r) => <Tag>{t('rf_' + r.state)}</Tag> },
           { title: t('whCreated'), render: (_, r) => new Date(r.submittedAt).toLocaleString() },
         ]}/>}

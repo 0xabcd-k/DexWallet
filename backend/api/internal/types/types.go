@@ -111,6 +111,22 @@ type ApplySolRefundRequest struct {
 	Reason          string `json:"reason"`
 }
 
+type ApplyTestUsdtRefundRequest struct {
+	OrderNo              string `path:"orderNo"`
+	PaymentIdx           string `json:"paymentIdx"`
+	QuoteIdx             string `json:"quoteIdx"`
+	TestUsdtAssetId      string `json:"testUsdtAssetId"`
+	PrincipalTestUsdt    string `json:"principalTestUsdt"`
+	PrincipalUsd         string `json:"principalUsd"`
+	RefundUsdPerTestUsdt string `json:"refundUsdPerTestUsdt"`
+	RefundUsdPerSol      string `json:"refundUsdPerSol"`
+	FeeCapSol            string `json:"feeCapSol"`
+	FeeCapUsd            string `json:"feeCapUsd"`
+	FundingCapSol        string `json:"fundingCapSol"`
+	FundingCapUsd        string `json:"fundingCapUsd"`
+	Reason               string `json:"reason"`
+}
+
 type ApplyUsdcRefundRequest struct {
 	OrderNo          string `path:"orderNo"`
 	PaymentIdx       string `json:"paymentIdx"`
@@ -1260,6 +1276,7 @@ type MerchantBaseUsdcQuoteResponse struct {
 
 type MerchantCheckoutData struct {
 	RefundSolSignature                string              `json:"refundSolSignature,optional,omitempty"`
+	RefundTestUsdt                    string              `json:"refundTestUsdt,optional,omitempty"`
 	RefundUsdc                        string              `json:"refundUsdc,optional,omitempty"`
 	RefundSol                         string              `json:"refundSol,optional,omitempty"`
 	RefundIdx                         string              `json:"refundIdx,optional,omitempty"`
@@ -1903,6 +1920,7 @@ type MerchantOnboardingResponse struct {
 }
 
 type MerchantOrderData struct {
+	RefundUsdPerTestUsdt       string   `json:"refundUsdPerTestUsdt,optional,omitempty"`
 	RefundUsdPerUsdc           string   `json:"refundUsdPerUsdc,optional,omitempty"`
 	RefundFundingCapSol        string   `json:"refundFundingCapSol,optional,omitempty"`
 	RefundFundingCapUsd        string   `json:"refundFundingCapUsd,optional,omitempty"`
@@ -1918,6 +1936,7 @@ type MerchantOrderData struct {
 	RefundEnabled              bool     `json:"refundEnabled,optional,omitempty"`
 	RefundableUsd              string   `json:"refundableUsd,optional,omitempty"`
 	RefundSolSignature         string   `json:"refundSolSignature,optional,omitempty"`
+	RefundTestUsdt             string   `json:"refundTestUsdt,optional,omitempty"`
 	RefundUsdc                 string   `json:"refundUsdc,optional,omitempty"`
 	RefundSol                  string   `json:"refundSol,optional,omitempty"`
 	RefundIdx                  string   `json:"refundIdx,optional,omitempty"`
@@ -2083,6 +2102,14 @@ type MerchantSolTokenQuoteResponse struct {
 }
 
 type MerchantTestUsdtRefundPreviewData struct {
+	ExecutionEnabled       bool   `json:"executionEnabled,optional,omitempty"`
+	QuoteIdx               string `json:"quoteIdx,optional,omitempty"`
+	EstimatedDebitUsd      string `json:"estimatedDebitUsd,optional,omitempty"`
+	ShortfallUsd           string `json:"shortfallUsd,optional,omitempty"`
+	AvailableUsd           string `json:"availableUsd,optional,omitempty"`
+	PrincipalUsd           string `json:"principalUsd,optional,omitempty"`
+	FeeCapUsd              string `json:"feeCapUsd,optional,omitempty"`
+	FundingCapUsd          string `json:"fundingCapUsd,optional,omitempty"`
 	OrderNo                string `json:"orderNo"`
 	PaymentIdx             string `json:"paymentIdx"`
 	WalletHint             string `json:"walletHint"`
@@ -2672,31 +2699,34 @@ type SolDepositOrderResponse struct {
 }
 
 type SolRefundData struct {
-	PrincipalUsdc     string `json:"principalUsdc,optional,omitempty"`
-	RefundUsdPerUsdc  string `json:"refundUsdPerUsdc,optional,omitempty"`
-	FundingCapSol     string `json:"fundingCapSol,optional,omitempty"`
-	FundingCapUsd     string `json:"fundingCapUsd,optional,omitempty"`
-	ChargedFundingUsd string `json:"chargedFundingUsd,optional,omitempty"`
-	PayoutSignature   string `json:"payoutSignature,optional,omitempty"`
-	ChargedFeeUsd     string `json:"chargedFeeUsd,optional,omitempty"`
-	MerchantGasSol    string `json:"merchantGasSol,optional,omitempty"`
-	Idx               string `json:"idx"`
-	MerchantIdx       string `json:"merchantIdx"`
-	MerchantName      string `json:"merchantName"`
-	OrderNo           string `json:"orderNo"`
-	PaymentIdx        string `json:"paymentIdx"`
-	Recipient         string `json:"recipient"`
-	PaymentSignature  string `json:"paymentSignature"`
-	PrincipalSol      string `json:"principalSol"`
-	PrincipalUsd      string `json:"principalUsd"`
-	FeeCapSol         string `json:"feeCapSol"`
-	FeeCapUsd         string `json:"feeCapUsd"`
-	RefundUsdPerSol   string `json:"refundUsdPerSol"`
-	State             string `json:"state"`
-	Reason            string `json:"reason"`
-	ReviewReason      string `json:"reviewReason"`
-	SubmittedAt       int64  `json:"submittedAt"`
-	ReviewedAt        int64  `json:"reviewedAt,optional,omitempty"`
+	TestUsdtAssetId      string `json:"testUsdtAssetId,optional,omitempty"`
+	PrincipalTestUsdt    string `json:"principalTestUsdt,optional,omitempty"`
+	RefundUsdPerTestUsdt string `json:"refundUsdPerTestUsdt,optional,omitempty"`
+	PrincipalUsdc        string `json:"principalUsdc,optional,omitempty"`
+	RefundUsdPerUsdc     string `json:"refundUsdPerUsdc,optional,omitempty"`
+	FundingCapSol        string `json:"fundingCapSol,optional,omitempty"`
+	FundingCapUsd        string `json:"fundingCapUsd,optional,omitempty"`
+	ChargedFundingUsd    string `json:"chargedFundingUsd,optional,omitempty"`
+	PayoutSignature      string `json:"payoutSignature,optional,omitempty"`
+	ChargedFeeUsd        string `json:"chargedFeeUsd,optional,omitempty"`
+	MerchantGasSol       string `json:"merchantGasSol,optional,omitempty"`
+	Idx                  string `json:"idx"`
+	MerchantIdx          string `json:"merchantIdx"`
+	MerchantName         string `json:"merchantName"`
+	OrderNo              string `json:"orderNo"`
+	PaymentIdx           string `json:"paymentIdx"`
+	Recipient            string `json:"recipient"`
+	PaymentSignature     string `json:"paymentSignature"`
+	PrincipalSol         string `json:"principalSol"`
+	PrincipalUsd         string `json:"principalUsd"`
+	FeeCapSol            string `json:"feeCapSol"`
+	FeeCapUsd            string `json:"feeCapUsd"`
+	RefundUsdPerSol      string `json:"refundUsdPerSol"`
+	State                string `json:"state"`
+	Reason               string `json:"reason"`
+	ReviewReason         string `json:"reviewReason"`
+	SubmittedAt          int64  `json:"submittedAt"`
+	ReviewedAt           int64  `json:"reviewedAt,optional,omitempty"`
 }
 
 type SolRefundFeePreviewData struct {

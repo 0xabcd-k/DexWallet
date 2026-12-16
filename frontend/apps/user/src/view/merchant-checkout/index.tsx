@@ -106,6 +106,8 @@ function Checkout({ token, code }: { token: string; code: string }) {
     return () => clearTimeout(id);
   }, [row, budget, busy, checkResult]);
   const mini = !import.meta.env.NATIVE_APP && launch.mode === 'telegram';
+  const refundQuantity = row?.refundTestUsdt ?? row?.refundUsdc ?? row?.refundSol;
+  const refundAsset = row?.refundTestUsdt ? t('merchantTestUsdt') : row?.refundUsdc ? 'USDC' : 'SOL';
   const problem = row && budget ? paymentProblem(row.amountUsd, budget) : '';
   async function confirm() {
     if (running.current || !row?.balancePaymentAvailable || row.state !== 'open' || checkResult || !budget || paymentProblem(row.amountUsd, budget) || row.expiresAt <= Date.now()) return;
@@ -125,7 +127,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
       <h2>{row.title}</h2><p>{t('orderMerchant')} · {row.merchantName}</p>
       <strong>{row.amountUsd} USD</strong><p>{t('order_' + row.state)}</p>
       {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p>{row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
-        {row.refundSol || row.refundUsdc ? <><p>{t('solOrderRefund_' + row.refundState, { asset: row.refundUsdc ? 'USDC' : 'SOL' })} · {row.refundUsdc ? row.refundUsdc + ' USDC' : row.refundSol + ' SOL'}</p>
+        {refundQuantity ? <><p>{t('solOrderRefund_' + row.refundState, { asset: refundAsset })} · {refundQuantity} {refundAsset}</p>
           {row.refundSolSignature && <p className="chain-address">{t('solOrderRefundSignature')}<br/>{row.refundSolSignature}</p>}
           <p>{t('solOrderRefundTerms')}</p></> : <p>{t('balanceRefund_' + row.refundState)} · {row.refundAmountUsd} USD</p>}
         <p>{t('balanceRefundId')} · {row.refundIdx}</p></section>}

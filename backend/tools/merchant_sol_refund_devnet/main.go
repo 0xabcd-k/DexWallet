@@ -1,4 +1,4 @@
-// Operate a reviewed Devnet SOL or USDC merchant refund. Never accepts a destination,
+// Operate a reviewed Devnet SOL or SPL merchant refund. Never accepts a destination,
 // principal, exchange rate or merchant fee authorization from the operator.
 package main
 
@@ -24,11 +24,12 @@ import (
 
 func run() error {
 	action := flag.String("action", "inspect", "inspect, sign, recover, check, assess, retry")
-	idx := flag.String("refund-idx", "", "reviewed SOL refund idx")
+	idx := flag.String("refund-idx", "", "reviewed Solana refund idx")
 	signature := flag.String("signature", "", "current outgoing refund signature")
 	keyFile := flag.String("sponsor-key-file", "", "dedicated Devnet CLI key, for sign or retry only")
 	limit := flag.Int64("max-fee-lamports", 0, "operator fee ceiling for this signature")
-	fundingLimit := flag.Int64("max-funding-lamports", 0, "operator limit for the original USDC account reserve")
+	fundingLimit := flag.Int64("max-funding-lamports", 0, "operator limit for the original token account reserve")
+	mint := flag.String("test-usdt-mint", "", "expected project mint for signing test USDT refunds")
 	rpc := flag.String("rpc", "https://api.devnet.solana.com", "trusted Devnet endpoint")
 	var d bo.SolRefundDecision
 	flag.StringVar(&d.Bearer, "responsibility", "", "merchant or platform for a finalized failure")
@@ -55,7 +56,7 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	chain, err := chainassets.New(chainassets.Config{Timeout: 15 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: *rpc}}}, nil)
+	chain, err := chainassets.New(chainassets.Config{Timeout: 15 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: *rpc, TestUSDTContract: *mint}}}, nil)
 	if err != nil {
 		return err
 	}
@@ -107,8 +108,8 @@ func run() error {
 	if r.ChargedFeeUsd.Valid {
 		charged = r.ChargedFeeUsd.Decimal.StringFixed(2)
 	}
-	fmt.Printf("refund_idx=%s state=%s original=%s recipient=%s principal_lamports=%d principal_usdc_atoms=%d principal_usd=%s funding_cap_lamports=%d charged_funding_usd=%s signature=%s merchant_lamports=%d fee_limit_lamports=%d charged_fee_usd=%s\n",
-		*idx, r.State, r.PaymentSignature, r.Recipient, r.PrincipalLamports, r.PrincipalUsdcAtoms, r.PrincipalUsd.StringFixed(2), r.FundingCapLamports, r.ChargedFundingUsd.StringFixed(2), r.PayoutSignature, r.MerchantLamports, r.FeeCapLamports, charged)
+	fmt.Printf("refund_idx=%s state=%s original=%s recipient=%s asset_id=%s principal_lamports=%d principal_token_atoms=%d principal_usd=%s funding_cap_lamports=%d charged_funding_usd=%s signature=%s merchant_lamports=%d fee_limit_lamports=%d charged_fee_usd=%s\n",
+		*idx, r.State, r.PaymentSignature, r.Recipient, r.AssetId, r.PrincipalLamports, r.PrincipalTokenAtoms, r.PrincipalUsd.StringFixed(2), r.FundingCapLamports, r.ChargedFundingUsd.StringFixed(2), r.PayoutSignature, r.MerchantLamports, r.FeeCapLamports, charged)
 	if r.PayoutId.Valid {
 		var outcome, decision, operator, reason, proof, scan string
 		var fee int64

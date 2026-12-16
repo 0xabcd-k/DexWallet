@@ -98,3 +98,18 @@ test('USDC refund reconciles the six-decimal principal at the USDC rate only', t
   assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
+
+test('test USDT refunds use one original asset and its own rate', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'test-r1', eventVersion: 2,
+    testUsdtRefundAssetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5',
+    refundAmountUsd: '10.40', refundUsdPerSol: '2000', refundUsdPerTestUsdt: '1.02', refundTestUsdt: '10.205', refundSolSignature: 'confirmed' };
+  for (const change of [{ refundUsdPerTestUsdt: undefined }, { refundUsdc: '10.205' }, { refundSolSignature: '' },
+    { testUsdtRefundAssetId: 'solana-devnet:usdc' }, { refundTestUsdt: '10.2050001' }, { refundAmountUsd: '10.41' }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  reconcile(db, refund);
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: 'test-r1' }));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

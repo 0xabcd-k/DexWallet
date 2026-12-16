@@ -103,7 +103,7 @@ func (s *SolPayouts) SignWithFundingLimit(ctx context.Context, chain *chainasset
 		return r, errors.New("not approved for this refund signature")
 	}
 	atoms := refundAtoms(r)
-	plan, err := chain.SolReturnTransfer(ctx, refundAsset(r), r.Sender, r.Recipient, atoms)
+	plan, err := chain.SolReturnTransfer(ctx, r.AssetId, r.Sender, r.Recipient, atoms)
 	if err != nil {
 		return r, err
 	}
@@ -111,7 +111,7 @@ func (s *SolPayouts) SignWithFundingLimit(ctx context.Context, chain *chainasset
 		return r, fmt.Errorf("SOL refund needs %d lamports, operator limit %d, remaining merchant limit %d", plan.Fee, limit, r.FeeCapLamports-r.MerchantLamports)
 	}
 	if plan.Funding > r.FundingCapLamports || plan.Funding > fundingLimit {
-		return r, fmt.Errorf("USDC refund requires %d lamports for the original ATA, operator limit %d, merchant limit %d", plan.Funding, fundingLimit, r.FundingCapLamports)
+		return r, fmt.Errorf("token refund requires %d lamports for the original ATA, operator limit %d, merchant limit %d", plan.Funding, fundingLimit, r.FundingCapLamports)
 	}
 	sender, err := s.sender(chain, r.Sender)
 	if err != nil {
@@ -133,7 +133,7 @@ func (s *SolPayouts) SignWithFundingLimit(ctx context.Context, chain *chainasset
 		if locked.PayoutId != r.PayoutId && locked.PayoutId.Valid {
 			return nil
 		}
-		if !signable(locked, previous) || locked.Sender != r.Sender || locked.Recipient != r.Recipient || refundAsset(locked) != refundAsset(r) || refundAtoms(locked) != atoms || plan.Funding > locked.FundingCapLamports ||
+		if !signable(locked, previous) || locked.Sender != r.Sender || locked.Recipient != r.Recipient || locked.AssetId != r.AssetId || refundAtoms(locked) != atoms || plan.Funding > locked.FundingCapLamports ||
 			plan.Fee > locked.FeeCapLamports-locked.MerchantLamports {
 			return chainsend.ErrSolanaIntent
 		}
@@ -151,7 +151,7 @@ func (s *SolPayouts) SignWithFundingLimit(ctx context.Context, chain *chainasset
 		if sig == previous {
 			return errors.New("retry requires a fresh Devnet blockhash")
 		}
-		id, e := sender.InsertMerchantRefund(ctx, tx, r.Id, r.PayoutId.Int64, refundAsset(r), r.Recipient, atoms, plan, sig)
+		id, e := sender.InsertMerchantRefund(ctx, tx, r.Id, r.PayoutId.Int64, r.AssetId, r.Recipient, atoms, plan, sig)
 		if e != nil {
 			return e
 		}
@@ -175,17 +175,17 @@ func signable(r bm.MerchantSolRefund, previous string) bool {
 }
 
 func matchesPayout(r bm.MerchantSolRefund, p *pm.SolanaPayout) bool {
-	if r.PayoutId.Int64 != p.Id || r.PayoutSignature != p.Signature || p.Sender != r.Sender || p.Recipient != r.Recipient || p.AssetId != refundAsset(r) || payoutAtoms(p) != refundAtoms(r) {
+	if r.PayoutId.Int64 != p.Id || r.PayoutSignature != p.Signature || p.Sender != r.Sender || p.Recipient != r.Recipient || p.AssetId != r.AssetId || payoutAtoms(p) != refundAtoms(r) {
 		return false
 	}
-	if p.AssetId == chainassets.SolanaDevnetUSDC {
-		return p.Mint == chainassets.DevnetUSDCMint && p.Lamports == "0"
+	if mint, token := chainassets.SolanaTokenMint(p.AssetId); token {
+		return p.Mint == mint && p.Lamports == "0"
 	}
-	return p.CreateAta == 0 && p.Mint == ""
+	return p.AssetId == chainassets.SolanaDevnetSOL && p.CreateAta == 0 && p.Mint == ""
 }
 
 func payoutAtoms(p *pm.SolanaPayout) string {
-	if p.AssetId == chainassets.SolanaDevnetUSDC {
+	if p.AssetId != chainassets.SolanaDevnetSOL {
 		return p.TokenAtoms
 	}
 	return p.Lamports
@@ -311,8 +311,13 @@ func (s *SolPayouts) postRefund(ctx context.Context, tx sqlx.Session, r bm.Merch
 	}
 	payment := event.MerchantPayment{MerchantID: o.MerchantId, PayerID: o.SolPayerId.Int64, VoucherID: voucher, AmountUSD: o.AmountUsd.StringFixed(2)}
 	settlement := event.SolanaRefund{MerchantPayment: payment, RefundID: r.Id, Signature: r.PayoutSignature, DebitUSD: amount.StringFixed(2), FeeUSD: charged.StringFixed(2)}
-	if r.PrincipalUsdcAtoms > 0 {
-		settlement.PrincipalUSDC = decimal.New(r.PrincipalUsdcAtoms, -6).String()
+	if r.PrincipalTokenAtoms > 0 {
+		quantity := decimal.New(r.PrincipalTokenAtoms, -6).String()
+		if r.AssetId == chainassets.SolanaDevnetUSDC {
+			settlement.PrincipalUSDC = quantity
+		} else {
+			settlement.PrincipalTestUSDT, settlement.TestUSDTAssetID = quantity, r.AssetId
+		}
 		settlement.FundingUSD = storage.StringFixed(2)
 	} else {
 		settlement.PrincipalSOL = decimal.New(r.PrincipalLamports, -9).String()

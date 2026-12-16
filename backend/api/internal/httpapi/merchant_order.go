@@ -44,6 +44,18 @@ func paidMethod(r model.MerchantOrder) string {
 	return backoffice.OrderBalance
 }
 
+func solRefundPrincipal(r model.MerchantSolRefund) (sol, usdc, testUSDT string) {
+	switch r.AssetId {
+	case chainassets.SolanaDevnetSOL:
+		sol = decimal.New(r.PrincipalLamports, -9).String()
+	case chainassets.SolanaDevnetUSDC:
+		usdc = decimal.New(r.PrincipalTokenAtoms, -6).String()
+	default:
+		testUSDT = decimal.New(r.PrincipalTokenAtoms, -6).String()
+	}
+	return
+}
+
 func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOrder, err error) (*types.MerchantOrderResponse, error) {
 	if err != nil {
 		return nil, err
@@ -72,8 +84,12 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 					data.RefundChargedFeeUsd = r.ChargedFeeUsd.Decimal.StringFixed(2)
 					data.EventVersion = event.MerchantRefundedVersion
 				}
-				if r.PrincipalUsdcAtoms > 0 {
-					data.RefundUsdPerUsdc = r.UsdPerUsdc
+				if r.PrincipalTokenAtoms > 0 {
+					if r.AssetId == chainassets.SolanaDevnetUSDC {
+						data.RefundUsdPerUsdc = r.UsdPerToken
+					} else {
+						data.RefundUsdPerTestUsdt, data.TestUsdtRefundAssetId = r.UsdPerToken, r.AssetId
+					}
 					data.RefundFundingCapSol, data.RefundFundingCapUsd = decimal.New(r.FundingCapLamports, -9).String(), r.FundingCapUsd.StringFixed(2)
 					if r.ChargedFeeUsd.Valid {
 						data.RefundChargedFundingUsd = r.ChargedFundingUsd.StringFixed(2)
@@ -83,11 +99,7 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
 				data.RefundSolSignature = r.PayoutSignature
 				data.RefundState = r.State
-				if r.PrincipalUsdcAtoms > 0 {
-					data.RefundUsdc = decimal.New(r.PrincipalUsdcAtoms, -6).String()
-				} else {
-					data.RefundSol = decimal.New(r.PrincipalLamports, -9).String()
-				}
+				data.RefundSol, data.RefundUsdc, data.RefundTestUsdt = solRefundPrincipal(r)
 			}
 		}
 		if data.PaidMethod == backoffice.OrderBalance {
@@ -247,11 +259,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 				}
 				data.RefundSolSignature = r.PayoutSignature
 				data.RefundState = r.State
-				if r.PrincipalUsdcAtoms > 0 {
-					data.RefundUsdc = decimal.New(r.PrincipalUsdcAtoms, -6).String()
-				} else {
-					data.RefundSol = decimal.New(r.PrincipalLamports, -9).String()
-				}
+				data.RefundSol, data.RefundUsdc, data.RefundTestUsdt = solRefundPrincipal(r)
 			}
 		}
 		if data.PaidMethod == backoffice.OrderBalance {

@@ -87,7 +87,7 @@ func (s *Service) PreviewSolRefundFee(ctx context.Context, chain *chainassets.Se
 	if err != nil {
 		return empty, err
 	}
-	plan, expiry, err := chain.MerchantSolanaRetry(ctx, p.MerchantID, refundAsset(r), r.Sender, r.Recipient, refundAtoms(r))
+	plan, expiry, err := chain.MerchantSolanaRetry(ctx, p.MerchantID, r.AssetId, r.Sender, r.Recipient, refundAtoms(r))
 	if err != nil {
 		return empty, err
 	}

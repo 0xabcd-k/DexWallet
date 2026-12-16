@@ -65,6 +65,7 @@ type refundBlock struct {
 	slot, valid int64
 }
 type refundNetwork struct {
+	url                     string
 	principal               atomic.Int64
 	fee, submits            atomic.Int64
 	gap, expired            atomic.Bool
@@ -210,6 +211,7 @@ func refundRPC(t *testing.T, q chainassets.DepositPreview) (*chainassets.Service
 		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": result})
 	}))
 	t.Cleanup(server.Close)
+	node.url = server.URL
 	now := time.Now().Unix()
 	config := chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: server.URL}}, Timeout: 5 * time.Second, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "return-rate", AsOf: now - 20, ValidUntil: now + 300, SolanaSOL: &chainassets.SolanaDepositFeeConfig{Recipient: q.Recipient, FeePayer: q.FeePayer}, SolanaSOLReviewAfter: time.Minute, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "3000", EstimatedGas: "0"}}}}
 	if q.AssetID == chainassets.SolanaDevnetUSDC {

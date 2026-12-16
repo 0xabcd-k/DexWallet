@@ -57,8 +57,8 @@ func (s *SolPayouts) check(ctx context.Context, chain *chainassets.Service, r bm
 	req := chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: p.AssetId, Signature: p.Signature, Recipient: p.Recipient, Atoms: payoutAtoms(p), Instruction: int(p.CreateAta)}
 	var proof chainreceipt.Stored
 	var err error
-	if p.AssetId == chainassets.SolanaDevnetUSDC {
-		proof, p.AtaFundingLamports, err = receipts.RecordSolanaTokenPayout(ctx, req, p.Sender, p.Blockhash, p.Mint)
+	if p.AssetId != chainassets.SolanaDevnetSOL {
+		proof, p.AtaFundingLamports, err = receipts.RecordBoundTokenPayout(ctx, req, p.Sender, p.Blockhash, p.Mint)
 	} else {
 		proof, err = receipts.RecordSolanaPayout(ctx, req, p.Sender, p.Blockhash)
 	}

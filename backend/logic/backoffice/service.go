@@ -38,10 +38,11 @@ const (
 )
 
 type Config struct {
-	WebhookSeed    string `json:",optional"`
-	WebhookTestURL string `json:",optional"`
-	AdminSecret    string `json:",optional"`
-	MerchantSecret string `json:",optional"`
+	DevnetTestUSDTRefunds bool   `json:",optional"`
+	WebhookSeed           string `json:",optional"`
+	WebhookTestURL        string `json:",optional"`
+	AdminSecret           string `json:",optional"`
+	MerchantSecret        string `json:",optional"`
 }
 
 func (c Config) Check() error {
@@ -78,6 +79,7 @@ type Service struct {
 	webhook              *webhookSender
 	accounts             *account.Service
 	localPaymentsEnabled bool
+	testUSDTRefunds      bool
 	merchantAudience     string
 	requestNonces        *redis.Client
 	store                *store
@@ -99,7 +101,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	if client == nil || tx == nil {
 		return nil, auth.ErrUnavailable
 	}
-	s := &Service{accounts: accounts, localPaymentsEnabled: localPaymentsEnabled, merchantAudience: namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
+	s := &Service{accounts: accounts, testUSDTRefunds: localPaymentsEnabled && c.DevnetTestUSDTRefunds, localPaymentsEnabled: localPaymentsEnabled, merchantAudience: namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
 	for _, r := range []Realm{Admin, Merchant} {
 		kind, secret, aud := idcodec.Admin, c.AdminSecret, session.AdminAudience
 		if r == Merchant {

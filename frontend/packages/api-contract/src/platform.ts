@@ -115,6 +115,23 @@ export interface ApplySolRefundRequest {
 export interface ApplySolRefundRequestParams {
 }
 
+export interface ApplyTestUsdtRefundRequest {
+	paymentIdx: string
+	quoteIdx: string
+	testUsdtAssetId: string
+	principalTestUsdt: string
+	principalUsd: string
+	refundUsdPerTestUsdt: string
+	refundUsdPerSol: string
+	feeCapSol: string
+	feeCapUsd: string
+	fundingCapSol: string
+	fundingCapUsd: string
+	reason: string
+}
+export interface ApplyTestUsdtRefundRequestParams {
+}
+
 export interface ApplyUsdcRefundRequest {
 	paymentIdx: string
 	quoteIdx: string
@@ -1300,6 +1317,7 @@ export interface MerchantBaseUsdcQuoteResponse {
 
 export interface MerchantCheckoutData {
 	refundSolSignature?: string
+	refundTestUsdt?: string
 	refundUsdc?: string
 	refundSol?: string
 	refundIdx?: string
@@ -1943,6 +1961,7 @@ export interface MerchantOnboardingResponse {
 }
 
 export interface MerchantOrderData {
+	refundUsdPerTestUsdt?: string
 	refundUsdPerUsdc?: string
 	refundFundingCapSol?: string
 	refundFundingCapUsd?: string
@@ -1958,6 +1977,7 @@ export interface MerchantOrderData {
 	refundEnabled?: boolean
 	refundableUsd?: string
 	refundSolSignature?: string
+	refundTestUsdt?: string
 	refundUsdc?: string
 	refundSol?: string
 	refundIdx?: string
@@ -2124,6 +2144,14 @@ export interface MerchantSolTokenQuoteResponse {
 }
 
 export interface MerchantTestUsdtRefundPreviewData {
+	executionEnabled?: boolean
+	quoteIdx?: string
+	estimatedDebitUsd?: string
+	shortfallUsd?: string
+	availableUsd?: string
+	principalUsd?: string
+	feeCapUsd?: string
+	fundingCapUsd?: string
 	orderNo: string
 	paymentIdx: string
 	walletHint: string
@@ -2724,6 +2752,9 @@ export interface SolDepositOrderResponse {
 }
 
 export interface SolRefundData {
+	testUsdtAssetId?: string
+	principalTestUsdt?: string
+	refundUsdPerTestUsdt?: string
 	principalUsdc?: string
 	refundUsdPerUsdc?: string
 	fundingCapSol?: string

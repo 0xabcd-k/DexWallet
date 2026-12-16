@@ -268,7 +268,7 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	}
 	refund := strings.HasPrefix(key, merchantRefundPrefix)
 	if refund {
-		if s.merchantRefund == nil || (row.AssetId != solanaNativeAsset && row.AssetId != chainassets.SolanaDevnetUSDC) {
+		if s.merchantRefund == nil {
 			return row, fmt.Errorf("%w: merchant SOL refund settlement required", ErrSolanaIntent)
 		}
 		if err = s.merchantRefund.ValidatePayout(ctx, row); err != nil {
@@ -285,8 +285,8 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 		req.Atoms = row.TokenAtoms
 		req.Instruction = int(row.CreateAta)
 		record := s.receipts.RecordSolanaTokenPayout
-		if bound {
-			record = s.receipts.RecordWithdrawalTokenPayout
+		if bound || refund {
+			record = s.receipts.RecordBoundTokenPayout
 		}
 		proof, funding, err = record(ctx, req, s.sender, row.Blockhash, row.Mint)
 	}

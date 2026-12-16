@@ -40,6 +40,8 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 		asset := chainassets.SolanaDevnetSOL
 		if resp.Data.RefundUsdc != "" {
 			asset = chainassets.SolanaDevnetUSDC
+		} else if resp.Data.RefundTestUsdt != "" {
+			asset = resp.Data.TestUsdtRefundAssetId
 		}
 		resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantSol(asset)
 	}

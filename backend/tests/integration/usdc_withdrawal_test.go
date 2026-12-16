@@ -219,11 +219,11 @@ func TestRetiredTestUSDTWithdrawalReceipt(t *testing.T) {
 	if _, _, err = receipts.RecordSolanaTokenPayout(ctx, req, wdRecipient, block, liveTestUSDTMint); !errors.Is(err, chainreceipt.ErrInvalidRequest) {
 		t.Fatal("standalone request accepted retired mint", err)
 	}
-	if _, _, err = receipts.RecordWithdrawalTokenPayout(ctx, req, wdRecipient, block, chainassets.DevnetUSDCMint); !errors.Is(err, chainreceipt.ErrInvalidRequest) {
+	if _, _, err = receipts.RecordBoundTokenPayout(ctx, req, wdRecipient, block, chainassets.DevnetUSDCMint); !errors.Is(err, chainreceipt.ErrInvalidRequest) {
 		t.Fatal("substituted mint accepted", err)
 	}
 	for range 2 {
-		receipt, funding, err := receipts.RecordWithdrawalTokenPayout(ctx, req, wdRecipient, block, liveTestUSDTMint)
+		receipt, funding, err := receipts.RecordBoundTokenPayout(ctx, req, wdRecipient, block, liveTestUSDTMint)
 		if err != nil || receipt.Receipt.Event.AssetID != req.AssetID || funding != 0 {
 			t.Fatal("signed withdrawal after mint retirement", err)
 		}

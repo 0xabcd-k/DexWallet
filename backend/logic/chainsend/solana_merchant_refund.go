@@ -32,7 +32,8 @@ func (s *Solana) InsertMerchantRefund(ctx context.Context, tx sqlx.Session, refu
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, err
 	}
-	if refundID <= 0 || previousID < 0 || plan.Block.LastValidBlockHeight <= 0 || s.merchantRefund == nil || (asset != solanaNativeAsset && asset != chainassets.SolanaDevnetUSDC) {
+	_, token := chainassets.SolanaTokenMint(asset)
+	if refundID <= 0 || previousID < 0 || plan.Block.LastValidBlockHeight <= 0 || s.merchantRefund == nil || (asset != solanaNativeAsset && !token) {
 		return 0, ErrSolanaIntent
 	}
 	key := fmt.Sprintf("%s%d:%d", merchantRefundPrefix, refundID, previousID)

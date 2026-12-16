@@ -113,9 +113,9 @@ func (s *Service) RecordSolanaTokenPayout(ctx context.Context, r Request, sender
 	return s.recordSolanaTokenPayout(ctx, r, sender, blockhash, mint, asset)
 }
 
-// RecordWithdrawalTokenPayout verifies a previously signed order even when its
+// RecordBoundTokenPayout verifies a previously signed order even when its
 // test mint was retired. The caller has checked the signature and its persisted order link.
-func (s *Service) RecordWithdrawalTokenPayout(ctx context.Context, r Request, sender, blockhash, mint string) (Stored, int64, error) {
+func (s *Service) RecordBoundTokenPayout(ctx context.Context, r Request, sender, blockhash, mint string) (Stored, int64, error) {
 	expected, ok := chainassets.SolanaTokenMint(r.AssetID)
 	if !ok || mint != expected || r.Network != chainassets.SolanaDevnet || (r.Instruction != 0 && r.Instruction != 1) || !key(blockhash, 32) || !key(r.Signature, 64) {
 		return Stored{}, 0, ErrInvalidRequest

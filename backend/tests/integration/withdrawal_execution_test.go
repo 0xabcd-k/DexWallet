@@ -379,7 +379,7 @@ func runDevnetWithdrawal(t *testing.T, assetID string) {
 	if token {
 		var funding int64
 		req.Instruction = int(p.CreateAta)
-		stored, funding, e = rc.RecordWithdrawalTokenPayout(ctx, req, sender, p.Blockhash, mint)
+		stored, funding, e = rc.RecordBoundTokenPayout(ctx, req, sender, p.Blockhash, mint)
 		if funding != p.AtaFundingLamports || (r.CreateAta == 1 && (!r.ActualAtaFunding.Valid || funding != r.ActualAtaFunding.Int64)) || (r.CreateAta == 0 && funding != 0) {
 			t.Fatal("unexpected ATA funding")
 		}

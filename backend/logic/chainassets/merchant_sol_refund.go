@@ -85,7 +85,7 @@ func (s *Service) quoteMerchantSolanaRefund(ctx context.Context, merchantID int6
 // Requote only network costs. The original USD rate remains binding even when
 // the market feed has moved since the merchant approved the refund.
 func (s *Service) MerchantSolanaRetry(ctx context.Context, merchantID int64, asset, sender, recipient, atoms string) (SolReturnTransfer, time.Time, error) {
-	if (asset != SolanaDevnetSOL && asset != SolanaDevnetUSDC) || !s.SupportsMerchantSol(asset) || s.limiter == nil || merchantID <= 0 {
+	if !s.SupportsMerchantSol(asset) || s.limiter == nil || merchantID <= 0 {
 		return SolReturnTransfer{}, time.Time{}, apperror.New(apperror.ServiceUnavailable, nil)
 	}
 	if sender != base58.Encode(s.quotes.solana[asset].payer[:]) {

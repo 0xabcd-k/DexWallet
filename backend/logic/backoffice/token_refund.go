@@ -7,8 +7,11 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// An estimate has no refund identity and cannot reserve merchant funds.
-type MerchantTokenRefundEstimate struct {
+// Read-only estimates have no quote ID. Executable quotes also bind both rates and both budgets.
+type MerchantTokenRefundPreview struct {
+	ExecutionEnabled                                        bool
+	QuoteIdx, EstimatedDebitUSD, ShortfallUSD, AvailableUSD string
+	PrincipalUSD, FeeCapUSD, FundingCapUSD                  string
 	OrderNo, PaymentIdx, WalletHint, AssetID                string
 	PaidToken, OriginalFeeToken, PrincipalToken             string
 	OriginalUSDPerToken, RefundUSDPerToken, RefundUSDPerSOL string
@@ -17,11 +20,11 @@ type MerchantTokenRefundEstimate struct {
 	ExpiresAt                                               int64
 }
 
-func (v solanaRefundEstimate) tokenEstimate() MerchantTokenRefundEstimate {
+func (v solanaRefundEstimate) tokenEstimate() MerchantTokenRefundPreview {
 	q, quote := v.source.Snapshot, v.quote
 	wallet := q.WalletAddress
 	fee, funding := decimal.New(quote.Fee, -9), decimal.New(quote.Funding, -9)
-	return MerchantTokenRefundEstimate{
+	return MerchantTokenRefundPreview{
 		OrderNo: v.order.OrderNo, PaymentIdx: v.paymentIdx, WalletHint: wallet[:5] + "…" + wallet[len(wallet)-5:], AssetID: q.AssetID,
 		PaidToken: q.PayQuantity, OriginalFeeToken: v.payment.FeeQuantity.String(), PrincipalToken: v.payment.Principal.String(),
 		OriginalUSDPerToken: q.USDPerCoin, RefundUSDPerToken: quote.AssetRate.String(), RefundUSDPerSOL: quote.Rate.String(),
@@ -31,10 +34,30 @@ func (v solanaRefundEstimate) tokenEstimate() MerchantTokenRefundEstimate {
 	}
 }
 
-func (s *Service) PreviewMerchantTestUSDTRefund(ctx context.Context, chain *chainassets.Service, no string) (MerchantTokenRefundEstimate, error) {
-	v, err := s.estimateSolanaRefund(ctx, chain, no, chain.MerchantTestUSDTAssetID())
+func (s *Service) PreviewMerchantUSDCRefund(ctx context.Context, chain *chainassets.Service, no string) (MerchantTokenRefundPreview, error) {
+	return s.previewMerchantTokenRefund(ctx, chain, no, chainassets.SolanaDevnetUSDC)
+}
+
+func (s *Service) PreviewMerchantTestUSDTRefund(ctx context.Context, chain *chainassets.Service, no string) (MerchantTokenRefundPreview, error) {
+	return s.previewMerchantTokenRefund(ctx, chain, no, chain.MerchantTestUSDTAssetID())
+}
+
+func (s *Service) previewMerchantTokenRefund(ctx context.Context, chain *chainassets.Service, no, asset string) (MerchantTokenRefundPreview, error) {
+	v, err := s.estimateSolanaRefund(ctx, chain, no, asset)
 	if err != nil {
-		return MerchantTokenRefundEstimate{}, err
+		return MerchantTokenRefundPreview{}, err
 	}
-	return v.tokenEstimate(), nil
+	terms := v.tokenEstimate()
+	if asset != chainassets.SolanaDevnetUSDC && !s.testUSDTRefunds {
+		return terms, nil
+	}
+	idx, total, short, err := s.saveSolanaRefundQuote(ctx, v)
+	if err != nil {
+		return MerchantTokenRefundPreview{}, err
+	}
+	terms.ExecutionEnabled, terms.QuoteIdx = true, idx
+	terms.EstimatedDebitUSD, terms.ShortfallUSD, terms.AvailableUSD = total.StringFixed(2), short.StringFixed(2), v.available.StringFixed(2)
+	terms.PrincipalUSD = v.payment.Principal.Mul(v.quote.AssetRate).Truncate(2).StringFixed(2)
+	terms.FeeCapUSD, terms.FundingCapUSD = v.quote.USD.StringFixed(2), v.quote.FundingUSD.StringFixed(2)
+	return terms, nil
 }
