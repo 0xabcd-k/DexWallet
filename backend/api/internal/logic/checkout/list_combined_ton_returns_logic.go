@@ -55,8 +55,13 @@ func tonRefundList(ctx context.Context, s *backoffice.Service, payer int64, shar
 		if err = json.Unmarshal([]byte(r.Snapshot), &q); err != nil {
 			return nil, err
 		}
+		var reserve string
+		if r.AmountUSDT != "" {
+			reserve = strconv.FormatInt(q.ReserveCapNano, 10)
+		}
 		items = append(items, types.CombinedTonReturnData{
-			IncomingHash: q.IncomingHash, AmountNano: strconv.FormatInt(r.Amount, 10), RefundAddress: q.RefundAddress,
+			IncomingHash: q.IncomingHash, AmountNano: r.Amount, AmountUsdt: r.AmountUSDT, ReserveCapNano: reserve,
+			FundingNano: r.FundingNano, NetworkNano: r.NetworkNano, RefundAddress: q.RefundAddress,
 			Responsibility: q.Responsibility, FeeQuoteIdx: r.QuoteIdx, FeeCapNano: strconv.FormatInt(q.FeeCapNano, 10),
 			FeeCapUsd: q.FeeCapUSD, UsdPerTon: q.USDPerTON, ExpiresAt: r.ExpiresAt.UnixMilli(), Authorized: r.Authorized,
 			UsedFailureNano: strconv.FormatInt(r.Used, 10), FailureState: r.Failure, ReceiveHash: r.ReceiveHash, ChargedUsd: r.Charged,

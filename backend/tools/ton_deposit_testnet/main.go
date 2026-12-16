@@ -49,13 +49,14 @@ func run() error {
 	decision := flag.String("fee-decision", "", "ordinary_failure or platform_fault after finalized non-delivery")
 	dispatch := flag.String("dispatch", "", "original dispatch body hash for the fee decision")
 	reason := flag.String("reason", "", "evidence for the fee decision")
+	reserve := flag.Int64("max-reserve-nano", 0, "maximum test USDT wallet funding within max-fee-nano for an independent refund")
 	refundHash := flag.String("independent-receipt", "", "review a separate TON recipient transaction after a terminated combined checkout")
 	liability := flag.String("responsibility", "", "payer or platform for the independent return")
 	reviewer := flag.String("reviewer", "", "operator recording the responsibility decision")
 	until := flag.Int64("approve-until", 0, "independent refund fee approval deadline, Unix seconds")
 	flag.Parse()
 	review := *refundHash != ""
-	if review && (*change || *audit || *keyFile != "" || *dispatch != "" || *decision != "" || *jetton != 0) || !review && (*liability != "" || *reviewer != "" || *until != 0) {
+	if review && (*change || *audit || *keyFile != "" || *dispatch != "" || *decision != "") || !review && (*liability != "" || *reviewer != "" || *until != 0 || *reserve != 0) {
 		return errors.New("independent receipt review must run separately without a signing key")
 	}
 	if *change && *audit {
@@ -124,11 +125,14 @@ func run() error {
 	}
 	conn := sqlx.NewSqlConnFromDB(db)
 	if review {
+		if *jetton > 0 && v < 97 {
+			return errors.New("independent USDT refunds require business 97")
+		}
 		if v < 96 {
 			return errors.New("TON independent returns require business 96")
 		}
 		ref, err := chainreceipt.NewTON(conn, transaction.New(db), node).ReviewCombinedReturn(ctx, chainreceipt.TONReturnReview{
-			QuoteIdx: *idx, Hash: *refundHash, Responsibility: *liability, Reviewer: *reviewer, Reason: *reason, AmountNano: *gross, FeeCapNano: *fee, ApproveUntil: *until,
+			QuoteIdx: *idx, Hash: *refundHash, Responsibility: *liability, Reviewer: *reviewer, Reason: *reason, AmountNano: *gross, JettonAtoms: *jetton, ReserveCapNano: *reserve, FeeCapNano: *fee, ApproveUntil: *until,
 		})
 		if err != nil {
 			return err

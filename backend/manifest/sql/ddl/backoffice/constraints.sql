@@ -50,13 +50,14 @@ ALTER TABLE merchant_ton_fee_quote
   ADD CONSTRAINT ck_ton_return CHECK (
     (return_event_id IS NULL AND return_origin_id IS NULL AND return_reason IS NULL) OR
     (return_event_id IS NOT NULL AND return_origin_id IS NOT NULL AND return_reason IS NOT NULL AND return_reason<>'' AND
-     change_due_nano IS NOT NULL AND change_due_nano>0 AND change_due_usdt IS NULL AND combined_balance_usd=0 AND
+     ((change_due_nano IS NOT NULL AND change_due_nano>0 AND change_due_usdt IS NULL) OR
+      (change_due_usdt IS NOT NULL AND change_due_usdt>0 AND change_due_nano IS NULL)) AND combined_balance_usd=0 AND
      active_slot IS NULL AND failure_hold_id IS NULL AND released_at IS NULL AND (reserved_at IS NULL OR accepted_at IS NOT NULL))),
   ADD CONSTRAINT fk_ton_principal_hold FOREIGN KEY (principal_hold_id) REFERENCES account_hold(id),
   ADD CONSTRAINT ck_ton_combined CHECK (
     (combined_balance_usd=0 AND principal_hold_id IS NULL) OR
     (combined_balance_usd>0 AND ((reserved_at IS NULL AND principal_hold_id IS NULL) OR (reserved_at IS NOT NULL AND principal_hold_id IS NOT NULL)))),
-  ADD CONSTRAINT ck_ton_usdt_change CHECK (change_due_usdt IS NULL OR (change_due_usdt >= 0 AND change_due_nano IS NULL AND accepted_at IS NOT NULL)),
+  ADD CONSTRAINT ck_ton_usdt_change CHECK (change_due_usdt IS NULL OR (change_due_usdt >= 0 AND change_due_nano IS NULL AND (accepted_at IS NOT NULL OR return_event_id IS NOT NULL))),
   ADD CONSTRAINT fk_ton_fee_order FOREIGN KEY (order_id) REFERENCES merchant_order(id),
   ADD CONSTRAINT fk_ton_fee_failure_hold FOREIGN KEY (failure_hold_id) REFERENCES account_hold(id),
   ADD CONSTRAINT fk_ton_fee_change_hold FOREIGN KEY (change_hold_id) REFERENCES account_hold(id),

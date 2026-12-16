@@ -381,12 +381,12 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 		return empty, err
 	}
 	// The merchant reference reserves this transfer even before operator review.
-	if k.Network == chainassets.TONTestnet && k.Kind == TONIncoming {
+	if k.Network == chainassets.TONTestnet && (k.Kind == TONIncoming || k.Kind == TONJetton && ev.AssetId == chainassets.TONDepositTestUSDT) {
 		var proof chainassets.TONEvidence
 		if err = json.Unmarshal([]byte(tx.EvidenceJson), &proof); err != nil {
 			return empty, err
 		}
-		ref, e := tonReturnReference(proof)
+		ref, e := tonReturnReference(k.Kind, proof)
 		if e != nil {
 			return empty, e
 		}

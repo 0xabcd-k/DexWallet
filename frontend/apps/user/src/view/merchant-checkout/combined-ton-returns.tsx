@@ -10,6 +10,7 @@ import { Failure } from '../../auth/context';
 
 const prefix = '/v1/user/merchant-checkout/';
 const cumulativeFeeRule = 'cumulative_v1';
+const jettonFeeRule = 'cumulative_jetton_v1';
 
 function ton(nano: string) {
   const digits = nano.padStart(10, '0');
@@ -18,8 +19,12 @@ function ton(nano: string) {
 
 function validate(r: CombinedTonReturnData) {
   const rate = atomicAmount(r.usdPerTon, 18);
-  if (!rate || !/^[0-9a-f]{64}$/.test(r.incomingHash) || !/^[0-9a-f]{32}$/.test(r.feeQuoteIdx) ||
-      !/^0:[a-f0-9]{64}$/.test(r.refundAddress) || !/^[1-9]\d{0,18}$/.test(r.amountNano) ||
+  const validAmount = r.amountUsdt !== undefined
+    ? r.amountNano === undefined && /^\d+\.\d{6}$/.test(r.amountUsdt) && !!atomicAmount(r.amountUsdt, 6) &&
+      /^\d{1,19}$/.test(r.reserveCapNano ?? '') && /^\d{1,19}$/.test(r.feeCapNano) && BigInt(r.reserveCapNano!) < BigInt(r.feeCapNano)
+    : r.reserveCapNano === undefined && /^[1-9]\d{0,18}$/.test(r.amountNano ?? '');
+  if (!validAmount || !rate || !/^[0-9a-f]{64}$/.test(r.incomingHash) || !/^[0-9a-f]{32}$/.test(r.feeQuoteIdx) ||
+      !/^0:[a-f0-9]{64}$/.test(r.refundAddress) ||
       !/^[1-9]\d{0,18}$/.test(r.feeCapNano) || !/^\d{1,19}$/.test(r.usedFailureNano) ||
       !Number.isSafeInteger(r.expiresAt) || typeof r.authorized !== 'boolean' ||
       BigInt(r.usedFailureNano) > BigInt(r.feeCapNano) ||
@@ -67,11 +72,13 @@ function Refund({ row, shareToken, update }: { row: CombinedTonReturnData; share
     try {
       const { items } = await userRequest(prefix + 'authorize-combined-ton-return', decodeData<CombinedTonReturnsData>, {
         method: 'POST', signal: controller.signal, body: { shareToken, incomingHash: row.incomingHash,
-          feeQuoteIdx: row.feeQuoteIdx, feeCapUsd: row.feeCapUsd, feeRule: cumulativeFeeRule },
+          feeQuoteIdx: row.feeQuoteIdx, feeCapUsd: row.feeCapUsd, ...(row.amountUsdt ? { feeRule: jettonFeeRule, amountUsdt: row.amountUsdt, reserveCapNano: row.reserveCapNano }
+            : { feeRule: cumulativeFeeRule }) },
       });
       const next = items.find(v => v.feeQuoteIdx === row.feeQuoteIdx);
       if (!next?.authorized || next.incomingHash !== row.incomingHash || next.refundAddress !== row.refundAddress ||
-          next.amountNano !== row.amountNano || next.feeCapUsd !== row.feeCapUsd || next.feeCapNano !== row.feeCapNano ||
+          next.amountNano !== row.amountNano || next.amountUsdt !== row.amountUsdt || next.reserveCapNano !== row.reserveCapNano ||
+          next.feeCapUsd !== row.feeCapUsd || next.feeCapNano !== row.feeCapNano ||
           next.usdPerTon !== row.usdPerTon || next.responsibility !== row.responsibility) throw new Error('Unexpected refund authorization');
       validate(next);
       if (!controller.signal.aborted) update(next);
@@ -82,16 +89,19 @@ function Refund({ row, shareToken, update }: { row: CombinedTonReturnData; share
     row.failureState === 'awaiting_review' ? 'refund_failed' : row.failureState === 'retry_ready' ? 'retry_pending' :
     row.authorized ? 'authorized' : 'needs_consent';
   return <section>
-    <h3>{t('lateTokenTitle', { asset: 'TON' })} · {ton(row.amountNano)} TON</h3>
+    <h3>{t('lateTokenTitle', { asset: row.amountUsdt ? t('merchantTestUsdt') : 'TON' })} · {row.amountUsdt ? row.amountUsdt + ' USDT' : ton(row.amountNano!) + ' TON'}</h3>
     <p role="status">{t('lateSol_' + state)}</p>
     <p className="chain-address">{t('lateSolIncoming')} · {row.incomingHash}</p>
     <p className="chain-address">{t('lateSolAddress')} · {row.refundAddress}</p>
     <p>{t('lateSolFee_' + row.responsibility)}</p>
     {row.responsibility === 'payer' && <>
       <p>1 TON = {row.usdPerTon} USD · {t('lateSolCap')} {ton(row.feeCapNano)} TON / {row.feeCapUsd} USD</p>
+      {row.reserveCapNano && row.reserveCapNano !== '0' && <p>{t('lateTonUsdtReserve', { amount: ton(row.reserveCapNano) })}</p>}
       {!row.chargedUsd && <p>{t('lateSolRemainingFee')} · {ton(String(BigInt(row.feeCapNano) - BigInt(row.usedFailureNano)))} TON</p>}
     </>}
     {row.receiveHash && <p className="chain-address">{t('lateSolOutgoing')} · {row.receiveHash}</p>}
+    {row.networkNano && <p>{t('lateTonNetwork')} · {ton(row.networkNano)} TON</p>}
+    {row.fundingNano && row.fundingNano !== '0' && <p>{t('tonMerchantReturnFunding')} · {ton(row.fundingNano)} TON</p>}
     {row.chargedUsd && <p>{t('lateSolCharged')} · {row.chargedUsd} USD</p>}
     {error !== undefined ? <><Failure error={error}/><p>{t('orderCheckResult')}</p></> : !row.authorized &&
       (expired ? <p role="alert">{t('lateTonExpired')}</p> : <>

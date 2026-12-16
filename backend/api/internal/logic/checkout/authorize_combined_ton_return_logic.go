@@ -10,6 +10,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -37,7 +38,9 @@ func (l *AuthorizeCombinedTonReturnLogic) AuthorizeCombinedTonReturn(req *types.
 	if service == nil {
 		return nil, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	if err = service.AuthorizeCombinedTONReturn(l.ctx, actor.Actor, req.ShareToken, req.FeeQuoteIdx, req.IncomingHash, req.FeeCapUsd, req.FeeRule); err != nil {
+	if err = service.AuthorizeCombinedTONReturn(l.ctx, actor.Actor, req.ShareToken, req.FeeQuoteIdx, backoffice.TONReturnConsent{
+		IncomingHash: req.IncomingHash, FeeCapUSD: req.FeeCapUsd, Rule: req.FeeRule, AmountUSDT: req.AmountUsdt, ReserveCapNano: req.ReserveCapNano,
+	}); err != nil {
 		return nil, err
 	}
 	return tonRefundList(l.ctx, service, actor.Actor.UserID, req.ShareToken)

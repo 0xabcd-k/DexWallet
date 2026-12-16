@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
@@ -17,11 +18,19 @@ import (
 )
 
 const TONReturnCumulative = "cumulative_v1"
+const TONJettonReturnCumulative = "cumulative_jetton_v1"
+
+type TONReturnConsent struct {
+	IncomingHash, FeeCapUSD, Rule, AmountUSDT, ReserveCapNano string
+}
 
 type CombinedTONReturn struct {
 	QuoteIdx    string    `db:"quote_idx"`
 	Snapshot    string    `db:"snapshot_json"`
-	Amount      int64     `db:"change_due_nano"`
+	Amount      string    `db:"amount_nano"`
+	AmountUSDT  string    `db:"amount_usdt"`
+	FundingNano string    `db:"funding_nano"`
+	NetworkNano string    `db:"network_nano"`
 	Authorized  bool      `db:"authorized"`
 	ExpiresAt   time.Time `db:"expires_at"`
 	Used        int64     `db:"used"`
@@ -35,15 +44,17 @@ func (s *Service) CombinedTONReturns(ctx context.Context, payer int64, share str
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
 	var rows []CombinedTONReturn
-	err := s.store.conn.QueryRowsCtx(ctx, &rows, `SELECT g.quote_idx,g.snapshot_json,g.change_due_nano,g.accepted_at IS NOT NULL AS authorized,g.expires_at,
+	err := s.store.conn.QueryRowsCtx(ctx, &rows, `SELECT g.quote_idx,g.snapshot_json,COALESCE(CAST(g.change_due_nano AS CHAR),'') AS amount_nano,
+        COALESCE(CAST(g.change_due_usdt AS CHAR),'') AS amount_usdt,COALESCE(CAST(c.funding_nano AS CHAR),'') AS funding_nano,
+        COALESCE(CAST(c.fee_nano AS CHAR),'') AS network_nano,g.accepted_at IS NOT NULL AS authorized,g.expires_at,
         COALESCE(c.used_failure_nano,0) AS used,COALESCE(c.failure_state,'') AS failure,COALESCE(c.receive_hash,'') AS receive_hash,COALESCE(CAST(c.charged_usd AS CHAR),'') AS charged
         FROM merchant_order m JOIN merchant_ton_fee_quote g ON g.order_id=m.id LEFT JOIN merchant_ton_change c ON c.quote_idx=g.quote_idx
         WHERE m.share_token=? AND g.payer_id=? AND g.return_event_id IS NOT NULL ORDER BY g.id DESC`, share, payer)
 	return rows, err
 }
 
-func (s *Service) AuthorizeCombinedTONReturn(ctx context.Context, actor user.Actor, share, idx, hash, cap, rule string) error {
-	if !s.localPaymentsEnabled || !orderToken.MatchString(share) || !orderToken.MatchString(idx) || rule != TONReturnCumulative {
+func (s *Service) AuthorizeCombinedTONReturn(ctx context.Context, actor user.Actor, share, idx string, consent TONReturnConsent) error {
+	if !s.localPaymentsEnabled || !orderToken.MatchString(share) || !orderToken.MatchString(idx) || (consent.Rule != TONReturnCumulative && consent.Rule != TONJettonReturnCumulative) {
 		return apperror.New(apperror.InvalidArgument, nil)
 	}
 	return s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -64,7 +75,14 @@ func (s *Service) AuthorizeCombinedTONReturn(ctx context.Context, actor user.Act
 		if err = json.Unmarshal([]byte(g.SnapshotJson), &terms); err != nil {
 			return err
 		}
-		if terms.Responsibility != model.CombinedReturnPayer || terms.IncomingHash != hash || terms.FeeCapUSD != cap {
+		if terms.Responsibility != model.CombinedReturnPayer || terms.IncomingHash != consent.IncomingHash || terms.FeeCapUSD != consent.FeeCapUSD {
+			return apperror.New(apperror.Conflict, nil)
+		}
+		if g.ChangeDueUsdt.Valid {
+			if consent.Rule != TONJettonReturnCumulative || consent.AmountUSDT != g.ChangeDueUsdt.Decimal.StringFixed(6) || consent.ReserveCapNano != strconv.FormatInt(terms.ReserveCapNano, 10) {
+				return apperror.New(apperror.Conflict, nil)
+			}
+		} else if consent.Rule != TONReturnCumulative || consent.AmountUSDT != "" || consent.ReserveCapNano != "" {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if g.AcceptedAt.Valid {

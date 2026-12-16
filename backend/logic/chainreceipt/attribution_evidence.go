@@ -63,33 +63,41 @@ func receiveEvidence(k EventKey, raw, route string) (int64, string, error) {
 }
 
 func tonReceiveReference(kind string, tx tonTransaction, parentRaw json.RawMessage) (string, error) {
-	body, err := tonBody(tx.In)
+	body, err := tonForwardedBody(kind, tx, parentRaw)
 	if err != nil {
 		return "", err
+	}
+	return tonPaymentComment(body)
+}
+
+func tonForwardedBody(kind string, tx tonTransaction, parentRaw json.RawMessage) (*cell.Cell, error) {
+	body, err := tonBody(tx.In)
+	if err != nil {
+		return nil, err
 	}
 	if kind == TONJetton {
 		var received tonInternalTransfer
 		if err = tonPayload(body, &received); err != nil {
-			return "", err
+			return nil, err
 		}
 		parent, err := tonOneTransaction(parentRaw)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		original, err := tonBody(parent.In)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		var sent jetton.TransferPayload
 		if err = tonPayload(original, &sent); err != nil {
-			return "", err
+			return nil, err
 		}
 		if sent.ForwardPayload == nil || received.Payload == nil || !bytes.Equal(sent.ForwardPayload.Hash(), received.Payload.Hash()) {
-			return "", bad("Jetton forwarded reference differs from payer message")
+			return nil, bad("Jetton forwarded reference differs from payer message")
 		}
 		body = received.Payload
 	}
-	return tonPaymentComment(body)
+	return body, nil
 }
 
 func tonPaymentComment(body *cell.Cell) (string, error) {

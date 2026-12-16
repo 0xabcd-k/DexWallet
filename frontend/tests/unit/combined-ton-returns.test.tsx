@@ -49,3 +49,32 @@ it('rejects a fee cap that does not correspond to the independent TON budget', a
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(screen.queryByRole('button')).toBeNull();
 });
+
+it('authorizes the full USDT return and the wallet funding within a single TON budget', async () => {
+  const { amountNano: _, ...shared } = refund;
+  const pending = { ...shared, amountUsdt: '1.000000', reserveCapNano: '100000', expiresAt: Date.now() + 30000 };
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/combined-ton-returns')) return decode({ data: { items: [pending] } });
+    expect(options?.body).toEqual({ shareToken, incomingHash: pending.incomingHash, feeQuoteIdx: pending.feeQuoteIdx,
+      amountUsdt: '1.000000', reserveCapNano: '100000', feeCapUsd: '1.00', feeRule: 'cumulative_jetton_v1' });
+    return decode({ data: { items: [{ ...pending, authorized: true, receiveHash: 'a'.repeat(64), networkNano: '600000',
+      fundingNano: '20000', chargedUsd: '0.77' }] } });
+  });
+  await show();
+  const button = await screen.findByRole('button', { name: 'Authorize up to 1.00 USD' });
+  expect(screen.getByText(/1.000000 USDT/)).toBeVisible();
+  expect(screen.getByText(/includes up to 0.0001 TON/)).toBeVisible();
+  fireEvent.click(button);
+  expect(await screen.findByText('Refund confirmed')).toBeVisible();
+  expect(screen.getByText(/0.00002 TON/)).toBeVisible();
+  expect(screen.getByText(/0.77 USD/)).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('rejects ambiguous refund assets before consent', async () => {
+  vi.spyOn(api, 'userRequest').mockResolvedValueOnce({ items: [{ ...refund, expiresAt: Date.now() + 30000,
+    amountUsdt: '1.000000', reserveCapNano: '0' }] });
+  await show();
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByRole('button')).toBeNull();
+});

@@ -203,6 +203,12 @@ func (s *Service) CheckMerchantReturn(ctx context.Context, q DepositPreview, due
 			return p, errors.New("native change exceeds original fee")
 		}
 	case TONDepositTestUSDT:
+		if q.IndependentJettonAtoms != 0 {
+			if due != q.IndependentJettonAtoms {
+				return p, errors.New("USDT refund must return the exact independent receipt")
+			}
+			break
+		}
 		_, maximum, err := q.merchantJettonAmounts()
 		if err != nil || decimal.New(due, -tonJettonDecimals).GreaterThan(maximum) {
 			return p, errors.New("Jetton change exceeds original fee")
@@ -280,6 +286,13 @@ func merchantJettonTransfer(wallet, payer, platform *address.Address, atoms *big
 
 // The original emulation fixes the return query ID before the payer signs.
 func (q DepositPreview) MerchantReturnQuery() (uint64, error) {
+	if q.IndependentJettonAtoms > 0 {
+		// One failed checkout can have multiple distinct independent receipts.
+		if len(q.IndependentJettonReceipt) != 64 {
+			return 0, errors.New("missing independent USDT receipt hash")
+		}
+		return strconv.ParseUint(q.IndependentJettonReceipt[:16], 16, 64)
+	}
 	if len(q.EmulatedMessageHash) != 64 {
 		return 0, errors.New("missing original merchant message digest")
 	}
@@ -309,6 +322,9 @@ func (s *Service) checkMerchantJettonReturn(ctx context.Context, n Network, emul
 	cost, err := s.emulateMerchantJettonReturn(ctx, n, emulator, src, dst, *token, plan, query, atoms, at)
 	if err != nil {
 		return plan, err
+	}
+	if q.IndependentJettonAtoms > 0 && cost.reserve.GreaterThan(decimal.New(q.IndependentReserveCapNano, -9)) {
+		return plan, errors.New("Jetton reserve exceeds independent refund authorization")
 	}
 	if cost.network.Add(cost.reserve).GreaterThan(cap) {
 		return plan, errors.New("Jetton return exceeds remaining network and funding budget")

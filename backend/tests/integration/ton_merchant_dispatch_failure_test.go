@@ -23,31 +23,42 @@ import (
 // The order and signed dispatch were successful on testnet. Each failure
 // below uses a modeled action, wallet balance and non-use checkpoint.
 func TestMerchantTONSkippedRelay(t *testing.T) {
-	var order struct{ Original chainassets.DepositPreview }
-	var f struct {
-		QuoteIdx, UserSignature, OrderSignature, PlatformSignature string
-		Evidence                                                   chainassets.TONEvidence
-	}
-	for name, dst := range map[string]any{"ton-merchant-usdt-return": &order, "ton-merchant-usdt-dispatch": &f} {
-		raw, err := os.ReadFile("../../logic/chainreceipt/testdata/" + name + ".json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(raw, dst); err != nil {
-			t.Fatal(err)
-		}
-	}
-	q := order.Original
-	userSig, _ := hex.DecodeString(f.UserSignature)
-	platformSig, _ := hex.DecodeString(f.PlatformSignature)
-	r, err := q.TONRelay(userSig, platformSig)
-	if err != nil || q.QuoteIdx != f.QuoteIdx || r.Jetton == nil {
-		t.Fatal("original USDT order", err)
-	}
-	const fee int64 = 410000
-	const auditRoot = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	for _, mode := range []string{"shortfall", "legacy_shortfall", "legacy_review"} {
+	for _, mode := range []string{"shortfall", "legacy_shortfall", "legacy_review", "combined_shortfall", "combined_ordinary"} {
 		t.Run(mode, func(t *testing.T) {
+			combined := strings.HasPrefix(mode, "combined_")
+			ordinary := mode == "legacy_review" || mode == "combined_ordinary"
+			var f struct {
+				Original                                                   chainassets.DepositPreview
+				QuoteIdx, UserSignature, OrderSignature, PlatformSignature string
+				Evidence                                                   chainassets.TONEvidence
+			}
+			read := func(name string, dst any) {
+				t.Helper()
+				raw, err := os.ReadFile("../../logic/chainreceipt/testdata/" + name + ".json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = json.Unmarshal(raw, dst); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if combined {
+				read("ton-combined-usdt-dispatch", &f)
+			} else {
+				var order struct{ Original chainassets.DepositPreview }
+				read("ton-merchant-usdt-return", &order)
+				read("ton-merchant-usdt-dispatch", &f)
+				f.Original = order.Original
+			}
+			q := f.Original
+			userSig, _ := hex.DecodeString(f.UserSignature)
+			platformSig, _ := hex.DecodeString(f.PlatformSignature)
+			r, err := q.TONRelay(userSig, platformSig)
+			if err != nil || q.QuoteIdx != f.QuoteIdx || r.Jetton == nil {
+				t.Fatal("original USDT order", err)
+			}
+			const fee int64 = 410000
+			const auditRoot = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 			ctx := context.Background()
 			ledger := newLedger(t, "mer_relay_"+mode)
 			db := ledger.db
@@ -56,8 +67,15 @@ func TestMerchantTONSkippedRelay(t *testing.T) {
 				t.Fatal(err)
 			}
 			var failureHold, changeHold int64
-			err := ledger.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+			var principal any
+			err = ledger.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 				var err error
+				if combined {
+					principal, err = ledger.accounts.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessType: account.BusinessCombinedTONPrincipal, BusinessID: 1, Amount: decimal.RequireFromString(q.CombinedBalanceUSD)})
+					if err != nil {
+						return err
+					}
+				}
 				failureHold, err = ledger.accounts.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessType: account.BusinessTONMerchantFailure, BusinessID: 1, Amount: decimal.RequireFromString(q.TONFailureFeeCapUSD)})
 				if err != nil {
 					return err
@@ -68,12 +86,19 @@ func TestMerchantTONSkippedRelay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			amount, method, balance := q.TargetUSD, "chain", "0"
+			if combined {
+				amount, method, balance = "3.10", "combined", q.CombinedBalanceUSD
+			}
 			idx := q.QuoteIdx
 			at, expires := time.UnixMilli(q.QuotedAt), time.UnixMilli(q.ExpiresAt)
 			snapshot, _ := json.Marshal(q)
 			mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", idx, snapshot, expires, at)
-			mustExec(t, db, "INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at,ton_quote_idx) VALUES(1,'order','Shop','Book',12.50,15,'chain',?,'https://example.test','processing',UTC_TIMESTAMP()+INTERVAL 15 MINUTE,?)", strings.Repeat("b", 32), idx)
-			mustExec(t, db, "INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_hold_id,failure_hold_id) VALUES(?,1,1,'{}',?,?,?,?,?)", idx, at, at, expires, changeHold, failureHold)
+			mustExec(t, db, "INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at,ton_quote_idx) VALUES(1,'order','Shop','Book',?,15,?,?,'https://example.test','processing',UTC_TIMESTAMP()+INTERVAL 15 MINUTE,?)", amount, method, strings.Repeat("b", 32), idx)
+			mustExec(t, db, "INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_hold_id,failure_hold_id,combined_balance_usd,principal_hold_id) VALUES(?,1,1,'{}',?,?,?,?,?,?,?)", idx, at, at, expires, changeHold, failureHold, balance, principal)
+			if combined {
+				mustExec(t, db, "UPDATE merchant_order SET combined_ton_id=1 WHERE id=1")
+			}
 			mustExec(t, db, "INSERT INTO ton_deposit_order(quote_idx,auth_hash,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash,jetton_payment_key,failure_fee_cap_usd,failure_fee_hold_id,fee_broadcast_at) VALUES(?,?,?,?,?,'signed',?,?,?,?,?,?)", idx, r.AuthHash, f.UserSignature, f.OrderSignature, at, f.PlatformSignature, r.DispatchHash, chainassets.TONJettonPaymentKey(r.Sender, r.Jetton.PaymentHash), q.TONFailureFeeCapUSD, failureHold, at)
 
 			e := f.Evidence
@@ -93,7 +118,7 @@ func TestMerchantTONSkippedRelay(t *testing.T) {
 				t.Fatal(err)
 			}
 			closing := r.RelayAttachedNano - 1 // Covers the W5 advance alone, not the full signed Jetton attachment.
-			if mode == "legacy_review" {
+			if ordinary {
 				closing++
 			}
 			modelSkippedRelay(root, closing, fee, next)
@@ -123,10 +148,14 @@ func TestMerchantTONSkippedRelay(t *testing.T) {
 					t.Fatal("merchant credited for skipped relay")
 				}
 			}
-			if mode == "shortfall" {
+			if mode == "shortfall" || combined {
 				step()
 				step()
-				check("processing", "1.84", "8.16")
+				if combined {
+					check("processing", "2.98", "7.02")
+				} else {
+					check("processing", "1.84", "8.16")
+				}
 				if err := review(); err == nil {
 					t.Fatal("charged before payer non-use checkpoint")
 				}
@@ -151,12 +180,18 @@ func TestMerchantTONSkippedRelay(t *testing.T) {
 			}
 			err = review()
 			wantOutcome, wantCharge := deposit.TonGasPlatformFault, "0.00"
-			if mode == "legacy_review" {
+			if ordinary {
 				if err != nil {
 					t.Fatal(err)
 				}
-				wantOutcome, wantCharge = deposit.TonGasOrdinaryFailure, "0.51"
-				check("open", "9.49", "0.00")
+				wantOutcome = deposit.TonGasOrdinaryFailure
+				if combined {
+					wantCharge = "0.25"
+					check("open", "9.75", "0.00")
+				} else {
+					wantCharge = "0.51"
+					check("open", "9.49", "0.00")
+				}
 			} else {
 				if err == nil {
 					t.Fatal("overrode proven platform cause")
@@ -164,7 +199,7 @@ func TestMerchantTONSkippedRelay(t *testing.T) {
 				check("open", "10.00", "0.00")
 			}
 			row, err := worker.Step(ctx, idx, deposit.TonBudget{}, nil)
-			if err != nil || row.State != deposit.TonFailed || row.FailureFeeOutcome != wantOutcome || !row.FailureFeeChargedUsd.Valid || row.FailureFeeChargedUsd.Decimal.StringFixed(2) != wantCharge || row.CreditVoucherId.Valid || row.ReceiveHash.Valid || !row.FailurePlatformShortfall.Valid || (row.FailurePlatformShortfall.Int64 == 1) != (mode != "legacy_review") {
+			if err != nil || row.State != deposit.TonFailed || row.FailureFeeOutcome != wantOutcome || !row.FailureFeeChargedUsd.Valid || row.FailureFeeChargedUsd.Decimal.StringFixed(2) != wantCharge || row.CreditVoucherId.Valid || row.ReceiveHash.Valid || !row.FailurePlatformShortfall.Valid || (row.FailurePlatformShortfall.Int64 == 1) != !ordinary {
 				t.Fatal("final failed relay settlement", err, row)
 			}
 			assertLedgerBalanced(t, db)

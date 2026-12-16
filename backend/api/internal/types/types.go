@@ -576,7 +576,11 @@ type CombinedSolReturnsResponse struct {
 
 type CombinedTonReturnData struct {
 	IncomingHash    string `json:"incomingHash"`
-	AmountNano      string `json:"amountNano"`
+	AmountNano      string `json:"amountNano,optional,omitempty"`
+	AmountUsdt      string `json:"amountUsdt,optional,omitempty"`
+	ReserveCapNano  string `json:"reserveCapNano,optional,omitempty"`
+	FundingNano     string `json:"fundingNano,optional,omitempty"`
+	NetworkNano     string `json:"networkNano,optional,omitempty"`
 	RefundAddress   string `json:"refundAddress"`
 	Responsibility  string `json:"responsibility"`
 	FeeQuoteIdx     string `json:"feeQuoteIdx"`
@@ -592,11 +596,13 @@ type CombinedTonReturnData struct {
 }
 
 type CombinedTonReturnRequest struct {
-	ShareToken   string `json:"shareToken"`
-	IncomingHash string `json:"incomingHash"`
-	FeeQuoteIdx  string `json:"feeQuoteIdx"`
-	FeeCapUsd    string `json:"feeCapUsd"`
-	FeeRule      string `json:"feeRule"`
+	AmountUsdt     string `json:"amountUsdt,optional,omitempty"`
+	ReserveCapNano string `json:"reserveCapNano,optional,omitempty"`
+	ShareToken     string `json:"shareToken"`
+	IncomingHash   string `json:"incomingHash"`
+	FeeQuoteIdx    string `json:"feeQuoteIdx"`
+	FeeCapUsd      string `json:"feeCapUsd"`
+	FeeRule        string `json:"feeRule"`
 }
 
 type CombinedTonReturnsData struct {

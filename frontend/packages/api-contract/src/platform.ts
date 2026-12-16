@@ -591,7 +591,11 @@ export interface CombinedSolReturnsResponse {
 
 export interface CombinedTonReturnData {
 	incomingHash: string
-	amountNano: string
+	amountNano?: string
+	amountUsdt?: string
+	reserveCapNano?: string
+	fundingNano?: string
+	networkNano?: string
 	refundAddress: string
 	responsibility: string
 	feeQuoteIdx: string
@@ -607,6 +611,8 @@ export interface CombinedTonReturnData {
 }
 
 export interface CombinedTonReturnRequest {
+	amountUsdt?: string
+	reserveCapNano?: string
 	shareToken: string
 	incomingHash: string
 	feeQuoteIdx: string

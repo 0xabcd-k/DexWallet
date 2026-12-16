@@ -29,6 +29,14 @@ func merchantReturnTerms(ctx context.Context, conn sqlx.Session, g *model.Mercha
 	if err := json.Unmarshal([]byte(g.SnapshotJson), &terms); err != nil {
 		return q, err
 	}
+	asset, kind, atoms := chainassets.TONTestnetNative, chainreceipt.TONIncoming, g.ChangeDueNano.Int64
+	if g.ChangeDueUsdt.Valid {
+		amount := g.ChangeDueUsdt.Decimal.Shift(6)
+		if g.ChangeDueNano.Valid || !amount.IsPositive() || !amount.IsInteger() || !amount.BigInt().IsInt64() || terms.ReserveCapNano < 0 || terms.ReserveCapNano >= terms.FeeCapNano {
+			return q, errors.New("invalid independent USDT refund terms")
+		}
+		asset, kind, atoms = chainassets.TONDepositTestUSDT, chainreceipt.TONJetton, amount.IntPart()
+	}
 	var row struct {
 		Snapshot  string `db:"snapshot_json"`
 		Recipient string `db:"recipient_owner"`
@@ -37,15 +45,15 @@ func merchantReturnTerms(ctx context.Context, conn sqlx.Session, g *model.Mercha
         JOIN chain_transfer_event e ON e.id=? JOIN chain_observed_transaction t ON t.id=e.transaction_id
         WHERE o.id=? AND o.order_id=? AND o.payer_id=? AND o.principal_hold_id IS NOT NULL
           AND t.network=? AND t.signature=? AND e.event_kind=? AND e.asset_id=? AND e.source_owner=? AND e.amount_atoms=?`,
-		g.ReturnEventId.Int64, g.ReturnOriginId.Int64, g.OrderId, g.PayerId, chainassets.TONTestnet, terms.IncomingHash, chainreceipt.TONIncoming, chainassets.TONTestnetNative, terms.RefundAddress, strconv.FormatInt(g.ChangeDueNano.Int64, 10))
+		g.ReturnEventId.Int64, g.ReturnOriginId.Int64, g.OrderId, g.PayerId, chainassets.TONTestnet, terms.IncomingHash, kind, asset, terms.RefundAddress, strconv.FormatInt(atoms, 10))
 	if err != nil {
 		return q, err
 	}
-	var original chainassets.MerchantTONPreview
+	var original struct{ Execution *chainassets.DepositPreview }
 	if err = json.Unmarshal([]byte(row.Snapshot), &original); err != nil {
 		return q, err
 	}
-	if original.Execution == nil || original.Execution.AssetID != chainassets.TONTestnetNative || original.Execution.CombinedBalanceUSD == "" || original.Execution.GasUSDPerCoin != terms.USDPerTON || terms.FeeCapNano <= 0 {
+	if original.Execution == nil || original.Execution.AssetID != asset || original.Execution.CombinedBalanceUSD == "" || original.Execution.GasUSDPerCoin != terms.USDPerTON || terms.FeeCapNano <= 0 {
 		return q, errors.New("invalid original TON refund terms")
 	}
 	q = *original.Execution
@@ -54,7 +62,12 @@ func merchantReturnTerms(ctx context.Context, conn sqlx.Session, g *model.Mercha
 		return q, errors.New("TON return address mismatch")
 	}
 	q.QuoteIdx = g.QuoteIdx
-	q.IndependentTONReturnNano = g.ChangeDueNano.Int64
+	if g.ChangeDueUsdt.Valid {
+		q.IndependentJettonAtoms, q.IndependentReserveCapNano = atoms, terms.ReserveCapNano
+		q.IndependentJettonReceipt = terms.IncomingHash
+	} else {
+		q.IndependentTONReturnNano = atoms
+	}
 	q.TONChangeBudget = decimal.New(terms.FeeCapNano, -9).String()
 	q.TONChangeCapUSD = terms.FeeCapUSD
 	return q, nil

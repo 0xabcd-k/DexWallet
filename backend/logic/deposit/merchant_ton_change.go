@@ -196,7 +196,11 @@ func (s *TonExecution) StepMerchantReturn(ctx context.Context, node tonMerchantR
 			return errors.New("different TON return owns this quote")
 		}
 		total := locked.UsedFailureNano + min(costs.network, budget.nano-locked.UsedFailureNano)
-		total += min(costs.funding, budget.nano-total)
+		funding := costs.funding
+		if q.IndependentJettonAtoms > 0 {
+			funding = min(funding, q.IndependentReserveCapNano)
+		}
+		total += min(funding, budget.nano-total)
 		charged, err := s.settleMerchantReturnBudget(ctx, tx, &grant, budget, total)
 		if err != nil {
 			return err

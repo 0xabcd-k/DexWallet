@@ -469,6 +469,32 @@ func tonDerivedWallet(raw json.RawMessage, network string) (string, error) {
 	}
 	return tonParsedAddress(network, a)
 }
+
+// Both transactions must already have canonical addresses, hashes and logical times.
+func matchTONParent(tx, parent tonTransaction) error {
+	txLT, _ := tonNumber(tx.LT, 64, true)
+	parentLT, _ := tonNumber(parent.LT, 64, true)
+	created, _ := tonNumber(tx.In.CreatedLT, 64, true)
+	if parentLT.Cmp(created) >= 0 || created.Cmp(txLT) >= 0 {
+		return bad("invalid TON message LT ordering")
+	}
+	matches := 0
+	for _, m := range *parent.Out {
+		if m.Hash == tx.In.Hash {
+			matches++
+			a, _ := json.Marshal(m)
+			b, _ := json.Marshal(tx.In)
+			if string(a) != string(b) {
+				return bad("TON sent/received message differs")
+			}
+		}
+	}
+	if matches != 1 {
+		return bad("TON message absent or duplicated at sender")
+	}
+	return nil
+}
+
 func verifyTON(r TONRequest, asset chainassets.Asset, e chainassets.TONEvidence) (Receipt, error) {
 	var out Receipt
 	head, err := tonFinalHead(r.Network, e.Masterchain)
@@ -501,25 +527,8 @@ func verifyTON(r TONRequest, asset chainassets.Asset, e chainassets.TONEvidence)
 	if err = tonSuccessful(parent); err != nil {
 		return out, err
 	}
-	txLT, _ := tonNumber(tx.LT, 64, true)
-	parentLT, _ := tonNumber(parent.LT, 64, true)
-	created, _ := tonNumber(tx.In.CreatedLT, 64, true)
-	if parentLT.Cmp(created) >= 0 || created.Cmp(txLT) >= 0 {
-		return out, bad("invalid TON message LT ordering")
-	}
-	matches := 0
-	for _, m := range *parent.Out {
-		if m.Hash == tx.In.Hash {
-			matches++
-			a, _ := json.Marshal(m)
-			b, _ := json.Marshal(tx.In)
-			if string(a) != string(b) {
-				return out, bad("TON sent/received message differs")
-			}
-		}
-	}
-	if matches != 1 {
-		return out, bad("TON message absent or duplicated at sender")
+	if err = matchTONParent(tx, parent); err != nil {
+		return out, err
 	}
 	root, err := tonFinalBlock(r.Network, tx, e.Block)
 	if err != nil {
