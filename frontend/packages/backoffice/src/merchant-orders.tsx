@@ -114,7 +114,7 @@ export function MerchantOrderDetail() {
       ['orAmount', row.amountUsd], ['orMethods', row.methods.map(v => t('or_' + v)).join(' / ')],
       ['orExpires', new Date(row.expiresAt).toLocaleString()], ['orNote', row.note],
     ].filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{t(key!)}</dt><dd>{value}</dd></div>)}</dl>
-      {row.state === 'paid' && row.baseEthRefundPreviewAvailable && <MerchantBaseETHRefund key={row.paymentIdx} order={row} reload={() => setRefresh(n => n + 1)}/>}
+      {row.state === 'paid' && (row.baseEthRefundPreviewAvailable || row.refundEth) && <MerchantBaseETHRefund key={[row.paymentIdx, row.refundIdx, row.refundState, row.refundFeeCapEth].join('/')} order={row} reload={() => setRefresh(n => n + 1)}/>}
       {row.state === 'paid' && <MerchantSolRefund order={row} reload={() => setRefresh(n => n + 1)}/>}
       {row.state === 'paid' && <MerchantRefund order={row} reload={() => setRefresh(n => n + 1)}/>}
       {row.state === 'paid' && <Link to={'/webhook?orderNo=' + encodeURIComponent(row.orderNo)}>{t('whHistory')}</Link>}

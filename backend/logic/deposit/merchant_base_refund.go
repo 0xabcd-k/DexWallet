@@ -18,6 +18,8 @@ import (
 )
 
 type MerchantBaseRefundSource struct {
+	PaymentHash                string
+	VoucherID, PayerID         int64
 	Snapshot                   chainassets.DepositPreview
 	Principal, Charged, Change decimal.Decimal
 }
@@ -97,5 +99,5 @@ func ReadMerchantBaseETHRefundSource(ctx context.Context, conn sqlx.SqlConn, ord
 	if !credited {
 		return empty, mismatch
 	}
-	return MerchantBaseRefundSource{Snapshot: q, Principal: terms.Principal, Charged: charged, Change: change}, nil
+	return MerchantBaseRefundSource{PaymentHash: o.TxHash.String, VoucherID: o.CreditVoucherId.Int64, PayerID: payment.PayerId, Snapshot: q, Principal: terms.Principal, Charged: charged, Change: change}, nil
 }

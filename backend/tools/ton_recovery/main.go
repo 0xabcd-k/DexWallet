@@ -84,6 +84,9 @@ func run() (err error) {
 			return err
 		}
 		settler := deposit.NewBaseExecution(sqlx.NewSqlConnFromDB(s.DB), s.Tx, s.Accounts, s.ChainAssets)
+		if s.Backoffice != nil && s.Backoffice.RefundsEnabled() {
+			recovery.WithMerchantRefund(s.Backoffice.BasePayouts().Settle)
+		}
 		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleBase).WithChangeSettlement(settler.SettleMerchantChange)
 		return runAction(ctx, recovery, *action, *state, *limit, *key, *reason)
 	}

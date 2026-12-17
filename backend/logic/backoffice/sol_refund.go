@@ -231,7 +231,7 @@ func (s *Service) LatestSolRefund(ctx context.Context, orderID int64) (model.Mer
 	return s.store.lastSolRefund(ctx, orderID, false)
 }
 
-func (m *store) lockSolOrder(ctx context.Context, orderID int64) (order model.MerchantOrder, err error) {
+func (m *store) lockRefundOrder(ctx context.Context, orderID int64) (order model.MerchantOrder, err error) {
 	err = m.conn.QueryRowCtx(ctx, &order, orderSelect+" WHERE id=? FOR UPDATE", orderID)
 	if errors.Is(err, sqlx.ErrNotFound) {
 		err = apperror.New(apperror.NotFound, nil)
@@ -304,7 +304,7 @@ func (s *Service) ApplySolRefund(ctx context.Context, in ApplySolRefund) (order 
 		if a.Realm != Merchant || p.MerchantID <= 0 || (p.State != Active && p.State != Paused) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
-		order, e = m.lockSolOrder(ctx, orderID)
+		order, e = m.lockRefundOrder(ctx, orderID)
 		if e != nil {
 			return e
 		}
@@ -434,7 +434,7 @@ func (s *Service) ReviewSolRefund(ctx context.Context, a Actor, in ReviewSolRefu
 		if _, e := s.check(ctx, m, a, true, true); e != nil {
 			return e
 		}
-		order, e := m.lockSolOrder(ctx, orderID)
+		order, e := m.lockRefundOrder(ctx, orderID)
 		if e != nil {
 			return e
 		}

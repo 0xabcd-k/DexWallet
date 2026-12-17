@@ -119,7 +119,7 @@ func (s *SolPayouts) Assess(ctx context.Context, idx, signature string, d SolRef
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		m := s.store.session(tx)
-		if _, e := m.lockSolOrder(ctx, r.OrderId); e != nil {
+		if _, e := m.lockRefundOrder(ctx, r.OrderId); e != nil {
 			return e
 		}
 		current, e := m.lastSolRefund(ctx, r.OrderId, true)

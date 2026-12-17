@@ -89,16 +89,19 @@ export function receive(db, raw, headers, expected) {
 // Match the original asset precision and refund rate without using floating point.
 function fullRefund(order) {
   if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;
-  const { refundSol, refundUsdc, refundTestUsdt, refundSolSignature, refundAmountUsd } = order;
-  const amounts = [refundSol, refundUsdc, refundTestUsdt].filter(v => v !== undefined);
+  const { refundEth, refundBaseHash, refundSol, refundUsdc, refundTestUsdt, refundSolSignature, refundAmountUsd } = order;
+  const amounts = [refundEth, refundSol, refundUsdc, refundTestUsdt].filter(v => v !== undefined);
   if (amounts.length !== 1) return false;
   const [coin] = amounts;
-  const price = refundSol !== undefined ? order.refundUsdPerSol :
+  const eth = refundEth !== undefined;
+  if (eth ? refundSolSignature !== undefined || typeof refundBaseHash !== 'string' || !/^0x[0-9a-f]{64}$/.test(refundBaseHash)
+    : refundBaseHash !== undefined) return false;
+  const price = eth ? order.refundUsdPerEth : refundSol !== undefined ? order.refundUsdPerSol :
     refundUsdc !== undefined ? order.refundUsdPerUsdc : order.refundUsdPerTestUsdt;
   if (refundTestUsdt !== undefined && !/^solana-devnet:usdt:[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(order.testUsdtRefundAssetId)) return false;
-  if (![coin, refundSolSignature, price, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
+  if (![coin, eth ? refundBaseHash : refundSolSignature, price, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
   if (!/^\d+(?:\.\d+)?$/.test(coin) || !/^\d+(?:\.\d+)?$/.test(price) || !/^\d+\.\d{2}$/.test(refundAmountUsd)) return false;
-  const precision = refundSol !== undefined ? 9 : 6;
+  const precision = eth ? 18 : refundSol !== undefined ? 9 : 6;
   const [whole, fraction = ''] = coin.split('.');
   if (fraction.length > precision) return false;
   const [rate, decimals = ''] = price.split('.');

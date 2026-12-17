@@ -44,9 +44,16 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	call("POST", "/v1/merchant/orders/chain-only/refund", merchant, cmd, 404, "NOT_FOUND")
 	call("GET", queue, merchant, nil, 401, "UNAUTHENTICATED")
 	// Balance receipts must never expose chain refund options.
-	if order.BaseEthRefundPreviewAvailable || order.SolRefundPreviewAvailable || order.UsdcRefundPreviewAvailable || order.TestUsdtRefundAssetId != "" || order.RefundSol != "" || order.RefundUsdc != "" {
+	if order.BaseEthRefundPreviewAvailable || order.SolRefundPreviewAvailable || order.UsdcRefundPreviewAvailable || order.TestUsdtRefundAssetId != "" || order.RefundEth != "" || order.RefundSol != "" || order.RefundUsdc != "" {
 		t.Fatal("balance order exposed chain refund")
 	}
+	call("GET", "/v1/admin/base-refunds?page=1", merchant, nil, 401, "UNAUTHENTICATED")
+	call("GET", "/v1/admin/base-refunds?page=1", admin, nil, 200, "OK")
+	call("POST", "/v1/admin/base-refunds/bad/review", merchant, nil, 401, "UNAUTHENTICATED")
+	for _, route := range []string{"/base-eth-refund", "/base-refund-fee-preview", "/base-refund-fee"} {
+		call("POST", path+route, admin, nil, 401, "UNAUTHENTICATED")
+	}
+	call("POST", path+"/base-refund-fee-preview", merchant, nil, 409, "CONFLICT")
 	call("GET", "/v1/admin/sol-refunds?page=1", merchant, nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/admin/sol-refunds?page=1", admin, nil, 200, "OK")
 	call("POST", path+"/test-usdt-refund", admin, nil, 401, "UNAUTHENTICATED")

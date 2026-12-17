@@ -102,6 +102,19 @@ export interface ApplyBalanceRefundRequest {
 export interface ApplyBalanceRefundRequestParams {
 }
 
+export interface ApplyBaseEthRefundRequest {
+	quoteIdx: string
+	paymentIdx: string
+	principalEth: string
+	refundUsdPerEth: string
+	principalUsd: string
+	feeCapEth: string
+	feeBudgetUsd: string
+	reason: string
+}
+export interface ApplyBaseEthRefundRequestParams {
+}
+
 export interface ApplySolRefundRequest {
 	quoteIdx: string
 	paymentIdx: string
@@ -154,6 +167,21 @@ export interface AssignLimitPlanRequest {
 	reason: string
 }
 export interface AssignLimitPlanRequestParams {
+}
+
+export interface AuthorizeBaseRefundFeeRequest {
+	paymentIdx: string
+	refundIdx: string
+	payoutHash: string
+	previousCapEth: string
+	feeCapEth: string
+	feeCapUsd: string
+	addedEth: string
+	addedUsd: string
+	refundUsdPerEth: string
+	quoteIdx: string
+}
+export interface AuthorizeBaseRefundFeeRequestParams {
 }
 
 export interface AuthorizeMerchantSolRequest {
@@ -382,6 +410,68 @@ export interface BaseRefundAttempt {
 	attempt: number
 	hash: string
 	feeWei?: string
+}
+
+export interface BaseRefundData {
+	idx: string
+	merchantIdx: string
+	merchantName: string
+	orderNo: string
+	paymentIdx: string
+	recipient: string
+	paymentHash: string
+	principalEth: string
+	principalUsd: string
+	feeCapEth: string
+	feeCapUsd: string
+	refundUsdPerEth: string
+	state: string
+	reason: string
+	reviewReason: string
+	payoutHash?: string
+	chargedFeeUsd?: string
+	merchantGasEth?: string
+	submittedAt: number
+}
+
+export interface BaseRefundFeeData {
+	paymentIdx: string
+	refundIdx: string
+	payoutHash: string
+	previousCapEth: string
+	feeCapEth: string
+	feeCapUsd: string
+	addedEth: string
+	addedUsd: string
+	refundUsdPerEth: string
+	shortfallUsd: string
+	quoteIdx?: string
+	expiresAt: number
+}
+
+export interface BaseRefundFeeResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BaseRefundFeeData
+}
+
+export interface BaseRefundListData {
+	items: Array<BaseRefundData>
+}
+
+export interface BaseRefundListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BaseRefundListData
+}
+
+export interface BaseRefundResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BaseRefundData
 }
 
 export interface BaseUsdcWithdrawalPreviewData {
@@ -1285,6 +1375,12 @@ export interface MerchantBaseEthQuoteResponse {
 }
 
 export interface MerchantBaseEthRefundPreviewData {
+	quoteIdx?: string
+	principalUsd: string
+	feeBudgetUsd: string
+	estimatedDebitUsd: string
+	availableUsd: string
+	shortfallUsd: string
 	orderNo: string
 	paymentIdx: string
 	walletHint: string
@@ -1342,6 +1438,8 @@ export interface MerchantBaseUsdcQuoteResponse {
 
 export interface MerchantCheckoutData {
 	refundSolSignature?: string
+	refundEth?: string
+	refundBaseHash?: string
 	refundTestUsdt?: string
 	refundUsdc?: string
 	refundSol?: string
@@ -1997,12 +2095,17 @@ export interface MerchantOrderData {
 	refundFeeCapUsd?: string
 	refundUsdPerSol?: string
 	testUsdtRefundAssetId?: string
+	refundUsdPerEth?: string
+	refundFeeCapEth?: string
+	refundMerchantGasEth?: string
 	baseEthRefundPreviewAvailable?: boolean
 	usdcRefundPreviewAvailable?: boolean
 	solRefundPreviewAvailable?: boolean
 	refundEnabled?: boolean
 	refundableUsd?: string
 	refundSolSignature?: string
+	refundEth?: string
+	refundBaseHash?: string
 	refundTestUsdt?: string
 	refundUsdc?: string
 	refundSol?: string
@@ -2519,6 +2622,15 @@ export interface ReviewBalanceRefundRequest {
 	reason: string
 }
 export interface ReviewBalanceRefundRequestParams {
+}
+
+export interface ReviewBaseRefundRequest {
+	paymentIdx: string
+	reason: string
+	expectedState: 'pending' | 'approved'
+	decision: 'approve' | 'reject'
+}
+export interface ReviewBaseRefundRequestParams {
 }
 
 export interface ReviewMerchantApplicationRequest {

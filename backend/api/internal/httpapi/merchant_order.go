@@ -66,6 +66,29 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 	}
 	if row.State == backoffice.OrderPaid {
 		data.EventVersion = event.MerchantBalancePaidVersion
+		if data.PaidMethod == backoffice.OrderChain && row.BaseQuoteIdx.Valid {
+			r, e := s.LatestBaseRefund(ctx, row.Id)
+			if e != nil {
+				return nil, e
+			}
+			if r.Id != 0 {
+				data.RefundIdx, e = s.Idx(backoffice.BaseRefundRealm, r.Id)
+				if e != nil {
+					return nil, e
+				}
+				data.RefundState, data.RefundBaseHash, data.RefundEth = r.State, r.PayoutHash, r.PrincipalWei.Shift(-18).String()
+				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerEth = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerEth
+				data.RefundFeeCapEth = r.FeeCapWei.Shift(-18).String()
+				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
+				if r.PayoutId.Valid {
+					data.RefundMerchantGasEth = r.MerchantWei.Shift(-18).String()
+				}
+				if r.State == backoffice.RefundCompleted {
+					data.RefundChargedFeeUsd = r.ChargedFeeUsd.Decimal.StringFixed(2)
+					data.EventVersion = event.MerchantRefundedVersion
+				}
+			}
+		}
 		if data.PaidMethod == backoffice.OrderChain && row.SolQuoteIdx.Valid {
 			r, e := s.LatestSolRefund(ctx, row.Id)
 			if e != nil {
@@ -247,6 +270,19 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 	}
 	if status.PaymentIdx != "" {
 		data.PaidMethod = paidMethod(row)
+		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.BaseQuoteIdx.Valid {
+			r, e := s.LatestBaseRefund(ctx, row.Id)
+			if e != nil {
+				return nil, e
+			}
+			if r.Id != 0 {
+				data.RefundIdx, e = s.Idx(backoffice.BaseRefundRealm, r.Id)
+				if e != nil {
+					return nil, e
+				}
+				data.RefundState, data.RefundBaseHash, data.RefundEth = r.State, r.PayoutHash, r.PrincipalWei.Shift(-18).String()
+			}
+		}
 		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.SolQuoteIdx.Valid {
 			r, e := s.LatestSolRefund(ctx, row.Id)
 			if e != nil {

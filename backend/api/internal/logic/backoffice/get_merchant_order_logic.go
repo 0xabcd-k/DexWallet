@@ -36,6 +36,18 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 	if err != nil {
 		return nil, err
 	}
+	if row.BaseQuoteIdx.Valid {
+		switch resp.Data.RefundState {
+		case domain.BaseRefundExhausted, domain.BaseRefundRetryReady:
+			resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantBase(chainassets.BaseSepoliaETH)
+		case "", domain.RefundRejected:
+			resp.Data.BaseEthRefundPreviewAvailable, err = s.BaseETHRefundPreviewAvailable(l.ctx, l.svcCtx.ChainAssets, row)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return resp, nil
+	}
 	if resp.Data.RefundState == domain.SolRefundExhausted || resp.Data.RefundState == domain.SolRefundRetryReady {
 		asset := chainassets.SolanaDevnetSOL
 		if resp.Data.RefundUsdc != "" {
@@ -46,13 +58,6 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 		resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantSol(asset)
 	}
 	if resp.Data.RefundState != "" && resp.Data.RefundState != domain.RefundRejected {
-		return resp, nil
-	}
-	if row.BaseQuoteIdx.Valid {
-		resp.Data.BaseEthRefundPreviewAvailable, err = s.BaseETHRefundPreviewAvailable(l.ctx, l.svcCtx.ChainAssets, row)
-		if err != nil {
-			return nil, err
-		}
 		return resp, nil
 	}
 	asset, err := s.MerchantSolanaRefundAsset(l.ctx, l.svcCtx.ChainAssets, row)

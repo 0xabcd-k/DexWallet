@@ -24,6 +24,7 @@ const MerchantBasePaidVersion int64 = 1
 const MerchantSolPaid Kind = "merchant.sol_paid"
 const MerchantSolPaidVersion int64 = 1
 
+const MerchantBaseRefunded Kind = "merchant.base_refunded"
 const MerchantSolRefunded Kind = "merchant.sol_refunded"
 const MerchantBalanceRefunded Kind = "merchant.balance_refunded"
 const MerchantRefundedVersion int64 = 2
@@ -110,6 +111,26 @@ func AppendMerchantSolRefund(ctx context.Context, session sqlx.Session, orderID 
 		return err
 	}
 	_, err := session.ExecCtx(ctx, `INSERT INTO merchant_delivery(merchant_id,order_id,order_no,amount_usd,endpoint_version,due_at,event_version,sol_refund_id)
+   SELECT w.merchant_id,o.id,o.order_no,o.amount_usd,w.version,UTC_TIMESTAMP(6),?,?
+   FROM merchant_webhook w JOIN merchant_order o ON o.merchant_id=w.merchant_id
+   WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, MerchantRefundedVersion, payment.RefundID, payment.MerchantID, orderID)
+	return err
+}
+
+type BaseRefund struct {
+	MerchantPayment
+	RefundID     int64  `json:"refundId,string"`
+	Hash         string `json:"hash"`
+	PrincipalETH string `json:"principalEth"`
+	DebitUSD     string `json:"debitUsd"`
+	FeeUSD       string `json:"feeUsd"`
+}
+
+func AppendMerchantBaseRefund(ctx context.Context, session sqlx.Session, orderID int64, payment BaseRefund) error {
+	if err := Append(ctx, session, MerchantBaseRefunded, orderID, MerchantRefundedVersion, payment); err != nil {
+		return err
+	}
+	_, err := session.ExecCtx(ctx, `INSERT INTO merchant_delivery(merchant_id,order_id,order_no,amount_usd,endpoint_version,due_at,event_version,base_refund_id)
    SELECT w.merchant_id,o.id,o.order_no,o.amount_usd,w.version,UTC_TIMESTAMP(6),?,?
    FROM merchant_webhook w JOIN merchant_order o ON o.merchant_id=w.merchant_id
    WHERE w.merchant_id=? AND w.endpoint<>'' AND o.id=?`, MerchantRefundedVersion, payment.RefundID, payment.MerchantID, orderID)

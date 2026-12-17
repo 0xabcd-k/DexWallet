@@ -49,6 +49,17 @@ func (s *Base) InsertMerchantChange(ctx context.Context, tx sqlx.Session, reques
 	if !chainassets.IsBaseWithdrawalAsset(q.AssetID) || !strings.HasPrefix(request, MerchantChangePrefix) || !requestKey.MatchString(request) {
 		return 0, "", ErrInvalidRequest
 	}
+	return s.insertMerchantTransfer(ctx, tx, request, q, key)
+}
+
+func (s *Base) InsertMerchantRefund(ctx context.Context, tx sqlx.Session, request string, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
+	if q.AssetID != chainassets.BaseSepoliaETH || !strings.HasPrefix(request, MerchantRefundPrefix) || !requestKey.MatchString(request) || s.settleRefund == nil {
+		return 0, "", ErrInvalidRequest
+	}
+	return s.insertMerchantTransfer(ctx, tx, request, q, key)
+}
+
+func (s *Base) insertMerchantTransfer(ctx context.Context, tx sqlx.Session, request string, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, "", err
 	}

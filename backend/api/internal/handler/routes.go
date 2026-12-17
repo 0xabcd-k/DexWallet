@@ -200,8 +200,23 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/base-eth-refund",
+					Handler: backoffice.ApplyBaseEthRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/merchant/orders/:orderNo/base-eth-refund-preview",
 					Handler: backoffice.PreviewMerchantBaseEthRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/base-refund-fee",
+					Handler: backoffice.AuthorizeBaseRefundFeeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/base-refund-fee-preview",
+					Handler: backoffice.PreviewBaseRefundFeeHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,
@@ -325,6 +340,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/admin/balance-refunds/:refundIdx/review",
 					Handler: backoffice.ReviewBalanceRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/base-refunds",
+					Handler: backoffice.ListBaseRefundsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/base-refunds/:refundIdx/review",
+					Handler: backoffice.ReviewBaseRefundHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

@@ -113,3 +113,18 @@ test('test USDT refunds use one original asset and its own rate', t => {
   assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
+
+test('Base ETH reconciles only the full refund principal, independent of A07 change', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'eth-r1', eventVersion: 2,
+    refundAmountUsd: '12.00', refundUsdPerEth: '2400', refundEth: '0.005000000000000001', refundBaseHash: '0x' + 'a'.repeat(64) };
+  for (const change of [{ refundBaseHash: undefined, baseRefundHash: refund.refundBaseHash }, { refundBaseHash: '0xab' },
+    { refundSolSignature: 'other' }, { refundSol: '0.1' }, { refundEth: '0.0050000000000000001' },
+    { refundUsdPerEth: '2000' }, { refundAmountUsd: '12.01' }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  reconcile(db, refund);
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: 'eth-r1' }));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

@@ -1,15 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Button, Checkbox, Input, Popconfirm, Space, Table, Tag } from 'antd';
-import { decodeData, decodeItems } from '@dexwallet/api-client';
+import { useState } from 'react';
+import { Button, Checkbox, Input, Popconfirm } from 'antd';
+import { decodeData } from '@dexwallet/api-client';
 import type {
-  MerchantTestUsdtRefundPreviewData, ApplyTestUsdtRefundRequest, ApplySolRefundRequest, ApplyUsdcRefundRequest, MerchantUsdcRefundPreviewData, AuthorizeSolRefundFeeRequest, SolRefundFeePreviewData, MerchantOrderData, MerchantSolRefundPreviewData, ReviewSolRefundRequest, SolRefundData,
+  MerchantTestUsdtRefundPreviewData, ApplyTestUsdtRefundRequest, ApplySolRefundRequest, ApplyUsdcRefundRequest, MerchantUsdcRefundPreviewData, AuthorizeSolRefundFeeRequest, SolRefundFeePreviewData, MerchantOrderData, MerchantSolRefundPreviewData, SolRefundData,
 } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
-import { Paging } from './paging';
+import { ChainRefundQueue } from './chain-refund-queue';
 import { useQuoteExpiry } from './refund-quote';
-
-const queue = '/sol-refunds';
 
 type RefundTerms = Partial<Record<'principalSol' | 'principalUsdc' | 'principalTestUsdt' | 'testUsdtAssetId' | 'refundUsdPerTestUsdt' | 'principalUsd' | 'refundUsdPerSol' | 'refundUsdPerUsdc' |
   'feeCapSol' | 'feeCapUsd' | 'fundingCapSol' | 'fundingCapUsd' | 'chargedFundingUsd', string | undefined>>;
@@ -245,67 +243,12 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
   </section>;
 }
 
-function Review({ row, reload }: { row: SolRefundData; reload: () => void }) {
-  const { t } = useTranslation(), { client } = useAuth();
-  const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  async function review(decision: ReviewSolRefundRequest['decision']) {
-    if (!reason.trim() || busy || (row.state !== 'pending' && row.state !== 'approved')) return;
-    const body: ReviewSolRefundRequest = { paymentIdx: row.paymentIdx, expectedState: row.state, reason, decision };
-    setBusy(true); setError(undefined);
-    try {
-      await client.request(queue + '/' + encodeURIComponent(row.idx) + '/review', decodeData<SolRefundData>, { method: 'POST', body });
-      reload();
-    } catch (e) { setError(e); } finally { setBusy(false); }
-  }
-  return <div className="bo-form">
-    <dl className="merchant-summary">
-      <div><dt>{t('rfId')}</dt><dd>{row.idx}</dd></div>
-      <div><dt>{t('moMerchantId')}</dt><dd>{row.merchantIdx}</dd></div>
-      <div><dt>{t('orReceipt')}</dt><dd>{row.paymentIdx}</dd></div>
-      <div><dt>{t('srWallet')}</dt><dd>{row.recipient}</dd></div>
+export function SolRefundQueue() {
+  const { t } = useTranslation();
+  return <ChainRefundQueue<SolRefundData> queue="/sol-refunds" title={t('srQueue')}
+    quantity={row => quantity(row, t('srTestUsdt'))} details={row => <>
       <div><dt>{t('srSignature')}</dt><dd>{row.paymentSignature}</dd></div>
       <Terms {...row}/>
       <Execution signature={row.payoutSignature} gas={row.merchantGasSol} charged={row.chargedFeeUsd}/>
-      <div><dt>{t('rfReason')}</dt><dd>{row.reason}</dd></div>
-      {!!row.reviewedAt && <div><dt>{t('moReviewReason')}</dt><dd>{row.reviewReason} · {new Date(row.reviewedAt).toLocaleString()}</dd></div>}
-    </dl>
-    {(row.state === 'pending' || row.state === 'approved') && <>
-      <p>{t('srStage')}</p>
-      <label>{t('moReviewReason')}<Input.TextArea disabled={busy} maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/></label>
-      <Space>{(['approve', 'reject'] as const).map(decision =>
-        (decision === 'reject' || row.state === 'pending') && <Popconfirm key={decision} title={t('srConfirm_' + decision)} description={row.orderNo + ' · ' + quantity(row, t('srTestUsdt')) + ' · ' + row.recipient}
-          okText={t('rfDecision')} cancelText={t('boCancel')} onConfirm={() => review(decision)}>
-          <Button danger={decision === 'reject'} disabled={busy || !reason.trim()}>{t(row.state === 'approved' ? 'srCancel' : 'rf_' + decision)}</Button>
-        </Popconfirm>)}</Space>
-    </>}
-    {error !== undefined && <Failure error={error}/>}
-  </div>;
-}
-
-export function SolRefundQueue() {
-  const { t } = useTranslation(), { client, session } = useAuth();
-  const [page, setPage] = useState(1), [refresh, setRefresh] = useState(0);
-  const [rows, setRows] = useState<SolRefundData[]>(), [error, setError] = useState<unknown>();
-  const reload = () => setRefresh(n => n + 1);
-  useEffect(() => {
-    const c = new AbortController();
-    setRows(undefined); setError(undefined);
-    void client.request(queue + '?page=' + page, decodeItems<SolRefundData>(), { signal: c.signal }).then(
-      v => { if (!c.signal.aborted) setRows(v); }, e => { if (!c.signal.aborted) setError(e); });
-    return () => c.abort();
-  }, [client, session.generation, page, refresh]);
-  return <section className="desktop-page"><h1>{t('srQueue')}</h1>
-    <Button onClick={reload}>{t('opRefresh')}</Button>
-    {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> :
-      <Table rowKey="idx" dataSource={rows} pagination={false} locale={{ emptyText: t('rfEmpty') }}
-        expandable={{ expandedRowRender: row => <Review row={row} reload={reload}/>,
-          expandIcon: ({ record, expanded, onExpand }) => <Button type="link" aria-expanded={expanded} onClick={e => onExpand(record, e)}>{t('rfDetails')}</Button> }}
-        columns={[
-          { title: t('rfMerchant'), dataIndex: 'merchantName' }, { title: t('orNo'), dataIndex: 'orderNo' },
-          { title: t('rfAmount'), render: (_, r) => quantity(r, t('srTestUsdt')) },
-          { title: t('rfState'), render: (_, r) => <Tag>{t('rf_' + r.state)}</Tag> },
-          { title: t('whCreated'), render: (_, r) => new Date(r.submittedAt).toLocaleString() },
-        ]}/>}
-    <Paging page={page} count={rows?.length ?? 0} busy={!rows && error === undefined} onPage={setPage}/>
-  </section>;
+    </>}/>;
 }

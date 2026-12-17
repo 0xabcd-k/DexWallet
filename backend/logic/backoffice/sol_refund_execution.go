@@ -119,7 +119,7 @@ func (s *SolPayouts) SignWithFundingLimit(ctx context.Context, chain *chainasset
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		m := s.store.session(tx)
-		order, e := m.lockSolOrder(ctx, r.OrderId)
+		order, e := m.lockRefundOrder(ctx, r.OrderId)
 		if e != nil {
 			return e
 		}
@@ -214,7 +214,7 @@ func (s *SolPayouts) finish(ctx context.Context, p *pm.SolanaPayout, fee int64, 
 	}
 	return s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		m := s.store.session(tx)
-		order, err := m.lockSolOrder(ctx, orderID)
+		order, err := m.lockRefundOrder(ctx, orderID)
 		if err != nil {
 			return err
 		}

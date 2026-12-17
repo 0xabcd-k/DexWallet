@@ -422,6 +422,7 @@ CREATE TABLE `merchant_webhook` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_delivery` (
+  `base_refund_id` bigint DEFAULT NULL,
   `sol_refund_id` bigint DEFAULT NULL,
   `event_version` bigint NOT NULL DEFAULT 1,
   `refund_id` bigint DEFAULT NULL,
@@ -532,4 +533,66 @@ CREATE TABLE `merchant_sol_refund_fee` (
   `authorized_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `ix_sol_fee_refund` (`refund_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_base_refund` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `order_id` bigint NOT NULL,
+  `previous_id` bigint NOT NULL,
+  `active_order_id` bigint DEFAULT NULL,
+  `state` varchar(24) NOT NULL,
+  `payment_hash` varchar(66) NOT NULL,
+  `sender` varchar(42) NOT NULL,
+  `recipient` varchar(42) NOT NULL,
+  `principal_wei` decimal(65,0) NOT NULL,
+  `usd_per_eth` varchar(80) NOT NULL,
+  `principal_usd` decimal(20,2) NOT NULL,
+  `original_cap_wei` decimal(65,0) NOT NULL,
+  `fee_cap_wei` decimal(65,0) NOT NULL,
+  `fee_cap_usd` decimal(20,2) NOT NULL,
+  `merchant_wei` decimal(65,0) NOT NULL DEFAULT 0,
+  `payout_id` bigint DEFAULT NULL,
+  `payout_hash` varchar(66) NOT NULL DEFAULT '',
+  `charged_fee_usd` decimal(20,2) DEFAULT NULL,
+  `voucher_id` bigint DEFAULT NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `reason` varchar(512) NOT NULL DEFAULT '',
+  `review_reason` varchar(512) NOT NULL DEFAULT '',
+  `submitted_at` datetime(6) DEFAULT NULL,
+  `reviewed_at` datetime(6) DEFAULT NULL,
+  `returned_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_base_refund_active` (`active_order_id`),
+  UNIQUE KEY `uk_base_refund_payout` (`payout_id`),
+  UNIQUE KEY `uk_base_refund_voucher` (`voucher_id`),
+  KEY `ix_base_refund_order` (`order_id`,`id`),
+  KEY `ix_base_refund_queue` (`state`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_base_refund_attempt` (
+  `payout_id` bigint NOT NULL,
+  `refund_id` bigint NOT NULL,
+  `budget_wei` decimal(65,0) NOT NULL,
+  `actual_wei` decimal(65,0) DEFAULT NULL,
+  `failure_json` mediumtext NULL,
+  `fee_bearer` varchar(12) NOT NULL DEFAULT '',
+  `operator_name` varchar(96) NOT NULL DEFAULT '',
+  `decision_reason` varchar(512) NOT NULL DEFAULT '',
+  `decided_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`payout_id`),
+  KEY `ix_base_refund_attempt` (`refund_id`,`payout_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_base_refund_fee` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_id` bigint NOT NULL,
+  `payout_id` bigint NOT NULL,
+  `previous_wei` decimal(65,0) NOT NULL,
+  `cap_wei` decimal(65,0) NOT NULL,
+  `cap_usd` decimal(20,2) NOT NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `authorized_by` bigint DEFAULT NULL,
+  `authorized_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_base_refund_fee` (`refund_id`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

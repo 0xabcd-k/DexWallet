@@ -1,0 +1,308 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"database/sql"
+	"encoding/json"
+	"math/big"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
+	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+// Replace the archived transaction with an equivalent signed test order. Neither
+// signing key is persisted and the only endpoint is the local fee simulator.
+func offlineBaseRefundKeys(t *testing.T, db *sql.DB, q chainassets.DepositPreview) *ecdsa.PrivateKey {
+	t.Helper()
+	payer, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sponsor, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.WalletAddress = crypto.PubkeyToAddress(payer.PublicKey).Hex()
+	q.FeePayer = strings.ToLower(crypto.PubkeyToAddress(sponsor.PublicKey).Hex())
+	q.Recipient = q.FeePayer
+	proof, err := q.BaseAuthorization()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := crypto.Sign(proof.Digest().Bytes(), payer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig[64] += 27
+	signature := hexutil.Encode(sig)
+	data, err := proof.Data(signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := &readBaseETHOrder(t).tx
+	raw := types.NewTx(&types.DynamicFeeTx{ChainID: original.ChainId(), To: original.To(), Nonce: original.Nonce(), Gas: 100000, GasFeeCap: big.NewInt(1000000), GasTipCap: big.NewInt(1), Data: data})
+	signed, err := types.SignTx(raw, types.LatestSignerForChainID(raw.ChainId()), sponsor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := signed.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "UPDATE deposit_quote_confirmation SET snapshot_json=? WHERE quote_idx=?", snap, q.QuoteIdx)
+	mustExec(t, db, "UPDATE base_deposit_order SET user_signature=?,signed_wire=?,sponsor=?,tx_hash=? WHERE quote_idx=?", signature, hexutil.Encode(wire), q.FeePayer, signed.Hash().Hex(), q.QuoteIdx)
+	return sponsor
+}
+
+func observeBaseRefund(t *testing.T, db *sql.DB, ctx context.Context, exec *bo.BasePayouts, idx string, success bool) {
+	t.Helper()
+	r, err := exec.Find(ctx, idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire, request string
+	if err = db.QueryRow("SELECT signed_tx,request_key FROM base_payout WHERE id=?", r.PayoutId.Int64).Scan(&wire, &request); err != nil {
+		t.Fatal(err)
+	}
+	var tx types.Transaction
+	if err = tx.UnmarshalBinary(hexutil.MustDecode(wire)); err != nil {
+		t.Fatal(err)
+	}
+	if tx.Hash().Hex() != r.PayoutHash || strings.ToLower(tx.To().Hex()) != r.Recipient || tx.Value().String() != "5000000000000" || len(tx.Data()) != 0 {
+		t.Fatal("wrong refund intent")
+	}
+	obs := changeObserver{&historicalBaseDeposit{hash: r.PayoutHash, e: returnEvidence(t, &tx, time.Now().Unix(), success)}}
+	conn := sqlx.NewSqlConnFromDB(db)
+	send, err := chainsend.NewBase(conn, r.Sender, obs, chainreceipt.NewBase(conn, transaction.New(db), obs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = send.Step(ctx, request); err == nil {
+		t.Fatal("accepted refund without settlement handler")
+	}
+	send.WithMerchantRefund(exec.Settle)
+	// A canonical receipt alone cannot authorize settlement before finality.
+	final := obs.e.Finalized
+	obs.e.Finalized = json.RawMessage(`{"number":"0x63","hash":"0x0000000000000000000000000000000000000000000000000000000000000001"}`)
+	if _, err = send.Step(ctx, request); err == nil {
+		t.Fatal("unfinalized payout")
+	}
+	if r, err = exec.Find(ctx, idx); err != nil || r.State != bo.BaseRefundPaying {
+		t.Fatal("premature settlement", r.State, err)
+	}
+	obs.e.Finalized = final
+	for range 2 {
+		if _, err = send.Step(ctx, request); err != nil {
+			t.Fatal("verify refund", err)
+		}
+	}
+}
+
+func TestMerchantBaseETHRefundLifecycle(t *testing.T) {
+	for _, bearer := range []string{bo.BaseFeeMerchant, bo.BaseFeePlatform} {
+		t.Run(bearer, func(t *testing.T) {
+			db, svc, ctx, q := merchantBaseRefundFixture(t, "eth_refund_"+bearer)
+			sponsor := offlineBaseRefundKeys(t, db, q)
+			nonce := new(atomic.Uint64)
+			chain := baseReturnFeeNode(t, strings.ToLower(crypto.PubkeyToAddress(sponsor.PublicKey).Hex()), nonce)
+			mustExec(t, db, "UPDATE merchant_payable SET balance_usd=1")
+			mustExec(t, db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
+			check := func(balance, held string, num int) {
+				t.Helper()
+				var ok bool
+				err := db.QueryRow(`SELECT balance_usd=? AND refund_held_usd=? AND
+      (SELECT COUNT(*) FROM ledger_voucher)=1+? AND
+      (SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.base_refunded' AND version=2)=? AND
+      (SELECT COUNT(*) FROM merchant_delivery WHERE base_refund_id IS NOT NULL AND event_version=2)=?
+      FROM merchant_payable WHERE merchant_id=1`, balance, held, num, num, num).Scan(&ok)
+				if err != nil || !ok {
+					t.Fatal("refund ledger and notification", balance, held, num, err)
+				}
+			}
+			preview := func() bo.MerchantBaseETHRefundPreview {
+				t.Helper()
+				v, err := svc.PreviewMerchantBaseETHRefund(ctx, chain, "book")
+				if err != nil || v.QuoteIdx == "" || v.FeeBudgetUSD != "0.04" || v.PrincipalUSD != "0.01" {
+					t.Fatal("refund terms", v, err)
+				}
+				return v
+			}
+			admin := bo.Actor{Realm: bo.Super}
+			expired := preview()
+			mustExec(t, db, "UPDATE merchant_base_refund SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND")
+			if _, err := svc.ApplyBaseRefund(ctx, baseRefundApplication(expired)); err == nil {
+				t.Fatal("expired quote accepted")
+			}
+			check("1", "0", 0)
+			v, stale := preview(), preview()
+			cmd := baseRefundApplication(v)
+			mustExec(t, db, "UPDATE merchant_payable SET balance_usd=0.04")
+			if _, err := svc.ApplyBaseRefund(ctx, cmd); err == nil {
+				t.Fatal("reservation exceeded merchant funds")
+			}
+			check("0.04", "0", 0)
+			mustExec(t, db, "UPDATE merchant_payable SET balance_usd=1")
+			bad := cmd
+			bad.FeeCapETH = "1"
+			if _, err := svc.ApplyBaseRefund(ctx, bad); err == nil {
+				t.Fatal("changed authorization")
+			}
+			results := make(chan error, 2)
+			for range 2 {
+				go func() { _, e := svc.ApplyBaseRefund(ctx, cmd); results <- e }()
+			}
+			for range 2 {
+				if err := <-results; err != nil {
+					t.Fatal("concurrent requests", err)
+				}
+			}
+			check("1", "0.05", 0)
+			rows, err := svc.BaseRefunds(ctx, admin, 1)
+			if err != nil || len(rows) != 1 || rows[0].State != bo.RefundPending {
+				t.Fatal("review queue", len(rows), err)
+			}
+			approveBaseRefund(t, svc, ctx, v)
+			cancel := bo.ReviewBaseRefund{RefundIdx: v.QuoteIdx, PaymentIdx: v.PaymentIdx, ExpectedState: bo.BaseRefundApproved, Decision: bo.RejectRefund, Reason: "withdraw before signing"}
+			if _, err = svc.ReviewBaseRefund(ctx, admin, cancel); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = svc.ApplyBaseRefund(ctx, baseRefundApplication(stale)); err == nil {
+				t.Fatal("old quote used after cancellation")
+			}
+			check("1", "0", 0)
+			v = preview()
+			approveBaseRefund(t, svc, ctx, v)
+			exec := svc.BasePayouts()
+			limit := big.NewInt(100000000000000)
+			if _, err = exec.Sign(ctx, chain, v.QuoteIdx, "", sponsor, big.NewInt(1)); err == nil {
+				t.Fatal("insufficient operator limit")
+			}
+			first, err := exec.Sign(ctx, chain, v.QuoteIdx, "", sponsor, limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cancel.RefundIdx = v.QuoteIdx
+			if _, err = svc.ReviewBaseRefund(ctx, admin, cancel); err == nil {
+				t.Fatal("cancelled signed refund")
+			}
+			if _, err = exec.Sign(ctx, chain, v.QuoteIdx, first.PayoutHash, sponsor, limit); err == nil {
+				t.Fatal("unresolved retry")
+			}
+			observeBaseRefund(t, db, ctx, exec, v.QuoteIdx, false)
+			check("1", "0.05", 0)
+			decision := bo.BaseRefundDecision{Bearer: bearer, Operator: "reviewer", Reason: "verified revert"}
+			for range 2 {
+				r, e := exec.Assess(ctx, v.QuoteIdx, first.PayoutHash, decision)
+				if e != nil || r.State != bo.BaseRefundRetryReady {
+					t.Fatal("assess", e, r.State)
+				}
+			}
+			decision.Reason = "changed"
+			if _, err = exec.Assess(ctx, v.QuoteIdx, first.PayoutHash, decision); err == nil {
+				t.Fatal("changed decision")
+			}
+			nonce.Add(1)
+			fee, err := svc.PreviewBaseRefundFee(ctx, chain, "book")
+			if err != nil {
+				t.Fatal(err)
+			}
+			balance, gas := "0.99", "0.00"
+			if bearer == bo.BaseFeeMerchant {
+				if fee.AddedETH != "0.0000042" || fee.AddedUSD != "0.01" || fee.QuoteIdx == "" {
+					t.Fatal("increase", fee)
+				}
+				mustExec(t, db, "UPDATE merchant_payable SET balance_usd=0.05")
+				if _, err = svc.AuthorizeBaseRefundFee(ctx, "book", fee.BaseRefundFeeConsent); err == nil {
+					t.Fatal("unfunded increase")
+				}
+				check("0.05", "0.05", 0)
+				mustExec(t, db, "UPDATE merchant_payable SET balance_usd=1")
+				wrong := fee.BaseRefundFeeConsent
+				wrong.AddedUSD = "0.00"
+				if _, err = svc.AuthorizeBaseRefundFee(ctx, "book", wrong); err == nil {
+					t.Fatal("incorrect USD increase")
+				}
+				for range 2 {
+					if _, err = svc.AuthorizeBaseRefundFee(ctx, "book", fee.BaseRefundFeeConsent); err != nil {
+						t.Fatal("increase", err)
+					}
+				}
+				check("1", "0.06", 0)
+				balance, gas = "0.98", "0.01"
+			} else if fee.AddedETH != "0" || fee.QuoteIdx != "" {
+				t.Fatal("platform fee charged to merchant", fee)
+			}
+			retry, err := exec.Sign(ctx, chain, v.QuoteIdx, first.PayoutHash, sponsor, limit)
+			if err != nil || retry.PayoutHash == first.PayoutHash {
+				t.Fatal("retry", err)
+			}
+			if _, err = exec.Advance(ctx, chain, v.QuoteIdx, first.PayoutHash); err == nil {
+				t.Fatal("stale hash")
+			}
+			observeBaseRefund(t, db, ctx, exec, v.QuoteIdx, true)
+			r, err := exec.Advance(ctx, chain, v.QuoteIdx, retry.PayoutHash)
+			if err != nil || r.State != bo.RefundCompleted || r.ChargedFeeUsd.Decimal.StringFixed(2) != gas {
+				t.Fatal("settle", r.State, r.ChargedFeeUsd, err)
+			}
+			if _, err = svc.ApplyBaseRefund(ctx, baseRefundApplication(v)); err != nil {
+				t.Fatal("replayed original consent", err)
+			}
+			if _, err = svc.PreviewMerchantBaseETHRefund(ctx, chain, "book"); err == nil {
+				t.Fatal("second full refund")
+			}
+			check(balance, "0", 1)
+		})
+	}
+}
+
+func TestMerchantBaseRefundMigration(t *testing.T) {
+	name, dsn, db, err := testRun.NewDatabase(context.Background(), "eth_refund_downgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(105); err != nil {
+		t.Fatal(err)
+	}
+	seedBaseMerchant(t, db)
+	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
+ VALUES(1,'book','Shop','Book',0.01,15,'chain',?,'https://example.test','paid',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, strings.Repeat("b", 32))
+	const pending = `INSERT INTO merchant_base_refund(order_id,previous_id,active_order_id,state,payment_hash,sender,recipient,principal_wei,usd_per_eth,
+ principal_usd,original_cap_wei,fee_cap_wei,fee_cap_usd,expires_at,reason,submitted_at)
+ VALUES(1,0,1,'pending','hash','platform','payer',5000000000000,'2000',0.01,5000,5000,0,UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE,'requested',UTC_TIMESTAMP(6))`
+	mustExec(t, db, pending)
+	if _, err = db.Exec(pending); err == nil || !strings.Contains(err.Error(), "uk_base_refund_active") {
+		t.Fatal("multiple active refunds", err)
+	}
+	if err = m.Migrate(104); err == nil || !strings.Contains(err.Error(), "ck_base_refund_rollback") {
+		t.Fatal("unprotected refund downgrade", err)
+	}
+	var n int
+	if err = db.QueryRow("SELECT COUNT(*) FROM merchant_base_refund WHERE state='pending'").Scan(&n); err != nil || n != 1 {
+		t.Fatal("lost refund", err)
+	}
+}
