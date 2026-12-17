@@ -18,10 +18,10 @@ import (
 )
 
 type MerchantBaseRefundSource struct {
-	PaymentHash                string
-	VoucherID, PayerID         int64
-	Snapshot                   chainassets.DepositPreview
-	Principal, Charged, Change decimal.Decimal
+	PaymentHash                                string
+	VoucherID, PayerID                         int64
+	Snapshot                                   chainassets.DepositPreview
+	Principal, PrincipalAtoms, Charged, Change decimal.Decimal
 }
 
 func IsSingleBasePayment(order merchant.MerchantOrder) bool {
@@ -99,5 +99,5 @@ func ReadMerchantBaseRefundSource(ctx context.Context, conn sqlx.SqlConn, order 
 	if !credited {
 		return empty, mismatch
 	}
-	return MerchantBaseRefundSource{PaymentHash: o.TxHash.String, VoucherID: o.CreditVoucherId.Int64, PayerID: payment.PayerId, Snapshot: q, Principal: terms.Principal, Charged: charged, Change: change}, nil
+	return MerchantBaseRefundSource{PaymentHash: o.TxHash.String, VoucherID: o.CreditVoucherId.Int64, PayerID: payment.PayerId, Snapshot: q, Principal: terms.Principal, PrincipalAtoms: terms.Principal.Shift(terms.Decimals), Charged: charged, Change: change}, nil
 }

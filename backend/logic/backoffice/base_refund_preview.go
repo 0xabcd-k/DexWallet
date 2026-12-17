@@ -3,12 +3,15 @@ package backoffice
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -76,7 +79,78 @@ func (s *Service) estimateMerchantBaseRefund(ctx context.Context, chain *chainas
 	return baseRefundEstimate{order: order, previousID: last.Id, paymentIdx: paymentIdx, walletHint: wallet[:6] + "…" + wallet[len(wallet)-4:], source: source, quote: quote}, nil
 }
 
+type BaseRefundFunding struct {
+	QuoteIdx, PrincipalUSD, FeeBudgetUSD, AvailableUSD, EstimatedDebitUSD, ShortfallUSD string
+}
+
+// The token amount stays fixed. Only the merchant's USD reservation uses
+// the two rates from this quote, truncated separately for principal and Gas.
+func (s *Service) quoteBaseRefund(ctx context.Context, plan baseRefundEstimate) (BaseRefundFunding, error) {
+	var v, empty BaseRefundFunding
+	order, source, quote := plan.order, plan.source, plan.quote
+	q := source.Snapshot
+	var usdcRate string
+	if q.AssetID == baseusdc.AssetID {
+		usdcRate = quote.AssetRate.String()
+	}
+	available, err := s.baseRefundAvailable(ctx, order.MerchantId)
+	if err != nil {
+		return empty, err
+	}
+	principal := source.Principal.Mul(quote.AssetRate).Truncate(2)
+	capWei := decimal.RequireFromString(quote.Fee.BudgetETH).Shift(18)
+	capUSD := baseFeeUSD(capWei, quote.ETHRate)
+	total := principal.Add(capUSD)
+	v.PrincipalUSD, v.FeeBudgetUSD = principal.StringFixed(2), capUSD.StringFixed(2)
+	v.AvailableUSD, v.EstimatedDebitUSD = available.StringFixed(2), total.StringFixed(2)
+	v.ShortfallUSD = decimal.Max(decimal.Zero, total.Sub(available)).StringFixed(2)
+	if total.GreaterThan(available) || !principal.IsPositive() || (q.AssetID == baseusdc.AssetID && !s.baseUSDCRefunds) {
+		return v, nil
+	}
+	result, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_base_refund
+ (order_id,previous_id,state,payment_hash,sender,recipient,asset_id,principal_atoms,usd_per_usdc,usd_per_eth,principal_usd,original_cap_wei,fee_cap_wei,fee_cap_usd,expires_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, plan.previousID, BaseRefundQuoted, source.PaymentHash, strings.ToLower(q.FeePayer), strings.ToLower(q.WalletAddress), q.AssetID, source.PrincipalAtoms, usdcRate, quote.ETHRate.String(), principal, capWei, capWei, capUSD, quote.Expires.UTC().Truncate(time.Millisecond))
+	if err != nil {
+		return empty, err
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return empty, err
+	}
+	v.QuoteIdx, err = s.Idx(BaseRefundRealm, id)
+	return v, err
+}
+
+type MerchantBaseETHRefundPreview struct {
+	BaseRefundFunding
+	OrderNo, PaymentIdx, WalletHint                       string
+	PaidETH, OriginalFeeETH, ChangeETH, PrincipalETH      string
+	OriginalUSDPerETH, RefundUSDPerETH, PrincipalValueUSD string
+	Fee                                                   chainassets.BaseChangeGasQuote
+	ExpiresAt                                             int64
+}
+
+func (s *Service) PreviewMerchantBaseETHRefund(ctx context.Context, chain *chainassets.Service, no string) (MerchantBaseETHRefundPreview, error) {
+	var empty MerchantBaseETHRefundPreview
+	plan, err := s.estimateMerchantBaseRefund(ctx, chain, no, chainassets.BaseSepoliaETH)
+	if err != nil {
+		return empty, err
+	}
+	order, source, quote := plan.order, plan.source, plan.quote
+	q := source.Snapshot
+	v := MerchantBaseETHRefundPreview{
+		OrderNo: order.OrderNo, PaymentIdx: plan.paymentIdx, WalletHint: plan.walletHint,
+		PaidETH: q.PayQuantity, OriginalFeeETH: source.Charged.String(), ChangeETH: source.Change.String(), PrincipalETH: source.Principal.String(),
+		OriginalUSDPerETH: q.USDPerCoin, RefundUSDPerETH: quote.ETHRate.String(), PrincipalValueUSD: source.Principal.Mul(quote.ETHRate).String(),
+		Fee: quote.Fee, ExpiresAt: quote.Expires.UnixMilli(),
+	}
+	v.BaseRefundFunding, err = s.quoteBaseRefund(ctx, plan)
+	return v, err
+}
+
 type MerchantBaseUSDCRefundPreview struct {
+	ExecutionEnabled bool
+	BaseRefundFunding
 	OrderNo, PaymentIdx, WalletHint, Contract                                string
 	PaidUSDC, OriginalFeeUSDC, ChangeUSDC, PrincipalUSDC                     string
 	OriginalUSDPerUSDC, RefundUSDPerUSDC, RefundUSDPerETH, PrincipalValueUSD string
@@ -84,17 +158,19 @@ type MerchantBaseUSDCRefundPreview struct {
 	ExpiresAt                                                                int64
 }
 
-// A preview never authorizes a transfer or reserves merchant funds.
 func (s *Service) PreviewMerchantBaseUSDCRefund(ctx context.Context, chain *chainassets.Service, no string) (MerchantBaseUSDCRefundPreview, error) {
 	plan, err := s.estimateMerchantBaseRefund(ctx, chain, no, baseusdc.AssetID)
 	if err != nil {
 		return MerchantBaseUSDCRefundPreview{}, err
 	}
 	source, quote := plan.source, plan.quote
-	return MerchantBaseUSDCRefundPreview{
-		OrderNo: plan.order.OrderNo, PaymentIdx: plan.paymentIdx, WalletHint: plan.walletHint, Contract: baseusdc.SepoliaContract,
+	v := MerchantBaseUSDCRefundPreview{
+		ExecutionEnabled: s.baseUSDCRefunds,
+		OrderNo:          plan.order.OrderNo, PaymentIdx: plan.paymentIdx, WalletHint: plan.walletHint, Contract: baseusdc.SepoliaContract,
 		PaidUSDC: source.Snapshot.PayQuantity, OriginalFeeUSDC: source.Charged.String(), ChangeUSDC: source.Change.String(), PrincipalUSDC: source.Principal.String(),
 		OriginalUSDPerUSDC: source.Snapshot.USDPerCoin, RefundUSDPerUSDC: quote.AssetRate.String(), RefundUSDPerETH: quote.ETHRate.String(),
 		PrincipalValueUSD: source.Principal.Mul(quote.AssetRate).String(), Fee: quote.Fee, ExpiresAt: quote.Expires.UnixMilli(),
-	}, nil
+	}
+	v.BaseRefundFunding, err = s.quoteBaseRefund(ctx, plan)
+	return v, err
 }

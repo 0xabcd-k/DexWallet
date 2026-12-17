@@ -34,8 +34,10 @@ func (l *PreviewMerchantBaseUsdcRefundLogic) PreviewMerchantBaseUsdcRefund(req *
 		return nil, err
 	}
 	data := types.MerchantBaseUsdcRefundPreviewData{
-		Contract: v.Contract,
-		OrderNo:  v.OrderNo, PaymentIdx: v.PaymentIdx, WalletHint: v.WalletHint,
+		ExecutionEnabled: v.ExecutionEnabled, Contract: v.Contract, QuoteIdx: v.QuoteIdx,
+		PrincipalUsd: v.PrincipalUSD, FeeBudgetUsd: v.FeeBudgetUSD,
+		ShortfallUsd: v.ShortfallUSD, AvailableUsd: v.AvailableUSD, EstimatedDebitUsd: v.EstimatedDebitUSD,
+		OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, WalletHint: v.WalletHint,
 		PaidUsdc: v.PaidUSDC, OriginalFeeUsdc: v.OriginalFeeUSDC, ChangeUsdc: v.ChangeUSDC, PrincipalUsdc: v.PrincipalUSDC,
 		OriginalUsdPerUsdc: v.OriginalUSDPerUSDC, RefundUsdPerUsdc: v.RefundUSDPerUSDC, RefundUsdPerEth: v.RefundUSDPerETH, PrincipalValueUsd: v.PrincipalValueUSD,
 		NetworkFeeEth: v.Fee.EstimateETH, NetworkFeeUsd: v.Fee.EstimateUSD, FeeCapEth: v.Fee.BudgetETH, FeeCapUsd: v.Fee.BudgetUSD, ExpiresAt: v.ExpiresAt,

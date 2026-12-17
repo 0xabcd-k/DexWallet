@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
@@ -31,57 +31,6 @@ const (
 	actionIncreaseBaseRefund       = "increase_base_refund"
 )
 
-type MerchantBaseETHRefundPreview struct {
-	QuoteIdx, PrincipalUSD, FeeBudgetUSD, AvailableUSD, EstimatedDebitUSD, ShortfallUSD string
-	OrderNo, PaymentIdx, WalletHint                                                     string
-	PaidETH, OriginalFeeETH, ChangeETH, PrincipalETH                                    string
-	OriginalUSDPerETH, RefundUSDPerETH, PrincipalValueUSD                               string
-	Fee                                                                                 chainassets.BaseChangeGasQuote
-	ExpiresAt                                                                           int64
-}
-
-func (s *Service) PreviewMerchantBaseETHRefund(ctx context.Context, chain *chainassets.Service, no string) (MerchantBaseETHRefundPreview, error) {
-	var empty MerchantBaseETHRefundPreview
-	plan, err := s.estimateMerchantBaseRefund(ctx, chain, no, chainassets.BaseSepoliaETH)
-	if err != nil {
-		return empty, err
-	}
-	order, source, quote := plan.order, plan.source, plan.quote
-	q := source.Snapshot
-	v := MerchantBaseETHRefundPreview{
-		OrderNo: order.OrderNo, PaymentIdx: plan.paymentIdx, WalletHint: plan.walletHint,
-		PaidETH: q.PayQuantity, OriginalFeeETH: source.Charged.String(), ChangeETH: source.Change.String(), PrincipalETH: source.Principal.String(),
-		OriginalUSDPerETH: q.USDPerCoin, RefundUSDPerETH: quote.ETHRate.String(), PrincipalValueUSD: source.Principal.Mul(quote.ETHRate).String(),
-		Fee: quote.Fee, ExpiresAt: quote.Expires.UnixMilli(),
-	}
-	available, err := s.baseRefundAvailable(ctx, order.MerchantId)
-	if err != nil {
-		return empty, err
-	}
-	principal := source.Principal.Mul(quote.ETHRate).Truncate(2)
-	capWei := decimal.RequireFromString(quote.Fee.BudgetETH).Shift(18)
-	capUSD := baseFeeUSD(capWei, quote.ETHRate)
-	total := principal.Add(capUSD)
-	v.PrincipalUSD, v.FeeBudgetUSD = principal.StringFixed(2), capUSD.StringFixed(2)
-	v.AvailableUSD, v.EstimatedDebitUSD = available.StringFixed(2), total.StringFixed(2)
-	v.ShortfallUSD = decimal.Max(decimal.Zero, total.Sub(available)).StringFixed(2)
-	if total.GreaterThan(available) || !principal.IsPositive() {
-		return v, nil
-	}
-	result, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_base_refund
- (order_id,previous_id,state,payment_hash,sender,recipient,principal_wei,usd_per_eth,principal_usd,original_cap_wei,fee_cap_wei,fee_cap_usd,expires_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, plan.previousID, BaseRefundQuoted, source.PaymentHash, strings.ToLower(q.FeePayer), strings.ToLower(q.WalletAddress), source.Principal.Shift(18), quote.ETHRate.String(), principal, capWei, capWei, capUSD, quote.Expires.UTC().Truncate(time.Millisecond))
-	if err != nil {
-		return empty, err
-	}
-	id, err := result.LastInsertId()
-	if err != nil {
-		return empty, err
-	}
-	v.QuoteIdx, err = s.Idx(BaseRefundRealm, id)
-	return v, err
-}
-
 func (s *Service) baseRefundAvailable(ctx context.Context, merchant int64) (decimal.Decimal, error) {
 	var v struct {
 		Available decimal.Decimal `db:"available"`
@@ -98,8 +47,22 @@ func baseRefundHold(r model.MerchantBaseRefund) decimal.Decimal {
 	return r.PrincipalUsd.Add(r.FeeCapUsd)
 }
 
+// BaseRefundPrincipal returns exactly one principal in the payment asset.
+func BaseRefundPrincipal(r model.MerchantBaseRefund) (eth, usdc string) {
+	switch r.AssetId {
+	case baseusdc.AssetID:
+		return "", r.PrincipalAtoms.Shift(-6).String()
+	case chainassets.BaseSepoliaETH:
+		return r.PrincipalAtoms.Shift(-18).String(), ""
+	}
+	return "", ""
+}
+
 type ApplyBaseRefund struct {
-	OrderNo, QuoteIdx, PaymentIdx, PrincipalETH, PrincipalUSD, FeeCapETH, FeeBudgetUSD, RefundUSDPerETH, Reason string
+	OrderNo, QuoteIdx, PaymentIdx, Reason     string
+	PrincipalETH, PrincipalUSDC, PrincipalUSD string
+	RefundUSDPerUSDC, RefundUSDPerETH         string
+	FeeCapETH, FeeBudgetUSD                   string
 }
 
 type ReviewBaseRefund struct {
@@ -127,14 +90,21 @@ func (m *store) verifyBaseSource(ctx context.Context, codec *idcodec.Codec, orde
 	if err != nil {
 		return deposit.MerchantBaseRefundSource{}, err
 	}
-	source, err := deposit.ReadMerchantBaseRefundSource(ctx, m.conn, order, idx, chainassets.BaseSepoliaETH)
+	source, err := deposit.ReadMerchantBaseRefundSource(ctx, m.conn, order, idx, r.AssetId)
 	if err != nil {
 		return source, err
 	}
 	rate, err := decimal.NewFromString(r.UsdPerEth)
-	if err != nil || !rate.IsPositive() || r.PaymentHash != source.PaymentHash || r.Sender != strings.ToLower(source.Snapshot.FeePayer) ||
-		r.Recipient != strings.ToLower(source.Snapshot.WalletAddress) || !r.PrincipalWei.Equal(source.Principal.Shift(18)) ||
-		!r.PrincipalUsd.Equal(source.Principal.Mul(rate).Truncate(2)) || !r.FeeCapUsd.Equal(baseFeeUSD(r.FeeCapWei, rate)) {
+	if err != nil || !rate.IsPositive() || (r.AssetId == chainassets.BaseSepoliaETH && r.UsdPerUsdc != "") {
+		return source, apperror.New(apperror.Conflict, errors.New("invalid Base refund rate"))
+	}
+	assetRate := rate
+	if r.AssetId == baseusdc.AssetID {
+		assetRate, err = decimal.NewFromString(r.UsdPerUsdc)
+	}
+	if err != nil || !assetRate.IsPositive() || r.PaymentHash != source.PaymentHash || r.Sender != strings.ToLower(source.Snapshot.FeePayer) ||
+		r.Recipient != strings.ToLower(source.Snapshot.WalletAddress) || !r.PrincipalAtoms.Equal(source.PrincipalAtoms) ||
+		!r.PrincipalUsd.Equal(source.Principal.Mul(assetRate).Truncate(2)) || !r.FeeCapUsd.Equal(baseFeeUSD(r.FeeCapWei, rate)) {
 		return source, apperror.New(apperror.Conflict, errors.New("Base refund differs from authorized payment"))
 	}
 	return source, nil
@@ -184,13 +154,18 @@ func (s *Service) ApplyBaseRefund(ctx context.Context, in ApplyBaseRefund) (orde
 			return e
 		}
 		rate, parseErr := decimal.NewFromString(r.UsdPerEth)
-		if parseErr != nil || in.PrincipalETH != r.PrincipalWei.Shift(-18).String() || in.RefundUSDPerETH != r.UsdPerEth ||
+		eth, usdc := BaseRefundPrincipal(r)
+		if parseErr != nil || in.PrincipalETH != eth || in.PrincipalUSDC != usdc || in.RefundUSDPerUSDC != r.UsdPerUsdc || in.RefundUSDPerETH != r.UsdPerEth ||
 			in.PrincipalUSD != r.PrincipalUsd.StringFixed(2) || in.FeeCapETH != r.OriginalCapWei.Shift(-18).String() ||
 			in.FeeBudgetUSD != baseFeeUSD(r.OriginalCapWei, rate).StringFixed(2) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if last.Id == id && r.Reason == reason {
 			return nil
+		}
+		// Disabling new USDC requests must not interrupt an existing refund.
+		if r.AssetId == baseusdc.AssetID && !s.baseUSDCRefunds {
+			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		// Quotes issued before a rejected attempt must not authorize a second refund.
 		if r.State != BaseRefundQuoted || last.Id != r.PreviousId || last.Id != 0 && last.State != RefundRejected {

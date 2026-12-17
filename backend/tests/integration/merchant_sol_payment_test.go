@@ -208,7 +208,7 @@ func merchantSolFixtureRounds(t *testing.T, live, failed bool, asset, suffix str
 	client := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
 	defer client.Close()
 	ns := testRun.Name("redis", resource)
-	service, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger, false)
+	service, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger, bo.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,8 +251,9 @@ func merchantSolFixtureRounds(t *testing.T, live, failed bool, asset, suffix str
 	}
 }
 
-func newMerchantFixtureService(conn sqlx.SqlConn, tx *transaction.Runner, users *user.Service, client *redis.Client, ns string, ledger *account.Service, testRefunds bool) (*bo.Service, error) {
-	return bo.New(bo.Config{DevnetTestUSDTRefunds: testRefunds, AdminSecret: strings.Repeat("a", 32), MerchantSecret: strings.Repeat("m", 32)}, auth.Config{Secret: strings.Repeat("s", 32)}, conn, tx, users, nil, client, ns, strings.Repeat("i", 32), nil, ledger, true)
+func newMerchantFixtureService(conn sqlx.SqlConn, tx *transaction.Runner, users *user.Service, client *redis.Client, ns string, ledger *account.Service, cfg bo.Config) (*bo.Service, error) {
+	cfg.AdminSecret, cfg.MerchantSecret = strings.Repeat("a", 32), strings.Repeat("m", 32)
+	return bo.New(cfg, auth.Config{Secret: strings.Repeat("s", 32)}, conn, tx, users, nil, client, ns, strings.Repeat("i", 32), nil, ledger, true)
 }
 
 type merchantSolFixture struct {

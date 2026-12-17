@@ -13,12 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -54,7 +56,11 @@ func offlineBaseRefundKeys(t *testing.T, db *sql.DB, q chainassets.DepositPrevie
 	if err != nil {
 		t.Fatal(err)
 	}
-	original := &readBaseETHOrder(t).tx
+	coin := "eth"
+	if q.AssetID == baseusdc.AssetID {
+		coin = "usdc"
+	}
+	original := &readBaseOrder(t, coin).tx
 	raw := types.NewTx(&types.DynamicFeeTx{ChainID: original.ChainId(), To: original.To(), Nonce: original.Nonce(), Gas: 100000, GasFeeCap: big.NewInt(1000000), GasTipCap: big.NewInt(1), Data: data})
 	signed, err := types.SignTx(raw, types.LatestSignerForChainID(raw.ChainId()), sponsor)
 	if err != nil {
@@ -87,7 +93,15 @@ func observeBaseRefund(t *testing.T, db *sql.DB, ctx context.Context, exec *bo.B
 	if err = tx.UnmarshalBinary(hexutil.MustDecode(wire)); err != nil {
 		t.Fatal(err)
 	}
-	if tx.Hash().Hex() != r.PayoutHash || strings.ToLower(tx.To().Hex()) != r.Recipient || tx.Value().String() != "5000000000000" || len(tx.Data()) != 0 {
+	if tx.Hash().Hex() != r.PayoutHash {
+		t.Fatal("signed transaction hash")
+	}
+	if r.AssetId == baseusdc.AssetID {
+		to, amount, ok := baseusdc.ParseTransfer(&tx)
+		if !ok || to != common.HexToAddress(r.Recipient) || amount.String() != "10205" || tx.Value().Sign() != 0 {
+			t.Fatal("wrong USDC refund intent")
+		}
+	} else if strings.ToLower(tx.To().Hex()) != r.Recipient || tx.Value().String() != "5000000000000" || len(tx.Data()) != 0 {
 		t.Fatal("wrong refund intent")
 	}
 	obs := changeObserver{&historicalBaseDeposit{hash: r.PayoutHash, e: returnEvidence(t, &tx, time.Now().Unix(), success)}}
@@ -110,6 +124,25 @@ func observeBaseRefund(t *testing.T, db *sql.DB, ctx context.Context, exec *bo.B
 		t.Fatal("premature settlement", r.State, err)
 	}
 	obs.e.Finalized = final
+	if success && r.AssetId == baseusdc.AssetID {
+		// A successful contract call without the token transfer is not proof of delivery.
+		receipt := obs.e.Receipt
+		var missing map[string]json.RawMessage
+		if err = json.Unmarshal(receipt, &missing); err != nil {
+			t.Fatal(err)
+		}
+		missing["logs"] = json.RawMessage("[]")
+		if obs.e.Receipt, err = json.Marshal(missing); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = send.Step(ctx, request); err == nil {
+			t.Fatal("accepted USDC refund without transfer log")
+		}
+		if r, err = exec.Find(ctx, idx); err != nil || r.State != bo.BaseRefundPaying || r.VoucherId.Valid {
+			t.Fatal("settled without transfer log", r.State, err)
+		}
+		obs.e.Receipt = receipt
+	}
 	for range 2 {
 		if _, err = send.Step(ctx, request); err != nil {
 			t.Fatal("verify refund", err)
@@ -117,10 +150,12 @@ func observeBaseRefund(t *testing.T, db *sql.DB, ctx context.Context, exec *bo.B
 	}
 }
 
-func TestMerchantBaseETHRefundLifecycle(t *testing.T) {
+func TestMerchantBaseETHRefundLifecycle(t *testing.T)  { checkBaseRefundLifecycle(t, "eth") }
+func TestMerchantBaseUSDCRefundLifecycle(t *testing.T) { checkBaseRefundLifecycle(t, "usdc") }
+func checkBaseRefundLifecycle(t *testing.T, coin string) {
 	for _, bearer := range []string{bo.BaseFeeMerchant, bo.BaseFeePlatform} {
 		t.Run(bearer, func(t *testing.T) {
-			db, svc, ctx, q := merchantBaseRefundFixture(t, "eth_refund_"+bearer)
+			db, svc, ctx, q, _ := merchantBaseOrderFixture(t, coin+"_refund_"+bearer, readBaseOrder(t, coin))
 			sponsor := offlineBaseRefundKeys(t, db, q)
 			nonce := new(atomic.Uint64)
 			chain := baseReturnFeeNode(t, strings.ToLower(crypto.PubkeyToAddress(sponsor.PublicKey).Hex()), nonce)
@@ -138,23 +173,30 @@ func TestMerchantBaseETHRefundLifecycle(t *testing.T) {
 					t.Fatal("refund ledger and notification", balance, held, num, err)
 				}
 			}
-			preview := func() bo.MerchantBaseETHRefundPreview {
+			preview := func() bo.ApplyBaseRefund {
 				t.Helper()
+				if coin == "usdc" {
+					v, err := svc.PreviewMerchantBaseUSDCRefund(ctx, chain, "book")
+					if err != nil || v.QuoteIdx == "" || v.PrincipalUSDC != "0.010205" || v.FeeBudgetUSD != "0.04" || v.PrincipalUSD != "0.01" {
+						t.Fatal("USDC refund terms", v, err)
+					}
+					return baseUSDCRefundApplication(v)
+				}
 				v, err := svc.PreviewMerchantBaseETHRefund(ctx, chain, "book")
 				if err != nil || v.QuoteIdx == "" || v.FeeBudgetUSD != "0.04" || v.PrincipalUSD != "0.01" {
 					t.Fatal("refund terms", v, err)
 				}
-				return v
+				return baseRefundApplication(v)
 			}
 			admin := bo.Actor{Realm: bo.Super}
 			expired := preview()
 			mustExec(t, db, "UPDATE merchant_base_refund SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND")
-			if _, err := svc.ApplyBaseRefund(ctx, baseRefundApplication(expired)); err == nil {
+			if _, err := svc.ApplyBaseRefund(ctx, expired); err == nil {
 				t.Fatal("expired quote accepted")
 			}
 			check("1", "0", 0)
 			v, stale := preview(), preview()
-			cmd := baseRefundApplication(v)
+			cmd := v
 			mustExec(t, db, "UPDATE merchant_payable SET balance_usd=0.04")
 			if _, err := svc.ApplyBaseRefund(ctx, cmd); err == nil {
 				t.Fatal("reservation exceeded merchant funds")
@@ -165,6 +207,18 @@ func TestMerchantBaseETHRefundLifecycle(t *testing.T) {
 			bad.FeeCapETH = "1"
 			if _, err := svc.ApplyBaseRefund(ctx, bad); err == nil {
 				t.Fatal("changed authorization")
+			}
+			if coin == "usdc" {
+				bad = cmd
+				bad.RefundUSDPerUSDC = "1"
+				if _, err := svc.ApplyBaseRefund(ctx, bad); err == nil {
+					t.Fatal("changed principal rate")
+				}
+				bad = cmd
+				bad.PrincipalETH, bad.PrincipalUSDC, bad.RefundUSDPerUSDC = bad.PrincipalUSDC, "", ""
+				if _, err := svc.ApplyBaseRefund(ctx, bad); err == nil {
+					t.Fatal("USDC quote submitted as ETH")
+				}
 			}
 			results := make(chan error, 2)
 			for range 2 {
@@ -185,7 +239,7 @@ func TestMerchantBaseETHRefundLifecycle(t *testing.T) {
 			if _, err = svc.ReviewBaseRefund(ctx, admin, cancel); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = svc.ApplyBaseRefund(ctx, baseRefundApplication(stale)); err == nil {
+			if _, err = svc.ApplyBaseRefund(ctx, stale); err == nil {
 				t.Fatal("old quote used after cancellation")
 			}
 			check("1", "0", 0)
@@ -263,10 +317,19 @@ func TestMerchantBaseETHRefundLifecycle(t *testing.T) {
 			if err != nil || r.State != bo.RefundCompleted || r.ChargedFeeUsd.Decimal.StringFixed(2) != gas {
 				t.Fatal("settle", r.State, r.ChargedFeeUsd, err)
 			}
-			if _, err = svc.ApplyBaseRefund(ctx, baseRefundApplication(v)); err != nil {
+			if _, err = svc.ApplyBaseRefund(ctx, v); err != nil {
 				t.Fatal("replayed original consent", err)
 			}
-			if _, err = svc.PreviewMerchantBaseETHRefund(ctx, chain, "book"); err == nil {
+			if coin == "usdc" {
+				var ok bool
+				if err = db.QueryRow("SELECT transfer_log_index IS NOT NULL AND wei_amount='0' AND token_atoms='10205' FROM base_payout WHERE id=?", r.PayoutId.Int64).Scan(&ok); err != nil || !ok {
+					t.Fatal("USDC delivery evidence", err)
+				}
+				_, err = svc.PreviewMerchantBaseUSDCRefund(ctx, chain, "book")
+			} else {
+				_, err = svc.PreviewMerchantBaseETHRefund(ctx, chain, "book")
+			}
+			if err == nil {
 				t.Fatal("second full refund")
 			}
 			check(balance, "0", 1)
@@ -275,7 +338,12 @@ func TestMerchantBaseETHRefundLifecycle(t *testing.T) {
 }
 
 func TestMerchantBaseRefundMigration(t *testing.T) {
-	name, dsn, db, err := testRun.NewDatabase(context.Background(), "eth_refund_downgrade")
+	t.Run("ETH", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "eth") })
+	t.Run("USDC", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "usdc") })
+}
+
+func checkMerchantBaseRefundMigration(t *testing.T, coin string) {
+	name, dsn, db, err := testRun.NewDatabase(context.Background(), "base_refund_"+coin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,6 +365,31 @@ func TestMerchantBaseRefundMigration(t *testing.T) {
 	mustExec(t, db, pending)
 	if _, err = db.Exec(pending); err == nil || !strings.Contains(err.Error(), "uk_base_refund_active") {
 		t.Fatal("multiple active refunds", err)
+	}
+	if err = m.Migrate(106); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err = db.QueryRow("SELECT asset_id=? AND principal_atoms=5000000000000 AND usd_per_usdc='' AND usd_per_eth='2000' AND state='pending' FROM merchant_base_refund", chainassets.BaseSepoliaETH).Scan(&ok); err != nil || !ok {
+		t.Fatal("legacy ETH terms changed", err)
+	}
+	if coin == "usdc" {
+		mustExec(t, db, `INSERT INTO merchant_base_refund(order_id,previous_id,state,payment_hash,sender,recipient,asset_id,principal_atoms,usd_per_usdc,usd_per_eth,
+			principal_usd,original_cap_wei,fee_cap_wei,fee_cap_usd,expires_at)
+			VALUES(1,0,'quoted','hash','platform','payer',?,10205,'1.02','2400',0.01,5000,5000,0,UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE)`, baseusdc.AssetID)
+		if err = m.Migrate(105); err == nil || !strings.Contains(err.Error(), "ck_base_usdc_refund_rollback") {
+			t.Fatal("USDC downgrade was not blocked", err)
+		}
+		if err = db.QueryRow("SELECT principal_atoms=10205 AND usd_per_usdc='1.02' FROM merchant_base_refund WHERE asset_id=?", baseusdc.AssetID).Scan(&ok); err != nil || !ok {
+			t.Fatal("lost USDC refund", err)
+		}
+		return
+	}
+	if err = m.Migrate(105); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow("SELECT principal_wei=5000000000000 AND usd_per_eth='2000' FROM merchant_base_refund").Scan(&ok); err != nil || !ok {
+		t.Fatal("legacy ETH downgrade changed amount", err)
 	}
 	if err = m.Migrate(104); err == nil || !strings.Contains(err.Error(), "ck_base_refund_rollback") {
 		t.Fatal("unprotected refund downgrade", err)

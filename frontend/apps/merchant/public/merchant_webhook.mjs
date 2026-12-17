@@ -94,12 +94,19 @@ function fullRefund(order) {
   if (amounts.length !== 1) return false;
   const [coin] = amounts;
   const eth = refundEth !== undefined;
-  if (eth ? refundSolSignature !== undefined || typeof refundBaseHash !== 'string' || !/^0x[0-9a-f]{64}$/.test(refundBaseHash)
-    : refundBaseHash !== undefined) return false;
+  // USDC exists on both networks. Require the payout proof and Gas rate
+  // from the same network. baseRefundHash belongs to the payment's change.
+  const base = eth || order.refundUsdPerEth !== undefined;
+  if (base) {
+    if ((!eth && refundUsdc === undefined) || refundSolSignature !== undefined || order.refundUsdPerSol !== undefined ||
+        typeof refundBaseHash !== 'string' || !/^0x[0-9a-f]{64}$/.test(refundBaseHash) ||
+        typeof order.refundUsdPerEth !== 'string' || !/^\d+(?:\.\d+)?$/.test(order.refundUsdPerEth) ||
+        !/[1-9]/.test(order.refundUsdPerEth)) return false;
+  } else if (refundBaseHash !== undefined) return false;
   const price = eth ? order.refundUsdPerEth : refundSol !== undefined ? order.refundUsdPerSol :
     refundUsdc !== undefined ? order.refundUsdPerUsdc : order.refundUsdPerTestUsdt;
   if (refundTestUsdt !== undefined && !/^solana-devnet:usdt:[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(order.testUsdtRefundAssetId)) return false;
-  if (![coin, eth ? refundBaseHash : refundSolSignature, price, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
+  if (![coin, base ? refundBaseHash : refundSolSignature, price, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
   if (!/^\d+(?:\.\d+)?$/.test(coin) || !/^\d+(?:\.\d+)?$/.test(price) || !/^\d+\.\d{2}$/.test(refundAmountUsd)) return false;
   const precision = eth ? 18 : refundSol !== undefined ? 9 : 6;
   const [whole, fraction = ''] = coin.split('.');

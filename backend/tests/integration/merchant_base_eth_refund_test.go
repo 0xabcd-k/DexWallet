@@ -9,11 +9,13 @@ import (
 	"errors"
 	"math/big"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
@@ -128,12 +130,7 @@ func TestMerchantBaseETHRefundSepoliaPreview(t *testing.T) {
 	t.Logf("verified=%s principal_eth=%s block=%s fee_eth=%s cap_eth=%s fee_usd=%s cap_usd=%s", f.tx.Hash().Hex(), terms.Principal, v.BlockHash, v.Fee.EstimateETH, v.Fee.BudgetETH, v.Fee.EstimateUSD, v.Fee.BudgetUSD)
 }
 
-func merchantBaseRefundFixture(t *testing.T, name string) (*sql.DB, *bo.Service, context.Context, chainassets.DepositPreview) {
-	t.Helper()
-	return merchantBaseOrderFixture(t, name, readBaseETHOrder(t))
-}
-
-func merchantBaseOrderFixture(t *testing.T, name string, f *originalBaseOrder) (*sql.DB, *bo.Service, context.Context, chainassets.DepositPreview) {
+func merchantBaseOrderFixture(t *testing.T, name string, f *originalBaseOrder) (*sql.DB, *bo.Service, context.Context, chainassets.DepositPreview, *bo.Service) {
 	t.Helper()
 	q := f.Quote
 	db, users := userDatabase(t, name)
@@ -144,7 +141,7 @@ func merchantBaseOrderFixture(t *testing.T, name string, f *originalBaseOrder) (
 	ctx := merchantRefundContext(t, context.Background(), merchantSolFixture{db: db, ns: ns})
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := account.New(am.NewUserAccountModel(conn))
-	svc, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger, false)
+	svc, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger, bo.Config{BaseSepoliaUSDCRefunds: q.AssetID == baseusdc.AssetID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,11 +168,15 @@ func merchantBaseOrderFixture(t *testing.T, name string, f *originalBaseOrder) (
 	if _, err = deposit.NewBaseExecution(conn, tx, ledger, node).Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	return db, svc, ctx, q
+	disabled, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger, bo.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, svc, ctx, q, disabled
 }
 
 func TestMerchantBaseETHRefundPreview(t *testing.T) {
-	db, svc, ctx, q := merchantBaseRefundFixture(t, "merchant_base_eth_refund")
+	db, svc, ctx, q, _ := merchantBaseOrderFixture(t, "merchant_base_eth_refund", readBaseETHOrder(t))
 	conn := sqlx.NewSqlConnFromDB(db)
 	f := readBaseETHOrder(t)
 	chain := baseReturnFeeNode(t, q.FeePayer, new(atomic.Uint64))
@@ -245,10 +246,9 @@ func baseRefundApplication(v bo.MerchantBaseETHRefundPreview) bo.ApplyBaseRefund
 		FeeCapETH: v.Fee.BudgetETH, FeeBudgetUSD: v.FeeBudgetUSD, RefundUSDPerETH: v.RefundUSDPerETH}
 }
 
-func approveBaseRefund(t *testing.T, svc *bo.Service, ctx context.Context, v bo.MerchantBaseETHRefundPreview) {
+func approveBaseRefund(t *testing.T, svc *bo.Service, ctx context.Context, v bo.ApplyBaseRefund) {
 	t.Helper()
-	in := baseRefundApplication(v)
-	if _, err := svc.ApplyBaseRefund(ctx, in); err != nil {
+	if _, err := svc.ApplyBaseRefund(ctx, v); err != nil {
 		t.Fatal("submit refund", err)
 	}
 	review := bo.ReviewBaseRefund{RefundIdx: v.QuoteIdx, PaymentIdx: v.PaymentIdx, ExpectedState: bo.RefundPending, Decision: bo.Approve, Reason: "verified original payment"}
@@ -263,11 +263,26 @@ func TestMerchantBaseETHRefundSepoliaExecution(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_BASE_ETH_REFUND_EXECUTE") != "1" {
 		t.Skip("explicit one-time Base Sepolia refund required")
 	}
-	const originalNonce = 26
+	executeMerchantBaseRefund(t, "eth", 26)
+}
+
+func TestMerchantBaseUSDCRefundSepoliaExecution(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_BASE_USDC_REFUND_EXECUTE") != "1" {
+		t.Skip("explicit one-time Base Sepolia refund required")
+	}
+	executeMerchantBaseRefund(t, "usdc", 27)
+}
+
+func executeMerchantBaseRefund(t *testing.T, coin string, originalNonce uint64) {
 	const maxBudget = 10000000000000
-	db, svc, ctx, q := merchantBaseRefundFixture(t, "merchant_base_eth_payout")
+	db, svc, ctx, q, _ := merchantBaseOrderFixture(t, "merchant_base_"+coin+"_payout", readBaseOrder(t, coin))
 	now := time.Now().Unix()
 	cfg := chainassets.DepositQuoteConfig{Version: "test-refund", AsOf: now - 10, ValidUntil: now + 3600, BaseETHExecutionWindow: time.Minute, BaseETH: &chainassets.BaseDepositFeeConfig{FeePayer: q.FeePayer, Recipient: q.FeePayer}, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2400", EstimatedGas: "0"}}}
+	if coin == "usdc" {
+		cfg.BaseUSDCExecutionWindow = 5 * time.Minute
+		cfg.BaseUSDC = cfg.BaseETH
+		cfg.Assets = append(cfg.Assets, chainassets.DepositQuoteRate{AssetID: baseusdc.AssetID, USDPerCoin: "1.02", EstimatedGas: "0"})
+	}
 	chain, err := chainassets.New(chainassets.Config{Timeout: 20 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: os.Getenv("DEXWALLET_TEST_BASE_MERCHANT_QUOTE_RPC")}}, DepositQuotes: &cfg}, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
@@ -291,9 +306,22 @@ func TestMerchantBaseETHRefundSepoliaExecution(t *testing.T) {
 	}
 	mustExec(t, db, "UPDATE merchant_payable SET balance_usd=1")
 	mustExec(t, db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
-	v, err := svc.PreviewMerchantBaseETHRefund(ctx, chain, "book")
-	if err != nil || v.QuoteIdx == "" || v.PrincipalETH != "0.000005" || decimal.RequireFromString(v.Fee.BudgetETH).Shift(18).GreaterThan(decimal.NewFromInt(maxBudget)) {
-		t.Fatal("outside dedicated refund", v, err)
+	var v bo.ApplyBaseRefund
+	if coin == "usdc" {
+		x, e := svc.PreviewMerchantBaseUSDCRefund(ctx, chain, "book")
+		if e != nil || x.PrincipalUSDC != "0.010205" || x.RefundUSDPerUSDC != "1.02" || x.Contract != baseusdc.SepoliaContract {
+			t.Fatal("outside dedicated USDC refund", x, e)
+		}
+		v = baseUSDCRefundApplication(x)
+	} else {
+		x, e := svc.PreviewMerchantBaseETHRefund(ctx, chain, "book")
+		if e != nil || x.PrincipalETH != "0.000005" {
+			t.Fatal("outside dedicated ETH refund", x, e)
+		}
+		v = baseRefundApplication(x)
+	}
+	if v.QuoteIdx == "" || v.PrincipalUSD != "0.01" || v.RefundUSDPerETH != "2400" || decimal.RequireFromString(v.FeeCapETH).Shift(18).GreaterThan(decimal.NewFromInt(maxBudget)) {
+		t.Fatal("outside dedicated refund", v)
 	}
 	approveBaseRefund(t, svc, ctx, v)
 	exec := svc.BasePayouts()
@@ -302,11 +330,11 @@ func TestMerchantBaseETHRefundSepoliaExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	var nonce string
-	if err = db.QueryRow("SELECT nonce FROM base_payout WHERE id=?", r.PayoutId.Int64).Scan(&nonce); err != nil || nonce != "26" {
+	if err = db.QueryRow("SELECT nonce FROM base_payout WHERE id=?", r.PayoutId.Int64).Scan(&nonce); err != nil || nonce != strconv.FormatUint(originalNonce, 10) {
 		t.Fatal("incorrect signed nonce", nonce, err)
 	}
 	hash := r.PayoutHash
-	t.Logf("refund=%s principal_wei=%s cap_wei=%s quote=%s", hash, r.PrincipalWei, r.FeeCapWei, v.QuoteIdx)
+	t.Logf("refund=%s principal_atoms=%s cap_wei=%s quote=%s", hash, r.PrincipalAtoms, r.FeeCapWei, v.QuoteIdx)
 	deadline := time.Now().Add(55 * time.Minute)
 	for {
 		if time.Now().After(deadline) {
@@ -331,6 +359,13 @@ func TestMerchantBaseETHRefundSepoliaExecution(t *testing.T) {
 	var fee string
 	if err = db.QueryRow("SELECT actual_wei FROM merchant_base_refund_attempt WHERE payout_id=?", r.PayoutId.Int64).Scan(&fee); err != nil {
 		t.Fatal(err)
+	}
+	if coin == "usdc" {
+		var logIndex int
+		if err = db.QueryRow("SELECT transfer_log_index FROM base_payout WHERE id=? AND wei_amount='0' AND token_atoms='10205'", r.PayoutId.Int64).Scan(&logIndex); err != nil {
+			t.Fatal("USDC receipt", err)
+		}
+		t.Logf("USDC transfer log=%d", logIndex)
 	}
 	t.Logf("confirmed=%s fee_wei=%s principal_usd=%s fee_usd=%s voucher=%d", hash, fee, r.PrincipalUsd, r.ChargedFeeUsd.Decimal, r.VoucherId.Int64)
 }

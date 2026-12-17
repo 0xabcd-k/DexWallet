@@ -287,15 +287,19 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	refund := strings.HasPrefix(key, MerchantRefundPrefix)
 	var refundBudget string
 	if refund {
-		if s.settleRefund == nil || row.AssetId != chainassets.BaseSepoliaETH {
+		if s.settleRefund == nil || !chainassets.IsBaseWithdrawalAsset(row.AssetId) {
 			return row, fmt.Errorf("%w: merchant Base refund settlement unavailable", ErrConflict)
+		}
+		atoms := row.WeiAmount
+		if row.AssetId == baseusdc.AssetID {
+			atoms = row.TokenAtoms
 		}
 		// Only the current signed attempt can be replayed. A change transaction
 		// or an old refund hash must never be used as an approval.
 		err = s.conn.QueryRowCtx(ctx, &refundBudget, `SELECT CAST(a.budget_wei AS CHAR) FROM merchant_base_refund_attempt a
  JOIN merchant_base_refund r ON a.refund_id=r.id AND r.payout_id=a.payout_id
- WHERE a.payout_id=? AND r.payout_hash=? AND r.sender=? AND r.recipient=? AND r.principal_wei=? AND a.actual_wei IS NULL
- AND a.budget_wei<=r.fee_cap_wei-r.merchant_wei`, row.Id, row.TxHash, row.Sender, row.Recipient, row.WeiAmount)
+ WHERE a.payout_id=? AND r.payout_hash=? AND r.sender=? AND r.recipient=? AND r.asset_id=? AND r.principal_atoms=? AND a.actual_wei IS NULL
+ AND a.budget_wei<=r.fee_cap_wei-r.merchant_wei`, row.Id, row.TxHash, row.Sender, row.Recipient, row.AssetId, atoms)
 		if err != nil {
 			return row, err
 		}
@@ -303,7 +307,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	var logIndex sql.NullInt64
 	var stored chainreceipt.Stored
 	if row.AssetId == baseusdc.AssetID {
-		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || strings.HasPrefix(key, MerchantChangePrefix))
+		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || refund || strings.HasPrefix(key, MerchantChangePrefix))
 		if err == nil {
 			logIndex = sql.NullInt64{Valid: true, Int64: int64(stored.Receipt.Event.Instruction)}
 		}

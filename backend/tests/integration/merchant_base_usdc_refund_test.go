@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
+	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
@@ -21,7 +22,7 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-// Verify the two historical transactions and simulate only the principal.
+// Verify the payment, change and full refund separately, then reprice the principal.
 // This test needs no keys, local order, approval or broadcast.
 func TestMerchantBaseUSDCRefundSepoliaPreview(t *testing.T) {
 	rpc := os.Getenv("DEXWALLET_TEST_BASE_MERCHANT_QUOTE_RPC")
@@ -62,6 +63,18 @@ func TestMerchantBaseUSDCRefundSepoliaPreview(t *testing.T) {
 		t.Fatal("original change", returned.Transaction, err)
 	}
 	t.Logf("payment=%s gross_atoms=%s charged_usdc=%s change=%s returned_atoms=%s change_gas_wei=%s", payment.Transaction.Signature, payment.Event.Atoms, charged, changeHash, returned.Event.Atoms, returned.Transaction.FeeAtoms)
+	const refundHash = "0xc77fb0d869bd9500e8b412363d3c6c8159c259dbdc4f5e8489e1366c16628f41"
+	refundIndex := 25
+	refund, err := chainreceipt.NewBaseVerifier(chain).Verify(ctx, chainreceipt.BaseRequest{
+		Network: chainassets.BaseSepolia, AssetID: baseusdc.AssetID, Hash: refundHash, LogIndex: &refundIndex,
+		Recipient: q.WalletAddress, Atoms: terms.Principal.Shift(terms.Decimals).String(),
+	})
+	if err != nil || refund.Transaction.Slot != 72856905 || !strings.EqualFold(refund.Event.SourceOwner, q.FeePayer) ||
+		refund.Transaction.ExecutionFeeAtoms != "270282000000" || refund.Transaction.L1FeeAtoms != "174" ||
+		refund.Transaction.OperatorFeeAtoms != "0" || refund.Transaction.FeeAtoms != "270282000174" {
+		t.Fatal("original USDC refund", refund.Transaction, err)
+	}
+	t.Logf("refund=%s returned_atoms=%s fee_wei=%s", refundHash, refund.Event.Atoms, refund.Transaction.FeeAtoms)
 	v, err := chain.EstimateMerchantBaseRefund(ctx, 1, q)
 	if err != nil {
 		t.Fatal("simulate return to original wallet", err)
@@ -74,7 +87,7 @@ func TestMerchantBaseUSDCRefundSepoliaPreview(t *testing.T) {
 
 func TestMerchantBaseUSDCRefundPreview(t *testing.T) {
 	f := readBaseOrder(t, "usdc")
-	db, svc, ctx, q := merchantBaseOrderFixture(t, "base_usdc_refund", f)
+	db, svc, ctx, q, disabled := merchantBaseOrderFixture(t, "base_usdc_refund", f)
 	var reject atomic.Bool
 	wantData := hexutil.Encode(baseusdc.TransferData(common.HexToAddress(q.WalletAddress), big.NewInt(10205)))
 	chain := baseReturnFeeRPC(t, q.FeePayer, new(atomic.Uint64), func(call map[string]string) bool {
@@ -115,7 +128,7 @@ func TestMerchantBaseUSDCRefundPreview(t *testing.T) {
 		if err != nil || v.Contract != baseusdc.SepoliaContract || v.OrderNo != "book" || v.WalletHint != "0xecd1…86A8" || v.PaymentIdx == "" ||
 			v.PaidUSDC != "0.012094" || v.OriginalFeeUSDC != "0.001293" || v.ChangeUSDC != "0.000596" || v.PrincipalUSDC != "0.010205" ||
 			v.OriginalUSDPerUSDC != "0.98" || v.RefundUSDPerUSDC != "0.98" || v.RefundUSDPerETH != "2000" || v.PrincipalValueUSD != "0.0100009" ||
-			v.Fee.EstimateUSD != "0.021" || v.Fee.BudgetUSD != "0.0462" || v.ExpiresAt <= time.Now().UnixMilli() {
+			!v.ExecutionEnabled || v.QuoteIdx != "" || v.ShortfallUSD != "0.04" || v.EstimatedDebitUSD != "0.05" || v.Fee.EstimateUSD != "0.021" || v.Fee.BudgetUSD != "0.0462" || v.ExpiresAt <= time.Now().UnixMilli() {
 			t.Fatal("USDC refund quote", v, err)
 		}
 	}
@@ -140,4 +153,29 @@ func TestMerchantBaseUSDCRefundPreview(t *testing.T) {
 	if err != nil || !untouched {
 		t.Fatal("preview changed merchant funds or created a refund", err)
 	}
+	mustExec(t, db, "UPDATE merchant_payable SET balance_usd=1")
+	view, err := disabled.PreviewMerchantBaseUSDCRefund(ctx, chain, "book")
+	if err != nil || view.ExecutionEnabled || view.QuoteIdx != "" || view.PrincipalUSDC != "0.010205" || view.ShortfallUSD != "0.00" {
+		t.Fatal("default USDC preview with sufficient funds", view, err)
+	}
+	active, err := svc.PreviewMerchantBaseUSDCRefund(ctx, chain, "book")
+	if err != nil || active.QuoteIdx == "" {
+		t.Fatal("enabled quote", err)
+	}
+	in := baseUSDCRefundApplication(active)
+	if _, err = disabled.ApplyBaseRefund(ctx, in); err == nil {
+		t.Fatal("new request after disabling USDC refunds")
+	}
+	if _, err = svc.ApplyBaseRefund(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = disabled.ApplyBaseRefund(ctx, in); err != nil {
+		t.Fatal("lost accepted refund after disabling new requests", err)
+	}
+}
+
+func baseUSDCRefundApplication(v bo.MerchantBaseUSDCRefundPreview) bo.ApplyBaseRefund {
+	return bo.ApplyBaseRefund{OrderNo: v.OrderNo, QuoteIdx: v.QuoteIdx, PaymentIdx: v.PaymentIdx, Reason: "return to original payer",
+		PrincipalUSDC: v.PrincipalUSDC, RefundUSDPerUSDC: v.RefundUSDPerUSDC, PrincipalUSD: v.PrincipalUSD,
+		FeeCapETH: v.Fee.BudgetETH, FeeBudgetUSD: v.FeeBudgetUSD, RefundUSDPerETH: v.RefundUSDPerETH}
 }

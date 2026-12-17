@@ -50,7 +50,7 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	call("GET", "/v1/admin/base-refunds?page=1", merchant, nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/admin/base-refunds?page=1", admin, nil, 200, "OK")
 	call("POST", "/v1/admin/base-refunds/bad/review", merchant, nil, 401, "UNAUTHENTICATED")
-	for _, route := range []string{"/base-eth-refund", "/base-refund-fee-preview", "/base-refund-fee"} {
+	for _, route := range []string{"/base-eth-refund", "/base-usdc-refund", "/base-refund-fee-preview", "/base-refund-fee"} {
 		call("POST", path+route, admin, nil, 401, "UNAUTHENTICATED")
 	}
 	call("POST", path+"/base-refund-fee-preview", merchant, nil, 409, "CONFLICT")

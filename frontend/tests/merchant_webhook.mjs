@@ -128,3 +128,19 @@ test('Base ETH reconciles only the full refund principal, independent of A07 cha
   assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
+
+test('Base USDC refund verifies the original token amount separately from change and ETH Gas', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'base-usdc-r1', eventVersion: 2,
+    refundAmountUsd: '12.54', refundUsdPerEth: '2400', refundUsdPerUsdc: '1.02', refundUsdc: '12.300001',
+    refundBaseHash: '0x' + 'b'.repeat(64), baseRefundHash: '0x' + 'c'.repeat(64) };
+  for (const change of [{ refundBaseHash: undefined }, { refundBaseHash: '0xab' }, { refundSolSignature: 'wrong chain' },
+    { refundUsdPerSol: '2000' }, { refundUsdPerEth: undefined }, { refundUsdPerEth: '0' }, { refundUsdPerUsdc: undefined },
+    { refundUsdc: '12.3000001' }, { refundEth: '0.01' }, { refundAmountUsd: '12.55' }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  reconcile(db, refund);
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: refund.refundIdx }));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

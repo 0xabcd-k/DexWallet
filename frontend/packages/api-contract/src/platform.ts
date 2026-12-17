@@ -115,6 +115,20 @@ export interface ApplyBaseEthRefundRequest {
 export interface ApplyBaseEthRefundRequestParams {
 }
 
+export interface ApplyBaseUsdcRefundRequest {
+	quoteIdx: string
+	paymentIdx: string
+	principalUsdc: string
+	refundUsdPerUsdc: string
+	refundUsdPerEth: string
+	principalUsd: string
+	feeCapEth: string
+	feeBudgetUsd: string
+	reason: string
+}
+export interface ApplyBaseUsdcRefundRequestParams {
+}
+
 export interface ApplySolRefundRequest {
 	quoteIdx: string
 	paymentIdx: string
@@ -420,7 +434,9 @@ export interface BaseRefundData {
 	paymentIdx: string
 	recipient: string
 	paymentHash: string
-	principalEth: string
+	principalEth?: string
+	principalUsdc?: string
+	refundUsdPerUsdc?: string
 	principalUsd: string
 	feeCapEth: string
 	feeCapUsd: string
@@ -1437,6 +1453,13 @@ export interface MerchantBaseUsdcQuoteResponse {
 }
 
 export interface MerchantBaseUsdcRefundPreviewData {
+	executionEnabled?: boolean
+	quoteIdx?: string
+	principalUsd: string
+	feeBudgetUsd: string
+	estimatedDebitUsd: string
+	availableUsd: string
+	shortfallUsd: string
 	contract: string
 	orderNo: string
 	paymentIdx: string

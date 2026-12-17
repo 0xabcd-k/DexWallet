@@ -525,6 +525,18 @@ type (
         Reason string `json:"reason"`
         OrderNo string `path:"orderNo"`
     }
+    ApplyBaseUsdcRefundRequest {
+        QuoteIdx string `json:"quoteIdx"`
+        PaymentIdx string `json:"paymentIdx"`
+        PrincipalUsdc string `json:"principalUsdc"`
+        RefundUsdPerUsdc string `json:"refundUsdPerUsdc"`
+        RefundUsdPerEth string `json:"refundUsdPerEth"`
+        PrincipalUsd string `json:"principalUsd"`
+        FeeCapEth string `json:"feeCapEth"`
+        FeeBudgetUsd string `json:"feeBudgetUsd"`
+        Reason string `json:"reason"`
+        OrderNo string `path:"orderNo"`
+    }
     BaseRefundFeeData {
         PaymentIdx string `json:"paymentIdx"`
         RefundIdx string `json:"refundIdx"`
@@ -573,7 +585,9 @@ type (
         PaymentIdx string `json:"paymentIdx"`
         Recipient string `json:"recipient"`
         PaymentHash string `json:"paymentHash"`
-        PrincipalEth string `json:"principalEth"`
+        PrincipalEth string `json:"principalEth,optional,omitempty"`
+        PrincipalUsdc string `json:"principalUsdc,optional,omitempty"`
+        RefundUsdPerUsdc string `json:"refundUsdPerUsdc,optional,omitempty"`
         PrincipalUsd string `json:"principalUsd"`
         FeeCapEth string `json:"feeCapEth"`
         FeeCapUsd string `json:"feeCapUsd"`
@@ -631,6 +645,13 @@ type (
         Data MerchantBaseEthRefundPreviewData `json:"data"`
     }
     MerchantBaseUsdcRefundPreviewData {
+        ExecutionEnabled bool `json:"executionEnabled,optional,omitempty"`
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
+        PrincipalUsd string `json:"principalUsd"`
+        FeeBudgetUsd string `json:"feeBudgetUsd"`
+        EstimatedDebitUsd string `json:"estimatedDebitUsd"`
+        AvailableUsd string `json:"availableUsd"`
+        ShortfallUsd string `json:"shortfallUsd"`
         Contract string `json:"contract"`
         OrderNo string `json:"orderNo"`
         PaymentIdx string `json:"paymentIdx"`
@@ -2026,6 +2047,8 @@ service platform {
     post /v1/merchant/orders/:orderNo/usdc-refund (ApplyUsdcRefundRequest) returns (MerchantOrderResponse)
     @handler applyBaseEthRefund
     post /v1/merchant/orders/:orderNo/base-eth-refund (ApplyBaseEthRefundRequest) returns (MerchantOrderResponse)
+    @handler applyBaseUsdcRefund
+    post /v1/merchant/orders/:orderNo/base-usdc-refund (ApplyBaseUsdcRefundRequest) returns (MerchantOrderResponse)
     @handler previewBaseRefundFee
     post /v1/merchant/orders/:orderNo/base-refund-fee-preview (MerchantOrderNumberRequest) returns (BaseRefundFeeResponse)
     @handler authorizeBaseRefundFee

@@ -119,11 +119,12 @@ func AppendMerchantSolRefund(ctx context.Context, session sqlx.Session, orderID 
 
 type BaseRefund struct {
 	MerchantPayment
-	RefundID     int64  `json:"refundId,string"`
-	Hash         string `json:"hash"`
-	PrincipalETH string `json:"principalEth"`
-	DebitUSD     string `json:"debitUsd"`
-	FeeUSD       string `json:"feeUsd"`
+	RefundID      int64  `json:"refundId,string"`
+	Hash          string `json:"hash"`
+	PrincipalETH  string `json:"principalEth,omitempty"`
+	PrincipalUSDC string `json:"principalUsdc,omitempty"`
+	DebitUSD      string `json:"debitUsd"`
+	FeeUSD        string `json:"feeUsd"`
 }
 
 func AppendMerchantBaseRefund(ctx context.Context, session sqlx.Session, orderID int64, payment BaseRefund) error {

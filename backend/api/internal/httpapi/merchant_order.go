@@ -76,8 +76,10 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 				if e != nil {
 					return nil, e
 				}
-				data.RefundState, data.RefundBaseHash, data.RefundEth = r.State, r.PayoutHash, r.PrincipalWei.Shift(-18).String()
+				data.RefundState, data.RefundBaseHash = r.State, r.PayoutHash
+				data.RefundEth, data.RefundUsdc = backoffice.BaseRefundPrincipal(r)
 				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerEth = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerEth
+				data.RefundUsdPerUsdc = r.UsdPerUsdc
 				data.RefundFeeCapEth = r.FeeCapWei.Shift(-18).String()
 				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
 				if r.PayoutId.Valid {
@@ -280,7 +282,8 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 				if e != nil {
 					return nil, e
 				}
-				data.RefundState, data.RefundBaseHash, data.RefundEth = r.State, r.PayoutHash, r.PrincipalWei.Shift(-18).String()
+				data.RefundState, data.RefundBaseHash = r.State, r.PayoutHash
+				data.RefundEth, data.RefundUsdc = backoffice.BaseRefundPrincipal(r)
 			}
 		}
 		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.SolQuoteIdx.Valid {

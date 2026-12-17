@@ -60,7 +60,8 @@ func baseRefundData(s *domain.Service, r domain.BaseRefundRecord) (v types.BaseR
 		return
 	}
 	v.OrderNo, v.MerchantName, v.Recipient, v.PaymentHash = r.OrderNo, r.MerchantName, r.Recipient, r.PaymentHash
-	v.FeeCapEth, v.PrincipalEth = r.FeeCapWei.Shift(-18).String(), r.PrincipalWei.Shift(-18).String()
+	v.PrincipalEth, v.PrincipalUsdc = domain.BaseRefundPrincipal(r.MerchantBaseRefund)
+	v.FeeCapEth, v.RefundUsdPerUsdc = r.FeeCapWei.Shift(-18).String(), r.UsdPerUsdc
 	v.FeeCapUsd, v.PrincipalUsd, v.RefundUsdPerEth = r.FeeCapUsd.StringFixed(2), r.PrincipalUsd.StringFixed(2), r.UsdPerEth
 	v.State, v.Reason, v.ReviewReason, v.PayoutHash = r.State, r.Reason, r.ReviewReason, r.PayoutHash
 	if r.PayoutId.Valid {

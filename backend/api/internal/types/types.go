@@ -111,6 +111,19 @@ type ApplyBaseEthRefundRequest struct {
 	OrderNo         string `path:"orderNo"`
 }
 
+type ApplyBaseUsdcRefundRequest struct {
+	QuoteIdx         string `json:"quoteIdx"`
+	PaymentIdx       string `json:"paymentIdx"`
+	PrincipalUsdc    string `json:"principalUsdc"`
+	RefundUsdPerUsdc string `json:"refundUsdPerUsdc"`
+	RefundUsdPerEth  string `json:"refundUsdPerEth"`
+	PrincipalUsd     string `json:"principalUsd"`
+	FeeCapEth        string `json:"feeCapEth"`
+	FeeBudgetUsd     string `json:"feeBudgetUsd"`
+	Reason           string `json:"reason"`
+	OrderNo          string `path:"orderNo"`
+}
+
 type ApplySolRefundRequest struct {
 	OrderNo         string `path:"orderNo"`
 	QuoteIdx        string `json:"quoteIdx"`
@@ -394,25 +407,27 @@ type BaseRefundAttempt struct {
 }
 
 type BaseRefundData struct {
-	Idx             string `json:"idx"`
-	MerchantIdx     string `json:"merchantIdx"`
-	MerchantName    string `json:"merchantName"`
-	OrderNo         string `json:"orderNo"`
-	PaymentIdx      string `json:"paymentIdx"`
-	Recipient       string `json:"recipient"`
-	PaymentHash     string `json:"paymentHash"`
-	PrincipalEth    string `json:"principalEth"`
-	PrincipalUsd    string `json:"principalUsd"`
-	FeeCapEth       string `json:"feeCapEth"`
-	FeeCapUsd       string `json:"feeCapUsd"`
-	RefundUsdPerEth string `json:"refundUsdPerEth"`
-	State           string `json:"state"`
-	Reason          string `json:"reason"`
-	ReviewReason    string `json:"reviewReason"`
-	PayoutHash      string `json:"payoutHash,optional,omitempty"`
-	ChargedFeeUsd   string `json:"chargedFeeUsd,optional,omitempty"`
-	MerchantGasEth  string `json:"merchantGasEth,optional,omitempty"`
-	SubmittedAt     int64  `json:"submittedAt"`
+	Idx              string `json:"idx"`
+	MerchantIdx      string `json:"merchantIdx"`
+	MerchantName     string `json:"merchantName"`
+	OrderNo          string `json:"orderNo"`
+	PaymentIdx       string `json:"paymentIdx"`
+	Recipient        string `json:"recipient"`
+	PaymentHash      string `json:"paymentHash"`
+	PrincipalEth     string `json:"principalEth,optional,omitempty"`
+	PrincipalUsdc    string `json:"principalUsdc,optional,omitempty"`
+	RefundUsdPerUsdc string `json:"refundUsdPerUsdc,optional,omitempty"`
+	PrincipalUsd     string `json:"principalUsd"`
+	FeeCapEth        string `json:"feeCapEth"`
+	FeeCapUsd        string `json:"feeCapUsd"`
+	RefundUsdPerEth  string `json:"refundUsdPerEth"`
+	State            string `json:"state"`
+	Reason           string `json:"reason"`
+	ReviewReason     string `json:"reviewReason"`
+	PayoutHash       string `json:"payoutHash,optional,omitempty"`
+	ChargedFeeUsd    string `json:"chargedFeeUsd,optional,omitempty"`
+	MerchantGasEth   string `json:"merchantGasEth,optional,omitempty"`
+	SubmittedAt      int64  `json:"submittedAt"`
 }
 
 type BaseRefundFeeData struct {
@@ -1394,6 +1409,13 @@ type MerchantBaseUsdcQuoteResponse struct {
 }
 
 type MerchantBaseUsdcRefundPreviewData struct {
+	ExecutionEnabled   bool   `json:"executionEnabled,optional,omitempty"`
+	QuoteIdx           string `json:"quoteIdx,optional,omitempty"`
+	PrincipalUsd       string `json:"principalUsd"`
+	FeeBudgetUsd       string `json:"feeBudgetUsd"`
+	EstimatedDebitUsd  string `json:"estimatedDebitUsd"`
+	AvailableUsd       string `json:"availableUsd"`
+	ShortfallUsd       string `json:"shortfallUsd"`
 	Contract           string `json:"contract"`
 	OrderNo            string `json:"orderNo"`
 	PaymentIdx         string `json:"paymentIdx"`

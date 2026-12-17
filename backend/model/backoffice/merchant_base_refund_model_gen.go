@@ -50,7 +50,9 @@ type (
 		PaymentHash    string              `db:"payment_hash"`
 		Sender         string              `db:"sender"`
 		Recipient      string              `db:"recipient"`
-		PrincipalWei   decimal.Decimal     `db:"principal_wei"`
+		AssetId        string              `db:"asset_id"`
+		PrincipalAtoms decimal.Decimal     `db:"principal_atoms"`
+		UsdPerUsdc     string              `db:"usd_per_usdc"`
 		UsdPerEth      string              `db:"usd_per_eth"`
 		PrincipalUsd   decimal.Decimal     `db:"principal_usd"`
 		OriginalCapWei decimal.Decimal     `db:"original_cap_wei"`
@@ -140,14 +142,14 @@ func (m *defaultMerchantBaseRefundModel) FindOneByVoucherId(ctx context.Context,
 }
 
 func (m *defaultMerchantBaseRefundModel) Insert(ctx context.Context, data *MerchantBaseRefund) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantBaseRefundRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentHash, data.Sender, data.Recipient, data.PrincipalWei, data.UsdPerEth, data.PrincipalUsd, data.OriginalCapWei, data.FeeCapWei, data.FeeCapUsd, data.MerchantWei, data.PayoutId, data.PayoutHash, data.ChargedFeeUsd, data.VoucherId, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt, data.ReturnedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantBaseRefundRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentHash, data.Sender, data.Recipient, data.AssetId, data.PrincipalAtoms, data.UsdPerUsdc, data.UsdPerEth, data.PrincipalUsd, data.OriginalCapWei, data.FeeCapWei, data.FeeCapUsd, data.MerchantWei, data.PayoutId, data.PayoutHash, data.ChargedFeeUsd, data.VoucherId, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt, data.ReturnedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantBaseRefundModel) Update(ctx context.Context, newData *MerchantBaseRefund) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantBaseRefundRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentHash, newData.Sender, newData.Recipient, newData.PrincipalWei, newData.UsdPerEth, newData.PrincipalUsd, newData.OriginalCapWei, newData.FeeCapWei, newData.FeeCapUsd, newData.MerchantWei, newData.PayoutId, newData.PayoutHash, newData.ChargedFeeUsd, newData.VoucherId, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.ReturnedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentHash, newData.Sender, newData.Recipient, newData.AssetId, newData.PrincipalAtoms, newData.UsdPerUsdc, newData.UsdPerEth, newData.PrincipalUsd, newData.OriginalCapWei, newData.FeeCapWei, newData.FeeCapUsd, newData.MerchantWei, newData.PayoutId, newData.PayoutHash, newData.ChargedFeeUsd, newData.VoucherId, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.ReturnedAt, newData.Id)
 	return err
 }
 

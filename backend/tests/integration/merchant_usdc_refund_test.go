@@ -121,7 +121,7 @@ func TestMerchantTestUSDTRefund(t *testing.T) {
 
 func (f *merchantSolFixture) enableTokenRefund(t *testing.T) {
 	t.Helper()
-	s, err := newMerchantFixtureService(sqlx.NewSqlConnFromDB(f.db), f.tx, f.users, f.client, f.ns, f.ledger, true)
+	s, err := newMerchantFixtureService(sqlx.NewSqlConnFromDB(f.db), f.tx, f.users, f.client, f.ns, f.ledger, bo.Config{DevnetTestUSDTRefunds: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/event"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -85,11 +86,11 @@ func (s *BasePayouts) Sign(ctx context.Context, chain *chainassets.Service, idx,
 		return r, nil
 	}
 	if !baseRefundSignable(r, previous) || limit == nil || limit.Sign() <= 0 {
-		return r, errors.New("approved ETH refund and positive operator limit required")
+		return r, errors.New("approved Base refund and positive operator limit required")
 	}
 	remaining := r.FeeCapWei.Sub(r.MerchantWei)
 	budget := decimal.Min(remaining, decimal.NewFromBigInt(limit, 0))
-	env, until, err := chain.MerchantBaseChangeEnvelope(ctx, chainassets.BaseSepoliaETH, r.Sender, r.Recipient, r.PrincipalWei.BigInt(), budget.BigInt())
+	env, until, err := chain.MerchantBaseChangeEnvelope(ctx, r.AssetId, r.Sender, r.Recipient, r.PrincipalAtoms.BigInt(), budget.BigInt())
 	if err != nil {
 		return r, err
 	}
@@ -98,7 +99,10 @@ func (s *BasePayouts) Sign(ctx context.Context, chain *chainassets.Service, idx,
 		return r, err
 	}
 	req := fmt.Sprintf("%s%d:%d", chainsend.MerchantRefundPrefix, r.Id, r.PayoutId.Int64)
-	transfer := chainsend.BaseTransfer{AssetID: chainassets.BaseSepoliaETH, Recipient: r.Recipient, WeiAmount: r.PrincipalWei.String()}
+	transfer := chainsend.BaseTransfer{AssetID: r.AssetId, Recipient: r.Recipient, WeiAmount: r.PrincipalAtoms.String()}
+	if r.AssetId == baseusdc.AssetID {
+		transfer.WeiAmount, transfer.TokenAtoms = "0", r.PrincipalAtoms.String()
+	}
 	intent := chainsend.BaseWithdrawalSigning{BaseTransfer: transfer, Sender: r.Sender, Nonce: env.Nonce, GasLimit: env.Gas, MaxFeePerGas: decimal.NewFromBigInt(env.GasFeeCap, 0), PriorityFeePerGas: decimal.NewFromBigInt(env.GasTipCap, 0), ExpiresAt: until}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		m := s.store.session(tx)
@@ -116,7 +120,7 @@ func (s *BasePayouts) Sign(ctx context.Context, chain *chainassets.Service, idx,
 		if current.PayoutId != r.PayoutId && current.PayoutId.Valid {
 			return nil
 		}
-		if !baseRefundSignable(current, previous) || current.Sender != r.Sender || current.Recipient != r.Recipient || !current.PrincipalWei.Equal(r.PrincipalWei) || budget.GreaterThan(current.FeeCapWei.Sub(current.MerchantWei)) {
+		if !baseRefundSignable(current, previous) || current.Sender != r.Sender || current.Recipient != r.Recipient || current.AssetId != r.AssetId || !current.PrincipalAtoms.Equal(r.PrincipalAtoms) || budget.GreaterThan(current.FeeCapWei.Sub(current.MerchantWei)) {
 			return chainsend.ErrConflict
 		}
 		if _, e = m.verifyBaseSource(ctx, s.order, order, current); e != nil {
@@ -176,17 +180,28 @@ func (s *BasePayouts) Advance(ctx context.Context, chain *chainassets.Service, i
 // Verified Base receipts are persisted separately. The terminal payout,
 // merchant debit, voucher and notification must commit together.
 func (s *BasePayouts) Settle(ctx context.Context, p *pm.BasePayout, stored chainreceipt.Stored, failure *chainreceipt.BasePayoutFailure) error {
+	atoms := p.WeiAmount
+	if p.AssetId == baseusdc.AssetID {
+		atoms = p.TokenAtoms
+		if p.WeiAmount != "0" {
+			return chainsend.ErrConflict
+		}
+	}
+	var logIndex any
 	facts := stored.Receipt.Transaction
 	if failure != nil {
 		facts = failure.Transaction()
 	} else {
 		e := stored.Receipt.Event
-		if e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != p.WeiAmount || e.AssetID != chainassets.BaseSepoliaETH {
+		if e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != atoms || e.AssetID != p.AssetId {
 			return chainsend.ErrConflict
+		}
+		if p.AssetId == baseusdc.AssetID {
+			logIndex = e.Instruction
 		}
 	}
 	cost, ok := new(big.Int).SetString(facts.FeeAtoms, 10)
-	if !ok || cost.Sign() < 0 || facts.Network != chainassets.BaseSepolia || facts.Signature != p.TxHash || facts.FeePayer != p.Sender || p.AssetId != chainassets.BaseSepoliaETH {
+	if !ok || cost.Sign() < 0 || facts.Network != chainassets.BaseSepolia || facts.Signature != p.TxHash || facts.FeePayer != p.Sender || !chainassets.IsBaseWithdrawalAsset(p.AssetId) {
 		return chainsend.ErrConflict
 	}
 	fee := decimal.NewFromBigInt(cost, 0)
@@ -204,7 +219,7 @@ func (s *BasePayouts) Settle(ctx context.Context, p *pm.BasePayout, stored chain
 		if err != nil {
 			return err
 		}
-		if r.PayoutId.Int64 != p.Id || r.PayoutHash != p.TxHash || r.Sender != p.Sender || r.Recipient != p.Recipient || r.PrincipalWei.String() != p.WeiAmount {
+		if r.PayoutId.Int64 != p.Id || r.PayoutHash != p.TxHash || r.Sender != p.Sender || r.Recipient != p.Recipient || r.AssetId != p.AssetId || r.PrincipalAtoms.String() != atoms {
 			return chainsend.ErrConflict
 		}
 		if r.State != BaseRefundPaying {
@@ -220,8 +235,8 @@ func (s *BasePayouts) Settle(ctx context.Context, p *pm.BasePayout, stored chain
 			state, recovery, bearer = chainsend.BaseFailed, chainsend.RecoveryFailed, ""
 			proof = failure.EvidenceJSON()
 		}
-		res, err := tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
- WHERE id=? AND tx_hash=? AND state IN (?,?)`, state, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
+		res, err := tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
+ WHERE id=? AND tx_hash=? AND state IN (?,?)`, state, logIndex, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
 		if err != nil {
 			return err
 		}
@@ -267,7 +282,8 @@ func (s *BasePayouts) Settle(ctx context.Context, p *pm.BasePayout, stored chain
 			return err
 		}
 		payment := event.MerchantPayment{MerchantID: order.MerchantId, PayerID: source.PayerID, VoucherID: voucher, AmountUSD: order.AmountUsd.StringFixed(2)}
-		return event.AppendMerchantBaseRefund(ctx, tx, order.Id, event.BaseRefund{MerchantPayment: payment, RefundID: r.Id, Hash: p.TxHash, PrincipalETH: r.PrincipalWei.Shift(-18).String(), DebitUSD: total.StringFixed(2), FeeUSD: charged.StringFixed(2)})
+		eth, usdc := BaseRefundPrincipal(r)
+		return event.AppendMerchantBaseRefund(ctx, tx, order.Id, event.BaseRefund{MerchantPayment: payment, RefundID: r.Id, Hash: p.TxHash, PrincipalETH: eth, PrincipalUSDC: usdc, DebitUSD: total.StringFixed(2), FeeUSD: charged.StringFixed(2)})
 	})
 }
 

@@ -41,7 +41,11 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 	if row.BaseQuoteIdx.Valid {
 		switch resp.Data.RefundState {
 		case domain.BaseRefundExhausted, domain.BaseRefundRetryReady:
-			resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantBase(chainassets.BaseSepoliaETH)
+			asset := chainassets.BaseSepoliaETH
+			if resp.Data.RefundUsdc != "" {
+				asset = baseusdc.AssetID
+			}
+			resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantBase(asset)
 		case "", domain.RefundRejected:
 			asset, err := s.MerchantBaseRefundAsset(l.ctx, l.svcCtx.ChainAssets, row)
 			if err != nil {

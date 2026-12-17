@@ -220,6 +220,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/base-usdc-refund",
+					Handler: backoffice.ApplyBaseUsdcRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/merchant/orders/:orderNo/base-usdc-refund-preview",
 					Handler: backoffice.PreviewMerchantBaseUsdcRefundHandler(serverCtx),
 				},
