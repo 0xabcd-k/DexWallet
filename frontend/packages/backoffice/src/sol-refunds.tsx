@@ -7,6 +7,7 @@ import type {
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { Paging } from './paging';
+import { useQuoteExpiry } from './refund-quote';
 
 const queue = '/sol-refunds';
 
@@ -51,16 +52,6 @@ function Execution({ signature, gas, charged }: { signature: string | undefined;
     {gas && <div><dt>{t('srUsed')}</dt><dd>{gas} SOL</dd></div>}
     {charged && <div><dt>{t('srCharged')}</dt><dd>{charged} USD</dd></div>}
   </>;
-}
-
-function useQuoteExpiry(expiresAt?: number) {
-  const [expiredAt, setExpiredAt] = useState<number>();
-  useEffect(() => {
-    if (!expiresAt) return;
-    const id = setTimeout(() => setExpiredAt(expiresAt), Math.max(0, expiresAt - Date.now()));
-    return () => clearTimeout(id);
-  }, [expiresAt]);
-  return expiresAt !== undefined && (expiresAt === expiredAt || expiresAt <= Date.now());
 }
 
 function RetryFee({ order, path, reload }: { order: MerchantOrderData; path: string; reload: () => void }) {

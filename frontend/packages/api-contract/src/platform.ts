@@ -1284,6 +1284,31 @@ export interface MerchantBaseEthQuoteResponse {
 	data: MerchantBaseEthQuoteData
 }
 
+export interface MerchantBaseEthRefundPreviewData {
+	orderNo: string
+	paymentIdx: string
+	walletHint: string
+	paidEth: string
+	originalFeeEth: string
+	changeEth: string
+	principalEth: string
+	originalUsdPerEth: string
+	refundUsdPerEth: string
+	principalValueUsd: string
+	networkFeeEth: string
+	networkFeeUsd: string
+	feeCapEth: string
+	feeCapUsd: string
+	expiresAt: number
+}
+
+export interface MerchantBaseEthRefundPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantBaseEthRefundPreviewData
+}
+
 export interface MerchantBaseUsdcQuoteData {
 	basePaymentCapUsd?: string
 	baseChangeCapUsd?: string
@@ -1972,6 +1997,7 @@ export interface MerchantOrderData {
 	refundFeeCapUsd?: string
 	refundUsdPerSol?: string
 	testUsdtRefundAssetId?: string
+	baseEthRefundPreviewAvailable?: boolean
 	usdcRefundPreviewAvailable?: boolean
 	solRefundPreviewAvailable?: boolean
 	refundEnabled?: boolean

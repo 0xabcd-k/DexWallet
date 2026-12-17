@@ -51,10 +51,7 @@ func ReadMerchantSolanaRefundSource(ctx context.Context, conn sqlx.SqlConn, orde
 		q.ExpiresAt != quote.QuoteExpiresAt.UnixMilli() || o.AcceptedAt.Time.Before(quote.ConfirmedAt) || o.AcceptedAt.Time.UnixMilli() >= q.ExpiresAt {
 		return empty, mismatch
 	}
-	var credited bool
-	err = conn.QueryRowCtx(ctx, &credited, `SELECT EXISTS(SELECT 1 FROM ledger_voucher v JOIN ledger_entry e ON e.voucher_id=v.id
- WHERE v.id=? AND v.business_type=? AND v.business_id=? AND v.action=? AND e.system_code=? AND e.side=? AND e.amount=?)`,
-		o.CreditVoucherId.Int64, account.BusinessPayment, order.Id, account.ActionPost, account.SystemMerchantPayable, account.SideCredit, order.AmountUsd)
+	credited, err := merchantPaymentCredited(ctx, conn, order, o.CreditVoucherId.Int64)
 	if err != nil {
 		return empty, err
 	}
@@ -62,4 +59,12 @@ func ReadMerchantSolanaRefundSource(ctx context.Context, conn sqlx.SqlConn, orde
 		return empty, mismatch
 	}
 	return MerchantSOLRefundSource{Snapshot: q, Receipt: o}, nil
+}
+
+func merchantPaymentCredited(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, voucherID int64) (bool, error) {
+	var credited bool
+	err := conn.QueryRowCtx(ctx, &credited, `SELECT EXISTS(SELECT 1 FROM ledger_voucher v JOIN ledger_entry e ON e.voucher_id=v.id
+ WHERE v.id=? AND v.business_type=? AND v.business_id=? AND v.action=? AND e.system_code=? AND e.side=? AND e.amount=?)`,
+		voucherID, account.BusinessPayment, order.Id, account.ActionPost, account.SystemMerchantPayable, account.SideCredit, order.AmountUsd)
+	return credited, err
 }

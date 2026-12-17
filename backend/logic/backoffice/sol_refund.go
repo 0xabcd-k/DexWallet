@@ -61,11 +61,8 @@ type solanaRefundEstimate struct {
 	available            decimal.Decimal
 }
 
-func (s *Service) estimateSolanaRefund(ctx context.Context, chain *chainassets.Service, no, asset string) (solanaRefundEstimate, error) {
-	var empty solanaRefundEstimate
-	if !s.RefundsEnabled() || !chain.SupportsMerchantSol(asset) {
-		return empty, apperror.New(apperror.ServiceUnavailable, nil)
-	}
+func (s *Service) refundOrder(ctx context.Context, no string) (model.MerchantOrder, error) {
+	var empty model.MerchantOrder
 	if !orderNumber.MatchString(no) {
 		return empty, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -76,7 +73,15 @@ func (s *Service) estimateSolanaRefund(ctx context.Context, chain *chainassets.S
 	if a.Realm != Merchant || (p.State != Active && p.State != Paused) {
 		return empty, apperror.New(apperror.PermissionDenied, nil)
 	}
-	order, err := s.store.order(ctx, p.MerchantID, no)
+	return s.store.order(ctx, p.MerchantID, no)
+}
+
+func (s *Service) estimateSolanaRefund(ctx context.Context, chain *chainassets.Service, no, asset string) (solanaRefundEstimate, error) {
+	var empty solanaRefundEstimate
+	if !s.RefundsEnabled() || !chain.SupportsMerchantSol(asset) {
+		return empty, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	order, err := s.refundOrder(ctx, no)
 	if err != nil {
 		return empty, err
 	}
@@ -104,11 +109,11 @@ func (s *Service) estimateSolanaRefund(ctx context.Context, chain *chainassets.S
 	var quote chainassets.SolReturnQuote
 	switch asset {
 	case chainassets.SolanaDevnetUSDC:
-		payment, quote, err = chain.QuoteMerchantUSDCRefund(ctx, p.MerchantID, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot, o.ActualFundingLamports)
+		payment, quote, err = chain.QuoteMerchantUSDCRefund(ctx, order.MerchantId, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot, o.ActualFundingLamports)
 	case chainassets.SolanaDevnetSOL:
-		payment, quote, err = chain.QuoteMerchantSOLRefund(ctx, p.MerchantID, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot)
+		payment, quote, err = chain.QuoteMerchantSOLRefund(ctx, order.MerchantId, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot)
 	default:
-		payment, quote, err = chain.QuoteMerchantTestUSDTRefund(ctx, p.MerchantID, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot, o.ActualFundingLamports)
+		payment, quote, err = chain.QuoteMerchantTestUSDTRefund(ctx, order.MerchantId, q, o.UserSignature, o.TxSignature.String, o.FinalizedSlot, o.ActualFundingLamports)
 	}
 	if err != nil {
 		return empty, err
@@ -119,7 +124,7 @@ func (s *Service) estimateSolanaRefund(ctx context.Context, chain *chainassets.S
 	var funds struct {
 		Available decimal.Decimal `db:"available"`
 	}
-	if err = s.store.conn.QueryRowCtx(ctx, &funds, "SELECT balance_usd-refund_held_usd AS available FROM merchant_payable WHERE merchant_id=?", p.MerchantID); err != nil {
+	if err = s.store.conn.QueryRowCtx(ctx, &funds, "SELECT balance_usd-refund_held_usd AS available FROM merchant_payable WHERE merchant_id=?", order.MerchantId); err != nil {
 		return empty, err
 	}
 	if !time.Now().Before(quote.Expires) {

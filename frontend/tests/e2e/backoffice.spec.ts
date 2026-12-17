@@ -917,3 +917,35 @@ test('merchant test USDT refund binds the original mint, reserve consent and pay
   await expect(page.getByText('Returned to your original wallet · 0.010205 Project test USDT')).toBeVisible();
   await expect(page.getByText(/test-usdt-refund-wire/)).toBeVisible();
 });
+
+test('merchant Base ETH refund separates original change from principal and new Gas', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'eth-refund', token: raw })), token('merchant', 1));
+  const paymentIdx = '01111111111111111';
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '0.01',
+    methods: ['chain'], paidMethod: 'chain', paymentIdx, state: 'paid', baseEthRefundPreviewAvailable: true, expiresAt: Date.now() + 900000 };
+  await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(order) }));
+  let expired = true;
+  await page.route('**/api/v1/merchant/orders/book/base-eth-refund-preview', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    return route.fulfill({ json: envelope({
+      orderNo: 'book', paymentIdx, walletHint: '0xecd1…86A8', paidEth: '0.000024652738576038', originalUsdPerEth: '2000',
+      originalFeeEth: '0.000005992950122509', changeEth: '0.000013659788453529', principalEth: '0.000005',
+      principalValueUsd: '0.012', refundUsdPerEth: '2400', networkFeeEth: '0.00000014', networkFeeUsd: '0.000336',
+      feeCapEth: '0.00000027', feeCapUsd: '0.000648', expiresAt: Date.now() + (expired ? -1 : 30000),
+    }) });
+  });
+  await page.goto('http://127.0.0.1:5174/orders/view/book');
+  const preview = page.getByRole('button', { name: 'Estimate ETH refund' });
+  await preview.click();
+  await expect(page.getByText('Quote expired. Request a new quote.')).toBeVisible();
+  expired = false;
+  await preview.click();
+  for (const line of ['0xecd1…86A8', '0.000005992950122509 ETH', '0.000013659788453529 ETH', '0.000005 ETH · 0.012 USD',
+    '0.00000014 ETH · 0.000336 USD', '0.00000027 ETH · 0.000648 USD']) {
+    await expect(page.getByText(line, { exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Request full refund' })).toHaveCount(0);
+  await expect(page.getByLabel('Refund reason')).toHaveCount(0);
+});

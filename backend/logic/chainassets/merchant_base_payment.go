@@ -235,6 +235,10 @@ func (n baseFeeSnapshot) merchantChangeQuote(q DepositPreview, terms MerchantBas
 	if err != nil {
 		return nil, err
 	}
+	return n.baseReturnCost(sim, terms.ethRate)
+}
+
+func (n baseFeeSnapshot) baseReturnCost(sim baseChangeSimulation, rate decimal.Decimal) (*BaseChangeGasQuote, error) {
 	l1, err := n.withdrawalL1Estimate(sim.tx)
 	if err != nil {
 		return nil, err
@@ -252,7 +256,7 @@ func (n baseFeeSnapshot) merchantChangeQuote(q DepositPreview, terms MerchantBas
 		return nil, errors.New("Base change fee outside quoted budget")
 	}
 	estimatedETH, budgetETH := decimal.NewFromBigInt(estimate, -18), decimal.NewFromBigInt(budget, -18)
-	return &BaseChangeGasQuote{EstimateETH: estimatedETH.String(), BudgetETH: budgetETH.String(), EstimateUSD: estimatedETH.Mul(terms.ethRate).String(), BudgetUSD: budgetETH.Mul(terms.ethRate).String()}, nil
+	return &BaseChangeGasQuote{EstimateETH: estimatedETH.String(), BudgetETH: budgetETH.String(), EstimateUSD: estimatedETH.Mul(rate).String(), BudgetUSD: budgetETH.Mul(rate).String()}, nil
 }
 
 func (s *Service) MerchantBaseNonceUsed(ctx context.Context, q DepositPreview, blockHash string) (bool, error) {

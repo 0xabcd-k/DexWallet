@@ -514,6 +514,29 @@ type (
         TraceId string `json:"traceId"`
         Data SolRefundListData `json:"data"`
     }
+    MerchantBaseEthRefundPreviewData {
+        OrderNo string `json:"orderNo"`
+        PaymentIdx string `json:"paymentIdx"`
+        WalletHint string `json:"walletHint"`
+        PaidEth string `json:"paidEth"`
+        OriginalFeeEth string `json:"originalFeeEth"`
+        ChangeEth string `json:"changeEth"`
+        PrincipalEth string `json:"principalEth"`
+        OriginalUsdPerEth string `json:"originalUsdPerEth"`
+        RefundUsdPerEth string `json:"refundUsdPerEth"`
+        PrincipalValueUsd string `json:"principalValueUsd"`
+        NetworkFeeEth string `json:"networkFeeEth"`
+        NetworkFeeUsd string `json:"networkFeeUsd"`
+        FeeCapEth string `json:"feeCapEth"`
+        FeeCapUsd string `json:"feeCapUsd"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantBaseEthRefundPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantBaseEthRefundPreviewData `json:"data"`
+    }
     MerchantTestUsdtRefundPreviewData {
         ExecutionEnabled bool `json:"executionEnabled,optional,omitempty"`
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
@@ -616,6 +639,7 @@ type (
         RefundFeeCapUsd string `json:"refundFeeCapUsd,optional,omitempty"`
         RefundUsdPerSol string `json:"refundUsdPerSol,optional,omitempty"`
         TestUsdtRefundAssetId string `json:"testUsdtRefundAssetId,optional,omitempty"`
+        BaseEthRefundPreviewAvailable bool `json:"baseEthRefundPreviewAvailable,optional,omitempty"`
         UsdcRefundPreviewAvailable bool `json:"usdcRefundPreviewAvailable,optional,omitempty"`
         SolRefundPreviewAvailable bool `json:"solRefundPreviewAvailable,optional,omitempty"`
         RefundEnabled bool `json:"refundEnabled,optional,omitempty"`
@@ -1874,6 +1898,8 @@ service platform {
     post /v1/merchant/orders/:orderNo/test-usdt-refund (ApplyTestUsdtRefundRequest) returns (MerchantOrderResponse)
     @handler applyUsdcRefund
     post /v1/merchant/orders/:orderNo/usdc-refund (ApplyUsdcRefundRequest) returns (MerchantOrderResponse)
+    @handler previewMerchantBaseEthRefund
+    post /v1/merchant/orders/:orderNo/base-eth-refund-preview (MerchantOrderNumberRequest) returns (MerchantBaseEthRefundPreviewResponse)
     @handler previewMerchantTestUsdtRefund
     post /v1/merchant/orders/:orderNo/test-usdt-refund-preview (MerchantOrderNumberRequest) returns (MerchantTestUsdtRefundPreviewResponse)
     @handler previewMerchantUsdcRefund

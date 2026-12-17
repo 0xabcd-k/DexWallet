@@ -48,6 +48,13 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 	if resp.Data.RefundState != "" && resp.Data.RefundState != domain.RefundRejected {
 		return resp, nil
 	}
+	if row.BaseQuoteIdx.Valid {
+		resp.Data.BaseEthRefundPreviewAvailable, err = s.BaseETHRefundPreviewAvailable(l.ctx, l.svcCtx.ChainAssets, row)
+		if err != nil {
+			return nil, err
+		}
+		return resp, nil
+	}
 	asset, err := s.MerchantSolanaRefundAsset(l.ctx, l.svcCtx.ChainAssets, row)
 	if err != nil {
 		return nil, err

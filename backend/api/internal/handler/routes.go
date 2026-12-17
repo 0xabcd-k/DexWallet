@@ -200,6 +200,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/base-eth-refund-preview",
+					Handler: backoffice.PreviewMerchantBaseEthRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/merchant/orders/:orderNo/close",
 					Handler: backoffice.CloseMerchantOrderHandler(serverCtx),
 				},
