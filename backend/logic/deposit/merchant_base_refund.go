@@ -31,10 +31,10 @@ func IsSingleBasePayment(order merchant.MerchantOrder) bool {
 
 // BaseCredited records the verified final receipt. Recover the signed total and
 // the two separately settled amounts without depending on change payout status.
-func ReadMerchantBaseETHRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx string) (MerchantBaseRefundSource, error) {
+func ReadMerchantBaseRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx, asset string) (MerchantBaseRefundSource, error) {
 	var empty MerchantBaseRefundSource
-	mismatch := apperror.New(apperror.Conflict, errors.New("Base ETH refund differs from credited merchant order"))
-	if !IsSingleBasePayment(order) {
+	mismatch := apperror.New(apperror.Conflict, errors.New("Base refund differs from credited merchant order"))
+	if !IsSingleBasePayment(order) || !chainassets.IsBaseWithdrawalAsset(asset) {
 		return empty, mismatch
 	}
 	idx := order.BaseQuoteIdx.String
@@ -42,7 +42,7 @@ func ReadMerchantBaseETHRefundSource(ctx context.Context, conn sqlx.SqlConn, ord
 	if err != nil {
 		return empty, err
 	}
-	if o.State != BaseCredited || o.AssetId != chainassets.BaseSepoliaETH || !o.TxHash.Valid || !o.SponsorNonce.Valid || o.FinalizedHeight <= 0 ||
+	if o.State != BaseCredited || o.AssetId != asset || !o.TxHash.Valid || !o.SponsorNonce.Valid || o.FinalizedHeight <= 0 ||
 		!o.CreditVoucherId.Valid || !o.CreditedUsd.Valid || !o.CreditedUsd.Decimal.Equal(order.AmountUsd) {
 		return empty, mismatch
 	}

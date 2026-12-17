@@ -1033,3 +1033,39 @@ test('merchant Base ETH refund requires an explicit increase and keeps the two t
   await expect(page.getByText('ETH returned to the payment wallet · 0.000014 ETH · Return confirmed', { exact: false }))
     .toContainText('0x' + 'c'.repeat(64));
 });
+
+test('merchant Base USDC refund separates original change, principal FX and ETH Gas without authorizing a payout', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'base-usdc-refund', token: raw })), token('merchant', 1));
+  const paymentIdx = '01111111111111111';
+  const contract = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '0.01',
+    methods: ['chain'], paidMethod: 'chain', paymentIdx, state: 'paid', baseUsdcRefundPreviewAvailable: true, expiresAt: Date.now() + 900000 };
+  await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(order) }));
+  let expired = true;
+  await page.route('**/api/v1/merchant/orders/book/base-usdc-refund-preview', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    return route.fulfill({ json: envelope({
+      orderNo: 'book', paymentIdx, contract, walletHint: '0xecd1…86A8', paidUsdc: '0.012094', originalUsdPerUsdc: '0.98',
+      originalFeeUsdc: '0.001293', changeUsdc: '0.000596', principalUsdc: '0.010205', principalValueUsd: '0.0104091',
+      refundUsdPerUsdc: '1.02', refundUsdPerEth: '2400', networkFeeEth: '0.00000027', networkFeeUsd: '0.000648',
+      feeCapEth: '0.00000055', feeCapUsd: '0.00132', expiresAt: Date.now() + (expired ? -1 : 30000),
+    }) });
+  });
+  await page.goto('http://127.0.0.1:5174/orders/view/book');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(button('Quote USDC refund')).toHaveCount(0);
+  await expect(button('Estimate ETH refund')).toHaveCount(0);
+  await button('Estimate Base USDC refund').click();
+  await expect(page.getByText('Quote expired. Request a new quote.')).toBeVisible();
+  expired = false;
+  await button('Estimate Base USDC refund').click();
+  for (const line of [contract, '0xecd1…86A8', '0.012094 USDC · 0.98 USD/USDC', '0.001293 USDC', '0.000596 USDC',
+    '0.010205 USDC · 0.0104091 USD', '1.02 USD/USDC', '2400 USD/ETH', '0.00000027 ETH · 0.000648 USD', '0.00000055 ETH · 0.00132 USD']) {
+    await expect(page.getByText(line, { exact: true })).toBeVisible();
+  }
+  await expect(page.getByText(/Estimates only/)).toBeVisible();
+  await expect(button('Request full refund')).toHaveCount(0);
+  await expect(page.getByLabel('Refund reason')).toHaveCount(0);
+});

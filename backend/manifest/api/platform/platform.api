@@ -630,6 +630,31 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantBaseEthRefundPreviewData `json:"data"`
     }
+    MerchantBaseUsdcRefundPreviewData {
+        Contract string `json:"contract"`
+        OrderNo string `json:"orderNo"`
+        PaymentIdx string `json:"paymentIdx"`
+        WalletHint string `json:"walletHint"`
+        PaidUsdc string `json:"paidUsdc"`
+        OriginalFeeUsdc string `json:"originalFeeUsdc"`
+        ChangeUsdc string `json:"changeUsdc"`
+        PrincipalUsdc string `json:"principalUsdc"`
+        OriginalUsdPerUsdc string `json:"originalUsdPerUsdc"`
+        RefundUsdPerUsdc string `json:"refundUsdPerUsdc"`
+        RefundUsdPerEth string `json:"refundUsdPerEth"`
+        PrincipalValueUsd string `json:"principalValueUsd"`
+        NetworkFeeEth string `json:"networkFeeEth"`
+        NetworkFeeUsd string `json:"networkFeeUsd"`
+        FeeCapEth string `json:"feeCapEth"`
+        FeeCapUsd string `json:"feeCapUsd"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantBaseUsdcRefundPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantBaseUsdcRefundPreviewData `json:"data"`
+    }
     MerchantTestUsdtRefundPreviewData {
         ExecutionEnabled bool `json:"executionEnabled,optional,omitempty"`
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
@@ -736,6 +761,7 @@ type (
         RefundFeeCapEth string `json:"refundFeeCapEth,optional,omitempty"`
         RefundMerchantGasEth string `json:"refundMerchantGasEth,optional,omitempty"`
         BaseEthRefundPreviewAvailable bool `json:"baseEthRefundPreviewAvailable,optional,omitempty"`
+        BaseUsdcRefundPreviewAvailable bool `json:"baseUsdcRefundPreviewAvailable,optional,omitempty"`
         UsdcRefundPreviewAvailable bool `json:"usdcRefundPreviewAvailable,optional,omitempty"`
         SolRefundPreviewAvailable bool `json:"solRefundPreviewAvailable,optional,omitempty"`
         RefundEnabled bool `json:"refundEnabled,optional,omitempty"`
@@ -2006,6 +2032,8 @@ service platform {
     post /v1/merchant/orders/:orderNo/base-refund-fee (AuthorizeBaseRefundFeeRequest) returns (MerchantOrderResponse)
     @handler previewMerchantBaseEthRefund
     post /v1/merchant/orders/:orderNo/base-eth-refund-preview (MerchantOrderNumberRequest) returns (MerchantBaseEthRefundPreviewResponse)
+    @handler previewMerchantBaseUsdcRefund
+    post /v1/merchant/orders/:orderNo/base-usdc-refund-preview (MerchantOrderNumberRequest) returns (MerchantBaseUsdcRefundPreviewResponse)
     @handler previewMerchantTestUsdtRefund
     post /v1/merchant/orders/:orderNo/test-usdt-refund-preview (MerchantOrderNumberRequest) returns (MerchantTestUsdtRefundPreviewResponse)
     @handler previewMerchantUsdcRefund

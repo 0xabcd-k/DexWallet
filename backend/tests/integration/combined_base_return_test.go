@@ -127,6 +127,10 @@ func (f baseReturnHistory) ReadBaseBlockCalls(context.Context, string) (json.Raw
 	return json.Marshal([]any{map[string]any{"txHash": m.Hash, "result": f.proof.CallTrace}})
 }
 func baseReturnFeeNode(t *testing.T, from string, nonce *atomic.Uint64) *chainassets.Service {
+	return baseReturnFeeRPC(t, from, nonce, nil)
+}
+
+func baseReturnFeeRPC(t *testing.T, from string, nonce *atomic.Uint64, simulateUSDC func(map[string]string) bool) *chainassets.Service {
 	rpc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Method string
@@ -151,10 +155,19 @@ func baseReturnFeeNode(t *testing.T, from string, nonce *atomic.Uint64) *chainas
 			out = "0x5208"
 		case "eth_call":
 			out = "0x"
-			if strings.Contains(string(q.Params[0]), chainassets.BaseGasPriceOracle) {
+			var call map[string]string
+			if err := json.Unmarshal(q.Params[0], &call); err != nil {
+				t.Error(err)
+				return
+			}
+			switch {
+			case strings.EqualFold(call["to"], chainassets.BaseGasPriceOracle):
 				out = common.Hash{}.Hex()
-			} else if strings.Contains(strings.ToLower(string(q.Params[0])), strings.ToLower(baseusdc.SepoliaContract)) {
-				out = common.BigToHash(big.NewInt(1)).Hex()
+			case strings.EqualFold(call["to"], baseusdc.SepoliaContract):
+				out = common.Hash{}.Hex()
+				if simulateUSDC == nil || simulateUSDC(call) {
+					out = common.BigToHash(big.NewInt(1)).Hex()
+				}
 			}
 		default:
 			t.Errorf("unexpected RPC %s", q.Method)

@@ -81,7 +81,7 @@ export function createBackofficeRouter(
                 ...(realm === 'admin'
                   ? [
                       {
-                        path: '/base-refunds', lazy: async () => ({ Component: (await import('./base-eth-refund')).BaseRefundQueue }),
+                        path: '/base-refunds', lazy: async () => ({ Component: (await import('./base-refund')).BaseRefundQueue }),
                       },
                       {
                         path: '/sol-refunds', lazy: async () => ({ Component: (await import('./sol-refunds')).SolRefundQueue }),

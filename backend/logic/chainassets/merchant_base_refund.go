@@ -10,36 +10,40 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-type BaseETHRefundEstimate struct {
-	Rate      decimal.Decimal
-	Fee       BaseChangeGasQuote
-	BlockHash string
-	Expires   time.Time
+type BaseRefundEstimate struct {
+	AssetRate, ETHRate decimal.Decimal
+	Fee                BaseChangeGasQuote
+	BlockHash          string
+	Expires            time.Time
 }
 
 // Simulate only the original principal. The payment's unused budget has its own return.
-func (s *Service) EstimateMerchantBaseETHRefund(ctx context.Context, merchantID int64, q DepositPreview, principal decimal.Decimal) (BaseETHRefundEstimate, error) {
-	var empty BaseETHRefundEstimate
-	if !s.SupportsMerchantBase(BaseSepoliaETH) || s.limiter == nil {
+func (s *Service) EstimateMerchantBaseRefund(ctx context.Context, merchantID int64, q DepositPreview) (BaseRefundEstimate, error) {
+	var empty BaseRefundEstimate
+	if !IsBaseWithdrawalAsset(q.AssetID) || !s.SupportsMerchantBase(q.AssetID) || s.limiter == nil {
 		return empty, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	if merchantID <= 0 || q.AssetID != BaseSepoliaETH || !strings.EqualFold(q.FeePayer, s.quotes.base[BaseSepoliaETH].FeePayer) {
-		return empty, apperror.New(apperror.Conflict, errors.New("original Base ETH merchant route required"))
+	if merchantID <= 0 || !strings.EqualFold(q.FeePayer, s.quotes.base[q.AssetID].FeePayer) {
+		return empty, apperror.New(apperror.Conflict, errors.New("original Base merchant route required"))
+	}
+	terms, err := q.MerchantBasePayment()
+	if err != nil || q.CombinedBalanceUSD != "" {
+		return empty, apperror.New(apperror.Conflict, err)
 	}
 	if err := s.limiter.Allow(ctx, -merchantID); err != nil {
 		return empty, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	prices, err := s.depositPrices(ctx, BaseSepoliaETH, time.Now())
+	prices, err := s.depositPrices(ctx, q.AssetID, time.Now())
 	if err != nil {
 		return empty, err
 	}
-	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[BaseSepoliaETH].network)
+	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[q.AssetID].network)
 	if err != nil {
 		return empty, err
 	}
-	sim, err := n.simulateChange(q.AssetID, q.FeePayer, q.WalletAddress, principal.Shift(18).BigInt(), false)
+	sim, err := n.simulateChange(q.AssetID, q.FeePayer, q.WalletAddress, terms.Principal.Shift(terms.Decimals).BigInt(), false)
 	if err != nil {
 		return empty, apperror.New(apperror.ServiceUnavailable, err)
 	}
@@ -54,5 +58,5 @@ func (s *Service) EstimateMerchantBaseETHRefund(ctx context.Context, merchantID 
 	if !expires.After(time.Now()) {
 		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("Base refund estimate expired"))
 	}
-	return BaseETHRefundEstimate{Rate: prices.native, Fee: *cost, BlockHash: n.block.Hash.Hex(), Expires: expires}, nil
+	return BaseRefundEstimate{AssetRate: prices.pay, ETHRate: prices.native, Fee: *cost, BlockHash: n.block.Hash.Hex(), Expires: expires}, nil
 }

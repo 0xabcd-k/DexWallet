@@ -15,16 +15,6 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func (s *Service) BaseETHRefundPreviewAvailable(ctx context.Context, chain *chainassets.Service, order model.MerchantOrder) (bool, error) {
-	if !s.RefundsEnabled() || !deposit.IsSingleBasePayment(order) || !chain.SupportsMerchantBase(chainassets.BaseSepoliaETH) {
-		return false, nil
-	}
-	var eligible bool
-	err := s.store.conn.QueryRowCtx(ctx, &eligible, `SELECT EXISTS(SELECT 1 FROM base_deposit_order d JOIN merchant_base_payment p USING(quote_idx)
- WHERE d.quote_idx=? AND p.order_id=? AND d.asset_id=? AND d.state=? AND d.credit_voucher_id IS NOT NULL AND p.settled_at IS NOT NULL)`, order.BaseQuoteIdx.String, order.Id, chainassets.BaseSepoliaETH, deposit.BaseCredited)
-	return eligible, err
-}
-
 const (
 	BaseRefundRealm          Realm = "base_refund"
 	BaseRefundFeeRealm       Realm = "base_refund_fee"
@@ -52,51 +42,25 @@ type MerchantBaseETHRefundPreview struct {
 
 func (s *Service) PreviewMerchantBaseETHRefund(ctx context.Context, chain *chainassets.Service, no string) (MerchantBaseETHRefundPreview, error) {
 	var empty MerchantBaseETHRefundPreview
-	if !s.RefundsEnabled() || !chain.SupportsMerchantBase(chainassets.BaseSepoliaETH) {
-		return empty, apperror.New(apperror.ServiceUnavailable, nil)
-	}
-	order, err := s.refundOrder(ctx, no)
+	plan, err := s.estimateMerchantBaseRefund(ctx, chain, no, chainassets.BaseSepoliaETH)
 	if err != nil {
 		return empty, err
 	}
-	last, err := s.LatestBaseRefund(ctx, order.Id)
-	if err != nil {
-		return empty, err
-	}
-	if last.Id != 0 && last.State != RefundRejected {
-		return empty, apperror.New(apperror.Conflict, nil)
-	}
-	orderIdx, err := s.Idx(OrderRealm, order.Id)
-	if err != nil {
-		return empty, err
-	}
-	paymentIdx, err := s.Idx(PaymentRealm, order.Id)
-	if err != nil {
-		return empty, err
-	}
-	source, err := deposit.ReadMerchantBaseETHRefundSource(ctx, s.store.conn, order, orderIdx)
-	if err != nil {
-		return empty, err
-	}
+	order, source, quote := plan.order, plan.source, plan.quote
 	q := source.Snapshot
-	quote, err := chain.EstimateMerchantBaseETHRefund(ctx, order.MerchantId, q, source.Principal)
-	if err != nil {
-		return empty, err
-	}
-	wallet := q.WalletAddress
 	v := MerchantBaseETHRefundPreview{
-		OrderNo: order.OrderNo, PaymentIdx: paymentIdx, WalletHint: wallet[:6] + "…" + wallet[len(wallet)-4:],
+		OrderNo: order.OrderNo, PaymentIdx: plan.paymentIdx, WalletHint: plan.walletHint,
 		PaidETH: q.PayQuantity, OriginalFeeETH: source.Charged.String(), ChangeETH: source.Change.String(), PrincipalETH: source.Principal.String(),
-		OriginalUSDPerETH: q.USDPerCoin, RefundUSDPerETH: quote.Rate.String(), PrincipalValueUSD: source.Principal.Mul(quote.Rate).String(),
+		OriginalUSDPerETH: q.USDPerCoin, RefundUSDPerETH: quote.ETHRate.String(), PrincipalValueUSD: source.Principal.Mul(quote.ETHRate).String(),
 		Fee: quote.Fee, ExpiresAt: quote.Expires.UnixMilli(),
 	}
 	available, err := s.baseRefundAvailable(ctx, order.MerchantId)
 	if err != nil {
 		return empty, err
 	}
-	principal := source.Principal.Mul(quote.Rate).Truncate(2)
+	principal := source.Principal.Mul(quote.ETHRate).Truncate(2)
 	capWei := decimal.RequireFromString(quote.Fee.BudgetETH).Shift(18)
-	capUSD := baseFeeUSD(capWei, quote.Rate)
+	capUSD := baseFeeUSD(capWei, quote.ETHRate)
 	total := principal.Add(capUSD)
 	v.PrincipalUSD, v.FeeBudgetUSD = principal.StringFixed(2), capUSD.StringFixed(2)
 	v.AvailableUSD, v.EstimatedDebitUSD = available.StringFixed(2), total.StringFixed(2)
@@ -106,7 +70,7 @@ func (s *Service) PreviewMerchantBaseETHRefund(ctx context.Context, chain *chain
 	}
 	result, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_base_refund
  (order_id,previous_id,state,payment_hash,sender,recipient,principal_wei,usd_per_eth,principal_usd,original_cap_wei,fee_cap_wei,fee_cap_usd,expires_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, last.Id, BaseRefundQuoted, source.PaymentHash, strings.ToLower(q.FeePayer), strings.ToLower(q.WalletAddress), source.Principal.Shift(18), quote.Rate.String(), principal, capWei, capWei, capUSD, quote.Expires.UTC().Truncate(time.Millisecond))
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, plan.previousID, BaseRefundQuoted, source.PaymentHash, strings.ToLower(q.FeePayer), strings.ToLower(q.WalletAddress), source.Principal.Shift(18), quote.ETHRate.String(), principal, capWei, capWei, capUSD, quote.Expires.UTC().Truncate(time.Millisecond))
 	if err != nil {
 		return empty, err
 	}
@@ -163,7 +127,7 @@ func (m *store) verifyBaseSource(ctx context.Context, codec *idcodec.Codec, orde
 	if err != nil {
 		return deposit.MerchantBaseRefundSource{}, err
 	}
-	source, err := deposit.ReadMerchantBaseETHRefundSource(ctx, m.conn, order, idx)
+	source, err := deposit.ReadMerchantBaseRefundSource(ctx, m.conn, order, idx, chainassets.BaseSepoliaETH)
 	if err != nil {
 		return source, err
 	}

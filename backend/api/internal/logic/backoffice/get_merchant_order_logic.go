@@ -5,6 +5,8 @@ package backoffice
 
 import (
 	"context"
+
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
@@ -41,10 +43,12 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 		case domain.BaseRefundExhausted, domain.BaseRefundRetryReady:
 			resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantBase(chainassets.BaseSepoliaETH)
 		case "", domain.RefundRejected:
-			resp.Data.BaseEthRefundPreviewAvailable, err = s.BaseETHRefundPreviewAvailable(l.ctx, l.svcCtx.ChainAssets, row)
+			asset, err := s.MerchantBaseRefundAsset(l.ctx, l.svcCtx.ChainAssets, row)
 			if err != nil {
 				return nil, err
 			}
+			resp.Data.BaseEthRefundPreviewAvailable = asset == chainassets.BaseSepoliaETH
+			resp.Data.BaseUsdcRefundPreviewAvailable = asset == baseusdc.AssetID
 		}
 		return resp, nil
 	}

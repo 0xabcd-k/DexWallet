@@ -55,7 +55,7 @@ func (s *Service) PreviewBaseRefundFee(ctx context.Context, chain *chainassets.S
 	if err != nil {
 		return empty, err
 	}
-	plan, err := chain.EstimateMerchantBaseETHRefund(ctx, o.MerchantId, source.Snapshot, source.Principal)
+	plan, err := chain.EstimateMerchantBaseRefund(ctx, o.MerchantId, source.Snapshot)
 	if err != nil {
 		return empty, err
 	}

@@ -31,20 +31,25 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-type originalBaseETHOrder struct {
+type originalBaseOrder struct {
 	Quote           chainassets.DepositPreview
 	Signature, Wire string
 	Evidence        chainassets.BaseEvidence
 	tx              types.Transaction
 }
 
-func readBaseETHOrder(t *testing.T) *originalBaseETHOrder {
+func readBaseETHOrder(t *testing.T) *originalBaseOrder {
 	t.Helper()
-	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/base-merchant-eth.json")
+	return readBaseOrder(t, "eth")
+}
+
+func readBaseOrder(t *testing.T, coin string) *originalBaseOrder {
+	t.Helper()
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/base-merchant-" + coin + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var f originalBaseETHOrder
+	var f originalBaseOrder
 	if err = json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
 	}
@@ -113,11 +118,11 @@ func TestMerchantBaseETHRefundSepoliaPreview(t *testing.T) {
 		t.Fatal("original Base refund", refund.Transaction, err)
 	}
 	t.Logf("refund=%s returned_wei=%s fee_wei=%s", refundHash, refund.Event.Atoms, refund.Transaction.FeeAtoms)
-	v, err := chain.EstimateMerchantBaseETHRefund(ctx, 1, q, terms.Principal)
+	v, err := chain.EstimateMerchantBaseRefund(ctx, 1, q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.Rate.String() != "2400" || terms.Principal.String() != "0.000005" || !v.Expires.After(time.Now()) || v.Fee.EstimateETH == "0" {
+	if v.ETHRate.String() != "2400" || terms.Principal.String() != "0.000005" || !v.Expires.After(time.Now()) || v.Fee.EstimateETH == "0" {
 		t.Fatal(v)
 	}
 	t.Logf("verified=%s principal_eth=%s block=%s fee_eth=%s cap_eth=%s fee_usd=%s cap_usd=%s", f.tx.Hash().Hex(), terms.Principal, v.BlockHash, v.Fee.EstimateETH, v.Fee.BudgetETH, v.Fee.EstimateUSD, v.Fee.BudgetUSD)
@@ -125,7 +130,11 @@ func TestMerchantBaseETHRefundSepoliaPreview(t *testing.T) {
 
 func merchantBaseRefundFixture(t *testing.T, name string) (*sql.DB, *bo.Service, context.Context, chainassets.DepositPreview) {
 	t.Helper()
-	f := readBaseETHOrder(t)
+	return merchantBaseOrderFixture(t, name, readBaseETHOrder(t))
+}
+
+func merchantBaseOrderFixture(t *testing.T, name string, f *originalBaseOrder) (*sql.DB, *bo.Service, context.Context, chainassets.DepositPreview) {
+	t.Helper()
 	q := f.Quote
 	db, users := userDatabase(t, name)
 	seedBaseMerchant(t, db)
@@ -151,10 +160,12 @@ func merchantBaseRefundFixture(t *testing.T, name string) (*sql.DB, *bo.Service,
  VALUES(?,?,?,?,'signed',?,?,?,?)`, q.AssetID, q.QuoteIdx, f.Signature, at, q.FeePayer, f.tx.Nonce(), f.Wire, hash)
 	node := merchantBaseHistory{historicalBaseDeposit: &historicalBaseDeposit{e: f.Evidence, hash: hash}}
 	chain := baseReturnFeeNode(t, q.FeePayer, new(atomic.Uint64))
-	preview := func() (bo.MerchantBaseETHRefundPreview, error) {
-		return svc.PreviewMerchantBaseETHRefund(ctx, chain, "book")
+	if q.AssetID == chainassets.BaseSepoliaETH {
+		_, err = svc.PreviewMerchantBaseETHRefund(ctx, chain, "book")
+	} else {
+		_, err = svc.PreviewMerchantBaseUSDCRefund(ctx, chain, "book")
 	}
-	if _, err = preview(); err == nil {
+	if err == nil {
 		t.Fatal("quoted unsettled order")
 	}
 	if _, err = deposit.NewBaseExecution(conn, tx, ledger, node).Step(ctx, q.QuoteIdx, deposit.BaseBudget{}, nil); err != nil {
@@ -175,15 +186,15 @@ func TestMerchantBaseETHRefundPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if enabled, e := svc.BaseETHRefundPreviewAvailable(ctx, chain, order); e != nil || !enabled {
+	if enabled, e := svc.MerchantBaseRefundAsset(ctx, chain, order); e != nil || enabled != chainassets.BaseSepoliaETH {
 		t.Fatal("eligible", enabled, e)
 	}
 	combined := order
 	combined.CombinedBaseId.Valid = true
-	if enabled, e := svc.BaseETHRefundPreviewAvailable(ctx, chain, combined); e != nil || enabled {
+	if enabled, e := svc.MerchantBaseRefundAsset(ctx, chain, combined); e != nil || enabled != "" {
 		t.Fatal("combined payment eligibility", enabled, e)
 	}
-	if _, e := deposit.ReadMerchantBaseETHRefundSource(ctx, conn, combined, q.MerchantOrderIdx); e == nil {
+	if _, e := deposit.ReadMerchantBaseRefundSource(ctx, conn, combined, q.MerchantOrderIdx, chainassets.BaseSepoliaETH); e == nil {
 		t.Fatal("allowed combined origin")
 	}
 	for range 2 {

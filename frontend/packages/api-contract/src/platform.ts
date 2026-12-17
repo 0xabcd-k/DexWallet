@@ -1436,6 +1436,33 @@ export interface MerchantBaseUsdcQuoteResponse {
 	data: MerchantBaseUsdcQuoteData
 }
 
+export interface MerchantBaseUsdcRefundPreviewData {
+	contract: string
+	orderNo: string
+	paymentIdx: string
+	walletHint: string
+	paidUsdc: string
+	originalFeeUsdc: string
+	changeUsdc: string
+	principalUsdc: string
+	originalUsdPerUsdc: string
+	refundUsdPerUsdc: string
+	refundUsdPerEth: string
+	principalValueUsd: string
+	networkFeeEth: string
+	networkFeeUsd: string
+	feeCapEth: string
+	feeCapUsd: string
+	expiresAt: number
+}
+
+export interface MerchantBaseUsdcRefundPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantBaseUsdcRefundPreviewData
+}
+
 export interface MerchantCheckoutData {
 	refundSolSignature?: string
 	refundEth?: string
@@ -2099,6 +2126,7 @@ export interface MerchantOrderData {
 	refundFeeCapEth?: string
 	refundMerchantGasEth?: string
 	baseEthRefundPreviewAvailable?: boolean
+	baseUsdcRefundPreviewAvailable?: boolean
 	usdcRefundPreviewAvailable?: boolean
 	solRefundPreviewAvailable?: boolean
 	refundEnabled?: boolean
