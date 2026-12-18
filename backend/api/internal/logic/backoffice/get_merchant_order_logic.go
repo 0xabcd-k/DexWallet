@@ -47,7 +47,9 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 		default:
 			return resp, nil
 		}
-		resp.Data.TonRefundPreviewAvailable, err = s.MerchantTONRefundAvailable(l.ctx, l.svcCtx.ChainAssets, row)
+		asset, err := s.MerchantTONRefundAsset(l.ctx, l.svcCtx.ChainAssets, row)
+		resp.Data.TonRefundPreviewAvailable = asset == chainassets.TONTestnetNative
+		resp.Data.TonUsdtRefundPreviewAvailable = asset == chainassets.TONDepositTestUSDT
 		return resp, err
 	}
 	if row.BaseQuoteIdx.Valid {

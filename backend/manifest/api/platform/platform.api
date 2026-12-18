@@ -764,6 +764,36 @@ type (
         TraceId string `json:"traceId"`
         Data TonRefundListData `json:"data"`
     }
+    MerchantTonUsdtRefundPreviewData {
+        OrderNo string `json:"orderNo"`
+        PaymentIdx string `json:"paymentIdx"`
+        WalletHint string `json:"walletHint"`
+        Master string `json:"master"`
+        PaidUsdt string `json:"paidUsdt"`
+        OriginalFeeUsdt string `json:"originalFeeUsdt"`
+        WalletPaidTon string `json:"walletPaidTon"`
+        ChangeUsdt string `json:"changeUsdt"`
+        PrincipalUsdt string `json:"principalUsdt"`
+        OriginalUsdPerUsdt string `json:"originalUsdPerUsdt"`
+        RefundUsdPerUsdt string `json:"refundUsdPerUsdt"`
+        RefundUsdPerTon string `json:"refundUsdPerTon"`
+        PrincipalValueUsd string `json:"principalValueUsd"`
+        NetworkFeeTon string `json:"networkFeeTon"`
+        NetworkFeeUsd string `json:"networkFeeUsd"`
+        AccountFundingTon string `json:"accountFundingTon"`
+        AccountFundingUsd string `json:"accountFundingUsd"`
+        EstimatedDebitUsd string `json:"estimatedDebitUsd"`
+        AvailableUsd string `json:"availableUsd"`
+        ShortfallUsd string `json:"shortfallUsd"`
+        FirstReceipt bool `json:"firstReceipt"`
+        ExpiresAt int64 `json:"expiresAt"`
+    }
+    MerchantTonUsdtRefundPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantTonUsdtRefundPreviewData `json:"data"`
+    }
     MerchantTonRefundPreviewData {
         ExecutionEnabled bool `json:"executionEnabled,optional,omitempty"`
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
@@ -907,6 +937,7 @@ type (
         RefundTonBodyHash string `json:"refundTonBodyHash,optional,omitempty"`
         RefundMerchantGasEth string `json:"refundMerchantGasEth,optional,omitempty"`
         BaseEthRefundPreviewAvailable bool `json:"baseEthRefundPreviewAvailable,optional,omitempty"`
+        TonUsdtRefundPreviewAvailable bool `json:"tonUsdtRefundPreviewAvailable,optional,omitempty"`
         TonRefundPreviewAvailable bool `json:"tonRefundPreviewAvailable,optional,omitempty"`
         BaseUsdcRefundPreviewAvailable bool `json:"baseUsdcRefundPreviewAvailable,optional,omitempty"`
         UsdcRefundPreviewAvailable bool `json:"usdcRefundPreviewAvailable,optional,omitempty"`
@@ -2193,6 +2224,8 @@ service platform {
     post /v1/merchant/orders/:orderNo/ton-refund-fee-preview (MerchantOrderNumberRequest) returns (TonRefundFeeResponse)
     @handler authorizeTonRefundFee
     post /v1/merchant/orders/:orderNo/ton-refund-fee (AuthorizeTonRefundFeeRequest) returns (MerchantOrderResponse)
+    @handler previewMerchantTonUsdtRefund
+    post /v1/merchant/orders/:orderNo/ton-usdt-refund-preview (MerchantOrderNumberRequest) returns (MerchantTonUsdtRefundPreviewResponse)
     @handler previewMerchantTonRefund
     post /v1/merchant/orders/:orderNo/ton-refund-preview (MerchantOrderNumberRequest) returns (MerchantTonRefundPreviewResponse)
     @handler previewMerchantTestUsdtRefund

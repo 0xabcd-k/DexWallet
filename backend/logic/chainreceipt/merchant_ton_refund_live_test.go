@@ -102,3 +102,70 @@ func TestLiveMerchantTONRefundHistory(t *testing.T) {
 	}
 	t.Logf("payment %s, change %s, refund %s", receipt.Transaction.Signature, costs.RecipientTx, refund.RecipientTx)
 }
+
+// Re-read the two finalized Jetton traces by the stored W5 signatures, without
+// signing or broadcasting. The change transfer is independent of the principal.
+func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
+	url := os.Getenv("DEXWALLET_TEST_TON_REFUND_RPC")
+	if url == "" {
+		t.Skip("explicit read-only TON Testnet archive required")
+	}
+	node, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: url, TestUSDTContract: chainassets.TONDepositTestMaster}}, Timeout: 30 * time.Second}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+	var change struct {
+		Original            chainassets.DepositPreview
+		Plan                chainassets.TONMerchantReturn
+		Signature, BodyHash string
+	}
+	var payment struct{ QuoteIdx, UserSignature, OrderSignature, PlatformSignature string }
+	for file, v := range map[string]any{"ton-merchant-usdt-return": &change, "ton-merchant-usdt-dispatch": &payment} {
+		data, e := os.ReadFile("testdata/" + file + ".json")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = json.Unmarshal(data, v); e != nil {
+			t.Fatal(e)
+		}
+	}
+	q := change.Original
+	user, _ := hex.DecodeString(payment.UserSignature)
+	platform, _ := hex.DecodeString(payment.PlatformSignature)
+	relay, err := q.TONRelay(user, platform)
+	if err != nil || payment.QuoteIdx != q.QuoteIdx || relay.Jetton == nil {
+		t.Fatal("original USDT payment", err)
+	}
+	bound, err := q.BindTONDeposit(payment.UserSignature, payment.OrderSignature)
+	if err != nil || bound.AuthHash != relay.AuthHash {
+		t.Fatal("order signature", err)
+	}
+	ctx := context.Background()
+	proof, err := node.ReadTONJettonDepositEvidence(ctx, relay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, fees, costs, err := VerifyTONJettonDeposit(proof, relay)
+	if err != nil || receipt.Transaction.Signature != "092f40e6877fae382d82edbf3494a1ad8ae3caa7e75d0164cad4ae145aa5213b" || receipt.Event.Atoms != "2709990" || !fees.IsInt64() {
+		t.Fatal("original Jetton receipt", receipt.Transaction.Signature, err)
+	}
+	charged, due, err := q.MerchantJettonSettlement(receipt.Event.Atoms, fees.Int64(), receipt.PlatformStorageNano, costs.SenderPaid)
+	if err != nil || charged.String() != "4.4374125" || due.String() != "0.000004" || due.Shift(6).IntPart() != change.Plan.JettonAtoms {
+		t.Fatal(charged, due, err)
+	}
+	t.Logf("payment=%s total=%s storage=%d sender=%d excess=%d reserve=%d surplus=%d credited=%s feeUSD=%s due=%s", receipt.Transaction.Signature, fees, receipt.PlatformStorageNano, costs.SenderPaid, costs.Excess, costs.Reserve, costs.Surplus, receipt.Event.Atoms, charged, due)
+	_, hash, _, err := change.Plan.Signed(q, nil, change.Signature)
+	if err != nil || hash != change.BodyHash {
+		t.Fatal("change signature", err)
+	}
+	proof, err = node.ReadTONJettonWithdrawalEvidence(ctx, hash, relay.Sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cost, err := VerifyTONMerchantJettonReturn(ctx, node, q, change.Plan, hash, &proof)
+	if err != nil || cost.RecipientTx != "5f6d7c51e7e0988352022006a55cda0e10ed9916615dfc4ac5826eddf50053b8" || cost.Atoms != "4" || cost.NetworkNano != "2878211" || cost.FundingNano != "105340" {
+		t.Fatal("independent change", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano, err)
+	}
+	t.Logf("change=%s atoms=%s network=%s funding=%s", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano)
+}

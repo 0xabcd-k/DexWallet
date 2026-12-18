@@ -7,6 +7,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	"github.com/shopspring/decimal"
@@ -67,7 +68,7 @@ func (m *store) verifyTONSource(ctx context.Context, codec *idcodec.Codec, order
 	if err != nil {
 		return deposit.MerchantTONRefundSource{}, err
 	}
-	source, err := deposit.ReadMerchantTONRefundSource(ctx, m.conn, order, idx)
+	source, err := deposit.ReadMerchantTONRefundSource(ctx, m.conn, order, idx, chainassets.TONTestnetNative)
 	if err != nil {
 		return source, err
 	}

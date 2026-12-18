@@ -5,7 +5,7 @@ import { decodeData, decodeItems } from '@dexwallet/api-client';
 import type { CreateMerchantOrderRequest, MerchantOnboardingData, MerchantOrderData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
-import { MerchantTonRefund } from './ton-refund';
+import { MerchantTonRefund, MerchantTonUsdtRefund } from './ton-refund';
 import { MerchantBaseRefund } from './base-refund';
 import { MerchantSolRefund } from './sol-refunds';
 import { MerchantRefund } from './balance-refunds';
@@ -115,7 +115,9 @@ export function MerchantOrderDetail() {
       ['orAmount', row.amountUsd], ['orMethods', row.methods.map(v => t('or_' + v)).join(' / ')],
       ['orExpires', new Date(row.expiresAt).toLocaleString()], ['orNote', row.note],
     ].filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{t(key!)}</dt><dd>{value}</dd></div>)}</dl>
-      {row.state === 'paid' && (row.tonRefundPreviewAvailable || row.refundTon
+      {row.state === 'paid' && (row.tonUsdtRefundPreviewAvailable
+        ? <MerchantTonUsdtRefund key={row.paymentIdx} order={row} reload={() => setRefresh(n => n + 1)}/>
+        : row.tonRefundPreviewAvailable || row.refundTon
         ? <MerchantTonRefund key={[row.paymentIdx, row.refundIdx, row.refundState, row.refundFeeCapTon].join('/')} order={row} reload={() => setRefresh(n => n + 1)}/>
         : row.baseEthRefundPreviewAvailable || row.baseUsdcRefundPreviewAvailable || row.refundUsdPerEth
         ? <MerchantBaseRefund key={[row.paymentIdx, row.refundIdx, row.refundState, row.refundFeeCapEth].join('/')} order={row} reload={() => setRefresh(n => n + 1)}/>

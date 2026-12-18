@@ -2137,6 +2137,7 @@ type MerchantOrderData struct {
 	RefundTonBodyHash              string   `json:"refundTonBodyHash,optional,omitempty"`
 	RefundMerchantGasEth           string   `json:"refundMerchantGasEth,optional,omitempty"`
 	BaseEthRefundPreviewAvailable  bool     `json:"baseEthRefundPreviewAvailable,optional,omitempty"`
+	TonUsdtRefundPreviewAvailable  bool     `json:"tonUsdtRefundPreviewAvailable,optional,omitempty"`
 	TonRefundPreviewAvailable      bool     `json:"tonRefundPreviewAvailable,optional,omitempty"`
 	BaseUsdcRefundPreviewAvailable bool     `json:"baseUsdcRefundPreviewAvailable,optional,omitempty"`
 	UsdcRefundPreviewAvailable     bool     `json:"usdcRefundPreviewAvailable,optional,omitempty"`
@@ -2498,6 +2499,38 @@ type MerchantTonUsdtPreviewResponse struct {
 	Message string                     `json:"message"`
 	TraceId string                     `json:"traceId"`
 	Data    MerchantTonUsdtPreviewData `json:"data"`
+}
+
+type MerchantTonUsdtRefundPreviewData struct {
+	OrderNo            string `json:"orderNo"`
+	PaymentIdx         string `json:"paymentIdx"`
+	WalletHint         string `json:"walletHint"`
+	Master             string `json:"master"`
+	PaidUsdt           string `json:"paidUsdt"`
+	OriginalFeeUsdt    string `json:"originalFeeUsdt"`
+	WalletPaidTon      string `json:"walletPaidTon"`
+	ChangeUsdt         string `json:"changeUsdt"`
+	PrincipalUsdt      string `json:"principalUsdt"`
+	OriginalUsdPerUsdt string `json:"originalUsdPerUsdt"`
+	RefundUsdPerUsdt   string `json:"refundUsdPerUsdt"`
+	RefundUsdPerTon    string `json:"refundUsdPerTon"`
+	PrincipalValueUsd  string `json:"principalValueUsd"`
+	NetworkFeeTon      string `json:"networkFeeTon"`
+	NetworkFeeUsd      string `json:"networkFeeUsd"`
+	AccountFundingTon  string `json:"accountFundingTon"`
+	AccountFundingUsd  string `json:"accountFundingUsd"`
+	EstimatedDebitUsd  string `json:"estimatedDebitUsd"`
+	AvailableUsd       string `json:"availableUsd"`
+	ShortfallUsd       string `json:"shortfallUsd"`
+	FirstReceipt       bool   `json:"firstReceipt"`
+	ExpiresAt          int64  `json:"expiresAt"`
+}
+
+type MerchantTonUsdtRefundPreviewResponse struct {
+	Code    string                           `json:"code,options=OK"`
+	Message string                           `json:"message"`
+	TraceId string                           `json:"traceId"`
+	Data    MerchantTonUsdtRefundPreviewData `json:"data"`
 }
 
 type MerchantUsdcQuoteData struct {

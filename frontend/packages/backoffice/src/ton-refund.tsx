@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Input, Popconfirm } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { ApplyTonRefundRequest, AuthorizeTonRefundFeeRequest, TonRefundFeeData, TonRefundData, MerchantOrderData, MerchantTonRefundPreviewData } from '@dexwallet/api-contract/platform';
+import type { ApplyTonRefundRequest, AuthorizeTonRefundFeeRequest, TonRefundFeeData, TonRefundData, MerchantOrderData, MerchantTonRefundPreviewData, MerchantTonUsdtRefundPreviewData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { useQuoteExpiry } from './refund-quote';
@@ -87,17 +87,21 @@ export function TonRefundQueue() {
     </>}/>;
 }
 
-export function MerchantTonRefund({ order, reload }: Props) {
-  const [reason, setReason] = useState('');
-  const { t } = useTranslation(), { client } = useAuth();
-  const [quote, setQuote] = useState<MerchantTonRefundPreviewData>();
+type TonEstimates = {
+  'ton-refund-preview': MerchantTonRefundPreviewData;
+  'ton-usdt-refund-preview': MerchantTonUsdtRefundPreviewData;
+};
+
+function useTonEstimate<K extends keyof TonEstimates>(order: MerchantOrderData, reload: () => void, route: K) {
+  const { client } = useAuth();
+  const [quote, setQuote] = useState<TonEstimates[K]>();
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const expired = useQuoteExpiry(quote?.expiresAt);
   async function preview() {
     setBusy(true); setError(undefined); setQuote(undefined);
     try {
-      const path = '/orders/' + encodeURIComponent(order.orderNo) + '/ton-refund-preview';
-      const result = await client.request(path, decodeData<MerchantTonRefundPreviewData>, { method: 'POST' });
+      const path = '/orders/' + encodeURIComponent(order.orderNo) + '/' + route;
+      const result = await client.request(path, decodeData<TonEstimates[K]>, { method: 'POST' });
       if (result.orderNo !== order.orderNo || !result.paymentIdx || result.paymentIdx !== order.paymentIdx) {
         reload();
         return;
@@ -105,6 +109,45 @@ export function MerchantTonRefund({ order, reload }: Props) {
       setQuote(result);
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
+  return { client, quote, setQuote, busy, setBusy, error, setError, expired, preview };
+}
+
+export function MerchantTonUsdtRefund({ order, reload }: Props) {
+  const { t } = useTranslation();
+  const { quote, busy, error, expired, preview } = useTonEstimate(order, reload, 'ton-usdt-refund-preview');
+  return <section className="bo-form">
+    <h2>{t('tonUsdtRfTitle')}</h2>
+    <Button onClick={preview} disabled={busy}>{t('tonUsdtRfEstimate')}</Button>
+    {error !== undefined && <Failure error={error}/>}
+    {quote && (expired ? <p role="status">{t('srExpired')}</p> : <>
+      <p>{t('srEstimateOnly')}</p>
+      <dl className="merchant-summary">
+        <div><dt>{t('srWallet')}</dt><dd>{quote.walletHint}</dd></div>
+        <div><dt>{t('tonUsdtRfMaster')}</dt><dd>{quote.master}</dd></div>
+        <div><dt>{t('srOriginal')}</dt><dd>{quote.paidUsdt} {t('srTestUsdt')} · {quote.originalUsdPerUsdt} USD/USDT</dd></div>
+        <div><dt>{t('srOriginalFee')}</dt><dd>{quote.originalFeeUsdt} {t('srTestUsdt')}</dd></div>
+        <div><dt>{t('tonUsdtRfPaid')}</dt><dd>{quote.walletPaidTon} TON</dd></div>
+        <div><dt>{t('baseEthChange')}</dt><dd>{quote.changeUsdt} {t('srTestUsdt')}</dd></div>
+        <div><dt>{t('srOriginalPrincipal')}</dt><dd>{quote.principalUsdt} {t('srTestUsdt')} · {quote.principalValueUsd} USD</dd></div>
+        <div><dt>{t('srRate')}</dt><dd>{quote.refundUsdPerUsdt} USD/USDT</dd></div>
+        <div><dt>{t('baseGasRate')}</dt><dd>{quote.refundUsdPerTon} USD/TON</dd></div>
+        <div><dt>{t('srNetworkEstimate')}</dt><dd>{quote.networkFeeTon} TON · {quote.networkFeeUsd} USD</dd></div>
+        <div><dt>{t('tonUsdtRfFunding')}</dt><dd>{quote.accountFundingTon} TON · {quote.accountFundingUsd} USD</dd></div>
+        <div><dt>{t('tonUsdtRfTotal')}</dt><dd>{quote.estimatedDebitUsd} USD</dd></div>
+        <div><dt>{t('srAvailable')}</dt><dd>{quote.availableUsd} USD</dd></div>
+        <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
+      </dl>
+      {quote.firstReceipt && <p>{t('tonUsdtRfFirst')}</p>}
+      {quote.shortfallUsd !== '0.00' && <p role="status">{t('srShort', { amount: quote.shortfallUsd })}</p>}
+      <p>{t('tonUsdtRfNote')}</p>
+    </>)}
+  </section>;
+}
+
+export function MerchantTonRefund({ order, reload }: Props) {
+  const [reason, setReason] = useState('');
+  const { t } = useTranslation();
+  const { client, quote, setQuote, busy, setBusy, error, setError, expired, preview } = useTonEstimate(order, reload, 'ton-refund-preview');
   async function apply() {
     if (busy || !quote?.executionEnabled || !quote.quoteIdx || !reason.trim() || Date.now() >= quote.expiresAt) return;
     const body: ApplyTonRefundRequest = {

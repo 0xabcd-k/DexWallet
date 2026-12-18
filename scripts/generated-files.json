@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "32c007583f963e1d7200925c8a78b15e59e6f386b1b94084bab1b89f9c057639",
-    "backend/api/internal/types/types.go": "02b43205d09e116bbd7aff79376915fc688892f7af9a89b5dda7a02a25bfc4f2",
+    "backend/api/internal/handler/routes.go": "6c4fe7cabefc9563d9220b6ab4125b2bdcdde91b749cf749ee2226ec8cc6be0f",
+    "backend/api/internal/types/types.go": "992026e8ce4f89bc3a0c9b853afca3ce569adc34cdd40d8fc67bd0b7085d550e",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -86,7 +86,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "b799a8fa6d8fd42c82e80bd35e249443c192b357c610bab00b07ca12d645791f"
+    "frontend/packages/api-contract/src/platform.ts": "c2ab9a876875243b32bc90865052849410137034b19533592247c85a2f8b4dc9"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -156,6 +156,7 @@
     "backend/api/internal/handler/backoffice/preview_merchant_sol_refund_handler.go",
     "backend/api/internal/handler/backoffice/preview_merchant_test_usdt_refund_handler.go",
     "backend/api/internal/handler/backoffice/preview_merchant_ton_refund_handler.go",
+    "backend/api/internal/handler/backoffice/preview_merchant_ton_usdt_refund_handler.go",
     "backend/api/internal/handler/backoffice/preview_merchant_usdc_refund_handler.go",
     "backend/api/internal/handler/backoffice/preview_sol_refund_fee_handler.go",
     "backend/api/internal/handler/backoffice/preview_ton_refund_fee_handler.go",
@@ -377,6 +378,7 @@
     "backend/api/internal/logic/backoffice/preview_merchant_sol_refund_logic.go",
     "backend/api/internal/logic/backoffice/preview_merchant_test_usdt_refund_logic.go",
     "backend/api/internal/logic/backoffice/preview_merchant_ton_refund_logic.go",
+    "backend/api/internal/logic/backoffice/preview_merchant_ton_usdt_refund_logic.go",
     "backend/api/internal/logic/backoffice/preview_merchant_usdc_refund_logic.go",
     "backend/api/internal/logic/backoffice/preview_sol_refund_fee_logic.go",
     "backend/api/internal/logic/backoffice/preview_ton_refund_fee_logic.go",

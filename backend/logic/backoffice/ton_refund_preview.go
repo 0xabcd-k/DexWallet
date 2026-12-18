@@ -11,17 +11,67 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func (s *Service) MerchantTONRefundAvailable(ctx context.Context, chain *chainassets.Service, order model.MerchantOrder) (bool, error) {
-	if !s.RefundsEnabled() || !chain.SupportsMerchantTONPreview() || !deposit.IsSingleTONPayment(order) {
-		return false, nil
+func (s *Service) MerchantTONRefundAsset(ctx context.Context, chain *chainassets.Service, order model.MerchantOrder) (string, error) {
+	if !s.RefundsEnabled() || !deposit.IsSingleTONPayment(order) {
+		return "", nil
 	}
-	var available bool
-	err := s.store.conn.QueryRowCtx(ctx, &available, `SELECT EXISTS(SELECT 1 FROM merchant_ton_fee_quote g JOIN ton_deposit_order d USING(quote_idx)
- WHERE g.order_id=? AND g.quote_idx=? AND g.accepted_at IS NOT NULL AND g.change_due_nano IS NOT NULL AND g.change_due_usdt IS NULL
- AND g.principal_hold_id IS NULL AND g.return_event_id IS NULL AND d.state=? AND d.credit_voucher_id IS NOT NULL)`, order.Id, order.TonQuoteIdx.String, deposit.TonCredited)
-	return available, err
+	var asset string
+	err := s.store.conn.QueryRowCtx(ctx, &asset, `SELECT CASE
+ WHEN g.change_due_nano IS NOT NULL AND g.change_due_usdt IS NULL AND d.jetton_payment_key IS NULL THEN ?
+ WHEN g.change_due_usdt IS NOT NULL AND g.change_due_nano IS NULL AND d.jetton_payment_key IS NOT NULL THEN ?
+ ELSE '' END FROM merchant_ton_fee_quote g JOIN ton_deposit_order d USING(quote_idx)
+ WHERE g.order_id=? AND g.quote_idx=? AND g.accepted_at IS NOT NULL AND g.principal_hold_id IS NULL AND g.return_event_id IS NULL
+ AND d.state=? AND d.execution_failed=0 AND d.credit_voucher_id IS NOT NULL`, chainassets.TONTestnetNative, chainassets.TONDepositTestUSDT, order.Id, order.TonQuoteIdx.String, deposit.TonCredited)
+	if errors.Is(err, sqlx.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if (asset == chainassets.TONTestnetNative && chain.SupportsMerchantTONPreview()) ||
+		(asset == chainassets.TONDepositTestUSDT && chain.SupportsMerchantTONUSDTPreview()) {
+		return asset, nil
+	}
+	return "", nil
+}
+
+type tonRefundOrder struct {
+	order                  model.MerchantOrder
+	previousID             int64
+	paymentIdx, walletHint string
+	source                 deposit.MerchantTONRefundSource
+}
+
+func (s *Service) tonRefundForPreview(ctx context.Context, no, asset string) (tonRefundOrder, error) {
+	var empty tonRefundOrder
+	order, err := s.refundOrder(ctx, no)
+	if err != nil {
+		return empty, err
+	}
+	last, err := s.LatestTONRefund(ctx, order.Id)
+	if err != nil {
+		return empty, err
+	}
+	if last.Id != 0 && last.State != RefundRejected {
+		return empty, apperror.New(apperror.Conflict, nil)
+	}
+	orderIdx, err := s.Idx(OrderRealm, order.Id)
+	if err != nil {
+		return empty, err
+	}
+	paymentIdx, err := s.Idx(PaymentRealm, order.Id)
+	if err != nil {
+		return empty, err
+	}
+	source, err := deposit.ReadMerchantTONRefundSource(ctx, s.store.conn, order, orderIdx, asset)
+	if err != nil {
+		return empty, err
+	}
+	wallet := source.Snapshot.WalletAddress
+	return tonRefundOrder{order: order, previousID: last.Id, paymentIdx: paymentIdx, walletHint: wallet[:6] + "…" + wallet[len(wallet)-4:], source: source}, nil
 }
 
 type TONRefundEstimator interface {
@@ -43,29 +93,11 @@ func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain TONRefundE
 	if !s.RefundsEnabled() || !chain.SupportsMerchantTONPreview() {
 		return empty, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	order, err := s.refundOrder(ctx, no)
+	original, err := s.tonRefundForPreview(ctx, no, chainassets.TONTestnetNative)
 	if err != nil {
 		return empty, err
 	}
-	last, err := s.LatestTONRefund(ctx, order.Id)
-	if err != nil {
-		return empty, err
-	}
-	if last.Id != 0 && last.State != RefundRejected {
-		return empty, apperror.New(apperror.Conflict, nil)
-	}
-	orderIdx, err := s.Idx(OrderRealm, order.Id)
-	if err != nil {
-		return empty, err
-	}
-	paymentIdx, err := s.Idx(PaymentRealm, order.Id)
-	if err != nil {
-		return empty, err
-	}
-	source, err := deposit.ReadMerchantTONRefundSource(ctx, s.store.conn, order, orderIdx)
-	if err != nil {
-		return empty, err
-	}
+	order, source := original.order, original.source
 	q := source.Snapshot
 	estimate, err := chain.EstimateMerchantTONRefund(ctx, order.MerchantId, q)
 	if err != nil {
@@ -82,11 +114,10 @@ func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain TONRefundE
 	}
 	fee := tonFeeUSD(capNano.Int64(), estimate.Rate)
 	total := principal.Add(fee)
-	wallet := q.WalletAddress
 	v := MerchantTONRefundPreview{
 		ExecutionEnabled: s.tonRefunds, MerchantRefundFunding: MerchantRefundFunding{PrincipalUSD: principal.StringFixed(2), FeeBudgetUSD: fee.StringFixed(2),
 			EstimatedDebitUSD: total.StringFixed(2), AvailableUSD: available.StringFixed(2), ShortfallUSD: decimal.Max(decimal.Zero, total.Sub(available)).StringFixed(2)},
-		OrderNo: order.OrderNo, PaymentIdx: paymentIdx, WalletHint: wallet[:6] + "…" + wallet[len(wallet)-4:],
+		OrderNo: order.OrderNo, PaymentIdx: original.paymentIdx, WalletHint: original.walletHint,
 		PaidTON: q.PayQuantity, OriginalFeeTON: source.Charged.String(), ChangeTON: source.Change.String(), PrincipalTON: source.Principal.String(),
 		OriginalUSDPerTON: q.USDPerCoin, PrincipalValueUSD: source.Principal.Mul(estimate.Rate).String(), Estimate: estimate,
 	}
@@ -95,7 +126,7 @@ func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain TONRefundE
 	}
 	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_ton_refund
  (order_id,previous_id,state,payment_hash,sender,recipient,principal_nano,usd_per_ton,principal_usd,original_cap_nano,fee_cap_nano,fee_cap_usd,expires_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, last.Id, TONRefundQuoted, source.PaymentHash, source.Sender, source.Recipient, source.Principal.Shift(9).IntPart(), estimate.Rate.String(), principal, capNano.Int64(), capNano.Int64(), fee, time.UnixMilli(estimate.ExpiresAt).UTC())
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, original.previousID, TONRefundQuoted, source.PaymentHash, source.Sender, source.Recipient, source.Principal.Shift(9).IntPart(), estimate.Rate.String(), principal, capNano.Int64(), capNano.Int64(), fee, time.UnixMilli(estimate.ExpiresAt).UTC())
 	if err != nil {
 		return empty, err
 	}
@@ -105,4 +136,47 @@ func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain TONRefundE
 	}
 	v.QuoteIdx, err = s.Idx(TONRefundRealm, id)
 	return v, err
+}
+
+type TONUSDTRefundEstimator interface {
+	SupportsMerchantTONUSDTPreview() bool
+	EstimateMerchantTONUSDTRefund(context.Context, int64, chainassets.DepositPreview) (chainassets.TONUSDTRefundEstimate, error)
+}
+
+type MerchantTONUSDTRefundPreview struct {
+	OrderNo, PaymentIdx, WalletHint                                                      string
+	PaidUSDT, OriginalFeeUSDT, WalletPaidTON, ChangeUSDT, PrincipalUSDT                  string
+	OriginalUSDPerUSDT, PrincipalValueUSD, EstimatedDebitUSD, AvailableUSD, ShortfallUSD string
+	Estimate                                                                             chainassets.TONUSDTRefundEstimate
+}
+
+// Estimate only. No executable grant is created, including when native TON
+// refunds are enabled. The two token rates have independent purposes.
+func (s *Service) PreviewMerchantTONUSDTRefund(ctx context.Context, chain TONUSDTRefundEstimator, no string) (MerchantTONUSDTRefundPreview, error) {
+	var empty MerchantTONUSDTRefundPreview
+	if !s.RefundsEnabled() || !chain.SupportsMerchantTONUSDTPreview() {
+		return empty, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	original, err := s.tonRefundForPreview(ctx, no, chainassets.TONDepositTestUSDT)
+	if err != nil {
+		return empty, err
+	}
+	merchantID, source := original.order.MerchantId, original.source
+	q := source.Snapshot
+	estimate, err := chain.EstimateMerchantTONUSDTRefund(ctx, merchantID, q)
+	if err != nil {
+		return empty, err
+	}
+	available, err := s.merchantRefundAvailable(ctx, merchantID)
+	if err != nil {
+		return empty, err
+	}
+	principal := source.Principal.Mul(estimate.USDPerUSDT)
+	expense := estimate.NetworkFee.Add(estimate.AccountFunding).Mul(estimate.USDPerTON)
+	debit := principal.Truncate(2).Add(expense.Truncate(2))
+	return MerchantTONUSDTRefundPreview{
+		OrderNo: original.order.OrderNo, PaymentIdx: original.paymentIdx, WalletHint: original.walletHint,
+		PaidUSDT: q.PayQuantity, OriginalFeeUSDT: source.Charged.String(), WalletPaidTON: source.WalletPaidTON.String(), ChangeUSDT: source.Change.String(), PrincipalUSDT: source.Principal.String(),
+		OriginalUSDPerUSDT: q.USDPerCoin, PrincipalValueUSD: principal.String(), EstimatedDebitUSD: debit.StringFixed(2), AvailableUSD: available.StringFixed(2), ShortfallUSD: decimal.Max(decimal.Zero, debit.Sub(available)).StringFixed(2), Estimate: estimate,
+	}, nil
 }

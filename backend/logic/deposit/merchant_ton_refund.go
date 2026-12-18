@@ -20,6 +20,7 @@ type MerchantTONRefundSource struct {
 	PayerID, VoucherID             int64
 	Snapshot                       chainassets.DepositPreview
 	Principal, Charged, Change     decimal.Decimal
+	WalletPaidTON                  decimal.Decimal
 }
 
 func IsSingleTONPayment(order merchant.MerchantOrder) bool {
@@ -29,10 +30,10 @@ func IsSingleTONPayment(order merchant.MerchantOrder) bool {
 
 // TonCredited records the verified receive trace. Bind the two W5 signatures and
 // the signed order to that receipt and its merchant-payable posting.
-func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx string) (MerchantTONRefundSource, error) {
+func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx, asset string) (MerchantTONRefundSource, error) {
 	var empty MerchantTONRefundSource
 	mismatch := apperror.New(apperror.Conflict, errors.New("TON refund differs from credited merchant payment"))
-	if !IsSingleTONPayment(order) {
+	if !IsSingleTONPayment(order) || (asset != chainassets.TONTestnetNative && asset != chainassets.TONDepositTestUSDT) {
 		return empty, mismatch
 	}
 	idx := order.TonQuoteIdx.String
@@ -41,7 +42,7 @@ func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 		return empty, err
 	}
 	receipt, err := hex.DecodeString(o.ReceiveHash.String)
-	if o.State != TonCredited || o.ExecutionFailed != 0 || o.JettonPaymentKey.Valid || !o.ReceiveHash.Valid || err != nil || len(receipt) != 32 ||
+	if o.State != TonCredited || o.ExecutionFailed != 0 || !o.ReceiveHash.Valid || err != nil || len(receipt) != 32 ||
 		!o.PlatformSignature.Valid || !o.DispatchHash.Valid || !o.ActualFeeNano.Valid || !o.PlatformStorageNano.Valid ||
 		!o.CreditVoucherId.Valid || !o.CreditedUsd.Valid || !o.CreditedUsd.Decimal.Equal(order.AmountUsd) {
 		return empty, mismatch
@@ -60,11 +61,16 @@ func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 	}
 	if g.OrderId != order.Id || g.PayerId != record.UserId || !g.AcceptedAt.Valid || !g.AcceptedAt.Time.Equal(o.AcceptedAt) ||
 		g.FailureHoldId != o.FailureFeeHoldId || !g.CombinedBalanceUsd.IsZero() || g.PrincipalHoldId.Valid || g.ReturnEventId.Valid ||
-		!g.ChangeDueNano.Valid || g.ChangeDueUsdt.Valid || q.QuoteIdx != idx || q.MerchantOrderIdx != orderIdx || q.TargetUSD != order.AmountUsd.StringFixed(2) ||
+		q.AssetID != asset || q.QuoteIdx != idx || q.MerchantOrderIdx != orderIdx || q.TargetUSD != order.AmountUsd.StringFixed(2) ||
 		record.QuoteExpiresAt.UnixMilli() != q.ExpiresAt || o.AcceptedAt.Before(record.ConfirmedAt) || o.AcceptedAt.UnixMilli() >= q.ExpiresAt {
 		return empty, mismatch
 	}
-	principal, err := q.MerchantTONPrincipal()
+	var principal decimal.Decimal
+	if asset == chainassets.TONDepositTestUSDT {
+		principal, err = q.MerchantTONUSDTPrincipal()
+	} else {
+		principal, err = q.MerchantTONPrincipal()
+	}
 	if err != nil {
 		return empty, apperror.New(apperror.Conflict, err)
 	}
@@ -84,9 +90,25 @@ func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 	if err != nil || signed.DispatchHash != o.DispatchHash.String {
 		return empty, mismatch
 	}
-	charged, change, usd, err := merchantTONCosts(q, o.ActualFeeNano.Int64, o.PlatformStorageNano.Int64)
-	if err != nil || change != g.ChangeDueNano.Int64 || usd.String() != order.PaidFeeUsd {
-		return empty, mismatch
+	var charged, change, walletPaid decimal.Decimal
+	if asset == chainassets.TONDepositTestUSDT {
+		if signed.Jetton == nil || !o.JettonPaymentKey.Valid || o.JettonPaymentKey.String != chainassets.TONJettonPaymentKey(signed.Sender, signed.Jetton.PaymentHash) ||
+			!o.JettonSenderFeeNano.Valid || !g.ChangeDueUsdt.Valid || g.ChangeDueNano.Valid {
+			return empty, mismatch
+		}
+		usd, due, e := q.MerchantJettonSettlement(signed.Atoms.String(), o.ActualFeeNano.Int64, o.PlatformStorageNano.Int64, o.JettonSenderFeeNano.Int64)
+		if e != nil || !due.Equal(g.ChangeDueUsdt.Decimal) || usd.String() != order.PaidFeeUsd {
+			return empty, mismatch
+		}
+		change = due
+		charged = decimal.RequireFromString(q.PayQuantity).Sub(principal).Sub(change)
+		walletPaid = decimal.New(o.JettonSenderFeeNano.Int64, -9)
+	} else {
+		fee, due, usd, e := merchantTONCosts(q, o.ActualFeeNano.Int64, o.PlatformStorageNano.Int64)
+		if e != nil || o.JettonPaymentKey.Valid || !g.ChangeDueNano.Valid || g.ChangeDueUsdt.Valid || due != g.ChangeDueNano.Int64 || usd.String() != order.PaidFeeUsd {
+			return empty, mismatch
+		}
+		charged, change = fee, decimal.New(due, -9)
 	}
 	credited, err := merchantPaymentCredited(ctx, conn, order, o.CreditVoucherId.Int64)
 	if err != nil {
@@ -95,5 +117,5 @@ func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 	if !credited {
 		return empty, mismatch
 	}
-	return MerchantTONRefundSource{PaymentHash: o.ReceiveHash.String, Sender: signed.Recipient, Recipient: signed.Sender, PayerID: g.PayerId, VoucherID: o.CreditVoucherId.Int64, Snapshot: q, Principal: principal, Charged: charged, Change: decimal.New(change, -9)}, nil
+	return MerchantTONRefundSource{PaymentHash: o.ReceiveHash.String, Sender: signed.Recipient, Recipient: signed.Sender, PayerID: g.PayerId, VoucherID: o.CreditVoucherId.Int64, Snapshot: q, Principal: principal, Charged: charged, Change: change, WalletPaidTON: walletPaid}, nil
 }

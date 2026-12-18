@@ -2183,6 +2183,7 @@ export interface MerchantOrderData {
 	refundTonBodyHash?: string
 	refundMerchantGasEth?: string
 	baseEthRefundPreviewAvailable?: boolean
+	tonUsdtRefundPreviewAvailable?: boolean
 	tonRefundPreviewAvailable?: boolean
 	baseUsdcRefundPreviewAvailable?: boolean
 	usdcRefundPreviewAvailable?: boolean
@@ -2545,6 +2546,38 @@ export interface MerchantTonUsdtPreviewResponse {
 	message: string
 	traceId: string
 	data: MerchantTonUsdtPreviewData
+}
+
+export interface MerchantTonUsdtRefundPreviewData {
+	orderNo: string
+	paymentIdx: string
+	walletHint: string
+	master: string
+	paidUsdt: string
+	originalFeeUsdt: string
+	walletPaidTon: string
+	changeUsdt: string
+	principalUsdt: string
+	originalUsdPerUsdt: string
+	refundUsdPerUsdt: string
+	refundUsdPerTon: string
+	principalValueUsd: string
+	networkFeeTon: string
+	networkFeeUsd: string
+	accountFundingTon: string
+	accountFundingUsd: string
+	estimatedDebitUsd: string
+	availableUsd: string
+	shortfallUsd: string
+	firstReceipt: boolean
+	expiresAt: number
+}
+
+export interface MerchantTonUsdtRefundPreviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantTonUsdtRefundPreviewData
 }
 
 export interface MerchantUsdcQuoteData {

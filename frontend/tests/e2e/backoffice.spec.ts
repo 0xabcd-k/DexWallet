@@ -1129,6 +1129,55 @@ test('merchant Base USDC refund separates original change, principal FX and ETH 
     .toContainText('0x' + 'c'.repeat(64));
 });
 
+test('merchant TON USDT refund quotes only the token principal and separates Gas and storage', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'ton-refund', token: raw })), token('merchant', 1));
+  const paymentIdx = '01111111111111111';
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '12.50',
+    methods: ['chain'], paidMethod: 'chain', paymentIdx, state: 'paid', tonUsdtRefundPreviewAvailable: true, expiresAt: Date.now() + 900000 };
+  let reads = 0, attempts = 0;
+  await page.route('**/api/v1/merchant/orders/book', route => {
+    reads++;
+    return route.fulfill({ json: envelope(order) });
+  });
+  await page.route('**/api/v1/merchant/orders/book/ton-usdt-refund-preview', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    attempts++;
+    const first = attempts === 4;
+    return route.fulfill({ json: envelope({
+      orderNo: 'book', paymentIdx: attempts === 1 ? userIdx : paymentIdx, walletHint: '0:a393…ef7a',
+      master: '0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e',
+      paidUsdt: '2.70999', originalFeeUsdt: '0.709986', walletPaidTon: '0.000000402', changeUsdt: '0.000004',
+      principalUsdt: '2', originalUsdPerUsdt: '6.25', refundUsdPerUsdt: '1.02', refundUsdPerTon: '1000',
+      principalValueUsd: '2.04', networkFeeTon: '0.00288871', networkFeeUsd: '2.88871',
+      accountFundingTon: first ? '0.000974433' : '0.00010534', accountFundingUsd: first ? '0.974433' : '0.10534',
+      firstReceipt: first, estimatedDebitUsd: first ? '5.90' : '5.03', availableUsd: '5.50', shortfallUsd: first ? '0.40' : '0.00',
+      expiresAt: Date.now() + (attempts === 2 ? -1 : 30000),
+    }) });
+  });
+  await page.goto('http://127.0.0.1:5174/orders/view/book');
+  const preview = page.getByRole('button', { name: 'Estimate TON test USDT refund' });
+  await preview.click();
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  await expect(page.getByText('0:a393…ef7a')).toHaveCount(0);
+  await preview.click();
+  await expect(page.getByText('Quote expired. Request a new quote.')).toBeVisible();
+  await preview.click();
+  for (const value of ['0:a393…ef7a', '2.70999 test USDT · 6.25 USD/USDT', '0.709986 test USDT', '0.000000402 TON',
+    '0.000004 test USDT', '2 test USDT · 2.04 USD', '1.02 USD/USDT', '1000 USD/TON',
+    '0.00288871 TON · 2.88871 USD', '0.00010534 TON · 0.10534 USD', '5.03 USD']) {
+    await expect(page.getByText(value, { exact: true })).toBeVisible();
+  }
+  await expect(page.getByText(/needs a new test USDT account/)).toHaveCount(0);
+  await preview.click();
+  await expect(page.getByText(/needs a new test USDT account/)).toBeVisible();
+  await expect(page.getByText(/needs another 0.40 USD/)).toBeVisible();
+  await expect(page.getByText(/Estimates only/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Request full refund|Estimate TON Testnet refund|Estimate test USDT refund/ })).toHaveCount(0);
+  await expect(page.getByLabel('Refund reason')).toHaveCount(0);
+});
+
 test('merchant TON refund separates sent amount, net wallet gain and included recipient Gas without submission', async ({ page }) => {
   (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
   await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'ton-refund', token: raw })), token('merchant', 1));

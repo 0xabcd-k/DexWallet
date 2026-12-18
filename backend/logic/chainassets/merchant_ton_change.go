@@ -36,10 +36,10 @@ func (s *Service) estimateTONMerchantJettonChange(ctx context.Context, n Network
 	atoms := amount.Shift(tonJettonDecimals).BigInt()
 	plan := TONMerchantReturn{Seqno: uint32(platform.seqno), ValidUntil: uint32(head.Add(tonRelayValidity).Unix())}
 	reverse := tonDepositJetton{sender: token.receiver, receiver: token.sender, receiverActive: true}
-	return s.emulateMerchantJettonReturn(ctx, n, ep, platform, payer, reverse, plan, query, atoms, head)
+	return s.emulateMerchantJettonReturn(ctx, n, ep, platform, payer, "active", reverse, plan, query, atoms, head)
 }
 
-func (s *Service) emulateMerchantJettonReturn(ctx context.Context, n Network, ep Endpoint, platform, payer tonW5Account, token tonDepositJetton, p TONMerchantReturn, query uint64, atoms *big.Int, head time.Time) (tonMerchantChange, error) {
+func (s *Service) emulateMerchantJettonReturn(ctx context.Context, n Network, ep Endpoint, platform, payer tonW5Account, ownerState string, token tonDepositJetton, p TONMerchantReturn, query uint64, atoms *big.Int, head time.Time) (tonMerchantChange, error) {
 	var result tonMerchantChange
 	payment, err := merchantJettonTransfer(token.sender, payer.addr, platform.addr, atoms, query)
 	if err != nil {
@@ -53,7 +53,7 @@ func (s *Service) emulateMerchantJettonReturn(ctx context.Context, n Network, ep
 	if err != nil {
 		return result, err
 	}
-	costs, err := token.withdrawalCosts(trace, ext, payment.Body, platform.addr, payer.addr, "active", query, atoms, head)
+	costs, err := token.withdrawalCosts(trace, ext, payment.Body, platform.addr, payer.addr, ownerState, query, atoms, head)
 	if err != nil {
 		return result, err
 	}
@@ -340,7 +340,7 @@ func (s *Service) checkMerchantJettonReturn(ctx context.Context, n Network, emul
 		return plan, err
 	}
 	atoms := big.NewInt(due)
-	cost, err := s.emulateMerchantJettonReturn(ctx, n, emulator, src, dst, *token, plan, query, atoms, at)
+	cost, err := s.emulateMerchantJettonReturn(ctx, n, emulator, src, dst, "active", *token, plan, query, atoms, at)
 	if err != nil {
 		return plan, err
 	}
