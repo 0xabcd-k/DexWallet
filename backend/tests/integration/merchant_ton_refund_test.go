@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"strings"
@@ -22,9 +23,28 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+type tonPaidFixture struct {
+	db                                              *sql.DB
+	ctx                                             context.Context
+	svc, disabled                                   *bo.Service
+	q                                               chainassets.DepositPreview
+	platformSignature, orderSignature, dispatchHash string
+	other, voucher                                  int64
+}
+
+func (f tonPaidFixture) payouts(t *testing.T) *bo.TONPayouts {
+	t.Helper()
+	svc, err := bo.NewTestnetTONPayouts(f.db, strings.Repeat("i", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc
+}
+
 // Recreate the credited Testnet payment with its public, expired W5 signatures.
 // No signing key is needed. The original change is still due in this fixture.
-func TestMerchantTONRefundSource(t *testing.T) {
+func tonPaidOrder(t *testing.T, name string) tonPaidFixture {
+	t.Helper()
 	var f struct {
 		Original                                                                              chainassets.DepositPreview
 		UserSignature, OrderSignature, PlatformSignature, AuthHash, DispatchHash, ReceiveHash string
@@ -37,7 +57,7 @@ func TestMerchantTONRefundSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := f.Original
-	const name = "merchant_ton_refund"
+
 	db, users := userDatabase(t, name)
 	seedBaseMerchant(t, db)
 	client := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
@@ -91,6 +111,18 @@ func TestMerchantTONRefundSource(t *testing.T) {
  VALUES(?,?,1,?,?,?,?,13,?,?)`, q.QuoteIdx, id, snap, at, at, expires, failure, change)
 	mustExec(t, db, `INSERT INTO ton_deposit_order(quote_idx,auth_hash,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash,receive_hash,actual_fee_nano,platform_storage_nano,credit_voucher_id,credited_usd,failure_fee_cap_usd,failure_fee_hold_id)
  VALUES(?,?,?,?,?,'credited',?,?,?,1221423,9,?,12.50,1.52,?)`, q.QuoteIdx, f.AuthHash, f.UserSignature, f.OrderSignature, at, f.PlatformSignature, f.DispatchHash, f.ReceiveHash, voucher, failure)
+	enabled, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{TONTestnetRefunds: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tonPaidFixture{db, ctx, enabled, s, q, f.PlatformSignature, f.OrderSignature, f.DispatchHash, other, voucher}
+}
+
+func TestMerchantTONRefundSource(t *testing.T) {
+	f := tonPaidOrder(t, "merchant_ton_refund")
+	db, ctx, q, s := f.db, f.ctx, f.q, f.disabled
+	conn := sqlx.NewSqlConnFromDB(db)
+	other, voucher := f.other, f.voucher
 	order, err := s.FindOrder(ctx, "book")
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +154,7 @@ func TestMerchantTONRefundSource(t *testing.T) {
 	}
 	if live {
 		v, e := s.PreviewMerchantTONRefund(ctx, chain, "book")
-		if e != nil || v.PaymentIdx == "" || v.WalletHint != "0:a393…ef7a" || v.PrincipalTON != "0.01" || v.PrincipalValueUSD != "0.02" ||
+		if e != nil || v.ExecutionEnabled || v.QuoteIdx != "" || v.PaymentIdx == "" || v.WalletHint != "0:a393…ef7a" || v.PrincipalTON != "0.01" || v.PrincipalValueUSD != "0.02" ||
 			v.Estimate.Gain.LessThan(decimal.New(1, -2)) || !v.Estimate.Sent.Equal(v.Estimate.Gain.Add(v.Estimate.RecipientFee)) ||
 			!v.Estimate.NetworkFee.IsPositive() || v.Estimate.NetworkFee.GreaterThan(v.Estimate.Cap) || v.Estimate.ExpiresAt <= time.Now().UnixMilli() {
 			t.Fatal(v, e)
@@ -148,9 +180,9 @@ func TestMerchantTONRefundSource(t *testing.T) {
 		{"UPDATE merchant_ton_fee_quote SET change_due_nano=?", 0, 13},
 		{"UPDATE ton_deposit_order SET actual_fee_nano=?", 1221424, 1221423},
 		{"UPDATE ton_deposit_order SET credit_voucher_id=?", other, voucher},
-		{"UPDATE ton_deposit_order SET platform_signature=?", strings.Repeat("0", 128), f.PlatformSignature},
-		{"UPDATE ton_deposit_order SET order_signature=?", strings.Repeat("0", 128), f.OrderSignature},
-		{"UPDATE ton_deposit_order SET dispatch_hash=?", strings.Repeat("a", 64), f.DispatchHash},
+		{"UPDATE ton_deposit_order SET platform_signature=?", strings.Repeat("0", 128), f.platformSignature},
+		{"UPDATE ton_deposit_order SET order_signature=?", strings.Repeat("0", 128), f.orderSignature},
+		{"UPDATE ton_deposit_order SET dispatch_hash=?", strings.Repeat("a", 64), f.dispatchHash},
 	} {
 		mustExec(t, db, tc.query, tc.bad)
 		if _, e := read(); e == nil {

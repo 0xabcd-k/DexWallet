@@ -152,6 +152,18 @@ type ApplyTestUsdtRefundRequest struct {
 	Reason               string `json:"reason"`
 }
 
+type ApplyTonRefundRequest struct {
+	QuoteIdx        string `json:"quoteIdx"`
+	PaymentIdx      string `json:"paymentIdx"`
+	PrincipalTon    string `json:"principalTon"`
+	RefundUsdPerTon string `json:"refundUsdPerTon"`
+	PrincipalUsd    string `json:"principalUsd"`
+	FeeCapTon       string `json:"feeCapTon"`
+	FeeBudgetUsd    string `json:"feeBudgetUsd"`
+	Reason          string `json:"reason"`
+	OrderNo         string `path:"orderNo"`
+}
+
 type ApplyUsdcRefundRequest struct {
 	OrderNo          string `path:"orderNo"`
 	PaymentIdx       string `json:"paymentIdx"`
@@ -211,6 +223,20 @@ type AuthorizeSolRefundFeeRequest struct {
 	AddedUsd        string `json:"addedUsd"`
 	FeeCapSol       string `json:"feeCapSol"`
 	FeeCapUsd       string `json:"feeCapUsd"`
+}
+
+type AuthorizeTonRefundFeeRequest struct {
+	PaymentIdx      string `json:"paymentIdx"`
+	RefundIdx       string `json:"refundIdx"`
+	BodyHash        string `json:"bodyHash,optional"`
+	PreviousCapTon  string `json:"previousCapTon"`
+	FeeCapTon       string `json:"feeCapTon"`
+	FeeCapUsd       string `json:"feeCapUsd"`
+	AddedTon        string `json:"addedTon"`
+	AddedUsd        string `json:"addedUsd"`
+	RefundUsdPerTon string `json:"refundUsdPerTon"`
+	QuoteIdx        string `json:"quoteIdx"`
+	OrderNo         string `path:"orderNo"`
 }
 
 type BackofficeAccount struct {
@@ -1444,6 +1470,8 @@ type MerchantBaseUsdcRefundPreviewResponse struct {
 
 type MerchantCheckoutData struct {
 	RefundSolSignature                string              `json:"refundSolSignature,optional,omitempty"`
+	RefundTon                         string              `json:"refundTon,optional,omitempty"`
+	RefundTonHash                     string              `json:"refundTonHash,optional,omitempty"`
 	RefundEth                         string              `json:"refundEth,optional,omitempty"`
 	RefundBaseHash                    string              `json:"refundBaseHash,optional,omitempty"`
 	RefundTestUsdt                    string              `json:"refundTestUsdt,optional,omitempty"`
@@ -2103,6 +2131,10 @@ type MerchantOrderData struct {
 	TestUsdtRefundAssetId          string   `json:"testUsdtRefundAssetId,optional,omitempty"`
 	RefundUsdPerEth                string   `json:"refundUsdPerEth,optional,omitempty"`
 	RefundFeeCapEth                string   `json:"refundFeeCapEth,optional,omitempty"`
+	RefundUsdPerTon                string   `json:"refundUsdPerTon,optional,omitempty"`
+	RefundMerchantGasTon           string   `json:"refundMerchantGasTon,optional,omitempty"`
+	RefundFeeCapTon                string   `json:"refundFeeCapTon,optional,omitempty"`
+	RefundTonBodyHash              string   `json:"refundTonBodyHash,optional,omitempty"`
 	RefundMerchantGasEth           string   `json:"refundMerchantGasEth,optional,omitempty"`
 	BaseEthRefundPreviewAvailable  bool     `json:"baseEthRefundPreviewAvailable,optional,omitempty"`
 	TonRefundPreviewAvailable      bool     `json:"tonRefundPreviewAvailable,optional,omitempty"`
@@ -2112,6 +2144,8 @@ type MerchantOrderData struct {
 	RefundEnabled                  bool     `json:"refundEnabled,optional,omitempty"`
 	RefundableUsd                  string   `json:"refundableUsd,optional,omitempty"`
 	RefundSolSignature             string   `json:"refundSolSignature,optional,omitempty"`
+	RefundTon                      string   `json:"refundTon,optional,omitempty"`
+	RefundTonHash                  string   `json:"refundTonHash,optional,omitempty"`
 	RefundEth                      string   `json:"refundEth,optional,omitempty"`
 	RefundBaseHash                 string   `json:"refundBaseHash,optional,omitempty"`
 	RefundTestUsdt                 string   `json:"refundTestUsdt,optional,omitempty"`
@@ -2372,6 +2406,13 @@ type MerchantTonPreviewResponse struct {
 }
 
 type MerchantTonRefundPreviewData struct {
+	ExecutionEnabled  bool   `json:"executionEnabled,optional,omitempty"`
+	QuoteIdx          string `json:"quoteIdx,optional,omitempty"`
+	PrincipalUsd      string `json:"principalUsd"`
+	FeeBudgetUsd      string `json:"feeBudgetUsd"`
+	EstimatedDebitUsd string `json:"estimatedDebitUsd"`
+	AvailableUsd      string `json:"availableUsd"`
+	ShortfallUsd      string `json:"shortfallUsd"`
 	OrderNo           string `json:"orderNo"`
 	PaymentIdx        string `json:"paymentIdx"`
 	WalletHint        string `json:"walletHint"`
@@ -2682,6 +2723,14 @@ type ReviewSolRefundRequest struct {
 	ExpectedState string `json:"expectedState,options=pending|approved"`
 	Decision      string `json:"decision,options=approve|reject"`
 	Reason        string `json:"reason"`
+}
+
+type ReviewTonRefundRequest struct {
+	PaymentIdx    string `json:"paymentIdx"`
+	Reason        string `json:"reason"`
+	RefundIdx     string `path:"refundIdx"`
+	ExpectedState string `json:"expectedState,options=pending|approved"`
+	Decision      string `json:"decision,options=approve|reject"`
 }
 
 type RewardGrantData struct {
@@ -3189,6 +3238,69 @@ type TonDepositOrderResponse struct {
 	Message string              `json:"message"`
 	TraceId string              `json:"traceId"`
 	Data    TonDepositOrderData `json:"data"`
+}
+
+type TonRefundData struct {
+	Idx             string `json:"idx"`
+	MerchantIdx     string `json:"merchantIdx"`
+	MerchantName    string `json:"merchantName"`
+	OrderNo         string `json:"orderNo"`
+	PaymentIdx      string `json:"paymentIdx"`
+	Recipient       string `json:"recipient"`
+	PaymentHash     string `json:"paymentHash"`
+	PrincipalTon    string `json:"principalTon"`
+	PrincipalUsd    string `json:"principalUsd"`
+	FeeCapTon       string `json:"feeCapTon"`
+	FeeCapUsd       string `json:"feeCapUsd"`
+	RefundUsdPerTon string `json:"refundUsdPerTon"`
+	State           string `json:"state"`
+	Reason          string `json:"reason"`
+	ReviewReason    string `json:"reviewReason"`
+	BodyHash        string `json:"bodyHash,optional,omitempty"`
+	ChargedFeeUsd   string `json:"chargedFeeUsd,optional,omitempty"`
+	ReceiveHash     string `json:"receiveHash,optional,omitempty"`
+	MerchantGasTon  string `json:"merchantGasTon,optional,omitempty"`
+	SubmittedAt     int64  `json:"submittedAt"`
+}
+
+type TonRefundFeeData struct {
+	PaymentIdx      string `json:"paymentIdx"`
+	RefundIdx       string `json:"refundIdx"`
+	BodyHash        string `json:"bodyHash,optional"`
+	PreviousCapTon  string `json:"previousCapTon"`
+	FeeCapTon       string `json:"feeCapTon"`
+	FeeCapUsd       string `json:"feeCapUsd"`
+	AddedTon        string `json:"addedTon"`
+	AddedUsd        string `json:"addedUsd"`
+	RefundUsdPerTon string `json:"refundUsdPerTon"`
+	ShortfallUsd    string `json:"shortfallUsd"`
+	QuoteIdx        string `json:"quoteIdx,optional,omitempty"`
+	ExpiresAt       int64  `json:"expiresAt"`
+}
+
+type TonRefundFeeResponse struct {
+	Code    string           `json:"code,options=OK"`
+	Message string           `json:"message"`
+	TraceId string           `json:"traceId"`
+	Data    TonRefundFeeData `json:"data"`
+}
+
+type TonRefundListData struct {
+	Items []TonRefundData `json:"items"`
+}
+
+type TonRefundListResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    TonRefundListData `json:"data"`
+}
+
+type TonRefundResponse struct {
+	Code    string        `json:"code,options=OK"`
+	Message string        `json:"message"`
+	TraceId string        `json:"traceId"`
+	Data    TonRefundData `json:"data"`
 }
 
 type TonUsdtWithdrawalPreviewData struct {

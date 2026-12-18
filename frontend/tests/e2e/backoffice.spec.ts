@@ -1169,3 +1169,85 @@ test('merchant TON refund separates sent amount, net wallet gain and included re
   await expect(page.getByRole('button', { name: /Request full refund|Quote SOL refund|Estimate ETH refund/ })).toHaveCount(0);
   await expect(page.getByLabel('Refund reason')).toHaveCount(0);
 });
+
+test('merchant TON refund holds only authorized USD, supports fee increases, and exposes the wallet receipt', async ({ page }) => {
+  for (const realm of ['merchant', 'admin']) {
+    (await mockBackoffice(page, realm)).mustChangePassword = false;
+    await page.addInitScript(({ key, raw }) => localStorage.setItem(key, JSON.stringify({ generation: 'ton-test', token: raw })),
+      { key: 'dexwallet:' + realm + ':session', raw: token(realm, 1) });
+  }
+  await mockAccount(page);
+  await seedSession(page);
+  const paymentIdx = '01111111111111111', quoteIdx = '02222222222222222', reason = 'returned book';
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '12.50',
+    methods: ['chain'], paidMethod: 'chain', paymentIdx, state: 'paid', expiresAt: Date.now() + 900000 };
+  const terms = { principalTon: '0.01', principalUsd: '10.00', refundUsdPerTon: '1000', feeCapTon: '0.000556713', feeBudgetUsd: '0.55' };
+  const extra = { paymentIdx, refundIdx: quoteIdx, quoteIdx: '03333333333333333', previousCapTon: terms.feeCapTon,
+    feeCapTon: '0.000566713', feeCapUsd: '0.56', addedTon: '0.00001', addedUsd: '0.01', refundUsdPerTon: '1000', bodyHash: '' };
+  let state = '', funded = false, increased = false;
+  const details = () => ({ ...order, tonRefundPreviewAvailable: !state, ...(state && { refundIdx: quoteIdx, refundState: state,
+    refundTon: terms.principalTon, refundUsdPerTon: terms.refundUsdPerTon, refundAmountUsd: terms.principalUsd,
+    refundFeeCapTon: increased ? extra.feeCapTon : terms.feeCapTon, refundFeeCapUsd: increased ? extra.feeCapUsd : terms.feeBudgetUsd,
+    refundReason: reason, refundEnabled: state === 'approved' }) });
+  await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
+  await page.route('**/api/v1/merchant/orders/book/ton-refund-preview', route => route.fulfill({ json: envelope({
+    ...terms, paymentIdx, orderNo: 'book', walletHint: '0:a393…ef7a', paidTon: '0.011221427', originalUsdPerTon: '1250',
+    executionEnabled: true, originalFeeTon: '0.001221414', changeTon: '0.000000013', principalValueUsd: '10',
+    sentTon: '0.010044242', estimatedGainTon: '0.010000014', recipientFeeTon: '0.000044228', networkFeeTon: '0.000556697',
+    networkFeeUsd: '0.556697', feeCapUsd: '0.556713', estimatedDebitUsd: '10.55', availableUsd: funded ? '12.50' : '10.00',
+    shortfallUsd: funded ? '0.00' : '0.55', ...(funded && { quoteIdx }), expiresAt: Date.now() + 30000,
+  }) }));
+  await page.route('**/api/v1/merchant/orders/book/ton-refund', route => {
+    expect(route.request().postDataJSON()).toEqual({ ...terms, paymentIdx, quoteIdx, reason });
+    state = 'pending';
+    return route.fulfill({ json: envelope(details()) });
+  });
+  const row = () => ({ ...order, ...terms, idx: quoteIdx, merchantIdx: userIdx, recipient: '0:' + 'a'.repeat(64), paymentHash: 'b'.repeat(64),
+    state, feeCapUsd: terms.feeBudgetUsd, reason, reviewReason: '', submittedAt: Date.now() });
+  await page.route('**/api/v1/admin/ton-refunds?*', route => route.fulfill({ json: envelope({ items: [row()] }) }));
+  await page.route('**/api/v1/admin/ton-refunds/*/review', route => {
+    expect(route.request().postDataJSON()).toEqual({ paymentIdx, expectedState: 'pending', reason: 'verified', decision: 'approve' });
+    state = 'approved';
+    return route.fulfill({ json: envelope(row()) });
+  });
+  await page.route('**/api/v1/merchant/orders/book/ton-refund-fee-preview', route => route.fulfill({ json: envelope({
+    ...extra, shortfallUsd: '0.00', expiresAt: Date.now() + 30000,
+  }) }));
+  await page.route('**/api/v1/merchant/orders/book/ton-refund-fee', route => {
+    expect(route.request().postDataJSON()).toEqual(extra);
+    increased = true;
+    return route.fulfill({ json: envelope(details()) });
+  });
+  const merchant = 'http://127.0.0.1:5174/orders/view/book';
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto(merchant);
+  await button('Estimate TON Testnet refund').click();
+  await expect(page.getByText(/needs another 0.55 USD/)).toBeVisible();
+  await expect(button('Request full refund')).toHaveCount(0);
+  funded = true;
+  await button('Estimate TON Testnet refund').click();
+  await expect(page.getByText('10.55 USD', { exact: true })).toBeVisible();
+  await page.getByLabel('Refund reason').fill(reason);
+  await button('Request full refund').click();
+  await button('Submit refund request').click();
+  await expect(page.getByText(quoteIdx)).toBeVisible();
+  await page.goto('http://127.0.0.1:5175/ton-refunds');
+  await button('View request').click();
+  await expect(page.getByText('0.01 TON · 10.00 USD')).toBeVisible();
+  await page.getByLabel('Decision reason').fill('verified');
+  await button('Approve refund').click();
+  await button('Confirm decision').click();
+  await expect(page.getByText('Approved, awaiting payout', { exact: true })).toBeVisible();
+  await page.goto(merchant);
+  await button('Recheck refund Gas').click();
+  await button('Increase Gas limit').click();
+  await button('Confirm increase').click();
+  await expect(page.getByText('0.000566713 TON · 0.56 USD', { exact: true })).toBeVisible();
+  const shareToken = 'u'.repeat(32), receipt = 'c'.repeat(64);
+  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({
+    ...order, shareToken, refundState: 'refunded', refundIdx: quoteIdx, refundTon: '0.01', refundTonHash: receipt,
+  }) }));
+  await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
+  await expect(page.getByText('Returned to your original wallet · 0.01 TON')).toBeVisible();
+  await expect(page.getByText('Full refund transaction hash', { exact: false })).toContainText(receipt);
+});

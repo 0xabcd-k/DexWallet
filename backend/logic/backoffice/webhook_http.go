@@ -159,7 +159,7 @@ type WebhookMessage struct {
 }
 
 func (s *Service) webhookMessage(d *model.MerchantDelivery) (WebhookMessage, error) {
-	msg := WebhookMessage{Type: WebhookType(d.OrderNo, d.RefundId.Valid || d.SolRefundId.Valid || d.BaseRefundId.Valid), Version: d.EventVersion, CreatedAt: d.CreatedAt.UnixMilli(), Audience: s.webhook.audience}
+	msg := WebhookMessage{Type: WebhookType(d.OrderNo, d.RefundId.Valid || d.SolRefundId.Valid || d.TonRefundId.Valid || d.BaseRefundId.Valid), Version: d.EventVersion, CreatedAt: d.CreatedAt.UnixMilli(), Audience: s.webhook.audience}
 	var err error
 	if msg.MerchantIdx, err = s.Idx(MerchantProfile, d.MerchantId); err != nil {
 		return msg, err
@@ -173,6 +173,9 @@ func (s *Service) webhookMessage(d *model.MerchantDelivery) (WebhookMessage, err
 			return msg, err
 		}
 		msg.PaymentIdx, err = s.Idx(PaymentRealm, d.OrderId.Int64)
+		if err == nil && d.TonRefundId.Valid {
+			msg.RefundIdx, err = s.Idx(TONRefundRealm, d.TonRefundId.Int64)
+		}
 		if err == nil && d.BaseRefundId.Valid {
 			msg.RefundIdx, err = s.Idx(BaseRefundRealm, d.BaseRefundId.Int64)
 		}

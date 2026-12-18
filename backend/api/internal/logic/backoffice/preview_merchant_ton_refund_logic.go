@@ -35,6 +35,8 @@ func (l *PreviewMerchantTonRefundLogic) PreviewMerchantTonRefund(req *types.Merc
 	}
 	e := v.Estimate
 	data := types.MerchantTonRefundPreviewData{
+		ExecutionEnabled: v.ExecutionEnabled, QuoteIdx: v.QuoteIdx, PrincipalUsd: v.PrincipalUSD, FeeBudgetUsd: v.FeeBudgetUSD,
+		EstimatedDebitUsd: v.EstimatedDebitUSD, AvailableUsd: v.AvailableUSD, ShortfallUsd: v.ShortfallUSD,
 		OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, WalletHint: v.WalletHint,
 		PaidTon: v.PaidTON, OriginalFeeTon: v.OriginalFeeTON, ChangeTon: v.ChangeTON, PrincipalTon: v.PrincipalTON,
 		OriginalUsdPerTon: v.OriginalUSDPerTON, RefundUsdPerTon: e.Rate.String(), PrincipalValueUsd: v.PrincipalValueUSD,

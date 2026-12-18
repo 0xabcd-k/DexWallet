@@ -40,6 +40,7 @@ type (
 	}
 
 	MerchantDelivery struct {
+		TonRefundId     sql.NullInt64   `db:"ton_refund_id"`
 		BaseRefundId    sql.NullInt64   `db:"base_refund_id"`
 		SolRefundId     sql.NullInt64   `db:"sol_refund_id"`
 		EventVersion    int64           `db:"event_version"`
@@ -100,14 +101,14 @@ func (m *defaultMerchantDeliveryModel) FindOneByOrderIdEventVersion(ctx context.
 }
 
 func (m *defaultMerchantDeliveryModel) Insert(ctx context.Context, data *MerchantDelivery) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantDeliveryRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.BaseRefundId, data.SolRefundId, data.EventVersion, data.RefundId, data.MerchantId, data.OrderId, data.OrderNo, data.AmountUsd, data.EndpointVersion, data.State, data.Attempts, data.RoundAttempts, data.DueAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantDeliveryRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.TonRefundId, data.BaseRefundId, data.SolRefundId, data.EventVersion, data.RefundId, data.MerchantId, data.OrderId, data.OrderNo, data.AmountUsd, data.EndpointVersion, data.State, data.Attempts, data.RoundAttempts, data.DueAt)
 	return ret, err
 }
 
 func (m *defaultMerchantDeliveryModel) Update(ctx context.Context, newData *MerchantDelivery) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantDeliveryRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.BaseRefundId, newData.SolRefundId, newData.EventVersion, newData.RefundId, newData.MerchantId, newData.OrderId, newData.OrderNo, newData.AmountUsd, newData.EndpointVersion, newData.State, newData.Attempts, newData.RoundAttempts, newData.DueAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.TonRefundId, newData.BaseRefundId, newData.SolRefundId, newData.EventVersion, newData.RefundId, newData.MerchantId, newData.OrderId, newData.OrderNo, newData.AmountUsd, newData.EndpointVersion, newData.State, newData.Attempts, newData.RoundAttempts, newData.DueAt, newData.Id)
 	return err
 }
 

@@ -159,6 +159,19 @@ export interface ApplyTestUsdtRefundRequest {
 export interface ApplyTestUsdtRefundRequestParams {
 }
 
+export interface ApplyTonRefundRequest {
+	quoteIdx: string
+	paymentIdx: string
+	principalTon: string
+	refundUsdPerTon: string
+	principalUsd: string
+	feeCapTon: string
+	feeBudgetUsd: string
+	reason: string
+}
+export interface ApplyTonRefundRequestParams {
+}
+
 export interface ApplyUsdcRefundRequest {
 	paymentIdx: string
 	quoteIdx: string
@@ -222,6 +235,21 @@ export interface AuthorizeSolRefundFeeRequest {
 	feeCapUsd: string
 }
 export interface AuthorizeSolRefundFeeRequestParams {
+}
+
+export interface AuthorizeTonRefundFeeRequest {
+	paymentIdx: string
+	refundIdx: string
+	bodyHash?: string
+	previousCapTon: string
+	feeCapTon: string
+	feeCapUsd: string
+	addedTon: string
+	addedUsd: string
+	refundUsdPerTon: string
+	quoteIdx: string
+}
+export interface AuthorizeTonRefundFeeRequestParams {
 }
 
 export interface BackofficeAccount {
@@ -1488,6 +1516,8 @@ export interface MerchantBaseUsdcRefundPreviewResponse {
 
 export interface MerchantCheckoutData {
 	refundSolSignature?: string
+	refundTon?: string
+	refundTonHash?: string
 	refundEth?: string
 	refundBaseHash?: string
 	refundTestUsdt?: string
@@ -2147,6 +2177,10 @@ export interface MerchantOrderData {
 	testUsdtRefundAssetId?: string
 	refundUsdPerEth?: string
 	refundFeeCapEth?: string
+	refundUsdPerTon?: string
+	refundMerchantGasTon?: string
+	refundFeeCapTon?: string
+	refundTonBodyHash?: string
 	refundMerchantGasEth?: string
 	baseEthRefundPreviewAvailable?: boolean
 	tonRefundPreviewAvailable?: boolean
@@ -2156,6 +2190,8 @@ export interface MerchantOrderData {
 	refundEnabled?: boolean
 	refundableUsd?: string
 	refundSolSignature?: string
+	refundTon?: string
+	refundTonHash?: string
 	refundEth?: string
 	refundBaseHash?: string
 	refundTestUsdt?: string
@@ -2417,6 +2453,13 @@ export interface MerchantTonPreviewResponse {
 }
 
 export interface MerchantTonRefundPreviewData {
+	executionEnabled?: boolean
+	quoteIdx?: string
+	principalUsd: string
+	feeBudgetUsd: string
+	estimatedDebitUsd: string
+	availableUsd: string
+	shortfallUsd: string
 	orderNo: string
 	paymentIdx: string
 	walletHint: string
@@ -2735,6 +2778,15 @@ export interface ReviewSolRefundRequest {
 	reason: string
 }
 export interface ReviewSolRefundRequestParams {
+}
+
+export interface ReviewTonRefundRequest {
+	paymentIdx: string
+	reason: string
+	expectedState: 'pending' | 'approved'
+	decision: 'approve' | 'reject'
+}
+export interface ReviewTonRefundRequestParams {
 }
 
 export interface RewardGrantData {
@@ -3254,6 +3306,69 @@ export interface TonDepositOrderResponse {
 	message: string
 	traceId: string
 	data: TonDepositOrderData
+}
+
+export interface TonRefundData {
+	idx: string
+	merchantIdx: string
+	merchantName: string
+	orderNo: string
+	paymentIdx: string
+	recipient: string
+	paymentHash: string
+	principalTon: string
+	principalUsd: string
+	feeCapTon: string
+	feeCapUsd: string
+	refundUsdPerTon: string
+	state: string
+	reason: string
+	reviewReason: string
+	bodyHash?: string
+	chargedFeeUsd?: string
+	receiveHash?: string
+	merchantGasTon?: string
+	submittedAt: number
+}
+
+export interface TonRefundFeeData {
+	paymentIdx: string
+	refundIdx: string
+	bodyHash?: string
+	previousCapTon: string
+	feeCapTon: string
+	feeCapUsd: string
+	addedTon: string
+	addedUsd: string
+	refundUsdPerTon: string
+	shortfallUsd: string
+	quoteIdx?: string
+	expiresAt: number
+}
+
+export interface TonRefundFeeResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TonRefundFeeData
+}
+
+export interface TonRefundListData {
+	items: Array<TonRefundData>
+}
+
+export interface TonRefundListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TonRefundListData
+}
+
+export interface TonRefundResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TonRefundData
 }
 
 export interface TonUsdtWithdrawalPreviewData {

@@ -26,22 +26,34 @@ type tonDepositRent struct {
 }
 
 func (s *Service) tonStorageAllowance(ctx context.Context, n Network, e Endpoint, source tonW5Account, at time.Time, token *tonDepositJetton) (tonDepositRent, error) {
+	prices, err := s.tonStoragePrices(ctx, n, e)
+	if err != nil {
+		return tonDepositRent{}, err
+	}
+	return tonStorageRent(prices, source, at, token)
+}
+
+func (s *Service) tonStoragePrices(ctx context.Context, n Network, e Endpoint) ([]tonStoragePrice, error) {
 	var cfg struct {
 		Storage struct {
 			Prices []tonStoragePrice `json:"storage_prices"`
 		} `json:"18"`
 	}
 	if err := s.request(ctx, n, e, "/v2/blockchain/config", nil, nil, &cfg); err != nil {
-		return tonDepositRent{}, err
+		return nil, err
 	}
+	return cfg.Storage.Prices, nil
+}
+
+func tonStorageRent(prices []tonStoragePrice, source tonW5Account, at time.Time, token *tonDepositJetton) (tonDepositRent, error) {
 	end := at.Add(tonRelayValidity).Unix()
-	w5, err := tonRelayStorageCost(cfg.Storage.Prices, at.Unix(), end, source.storage)
+	w5, err := tonRelayStorageCost(prices, at.Unix(), end, source.storage)
 	if err != nil {
 		return tonDepositRent{}, err
 	}
 	rent := tonDepositRent{w5: w5, total: w5}
 	if token != nil {
-		sender, err := tonRelayStorageCost(cfg.Storage.Prices, at.Unix(), end, token.senderStorage)
+		sender, err := tonRelayStorageCost(prices, at.Unix(), end, token.senderStorage)
 		if err != nil {
 			return tonDepositRent{}, err
 		}

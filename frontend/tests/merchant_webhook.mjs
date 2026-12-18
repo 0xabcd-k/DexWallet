@@ -144,3 +144,19 @@ test('Base USDC refund verifies the original token amount separately from change
   assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
+
+test('TON refund requires the wallet receipt and locks the original nanoton principal', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'ton-r1', eventVersion: 2,
+    refundAmountUsd: '10.00', refundUsdPerTon: '1000', refundTon: '0.010000001', refundTonHash: 'a'.repeat(64),
+    refundTonBodyHash: 'b'.repeat(64), tonChangeReceiveHash: 'c'.repeat(64) };
+  for (const change of [{ refundTonHash: undefined }, { refundTonHash: refund.refundTonBodyHash },
+    { refundTonHash: refund.tonChangeReceiveHash }, { refundSolSignature: 'other' }, { refundEth: '0.1' },
+    { refundTon: '0.0100000001' }, { refundUsdPerTon: '1250' }, { refundAmountUsd: '10.01' }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  reconcile(db, refund);
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: 'ton-r1' }));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

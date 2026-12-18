@@ -115,8 +115,8 @@ export function MerchantOrderDetail() {
       ['orAmount', row.amountUsd], ['orMethods', row.methods.map(v => t('or_' + v)).join(' / ')],
       ['orExpires', new Date(row.expiresAt).toLocaleString()], ['orNote', row.note],
     ].filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{t(key!)}</dt><dd>{value}</dd></div>)}</dl>
-      {row.state === 'paid' && (row.tonRefundPreviewAvailable
-        ? <MerchantTonRefund key={row.paymentIdx} order={row} reload={() => setRefresh(n => n + 1)}/>
+      {row.state === 'paid' && (row.tonRefundPreviewAvailable || row.refundTon
+        ? <MerchantTonRefund key={[row.paymentIdx, row.refundIdx, row.refundState, row.refundFeeCapTon].join('/')} order={row} reload={() => setRefresh(n => n + 1)}/>
         : row.baseEthRefundPreviewAvailable || row.baseUsdcRefundPreviewAvailable || row.refundUsdPerEth
         ? <MerchantBaseRefund key={[row.paymentIdx, row.refundIdx, row.refundState, row.refundFeeCapEth].join('/')} order={row} reload={() => setRefresh(n => n + 1)}/>
         : <MerchantSolRefund order={row} reload={() => setRefresh(n => n + 1)}/>)}

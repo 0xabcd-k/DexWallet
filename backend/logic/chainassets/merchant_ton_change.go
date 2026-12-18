@@ -228,6 +228,23 @@ func (s *Service) CheckMerchantReturn(ctx context.Context, q DepositPreview, due
 	if err != nil {
 		return p, err
 	}
+	return s.checkTONReturn(ctx, n, route, q, due, cap, original)
+}
+
+// CheckMerchantTONRefund uses a separately authorized merchant budget.
+// The payment's change grant is never used to refund its principal.
+func (s *Service) CheckMerchantTONRefund(ctx context.Context, q DepositPreview, budget int64, original *TONMerchantReturn) (TONMerchantReturn, error) {
+	principal, err := q.MerchantTONPrincipal()
+	if err != nil || !s.SupportsMerchantTONPreview() || budget <= 0 || !principal.Shift(9).BigInt().IsInt64() {
+		return TONMerchantReturn{}, errors.New("invalid TON merchant refund authorization")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	return s.checkTONReturn(ctx, s.quotes.assets[TONTestnetNative].network, s.quotes.ton[TONTestnetNative], q, principal.Shift(9).IntPart(), decimal.New(budget, -9), original)
+}
+
+func (s *Service) checkTONReturn(ctx context.Context, n Network, route *tonDepositRoute, q DepositPreview, due int64, cap decimal.Decimal, original *TONMerchantReturn) (TONMerchantReturn, error) {
+	var p TONMerchantReturn
 	if route.platform != q.FeePayer {
 		return p, errors.New("merchant return platform changed")
 	}

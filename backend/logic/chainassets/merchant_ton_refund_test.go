@@ -62,7 +62,7 @@ func TestMerchantTONRefundPreview(t *testing.T) {
 				return
 			}
 			if err != nil || v.Rate.String() != "2" || v.Sent.String() != "0.010044242" || v.Gain.String() != "0.010000014" || v.RecipientFee.String() != "0.000044228" ||
-				v.NetworkFee.String() != "0.000556697" || v.Cap.String() != "0.000556711" || v.ExpiresAt != now.Add(20*time.Second).UnixMilli() {
+				v.NetworkFee.String() != "0.000556697" || v.Cap.String() != "0.000556713" || v.ExpiresAt != now.Add(20*time.Second).UnixMilli() {
 				t.Fatalf("original principal or current refund costs differ: %+v %v", v, err)
 			}
 		})

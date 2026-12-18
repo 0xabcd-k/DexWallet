@@ -66,6 +66,31 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 	}
 	if row.State == backoffice.OrderPaid {
 		data.EventVersion = event.MerchantBalancePaidVersion
+		if data.PaidMethod == backoffice.OrderChain && row.TonQuoteIdx.Valid {
+			r, e := s.LatestTONRefund(ctx, row.Id)
+			if e != nil {
+				return nil, e
+			}
+			if r.Id != 0 {
+				data.RefundIdx, e = s.Idx(backoffice.TONRefundRealm, r.Id)
+				if e != nil {
+					return nil, e
+				}
+				data.RefundState, data.RefundTonHash = r.State, r.ReceiveHash.String
+				data.RefundTon = decimal.New(r.PrincipalNano, -9).String()
+				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerTon = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerTon
+				data.RefundTonBodyHash = r.BodyHash
+				data.RefundFeeCapTon = decimal.New(r.FeeCapNano, -9).String()
+				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
+				if r.BodyHash != "" {
+					data.RefundMerchantGasTon = decimal.New(r.MerchantNano, -9).String()
+				}
+				if r.State == backoffice.RefundCompleted {
+					data.RefundChargedFeeUsd = r.ChargedFeeUsd.Decimal.StringFixed(2)
+					data.EventVersion = event.MerchantRefundedVersion
+				}
+			}
+		}
 		if data.PaidMethod == backoffice.OrderChain && row.BaseQuoteIdx.Valid {
 			r, e := s.LatestBaseRefund(ctx, row.Id)
 			if e != nil {
@@ -272,6 +297,20 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 	}
 	if status.PaymentIdx != "" {
 		data.PaidMethod = paidMethod(row)
+		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.TonQuoteIdx.Valid {
+			r, e := s.LatestTONRefund(ctx, row.Id)
+			if e != nil {
+				return nil, e
+			}
+			if r.Id != 0 {
+				data.RefundIdx, e = s.Idx(backoffice.TONRefundRealm, r.Id)
+				if e != nil {
+					return nil, e
+				}
+				data.RefundState, data.RefundTonHash = r.State, r.ReceiveHash.String
+				data.RefundTon = decimal.New(r.PrincipalNano, -9).String()
+			}
+		}
 		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.BaseQuoteIdx.Valid {
 			r, e := s.LatestBaseRefund(ctx, row.Id)
 			if e != nil {

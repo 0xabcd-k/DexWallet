@@ -1,13 +1,13 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button, Input, Popconfirm, Space, Table, Tag } from 'antd';
 import { decodeData, decodeItems } from '@dexwallet/api-client';
-import type { BaseRefundData, SolRefundData, ReviewBaseRefundRequest, ReviewSolRefundRequest } from '@dexwallet/api-contract/platform';
+import type { TonRefundData, ReviewTonRefundRequest, BaseRefundData, SolRefundData, ReviewBaseRefundRequest, ReviewSolRefundRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { Paging } from './paging';
 
-type ReviewRow = (SolRefundData | BaseRefundData) & { reviewedAt?: number };
-type ReviewRequest = ReviewBaseRefundRequest & ReviewSolRefundRequest;
+type ReviewRow = (SolRefundData | BaseRefundData | TonRefundData) & { reviewedAt?: number };
+type ReviewRequest = ReviewBaseRefundRequest & ReviewSolRefundRequest & ReviewTonRefundRequest;
 type QueueProps<R extends ReviewRow> = {
   queue: string;
   title: string;

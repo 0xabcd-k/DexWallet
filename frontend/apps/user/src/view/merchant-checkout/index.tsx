@@ -106,8 +106,8 @@ function Checkout({ token, code }: { token: string; code: string }) {
     return () => clearTimeout(id);
   }, [row, budget, busy, checkResult]);
   const mini = !import.meta.env.NATIVE_APP && launch.mode === 'telegram';
-  const refundQuantity = row?.refundEth ?? row?.refundTestUsdt ?? row?.refundUsdc ?? row?.refundSol;
-  const refundAsset = row?.refundEth ? 'ETH' : row?.refundTestUsdt ? t('merchantTestUsdt') : row?.refundUsdc ? 'USDC' : 'SOL';
+  const refundQuantity = row?.refundTon ?? row?.refundEth ?? row?.refundTestUsdt ?? row?.refundUsdc ?? row?.refundSol;
+  const refundAsset = row?.refundTon ? 'TON' : row?.refundEth ? 'ETH' : row?.refundTestUsdt ? t('merchantTestUsdt') : row?.refundUsdc ? 'USDC' : 'SOL';
   const problem = row && budget ? paymentProblem(row.amountUsd, budget) : '';
   async function confirm() {
     if (running.current || !row?.balancePaymentAvailable || row.state !== 'open' || checkResult || !budget || paymentProblem(row.amountUsd, budget) || row.expiresAt <= Date.now()) return;
@@ -128,6 +128,7 @@ function Checkout({ token, code }: { token: string; code: string }) {
       <strong>{row.amountUsd} USD</strong><p>{t('order_' + row.state)}</p>
       {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p>{row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
         {refundQuantity ? <><p>{t('solOrderRefund_' + row.refundState, { asset: refundAsset })} · {refundQuantity} {refundAsset}</p>
+          {row.refundTonHash && <p className="chain-address">{t('baseOrderRefundHash')}<br/>{row.refundTonHash}</p>}
           {row.refundBaseHash && <p className="chain-address">{t('baseOrderRefundHash')}<br/>{row.refundBaseHash}</p>}
           {row.refundSolSignature && <p className="chain-address">{t('solOrderRefundSignature')}<br/>{row.refundSolSignature}</p>}
           <p>{t('solOrderRefundTerms')}</p></> : <p>{t('balanceRefund_' + row.refundState)} · {row.refundAmountUsd} USD</p>}

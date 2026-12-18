@@ -7,14 +7,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 )
 
-// Read the signed A07 payment and the separate change transfer from Testnet.
-// Neither transaction is submitted again.
+// Read the signed A07 payment and separate change and refund transfers from Testnet.
+// No transaction is submitted.
 func TestLiveMerchantTONRefundHistory(t *testing.T) {
 	url := os.Getenv("DEXWALLET_TEST_TON_REFUND_RPC")
 	if url == "" {
@@ -70,5 +71,34 @@ func TestLiveMerchantTONRefundHistory(t *testing.T) {
 	if err != nil || costs.RecipientGainNano != "27" || costs.SentNano != "37" {
 		t.Fatal(costs, err)
 	}
-	t.Logf("payment %s, change %s", receipt.Transaction.Signature, costs.RecipientTx)
+	var archive struct {
+		Attempt struct {
+			Seqno, ValidUntil           uint32
+			SentNano                    int64
+			PlatformSignature, BodyHash string
+		}
+	}
+	data, err = os.ReadFile("testdata/ton-merchant-refund.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &archive); err != nil {
+		t.Fatal(err)
+	}
+	a := archive.Attempt
+	plan := chainassets.TONMerchantReturn{Seqno: a.Seqno, ValidUntil: a.ValidUntil, SentNano: a.SentNano}
+	_, hash, _, err := plan.Signed(payment.Original, nil, a.PlatformSignature)
+	if err != nil || hash != a.BodyHash {
+		t.Fatal("original refund signature", err)
+	}
+	evidence, err = node.ReadTONSendEvidence(ctx, chainassets.TONTestnet, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := TONSentRequest{Sender: r.Recipient, Recipient: r.Sender, Atoms: strconv.FormatInt(a.SentNano, 10), BodyHash: hash}
+	refund, err := VerifyTONMerchantReturnAttempt(req, evidence, payment.Original, plan)
+	if err != nil || refund.RecipientTx != "c7679e3c0c14c84ec8d400f42610d5d1d5e753d67dbe52d051713a613bfcb3ef" || refund.RecipientGainNano != "10000014" || refund.ChargeableNano != "512469" || refund.RecipientFeeNano != "44388" {
+		t.Fatal(refund, err)
+	}
+	t.Logf("payment %s, change %s, refund %s", receipt.Transaction.Signature, costs.RecipientTx, refund.RecipientTx)
 }

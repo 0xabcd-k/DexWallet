@@ -422,6 +422,7 @@ CREATE TABLE `merchant_webhook` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_delivery` (
+  `ton_refund_id` bigint DEFAULT NULL,
   `base_refund_id` bigint DEFAULT NULL,
   `sol_refund_id` bigint DEFAULT NULL,
   `event_version` bigint NOT NULL DEFAULT 1,
@@ -597,4 +598,79 @@ CREATE TABLE `merchant_base_refund_fee` (
   `authorized_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `ix_base_refund_fee` (`refund_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_ton_refund` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `order_id` bigint NOT NULL,
+  `previous_id` bigint NOT NULL,
+  `active_order_id` bigint DEFAULT NULL,
+  `state` varchar(24) NOT NULL,
+  `payment_hash` varchar(64) NOT NULL,
+  `sender` varchar(80) NOT NULL,
+  `recipient` varchar(80) NOT NULL,
+  `principal_nano` bigint NOT NULL,
+  `usd_per_ton` varchar(80) NOT NULL,
+  `principal_usd` decimal(20,2) NOT NULL,
+  `original_cap_nano` bigint NOT NULL,
+  `fee_cap_nano` bigint NOT NULL,
+  `fee_cap_usd` decimal(20,2) NOT NULL,
+  `merchant_nano` bigint NOT NULL DEFAULT 0,
+  `body_hash` varchar(64) NOT NULL DEFAULT '',
+  `receive_hash` char(64) DEFAULT NULL,
+  `charged_fee_usd` decimal(20,2) DEFAULT NULL,
+  `voucher_id` bigint DEFAULT NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `reason` varchar(512) NOT NULL DEFAULT '',
+  `review_reason` varchar(512) NOT NULL DEFAULT '',
+  `submitted_at` datetime(6) DEFAULT NULL,
+  `reviewed_at` datetime(6) DEFAULT NULL,
+  `returned_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ton_refund_active` (`active_order_id`),
+  UNIQUE KEY `uk_ton_refund_voucher` (`voucher_id`),
+  UNIQUE KEY `uk_ton_refund_receipt` (`receive_hash`),
+  KEY `ix_ton_refund_order` (`order_id`,`id`),
+  KEY `ix_ton_refund_queue` (`state`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+
+CREATE TABLE `merchant_ton_refund_attempt` (
+  `body_hash` char(64) NOT NULL,
+  `refund_id` bigint NOT NULL,
+  `sender` varchar(80) NOT NULL,
+  `seqno` bigint NOT NULL,
+  `valid_until` bigint NOT NULL,
+  `sent_nano` bigint NOT NULL,
+  `budget_nano` bigint NOT NULL,
+  `platform_signature` char(128) NOT NULL,
+  `broadcast_at` datetime(6) DEFAULT NULL,
+  `sender_tx` char(64) DEFAULT NULL,
+  `network_nano` bigint DEFAULT NULL,
+  `storage_nano` bigint DEFAULT NULL,
+  `recipient_fee_nano` bigint DEFAULT NULL,
+  `gain_nano` bigint DEFAULT NULL,
+  `failure_json` mediumtext NULL,
+  `fee_bearer` varchar(12) NOT NULL DEFAULT '',
+  `operator_name` varchar(96) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
+  `decision_reason` varchar(512) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
+  `decided_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`body_hash`),
+  UNIQUE KEY `uk_ton_refund_sequence` (`sender`,`seqno`),
+  UNIQUE KEY `uk_ton_refund_sender_tx` (`sender_tx`),
+  KEY `ix_ton_refund_attempt` (`refund_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE `merchant_ton_refund_fee` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `refund_id` bigint NOT NULL,
+  `body_hash` varchar(64) NOT NULL,
+  `previous_nano` bigint NOT NULL,
+  `cap_nano` bigint NOT NULL,
+  `cap_usd` decimal(20,2) NOT NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `authorized_by` bigint DEFAULT NULL,
+  `authorized_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_ton_refund_fee` (`refund_id`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

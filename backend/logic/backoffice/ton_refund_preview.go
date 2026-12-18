@@ -2,6 +2,10 @@ package backoffice
 
 import (
 	"context"
+	"errors"
+	"time"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -20,14 +24,21 @@ func (s *Service) MerchantTONRefundAvailable(ctx context.Context, chain *chainas
 	return available, err
 }
 
+type TONRefundEstimator interface {
+	SupportsMerchantTONPreview() bool
+	EstimateMerchantTONRefund(context.Context, int64, chainassets.DepositPreview) (chainassets.TONRefundEstimate, error)
+}
+
 type MerchantTONRefundPreview struct {
+	MerchantRefundFunding
+	ExecutionEnabled                                                                       bool
 	OrderNo, PaymentIdx, WalletHint                                                        string
 	PaidTON, OriginalFeeTON, ChangeTON, PrincipalTON, OriginalUSDPerTON, PrincipalValueUSD string
 	Estimate                                                                               chainassets.TONRefundEstimate
 }
 
 // A preview is not a grant. It never reserves merchant funds or creates a payout.
-func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain *chainassets.Service, no string) (MerchantTONRefundPreview, error) {
+func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain TONRefundEstimator, no string) (MerchantTONRefundPreview, error) {
 	var empty MerchantTONRefundPreview
 	if !s.RefundsEnabled() || !chain.SupportsMerchantTONPreview() {
 		return empty, apperror.New(apperror.ServiceUnavailable, nil)
@@ -35,6 +46,13 @@ func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain *chainasse
 	order, err := s.refundOrder(ctx, no)
 	if err != nil {
 		return empty, err
+	}
+	last, err := s.LatestTONRefund(ctx, order.Id)
+	if err != nil {
+		return empty, err
+	}
+	if last.Id != 0 && last.State != RefundRejected {
+		return empty, apperror.New(apperror.Conflict, nil)
 	}
 	orderIdx, err := s.Idx(OrderRealm, order.Id)
 	if err != nil {
@@ -53,10 +71,38 @@ func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain *chainasse
 	if err != nil {
 		return empty, err
 	}
+	available, err := s.merchantRefundAvailable(ctx, order.MerchantId)
+	if err != nil {
+		return empty, err
+	}
+	principal := source.Principal.Mul(estimate.Rate).Truncate(2)
+	capNano := estimate.Cap.Shift(9).BigInt()
+	if !capNano.IsInt64() || capNano.Sign() <= 0 || !source.Principal.Shift(9).BigInt().IsInt64() {
+		return empty, errors.New("TON refund amount exceeds supported range")
+	}
+	fee := tonFeeUSD(capNano.Int64(), estimate.Rate)
+	total := principal.Add(fee)
 	wallet := q.WalletAddress
-	return MerchantTONRefundPreview{
+	v := MerchantTONRefundPreview{
+		ExecutionEnabled: s.tonRefunds, MerchantRefundFunding: MerchantRefundFunding{PrincipalUSD: principal.StringFixed(2), FeeBudgetUSD: fee.StringFixed(2),
+			EstimatedDebitUSD: total.StringFixed(2), AvailableUSD: available.StringFixed(2), ShortfallUSD: decimal.Max(decimal.Zero, total.Sub(available)).StringFixed(2)},
 		OrderNo: order.OrderNo, PaymentIdx: paymentIdx, WalletHint: wallet[:6] + "…" + wallet[len(wallet)-4:],
 		PaidTON: q.PayQuantity, OriginalFeeTON: source.Charged.String(), ChangeTON: source.Change.String(), PrincipalTON: source.Principal.String(),
 		OriginalUSDPerTON: q.USDPerCoin, PrincipalValueUSD: source.Principal.Mul(estimate.Rate).String(), Estimate: estimate,
-	}, nil
+	}
+	if !s.tonRefunds || !principal.IsPositive() || total.GreaterThan(available) {
+		return v, nil
+	}
+	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_ton_refund
+ (order_id,previous_id,state,payment_hash,sender,recipient,principal_nano,usd_per_ton,principal_usd,original_cap_nano,fee_cap_nano,fee_cap_usd,expires_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, last.Id, TONRefundQuoted, source.PaymentHash, source.Sender, source.Recipient, source.Principal.Shift(9).IntPart(), estimate.Rate.String(), principal, capNano.Int64(), capNano.Int64(), fee, time.UnixMilli(estimate.ExpiresAt).UTC())
+	if err != nil {
+		return empty, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return empty, err
+	}
+	v.QuoteIdx, err = s.Idx(TONRefundRealm, id)
+	return v, err
 }

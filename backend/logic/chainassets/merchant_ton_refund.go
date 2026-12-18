@@ -81,7 +81,17 @@ func (s *Service) estimateMerchantTONRefund(ctx context.Context, merchantID int6
 	if err != nil {
 		return empty, err
 	}
-	rent, err := s.tonStorageAllowance(ctx, n, ep, dst, at, nil)
+	storage, err := s.tonStoragePrices(ctx, n, ep)
+	if err != nil {
+		return empty, err
+	}
+	// The quote and the later W5 signature have distinct deadlines. Cover
+	// storage drift while the quote is open, without adding it to the transfer.
+	pending, err := tonRelayStorageCost(storage, at.Unix(), at.Add(depositPreviewTTL).Unix(), dst.storage)
+	if err != nil {
+		return empty, err
+	}
+	rent, err := tonStorageRent(storage, dst, at, nil)
 	if err != nil {
 		return empty, err
 	}
@@ -96,5 +106,5 @@ func (s *Service) estimateMerchantTONRefund(ctx context.Context, merchantID int6
 	if now().UnixMilli() >= expires {
 		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("TON refund estimate expired"))
 	}
-	return TONRefundEstimate{Rate: prices.native, Sent: quote.sent, Gain: gain, RecipientFee: quote.sent.Sub(gain), NetworkFee: quote.budget.Sub(rent.w5), Cap: quote.budget, ExpiresAt: expires}, nil
+	return TONRefundEstimate{Rate: prices.native, Sent: quote.sent, Gain: gain, RecipientFee: quote.sent.Sub(gain), NetworkFee: quote.budget.Sub(rent.w5), Cap: quote.budget.Add(pending), ExpiresAt: expires}, nil
 }

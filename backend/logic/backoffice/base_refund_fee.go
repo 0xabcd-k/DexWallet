@@ -71,7 +71,7 @@ func (s *Service) PreviewBaseRefundFee(ctx context.Context, chain *chainassets.S
 	if err != nil {
 		return empty, err
 	}
-	available, err := s.baseRefundAvailable(ctx, o.MerchantId)
+	available, err := s.merchantRefundAvailable(ctx, o.MerchantId)
 	if err != nil {
 		return empty, err
 	}

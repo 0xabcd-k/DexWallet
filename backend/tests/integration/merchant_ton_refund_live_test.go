@@ -1,0 +1,147 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	"github.com/xssnick/tonutils-go/ton/wallet"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+type tonRefundArchive struct {
+	Attempt  model.MerchantTonRefundAttempt
+	Evidence chainassets.TONEvidence
+}
+
+func tonRefundApplication(v bo.MerchantTONRefundPreview) bo.ApplyTONRefund {
+	return bo.ApplyTONRefund{OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, QuoteIdx: v.QuoteIdx, Reason: "returned book",
+		PrincipalTON: v.PrincipalTON, PrincipalUSD: v.PrincipalUSD, RefundUSDPerTON: v.Estimate.Rate.String(), FeeCapTON: v.Estimate.Cap.String(), FeeBudgetUSD: v.FeeBudgetUSD}
+}
+
+func (f tonPaidFixture) approve(t *testing.T, in bo.ApplyTONRefund) {
+	t.Helper()
+	if _, err := f.svc.ApplyTONRefund(f.ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	admin := bo.Actor{Realm: bo.Super}
+	r, err := f.svc.ReviewTONRefund(f.ctx, admin, bo.ReviewTONRefund{RefundIdx: in.QuoteIdx, PaymentIdx: in.PaymentIdx, Decision: bo.Approve, Reason: "verified original receipt", ExpectedState: bo.RefundPending})
+	if err != nil || r.State != bo.TONRefundApproved {
+		t.Fatal("approval", r.State, err)
+	}
+}
+
+type tonRefundRecorder struct {
+	*chainassets.Service
+	saved tonRefundArchive
+}
+
+func (n *tonRefundRecorder) ReadTONSendEvidence(ctx context.Context, network, hash string) (chainassets.TONEvidence, error) {
+	v, err := n.Service.ReadTONSendEvidence(ctx, network, hash)
+	if err == nil {
+		n.saved.Evidence = v
+	}
+	return v, err
+}
+
+// A one-shot test for this archived payment, restricted to one W5 sequence.
+// Store the original signed attempt before any broadcast so a timeout can
+// be investigated by body hash without access to the signing key.
+func TestMerchantTONRefundTestnetExecution(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_TON_REFUND_SEND") != "original-0.01-ton-seq40" {
+		t.Skip("requires explicit one-shot TON Testnet refund")
+	}
+	dir := os.Getenv("DEXWALLET_TEST_TON_REFUND_ARCHIVE")
+	if !filepath.IsAbs(dir) {
+		t.Fatal("absolute private archive directory required")
+	}
+	f := tonPaidOrder(t, "ton_refund_send")
+	payouts := f.payouts(t)
+	s, ctx := f.svc, f.ctx
+	now := time.Now().Unix()
+	cfg := chainassets.DepositQuoteConfig{Version: "refund-test", AsOf: now - 1, ValidUntil: now + 900,
+		Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1000", EstimatedGas: "0.001"}}, TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: f.q.FeePayer, TonAPIURL: "https://testnet.tonapi.io"}}
+	node, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com"}}, DepositQuotes: &cfg}, wdTestLimiter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+	n := &tonRefundRecorder{Service: node}
+	data, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_TON_MERCHANT_KEYS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys struct{ PlatformMnemonic []string }
+	if err = json.Unmarshal(data, &keys); err != nil {
+		t.Fatal(err)
+	}
+	key, err := wallet.SeedToPrivateKey(keys.PlatformMnemonic, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := bo.TONRefundLimit{Sender: "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", PrincipalNano: 10000000, MaxFeeNano: 750000, Seqno: 40}
+	v, err := s.PreviewMerchantTONRefund(ctx, node, "book")
+	if err != nil || v.QuoteIdx == "" || v.PrincipalUSD != "10.00" {
+		t.Fatal("preview", v, err)
+	}
+	t.Log("preview", v)
+	f.approve(t, tonRefundApplication(v))
+	id := v.QuoteIdx
+	// Space the two Testnet emulation batches on the public endpoint.
+	time.Sleep(3 * time.Second)
+	row, err := payouts.SignTONRefund(ctx, n, id, "", key, limit)
+	if err != nil {
+		t.Fatal("sign", err)
+	}
+	a, err := model.NewMerchantTonRefundAttemptModel(sqlx.NewSqlConnFromDB(f.db)).FindOne(ctx, row.BodyHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.saved.Attempt = *a
+	save := func(name string) {
+		file, e := os.OpenFile(filepath.Join(dir, name), os.O_EXCL|os.O_WRONLY|os.O_CREATE, 0600)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer file.Close()
+		if e = json.NewEncoder(file).Encode(n.saved); e != nil {
+			t.Fatal(e)
+		}
+		if e = file.Sync(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	save("original.json")
+	t.Log("signed", row.BodyHash, a.SentNano, a.BudgetNano, a.ValidUntil)
+	if _, err = payouts.AdvanceTONRefund(ctx, n, id, row.BodyHash, true); err != nil {
+		t.Log("broadcast uncertain", err)
+	}
+	for range 12 {
+		time.Sleep(4 * time.Second)
+		r, e := payouts.AdvanceTONRefund(ctx, n, id, row.BodyHash, false)
+		if e != nil {
+			t.Log("original trace", e)
+			continue
+		}
+		if r.State != bo.RefundCompleted || !r.VoucherId.Valid || !r.ReceiveHash.Valid {
+			t.Fatal(r.State)
+		}
+		save("receipt.json")
+		t.Log("settled", r.ReceiveHash.String, r.MerchantNano, r.ChargedFeeUsd.Decimal.String())
+		again, e := payouts.AdvanceTONRefund(ctx, n, id, row.BodyHash, true)
+		if e != nil || again.VoucherId != r.VoucherId {
+			t.Fatal("recovery", e)
+		}
+		return
+	}
+	t.Fatal(errors.New("receipt not verified; retain original signed attempt"))
+}

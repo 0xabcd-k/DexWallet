@@ -38,6 +38,7 @@ const (
 )
 
 type Config struct {
+	TONTestnetRefunds      bool   `json:",optional"`
 	BaseSepoliaUSDCRefunds bool   `json:",optional"`
 	DevnetTestUSDTRefunds  bool   `json:",optional"`
 	WebhookSeed            string `json:",optional"`
@@ -80,6 +81,7 @@ type Service struct {
 	webhook              *webhookSender
 	accounts             *account.Service
 	localPaymentsEnabled bool
+	tonRefunds           bool
 	baseUSDCRefunds      bool
 	testUSDTRefunds      bool
 	merchantAudience     string
@@ -104,6 +106,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		return nil, auth.ErrUnavailable
 	}
 	s := &Service{accounts: accounts, localPaymentsEnabled: localPaymentsEnabled,
+		tonRefunds:       localPaymentsEnabled && c.TONTestnetRefunds,
 		baseUSDCRefunds:  localPaymentsEnabled && c.BaseSepoliaUSDCRefunds,
 		testUSDTRefunds:  localPaymentsEnabled && c.DevnetTestUSDTRefunds,
 		merchantAudience: namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
@@ -137,6 +140,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		return nil, err
 	}
 	for realm, kind := range map[Realm]idcodec.Kind{
+		TONRefundRealm: idcodec.MerchantTONRefund, TONRefundFeeRealm: idcodec.MerchantTONRefundFee,
 		BaseRefundRealm: idcodec.MerchantBaseRefund, BaseRefundFeeRealm: idcodec.MerchantBaseRefundFee,
 		SolRefundRealm: idcodec.MerchantSolRefund, SolRefundFeeRealm: idcodec.MerchantSolRefundFee,
 		RefundRealm: idcodec.MerchantRefund, DeliveryRealm: idcodec.MerchantDelivery,

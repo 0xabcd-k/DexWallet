@@ -270,6 +270,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/ton-refund",
+					Handler: backoffice.ApplyTonRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/ton-refund-fee",
+					Handler: backoffice.AuthorizeTonRefundFeeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/orders/:orderNo/ton-refund-fee-preview",
+					Handler: backoffice.PreviewTonRefundFeeHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/merchant/orders/:orderNo/ton-refund-preview",
 					Handler: backoffice.PreviewMerchantTonRefundHandler(serverCtx),
 				},
@@ -405,6 +420,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/admin/sol-refunds/:refundIdx/review",
 					Handler: backoffice.ReviewSolRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/ton-refunds",
+					Handler: backoffice.ListTonRefundsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/ton-refunds/:refundIdx/review",
+					Handler: backoffice.ReviewTonRefundHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodGet,

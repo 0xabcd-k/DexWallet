@@ -31,7 +31,7 @@ const (
 	actionIncreaseBaseRefund       = "increase_base_refund"
 )
 
-func (s *Service) baseRefundAvailable(ctx context.Context, merchant int64) (decimal.Decimal, error) {
+func (s *Service) merchantRefundAvailable(ctx context.Context, merchant int64) (decimal.Decimal, error) {
 	var v struct {
 		Available decimal.Decimal `db:"available"`
 	}

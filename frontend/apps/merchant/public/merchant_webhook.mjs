@@ -89,26 +89,33 @@ export function receive(db, raw, headers, expected) {
 // Match the original asset precision and refund rate without using floating point.
 function fullRefund(order) {
   if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;
-  const { refundEth, refundBaseHash, refundSol, refundUsdc, refundTestUsdt, refundSolSignature, refundAmountUsd } = order;
-  const amounts = [refundEth, refundSol, refundUsdc, refundTestUsdt].filter(v => v !== undefined);
+  const { refundTon, refundTonHash, refundEth, refundBaseHash, refundSol, refundUsdc, refundTestUsdt, refundSolSignature, refundAmountUsd } = order;
+  const amounts = [refundTon, refundEth, refundSol, refundUsdc, refundTestUsdt].filter(v => v !== undefined);
   if (amounts.length !== 1) return false;
   const [coin] = amounts;
   const eth = refundEth !== undefined;
   // USDC exists on both networks. Require the payout proof and Gas rate
   // from the same network. baseRefundHash belongs to the payment's change.
   const base = eth || order.refundUsdPerEth !== undefined;
+  const ton = refundTon !== undefined;
+  if (ton) {
+    if (base || refundBaseHash !== undefined || refundSolSignature !== undefined || order.refundUsdPerSol !== undefined ||
+        order.refundUsdPerUsdc !== undefined || order.refundUsdPerTestUsdt !== undefined ||
+        typeof refundTonHash !== 'string' || !/^[0-9a-f]{64}$/.test(refundTonHash) ||
+        refundTonHash === order.refundTonBodyHash || refundTonHash === order.tonChangeReceiveHash) return false;
+  } else if (refundTonHash !== undefined || order.refundUsdPerTon !== undefined || order.refundTonBodyHash !== undefined) return false;
   if (base) {
     if ((!eth && refundUsdc === undefined) || refundSolSignature !== undefined || order.refundUsdPerSol !== undefined ||
         typeof refundBaseHash !== 'string' || !/^0x[0-9a-f]{64}$/.test(refundBaseHash) ||
         typeof order.refundUsdPerEth !== 'string' || !/^\d+(?:\.\d+)?$/.test(order.refundUsdPerEth) ||
         !/[1-9]/.test(order.refundUsdPerEth)) return false;
   } else if (refundBaseHash !== undefined) return false;
-  const price = eth ? order.refundUsdPerEth : refundSol !== undefined ? order.refundUsdPerSol :
+  const price = ton ? order.refundUsdPerTon : eth ? order.refundUsdPerEth : refundSol !== undefined ? order.refundUsdPerSol :
     refundUsdc !== undefined ? order.refundUsdPerUsdc : order.refundUsdPerTestUsdt;
   if (refundTestUsdt !== undefined && !/^solana-devnet:usdt:[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(order.testUsdtRefundAssetId)) return false;
-  if (![coin, base ? refundBaseHash : refundSolSignature, price, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
+  if (![coin, ton ? refundTonHash : base ? refundBaseHash : refundSolSignature, price, refundAmountUsd].every(v => typeof v === 'string' && v)) return false;
   if (!/^\d+(?:\.\d+)?$/.test(coin) || !/^\d+(?:\.\d+)?$/.test(price) || !/^\d+\.\d{2}$/.test(refundAmountUsd)) return false;
-  const precision = eth ? 18 : refundSol !== undefined ? 9 : 6;
+  const precision = eth ? 18 : ton || refundSol !== undefined ? 9 : 6;
   const [whole, fraction = ''] = coin.split('.');
   if (fraction.length > precision) return false;
   const [rate, decimals = ''] = price.split('.');

@@ -39,6 +39,14 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 		return nil, err
 	}
 	if row.TonQuoteIdx.Valid {
+		switch resp.Data.RefundState {
+		case domain.TONRefundApproved, domain.TONRefundRetryReady, domain.TONRefundExhausted:
+			resp.Data.RefundEnabled = s.RefundsEnabled() && l.svcCtx.ChainAssets.SupportsMerchantTONPreview()
+			return resp, nil
+		case "", domain.RefundRejected:
+		default:
+			return resp, nil
+		}
 		resp.Data.TonRefundPreviewAvailable, err = s.MerchantTONRefundAvailable(l.ctx, l.svcCtx.ChainAssets, row)
 		return resp, err
 	}

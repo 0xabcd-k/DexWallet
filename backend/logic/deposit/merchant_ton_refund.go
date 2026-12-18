@@ -16,8 +16,10 @@ import (
 )
 
 type MerchantTONRefundSource struct {
-	Snapshot                   chainassets.DepositPreview
-	Principal, Charged, Change decimal.Decimal
+	PaymentHash, Sender, Recipient string
+	PayerID, VoucherID             int64
+	Snapshot                       chainassets.DepositPreview
+	Principal, Charged, Change     decimal.Decimal
 }
 
 func IsSingleTONPayment(order merchant.MerchantOrder) bool {
@@ -93,5 +95,5 @@ func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 	if !credited {
 		return empty, mismatch
 	}
-	return MerchantTONRefundSource{Snapshot: q, Principal: principal, Charged: charged, Change: decimal.New(change, -9)}, nil
+	return MerchantTONRefundSource{PaymentHash: o.ReceiveHash.String, Sender: signed.Recipient, Recipient: signed.Sender, PayerID: g.PayerId, VoucherID: o.CreditVoucherId.Int64, Snapshot: q, Principal: principal, Charged: charged, Change: decimal.New(change, -9)}, nil
 }
