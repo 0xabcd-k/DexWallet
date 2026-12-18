@@ -44,7 +44,7 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	call("POST", "/v1/merchant/orders/chain-only/refund", merchant, cmd, 404, "NOT_FOUND")
 	call("GET", queue, merchant, nil, 401, "UNAUTHENTICATED")
 	// Balance receipts must never expose chain refund options.
-	if order.BaseUsdcRefundPreviewAvailable || order.BaseEthRefundPreviewAvailable || order.SolRefundPreviewAvailable || order.UsdcRefundPreviewAvailable || order.TestUsdtRefundAssetId != "" || order.RefundEth != "" || order.RefundSol != "" || order.RefundUsdc != "" {
+	if order.TonRefundPreviewAvailable || order.BaseUsdcRefundPreviewAvailable || order.BaseEthRefundPreviewAvailable || order.SolRefundPreviewAvailable || order.UsdcRefundPreviewAvailable || order.TestUsdtRefundAssetId != "" || order.RefundEth != "" || order.RefundSol != "" || order.RefundUsdc != "" {
 		t.Fatal("balance order exposed chain refund")
 	}
 	call("GET", "/v1/admin/base-refunds?page=1", merchant, nil, 401, "UNAUTHENTICATED")
@@ -58,6 +58,7 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	call("GET", "/v1/admin/sol-refunds?page=1", admin, nil, 200, "OK")
 	call("POST", path+"/test-usdt-refund", admin, nil, 401, "UNAUTHENTICATED")
 	call("POST", path+"/test-usdt-refund", merchant, types.ApplyTestUsdtRefundRequest{PaymentIdx: order.PaymentIdx, QuoteIdx: "bad", TestUsdtAssetId: "solana-devnet:usdc", PrincipalTestUsdt: "0.01", PrincipalUsd: "0.01", RefundUsdPerTestUsdt: "1", RefundUsdPerSol: "100", FeeCapSol: "0.000005", FeeCapUsd: "0.00", FundingCapSol: "0", FundingCapUsd: "0.00", Reason: "wrong token"}, 409, "CONFLICT")
+	call("POST", path+"/ton-refund-preview", admin, nil, 401, "UNAUTHENTICATED")
 	call("POST", path+"/base-usdc-refund-preview", admin, nil, 401, "UNAUTHENTICATED")
 	call("POST", path+"/base-eth-refund-preview", admin, nil, 401, "UNAUTHENTICATED")
 	call("POST", path+"/test-usdt-refund-preview", admin, nil, 401, "UNAUTHENTICATED")

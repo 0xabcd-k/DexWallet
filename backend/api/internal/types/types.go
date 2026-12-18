@@ -2105,6 +2105,7 @@ type MerchantOrderData struct {
 	RefundFeeCapEth                string   `json:"refundFeeCapEth,optional,omitempty"`
 	RefundMerchantGasEth           string   `json:"refundMerchantGasEth,optional,omitempty"`
 	BaseEthRefundPreviewAvailable  bool     `json:"baseEthRefundPreviewAvailable,optional,omitempty"`
+	TonRefundPreviewAvailable      bool     `json:"tonRefundPreviewAvailable,optional,omitempty"`
 	BaseUsdcRefundPreviewAvailable bool     `json:"baseUsdcRefundPreviewAvailable,optional,omitempty"`
 	UsdcRefundPreviewAvailable     bool     `json:"usdcRefundPreviewAvailable,optional,omitempty"`
 	SolRefundPreviewAvailable      bool     `json:"solRefundPreviewAvailable,optional,omitempty"`
@@ -2368,6 +2369,34 @@ type MerchantTonPreviewResponse struct {
 	Message string                 `json:"message"`
 	TraceId string                 `json:"traceId"`
 	Data    MerchantTonPreviewData `json:"data"`
+}
+
+type MerchantTonRefundPreviewData struct {
+	OrderNo           string `json:"orderNo"`
+	PaymentIdx        string `json:"paymentIdx"`
+	WalletHint        string `json:"walletHint"`
+	PaidTon           string `json:"paidTon"`
+	OriginalFeeTon    string `json:"originalFeeTon"`
+	ChangeTon         string `json:"changeTon"`
+	PrincipalTon      string `json:"principalTon"`
+	OriginalUsdPerTon string `json:"originalUsdPerTon"`
+	RefundUsdPerTon   string `json:"refundUsdPerTon"`
+	PrincipalValueUsd string `json:"principalValueUsd"`
+	SentTon           string `json:"sentTon"`
+	EstimatedGainTon  string `json:"estimatedGainTon"`
+	RecipientFeeTon   string `json:"recipientFeeTon"`
+	NetworkFeeTon     string `json:"networkFeeTon"`
+	NetworkFeeUsd     string `json:"networkFeeUsd"`
+	FeeCapTon         string `json:"feeCapTon"`
+	FeeCapUsd         string `json:"feeCapUsd"`
+	ExpiresAt         int64  `json:"expiresAt"`
+}
+
+type MerchantTonRefundPreviewResponse struct {
+	Code    string                       `json:"code,options=OK"`
+	Message string                       `json:"message"`
+	TraceId string                       `json:"traceId"`
+	Data    MerchantTonRefundPreviewData `json:"data"`
 }
 
 type MerchantTonReleaseRequest struct {

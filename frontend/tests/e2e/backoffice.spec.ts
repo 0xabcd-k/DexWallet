@@ -1128,3 +1128,44 @@ test('merchant Base USDC refund separates original change, principal FX and ETH 
   await expect(page.getByText('USDC returned to the payment wallet · 0.000596 USDC · Return confirmed', { exact: false }))
     .toContainText('0x' + 'c'.repeat(64));
 });
+
+test('merchant TON refund separates sent amount, net wallet gain and included recipient Gas without submission', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'ton-refund', token: raw })), token('merchant', 1));
+  const paymentIdx = '01111111111111111';
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '12.50',
+    methods: ['chain'], paidMethod: 'chain', paymentIdx, state: 'paid', tonRefundPreviewAvailable: true, expiresAt: Date.now() + 900000 };
+  let reads = 0, attempts = 0;
+  await page.route('**/api/v1/merchant/orders/book', route => {
+    reads++;
+    return route.fulfill({ json: envelope(order) });
+  });
+  await page.route('**/api/v1/merchant/orders/book/ton-refund-preview', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    attempts++;
+    return route.fulfill({ json: envelope({
+      orderNo: 'book', paymentIdx: attempts === 1 ? userIdx : paymentIdx, walletHint: '0:a393…ef7a',
+      paidTon: '0.011221427', originalFeeTon: '0.001221414', changeTon: '0.000000013', principalTon: '0.01',
+      originalUsdPerTon: '1250', refundUsdPerTon: '2', principalValueUsd: '0.02', sentTon: '0.010044242',
+      estimatedGainTon: '0.010000014', recipientFeeTon: '0.000044228', networkFeeTon: '0.000556697', networkFeeUsd: '0.001113394',
+      feeCapTon: '0.000556711', feeCapUsd: '0.001113422', expiresAt: Date.now() + (attempts === 2 ? -1 : 30000),
+    }) });
+  });
+  await page.goto('http://127.0.0.1:5174/orders/view/book');
+  const preview = page.getByRole('button', { name: 'Estimate TON Testnet refund' });
+  await preview.click();
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  await expect(page.getByText('0:a393…ef7a')).toHaveCount(0);
+  await preview.click();
+  await expect(page.getByText('Quote expired. Request a new quote.')).toBeVisible();
+  await preview.click();
+  for (const line of ['0:a393…ef7a', '0.011221427 TON · 1250 USD/TON', '0.001221414 TON', '0.000000013 TON',
+    '0.01 TON · 0.02 USD', '2 USD/TON', '0.010044242 TON', '0.010000014 TON', '0.000044228 TON',
+    '0.000556697 TON · 0.001113394 USD', '0.000556711 TON · 0.001113422 USD']) {
+    await expect(page.getByText(line, { exact: true })).toBeVisible();
+  }
+  await expect(page.getByText(/Estimates only/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Request full refund|Quote SOL refund|Estimate ETH refund/ })).toHaveCount(0);
+  await expect(page.getByLabel('Refund reason')).toHaveCount(0);
+});

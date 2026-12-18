@@ -1,0 +1,97 @@
+package deposit
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	merchant "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+type MerchantTONRefundSource struct {
+	Snapshot                   chainassets.DepositPreview
+	Principal, Charged, Change decimal.Decimal
+}
+
+func IsSingleTONPayment(order merchant.MerchantOrder) bool {
+	return order.State == merchant.OrderPaid && order.TonQuoteIdx.Valid && !order.SolQuoteIdx.Valid && !order.BaseQuoteIdx.Valid &&
+		!order.CombinedAttemptId.Valid && !order.CombinedBaseId.Valid && !order.CombinedTonId.Valid
+}
+
+// TonCredited records the verified receive trace. Bind the two W5 signatures and
+// the signed order to that receipt and its merchant-payable posting.
+func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx string) (MerchantTONRefundSource, error) {
+	var empty MerchantTONRefundSource
+	mismatch := apperror.New(apperror.Conflict, errors.New("TON refund differs from credited merchant payment"))
+	if !IsSingleTONPayment(order) {
+		return empty, mismatch
+	}
+	idx := order.TonQuoteIdx.String
+	o, err := model.NewTonDepositOrderModel(conn).FindOneByQuoteIdx(ctx, idx)
+	if err != nil {
+		return empty, err
+	}
+	receipt, err := hex.DecodeString(o.ReceiveHash.String)
+	if o.State != TonCredited || o.ExecutionFailed != 0 || o.JettonPaymentKey.Valid || !o.ReceiveHash.Valid || err != nil || len(receipt) != 32 ||
+		!o.PlatformSignature.Valid || !o.DispatchHash.Valid || !o.ActualFeeNano.Valid || !o.PlatformStorageNano.Valid ||
+		!o.CreditVoucherId.Valid || !o.CreditedUsd.Valid || !o.CreditedUsd.Decimal.Equal(order.AmountUsd) {
+		return empty, mismatch
+	}
+	g, err := merchant.NewMerchantTonFeeQuoteModel(conn).FindOneByQuoteIdx(ctx, idx)
+	if err != nil {
+		return empty, err
+	}
+	record, err := model.NewDepositQuoteConfirmationModel(conn).FindOne(ctx, idx)
+	if err != nil {
+		return empty, err
+	}
+	var q chainassets.DepositPreview
+	if err = json.Unmarshal([]byte(record.SnapshotJson), &q); err != nil {
+		return empty, err
+	}
+	if g.OrderId != order.Id || g.PayerId != record.UserId || !g.AcceptedAt.Valid || !g.AcceptedAt.Time.Equal(o.AcceptedAt) ||
+		g.FailureHoldId != o.FailureFeeHoldId || !g.CombinedBalanceUsd.IsZero() || g.PrincipalHoldId.Valid || g.ReturnEventId.Valid ||
+		!g.ChangeDueNano.Valid || g.ChangeDueUsdt.Valid || q.QuoteIdx != idx || q.MerchantOrderIdx != orderIdx || q.TargetUSD != order.AmountUsd.StringFixed(2) ||
+		record.QuoteExpiresAt.UnixMilli() != q.ExpiresAt || o.AcceptedAt.Before(record.ConfirmedAt) || o.AcceptedAt.UnixMilli() >= q.ExpiresAt {
+		return empty, mismatch
+	}
+	principal, err := q.MerchantTONPrincipal()
+	if err != nil {
+		return empty, apperror.New(apperror.Conflict, err)
+	}
+	if _, err = acceptedTONReserve(o, q); err != nil {
+		return empty, apperror.New(apperror.Conflict, err)
+	}
+	relay, err := q.BindTONDeposit(o.UserSignature, o.OrderSignature)
+	if err != nil || relay.AuthHash != o.AuthHash {
+		return empty, mismatch
+	}
+	user, _ := hex.DecodeString(o.UserSignature)
+	platform, err := hex.DecodeString(o.PlatformSignature.String)
+	if err != nil || len(platform) != ed25519.SignatureSize {
+		return empty, mismatch
+	}
+	signed, err := q.TONRelay(user, platform)
+	if err != nil || signed.DispatchHash != o.DispatchHash.String {
+		return empty, mismatch
+	}
+	charged, change, usd, err := merchantTONCosts(q, o.ActualFeeNano.Int64, o.PlatformStorageNano.Int64)
+	if err != nil || change != g.ChangeDueNano.Int64 || usd.String() != order.PaidFeeUsd {
+		return empty, mismatch
+	}
+	credited, err := merchantPaymentCredited(ctx, conn, order, o.CreditVoucherId.Int64)
+	if err != nil {
+		return empty, err
+	}
+	if !credited {
+		return empty, mismatch
+	}
+	return MerchantTONRefundSource{Snapshot: q, Principal: principal, Charged: charged, Change: decimal.New(change, -9)}, nil
+}

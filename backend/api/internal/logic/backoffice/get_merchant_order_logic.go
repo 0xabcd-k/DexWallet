@@ -38,6 +38,10 @@ func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberR
 	if err != nil {
 		return nil, err
 	}
+	if row.TonQuoteIdx.Valid {
+		resp.Data.TonRefundPreviewAvailable, err = s.MerchantTONRefundAvailable(l.ctx, l.svcCtx.ChainAssets, row)
+		return resp, err
+	}
 	if row.BaseQuoteIdx.Valid {
 		switch resp.Data.RefundState {
 		case domain.BaseRefundExhausted, domain.BaseRefundRetryReady:

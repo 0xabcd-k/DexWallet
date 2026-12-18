@@ -70,7 +70,11 @@ func (s *Service) estimateTONMerchantChange(ctx context.Context, n Network, ep E
 	var empty tonMerchantChange
 	sent := change
 	for range maxTONFeeSimulations {
-		plan := TONMerchantReturn{Seqno: uint32(platform.seqno), ValidUntil: uint32(head.Add(tonRelayValidity).Unix()), SentNano: sent.Shift(9).IntPart()}
+		nano := sent.Shift(9)
+		if !nano.IsInteger() || !nano.BigInt().IsInt64() {
+			return empty, errors.New("TON return amount outside supported range")
+		}
+		plan := TONMerchantReturn{Seqno: uint32(platform.seqno), ValidUntil: uint32(head.Add(tonRelayValidity).Unix()), SentNano: nano.IntPart()}
 		fees, err := s.emulateMerchantReturn(ctx, n, ep, platform, payer.addr, plan, head)
 		if err != nil {
 			return empty, err

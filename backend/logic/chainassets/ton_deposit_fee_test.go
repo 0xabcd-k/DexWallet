@@ -21,6 +21,7 @@ const tonDepositUser = "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd9552
 const tonDepositPlatform = "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0"
 
 type tonCapture struct {
+	served        int
 	MerchantOrder string
 	StorageConfig json.RawMessage
 	Absent        []string
@@ -165,43 +166,7 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 			if tc.change != nil {
 				tc.change(&f)
 			}
-			attempts := 0
-			s := service(t, TONTestnet, func(w http.ResponseWriter, r *http.Request) {
-				var result any
-				switch {
-				case r.Method == "GET" && r.URL.Path == "/v2/blockchain/config" && f.StorageConfig != nil:
-					result = f.StorageConfig
-				case r.Method == "GET" && r.URL.Path == "/v2/blockchain/masterchain-head":
-					result = f.Head
-				case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v2/blockchain/accounts/"):
-					owner := strings.TrimPrefix(r.URL.Path, "/v2/blockchain/accounts/")
-					if slices.Contains(f.Absent, owner) {
-						w.WriteHeader(http.StatusNotFound)
-						return
-					}
-					result = f.Accounts[owner]
-				case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v2/accounts/"):
-					owner := strings.TrimPrefix(r.URL.Path, "/v2/accounts/")
-					if !slices.Contains(f.Absent, owner) {
-						t.Errorf("unexpected TON summary %s", owner)
-					}
-					result = f.Accounts[owner]
-				case r.Method == "POST" && r.URL.Path == "/v2/traces/emulate" && r.URL.Query().Get("ignore_signature_check") == "true":
-					var req struct{ Boc string }
-					if err := json.NewDecoder(r.Body).Decode(&req); err != nil || attempts >= len(f.Attempts) || req.Boc != f.Attempts[attempts].Boc {
-						t.Error("unexpected emulator input", attempts, err)
-						w.WriteHeader(400)
-						return
-					}
-					result = f.Attempts[attempts].Trace
-					attempts++
-				default:
-					t.Errorf("unexpected %s %s", r.Method, r.URL)
-					w.WriteHeader(404)
-					return
-				}
-				json.NewEncoder(w).Encode(result)
-			}, func(c *Config) {
+			s := service(t, TONTestnet, f.replay(t), func(c *Config) {
 				c.DepositQuotes = &DepositQuoteConfig{Version: f.Preview.Version, AsOf: now.Unix() - 60, ValidUntil: now.Unix() + 180, Assets: []DepositQuoteRate{{tonDepositAsset, f.Preview.GasUSDPerCoin, "0.001"}}, TONNative: &TONDepositFeeConfig{platform, c.Networks[0].URL}}
 				c.DepositQuotes.TONNativeExecution = f.StorageConfig != nil
 				if f.Preview.AssetID != tonDepositAsset {
@@ -231,8 +196,8 @@ func testTONDeposit(t *testing.T, name, platform string, cases []tonDepositCase)
 				t.Fatal("missing W5 terms")
 			}
 			q.TON = nil // Compare public quote fields to the recorded preview.
-			if err != nil || q != f.Preview || attempts != len(f.Attempts) {
-				t.Fatal(q, err, attempts)
+			if err != nil || q != f.Preview || f.served != len(f.Attempts) {
+				t.Fatal(q, err, f.served)
 			}
 		})
 	}
@@ -293,5 +258,44 @@ func TestTONBeneficiaryRequiresMatchingAssetExecution(t *testing.T) {
 			t.Fatal("unexpected beneficiary assets", tc)
 		}
 		s.Close()
+	}
+}
+
+func (f *tonCapture) replay(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var result any
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/v2/blockchain/config" && f.StorageConfig != nil:
+			result = f.StorageConfig
+		case r.Method == "GET" && r.URL.Path == "/v2/blockchain/masterchain-head":
+			result = f.Head
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v2/blockchain/accounts/"):
+			owner := strings.TrimPrefix(r.URL.Path, "/v2/blockchain/accounts/")
+			if slices.Contains(f.Absent, owner) {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			result = f.Accounts[owner]
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v2/accounts/"):
+			owner := strings.TrimPrefix(r.URL.Path, "/v2/accounts/")
+			if !slices.Contains(f.Absent, owner) {
+				t.Errorf("unexpected TON summary %s", owner)
+			}
+			result = f.Accounts[owner]
+		case r.Method == "POST" && r.URL.Path == "/v2/traces/emulate" && r.URL.Query().Get("ignore_signature_check") == "true":
+			var req struct{ Boc string }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || f.served >= len(f.Attempts) || req.Boc != f.Attempts[f.served].Boc {
+				t.Error("unexpected emulator input", f.served, err)
+				w.WriteHeader(400)
+				return
+			}
+			result = f.Attempts[f.served].Trace
+			f.served++
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+			w.WriteHeader(404)
+			return
+		}
+		json.NewEncoder(w).Encode(result)
 	}
 }

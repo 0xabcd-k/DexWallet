@@ -16,6 +16,21 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+// Merchant change is independent of whether its return transfer has completed.
+func merchantTONCosts(q chainassets.DepositPreview, total, storage int64) (charged decimal.Decimal, change int64, usd decimal.Decimal, err error) {
+	rate, rateErr := decimal.NewFromString(q.GasUSDPerCoin)
+	budget, budgetErr := decimal.NewFromString(q.MaxGas)
+	if rateErr != nil || !rate.IsPositive() || budgetErr != nil || !budget.IsPositive() || storage < 0 || storage > total {
+		return decimal.Zero, 0, decimal.Zero, errors.New("invalid merchant TON network fee")
+	}
+	charged = decimal.Min(budget, decimal.New(total-storage, -9))
+	nano := budget.Sub(charged).Shift(9)
+	if !nano.IsInteger() || !nano.BigInt().IsInt64() {
+		return decimal.Zero, 0, decimal.Zero, errors.New("invalid merchant change")
+	}
+	return charged, nano.IntPart(), charged.Mul(rate), nil
+}
+
 // Called after verifying the complete transfer trace, under the TON order lock.
 func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o dm.TonDepositOrder, q chainassets.DepositPreview, r chainreceipt.Receipt, total, storage, surplus int64, jetton *chainreceipt.TONJettonCosts) error {
 	var order model.MerchantOrder
@@ -56,18 +71,12 @@ func (s *TonExecution) creditMerchantTON(ctx context.Context, tx sqlx.Session, o
 		if q.AssetID != chainassets.TONTestnetNative {
 			return errors.New("missing merchant Jetton receipt costs")
 		}
-		rate, err := decimal.NewFromString(q.GasUSDPerCoin)
-		if err != nil || !rate.IsPositive() {
-			return errors.New("invalid merchant TON rate")
-		}
-		budget := decimal.RequireFromString(q.MaxGas)
-		charged := decimal.Min(budget, decimal.New(total-storage, -9))
-		change := budget.Sub(charged).Shift(9)
-		if !change.IsInteger() || !change.BigInt().IsInt64() {
-			return errors.New("invalid merchant change")
+		_, change, usd, err := merchantTONCosts(q, total, storage)
+		if err != nil {
+			return err
 		}
 		changeUpdate = "UPDATE merchant_ton_fee_quote SET change_due_nano=? WHERE id=?"
-		chargedUSD, changeAmount, changeDue = charged.Mul(rate), change.IntPart(), change.IsPositive()
+		chargedUSD, changeAmount, changeDue = usd, change, change > 0
 	}
 	voucher, err := s.ledger.Post(ctx, tx, account.Posting{Source: account.Source{Type: account.BusinessPayment, ID: order.Id, Action: account.ActionPost}, Entries: []account.Entry{{System: account.SystemUSDClearing, Side: account.SideDebit, Amount: order.AmountUsd}, {System: account.SystemMerchantPayable, Side: account.SideCredit, Amount: order.AmountUsd}}})
 	if err != nil {
