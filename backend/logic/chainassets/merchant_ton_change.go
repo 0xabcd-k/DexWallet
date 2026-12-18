@@ -93,6 +93,7 @@ func (s *Service) estimateTONMerchantChange(ctx context.Context, n Network, ep E
 
 // SentNano is the native payment or the TON attached to a Jetton transfer.
 type TONMerchantReturn struct {
+	FullUSDTRefund        bool `json:",omitempty"`
 	Seqno, ValidUntil     uint32
 	SentNano, JettonAtoms int64
 }
@@ -128,6 +129,21 @@ func (p TONMerchantReturn) PlatformStates(q DepositPreview, blockTime int64) (co
 	return w5DispatchStates(w, p.ValidUntil, blockTime)
 }
 
+// Keep a merchandise refund distinct from the same order's change, including
+// when both transfers happen to move the same number of Jettons.
+func (p TONMerchantReturn) JettonQuery(q DepositPreview) (uint64, error) {
+	query, err := q.MerchantReturnQuery()
+	if err != nil || !p.FullUSDTRefund {
+		return query, err
+	}
+	principal, err := q.MerchantTONUSDTPrincipal()
+	if err != nil || !decimal.New(p.JettonAtoms, -tonJettonDecimals).Equal(principal) || q.IndependentJettonAtoms != 0 {
+		return 0, errors.New("incorrect Jetton merchandise refund")
+	}
+	const refundQueryBit uint64 = 1 << 63
+	return query ^ refundQueryBit, nil
+}
+
 func (p TONMerchantReturn) Signed(q DepositPreview, key ed25519.PrivateKey, stored string) (sig, bodyHash string, wire []byte, err error) {
 	if q.TON == nil || q.MerchantOrderIdx == "" || p.SentNano <= 0 {
 		return "", "", nil, errors.New("missing merchant return terms")
@@ -146,7 +162,7 @@ func (p TONMerchantReturn) Signed(q DepositPreview, key ed25519.PrivateKey, stor
 		if err != nil {
 			return "", "", nil, err
 		}
-		query, err := q.MerchantReturnQuery()
+		query, err := p.JettonQuery(q)
 		if err != nil || p.JettonAtoms <= 0 || p.SentNano != TONJettonTransferNano {
 			return "", "", nil, errors.New("incorrect Jetton return terms")
 		}
@@ -154,7 +170,7 @@ func (p TONMerchantReturn) Signed(q DepositPreview, key ed25519.PrivateKey, stor
 		if err != nil {
 			return "", "", nil, err
 		}
-	} else if q.AssetID != TONTestnetNative || p.JettonAtoms != 0 {
+	} else if q.AssetID != TONTestnetNative || p.JettonAtoms != 0 || p.FullUSDTRefund {
 		return "", "", nil, errors.New("incorrect native return terms")
 	}
 	payload, _, err := p.external(platform.addr, payment, make([]byte, ed25519.SignatureSize))

@@ -33,16 +33,19 @@ func (l *PreviewTonRefundFeeLogic) PreviewTonRefundFee(req *types.MerchantOrderN
 		return nil, err
 	}
 	data := types.TonRefundFeeData{QuoteIdx: v.QuoteIdx,
-		PaymentIdx:      v.PaymentIdx,
-		RefundIdx:       v.RefundIdx,
-		BodyHash:        v.BodyHash,
-		PreviousCapTon:  v.PreviousCapTON,
-		FeeCapTon:       v.FeeCapTON,
-		FeeCapUsd:       v.FeeCapUSD,
-		AddedTon:        v.AddedTON,
-		AddedUsd:        v.AddedUSD,
-		RefundUsdPerTon: v.RefundUSDPerTON,
-		ShortfallUsd:    v.ShortfallUSD,
-		ExpiresAt:       v.ExpiresAt}
+		PreviousFundingTon: v.PreviousFundingTON,
+		FundingCapTon:      v.FundingCapTON,
+		AddedFundingTon:    v.AddedFundingTON,
+		PaymentIdx:         v.PaymentIdx,
+		RefundIdx:          v.RefundIdx,
+		BodyHash:           v.BodyHash,
+		PreviousCapTon:     v.PreviousCapTON,
+		FeeCapTon:          v.FeeCapTON,
+		FeeCapUsd:          v.FeeCapUSD,
+		AddedTon:           v.AddedTON,
+		AddedUsd:           v.AddedUSD,
+		RefundUsdPerTon:    v.RefundUSDPerTON,
+		ShortfallUsd:       v.ShortfallUSD,
+		ExpiresAt:          v.ExpiresAt}
 	return &types.TonRefundFeeResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

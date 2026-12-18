@@ -61,7 +61,16 @@ func tonRefundData(s *domain.Service, r domain.TONRefundRecord) (v types.TonRefu
 		return
 	}
 	v.OrderNo, v.MerchantName, v.Recipient, v.PaymentHash = r.OrderNo, r.MerchantName, r.Recipient, r.PaymentHash
-	v.PrincipalTon = decimal.New(r.PrincipalNano, -9).String()
+	if r.PrincipalUsdtAtoms > 0 {
+		v.PrincipalUsdt = decimal.New(r.PrincipalUsdtAtoms, -6).String()
+		v.RefundUsdPerUsdt = r.UsdPerUsdt
+		v.FundingCapTon = decimal.New(r.FundingCapNano, -9).String()
+		if r.State == domain.RefundCompleted {
+			v.FundingTon = decimal.New(r.FundingNano, -9).String()
+		}
+	} else {
+		v.PrincipalTon = decimal.New(r.PrincipalNano, -9).String()
+	}
 	v.FeeCapTon = decimal.New(r.FeeCapNano, -9).String()
 	v.ReceiveHash = r.ReceiveHash.String
 	v.FeeCapUsd, v.PrincipalUsd, v.RefundUsdPerTon = r.FeeCapUsd.StringFixed(2), r.PrincipalUsd.StringFixed(2), r.UsdPerTon

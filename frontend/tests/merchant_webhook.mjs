@@ -160,3 +160,19 @@ test('TON refund requires the wallet receipt and locks the original nanoton prin
   assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
+
+test('TON USDT refund checks six decimals and both rates, excluding payment and change', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'jetton-r1', eventVersion: 2,
+    refundAmountUsd: '2.04', refundUsdPerTon: '1000', refundTonUsdPerUsdt: '1.02', refundTonUsdt: '2', refundTonHash: 'a'.repeat(64),
+    refundTonBodyHash: 'b'.repeat(64), tonChangeReceiveHash: 'c'.repeat(64), tonReceiptHash: 'd'.repeat(64) };
+  for (const change of [{ refundTonHash: refund.tonReceiptHash }, { refundTonHash: refund.tonChangeReceiveHash },
+    { refundTonUsdt: '2.0000001' }, { refundTon: '2' }, { refundTestUsdt: '2' }, { refundUsdPerTon: '0' },
+    { refundTonUsdPerUsdt: '6.25' }, { refundTonUsdPerUsdt: undefined }, { refundAmountUsd: '2.05' }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  reconcile(db, refund);
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: refund.refundIdx }));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

@@ -106,8 +106,8 @@ function Checkout({ token, code }: { token: string; code: string }) {
     return () => clearTimeout(id);
   }, [row, budget, busy, checkResult]);
   const mini = !import.meta.env.NATIVE_APP && launch.mode === 'telegram';
-  const refundQuantity = row?.refundTon ?? row?.refundEth ?? row?.refundTestUsdt ?? row?.refundUsdc ?? row?.refundSol;
-  const refundAsset = row?.refundTon ? 'TON' : row?.refundEth ? 'ETH' : row?.refundTestUsdt ? t('merchantTestUsdt') : row?.refundUsdc ? 'USDC' : 'SOL';
+  const refundQuantity = row?.refundTonUsdt ?? row?.refundTon ?? row?.refundEth ?? row?.refundTestUsdt ?? row?.refundUsdc ?? row?.refundSol;
+  const refundAsset = row?.refundTonUsdt ? t('merchantTestUsdt') : row?.refundTon ? 'TON' : row?.refundEth ? 'ETH' : row?.refundTestUsdt ? t('merchantTestUsdt') : row?.refundUsdc ? 'USDC' : 'SOL';
   const problem = row && budget ? paymentProblem(row.amountUsd, budget) : '';
   async function confirm() {
     if (running.current || !row?.balancePaymentAvailable || row.state !== 'open' || checkResult || !budget || paymentProblem(row.amountUsd, budget) || row.expiresAt <= Date.now()) return;

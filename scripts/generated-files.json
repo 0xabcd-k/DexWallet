@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "6c4fe7cabefc9563d9220b6ab4125b2bdcdde91b749cf749ee2226ec8cc6be0f",
-    "backend/api/internal/types/types.go": "992026e8ce4f89bc3a0c9b853afca3ce569adc34cdd40d8fc67bd0b7085d550e",
+    "backend/api/internal/handler/routes.go": "860ea68f59f872c2cfcf815f5023f59b3feccd1509b1acdaf15513d03ee7d76a",
+    "backend/api/internal/types/types.go": "ecd1487ed23e922026e8e7eb9b54b5c5584c799fe1c1088e1abc708c29656afe",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -41,9 +41,9 @@
     "backend/model/backoffice/merchant_ton_change_failure_model_gen.go": "32ab4c4f087bc860c1c02a5127b231b2be792dc85effd80a1ac1ddc149ec8e99",
     "backend/model/backoffice/merchant_ton_change_model_gen.go": "a937f7bd543976ec17797aedd6584097ac2efde29e75b5adf8209f2d59cf644c",
     "backend/model/backoffice/merchant_ton_fee_quote_model_gen.go": "1a0f7b0ec2153934ac8ead2d98382f6bd6fbcf1adebc56af5f63fe6e712f3343",
-    "backend/model/backoffice/merchant_ton_refund_attempt_model_gen.go": "65a6d8fcc1eeb33059a0faea2aa83fa5e76ecb82c62be143c6586883d900682e",
-    "backend/model/backoffice/merchant_ton_refund_fee_model_gen.go": "bac4afb4f9338932cbe9bed6f2276b2f3fcde0cf28d165f88a294709e791af36",
-    "backend/model/backoffice/merchant_ton_refund_model_gen.go": "a8e030bf6f92a6459bd1484a4e26962a04ac264c377617ae44c85b117a43d92c",
+    "backend/model/backoffice/merchant_ton_refund_attempt_model_gen.go": "cb67fc1419bd8ec1f3a07420ecd411e4c2de5a774a19ef684a904d3910349903",
+    "backend/model/backoffice/merchant_ton_refund_fee_model_gen.go": "50d4bb15b264b85f202e02b64d4cfdd5025d8a70827454aa0d5e2ea72e7b0ff3",
+    "backend/model/backoffice/merchant_ton_refund_model_gen.go": "958531d9de369ba088dce95dbac2efb98158422f6bae68a77f54945cb44c962f",
     "backend/model/backoffice/merchant_user_model_gen.go": "cae3d2365267248dff497a58a2d71cb2fe116b221510426073f4f59e1be82e84",
     "backend/model/backoffice/merchant_webhook_model_gen.go": "48a5355d6cad9d35987097d577f2abf55935b97b16a1ceda7fd8aaf99643db64",
     "backend/model/chainreceipt/base_receive_candidate_model_gen.go": "9d7150db56c5bac4c09379f8739834360ab334f532db84a9e8f057fee61ca266",
@@ -86,7 +86,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "c2ab9a876875243b32bc90865052849410137034b19533592247c85a2f8b4dc9"
+    "frontend/packages/api-contract/src/platform.ts": "b40f014edcdf99640cd2292ba967eb37c43e8fe15779b567c62e8da06701bb4e"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -110,6 +110,7 @@
     "backend/api/internal/handler/backoffice/apply_sol_refund_handler.go",
     "backend/api/internal/handler/backoffice/apply_test_usdt_refund_handler.go",
     "backend/api/internal/handler/backoffice/apply_ton_refund_handler.go",
+    "backend/api/internal/handler/backoffice/apply_ton_usdt_refund_handler.go",
     "backend/api/internal/handler/backoffice/apply_usdc_refund_handler.go",
     "backend/api/internal/handler/backoffice/assign_limit_plan_handler.go",
     "backend/api/internal/handler/backoffice/authorize_base_refund_fee_handler.go",
@@ -332,6 +333,7 @@
     "backend/api/internal/logic/backoffice/apply_sol_refund_logic.go",
     "backend/api/internal/logic/backoffice/apply_test_usdt_refund_logic.go",
     "backend/api/internal/logic/backoffice/apply_ton_refund_logic.go",
+    "backend/api/internal/logic/backoffice/apply_ton_usdt_refund_logic.go",
     "backend/api/internal/logic/backoffice/apply_usdc_refund_logic.go",
     "backend/api/internal/logic/backoffice/assign_limit_plan_logic.go",
     "backend/api/internal/logic/backoffice/authorize_base_refund_fee_logic.go",

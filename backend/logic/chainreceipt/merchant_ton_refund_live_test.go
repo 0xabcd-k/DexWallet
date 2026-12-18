@@ -103,7 +103,7 @@ func TestLiveMerchantTONRefundHistory(t *testing.T) {
 	t.Logf("payment %s, change %s, refund %s", receipt.Transaction.Signature, costs.RecipientTx, refund.RecipientTx)
 }
 
-// Re-read the two finalized Jetton traces by the stored W5 signatures, without
+// Re-read the three finalized Jetton traces by the stored W5 signatures, without
 // signing or broadcasting. The change transfer is independent of the principal.
 func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 	url := os.Getenv("DEXWALLET_TEST_TON_REFUND_RPC")
@@ -168,4 +168,33 @@ func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 		t.Fatal("independent change", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano, err)
 	}
 	t.Logf("change=%s atoms=%s network=%s funding=%s", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano)
+	var refund struct {
+		Attempt struct {
+			Seqno, ValidUntil           uint32
+			JettonAtoms, SentNano       int64
+			BodyHash, PlatformSignature string
+		}
+	}
+	data, err := os.ReadFile("testdata/ton-merchant-usdt-refund.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &refund); err != nil {
+		t.Fatal(err)
+	}
+	a := refund.Attempt
+	plan := chainassets.TONMerchantReturn{FullUSDTRefund: true, JettonAtoms: a.JettonAtoms, SentNano: a.SentNano, Seqno: a.Seqno, ValidUntil: a.ValidUntil}
+	_, hash, _, err = plan.Signed(q, nil, a.PlatformSignature)
+	if err != nil || hash != a.BodyHash {
+		t.Fatal("original Jetton refund signature", err)
+	}
+	proof, err = node.ReadTONJettonWithdrawalEvidence(ctx, hash, relay.Sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cost, err = VerifyTONMerchantJettonReturn(ctx, node, q, plan, hash, &proof)
+	if err != nil || cost.RecipientTx != "3bf8d6d79f83b7eea556d1df6409db34eea8e243b076ef1722eea865ec28b7cd" || cost.Atoms != "2000000" || cost.NetworkNano != "2888825" || cost.FundingNano != "0" || cost.PlatformStorageNano != "6581" {
+		t.Fatal("principal refund", cost, err)
+	}
+	t.Logf("refund=%s atoms=%s network=%s funding=%s", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano)
 }

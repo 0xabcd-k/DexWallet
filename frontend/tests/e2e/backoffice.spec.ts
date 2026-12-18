@@ -1219,7 +1219,9 @@ test('merchant TON refund separates sent amount, net wallet gain and included re
   await expect(page.getByLabel('Refund reason')).toHaveCount(0);
 });
 
-test('merchant TON refund holds only authorized USD, supports fee increases, and exposes the wallet receipt', async ({ page }) => {
+for (const jetton of [false, true]) test(jetton
+  ? 'merchant TON USDT refund reserves both limits, raises funding alone and shows the token receipt'
+  : 'merchant TON refund holds only authorized USD, supports fee increases, and exposes the wallet receipt', async ({ page }) => {
   for (const realm of ['merchant', 'admin']) {
     (await mockBackoffice(page, realm)).mustChangePassword = false;
     await page.addInitScript(({ key, raw }) => localStorage.setItem(key, JSON.stringify({ generation: 'ton-test', token: raw })),
@@ -1230,23 +1232,38 @@ test('merchant TON refund holds only authorized USD, supports fee increases, and
   const paymentIdx = '01111111111111111', quoteIdx = '02222222222222222', reason = 'returned book';
   const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '12.50',
     methods: ['chain'], paidMethod: 'chain', paymentIdx, state: 'paid', expiresAt: Date.now() + 900000 };
-  const terms = { principalTon: '0.01', principalUsd: '10.00', refundUsdPerTon: '1000', feeCapTon: '0.000556713', feeBudgetUsd: '0.55' };
+  const terms = jetton
+    ? { principalUsdt: '2', principalUsd: '2.04', refundUsdPerUsdt: '1.02', refundUsdPerTon: '1000', feeCapTon: '0.002888837', fundingCapTon: '0', feeBudgetUsd: '2.88' }
+    : { principalTon: '0.01', principalUsd: '10.00', refundUsdPerTon: '1000', feeCapTon: '0.000556713', feeBudgetUsd: '0.55' };
   const extra = { paymentIdx, refundIdx: quoteIdx, quoteIdx: '03333333333333333', previousCapTon: terms.feeCapTon,
-    feeCapTon: '0.000566713', feeCapUsd: '0.56', addedTon: '0.00001', addedUsd: '0.01', refundUsdPerTon: '1000', bodyHash: '' };
+    refundUsdPerTon: '1000', bodyHash: '', ...(jetton
+      ? { previousFundingTon: '0', addedFundingTon: '0.00010534', fundingCapTon: '0.00010534', addedTon: '0', feeCapTon: terms.feeCapTon, feeCapUsd: '2.99', addedUsd: '0.11' }
+      : { feeCapTon: '0.000566713', feeCapUsd: '0.56', addedTon: '0.00001', addedUsd: '0.01' }) };
+  const path = '**/api/v1/merchant/orders/book/' + (jetton ? 'ton-usdt-refund' : 'ton-refund');
+  const preview = jetton ? 'Estimate TON test USDT refund' : 'Estimate TON Testnet refund';
   let state = '', funded = false, increased = false;
-  const details = () => ({ ...order, tonRefundPreviewAvailable: !state, ...(state && { refundIdx: quoteIdx, refundState: state,
+  const details = () => ({ ...order, tonRefundPreviewAvailable: !jetton && !state, tonUsdtRefundPreviewAvailable: jetton && !state, ...(state && { refundIdx: quoteIdx, refundState: state,
+    refundTonUsdt: terms.principalUsdt, refundTonUsdPerUsdt: terms.refundUsdPerUsdt,
+    refundFundingCapTon: increased && jetton ? '0.00010534' : terms.fundingCapTon,
     refundTon: terms.principalTon, refundUsdPerTon: terms.refundUsdPerTon, refundAmountUsd: terms.principalUsd,
     refundFeeCapTon: increased ? extra.feeCapTon : terms.feeCapTon, refundFeeCapUsd: increased ? extra.feeCapUsd : terms.feeBudgetUsd,
     refundReason: reason, refundEnabled: state === 'approved' }) });
   await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
-  await page.route('**/api/v1/merchant/orders/book/ton-refund-preview', route => route.fulfill({ json: envelope({
-    ...terms, paymentIdx, orderNo: 'book', walletHint: '0:a393…ef7a', paidTon: '0.011221427', originalUsdPerTon: '1250',
-    executionEnabled: true, originalFeeTon: '0.001221414', changeTon: '0.000000013', principalValueUsd: '10',
-    sentTon: '0.010044242', estimatedGainTon: '0.010000014', recipientFeeTon: '0.000044228', networkFeeTon: '0.000556697',
-    networkFeeUsd: '0.556697', feeCapUsd: '0.556713', estimatedDebitUsd: '10.55', availableUsd: funded ? '12.50' : '10.00',
+  await page.route(path + '-preview', route => route.fulfill({ json: envelope({
+    ...terms, paymentIdx, orderNo: 'book', walletHint: '0:a393…ef7a',
+    executionEnabled: true, availableUsd: funded ? '12.50' : jetton ? '4.37' : '10.00',
+    ...(jetton ? {
+      paidUsdt: '2.70999', originalFeeUsdt: '0.709986', changeUsdt: '0.000004', originalUsdPerUsdt: '6.25', principalValueUsd: '2.04',
+      walletPaidTon: '0.000000402', master: '0:' + 'f'.repeat(64), networkFeeTon: '0.002888825', networkFeeUsd: '2.888825',
+      accountFundingTon: '0', accountFundingUsd: '0', estimatedDebitUsd: '4.92', maxDebitUsd: '4.92', maxShortfallUsd: funded ? '0.00' : '0.55',
+    } : {
+      paidTon: '0.011221427', originalUsdPerTon: '1250', originalFeeTon: '0.001221414', changeTon: '0.000000013', principalValueUsd: '10',
+      sentTon: '0.010044242', estimatedGainTon: '0.010000014', recipientFeeTon: '0.000044228', networkFeeTon: '0.000556697',
+      networkFeeUsd: '0.556697', feeCapUsd: '0.556713', estimatedDebitUsd: '10.55',
+    }),
     shortfallUsd: funded ? '0.00' : '0.55', ...(funded && { quoteIdx }), expiresAt: Date.now() + 30000,
   }) }));
-  await page.route('**/api/v1/merchant/orders/book/ton-refund', route => {
+  await page.route(path, route => {
     expect(route.request().postDataJSON()).toEqual({ ...terms, paymentIdx, quoteIdx, reason });
     state = 'pending';
     return route.fulfill({ json: envelope(details()) });
@@ -1270,33 +1287,33 @@ test('merchant TON refund holds only authorized USD, supports fee increases, and
   const merchant = 'http://127.0.0.1:5174/orders/view/book';
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto(merchant);
-  await button('Estimate TON Testnet refund').click();
+  await button(preview).click();
   await expect(page.getByText(/needs another 0.55 USD/)).toBeVisible();
   await expect(button('Request full refund')).toHaveCount(0);
   funded = true;
-  await button('Estimate TON Testnet refund').click();
-  await expect(page.getByText('10.55 USD', { exact: true })).toBeVisible();
+  await button(preview).click();
+  await expect(page.getByText(jetton ? '4.92 USD' : '10.55 USD', { exact: true }).last()).toBeVisible();
   await page.getByLabel('Refund reason').fill(reason);
   await button('Request full refund').click();
   await button('Submit refund request').click();
   await expect(page.getByText(quoteIdx)).toBeVisible();
   await page.goto('http://127.0.0.1:5175/ton-refunds');
   await button('View request').click();
-  await expect(page.getByText('0.01 TON · 10.00 USD')).toBeVisible();
+  await expect(page.getByText(jetton ? '2 test USDT · 2.04 USD' : '0.01 TON · 10.00 USD')).toBeVisible();
   await page.getByLabel('Decision reason').fill('verified');
   await button('Approve refund').click();
   await button('Confirm decision').click();
   await expect(page.getByText('Approved, awaiting payout', { exact: true })).toBeVisible();
   await page.goto(merchant);
   await button('Recheck refund Gas').click();
-  await button('Increase Gas limit').click();
+  await button(jetton ? 'Increase refund budget' : 'Increase Gas limit').click();
   await button('Confirm increase').click();
-  await expect(page.getByText('0.000566713 TON · 0.56 USD', { exact: true })).toBeVisible();
+  await expect(page.getByText(jetton ? '0.00010534 TON' : '0.000566713 TON · 0.56 USD', { exact: true })).toBeVisible();
   const shareToken = 'u'.repeat(32), receipt = 'c'.repeat(64);
   await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({
-    ...order, shareToken, refundState: 'refunded', refundIdx: quoteIdx, refundTon: '0.01', refundTonHash: receipt,
+    ...order, shareToken, refundState: 'refunded', refundIdx: quoteIdx, refundTon: terms.principalTon, refundTonUsdt: terms.principalUsdt, refundTonHash: receipt,
   }) }));
   await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
-  await expect(page.getByText('Returned to your original wallet · 0.01 TON')).toBeVisible();
+  await expect(page.getByText('Returned to your original wallet · ' + (jetton ? '2 Project test USDT' : '0.01 TON'))).toBeVisible();
   await expect(page.getByText('Full refund transaction hash', { exact: false })).toContainText(receipt);
 });

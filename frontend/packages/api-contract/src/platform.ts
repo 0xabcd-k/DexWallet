@@ -172,6 +172,21 @@ export interface ApplyTonRefundRequest {
 export interface ApplyTonRefundRequestParams {
 }
 
+export interface ApplyTonUsdtRefundRequest {
+	quoteIdx: string
+	paymentIdx: string
+	principalUsdt: string
+	refundUsdPerUsdt: string
+	refundUsdPerTon: string
+	principalUsd: string
+	feeCapTon: string
+	fundingCapTon: string
+	feeBudgetUsd: string
+	reason: string
+}
+export interface ApplyTonUsdtRefundRequestParams {
+}
+
 export interface ApplyUsdcRefundRequest {
 	paymentIdx: string
 	quoteIdx: string
@@ -238,6 +253,9 @@ export interface AuthorizeSolRefundFeeRequestParams {
 }
 
 export interface AuthorizeTonRefundFeeRequest {
+	previousFundingTon?: string
+	fundingCapTon?: string
+	addedFundingTon?: string
 	paymentIdx: string
 	refundIdx: string
 	bodyHash?: string
@@ -1516,6 +1534,7 @@ export interface MerchantBaseUsdcRefundPreviewResponse {
 
 export interface MerchantCheckoutData {
 	refundSolSignature?: string
+	refundTonUsdt?: string
 	refundTon?: string
 	refundTonHash?: string
 	refundEth?: string
@@ -2179,6 +2198,9 @@ export interface MerchantOrderData {
 	refundFeeCapEth?: string
 	refundUsdPerTon?: string
 	refundMerchantGasTon?: string
+	refundFundingCapTon?: string
+	refundFundingTon?: string
+	refundTonUsdPerUsdt?: string
 	refundFeeCapTon?: string
 	refundTonBodyHash?: string
 	refundMerchantGasEth?: string
@@ -2191,6 +2213,7 @@ export interface MerchantOrderData {
 	refundEnabled?: boolean
 	refundableUsd?: string
 	refundSolSignature?: string
+	refundTonUsdt?: string
 	refundTon?: string
 	refundTonHash?: string
 	refundEth?: string
@@ -2549,6 +2572,14 @@ export interface MerchantTonUsdtPreviewResponse {
 }
 
 export interface MerchantTonUsdtRefundPreviewData {
+	executionEnabled?: boolean
+	quoteIdx?: string
+	principalUsd?: string
+	feeCapTon?: string
+	fundingCapTon?: string
+	feeBudgetUsd?: string
+	maxDebitUsd?: string
+	maxShortfallUsd?: string
 	orderNo: string
 	paymentIdx: string
 	walletHint: string
@@ -3342,6 +3373,10 @@ export interface TonDepositOrderResponse {
 }
 
 export interface TonRefundData {
+	principalUsdt?: string
+	refundUsdPerUsdt?: string
+	fundingCapTon?: string
+	fundingTon?: string
 	idx: string
 	merchantIdx: string
 	merchantName: string
@@ -3365,6 +3400,9 @@ export interface TonRefundData {
 }
 
 export interface TonRefundFeeData {
+	previousFundingTon?: string
+	fundingCapTon?: string
+	addedFundingTon?: string
 	paymentIdx: string
 	refundIdx: string
 	bodyHash?: string

@@ -34,7 +34,7 @@ type tonDepositJetton struct {
 	receiverActive                    bool
 	senderCanReceive, receiverCanSend bool
 	code                              *cell.Cell
-	senderStorage                     *tonStorageUsed
+	senderStorage, receiverStorage    *tonStorageUsed
 }
 
 // TONStablecoinWalletData is the persistent data of the pinned stablecoin wallet.
@@ -119,6 +119,7 @@ func (s *Service) tonDepositJetton(ctx context.Context, n Network, e Endpoint, s
 		if rw.Status&jettonReceiveLocked != 0 {
 			return nil, apperror.New(apperror.ServiceUnavailable, invalid("platform Jetton wallet cannot receive"))
 		}
+		token.receiverStorage = recv.Storage
 		token.receiverActive = true
 		token.receiverBalance = decimal.NewFromBigInt(rw.Tokens.Nano(), -tonJettonDecimals)
 		token.receiverCanSend = rw.Status&jettonSendLocked == 0

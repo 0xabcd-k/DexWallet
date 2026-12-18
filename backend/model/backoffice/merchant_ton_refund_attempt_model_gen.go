@@ -45,6 +45,9 @@ type (
 		ValidUntil        int64          `db:"valid_until"`
 		SentNano          int64          `db:"sent_nano"`
 		BudgetNano        int64          `db:"budget_nano"`
+		JettonAtoms       int64          `db:"jetton_atoms"`
+		FundingBudgetNano int64          `db:"funding_budget_nano"`
+		FundingNano       sql.NullInt64  `db:"funding_nano"`
 		PlatformSignature string         `db:"platform_signature"`
 		BroadcastAt       sql.NullTime   `db:"broadcast_at"`
 		SenderTx          sql.NullString `db:"sender_tx"`
@@ -116,14 +119,14 @@ func (m *defaultMerchantTonRefundAttemptModel) FindOneBySenderTx(ctx context.Con
 }
 
 func (m *defaultMerchantTonRefundAttemptModel) Insert(ctx context.Context, data *MerchantTonRefundAttempt) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonRefundAttemptRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.BodyHash, data.RefundId, data.Sender, data.Seqno, data.ValidUntil, data.SentNano, data.BudgetNano, data.PlatformSignature, data.BroadcastAt, data.SenderTx, data.NetworkNano, data.StorageNano, data.RecipientFeeNano, data.GainNano, data.FailureJson, data.FeeBearer, data.OperatorName, data.DecisionReason, data.DecidedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonRefundAttemptRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.BodyHash, data.RefundId, data.Sender, data.Seqno, data.ValidUntil, data.SentNano, data.BudgetNano, data.JettonAtoms, data.FundingBudgetNano, data.FundingNano, data.PlatformSignature, data.BroadcastAt, data.SenderTx, data.NetworkNano, data.StorageNano, data.RecipientFeeNano, data.GainNano, data.FailureJson, data.FeeBearer, data.OperatorName, data.DecisionReason, data.DecidedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantTonRefundAttemptModel) Update(ctx context.Context, newData *MerchantTonRefundAttempt) error {
 	query := fmt.Sprintf("update %s set %s where `body_hash` = ?", m.table, merchantTonRefundAttemptRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.RefundId, newData.Sender, newData.Seqno, newData.ValidUntil, newData.SentNano, newData.BudgetNano, newData.PlatformSignature, newData.BroadcastAt, newData.SenderTx, newData.NetworkNano, newData.StorageNano, newData.RecipientFeeNano, newData.GainNano, newData.FailureJson, newData.FeeBearer, newData.OperatorName, newData.DecisionReason, newData.DecidedAt, newData.BodyHash)
+	_, err := m.conn.ExecCtx(ctx, query, newData.RefundId, newData.Sender, newData.Seqno, newData.ValidUntil, newData.SentNano, newData.BudgetNano, newData.JettonAtoms, newData.FundingBudgetNano, newData.FundingNano, newData.PlatformSignature, newData.BroadcastAt, newData.SenderTx, newData.NetworkNano, newData.StorageNano, newData.RecipientFeeNano, newData.GainNano, newData.FailureJson, newData.FeeBearer, newData.OperatorName, newData.DecisionReason, newData.DecidedAt, newData.BodyHash)
 	return err
 }
 

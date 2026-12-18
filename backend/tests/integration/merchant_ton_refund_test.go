@@ -46,10 +46,10 @@ func (f tonPaidFixture) payouts(t *testing.T) *bo.TONPayouts {
 // No signing key is needed. The original change is still due in this fixture.
 func tonPaidOrder(t *testing.T, name string) tonPaidFixture {
 	t.Helper()
-	return creditedTONOrder(t, name, chainassets.TONTestnetNative)
+	return creditedTONOrder(t, name, chainassets.TONTestnetNative, false)
 }
 
-func creditedTONOrder(t *testing.T, name, asset string) tonPaidFixture {
+func creditedTONOrder(t *testing.T, name, asset string, enableUSDT bool) tonPaidFixture {
 	t.Helper()
 	t.Helper()
 	var f struct {
@@ -143,7 +143,7 @@ func creditedTONOrder(t *testing.T, name, asset string) tonPaidFixture {
  VALUES(?,?,1,?,?,?,?,?,?,?,?)`, q.QuoteIdx, id, snap, at, at, expires, changeNano, changeUSDT, failure, change)
 	mustExec(t, db, `INSERT INTO ton_deposit_order(quote_idx,auth_hash,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash,receive_hash,actual_fee_nano,platform_storage_nano,credit_voucher_id,credited_usd,failure_fee_cap_usd,failure_fee_hold_id,jetton_payment_key,jetton_sender_fee_nano,jetton_excess_nano,jetton_reserve_nano,relay_surplus_nano)
  VALUES(?,?,?,?,?,'credited',?,?,?,?,?,?,12.50,?,?,?,?,?,?,?)`, q.QuoteIdx, f.AuthHash, f.UserSignature, f.OrderSignature, at, f.PlatformSignature, f.DispatchHash, f.ReceiveHash, total, storage, voucher, q.TONFailureFeeCapUSD, failure, jettonKey, senderPaid, excess, reserve, surplus)
-	enabled, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{TONTestnetRefunds: true})
+	enabled, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{TONTestnetRefunds: true, TONTestnetUSDTRefunds: enableUSDT})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func (e testTONUSDTRefundEstimate) EstimateMerchantTONUSDTRefund(context.Context
 }
 
 func TestMerchantTONUSDTRefundSource(t *testing.T) {
-	f := creditedTONOrder(t, "mer_ton_usdt_refund", chainassets.TONDepositTestUSDT)
+	f := creditedTONOrder(t, "mer_ton_usdt_refund", chainassets.TONDepositTestUSDT, false)
 	db, ctx, q, s := f.db, f.ctx, f.q, f.svc
 	order, err := s.FindOrder(ctx, "book")
 	if err != nil {

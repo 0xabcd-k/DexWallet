@@ -47,6 +47,9 @@ func NewTestnetTONPayouts(db *sql.DB, secret string) (*TONPayouts, error) {
 }
 
 type TONRefundNode interface {
+	CheckMerchantTONUSDTRefund(context.Context, chainassets.DepositPreview, int64, int64, *chainassets.TONMerchantReturn) (chainassets.TONMerchantReturn, error)
+	ReadTONJettonWithdrawalEvidence(context.Context, string, string) (chainassets.TONEvidence, error)
+	ReadTONJettonWalletHistory(context.Context, string, uint64, uint64, int64) (*chainassets.TONJettonWalletHistory, error)
 	CheckMerchantTONRefund(context.Context, chainassets.DepositPreview, int64, *chainassets.TONMerchantReturn) (chainassets.TONMerchantReturn, error)
 	ReadTONSendEvidence(context.Context, string, string) (chainassets.TONEvidence, error)
 	SubmitTON(context.Context, string, []byte) error
@@ -55,9 +58,10 @@ type TONRefundNode interface {
 // The isolated Testnet signer pins the wallet, recipient, sequence and spending
 // limits independently of the merchant's consent. Recovery never needs its key.
 type TONRefundLimit struct {
-	Sender, Recipient         string
-	PrincipalNano, MaxFeeNano int64
-	Seqno                     uint32
+	PrincipalUSDTAtoms, MaxFundingNano int64
+	Sender, Recipient                  string
+	PrincipalNano, MaxFeeNano          int64
+	Seqno                              uint32
 }
 
 func (s *TONPayouts) FindTONRefund(ctx context.Context, idx string) (r model.MerchantTonRefund, err error) {
@@ -91,6 +95,7 @@ func (s *TONPayouts) lockTONRefund(ctx context.Context, m *store, r model.Mercha
 	}
 	if current.Id != r.Id || current.State != r.State || current.BodyHash != r.BodyHash || current.MerchantNano != r.MerchantNano ||
 		current.FeeCapNano != r.FeeCapNano || current.UsdPerTon != r.UsdPerTon || current.PaymentHash != r.PaymentHash ||
+		current.PrincipalUsdtAtoms != r.PrincipalUsdtAtoms || current.UsdPerUsdt != r.UsdPerUsdt || current.FundingCapNano != r.FundingCapNano ||
 		current.PrincipalNano != r.PrincipalNano || current.Sender != r.Sender || current.Recipient != r.Recipient || !current.PrincipalUsd.Equal(r.PrincipalUsd) || !current.FeeCapUsd.Equal(r.FeeCapUsd) {
 		return order, source, chainreceipt.ErrConflict
 	}
@@ -108,6 +113,21 @@ func (s *TONPayouts) lockTONRefund(ctx context.Context, m *store, r model.Mercha
 	return order, source, nil
 }
 
+func preflightTONRefund(ctx context.Context, node TONRefundNode, q chainassets.DepositPreview, r model.MerchantTonRefund, original *chainassets.TONMerchantReturn) (chainassets.TONMerchantReturn, error) {
+	remaining := r.FeeCapNano - r.MerchantNano
+	if r.PrincipalUsdtAtoms > 0 {
+		return node.CheckMerchantTONUSDTRefund(ctx, q, remaining, r.FundingCapNano, original)
+	}
+	return node.CheckMerchantTONRefund(ctx, q, remaining, original)
+}
+
+func validTONRefundPlan(r model.MerchantTonRefund, p chainassets.TONMerchantReturn) bool {
+	if r.PrincipalUsdtAtoms > 0 {
+		return p.FullUSDTRefund && p.JettonAtoms == r.PrincipalUsdtAtoms && p.SentNano == chainassets.TONJettonTransferNano
+	}
+	return !p.FullUSDTRefund && p.JettonAtoms == 0 && p.SentNano >= r.PrincipalNano && p.SentNano-r.PrincipalNano <= r.FeeCapNano-r.MerchantNano
+}
+
 func (s *TONPayouts) SignTONRefund(ctx context.Context, node TONRefundNode, idx, previous string, key ed25519.PrivateKey, limit TONRefundLimit) (model.MerchantTonRefund, error) {
 	r, err := s.FindTONRefund(ctx, idx)
 	if err != nil {
@@ -115,6 +135,7 @@ func (s *TONPayouts) SignTONRefund(ctx context.Context, node TONRefundNode, idx,
 	}
 	remaining := r.FeeCapNano - r.MerchantNano
 	if r.BodyHash != previous || (previous == "" && r.State != TONRefundApproved) || (previous != "" && r.State != TONRefundRetryReady) ||
+		limit.PrincipalUSDTAtoms != r.PrincipalUsdtAtoms || r.FundingCapNano > limit.MaxFundingNano ||
 		limit.Sender != r.Sender || limit.Recipient != r.Recipient || limit.PrincipalNano != r.PrincipalNano || remaining <= 0 || remaining > limit.MaxFeeNano {
 		return r, chainreceipt.ErrConflict
 	}
@@ -122,11 +143,11 @@ func (s *TONPayouts) SignTONRefund(ctx context.Context, node TONRefundNode, idx,
 	if err != nil {
 		return r, err
 	}
-	p, err := node.CheckMerchantTONRefund(ctx, source.Snapshot, remaining, nil)
+	p, err := preflightTONRefund(ctx, node, source.Snapshot, r, nil)
 	if err != nil {
 		return r, err
 	}
-	if p.Seqno != limit.Seqno || p.JettonAtoms != 0 || p.SentNano < r.PrincipalNano || p.SentNano-r.PrincipalNano > remaining {
+	if p.Seqno != limit.Seqno || !validTONRefundPlan(r, p) {
 		return r, chainreceipt.ErrConflict
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -150,8 +171,8 @@ func (s *TONPayouts) SignTONRefund(ctx context.Context, node TONRefundNode, idx,
 		if e != nil {
 			return e
 		}
-		if _, e = tx.ExecCtx(ctx, `INSERT INTO merchant_ton_refund_attempt(body_hash,refund_id,sender,seqno,valid_until,sent_nano,budget_nano,platform_signature)
- VALUES(?,?,?,?,?,?,?,?)`, hash, r.Id, r.Sender, p.Seqno, p.ValidUntil, p.SentNano, remaining, sig); e != nil {
+		if _, e = tx.ExecCtx(ctx, `INSERT INTO merchant_ton_refund_attempt(body_hash,refund_id,sender,seqno,valid_until,sent_nano,budget_nano,jetton_atoms,funding_budget_nano,platform_signature)
+ VALUES(?,?,?,?,?,?,?,?,?,?)`, hash, r.Id, r.Sender, p.Seqno, p.ValidUntil, p.SentNano, remaining, p.JettonAtoms, r.FundingCapNano, sig); e != nil {
 			return e
 		}
 		_, e = tx.ExecCtx(ctx, "UPDATE merchant_ton_refund SET state=?,body_hash=? WHERE id=?", TONRefundPaying, hash, r.Id)
@@ -164,7 +185,7 @@ func (s *TONPayouts) SignTONRefund(ctx context.Context, node TONRefundNode, idx,
 }
 
 func tonRefundPlan(a model.MerchantTonRefundAttempt) chainassets.TONMerchantReturn {
-	return chainassets.TONMerchantReturn{Seqno: uint32(a.Seqno), ValidUntil: uint32(a.ValidUntil), SentNano: a.SentNano}
+	return chainassets.TONMerchantReturn{FullUSDTRefund: a.JettonAtoms > 0, JettonAtoms: a.JettonAtoms, Seqno: uint32(a.Seqno), ValidUntil: uint32(a.ValidUntil), SentNano: a.SentNano}
 }
 
 func tonRefundRequest(r model.MerchantTonRefund, a model.MerchantTonRefundAttempt) chainreceipt.TONSentRequest {
@@ -188,7 +209,7 @@ func (s *TONPayouts) AdvanceTONRefund(ctx context.Context, node TONRefundNode, i
 	if err != nil {
 		return r, err
 	}
-	if a.RefundId != r.Id || a.Sender != r.Sender || a.SentNano < r.PrincipalNano || a.BudgetNano != r.FeeCapNano-r.MerchantNano {
+	if a.RefundId != r.Id || a.Sender != r.Sender || !validTONRefundPlan(r, tonRefundPlan(*a)) || a.FundingBudgetNano != r.FundingCapNano || a.BudgetNano != r.FeeCapNano-r.MerchantNano {
 		return r, chainreceipt.ErrConflict
 	}
 	source, err := s.tonRefundSource(ctx, r)
@@ -200,15 +221,20 @@ func (s *TONPayouts) AdvanceTONRefund(ctx context.Context, node TONRefundNode, i
 	if err != nil || signed != hash {
 		return r, chainreceipt.ErrConflict
 	}
-	proof, err := node.ReadTONSendEvidence(ctx, chainassets.TONTestnet, hash)
+	var proof chainassets.TONEvidence
+	if p.FullUSDTRefund {
+		proof, err = node.ReadTONJettonWithdrawalEvidence(ctx, hash, r.Recipient)
+	} else {
+		proof, err = node.ReadTONSendEvidence(ctx, chainassets.TONTestnet, hash)
+	}
 	if err != nil {
 		return r, err
 	}
-	costs, err := chainreceipt.VerifyTONMerchantReturnAttempt(tonRefundRequest(r, *a), proof, q, p)
+	costs, err := verifyTONRefundAttempt(ctx, node, r, *a, q, &proof)
 	var failed *chainreceipt.TONMerchantReturnNotSent
 	switch {
 	case errors.Is(err, chainreceipt.ErrTONDispatchAbsent) && broadcast && time.Now().Unix() < a.ValidUntil:
-		checked, e := node.CheckMerchantTONRefund(ctx, q, a.BudgetNano, &p)
+		checked, e := preflightTONRefund(ctx, node, q, r, &p)
 		if e != nil {
 			return r, e
 		}
@@ -238,24 +264,58 @@ func (s *TONPayouts) AdvanceTONRefund(ctx context.Context, node TONRefundNode, i
 	return s.FindTONRefund(ctx, idx)
 }
 
-func (s *TONPayouts) settleTONRefund(ctx context.Context, r model.MerchantTonRefund, c chainreceipt.TONNativeWithdrawalCost) error {
-	gain := decimal.RequireFromString(c.RecipientGainNano)
-	// Sender's historical storage and any overdelivery are never billed.
-	network := decimal.RequireFromString(c.ChargeableNano).Add(decimal.RequireFromString(c.RecipientFeeNano))
-	if !gain.BigInt().IsInt64() || gain.IntPart() < r.PrincipalNano || !network.BigInt().IsInt64() || network.IsNegative() {
-		return chainreceipt.ErrConflict
+type tonRefundCosts struct {
+	senderTx, recipientTx, storage string
+	network                        int64
+	recipientFee, gain, funded     sql.NullInt64
+}
+
+// Failure review passes a nil node: only the stored evidence may be used.
+func verifyTONRefundAttempt(ctx context.Context, node TONRefundNode, r model.MerchantTonRefund, a model.MerchantTonRefundAttempt, q chainassets.DepositPreview, proof *chainassets.TONEvidence) (tonRefundCosts, error) {
+	var zero tonRefundCosts
+	p := tonRefundPlan(a)
+	if !validTONRefundPlan(r, p) || a.FundingBudgetNano != r.FundingCapNano || a.BudgetNano != r.FeeCapNano-r.MerchantNano {
+		return zero, chainreceipt.ErrConflict
 	}
+	if p.FullUSDTRefund {
+		c, err := chainreceipt.VerifyTONMerchantJettonReturn(ctx, node, q, p, a.BodyHash, proof)
+		if err != nil {
+			return zero, err
+		}
+		network, e1 := strconv.ParseInt(c.NetworkNano, 10, 64)
+		funding, e2 := strconv.ParseInt(c.FundingNano, 10, 64)
+		if e1 != nil || e2 != nil || network < 0 || funding < 0 || c.Atoms != strconv.FormatInt(r.PrincipalUsdtAtoms, 10) || c.BodyHash != r.BodyHash {
+			return zero, chainreceipt.ErrConflict
+		}
+		return tonRefundCosts{senderTx: c.SenderTx, recipientTx: c.RecipientTx, storage: c.PlatformStorageNano, network: network, funded: sql.NullInt64{Int64: funding, Valid: true}}, nil
+	}
+	c, err := chainreceipt.VerifyTONMerchantReturnAttempt(tonRefundRequest(r, a), *proof, q, p)
+	if err != nil {
+		return zero, err
+	}
+	gain, e1 := strconv.ParseInt(c.RecipientGainNano, 10, 64)
+	recipientFee, e2 := strconv.ParseInt(c.RecipientFeeNano, 10, 64)
+	network := decimal.RequireFromString(c.ChargeableNano).Add(decimal.NewFromInt(recipientFee))
+	if e1 != nil || e2 != nil || gain < r.PrincipalNano || !network.BigInt().IsInt64() || network.IsNegative() {
+		return zero, chainreceipt.ErrConflict
+	}
+	return tonRefundCosts{senderTx: c.SenderTx, recipientTx: c.RecipientTx, storage: c.StorageNano, network: network.IntPart(),
+		recipientFee: sql.NullInt64{Int64: recipientFee, Valid: true}, gain: sql.NullInt64{Int64: gain, Valid: true}}, nil
+}
+
+func (s *TONPayouts) settleTONRefund(ctx context.Context, r model.MerchantTonRefund, c tonRefundCosts) error {
 	return s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		order, source, err := s.lockTONRefund(ctx, s.store.session(tx), r)
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecCtx(ctx, `UPDATE merchant_ton_refund_attempt SET sender_tx=?,network_nano=?,storage_nano=?,recipient_fee_nano=?,gain_nano=?,fee_bearer=? WHERE body_hash=?`,
-			c.SenderTx, network.IntPart(), c.StorageNano, c.RecipientFeeNano, c.RecipientGainNano, TONFeeMerchant, r.BodyHash); err != nil {
+		if _, err = tx.ExecCtx(ctx, `UPDATE merchant_ton_refund_attempt SET sender_tx=?,network_nano=?,storage_nano=?,recipient_fee_nano=?,gain_nano=?,funding_nano=?,fee_bearer=? WHERE body_hash=?`,
+			c.senderTx, c.network, c.storage, c.recipientFee, c.gain, c.funded, TONFeeMerchant, r.BodyHash); err != nil {
 			return err
 		}
-		used := r.MerchantNano + min(network.IntPart(), r.FeeCapNano-r.MerchantNano)
-		charged := tonFeeUSD(used, decimal.RequireFromString(r.UsdPerTon))
+		used := r.MerchantNano + min(c.network, r.FeeCapNano-r.MerchantNano)
+		funding := min(c.funded.Int64, r.FundingCapNano)
+		charged := tonRefundFeeUSD(used, funding, decimal.RequireFromString(r.UsdPerTon))
 		total, hold := r.PrincipalUsd.Add(charged), tonRefundHold(r)
 		voucher, err := s.accounts.Post(ctx, tx, account.Posting{Source: account.Source{Type: account.BusinessMerchantTONRefund, ID: r.Id, Action: account.ActionPost}, OriginalVoucherID: source.VoucherID,
 			Entries: []account.Entry{{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: total}, {System: account.SystemUSDClearing, Side: account.SideCredit, Amount: total}}})
@@ -266,11 +326,18 @@ func (s *TONPayouts) settleTONRefund(ctx context.Context, r model.MerchantTonRef
  WHERE merchant_id=? AND refund_held_usd>=? AND balance_usd>=?`, total, hold, order.MerchantId, hold, total)); err != nil {
 			return err
 		}
-		if _, err = tx.ExecCtx(ctx, `UPDATE merchant_ton_refund SET state=?,receive_hash=?,merchant_nano=?,charged_fee_usd=?,voucher_id=?,returned_at=UTC_TIMESTAMP(6) WHERE id=?`, RefundCompleted, c.RecipientTx, used, charged, voucher, r.Id); err != nil {
+		if _, err = tx.ExecCtx(ctx, `UPDATE merchant_ton_refund SET state=?,receive_hash=?,merchant_nano=?,funding_nano=?,charged_fee_usd=?,voucher_id=?,returned_at=UTC_TIMESTAMP(6) WHERE id=?`, RefundCompleted, c.recipientTx, used, funding, charged, voucher, r.Id); err != nil {
 			return err
 		}
 		payment := event.MerchantPayment{MerchantID: order.MerchantId, PayerID: source.PayerID, VoucherID: voucher, AmountUSD: order.AmountUsd.StringFixed(2)}
-		return event.AppendMerchantTONRefund(ctx, tx, order.Id, event.TONRefund{MerchantPayment: payment, RefundID: r.Id, Hash: c.RecipientTx, PrincipalTON: source.Principal.String(), DebitUSD: total.StringFixed(2), FeeUSD: charged.StringFixed(2)})
+		notice := event.TONRefund{MerchantPayment: payment, RefundID: r.Id, Hash: c.recipientTx, DebitUSD: total.StringFixed(2), FeeUSD: charged.StringFixed(2)}
+		if r.PrincipalUsdtAtoms > 0 {
+			notice.PrincipalUSDT = source.Principal.String()
+			notice.FundingTON = decimal.New(funding, -9).String()
+		} else {
+			notice.PrincipalTON = source.Principal.String()
+		}
+		return event.AppendMerchantTONRefund(ctx, tx, order.Id, notice)
 	})
 }
 
@@ -326,7 +393,7 @@ func (s *TONPayouts) AssessTONRefund(ctx context.Context, idx, hash string, d TO
 		if e != nil || signed != hash {
 			return chainreceipt.ErrConflict
 		}
-		_, e = chainreceipt.VerifyTONMerchantReturnAttempt(tonRefundRequest(r, a), proof, source.Snapshot, plan)
+		_, e = verifyTONRefundAttempt(ctx, nil, r, a, source.Snapshot, &proof)
 		var f *chainreceipt.TONMerchantReturnNotSent
 		if !errors.As(e, &f) || f.SenderTx != a.SenderTx.String || f.FeeNano-f.StorageNano != a.NetworkNano.Int64 || f.PlatformShortfall && d.Bearer != TONFeePlatform {
 			return chainreceipt.ErrConflict

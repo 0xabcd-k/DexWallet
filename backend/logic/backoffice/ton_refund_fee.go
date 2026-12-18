@@ -12,7 +12,13 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+type TONRefundFeeEstimator interface {
+	TONRefundEstimator
+	TONUSDTRefundEstimator
+}
+
 type TONRefundFeeConsent struct {
+	PreviousFundingTON, FundingCapTON, AddedFundingTON                        string
 	QuoteIdx, PaymentIdx, RefundIdx, BodyHash                                 string
 	PreviousCapTON, FeeCapTON, FeeCapUSD, AddedTON, AddedUSD, RefundUSDPerTON string
 }
@@ -27,15 +33,21 @@ func canIncreaseTONFee(r model.MerchantTonRefund) bool {
 	return r.State == TONRefundApproved || r.State == TONRefundRetryReady || r.State == TONRefundExhausted
 }
 
-func tonConsent(q model.MerchantTonRefundFee, rate decimal.Decimal, payment, refund, hash, idx string) TONRefundFeeConsent {
-	return TONRefundFeeConsent{QuoteIdx: idx, PaymentIdx: payment, RefundIdx: refund, BodyHash: hash,
+func tonConsent(q model.MerchantTonRefundFee, rate decimal.Decimal, payment, refund, hash, idx string, jetton bool) TONRefundFeeConsent {
+	out := TONRefundFeeConsent{QuoteIdx: idx, PaymentIdx: payment, RefundIdx: refund, BodyHash: hash,
 		PreviousCapTON: decimal.New(q.PreviousNano, -9).String(), FeeCapTON: decimal.New(q.CapNano, -9).String(), FeeCapUSD: q.CapUsd.StringFixed(2),
-		AddedTON: decimal.New(q.CapNano-q.PreviousNano, -9).String(), AddedUSD: q.CapUsd.Sub(tonFeeUSD(q.PreviousNano, rate)).StringFixed(2), RefundUSDPerTON: rate.String()}
+		AddedTON: decimal.New(q.CapNano-q.PreviousNano, -9).String(), AddedUSD: q.CapUsd.Sub(tonRefundFeeUSD(q.PreviousNano, q.PreviousFundingNano, rate)).StringFixed(2), RefundUSDPerTON: rate.String()}
+	if jetton {
+		out.PreviousFundingTON = decimal.New(q.PreviousFundingNano, -9).String()
+		out.FundingCapTON = decimal.New(q.FundingCapNano, -9).String()
+		out.AddedFundingTON = decimal.New(q.FundingCapNano-q.PreviousFundingNano, -9).String()
+	}
+	return out
 }
 
 // The original rate and principal stay fixed. Only the difference in cumulative
 // USD caps is reserved, including when a positive nanoton increase rounds to zero.
-func (s *Service) PreviewTONRefundFee(ctx context.Context, chain TONRefundEstimator, no string) (TONRefundFeePreview, error) {
+func (s *Service) PreviewTONRefundFee(ctx context.Context, chain TONRefundFeeEstimator, no string) (TONRefundFeePreview, error) {
 	var empty TONRefundFeePreview
 	if !s.RefundsEnabled() {
 		return empty, apperror.New(apperror.ServiceUnavailable, nil)
@@ -55,9 +67,20 @@ func (s *Service) PreviewTONRefundFee(ctx context.Context, chain TONRefundEstima
 	if err != nil {
 		return empty, err
 	}
-	plan, err := chain.EstimateMerchantTONRefund(ctx, o.MerchantId, source.Snapshot)
-	if err != nil {
-		return empty, err
+	var gas, funding decimal.Decimal
+	var expires int64
+	if r.PrincipalUsdtAtoms > 0 {
+		plan, e := chain.EstimateMerchantTONUSDTRefund(ctx, o.MerchantId, source.Snapshot)
+		if e != nil {
+			return empty, e
+		}
+		gas, funding, expires = plan.NetworkCap, plan.FundingCap, plan.ExpiresAt
+	} else {
+		plan, e := chain.EstimateMerchantTONRefund(ctx, o.MerchantId, source.Snapshot)
+		if e != nil {
+			return empty, e
+		}
+		gas, expires = plan.Cap, plan.ExpiresAt
 	}
 	payment, err := s.Idx(PaymentRealm, o.Id)
 	if err != nil {
@@ -75,15 +98,17 @@ func (s *Service) PreviewTONRefundFee(ctx context.Context, chain TONRefundEstima
 	if err != nil {
 		return empty, err
 	}
-	needed := plan.Cap.Shift(9).Add(decimal.NewFromInt(r.MerchantNano)).BigInt()
-	if !needed.IsInt64() {
+	reserve := funding.Shift(9).BigInt()
+	needed := gas.Shift(9).Add(decimal.NewFromInt(r.MerchantNano)).BigInt()
+	if !needed.IsInt64() || !reserve.IsInt64() {
 		return empty, errors.New("TON refund exceeds fee range")
 	}
 	capNano := max(r.FeeCapNano, needed.Int64())
-	q := model.MerchantTonRefundFee{RefundId: r.Id, BodyHash: r.BodyHash, PreviousNano: r.FeeCapNano, CapNano: capNano, CapUsd: tonFeeUSD(capNano, rate), ExpiresAt: time.UnixMilli(plan.ExpiresAt).UTC()}
+	fundingCap := max(r.FundingCapNano, reserve.Int64())
+	q := model.MerchantTonRefundFee{PreviousFundingNano: r.FundingCapNano, FundingCapNano: fundingCap, RefundId: r.Id, BodyHash: r.BodyHash, PreviousNano: r.FeeCapNano, CapNano: capNano, CapUsd: tonRefundFeeUSD(capNano, fundingCap, rate), ExpiresAt: time.UnixMilli(expires).UTC()}
 	short := decimal.Max(decimal.Zero, q.CapUsd.Sub(r.FeeCapUsd).Sub(available))
-	out := TONRefundFeePreview{TONRefundFeeConsent: tonConsent(q, rate, payment, refund, r.BodyHash, ""), ShortfallUSD: short.StringFixed(2), ExpiresAt: q.ExpiresAt.UnixMilli()}
-	if !short.IsZero() || capNano == r.FeeCapNano {
+	out := TONRefundFeePreview{TONRefundFeeConsent: tonConsent(q, rate, payment, refund, r.BodyHash, "", r.PrincipalUsdtAtoms > 0), ShortfallUSD: short.StringFixed(2), ExpiresAt: q.ExpiresAt.UnixMilli()}
+	if !short.IsZero() || (capNano == r.FeeCapNano && fundingCap == r.FundingCapNano) {
 		return out, nil
 	}
 	res, err := model.NewMerchantTonRefundFeeModel(s.store.conn).Insert(ctx, &q)
@@ -143,13 +168,13 @@ func (s *Service) AuthorizeTONRefundFee(ctx context.Context, no string, in TONRe
 		if e != nil {
 			return e
 		}
-		if in != tonConsent(q, rate, in.PaymentIdx, in.RefundIdx, q.BodyHash, in.QuoteIdx) {
+		if in != tonConsent(q, rate, in.PaymentIdx, in.RefundIdx, q.BodyHash, in.QuoteIdx, r.PrincipalUsdtAtoms > 0) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if q.AuthorizedAt.Valid {
 			return nil
 		}
-		if !canIncreaseTONFee(r) || q.BodyHash != r.BodyHash || q.PreviousNano != r.FeeCapNano || !q.CapUsd.Equal(tonFeeUSD(q.CapNano, rate)) {
+		if !canIncreaseTONFee(r) || q.BodyHash != r.BodyHash || q.PreviousNano != r.FeeCapNano || q.PreviousFundingNano != r.FundingCapNano || !q.CapUsd.Equal(tonRefundFeeUSD(q.CapNano, q.FundingCapNano, rate)) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if _, e = m.verifyTONSource(ctx, s.codecs[OrderRealm], order, r); e != nil {
@@ -180,7 +205,7 @@ func (s *Service) AuthorizeTONRefundFee(ctx context.Context, no string, in TONRe
 		if next == TONRefundExhausted {
 			next = TONRefundRetryReady
 		}
-		if _, e = tx.ExecCtx(ctx, "UPDATE merchant_ton_refund SET fee_cap_nano=?,fee_cap_usd=?,state=? WHERE id=?", q.CapNano, q.CapUsd, next, r.Id); e != nil {
+		if _, e = tx.ExecCtx(ctx, "UPDATE merchant_ton_refund SET fee_cap_nano=?,funding_cap_nano=?,fee_cap_usd=?,state=? WHERE id=?", q.CapNano, q.FundingCapNano, q.CapUsd, next, r.Id); e != nil {
 			return e
 		}
 		return s.audit(ctx, m, actor, actionIncreaseTONRefund, TONRefundRealm, &Account{Id: r.Id}, r.State, next, in.QuoteIdx, ResultSuccess)

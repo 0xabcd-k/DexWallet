@@ -35,12 +35,17 @@ func (l *PreviewMerchantTonUsdtRefundLogic) PreviewMerchantTonUsdtRefund(req *ty
 	}
 	e := v.Estimate
 	data := types.MerchantTonUsdtRefundPreviewData{
+		ExecutionEnabled: v.ExecutionEnabled, QuoteIdx: v.QuoteIdx, PrincipalUsd: v.PrincipalUSD, FeeBudgetUsd: v.FeeBudgetUSD, MaxDebitUsd: v.MaxDebitUSD, MaxShortfallUsd: v.MaxShortfallUSD,
 		OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, WalletHint: v.WalletHint, Master: chainassets.TONDepositTestMaster,
 		PaidUsdt: v.PaidUSDT, OriginalFeeUsdt: v.OriginalFeeUSDT, WalletPaidTon: v.WalletPaidTON, ChangeUsdt: v.ChangeUSDT,
 		PrincipalUsdt: v.PrincipalUSDT, OriginalUsdPerUsdt: v.OriginalUSDPerUSDT, RefundUsdPerUsdt: e.USDPerUSDT.String(), RefundUsdPerTon: e.USDPerTON.String(), PrincipalValueUsd: v.PrincipalValueUSD,
 		NetworkFeeTon: e.NetworkFee.String(), NetworkFeeUsd: e.NetworkFee.Mul(e.USDPerTON).String(),
 		AccountFundingTon: e.AccountFunding.String(), AccountFundingUsd: e.AccountFunding.Mul(e.USDPerTON).String(),
 		EstimatedDebitUsd: v.EstimatedDebitUSD, AvailableUsd: v.AvailableUSD, ShortfallUsd: v.ShortfallUSD, FirstReceipt: e.FirstReceipt, ExpiresAt: e.ExpiresAt,
+	}
+	if v.ExecutionEnabled {
+		data.FeeCapTon = e.NetworkCap.String()
+		data.FundingCapTon = e.FundingCap.String()
 	}
 	return &types.MerchantTonUsdtRefundPreviewResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 }

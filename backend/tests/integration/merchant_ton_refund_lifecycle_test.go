@@ -16,6 +16,11 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type tonFeeFixture struct {
+	tonRefundQuote
+	testTONUSDTRefundEstimate
+}
+
 type tonRefundQuote int64
 
 func (tonRefundQuote) SupportsMerchantTONPreview() bool { return true }
@@ -93,7 +98,7 @@ func TestMerchantTONRefundReview(t *testing.T) {
 		t.Fatal("review queue", err)
 	}
 	f.approve(t, in)
-	change, err := s.PreviewTONRefundFee(ctx, tonRefundQuote(575000), "book")
+	change, err := s.PreviewTONRefundFee(ctx, tonFeeFixture{tonRefundQuote: 575000}, "book")
 	if err != nil || change.QuoteIdx == "" || change.AddedUSD != "0.02" || change.BodyHash != "" {
 		t.Fatal(change, err)
 	}
@@ -225,7 +230,7 @@ func TestMerchantTONRefundRecovery(t *testing.T) {
 			}
 			f.check(t, "12.50", "10.57", 0)
 			if mode == "exhausted" {
-				increase, err := s.PreviewTONRefundFee(ctx, tonRefundQuote(560000), "book")
+				increase, err := s.PreviewTONRefundFee(ctx, tonFeeFixture{tonRefundQuote: 560000}, "book")
 				if err != nil || increase.AddedUSD != "0.56" || increase.BodyHash != a.BodyHash {
 					t.Fatal("increase", increase, err)
 				}
@@ -239,7 +244,18 @@ func TestMerchantTONRefundRecovery(t *testing.T) {
 }
 
 func TestMerchantTONRefundMigration(t *testing.T) {
-	name, dsn, db, err := testRun.NewDatabase(context.Background(), "ton_refund_down")
+	testTONRefundDowngrade(t, false)
+}
+func TestMerchantTONUSDTRefundMigration(t *testing.T) {
+	testTONRefundDowngrade(t, true)
+}
+func testTONRefundDowngrade(t *testing.T, token bool) {
+	t.Helper()
+	nameSuffix := "ton_refund_down"
+	if token {
+		nameSuffix = "ton_token_down"
+	}
+	name, dsn, db, err := testRun.NewDatabase(context.Background(), nameSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,11 +278,183 @@ func TestMerchantTONRefundMigration(t *testing.T) {
 	if _, err = db.Exec(pending); err == nil || !strings.Contains(err.Error(), "uk_ton_refund_active") {
 		t.Fatal("duplicate active refund", err)
 	}
+	if err = m.Migrate(108); err != nil {
+		t.Fatal(err)
+	}
+	if token {
+		mustExec(t, db, `INSERT INTO merchant_ton_refund(order_id,previous_id,state,payment_hash,sender,recipient,principal_nano,principal_usdt_atoms,usd_per_usdt,usd_per_ton,principal_usd,original_cap_nano,fee_cap_nano,fee_cap_usd,expires_at)
+ VALUES(1,0,'quoted','second','platform','payer',0,2000000,'1.02','1000',2.04,3000000,3000000,3,UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE)`)
+		if err = m.Migrate(107); err == nil || !strings.Contains(err.Error(), "ck_ton_usdt_refund_rollback") {
+			t.Fatal("lost token refund", err)
+		}
+		return
+	}
+	if err = m.Migrate(107); err != nil {
+		t.Fatal(err)
+	}
 	if err = m.Migrate(106); err == nil || !strings.Contains(err.Error(), "ck_ton_refund_rollback") {
 		t.Fatal("unprotected refund downgrade", err)
 	}
 	var count int
 	if err = db.QueryRow("SELECT COUNT(*) FROM merchant_ton_refund WHERE state='pending' AND principal_nano=10000000 AND fee_cap_nano=556872").Scan(&count); err != nil || count != 1 {
 		t.Fatal("lost refund", err)
+	}
+}
+
+func (n archivedTONRefund) ReadTONJettonWithdrawalEvidence(context.Context, string, string) (chainassets.TONEvidence, error) {
+	return n.proof, nil
+}
+
+func tokenRefundQuote(gas, funding int64) tonFeeFixture {
+	return tonFeeFixture{testTONUSDTRefundEstimate: testTONUSDTRefundEstimate{chainassets.TONUSDTRefundEstimate{
+		USDPerTON: decimal.NewFromInt(1000), USDPerUSDT: decimal.New(102, -2), NetworkFee: decimal.New(2888825, -9), NetworkCap: decimal.New(gas, -9), FundingCap: decimal.New(funding, -9), AccountFunding: decimal.New(funding, -9), ExpiresAt: time.Now().Add(time.Minute).UnixMilli(),
+	}}}
+}
+
+func TestMerchantTONUSDTRefundAuthorization(t *testing.T) {
+	f := creditedTONOrder(t, "ton_usdt_authorize", chainassets.TONDepositTestUSDT, true)
+	ctx, s := f.ctx, f.svc
+	over, err := s.PreviewMerchantTONUSDTRefund(ctx, tokenRefundQuote(10470000, 0), "book")
+	if err != nil || over.QuoteIdx != "" || over.MaxShortfallUSD != "0.01" || over.ShortfallUSD != "0.00" {
+		t.Fatal(over, err)
+	}
+	v, err := s.PreviewMerchantTONUSDTRefund(ctx, tokenRefundQuote(2888837, 0), "book")
+	if err != nil || v.MaxDebitUSD != "4.92" || v.QuoteIdx == "" {
+		t.Fatal(v, err)
+	}
+	in := tonUSDTRefundApplication(v)
+	if _, err = f.disabled.ApplyTONRefund(ctx, in); err == nil {
+		t.Fatal("application with USDT disabled")
+	}
+	for _, modify := range []func(*bo.ApplyTONRefund){
+		func(i *bo.ApplyTONRefund) { i.PrincipalUSDT = v.PaidUSDT },
+		func(i *bo.ApplyTONRefund) { i.FundingCapTON = "0.000001" },
+		func(i *bo.ApplyTONRefund) { i.RefundUSDPerUSDT = "1" },
+		func(i *bo.ApplyTONRefund) { i.PrincipalTON = v.PrincipalUSDT },
+	} {
+		invalid := in
+		modify(&invalid)
+		if _, err = s.ApplyTONRefund(ctx, invalid); err == nil {
+			t.Fatal("changed terms accepted")
+		}
+	}
+	f.check(t, "12.50", "0", 0)
+	f.approve(t, in)
+	f.check(t, "12.50", "4.92", 0)
+	// Only funding rose. Gas still has its own limit, and the two values
+	// are rounded once using the original rate, never the new market quote.
+	next := tokenRefundQuote(2888837, 105340)
+	next.USDPerTON = decimal.NewFromInt(2000)
+	next.USDPerUSDT = decimal.NewFromInt(2)
+	q, err := s.PreviewTONRefundFee(ctx, next, "book")
+	if err != nil || q.QuoteIdx == "" || q.AddedTON != "0" || q.AddedFundingTON != "0.00010534" || q.AddedUSD != "0.11" || q.FeeCapUSD != "2.99" {
+		t.Fatal(q, err)
+	}
+	stale, err := s.PreviewTONRefundFee(ctx, tokenRefundQuote(3000000, 0), "book")
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalid := q.TONRefundFeeConsent
+	invalid.AddedFundingTON = "0"
+	if _, err = s.AuthorizeTONRefundFee(ctx, "book", invalid); err == nil {
+		t.Fatal("tampered funding increase")
+	}
+	for range 2 {
+		if _, err = s.AuthorizeTONRefundFee(ctx, "book", q.TONRefundFeeConsent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.AuthorizeTONRefundFee(ctx, "book", stale.TONRefundFeeConsent); err == nil {
+		t.Fatal("stale limits overwrote funding increase")
+	}
+	f.check(t, "12.50", "5.03", 0)
+	q, err = s.PreviewTONRefundFee(ctx, tokenRefundQuote(2888838, 0), "book")
+	if err != nil || q.QuoteIdx == "" || q.AddedFundingTON != "0" || q.FundingCapTON != "0.00010534" || q.AddedTON != "0.000000001" || q.AddedUSD != "0.00" {
+		t.Fatal(q, err)
+	}
+	if _, err = s.AuthorizeTONRefundFee(ctx, "book", q.TONRefundFeeConsent); err != nil {
+		t.Fatal(err)
+	}
+	f.check(t, "12.50", "5.03", 0)
+}
+
+func TestMerchantTONUSDTRefundRecovery(t *testing.T) {
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/ton-merchant-usdt-refund.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive tonRefundArchive
+	if err = json.Unmarshal(raw, &archive); err != nil {
+		t.Fatal(err)
+	}
+	a := archive.Attempt
+	for _, mode := range []string{"settled", "platform", "ordinary"} {
+		t.Run(mode, func(t *testing.T) {
+			f := creditedTONOrder(t, "ton_token_"+mode, chainassets.TONDepositTestUSDT, true)
+			ctx, payouts := f.ctx, f.payouts(t)
+			mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
+			v, err := f.svc.PreviewMerchantTONUSDTRefund(ctx, tokenRefundQuote(3000000, 105340), "book")
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.approve(t, tonUSDTRefundApplication(v))
+			r, err := payouts.FindTONRefund(ctx, v.QuoteIdx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mustExec(t, f.db, `INSERT INTO merchant_ton_refund_attempt(body_hash,refund_id,sender,seqno,valid_until,sent_nano,budget_nano,jetton_atoms,funding_budget_nano,platform_signature,broadcast_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6))`, a.BodyHash, r.Id, a.Sender, a.Seqno, a.ValidUntil, a.SentNano, r.FeeCapNano, a.JettonAtoms, r.FundingCapNano, a.PlatformSignature)
+			mustExec(t, f.db, "UPDATE merchant_ton_refund SET body_hash=?,state='paying' WHERE id=?", a.BodyHash, r.Id)
+			node := archivedTONRefund{proof: archive.Evidence}
+			node.proof.Trace = nil
+			advance := func() error {
+				var e error
+				r, e = payouts.AdvanceTONRefund(ctx, node, v.QuoteIdx, a.BodyHash, false)
+				return e
+			}
+			if advance() == nil {
+				t.Fatal("settled without complete Jetton proof")
+			}
+			f.check(t, "12.50", "5.14", 0)
+			if mode == "settled" {
+				node.proof = archive.Evidence
+				for range 2 {
+					if err = advance(); err != nil || r.State != bo.RefundCompleted || r.MerchantNano != 2888825 || r.FundingNano != 0 || r.ReceiveHash.String != "3bf8d6d79f83b7eea556d1df6409db34eea8e243b076ef1722eea865ec28b7cd" {
+						t.Fatal("USDT replay", r.State, err)
+					}
+				}
+				f.check(t, "7.58", "0", 1)
+				return
+			}
+			p := chainassets.TONMerchantReturn{FullUSDTRefund: true, JettonAtoms: a.JettonAtoms, Seqno: uint32(a.Seqno), ValidUntil: uint32(a.ValidUntil), SentNano: a.SentNano}
+			_, _, wire, err := p.Signed(f.q, nil, a.PlatformSignature)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failed := changeTestNode{plan: p}
+			if err = failed.SubmitTON(ctx, chainassets.TONTestnet, wire); err != nil {
+				t.Fatal(err)
+			}
+			node.proof = failed.receipt(t, f.q, true, 310000, mode == "platform")
+			node.proof.Dispatch, node.proof.Parent = node.proof.Parent, nil
+			if err = advance(); err != nil || r.State != bo.TONRefundFeeReview {
+				t.Fatal("skipped USDT transfer", r.State, err)
+			}
+			d := bo.TONRefundDecision{Bearer: bo.TONFeeMerchant, Operator: "test", Reason: "verified skipped W5 action"}
+			expected := int64(309990)
+			if mode == "platform" {
+				if _, err = payouts.AssessTONRefund(ctx, v.QuoteIdx, a.BodyHash, d); err == nil {
+					t.Fatal("charged platform shortage to merchant")
+				}
+				d.Bearer = bo.TONFeePlatform
+				expected = 0
+			}
+			for range 2 {
+				if r, err = payouts.AssessTONRefund(ctx, v.QuoteIdx, a.BodyHash, d); err != nil || r.MerchantNano != expected || r.FundingNano != 0 || r.State != bo.TONRefundRetryReady {
+					t.Fatal("responsibility", r.State, r.MerchantNano, err)
+				}
+			}
+			f.check(t, "12.50", "5.14", 0)
+		})
 	}
 }

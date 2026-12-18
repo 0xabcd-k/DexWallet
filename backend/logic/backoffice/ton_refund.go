@@ -30,8 +30,8 @@ const (
 	actionIncreaseTONRefund       = "increase_ton_refund"
 )
 
-func tonFeeUSD(nano int64, rate decimal.Decimal) decimal.Decimal {
-	return decimal.New(nano, -9).Mul(rate).Truncate(2)
+func tonRefundFeeUSD(network, funding int64, rate decimal.Decimal) decimal.Decimal {
+	return decimal.New(network, -9).Add(decimal.New(funding, -9)).Mul(rate).Truncate(2)
 }
 
 func tonRefundHold(r model.MerchantTonRefund) decimal.Decimal {
@@ -39,6 +39,7 @@ func tonRefundHold(r model.MerchantTonRefund) decimal.Decimal {
 }
 
 type ApplyTONRefund struct {
+	PrincipalUSDT, RefundUSDPerUSDT, FundingCapTON                       string
 	OrderNo, QuoteIdx, PaymentIdx, Reason                                string
 	PrincipalTON, PrincipalUSD, RefundUSDPerTON, FeeCapTON, FeeBudgetUSD string
 }
@@ -68,14 +69,19 @@ func (m *store) verifyTONSource(ctx context.Context, codec *idcodec.Codec, order
 	if err != nil {
 		return deposit.MerchantTONRefundSource{}, err
 	}
-	source, err := deposit.ReadMerchantTONRefundSource(ctx, m.conn, order, idx, chainassets.TONTestnetNative)
+	asset, principal, price := chainassets.TONTestnetNative, decimal.New(r.PrincipalNano, -9), r.UsdPerTon
+	if r.PrincipalUsdtAtoms > 0 {
+		asset, principal, price = chainassets.TONDepositTestUSDT, decimal.New(r.PrincipalUsdtAtoms, -6), r.UsdPerUsdt
+	}
+	source, err := deposit.ReadMerchantTONRefundSource(ctx, m.conn, order, idx, asset)
 	if err != nil {
 		return source, err
 	}
 	rate, err := decimal.NewFromString(r.UsdPerTon)
-	if err != nil || !rate.IsPositive() || r.PaymentHash != source.PaymentHash || r.Sender != source.Sender || r.Recipient != source.Recipient ||
-		!decimal.New(r.PrincipalNano, -9).Equal(source.Principal) || !r.PrincipalUsd.Equal(source.Principal.Mul(rate).Truncate(2)) ||
-		!r.FeeCapUsd.Equal(tonFeeUSD(r.FeeCapNano, rate)) {
+	payRate, parseErr := decimal.NewFromString(price)
+	if err != nil || parseErr != nil || !payRate.IsPositive() || !rate.IsPositive() || r.PaymentHash != source.PaymentHash || r.Sender != source.Sender || r.Recipient != source.Recipient ||
+		!principal.Equal(source.Principal) || !r.PrincipalUsd.Equal(source.Principal.Mul(payRate).Truncate(2)) ||
+		!r.FeeCapUsd.Equal(tonRefundFeeUSD(r.FeeCapNano, r.FundingCapNano, rate)) {
 		return source, apperror.New(apperror.Conflict, errors.New("TON refund differs from authorized payment"))
 	}
 	return source, nil
@@ -125,16 +131,25 @@ func (s *Service) ApplyTONRefund(ctx context.Context, in ApplyTONRefund) (order 
 			return e
 		}
 		rate, parseErr := decimal.NewFromString(r.UsdPerTon)
-		if parseErr != nil || in.PrincipalTON != decimal.New(r.PrincipalNano, -9).String() || in.RefundUSDPerTON != r.UsdPerTon ||
+		enabled := s.tonRefunds
+		principalTON, principalUSDT, funding := "", "", ""
+		if r.PrincipalUsdtAtoms > 0 {
+			enabled = s.tonUSDTRefunds
+			principalUSDT = decimal.New(r.PrincipalUsdtAtoms, -6).String()
+			funding = decimal.New(r.OriginalFundingNano, -9).String()
+		} else {
+			principalTON = decimal.New(r.PrincipalNano, -9).String()
+		}
+		if parseErr != nil || in.PrincipalTON != principalTON || in.PrincipalUSDT != principalUSDT || in.FundingCapTON != funding || in.RefundUSDPerUSDT != r.UsdPerUsdt || in.RefundUSDPerTON != r.UsdPerTon ||
 			in.PrincipalUSD != r.PrincipalUsd.StringFixed(2) || in.FeeCapTON != decimal.New(r.OriginalCapNano, -9).String() ||
-			in.FeeBudgetUSD != tonFeeUSD(r.OriginalCapNano, rate).StringFixed(2) {
+			in.FeeBudgetUSD != tonRefundFeeUSD(r.OriginalCapNano, r.OriginalFundingNano, rate).StringFixed(2) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if last.Id == id && r.Reason == reason {
 			return nil
 		}
 		// Disabling new requests must not interrupt an existing refund.
-		if !s.tonRefunds {
+		if !enabled {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		// Quotes issued before a rejected attempt must not authorize a second refund.

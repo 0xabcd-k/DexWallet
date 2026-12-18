@@ -39,15 +39,17 @@ type (
 	}
 
 	MerchantTonRefundFee struct {
-		Id           int64           `db:"id"`
-		RefundId     int64           `db:"refund_id"`
-		BodyHash     string          `db:"body_hash"`
-		PreviousNano int64           `db:"previous_nano"`
-		CapNano      int64           `db:"cap_nano"`
-		CapUsd       decimal.Decimal `db:"cap_usd"`
-		ExpiresAt    time.Time       `db:"expires_at"`
-		AuthorizedBy sql.NullInt64   `db:"authorized_by"`
-		AuthorizedAt sql.NullTime    `db:"authorized_at"`
+		Id                  int64           `db:"id"`
+		RefundId            int64           `db:"refund_id"`
+		BodyHash            string          `db:"body_hash"`
+		PreviousNano        int64           `db:"previous_nano"`
+		CapNano             int64           `db:"cap_nano"`
+		PreviousFundingNano int64           `db:"previous_funding_nano"`
+		FundingCapNano      int64           `db:"funding_cap_nano"`
+		CapUsd              decimal.Decimal `db:"cap_usd"`
+		ExpiresAt           time.Time       `db:"expires_at"`
+		AuthorizedBy        sql.NullInt64   `db:"authorized_by"`
+		AuthorizedAt        sql.NullTime    `db:"authorized_at"`
 	}
 )
 
@@ -79,14 +81,14 @@ func (m *defaultMerchantTonRefundFeeModel) FindOne(ctx context.Context, id int64
 }
 
 func (m *defaultMerchantTonRefundFeeModel) Insert(ctx context.Context, data *MerchantTonRefundFee) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonRefundFeeRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RefundId, data.BodyHash, data.PreviousNano, data.CapNano, data.CapUsd, data.ExpiresAt, data.AuthorizedBy, data.AuthorizedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonRefundFeeRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.RefundId, data.BodyHash, data.PreviousNano, data.CapNano, data.PreviousFundingNano, data.FundingCapNano, data.CapUsd, data.ExpiresAt, data.AuthorizedBy, data.AuthorizedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantTonRefundFeeModel) Update(ctx context.Context, data *MerchantTonRefundFee) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantTonRefundFeeRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.RefundId, data.BodyHash, data.PreviousNano, data.CapNano, data.CapUsd, data.ExpiresAt, data.AuthorizedBy, data.AuthorizedAt, data.Id)
+	_, err := m.conn.ExecCtx(ctx, query, data.RefundId, data.BodyHash, data.PreviousNano, data.CapNano, data.PreviousFundingNano, data.FundingCapNano, data.CapUsd, data.ExpiresAt, data.AuthorizedBy, data.AuthorizedAt, data.Id)
 	return err
 }
 

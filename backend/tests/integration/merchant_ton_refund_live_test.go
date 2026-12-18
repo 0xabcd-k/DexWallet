@@ -53,6 +53,42 @@ func (n *tonRefundRecorder) ReadTONSendEvidence(ctx context.Context, network, ha
 	return v, err
 }
 
+func (n *tonRefundRecorder) ReadTONJettonWithdrawalEvidence(ctx context.Context, hash, recipient string) (chainassets.TONEvidence, error) {
+	v, err := n.Service.ReadTONJettonWithdrawalEvidence(ctx, hash, recipient)
+	if err == nil {
+		n.saved.Evidence = v
+	}
+	return v, err
+}
+
+func tonUSDTRefundApplication(v bo.MerchantTONUSDTRefundPreview) bo.ApplyTONRefund {
+	return bo.ApplyTONRefund{OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, QuoteIdx: v.QuoteIdx, Reason: "returned book", PrincipalUSDT: v.PrincipalUSDT, PrincipalUSD: v.PrincipalUSD, RefundUSDPerUSDT: v.Estimate.USDPerUSDT.String(), RefundUSDPerTON: v.Estimate.USDPerTON.String(), FeeCapTON: v.Estimate.NetworkCap.String(), FundingCapTON: v.Estimate.FundingCap.String(), FeeBudgetUSD: v.FeeBudgetUSD}
+}
+
+func TestMerchantTONUSDTRefundTestnetExecution(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_TON_USDT_REFUND_SEND") != "original-2-usdt-seq41" {
+		t.Skip("requires explicit one-shot TON Testnet USDT refund")
+	}
+	f := creditedTONOrder(t, "ton_usdt_refund_send", chainassets.TONDepositTestUSDT, true)
+	now := time.Now().Unix()
+	route := &chainassets.TONDepositFeeConfig{PlatformWallet: f.q.FeePayer, TonAPIURL: "https://testnet.tonapi.io"}
+	cfg := chainassets.DepositQuoteConfig{Version: "refund-test", AsOf: now - 1, ValidUntil: now + 900,
+		Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1000", EstimatedGas: "0.001"}, {AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: "1.02", EstimatedGas: "0.001"}}, TONNative: route, TONTestUSDT: route}
+	node, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com", TestUSDTContract: chainassets.TONDepositTestMaster}}, DepositQuotes: &cfg}, wdTestLimiter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+	limit := bo.TONRefundLimit{Sender: "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", PrincipalUSDTAtoms: 2000000, MaxFeeNano: 4000000, MaxFundingNano: 1000000, Seqno: 41}
+	v, err := f.svc.PreviewMerchantTONUSDTRefund(f.ctx, node, "book")
+	if err != nil || v.QuoteIdx == "" || v.PrincipalUSDT != "2" || v.PrincipalUSD != "2.04" {
+		t.Fatal("preview", v, err)
+	}
+	t.Log("preview", v)
+	f.approve(t, tonUSDTRefundApplication(v))
+	f.runTONRefund(t, node, limit, v.QuoteIdx)
+}
+
 // A one-shot test for this archived payment, restricted to one W5 sequence.
 // Store the original signed attempt before any broadcast so a timeout can
 // be investigated by body hash without access to the signing key.
@@ -60,12 +96,7 @@ func TestMerchantTONRefundTestnetExecution(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_TON_REFUND_SEND") != "original-0.01-ton-seq40" {
 		t.Skip("requires explicit one-shot TON Testnet refund")
 	}
-	dir := os.Getenv("DEXWALLET_TEST_TON_REFUND_ARCHIVE")
-	if !filepath.IsAbs(dir) {
-		t.Fatal("absolute private archive directory required")
-	}
 	f := tonPaidOrder(t, "ton_refund_send")
-	payouts := f.payouts(t)
 	s, ctx := f.svc, f.ctx
 	now := time.Now().Unix()
 	cfg := chainassets.DepositQuoteConfig{Version: "refund-test", AsOf: now - 1, ValidUntil: now + 900,
@@ -75,6 +106,23 @@ func TestMerchantTONRefundTestnetExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer node.Close()
+	limit := bo.TONRefundLimit{Sender: "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", PrincipalNano: 10000000, MaxFeeNano: 750000, Seqno: 40}
+	v, err := s.PreviewMerchantTONRefund(ctx, node, "book")
+	if err != nil || v.QuoteIdx == "" || v.PrincipalUSD != "10.00" {
+		t.Fatal("preview", v, err)
+	}
+	t.Log("preview", v)
+	f.approve(t, tonRefundApplication(v))
+	f.runTONRefund(t, node, limit, v.QuoteIdx)
+}
+
+func (f tonPaidFixture) runTONRefund(t *testing.T, node *chainassets.Service, limit bo.TONRefundLimit, id string) {
+	t.Helper()
+	ctx, payouts := f.ctx, f.payouts(t)
+	dir := os.Getenv("DEXWALLET_TEST_TON_REFUND_ARCHIVE")
+	if !filepath.IsAbs(dir) {
+		t.Fatal("absolute private archive directory required")
+	}
 	n := &tonRefundRecorder{Service: node}
 	data, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_TON_MERCHANT_KEYS"))
 	if err != nil {
@@ -88,14 +136,7 @@ func TestMerchantTONRefundTestnetExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limit := bo.TONRefundLimit{Sender: "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", PrincipalNano: 10000000, MaxFeeNano: 750000, Seqno: 40}
-	v, err := s.PreviewMerchantTONRefund(ctx, node, "book")
-	if err != nil || v.QuoteIdx == "" || v.PrincipalUSD != "10.00" {
-		t.Fatal("preview", v, err)
-	}
-	t.Log("preview", v)
-	f.approve(t, tonRefundApplication(v))
-	id := v.QuoteIdx
+
 	// Space the two Testnet emulation batches on the public endpoint.
 	time.Sleep(3 * time.Second)
 	row, err := payouts.SignTONRefund(ctx, n, id, "", key, limit)
@@ -136,7 +177,7 @@ func TestMerchantTONRefundTestnetExecution(t *testing.T) {
 			t.Fatal(r.State)
 		}
 		save("receipt.json")
-		t.Log("settled", r.ReceiveHash.String, r.MerchantNano, r.ChargedFeeUsd.Decimal.String())
+		t.Log("settled", r.ReceiveHash.String, r.MerchantNano, r.FundingNano, r.ChargedFeeUsd.Decimal.String())
 		again, e := payouts.AdvanceTONRefund(ctx, n, id, row.BodyHash, true)
 		if e != nil || again.VoucherId != r.VoucherId {
 			t.Fatal("recovery", e)

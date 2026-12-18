@@ -42,31 +42,36 @@ type (
 	}
 
 	MerchantTonRefund struct {
-		Id              int64               `db:"id"`
-		OrderId         int64               `db:"order_id"`
-		PreviousId      int64               `db:"previous_id"`
-		ActiveOrderId   sql.NullInt64       `db:"active_order_id"`
-		State           string              `db:"state"`
-		PaymentHash     string              `db:"payment_hash"`
-		Sender          string              `db:"sender"`
-		Recipient       string              `db:"recipient"`
-		PrincipalNano   int64               `db:"principal_nano"`
-		UsdPerTon       string              `db:"usd_per_ton"`
-		PrincipalUsd    decimal.Decimal     `db:"principal_usd"`
-		OriginalCapNano int64               `db:"original_cap_nano"`
-		FeeCapNano      int64               `db:"fee_cap_nano"`
-		FeeCapUsd       decimal.Decimal     `db:"fee_cap_usd"`
-		MerchantNano    int64               `db:"merchant_nano"`
-		BodyHash        string              `db:"body_hash"`
-		ReceiveHash     sql.NullString      `db:"receive_hash"`
-		ChargedFeeUsd   decimal.NullDecimal `db:"charged_fee_usd"`
-		VoucherId       sql.NullInt64       `db:"voucher_id"`
-		ExpiresAt       time.Time           `db:"expires_at"`
-		Reason          string              `db:"reason"`
-		ReviewReason    string              `db:"review_reason"`
-		SubmittedAt     sql.NullTime        `db:"submitted_at"`
-		ReviewedAt      sql.NullTime        `db:"reviewed_at"`
-		ReturnedAt      sql.NullTime        `db:"returned_at"`
+		Id                  int64               `db:"id"`
+		OrderId             int64               `db:"order_id"`
+		PreviousId          int64               `db:"previous_id"`
+		ActiveOrderId       sql.NullInt64       `db:"active_order_id"`
+		State               string              `db:"state"`
+		PaymentHash         string              `db:"payment_hash"`
+		Sender              string              `db:"sender"`
+		Recipient           string              `db:"recipient"`
+		PrincipalNano       int64               `db:"principal_nano"`
+		PrincipalUsdtAtoms  int64               `db:"principal_usdt_atoms"`
+		UsdPerUsdt          string              `db:"usd_per_usdt"`
+		OriginalFundingNano int64               `db:"original_funding_nano"`
+		FundingCapNano      int64               `db:"funding_cap_nano"`
+		FundingNano         int64               `db:"funding_nano"`
+		UsdPerTon           string              `db:"usd_per_ton"`
+		PrincipalUsd        decimal.Decimal     `db:"principal_usd"`
+		OriginalCapNano     int64               `db:"original_cap_nano"`
+		FeeCapNano          int64               `db:"fee_cap_nano"`
+		FeeCapUsd           decimal.Decimal     `db:"fee_cap_usd"`
+		MerchantNano        int64               `db:"merchant_nano"`
+		BodyHash            string              `db:"body_hash"`
+		ReceiveHash         sql.NullString      `db:"receive_hash"`
+		ChargedFeeUsd       decimal.NullDecimal `db:"charged_fee_usd"`
+		VoucherId           sql.NullInt64       `db:"voucher_id"`
+		ExpiresAt           time.Time           `db:"expires_at"`
+		Reason              string              `db:"reason"`
+		ReviewReason        string              `db:"review_reason"`
+		SubmittedAt         sql.NullTime        `db:"submitted_at"`
+		ReviewedAt          sql.NullTime        `db:"reviewed_at"`
+		ReturnedAt          sql.NullTime        `db:"returned_at"`
 	}
 )
 
@@ -140,14 +145,14 @@ func (m *defaultMerchantTonRefundModel) FindOneByVoucherId(ctx context.Context, 
 }
 
 func (m *defaultMerchantTonRefundModel) Insert(ctx context.Context, data *MerchantTonRefund) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonRefundRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentHash, data.Sender, data.Recipient, data.PrincipalNano, data.UsdPerTon, data.PrincipalUsd, data.OriginalCapNano, data.FeeCapNano, data.FeeCapUsd, data.MerchantNano, data.BodyHash, data.ReceiveHash, data.ChargedFeeUsd, data.VoucherId, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt, data.ReturnedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonRefundRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentHash, data.Sender, data.Recipient, data.PrincipalNano, data.PrincipalUsdtAtoms, data.UsdPerUsdt, data.OriginalFundingNano, data.FundingCapNano, data.FundingNano, data.UsdPerTon, data.PrincipalUsd, data.OriginalCapNano, data.FeeCapNano, data.FeeCapUsd, data.MerchantNano, data.BodyHash, data.ReceiveHash, data.ChargedFeeUsd, data.VoucherId, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt, data.ReturnedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantTonRefundModel) Update(ctx context.Context, newData *MerchantTonRefund) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantTonRefundRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentHash, newData.Sender, newData.Recipient, newData.PrincipalNano, newData.UsdPerTon, newData.PrincipalUsd, newData.OriginalCapNano, newData.FeeCapNano, newData.FeeCapUsd, newData.MerchantNano, newData.BodyHash, newData.ReceiveHash, newData.ChargedFeeUsd, newData.VoucherId, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.ReturnedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentHash, newData.Sender, newData.Recipient, newData.PrincipalNano, newData.PrincipalUsdtAtoms, newData.UsdPerUsdt, newData.OriginalFundingNano, newData.FundingCapNano, newData.FundingNano, newData.UsdPerTon, newData.PrincipalUsd, newData.OriginalCapNano, newData.FeeCapNano, newData.FeeCapUsd, newData.MerchantNano, newData.BodyHash, newData.ReceiveHash, newData.ChargedFeeUsd, newData.VoucherId, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.ReturnedAt, newData.Id)
 	return err
 }
 

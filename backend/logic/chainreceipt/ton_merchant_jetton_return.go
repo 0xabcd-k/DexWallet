@@ -19,7 +19,7 @@ func VerifyTONMerchantJettonReturn(ctx context.Context, src interface {
 	if err != nil {
 		return zero, err
 	}
-	query, err := q.MerchantReturnQuery()
+	query, err := p.JettonQuery(q)
 	if err != nil || relay.Jetton == nil || q.MerchantOrderIdx == "" || p.JettonAtoms <= 0 || p.SentNano != chainassets.TONJettonTransferNano {
 		return zero, ErrInvalidRequest
 	}
@@ -50,7 +50,7 @@ func VerifyTONMerchantJettonReturn(ctx context.Context, src interface {
 	}
 	_, cost, _, err := verifyJettonWithdrawal(r, *e)
 	var gap *jettonRefundHistoryNeeded
-	if errors.As(err, &gap) {
+	if errors.As(err, &gap) && src != nil {
 		e.JettonHistory, err = src.ReadTONJettonWalletHistory(ctx, r.Wallet, gap.start, gap.end, gap.mcBefore)
 		if err != nil {
 			return zero, err

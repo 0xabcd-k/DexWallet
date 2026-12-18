@@ -1,4 +1,4 @@
-// Operate one approved native TON refund against the isolated Testnet database.
+// Operate one approved TON or project USDT refund against the isolated Testnet database.
 // Signing commits a single attempt. Only an explicit send can broadcast its wire.
 package main
 
@@ -32,6 +32,8 @@ func run() error {
 	flag.StringVar(&limit.Sender, "sender", "", "expected Testnet W5 platform raw address")
 	flag.StringVar(&limit.Recipient, "recipient", "", "expected original W5 payer raw address")
 	flag.Int64Var(&limit.PrincipalNano, "principal-nano", 0, "expected principal in nanoton")
+	flag.Int64Var(&limit.PrincipalUSDTAtoms, "principal-usdt-atoms", 0, "expected project USDT principal in millionths")
+	flag.Int64Var(&limit.MaxFundingNano, "max-funding-nano", 0, "separate Jetton wallet funding limit in nanoton")
 	flag.Int64Var(&limit.MaxFeeNano, "max-fee-nano", 0, "operator limit on remaining authorized nanoton")
 	var d bo.TONRefundDecision
 	flag.StringVar(&d.Bearer, "responsibility", "", "merchant or platform")
@@ -42,8 +44,8 @@ func run() error {
 	if *idx == "" || signing != (*file != "") || (*action == "sign" || *action == "inspect") != (*hash == "") {
 		return errors.New("refund idx required, signing file only for sign/retry and current body hash for send/recover/assess/retry")
 	}
-	if signing && (*seqno >= math.MaxUint32 || limit.Sender == "" || limit.Recipient == "" || limit.PrincipalNano <= 0 || limit.MaxFeeNano <= 0) {
-		return errors.New("pin sender, recipient, principal-nano, max-fee-nano and seqno before signing")
+	if signing && (*seqno >= math.MaxUint32 || limit.Sender == "" || limit.Recipient == "" || (limit.PrincipalNano > 0) == (limit.PrincipalUSDTAtoms > 0) || limit.MaxFeeNano <= 0 || limit.MaxFundingNano < 0) {
+		return errors.New("pin sender, recipient, principal-nano or principal-usdt-atoms, max-funding-nano, max-fee-nano and seqno before signing")
 	}
 	cfg, err := testenv.ValidateDSN(os.Getenv("DEXWALLET_MYSQL_DSN"), "deposit-credit")
 	if err != nil {
@@ -58,11 +60,11 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=107 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=108 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=107 required")
+		return errors.New("clean business schema >=108 required")
 	}
 	svc, err := bo.NewTestnetTONPayouts(db, os.Getenv("DEXWALLET_ID_SECRET"))
 	if err != nil {
@@ -78,12 +80,20 @@ func run() error {
 		r, err = svc.AssessTONRefund(ctx, *idx, *hash, d)
 	case "sign", "retry", "send", "recover":
 		config := chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com"}}}
+		if r.PrincipalUsdtAtoms > 0 {
+			config.Networks[0].TestUSDTContract = chainassets.TONDepositTestMaster
+		}
 		if *action != "recover" {
 			// Preflight only uses the W5 route. Never fetch or apply a new dollar price.
 			now := time.Now().Unix()
 			config.DepositQuotes = &chainassets.DepositQuoteConfig{Version: "refund-locked", AsOf: now - 1, ValidUntil: now + 300,
 				Assets:    []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: r.UsdPerTon, EstimatedGas: decimal.New(r.FeeCapNano, -9).String()}},
 				TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: r.Sender, TonAPIURL: "https://testnet.tonapi.io"}}
+			if r.PrincipalUsdtAtoms > 0 {
+				prices := config.DepositQuotes
+				prices.TONTestUSDT = prices.TONNative
+				prices.Assets = append(prices.Assets, chainassets.DepositQuoteRate{AssetID: chainassets.TONDepositTestUSDT, USDPerCoin: r.UsdPerUsdt, EstimatedGas: prices.Assets[0].EstimatedGas})
+			}
 		}
 		node, e := chainassets.New(config, nil)
 		if e != nil {
@@ -120,8 +130,8 @@ func run() error {
 	if r.ChargedFeeUsd.Valid {
 		charged = r.ChargedFeeUsd.Decimal.StringFixed(2)
 	}
-	fmt.Printf("refund_idx=%s state=%s payment=%s sender=%s recipient=%s principal_nano=%d usd_per_ton=%s principal_usd=%s fee_cap_nano=%d merchant_nano=%d charged_fee_usd=%s body_hash=%s receive_hash=%s\n",
-		*idx, r.State, r.PaymentHash, r.Sender, r.Recipient, r.PrincipalNano, r.UsdPerTon, r.PrincipalUsd.StringFixed(2), r.FeeCapNano, r.MerchantNano, charged, r.BodyHash, r.ReceiveHash.String)
+	fmt.Printf("refund_idx=%s state=%s payment=%s sender=%s recipient=%s principal_nano=%d principal_usdt_atoms=%d usd_per_usdt=%s funding_cap_nano=%d funding_nano=%d usd_per_ton=%s principal_usd=%s fee_cap_nano=%d merchant_nano=%d charged_fee_usd=%s body_hash=%s receive_hash=%s\n",
+		*idx, r.State, r.PaymentHash, r.Sender, r.Recipient, r.PrincipalNano, r.PrincipalUsdtAtoms, r.UsdPerUsdt, r.FundingCapNano, r.FundingNano, r.UsdPerTon, r.PrincipalUsd.StringFixed(2), r.FeeCapNano, r.MerchantNano, charged, r.BodyHash, r.ReceiveHash.String)
 	return nil
 }
 

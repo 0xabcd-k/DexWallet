@@ -38,6 +38,7 @@ const (
 )
 
 type Config struct {
+	TONTestnetUSDTRefunds  bool   `json:",optional"`
 	TONTestnetRefunds      bool   `json:",optional"`
 	BaseSepoliaUSDCRefunds bool   `json:",optional"`
 	DevnetTestUSDTRefunds  bool   `json:",optional"`
@@ -81,6 +82,7 @@ type Service struct {
 	webhook              *webhookSender
 	accounts             *account.Service
 	localPaymentsEnabled bool
+	tonUSDTRefunds       bool
 	tonRefunds           bool
 	baseUSDCRefunds      bool
 	testUSDTRefunds      bool
@@ -106,6 +108,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		return nil, auth.ErrUnavailable
 	}
 	s := &Service{accounts: accounts, localPaymentsEnabled: localPaymentsEnabled,
+		tonUSDTRefunds:   localPaymentsEnabled && c.TONTestnetUSDTRefunds,
 		tonRefunds:       localPaymentsEnabled && c.TONTestnetRefunds,
 		baseUSDCRefunds:  localPaymentsEnabled && c.BaseSepoliaUSDCRefunds,
 		testUSDTRefunds:  localPaymentsEnabled && c.DevnetTestUSDTRefunds,

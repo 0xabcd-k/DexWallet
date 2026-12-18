@@ -29,6 +29,7 @@ func (q DepositPreview) MerchantTONUSDTPrincipal() (decimal.Decimal, error) {
 }
 
 type TONUSDTRefundEstimate struct {
+	NetworkCap, FundingCap                            decimal.Decimal
 	USDPerTON, USDPerUSDT, NetworkFee, AccountFunding decimal.Decimal
 	FirstReceipt                                      bool
 	ExpiresAt                                         int64
@@ -43,27 +44,10 @@ func (s *Service) estimateMerchantTONUSDTRefund(ctx context.Context, merchantID 
 	if !s.SupportsMerchantTONUSDTPreview() || s.limiter == nil {
 		return empty, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	route := s.quotes.ton[TONDepositTestUSDT]
-	if merchantID <= 0 || q.FeePayer != route.platform || q.Recipient != route.platform {
-		return empty, apperror.New(apperror.Conflict, errors.New("original TON USDT merchant route required"))
+	if merchantID <= 0 {
+		return empty, apperror.New(apperror.Conflict, nil)
 	}
-	principal, err := q.MerchantTONUSDTPrincipal()
-	if err != nil {
-		return empty, apperror.New(apperror.Conflict, err)
-	}
-	payer, err := tonQuotedWallet(q.WalletAddress, q.TON.UserKey, q.TON.UserSeqno)
-	if err != nil || payer.addr.StringRaw() == route.platform {
-		return empty, apperror.New(apperror.Conflict, errors.New("original payer W5 required"))
-	}
-	changeQuery, err := q.MerchantReturnQuery()
-	if err != nil {
-		return empty, apperror.New(apperror.Conflict, err)
-	}
-	// Keep the original payment's two return transfers distinguishable even
-	// when a refund and a change happen to carry the same number of tokens.
-	const refundQueryBit uint64 = 1 << 63
-	query := changeQuery ^ refundQueryBit
-	if err = s.limiter.Allow(ctx, -merchantID); err != nil {
+	if err := s.limiter.Allow(ctx, -merchantID); err != nil {
 		return empty, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
@@ -71,6 +55,58 @@ func (s *Service) estimateMerchantTONUSDTRefund(ctx context.Context, merchantID 
 	prices, err := s.depositPrices(ctx, TONDepositTestUSDT, now())
 	if err != nil {
 		return empty, err
+	}
+	sim, err := s.simulateTONUSDTRefund(ctx, q, nil, depositPreviewTTL, now)
+	if err != nil {
+		return empty, err
+	}
+	expires := min(prices.until.UnixMilli(), sim.head.Add(depositPreviewTTL).UnixMilli())
+	if now().UnixMilli() >= expires {
+		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("TON USDT refund estimate expired"))
+	}
+	cost := sim.cost
+	return TONUSDTRefundEstimate{USDPerTON: prices.native, USDPerUSDT: prices.pay, NetworkFee: cost.network, AccountFunding: cost.reserve, FirstReceipt: sim.first, ExpiresAt: expires, NetworkCap: cost.network.Add(sim.allowance), FundingCap: cost.reserve}, nil
+}
+
+type tonUSDTRefundSimulation struct {
+	plan      TONMerchantReturn
+	head      time.Time
+	first     bool
+	cost      tonMerchantChange
+	allowance decimal.Decimal
+}
+
+// Only the stored merchant grant is used at execution. Current market rates
+// never reprice a refund and unused network budget cannot pay for funding.
+func (s *Service) CheckMerchantTONUSDTRefund(ctx context.Context, q DepositPreview, network, funding int64, original *TONMerchantReturn) (TONMerchantReturn, error) {
+	if !s.SupportsMerchantTONUSDTPreview() || network <= 0 || funding < 0 {
+		return TONMerchantReturn{}, errors.New("invalid TON USDT refund authorization")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	sim, err := s.simulateTONUSDTRefund(ctx, q, original, 0, time.Now)
+	if err != nil {
+		return TONMerchantReturn{}, err
+	}
+	if sim.cost.network.Add(sim.allowance).GreaterThan(decimal.New(network, -9)) || sim.cost.reserve.GreaterThan(decimal.New(funding, -9)) {
+		return TONMerchantReturn{}, errors.New("Jetton refund exceeds network or funding authorization")
+	}
+	return sim.plan, nil
+}
+
+func (s *Service) simulateTONUSDTRefund(ctx context.Context, q DepositPreview, original *TONMerchantReturn, quoteWindow time.Duration, now func() time.Time) (tonUSDTRefundSimulation, error) {
+	var empty tonUSDTRefundSimulation
+	route := s.quotes.ton[TONDepositTestUSDT]
+	if q.FeePayer != route.platform || q.Recipient != route.platform {
+		return empty, apperror.New(apperror.Conflict, errors.New("original TON USDT merchant route required"))
+	}
+	principal, err := q.MerchantTONUSDTPrincipal()
+	if err != nil || !principal.Shift(tonJettonDecimals).BigInt().IsInt64() {
+		return empty, apperror.New(apperror.Conflict, errors.New("invalid USDT refund principal"))
+	}
+	payer, err := tonQuotedWallet(q.WalletAddress, q.TON.UserKey, q.TON.UserSeqno)
+	if err != nil || payer.addr.StringRaw() == route.platform {
+		return empty, apperror.New(apperror.Conflict, errors.New("original payer W5 required"))
 	}
 	n, ep := s.quotes.assets[TONDepositTestUSDT].network, route.emulator
 	head, err := s.tonDepositHead(ctx, n, ep, now)
@@ -98,14 +134,38 @@ func (s *Service) estimateMerchantTONUSDTRefund(ctx context.Context, merchantID 
 	if token.balance.LessThan(principal) {
 		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("insufficient platform test USDT for refund"))
 	}
-	plan := TONMerchantReturn{Seqno: uint32(platform.seqno), ValidUntil: uint32(head.Add(tonRelayValidity).Unix())}
+	plan := TONMerchantReturn{FullUSDTRefund: true, Seqno: uint32(platform.seqno), ValidUntil: uint32(head.Add(tonRelayValidity).Unix()), SentNano: TONJettonTransferNano, JettonAtoms: principal.Shift(tonJettonDecimals).IntPart()}
+	if original != nil {
+		if original.ValidUntil > plan.ValidUntil || int64(original.ValidUntil) <= now().Unix() {
+			return empty, errors.New("original Jetton refund deadline unavailable")
+		}
+		plan.ValidUntil = original.ValidUntil
+		if plan != *original {
+			return empty, errors.New("original Jetton refund sequence or amount changed")
+		}
+	}
+	query, err := plan.JettonQuery(q)
+	if err != nil {
+		return empty, err
+	}
 	cost, err := s.emulateMerchantJettonReturn(ctx, n, ep, platform, payer, owner.Status, *token, plan, query, principal.Shift(tonJettonDecimals).BigInt(), head)
 	if err != nil {
 		return empty, apperror.New(apperror.ServiceUnavailable, err)
 	}
-	expires := min(prices.until.UnixMilli(), head.Add(depositPreviewTTL).UnixMilli())
-	if now().UnixMilli() >= expires {
-		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("TON USDT refund estimate expired"))
+	// Active receiver storage can accrue until inclusion. The quote also
+	// covers the wait for approval within its validity window.
+	var allowance decimal.Decimal
+	if token.receiverActive {
+		schedule, err := s.tonStoragePrices(ctx, n, ep)
+		if err != nil {
+			return empty, err
+		}
+		end := int64(plan.ValidUntil)
+		end += int64(quoteWindow.Seconds())
+		allowance, err = tonRelayStorageCost(schedule, head.Unix(), end, token.receiverStorage)
+		if err != nil {
+			return empty, err
+		}
 	}
-	return TONUSDTRefundEstimate{USDPerTON: prices.native, USDPerUSDT: prices.pay, NetworkFee: cost.network, AccountFunding: cost.reserve, FirstReceipt: !token.receiverActive, ExpiresAt: expires}, nil
+	return tonUSDTRefundSimulation{plan: plan, cost: cost, head: head, first: !token.receiverActive, allowance: allowance}, nil
 }

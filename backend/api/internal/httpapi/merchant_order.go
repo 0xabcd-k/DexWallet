@@ -77,7 +77,16 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 					return nil, e
 				}
 				data.RefundState, data.RefundTonHash = r.State, r.ReceiveHash.String
-				data.RefundTon = decimal.New(r.PrincipalNano, -9).String()
+				if r.PrincipalUsdtAtoms > 0 {
+					data.RefundTonUsdt = decimal.New(r.PrincipalUsdtAtoms, -6).String()
+					data.RefundTonUsdPerUsdt = r.UsdPerUsdt
+					data.RefundFundingCapTon = decimal.New(r.FundingCapNano, -9).String()
+					if r.State == backoffice.RefundCompleted {
+						data.RefundFundingTon = decimal.New(r.FundingNano, -9).String()
+					}
+				} else {
+					data.RefundTon = decimal.New(r.PrincipalNano, -9).String()
+				}
 				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerTon = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerTon
 				data.RefundTonBodyHash = r.BodyHash
 				data.RefundFeeCapTon = decimal.New(r.FeeCapNano, -9).String()
@@ -308,7 +317,11 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 					return nil, e
 				}
 				data.RefundState, data.RefundTonHash = r.State, r.ReceiveHash.String
-				data.RefundTon = decimal.New(r.PrincipalNano, -9).String()
+				if r.PrincipalUsdtAtoms > 0 {
+					data.RefundTonUsdt = decimal.New(r.PrincipalUsdtAtoms, -6).String()
+				} else {
+					data.RefundTon = decimal.New(r.PrincipalNano, -9).String()
+				}
 			}
 		}
 		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.BaseQuoteIdx.Valid {

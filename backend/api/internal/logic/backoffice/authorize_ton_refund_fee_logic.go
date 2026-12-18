@@ -31,14 +31,17 @@ func NewAuthorizeTonRefundFeeLogic(ctx context.Context, svcCtx *svc.ServiceConte
 func (l *AuthorizeTonRefundFeeLogic) AuthorizeTonRefundFee(req *types.AuthorizeTonRefundFeeRequest) (resp *types.MerchantOrderResponse, err error) {
 	s := l.svcCtx.Backoffice
 	row, err := s.AuthorizeTONRefundFee(l.ctx, req.OrderNo, domain.TONRefundFeeConsent{QuoteIdx: req.QuoteIdx,
-		PaymentIdx:      req.PaymentIdx,
-		RefundIdx:       req.RefundIdx,
-		BodyHash:        req.BodyHash,
-		PreviousCapTON:  req.PreviousCapTon,
-		FeeCapTON:       req.FeeCapTon,
-		FeeCapUSD:       req.FeeCapUsd,
-		AddedTON:        req.AddedTon,
-		AddedUSD:        req.AddedUsd,
-		RefundUSDPerTON: req.RefundUsdPerTon})
+		PreviousFundingTON: req.PreviousFundingTon,
+		FundingCapTON:      req.FundingCapTon,
+		AddedFundingTON:    req.AddedFundingTon,
+		PaymentIdx:         req.PaymentIdx,
+		RefundIdx:          req.RefundIdx,
+		BodyHash:           req.BodyHash,
+		PreviousCapTON:     req.PreviousCapTon,
+		FeeCapTON:          req.FeeCapTon,
+		FeeCapUSD:          req.FeeCapUsd,
+		AddedTON:           req.AddedTon,
+		AddedUSD:           req.AddedUsd,
+		RefundUSDPerTON:    req.RefundUsdPerTon})
 	return httpapi.OrderReply(l.ctx, s, row, err)
 }

@@ -37,6 +37,10 @@ func TestMerchantTONUSDTRefundPreview(t *testing.T) {
 			r, _ := q.TONRelay(nil, nil)
 			f.Accounts[r.Jetton.ReceiverWallet]["status"] = "uninit"
 		}},
+		{"missing active account storage", func(f *tonCapture, q *DepositPreview) {
+			r, _ := q.TONRelay(nil, nil)
+			delete(f.Accounts[r.Jetton.SenderWallet], "storage")
+		}},
 		{"recipient account changed after lookup", func(f *tonCapture, q *DepositPreview) {
 			r, _ := q.TONRelay(nil, nil)
 			f.Accounts[r.Jetton.SenderWallet]["status"] = "uninit"
@@ -75,6 +79,22 @@ func TestMerchantTONUSDTRefundPreview(t *testing.T) {
 			principal, e := q.MerchantTONUSDTPrincipal()
 			if err != nil || e != nil || principal.String() != "2" || v.FirstReceipt || v.USDPerTON.String() != "1000" || v.USDPerUSDT.String() != "1.02" || v.NetworkFee.String() != "0.00288871" || !v.AccountFunding.IsZero() || v.ExpiresAt != now.Add(15*time.Second).UnixMilli() {
 				t.Fatal("incorrect TON refund", principal, v, e, err)
+			}
+			if !v.NetworkCap.GreaterThan(v.NetworkFee) || !v.FundingCap.IsZero() {
+				t.Fatal("receiver rent must be covered by the network limit", v)
+			}
+			plan := TONMerchantReturn{JettonAtoms: principal.Shift(tonJettonDecimals).IntPart(), FullUSDTRefund: true}
+			change, err := q.MerchantReturnQuery()
+			if err != nil {
+				t.Fatal(err)
+			}
+			refund, err := plan.JettonQuery(q)
+			if err != nil || change == refund {
+				t.Fatal("indistinguishable payment change and merchandise refund", err)
+			}
+			plan.JettonAtoms++
+			if _, err = plan.JettonQuery(q); err == nil {
+				t.Fatal("authorized more than the original principal")
 			}
 		})
 	}
