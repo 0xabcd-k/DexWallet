@@ -27,7 +27,7 @@ func (s *Service) EstimateMerchantBaseRefund(ctx context.Context, merchantID int
 		return empty, apperror.New(apperror.Conflict, errors.New("original Base merchant route required"))
 	}
 	terms, err := q.MerchantBasePayment()
-	if err != nil || (q.CombinedBalanceUSD != "" && q.AssetID != BaseSepoliaETH) {
+	if err != nil {
 		return empty, apperror.New(apperror.Conflict, err)
 	}
 	if err := s.limiter.Allow(ctx, -merchantID); err != nil {

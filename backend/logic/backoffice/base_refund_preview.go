@@ -31,7 +31,7 @@ func (s *Service) MerchantBaseRefundAsset(ctx context.Context, chain *chainasset
 	if err != nil {
 		return "", err
 	}
-	if !chain.SupportsMerchantBase(asset) || (order.CombinedBaseId.Valid && asset != chainassets.BaseSepoliaETH) {
+	if !chain.SupportsMerchantBase(asset) {
 		return "", nil
 	}
 	return asset, nil
@@ -88,7 +88,8 @@ type MerchantRefundFunding struct {
 
 func (s *Service) baseRefundEnabled(asset string, combined bool) bool {
 	if combined {
-		return asset == chainassets.BaseSepoliaETH && s.combinedBaseETHRefunds
+		return asset == chainassets.BaseSepoliaETH && s.combinedBaseETHRefunds ||
+			asset == baseusdc.AssetID && s.combinedBaseUSDCRefunds
 	}
 	return asset == chainassets.BaseSepoliaETH || asset == baseusdc.AssetID && s.baseUSDCRefunds
 }
@@ -165,6 +166,7 @@ func (s *Service) PreviewMerchantBaseETHRefund(ctx context.Context, chain *chain
 }
 
 type MerchantBaseUSDCRefundPreview struct {
+	BalanceUSD       string
 	ExecutionEnabled bool
 	MerchantRefundFunding
 	OrderNo, PaymentIdx, WalletHint, Contract                                string
@@ -181,11 +183,14 @@ func (s *Service) PreviewMerchantBaseUSDCRefund(ctx context.Context, chain *chai
 	}
 	source, quote := plan.source, plan.quote
 	v := MerchantBaseUSDCRefundPreview{
-		ExecutionEnabled: s.baseUSDCRefunds,
+		ExecutionEnabled: s.baseRefundEnabled(source.Snapshot.AssetID, plan.order.CombinedBaseId.Valid),
 		OrderNo:          plan.order.OrderNo, PaymentIdx: plan.paymentIdx, WalletHint: plan.walletHint, Contract: baseusdc.SepoliaContract,
 		PaidUSDC: source.Snapshot.PayQuantity, OriginalFeeUSDC: source.Charged.String(), ChangeUSDC: source.Change.String(), PrincipalUSDC: source.Principal.String(),
 		OriginalUSDPerUSDC: source.Snapshot.USDPerCoin, RefundUSDPerUSDC: quote.AssetRate.String(), RefundUSDPerETH: quote.ETHRate.String(),
 		PrincipalValueUSD: source.Principal.Mul(quote.AssetRate).String(), Fee: quote.Fee, ExpiresAt: quote.Expires.UnixMilli(),
+	}
+	if plan.order.CombinedBaseId.Valid {
+		v.BalanceUSD = source.BalanceUSD.StringFixed(2)
 	}
 	v.MerchantRefundFunding, err = s.quoteBaseRefund(ctx, plan)
 	return v, err

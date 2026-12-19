@@ -175,7 +175,7 @@ func TestMerchantBaseUSDCRefundPreview(t *testing.T) {
 }
 
 func baseUSDCRefundApplication(v bo.MerchantBaseUSDCRefundPreview) bo.ApplyBaseRefund {
-	return bo.ApplyBaseRefund{OrderNo: v.OrderNo, QuoteIdx: v.QuoteIdx, PaymentIdx: v.PaymentIdx, Reason: "return to original payer",
+	return bo.ApplyBaseRefund{BalanceUSD: v.BalanceUSD, OrderNo: v.OrderNo, QuoteIdx: v.QuoteIdx, PaymentIdx: v.PaymentIdx, Reason: "return to original payer",
 		PrincipalUSDC: v.PrincipalUSDC, RefundUSDPerUSDC: v.RefundUSDPerUSDC, PrincipalUSD: v.PrincipalUSD,
 		FeeCapETH: v.Fee.BudgetETH, FeeBudgetUSD: v.FeeBudgetUSD, RefundUSDPerETH: v.RefundUSDPerETH}
 }

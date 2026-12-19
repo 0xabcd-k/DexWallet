@@ -1120,7 +1120,9 @@ for (const combined of [false, true]) test(combined ?
   }
 });
 
-test('merchant Base USDC refund separates original change, principal FX and ETH Gas through review and settlement', async ({ page }) => {
+for (const combined of [false, true]) test(combined ?
+  'merchant combined Base USDC refund separates both principals, ETH fees and original change' :
+  'merchant Base USDC refund separates original change, principal FX and ETH Gas through review and settlement', async ({ page }) => {
   for (const realm of ['merchant', 'admin']) {
     (await mockBackoffice(page, realm)).mustChangePassword = false;
     await page.addInitScript(({ key, raw }) => localStorage.setItem(key, JSON.stringify({ generation: 'usdc-refund', token: raw })),
@@ -1130,14 +1132,18 @@ test('merchant Base USDC refund separates original change, principal FX and ETH 
   await seedSession(page);
   const paymentIdx = '01111111111111111';
   const contract = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
-  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '0.01',
-    methods: ['chain'], paidMethod: 'chain', paymentIdx, state: 'paid', baseUsdcRefundPreviewAvailable: true, expiresAt: Date.now() + 900000 };
+  const gross = combined ? '0.011746' : '0.012094';
+  const fee = combined ? '0.001117' : '0.001293';
+  const change = combined ? '0.000424' : '0.000596';
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: combined ? '0.02' : '0.01',
+    methods: [combined ? 'combined' : 'chain'], paidMethod: combined ? 'combined' : 'chain', paymentIdx, state: 'paid', baseUsdcRefundPreviewAvailable: true, expiresAt: Date.now() + 900000 };
   const quoteIdx = '02333333333333333', reason = 'wrong size';
-  const terms = { principalUsdc: '0.010205', principalUsd: '0.01', refundUsdPerUsdc: '1.02', refundUsdPerEth: '2400',
+  const terms = { ...(combined && { balanceUsd: '0.01' }), principalUsdc: '0.010205', principalUsd: '0.01', refundUsdPerUsdc: '1.02', refundUsdPerEth: '2400',
     feeCapEth: '0.00000055', feeBudgetUsd: '0.00' };
   let expired = true, executionEnabled = false, funded = false, state = '';
   const details = () => ({ ...order, baseUsdcRefundPreviewAvailable: !state, ...(state && {
-    refundIdx: quoteIdx, refundUsdc: terms.principalUsdc, refundState: state, refundReason: reason, refundAmountUsd: terms.principalUsd,
+    refundIdx: quoteIdx, refundUsdc: terms.principalUsdc, refundState: state, refundReason: reason, refundAmountUsd: order.amountUsd,
+    ...(combined && { refundBalanceUsd: terms.balanceUsd, refundChainUsd: terms.principalUsd }),
     refundFeeCapEth: terms.feeCapEth, refundFeeCapUsd: terms.feeBudgetUsd, refundUsdPerEth: terms.refundUsdPerEth, refundUsdPerUsdc: terms.refundUsdPerUsdc,
   }) });
   await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
@@ -1145,10 +1151,10 @@ test('merchant Base USDC refund separates original change, principal FX and ETH 
     expect(route.request().method()).toBe('POST');
     expect(route.request().postData()).toBeNull();
     return route.fulfill({ json: envelope({
-      orderNo: 'book', paymentIdx, contract, walletHint: '0xecd1…86A8', paidUsdc: '0.012094', originalUsdPerUsdc: '0.98',
-      executionEnabled, originalFeeUsdc: '0.001293', changeUsdc: '0.000596', ...terms, principalValueUsd: '0.0104091',
-      networkFeeEth: '0.00000027', networkFeeUsd: '0.000648', estimatedDebitUsd: '0.01',
-      availableUsd: funded ? '1.00' : '0.00', shortfallUsd: funded ? '0.00' : '0.01', ...(funded && { quoteIdx }),
+      orderNo: 'book', paymentIdx, contract, walletHint: '0xecd1…86A8', paidUsdc: gross, originalUsdPerUsdc: '0.98',
+      executionEnabled, originalFeeUsdc: fee, changeUsdc: change, ...terms, principalValueUsd: '0.0104091',
+      networkFeeEth: '0.00000027', networkFeeUsd: '0.000648', estimatedDebitUsd: order.amountUsd,
+      availableUsd: funded ? '1.00' : '0.00', shortfallUsd: funded ? '0.00' : order.amountUsd, ...(funded && { quoteIdx }),
       feeCapUsd: '0.00132', expiresAt: Date.now() + (expired ? -1 : 30000),
     }) });
   });
@@ -1160,15 +1166,19 @@ test('merchant Base USDC refund separates original change, principal FX and ETH 
   await expect(page.getByText('Quote expired. Request a new quote.')).toBeVisible();
   expired = false;
   await button('Estimate Base USDC refund').click();
-  for (const line of [contract, '0xecd1…86A8', '0.012094 USDC · 0.98 USD/USDC', '0.001293 USDC', '0.000596 USDC',
+  for (const line of [contract, '0xecd1…86A8', gross + ' USDC · 0.98 USD/USDC', fee + ' USDC', change + ' USDC',
     '0.010205 USDC · 0.0104091 USD', '1.02 USD/USDC', '2400 USD/ETH', '0.00000027 ETH · 0.000648 USD', '0.00000055 ETH · 0.00132 USD']) {
     await expect(page.getByText(line, { exact: true })).toBeVisible();
   }
   await expect(page.getByText(/Estimates only/)).toBeVisible();
+  if (combined) {
+    await expect(page.getByRole('heading', { name: 'USD balance and Base Sepolia USDC refund' })).toBeVisible();
+    await expect(page.getByText('Return to USD balance (no fee)')).toBeVisible();
+  }
   await expect(button('Request full refund')).toHaveCount(0);
   executionEnabled = true;
   await button('Estimate Base USDC refund').click();
-  await expect(page.getByText(/The merchant needs another 0.01 USD/)).toBeVisible();
+  await expect(page.getByText('The merchant needs another ' + order.amountUsd + ' USD', { exact: false })).toBeVisible();
   await expect(button('Request full refund')).toHaveCount(0);
   await expect(page.getByLabel('Refund reason')).toHaveCount(0);
   funded = true;
@@ -1186,17 +1196,18 @@ test('merchant Base USDC refund separates original change, principal FX and ETH 
     return route.fulfill({ json: envelope(row()) });
   });
   await button('Estimate Base USDC refund').click();
-  await expect(page.getByText('0.01 USD + 0.00 USD')).toBeVisible();
+  await expect(page.getByText(combined ? '0.01 USD + 0.01 USD + 0.00 USD' : '0.01 USD + 0.00 USD')).toBeVisible();
   await page.getByLabel('Refund reason').fill(reason);
   await button('Request full refund').click();
   await expect(page.getByText(/0.010205 USDC → 0xecd1…86A8/)).toBeVisible();
+  if (combined) await expect(page.getByText(/Return to USD balance \(no fee\) · 0\.01 USD/)).toBeVisible();
   await button('Submit refund request').click();
   await expect(page.getByText('Pending review', { exact: true })).toBeVisible();
   await expect(page.getByText('0.010205 USDC · 0.01 USD')).toBeVisible();
   await expect(page.getByText('Devnet USDC refund')).toHaveCount(0);
   await expect(button('Estimate Base USDC refund')).toHaveCount(0);
   await page.goto('http://127.0.0.1:5175/base-refunds');
-  await expect(page.getByText('0.010205 USDC', { exact: true })).toBeVisible();
+  await expect(page.getByText(combined ? '0.01 USD + 0.010205 USDC' : '0.010205 USDC', { exact: true })).toBeVisible();
   await button('View request').click();
   await expect(page.getByText('1.02 USD/USDC')).toBeVisible();
   await expect(page.getByText('2400 USD/ETH')).toBeVisible();
@@ -1205,14 +1216,26 @@ test('merchant Base USDC refund separates original change, principal FX and ETH 
   await button('Confirm decision').click();
   await expect(page.getByText('Approved, awaiting payout', { exact: true })).toBeVisible();
   const shareToken = 'u'.repeat(32), finalHash = '0x' + 'b'.repeat(64);
-  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, refundState: 'refunded',
-    refundIdx: quoteIdx, refundUsdc: terms.principalUsdc, refundBaseHash: finalHash, baseAssetId: 'base-sepolia:usdc',
-    baseRefundState: 'confirmed', baseRefundUsdc: '0.000596', baseRefundHash: '0x' + 'c'.repeat(64) }) }));
-  await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
+  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, refundState: state,
+    ...(combined && { refundBalanceUsd: terms.balanceUsd }),
+    refundIdx: quoteIdx, refundUsdc: terms.principalUsdc, refundBaseHash: state === 'refunded' ? finalHash : '', baseAssetId: 'base-sepolia:usdc',
+    baseRefundState: 'confirmed', baseRefundUsdc: change, baseRefundHash: '0x' + 'c'.repeat(64) }) }));
+  if (combined) {
+    await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
+    await expect(page.getByText('Original USD balance payment (not yet refunded) · 0.01 USD')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View USD statement' })).toHaveCount(0);
+  }
+  state = 'refunded';
+  if (combined) await page.reload();
+  else await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
   await expect(page.getByText('Returned to your original wallet · 0.010205 USDC')).toBeVisible();
   await expect(page.getByText('Full refund transaction hash', { exact: false })).toContainText(finalHash);
-  await expect(page.getByText('USDC returned to the payment wallet · 0.000596 USDC · Return confirmed', { exact: false }))
+  await expect(page.getByText('USDC returned to the payment wallet · ' + change + ' USDC · Return confirmed', { exact: false }))
     .toContainText('0x' + 'c'.repeat(64));
+  if (combined) {
+    await expect(page.getByText('Returned to your USD balance with no fee · 0.01 USD')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View USD statement' })).toBeVisible();
+  }
 });
 
 test('merchant TON USDT refund quotes only the token principal and separates Gas and storage', async ({ page }) => {

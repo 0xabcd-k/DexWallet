@@ -68,9 +68,6 @@ func ReadMerchantBaseRefundSource(ctx context.Context, conn sqlx.SqlConn, order 
 	}
 	balance := decimal.Zero
 	if order.CombinedBaseId.Valid {
-		if asset != chainassets.BaseSepoliaETH {
-			return empty, mismatch
-		}
 		balance, err = combinedBaseRefundBalance(ctx, conn, order, quote)
 		if err != nil {
 			return empty, err

@@ -38,18 +38,19 @@ const (
 )
 
 type Config struct {
-	TONTestnetUSDTRefunds         bool   `json:",optional"`
-	TONTestnetRefunds             bool   `json:",optional"`
-	BaseSepoliaCombinedETHRefunds bool   `json:",optional"`
-	BaseSepoliaUSDCRefunds        bool   `json:",optional"`
-	DevnetCombinedTestUSDTRefunds bool   `json:",optional"`
-	DevnetCombinedUSDCRefunds     bool   `json:",optional"`
-	DevnetCombinedSOLRefunds      bool   `json:",optional"`
-	DevnetTestUSDTRefunds         bool   `json:",optional"`
-	WebhookSeed                   string `json:",optional"`
-	WebhookTestURL                string `json:",optional"`
-	AdminSecret                   string `json:",optional"`
-	MerchantSecret                string `json:",optional"`
+	TONTestnetUSDTRefunds          bool   `json:",optional"`
+	TONTestnetRefunds              bool   `json:",optional"`
+	BaseSepoliaCombinedETHRefunds  bool   `json:",optional"`
+	BaseSepoliaCombinedUSDCRefunds bool   `json:",optional"`
+	BaseSepoliaUSDCRefunds         bool   `json:",optional"`
+	DevnetCombinedTestUSDTRefunds  bool   `json:",optional"`
+	DevnetCombinedUSDCRefunds      bool   `json:",optional"`
+	DevnetCombinedSOLRefunds       bool   `json:",optional"`
+	DevnetTestUSDTRefunds          bool   `json:",optional"`
+	WebhookSeed                    string `json:",optional"`
+	WebhookTestURL                 string `json:",optional"`
+	AdminSecret                    string `json:",optional"`
+	MerchantSecret                 string `json:",optional"`
 }
 
 func (c Config) Check() error {
@@ -89,6 +90,7 @@ type Service struct {
 	tonUSDTRefunds          bool
 	tonRefunds              bool
 	combinedBaseETHRefunds  bool
+	combinedBaseUSDCRefunds bool
 	baseUSDCRefunds         bool
 	combinedTestUSDTRefunds bool
 	combinedUSDCRefunds     bool
@@ -119,6 +121,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		tonUSDTRefunds:          localPaymentsEnabled && c.TONTestnetUSDTRefunds,
 		tonRefunds:              localPaymentsEnabled && c.TONTestnetRefunds,
 		combinedBaseETHRefunds:  localPaymentsEnabled && c.BaseSepoliaCombinedETHRefunds,
+		combinedBaseUSDCRefunds: localPaymentsEnabled && c.BaseSepoliaCombinedUSDCRefunds,
 		baseUSDCRefunds:         localPaymentsEnabled && c.BaseSepoliaUSDCRefunds,
 		combinedTestUSDTRefunds: localPaymentsEnabled && c.DevnetCombinedTestUSDTRefunds,
 		combinedUSDCRefunds:     localPaymentsEnabled && c.DevnetCombinedUSDCRefunds,

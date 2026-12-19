@@ -33,6 +33,7 @@ func (l *ApplyBaseUsdcRefundLogic) ApplyBaseUsdcRefund(req *types.ApplyBaseUsdcR
 	row, err := s.ApplyBaseRefund(l.ctx, domain.ApplyBaseRefund{OrderNo: req.OrderNo,
 		QuoteIdx:         req.QuoteIdx,
 		PaymentIdx:       req.PaymentIdx,
+		BalanceUSD:       req.BalanceUsd,
 		PrincipalUSDC:    req.PrincipalUsdc,
 		RefundUSDPerUSDC: req.RefundUsdPerUsdc,
 		PrincipalUSD:     req.PrincipalUsd,

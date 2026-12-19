@@ -113,6 +113,7 @@ type ApplyBaseEthRefundRequest struct {
 }
 
 type ApplyBaseUsdcRefundRequest struct {
+	BalanceUsd       string `json:"balanceUsd,optional,omitempty"`
 	QuoteIdx         string `json:"quoteIdx"`
 	PaymentIdx       string `json:"paymentIdx"`
 	PrincipalUsdc    string `json:"principalUsdc"`
@@ -1459,6 +1460,7 @@ type MerchantBaseUsdcQuoteResponse struct {
 }
 
 type MerchantBaseUsdcRefundPreviewData struct {
+	BalanceUsd         string `json:"balanceUsd,optional,omitempty"`
 	ExecutionEnabled   bool   `json:"executionEnabled,optional,omitempty"`
 	QuoteIdx           string `json:"quoteIdx,optional,omitempty"`
 	PrincipalUsd       string `json:"principalUsd"`

@@ -177,7 +177,7 @@ test('combined Base ETH reconciles USD and ETH principal at the locked rate only
     { refundBaseHash: undefined }, { refundBalanceUsd: undefined },
     { refundChainUsd: '11.99', refundAmountUsd: '14.29' }, { refundAmountUsd: '12.00' }, { refundUsdPerEth: '2000' },
     { refundUsdPerSol: '120' }, { refundSolSignature: 'other' }, { refundUsdPerUsdc: '1' },
-    { refundEth: undefined, refundUsdc: '12', refundUsdPerUsdc: '1' }]) {
+    { refundUsdc: '12', refundUsdPerUsdc: '1' }]) {
     assert.throws(() => reconcile(db, { ...refund, ...change }));
   }
   reconcile(db, refund);
@@ -186,15 +186,25 @@ test('combined Base ETH reconciles USD and ETH principal at the locked rate only
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
 
-test('Base USDC refund verifies the original token amount separately from change and ETH Gas', t => {
+for (const combined of [false, true]) test(combined ?
+  'combined Base USDC reconciles both principal amounts and excludes ETH Gas and change' :
+  'Base USDC refund verifies the original token amount separately from change and ETH Gas', t => {
   const db = setup(t);
-  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'base-usdc-r1', eventVersion: 2,
-    refundAmountUsd: '12.54', refundUsdPerEth: '2400', refundUsdPerUsdc: '1.02', refundUsdc: '12.300001',
+  const refund = { ...order, paidMethod: combined ? 'combined' : 'chain', refundState: 'refunded', refundIdx: 'base-usdc-r1', eventVersion: 2,
+    ...(combined && { refundBalanceUsd: '2.30', refundChainUsd: '12.54', refundChargedFeeUsd: '0.03' }),
+    refundAmountUsd: combined ? '14.84' : '12.54', refundUsdPerEth: '2400', refundUsdPerUsdc: '1.02', refundUsdc: '12.300001',
     refundBaseHash: '0x' + 'b'.repeat(64), baseRefundHash: '0x' + 'c'.repeat(64) };
   for (const change of [{ refundBaseHash: undefined }, { refundBaseHash: '0xab' }, { refundSolSignature: 'wrong chain' },
     { refundUsdPerSol: '2000' }, { refundUsdPerEth: undefined }, { refundUsdPerEth: '0' }, { refundUsdPerUsdc: undefined },
     { refundUsdc: '12.3000001' }, { refundEth: '0.01' }, { refundAmountUsd: '12.55' }]) {
     assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  if (combined) {
+    for (const change of [{ refundBalanceUsd: undefined }, { refundBalanceUsd: '2.31' }, { refundChainUsd: undefined },
+      { refundChainUsd: '12.57', refundAmountUsd: '14.87' }, { refundBaseHash: refund.baseRefundHash },
+      { refundChargedFundingUsd: '1.00' }, { refundFundingCapSol: '0.002' }, { refundUsdPerUsdc: '1' }]) {
+      assert.throws(() => reconcile(db, { ...refund, ...change }));
+    }
   }
   reconcile(db, refund);
   receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: refund.refundIdx }));

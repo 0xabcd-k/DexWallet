@@ -353,6 +353,7 @@ func TestMerchantBaseRefundMigration(t *testing.T) {
 	t.Run("ETH", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "eth") })
 	t.Run("USDC", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "usdc") })
 	t.Run("combined", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "combined") })
+	t.Run("combined_usdc", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "combined_usdc") })
 }
 
 func checkMerchantBaseRefundMigration(t *testing.T, coin string) {
@@ -386,7 +387,7 @@ func checkMerchantBaseRefundMigration(t *testing.T, coin string) {
 	if err = db.QueryRow("SELECT asset_id=? AND principal_atoms=5000000000000 AND usd_per_usdc='' AND usd_per_eth='2000' AND state='pending' FROM merchant_base_refund", chainassets.BaseSepoliaETH).Scan(&ok); err != nil || !ok {
 		t.Fatal("legacy ETH terms changed", err)
 	}
-	if coin == "combined" {
+	if coin == "combined" || coin == "combined_usdc" {
 		if err = m.Migrate(112); err != nil {
 			t.Fatal(err)
 		}
@@ -399,6 +400,19 @@ func checkMerchantBaseRefundMigration(t *testing.T, coin string) {
 		mustExec(t, db, "UPDATE merchant_base_refund SET combined_base_id=1,balance_usd=3")
 		if _, err = db.Exec("UPDATE merchant_base_refund SET asset_id=?,usd_per_usdc='1'", baseusdc.AssetID); err == nil || !strings.Contains(err.Error(), "ck_base_refund_combined") {
 			t.Fatal("allowed unsupported combined asset", err)
+		}
+		if coin == "combined_usdc" {
+			if err = m.Migrate(113); err != nil {
+				t.Fatal(err)
+			}
+			mustExec(t, db, "UPDATE merchant_base_refund SET asset_id=?,usd_per_usdc='1.02',principal_atoms=10205", baseusdc.AssetID)
+			if err = m.Migrate(112); err == nil || !strings.Contains(err.Error(), "ck_base_refund_combined") {
+				t.Fatal("combined USDC downgrade was not blocked", err)
+			}
+			if err = db.QueryRow("SELECT combined_base_id=1 AND balance_usd=3 AND principal_atoms=10205 AND usd_per_usdc='1.02' FROM merchant_base_refund").Scan(&ok); err != nil || !ok {
+				t.Fatal("lost combined USDC refund", err)
+			}
+			return
 		}
 		if err = m.Migrate(111); err == nil || !strings.Contains(err.Error(), "ck_base_combined_refund_rollback") {
 			t.Fatal("missing rollback guard", err)
