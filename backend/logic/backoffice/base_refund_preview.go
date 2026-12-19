@@ -16,19 +16,22 @@ import (
 )
 
 func (s *Service) MerchantBaseRefundAsset(ctx context.Context, chain *chainassets.Service, order model.MerchantOrder) (string, error) {
-	if !s.RefundsEnabled() || !deposit.IsSingleBasePayment(order) {
+	if !s.RefundsEnabled() || !deposit.IsBaseRefundOrder(order) {
 		return "", nil
 	}
 	var asset string
 	err := s.store.conn.QueryRowCtx(ctx, &asset, `SELECT d.asset_id FROM base_deposit_order d JOIN merchant_base_payment p USING(quote_idx)
- WHERE d.quote_idx=? AND p.order_id=? AND d.state=? AND d.credit_voucher_id IS NOT NULL AND p.settled_at IS NOT NULL`, order.BaseQuoteIdx.String, order.Id, deposit.BaseCredited)
+ LEFT JOIN merchant_combined_base_quote c ON c.quote_idx=p.quote_idx
+ WHERE d.quote_idx=? AND p.order_id=? AND d.state=? AND d.credit_voucher_id IS NOT NULL AND p.settled_at IS NOT NULL
+ AND c.id <=> ? AND (c.id IS NULL OR (c.state=? AND c.order_id=p.order_id AND c.payer_id=p.payer_id))`,
+		order.BaseQuoteIdx.String, order.Id, deposit.BaseCredited, order.CombinedBaseId, model.CombinedBaseSettled)
 	if errors.Is(err, sqlx.ErrNotFound) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	if !chain.SupportsMerchantBase(asset) {
+	if !chain.SupportsMerchantBase(asset) || (order.CombinedBaseId.Valid && asset != chainassets.BaseSepoliaETH) {
 		return "", nil
 	}
 	return asset, nil
@@ -83,6 +86,13 @@ type MerchantRefundFunding struct {
 	QuoteIdx, PrincipalUSD, FeeBudgetUSD, AvailableUSD, EstimatedDebitUSD, ShortfallUSD string
 }
 
+func (s *Service) baseRefundEnabled(asset string, combined bool) bool {
+	if combined {
+		return asset == chainassets.BaseSepoliaETH && s.combinedBaseETHRefunds
+	}
+	return asset == chainassets.BaseSepoliaETH || asset == baseusdc.AssetID && s.baseUSDCRefunds
+}
+
 // The token amount stays fixed. Only the merchant's USD reservation uses
 // the two rates from this quote, truncated separately for principal and Gas.
 func (s *Service) quoteBaseRefund(ctx context.Context, plan baseRefundEstimate) (MerchantRefundFunding, error) {
@@ -100,16 +110,16 @@ func (s *Service) quoteBaseRefund(ctx context.Context, plan baseRefundEstimate) 
 	principal := source.Principal.Mul(quote.AssetRate).Truncate(2)
 	capWei := decimal.RequireFromString(quote.Fee.BudgetETH).Shift(18)
 	capUSD := baseFeeUSD(capWei, quote.ETHRate)
-	total := principal.Add(capUSD)
+	total := source.BalanceUSD.Add(principal).Add(capUSD)
 	v.PrincipalUSD, v.FeeBudgetUSD = principal.StringFixed(2), capUSD.StringFixed(2)
 	v.AvailableUSD, v.EstimatedDebitUSD = available.StringFixed(2), total.StringFixed(2)
 	v.ShortfallUSD = decimal.Max(decimal.Zero, total.Sub(available)).StringFixed(2)
-	if total.GreaterThan(available) || !principal.IsPositive() || (q.AssetID == baseusdc.AssetID && !s.baseUSDCRefunds) {
+	if total.GreaterThan(available) || !principal.IsPositive() || !s.baseRefundEnabled(q.AssetID, order.CombinedBaseId.Valid) {
 		return v, nil
 	}
 	result, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_base_refund
- (order_id,previous_id,state,payment_hash,sender,recipient,asset_id,principal_atoms,usd_per_usdc,usd_per_eth,principal_usd,original_cap_wei,fee_cap_wei,fee_cap_usd,expires_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, plan.previousID, BaseRefundQuoted, source.PaymentHash, strings.ToLower(q.FeePayer), strings.ToLower(q.WalletAddress), q.AssetID, source.PrincipalAtoms, usdcRate, quote.ETHRate.String(), principal, capWei, capWei, capUSD, quote.Expires.UTC().Truncate(time.Millisecond))
+ (order_id,combined_base_id,balance_usd,previous_id,state,payment_hash,sender,recipient,asset_id,principal_atoms,usd_per_usdc,usd_per_eth,principal_usd,original_cap_wei,fee_cap_wei,fee_cap_usd,expires_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, order.CombinedBaseId, source.BalanceUSD, plan.previousID, BaseRefundQuoted, source.PaymentHash, strings.ToLower(q.FeePayer), strings.ToLower(q.WalletAddress), q.AssetID, source.PrincipalAtoms, usdcRate, quote.ETHRate.String(), principal, capWei, capWei, capUSD, quote.Expires.UTC().Truncate(time.Millisecond))
 	if err != nil {
 		return empty, err
 	}
@@ -122,6 +132,8 @@ func (s *Service) quoteBaseRefund(ctx context.Context, plan baseRefundEstimate) 
 }
 
 type MerchantBaseETHRefundPreview struct {
+	ExecutionEnabled bool
+	BalanceUSD       string
 	MerchantRefundFunding
 	OrderNo, PaymentIdx, WalletHint                       string
 	PaidETH, OriginalFeeETH, ChangeETH, PrincipalETH      string
@@ -139,10 +151,14 @@ func (s *Service) PreviewMerchantBaseETHRefund(ctx context.Context, chain *chain
 	order, source, quote := plan.order, plan.source, plan.quote
 	q := source.Snapshot
 	v := MerchantBaseETHRefundPreview{
-		OrderNo: order.OrderNo, PaymentIdx: plan.paymentIdx, WalletHint: plan.walletHint,
+		ExecutionEnabled: s.baseRefundEnabled(q.AssetID, order.CombinedBaseId.Valid),
+		OrderNo:          order.OrderNo, PaymentIdx: plan.paymentIdx, WalletHint: plan.walletHint,
 		PaidETH: q.PayQuantity, OriginalFeeETH: source.Charged.String(), ChangeETH: source.Change.String(), PrincipalETH: source.Principal.String(),
 		OriginalUSDPerETH: q.USDPerCoin, RefundUSDPerETH: quote.ETHRate.String(), PrincipalValueUSD: source.Principal.Mul(quote.ETHRate).String(),
 		Fee: quote.Fee, ExpiresAt: quote.Expires.UnixMilli(),
+	}
+	if order.CombinedBaseId.Valid {
+		v.BalanceUSD = source.BalanceUSD.StringFixed(2)
 	}
 	v.MerchantRefundFunding, err = s.quoteBaseRefund(ctx, plan)
 	return v, err

@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
 	merchant "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -19,14 +21,15 @@ import (
 
 type MerchantBaseRefundSource struct {
 	PaymentHash                                string
+	BalanceUSD                                 decimal.Decimal
 	VoucherID, PayerID                         int64
 	Snapshot                                   chainassets.DepositPreview
 	Principal, PrincipalAtoms, Charged, Change decimal.Decimal
 }
 
-func IsSingleBasePayment(order merchant.MerchantOrder) bool {
+func IsBaseRefundOrder(order merchant.MerchantOrder) bool {
 	return order.State == merchant.OrderPaid && order.BaseQuoteIdx.Valid && !order.SolQuoteIdx.Valid && !order.TonQuoteIdx.Valid &&
-		!order.CombinedAttemptId.Valid && !order.CombinedBaseId.Valid && !order.CombinedTonId.Valid
+		!order.CombinedAttemptId.Valid && !order.CombinedTonId.Valid
 }
 
 // BaseCredited records the verified final receipt. Recover the signed total and
@@ -34,7 +37,7 @@ func IsSingleBasePayment(order merchant.MerchantOrder) bool {
 func ReadMerchantBaseRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx, asset string) (MerchantBaseRefundSource, error) {
 	var empty MerchantBaseRefundSource
 	mismatch := apperror.New(apperror.Conflict, errors.New("Base refund differs from credited merchant order"))
-	if !IsSingleBasePayment(order) || !chainassets.IsBaseWithdrawalAsset(asset) {
+	if !IsBaseRefundOrder(order) || !chainassets.IsBaseWithdrawalAsset(asset) {
 		return empty, mismatch
 	}
 	idx := order.BaseQuoteIdx.String
@@ -59,9 +62,26 @@ func ReadMerchantBaseRefundSource(ctx context.Context, conn sqlx.SqlConn, order 
 		return empty, err
 	}
 	if !payment.SettledAt.Valid || payment.OrderId != order.Id || payment.PayerId != quote.UserId ||
-		q.QuoteIdx != idx || q.MerchantOrderIdx != orderIdx || q.AssetID != o.AssetId || q.CombinedBalanceUSD != "" ||
-		q.TargetUSD != order.AmountUsd.StringFixed(2) || !strings.EqualFold(q.FeePayer, o.Sponsor) ||
+		q.QuoteIdx != idx || q.MerchantOrderIdx != orderIdx || q.AssetID != o.AssetId || !strings.EqualFold(q.FeePayer, o.Sponsor) ||
 		q.ExpiresAt != quote.QuoteExpiresAt.UnixMilli() || o.AcceptedAt.Before(quote.ConfirmedAt) || o.AcceptedAt.UnixMilli() >= q.ExpiresAt {
+		return empty, mismatch
+	}
+	balance := decimal.Zero
+	if order.CombinedBaseId.Valid {
+		if asset != chainassets.BaseSepoliaETH {
+			return empty, mismatch
+		}
+		balance, err = combinedBaseRefundBalance(ctx, conn, order, quote)
+		if err != nil {
+			return empty, err
+		}
+		if !balance.IsPositive() || balance.StringFixed(2) != q.CombinedBalanceUSD {
+			return empty, mismatch
+		}
+	} else if q.CombinedBalanceUSD != "" {
+		return empty, mismatch
+	}
+	if order.AmountUsd.Sub(balance).StringFixed(2) != q.TargetUSD {
 		return empty, mismatch
 	}
 	proof, err := q.BaseAuthorization()
@@ -99,5 +119,26 @@ func ReadMerchantBaseRefundSource(ctx context.Context, conn sqlx.SqlConn, order 
 	if !credited {
 		return empty, mismatch
 	}
-	return MerchantBaseRefundSource{PaymentHash: o.TxHash.String, VoucherID: o.CreditVoucherId.Int64, PayerID: payment.PayerId, Snapshot: q, Principal: terms.Principal, PrincipalAtoms: terms.Principal.Shift(terms.Decimals), Charged: charged, Change: change}, nil
+	return MerchantBaseRefundSource{BalanceUSD: balance, PaymentHash: o.TxHash.String, VoucherID: o.CreditVoucherId.Int64, PayerID: payment.PayerId, Snapshot: q, Principal: terms.Principal, PrincipalAtoms: terms.Principal.Shift(terms.Decimals), Charged: charged, Change: change}, nil
+}
+
+// Only the consumed principal hold belongs to the payer. The two gas grants
+// and the original change transfer settle independently of this refund.
+func combinedBaseRefundBalance(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, quote *model.DepositQuoteConfirmation) (decimal.Decimal, error) {
+	var row struct {
+		Balance decimal.Decimal `db:"balance_usd"`
+	}
+	err := conn.QueryRowCtx(ctx, &row, `SELECT c.balance_usd FROM merchant_combined_base_quote c
+ JOIN account_hold h ON h.id=c.principal_hold_id AND h.business_type=? AND h.business_id=c.id AND h.status=? AND h.amount=c.balance_usd
+ JOIN user_account a ON a.id=h.account_id AND a.user_id=c.payer_id AND a.kind=?
+ JOIN ledger_voucher v ON v.id=h.resolved_voucher_id AND v.original_voucher_id=h.hold_voucher_id
+   AND v.business_type=h.business_type AND v.business_id=c.id AND v.action=?
+ JOIN ledger_entry e ON e.voucher_id=v.id AND e.account_id=a.id AND e.balance_part=? AND e.side=? AND e.amount=c.balance_usd
+ WHERE c.id=? AND c.quote_idx=? AND c.order_id=? AND c.payer_id=? AND c.state=? AND c.snapshot_json=?`,
+		account.BusinessCombinedBasePrincipal, am.HoldConsumed, am.KindUSD, account.ActionConsume, am.BalanceHeld, account.SideDebit,
+		order.CombinedBaseId.Int64, quote.QuoteIdx, order.Id, quote.UserId, merchant.CombinedBaseSettled, quote.SnapshotJson)
+	if errors.Is(err, sqlx.ErrNotFound) {
+		return decimal.Zero, apperror.New(apperror.Conflict, errors.New("combined Base refund missing matching consumed USD principal"))
+	}
+	return row.Balance, err
 }

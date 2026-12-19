@@ -103,6 +103,7 @@ export interface ApplyBalanceRefundRequestParams {
 }
 
 export interface ApplyBaseEthRefundRequest {
+	balanceUsd?: string
 	quoteIdx: string
 	paymentIdx: string
 	principalEth: string
@@ -476,6 +477,7 @@ export interface BaseRefundAttempt {
 }
 
 export interface BaseRefundData {
+	balanceUsd?: string
 	idx: string
 	merchantIdx: string
 	merchantName: string
@@ -1440,6 +1442,8 @@ export interface MerchantBaseEthQuoteResponse {
 }
 
 export interface MerchantBaseEthRefundPreviewData {
+	executionEnabled: boolean
+	balanceUsd?: string
 	quoteIdx?: string
 	principalUsd: string
 	feeBudgetUsd: string

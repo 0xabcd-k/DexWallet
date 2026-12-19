@@ -1014,7 +1014,9 @@ test('merchant Base ETH refund separates original change from principal and new 
   await expect(page.getByLabel('Refund reason')).toHaveCount(0);
 });
 
-test('merchant Base ETH refund requires an explicit increase and keeps the two transaction hashes separate', async ({ page }) => {
+for (const combined of [false, true]) test(combined ?
+  'merchant combined Base ETH refund checks both shares through approval, retry and the USD statement' :
+  'merchant Base ETH refund requires an explicit increase and keeps the two transaction hashes separate', async ({ page }) => {
   for (const realm of ['merchant', 'admin']) {
     (await mockBackoffice(page, realm)).mustChangePassword = false;
     await page.addInitScript(({ key, raw }) => localStorage.setItem(key, JSON.stringify({ generation: 'eth-refund', token: raw })),
@@ -1023,22 +1025,23 @@ test('merchant Base ETH refund requires an explicit increase and keeps the two t
   await mockAccount(page);
   await seedSession(page);
   const shareToken = 'e'.repeat(32), paymentIdx = '01111111111111111', quoteIdx = '02333333333333333';
-  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '0.01', paidAt: Date.now(),
-    methods: ['chain'], paidMethod: 'chain', paymentIdx, feeUsd: '0.00', state: 'paid', expiresAt: Date.now() + 900000 };
-  const terms = { principalEth: '0.000005', principalUsd: '0.01', refundUsdPerEth: '2000', feeCapEth: '0.0000231', feeBudgetUsd: '0.04' };
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: combined ? '0.03' : '0.01', paidAt: Date.now(),
+    methods: [combined ? 'combined' : 'chain'], paidMethod: combined ? 'combined' : 'chain', paymentIdx, feeUsd: '0.00', state: 'paid', expiresAt: Date.now() + 900000 };
+  const terms = { ...(combined && { balanceUsd: '0.02' }), principalEth: '0.000005', principalUsd: '0.01', refundUsdPerEth: '2000', feeCapEth: '0.0000231', feeBudgetUsd: '0.04' };
   const reason = 'duplicate purchase', payoutHash = '0x' + 'a'.repeat(64), finalHash = '0x' + 'b'.repeat(64);
   const increase = { quoteIdx: '04444444444444444', paymentIdx, refundIdx: quoteIdx, payoutHash,
     previousCapEth: terms.feeCapEth, addedEth: '0.0000042', addedUsd: '0.01', feeCapEth: '0.0000273', feeCapUsd: '0.05', refundUsdPerEth: '2000' };
-  let state = '', increased = false;
+  let state = '', increased = false, readOnly = combined;
   const details = () => ({ ...order, baseEthRefundPreviewAvailable: !state, ...(state && { refundState: state, refundIdx: quoteIdx,
-    refundEth: terms.principalEth, refundAmountUsd: terms.principalUsd, refundReason: reason, refundUsdPerEth: terms.refundUsdPerEth,
+    refundEth: terms.principalEth, refundAmountUsd: order.amountUsd,
+    ...(combined && { refundBalanceUsd: terms.balanceUsd, refundChainUsd: terms.principalUsd }), refundReason: reason, refundUsdPerEth: terms.refundUsdPerEth,
     refundFeeCapEth: increased ? increase.feeCapEth : terms.feeCapEth, refundFeeCapUsd: increased ? increase.feeCapUsd : terms.feeBudgetUsd,
     ...(state === 'retry_ready' && { refundEnabled: true, refundBaseHash: payoutHash, refundMerchantGasEth: '0.0000042' }) }) });
   await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
   await page.route('**/api/v1/merchant/orders/book/base-eth-refund-preview', route => route.fulfill({ json: envelope({
-    ...terms, paymentIdx, quoteIdx, orderNo: 'book', walletHint: '0xecd1…86A8', paidEth: '0.000025', originalUsdPerEth: '2000',
+    ...terms, paymentIdx, executionEnabled: !readOnly, ...(!readOnly && { quoteIdx }), orderNo: 'book', walletHint: '0xecd1…86A8', paidEth: '0.000025', originalUsdPerEth: '2000',
     originalFeeEth: '0.000006', changeEth: '0.000014', principalValueUsd: '0.01', networkFeeEth: '0.0000105', networkFeeUsd: '0.021',
-    feeCapUsd: '0.0462', estimatedDebitUsd: '0.05', availableUsd: '1.00', shortfallUsd: '0.00', expiresAt: Date.now() + 30000,
+    feeCapUsd: '0.0462', estimatedDebitUsd: combined ? '0.07' : '0.05', availableUsd: '1.00', shortfallUsd: '0.00', expiresAt: Date.now() + 30000,
   }) }));
   await page.route('**/api/v1/merchant/orders/book/base-eth-refund', route => {
     expect(route.request().postDataJSON()).toEqual({ ...terms, quoteIdx, paymentIdx, reason });
@@ -1064,13 +1067,21 @@ test('merchant Base ETH refund requires an explicit increase and keeps the two t
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const merchant = 'http://127.0.0.1:5174/orders/view/book';
   await page.goto(merchant);
+  if (combined) {
+    await button('Estimate ETH refund').click();
+    await expect(page.getByText(/Estimates only/)).toBeVisible();
+    await expect(button('Request full refund')).toHaveCount(0);
+    readOnly = false;
+  }
   await button('Estimate ETH refund').click();
-  await expect(page.getByText('0.01 USD + 0.04 USD')).toBeVisible();
+  await expect(page.getByText(combined ? '0.02 USD + 0.01 USD + 0.04 USD' : '0.01 USD + 0.04 USD')).toBeVisible();
   await page.getByLabel('Refund reason').fill(reason);
   await button('Request full refund').click();
+  if (combined) await expect(page.getByText(/Return to USD balance \(no fee\) · 0\.02 USD/)).toBeVisible();
   await button('Submit refund request').click();
   await expect(page.getByText('Pending review', { exact: true })).toBeVisible();
   await page.goto('http://127.0.0.1:5175/base-refunds');
+  if (combined) await expect(page.getByText('0.02 USD + 0.000005 ETH')).toBeVisible();
   await button('View request').click();
   await expect(page.getByText(row().paymentHash)).toBeVisible();
   await page.getByLabel('Decision reason').fill('verified');
@@ -1080,6 +1091,7 @@ test('merchant Base ETH refund requires an explicit increase and keeps the two t
   state = 'retry_ready';
   await page.goto(merchant);
   await expect(page.getByText(payoutHash)).toBeVisible();
+  if (combined) await expect(page.getByText('0.000005 ETH · 0.01 USD')).toBeVisible();
   await button('Estimate retry fee').click();
   await expect(page.getByText('0.0000042 ETH · 0.01 USD')).toBeVisible();
   await button('Increase Gas limit').click();
@@ -1087,13 +1099,25 @@ test('merchant Base ETH refund requires an explicit increase and keeps the two t
   await expect(button('Increase Gas limit')).toHaveCount(0);
   await expect(page.getByText('0.0000273 ETH · 0.05 USD')).toBeVisible();
   await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, refundState: 'refunded',
-    refundIdx: quoteIdx, refundEth: '0.000005', refundBaseHash: finalHash, baseAssetId: 'base-sepolia:eth',
+    refundIdx: quoteIdx, ...(combined && { refundBalanceUsd: terms.balanceUsd }), refundEth: '0.000005', refundBaseHash: finalHash, baseAssetId: 'base-sepolia:eth',
     baseRefundState: 'confirmed', baseRefundEth: '0.000014', baseRefundHash: '0x' + 'c'.repeat(64) }) }));
   await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
   await expect(page.getByText('Returned to your original wallet · 0.000005 ETH')).toBeVisible();
   await expect(page.getByText('Full refund transaction hash', { exact: false })).toContainText(finalHash);
   await expect(page.getByText('ETH returned to the payment wallet · 0.000014 ETH · Return confirmed', { exact: false }))
     .toContainText('0x' + 'c'.repeat(64));
+  if (combined) {
+    await expect(page.getByText('Returned to your USD balance with no fee · 0.02 USD')).toBeVisible();
+    await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({ nextCursor: '', entries: [{
+      idx: '04444444444444444', voucherIdx: '05555555555555555', businessType: 'merchant_base_refund', businessIdx: quoteIdx,
+      merchantOrderToken: shareToken, action: 'post', kind: 'usd_balance', unit: 'USD', direction: 'in', amount: '0.02',
+      balanceAfter: '1.00', balancePart: 'available', activity: 'posted', createdAt: new Date().toISOString(),
+    }] }) }));
+    await page.getByRole('link', { name: 'View USD statement' }).click();
+    await expect(page.getByText('Merchant refund', { exact: true }).first()).toBeVisible();
+    await page.getByRole('link', { name: quoteIdx }).click();
+    await expect(page.getByText('Returned to your original wallet · 0.000005 ETH')).toBeVisible();
+  }
 });
 
 test('merchant Base USDC refund separates original change, principal FX and ETH Gas through review and settlement', async ({ page }) => {

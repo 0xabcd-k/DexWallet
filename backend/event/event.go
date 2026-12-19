@@ -121,6 +121,7 @@ func AppendMerchantSolRefund(ctx context.Context, session sqlx.Session, orderID 
 
 type BaseRefund struct {
 	MerchantPayment
+	BalanceUSD    string `json:"balanceUsd,omitempty"`
 	RefundID      int64  `json:"refundId,string"`
 	Hash          string `json:"hash"`
 	PrincipalETH  string `json:"principalEth,omitempty"`

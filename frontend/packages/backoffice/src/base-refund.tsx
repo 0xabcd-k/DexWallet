@@ -64,7 +64,7 @@ function RetryFee({ order, reload }: Props) {
   </>;
 }
 
-type Terms = Partial<Record<'principalEth' | 'principalUsdc' | 'refundUsdPerUsdc' | 'principalUsd' | 'refundUsdPerEth' | 'feeCapEth' | 'feeCapUsd' |
+type Terms = Partial<Record<'balanceUsd' | 'principalEth' | 'principalUsdc' | 'refundUsdPerUsdc' | 'principalUsd' | 'refundUsdPerEth' | 'feeCapEth' | 'feeCapUsd' |
   'payoutHash' | 'merchantGasEth' | 'chargedFeeUsd', string | undefined>>;
 
 function principal(row: Terms) {
@@ -74,6 +74,7 @@ function principal(row: Terms) {
 function RefundTerms(row: Terms) {
   const { t } = useTranslation();
   return <>
+    {row.balanceUsd && <div><dt>{t('srBalance')}</dt><dd>{row.balanceUsd} USD</dd></div>}
     <div><dt>{t('srPrincipal')}</dt><dd>{principal(row)} · {row.principalUsd} USD</dd></div>
     {row.refundUsdPerUsdc && <div><dt>{t('srTokenRate')}</dt><dd>{row.refundUsdPerUsdc} USD/USDC</dd></div>}
     <div><dt>{t(row.principalUsdc ? 'baseGasRate' : 'srRate')}</dt><dd>{row.refundUsdPerEth} USD/ETH</dd></div>
@@ -87,7 +88,7 @@ function RefundTerms(row: Terms) {
 export function BaseRefundQueue() {
   const { t } = useTranslation();
   return <ChainRefundQueue<BaseRefundData> queue="/base-refunds" title={t('baseRefundQueue')}
-    quantity={principal} details={row => <>
+    quantity={row => (row.balanceUsd ? row.balanceUsd + ' USD + ' : '') + principal(row)} details={row => <>
       <div><dt>{t('basePaymentHash')}</dt><dd>{row.paymentHash}</dd></div>
       <RefundTerms {...row}/>
     </>}/>;
@@ -101,6 +102,7 @@ function Estimate({ quote }: { quote: Preview }) {
   const symbol = usdc ? 'USDC' : 'ETH';
   return <dl className="merchant-summary">
     <div><dt>{t('srWallet')}</dt><dd>{quote.walletHint}</dd></div>
+    {!usdc && quote.balanceUsd && <div><dt>{t('srBalance')}</dt><dd>{quote.balanceUsd} USD</dd></div>}
     {usdc && <div><dt>{t('baseUsdcContract')}</dt><dd>{quote.contract}</dd></div>}
     <div><dt>{t('srOriginal')}</dt><dd>{usdc ? quote.paidUsdc : quote.paidEth} {symbol} · {usdc ? quote.originalUsdPerUsdc : quote.originalUsdPerEth} USD/{symbol}</dd></div>
     <div><dt>{t('srOriginalFee')}</dt><dd>{usdc ? quote.originalFeeUsdc : quote.originalFeeEth} {symbol}</dd></div>
@@ -110,7 +112,7 @@ function Estimate({ quote }: { quote: Preview }) {
     <div><dt>{t(usdc ? 'baseGasRate' : 'srRate')}</dt><dd>{quote.refundUsdPerEth} USD/ETH</dd></div>
     <div><dt>{t('srNetworkEstimate')}</dt><dd>{quote.networkFeeEth} ETH · {quote.networkFeeUsd} USD</dd></div>
     <div><dt>{t('srCap')}</dt><dd>{quote.feeCapEth} ETH · {quote.feeCapUsd} USD</dd></div>
-    <div><dt>{t('baseEthDebit')}</dt><dd>{quote.principalUsd} USD + {quote.feeBudgetUsd} USD</dd></div>
+    <div><dt>{t('baseEthDebit')}</dt><dd>{!usdc && quote.balanceUsd && quote.balanceUsd + ' USD + '}{quote.principalUsd} USD + {quote.feeBudgetUsd} USD</dd></div>
     <div><dt>{t('srTotal')}</dt><dd>{quote.estimatedDebitUsd} USD</dd></div>
     <div><dt>{t('srAvailable')}</dt><dd>{quote.availableUsd} USD</dd></div>
     <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
@@ -125,12 +127,14 @@ export function MerchantBaseRefund({ order, reload }: Props) {
   const path = '/orders/' + encodeURIComponent(order.orderNo) + (usdc ? '/base-usdc-refund' : '/base-eth-refund');
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const expired = useQuoteExpiry(quote?.expiresAt);
-  const estimateOnly = usdc && !(quote && 'principalUsdc' in quote && quote.executionEnabled);
+  const combined = order.paidMethod === 'combined';
+  const estimateOnly = (usdc || combined) && !quote?.executionEnabled;
   async function preview() {
     setBusy(true); setQuote(undefined); setError(undefined);
     try {
       const result = await client.request(path + '-preview', decodeData<Preview>, { method: 'POST' });
-      if (result.orderNo !== order.orderNo || result.paymentIdx !== order.paymentIdx || usdc !== ('principalUsdc' in result)) {
+      if (result.orderNo !== order.orderNo || result.paymentIdx !== order.paymentIdx || usdc !== ('principalUsdc' in result) ||
+          combined !== ('balanceUsd' in result && !!result.balanceUsd)) {
         reload();
         return;
       }
@@ -142,7 +146,7 @@ export function MerchantBaseRefund({ order, reload }: Props) {
     const body: ApplyBaseEthRefundRequest | ApplyBaseUsdcRefundRequest = {
       quoteIdx: quote.quoteIdx, paymentIdx: quote.paymentIdx, principalUsd: quote.principalUsd,
       ...('principalUsdc' in quote ? { principalUsdc: quote.principalUsdc, refundUsdPerUsdc: quote.refundUsdPerUsdc }
-        : { principalEth: quote.principalEth }),
+        : { principalEth: quote.principalEth, ...(quote.balanceUsd && { balanceUsd: quote.balanceUsd }) }),
       refundUsdPerEth: quote.refundUsdPerEth, feeCapEth: quote.feeCapEth, feeBudgetUsd: quote.feeBudgetUsd, reason,
     };
     setBusy(true); setError(undefined);
@@ -152,12 +156,13 @@ export function MerchantBaseRefund({ order, reload }: Props) {
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   return <section className="bo-form">
-    <h2>{t(usdc ? 'baseUsdcRefundTitle' : 'baseEthRefundTitle')}</h2>
+    <h2>{t(combined ? 'baseCombinedEthRefundTitle' : usdc ? 'baseUsdcRefundTitle' : 'baseEthRefundTitle')}</h2>
+    {combined && <p>{t('srCombinedTerms', { asset: 'ETH' })}</p>}
     {(order.refundEth || order.refundUsdc) && <dl className="merchant-summary">
       <div><dt>{t('rfId')}</dt><dd>{order.refundIdx}</dd></div>
       <div><dt>{t('rfState')}</dt><dd>{t('rf_' + order.refundState)}</dd></div>
       <RefundTerms principalEth={order.refundEth} principalUsdc={order.refundUsdc} refundUsdPerUsdc={order.refundUsdPerUsdc}
-        principalUsd={order.refundAmountUsd} refundUsdPerEth={order.refundUsdPerEth}
+        balanceUsd={order.refundBalanceUsd} principalUsd={order.refundChainUsd ?? order.refundAmountUsd} refundUsdPerEth={order.refundUsdPerEth}
         feeCapEth={order.refundFeeCapEth} feeCapUsd={order.refundFeeCapUsd} payoutHash={order.refundBaseHash}
         merchantGasEth={order.refundMerchantGasEth} chargedFeeUsd={order.refundChargedFeeUsd}/>
       <div><dt>{t('rfReason')}</dt><dd>{order.refundReason}</dd></div>
@@ -170,13 +175,17 @@ export function MerchantBaseRefund({ order, reload }: Props) {
     {(order.baseEthRefundPreviewAvailable || order.baseUsdcRefundPreviewAvailable) && <Button onClick={preview} disabled={busy}>{t(usdc ? 'baseUsdcRefundPreview' : 'baseEthRefundPreview')}</Button>}
     {quote && (expired ? <p role="status">{t('srExpired')}</p> : <>
       <Estimate quote={quote}/>
-      {estimateOnly ? <p>{t('srEstimateOnly')}</p> : <>
+      {estimateOnly ? <>
+        {combined && <p>{t('srCombinedProposal', { asset: 'ETH' })}</p>}
+        <p>{t('srEstimateOnly')}</p>
+      </> : <>
         <p>{t(usdc ? 'baseUsdcRefundHint' : 'baseEthRefundHint')} {t('baseGasNote')}</p>
         <p>{t('srPolicy')}</p>
         {!quote.quoteIdx ? <p role="status">{quote.principalUsd === '0.00' ? t('srMinimum') : t('srShort', { amount: quote.shortfallUsd })}</p> : <>
           <label>{t('rfReason')}<Input.TextArea maxLength={512} disabled={busy} value={reason} onChange={e => setReason(e.target.value)}/></label>
           <Popconfirm key={quote.quoteIdx} title={t('srConfirm')}
-            description={order.orderNo + ' · ' + principal(quote) + ' → ' + quote.walletHint + ' · ' + quote.estimatedDebitUsd + ' USD'}
+            description={<>{!('principalUsdc' in quote) && quote.balanceUsd && <>{t('srBalance')} · {quote.balanceUsd} USD<br/></>}
+              {order.orderNo} · {principal(quote)} → {quote.walletHint} · {quote.estimatedDebitUsd} USD</>}
             okText={t('rfSubmit')} cancelText={t('boCancel')} onConfirm={apply}>
             <Button type="primary" disabled={!reason.trim() || busy}>{t('rfApply')}</Button>
           </Popconfirm>

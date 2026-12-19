@@ -58,7 +58,9 @@ func (m *customUserAccountModel) ListEntries(ctx context.Context, userID int64, 
         LEFT JOIN merchant_balance_payment p ON p.voucher_id=COALESCE(v.original_voucher_id,v.id) AND p.payer_id=a.user_id
           AND (p.voucher_id=v.id OR r.order_id=p.id)
         LEFT JOIN merchant_sol_refund sr ON sr.voucher_id=v.id AND sr.combined_attempt_id IS NOT NULL
-        LEFT JOIN merchant_order o ON o.id=COALESCE(p.id,sr.order_id) AND (p.id IS NOT NULL OR o.sol_payer_id=a.user_id)
+        LEFT JOIN merchant_base_refund br ON br.voucher_id=v.id AND br.combined_base_id IS NOT NULL
+        LEFT JOIN merchant_combined_base_quote bc ON bc.id=br.combined_base_id AND bc.order_id=br.order_id AND bc.payer_id=a.user_id
+        LEFT JOIN merchant_order o ON o.id=COALESCE(p.id,sr.order_id,bc.order_id) AND (p.id IS NOT NULL OR o.sol_payer_id=a.user_id OR bc.id IS NOT NULL)
 		LEFT JOIN deposit_quote_confirmation q ON q.quote_idx=COALESCE(d.quote_idx,b.quote_idx,t.quote_idx,w.quote_idx)
 		WHERE a.user_id=? AND NOT(e.balance_part='held' AND v.action IN ('hold','release'))`
 	args := []any{userID}

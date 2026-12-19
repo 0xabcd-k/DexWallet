@@ -519,6 +519,7 @@ type (
         Data SolRefundListData `json:"data"`
     }
     ApplyBaseEthRefundRequest {
+        BalanceUsd string `json:"balanceUsd,optional,omitempty"`
         QuoteIdx string `json:"quoteIdx"`
         PaymentIdx string `json:"paymentIdx"`
         PrincipalEth string `json:"principalEth"`
@@ -582,6 +583,7 @@ type (
         Decision string `json:"decision,options=approve|reject"`
     }
     BaseRefundData {
+        BalanceUsd string `json:"balanceUsd,optional,omitempty"`
         Idx string `json:"idx"`
         MerchantIdx string `json:"merchantIdx"`
         MerchantName string `json:"merchantName"`
@@ -620,6 +622,8 @@ type (
         Data BaseRefundListData `json:"data"`
     }
     MerchantBaseEthRefundPreviewData {
+        ExecutionEnabled bool `json:"executionEnabled"`
+        BalanceUsd string `json:"balanceUsd,optional,omitempty"`
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         PrincipalUsd string `json:"principalUsd"`
         FeeBudgetUsd string `json:"feeBudgetUsd"`

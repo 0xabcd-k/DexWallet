@@ -60,6 +60,9 @@ func offlineBaseRefundKeys(t *testing.T, db *sql.DB, q chainassets.DepositPrevie
 	if q.AssetID == baseusdc.AssetID {
 		coin = "usdc"
 	}
+	if q.CombinedBalanceUSD != "" {
+		coin = "combined-" + coin
+	}
 	original := &readBaseOrder(t, coin).tx
 	raw := types.NewTx(&types.DynamicFeeTx{ChainID: original.ChainId(), To: original.To(), Nonce: original.Nonce(), Gas: 100000, GasFeeCap: big.NewInt(1000000), GasTipCap: big.NewInt(1), Data: data})
 	signed, err := types.SignTx(raw, types.LatestSignerForChainID(raw.ChainId()), sponsor)
@@ -75,11 +78,24 @@ func offlineBaseRefundKeys(t *testing.T, db *sql.DB, q chainassets.DepositPrevie
 		t.Fatal(err)
 	}
 	mustExec(t, db, "UPDATE deposit_quote_confirmation SET snapshot_json=? WHERE quote_idx=?", snap, q.QuoteIdx)
+	if q.CombinedBalanceUSD != "" {
+		mustExec(t, db, "UPDATE merchant_combined_base_quote SET snapshot_json=? WHERE quote_idx=?", snap, q.QuoteIdx)
+	}
 	mustExec(t, db, "UPDATE base_deposit_order SET user_signature=?,signed_wire=?,sponsor=?,tx_hash=? WHERE quote_idx=?", signature, hexutil.Encode(wire), q.FeePayer, signed.Hash().Hex(), q.QuoteIdx)
 	return sponsor
 }
 
 func observeBaseRefund(t *testing.T, db *sql.DB, ctx context.Context, exec *bo.BasePayouts, idx string, success bool) {
+	t.Helper()
+	settle := baseRefundObservation(t, db, ctx, exec, idx, success)
+	for range 2 {
+		if err := settle(); err != nil {
+			t.Fatal("verify refund", err)
+		}
+	}
+}
+
+func baseRefundObservation(t *testing.T, db *sql.DB, ctx context.Context, exec *bo.BasePayouts, idx string, success bool) func() error {
 	t.Helper()
 	r, err := exec.Find(ctx, idx)
 	if err != nil {
@@ -143,11 +159,7 @@ func observeBaseRefund(t *testing.T, db *sql.DB, ctx context.Context, exec *bo.B
 		}
 		obs.e.Receipt = receipt
 	}
-	for range 2 {
-		if _, err = send.Step(ctx, request); err != nil {
-			t.Fatal("verify refund", err)
-		}
-	}
+	return func() error { _, err := send.Step(ctx, request); return err }
 }
 
 func TestMerchantBaseETHRefundLifecycle(t *testing.T)  { checkBaseRefundLifecycle(t, "eth") }
@@ -340,6 +352,7 @@ func checkBaseRefundLifecycle(t *testing.T, coin string) {
 func TestMerchantBaseRefundMigration(t *testing.T) {
 	t.Run("ETH", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "eth") })
 	t.Run("USDC", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "usdc") })
+	t.Run("combined", func(t *testing.T) { checkMerchantBaseRefundMigration(t, "combined") })
 }
 
 func checkMerchantBaseRefundMigration(t *testing.T, coin string) {
@@ -372,6 +385,28 @@ func checkMerchantBaseRefundMigration(t *testing.T, coin string) {
 	var ok bool
 	if err = db.QueryRow("SELECT asset_id=? AND principal_atoms=5000000000000 AND usd_per_usdc='' AND usd_per_eth='2000' AND state='pending' FROM merchant_base_refund", chainassets.BaseSepoliaETH).Scan(&ok); err != nil || !ok {
 		t.Fatal("legacy ETH terms changed", err)
+	}
+	if coin == "combined" {
+		if err = m.Migrate(112); err != nil {
+			t.Fatal(err)
+		}
+		if err = db.QueryRow("SELECT combined_base_id IS NULL AND balance_usd=0 AND principal_atoms=5000000000000 FROM merchant_base_refund").Scan(&ok); err != nil || !ok {
+			t.Fatal("changed legacy ETH refund", err)
+		}
+		mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+		mustExec(t, db, `INSERT INTO merchant_combined_base_quote(quote_idx,order_id,payer_id,balance_usd,snapshot_json,state,expires_at)
+ VALUES(?,1,1,3,'{}','offered',UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE)`, strings.Repeat("c", 32))
+		mustExec(t, db, "UPDATE merchant_base_refund SET combined_base_id=1,balance_usd=3")
+		if _, err = db.Exec("UPDATE merchant_base_refund SET asset_id=?,usd_per_usdc='1'", baseusdc.AssetID); err == nil || !strings.Contains(err.Error(), "ck_base_refund_combined") {
+			t.Fatal("allowed unsupported combined asset", err)
+		}
+		if err = m.Migrate(111); err == nil || !strings.Contains(err.Error(), "ck_base_combined_refund_rollback") {
+			t.Fatal("missing rollback guard", err)
+		}
+		if err = db.QueryRow("SELECT combined_base_id=1 AND balance_usd=3 AND principal_atoms=5000000000000 FROM merchant_base_refund").Scan(&ok); err != nil || !ok {
+			t.Fatal("lost combination refund", err)
+		}
+		return
 	}
 	if coin == "usdc" {
 		mustExec(t, db, `INSERT INTO merchant_base_refund(order_id,previous_id,state,payment_hash,sender,recipient,asset_id,principal_atoms,usd_per_usdc,usd_per_eth,

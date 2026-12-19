@@ -44,7 +44,7 @@ func baseFeeUSD(wei, rate decimal.Decimal) decimal.Decimal {
 }
 
 func baseRefundHold(r model.MerchantBaseRefund) decimal.Decimal {
-	return r.PrincipalUsd.Add(r.FeeCapUsd)
+	return r.BalanceUsd.Add(r.PrincipalUsd).Add(r.FeeCapUsd)
 }
 
 // BaseRefundPrincipal returns exactly one principal in the payment asset.
@@ -59,6 +59,7 @@ func BaseRefundPrincipal(r model.MerchantBaseRefund) (eth, usdc string) {
 }
 
 type ApplyBaseRefund struct {
+	BalanceUSD                                string
 	OrderNo, QuoteIdx, PaymentIdx, Reason     string
 	PrincipalETH, PrincipalUSDC, PrincipalUSD string
 	RefundUSDPerUSDC, RefundUSDPerETH         string
@@ -102,7 +103,8 @@ func (m *store) verifyBaseSource(ctx context.Context, codec *idcodec.Codec, orde
 	if r.AssetId == baseusdc.AssetID {
 		assetRate, err = decimal.NewFromString(r.UsdPerUsdc)
 	}
-	if err != nil || !assetRate.IsPositive() || r.PaymentHash != source.PaymentHash || r.Sender != strings.ToLower(source.Snapshot.FeePayer) ||
+	if err != nil || !assetRate.IsPositive() || r.CombinedBaseId != order.CombinedBaseId || !r.BalanceUsd.Equal(source.BalanceUSD) ||
+		r.PaymentHash != source.PaymentHash || r.Sender != strings.ToLower(source.Snapshot.FeePayer) ||
 		r.Recipient != strings.ToLower(source.Snapshot.WalletAddress) || !r.PrincipalAtoms.Equal(source.PrincipalAtoms) ||
 		!r.PrincipalUsd.Equal(source.Principal.Mul(assetRate).Truncate(2)) || !r.FeeCapUsd.Equal(baseFeeUSD(r.FeeCapWei, rate)) {
 		return source, apperror.New(apperror.Conflict, errors.New("Base refund differs from authorized payment"))
@@ -155,7 +157,11 @@ func (s *Service) ApplyBaseRefund(ctx context.Context, in ApplyBaseRefund) (orde
 		}
 		rate, parseErr := decimal.NewFromString(r.UsdPerEth)
 		eth, usdc := BaseRefundPrincipal(r)
-		if parseErr != nil || in.PrincipalETH != eth || in.PrincipalUSDC != usdc || in.RefundUSDPerUSDC != r.UsdPerUsdc || in.RefundUSDPerETH != r.UsdPerEth ||
+		balance := ""
+		if r.CombinedBaseId.Valid {
+			balance = r.BalanceUsd.StringFixed(2)
+		}
+		if parseErr != nil || in.BalanceUSD != balance || in.PrincipalETH != eth || in.PrincipalUSDC != usdc || in.RefundUSDPerUSDC != r.UsdPerUsdc || in.RefundUSDPerETH != r.UsdPerEth ||
 			in.PrincipalUSD != r.PrincipalUsd.StringFixed(2) || in.FeeCapETH != r.OriginalCapWei.Shift(-18).String() ||
 			in.FeeBudgetUSD != baseFeeUSD(r.OriginalCapWei, rate).StringFixed(2) {
 			return apperror.New(apperror.Conflict, nil)
@@ -163,8 +169,8 @@ func (s *Service) ApplyBaseRefund(ctx context.Context, in ApplyBaseRefund) (orde
 		if last.Id == id && r.Reason == reason {
 			return nil
 		}
-		// Disabling new USDC requests must not interrupt an existing refund.
-		if r.AssetId == baseusdc.AssetID && !s.baseUSDCRefunds {
+		// Disabling new requests must not interrupt an existing refund.
+		if !s.baseRefundEnabled(r.AssetId, r.CombinedBaseId.Valid) {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		// Quotes issued before a rejected attempt must not authorize a second refund.

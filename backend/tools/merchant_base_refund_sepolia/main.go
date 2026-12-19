@@ -52,11 +52,11 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=106 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=112 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=106 required")
+		return errors.New("clean business schema >=112 required")
 	}
 	svc, err := bo.NewSepoliaBasePayouts(db, os.Getenv("DEXWALLET_ID_SECRET"))
 	if err != nil {
@@ -117,8 +117,8 @@ func run() error {
 	if r.ChargedFeeUsd.Valid {
 		charged = r.ChargedFeeUsd.Decimal.StringFixed(2)
 	}
-	fmt.Printf("refund_idx=%s state=%s payment=%s recipient=%s asset=%s principal_atoms=%s usd_per_usdc=%s principal_usd=%s usd_per_eth=%s hash=%s fee_cap_wei=%s merchant_wei=%s charged_fee_usd=%s\n",
-		*idx, r.State, r.PaymentHash, r.Recipient, r.AssetId, r.PrincipalAtoms, r.UsdPerUsdc, r.PrincipalUsd.StringFixed(2), r.UsdPerEth, r.PayoutHash, r.FeeCapWei, r.MerchantWei, charged)
+	fmt.Printf("refund_idx=%s state=%s payment=%s recipient=%s asset=%s balance_usd=%s principal_atoms=%s usd_per_usdc=%s principal_usd=%s usd_per_eth=%s hash=%s fee_cap_wei=%s merchant_wei=%s charged_fee_usd=%s\n",
+		*idx, r.State, r.PaymentHash, r.Recipient, r.AssetId, r.BalanceUsd.StringFixed(2), r.PrincipalAtoms, r.UsdPerUsdc, r.PrincipalUsd.StringFixed(2), r.UsdPerEth, r.PayoutHash, r.FeeCapWei, r.MerchantWei, charged)
 	rows, err := db.QueryContext(ctx, `SELECT p.tx_hash,p.state,a.budget_wei,a.actual_wei,a.fee_bearer,a.operator_name,a.decision_reason,a.failure_json
  FROM merchant_base_refund_attempt a JOIN base_payout p ON p.id=a.payout_id WHERE a.refund_id=? ORDER BY p.id`, r.Id)
 	if err != nil {

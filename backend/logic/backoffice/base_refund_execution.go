@@ -262,9 +262,14 @@ func (s *BasePayouts) Settle(ctx context.Context, p *pm.BasePayout, stored chain
 		}
 		billable := decimal.Min(r.FeeCapWei, r.MerchantWei.Add(fee))
 		charged := baseFeeUSD(billable, rate)
-		total, hold := r.PrincipalUsd.Add(charged), baseRefundHold(r)
+		chainDebit := r.PrincipalUsd.Add(charged)
+		total, hold := r.BalanceUsd.Add(chainDebit), baseRefundHold(r)
+		entries := []account.Entry{{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: total}, {System: account.SystemUSDClearing, Side: account.SideCredit, Amount: chainDebit}}
+		if r.CombinedBaseId.Valid {
+			entries = append(entries, account.Credit(source.PayerID, am.KindUSD, r.BalanceUsd))
+		}
 		voucher, err := s.accounts.Post(ctx, tx, account.Posting{Source: account.Source{Type: account.BusinessMerchantBaseRefund, ID: r.Id, Action: account.ActionPost}, OriginalVoucherID: source.VoucherID,
-			Entries: []account.Entry{{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: total}, {System: account.SystemUSDClearing, Side: account.SideCredit, Amount: total}}})
+			Entries: entries})
 		if err != nil {
 			return err
 		}
@@ -283,7 +288,11 @@ func (s *BasePayouts) Settle(ctx context.Context, p *pm.BasePayout, stored chain
 		}
 		payment := event.MerchantPayment{MerchantID: order.MerchantId, PayerID: source.PayerID, VoucherID: voucher, AmountUSD: order.AmountUsd.StringFixed(2)}
 		eth, usdc := BaseRefundPrincipal(r)
-		return event.AppendMerchantBaseRefund(ctx, tx, order.Id, event.BaseRefund{MerchantPayment: payment, RefundID: r.Id, Hash: p.TxHash, PrincipalETH: eth, PrincipalUSDC: usdc, DebitUSD: total.StringFixed(2), FeeUSD: charged.StringFixed(2)})
+		settlement := event.BaseRefund{MerchantPayment: payment, RefundID: r.Id, Hash: p.TxHash, PrincipalETH: eth, PrincipalUSDC: usdc, DebitUSD: total.StringFixed(2), FeeUSD: charged.StringFixed(2)}
+		if r.CombinedBaseId.Valid {
+			settlement.BalanceUSD = r.BalanceUsd.StringFixed(2)
+		}
+		return event.AppendMerchantBaseRefund(ctx, tx, order.Id, settlement)
 	})
 }
 

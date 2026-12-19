@@ -95,12 +95,16 @@ function fullRefund(order) {
     if (!amounts.every(v => typeof v === 'string' && /^\d+\.\d{2}$/.test(v))) return false;
     const [balance, chain, total, paid] = amounts.map(v => BigInt(v.replace('.', '')));
     if (balance <= 0n || balance >= paid || balance + chain !== total) return false;
-    // Split payments use SOL for Gas. Each SPL principal has its own rate.
-    if (order.refundUsdPerEth !== undefined || (order.refundSol === undefined && order.refundUsdc === undefined && order.refundTestUsdt === undefined) ||
-        typeof order.refundUsdPerSol !== 'string' || !/^\d+(?:\.\d+)?$/.test(order.refundUsdPerSol) || !/[1-9]/.test(order.refundUsdPerSol) ||
-        (order.refundUsdc === undefined) !== (order.refundUsdPerUsdc === undefined) ||
-        (order.refundTestUsdt === undefined) !== (order.refundUsdPerTestUsdt === undefined) ||
-        (order.refundTestUsdt === undefined) !== (order.testUsdtRefundAssetId === undefined)) return false;
+    if (order.refundEth !== undefined) {
+      if (order.refundUsdPerUsdc !== undefined || order.refundUsdPerTestUsdt !== undefined ||
+          order.testUsdtRefundAssetId !== undefined) return false;
+    } else {
+      if (order.refundUsdPerEth !== undefined || (order.refundSol === undefined && order.refundUsdc === undefined && order.refundTestUsdt === undefined) ||
+          typeof order.refundUsdPerSol !== 'string' || !/^\d+(?:\.\d+)?$/.test(order.refundUsdPerSol) || !/[1-9]/.test(order.refundUsdPerSol) ||
+          (order.refundUsdc === undefined) !== (order.refundUsdPerUsdc === undefined) ||
+          (order.refundTestUsdt === undefined) !== (order.refundUsdPerTestUsdt === undefined) ||
+          (order.refundTestUsdt === undefined) !== (order.testUsdtRefundAssetId === undefined)) return false;
+    }
   } else {
     if (refundBalanceUsd !== undefined || refundChainUsd !== undefined) return false;
     if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;
@@ -127,6 +131,7 @@ function fullRefund(order) {
   } else if (refundTonHash !== undefined || order.refundUsdPerTon !== undefined || order.refundTonBodyHash !== undefined) return false;
   if (base) {
     if ((!eth && refundUsdc === undefined) || refundSolSignature !== undefined || order.refundUsdPerSol !== undefined ||
+        refundBaseHash === order.baseRefundHash || refundBaseHash === order.baseHash ||
         typeof refundBaseHash !== 'string' || !/^0x[0-9a-f]{64}$/.test(refundBaseHash) ||
         typeof order.refundUsdPerEth !== 'string' || !/^\d+(?:\.\d+)?$/.test(order.refundUsdPerEth) ||
         !/[1-9]/.test(order.refundUsdPerEth)) return false;

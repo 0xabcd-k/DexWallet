@@ -34,6 +34,7 @@ func (l *PreviewMerchantBaseEthRefundLogic) PreviewMerchantBaseEthRefund(req *ty
 		return nil, err
 	}
 	data := types.MerchantBaseEthRefundPreviewData{
+		ExecutionEnabled: v.ExecutionEnabled, BalanceUsd: v.BalanceUSD,
 		QuoteIdx: v.QuoteIdx, PrincipalUsd: v.PrincipalUSD, FeeBudgetUsd: v.FeeBudgetUSD, AvailableUsd: v.AvailableUSD, EstimatedDebitUsd: v.EstimatedDebitUSD, ShortfallUsd: v.ShortfallUSD,
 		OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, WalletHint: v.WalletHint,
 		PaidEth: v.PaidETH, OriginalFeeEth: v.OriginalFeeETH, ChangeEth: v.ChangeETH, PrincipalEth: v.PrincipalETH,

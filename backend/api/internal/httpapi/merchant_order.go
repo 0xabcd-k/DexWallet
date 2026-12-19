@@ -100,7 +100,7 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 				}
 			}
 		}
-		if data.PaidMethod == backoffice.OrderChain && row.BaseQuoteIdx.Valid {
+		if (data.PaidMethod == backoffice.OrderChain || data.PaidMethod == backoffice.OrderCombined) && row.BaseQuoteIdx.Valid {
 			r, e := s.LatestBaseRefund(ctx, row.Id)
 			if e != nil {
 				return nil, e
@@ -112,7 +112,11 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 				}
 				data.RefundState, data.RefundBaseHash = r.State, r.PayoutHash
 				data.RefundEth, data.RefundUsdc = backoffice.BaseRefundPrincipal(r)
-				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerEth = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerEth
+				if r.CombinedBaseId.Valid {
+					data.RefundBalanceUsd = r.BalanceUsd.StringFixed(2)
+					data.RefundChainUsd = r.PrincipalUsd.StringFixed(2)
+				}
+				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerEth = r.PrincipalUsd.Add(r.BalanceUsd).StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerEth
 				data.RefundUsdPerUsdc = r.UsdPerUsdc
 				data.RefundFeeCapEth = r.FeeCapWei.Shift(-18).String()
 				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
@@ -328,7 +332,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 				}
 			}
 		}
-		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.BaseQuoteIdx.Valid {
+		if a.CanUseAppChain(ctx) && (data.PaidMethod == backoffice.OrderChain || data.PaidMethod == backoffice.OrderCombined) && row.BaseQuoteIdx.Valid {
 			r, e := s.LatestBaseRefund(ctx, row.Id)
 			if e != nil {
 				return nil, e
@@ -340,6 +344,9 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 				}
 				data.RefundState, data.RefundBaseHash = r.State, r.PayoutHash
 				data.RefundEth, data.RefundUsdc = backoffice.BaseRefundPrincipal(r)
+				if r.CombinedBaseId.Valid {
+					data.RefundBalanceUsd = r.BalanceUsd.StringFixed(2)
+				}
 			}
 		}
 		if a.CanUseAppChain(ctx) && (data.PaidMethod == backoffice.OrderChain || data.PaidMethod == backoffice.OrderCombined) && row.SolQuoteIdx.Valid {

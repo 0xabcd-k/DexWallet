@@ -33,6 +33,7 @@ func (l *ApplyBaseEthRefundLogic) ApplyBaseEthRefund(req *types.ApplyBaseEthRefu
 	row, err := s.ApplyBaseRefund(l.ctx, domain.ApplyBaseRefund{OrderNo: req.OrderNo,
 		QuoteIdx:        req.QuoteIdx,
 		PaymentIdx:      req.PaymentIdx,
+		BalanceUSD:      req.BalanceUsd,
 		PrincipalETH:    req.PrincipalEth,
 		PrincipalUSD:    req.PrincipalUsd,
 		FeeCapETH:       req.FeeCapEth,
