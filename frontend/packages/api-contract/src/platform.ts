@@ -178,6 +178,7 @@ export interface ApplyTonRefundRequestParams {
 }
 
 export interface ApplyTonUsdtRefundRequest {
+	balanceUsd?: string
 	quoteIdx: string
 	paymentIdx: string
 	principalUsdt: string
@@ -2589,6 +2590,7 @@ export interface MerchantTonUsdtPreviewResponse {
 }
 
 export interface MerchantTonUsdtRefundPreviewData {
+	balanceUsd?: string
 	executionEnabled?: boolean
 	quoteIdx?: string
 	principalUsd?: string

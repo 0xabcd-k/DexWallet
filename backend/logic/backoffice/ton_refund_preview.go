@@ -25,7 +25,7 @@ func (s *Service) MerchantTONRefundAsset(ctx context.Context, chain *chainassets
  ELSE '' END FROM merchant_ton_fee_quote g JOIN ton_deposit_order d USING(quote_idx)
  WHERE g.order_id=? AND g.quote_idx=? AND g.accepted_at IS NOT NULL AND g.return_event_id IS NULL
  AND ((? IS NULL AND g.principal_hold_id IS NULL AND g.combined_balance_usd=0)
-   OR (g.id=? AND g.principal_hold_id IS NOT NULL AND g.combined_balance_usd>0 AND d.jetton_payment_key IS NULL))
+   OR (g.id=? AND g.principal_hold_id IS NOT NULL AND g.combined_balance_usd>0))
  AND d.state=? AND d.execution_failed=0 AND d.credit_voucher_id IS NOT NULL`, chainassets.TONTestnetNative, chainassets.TONDepositTestUSDT, order.Id, order.TonQuoteIdx.String, order.CombinedTonId, order.CombinedTonId, deposit.TonCredited)
 	if errors.Is(err, sqlx.ErrNotFound) {
 		return "", nil
@@ -151,6 +151,7 @@ type TONUSDTRefundEstimator interface {
 }
 
 type MerchantTONUSDTRefundPreview struct {
+	BalanceUSD                                                                           string
 	ExecutionEnabled                                                                     bool
 	QuoteIdx, PrincipalUSD, FeeBudgetUSD, MaxDebitUSD, MaxShortfallUSD                   string
 	OrderNo, PaymentIdx, WalletHint                                                      string
@@ -182,13 +183,16 @@ func (s *Service) PreviewMerchantTONUSDTRefund(ctx context.Context, chain TONUSD
 	}
 	principal := source.Principal.Mul(estimate.USDPerUSDT)
 	expense := estimate.NetworkFee.Add(estimate.AccountFunding).Mul(estimate.USDPerTON)
-	debit := principal.Truncate(2).Add(expense.Truncate(2))
+	debit := source.BalanceUSD.Add(principal.Truncate(2)).Add(expense.Truncate(2))
 	v := MerchantTONUSDTRefundPreview{ExecutionEnabled: s.tonUSDTRefunds,
 		OrderNo: original.order.OrderNo, PaymentIdx: original.paymentIdx, WalletHint: original.walletHint,
 		PaidUSDT: q.PayQuantity, OriginalFeeUSDT: source.Charged.String(), WalletPaidTON: source.WalletPaidTON.String(), ChangeUSDT: source.Change.String(), PrincipalUSDT: source.Principal.String(),
 		OriginalUSDPerUSDT: q.USDPerCoin, PrincipalValueUSD: principal.String(), EstimatedDebitUSD: debit.StringFixed(2), AvailableUSD: available.StringFixed(2), ShortfallUSD: decimal.Max(decimal.Zero, debit.Sub(available)).StringFixed(2), Estimate: estimate,
 	}
-	if !s.tonUSDTRefunds {
+	if original.order.CombinedTonId.Valid {
+		v.BalanceUSD = source.BalanceUSD.StringFixed(2)
+		v.ExecutionEnabled = s.combinedTONUSDTRefunds
+	} else if !v.ExecutionEnabled {
 		return v, nil
 	}
 	atoms, gas, funding := source.Principal.Shift(6).BigInt(), estimate.NetworkCap.Shift(9).BigInt(), estimate.FundingCap.Shift(9).BigInt()
@@ -197,14 +201,14 @@ func (s *Service) PreviewMerchantTONUSDTRefund(ctx context.Context, chain TONUSD
 	}
 	value := principal.Truncate(2)
 	fee := tonRefundFeeUSD(gas.Int64(), funding.Int64(), estimate.USDPerTON)
-	maximum := value.Add(fee)
+	maximum := source.BalanceUSD.Add(value).Add(fee)
 	v.PrincipalUSD, v.FeeBudgetUSD, v.MaxDebitUSD, v.MaxShortfallUSD = value.StringFixed(2), fee.StringFixed(2), maximum.StringFixed(2), decimal.Max(decimal.Zero, maximum.Sub(available)).StringFixed(2)
-	if !value.IsPositive() || maximum.GreaterThan(available) {
+	if !v.ExecutionEnabled || !value.IsPositive() || maximum.GreaterThan(available) {
 		return v, nil
 	}
 	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_ton_refund
- (order_id,previous_id,state,payment_hash,sender,recipient,principal_nano,principal_usdt_atoms,usd_per_usdt,usd_per_ton,principal_usd,original_cap_nano,fee_cap_nano,original_funding_nano,funding_cap_nano,fee_cap_usd,expires_at)
- VALUES(?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)`, original.order.Id, original.previousID, TONRefundQuoted, source.PaymentHash, source.Sender, source.Recipient, atoms.Int64(), estimate.USDPerUSDT.String(), estimate.USDPerTON.String(), value, gas.Int64(), gas.Int64(), funding.Int64(), funding.Int64(), fee, time.UnixMilli(estimate.ExpiresAt).UTC())
+ (order_id,combined_ton_id,balance_usd,previous_id,state,payment_hash,sender,recipient,principal_nano,principal_usdt_atoms,usd_per_usdt,usd_per_ton,principal_usd,original_cap_nano,fee_cap_nano,original_funding_nano,funding_cap_nano,fee_cap_usd,expires_at)
+ VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?)`, original.order.Id, original.order.CombinedTonId, source.BalanceUSD, original.previousID, TONRefundQuoted, source.PaymentHash, source.Sender, source.Recipient, atoms.Int64(), estimate.USDPerUSDT.String(), estimate.USDPerTON.String(), value, gas.Int64(), gas.Int64(), funding.Int64(), funding.Int64(), fee, time.UnixMilli(estimate.ExpiresAt).UTC())
 	if err != nil {
 		return empty, err
 	}

@@ -106,6 +106,23 @@ func TestLiveMerchantTONRefundHistory(t *testing.T) {
 // Re-read the three finalized Jetton traces by the stored W5 signatures, without
 // signing or broadcasting. The change transfer is independent of the principal.
 func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
+	testLiveMerchantTONUSDTRefundHistory(t, false)
+}
+
+func TestLiveMerchantCombinedTONUSDTRefundHistory(t *testing.T) {
+	testLiveMerchantTONUSDTRefundHistory(t, true)
+}
+
+func testLiveMerchantTONUSDTRefundHistory(t *testing.T, combined bool) {
+	t.Helper()
+	prefix := "ton-merchant-usdt"
+	receive, paid, paymentFee, changeAmount := "092f40e6877fae382d82edbf3494a1ad8ae3caa7e75d0164cad4ae145aa5213b", "2709990", "4.4374125", "0.000004"
+	returned, funding := "5f6d7c51e7e0988352022006a55cda0e10ed9916615dfc4ac5826eddf50053b8", "105340"
+	if combined {
+		prefix = "ton-combined-usdt"
+		receive, paid, paymentFee, changeAmount = "0669e6dcb063694c99c801726cef30ade9f7dc7722f6c063236f656b0794fab8", "370944", "2.21838125", "0.000003"
+		returned, funding = "df4c3b5c399cf88de27890a16236c0de0ac2765d6a642f3f1e8560ac99e4735a", "23254"
+	}
 	url := os.Getenv("DEXWALLET_TEST_TON_REFUND_RPC")
 	if url == "" {
 		t.Skip("explicit read-only TON Testnet archive required")
@@ -120,8 +137,11 @@ func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 		Plan                chainassets.TONMerchantReturn
 		Signature, BodyHash string
 	}
-	var payment struct{ QuoteIdx, UserSignature, OrderSignature, PlatformSignature string }
-	for file, v := range map[string]any{"ton-merchant-usdt-return": &change, "ton-merchant-usdt-dispatch": &payment} {
+	var payment struct {
+		Original                                                   chainassets.DepositPreview
+		QuoteIdx, UserSignature, OrderSignature, PlatformSignature string
+	}
+	for file, v := range map[string]any{prefix + "-return": &change, prefix + "-dispatch": &payment} {
 		data, e := os.ReadFile("testdata/" + file + ".json")
 		if e != nil {
 			t.Fatal(e)
@@ -131,6 +151,12 @@ func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 		}
 	}
 	q := change.Original
+	if combined {
+		q = payment.Original
+		if q.CombinedBalanceUSD != "3.00" || q.TargetUSD != "0.10" {
+			t.Fatal("wrong original USD split")
+		}
+	}
 	user, _ := hex.DecodeString(payment.UserSignature)
 	platform, _ := hex.DecodeString(payment.PlatformSignature)
 	relay, err := q.TONRelay(user, platform)
@@ -147,11 +173,11 @@ func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	receipt, fees, costs, err := VerifyTONJettonDeposit(proof, relay)
-	if err != nil || receipt.Transaction.Signature != "092f40e6877fae382d82edbf3494a1ad8ae3caa7e75d0164cad4ae145aa5213b" || receipt.Event.Atoms != "2709990" || !fees.IsInt64() {
+	if err != nil || receipt.Transaction.Signature != receive || receipt.Event.Atoms != paid || !fees.IsInt64() {
 		t.Fatal("original Jetton receipt", receipt.Transaction.Signature, err)
 	}
 	charged, due, err := q.MerchantJettonSettlement(receipt.Event.Atoms, fees.Int64(), receipt.PlatformStorageNano, costs.SenderPaid)
-	if err != nil || charged.String() != "4.4374125" || due.String() != "0.000004" || due.Shift(6).IntPart() != change.Plan.JettonAtoms {
+	if err != nil || charged.String() != paymentFee || due.String() != changeAmount || due.Shift(6).IntPart() != change.Plan.JettonAtoms {
 		t.Fatal(charged, due, err)
 	}
 	t.Logf("payment=%s total=%s storage=%d sender=%d excess=%d reserve=%d surplus=%d credited=%s feeUSD=%s due=%s", receipt.Transaction.Signature, fees, receipt.PlatformStorageNano, costs.SenderPaid, costs.Excess, costs.Reserve, costs.Surplus, receipt.Event.Atoms, charged, due)
@@ -164,10 +190,14 @@ func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	cost, err := VerifyTONMerchantJettonReturn(ctx, node, q, change.Plan, hash, &proof)
-	if err != nil || cost.RecipientTx != "5f6d7c51e7e0988352022006a55cda0e10ed9916615dfc4ac5826eddf50053b8" || cost.Atoms != "4" || cost.NetworkNano != "2878211" || cost.FundingNano != "105340" {
+	if err != nil || cost.RecipientTx != returned || cost.Atoms != due.Shift(6).String() || cost.NetworkNano != "2878211" || cost.FundingNano != funding {
 		t.Fatal("independent change", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano, err)
 	}
 	t.Logf("change=%s atoms=%s network=%s funding=%s", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano)
+	refundTx, atoms, network, storage := "3bf8d6d79f83b7eea556d1df6409db34eea8e243b076ef1722eea865ec28b7cd", "2000000", "2888825", "6581"
+	if combined {
+		refundTx, atoms, network, storage = "6459cd4b1d3b5c4a5bc1865bedb91896d036cc047fec4ec72280934fb4bcbddd", "16000", "2884615", "5439"
+	}
 	var refund struct {
 		Attempt struct {
 			Seqno, ValidUntil           uint32
@@ -175,7 +205,7 @@ func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 			BodyHash, PlatformSignature string
 		}
 	}
-	data, err := os.ReadFile("testdata/ton-merchant-usdt-refund.json")
+	data, err := os.ReadFile("testdata/" + prefix + "-refund.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +223,7 @@ func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	cost, err = VerifyTONMerchantJettonReturn(ctx, node, q, plan, hash, &proof)
-	if err != nil || cost.RecipientTx != "3bf8d6d79f83b7eea556d1df6409db34eea8e243b076ef1722eea865ec28b7cd" || cost.Atoms != "2000000" || cost.NetworkNano != "2888825" || cost.FundingNano != "0" || cost.PlatformStorageNano != "6581" {
+	if err != nil || cost.RecipientTx != refundTx || cost.Atoms != atoms || cost.NetworkNano != network || cost.FundingNano != "0" || cost.PlatformStorageNano != storage {
 		t.Fatal("principal refund", cost, err)
 	}
 	t.Logf("refund=%s atoms=%s network=%s funding=%s", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano)

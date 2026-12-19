@@ -1,0 +1,10 @@
+{
+  "Plan": {
+    "Seqno": 36,
+    "ValidUntil": 1797390580,
+    "SentNano": 50000000,
+    "JettonAtoms": 3
+  },
+  "Signature": "65e0cf16d16274cb839d6e9b41fa558b7a5e804ede851954f8d8fabecfaa62ef4dcf22ff5db7a1813764dd9d35fa053c79c6a2d7ee7790dbe6a8338864a49e0d",
+  "BodyHash": "24e0ee1980502b3a1f35fd98462c6670226bd31e16caa82dabf66e28c681a2b4"
+}

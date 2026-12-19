@@ -63,14 +63,25 @@ func (n *tonRefundRecorder) ReadTONJettonWithdrawalEvidence(ctx context.Context,
 }
 
 func tonUSDTRefundApplication(v bo.MerchantTONUSDTRefundPreview) bo.ApplyTONRefund {
-	return bo.ApplyTONRefund{OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, QuoteIdx: v.QuoteIdx, Reason: "returned book", PrincipalUSDT: v.PrincipalUSDT, PrincipalUSD: v.PrincipalUSD, RefundUSDPerUSDT: v.Estimate.USDPerUSDT.String(), RefundUSDPerTON: v.Estimate.USDPerTON.String(), FeeCapTON: v.Estimate.NetworkCap.String(), FundingCapTON: v.Estimate.FundingCap.String(), FeeBudgetUSD: v.FeeBudgetUSD}
+	return bo.ApplyTONRefund{OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, QuoteIdx: v.QuoteIdx, Reason: "returned book", BalanceUSD: v.BalanceUSD, PrincipalUSDT: v.PrincipalUSDT, PrincipalUSD: v.PrincipalUSD, RefundUSDPerUSDT: v.Estimate.USDPerUSDT.String(), RefundUSDPerTON: v.Estimate.USDPerTON.String(), FeeCapTON: v.Estimate.NetworkCap.String(), FundingCapTON: v.Estimate.FundingCap.String(), FeeBudgetUSD: v.FeeBudgetUSD}
 }
 
 func TestMerchantTONUSDTRefundTestnetExecution(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_TON_USDT_REFUND_SEND") != "original-2-usdt-seq41" {
 		t.Skip("requires explicit one-shot TON Testnet USDT refund")
 	}
-	f := creditedTONOrder(t, "ton_usdt_refund_send", chainassets.TONDepositTestUSDT, true)
+	executeTONUSDTRefund(t, creditedTONOrder(t, "ton_usdt_refund_send", chainassets.TONDepositTestUSDT, true))
+}
+
+func TestMerchantCombinedTONUSDTRefundTestnetExecution(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_TON_USDT_REFUND_SEND") != "original-0.016-usdt-seq43" {
+		t.Skip("requires explicit one-shot combined TON Testnet USDT refund")
+	}
+	executeTONUSDTRefund(t, combinedTONUSDTOrder(t, "ton_mix_token_send"))
+}
+
+func executeTONUSDTRefund(t *testing.T, f tonPaidFixture) {
+	t.Helper()
 	now := time.Now().Unix()
 	route := &chainassets.TONDepositFeeConfig{PlatformWallet: f.q.FeePayer, TonAPIURL: "https://testnet.tonapi.io"}
 	cfg := chainassets.DepositQuoteConfig{Version: "refund-test", AsOf: now - 1, ValidUntil: now + 900,
@@ -81,8 +92,13 @@ func TestMerchantTONUSDTRefundTestnetExecution(t *testing.T) {
 	}
 	defer node.Close()
 	limit := bo.TONRefundLimit{Sender: "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", PrincipalUSDTAtoms: 2000000, MaxFeeNano: 4000000, MaxFundingNano: 1000000, Seqno: 41}
+	qty, usd := "2", "2.04"
+	if f.q.CombinedBalanceUSD != "" {
+		qty, usd = "0.016", "0.01"
+		limit.PrincipalUSDTAtoms, limit.Seqno = 16000, 43
+	}
 	v, err := f.svc.PreviewMerchantTONUSDTRefund(f.ctx, node, "book")
-	if err != nil || v.QuoteIdx == "" || v.PrincipalUSDT != "2" || v.PrincipalUSD != "2.04" {
+	if err != nil || v.QuoteIdx == "" || v.PrincipalUSDT != qty || v.PrincipalUSD != usd || v.BalanceUSD != f.q.CombinedBalanceUSD {
 		t.Fatal("preview", v, err)
 	}
 	t.Log("preview", v)
@@ -199,7 +215,8 @@ func (f tonPaidFixture) runTONRefund(t *testing.T, node *chainassets.Service, li
 			t.Fatal("recovery", e)
 		}
 		if f.q.CombinedBalanceUSD != "" {
-			f.check(t, decimal.RequireFromString("1.90").Sub(r.ChargedFeeUsd.Decimal).String(), "0", 1)
+			remaining := decimal.RequireFromString("12.50").Sub(r.PrincipalUsd).Sub(r.BalanceUsd).Sub(r.ChargedFeeUsd.Decimal)
+			f.check(t, remaining.String(), "0", 1)
 			f.checkCombinedTONCredit(t, true)
 		}
 		return

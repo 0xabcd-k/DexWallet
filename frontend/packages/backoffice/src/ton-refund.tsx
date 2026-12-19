@@ -126,7 +126,7 @@ function useTonEstimate<K extends keyof TonEstimates>(order: MerchantOrderData, 
       const path = '/orders/' + encodeURIComponent(order.orderNo) + '/' + route;
       const result = await client.request(path, decodeData<TonEstimates[K]>, { method: 'POST' });
       if (result.orderNo !== order.orderNo || !result.paymentIdx || result.paymentIdx !== order.paymentIdx ||
-          (order.paidMethod === 'combined') !== ('balanceUsd' in result && !!result.balanceUsd)) {
+          (order.paidMethod === 'combined') !== !!result.balanceUsd) {
         reload();
         return;
       }
@@ -163,6 +163,7 @@ export function MerchantTonUsdtRefund({ order, reload }: Props) {
     if (busy || !quote?.executionEnabled || !quote.quoteIdx || !reason.trim() || Date.now() >= quote.expiresAt ||
         !quote.principalUsd || !quote.feeBudgetUsd || !quote.feeCapTon || !quote.fundingCapTon) return;
     const body: ApplyTonUsdtRefundRequest = {
+      ...(quote.balanceUsd && { balanceUsd: quote.balanceUsd }),
       quoteIdx: quote.quoteIdx, paymentIdx: quote.paymentIdx, principalUsdt: quote.principalUsdt, principalUsd: quote.principalUsd,
       refundUsdPerUsdt: quote.refundUsdPerUsdt, refundUsdPerTon: quote.refundUsdPerTon,
       feeCapTon: quote.feeCapTon, fundingCapTon: quote.fundingCapTon, feeBudgetUsd: quote.feeBudgetUsd, reason,
@@ -174,7 +175,8 @@ export function MerchantTonUsdtRefund({ order, reload }: Props) {
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   return <section className="bo-form">
-    <h2>{t('tonUsdtRfTitle')}</h2>
+    <h2>{t(order.paidMethod === 'combined' ? 'tonCombinedUsdtRefundTitle' : 'tonUsdtRfTitle')}</h2>
+    {order.paidMethod === 'combined' && <p>{t('srCombinedTerms', { asset: t('srTestUsdt') })}</p>}
     {order.refundTonUsdt && <RefundStatus order={order} reload={reload}/>}
     {order.tonUsdtRefundPreviewAvailable && <Button onClick={preview} disabled={busy}>{t('tonUsdtRfEstimate')}</Button>}
     {error !== undefined && <Failure error={error}/>}
@@ -182,6 +184,7 @@ export function MerchantTonUsdtRefund({ order, reload }: Props) {
       {!quote.executionEnabled && <p>{t('srEstimateOnly')}</p>}
       <dl className="merchant-summary">
         <div><dt>{t('srWallet')}</dt><dd>{quote.walletHint}</dd></div>
+        {quote.balanceUsd && <div><dt>{t('srBalance')}</dt><dd>{quote.balanceUsd} USD</dd></div>}
         <div><dt>{t('tonUsdtRfMaster')}</dt><dd>{quote.master}</dd></div>
         <div><dt>{t('srOriginal')}</dt><dd>{quote.paidUsdt} {t('srTestUsdt')} · {quote.originalUsdPerUsdt} USD/USDT</dd></div>
         <div><dt>{t('srOriginalFee')}</dt><dd>{quote.originalFeeUsdt} {t('srTestUsdt')}</dd></div>
@@ -197,21 +200,25 @@ export function MerchantTonUsdtRefund({ order, reload }: Props) {
         <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
       </dl>
       {quote.firstReceipt && <p>{t('tonUsdtRfFirst')}</p>}
-      {!quote.executionEnabled && quote.shortfallUsd !== '0.00' && <p role="status">{t('srShort', { amount: quote.shortfallUsd })}</p>}
-      <p>{t('tonUsdtRfNote')}</p>
-      {quote.executionEnabled && <>
+      {!quote.executionEnabled && (quote.maxShortfallUsd ?? quote.shortfallUsd) !== '0.00' &&
+        <p role="status">{t('srShort', { amount: quote.maxShortfallUsd ?? quote.shortfallUsd })}</p>}
+      <p>{t(quote.balanceUsd ? 'tonCombinedUsdtNote' : 'tonUsdtRfNote')}</p>
+      {(quote.executionEnabled || quote.balanceUsd) && <>
         <dl className="merchant-summary">
           <div><dt>{t('srCap')}</dt><dd>{quote.feeCapTon} TON</dd></div>
           <div><dt>{t('tonRfFundingCap')}</dt><dd>{quote.fundingCapTon} TON</dd></div>
-          <div><dt>{t('baseEthDebit')}</dt><dd>{quote.principalUsd} USD + {quote.feeBudgetUsd} USD</dd></div>
+          <div><dt>{t('baseEthDebit')}</dt><dd>{quote.balanceUsd && quote.balanceUsd + ' USD + '}{quote.principalUsd} USD + {quote.feeBudgetUsd} USD</dd></div>
           <div><dt>{t('srTotal')}</dt><dd>{quote.maxDebitUsd} USD</dd></div>
         </dl>
         <p>{t('srPolicy')} {t('tonRfLimits')}</p>
+      </>}
+      {quote.executionEnabled && <>
         {!quote.quoteIdx ? <p role="status">{quote.principalUsd === '0.00' ? t('srMinimum') : t('srShort', { amount: quote.maxShortfallUsd ?? quote.shortfallUsd })}</p> : <>
           <label>{t('rfReason')}<Input.TextArea maxLength={512} disabled={busy} value={reason} onChange={e => setReason(e.target.value)}/></label>
           <Popconfirm key={quote.quoteIdx} title={t('srConfirm')}
-            description={order.orderNo + ' · ' + quote.principalUsdt + ' ' + t('srTestUsdt') + ' → ' + quote.walletHint +
-              ' · ' + t('srCap') + ' ' + quote.feeCapTon + ' TON · ' + t('tonRfFundingCap') + ' ' + quote.fundingCapTon + ' TON · ' + quote.maxDebitUsd + ' USD'}
+            description={<>{quote.balanceUsd && <>{t('srBalance')} · {quote.balanceUsd} USD<br/></>}
+              {order.orderNo} · {quote.principalUsdt} {t('srTestUsdt')} → {quote.walletHint}<br/>
+              {t('srCap')} {quote.feeCapTon} TON · {t('tonRfFundingCap')} {quote.fundingCapTon} TON · {quote.maxDebitUsd} USD</>}
             okText={t('rfSubmit')} cancelText={t('boCancel')} onConfirm={apply}>
             <Button type="primary" disabled={!reason.trim() || busy}>{t('rfApply')}</Button>
           </Popconfirm>
@@ -262,7 +269,7 @@ export function MerchantTonRefund({ order, reload }: Props) {
         <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
       </dl>
       <p>{t('tonRefundNote')}</p>
-      {quote.balanceUsd && !quote.executionEnabled && <p>{t('srCombinedProposal', { asset: 'TON' })}</p>}
+      {quote.balanceUsd && !quote.executionEnabled && <p>{t('tonRefundCost')}</p>}
       {(quote.executionEnabled || quote.balanceUsd) && (
         <dl className="merchant-summary">
           <div><dt>{t('baseEthDebit')}</dt><dd>{quote.balanceUsd && quote.balanceUsd + ' USD + '}{quote.principalUsd} USD + {quote.feeBudgetUsd} USD</dd></div>

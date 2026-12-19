@@ -342,9 +342,9 @@ func (s *TONPayouts) settleTONRefund(ctx context.Context, r model.MerchantTonRef
 			notice.FundingTON = decimal.New(funding, -9).String()
 		} else {
 			notice.PrincipalTON = source.Principal.String()
-			if r.CombinedTonId.Valid {
-				notice.BalanceUSD = r.BalanceUsd.StringFixed(2)
-			}
+		}
+		if r.CombinedTonId.Valid {
+			notice.BalanceUSD = r.BalanceUsd.StringFixed(2)
 		}
 		return event.AppendMerchantTONRefund(ctx, tx, order.Id, notice)
 	})

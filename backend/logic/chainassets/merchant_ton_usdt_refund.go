@@ -13,10 +13,10 @@ import (
 // Only the signed merchandise amount is refundable. Do not include the fee
 // portion of the original Jetton transfer, even when change has not arrived.
 func (q DepositPreview) MerchantTONUSDTPrincipal() (decimal.Decimal, error) {
-	if q.AssetID != TONDepositTestUSDT || q.MerchantOrderIdx == "" || q.Beneficiary != nil || q.CombinedBalanceUSD != "" ||
+	if q.AssetID != TONDepositTestUSDT || q.MerchantOrderIdx == "" || q.Beneficiary != nil ||
 		q.PayDecimals != tonJettonDecimals || q.MaxGas != q.EstimatedGas || !rateSyntax.MatchString(q.TargetUSD) ||
 		!rateSyntax.MatchString(q.USDPerCoin) || !rateSyntax.MatchString(q.PayQuantity) {
-		return decimal.Zero, errors.New("expected single TON merchant USDT payment")
+		return decimal.Zero, errors.New("expected TON merchant USDT payment")
 	}
 	principal, fee, err := q.merchantJettonAmounts()
 	if err != nil {

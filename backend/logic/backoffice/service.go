@@ -38,6 +38,7 @@ const (
 )
 
 type Config struct {
+	TONTestnetCombinedUSDTRefunds  bool   `json:",optional"`
 	TONTestnetCombinedRefunds      bool   `json:",optional"`
 	TONTestnetUSDTRefunds          bool   `json:",optional"`
 	TONTestnetRefunds              bool   `json:",optional"`
@@ -90,6 +91,7 @@ type Service struct {
 	localPaymentsEnabled    bool
 	tonUSDTRefunds          bool
 	tonRefunds              bool
+	combinedTONUSDTRefunds  bool
 	combinedTONRefunds      bool
 	combinedBaseETHRefunds  bool
 	combinedBaseUSDCRefunds bool
@@ -121,6 +123,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	}
 	s := &Service{accounts: accounts, localPaymentsEnabled: localPaymentsEnabled,
 		tonUSDTRefunds:          localPaymentsEnabled && c.TONTestnetUSDTRefunds,
+		combinedTONUSDTRefunds:  localPaymentsEnabled && c.TONTestnetCombinedUSDTRefunds,
 		combinedTONRefunds:      localPaymentsEnabled && c.TONTestnetCombinedRefunds,
 		tonRefunds:              localPaymentsEnabled && c.TONTestnetRefunds,
 		combinedBaseETHRefunds:  localPaymentsEnabled && c.BaseSepoliaCombinedETHRefunds,

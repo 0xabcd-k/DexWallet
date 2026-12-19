@@ -60,11 +60,11 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=114 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=115 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=114 required")
+		return errors.New("clean business schema >=115 required")
 	}
 	svc, err := bo.NewTestnetTONPayouts(db, os.Getenv("DEXWALLET_ID_SECRET"))
 	if err != nil {

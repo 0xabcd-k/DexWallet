@@ -23,7 +23,6 @@ func TestMerchantTONUSDTRefundPreview(t *testing.T) {
 	}{
 		{"signed principal and current rates", nil},
 		{"native TON", func(_ *tonCapture, q *DepositPreview) { q.AssetID = TONTestnetNative }},
-		{"combination", func(_ *tonCapture, q *DepositPreview) { q.CombinedBalanceUSD = "0.01" }},
 		{"original price changed", func(_ *tonCapture, q *DepositPreview) { q.USDPerCoin = "1.02" }},
 		{"fee mistaken for principal", func(_ *tonCapture, q *DepositPreview) { q.PayQuantity = "2" }},
 		{"original wallet changed", func(_ *tonCapture, q *DepositPreview) { q.WalletAddress = tonDepositPlatform }},

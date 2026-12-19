@@ -69,7 +69,7 @@ func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 		return empty, mismatch
 	}
 	if order.CombinedTonId.Valid {
-		if asset != chainassets.TONTestnetNative || order.CombinedTonId.Int64 != g.Id || !g.PrincipalHoldId.Valid ||
+		if order.CombinedTonId.Int64 != g.Id || !g.PrincipalHoldId.Valid ||
 			!g.CombinedBalanceUsd.IsPositive() || q.CombinedBalanceUSD != g.CombinedBalanceUsd.StringFixed(2) {
 			return empty, mismatch
 		}

@@ -217,13 +217,7 @@ func testTONRefundRecovery(t *testing.T, combined bool) {
 			if mode == "settled" {
 				node.proof = archive.Evidence
 				if combined {
-					mustExec(t, f.db, "ALTER TABLE event_outbox ADD CONSTRAINT reject_ton_refund CHECK (kind<>'merchant.ton_refunded')")
-					if err = advance(); err == nil || !strings.Contains(err.Error(), "reject_ton_refund") {
-						t.Fatal("missing rollback", err)
-					}
-					f.check(t, "12.50", held, 0)
-					f.checkCombinedTONCredit(t, false)
-					mustExec(t, f.db, "ALTER TABLE event_outbox DROP CHECK reject_ton_refund")
+					f.checkTONRefundRollback(t, held, advance)
 					payouts = f.payouts(t)
 				}
 				for range 2 {
@@ -429,8 +423,36 @@ func TestMerchantTONUSDTRefundAuthorization(t *testing.T) {
 	f.check(t, "12.50", "5.03", 0)
 }
 
+func (f tonPaidFixture) checkTONRefundRollback(t *testing.T, held string, advance func() error) {
+	t.Helper()
+	mustExec(t, f.db, "ALTER TABLE event_outbox ADD CONSTRAINT reject_ton_refund CHECK (kind<>'merchant.ton_refunded')")
+	if err := advance(); err == nil || !strings.Contains(err.Error(), "reject_ton_refund") {
+		t.Fatal("missing rollback", err)
+	}
+	f.check(t, "12.50", held, 0)
+	f.checkCombinedTONCredit(t, false)
+	mustExec(t, f.db, "ALTER TABLE event_outbox DROP CHECK reject_ton_refund")
+}
+
 func TestMerchantTONUSDTRefundRecovery(t *testing.T) {
-	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/ton-merchant-usdt-refund.json")
+	testTONUSDTRefundRecovery(t, false)
+}
+
+func TestMerchantCombinedTONUSDTRefundRecovery(t *testing.T) {
+	testTONUSDTRefundRecovery(t, true)
+}
+
+func testTONUSDTRefundRecovery(t *testing.T, combined bool) {
+	t.Helper()
+	file, label := "ton-merchant-usdt-refund", "ton_token_"
+	held, finalBalance := "5.14", "7.58"
+	feeNano, receipt := int64(2888825), "3bf8d6d79f83b7eea556d1df6409db34eea8e243b076ef1722eea865ec28b7cd"
+	if combined {
+		file, label = "ton-combined-usdt-refund", "mix_token_"
+		held, finalBalance = "5.89", "6.61"
+		feeNano, receipt = 2884615, "6459cd4b1d3b5c4a5bc1865bedb91896d036cc047fec4ec72280934fb4bcbddd"
+	}
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/" + file + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,10 +463,21 @@ func TestMerchantTONUSDTRefundRecovery(t *testing.T) {
 	a := archive.Attempt
 	for _, mode := range []string{"settled", "platform", "ordinary"} {
 		t.Run(mode, func(t *testing.T) {
-			f := creditedTONOrder(t, "ton_token_"+mode, chainassets.TONDepositTestUSDT, true)
+			var f tonPaidFixture
+			if combined {
+				f = combinedTONUSDTOrder(t, label+mode)
+			} else {
+				f = creditedTONOrder(t, label+mode, chainassets.TONDepositTestUSDT, true)
+				mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
+			}
 			ctx, payouts := f.ctx, f.payouts(t)
-			mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
-			v, err := f.svc.PreviewMerchantTONUSDTRefund(ctx, tokenRefundQuote(3000000, 105340), "book")
+			quote := tokenRefundQuote(3000000, 105340)
+			if combined {
+				// Replay the actual authorized caps and network estimate from the signed refund.
+				quote = tokenRefundQuote(a.BudgetNano, a.FundingBudgetNano)
+				quote.NetworkFee = decimal.New(2884614, -9)
+			}
+			v, err := f.svc.PreviewMerchantTONUSDTRefund(ctx, quote, "book")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -466,15 +499,28 @@ func TestMerchantTONUSDTRefundRecovery(t *testing.T) {
 			if advance() == nil {
 				t.Fatal("settled without complete Jetton proof")
 			}
-			f.check(t, "12.50", "5.14", 0)
+			f.check(t, "12.50", held, 0)
+			if combined {
+				f.checkCombinedTONCredit(t, false)
+			}
 			if mode == "settled" {
 				node.proof = archive.Evidence
+				if combined {
+					f.checkTONRefundRollback(t, held, advance)
+					payouts = f.payouts(t)
+				}
 				for range 2 {
-					if err = advance(); err != nil || r.State != bo.RefundCompleted || r.MerchantNano != 2888825 || r.FundingNano != 0 || r.ReceiveHash.String != "3bf8d6d79f83b7eea556d1df6409db34eea8e243b076ef1722eea865ec28b7cd" {
+					if err = advance(); err != nil || r.State != bo.RefundCompleted || r.MerchantNano != feeNano || r.FundingNano != 0 || r.ReceiveHash.String != receipt {
 						t.Fatal("USDT replay", r.State, err)
 					}
 				}
-				f.check(t, "7.58", "0", 1)
+				if combined {
+					if _, err = f.disabled.ApplyTONRefund(ctx, tonUSDTRefundApplication(v)); err != nil {
+						t.Fatal("closed route replay", err)
+					}
+					f.checkCombinedTONCredit(t, true)
+				}
+				f.check(t, finalBalance, "0", 1)
 				return
 			}
 			p := chainassets.TONMerchantReturn{FullUSDTRefund: true, JettonAtoms: a.JettonAtoms, Seqno: uint32(a.Seqno), ValidUntil: uint32(a.ValidUntil), SentNano: a.SentNano}
@@ -505,7 +551,10 @@ func TestMerchantTONUSDTRefundRecovery(t *testing.T) {
 					t.Fatal("responsibility", r.State, r.MerchantNano, err)
 				}
 			}
-			f.check(t, "12.50", "5.14", 0)
+			f.check(t, "12.50", held, 0)
+			if combined {
+				f.checkCombinedTONCredit(t, false)
+			}
 		})
 	}
 }

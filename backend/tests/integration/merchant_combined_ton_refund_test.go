@@ -8,6 +8,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
+	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	am "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -15,14 +16,19 @@ import (
 
 func (f tonPaidFixture) checkCombinedTONCredit(t *testing.T, settled bool) {
 	t.Helper()
-	balance, count := "6.37", 0
+	before, after, principal := "6.37", "9.37", "0.0076"
+	if f.q.AssetID == chainassets.TONDepositTestUSDT {
+		before, after, principal = "5.19", "8.19", "0.016"
+	}
+	balance, count := before, 0
 	if settled {
-		balance, count = "9.37", 1
+		balance, count = after, 1
 	}
 	var ok bool
 	err := f.db.QueryRow(`SELECT balance=? AND held_balance=0 AND
-        (SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.ton_refunded' AND version=2 AND payload->>'$.balanceUsd'='3.00')=?
-        FROM user_account WHERE user_id=1 AND kind='usd_balance'`, balance, count).Scan(&ok)
+        (SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.ton_refunded' AND version=2 AND payload->>'$.balanceUsd'='3.00'
+         AND COALESCE(payload->>'$.principalUsdt',payload->>'$.principalTon')=?)=?
+        FROM user_account WHERE user_id=1 AND kind='usd_balance'`, balance, principal, count).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatal("wrong payer balance or refund notice", balance, err)
 	}
@@ -102,4 +108,87 @@ func TestMerchantCombinedTONRefundSource(t *testing.T) {
 		t.Fatal("downgraded across combined TON refund", err)
 	}
 	f.check(t, "12.50", "11.17", 0)
+}
+
+func TestMerchantCombinedTONUSDTRefundAuthorization(t *testing.T) {
+	const label = "ton_mix_token_auth"
+	f := combinedTONUSDTOrder(t, label)
+	chain := tonUSDTRefundPreviewChain(t, f.q, "http://127.0.0.1:1")
+	defer chain.Close()
+	order, err := f.disabled.FindOrder(f.ctx, "book")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asset, e := f.disabled.MerchantTONRefundAsset(f.ctx, chain, order); e != nil || asset != chainassets.TONDepositTestUSDT {
+		t.Fatal("missing combined token preview", asset, e)
+	}
+	quote := tokenRefundQuote(3000000, 105340)
+	v, err := f.disabled.PreviewMerchantTONUSDTRefund(f.ctx, quote, "book")
+	if err != nil || v.ExecutionEnabled || v.QuoteIdx != "" || v.BalanceUSD != "3.00" || v.PrincipalUSDT != "0.016" || v.PaidUSDT != "0.370944" ||
+		v.ChangeUSDT != "0.000003" || v.OriginalFeeUSDT != "0.354941" || v.WalletPaidTON != "0.000000005" || v.EstimatedDebitUSD != "6.00" || v.MaxDebitUSD != "6.11" {
+		t.Fatal("isolated combined USDT estimate", v, err)
+	}
+	if _, err = f.svc.PreviewMerchantTONRefund(f.ctx, tonRefundQuote(560000), "book"); err == nil {
+		t.Fatal("token payment accepted as native")
+	}
+	mustExec(t, f.db, "UPDATE merchant_payable SET balance_usd=6.10")
+	v, err = f.svc.PreviewMerchantTONUSDTRefund(f.ctx, quote, "book")
+	if err != nil || v.QuoteIdx != "" || v.MaxShortfallUSD != "0.01" || v.ShortfallUSD != "0.00" {
+		t.Fatal("failed to reserve both caps", v, err)
+	}
+	mustExec(t, f.db, "UPDATE merchant_payable SET balance_usd=12.50")
+	mustExec(t, f.db, "UPDATE merchant_ton_fee_quote SET change_due_usdt=0.000004")
+	if _, err = f.svc.PreviewMerchantTONUSDTRefund(f.ctx, quote, "book"); err == nil {
+		t.Fatal("accepted altered change")
+	}
+	mustExec(t, f.db, "UPDATE merchant_ton_fee_quote SET change_due_usdt=0.000003")
+	v, err = f.svc.PreviewMerchantTONUSDTRefund(f.ctx, quote, "book")
+	if err != nil || !v.ExecutionEnabled || v.QuoteIdx == "" || v.PrincipalUSD != "0.01" || v.FeeBudgetUSD != "3.10" {
+		t.Fatal(v, err)
+	}
+	in := tonUSDTRefundApplication(v)
+	if _, err = f.disabled.ApplyTONRefund(f.ctx, in); err == nil {
+		t.Fatal("another TON switch enabled combined USDT")
+	}
+	for _, modify := range []func(*bo.ApplyTONRefund){
+		func(i *bo.ApplyTONRefund) { i.BalanceUSD = "" },
+		func(i *bo.ApplyTONRefund) { i.BalanceUSD = "4.81" },
+		func(i *bo.ApplyTONRefund) { i.PrincipalUSDT = v.PaidUSDT },
+		func(i *bo.ApplyTONRefund) { i.FeeCapTON = "0.00310534"; i.FundingCapTON = "0" },
+		func(i *bo.ApplyTONRefund) { i.RefundUSDPerUSDT = "6.25" },
+		func(i *bo.ApplyTONRefund) { i.RefundUSDPerTON = "625" },
+	} {
+		wrong := in
+		modify(&wrong)
+		if _, err = f.svc.ApplyTONRefund(f.ctx, wrong); err == nil {
+			t.Fatal("changed combined refund terms")
+		}
+	}
+	f.approve(t, in)
+	f.check(t, "12.50", "6.11", 0)
+	more, err := f.svc.PreviewTONRefundFee(f.ctx, tokenRefundQuote(3000000, 205340), "book")
+	if err != nil || more.AddedTON != "0" || more.AddedFundingTON != "0.0001" || more.AddedUSD != "0.10" {
+		t.Fatal("funding-only increase", more, err)
+	}
+	for range 2 {
+		if _, err = f.svc.AuthorizeTONRefundFee(f.ctx, "book", more.TONRefundFeeConsent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.check(t, "12.50", "6.21", 0)
+	f.checkCombinedTONCredit(t, false)
+	cfg, err := testenv.AdminConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DBName = testRun.Name("database", label)
+	m, err := migration.Open(cfg.FormatDSN(), cfg.DBName, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(114); err == nil || !strings.Contains(err.Error(), "ck_ton_refund_combined") {
+		t.Fatal("lost combined token refund", err)
+	}
+	f.check(t, "12.50", "6.21", 0)
 }

@@ -34,6 +34,7 @@ func (l *ApplyTonUsdtRefundLogic) ApplyTonUsdtRefund(req *types.ApplyTonUsdtRefu
 	row, err := s.ApplyTONRefund(l.ctx, domain.ApplyTONRefund{OrderNo: req.OrderNo,
 		QuoteIdx:         req.QuoteIdx,
 		PaymentIdx:       req.PaymentIdx,
+		BalanceUSD:       req.BalanceUsd,
 		PrincipalUSDT:    req.PrincipalUsdt,
 		RefundUSDPerUSDT: req.RefundUsdPerUsdt,
 		FundingCapTON:    req.FundingCapTon,

@@ -260,3 +260,23 @@ test('TON USDT refund checks six decimals and both rates, excluding payment and 
   assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
+
+test('combined TON USDT accepts a separate wallet receipt and a free USD credit once', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'combined', refundState: 'refunded', refundIdx: 'jetton-mix', eventVersion: 2,
+    refundBalanceUsd: '3.00', refundChainUsd: '0.01', refundAmountUsd: '3.01', refundUsdPerTon: '1000',
+    refundTonUsdPerUsdt: '1.02', refundTonUsdt: '0.016', refundFundingCapTon: '0.00010534', refundFundingTon: '0',
+    refundTonHash: 'a'.repeat(64), refundTonBodyHash: 'b'.repeat(64), tonChangeReceiveHash: 'c'.repeat(64), tonReceiptHash: 'd'.repeat(64) };
+  for (const change of [{ refundTonHash: refund.tonReceiptHash }, { refundTonHash: refund.tonChangeReceiveHash },
+    { refundTonHash: refund.refundTonBodyHash }, { refundChainUsd: undefined }, { refundBalanceUsd: undefined },
+    { refundTonUsdt: '0.370944' }, { refundTonUsdt: '0.0160001' }, { refundTon: '0.016' }, { refundUsdPerTon: undefined },
+    { refundTonUsdPerUsdt: '6.25' }, { refundAmountUsd: '5.89' }, { refundChainUsd: '0.10', refundAmountUsd: '3.10' },
+    { refundFundingCapSol: '0.01' }, { refundUsdPerTestUsdt: '1.02' }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  reconcile(db, refund);
+  reconcile(db, refund);
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: refund.refundIdx }));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
+});

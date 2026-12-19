@@ -135,10 +135,6 @@ func (s *Service) ApplyTONRefund(ctx context.Context, in ApplyTONRefund) (order 
 		rate, parseErr := decimal.NewFromString(r.UsdPerTon)
 		enabled := s.tonRefunds
 		balance := ""
-		if r.CombinedTonId.Valid {
-			enabled = s.combinedTONRefunds
-			balance = r.BalanceUsd.StringFixed(2)
-		}
 		principalTON, principalUSDT, funding := "", "", ""
 		if r.PrincipalUsdtAtoms > 0 {
 			enabled = s.tonUSDTRefunds
@@ -146,6 +142,14 @@ func (s *Service) ApplyTONRefund(ctx context.Context, in ApplyTONRefund) (order 
 			funding = decimal.New(r.OriginalFundingNano, -9).String()
 		} else {
 			principalTON = decimal.New(r.PrincipalNano, -9).String()
+		}
+		if r.CombinedTonId.Valid {
+			balance = r.BalanceUsd.StringFixed(2)
+			if r.PrincipalUsdtAtoms > 0 {
+				enabled = s.combinedTONUSDTRefunds
+			} else {
+				enabled = s.combinedTONRefunds
+			}
 		}
 		if parseErr != nil || in.BalanceUSD != balance || in.PrincipalTON != principalTON || in.PrincipalUSDT != principalUSDT || in.FundingCapTON != funding || in.RefundUSDPerUSDT != r.UsdPerUsdt || in.RefundUSDPerTON != r.UsdPerTon ||
 			in.PrincipalUSD != r.PrincipalUsd.StringFixed(2) || in.FeeCapTON != decimal.New(r.OriginalCapNano, -9).String() ||

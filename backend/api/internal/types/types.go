@@ -170,6 +170,7 @@ type ApplyTonRefundRequest struct {
 }
 
 type ApplyTonUsdtRefundRequest struct {
+	BalanceUsd       string `json:"balanceUsd,optional,omitempty"`
 	QuoteIdx         string `json:"quoteIdx"`
 	PaymentIdx       string `json:"paymentIdx"`
 	PrincipalUsdt    string `json:"principalUsdt"`
@@ -2541,6 +2542,7 @@ type MerchantTonUsdtPreviewResponse struct {
 }
 
 type MerchantTonUsdtRefundPreviewData struct {
+	BalanceUsd         string `json:"balanceUsd,optional,omitempty"`
 	ExecutionEnabled   bool   `json:"executionEnabled,optional,omitempty"`
 	QuoteIdx           string `json:"quoteIdx,optional,omitempty"`
 	PrincipalUsd       string `json:"principalUsd,optional,omitempty"`
