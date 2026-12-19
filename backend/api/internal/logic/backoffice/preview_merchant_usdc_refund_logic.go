@@ -34,6 +34,7 @@ func (l *PreviewMerchantUsdcRefundLogic) PreviewMerchantUsdcRefund(req *types.Me
 		return nil, err
 	}
 	data := types.MerchantUsdcRefundPreviewData{
+		BalanceUsd: v.BalanceUSD, ExecutionEnabled: v.ExecutionEnabled,
 		QuoteIdx: v.QuoteIdx, EstimatedDebitUsd: v.EstimatedDebitUSD, ShortfallUsd: v.ShortfallUSD,
 		OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, WalletHint: v.WalletHint, PaidUsdc: v.PaidToken, OriginalFeeUsdc: v.OriginalFeeToken, PrincipalUsdc: v.PrincipalToken,
 		OriginalUsdPerUsdc: v.OriginalUSDPerToken, RefundUsdPerUsdc: v.RefundUSDPerToken, RefundUsdPerSol: v.RefundUSDPerSOL,

@@ -11,8 +11,14 @@ import (
 	"github.com/mr-tron/base58"
 )
 
+// SupportsCombinedSolRefundAsset limits settled split refunds independently
+// of the assets supported for new merchant payments.
+func SupportsCombinedSolRefundAsset(asset string) bool {
+	return asset == SolanaDevnetSOL || asset == SolanaDevnetUSDC
+}
+
 func (q DepositPreview) SignedMerchantRefundSource(asset, userSignature, signature string) (MerchantSolPayment, []byte, error) {
-	if !merchantSolAsset(asset) || q.AssetID != asset || (q.CombinedBalanceUSD != "" && asset != SolanaDevnetSOL) {
+	if !merchantSolAsset(asset) || q.AssetID != asset || (q.CombinedBalanceUSD != "" && !SupportsCombinedSolRefundAsset(asset)) {
 		return MerchantSolPayment{}, nil, errors.New("unsupported Solana merchant payment on the refund route")
 	}
 	payment, err := q.MerchantSolPayment()

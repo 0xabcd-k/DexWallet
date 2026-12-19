@@ -810,26 +810,29 @@ for (const combined of [false, true]) test(combined ?
   await expect(button('Quote SOL refund')).toHaveCount(0);
 });
 
-test('merchant USDC refund requires separate consent only when the original account needs a reserve', async ({ page }) => {
+for (const combined of [false, true]) test(combined ?
+  'merchant combined USDC refund requires the separate USD amount and conditional reserve' :
+  'merchant USDC refund requires separate consent only when the original account needs a reserve', async ({ page }) => {
   (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
   await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'usdc-refund', token: raw })), token('merchant', 1));
   await mockAccount(page);
   await seedSession(page);
   const shareToken = 'c'.repeat(32), paymentIdx = '01111111111111111', quoteIdx = '02333333333333333';
-  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '0.01', paidAt: Date.now(),
-    methods: ['chain'], paidMethod: 'chain', paymentIdx, feeUsd: '0.00', state: 'paid', expiresAt: Date.now() + 900000 };
-  const terms = { principalUsdc: '0.01031', principalUsd: '0.01', refundUsdPerUsdc: '1.01', refundUsdPerSol: '2000', feeCapUsd: '0.01' };
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: combined ? '0.02' : '0.01', paidAt: Date.now(),
+    methods: [combined ? 'combined' : 'chain'], paidMethod: combined ? 'combined' : 'chain', paymentIdx, feeUsd: '0.00', state: 'paid', expiresAt: Date.now() + 900000 };
+  const terms = { ...(combined && { balanceUsd: '0.01' }), principalUsdc: '0.01031', principalUsd: '0.01', refundUsdPerUsdc: '1.01', refundUsdPerSol: '2000', feeCapUsd: '0.01' };
   const reason = 'ordered twice';
-  let missing = false, pending = false;
+  let missing = combined, pending = false, readOnly = combined;
   const details = () => ({ ...order, usdcRefundPreviewAvailable: !pending, ...(pending && { refundState: 'pending', refundIdx: quoteIdx,
-    refundUsdc: terms.principalUsdc, refundAmountUsd: terms.principalUsd, refundFeeCapUsd: '0.01', refundUsdPerSol: '2000',
+    ...(combined && { refundBalanceUsd: '0.01', refundChainUsd: terms.principalUsd }),
+    refundUsdc: terms.principalUsdc, refundAmountUsd: order.amountUsd, refundFeeCapUsd: '0.01', refundUsdPerSol: '2000',
     refundUsdPerUsdc: '1.01', refundFeeCapSol: '0.000005', refundFundingCapSol: '0.000754475', refundFundingCapUsd: '1.50', refundReason: reason }) });
   await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
   await page.route('**/api/v1/merchant/orders/book/usdc-refund-preview', route => route.fulfill({ json: envelope({
-    ...terms, paymentIdx, quoteIdx, orderNo: 'book', walletHint: '9ucco…VUVGf', originalUsdPerUsdc: '0.97', originalFeeUsdc: '0.00103',
+    ...terms, paymentIdx, executionEnabled: !readOnly, quoteIdx: readOnly ? undefined : quoteIdx, orderNo: 'book', walletHint: '9ucco…VUVGf', originalUsdPerUsdc: '0.97', originalFeeUsdc: '0.00103',
     paidUsdc: '0.01134', networkFeeSol: '0.000005', networkFeeUsd: '0.01', expiresAt: Date.now() + 30000,
     availableUsd: '2.00', shortfallUsd: '0.00', fundingSol: missing ? '0.000754475' : '0',
-    fundingCapUsd: missing ? '1.50' : '0.00', estimatedDebitUsd: missing ? '1.52' : '0.02',
+    fundingCapUsd: missing ? '1.50' : '0.00', estimatedDebitUsd: missing ? (combined ? '1.53' : '1.52') : (combined ? '0.03' : '0.02'),
   }) }));
   await page.route('**/api/v1/merchant/orders/book/usdc-refund', route => {
     expect(route.request().postDataJSON()).toEqual({ ...terms, quoteIdx, paymentIdx, reason, feeCapSol: '0.000005', fundingCapSol: '0.000754475', fundingCapUsd: '1.50' });
@@ -839,6 +842,15 @@ test('merchant USDC refund requires separate consent only when the original acco
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const consent = page.getByRole('checkbox', { name: 'I authorize the separate account reserve' });
   await page.goto('http://127.0.0.1:5174/orders/view/book');
+  if (combined) {
+    await expect(page.getByText('USD balance and Devnet USDC refund')).toBeVisible();
+    await button('Quote USDC refund').click();
+    await expect(page.getByText(/Estimates only/)).toBeVisible();
+    await expect(page.getByText(/merchant covers the USDC exchange rate change/)).toBeVisible();
+    await expect(consent).toHaveCount(0);
+    await expect(button('Request full refund')).toHaveCount(0);
+    missing = readOnly = false;
+  }
   await button('Quote USDC refund').click();
   await expect(page.getByText('0.01031 USDC · 0.01 USD')).toBeVisible();
   await expect(consent).toHaveCount(0);
@@ -847,15 +859,18 @@ test('merchant USDC refund requires separate consent only when the original acco
   missing = true;
   await button('Quote USDC refund').click();
   await expect(page.getByText('0.000754475 SOL · 1.50 USD')).toBeVisible();
-  await expect(page.getByText('1.52 USD', { exact: true })).toBeVisible();
+  await expect(page.getByText(combined ? '1.53 USD' : '1.52 USD', { exact: true })).toBeVisible();
   await expect(button('Request full refund')).toBeDisabled();
   await consent.check();
   await button('Request full refund').click();
+  if (combined) await expect(page.getByText(/Return to USD balance \(no fee\) · 0\.01 USD/)).toBeVisible();
   await button('Submit refund request').click();
   await expect(page.getByText('Pending review', { exact: true })).toBeVisible();
-  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, refundState: 'refunded', refundIdx: quoteIdx, refundUsdc: '0.01031', refundSolSignature: 'usdc-refund-wire' }) }));
+  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, refundState: 'refunded', refundIdx: quoteIdx,
+    ...(combined && { refundBalanceUsd: '0.01' }), refundUsdc: '0.01031', refundSolSignature: 'usdc-refund-wire' }) }));
   await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
   await expect(page.getByText('Returned to your original wallet · 0.01031 USDC')).toBeVisible();
+  if (combined) await expect(page.getByText('Returned to your USD balance with no fee · 0.01 USD')).toBeVisible();
   await expect(page.getByText(/usdc-refund-wire/)).toBeVisible();
 });
 

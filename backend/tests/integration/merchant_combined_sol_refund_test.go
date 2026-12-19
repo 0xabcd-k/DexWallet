@@ -19,9 +19,9 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func (f merchantSolFixture) combinedRefundService(t *testing.T) *bo.Service {
+func (f merchantSolFixture) combinedRefundService(t *testing.T, config bo.Config) *bo.Service {
 	t.Helper()
-	s, err := newMerchantFixtureService(sqlx.NewSqlConnFromDB(f.db), f.tx, f.users, f.client, f.ns, f.ledger, bo.Config{DevnetCombinedSOLRefunds: true})
+	s, err := newMerchantFixtureService(sqlx.NewSqlConnFromDB(f.db), f.tx, f.users, f.client, f.ns, f.ledger, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,9 +71,9 @@ func TestMerchantCombinedSolRefund(t *testing.T) {
 	withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetSOL, "_mix_refund", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 		f.checkCombined(t, ctx, "", false)
 		ctx = merchantRefundContext(t, ctx, f)
-		s := f.combinedRefundService(t)
+		s := f.combinedRefundService(t, bo.Config{DevnetCombinedSOLRefunds: true})
 		const principal = 11112
-		original := merchantRefundRPCWithPrincipal(t, f, 10000, principal)
+		original := merchantRefundRPCWithAmounts(t, f, 10000, principal, principal+10000)
 		chain := refundPricing(t, original.endpoint, original.treasury, original.recipient, "3600")
 		order, err := s.FindOrder(ctx, "combined")
 		if err != nil {
@@ -187,45 +187,83 @@ func TestMerchantCombinedSolRefundDevnet(t *testing.T) {
 		f.checkCombined(t, ctx, "", false)
 		ctx = merchantRefundContext(t, ctx, f)
 		mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
-		s := f.combinedRefundService(t)
+		s := f.combinedRefundService(t, bo.Config{DevnetCombinedSOLRefunds: true})
 		v, err := s.PreviewMerchantSolRefund(ctx, f.chain, "combined")
 		if err != nil || v.QuoteIdx == "" || v.BalanceUSD != "0.01" || v.PrincipalSOL != "0.0002" || v.PaidSOL != "0.00021" || v.EstimatedDebitUSD != "0.03" || v.NetworkFeeSOL != "0.000005" {
 			t.Fatal("Devnet authorization", v, err)
 		}
-		approveSplitRefund(t, ctx, s, combinedRefundApplication(v))
-		f.checkSplitRefund(t, "0.99", "0.03", "0.03", 0)
-		exec := s.SolPayouts()
-		r, err := exec.Sign(ctx, f.chain, v.QuoteIdx, "", f.sponsor, 5000)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sig := r.PayoutSignature
-		t.Logf("original=%s refund=%s balance=%s principal=%d", r.PaymentSignature, sig, v.BalanceUSD, r.PrincipalLamports)
-		for {
-			r, err = exec.Advance(ctx, f.chain, v.QuoteIdx, sig, false)
-			if err != nil && !errors.Is(err, chainreceipt.ErrUnconfirmed) && !errors.Is(err, chainsend.ErrOutcomeUnknown) {
-				t.Fatal(err)
-			}
-			if r.State == bo.RefundCompleted {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			case <-time.After(2 * time.Second):
-			}
-		}
-		again, err := exec.Advance(ctx, f.chain, v.QuoteIdx, sig, true)
-		if err != nil || again.VoucherId != r.VoucherId || r.MerchantLamports != 5000 || !r.ChargedFeeUsd.Decimal.IsZero() {
-			t.Fatal("Devnet recovery", err)
-		}
-		f.checkSplitRefund(t, "1.00", "0.00", "0", 1)
-		t.Logf("final=%s refund=%s fee=%d voucher=%d", r.State, sig, r.MerchantLamports, r.VoucherId.Int64)
+		f.finishSplitDevnetRefund(t, ctx, s, combinedRefundApplication(v))
 	})
 }
 
+func TestMerchantCombinedUSDCRefundDevnet(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_MERCHANT_COMBINED_USDC_REFUND") != "purchase-and-refund-20619" {
+		t.Skip("explicit Devnet USDC round trip required")
+	}
+	if os.Getenv("DEXWALLET_TEST_MERCHANT_USDC_RECIPIENT") != "BS8ixAGFJDWJT5i92GSUw5zWt1x2TtENQG4HTQaHMkvr" {
+		t.Fatal("dedicated existing merchant collector required")
+	}
+	merchantSolFixtureRounds(t, true, false, chainassets.SolanaDevnetUSDC, "_split", 1, "1800", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+		if err := testRun.Record("redis", "rate:"+f.ns+":chain_assets:query:merchant:1"); err != nil {
+			t.Fatal(err)
+		}
+		f.checkCombined(t, ctx, "", false)
+		ctx = merchantRefundContext(t, ctx, f)
+		mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
+		s := f.combinedRefundService(t, bo.Config{DevnetCombinedUSDCRefunds: true})
+		v, err := s.PreviewMerchantUSDCRefund(ctx, f.chain, "combined")
+		if err != nil || !v.ExecutionEnabled || v.QuoteIdx == "" || v.BalanceUSD != "0.01" || v.AssetID != f.asset || v.PaidToken != "0.039175" ||
+			v.PrincipalToken != "0.020619" || v.FundingSOL != "0" || v.EstimatedDebitUSD != "0.03" || v.NetworkFeeSOL != "0.000005" {
+			t.Fatal("Devnet USDC authorization", v, err)
+		}
+		f.finishSplitDevnetRefund(t, ctx, s, applyTokenRefund(v))
+	})
+}
+
+func (f merchantSolFixture) finishSplitDevnetRefund(t *testing.T, ctx context.Context, s *bo.Service, in bo.ApplySolRefund) {
+	t.Helper()
+	approveSplitRefund(t, ctx, s, in)
+	f.checkSplitRefund(t, "0.99", "0.03", "0.03", 0)
+	exec := s.SolPayouts()
+	r, err := exec.Sign(ctx, f.chain, in.QuoteIdx, "", f.sponsor, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := r.PayoutSignature
+	t.Logf("original=%s refund=%s balance=%s lamports=%d token_atoms=%d", r.PaymentSignature, sig, in.BalanceUSD, r.PrincipalLamports, r.PrincipalTokenAtoms)
+	for {
+		r, err = exec.Advance(ctx, f.chain, in.QuoteIdx, sig, false)
+		if err != nil && !errors.Is(err, chainreceipt.ErrUnconfirmed) && !errors.Is(err, chainsend.ErrOutcomeUnknown) {
+			t.Fatal(err)
+		}
+		if r.State == bo.RefundCompleted {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(2 * time.Second):
+		}
+	}
+	again, err := exec.Advance(ctx, f.chain, in.QuoteIdx, sig, true)
+	if err != nil || again.VoucherId != r.VoucherId || r.MerchantLamports != 5000 || !r.ChargedFeeUsd.Decimal.IsZero() || !r.ChargedFundingUsd.IsZero() {
+		t.Fatal("Devnet recovery", err)
+	}
+	f.checkSplitRefund(t, "1.00", "0.00", "0", 1)
+	t.Logf("final=%s refund=%s fee=%d voucher=%d", r.State, sig, r.MerchantLamports, r.VoucherId.Int64)
+}
+
 func TestMerchantCombinedSolRefundMigration(t *testing.T) {
-	name, dsn, db, err := testRun.NewDatabase(context.Background(), "split_refund_down")
+	checkCombinedRefundDowngrade(t, "split_refund_down", 109, "ck_sol_combined_refund_rollback")
+}
+
+func TestMerchantCombinedUSDCRefundMigration(t *testing.T) {
+	checkCombinedRefundDowngrade(t, "split_usdc_down", 110, "ck_sol_refund_combined")
+}
+
+func checkCombinedRefundDowngrade(t *testing.T, label string, version uint, guard string) {
+	t.Helper()
+	name, dsn, db, err := testRun.NewDatabase(context.Background(), label)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +285,13 @@ func TestMerchantCombinedSolRefundMigration(t *testing.T) {
 	mustExec(t, db, `INSERT INTO merchant_sol_refund(order_id,combined_attempt_id,balance_usd,asset_id,previous_id,active_order_id,state,payment_signature,sender,recipient,
  principal_lamports,fee_cap_lamports,usd_per_sol,principal_usd,fee_cap_usd,expires_at,submitted_at,reason)
  VALUES(1,1,3,'solana-devnet:sol',0,1,'pending','signature','platform','payer',70000000,5000,'100',7,0,UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE,UTC_TIMESTAMP(6),'requested')`)
-	if err = m.Migrate(108); err == nil || !strings.Contains(err.Error(), "ck_sol_combined_refund_rollback") {
+	if version == 110 {
+		if err = m.Migrate(version); err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, db, `UPDATE merchant_sol_refund SET asset_id='solana-devnet:usdc',principal_lamports=0,principal_token_atoms=7000000,usd_per_token='1'`)
+	}
+	if err = m.Migrate(version - 1); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("missing combined refund downgrade protection", err)
 	}
 	var intact bool

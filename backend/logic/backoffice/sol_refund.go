@@ -47,7 +47,7 @@ func (s *Service) MerchantSolanaRefundAsset(ctx context.Context, chain *chainass
 	if err != nil {
 		return "", err
 	}
-	if !chain.SupportsMerchantSol(asset) || (order.CombinedAttemptId.Valid && asset != chainassets.SolanaDevnetSOL) {
+	if !chain.SupportsMerchantSol(asset) || (order.CombinedAttemptId.Valid && !chainassets.SupportsCombinedSolRefundAsset(asset)) {
 		return "", nil
 	}
 	return asset, nil
@@ -146,13 +146,24 @@ func refundHold(r model.MerchantSolRefund) decimal.Decimal {
 	return r.BalanceUsd.Add(r.PrincipalUsd).Add(r.FeeCapUsd).Add(r.FundingCapUsd)
 }
 
+func (s *Service) combinedRefundEnabled(asset string) bool {
+	switch asset {
+	case chainassets.SolanaDevnetSOL:
+		return s.combinedSOLRefunds
+	case chainassets.SolanaDevnetUSDC:
+		return s.combinedUSDCRefunds
+	default:
+		return false
+	}
+}
+
 // Store both rates from one observation. A shortfall never yields an executable quote.
 func (s *Service) saveSolanaRefundQuote(ctx context.Context, v solanaRefundEstimate) (idx string, total, short decimal.Decimal, err error) {
 	q, quote := v.source.Snapshot, v.quote
 	principal := v.payment.Principal.Mul(quote.AssetRate).Truncate(2)
 	total = v.source.BalanceUSD.Add(principal).Add(quote.USD).Add(quote.FundingUSD)
 	short = decimal.Max(decimal.Zero, total.Sub(v.available))
-	if !short.IsZero() || !principal.IsPositive() || (v.order.CombinedAttemptId.Valid && !s.combinedSOLRefunds) {
+	if !short.IsZero() || !principal.IsPositive() || (v.order.CombinedAttemptId.Valid && !s.combinedRefundEnabled(q.AssetID)) {
 		return
 	}
 	var native, tokenAtoms int64
@@ -199,7 +210,7 @@ func (s *Service) PreviewMerchantSolRefund(ctx context.Context, chain *chainasse
 	}
 	wallet := q.WalletAddress
 	return MerchantSolRefundPreview{
-		BalanceUSD: q.CombinedBalanceUSD, ExecutionEnabled: !order.CombinedAttemptId.Valid || s.combinedSOLRefunds,
+		BalanceUSD: q.CombinedBalanceUSD, ExecutionEnabled: !order.CombinedAttemptId.Valid || s.combinedRefundEnabled(q.AssetID),
 		QuoteIdx: quoteIdx, PrincipalUSD: principal.Truncate(2).StringFixed(2),
 		OrderIdx: v.orderIdx, PaymentIdx: v.paymentIdx, OrderNo: order.OrderNo, AmountUSD: order.AmountUsd.StringFixed(2),
 		WalletHint: wallet[:5] + "…" + wallet[len(wallet)-5:],
@@ -360,7 +371,7 @@ func (s *Service) ApplySolRefund(ctx context.Context, in ApplySolRefund) (order 
 		if last.Id == r.Id && r.Reason == reason {
 			return nil
 		}
-		if r.CombinedAttemptId.Valid && !s.combinedSOLRefunds {
+		if r.CombinedAttemptId.Valid && !s.combinedRefundEnabled(r.AssetId) {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		if r.AssetId != chainassets.SolanaDevnetSOL && r.AssetId != chainassets.SolanaDevnetUSDC && !s.testUSDTRefunds {

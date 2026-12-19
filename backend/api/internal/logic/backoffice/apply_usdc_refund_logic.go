@@ -31,6 +31,6 @@ func NewApplyUsdcRefundLogic(ctx context.Context, svcCtx *svc.ServiceContext) *A
 
 func (l *ApplyUsdcRefundLogic) ApplyUsdcRefund(req *types.ApplyUsdcRefundRequest) (resp *types.MerchantOrderResponse, err error) {
 	s := l.svcCtx.Backoffice
-	row, err := s.ApplySolRefund(l.ctx, domain.ApplySolRefund{OrderNo: req.OrderNo, PaymentIdx: req.PaymentIdx, QuoteIdx: req.QuoteIdx, TokenAssetID: chainassets.SolanaDevnetUSDC, PrincipalToken: req.PrincipalUsdc, RefundUSDPerToken: req.RefundUsdPerUsdc, FundingCapSOL: req.FundingCapSol, FundingCapUSD: req.FundingCapUsd, PrincipalUSD: req.PrincipalUsd, FeeCapSOL: req.FeeCapSol, FeeCapUSD: req.FeeCapUsd, RefundUSDPerSOL: req.RefundUsdPerSol, Reason: req.Reason})
+	row, err := s.ApplySolRefund(l.ctx, domain.ApplySolRefund{BalanceUSD: req.BalanceUsd, OrderNo: req.OrderNo, PaymentIdx: req.PaymentIdx, QuoteIdx: req.QuoteIdx, TokenAssetID: chainassets.SolanaDevnetUSDC, PrincipalToken: req.PrincipalUsdc, RefundUSDPerToken: req.RefundUsdPerUsdc, FundingCapSOL: req.FundingCapSol, FundingCapUSD: req.FundingCapUsd, PrincipalUSD: req.PrincipalUsd, FeeCapSOL: req.FeeCapSol, FeeCapUSD: req.FeeCapUsd, RefundUSDPerSOL: req.RefundUsdPerSol, Reason: req.Reason})
 	return httpapi.OrderReply(l.ctx, s, row, err)
 }

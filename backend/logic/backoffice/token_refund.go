@@ -9,6 +9,7 @@ import (
 
 // Read-only estimates have no quote ID. Executable quotes also bind both rates and both budgets.
 type MerchantTokenRefundPreview struct {
+	BalanceUSD                                              string
 	ExecutionEnabled                                        bool
 	QuoteIdx, EstimatedDebitUSD, ShortfallUSD, AvailableUSD string
 	PrincipalUSD, FeeCapUSD, FundingCapUSD                  string
@@ -25,7 +26,7 @@ func (v solanaRefundEstimate) tokenEstimate() MerchantTokenRefundPreview {
 	wallet := q.WalletAddress
 	fee, funding := decimal.New(quote.Fee, -9), decimal.New(quote.Funding, -9)
 	return MerchantTokenRefundPreview{
-		OrderNo: v.order.OrderNo, PaymentIdx: v.paymentIdx, WalletHint: wallet[:5] + "…" + wallet[len(wallet)-5:], AssetID: q.AssetID,
+		BalanceUSD: q.CombinedBalanceUSD, OrderNo: v.order.OrderNo, PaymentIdx: v.paymentIdx, WalletHint: wallet[:5] + "…" + wallet[len(wallet)-5:], AssetID: q.AssetID,
 		PaidToken: q.PayQuantity, OriginalFeeToken: v.payment.FeeQuantity.String(), PrincipalToken: v.payment.Principal.String(),
 		OriginalUSDPerToken: q.USDPerCoin, RefundUSDPerToken: quote.AssetRate.String(), RefundUSDPerSOL: quote.Rate.String(),
 		PrincipalValueUSD: v.payment.Principal.Mul(quote.AssetRate).String(),
@@ -55,7 +56,8 @@ func (s *Service) previewMerchantTokenRefund(ctx context.Context, chain *chainas
 	if err != nil {
 		return MerchantTokenRefundPreview{}, err
 	}
-	terms.ExecutionEnabled, terms.QuoteIdx = true, idx
+	terms.ExecutionEnabled = !v.order.CombinedAttemptId.Valid || s.combinedRefundEnabled(asset)
+	terms.QuoteIdx = idx
 	terms.EstimatedDebitUSD, terms.ShortfallUSD, terms.AvailableUSD = total.StringFixed(2), short.StringFixed(2), v.available.StringFixed(2)
 	terms.PrincipalUSD = v.payment.Principal.Mul(v.quote.AssetRate).Truncate(2).StringFixed(2)
 	terms.FeeCapUSD, terms.FundingCapUSD = v.quote.USD.StringFixed(2), v.quote.FundingUSD.StringFixed(2)

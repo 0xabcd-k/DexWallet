@@ -93,11 +93,27 @@ test('combined refund adds the free balance share to the revalued SOL principal 
   for (const change of [{ refundBalanceUsd: undefined }, { refundBalanceUsd: '2.301' }, { refundChainUsd: undefined },
     { refundAmountUsd: order.amountUsd }, { refundSol: '0.11' }, { refundSolSignature: '' }, { paidMethod: 'chain' },
     { refundBalanceUsd: '0.00', refundAmountUsd: '12.00' }, { refundBalanceUsd: '12.30', refundAmountUsd: '24.30' },
-    { refundSol: undefined, refundUsdc: '12', refundUsdPerUsdc: '1' }]) {
+    { refundSol: undefined, refundTestUsdt: '12', refundUsdPerTestUsdt: '1' }]) {
     assert.throws(() => reconcile(db, { ...refund, ...change }));
   }
   reconcile(db, refund);
   receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: refund.refundIdx }));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
+});
+
+test('combined USDC refund keeps both SOL costs outside the refund principal', t => {
+  const db = setup(t);
+  const refund = { ...order, paidMethod: 'combined', refundState: 'refunded', refundIdx: 'split-usdc', eventVersion: 2,
+    refundBalanceUsd: '2.30', refundChainUsd: '10.41', refundAmountUsd: '12.71',
+    refundUsdPerSol: '2000', refundUsdPerUsdc: '1.01', refundUsdc: '10.310001', refundSolSignature: 'returned',
+    refundChargedFeeUsd: '0.01', refundChargedFundingUsd: '1.50' };
+  for (const change of [{ refundUsdPerSol: undefined }, { refundUsdPerSol: '0' }, { refundUsdPerUsdc: undefined },
+    { refundBalanceUsd: '2.29' }, { refundAmountUsd: '14.22' }, { refundUsdc: '10.33' }, { refundSolSignature: '' },
+    { refundUsdPerEth: '2000', refundBaseHash: '0x' + 'a'.repeat(64), refundSolSignature: undefined, refundUsdPerSol: undefined }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: refund.refundIdx }));
+  reconcile(db, refund);
   assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
 });
 

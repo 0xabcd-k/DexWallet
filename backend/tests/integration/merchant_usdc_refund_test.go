@@ -84,7 +84,7 @@ func (n *merchantRefundNode) checkTokenMessage(t *testing.T, raw []byte, fault s
 }
 
 func applyTokenRefund(v bo.MerchantTokenRefundPreview) bo.ApplySolRefund {
-	return bo.ApplySolRefund{PaymentIdx: v.PaymentIdx, OrderNo: v.OrderNo, QuoteIdx: v.QuoteIdx, TokenAssetID: v.AssetID, PrincipalToken: v.PrincipalToken, PrincipalUSD: v.PrincipalUSD, RefundUSDPerToken: v.RefundUSDPerToken, RefundUSDPerSOL: v.RefundUSDPerSOL, FeeCapSOL: v.NetworkFeeSOL, FeeCapUSD: v.FeeCapUSD, FundingCapSOL: v.FundingSOL, FundingCapUSD: v.FundingCapUSD, Reason: "duplicate purchase"}
+	return bo.ApplySolRefund{BalanceUSD: v.BalanceUSD, PaymentIdx: v.PaymentIdx, OrderNo: v.OrderNo, QuoteIdx: v.QuoteIdx, TokenAssetID: v.AssetID, PrincipalToken: v.PrincipalToken, PrincipalUSD: v.PrincipalUSD, RefundUSDPerToken: v.RefundUSDPerToken, RefundUSDPerSOL: v.RefundUSDPerSOL, FeeCapSOL: v.NetworkFeeSOL, FeeCapUSD: v.FeeCapUSD, FundingCapSOL: v.FundingSOL, FundingCapUSD: v.FundingCapUSD, Reason: "duplicate purchase"}
 }
 
 func approveTokenRefund(t *testing.T, ctx context.Context, f merchantSolFixture, v bo.MerchantTokenRefundPreview) {

@@ -146,10 +146,11 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
   const expired = useQuoteExpiry(quote?.expiresAt);
   const base = '/orders/' + encodeURIComponent(order.orderNo);
   const combined = order.paidMethod === 'combined';
-  const estimateOnly = combined && quote && 'principalSol' in quote && !quote.executionEnabled;
   const usdc = order.usdcRefundPreviewAvailable || !!order.refundUsdc;
   const testUsdt = !!order.testUsdtRefundAssetId;
-  const showStage = (!combined && !testUsdt) || order.refundState || (quote && 'executionEnabled' in quote && quote.executionEnabled);
+  const combinedAsset = usdc ? 'USDC' : 'SOL';
+  const estimateOnly = combined && quote && !quote.executionEnabled;
+  const showStage = (!combined && !testUsdt) || order.refundState || quote?.executionEnabled;
   const canPreview = order.solRefundPreviewAvailable || order.usdcRefundPreviewAvailable ||
     (testUsdt && (!order.refundState || order.refundState === 'rejected'));
   const path = base + (testUsdt ? '/test-usdt-refund' : usdc ? '/usdc-refund' : '/sol-refund');
@@ -172,7 +173,9 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
   async function apply() {
     if (busy || !quote?.quoteIdx || quote.expiresAt <= Date.now() || !reason.trim() || (needsFunding && !accepted)) return;
     if (!quote.principalUsd || !quote.feeCapUsd) return;
+    if (combined && (!quote.executionEnabled || !('balanceUsd' in quote && quote.balanceUsd))) return;
     const terms = {
+      ...('balanceUsd' in quote && quote.balanceUsd && { balanceUsd: quote.balanceUsd }),
       quoteIdx: quote.quoteIdx, paymentIdx: quote.paymentIdx, reason: reason.trim(),
       principalUsd: quote.principalUsd, refundUsdPerSol: quote.refundUsdPerSol,
       feeCapSol: quote.networkFeeSol, feeCapUsd: quote.feeCapUsd,
@@ -185,8 +188,7 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
     } else if ('principalUsdc' in quote) {
       body = { ...terms, principalUsdc: quote.principalUsdc, refundUsdPerUsdc: quote.refundUsdPerUsdc, fundingCapSol: quote.fundingSol, fundingCapUsd: quote.fundingCapUsd };
     } else {
-      if (combined && (!quote.executionEnabled || !quote.balanceUsd)) return;
-      body = { ...terms, principalSol: quote.principalSol, ...(quote.balanceUsd && { balanceUsd: quote.balanceUsd }) };
+      body = { ...terms, principalSol: quote.principalSol };
     }
     setBusy(true); setError(undefined);
     try {
@@ -195,7 +197,7 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   return <section className="bo-form">
-    <h2>{t(testUsdt ? 'srTestUsdtTitle' : usdc ? 'srUsdcTitle' : combined ? 'srCombinedTitle' : 'srTitle')}</h2>
+    <h2>{combined ? t('srCombinedTitle', { asset: combinedAsset }) : t(testUsdt ? 'srTestUsdtTitle' : usdc ? 'srUsdcTitle' : 'srTitle')}</h2>
     {(order.refundSol || order.refundUsdc || order.refundTestUsdt) && <dl className="merchant-summary">
       <div><dt>{t('rfId')}</dt><dd>{order.refundIdx}</dd></div>
       <div><dt>{t('rfState')}</dt><dd>{t('rf_' + order.refundState)}</dd></div>
@@ -207,7 +209,7 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
       <div><dt>{t('rfReason')}</dt><dd>{order.refundReason}</dd></div>
       {order.reviewReason && <div><dt>{t('moReviewReason')}</dt><dd>{order.reviewReason}</dd></div>}
     </dl>}
-    {combined && <p>{t('srCombinedTerms')}</p>}
+    {combined && <p>{t('srCombinedTerms', { asset: combinedAsset })}</p>}
     {showStage && (!order.refundSolSignature || order.refundState === 'paying') && <p>{t('srStage')}</p>}
     {order.refundEnabled && order.refundSolSignature && (order.refundState === 'exhausted' || order.refundState === 'retry_ready') &&
       <RetryFee order={order} path={base + '/sol-refund-fee'} reload={reload}/>}
@@ -234,8 +236,8 @@ export function MerchantSolRefund({ order, reload }: { order: MerchantOrderData;
         <div><dt>{t('rfAvailable')}</dt><dd>{quote.availableUsd} USD</dd></div>
         <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
       </dl>
-      <p>{estimateOnly ? t('srCombinedProposal') : t('srPolicy')}</p>
-      {needsFunding && (!quote.quoteIdx || expired ? <p>{t('srFundingPolicy')}</p> : <FundingConsent checked={accepted} onChange={setAccepted}/>)}
+      <p>{estimateOnly ? t('srCombinedProposal', { asset: combinedAsset }) : t('srPolicy')}</p>
+      {needsFunding && (estimateOnly || !quote.quoteIdx || expired ? <p>{t('srFundingPolicy')}</p> : <FundingConsent checked={accepted} onChange={setAccepted}/>)}
       {expired ? <p role="status">{t('srExpired')}</p> : estimateOnly ? <>
         <p role="status">{t('srEstimateOnly')}</p>
         {quote.shortfallUsd !== '0.00' && <p>{t('srShort', { amount: quote.shortfallUsd })}</p>}

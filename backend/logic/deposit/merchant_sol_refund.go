@@ -27,7 +27,7 @@ func ReadMerchantSolanaRefundSource(ctx context.Context, conn sqlx.SqlConn, orde
 	var empty MerchantSOLRefundSource
 	mismatch := apperror.New(apperror.Conflict, errors.New("SOL refund source differs from settled merchant payment"))
 	_, token := chainassets.SolanaTokenMint(asset)
-	if (asset != chainassets.SolanaDevnetSOL && !token) || order.State != merchant.OrderPaid || !order.SolQuoteIdx.Valid || !order.SolPayerId.Valid || (order.CombinedAttemptId.Valid && asset != chainassets.SolanaDevnetSOL) || order.CombinedBaseId.Valid || order.CombinedTonId.Valid || order.BaseQuoteIdx.Valid || order.TonQuoteIdx.Valid {
+	if (asset != chainassets.SolanaDevnetSOL && !token) || order.State != merchant.OrderPaid || !order.SolQuoteIdx.Valid || !order.SolPayerId.Valid || (order.CombinedAttemptId.Valid && !chainassets.SupportsCombinedSolRefundAsset(asset)) || order.CombinedBaseId.Valid || order.CombinedTonId.Valid || order.BaseQuoteIdx.Valid || order.TonQuoteIdx.Valid {
 		return empty, mismatch
 	}
 	idx := order.SolQuoteIdx.String

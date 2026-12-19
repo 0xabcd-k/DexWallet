@@ -121,17 +121,19 @@ type merchantRefundNode struct {
 }
 
 func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *merchantRefundNode {
-	return merchantRefundRPCWithPrincipal(t, f, capLamports, 5556)
-}
-func merchantRefundRPCWithPrincipal(t *testing.T, f merchantSolFixture, capLamports int64, principal int) *merchantRefundNode {
-	node := new(merchantRefundNode)
-	node.mint, _ = chainassets.SolanaTokenMint(f.asset)
 	switch f.asset {
 	case merchantTestUSDT:
-		node.principal, node.gross = 10205, 11225
+		return merchantRefundRPCWithAmounts(t, f, capLamports, 10205, 11225)
 	case chainassets.SolanaDevnetUSDC:
-		node.principal, node.gross = 10310, 11340
+		return merchantRefundRPCWithAmounts(t, f, capLamports, 10310, 11340)
+	default:
+		return merchantRefundRPCWithAmounts(t, f, capLamports, 5556, 15556)
 	}
+}
+
+func merchantRefundRPCWithAmounts(t *testing.T, f merchantSolFixture, capLamports int64, principal, gross int) *merchantRefundNode {
+	node := &merchantRefundNode{principal: principal, gross: gross}
+	node.mint, _ = chainassets.SolanaTokenMint(f.asset)
 	t.Helper()
 	var message string
 	if err := f.db.QueryRow(`SELECT o.tx_signature,o.user_signature,o.message_base64,JSON_UNQUOTE(JSON_EXTRACT(q.snapshot_json,'$.Recipient'))
@@ -173,7 +175,7 @@ func merchantRefundRPCWithPrincipal(t *testing.T, f merchantSolFixture, capLampo
 				result = node.tokenReceipt(wire, fault)
 				break
 			}
-			amount := principal + 10000
+			amount := gross
 			if fault == "short" {
 				amount--
 			}
@@ -182,7 +184,7 @@ func merchantRefundRPCWithPrincipal(t *testing.T, f merchantSolFixture, capLampo
 				encoded = message
 			}
 			result = map[string]any{"slot": 123, "transaction": []string{encoded, "base64"}, "meta": map[string]any{"err": nil, "fee": 10000,
-				"preBalances": []int{100000, 100000, 100000, 1, 1}, "postBalances": []int{90000, 100000 - (principal + 10000), 100000 + amount, 1, 1}}}
+				"preBalances": []int{100000, 100000, 100000, 1, 1}, "postBalances": []int{90000, 100000 - gross, 100000 + amount, 1, 1}}}
 		case "getLatestBlockhash":
 			result = map[string]any{"context": map[string]int{"slot": 1000}, "value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
 		case "getFeeForMessage":
