@@ -43,7 +43,7 @@ func (f tonPaidFixture) payouts(t *testing.T) *bo.TONPayouts {
 }
 
 // Recreate the credited Testnet payment with its public, expired W5 signatures.
-// No signing key is needed. The original change is still due in this fixture.
+// The combined payment already settled its change fee. Single-asset fixtures leave it pending.
 func tonPaidOrder(t *testing.T, name string) tonPaidFixture {
 	t.Helper()
 	return creditedTONOrder(t, name, chainassets.TONTestnetNative, false)
@@ -51,6 +51,15 @@ func tonPaidOrder(t *testing.T, name string) tonPaidFixture {
 
 func creditedTONOrder(t *testing.T, name, asset string, enableUSDT bool) tonPaidFixture {
 	t.Helper()
+	return creditedTONFixture(t, name, asset, enableUSDT, false)
+}
+
+func combinedTONOrder(t *testing.T, name string) tonPaidFixture {
+	t.Helper()
+	return creditedTONFixture(t, name, chainassets.TONTestnetNative, false, true)
+}
+
+func creditedTONFixture(t *testing.T, name, asset string, enableUSDT, combined bool) tonPaidFixture {
 	t.Helper()
 	var f struct {
 		Original                                                                              chainassets.DepositPreview
@@ -84,6 +93,9 @@ func creditedTONOrder(t *testing.T, name, asset string, enableUSDT bool) tonPaid
 		paidFee, total, storage = "4.4374125", 3551256, 923
 		senderPaid, excess, reserve, surplus = 402, 47784926, 0, 12
 		changeUSDT = "0.000004"
+	} else if combined {
+		read("ton-combined-signing")
+		paidFee, total, storage, changeNano = "1.56082625", 1275917, 27256, 14
 	} else {
 		read("ton-merchant-payment")
 		changeNano = 13
@@ -98,7 +110,7 @@ func creditedTONOrder(t *testing.T, name, asset string, enableUSDT bool) tonPaid
 	ctx := merchantRefundContext(t, context.Background(), merchantSolFixture{db: db, ns: ns})
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := &ledgerFixture{db, account.New(am.NewUserAccountModel(conn)), tx}
-	s, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{})
+	s, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{TONTestnetRefunds: combined, TONTestnetUSDTRefunds: combined})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,6 +124,11 @@ func creditedTONOrder(t *testing.T, name, asset string, enableUSDT bool) tonPaid
 		t.Fatal(err)
 	}
 	var failure, change int64
+	var principal sql.NullInt64
+	balance := decimal.Zero
+	if combined {
+		balance = decimal.RequireFromString(q.CombinedBalanceUSD)
+	}
 	err = tx.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		var e error
 		failure, e = ledger.accounts.Hold(ctx, session, account.HoldRequest{UserID: 1, BusinessType: account.BusinessTONMerchantFailure, BusinessID: 1, Amount: decimal.RequireFromString(q.TONFailureFeeCapUSD)})
@@ -122,12 +139,25 @@ func creditedTONOrder(t *testing.T, name, asset string, enableUSDT bool) tonPaid
 			return e
 		}
 		change, e = ledger.accounts.Hold(ctx, session, account.HoldRequest{UserID: 1, BusinessType: account.BusinessTONMerchantChange, BusinessID: 1, Amount: decimal.RequireFromString(q.TONChangeCapUSD)})
+		if e != nil || !combined {
+			return e
+		}
+		fee := decimal.RequireFromString("0.63")
+		if _, e = ledger.accounts.ConsumeWithReturn(ctx, session, change, []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: fee}}, decimal.RequireFromString(q.TONChangeCapUSD).Sub(fee)); e != nil {
+			return e
+		}
+		hold, e := ledger.accounts.Hold(ctx, session, account.HoldRequest{UserID: 1, BusinessType: account.BusinessCombinedTONPrincipal, BusinessID: 1, Amount: balance})
+		if e != nil {
+			return e
+		}
+		principal = sql.NullInt64{Int64: hold, Valid: true}
+		_, e = ledger.accounts.Consume(ctx, session, hold, []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: balance}})
 		return e
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	amount := decimal.RequireFromString(q.TargetUSD)
+	amount := decimal.RequireFromString(q.TargetUSD).Add(balance)
 	voucher, err := ledger.post(account.Posting{Source: account.Source{Type: account.BusinessPayment, ID: id, Action: account.ActionPost}, Entries: []account.Entry{
 		{System: account.SystemUSDClearing, Side: account.SideDebit, Amount: amount}, {System: account.SystemMerchantPayable, Side: account.SideCredit, Amount: amount}}})
 	if err != nil {
@@ -139,15 +169,31 @@ func creditedTONOrder(t *testing.T, name, asset string, enableUSDT bool) tonPaid
  VALUES(?,1,'book','Shop','Book',12.50,15,'chain',?,'https://example.test','paid',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE,?,?)`, id, strings.Repeat("b", 32), q.QuoteIdx, paidFee)
 	mustExec(t, db, "INSERT INTO merchant_payable(merchant_id,balance_usd) VALUES(1,12.50)")
 	mustExec(t, db, "INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)", q.QuoteIdx, snap, expires, at)
-	mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_due_nano,change_due_usdt,failure_hold_id,change_hold_id)
- VALUES(?,?,1,?,?,?,?,?,?,?,?)`, q.QuoteIdx, id, snap, at, at, expires, changeNano, changeUSDT, failure, change)
+	mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_due_nano,change_due_usdt,failure_hold_id,change_hold_id,combined_balance_usd,principal_hold_id)
+ VALUES(?,?,1,?,?,?,?,?,?,?,?,?,?)`, q.QuoteIdx, id, snap, at, at, expires, changeNano, changeUSDT, failure, change, balance, principal)
+	if combined {
+		mustExec(t, db, "UPDATE merchant_order SET combined_ton_id=1,methods='combined' WHERE id=?", id)
+		mustExec(t, db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
+	}
 	mustExec(t, db, `INSERT INTO ton_deposit_order(quote_idx,auth_hash,user_signature,order_signature,accepted_at,state,platform_signature,dispatch_hash,receive_hash,actual_fee_nano,platform_storage_nano,credit_voucher_id,credited_usd,failure_fee_cap_usd,failure_fee_hold_id,jetton_payment_key,jetton_sender_fee_nano,jetton_excess_nano,jetton_reserve_nano,relay_surplus_nano)
  VALUES(?,?,?,?,?,'credited',?,?,?,?,?,?,12.50,?,?,?,?,?,?,?)`, q.QuoteIdx, f.AuthHash, f.UserSignature, f.OrderSignature, at, f.PlatformSignature, f.DispatchHash, f.ReceiveHash, total, storage, voucher, q.TONFailureFeeCapUSD, failure, jettonKey, senderPaid, excess, reserve, surplus)
-	enabled, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{TONTestnetRefunds: true, TONTestnetUSDTRefunds: enableUSDT})
+	enabled, err := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{TONTestnetRefunds: !combined, TONTestnetUSDTRefunds: enableUSDT, TONTestnetCombinedRefunds: combined})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return tonPaidFixture{db, ctx, enabled, s, q, f.PlatformSignature, f.OrderSignature, f.DispatchHash, other, voucher}
+}
+
+func tonRefundPreviewChain(t *testing.T, q chainassets.DepositPreview, endpoint string) *chainassets.Service {
+	t.Helper()
+	now := time.Now().Unix()
+	cfg := chainassets.DepositQuoteConfig{Version: "test-ton-refund", AsOf: now - 1, ValidUntil: now + 180,
+		Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "2", EstimatedGas: "0.001"}}, TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: q.FeePayer, TonAPIURL: endpoint}}
+	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: endpoint}}, DepositQuotes: &cfg}, wdTestLimiter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return chain
 }
 
 func TestMerchantTONRefundSource(t *testing.T) {
@@ -173,13 +219,7 @@ func TestMerchantTONRefundSource(t *testing.T) {
 	if !live {
 		endpoint = "http://127.0.0.1:1"
 	}
-	now := time.Now().Unix()
-	cfg := chainassets.DepositQuoteConfig{Version: "test-ton-refund", AsOf: now - 1, ValidUntil: now + 180,
-		Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "2", EstimatedGas: "0.001"}}, TONNative: &chainassets.TONDepositFeeConfig{PlatformWallet: q.FeePayer, TonAPIURL: endpoint}}
-	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: endpoint}}, DepositQuotes: &cfg}, wdTestLimiter{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	chain := tonRefundPreviewChain(t, q, endpoint)
 	defer chain.Close()
 	if _, e := s.PreviewMerchantTONUSDTRefund(ctx, testTONUSDTRefundEstimate{}, "book"); e == nil {
 		t.Fatal("USDT refund accepted a native payment")
@@ -202,10 +242,10 @@ func TestMerchantTONRefundSource(t *testing.T) {
 	}
 	order.CombinedTonId.Valid = true
 	if asset, e := s.MerchantTONRefundAsset(ctx, chain, order); e != nil || asset != "" {
-		t.Fatal("combined receipt exposed", e)
+		t.Fatal("single payment exposed as combined", e)
 	}
 	if _, e := read(); e == nil {
-		t.Fatal("combined receipt allowed")
+		t.Fatal("single payment accepted as combined")
 	}
 	order.CombinedTonId.Valid = false
 	for _, tc := range []struct {

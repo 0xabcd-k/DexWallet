@@ -11,12 +11,13 @@ import (
 )
 
 // MerchantTONPrincipal reconstructs the merchandise amount at the signed order
-// rate. Both the consumed Gas and unused change belong to the original payment.
+// rate. TargetUSD excludes the balance contribution. The original payment
+// accounts for both the consumed Gas and the unused change.
 func (q DepositPreview) MerchantTONPrincipal() (decimal.Decimal, error) {
-	if q.AssetID != TONTestnetNative || q.TON == nil || q.MerchantOrderIdx == "" || q.CombinedBalanceUSD != "" || q.Beneficiary != nil ||
+	if q.AssetID != TONTestnetNative || q.TON == nil || q.MerchantOrderIdx == "" || q.Beneficiary != nil ||
 		q.PayDecimals != 9 || q.GasUSDPerCoin != q.USDPerCoin || !rateSyntax.MatchString(q.USDPerCoin) || !rateSyntax.MatchString(q.TargetUSD) ||
 		!rateSyntax.MatchString(q.PayQuantity) || !rateSyntax.MatchString(q.MaxGas) || q.MaxGas != q.EstimatedGas {
-		return decimal.Zero, errors.New("expected single native TON merchant payment")
+		return decimal.Zero, errors.New("expected native TON merchant payment")
 	}
 	rate, usd := decimal.RequireFromString(q.USDPerCoin), decimal.RequireFromString(q.TargetUSD)
 	budget := decimal.RequireFromString(q.MaxGas)

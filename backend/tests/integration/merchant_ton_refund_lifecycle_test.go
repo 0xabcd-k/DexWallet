@@ -31,7 +31,11 @@ func (q tonRefundQuote) EstimateMerchantTONRefund(context.Context, int64, chaina
 func (f tonPaidFixture) application(t *testing.T, limit int64) bo.ApplyTONRefund {
 	t.Helper()
 	v, e := f.svc.PreviewMerchantTONRefund(f.ctx, tonRefundQuote(limit), "book")
-	if e != nil || v.QuoteIdx == "" || v.PrincipalUSD != "10.00" || v.PrincipalTON != "0.01" {
+	usd, ton := "10.00", "0.01"
+	if f.q.CombinedBalanceUSD != "" {
+		usd, ton = "7.60", "0.0076"
+	}
+	if e != nil || v.QuoteIdx == "" || v.BalanceUSD != f.q.CombinedBalanceUSD || v.PrincipalUSD != usd || v.PrincipalTON != ton {
 		t.Fatal(v, e)
 	}
 	return tonRefundApplication(v)
@@ -137,7 +141,24 @@ func (n archivedTONRefund) ReadTONSendEvidence(context.Context, string, string) 
 }
 
 func TestMerchantTONRefundRecovery(t *testing.T) {
-	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/ton-merchant-refund.json")
+	testTONRefundRecovery(t, false)
+}
+
+func TestMerchantCombinedTONRefundRecovery(t *testing.T) {
+	testTONRefundRecovery(t, true)
+}
+
+func testTONRefundRecovery(t *testing.T, combined bool) {
+	t.Helper()
+	file, label := "ton-merchant-refund", "ton_rf_"
+	held, increased, finalBalance := "10.57", "11.13", "1.95"
+	feeNano, receipt := int64(556857), "c7679e3c0c14c84ec8d400f42610d5d1d5e753d67dbe52d051713a613bfcb3ef"
+	if combined {
+		file, label = "ton-combined-refund", "ton_combo_"
+		held, increased, finalBalance = "11.17", "11.73", "1.35"
+		feeNano, receipt = 553234, "9a9120550159ed81bb63f7d4a09c0d11e423b27e396100afae93bdb73a758202"
+	}
+	raw, err := os.ReadFile("../../logic/chainreceipt/testdata/" + file + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,10 +169,15 @@ func TestMerchantTONRefundRecovery(t *testing.T) {
 	a := archive.Attempt
 	for _, mode := range []string{"settled", "ordinary", "platform", "exhausted"} {
 		t.Run(mode, func(t *testing.T) {
-			f := tonPaidOrder(t, "ton_rf_"+mode)
+			var f tonPaidFixture
+			if combined {
+				f = combinedTONOrder(t, label+mode)
+			} else {
+				f = tonPaidOrder(t, label+mode)
+				mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
+			}
 			payouts := f.payouts(t)
 			s, ctx := f.svc, f.ctx
-			mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
 			in := f.application(t, 570000)
 			f.approve(t, in)
 			r, err := payouts.FindTONRefund(ctx, in.QuoteIdx)
@@ -184,15 +210,34 @@ func TestMerchantTONRefundRecovery(t *testing.T) {
 			if advance() == nil {
 				t.Fatal("settled from sender alone")
 			}
-			f.check(t, "12.50", "10.57", 0)
+			f.check(t, "12.50", held, 0)
+			if combined {
+				f.checkCombinedTONCredit(t, false)
+			}
 			if mode == "settled" {
 				node.proof = archive.Evidence
+				if combined {
+					mustExec(t, f.db, "ALTER TABLE event_outbox ADD CONSTRAINT reject_ton_refund CHECK (kind<>'merchant.ton_refunded')")
+					if err = advance(); err == nil || !strings.Contains(err.Error(), "reject_ton_refund") {
+						t.Fatal("missing rollback", err)
+					}
+					f.check(t, "12.50", held, 0)
+					f.checkCombinedTONCredit(t, false)
+					mustExec(t, f.db, "ALTER TABLE event_outbox DROP CHECK reject_ton_refund")
+					payouts = f.payouts(t)
+				}
 				for range 2 {
-					if err = advance(); err != nil || r.State != bo.RefundCompleted || r.MerchantNano != 556857 || r.ReceiveHash.String != "c7679e3c0c14c84ec8d400f42610d5d1d5e753d67dbe52d051713a613bfcb3ef" {
+					if err = advance(); err != nil || r.State != bo.RefundCompleted || r.MerchantNano != feeNano || r.ReceiveHash.String != receipt {
 						t.Fatal("replay", r.State, err)
 					}
 				}
-				f.check(t, "1.95", "0", 1)
+				if combined {
+					if _, err = f.disabled.ApplyTONRefund(ctx, in); err != nil {
+						t.Fatal("replay with new requests disabled", err)
+					}
+					f.checkCombinedTONCredit(t, true)
+				}
+				f.check(t, finalBalance, "0", 1)
 				return
 			}
 			// Model a skipped W5 action using the signed message and the original receipt verifier.
@@ -228,7 +273,10 @@ func TestMerchantTONRefundRecovery(t *testing.T) {
 			if mode == "platform" && r.MerchantNano != 0 || mode == "ordinary" && (r.MerchantNano <= 0 || r.MerchantNano > fee) || mode == "exhausted" && (r.MerchantNano != r.FeeCapNano || r.State != bo.TONRefundExhausted) {
 				t.Fatal("fee responsibility", r.State, r.MerchantNano)
 			}
-			f.check(t, "12.50", "10.57", 0)
+			f.check(t, "12.50", held, 0)
+			if combined {
+				f.checkCombinedTONCredit(t, false)
+			}
 			if mode == "exhausted" {
 				increase, err := s.PreviewTONRefundFee(ctx, tonFeeFixture{tonRefundQuote: 560000}, "book")
 				if err != nil || increase.AddedUSD != "0.56" || increase.BodyHash != a.BodyHash {
@@ -237,7 +285,10 @@ func TestMerchantTONRefundRecovery(t *testing.T) {
 				if _, err = s.AuthorizeTONRefundFee(ctx, "book", increase.TONRefundFeeConsent); err != nil {
 					t.Fatal(err)
 				}
-				f.check(t, "12.50", "11.13", 0)
+				f.check(t, "12.50", increased, 0)
+				if combined {
+					f.checkCombinedTONCredit(t, false)
+				}
 			}
 		})
 	}

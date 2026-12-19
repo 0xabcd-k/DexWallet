@@ -35,10 +35,11 @@ func tonRefundFeeUSD(network, funding int64, rate decimal.Decimal) decimal.Decim
 }
 
 func tonRefundHold(r model.MerchantTonRefund) decimal.Decimal {
-	return r.PrincipalUsd.Add(r.FeeCapUsd)
+	return r.BalanceUsd.Add(r.PrincipalUsd).Add(r.FeeCapUsd)
 }
 
 type ApplyTONRefund struct {
+	BalanceUSD                                                           string
 	PrincipalUSDT, RefundUSDPerUSDT, FundingCapTON                       string
 	OrderNo, QuoteIdx, PaymentIdx, Reason                                string
 	PrincipalTON, PrincipalUSD, RefundUSDPerTON, FeeCapTON, FeeBudgetUSD string
@@ -80,6 +81,7 @@ func (m *store) verifyTONSource(ctx context.Context, codec *idcodec.Codec, order
 	rate, err := decimal.NewFromString(r.UsdPerTon)
 	payRate, parseErr := decimal.NewFromString(price)
 	if err != nil || parseErr != nil || !payRate.IsPositive() || !rate.IsPositive() || r.PaymentHash != source.PaymentHash || r.Sender != source.Sender || r.Recipient != source.Recipient ||
+		r.CombinedTonId != order.CombinedTonId || !r.BalanceUsd.Equal(source.BalanceUSD) ||
 		!principal.Equal(source.Principal) || !r.PrincipalUsd.Equal(source.Principal.Mul(payRate).Truncate(2)) ||
 		!r.FeeCapUsd.Equal(tonRefundFeeUSD(r.FeeCapNano, r.FundingCapNano, rate)) {
 		return source, apperror.New(apperror.Conflict, errors.New("TON refund differs from authorized payment"))
@@ -132,6 +134,11 @@ func (s *Service) ApplyTONRefund(ctx context.Context, in ApplyTONRefund) (order 
 		}
 		rate, parseErr := decimal.NewFromString(r.UsdPerTon)
 		enabled := s.tonRefunds
+		balance := ""
+		if r.CombinedTonId.Valid {
+			enabled = s.combinedTONRefunds
+			balance = r.BalanceUsd.StringFixed(2)
+		}
 		principalTON, principalUSDT, funding := "", "", ""
 		if r.PrincipalUsdtAtoms > 0 {
 			enabled = s.tonUSDTRefunds
@@ -140,7 +147,7 @@ func (s *Service) ApplyTONRefund(ctx context.Context, in ApplyTONRefund) (order 
 		} else {
 			principalTON = decimal.New(r.PrincipalNano, -9).String()
 		}
-		if parseErr != nil || in.PrincipalTON != principalTON || in.PrincipalUSDT != principalUSDT || in.FundingCapTON != funding || in.RefundUSDPerUSDT != r.UsdPerUsdt || in.RefundUSDPerTON != r.UsdPerTon ||
+		if parseErr != nil || in.BalanceUSD != balance || in.PrincipalTON != principalTON || in.PrincipalUSDT != principalUSDT || in.FundingCapTON != funding || in.RefundUSDPerUSDT != r.UsdPerUsdt || in.RefundUSDPerTON != r.UsdPerTon ||
 			in.PrincipalUSD != r.PrincipalUsd.StringFixed(2) || in.FeeCapTON != decimal.New(r.OriginalCapNano, -9).String() ||
 			in.FeeBudgetUSD != tonRefundFeeUSD(r.OriginalCapNano, r.OriginalFundingNano, rate).StringFixed(2) {
 			return apperror.New(apperror.Conflict, nil)

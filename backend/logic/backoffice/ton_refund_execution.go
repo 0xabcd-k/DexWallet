@@ -94,6 +94,7 @@ func (s *TONPayouts) lockTONRefund(ctx context.Context, m *store, r model.Mercha
 		return order, source, err
 	}
 	if current.Id != r.Id || current.State != r.State || current.BodyHash != r.BodyHash || current.MerchantNano != r.MerchantNano ||
+		current.CombinedTonId != r.CombinedTonId || !current.BalanceUsd.Equal(r.BalanceUsd) ||
 		current.FeeCapNano != r.FeeCapNano || current.UsdPerTon != r.UsdPerTon || current.PaymentHash != r.PaymentHash ||
 		current.PrincipalUsdtAtoms != r.PrincipalUsdtAtoms || current.UsdPerUsdt != r.UsdPerUsdt || current.FundingCapNano != r.FundingCapNano ||
 		current.PrincipalNano != r.PrincipalNano || current.Sender != r.Sender || current.Recipient != r.Recipient || !current.PrincipalUsd.Equal(r.PrincipalUsd) || !current.FeeCapUsd.Equal(r.FeeCapUsd) {
@@ -316,9 +317,14 @@ func (s *TONPayouts) settleTONRefund(ctx context.Context, r model.MerchantTonRef
 		used := r.MerchantNano + min(c.network, r.FeeCapNano-r.MerchantNano)
 		funding := min(c.funded.Int64, r.FundingCapNano)
 		charged := tonRefundFeeUSD(used, funding, decimal.RequireFromString(r.UsdPerTon))
-		total, hold := r.PrincipalUsd.Add(charged), tonRefundHold(r)
+		chainDebit := r.PrincipalUsd.Add(charged)
+		total, hold := r.BalanceUsd.Add(chainDebit), tonRefundHold(r)
+		entries := []account.Entry{{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: total}, {System: account.SystemUSDClearing, Side: account.SideCredit, Amount: chainDebit}}
+		if r.CombinedTonId.Valid {
+			entries = append(entries, account.Credit(source.PayerID, am.KindUSD, r.BalanceUsd))
+		}
 		voucher, err := s.accounts.Post(ctx, tx, account.Posting{Source: account.Source{Type: account.BusinessMerchantTONRefund, ID: r.Id, Action: account.ActionPost}, OriginalVoucherID: source.VoucherID,
-			Entries: []account.Entry{{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: total}, {System: account.SystemUSDClearing, Side: account.SideCredit, Amount: total}}})
+			Entries: entries})
 		if err != nil {
 			return err
 		}
@@ -336,6 +342,9 @@ func (s *TONPayouts) settleTONRefund(ctx context.Context, r model.MerchantTonRef
 			notice.FundingTON = decimal.New(funding, -9).String()
 		} else {
 			notice.PrincipalTON = source.Principal.String()
+			if r.CombinedTonId.Valid {
+				notice.BalanceUSD = r.BalanceUsd.StringFixed(2)
+			}
 		}
 		return event.AppendMerchantTONRefund(ctx, tx, order.Id, notice)
 	})

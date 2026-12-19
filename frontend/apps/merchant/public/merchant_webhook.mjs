@@ -95,7 +95,11 @@ function fullRefund(order) {
     if (!amounts.every(v => typeof v === 'string' && /^\d+\.\d{2}$/.test(v))) return false;
     const [balance, chain, total, paid] = amounts.map(v => BigInt(v.replace('.', '')));
     if (balance <= 0n || balance >= paid || balance + chain !== total) return false;
-    if (order.refundEth !== undefined || order.refundUsdPerEth !== undefined) {
+    if (order.refundTon !== undefined) {
+      if (order.refundUsdPerTestUsdt !== undefined || order.testUsdtRefundAssetId !== undefined ||
+          order.refundFundingCapTon !== undefined || order.refundFundingTon !== undefined ||
+          order.refundFundingCapSol !== undefined || order.refundChargedFundingUsd !== undefined) return false;
+    } else if (order.refundEth !== undefined || order.refundUsdPerEth !== undefined) {
       if ((order.refundUsdc === undefined) !== (order.refundUsdPerUsdc === undefined) ||
           order.refundUsdPerTestUsdt !== undefined || order.testUsdtRefundAssetId !== undefined ||
           order.refundFundingCapSol !== undefined || order.refundChargedFundingUsd !== undefined) return false;

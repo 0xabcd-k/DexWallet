@@ -60,11 +60,11 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=108 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=114 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=108 required")
+		return errors.New("clean business schema >=114 required")
 	}
 	svc, err := bo.NewTestnetTONPayouts(db, os.Getenv("DEXWALLET_ID_SECRET"))
 	if err != nil {
@@ -130,8 +130,8 @@ func run() error {
 	if r.ChargedFeeUsd.Valid {
 		charged = r.ChargedFeeUsd.Decimal.StringFixed(2)
 	}
-	fmt.Printf("refund_idx=%s state=%s payment=%s sender=%s recipient=%s principal_nano=%d principal_usdt_atoms=%d usd_per_usdt=%s funding_cap_nano=%d funding_nano=%d usd_per_ton=%s principal_usd=%s fee_cap_nano=%d merchant_nano=%d charged_fee_usd=%s body_hash=%s receive_hash=%s\n",
-		*idx, r.State, r.PaymentHash, r.Sender, r.Recipient, r.PrincipalNano, r.PrincipalUsdtAtoms, r.UsdPerUsdt, r.FundingCapNano, r.FundingNano, r.UsdPerTon, r.PrincipalUsd.StringFixed(2), r.FeeCapNano, r.MerchantNano, charged, r.BodyHash, r.ReceiveHash.String)
+	fmt.Printf("refund_idx=%s state=%s payment=%s sender=%s recipient=%s balance_usd=%s principal_nano=%d principal_usdt_atoms=%d usd_per_usdt=%s funding_cap_nano=%d funding_nano=%d usd_per_ton=%s principal_usd=%s fee_cap_nano=%d merchant_nano=%d charged_fee_usd=%s body_hash=%s receive_hash=%s\n",
+		*idx, r.State, r.PaymentHash, r.Sender, r.Recipient, r.BalanceUsd.StringFixed(2), r.PrincipalNano, r.PrincipalUsdtAtoms, r.UsdPerUsdt, r.FundingCapNano, r.FundingNano, r.UsdPerTon, r.PrincipalUsd.StringFixed(2), r.FeeCapNano, r.MerchantNano, charged, r.BodyHash, r.ReceiveHash.String)
 	return nil
 }
 

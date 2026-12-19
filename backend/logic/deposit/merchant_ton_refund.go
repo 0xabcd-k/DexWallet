@@ -8,7 +8,9 @@ import (
 	"errors"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
 	merchant "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	model "github.com/0xabcd-k/DexWallet/backend/model/deposit"
 	"github.com/shopspring/decimal"
@@ -16,6 +18,7 @@ import (
 )
 
 type MerchantTONRefundSource struct {
+	BalanceUSD                     decimal.Decimal
 	PaymentHash, Sender, Recipient string
 	PayerID, VoucherID             int64
 	Snapshot                       chainassets.DepositPreview
@@ -23,9 +26,9 @@ type MerchantTONRefundSource struct {
 	WalletPaidTON                  decimal.Decimal
 }
 
-func IsSingleTONPayment(order merchant.MerchantOrder) bool {
+func IsTONPayment(order merchant.MerchantOrder) bool {
 	return order.State == merchant.OrderPaid && order.TonQuoteIdx.Valid && !order.SolQuoteIdx.Valid && !order.BaseQuoteIdx.Valid &&
-		!order.CombinedAttemptId.Valid && !order.CombinedBaseId.Valid && !order.CombinedTonId.Valid
+		!order.CombinedAttemptId.Valid && !order.CombinedBaseId.Valid
 }
 
 // TonCredited records the verified receive trace. Bind the two W5 signatures and
@@ -33,7 +36,7 @@ func IsSingleTONPayment(order merchant.MerchantOrder) bool {
 func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order merchant.MerchantOrder, orderIdx, asset string) (MerchantTONRefundSource, error) {
 	var empty MerchantTONRefundSource
 	mismatch := apperror.New(apperror.Conflict, errors.New("TON refund differs from credited merchant payment"))
-	if !IsSingleTONPayment(order) || (asset != chainassets.TONTestnetNative && asset != chainassets.TONDepositTestUSDT) {
+	if !IsTONPayment(order) || (asset != chainassets.TONTestnetNative && asset != chainassets.TONDepositTestUSDT) {
 		return empty, mismatch
 	}
 	idx := order.TonQuoteIdx.String
@@ -60,9 +63,33 @@ func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 		return empty, err
 	}
 	if g.OrderId != order.Id || g.PayerId != record.UserId || !g.AcceptedAt.Valid || !g.AcceptedAt.Time.Equal(o.AcceptedAt) ||
-		g.FailureHoldId != o.FailureFeeHoldId || !g.CombinedBalanceUsd.IsZero() || g.PrincipalHoldId.Valid || g.ReturnEventId.Valid ||
-		q.AssetID != asset || q.QuoteIdx != idx || q.MerchantOrderIdx != orderIdx || q.TargetUSD != order.AmountUsd.StringFixed(2) ||
+		g.FailureHoldId != o.FailureFeeHoldId || g.ReturnEventId.Valid ||
+		q.AssetID != asset || q.QuoteIdx != idx || q.MerchantOrderIdx != orderIdx || q.TargetUSD != order.AmountUsd.Sub(g.CombinedBalanceUsd).StringFixed(2) ||
 		record.QuoteExpiresAt.UnixMilli() != q.ExpiresAt || o.AcceptedAt.Before(record.ConfirmedAt) || o.AcceptedAt.UnixMilli() >= q.ExpiresAt {
+		return empty, mismatch
+	}
+	if order.CombinedTonId.Valid {
+		if asset != chainassets.TONTestnetNative || order.CombinedTonId.Int64 != g.Id || !g.PrincipalHoldId.Valid ||
+			!g.CombinedBalanceUsd.IsPositive() || q.CombinedBalanceUSD != g.CombinedBalanceUsd.StringFixed(2) {
+			return empty, mismatch
+		}
+		// Only the consumed principal is refundable. Change and failure fees have independent holds.
+		var consumed bool
+		err = conn.QueryRowCtx(ctx, &consumed, `SELECT EXISTS(SELECT 1 FROM account_hold h
+ JOIN user_account a ON a.id=h.account_id AND a.user_id=? AND a.kind=?
+ JOIN ledger_voucher v ON v.id=h.resolved_voucher_id AND v.original_voucher_id=h.hold_voucher_id
+   AND v.business_type=h.business_type AND v.business_id=h.business_id AND v.action=?
+ JOIN ledger_entry e ON e.voucher_id=v.id AND e.account_id=a.id AND e.balance_part=? AND e.side=? AND e.amount=h.amount
+ WHERE h.id=? AND h.business_type=? AND h.business_id=? AND h.status=? AND h.amount=?)`,
+			g.PayerId, am.KindUSD, account.ActionConsume, am.BalanceHeld, account.SideDebit,
+			g.PrincipalHoldId.Int64, account.BusinessCombinedTONPrincipal, g.Id, am.HoldConsumed, g.CombinedBalanceUsd)
+		if err != nil {
+			return empty, err
+		}
+		if !consumed {
+			return empty, mismatch
+		}
+	} else if !g.CombinedBalanceUsd.IsZero() || g.PrincipalHoldId.Valid || q.CombinedBalanceUSD != "" {
 		return empty, mismatch
 	}
 	var principal decimal.Decimal
@@ -117,5 +144,5 @@ func ReadMerchantTONRefundSource(ctx context.Context, conn sqlx.SqlConn, order m
 	if !credited {
 		return empty, mismatch
 	}
-	return MerchantTONRefundSource{PaymentHash: o.ReceiveHash.String, Sender: signed.Recipient, Recipient: signed.Sender, PayerID: g.PayerId, VoucherID: o.CreditVoucherId.Int64, Snapshot: q, Principal: principal, Charged: charged, Change: change, WalletPaidTON: walletPaid}, nil
+	return MerchantTONRefundSource{BalanceUSD: g.CombinedBalanceUsd, PaymentHash: o.ReceiveHash.String, Sender: signed.Recipient, Recipient: signed.Sender, PayerID: g.PayerId, VoucherID: o.CreditVoucherId.Int64, Snapshot: q, Principal: principal, Charged: charged, Change: change, WalletPaidTON: walletPaid}, nil
 }

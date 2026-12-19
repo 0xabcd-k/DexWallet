@@ -35,7 +35,6 @@ func TestMerchantTONRefundPreview(t *testing.T) {
 		{"platform cannot pay", func(f *tonCapture, _ *DepositPreview) { f.Accounts[tonDepositPlatform]["balance"] = 10000000 }},
 		{"wrong wallet", func(_ *tonCapture, q *DepositPreview) { q.WalletAddress = tonDepositPlatform }},
 		{"wrong sender", func(_ *tonCapture, q *DepositPreview) { q.FeePayer = tonDepositUser }},
-		{"combination payment", func(_ *tonCapture, q *DepositPreview) { q.CombinedBalanceUSD = "0.01" }},
 		{"Jetton payment", func(_ *tonCapture, q *DepositPreview) { q.AssetID = TONDepositTestUSDT }},
 		{"changed original rate", func(_ *tonCapture, q *DepositPreview) { q.GasUSDPerCoin = "1200"; q.USDPerCoin = "1200" }},
 		{"budget underreported", func(_ *tonCapture, q *DepositPreview) { q.EstimatedGas = "0.001"; q.MaxGas = q.EstimatedGas }},

@@ -15,7 +15,7 @@ import (
 )
 
 func (s *Service) MerchantTONRefundAsset(ctx context.Context, chain *chainassets.Service, order model.MerchantOrder) (string, error) {
-	if !s.RefundsEnabled() || !deposit.IsSingleTONPayment(order) {
+	if !s.RefundsEnabled() || !deposit.IsTONPayment(order) {
 		return "", nil
 	}
 	var asset string
@@ -23,8 +23,10 @@ func (s *Service) MerchantTONRefundAsset(ctx context.Context, chain *chainassets
  WHEN g.change_due_nano IS NOT NULL AND g.change_due_usdt IS NULL AND d.jetton_payment_key IS NULL THEN ?
  WHEN g.change_due_usdt IS NOT NULL AND g.change_due_nano IS NULL AND d.jetton_payment_key IS NOT NULL THEN ?
  ELSE '' END FROM merchant_ton_fee_quote g JOIN ton_deposit_order d USING(quote_idx)
- WHERE g.order_id=? AND g.quote_idx=? AND g.accepted_at IS NOT NULL AND g.principal_hold_id IS NULL AND g.return_event_id IS NULL
- AND d.state=? AND d.execution_failed=0 AND d.credit_voucher_id IS NOT NULL`, chainassets.TONTestnetNative, chainassets.TONDepositTestUSDT, order.Id, order.TonQuoteIdx.String, deposit.TonCredited)
+ WHERE g.order_id=? AND g.quote_idx=? AND g.accepted_at IS NOT NULL AND g.return_event_id IS NULL
+ AND ((? IS NULL AND g.principal_hold_id IS NULL AND g.combined_balance_usd=0)
+   OR (g.id=? AND g.principal_hold_id IS NOT NULL AND g.combined_balance_usd>0 AND d.jetton_payment_key IS NULL))
+ AND d.state=? AND d.execution_failed=0 AND d.credit_voucher_id IS NOT NULL`, chainassets.TONTestnetNative, chainassets.TONDepositTestUSDT, order.Id, order.TonQuoteIdx.String, order.CombinedTonId, order.CombinedTonId, deposit.TonCredited)
 	if errors.Is(err, sqlx.ErrNotFound) {
 		return "", nil
 	}
@@ -80,6 +82,7 @@ type TONRefundEstimator interface {
 }
 
 type MerchantTONRefundPreview struct {
+	BalanceUSD string
 	MerchantRefundFunding
 	ExecutionEnabled                                                                       bool
 	OrderNo, PaymentIdx, WalletHint                                                        string
@@ -113,7 +116,7 @@ func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain TONRefundE
 		return empty, errors.New("TON refund amount exceeds supported range")
 	}
 	fee := tonRefundFeeUSD(capNano.Int64(), 0, estimate.Rate)
-	total := principal.Add(fee)
+	total := source.BalanceUSD.Add(principal).Add(fee)
 	v := MerchantTONRefundPreview{
 		ExecutionEnabled: s.tonRefunds, MerchantRefundFunding: MerchantRefundFunding{PrincipalUSD: principal.StringFixed(2), FeeBudgetUSD: fee.StringFixed(2),
 			EstimatedDebitUSD: total.StringFixed(2), AvailableUSD: available.StringFixed(2), ShortfallUSD: decimal.Max(decimal.Zero, total.Sub(available)).StringFixed(2)},
@@ -121,12 +124,16 @@ func (s *Service) PreviewMerchantTONRefund(ctx context.Context, chain TONRefundE
 		PaidTON: q.PayQuantity, OriginalFeeTON: source.Charged.String(), ChangeTON: source.Change.String(), PrincipalTON: source.Principal.String(),
 		OriginalUSDPerTON: q.USDPerCoin, PrincipalValueUSD: source.Principal.Mul(estimate.Rate).String(), Estimate: estimate,
 	}
-	if !s.tonRefunds || !principal.IsPositive() || total.GreaterThan(available) {
+	if order.CombinedTonId.Valid {
+		v.BalanceUSD = source.BalanceUSD.StringFixed(2)
+		v.ExecutionEnabled = s.combinedTONRefunds
+	}
+	if !v.ExecutionEnabled || !principal.IsPositive() || total.GreaterThan(available) {
 		return v, nil
 	}
 	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_ton_refund
- (order_id,previous_id,state,payment_hash,sender,recipient,principal_nano,usd_per_ton,principal_usd,original_cap_nano,fee_cap_nano,fee_cap_usd,expires_at)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, original.previousID, TONRefundQuoted, source.PaymentHash, source.Sender, source.Recipient, source.Principal.Shift(9).IntPart(), estimate.Rate.String(), principal, capNano.Int64(), capNano.Int64(), fee, time.UnixMilli(estimate.ExpiresAt).UTC())
+ (order_id,combined_ton_id,balance_usd,previous_id,state,payment_hash,sender,recipient,principal_nano,usd_per_ton,principal_usd,original_cap_nano,fee_cap_nano,fee_cap_usd,expires_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, order.Id, order.CombinedTonId, source.BalanceUSD, original.previousID, TONRefundQuoted, source.PaymentHash, source.Sender, source.Recipient, source.Principal.Shift(9).IntPart(), estimate.Rate.String(), principal, capNano.Int64(), capNano.Int64(), fee, time.UnixMilli(estimate.ExpiresAt).UTC())
 	if err != nil {
 		return empty, err
 	}

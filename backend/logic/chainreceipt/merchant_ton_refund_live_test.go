@@ -198,3 +198,87 @@ func TestLiveMerchantTONUSDTRefundHistory(t *testing.T) {
 	}
 	t.Logf("refund=%s atoms=%s network=%s funding=%s", cost.RecipientTx, cost.Atoms, cost.NetworkNano, cost.FundingNano)
 }
+
+// The balance debit and both fee budgets are bound by the original W5 order signature.
+func TestLiveMerchantCombinedTONRefundHistory(t *testing.T) {
+	url := os.Getenv("DEXWALLET_TEST_TON_REFUND_RPC")
+	if url == "" {
+		t.Skip("explicit read-only TON Testnet archive required")
+	}
+	node, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: url}}, Timeout: 30 * time.Second}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer node.Close()
+	var p struct {
+		Original                                                                              chainassets.DepositPreview
+		UserSignature, OrderSignature, PlatformSignature, AuthHash, DispatchHash, ReceiveHash string
+	}
+	data, err := os.ReadFile("testdata/ton-combined-signing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &p); err != nil {
+		t.Fatal(err)
+	}
+	q := p.Original
+	authorization, err := q.BindTONDeposit(p.UserSignature, p.OrderSignature)
+	if err != nil || authorization.AuthHash != p.AuthHash || q.CombinedBalanceUSD != "3.00" || q.TargetUSD != "9.50" {
+		t.Fatal("original authorization", err)
+	}
+	u, _ := hex.DecodeString(p.UserSignature)
+	platform, _ := hex.DecodeString(p.PlatformSignature)
+	r, err := q.TONRelay(u, platform)
+	if err != nil || r.DispatchHash != p.DispatchHash {
+		t.Fatal("original W5 dispatch", err)
+	}
+	ctx := context.Background()
+	proof, err := node.ReadTONDepositEvidence(ctx, r.DispatchHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, fees, err := VerifyTONDeposit(proof, r)
+	if err != nil || receipt.Transaction.Signature != p.ReceiveHash || receipt.Event.Atoms != "8848675" || fees.String() != "1275917" || receipt.PlatformStorageNano != 27256 {
+		t.Fatal("original combined TON payment", receipt.Transaction.Signature, fees, err)
+	}
+	change := TONSentRequest{Sender: r.Recipient, Recipient: r.Sender, Atoms: "29", BodyHash: "0a782cf2e9d314327f2aafb76beabdf44bb5aee486d4b27b7a8e53d710f7532a"}
+	evidence, err := node.ReadTONSendEvidence(ctx, chainassets.TONTestnet, change.BodyHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	costs, err := VerifyTONMerchantReturn(change, evidence)
+	if err != nil || costs.RecipientTx != "36183822a340c06043f5f2435f22b5502ccf9a63a6a363390fd80a6b22b8c786" || costs.RecipientGainNano != "27" || costs.SentNano != "29" {
+		t.Fatal("original change", costs, err)
+	}
+	var archive struct {
+		Attempt struct {
+			Seqno, ValidUntil           uint32
+			SentNano                    int64
+			BodyHash, PlatformSignature string
+		}
+	}
+	data, err = os.ReadFile("testdata/ton-combined-refund.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &archive); err != nil {
+		t.Fatal(err)
+	}
+	a := archive.Attempt
+	plan := chainassets.TONMerchantReturn{Seqno: a.Seqno, ValidUntil: a.ValidUntil, SentNano: a.SentNano}
+	_, hash, _, err := plan.Signed(q, nil, a.PlatformSignature)
+	if err != nil || hash != a.BodyHash || hash == change.BodyHash {
+		t.Fatal("independent refund signature", err)
+	}
+	evidence, err = node.ReadTONSendEvidence(ctx, chainassets.TONTestnet, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := TONSentRequest{Sender: r.Recipient, Recipient: r.Sender, Atoms: strconv.FormatInt(a.SentNano, 10), BodyHash: hash}
+	refund, err := VerifyTONMerchantReturnAttempt(req, evidence, q, plan)
+	if err != nil || refund.RecipientTx != "9a9120550159ed81bb63f7d4a09c0d11e423b27e396100afae93bdb73a758202" ||
+		refund.RecipientGainNano != "7600014" || refund.ChargeableNano != "512469" || refund.RecipientFeeNano != "40765" || refund.StorageNano != "4364" {
+		t.Fatal("combined refund", refund, err)
+	}
+	t.Logf("payment %s, change %s, refund %s", p.ReceiveHash, costs.RecipientTx, refund.RecipientTx)
+}

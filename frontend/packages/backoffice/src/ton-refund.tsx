@@ -75,12 +75,13 @@ function RetryFee({ order, reload }: Props) {
   </>;
 }
 
-type Terms = Partial<Record<'principalUsdt' | 'refundUsdPerUsdt' | 'fundingCapTon' | 'fundingTon' | 'principalTon' | 'principalUsd' | 'refundUsdPerTon' | 'feeCapTon' | 'feeCapUsd' |
+type Terms = Partial<Record<'balanceUsd' | 'principalUsdt' | 'refundUsdPerUsdt' | 'fundingCapTon' | 'fundingTon' | 'principalTon' | 'principalUsd' | 'refundUsdPerTon' | 'feeCapTon' | 'feeCapUsd' |
   'bodyHash' | 'receiveHash' | 'merchantGasTon' | 'chargedFeeUsd', string | undefined>>;
 
 function RefundTerms(row: Terms) {
   const { t } = useTranslation();
   return <>
+    {row.balanceUsd && <div><dt>{t('srBalance')}</dt><dd>{row.balanceUsd} USD</dd></div>}
     <div><dt>{t('srPrincipal')}</dt><dd>{row.principalUsdt ? row.principalUsdt + ' ' + t('srTestUsdt') : row.principalTon + ' TON'} · {row.principalUsd} USD</dd></div>
     {row.principalUsdt ? <>
       <div><dt>{t('srRate')}</dt><dd>{row.refundUsdPerUsdt} USD/USDT</dd></div>
@@ -124,7 +125,8 @@ function useTonEstimate<K extends keyof TonEstimates>(order: MerchantOrderData, 
     try {
       const path = '/orders/' + encodeURIComponent(order.orderNo) + '/' + route;
       const result = await client.request(path, decodeData<TonEstimates[K]>, { method: 'POST' });
-      if (result.orderNo !== order.orderNo || !result.paymentIdx || result.paymentIdx !== order.paymentIdx) {
+      if (result.orderNo !== order.orderNo || !result.paymentIdx || result.paymentIdx !== order.paymentIdx ||
+          (order.paidMethod === 'combined') !== ('balanceUsd' in result && !!result.balanceUsd)) {
         reload();
         return;
       }
@@ -142,7 +144,7 @@ function RefundStatus({ order, reload }: Props) {
       <div><dt>{t('rfState')}</dt><dd>{t('rf_' + order.refundState)}</dd></div>
       <RefundTerms principalUsdt={order.refundTonUsdt} refundUsdPerUsdt={order.refundTonUsdPerUsdt}
         fundingCapTon={order.refundFundingCapTon} fundingTon={order.refundFundingTon}
-        principalTon={order.refundTon} principalUsd={order.refundAmountUsd} refundUsdPerTon={order.refundUsdPerTon}
+        balanceUsd={order.refundBalanceUsd} principalTon={order.refundTon} principalUsd={order.refundChainUsd ?? order.refundAmountUsd} refundUsdPerTon={order.refundUsdPerTon}
         feeCapTon={order.refundFeeCapTon} feeCapUsd={order.refundFeeCapUsd} bodyHash={order.refundTonBodyHash}
         receiveHash={order.refundTonHash} merchantGasTon={order.refundMerchantGasTon} chargedFeeUsd={order.refundChargedFeeUsd}/>
       <div><dt>{t('rfReason')}</dt><dd>{order.refundReason}</dd></div>
@@ -226,6 +228,7 @@ export function MerchantTonRefund({ order, reload }: Props) {
   async function apply() {
     if (busy || !quote?.executionEnabled || !quote.quoteIdx || !reason.trim() || Date.now() >= quote.expiresAt) return;
     const body: ApplyTonRefundRequest = {
+      ...(quote.balanceUsd && { balanceUsd: quote.balanceUsd }),
       quoteIdx: quote.quoteIdx, paymentIdx: quote.paymentIdx, principalTon: quote.principalTon, principalUsd: quote.principalUsd,
       refundUsdPerTon: quote.refundUsdPerTon, feeCapTon: quote.feeCapTon, feeBudgetUsd: quote.feeBudgetUsd, reason,
     };
@@ -236,7 +239,8 @@ export function MerchantTonRefund({ order, reload }: Props) {
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   return <section className="bo-form">
-    <h2>{t('tonRefundTitle')}</h2>
+    <h2>{t(order.paidMethod === 'combined' ? 'tonCombinedRefundTitle' : 'tonRefundTitle')}</h2>
+    {order.paidMethod === 'combined' && <p>{t('srCombinedTerms', { asset: 'TON' })}</p>}
     {order.refundTon && <RefundStatus order={order} reload={reload}/>}
     {order.tonRefundPreviewAvailable && <Button onClick={preview} disabled={busy}>{t('tonRefundPreview')}</Button>}
     {error !== undefined && <Failure error={error}/>}
@@ -244,6 +248,7 @@ export function MerchantTonRefund({ order, reload }: Props) {
       {!quote.executionEnabled && <p>{t('srEstimateOnly')}</p>}
       <dl className="merchant-summary">
         <div><dt>{t('srWallet')}</dt><dd>{quote.walletHint}</dd></div>
+        {quote.balanceUsd && <div><dt>{t('srBalance')}</dt><dd>{quote.balanceUsd} USD</dd></div>}
         <div><dt>{t('srOriginal')}</dt><dd>{quote.paidTon} TON · {quote.originalUsdPerTon} USD/TON</dd></div>
         <div><dt>{t('srOriginalFee')}</dt><dd>{quote.originalFeeTon} TON</dd></div>
         <div><dt>{t('baseEthChange')}</dt><dd>{quote.changeTon} TON</dd></div>
@@ -257,17 +262,21 @@ export function MerchantTonRefund({ order, reload }: Props) {
         <div><dt>{t('srUntil')}</dt><dd>{new Date(quote.expiresAt).toLocaleString()}</dd></div>
       </dl>
       <p>{t('tonRefundNote')}</p>
-      {quote.executionEnabled && <>
+      {quote.balanceUsd && !quote.executionEnabled && <p>{t('srCombinedProposal', { asset: 'TON' })}</p>}
+      {(quote.executionEnabled || quote.balanceUsd) && (
         <dl className="merchant-summary">
-          <div><dt>{t('baseEthDebit')}</dt><dd>{quote.principalUsd} USD + {quote.feeBudgetUsd} USD</dd></div>
+          <div><dt>{t('baseEthDebit')}</dt><dd>{quote.balanceUsd && quote.balanceUsd + ' USD + '}{quote.principalUsd} USD + {quote.feeBudgetUsd} USD</dd></div>
           <div><dt>{t('srTotal')}</dt><dd>{quote.estimatedDebitUsd} USD</dd></div>
           <div><dt>{t('srAvailable')}</dt><dd>{quote.availableUsd} USD</dd></div>
         </dl>
+      )}
+      {quote.executionEnabled && <>
         <p>{t('srPolicy')} {t('tonRefundCost')}</p>
         {!quote.quoteIdx ? <p role="status">{quote.principalUsd === '0.00' ? t('srMinimum') : t('srShort', { amount: quote.shortfallUsd })}</p> : <>
           <label>{t('rfReason')}<Input.TextArea maxLength={512} disabled={busy} value={reason} onChange={e => setReason(e.target.value)}/></label>
           <Popconfirm key={quote.quoteIdx} title={t('srConfirm')}
-            description={order.orderNo + ' · ' + quote.principalTon + ' TON → ' + quote.walletHint + ' · ' + quote.estimatedDebitUsd + ' USD'}
+            description={<>{quote.balanceUsd && <>{t('srBalance')} · {quote.balanceUsd} USD<br/></>}
+              {order.orderNo} · {quote.principalTon} TON → {quote.walletHint} · {quote.estimatedDebitUsd} USD</>}
             okText={t('rfSubmit')} cancelText={t('boCancel')} onConfirm={apply}>
             <Button type="primary" disabled={!reason.trim() || busy}>{t('rfApply')}</Button>
           </Popconfirm>

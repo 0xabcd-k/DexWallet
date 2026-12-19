@@ -61,6 +61,9 @@ func tonRefundData(s *domain.Service, r domain.TONRefundRecord) (v types.TonRefu
 		return
 	}
 	v.OrderNo, v.MerchantName, v.Recipient, v.PaymentHash = r.OrderNo, r.MerchantName, r.Recipient, r.PaymentHash
+	if r.CombinedTonId.Valid {
+		v.BalanceUsd = r.BalanceUsd.StringFixed(2)
+	}
 	if r.PrincipalUsdtAtoms > 0 {
 		v.PrincipalUsdt = decimal.New(r.PrincipalUsdtAtoms, -6).String()
 		v.RefundUsdPerUsdt = r.UsdPerUsdt

@@ -33,6 +33,7 @@ func (l *ApplyTonRefundLogic) ApplyTonRefund(req *types.ApplyTonRefundRequest) (
 	row, err := s.ApplyTONRefund(l.ctx, domain.ApplyTONRefund{OrderNo: req.OrderNo,
 		QuoteIdx:        req.QuoteIdx,
 		PaymentIdx:      req.PaymentIdx,
+		BalanceUSD:      req.BalanceUsd,
 		PrincipalTON:    req.PrincipalTon,
 		PrincipalUSD:    req.PrincipalUsd,
 		FeeCapTON:       req.FeeCapTon,

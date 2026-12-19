@@ -14,6 +14,7 @@ import (
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
+	"github.com/shopspring/decimal"
 	"github.com/xssnick/tonutils-go/ton/wallet"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
@@ -24,7 +25,7 @@ type tonRefundArchive struct {
 }
 
 func tonRefundApplication(v bo.MerchantTONRefundPreview) bo.ApplyTONRefund {
-	return bo.ApplyTONRefund{OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, QuoteIdx: v.QuoteIdx, Reason: "returned book",
+	return bo.ApplyTONRefund{BalanceUSD: v.BalanceUSD, OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, QuoteIdx: v.QuoteIdx, Reason: "returned book",
 		PrincipalTON: v.PrincipalTON, PrincipalUSD: v.PrincipalUSD, RefundUSDPerTON: v.Estimate.Rate.String(), FeeCapTON: v.Estimate.Cap.String(), FeeBudgetUSD: v.FeeBudgetUSD}
 }
 
@@ -96,7 +97,18 @@ func TestMerchantTONRefundTestnetExecution(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_TON_REFUND_SEND") != "original-0.01-ton-seq40" {
 		t.Skip("requires explicit one-shot TON Testnet refund")
 	}
-	f := tonPaidOrder(t, "ton_refund_send")
+	executeTONRefund(t, tonPaidOrder(t, "ton_refund_send"))
+}
+
+func TestMerchantCombinedTONRefundTestnetExecution(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_COMBINED_TON_REFUND_SEND") != "original-0.0076-ton-seq42" {
+		t.Skip("requires explicit one-shot combined TON Testnet refund")
+	}
+	executeTONRefund(t, combinedTONOrder(t, "ton_combo_send"))
+}
+
+func executeTONRefund(t *testing.T, f tonPaidFixture) {
+	t.Helper()
 	s, ctx := f.svc, f.ctx
 	now := time.Now().Unix()
 	cfg := chainassets.DepositQuoteConfig{Version: "refund-test", AsOf: now - 1, ValidUntil: now + 900,
@@ -107,8 +119,12 @@ func TestMerchantTONRefundTestnetExecution(t *testing.T) {
 	}
 	defer node.Close()
 	limit := bo.TONRefundLimit{Sender: "0:100769e6dae579cfbc5ca1637c88d6c83a6c2195b3e571f1e35f20b45b2fa4d0", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", PrincipalNano: 10000000, MaxFeeNano: 750000, Seqno: 40}
+	usd := "10.00"
+	if f.q.CombinedBalanceUSD != "" {
+		limit.PrincipalNano, limit.Seqno, usd = 7600000, 42, "7.60"
+	}
 	v, err := s.PreviewMerchantTONRefund(ctx, node, "book")
-	if err != nil || v.QuoteIdx == "" || v.PrincipalUSD != "10.00" {
+	if err != nil || v.QuoteIdx == "" || v.PrincipalUSD != usd || v.BalanceUSD != f.q.CombinedBalanceUSD {
 		t.Fatal("preview", v, err)
 	}
 	t.Log("preview", v)
@@ -181,6 +197,10 @@ func (f tonPaidFixture) runTONRefund(t *testing.T, node *chainassets.Service, li
 		again, e := payouts.AdvanceTONRefund(ctx, n, id, row.BodyHash, true)
 		if e != nil || again.VoucherId != r.VoucherId {
 			t.Fatal("recovery", e)
+		}
+		if f.q.CombinedBalanceUSD != "" {
+			f.check(t, decimal.RequireFromString("1.90").Sub(r.ChargedFeeUsd.Decimal).String(), "0", 1)
+			f.checkCombinedTONCredit(t, true)
 		}
 		return
 	}

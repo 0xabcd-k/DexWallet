@@ -66,7 +66,7 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 	}
 	if row.State == backoffice.OrderPaid {
 		data.EventVersion = event.MerchantBalancePaidVersion
-		if data.PaidMethod == backoffice.OrderChain && row.TonQuoteIdx.Valid {
+		if (data.PaidMethod == backoffice.OrderChain || data.PaidMethod == backoffice.OrderCombined) && row.TonQuoteIdx.Valid {
 			r, e := s.LatestTONRefund(ctx, row.Id)
 			if e != nil {
 				return nil, e
@@ -77,6 +77,10 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 					return nil, e
 				}
 				data.RefundState, data.RefundTonHash = r.State, r.ReceiveHash.String
+				if r.CombinedTonId.Valid {
+					data.RefundBalanceUsd = r.BalanceUsd.StringFixed(2)
+					data.RefundChainUsd = r.PrincipalUsd.StringFixed(2)
+				}
 				if r.PrincipalUsdtAtoms > 0 {
 					data.RefundTonUsdt = decimal.New(r.PrincipalUsdtAtoms, -6).String()
 					data.RefundTonUsdPerUsdt = r.UsdPerUsdt
@@ -87,7 +91,7 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 				} else {
 					data.RefundTon = decimal.New(r.PrincipalNano, -9).String()
 				}
-				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerTon = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerTon
+				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerTon = r.PrincipalUsd.Add(r.BalanceUsd).StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerTon
 				data.RefundTonBodyHash = r.BodyHash
 				data.RefundFeeCapTon = decimal.New(r.FeeCapNano, -9).String()
 				data.RefundReason, data.ReviewReason = r.Reason, r.ReviewReason
@@ -314,7 +318,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 	}
 	if status.PaymentIdx != "" {
 		data.PaidMethod = paidMethod(row)
-		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.TonQuoteIdx.Valid {
+		if a.CanUseAppChain(ctx) && (data.PaidMethod == backoffice.OrderChain || data.PaidMethod == backoffice.OrderCombined) && row.TonQuoteIdx.Valid {
 			r, e := s.LatestTONRefund(ctx, row.Id)
 			if e != nil {
 				return nil, e
@@ -325,6 +329,9 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 					return nil, e
 				}
 				data.RefundState, data.RefundTonHash = r.State, r.ReceiveHash.String
+				if r.CombinedTonId.Valid {
+					data.RefundBalanceUsd = r.BalanceUsd.StringFixed(2)
+				}
 				if r.PrincipalUsdtAtoms > 0 {
 					data.RefundTonUsdt = decimal.New(r.PrincipalUsdtAtoms, -6).String()
 				} else {
