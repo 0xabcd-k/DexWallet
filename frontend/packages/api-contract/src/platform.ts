@@ -144,6 +144,7 @@ export interface ApplySolRefundRequestParams {
 }
 
 export interface ApplyTestUsdtRefundRequest {
+	balanceUsd?: string
 	paymentIdx: string
 	quoteIdx: string
 	testUsdtAssetId: string
@@ -2392,6 +2393,7 @@ export interface MerchantSolTokenQuoteResponse {
 }
 
 export interface MerchantTestUsdtRefundPreviewData {
+	balanceUsd?: string
 	executionEnabled?: boolean
 	quoteIdx?: string
 	estimatedDebitUsd?: string

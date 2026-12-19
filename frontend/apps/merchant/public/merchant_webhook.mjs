@@ -95,11 +95,12 @@ function fullRefund(order) {
     if (!amounts.every(v => typeof v === 'string' && /^\d+\.\d{2}$/.test(v))) return false;
     const [balance, chain, total, paid] = amounts.map(v => BigInt(v.replace('.', '')));
     if (balance <= 0n || balance >= paid || balance + chain !== total) return false;
-    // Only Solana split payments have a refund route. Both assets use SOL
-    // for Gas, while the USDC principal has its own exchange rate.
-    if (order.refundUsdPerEth !== undefined || (order.refundSol === undefined && order.refundUsdc === undefined) ||
+    // Split payments use SOL for Gas. Each SPL principal has its own rate.
+    if (order.refundUsdPerEth !== undefined || (order.refundSol === undefined && order.refundUsdc === undefined && order.refundTestUsdt === undefined) ||
         typeof order.refundUsdPerSol !== 'string' || !/^\d+(?:\.\d+)?$/.test(order.refundUsdPerSol) || !/[1-9]/.test(order.refundUsdPerSol) ||
-        (order.refundUsdc === undefined) !== (order.refundUsdPerUsdc === undefined)) return false;
+        (order.refundUsdc === undefined) !== (order.refundUsdPerUsdc === undefined) ||
+        (order.refundTestUsdt === undefined) !== (order.refundUsdPerTestUsdt === undefined) ||
+        (order.refundTestUsdt === undefined) !== (order.testUsdtRefundAssetId === undefined)) return false;
   } else {
     if (refundBalanceUsd !== undefined || refundChainUsd !== undefined) return false;
     if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;

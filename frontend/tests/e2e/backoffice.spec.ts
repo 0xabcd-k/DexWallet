@@ -907,7 +907,9 @@ test('merchant test USDT refund separates Gas and the missing reserve without cr
   await expect(page.getByRole('button', { name: /Quote USDC|Quote SOL|Request full refund/ })).toHaveCount(0);
 });
 
-test('merchant test USDT refund binds the original mint, reserve consent and payer receipt', async ({ page }) => {
+for (const combined of [false, true]) test(combined ?
+  'merchant combined test USDT refund separates the USD share and binds the original mint' :
+  'merchant test USDT refund binds the original mint, reserve consent and payer receipt', async ({ page }) => {
   for (const realm of ['merchant', 'admin']) {
     (await mockBackoffice(page, realm)).mustChangePassword = false;
     await page.addInitScript(({ key, raw }) => localStorage.setItem(key, JSON.stringify({ generation: 'test-usdt', token: raw })),
@@ -917,20 +919,22 @@ test('merchant test USDT refund binds the original mint, reserve consent and pay
   await seedSession(page);
   const paymentIdx = '01111111111111111', quoteIdx = '02333333333333333', shareToken = 'd'.repeat(32);
   const testUsdtAssetId = 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5';
-  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: '0.01', paidAt: Date.now(),
-    methods: ['chain'], paidMethod: 'chain', paymentIdx, feeUsd: '0.00', state: 'paid', testUsdtRefundAssetId: testUsdtAssetId, expiresAt: Date.now() + 900000 };
-  const terms = { paymentIdx, quoteIdx, testUsdtAssetId, principalTestUsdt: '0.010205', principalUsd: '0.01', refundUsdPerTestUsdt: '1.02', refundUsdPerSol: '2000',
+  const order = { idx: userIdx, orderNo: 'book', merchantName: 'Paper Shop', title: 'Sketchbook', amountUsd: combined ? '0.03' : '0.01', paidAt: Date.now(),
+    methods: [combined ? 'combined' : 'chain'], paidMethod: combined ? 'combined' : 'chain', paymentIdx, feeUsd: '0.00', state: 'paid', testUsdtRefundAssetId: testUsdtAssetId, expiresAt: Date.now() + 900000 };
+  const terms = { paymentIdx, quoteIdx, testUsdtAssetId, ...(combined && { balanceUsd: '0.01' }),
+    principalTestUsdt: combined ? '0.020409' : '0.010205', principalUsd: combined ? '0.02' : '0.01', refundUsdPerTestUsdt: '1.02', refundUsdPerSol: '2000',
     feeCapUsd: '0.01', fundingCapUsd: '1.50' };
   const reason = 'duplicate purchase';
-  let pending = false;
-  const details = () => ({ ...order, ...(pending && { refundState: 'pending', refundIdx: quoteIdx, refundTestUsdt: '0.010205',
-    refundAmountUsd: '0.01', refundFeeCapUsd: '0.01', refundUsdPerSol: '2000', refundUsdPerTestUsdt: '1.02',
+  let pending = false, readOnly = combined;
+  const details = () => ({ ...order, ...(pending && { refundState: 'pending', refundIdx: quoteIdx, refundTestUsdt: terms.principalTestUsdt,
+    ...(combined && { refundBalanceUsd: terms.balanceUsd, refundChainUsd: terms.principalUsd }),
+    refundAmountUsd: order.amountUsd, refundFeeCapUsd: '0.01', refundUsdPerSol: '2000', refundUsdPerTestUsdt: '1.02',
     refundFeeCapSol: '0.000005', refundFundingCapSol: '0.000754475', refundFundingCapUsd: '1.50', refundReason: reason }) });
   await page.route('**/api/v1/merchant/orders/book', route => route.fulfill({ json: envelope(details()) }));
   await page.route('**/api/v1/merchant/orders/book/test-usdt-refund-preview', route => route.fulfill({ json: envelope({
-    ...terms, orderNo: 'book', executionEnabled: true, walletHint: '9ucco…VUVGf', originalUsdPerTestUsdt: '0.98',
-    originalFeeTestUsdt: '0.00102', paidTestUsdt: '0.011225', networkFeeSol: '0.000005', networkFeeUsd: '0.01',
-    expiresAt: Date.now() + 30000, availableUsd: '2.00', shortfallUsd: '0.00', fundingSol: '0.000754475', estimatedDebitUsd: '1.52',
+    ...terms, quoteIdx: readOnly ? undefined : quoteIdx, orderNo: 'book', executionEnabled: !readOnly, walletHint: '9ucco…VUVGf', originalUsdPerTestUsdt: '0.98',
+    originalFeeTestUsdt: combined ? '0.018367' : '0.00102', paidTestUsdt: combined ? '0.038776' : '0.011225', networkFeeSol: '0.000005', networkFeeUsd: '0.01',
+    expiresAt: Date.now() + 30000, availableUsd: '2.00', shortfallUsd: '0.00', fundingSol: '0.000754475', estimatedDebitUsd: combined ? '1.54' : '1.52',
   }) }));
   await page.route('**/api/v1/merchant/orders/book/test-usdt-refund', route => {
     expect(route.request().postDataJSON()).toEqual({ ...terms, reason, feeCapSol: '0.000005', fundingCapSol: '0.000754475' });
@@ -939,13 +943,24 @@ test('merchant test USDT refund binds the original mint, reserve consent and pay
   });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto('http://127.0.0.1:5174/orders/view/book');
+  if (combined) {
+    await expect(page.getByText('USD balance and Devnet test USDT refund')).toBeVisible();
+    await button('Estimate test USDT refund').click();
+    await expect(page.getByText(/Estimates only/)).toBeVisible();
+    await expect(page.getByText(/merchant covers the test USDT exchange rate change/)).toBeVisible();
+    await expect(page.getByText('1.54 USD', { exact: true })).toBeVisible();
+    await expect(button('Request full refund')).toHaveCount(0);
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    readOnly = false;
+  }
   await button('Estimate test USDT refund').click();
-  await expect(page.getByText('0.010205 test USDT · 0.01 USD')).toBeVisible();
-  await expect(page.getByText('1.52 USD', { exact: true })).toBeVisible();
+  await expect(page.getByText(terms.principalTestUsdt + ' test USDT · ' + terms.principalUsd + ' USD')).toBeVisible();
+  await expect(page.getByText(combined ? '1.54 USD' : '1.52 USD', { exact: true })).toBeVisible();
   await page.getByLabel('Refund reason').fill(reason);
   await expect(button('Request full refund')).toBeDisabled();
   await page.getByRole('checkbox', { name: 'I authorize the separate account reserve' }).check();
   await button('Request full refund').click();
+  if (combined) await expect(page.getByText(/Return to USD balance \(no fee\) · 0\.01 USD/)).toBeVisible();
   await button('Submit refund request').click();
   await expect(page.getByText('Pending review', { exact: true })).toBeVisible();
   await expect(button('Estimate test USDT refund')).toHaveCount(0);
@@ -955,11 +970,13 @@ test('merchant test USDT refund binds the original mint, reserve consent and pay
   await page.goto('http://127.0.0.1:5175/sol-refunds');
   await button('View request').click();
   await expect(page.getByText(testUsdtAssetId)).toBeVisible();
+  if (combined) await expect(page.getByText('0.01 USD', { exact: true })).toBeVisible();
   await expect(page.getByText('0.000754475 SOL · 1.50 USD')).toBeVisible();
   await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({ ...order, shareToken, refundState: 'refunded',
-    refundIdx: quoteIdx, refundTestUsdt: '0.010205', refundSolSignature: 'test-usdt-refund-wire' }) }));
+    refundIdx: quoteIdx, ...(combined && { refundBalanceUsd: terms.balanceUsd }), refundTestUsdt: terms.principalTestUsdt, refundSolSignature: 'test-usdt-refund-wire' }) }));
   await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
-  await expect(page.getByText('Returned to your original wallet · 0.010205 Project test USDT')).toBeVisible();
+  await expect(page.getByText('Returned to your original wallet · ' + terms.principalTestUsdt + ' Project test USDT')).toBeVisible();
+  if (combined) await expect(page.getByText('Returned to your USD balance with no fee · 0.01 USD')).toBeVisible();
   await expect(page.getByText(/test-usdt-refund-wire/)).toBeVisible();
 });
 

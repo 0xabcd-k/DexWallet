@@ -33,7 +33,7 @@ func (l *PreviewMerchantTestUsdtRefundLogic) PreviewMerchantTestUsdtRefund(req *
 		return nil, err
 	}
 	data := types.MerchantTestUsdtRefundPreviewData{
-		ExecutionEnabled: v.ExecutionEnabled, QuoteIdx: v.QuoteIdx, EstimatedDebitUsd: v.EstimatedDebitUSD, ShortfallUsd: v.ShortfallUSD,
+		BalanceUsd: v.BalanceUSD, ExecutionEnabled: v.ExecutionEnabled, QuoteIdx: v.QuoteIdx, EstimatedDebitUsd: v.EstimatedDebitUSD, ShortfallUsd: v.ShortfallUSD,
 		AvailableUsd: v.AvailableUSD, PrincipalUsd: v.PrincipalUSD, FeeCapUsd: v.FeeCapUSD, FundingCapUsd: v.FundingCapUSD,
 		OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, WalletHint: v.WalletHint, TestUsdtAssetId: v.AssetID,
 		PaidTestUsdt: v.PaidToken, OriginalFeeTestUsdt: v.OriginalFeeToken, PrincipalTestUsdt: v.PrincipalToken,

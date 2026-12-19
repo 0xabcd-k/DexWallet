@@ -35,7 +35,7 @@ func (n *merchantRefundNode) tokenReceipt(wire []byte, fault string) any {
 	}
 	prior := 0
 	pre := []fields{balance(3, n.source, n.gross)}
-	if n.mint == liveTestUSDTMint {
+	if n.collectorAlreadyOpen {
 		// The original payee opened its own account before the idempotent create landed.
 		prior = 754475
 		pre = append(pre, balance(2, n.recipient, 0))

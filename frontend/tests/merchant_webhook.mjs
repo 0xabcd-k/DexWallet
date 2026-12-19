@@ -131,14 +131,21 @@ test('USDC refund reconciles the six-decimal principal at the USDC rate only', t
   assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 0);
 });
 
-test('test USDT refunds use one original asset and its own rate', t => {
+for (const combined of [false, true]) test((combined ? 'combined' : 'pure') + ' test USDT refunds use one original asset and its own rate', t => {
   const db = setup(t);
-  const refund = { ...order, paidMethod: 'chain', refundState: 'refunded', refundIdx: 'test-r1', eventVersion: 2,
+  const refund = { ...order, paidMethod: combined ? 'combined' : 'chain', refundState: 'refunded', refundIdx: 'test-r1', eventVersion: 2,
     testUsdtRefundAssetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5',
-    refundAmountUsd: '10.40', refundUsdPerSol: '2000', refundUsdPerTestUsdt: '1.02', refundTestUsdt: '10.205', refundSolSignature: 'confirmed' };
+    ...(combined && { refundBalanceUsd: '2.30', refundChainUsd: '10.40' }),
+    refundAmountUsd: combined ? '12.70' : '10.40', refundUsdPerSol: '2000', refundUsdPerTestUsdt: '1.02', refundTestUsdt: '10.205', refundSolSignature: 'confirmed' };
   for (const change of [{ refundUsdPerTestUsdt: undefined }, { refundUsdc: '10.205' }, { refundSolSignature: '' },
-    { testUsdtRefundAssetId: 'solana-devnet:usdc' }, { refundTestUsdt: '10.2050001' }, { refundAmountUsd: '10.41' }]) {
+    { testUsdtRefundAssetId: undefined }, { testUsdtRefundAssetId: 'solana-devnet:usdc' }, { refundTestUsdt: '10.2050001' }, { refundAmountUsd: '10.41' }]) {
     assert.throws(() => reconcile(db, { ...refund, ...change }));
+  }
+  if (combined) {
+    for (const change of [{ refundUsdPerSol: undefined }, { refundUsdPerUsdc: '1' }, { refundBalanceUsd: undefined },
+      { refundChainUsd: '10.41', refundAmountUsd: '12.71' }, { refundAmountUsd: '10.40' }]) {
+      assert.throws(() => reconcile(db, { ...refund, ...change }));
+    }
   }
   reconcile(db, refund);
   receive(db, ...signed({ type: 'payment.refunded', eventIdx: 'returned', version: 2, refundIdx: 'test-r1' }));

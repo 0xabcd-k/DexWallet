@@ -113,6 +113,7 @@ func merchantRefundContext(t *testing.T, ctx context.Context, f merchantSolFixtu
 }
 
 type merchantRefundNode struct {
+	collectorAlreadyOpen                                       bool
 	mint                                                       string
 	principal, gross                                           int
 	endpoint, treasury, recipient, source, sponsorSig, userSig string
@@ -123,16 +124,16 @@ type merchantRefundNode struct {
 func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *merchantRefundNode {
 	switch f.asset {
 	case merchantTestUSDT:
-		return merchantRefundRPCWithAmounts(t, f, capLamports, 10205, 11225)
+		return merchantRefundRPCWithAmounts(t, f, capLamports, 10205, 11225, true)
 	case chainassets.SolanaDevnetUSDC:
-		return merchantRefundRPCWithAmounts(t, f, capLamports, 10310, 11340)
+		return merchantRefundRPCWithAmounts(t, f, capLamports, 10310, 11340, false)
 	default:
-		return merchantRefundRPCWithAmounts(t, f, capLamports, 5556, 15556)
+		return merchantRefundRPCWithAmounts(t, f, capLamports, 5556, 15556, false)
 	}
 }
 
-func merchantRefundRPCWithAmounts(t *testing.T, f merchantSolFixture, capLamports int64, principal, gross int) *merchantRefundNode {
-	node := &merchantRefundNode{principal: principal, gross: gross}
+func merchantRefundRPCWithAmounts(t *testing.T, f merchantSolFixture, capLamports int64, principal, gross int, collectorAlreadyOpen bool) *merchantRefundNode {
+	node := &merchantRefundNode{principal: principal, gross: gross, collectorAlreadyOpen: collectorAlreadyOpen}
 	node.mint, _ = chainassets.SolanaTokenMint(f.asset)
 	t.Helper()
 	var message string

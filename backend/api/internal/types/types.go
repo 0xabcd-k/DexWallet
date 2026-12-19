@@ -138,6 +138,7 @@ type ApplySolRefundRequest struct {
 }
 
 type ApplyTestUsdtRefundRequest struct {
+	BalanceUsd           string `json:"balanceUsd,optional,omitempty"`
 	OrderNo              string `path:"orderNo"`
 	PaymentIdx           string `json:"paymentIdx"`
 	QuoteIdx             string `json:"quoteIdx"`
@@ -2344,6 +2345,7 @@ type MerchantSolTokenQuoteResponse struct {
 }
 
 type MerchantTestUsdtRefundPreviewData struct {
+	BalanceUsd             string `json:"balanceUsd,optional,omitempty"`
 	ExecutionEnabled       bool   `json:"executionEnabled,optional,omitempty"`
 	QuoteIdx               string `json:"quoteIdx,optional,omitempty"`
 	EstimatedDebitUsd      string `json:"estimatedDebitUsd,optional,omitempty"`

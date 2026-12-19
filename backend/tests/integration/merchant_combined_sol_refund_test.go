@@ -73,7 +73,7 @@ func TestMerchantCombinedSolRefund(t *testing.T) {
 		ctx = merchantRefundContext(t, ctx, f)
 		s := f.combinedRefundService(t, bo.Config{DevnetCombinedSOLRefunds: true})
 		const principal = 11112
-		original := merchantRefundRPCWithAmounts(t, f, 10000, principal, principal+10000)
+		original := merchantRefundRPCWithAmounts(t, f, 10000, principal, principal+10000, false)
 		chain := refundPricing(t, original.endpoint, original.treasury, original.recipient, "3600")
 		order, err := s.FindOrder(ctx, "combined")
 		if err != nil {
@@ -203,18 +203,41 @@ func TestMerchantCombinedUSDCRefundDevnet(t *testing.T) {
 	if os.Getenv("DEXWALLET_TEST_MERCHANT_USDC_RECIPIENT") != "BS8ixAGFJDWJT5i92GSUw5zWt1x2TtENQG4HTQaHMkvr" {
 		t.Fatal("dedicated existing merchant collector required")
 	}
-	merchantSolFixtureRounds(t, true, false, chainassets.SolanaDevnetUSDC, "_split", 1, "1800", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
+	checkCombinedTokenDevnetRefund(t, chainassets.SolanaDevnetUSDC)
+}
+
+func TestMerchantCombinedTestUSDTRefundDevnet(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_MERCHANT_COMBINED_TEST_USDT_REFUND") != "purchase-and-refund-20409" {
+		t.Skip("explicit Devnet test USDT round trip required")
+	}
+	if os.Getenv("DEXWALLET_TEST_MERCHANT_TEST_USDT_RECIPIENT") != "BS8ixAGFJDWJT5i92GSUw5zWt1x2TtENQG4HTQaHMkvr" {
+		t.Fatal("dedicated existing merchant collector required")
+	}
+	checkCombinedTokenDevnetRefund(t, merchantTestUSDT)
+}
+
+func checkCombinedTokenDevnetRefund(t *testing.T, asset string) {
+	t.Helper()
+	merchantSolFixtureRounds(t, true, false, asset, "_split", 1, "1800", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 		if err := testRun.Record("redis", "rate:"+f.ns+":chain_assets:query:merchant:1"); err != nil {
 			t.Fatal(err)
 		}
 		f.checkCombined(t, ctx, "", false)
 		ctx = merchantRefundContext(t, ctx, f)
 		mustExec(t, f.db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
-		s := f.combinedRefundService(t, bo.Config{DevnetCombinedUSDCRefunds: true})
-		v, err := s.PreviewMerchantUSDCRefund(ctx, f.chain, "combined")
-		if err != nil || !v.ExecutionEnabled || v.QuoteIdx == "" || v.BalanceUSD != "0.01" || v.AssetID != f.asset || v.PaidToken != "0.039175" ||
-			v.PrincipalToken != "0.020619" || v.FundingSOL != "0" || v.EstimatedDebitUSD != "0.03" || v.NetworkFeeSOL != "0.000005" {
-			t.Fatal("Devnet USDC authorization", v, err)
+		config := bo.Config{DevnetCombinedUSDCRefunds: true}
+		preview := (*bo.Service).PreviewMerchantUSDCRefund
+		total, principal := "0.039175", "0.020619"
+		if asset == merchantTestUSDT {
+			config = bo.Config{DevnetCombinedTestUSDTRefunds: true}
+			preview = (*bo.Service).PreviewMerchantTestUSDTRefund
+			total, principal = "0.038776", "0.020409"
+		}
+		s := f.combinedRefundService(t, config)
+		v, err := preview(s, ctx, f.chain, "combined")
+		if err != nil || !v.ExecutionEnabled || v.QuoteIdx == "" || v.BalanceUSD != "0.01" || v.AssetID != f.asset || v.PaidToken != total ||
+			v.PrincipalToken != principal || v.FundingSOL != "0" || v.EstimatedDebitUSD != "0.03" || v.NetworkFeeSOL != "0.000005" {
+			t.Fatal("Devnet SPL authorization", v, err)
 		}
 		f.finishSplitDevnetRefund(t, ctx, s, applyTokenRefund(v))
 	})
@@ -261,6 +284,10 @@ func TestMerchantCombinedUSDCRefundMigration(t *testing.T) {
 	checkCombinedRefundDowngrade(t, "split_usdc_down", 110, "ck_sol_refund_combined")
 }
 
+func TestMerchantCombinedTestUSDTRefundMigration(t *testing.T) {
+	checkCombinedRefundDowngrade(t, "split_usdt_down", 111, "ck_sol_refund_combined_asset")
+}
+
 func checkCombinedRefundDowngrade(t *testing.T, label string, version uint, guard string) {
 	t.Helper()
 	name, dsn, db, err := testRun.NewDatabase(context.Background(), label)
@@ -285,11 +312,15 @@ func checkCombinedRefundDowngrade(t *testing.T, label string, version uint, guar
 	mustExec(t, db, `INSERT INTO merchant_sol_refund(order_id,combined_attempt_id,balance_usd,asset_id,previous_id,active_order_id,state,payment_signature,sender,recipient,
  principal_lamports,fee_cap_lamports,usd_per_sol,principal_usd,fee_cap_usd,expires_at,submitted_at,reason)
  VALUES(1,1,3,'solana-devnet:sol',0,1,'pending','signature','platform','payer',70000000,5000,'100',7,0,UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE,UTC_TIMESTAMP(6),'requested')`)
-	if version == 110 {
+	if version >= 110 {
 		if err = m.Migrate(version); err != nil {
 			t.Fatal(err)
 		}
-		mustExec(t, db, `UPDATE merchant_sol_refund SET asset_id='solana-devnet:usdc',principal_lamports=0,principal_token_atoms=7000000,usd_per_token='1'`)
+		asset := chainassets.SolanaDevnetUSDC
+		if version == 111 {
+			asset = merchantTestUSDT
+		}
+		mustExec(t, db, `UPDATE merchant_sol_refund SET asset_id=?,principal_lamports=0,principal_token_atoms=7000000,usd_per_token='1'`, asset)
 	}
 	if err = m.Migrate(version - 1); err == nil || !strings.Contains(err.Error(), guard) {
 		t.Fatal("missing combined refund downgrade protection", err)

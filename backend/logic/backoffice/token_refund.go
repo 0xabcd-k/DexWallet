@@ -49,14 +49,15 @@ func (s *Service) previewMerchantTokenRefund(ctx context.Context, chain *chainas
 		return MerchantTokenRefundPreview{}, err
 	}
 	terms := v.tokenEstimate()
-	if asset != chainassets.SolanaDevnetUSDC && !s.testUSDTRefunds {
+	terms.ExecutionEnabled = s.solRefundEnabled(asset, v.order.CombinedAttemptId.Valid)
+	// Only a pure test USDT estimate omits the proposed merchant debit.
+	if !v.order.CombinedAttemptId.Valid && !terms.ExecutionEnabled {
 		return terms, nil
 	}
 	idx, total, short, err := s.saveSolanaRefundQuote(ctx, v)
 	if err != nil {
 		return MerchantTokenRefundPreview{}, err
 	}
-	terms.ExecutionEnabled = !v.order.CombinedAttemptId.Valid || s.combinedRefundEnabled(asset)
 	terms.QuoteIdx = idx
 	terms.EstimatedDebitUSD, terms.ShortfallUSD, terms.AvailableUSD = total.StringFixed(2), short.StringFixed(2), v.available.StringFixed(2)
 	terms.PrincipalUSD = v.payment.Principal.Mul(v.quote.AssetRate).Truncate(2).StringFixed(2)

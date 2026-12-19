@@ -36,7 +36,7 @@ func (l *ApplyTestUsdtRefundLogic) ApplyTestUsdtRefund(req *types.ApplyTestUsdtR
 	}
 	s := l.svcCtx.Backoffice
 	row, err := s.ApplySolRefund(l.ctx, domain.ApplySolRefund{
-		OrderNo: req.OrderNo, PaymentIdx: req.PaymentIdx, QuoteIdx: req.QuoteIdx, Reason: req.Reason,
+		BalanceUSD: req.BalanceUsd, OrderNo: req.OrderNo, PaymentIdx: req.PaymentIdx, QuoteIdx: req.QuoteIdx, Reason: req.Reason,
 		TokenAssetID: req.TestUsdtAssetId, PrincipalToken: req.PrincipalTestUsdt, RefundUSDPerToken: req.RefundUsdPerTestUsdt,
 		PrincipalUSD: req.PrincipalUsd, RefundUSDPerSOL: req.RefundUsdPerSol, FeeCapSOL: req.FeeCapSol, FeeCapUSD: req.FeeCapUsd,
 		FundingCapSOL: req.FundingCapSol, FundingCapUSD: req.FundingCapUsd,
