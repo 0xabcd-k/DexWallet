@@ -128,12 +128,13 @@ function Checkout({ token, code }: { token: string; code: string }) {
       <strong>{row.amountUsd} USD</strong><p>{t('order_' + row.state)}</p>
       {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p>{row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
         {refundQuantity ? <><p>{t('solOrderRefund_' + row.refundState, { asset: refundAsset })} · {refundQuantity} {refundAsset}</p>
+          {row.refundBalanceUsd && <p>{t(row.refundState === 'refunded' ? 'splitBalanceReturned' : 'splitBalanceOriginal')} · {row.refundBalanceUsd} USD</p>}
           {row.refundTonHash && <p className="chain-address">{t('baseOrderRefundHash')}<br/>{row.refundTonHash}</p>}
           {row.refundBaseHash && <p className="chain-address">{t('baseOrderRefundHash')}<br/>{row.refundBaseHash}</p>}
           {row.refundSolSignature && <p className="chain-address">{t('solOrderRefundSignature')}<br/>{row.refundSolSignature}</p>}
           <p>{t('solOrderRefundTerms')}</p></> : <p>{t('balanceRefund_' + row.refundState)} · {row.refundAmountUsd} USD</p>}
         <p>{t('balanceRefundId')} · {row.refundIdx}</p></section>}
-        {row.paidMethod === 'balance' && <Link to="/balance">{t('orderBill')}</Link>}</>
+        {(row.paidMethod === 'balance' || (row.refundBalanceUsd && row.refundState === 'refunded')) && <Link to="/balance">{t('orderBill')}</Link>}</>
         : <p>{t('orderDeadline')} · {new Date(row.expiresAt).toLocaleString()}</p>}
       {row.solPaidUsdc && <p>{t('merchantTokenPaid', { total: row.solPaidUsdc, fee: row.solChargedFeeUsdc, asset: 'USDC' })}</p>}
       {row.solTokenAssetId?.startsWith(solanaTestUSDTPrefix) && row.solPaidToken && <p className="chain-address">

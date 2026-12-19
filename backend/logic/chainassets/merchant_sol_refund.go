@@ -12,8 +12,8 @@ import (
 )
 
 func (q DepositPreview) SignedMerchantRefundSource(asset, userSignature, signature string) (MerchantSolPayment, []byte, error) {
-	if !merchantSolAsset(asset) || q.AssetID != asset || q.CombinedBalanceUSD != "" {
-		return MerchantSolPayment{}, nil, errors.New("expected a single-asset merchant payment on the refund route")
+	if !merchantSolAsset(asset) || q.AssetID != asset || (q.CombinedBalanceUSD != "" && asset != SolanaDevnetSOL) {
+		return MerchantSolPayment{}, nil, errors.New("unsupported Solana merchant payment on the refund route")
 	}
 	payment, err := q.MerchantSolPayment()
 	if err != nil {

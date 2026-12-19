@@ -125,6 +125,7 @@ type ApplyBaseUsdcRefundRequest struct {
 }
 
 type ApplySolRefundRequest struct {
+	BalanceUsd      string `json:"balanceUsd,optional,omitempty"`
 	OrderNo         string `path:"orderNo"`
 	QuoteIdx        string `json:"quoteIdx"`
 	PaymentIdx      string `json:"paymentIdx"`
@@ -1486,6 +1487,7 @@ type MerchantBaseUsdcRefundPreviewResponse struct {
 }
 
 type MerchantCheckoutData struct {
+	RefundBalanceUsd                  string              `json:"refundBalanceUsd,optional,omitempty"`
 	RefundSolSignature                string              `json:"refundSolSignature,optional,omitempty"`
 	RefundTonUsdt                     string              `json:"refundTonUsdt,optional,omitempty"`
 	RefundTon                         string              `json:"refundTon,optional,omitempty"`
@@ -2136,6 +2138,8 @@ type MerchantOnboardingResponse struct {
 }
 
 type MerchantOrderData struct {
+	RefundBalanceUsd               string   `json:"refundBalanceUsd,optional,omitempty"`
+	RefundChainUsd                 string   `json:"refundChainUsd,optional,omitempty"`
 	RefundUsdPerTestUsdt           string   `json:"refundUsdPerTestUsdt,optional,omitempty"`
 	RefundUsdPerUsdc               string   `json:"refundUsdPerUsdc,optional,omitempty"`
 	RefundFundingCapSol            string   `json:"refundFundingCapSol,optional,omitempty"`
@@ -2270,6 +2274,8 @@ type MerchantSolQuoteResponse struct {
 }
 
 type MerchantSolRefundPreviewData struct {
+	BalanceUsd        string `json:"balanceUsd,optional,omitempty"`
+	ExecutionEnabled  bool   `json:"executionEnabled,optional,omitempty"`
 	QuoteIdx          string `json:"quoteIdx,optional,omitempty"`
 	PrincipalUsd      string `json:"principalUsd"`
 	OrderIdx          string `json:"orderIdx"`
@@ -3025,6 +3031,7 @@ type SolDepositOrderResponse struct {
 }
 
 type SolRefundData struct {
+	BalanceUsd           string `json:"balanceUsd,optional,omitempty"`
 	TestUsdtAssetId      string `json:"testUsdtAssetId,optional,omitempty"`
 	PrincipalTestUsdt    string `json:"principalTestUsdt,optional,omitempty"`
 	RefundUsdPerTestUsdt string `json:"refundUsdPerTestUsdt,optional,omitempty"`

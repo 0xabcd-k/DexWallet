@@ -125,7 +125,7 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 				}
 			}
 		}
-		if data.PaidMethod == backoffice.OrderChain && row.SolQuoteIdx.Valid {
+		if (data.PaidMethod == backoffice.OrderChain || data.PaidMethod == backoffice.OrderCombined) && row.SolQuoteIdx.Valid {
 			r, e := s.LatestSolRefund(ctx, row.Id)
 			if e != nil {
 				return nil, e
@@ -135,7 +135,11 @@ func OrderReply(ctx context.Context, s *backoffice.Service, row model.MerchantOr
 				if e != nil {
 					return nil, e
 				}
-				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerSol = r.PrincipalUsd.StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerSol
+				if r.CombinedAttemptId.Valid {
+					data.RefundBalanceUsd = r.BalanceUsd.StringFixed(2)
+					data.RefundChainUsd = r.PrincipalUsd.StringFixed(2)
+				}
+				data.RefundAmountUsd, data.RefundFeeCapUsd, data.RefundUsdPerSol = r.PrincipalUsd.Add(r.BalanceUsd).StringFixed(2), r.FeeCapUsd.StringFixed(2), r.UsdPerSol
 				if r.PayoutId.Valid {
 					data.RefundMerchantGasSol = decimal.New(r.MerchantLamports, -9).String()
 				}
@@ -338,7 +342,7 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 				data.RefundEth, data.RefundUsdc = backoffice.BaseRefundPrincipal(r)
 			}
 		}
-		if a.CanUseAppChain(ctx) && data.PaidMethod == backoffice.OrderChain && row.SolQuoteIdx.Valid {
+		if a.CanUseAppChain(ctx) && (data.PaidMethod == backoffice.OrderChain || data.PaidMethod == backoffice.OrderCombined) && row.SolQuoteIdx.Valid {
 			r, e := s.LatestSolRefund(ctx, row.Id)
 			if e != nil {
 				return nil, e
@@ -347,6 +351,9 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 				data.RefundIdx, e = s.Idx(backoffice.SolRefundRealm, r.Id)
 				if e != nil {
 					return nil, e
+				}
+				if r.CombinedAttemptId.Valid {
+					data.RefundBalanceUsd = r.BalanceUsd.StringFixed(2)
 				}
 				data.RefundSolSignature = r.PayoutSignature
 				data.RefundState = r.State

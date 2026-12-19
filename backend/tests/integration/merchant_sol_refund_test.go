@@ -121,6 +121,9 @@ type merchantRefundNode struct {
 }
 
 func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *merchantRefundNode {
+	return merchantRefundRPCWithPrincipal(t, f, capLamports, 5556)
+}
+func merchantRefundRPCWithPrincipal(t *testing.T, f merchantSolFixture, capLamports int64, principal int) *merchantRefundNode {
 	node := new(merchantRefundNode)
 	node.mint, _ = chainassets.SolanaTokenMint(f.asset)
 	switch f.asset {
@@ -170,7 +173,7 @@ func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *m
 				result = node.tokenReceipt(wire, fault)
 				break
 			}
-			amount := 15556
+			amount := principal + 10000
 			if fault == "short" {
 				amount--
 			}
@@ -179,7 +182,7 @@ func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *m
 				encoded = message
 			}
 			result = map[string]any{"slot": 123, "transaction": []string{encoded, "base64"}, "meta": map[string]any{"err": nil, "fee": 10000,
-				"preBalances": []int{100000, 100000, 100000, 1, 1}, "postBalances": []int{90000, 84444, 100000 + amount, 1, 1}}}
+				"preBalances": []int{100000, 100000, 100000, 1, 1}, "postBalances": []int{90000, 100000 - (principal + 10000), 100000 + amount, 1, 1}}}
 		case "getLatestBlockhash":
 			result = map[string]any{"context": map[string]int{"slot": 1000}, "value": chainassets.SolanaBlock{Blockhash: "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA", LastValidBlockHeight: 500}}
 		case "getFeeForMessage":
@@ -191,7 +194,7 @@ func merchantRefundRPC(t *testing.T, f merchantSolFixture, capLamports int64) *m
 			refundMsg, _ := base64.StdEncoding.DecodeString(encoded)
 			if node.mint != "" {
 				node.checkTokenMessage(t, refundMsg, fault)
-			} else if len(refundMsg) < 12 || binary.LittleEndian.Uint64(refundMsg[len(refundMsg)-8:]) != 5556 {
+			} else if len(refundMsg) < 12 || binary.LittleEndian.Uint64(refundMsg[len(refundMsg)-8:]) != uint64(principal) {
 				t.Error("refund includes original Gas or price conversion")
 			}
 			result = map[string]any{"context": map[string]int{"slot": 1000}, "value": capLamports}

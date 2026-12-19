@@ -24,7 +24,7 @@ export const decodeEntries: Decoder<AccountEntriesData> = value => {
     if ((balancePart === 'held' && (kind !== AccountKind.usd || activity !== 'consumed')) || (activity === 'consumed' && (balancePart !== 'held' || direction !== 'out')) || (activity === 'held' && direction !== 'out') || (activity === 'released' && direction !== 'in') || (activity !== 'posted' && kind !== AccountKind.usd)) throw new TypeError('Invalid hold activity');
     const entry: AccountEntry = { idx, voucherIdx, businessType, businessIdx, action, kind, unit, direction, amount, balanceAfter, balancePart, activity, createdAt };
     if (item.merchantOrderToken !== undefined) {
-      if (!(businessType === 'payment' && direction === 'out' || businessType === 'merchant_refund' && direction === 'in') || typeof item.merchantOrderToken !== 'string' || !/^[0-9a-f]{32}$/.test(item.merchantOrderToken)) throw new TypeError('Invalid merchant receipt');
+      if (!(businessType === 'payment' && direction === 'out' || (businessType === 'merchant_refund' || businessType === 'merchant_sol_refund') && direction === 'in') || typeof item.merchantOrderToken !== 'string' || !/^[0-9a-f]{32}$/.test(item.merchantOrderToken)) throw new TypeError('Invalid merchant receipt');
       entry.merchantOrderToken = item.merchantOrderToken;
     }
     const { depositSource, depositAssetId } = item;

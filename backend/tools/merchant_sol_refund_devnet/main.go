@@ -108,8 +108,8 @@ func run() error {
 	if r.ChargedFeeUsd.Valid {
 		charged = r.ChargedFeeUsd.Decimal.StringFixed(2)
 	}
-	fmt.Printf("refund_idx=%s state=%s original=%s recipient=%s asset_id=%s principal_lamports=%d principal_token_atoms=%d principal_usd=%s funding_cap_lamports=%d charged_funding_usd=%s signature=%s merchant_lamports=%d fee_limit_lamports=%d charged_fee_usd=%s\n",
-		*idx, r.State, r.PaymentSignature, r.Recipient, r.AssetId, r.PrincipalLamports, r.PrincipalTokenAtoms, r.PrincipalUsd.StringFixed(2), r.FundingCapLamports, r.ChargedFundingUsd.StringFixed(2), r.PayoutSignature, r.MerchantLamports, r.FeeCapLamports, charged)
+	fmt.Printf("refund_idx=%s state=%s original=%s recipient=%s asset_id=%s principal_lamports=%d principal_token_atoms=%d principal_usd=%s balance_usd=%s funding_cap_lamports=%d charged_funding_usd=%s signature=%s merchant_lamports=%d fee_limit_lamports=%d charged_fee_usd=%s\n",
+		*idx, r.State, r.PaymentSignature, r.Recipient, r.AssetId, r.PrincipalLamports, r.PrincipalTokenAtoms, r.PrincipalUsd.StringFixed(2), r.BalanceUsd.StringFixed(2), r.FundingCapLamports, r.ChargedFundingUsd.StringFixed(2), r.PayoutSignature, r.MerchantLamports, r.FeeCapLamports, charged)
 	if r.PayoutId.Valid {
 		var outcome, decision, operator, reason, proof, scan string
 		var fee int64

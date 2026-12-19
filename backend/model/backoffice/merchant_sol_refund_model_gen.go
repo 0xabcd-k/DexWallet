@@ -56,6 +56,8 @@ type (
 		ReturnedAt          sql.NullTime        `db:"returned_at"`
 		Id                  int64               `db:"id"`
 		OrderId             int64               `db:"order_id"`
+		CombinedAttemptId   sql.NullInt64       `db:"combined_attempt_id"`
+		BalanceUsd          decimal.Decimal     `db:"balance_usd"`
 		PreviousId          int64               `db:"previous_id"`
 		ActiveOrderId       sql.NullInt64       `db:"active_order_id"`
 		State               string              `db:"state"`
@@ -146,14 +148,14 @@ func (m *defaultMerchantSolRefundModel) FindOneByVoucherId(ctx context.Context, 
 }
 
 func (m *defaultMerchantSolRefundModel) Insert(ctx context.Context, data *MerchantSolRefund) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolRefundRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.AssetId, data.PrincipalTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.FundingCapUsd, data.ChargedFundingUsd, data.PayoutId, data.PayoutSignature, data.MerchantLamports, data.ChargedFeeUsd, data.VoucherId, data.ReturnedAt, data.OrderId, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentSignature, data.Sender, data.Recipient, data.PrincipalLamports, data.FeeCapLamports, data.UsdPerSol, data.PrincipalUsd, data.FeeCapUsd, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolRefundRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.AssetId, data.PrincipalTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.FundingCapUsd, data.ChargedFundingUsd, data.PayoutId, data.PayoutSignature, data.MerchantLamports, data.ChargedFeeUsd, data.VoucherId, data.ReturnedAt, data.OrderId, data.CombinedAttemptId, data.BalanceUsd, data.PreviousId, data.ActiveOrderId, data.State, data.PaymentSignature, data.Sender, data.Recipient, data.PrincipalLamports, data.FeeCapLamports, data.UsdPerSol, data.PrincipalUsd, data.FeeCapUsd, data.ExpiresAt, data.Reason, data.ReviewReason, data.SubmittedAt, data.ReviewedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantSolRefundModel) Update(ctx context.Context, newData *MerchantSolRefund) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolRefundRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.AssetId, newData.PrincipalTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.FundingCapUsd, newData.ChargedFundingUsd, newData.PayoutId, newData.PayoutSignature, newData.MerchantLamports, newData.ChargedFeeUsd, newData.VoucherId, newData.ReturnedAt, newData.OrderId, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentSignature, newData.Sender, newData.Recipient, newData.PrincipalLamports, newData.FeeCapLamports, newData.UsdPerSol, newData.PrincipalUsd, newData.FeeCapUsd, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.AssetId, newData.PrincipalTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.FundingCapUsd, newData.ChargedFundingUsd, newData.PayoutId, newData.PayoutSignature, newData.MerchantLamports, newData.ChargedFeeUsd, newData.VoucherId, newData.ReturnedAt, newData.OrderId, newData.CombinedAttemptId, newData.BalanceUsd, newData.PreviousId, newData.ActiveOrderId, newData.State, newData.PaymentSignature, newData.Sender, newData.Recipient, newData.PrincipalLamports, newData.FeeCapLamports, newData.UsdPerSol, newData.PrincipalUsd, newData.FeeCapUsd, newData.ExpiresAt, newData.Reason, newData.ReviewReason, newData.SubmittedAt, newData.ReviewedAt, newData.Id)
 	return err
 }
 

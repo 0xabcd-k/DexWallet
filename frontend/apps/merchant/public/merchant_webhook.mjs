@@ -88,8 +88,19 @@ export function receive(db, raw, headers, expected) {
 
 // Match the original asset precision and refund rate without using floating point.
 function fullRefund(order) {
-  if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;
-  const { refundTonUsdt, refundTon, refundTonHash, refundEth, refundBaseHash, refundSol, refundUsdc, refundTestUsdt, refundSolSignature, refundAmountUsd } = order;
+  const combined = order.paidMethod === 'combined';
+  const { refundBalanceUsd, refundChainUsd } = order;
+  if (combined) {
+    const amounts = [refundBalanceUsd, refundChainUsd, order.refundAmountUsd, order.amountUsd];
+    if (!amounts.every(v => typeof v === 'string' && /^\d+\.\d{2}$/.test(v))) return false;
+    const [balance, chain, total, paid] = amounts.map(v => BigInt(v.replace('.', '')));
+    if (order.refundSol === undefined || balance <= 0n || balance >= paid || balance + chain !== total) return false;
+  } else {
+    if (refundBalanceUsd !== undefined || refundChainUsd !== undefined) return false;
+    if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;
+  }
+  const refundAmountUsd = combined ? refundChainUsd : order.refundAmountUsd;
+  const { refundTonUsdt, refundTon, refundTonHash, refundEth, refundBaseHash, refundSol, refundUsdc, refundTestUsdt, refundSolSignature } = order;
   const amounts = [refundTonUsdt, refundTon, refundEth, refundSol, refundUsdc, refundTestUsdt].filter(v => v !== undefined);
   if (amounts.length !== 1) return false;
   const [coin] = amounts;

@@ -473,6 +473,8 @@ CREATE TABLE `merchant_sol_refund` (
   `returned_at` datetime(6) DEFAULT NULL,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `order_id` bigint NOT NULL,
+  `combined_attempt_id` bigint DEFAULT NULL,
+  `balance_usd` decimal(20,2) NOT NULL DEFAULT 0,
   `previous_id` bigint NOT NULL,
   `active_order_id` bigint DEFAULT NULL,
   `state` varchar(24) NOT NULL,

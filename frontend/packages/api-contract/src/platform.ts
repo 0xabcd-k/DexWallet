@@ -130,6 +130,7 @@ export interface ApplyBaseUsdcRefundRequestParams {
 }
 
 export interface ApplySolRefundRequest {
+	balanceUsd?: string
 	quoteIdx: string
 	paymentIdx: string
 	principalSol: string
@@ -1533,6 +1534,7 @@ export interface MerchantBaseUsdcRefundPreviewResponse {
 }
 
 export interface MerchantCheckoutData {
+	refundBalanceUsd?: string
 	refundSolSignature?: string
 	refundTonUsdt?: string
 	refundTon?: string
@@ -2183,6 +2185,8 @@ export interface MerchantOnboardingResponse {
 }
 
 export interface MerchantOrderData {
+	refundBalanceUsd?: string
+	refundChainUsd?: string
 	refundUsdPerTestUsdt?: string
 	refundUsdPerUsdc?: string
 	refundFundingCapSol?: string
@@ -2318,6 +2322,8 @@ export interface MerchantSolQuoteResponse {
 }
 
 export interface MerchantSolRefundPreviewData {
+	balanceUsd?: string
+	executionEnabled?: boolean
 	quoteIdx?: string
 	principalUsd: string
 	orderIdx: string
@@ -3086,6 +3092,7 @@ export interface SolDepositOrderResponse {
 }
 
 export interface SolRefundData {
+	balanceUsd?: string
 	testUsdtAssetId?: string
 	principalTestUsdt?: string
 	refundUsdPerTestUsdt?: string

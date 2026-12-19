@@ -286,11 +286,21 @@ func (s *SolPayouts) postRefund(ctx context.Context, tx sqlx.Session, r bm.Merch
 	billable := r.MerchantLamports + min(fee, r.FeeCapLamports-r.MerchantLamports)
 	charged := decimal.New(billable, -9).Mul(rate).Truncate(2)
 	storage := decimal.New(min(funding, r.FundingCapLamports), -9).Mul(rate).Truncate(2)
-	amount := r.PrincipalUsd.Add(charged).Add(storage)
+	chainDebit := r.PrincipalUsd.Add(charged).Add(storage)
+	amount := r.BalanceUsd.Add(chainDebit)
+	entries := []account.Entry{
+		{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: amount},
+		{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: chainDebit},
+	}
+	// Credit the original balance only after delivery, in the same voucher as
+	// merchant settlement. Retrying this transaction never needs a new payout.
+	if r.CombinedAttemptId.Valid {
+		entries = append(entries, account.Credit(o.SolPayerId.Int64, am.KindUSD, r.BalanceUsd))
+	}
 	hold := refundHold(r)
 	voucher, err := s.accounts.Post(ctx, tx, account.Posting{
 		Source: account.Source{Type: account.BusinessMerchantSolRefund, ID: r.Id, Action: account.ActionPost}, OriginalVoucherID: original,
-		Entries: []account.Entry{{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: amount}, {System: account.SystemUSDClearing, Side: account.SideCredit, Amount: amount}},
+		Entries: entries,
 	})
 	if err != nil {
 		return err
@@ -321,6 +331,9 @@ func (s *SolPayouts) postRefund(ctx context.Context, tx sqlx.Session, r bm.Merch
 		settlement.FundingUSD = storage.StringFixed(2)
 	} else {
 		settlement.PrincipalSOL = decimal.New(r.PrincipalLamports, -9).String()
+	}
+	if r.CombinedAttemptId.Valid {
+		settlement.BalanceUSD = r.BalanceUsd.StringFixed(2)
 	}
 	return event.AppendMerchantSolRefund(ctx, tx, o.Id, settlement)
 }

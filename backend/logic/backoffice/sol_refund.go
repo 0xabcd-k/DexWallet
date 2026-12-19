@@ -25,6 +25,8 @@ const (
 )
 
 type MerchantSolRefundPreview struct {
+	BalanceUSD                                                       string
+	ExecutionEnabled                                                 bool
 	QuoteIdx, PrincipalUSD                                           string
 	OrderIdx, PaymentIdx, OrderNo, AmountUSD, WalletHint             string
 	PaidSOL, PrincipalSOL, OriginalGasSOL, OriginalUSDPerSOL         string
@@ -34,7 +36,7 @@ type MerchantSolRefundPreview struct {
 }
 
 func (s *Service) MerchantSolanaRefundAsset(ctx context.Context, chain *chainassets.Service, order model.MerchantOrder) (string, error) {
-	if !s.RefundsEnabled() || order.State != OrderPaid || !order.SolQuoteIdx.Valid || order.CombinedAttemptId.Valid || order.CombinedBaseId.Valid || order.CombinedTonId.Valid {
+	if !s.RefundsEnabled() || order.State != OrderPaid || !order.SolQuoteIdx.Valid || order.CombinedBaseId.Valid || order.CombinedTonId.Valid {
 		return "", nil
 	}
 	var asset string
@@ -45,7 +47,7 @@ func (s *Service) MerchantSolanaRefundAsset(ctx context.Context, chain *chainass
 	if err != nil {
 		return "", err
 	}
-	if !chain.SupportsMerchantSol(asset) {
+	if !chain.SupportsMerchantSol(asset) || (order.CombinedAttemptId.Valid && asset != chainassets.SolanaDevnetSOL) {
 		return "", nil
 	}
 	return asset, nil
@@ -141,16 +143,16 @@ func refundAtoms(r model.MerchantSolRefund) string {
 }
 
 func refundHold(r model.MerchantSolRefund) decimal.Decimal {
-	return r.PrincipalUsd.Add(r.FeeCapUsd).Add(r.FundingCapUsd)
+	return r.BalanceUsd.Add(r.PrincipalUsd).Add(r.FeeCapUsd).Add(r.FundingCapUsd)
 }
 
 // Store both rates from one observation. A shortfall never yields an executable quote.
 func (s *Service) saveSolanaRefundQuote(ctx context.Context, v solanaRefundEstimate) (idx string, total, short decimal.Decimal, err error) {
 	q, quote := v.source.Snapshot, v.quote
 	principal := v.payment.Principal.Mul(quote.AssetRate).Truncate(2)
-	total = principal.Add(quote.USD).Add(quote.FundingUSD)
+	total = v.source.BalanceUSD.Add(principal).Add(quote.USD).Add(quote.FundingUSD)
 	short = decimal.Max(decimal.Zero, total.Sub(v.available))
-	if !short.IsZero() || !principal.IsPositive() {
+	if !short.IsZero() || !principal.IsPositive() || (v.order.CombinedAttemptId.Valid && !s.combinedSOLRefunds) {
 		return
 	}
 	var native, tokenAtoms int64
@@ -167,8 +169,8 @@ func (s *Service) saveSolanaRefundQuote(ctx context.Context, v solanaRefundEstim
 		return "", total, short, apperror.New(apperror.Conflict, errors.New("Solana refund is estimate-only for this asset"))
 	}
 	res, err := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_sol_refund
- (order_id,previous_id,state,payment_signature,sender,recipient,asset_id,principal_lamports,principal_token_atoms,fee_cap_lamports,usd_per_sol,usd_per_token,principal_usd,fee_cap_usd,funding_cap_lamports,funding_cap_usd,expires_at)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, v.order.Id, v.previousID, SolRefundQuoted, v.source.Receipt.TxSignature.String, q.FeePayer, q.WalletAddress, q.AssetID, native, tokenAtoms, quote.Fee, quote.Rate.String(), tokenRate, principal, quote.USD, quote.Funding, quote.FundingUSD, quote.Expires.UTC().Truncate(time.Millisecond))
+ (order_id,combined_attempt_id,balance_usd,previous_id,state,payment_signature,sender,recipient,asset_id,principal_lamports,principal_token_atoms,fee_cap_lamports,usd_per_sol,usd_per_token,principal_usd,fee_cap_usd,funding_cap_lamports,funding_cap_usd,expires_at)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, v.order.Id, v.order.CombinedAttemptId, v.source.BalanceUSD, v.previousID, SolRefundQuoted, v.source.Receipt.TxSignature.String, q.FeePayer, q.WalletAddress, q.AssetID, native, tokenAtoms, quote.Fee, quote.Rate.String(), tokenRate, principal, quote.USD, quote.Funding, quote.FundingUSD, quote.Expires.UTC().Truncate(time.Millisecond))
 	if err != nil {
 		return
 	}
@@ -197,6 +199,7 @@ func (s *Service) PreviewMerchantSolRefund(ctx context.Context, chain *chainasse
 	}
 	wallet := q.WalletAddress
 	return MerchantSolRefundPreview{
+		BalanceUSD: q.CombinedBalanceUSD, ExecutionEnabled: !order.CombinedAttemptId.Valid || s.combinedSOLRefunds,
 		QuoteIdx: quoteIdx, PrincipalUSD: principal.Truncate(2).StringFixed(2),
 		OrderIdx: v.orderIdx, PaymentIdx: v.paymentIdx, OrderNo: order.OrderNo, AmountUSD: order.AmountUsd.StringFixed(2),
 		WalletHint: wallet[:5] + "…" + wallet[len(wallet)-5:],
@@ -207,6 +210,7 @@ func (s *Service) PreviewMerchantSolRefund(ctx context.Context, chain *chainasse
 }
 
 type ApplySolRefund struct {
+	BalanceUSD                                                                                               string
 	TokenAssetID, PrincipalToken, RefundUSDPerToken, FundingCapSOL, FundingCapUSD                            string
 	OrderNo, QuoteIdx, PaymentIdx, PrincipalSOL, PrincipalUSD, FeeCapSOL, FeeCapUSD, RefundUSDPerSOL, Reason string
 }
@@ -270,7 +274,8 @@ func (m *store) verifySolSource(ctx context.Context, codec *idcodec.Codec, order
 			return 0, apperror.New(apperror.Conflict, e)
 		}
 	}
-	if err != nil || !rate.IsPositive() || r.Sender != q.FeePayer || r.Recipient != q.WalletAddress || r.PaymentSignature != o.TxSignature.String ||
+	if r.CombinedAttemptId != order.CombinedAttemptId || !r.BalanceUsd.Equal(source.BalanceUSD) ||
+		err != nil || !rate.IsPositive() || r.Sender != q.FeePayer || r.Recipient != q.WalletAddress || r.PaymentSignature != o.TxSignature.String ||
 		p.Terms.FeeLamports != o.ActualLamportsFee || order.PaidFeeUsd != p.ChargedFeeUSD.String() ||
 		o.ActualFundingLamports > p.Terms.MaxFundingLamports || !principal.Equal(p.Principal) || !p.Principal.Mul(principalRate).Truncate(2).Equal(r.PrincipalUsd) ||
 		!decimal.New(r.FundingCapLamports, -9).Mul(rate).Truncate(2).Equal(r.FundingCapUsd) ||
@@ -344,12 +349,19 @@ func (s *Service) ApplySolRefund(ctx context.Context, in ApplySolRefund) (order 
 		} else if in.TokenAssetID != "" || in.PrincipalToken != "" || in.PrincipalSOL != decimal.New(r.PrincipalLamports, -9).String() {
 			return apperror.New(apperror.Conflict, nil)
 		}
-		if in.FeeCapSOL != decimal.New(capSOL, -9).String() ||
+		balance := ""
+		if r.CombinedAttemptId.Valid {
+			balance = r.BalanceUsd.StringFixed(2)
+		}
+		if in.BalanceUSD != balance || in.FeeCapSOL != decimal.New(capSOL, -9).String() ||
 			in.PrincipalUSD != r.PrincipalUsd.StringFixed(2) || in.FeeCapUSD != capUSD.StringFixed(2) || in.RefundUSDPerSOL != r.UsdPerSol {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if last.Id == r.Id && r.Reason == reason {
 			return nil
+		}
+		if r.CombinedAttemptId.Valid && !s.combinedSOLRefunds {
+			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		if r.AssetId != chainassets.SolanaDevnetSOL && r.AssetId != chainassets.SolanaDevnetUSDC && !s.testUSDTRefunds {
 			return apperror.New(apperror.ServiceUnavailable, nil)

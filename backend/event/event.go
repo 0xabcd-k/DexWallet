@@ -96,6 +96,7 @@ func AppendMerchantRefund(ctx context.Context, session sqlx.Session, orderID, re
 // separate settlement facts, never the amount of the customer's purchase.
 type SolanaRefund struct {
 	MerchantPayment
+	BalanceUSD        string `json:"balanceUsd,omitempty"`
 	RefundID          int64  `json:"refundId,string"`
 	Signature         string `json:"signature"`
 	PrincipalSOL      string `json:"principalSol,omitempty"`

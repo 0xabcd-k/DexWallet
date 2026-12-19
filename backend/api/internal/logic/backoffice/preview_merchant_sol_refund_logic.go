@@ -34,6 +34,7 @@ func (l *PreviewMerchantSolRefundLogic) PreviewMerchantSolRefund(req *types.Merc
 		return nil, err
 	}
 	data := types.MerchantSolRefundPreviewData{
+		BalanceUsd: v.BalanceUSD, ExecutionEnabled: v.ExecutionEnabled,
 		QuoteIdx: v.QuoteIdx, PrincipalUsd: v.PrincipalUSD, OrderIdx: v.OrderIdx, PaymentIdx: v.PaymentIdx, OrderNo: v.OrderNo, AmountUsd: v.AmountUSD, WalletHint: v.WalletHint,
 		PaidSol: v.PaidSOL, PrincipalSol: v.PrincipalSOL, OriginalGasSol: v.OriginalGasSOL, OriginalUsdPerSol: v.OriginalUSDPerSOL,
 		RefundUsdPerSol: v.RefundUSDPerSOL, PrincipalValueUsd: v.PrincipalValueUSD, NetworkFeeSol: v.NetworkFeeSOL, NetworkFeeUsd: v.NetworkFeeUSD,

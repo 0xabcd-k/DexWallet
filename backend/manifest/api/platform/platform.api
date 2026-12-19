@@ -412,6 +412,7 @@ type (
         Reason string `json:"reason"`
     }
     ApplySolRefundRequest {
+        BalanceUsd string `json:"balanceUsd,optional,omitempty"`
         OrderNo string `path:"orderNo"`
         QuoteIdx string `json:"quoteIdx"`
         PaymentIdx string `json:"paymentIdx"`
@@ -470,6 +471,7 @@ type (
         Reason string `json:"reason"`
     }
     SolRefundData {
+        BalanceUsd string `json:"balanceUsd,optional,omitempty"`
         TestUsdtAssetId string `json:"testUsdtAssetId,optional,omitempty"`
         PrincipalTestUsdt string `json:"principalTestUsdt,optional,omitempty"`
         RefundUsdPerTestUsdt string `json:"refundUsdPerTestUsdt,optional,omitempty"`
@@ -921,6 +923,8 @@ type (
         Data MerchantUsdcRefundPreviewData `json:"data"`
     }
     MerchantSolRefundPreviewData {
+        BalanceUsd string `json:"balanceUsd,optional,omitempty"`
+        ExecutionEnabled bool `json:"executionEnabled,optional,omitempty"`
         QuoteIdx string `json:"quoteIdx,optional,omitempty"`
         PrincipalUsd string `json:"principalUsd"`
         OrderIdx string `json:"orderIdx"`
@@ -949,6 +953,8 @@ type (
         Data MerchantSolRefundPreviewData `json:"data"`
     }
     MerchantOrderData {
+        RefundBalanceUsd string `json:"refundBalanceUsd,optional,omitempty"`
+        RefundChainUsd string `json:"refundChainUsd,optional,omitempty"`
         RefundUsdPerTestUsdt string `json:"refundUsdPerTestUsdt,optional,omitempty"`
         RefundUsdPerUsdc string `json:"refundUsdPerUsdc,optional,omitempty"`
         RefundFundingCapSol string `json:"refundFundingCapSol,optional,omitempty"`
@@ -1859,6 +1865,7 @@ type (
         FeeWei string `json:"feeWei,optional,omitempty"`
     }
     MerchantCheckoutData {
+        RefundBalanceUsd string `json:"refundBalanceUsd,optional,omitempty"`
         RefundSolSignature string `json:"refundSolSignature,optional,omitempty"`
         RefundTonUsdt string `json:"refundTonUsdt,optional,omitempty"`
         RefundTon string `json:"refundTon,optional,omitempty"`
