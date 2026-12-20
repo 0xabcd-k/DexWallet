@@ -219,6 +219,7 @@ func testTONRefundRecovery(t *testing.T, combined bool) {
 				if combined {
 					f.checkTONRefundRollback(t, held, advance)
 					payouts = f.payouts(t)
+					f.settleBehindBalancePayment(t, advance)
 				}
 				for range 2 {
 					if err = advance(); err != nil || r.State != bo.RefundCompleted || r.MerchantNano != feeNano || r.ReceiveHash.String != receipt {
@@ -423,8 +424,61 @@ func TestMerchantTONUSDTRefundAuthorization(t *testing.T) {
 	f.check(t, "12.50", "5.03", 0)
 }
 
+// A payment already holding the payer's USD account must be able to credit the
+// merchant while the refund waits for that same account. NOWAIT makes a lock
+// inversion observable without relying on which transaction MySQL would abort.
+func (f tonPaidFixture) settleBehindBalancePayment(t *testing.T, advance func() error) {
+	t.Helper()
+	payment, err := f.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer payment.Rollback()
+	var id int64
+	if err = payment.QueryRow("SELECT id FROM user_account WHERE user_id=1 AND kind='usd_balance' FOR UPDATE").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- advance() }()
+	// Synchronize on the waiting credit in this isolated database, not a sleep.
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		var waiting bool
+		err = payment.QueryRow(`SELECT EXISTS(SELECT 1 FROM information_schema.PROCESSLIST
+ WHERE DB=DATABASE() AND ID<>CONNECTION_ID()
+ AND (INFO LIKE 'INSERT INTO user_account%' OR INFO LIKE '%FROM user_account%FOR UPDATE%'))`).Scan(&waiting)
+		if err != nil || waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Error("refund did not reach the payer account")
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err == nil {
+		err = payment.QueryRow("SELECT merchant_id FROM merchant_payable WHERE merchant_id=1 FOR UPDATE NOWAIT").Scan(&id)
+	}
+	if err != nil {
+		t.Error("payment could not lock merchant payable while refund waited", err)
+	}
+	if err = payment.Rollback(); err != nil {
+		t.Error(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal("refund after account release", err)
+	}
+}
+
 func (f tonPaidFixture) checkTONRefundRollback(t *testing.T, held string, advance func() error) {
 	t.Helper()
+	mustExec(t, f.db, "UPDATE merchant_payable SET refund_held_usd=?-0.01 WHERE merchant_id=1", held)
+	if err := advance(); err == nil {
+		t.Fatal("settled without the full reservation")
+	}
+	f.check(t, "12.50", decimal.RequireFromString(held).Sub(decimal.New(1, -2)).StringFixed(2), 0)
+	f.checkCombinedTONCredit(t, false)
+	mustExec(t, f.db, "UPDATE merchant_payable SET refund_held_usd=? WHERE merchant_id=1", held)
 	mustExec(t, f.db, "ALTER TABLE event_outbox ADD CONSTRAINT reject_ton_refund CHECK (kind<>'merchant.ton_refunded')")
 	if err := advance(); err == nil || !strings.Contains(err.Error(), "reject_ton_refund") {
 		t.Fatal("missing rollback", err)
@@ -508,6 +562,7 @@ func testTONUSDTRefundRecovery(t *testing.T, combined bool) {
 				if combined {
 					f.checkTONRefundRollback(t, held, advance)
 					payouts = f.payouts(t)
+					f.settleBehindBalancePayment(t, advance)
 				}
 				for range 2 {
 					if err = advance(); err != nil || r.State != bo.RefundCompleted || r.MerchantNano != feeNano || r.FundingNano != 0 || r.ReceiveHash.String != receipt {

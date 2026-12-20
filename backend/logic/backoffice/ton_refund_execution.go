@@ -83,7 +83,7 @@ func (s *TONPayouts) tonRefundSource(ctx context.Context, r model.MerchantTonRef
 
 // RPC and emulation happen outside the lock. Only the current approved attempt
 // can consume the reservation. A competing rejection or fee change invalidates it.
-func (s *TONPayouts) lockTONRefund(ctx context.Context, m *store, r model.MerchantTonRefund) (model.MerchantOrder, deposit.MerchantTONRefundSource, error) {
+func (s *TONPayouts) lockTONRefundSource(ctx context.Context, m *store, r model.MerchantTonRefund) (model.MerchantOrder, deposit.MerchantTONRefundSource, error) {
 	var source deposit.MerchantTONRefundSource
 	order, err := m.lockRefundOrder(ctx, r.OrderId)
 	if err != nil {
@@ -101,11 +101,17 @@ func (s *TONPayouts) lockTONRefund(ctx context.Context, m *store, r model.Mercha
 		return order, source, chainreceipt.ErrConflict
 	}
 	source, err = m.verifyTONSource(ctx, s.order, order, current)
+	return order, source, err
+}
+
+// Signing and failure review must verify the reservation without consuming it.
+func (s *TONPayouts) lockTONRefund(ctx context.Context, m *store, r model.MerchantTonRefund) (model.MerchantOrder, deposit.MerchantTONRefundSource, error) {
+	order, source, err := s.lockTONRefundSource(ctx, m, r)
 	if err != nil {
 		return order, source, err
 	}
 	var held bool
-	if err = m.conn.QueryRowCtx(ctx, &held, "SELECT refund_held_usd>=? FROM merchant_payable WHERE merchant_id=? FOR UPDATE", tonRefundHold(current), order.MerchantId); err != nil {
+	if err = m.conn.QueryRowCtx(ctx, &held, "SELECT refund_held_usd>=? FROM merchant_payable WHERE merchant_id=? FOR UPDATE", tonRefundHold(r), order.MerchantId); err != nil {
 		return order, source, err
 	}
 	if !held {
@@ -306,7 +312,9 @@ func verifyTONRefundAttempt(ctx context.Context, node TONRefundNode, r model.Mer
 
 func (s *TONPayouts) settleTONRefund(ctx context.Context, r model.MerchantTonRefund, c tonRefundCosts) error {
 	return s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
-		order, source, err := s.lockTONRefund(ctx, s.store.session(tx), r)
+		// As in balance payments, lock the payer account before merchant_payable.
+		// The conditional debit below verifies the full hold in this transaction.
+		order, source, err := s.lockTONRefundSource(ctx, s.store.session(tx), r)
 		if err != nil {
 			return err
 		}

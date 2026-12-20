@@ -8,7 +8,7 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const expected = { publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), merchantIdx: 'shop', audience: 'local:merchant_webhook' };
 const event = { merchantIdx: expected.merchantIdx, audience: expected.audience, eventIdx: 'event1', type: 'payment.paid',
   version: 1, createdAt: Date.now(), orderIdx: 'order1', orderNo: 'book', paymentIdx: 'payment1', amount: '12.30', unit: 'USD' };
-const order = { idx: event.orderIdx, orderNo: event.orderNo, paymentIdx: event.paymentIdx, amountUsd: event.amount, state: 'paid' };
+const order = { idx: event.orderIdx, orderNo: event.orderNo, paymentIdx: event.paymentIdx, amountUsd: event.amount, state: 'paid', paidMethod: 'balance' };
 
 function signed(overrides, secondsAgo = 0) {
   const raw = Buffer.from(JSON.stringify({ ...event, ...overrides }));
@@ -70,6 +70,21 @@ for (const first of ['payment', 'refund', 'query']) {
     assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 1);
   });
 }
+
+test('invalid refund routes leave a paid order and the pending job untouched', t => {
+  const db = setup(t);
+  reconcile(db, order);
+  const refund = { ...order, refundState: 'refunded', refundAmountUsd: order.amountUsd, refundIdx: 'r1', eventVersion: 2 };
+  const eth = { refundEth: '0.005125', refundUsdPerEth: '2400' };
+  for (const change of [{ paidMethod: undefined }, { paidMethod: 'unknown', ...eth }, eth,
+    { refundSolSignature: 'wrong' }, { refundBaseHash: '0x' + 'a'.repeat(64) }, { refundTonHash: 'b'.repeat(64) },
+    { refundChargedFeeUsd: '0.01' }, { paidMethod: 'chain', ...eth }, { paidMethod: 'combined', ...eth }]) {
+    assert.throws(() => reconcile(db, { ...refund, ...change }), /Unexpected order/);
+  }
+  assert.equal(db.prepare('SELECT version FROM orders').get().version, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM fulfillment_jobs').get().n, 1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM refunds').get().n, 0);
+});
 
 test('SOL refunds reconcile the merchant FX debit without changing the paid order amount', t => {
   const db = setup(t);

@@ -110,14 +110,17 @@ function fullRefund(order) {
           (order.refundTestUsdt === undefined) !== (order.refundUsdPerTestUsdt === undefined) ||
           (order.refundTestUsdt === undefined) !== (order.testUsdtRefundAssetId === undefined)) return false;
     }
-  } else {
-    if (refundBalanceUsd !== undefined || refundChainUsd !== undefined) return false;
-    if (order.paidMethod !== 'chain') return order.refundAmountUsd === order.amountUsd;
-  }
+  } else if (refundBalanceUsd !== undefined || refundChainUsd !== undefined) return false;
   const refundAmountUsd = combined ? refundChainUsd : order.refundAmountUsd;
   const { refundTonUsdt, refundTon, refundTonHash, refundEth, refundBaseHash, refundSol, refundUsdc, refundTestUsdt, refundSolSignature } = order;
   const amounts = [refundTonUsdt, refundTon, refundEth, refundSol, refundUsdc, refundTestUsdt].filter(v => v !== undefined);
-  if (amounts.length !== 1) return false;
+  // Only an explicit balance payment can complete without an on-chain receipt.
+  if (order.paidMethod === 'balance') {
+    return refundAmountUsd === order.amountUsd && amounts.length === 0 &&
+      [refundTonHash, order.refundTonBodyHash, refundBaseHash, refundSolSignature].every(v => v === undefined) &&
+      [order.refundChargedFeeUsd, order.refundChargedFundingUsd].every(v => v === undefined || v === '0.00');
+  }
+  if ((!combined && order.paidMethod !== 'chain') || amounts.length !== 1) return false;
   const [coin] = amounts;
   const eth = refundEth !== undefined;
   // USDC exists on both networks. Require the payout proof and Gas rate
