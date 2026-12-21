@@ -146,6 +146,7 @@ export interface ApplySolRefundRequestParams {
 }
 
 export interface ApplySolSettlementRequest {
+	fundingCapSol?: string
 	feePolicy?: string
 }
 export interface ApplySolSettlementRequestParams {
@@ -923,6 +924,7 @@ export interface CompletionListRequestParams {
 }
 
 export interface ConfirmSolSettlementRequest {
+	fundingCapSol?: string
 	quoteIdx: string
 	feePolicy: string
 }
@@ -3279,6 +3281,10 @@ export interface SolSettlementData {
 	address: string
 	amountUsd: string
 	usdPerSol: string
+	usdPerUsdc: string
+	netUsdc: string
+	fundingCapSol: string
+	fundedSol: string
 	netSol: string
 	feeCapSol: string
 	expiresAt: number

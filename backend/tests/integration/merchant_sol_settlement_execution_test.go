@@ -26,6 +26,34 @@ import (
 
 func requestSettlement(t *testing.T, ctx context.Context, db *sql.DB, ledger *ledgerFixture, s *bo.Service, chain *chainassets.Service) (string, string, bo.SolSettlement) {
 	t.Helper()
+	seedSettlementPayable(t, ctx, db, ledger, s, chainassets.SolanaDevnetSOL, settlementWallet)
+	return submitSettlement(t, ctx, s, chain, bo.SettlementConsent{FeePolicy: bo.SolSettlementGasPolicy})
+}
+
+func seedSettlementPayable(t *testing.T, ctx context.Context, db *sql.DB, ledger *ledgerFixture, s *bo.Service, asset, recipient string) {
+	t.Helper()
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+	if _, err := ledger.post(funding(1, 1, "15.00")); err != nil {
+		t.Fatal(err)
+	}
+	const amount = "12.50"
+	order, err := s.CreateOrder(ctx, bo.OrderInput{OrderNo: "book", Title: "Book", AmountUSD: amount, ValidMinutes: 15, Methods: []string{bo.OrderBalance}}, transfers.Config{WebURL: "https://shop.example/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orderIdx, err := s.Idx(bo.OrderRealm, order.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.PayBalance(ctx, user.Actor{UserID: 1, AuthVersion: 1}, order.ShareToken, orderIdx, amount); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state)
+ VALUES(1,1,?,?,?,'approved')`, chainassets.SolanaDevnet, asset, recipient)
+}
+
+func submitSettlement(t *testing.T, ctx context.Context, s *bo.Service, chain *chainassets.Service, consent bo.SettlementConsent) (string, string, bo.SolSettlement) {
+	t.Helper()
 	merchant := bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}
 	admin := bo.Actor{Realm: bo.Super}
 	idx := func(kind bo.Realm, id int64) string {
@@ -36,27 +64,12 @@ func requestSettlement(t *testing.T, ctx context.Context, db *sql.DB, ledger *le
 		}
 		return v
 	}
-	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
-	if _, err := ledger.post(funding(1, 1, "15.00")); err != nil {
-		t.Fatal(err)
-	}
-	const amount = "12.50"
-	order, err := s.CreateOrder(ctx, bo.OrderInput{OrderNo: "book", Title: "Book", AmountUSD: amount, ValidMinutes: 15, Methods: []string{bo.OrderBalance}}, transfers.Config{WebURL: "https://shop.example/"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.PayBalance(ctx, user.Actor{UserID: 1, AuthVersion: 1}, order.ShareToken, idx(bo.OrderRealm, order.Id), amount); err != nil {
-		t.Fatal(err)
-	}
-	mustExec(t, db, `INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state)
- VALUES(1,1,?,?,?,'approved')`, chainassets.SolanaDevnet, chainassets.SolanaDevnetSOL, settlementWallet)
-
 	r, err := s.QuoteSolSettlement(ctx, merchant, chain, 1, "10.00")
 	if err != nil {
 		t.Fatal("quote", err)
 	}
 	id := idx(bo.SolSettlementRealm, r.Id)
-	r, err = s.ApplySolSettlement(ctx, merchant, id, bo.SolSettlementGasPolicy)
+	r, err = s.ApplySolSettlement(ctx, merchant, id, consent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +104,7 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 				t.Fatal(err)
 			}
 			treasury := base58.Encode(pub)
-			ctx, db, ledger, s, _ := settlementTreasuryFixture(t, "p_"+scenario, true, treasury)
+			ctx, db, ledger, s, _ := settlementTreasuryFixture(t, "p_"+scenario, true, treasury, false)
 			chain, node := refundRPC(t, chainassets.DepositPreview{AssetID: chainassets.SolanaDevnetSOL, FeePayer: treasury, WalletAddress: settlementWallet, Recipient: settlementWallet})
 			if scenario == "reprice" {
 				node.fee.Store(5000)
@@ -227,7 +240,7 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 				if e != nil {
 					t.Fatal(e)
 				}
-				if _, e = s.ConfirmSolSettlement(ctx, merchant, id, q, bo.SolSettlementGasPolicy); e != nil {
+				if _, e = s.ConfirmSolSettlement(ctx, merchant, id, q, bo.SettlementConsent{FeePolicy: bo.SolSettlementGasPolicy}); e != nil {
 					t.Fatal(e)
 				}
 				if _, e = s.ApproveSolSettlement(ctx, admin, chain, id, q, "new quote verified"); e != nil {

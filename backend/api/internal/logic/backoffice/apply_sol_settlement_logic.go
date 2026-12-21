@@ -33,7 +33,7 @@ func (l *ApplySolSettlementLogic) ApplySolSettlement(req *types.ApplySolSettleme
 		return nil, err
 	}
 	svc := l.svcCtx.Backoffice
-	v, err := svc.ApplySolSettlement(l.ctx, a.Actor, req.SettlementIdx, req.FeePolicy)
+	v, err := svc.ApplySolSettlement(l.ctx, a.Actor, req.SettlementIdx, domain.SettlementConsent{FeePolicy: req.FeePolicy, FundingCapSOL: req.FundingCapSol})
 	if err != nil {
 		return nil, err
 	}

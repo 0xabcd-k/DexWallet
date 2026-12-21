@@ -53,13 +53,13 @@ func (r *SolanaRecovery) WithMerchantSettlement(service MerchantPayoutSettlement
 
 // The accepted quote is unique to this settlement. A new signature requires
 // either a different quote or a proven terminal predecessor.
-func (s *Solana) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, quoteID, previousID int64, recipient, atoms string, plan chainassets.SolReturnTransfer, signature string) (int64, error) {
+func (s *Solana) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, quoteID, previousID int64, asset, recipient, atoms string, plan chainassets.SolReturnTransfer, signature string) (int64, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, err
 	}
-	if quoteID <= 0 || previousID < 0 || plan.Block.LastValidBlockHeight <= 0 || plan.BlockhashSlot <= 0 || s.merchantSettlement == nil || plan.CreateATA || plan.Funding != 0 {
+	if quoteID <= 0 || previousID < 0 || plan.Block.LastValidBlockHeight <= 0 || plan.BlockhashSlot <= 0 || s.merchantSettlement == nil || (asset != solanaNativeAsset && asset != chainassets.SolanaDevnetUSDC) || (plan.CreateATA && asset == solanaNativeAsset) || (plan.Funding != 0 && !plan.CreateATA) {
 		return 0, ErrSolanaIntent
 	}
 	key := fmt.Sprintf("%s%d:%d", merchantSettlementPrefix, quoteID, previousID)
-	return s.insertSignedTransfer(ctx, tx, key, solanaNativeAsset, recipient, atoms, plan.Block, signature, false)
+	return s.insertSignedTransfer(ctx, tx, key, asset, recipient, atoms, plan.Block, signature, plan.CreateATA)
 }

@@ -11,7 +11,6 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
-	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -91,11 +90,11 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SolSe
 	if replay, e := validate(original); e != nil || replay {
 		return original, e
 	}
-	plan, err := chain.SolReturnTransfer(ctx, original.AssetId, original.Sender, original.Recipient, strconv.FormatInt(original.NetLamports, 10))
+	plan, err := chain.SolReturnTransfer(ctx, original.AssetId, original.Sender, original.Recipient, settlementAtoms(original))
 	if err != nil {
 		return r, apperror.New(apperror.ServiceUnavailable, err)
 	}
-	if plan.Fee <= 0 || plan.Fee > original.FeeCapLamports || plan.Funding != 0 || plan.CreateATA {
+	if !settlementPlanAllowed(original, plan) {
 		return r, apperror.New(apperror.Conflict, errors.New("settlement requires a new fee authorization"))
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -114,14 +113,13 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SolSe
 		if replay, e := validate(r); e != nil || replay {
 			return e
 		}
-		if r.MerchantId != original.MerchantId || r.Recipient != original.Recipient || r.NetLamports != original.NetLamports ||
-			r.FeeCapLamports != original.FeeCapLamports || r.UsdPerSol != original.UsdPerSol || !r.AmountUsd.Equal(original.AmountUsd) {
+		if !sameSettlementTerms(original, r) {
 			return apperror.New(apperror.Conflict, errors.New("settlement changed during treasury check"))
 		}
 		if e = m.verifySettlementHold(ctx, r); e != nil {
 			return e
 		}
-		if e = verifySettlementConsent(ctx, tx, r); e != nil {
+		if _, e = verifySettlementConsent(ctx, tx, r); e != nil {
 			return e
 		}
 		now := time.Now().UTC().Truncate(time.Millisecond)
@@ -147,20 +145,38 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SolSe
 	return r, err
 }
 
-func verifySettlementConsent(ctx context.Context, tx sqlx.Session, r SolSettlement) error {
+func verifySettlementConsent(ctx context.Context, tx sqlx.Session, r SolSettlement) (settlementPrices, error) {
 	var consent bool
 	if e := tx.QueryRowCtx(ctx, &consent, `SELECT accepted_at IS NOT NULL AND fee_policy=? FROM merchant_sol_settlement_quote
- WHERE settlement_id=? AND id=? FOR UPDATE`, SolSettlementGasPolicy, r.Id, r.AcceptedQuoteId.Int64); e != nil {
-		return e
+ WHERE settlement_id=? AND id=? FOR UPDATE`, SettlementPolicy(r.AssetId), r.Id, r.AcceptedQuoteId.Int64); e != nil {
+		return settlementPrices{}, e
 	}
-	rate, e := decimal.NewFromString(r.UsdPerSol)
-	if !consent || e != nil || !rate.IsPositive() || r.UsedFeeLamports > r.FeeCapLamports {
-		return apperror.New(apperror.Conflict, errors.New("missing settlement consent or invalid fee allowance"))
+	if !consent {
+		return settlementPrices{}, apperror.New(apperror.Conflict, errors.New("missing settlement consent"))
 	}
-	// Failed attempts billed under this quote are part of its original USD budget.
-	budget := settlementRemaining(r).Add(settlementValue(r.UsedFeeLamports, rate))
-	if !withinSettlementAmount(budget, rate, decimal.NewFromInt(r.NetLamports), decimal.NewFromInt(r.FeeCapLamports)) {
-		return apperror.New(apperror.Conflict, errors.New("unverified settlement consent or economics"))
+	return settlementRatesFor(r)
+}
+
+func settlementAtoms(r SolSettlement) string {
+	if r.AssetId == chainassets.SolanaDevnetUSDC {
+		return strconv.FormatInt(r.NetTokenAtoms, 10)
 	}
-	return nil
+	return strconv.FormatInt(r.NetLamports, 10)
+}
+
+func settlementPlanAllowed(r SolSettlement, plan chainassets.SolReturnTransfer) bool {
+	if plan.Fee <= 0 || plan.Fee > r.FeeCapLamports-r.UsedFeeLamports || plan.Funding < 0 || plan.Funding > r.FundingCapLamports {
+		return false
+	}
+	if plan.CreateATA {
+		return r.AssetId == chainassets.SolanaDevnetUSDC
+	}
+	return plan.Funding == 0
+}
+
+func sameSettlementTerms(a, b SolSettlement) bool {
+	return a.AcceptedQuoteId == b.AcceptedQuoteId && a.MerchantId == b.MerchantId && a.Sender == b.Sender && a.Recipient == b.Recipient &&
+		a.Network == b.Network && a.AssetId == b.AssetId && a.NetLamports == b.NetLamports && a.NetTokenAtoms == b.NetTokenAtoms &&
+		a.UsdPerSol == b.UsdPerSol && a.UsdPerToken == b.UsdPerToken && a.FeeCapLamports == b.FeeCapLamports &&
+		a.FundingCapLamports == b.FundingCapLamports && a.AmountUsd.Equal(b.AmountUsd)
 }

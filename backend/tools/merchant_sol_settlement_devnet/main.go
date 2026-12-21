@@ -1,4 +1,4 @@
-// Operate a reviewed Devnet native SOL merchant settlement. Never accepts a destination,
+// Operate a reviewed Devnet SOL or USDC merchant settlement. Never accepts a destination,
 // principal, exchange rate or merchant fee authorization from the operator.
 package main
 
@@ -28,6 +28,7 @@ func run() error {
 	signature := flag.String("signature", "", "current outgoing settlement signature")
 	keyFile := flag.String("sponsor-key-file", "", "dedicated Devnet CLI key, for sign or retry only")
 	limit := flag.Int64("max-fee-lamports", 0, "operator fee ceiling for this signature")
+	funding := flag.Int64("max-funding-lamports", 0, "operator ceiling for USDC ATA creation, separate from Gas")
 	quote := flag.String("quote-idx", "", "accepted quote idx for signing")
 	rpc := flag.String("rpc", "https://api.devnet.solana.com", "trusted Devnet endpoint")
 	var d bo.SolSettlementDecision
@@ -57,11 +58,11 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=118 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=119 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business migration 118 or later required")
+		return errors.New("clean business migration 119 or later required")
 	}
 	chain, err := chainassets.New(chainassets.Config{Timeout: 15 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: *rpc}}}, nil)
 	if err != nil {
@@ -85,7 +86,7 @@ func run() error {
 			return errors.New("invalid dedicated Devnet sponsor file")
 		}
 		defer clear(key)
-		r, err = svc.Sign(ctx, chain, *idx, *quote, *signature, key, *limit)
+		r, err = svc.SignWithFundingLimit(ctx, chain, *idx, *quote, *signature, key, *limit, *funding)
 	case "assess":
 		r, err = svc.Assess(ctx, *idx, *signature, d)
 	case "check":
@@ -113,6 +114,9 @@ func run() error {
 	}
 	fmt.Printf("settlement_idx=%s state=%s recipient=%s net_lamports=%d amount_usd=%s usd_per_sol=%s signature=%s used_lamports=%d fee_limit_lamports=%d charged_usd=%s\n",
 		*idx, r.State, r.Recipient, r.NetLamports, r.AmountUsd.StringFixed(2), r.UsdPerSol, r.PayoutSignature, r.UsedFeeLamports, r.FeeCapLamports, r.ChargedUsd.StringFixed(2))
+	if r.AssetId == chainassets.SolanaDevnetUSDC {
+		fmt.Printf("asset=%s net_usdc_atoms=%d usd_per_usdc=%s funding_limit_lamports=%d funded_lamports=%d\n", r.AssetId, r.NetTokenAtoms, r.UsdPerToken, r.FundingCapLamports, r.FundedLamports)
+	}
 	if r.PayoutId.Valid {
 		var outcome, decision, operator, reason, proof, scan string
 		var fee int64

@@ -78,7 +78,7 @@ func (s *Service) OwnMerchantFunds(ctx context.Context, a Actor) (v MerchantFund
 	if err != nil {
 		return v, err
 	}
-	v.CanQuote = p.State == Active && s.settlementTreasury != "" && v.Address.Network == chainassets.SolanaDevnet && v.Address.AssetId == chainassets.SolanaDevnetSOL
-	v.CanApply = v.CanQuote && s.settlementApplications
+	v.CanQuote = p.State == Active && s.settlementTreasury != "" && v.Address.Network == chainassets.SolanaDevnet && settlementAsset(v.Address.AssetId)
+	v.CanApply = v.CanQuote && s.settlementApplications && (v.Address.AssetId == chainassets.SolanaDevnetSOL || s.usdcSettlements)
 	return v, nil
 }

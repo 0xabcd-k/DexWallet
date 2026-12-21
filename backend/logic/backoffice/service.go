@@ -41,6 +41,7 @@ const (
 type Config struct {
 	DevnetSettlementTreasury       string `json:",optional"`
 	DevnetSOLSettlementReview      bool   `json:",optional"`
+	DevnetUSDCSettlements          bool   `json:",optional"`
 	DevnetSOLSettlements           bool   `json:",optional"`
 	TONTestnetCombinedUSDTRefunds  bool   `json:",optional"`
 	TONTestnetCombinedRefunds      bool   `json:",optional"`
@@ -95,6 +96,7 @@ type Service struct {
 	settlementTreasury      string
 	settlementReview        bool
 	settlementApplications  bool
+	usdcSettlements         bool
 	localPaymentsEnabled    bool
 	tonUSDTRefunds          bool
 	tonRefunds              bool
@@ -148,6 +150,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		s.settlementTreasury = c.DevnetSettlementTreasury
 		s.settlementApplications = c.DevnetSOLSettlements
 		s.settlementReview = c.DevnetSOLSettlements && c.DevnetSOLSettlementReview
+		s.usdcSettlements = s.settlementReview && c.DevnetUSDCSettlements
 	}
 	for _, r := range []Realm{Admin, Merchant} {
 		kind, secret, aud := idcodec.Admin, c.AdminSecret, session.AdminAudience

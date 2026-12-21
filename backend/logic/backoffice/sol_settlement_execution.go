@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
@@ -62,7 +61,7 @@ func (s *SolSettlements) sender(chain *chainassets.Service, sender string) (*cha
 }
 
 func settlementSignable(r SolSettlement, previous string) bool {
-	if r.Network != chainassets.SolanaDevnet || r.AssetId != chainassets.SolanaDevnetSOL || !r.AcceptedQuoteId.Valid || !r.RequestedAt.Valid || !time.Now().Before(r.ExpiresAt) {
+	if r.Network != chainassets.SolanaDevnet || !settlementAsset(r.AssetId) || !r.AcceptedQuoteId.Valid || !r.RequestedAt.Valid || !time.Now().Before(r.ExpiresAt) {
 		return false
 	}
 	if previous == "" {
@@ -72,6 +71,10 @@ func settlementSignable(r SolSettlement, previous string) bool {
 }
 
 func (s *SolSettlements) Sign(ctx context.Context, chain *chainassets.Service, idx, quoteIdx, previous string, key ed25519.PrivateKey, limit int64) (SolSettlement, error) {
+	return s.SignWithFundingLimit(ctx, chain, idx, quoteIdx, previous, key, limit, 0)
+}
+
+func (s *SolSettlements) SignWithFundingLimit(ctx context.Context, chain *chainassets.Service, idx, quoteIdx, previous string, key ed25519.PrivateKey, limit, fundingLimit int64) (SolSettlement, error) {
 	r, err := s.Find(ctx, idx)
 	if err != nil {
 		return r, err
@@ -85,7 +88,7 @@ func (s *SolSettlements) Sign(ctx context.Context, chain *chainassets.Service, i
 	if !settlementSignable(r, previous) {
 		return r, errors.New("settlement requires an unexpired requested quote or proven nonpayment")
 	}
-	atoms := strconv.FormatInt(r.NetLamports, 10)
+	atoms := settlementAtoms(r)
 	plan, err := chain.SolReturnTransfer(ctx, r.AssetId, r.Sender, r.Recipient, atoms)
 	if err != nil {
 		return r, err
@@ -93,6 +96,9 @@ func (s *SolSettlements) Sign(ctx context.Context, chain *chainassets.Service, i
 	remaining := r.FeeCapLamports - r.UsedFeeLamports
 	if plan.Fee <= 0 || plan.Fee > limit || plan.Fee > remaining {
 		return r, fmt.Errorf("SOL settlement needs %d lamports, operator limit %d, remaining merchant limit %d", plan.Fee, limit, remaining)
+	}
+	if !settlementPlanAllowed(r, plan) || plan.Funding > fundingLimit {
+		return r, fmt.Errorf("USDC settlement needs %d lamports for ATA, operator limit %d, merchant limit %d", plan.Funding, fundingLimit, r.FundingCapLamports)
 	}
 	sender, err := s.sender(chain, r.Sender)
 	if err != nil {
@@ -107,8 +113,7 @@ func (s *SolSettlements) Sign(ctx context.Context, chain *chainassets.Service, i
 		if e != nil {
 			return e
 		}
-		if locked.AcceptedQuoteId != r.AcceptedQuoteId || locked.MerchantId != r.MerchantId || locked.Sender != r.Sender || locked.Recipient != r.Recipient ||
-			locked.NetLamports != r.NetLamports || locked.UsdPerSol != r.UsdPerSol || locked.FeeCapLamports != r.FeeCapLamports {
+		if !sameSettlementTerms(r, locked) {
 			return chainsend.ErrSolanaIntent
 		}
 		if locked.PayoutId != r.PayoutId && locked.PayoutId.Valid {
@@ -117,17 +122,17 @@ func (s *SolSettlements) Sign(ctx context.Context, chain *chainassets.Service, i
 		if e = m.verifySettlementHold(ctx, locked); e != nil {
 			return e
 		}
-		if e = verifySettlementConsent(ctx, tx, locked); e != nil {
+		if _, e = verifySettlementConsent(ctx, tx, locked); e != nil {
 			return e
 		}
-		if !settlementSignable(locked, previous) || plan.Fee > locked.FeeCapLamports-locked.UsedFeeLamports {
+		if !settlementSignable(locked, previous) || !settlementPlanAllowed(locked, plan) {
 			return chainsend.ErrSolanaIntent
 		}
 		sig := base58.Encode(ed25519.Sign(key, plan.Message))
 		if sig == previous {
 			return errors.New("retry requires a fresh Devnet blockhash")
 		}
-		id, e := sender.InsertMerchantSettlement(ctx, tx, r.AcceptedQuoteId.Int64, r.PayoutId.Int64, r.Recipient, atoms, plan, sig)
+		id, e := sender.InsertMerchantSettlement(ctx, tx, r.AcceptedQuoteId.Int64, r.PayoutId.Int64, r.AssetId, r.Recipient, atoms, plan, sig)
 		if e != nil {
 			return e
 		}
@@ -144,9 +149,18 @@ func (s *SolSettlements) Sign(ctx context.Context, chain *chainassets.Service, i
 }
 
 func matchesSettlementPayout(r SolSettlement, p *pm.SolanaPayout) bool {
-	return r.PayoutId.Valid && r.PayoutId.Int64 == p.Id && r.PayoutSignature == p.Signature && r.Network == chainassets.SolanaDevnet &&
-		r.AssetId == chainassets.SolanaDevnetSOL && p.AssetId == r.AssetId && p.Sender == r.Sender && p.Recipient == r.Recipient &&
-		p.Lamports == strconv.FormatInt(r.NetLamports, 10) && p.CreateAta == 0 && p.Mint == "" && p.AtaFundingLamports == 0
+	if !r.PayoutId.Valid || r.PayoutId.Int64 != p.Id || r.PayoutSignature != p.Signature || r.Network != chainassets.SolanaDevnet ||
+		p.AssetId != r.AssetId || p.Sender != r.Sender || p.Recipient != r.Recipient || p.AtaFundingLamports < 0 || (p.AtaFundingLamports > 0 && p.CreateAta != 1) {
+		return false
+	}
+	switch r.AssetId {
+	case chainassets.SolanaDevnetSOL:
+		return p.Lamports == settlementAtoms(r) && p.CreateAta == 0 && p.Mint == "" && p.TokenAtoms == ""
+	case chainassets.SolanaDevnetUSDC:
+		return p.Mint == chainassets.DevnetUSDCMint && p.Lamports == "0" && p.TokenAtoms == settlementAtoms(r) && (p.CreateAta == 0 || p.CreateAta == 1)
+	default:
+		return false
+	}
 }
 
 func (s *SolSettlements) ValidatePayout(ctx context.Context, p *pm.SolanaPayout) error {

@@ -162,6 +162,9 @@ CREATE TABLE `merchant_balance_refund` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_settlement_quote` (
+  `net_token_atoms` bigint NOT NULL DEFAULT 0,
+  `usd_per_token` varchar(80) NOT NULL DEFAULT '',
+  `funding_cap_lamports` bigint NOT NULL DEFAULT 0,
   `previous_payout_id` bigint NOT NULL DEFAULT 0,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `settlement_id` bigint NOT NULL,
@@ -179,6 +182,10 @@ CREATE TABLE `merchant_sol_settlement_quote` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_settlement` (
+  `net_token_atoms` bigint NOT NULL DEFAULT 0,
+  `usd_per_token` varchar(80) NOT NULL DEFAULT '',
+  `funding_cap_lamports` bigint NOT NULL DEFAULT 0,
+  `funded_lamports` bigint NOT NULL DEFAULT 0,
   `payout_id` bigint DEFAULT NULL,
   `payout_signature` varchar(88) NOT NULL DEFAULT '',
   `used_fee_lamports` bigint NOT NULL DEFAULT 0,

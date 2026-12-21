@@ -12,7 +12,25 @@ import { Paging } from './paging';
 
 const path = '/sol-settlements';
 type Entry = SolSettlementData;
-const gasPolicy = 'sol_actual_shared_v1';
+const devnetUsdc = 'solana-devnet:usdc';
+const gasPolicies: Record<string, string> = {
+  'solana-devnet:sol': 'sol_actual_shared_v1',
+  [devnetUsdc]: 'usdc_actual_shared_v1',
+};
+type Consent = { gas: boolean; funding: boolean };
+const unchecked: Consent = { gas: false, funding: false };
+
+function needsFunding(row: Entry) {
+  return row.assetId === devnetUsdc && row.fundingCapSol !== '0';
+}
+
+function authorized(row: Entry, consent: Consent) {
+  return consent.gas && row.feePolicy === gasPolicies[row.assetId] && (!needsFunding(row) || consent.funding);
+}
+
+function feeTerms(row: Entry) {
+  return { feePolicy: row.feePolicy, ...(needsFunding(row) && { fundingCapSol: row.fundingCapSol }) };
+}
 
 function useExpired(until: number) {
   const [now, setNow] = useState(Date.now);
@@ -24,11 +42,18 @@ function useExpired(until: number) {
   return until <= Math.max(now, Date.now());
 }
 
-function GasConsent({ checked, disabled, change }: { checked: boolean; disabled: boolean; change: (v: boolean) => void }) {
+function GasConsent({ row, checked, disabled, change }: {
+  row: Entry; checked: Consent; disabled: boolean; change: (v: Consent) => void;
+}) {
   const { t } = useTranslation();
   return <>
-    <p>{t('stGasTerms')}</p>
-    <Checkbox checked={checked} disabled={disabled} onChange={e => change(e.target.checked)}>{t('stConsent')}</Checkbox>
+    <p>{t(row.assetId === devnetUsdc ? 'stUsdcTerms' : 'stGasTerms')}</p>
+    <Checkbox checked={checked.gas} disabled={disabled}
+      onChange={e => change({ ...checked, gas: e.target.checked })}>{t('stConsent')}</Checkbox>
+    {needsFunding(row) && <Checkbox checked={checked.funding} disabled={disabled}
+      onChange={e => change({ ...checked, funding: e.target.checked })}>
+      {t('stFundingConsent')} · {row.fundingCapSol} SOL
+    </Checkbox>}
   </>;
 }
 
@@ -47,9 +72,15 @@ function Terms({ row }: { row: Entry }) {
     <Destination row={row}/>
     <dl className="merchant-summary">
       <dt>{t('stAmount')}</dt><dd>{row.amountUsd} USD</dd>
+      {row.assetId === devnetUsdc && <><dt>{t('stUsdcRate')}</dt><dd>{row.usdPerUsdc} USD</dd></>}
       <dt>{t('stRate')}</dt><dd>{row.usdPerSol} USD</dd>
       <dt>{t('stFee')}</dt><dd>{row.feeCapSol} SOL</dd>
-      <dt>{t(row.state === 'settled' ? 'stDelivered' : 'stNet')}</dt><dd><strong>{row.netSol} SOL</strong></dd>
+      {needsFunding(row) && <>
+        <dt>{t('stFundingCap')}</dt><dd>{row.fundingCapSol} SOL</dd>
+        {row.closedAt > 0 && <><dt>{t('stFunded')}</dt><dd>{row.fundedSol} SOL</dd></>}
+      </>}
+      <dt>{t(row.state === 'settled' ? 'stDelivered' : 'stNet')}</dt>
+      <dd><strong>{row.assetId === devnetUsdc ? row.netUsdc + ' USDC' : row.netSol + ' SOL'}</strong></dd>
       {(row.payoutSignature || row.chargedUsd !== '0.00' || row.networkFeeSol !== '0') && <>
         <dt>{t('stCharged')}</dt><dd>{row.chargedUsd} USD</dd>
         <dt>{t(row.closedAt || row.state === 'rejected' ? 'stReleased' : 'stRemaining')}</dt>
@@ -61,6 +92,7 @@ function Terms({ row }: { row: Entry }) {
       {row.closedAt > 0 && <><dt>{t('stClosed')}</dt><dd>{new Date(row.closedAt).toLocaleString()}</dd></>}
       <dt>{t('stUntil')}</dt><dd>{new Date(row.expiresAt).toLocaleString()}</dd>
     </dl>
+    {needsFunding(row) && row.state === 'quoted' && <Alert type="info" title={t('stFundingHint')}/>}
   </>;
 }
 
@@ -79,7 +111,7 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
   const { client } = useAuth(), { t } = useTranslation();
   const [amount, setAmount] = useState(''), [quote, setQuote] = useState<Entry>();
   const [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
-  const [consent, setConsent] = useState(false), [uncertain, setUncertain] = useState(false);
+  const [consent, setConsent] = useState(unchecked), [uncertain, setUncertain] = useState(false);
   const expired = useExpired(quote?.expiresAt ?? 0);
   const minimum = cents(funds.minimumUsd), available = cents(funds.availableUsd);
   const requested = /^(0|[1-9]\d{0,17})(\.\d{1,2})?$/.test(amount) ? cents(amount) : undefined;
@@ -92,13 +124,13 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
       const row = await client.request(path + '/quote', decodeData<Entry>, {
         method: 'POST', body: { addressVersion: funds.addressVersion, amountUsd: amount } satisfies QuoteSolSettlementRequest,
       });
-      setQuote(row); setConsent(false);
+      setQuote(row); setConsent(unchecked);
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   async function apply() {
     if (!quote?.settlementIdx || busy || (!uncertain && Date.now() >= quote.expiresAt)) return;
-    if (quote.reviewEnabled && (!consent || quote.feePolicy !== gasPolicy)) return;
-    const body: ApplySolSettlementRequest = quote.reviewEnabled ? { feePolicy: gasPolicy } : {};
+    if (quote.reviewEnabled && !authorized(quote, consent)) return;
+    const body: ApplySolSettlementRequest = quote.reviewEnabled ? feeTerms(quote) : {};
     setBusy(true); setError(undefined);
     try {
       await client.request(path + '/' + encodeURIComponent(quote.settlementIdx) + '/apply', decodeData<Entry>,
@@ -135,9 +167,9 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
           <Terms row={quote}/>
           {expired && !uncertain && <p role="status">{t('stExpired')}</p>}
           {uncertain && <Alert type="warning" title={t('stUnknown')}/>}
-          {quote.reviewEnabled && <GasConsent checked={consent} disabled={busy || uncertain} change={setConsent}/>}
+          {quote.reviewEnabled && <GasConsent row={quote} checked={consent} disabled={busy || uncertain} change={setConsent}/>}
           {funds.canApply && quote.settlementIdx && <Button type="primary"
-            disabled={busy || (expired && !uncertain) || (quote.reviewEnabled && (!consent || quote.feePolicy !== gasPolicy))}
+            disabled={busy || (expired && !uncertain) || (quote.reviewEnabled && !authorized(quote, consent))}
             onClick={() => void apply()}>{t('stApply')}</Button>}
         </>}
         {error !== undefined && <Failure error={error}/>}
@@ -148,12 +180,12 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
 
 function MerchantRequote({ row, reload }: { row: Entry; reload: () => void }) {
   const { client } = useAuth(), { t } = useTranslation();
-  const [draft, setDraft] = useState<Entry>(), [consent, setConsent] = useState(false);
+  const [draft, setDraft] = useState<Entry>(), [consent, setConsent] = useState(unchecked);
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const expired = useExpired(draft?.expiresAt ?? 0);
   const url = path + '/' + encodeURIComponent(row.settlementIdx);
   async function estimate() {
-    setBusy(true); setError(undefined); setDraft(undefined); setConsent(false);
+    setBusy(true); setError(undefined); setDraft(undefined); setConsent(unchecked);
     try {
       const result = await client.request(url + '/requote', decodeData<Entry>, {
         method: 'POST', body: { previousQuoteIdx: row.quoteIdx } satisfies RequoteSolSettlementRequest,
@@ -162,11 +194,11 @@ function MerchantRequote({ row, reload }: { row: Entry; reload: () => void }) {
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   async function confirm() {
-    if (!draft || !consent || draft.feePolicy !== gasPolicy || Date.now() >= draft.expiresAt) return;
+    if (!draft || !authorized(draft, consent) || Date.now() >= draft.expiresAt) return;
     setBusy(true); setError(undefined);
     try {
       await client.request(url + '/confirm', decodeData<Entry>, {
-        method: 'POST', body: { quoteIdx: draft.quoteIdx, feePolicy: gasPolicy } satisfies ConfirmSolSettlementRequest,
+        method: 'POST', body: { quoteIdx: draft.quoteIdx, ...feeTerms(draft) } satisfies ConfirmSolSettlementRequest,
       });
       reload();
     } catch (e) { setError(e); } finally { setBusy(false); }
@@ -178,8 +210,8 @@ function MerchantRequote({ row, reload }: { row: Entry; reload: () => void }) {
       <h3>{t('stNewTerms')}</h3>
       <Terms row={draft}/>
       {expired ? <p role="status">{t('stExpired')}</p> : <>
-        <GasConsent checked={consent} disabled={busy} change={setConsent}/>
-        <Button type="primary" disabled={busy || !consent || draft.feePolicy !== gasPolicy}
+        <GasConsent row={draft} checked={consent} disabled={busy} change={setConsent}/>
+        <Button type="primary" disabled={busy || !authorized(draft, consent)}
           onClick={() => void confirm()}>{t('stConfirm')}</Button>
       </>}
     </>}
@@ -190,7 +222,7 @@ function MerchantRequote({ row, reload }: { row: Entry; reload: () => void }) {
 function AdminReview({ row, reload, expired }: { row: Entry; reload: () => void; expired: boolean }) {
   const { client } = useAuth(), { t } = useTranslation();
   const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  const canAdvance = row.reviewEnabled && !!row.quoteIdx && row.feePolicy === gasPolicy && !expired;
+  const canAdvance = row.reviewEnabled && !!row.quoteIdx && row.feePolicy === gasPolicies[row.assetId] && !expired;
   async function submit(action: 'approve' | 'request-payout' | 'reject') {
     const quoteIdx = row.quoteIdx;
     const body = action === 'approve' ? { quoteIdx, reason } satisfies ApproveSolSettlementRequest

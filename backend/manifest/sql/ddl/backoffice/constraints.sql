@@ -190,13 +190,17 @@ ALTER TABLE merchant_payable
     settlement_held_usd>=0 AND refund_held_usd+settlement_held_usd<=balance_usd);
 ALTER TABLE merchant_sol_settlement_quote
   ADD CONSTRAINT fk_sol_quote_settlement FOREIGN KEY (settlement_id) REFERENCES merchant_sol_settlement (id),
-  ADD CONSTRAINT ck_sol_settlement_quote CHECK (previous_id>=0 AND net_lamports>0 AND fee_cap_lamports>0
+  ADD CONSTRAINT ck_sol_settlement_quote CHECK (previous_id>=0 AND ((net_lamports>0 AND net_token_atoms=0 AND usd_per_token='' AND funding_cap_lamports=0)
+      OR (net_lamports=0 AND net_token_atoms>0 AND usd_per_token<>'' AND funding_cap_lamports>=0)) AND fee_cap_lamports>0
     AND fee_policy<>'' AND (accepted_at IS NULL OR accepted_at<expires_at));
 ALTER TABLE merchant_sol_settlement
   ADD CONSTRAINT fk_sol_settlement_address FOREIGN KEY (merchant_id,address_version)
     REFERENCES merchant_settlement_address (merchant_id,version),
   ADD CONSTRAINT ck_sol_settlement_terms CHECK (
-    amount_usd>0 AND net_lamports>0 AND fee_cap_lamports>0 AND sender<>recipient),
+    amount_usd>0 AND ((net_lamports>0 AND net_token_atoms=0 AND usd_per_token='' AND funding_cap_lamports=0)
+      OR (net_lamports=0 AND net_token_atoms>0 AND usd_per_token<>'' AND funding_cap_lamports>=0)) AND fee_cap_lamports>0 AND sender<>recipient
+    AND ((asset_id='solana-devnet:sol' AND net_lamports>0 AND funded_lamports=0)
+      OR (asset_id='solana-devnet:usdc' AND net_token_atoms>0 AND funded_lamports>=0 AND (funded_lamports=0 OR state='settled')))),
   ADD CONSTRAINT fk_sol_settlement_quote FOREIGN KEY (id,accepted_quote_id)
     REFERENCES merchant_sol_settlement_quote (settlement_id,id),
   ADD CONSTRAINT ck_sol_settlement_review CHECK (

@@ -31,8 +31,8 @@ const (
 
 type settlementRates struct{}
 
-func (settlementRates) QuoteSolWithdrawal(_ context.Context, merchant int64, sender, to string, total decimal.Decimal) (chainassets.WithdrawalTerms, error) {
-	if merchant != -1 || sender != settlementTreasury || to != settlementWallet {
+func (settlementRates) QuoteWithdrawal(_ context.Context, merchant int64, asset, sender, to string, total decimal.Decimal) (chainassets.WithdrawalTerms, error) {
+	if asset != chainassets.SolanaDevnetSOL || merchant != -1 || sender != settlementTreasury || to != settlementWallet {
 		return chainassets.WithdrawalTerms{}, errors.New("wrong merchant, treasury or approved wallet")
 	}
 	rate, fee := decimal.NewFromInt(100), decimal.NewFromInt(5000)
@@ -42,10 +42,10 @@ func (settlementRates) QuoteSolWithdrawal(_ context.Context, merchant int64, sen
 
 func settlementFixture(t *testing.T, name string, review bool) (context.Context, *sql.DB, *ledgerFixture, *bo.Service, *bo.Service) {
 	t.Helper()
-	return settlementTreasuryFixture(t, name, review, settlementTreasury)
+	return settlementTreasuryFixture(t, name, review, settlementTreasury, false)
 }
 
-func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury string) (context.Context, *sql.DB, *ledgerFixture, *bo.Service, *bo.Service) {
+func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury string, usdc bool) (context.Context, *sql.DB, *ledgerFixture, *bo.Service, *bo.Service) {
 	t.Helper()
 	db, users := userDatabase(t, name)
 	seedBaseMerchant(t, db)
@@ -55,14 +55,15 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury 
 	ctx := merchantRefundContext(t, context.Background(), merchantSolFixture{db: db, ns: ns})
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := &ledgerFixture{db, account.New(am.NewUserAccountModel(conn)), tx}
-	svc := func(enabled bool) *bo.Service {
-		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{DevnetSettlementTreasury: treasury, DevnetSOLSettlements: enabled, DevnetSOLSettlementReview: review})
+	svc := func(enabled, usdcEnabled bool) *bo.Service {
+		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{DevnetSettlementTreasury: treasury, DevnetSOLSettlements: enabled, DevnetSOLSettlementReview: review, DevnetUSDCSettlements: usdcEnabled})
 		if e != nil {
 			t.Fatal(e)
 		}
 		return s
 	}
-	return ctx, db, ledger, svc(true), svc(false)
+	// For USDC the preview still has the entire native SOL path enabled.
+	return ctx, db, ledger, svc(true, usdc), svc(usdc, false)
 }
 
 func TestMerchantSolSettlementApplication(t *testing.T) {
@@ -125,18 +126,18 @@ func TestMerchantSolSettlementApplication(t *testing.T) {
 	}
 	expired := quote()
 	mustExec(t, db, "UPDATE merchant_sol_settlement SET expires_at=UTC_TIMESTAMP(3) WHERE state='quoted'")
-	if _, err = s.ApplySolSettlement(ctx, merchant, expired, ""); err == nil {
+	if _, err = s.ApplySolSettlement(ctx, merchant, expired, bo.SettlementConsent{}); err == nil {
 		t.Fatal("expired terms accepted")
 	}
 	first, second, stale := quote(), quote(), quote()
-	if _, err = preview.ApplySolSettlement(ctx, merchant, first, ""); err == nil {
+	if _, err = preview.ApplySolSettlement(ctx, merchant, first, bo.SettlementConsent{}); err == nil {
 		t.Fatal("disabled applications accepted")
 	}
 	mustExec(t, db, "INSERT INTO merchant_user(email,password_hash,must_change_password) VALUES('other@example.test','unused',0)")
 	mustExec(t, db, "INSERT INTO merchant_enterprise(main_account_id) VALUES(2)")
 	mustExec(t, db, "INSERT INTO merchant_profile(enterprise_id,state,revision,details_json) VALUES(2,'active',1,'{}')")
 	other := bo.Actor{Realm: bo.Merchant, ID: 2, Version: 1}
-	if _, err = s.ApplySolSettlement(ctx, other, first, ""); err == nil {
+	if _, err = s.ApplySolSettlement(ctx, other, first, bo.SettlementConsent{}); err == nil {
 		t.Fatal("another merchant spent the quote")
 	}
 	funds(amount, amount, "0.00", "0.00", amount)
@@ -146,12 +147,12 @@ func TestMerchantSolSettlementApplication(t *testing.T) {
 	if funds(amount, amount, "0.00", "0.00", amount).CanApply {
 		t.Fatal("paused merchant could apply")
 	}
-	if _, err = s.ApplySolSettlement(ctx, merchant, first, ""); err == nil {
+	if _, err = s.ApplySolSettlement(ctx, merchant, first, bo.SettlementConsent{}); err == nil {
 		t.Fatal("paused merchant submitted a prior quote")
 	}
 	mustExec(t, db, "UPDATE merchant_profile SET state='active' WHERE id=1")
 	mustExec(t, db, "ALTER TABLE backoffice_audit ADD CONSTRAINT test_apply_rollback CHECK (action<>'apply_sol_settlement' OR result<>'success')")
-	if _, err = s.ApplySolSettlement(ctx, merchant, first, ""); err == nil {
+	if _, err = s.ApplySolSettlement(ctx, merchant, first, bo.SettlementConsent{}); err == nil {
 		t.Fatal("unaudited reservation")
 	}
 	mustExec(t, db, "ALTER TABLE backoffice_audit DROP CHECK test_apply_rollback")
@@ -163,7 +164,7 @@ func TestMerchantSolSettlementApplication(t *testing.T) {
 	}
 	done := make(chan result, 2)
 	for _, id := range []string{first, second} {
-		go func() { _, e := s.ApplySolSettlement(ctx, merchant, id, ""); done <- result{id, e} }()
+		go func() { _, e := s.ApplySolSettlement(ctx, merchant, id, bo.SettlementConsent{}); done <- result{id, e} }()
 	}
 	winner, loser := <-done, <-done
 	if winner.err != nil {
@@ -201,25 +202,25 @@ func TestMerchantSolSettlementApplication(t *testing.T) {
 	if _, err = s.ApplyBalanceRefund(ctx, refund); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ApplySolSettlement(ctx, merchant, loser.idx, ""); !errors.As(err, &problem) || problem.Code != apperror.InsufficientBalance {
+	if _, err = s.ApplySolSettlement(ctx, merchant, loser.idx, bo.SettlementConsent{}); !errors.As(err, &problem) || problem.Code != apperror.InsufficientBalance {
 		t.Fatal("settlement used refund hold", err)
 	}
 	funds(amount, amount, amount, "0.00", "0.00")
 	if _, err = s.ReviewBalanceRefund(ctx, admin, bo.ReviewRefund{RefundIdx: idx(bo.RefundRealm, held.Id), PaymentIdx: refund.PaymentIdx, AmountUSD: amount, Decision: bo.RejectRefund, Reason: "cancel refund"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ApplySolSettlement(ctx, merchant, loser.idx, ""); err != nil {
+	if _, err = s.ApplySolSettlement(ctx, merchant, loser.idx, bo.SettlementConsent{}); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, db, "UPDATE merchant_settlement_address SET state='approved' WHERE merchant_id=1 AND version=2")
-	if _, err = s.ApplySolSettlement(ctx, merchant, stale, ""); !errors.As(err, &problem) || problem.Code != apperror.Conflict {
+	if _, err = s.ApplySolSettlement(ctx, merchant, stale, bo.SettlementConsent{}); !errors.As(err, &problem) || problem.Code != apperror.Conflict {
 		t.Fatal("stale wallet", err)
 	}
 	if _, err = preview.RejectSolSettlement(ctx, admin, winner.idx, bo.SettlementReview{Reason: "needs new quote"}); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[string]string{winner.idx: bo.SettlementRejected, loser.idx: bo.SettlementPending} {
-		got, e := preview.ApplySolSettlement(ctx, merchant, id, "")
+		got, e := preview.ApplySolSettlement(ctx, merchant, id, bo.SettlementConsent{})
 		if e != nil || got.Recipient != settlementWallet || got.State != want {
 			t.Fatal("replayed submission", got, e)
 		}

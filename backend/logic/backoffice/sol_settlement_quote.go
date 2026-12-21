@@ -17,6 +17,7 @@ import (
 const (
 	SolSettlementQuoteRealm Realm = "settlement_quote"
 	SolSettlementGasPolicy        = "sol_actual_shared_v1"
+	USDCSettlementGasPolicy       = "usdc_actual_shared_v1"
 	SettlementApproved            = "approved"
 	SettlementRequested           = "requested"
 	actionConfirmSettlement       = "confirm_sol_settlement"
@@ -27,6 +28,8 @@ const (
 // Keep the original application unchanged. A draft never changes the price
 // visible to either party until the merchant accepts it in the hold transaction.
 const settlementSelect = `SELECT s.id,s.merchant_id,s.address_version,s.network,s.asset_id,s.recipient,s.sender,s.amount_usd,
+ COALESCE(q.net_token_atoms,s.net_token_atoms) net_token_atoms,COALESCE(q.usd_per_token,s.usd_per_token) usd_per_token,
+ COALESCE(q.funding_cap_lamports,s.funding_cap_lamports) funding_cap_lamports,s.funded_lamports,
  COALESCE(q.usd_per_sol,s.usd_per_sol) usd_per_sol,COALESCE(q.rate_source,s.rate_source) rate_source,
  COALESCE(q.rate_version,s.rate_version) rate_version,COALESCE(q.net_lamports,s.net_lamports) net_lamports,
  COALESCE(q.fee_cap_lamports,s.fee_cap_lamports) fee_cap_lamports,COALESCE(q.expires_at,s.expires_at) expires_at,
@@ -38,7 +41,32 @@ type SettlementReview struct {
 	QuoteIdx, ExpectedState, PayoutSignature, Reason string
 }
 
-func (s *Service) SettlementReviewEnabled() bool { return s.settlementReview }
+func (s *Service) SettlementReviewEnabled(asset string) bool {
+	return s.settlementReview && (asset == chainassets.SolanaDevnetSOL || asset == chainassets.SolanaDevnetUSDC && s.usdcSettlements)
+}
+
+type SettlementConsent struct{ FeePolicy, FundingCapSOL string }
+
+func SettlementPolicy(asset string) string {
+	switch asset {
+	case chainassets.SolanaDevnetSOL:
+		return SolSettlementGasPolicy
+	case chainassets.SolanaDevnetUSDC:
+		return USDCSettlementGasPolicy
+	default:
+		return ""
+	}
+}
+
+func (c SettlementConsent) matches(asset string, funding int64) bool {
+	if c.FeePolicy == "" || c.FeePolicy != SettlementPolicy(asset) {
+		return false
+	}
+	if funding == 0 {
+		return c.FundingCapSOL == ""
+	}
+	return funding > 0 && asset == chainassets.SolanaDevnetUSDC && c.FundingCapSOL == decimal.New(funding, -9).String()
+}
 
 func (s *Service) auditSettlement(ctx context.Context, m *store, a Actor, action string, before, after SolSettlement, reason string) error {
 	describe := func(r SolSettlement) (string, error) {
@@ -73,7 +101,9 @@ func (s *Service) matchesSettlementQuote(r SolSettlement, idx string) bool {
 func settlementQuote(r SolSettlement) model.MerchantSolSettlementQuote {
 	return model.MerchantSolSettlementQuote{SettlementId: r.Id, PreviousId: r.AcceptedQuoteId.Int64, PreviousPayoutId: r.PayoutId.Int64,
 		UsdPerSol: r.UsdPerSol, RateSource: r.RateSource, RateVersion: r.RateVersion,
-		NetLamports: r.NetLamports, FeeCapLamports: r.FeeCapLamports, ExpiresAt: r.ExpiresAt, FeePolicy: SolSettlementGasPolicy}
+		NetLamports: r.NetLamports, NetTokenAtoms: r.NetTokenAtoms, UsdPerToken: r.UsdPerToken,
+		FundingCapLamports: r.FundingCapLamports, FeeCapLamports: r.FeeCapLamports,
+		ExpiresAt: r.ExpiresAt, FeePolicy: SettlementPolicy(r.AssetId)}
 }
 
 func (m *store) saveSettlementQuote(ctx context.Context, q *model.MerchantSolSettlementQuote) error {
@@ -98,7 +128,7 @@ func (s *Service) readSolSettlement(ctx context.Context, idx string) (r SolSettl
 }
 
 func (s *Service) settlementRoute(r SolSettlement) bool {
-	return s.settlementReview && r.Sender == s.settlementTreasury && r.AssetId == chainassets.SolanaDevnetSOL && r.Network == chainassets.SolanaDevnet
+	return s.SettlementReviewEnabled(r.AssetId) && r.Sender == s.settlementTreasury && r.Network == chainassets.SolanaDevnet
 }
 
 func canReviseSettlement(r SolSettlement, now time.Time) bool {
@@ -140,7 +170,7 @@ func (s *Service) RequoteSolSettlement(ctx context.Context, a Actor, chain SolSe
 	r.ReviewReason = ""
 	r.RequestedAt = sql.NullTime{}
 	r.RequestFeeLamports = 0
-	r.UsedFeeLamports, r.PayoutSignature, r.PayoutId = 0, "", sql.NullInt64{}
+	r.PayoutSignature, r.PayoutId = "", sql.NullInt64{}
 	return r, nil
 }
 
@@ -164,13 +194,13 @@ func (m *store) verifySettlementHold(ctx context.Context, r SolSettlement) error
 	return nil
 }
 
-func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteIdx, policy string) (r SolSettlement, err error) {
+func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteIdx string, consent SettlementConsent) (r SolSettlement, err error) {
 	id, e := s.Decode(SolSettlementRealm, idx)
 	if e != nil {
 		return r, apperror.New(apperror.InvalidArgument, e)
 	}
 	qid, e := s.Decode(SolSettlementQuoteRealm, quoteIdx)
-	if e != nil || policy != SolSettlementGasPolicy {
+	if e != nil || consent.FeePolicy == "" {
 		return r, apperror.New(apperror.InvalidArgument, e)
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -190,6 +220,9 @@ func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteI
 			return apperror.New(apperror.NotFound, nil)
 		}
 		if r.AcceptedQuoteId.Int64 == qid {
+			if !consent.matches(r.AssetId, r.FundingCapLamports) {
+				return apperror.New(apperror.Conflict, nil)
+			}
 			return nil
 		}
 		if !s.settlementRoute(r) || p.State != Active {
@@ -201,7 +234,7 @@ func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteI
 		} else if e != nil {
 			return e
 		}
-		if q.AcceptedAt.Valid || q.FeePolicy != policy || q.PreviousId != r.AcceptedQuoteId.Int64 || q.PreviousPayoutId != r.PayoutId.Int64 {
+		if q.AcceptedAt.Valid || q.FeePolicy != consent.FeePolicy || !consent.matches(r.AssetId, q.FundingCapLamports) || q.PreviousId != r.AcceptedQuoteId.Int64 || q.PreviousPayoutId != r.PayoutId.Int64 {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if e = m.verifySettlementHold(ctx, r); e != nil {
@@ -232,7 +265,7 @@ func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteI
 }
 
 func priceSolSettlement(ctx context.Context, chain SolSettlementQuoter, r *SolSettlement) error {
-	terms, err := chain.QuoteSolWithdrawal(ctx, -r.MerchantId, r.Sender, r.Recipient, settlementRemaining(*r))
+	terms, err := chain.QuoteWithdrawal(ctx, -r.MerchantId, r.AssetId, r.Sender, r.Recipient, settlementRemaining(*r))
 	if err != nil {
 		return err
 	}
@@ -240,17 +273,66 @@ func priceSolSettlement(ctx context.Context, chain SolSettlementQuoter, r *SolSe
 		!terms.NetAtoms.IsInteger() || !terms.FeeAtoms.IsInteger() || !terms.NetAtoms.BigInt().IsInt64() || !terms.FeeAtoms.BigInt().IsInt64() {
 		return apperror.New(apperror.ServiceUnavailable, errors.New("invalid SOL settlement terms"))
 	}
-	if !withinSettlementAmount(settlementRemaining(*r), terms.Rate, terms.NetAtoms, terms.FeeAtoms) {
-		return apperror.New(apperror.Conflict, errors.New("settlement quantity differs from USD total"))
+	r.RateVersion, r.RateSource = terms.RateVersion, terms.RateSource
+	r.FeeCapLamports, r.ExpiresAt = terms.FeeAtoms.IntPart(), terms.ExpiresAt
+	switch r.AssetId {
+	case chainassets.SolanaDevnetSOL:
+		r.UsdPerSol, r.NetLamports = terms.Rate.String(), terms.NetAtoms.IntPart()
+	case chainassets.SolanaDevnetUSDC:
+		funding := terms.FirstReceiptFeeAtoms
+		if !terms.GasRate.IsPositive() || !funding.IsInteger() || !funding.BigInt().IsInt64() || funding.IsNegative() || funding.IsPositive() && !terms.CreateATA {
+			return apperror.New(apperror.ServiceUnavailable, errors.New("invalid SOL price or USDC funding"))
+		}
+		r.UsdPerSol, r.UsdPerToken = terms.GasRate.String(), terms.Rate.String()
+		r.NetTokenAtoms, r.FundingCapLamports = terms.NetAtoms.IntPart(), funding.IntPart()
+	default:
+		return apperror.New(apperror.InvalidArgument, nil)
 	}
-	r.UsdPerSol, r.RateVersion, r.RateSource = terms.Rate.String(), terms.RateVersion, terms.RateSource
-	r.NetLamports, r.FeeCapLamports, r.ExpiresAt = terms.NetAtoms.IntPart(), terms.FeeAtoms.IntPart(), terms.ExpiresAt
-	return nil
+	// A new quote starts from the outstanding USD amount, excluding any fees already posted.
+	r.UsedFeeLamports = 0
+	_, err = settlementRatesFor(*r)
+	return err
 }
 
 func settlementRemaining(r SolSettlement) decimal.Decimal { return r.AmountUsd.Sub(r.ChargedUsd) }
 
-func withinSettlementAmount(amount, rate, net, fee decimal.Decimal) bool {
-	gross, _ := amount.Shift(9).QuoRem(rate, 0)
-	return gross.Equal(net.Add(fee))
+func settlementAsset(asset string) bool {
+	return asset == chainassets.SolanaDevnetSOL || asset == chainassets.SolanaDevnetUSDC
+}
+
+type settlementPrices struct{ sol, token decimal.Decimal }
+
+// Keep the token principal and the two SOL budgets in their original units.
+// The transfer quantity must be the maximum whole atoms left after both caps.
+func settlementRatesFor(r SolSettlement) (settlementPrices, error) {
+	var rates settlementPrices
+	invalid := apperror.New(apperror.Conflict, errors.New("settlement quantity or rates differ from the authorized USD budget"))
+	sol, err := decimal.NewFromString(r.UsdPerSol)
+	if err != nil || !sol.IsPositive() || r.FeeCapLamports <= 0 || r.UsedFeeLamports > r.FeeCapLamports || r.FundingCapLamports < 0 {
+		return rates, invalid
+	}
+	rates.sol = sol
+	// Failed attempts posted against this quote still count toward its original USD budget.
+	budget := settlementRemaining(r).Add(settlementValue(r.UsedFeeLamports, sol))
+	switch r.AssetId {
+	case chainassets.SolanaDevnetSOL:
+		gross, _ := budget.Shift(9).QuoRem(sol, 0)
+		if r.NetLamports <= 0 || r.NetTokenAtoms != 0 || r.FundingCapLamports != 0 || !gross.Equal(decimal.NewFromInt(r.NetLamports).Add(decimal.NewFromInt(r.FeeCapLamports))) {
+			return rates, invalid
+		}
+	case chainassets.SolanaDevnetUSDC:
+		token, e := decimal.NewFromString(r.UsdPerToken)
+		if e != nil || !token.IsPositive() || r.NetTokenAtoms <= 0 || r.NetLamports != 0 {
+			return rates, invalid
+		}
+		caps := decimal.New(r.FeeCapLamports, -9).Add(decimal.New(r.FundingCapLamports, -9)).Mul(sol)
+		net, _ := budget.Sub(caps).Shift(6).QuoRem(token, 0)
+		if !net.Equal(decimal.NewFromInt(r.NetTokenAtoms)) {
+			return rates, invalid
+		}
+		rates.token = token
+	default:
+		return rates, invalid
+	}
+	return rates, nil
 }

@@ -27,7 +27,7 @@ const (
 type SolSettlement = model.MerchantSolSettlement
 
 type SolSettlementQuoter interface {
-	QuoteSolWithdrawal(context.Context, int64, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error)
+	QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error)
 }
 
 // A quote has no spending authority. Only the server chooses the merchant,
@@ -74,7 +74,7 @@ func (m *store) lockSolSettlement(ctx context.Context, id int64) (row SolSettlem
 	return row, err
 }
 
-func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx, feePolicy string) (row SolSettlement, err error) {
+func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx string, consent SettlementConsent) (row SolSettlement, err error) {
 	id, err := s.Decode(SolSettlementRealm, idx)
 	if err != nil {
 		return row, apperror.New(apperror.InvalidArgument, err)
@@ -100,7 +100,7 @@ func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx, feePolic
 		if row.SubmittedAt.Valid {
 			return nil
 		}
-		if !s.settlementApplications || p.State != Active {
+		if !s.settlementApplications || p.State != Active || row.AssetId != chainassets.SolanaDevnetSOL && !s.settlementRoute(row) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
 		target, e := m.currentSettlementAddress(ctx, p.MerchantID, true)
@@ -130,8 +130,8 @@ func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx, feePolic
 		before := row
 		row.State, row.SubmittedAt = SettlementPending, sql.NullTime{Time: now, Valid: true}
 		// Legacy clients may still reserve funds. They cannot authorize a payout implicitly.
-		if feePolicy != "" {
-			if !s.settlementReview || feePolicy != SolSettlementGasPolicy {
+		if consent != (SettlementConsent{}) || row.AssetId == chainassets.SolanaDevnetUSDC {
+			if !s.settlementRoute(row) || !consent.matches(row.AssetId, row.FundingCapLamports) {
 				return apperror.New(apperror.Conflict, nil)
 			}
 			quote := settlementQuote(row)

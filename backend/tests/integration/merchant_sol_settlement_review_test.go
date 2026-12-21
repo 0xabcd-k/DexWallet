@@ -14,8 +14,8 @@ import (
 
 type settlementReprice struct{ settlementRates }
 
-func (rpc settlementReprice) QuoteSolWithdrawal(ctx context.Context, merchant int64, sender, to string, total decimal.Decimal) (chainassets.WithdrawalTerms, error) {
-	terms, err := rpc.settlementRates.QuoteSolWithdrawal(ctx, merchant, sender, to, total)
+func (rpc settlementReprice) QuoteWithdrawal(ctx context.Context, merchant int64, asset, sender, to string, total decimal.Decimal) (chainassets.WithdrawalTerms, error) {
+	terms, err := rpc.settlementRates.QuoteWithdrawal(ctx, merchant, asset, sender, to, total)
 	terms.Rate = decimal.NewFromInt(125)
 	terms.GasRate = terms.Rate
 	terms.RateVersion = "v2"
@@ -60,7 +60,7 @@ func TestMerchantSolSettlementReview(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := idx(bo.SolSettlementRealm, draft.Id)
-		r, err := s.ApplySolSettlement(ctx, merchant, id, policy)
+		r, err := s.ApplySolSettlement(ctx, merchant, id, bo.SettlementConsent{FeePolicy: policy})
 		if err != nil || r.State != bo.SettlementPending || r.AcceptedQuoteId.Valid != (policy != "") {
 			t.Fatal(r, err)
 		}
@@ -97,21 +97,21 @@ func TestMerchantSolSettlementReview(t *testing.T) {
 	}
 	confirm := func(id, q string) {
 		t.Helper()
-		v, err := s.ConfirmSolSettlement(ctx, merchant, id, q, bo.SolSettlementGasPolicy)
+		v, err := s.ConfirmSolSettlement(ctx, merchant, id, q, bo.SettlementConsent{FeePolicy: bo.SolSettlementGasPolicy})
 		if err != nil || v.State != bo.SettlementPending || v.ReviewedAt.Valid || v.RequestedAt.Valid || v.NetLamports != 79995000 {
 			t.Fatal(v, err)
 		}
 	}
 	a, b := requote(legacy, ""), requote(legacy, "")
-	if _, err := s.ConfirmSolSettlement(ctx, merchant, id, a, bo.SolSettlementGasPolicy); err == nil {
+	if _, err := s.ConfirmSolSettlement(ctx, merchant, id, a, bo.SettlementConsent{FeePolicy: bo.SolSettlementGasPolicy}); err == nil {
 		t.Fatal("cross-application terms accepted")
 	}
-	if _, err := s.ConfirmSolSettlement(ctx, merchant, legacy, a, ""); err == nil {
+	if _, err := s.ConfirmSolSettlement(ctx, merchant, legacy, a, bo.SettlementConsent{}); err == nil {
 		t.Fatal("fee policy omitted")
 	}
 	confirm(legacy, a)
 	confirm(legacy, a)
-	if _, err := s.ConfirmSolSettlement(ctx, merchant, legacy, b, bo.SolSettlementGasPolicy); err == nil {
+	if _, err := s.ConfirmSolSettlement(ctx, merchant, legacy, b, bo.SettlementConsent{FeePolicy: bo.SolSettlementGasPolicy}); err == nil {
 		t.Fatal("overwrote accepted terms")
 	}
 	if _, err := s.RejectSolSettlement(ctx, admin, legacy, bo.SettlementReview{Reason: "stale tab"}); err == nil {

@@ -22,9 +22,9 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	if err != nil {
 		return v, err
 	}
-	v.ReviewEnabled = s.SettlementReviewEnabled()
+	v.ReviewEnabled = s.SettlementReviewEnabled(r.AssetId)
 	if r.AcceptedQuoteId.Valid || (v.ReviewEnabled && r.State == domain.SettlementQuoted) {
-		v.FeePolicy = domain.SolSettlementGasPolicy
+		v.FeePolicy = domain.SettlementPolicy(r.AssetId)
 	}
 	if r.RequestedAt.Valid {
 		v.RequestedAt = r.RequestedAt.Time.UnixMilli()
@@ -38,7 +38,15 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	}
 	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
 	v.AmountUsd, v.UsdPerSol = r.AmountUsd.StringFixed(2), r.UsdPerSol
-	v.NetSol, v.FeeCapSol = decimal.New(r.NetLamports, -9).String(), decimal.New(r.FeeCapLamports, -9).String()
+	v.FeeCapSol = decimal.New(r.FeeCapLamports, -9).String()
+	if r.NetTokenAtoms > 0 {
+		v.NetUsdc = decimal.New(r.NetTokenAtoms, -6).String()
+		v.UsdPerUsdc = r.UsdPerToken
+		v.FundingCapSol = decimal.New(r.FundingCapLamports, -9).String()
+		v.FundedSol = decimal.New(r.FundedLamports, -9).String()
+	} else {
+		v.NetSol = decimal.New(r.NetLamports, -9).String()
+	}
 	v.ExpiresAt, v.ReviewReason = r.ExpiresAt.UnixMilli(), r.ReviewReason
 	if r.SubmittedAt.Valid {
 		v.SubmittedAt = r.SubmittedAt.Time.UnixMilli()

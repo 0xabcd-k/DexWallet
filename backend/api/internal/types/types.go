@@ -140,6 +140,7 @@ type ApplySolRefundRequest struct {
 }
 
 type ApplySolSettlementRequest struct {
+	FundingCapSol string `json:"fundingCapSol,optional"`
 	SettlementIdx string `path:"settlementIdx"`
 	FeePolicy     string `json:"feePolicy,optional"`
 }
@@ -893,6 +894,7 @@ type CompletionListRequest struct {
 }
 
 type ConfirmSolSettlementRequest struct {
+	FundingCapSol string `json:"fundingCapSol,optional"`
 	SettlementIdx string `path:"settlementIdx"`
 	QuoteIdx      string `json:"quoteIdx"`
 	FeePolicy     string `json:"feePolicy"`
@@ -3212,6 +3214,10 @@ type SolSettlementData struct {
 	Address         string `json:"address"`
 	AmountUsd       string `json:"amountUsd"`
 	UsdPerSol       string `json:"usdPerSol"`
+	UsdPerUsdc      string `json:"usdPerUsdc"`
+	NetUsdc         string `json:"netUsdc"`
+	FundingCapSol   string `json:"fundingCapSol"`
+	FundedSol       string `json:"fundedSol"`
 	NetSol          string `json:"netSol"`
 	FeeCapSol       string `json:"feeCapSol"`
 	ExpiresAt       int64  `json:"expiresAt"`
