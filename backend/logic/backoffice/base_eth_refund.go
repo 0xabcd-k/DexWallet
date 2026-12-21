@@ -31,14 +31,6 @@ const (
 	actionIncreaseBaseRefund       = "increase_base_refund"
 )
 
-func (s *Service) merchantRefundAvailable(ctx context.Context, merchant int64) (decimal.Decimal, error) {
-	var v struct {
-		Available decimal.Decimal `db:"available"`
-	}
-	err := s.store.conn.QueryRowCtx(ctx, &v, "SELECT balance_usd-refund_held_usd AS available FROM merchant_payable WHERE merchant_id=?", merchant)
-	return v.Available, err
-}
-
 func baseFeeUSD(wei, rate decimal.Decimal) decimal.Decimal {
 	return wei.Shift(-18).Mul(rate).Truncate(2)
 }
@@ -181,8 +173,7 @@ func (s *Service) ApplyBaseRefund(ctx context.Context, in ApplyBaseRefund) (orde
 			return e
 		}
 		total := baseRefundHold(r)
-		res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET refund_held_usd=refund_held_usd+?
- WHERE merchant_id=? AND balance_usd-refund_held_usd>=?`, total, p.MerchantID, total)
+		res, e := tx.ExecCtx(ctx, reserveRefundSQL, total, p.MerchantID, total)
 		if e != nil {
 			return e
 		}

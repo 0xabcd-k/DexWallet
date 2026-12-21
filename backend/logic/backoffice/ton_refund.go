@@ -171,8 +171,7 @@ func (s *Service) ApplyTONRefund(ctx context.Context, in ApplyTONRefund) (order 
 			return e
 		}
 		total := tonRefundHold(r)
-		res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET refund_held_usd=refund_held_usd+?
- WHERE merchant_id=? AND balance_usd-refund_held_usd>=?`, total, p.MerchantID, total)
+		res, e := tx.ExecCtx(ctx, reserveRefundSQL, total, p.MerchantID, total)
 		if e != nil {
 			return e
 		}

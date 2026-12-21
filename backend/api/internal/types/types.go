@@ -139,6 +139,10 @@ type ApplySolRefundRequest struct {
 	Reason          string `json:"reason"`
 }
 
+type ApplySolSettlementRequest struct {
+	SettlementIdx string `path:"settlementIdx"`
+}
+
 type ApplyTestUsdtRefundRequest struct {
 	BalanceUsd           string `json:"balanceUsd,optional,omitempty"`
 	OrderNo              string `path:"orderNo"`
@@ -2061,6 +2065,29 @@ type MerchantDetails struct {
 	Purpose            string `json:"purpose,optional"`
 }
 
+type MerchantFundsData struct {
+	MerchantIdx       string `json:"merchantIdx"`
+	IncomeUsd         string `json:"incomeUsd"`
+	PayableUsd        string `json:"payableUsd"`
+	RefundHeldUsd     string `json:"refundHeldUsd"`
+	SettlementHeldUsd string `json:"settlementHeldUsd"`
+	AvailableUsd      string `json:"availableUsd"`
+	MinimumUsd        string `json:"minimumUsd"`
+	AddressVersion    int64  `json:"addressVersion"`
+	Network           string `json:"network"`
+	AssetId           string `json:"assetId"`
+	Address           string `json:"address"`
+	CanQuote          bool   `json:"canQuote"`
+	CanApply          bool   `json:"canApply"`
+}
+
+type MerchantFundsResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    MerchantFundsData `json:"data"`
+}
+
 type MerchantIdentityCheckData struct {
 	MerchantIdx       string `json:"merchantIdx"`
 	MerchantState     string `json:"merchantState,options=active|paused"`
@@ -2739,6 +2766,11 @@ type PendingSettlementAddressesResponse struct {
 	Data    PendingSettlementAddressesData `json:"data"`
 }
 
+type QuoteSolSettlementRequest struct {
+	AddressVersion int64  `json:"addressVersion"`
+	AmountUsd      string `json:"amountUsd"`
+}
+
 type ReceiveCodeData struct {
 	User        CurrentUserData `json:"user"`
 	Code        string          `json:"code"`
@@ -2769,6 +2801,11 @@ type ReferralFriendsResponse struct {
 	Message string              `json:"message"`
 	Data    ReferralFriendsData `json:"data"`
 	TraceId string              `json:"traceId"`
+}
+
+type RejectSolSettlementRequest struct {
+	SettlementIdx string `path:"settlementIdx"`
+	Reason        string `json:"reason"`
 }
 
 type ReviewBalanceRefundRequest struct {
@@ -3127,6 +3164,41 @@ type SolReturnPriorAttempt struct {
 	Outcome       string `json:"outcome"`
 	NetworkFeeSol string `json:"networkFeeSol"`
 	FeeBearer     string `json:"feeBearer"`
+}
+
+type SolSettlementData struct {
+	SettlementIdx  string `json:"settlementIdx"`
+	MerchantIdx    string `json:"merchantIdx"`
+	State          string `json:"state,options=quoted|pending|rejected"`
+	AddressVersion int64  `json:"addressVersion"`
+	Network        string `json:"network"`
+	AssetId        string `json:"assetId"`
+	Address        string `json:"address"`
+	AmountUsd      string `json:"amountUsd"`
+	UsdPerSol      string `json:"usdPerSol"`
+	NetSol         string `json:"netSol"`
+	FeeCapSol      string `json:"feeCapSol"`
+	ExpiresAt      int64  `json:"expiresAt"`
+	SubmittedAt    int64  `json:"submittedAt"`
+	ReviewReason   string `json:"reviewReason"`
+}
+
+type SolSettlementListData struct {
+	Items []SolSettlementData `json:"items"`
+}
+
+type SolSettlementListResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    SolSettlementListData `json:"data"`
+}
+
+type SolSettlementResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    SolSettlementData `json:"data"`
 }
 
 type SubmitSettlementAddressRequest struct {

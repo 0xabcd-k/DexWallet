@@ -145,6 +145,11 @@ export interface ApplySolRefundRequest {
 export interface ApplySolRefundRequestParams {
 }
 
+export interface ApplySolSettlementRequest {
+}
+export interface ApplySolSettlementRequestParams {
+}
+
 export interface ApplyTestUsdtRefundRequest {
 	balanceUsd?: string
 	paymentIdx: string
@@ -2108,6 +2113,29 @@ export interface MerchantDetails {
 	purpose?: string
 }
 
+export interface MerchantFundsData {
+	merchantIdx: string
+	incomeUsd: string
+	payableUsd: string
+	refundHeldUsd: string
+	settlementHeldUsd: string
+	availableUsd: string
+	minimumUsd: string
+	addressVersion: number
+	network: string
+	assetId: string
+	address: string
+	canQuote: boolean
+	canApply: boolean
+}
+
+export interface MerchantFundsResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantFundsData
+}
+
 export interface MerchantIdentityCheckData {
 	merchantIdx: string
 	merchantState: 'active' | 'paused'
@@ -2791,6 +2819,11 @@ export interface PendingSettlementAddressesResponse {
 	data: PendingSettlementAddressesData
 }
 
+export interface QuoteSolSettlementRequest {
+	addressVersion: number
+	amountUsd: string
+}
+
 export interface ReceiveCodeData {
 	user: CurrentUserData
 	code: string
@@ -2821,6 +2854,12 @@ export interface ReferralFriendsResponse {
 	message: string
 	data: ReferralFriendsData
 	traceId: string
+}
+
+export interface RejectSolSettlementRequest {
+	reason: string
+}
+export interface RejectSolSettlementRequestParams {
 }
 
 export interface ReviewBalanceRefundRequest {
@@ -3188,6 +3227,41 @@ export interface SolReturnPriorAttempt {
 	outcome: string
 	networkFeeSol: string
 	feeBearer: string
+}
+
+export interface SolSettlementData {
+	settlementIdx: string
+	merchantIdx: string
+	state: 'quoted' | 'pending' | 'rejected'
+	addressVersion: number
+	network: string
+	assetId: string
+	address: string
+	amountUsd: string
+	usdPerSol: string
+	netSol: string
+	feeCapSol: string
+	expiresAt: number
+	submittedAt: number
+	reviewReason: string
+}
+
+export interface SolSettlementListData {
+	items: Array<SolSettlementData>
+}
+
+export interface SolSettlementListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: SolSettlementListData
+}
+
+export interface SolSettlementResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: SolSettlementData
 }
 
 export interface SubmitSettlementAddressRequest {

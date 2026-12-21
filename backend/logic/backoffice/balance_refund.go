@@ -119,8 +119,7 @@ func (s *Service) ApplyBalanceRefund(ctx context.Context, in ApplyRefund) (order
 			return apperror.New(apperror.Conflict, nil)
 		}
 		// The held amount is part of the payable until approval, never new money.
-		res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET refund_held_usd=refund_held_usd+?
-   WHERE merchant_id=? AND balance_usd-refund_held_usd>=?`, amount, p.MerchantID, amount)
+		res, e := tx.ExecCtx(ctx, reserveRefundSQL, amount, p.MerchantID, amount)
 		if e != nil {
 			return e
 		}

@@ -175,6 +175,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/merchant/funds",
+					Handler: backoffice.OwnMerchantFundsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/merchant/onboarding",
 					Handler: backoffice.OwnMerchantOnboardingHandler(serverCtx),
 				},
@@ -330,6 +335,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/merchant/sol-settlements",
+					Handler: backoffice.OwnSolSettlementsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/sol-settlements/:settlementIdx/apply",
+					Handler: backoffice.ApplySolSettlementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/sol-settlements/quote",
+					Handler: backoffice.QuoteSolSettlementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/merchant/webhook",
 					Handler: backoffice.GetMerchantWebhookHandler(serverCtx),
 				},
@@ -430,6 +450,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/admin/sol-refunds/:refundIdx/review",
 					Handler: backoffice.ReviewSolRefundHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/sol-settlements",
+					Handler: backoffice.PendingSolSettlementsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/sol-settlements/:settlementIdx/reject",
+					Handler: backoffice.RejectSolSettlementHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodGet,

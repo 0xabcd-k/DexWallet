@@ -23,6 +23,7 @@ const (
 	Admin                 Kind = "AdminId"
 	Merchant              Kind = "MerchantId"
 	Enterprise            Kind = "EnterpriseId"
+	MerchantSolSettlement Kind = "MerchantSolSettlementId"
 	MerchantTONRefund     Kind = "MerchantTONRefundId"
 	MerchantTONRefundFee  Kind = "MerchantTONRefundFeeId"
 	MerchantBaseRefund    Kind = "MerchantBaseRefundId"

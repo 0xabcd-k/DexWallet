@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { MerchantFundsData, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -1465,4 +1465,84 @@ for (const [jetton, combined] of [[false, false], [true, false], [false, true], 
   } else await page.goto(checkout);
   await expect(page.getByText('Returned to your original wallet · ' + (jetton ? terms.principalUsdt + ' Project test USDT' : terms.principalTon + ' TON'))).toBeVisible();
   await expect(page.getByText('Full refund transaction hash', { exact: false })).toContainText(receipt);
+});
+
+test('merchant settlement reserves the quoted amount once and admin rejection releases it', async ({ page }) => {
+  for (const realm of ['admin', 'merchant']) {
+    const state = await mockBackoffice(page, realm);
+    state.mustChangePassword = false;
+    await page.addInitScript(({ realm, raw }) => localStorage.setItem('dexwallet:' + realm + ':session',
+      JSON.stringify({ generation: 'funds-test', token: raw })), { realm, raw: token(realm, 1) });
+  }
+  const target = { merchantIdx: userIdx, network: 'solana-devnet', assetId: 'solana-devnet:sol',
+    address: '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf', addressVersion: 3 };
+  const entry: SolSettlementData = { ...target, settlementIdx: '01234567890123456', amountUsd: '10.00', usdPerSol: '100',
+    feeCapSol: '0.000005', netSol: '0.099995', expiresAt: Date.now() + 60_000, submittedAt: 0, state: 'quoted', reviewReason: '' };
+  let applyCount = 0, enabled = false;
+  await page.route('**/api/v1/merchant/funds', route => {
+    const pending = entry.state === 'pending';
+    return route.fulfill({ json: envelope({ ...target, incomeUsd: '25.00', payableUsd: '20.00', refundHeldUsd: '7.50',
+      settlementHeldUsd: pending ? '10.00' : '0.00', availableUsd: pending ? '2.50' : '12.50',
+      minimumUsd: '10.00', canQuote: true, canApply: enabled } satisfies MerchantFundsData) });
+  });
+  await page.route('**/api/v1/merchant/sol-settlements?*', route => route.fulfill({ json: envelope({ items: entry.submittedAt ? [entry] : [] }) }));
+  await page.route('**/api/v1/admin/sol-settlements?*', route => route.fulfill({ json: envelope({ items: entry.state === 'pending' ? [entry] : [] }) }));
+  await page.route('**/api/v1/merchant/sol-settlements/quote', route => {
+    expect(route.request().postDataJSON()).toEqual({ amountUsd: '10', addressVersion: 3 });
+    return route.fulfill({ json: envelope({ ...entry, settlementIdx: enabled ? entry.settlementIdx : '' }) });
+  });
+  await page.route('**/api/v1/merchant/sol-settlements/' + entry.settlementIdx + '/apply', route => {
+    expect(route.request().postDataJSON()).toEqual({});
+    entry.state = 'pending'; entry.submittedAt = Date.now();
+    if (++applyCount === 1) return route.abort();
+    return route.fulfill({ json: envelope(entry) });
+  });
+  await page.route('**/api/v1/admin/sol-settlements/' + entry.settlementIdx + '/reject', route => {
+    expect(route.request().postDataJSON()).toEqual({ reason: 'Verify wallet address' });
+    entry.state = 'rejected'; entry.reviewReason = 'Verify wallet address';
+    return route.fulfill({ json: envelope(entry) });
+  });
+  const url = 'http://127.0.0.1:5174/settlements';
+  await page.goto(url);
+  const amount = page.getByLabel('Settlement amount (USD)');
+  const preview = page.getByRole('button', { name: 'Estimate net payout' });
+  const apply = page.getByRole('button', { name: 'Reserve funds and submit for review' });
+  await expect(page.getByText('12.50 USD', { exact: true })).toBeVisible();
+  await amount.fill('10.001');
+  await expect(page.getByText(/at most two decimal places/)).toBeVisible();
+  await amount.fill('9.99');
+  await expect(page.getByText(/below the minimum request/)).toBeVisible();
+  await amount.fill('12.51');
+  await expect(page.getByText(/exceeds the funds available/)).toBeVisible();
+  await expect(preview).toBeDisabled();
+  await amount.fill('10');
+  await preview.click();
+  await expect(page.getByText('0.099995 SOL')).toBeVisible();
+  await expect(apply).toHaveCount(0);
+  enabled = true;
+  await page.reload();
+  await amount.fill('10');
+  await preview.click();
+  await expect(page.getByText('0.000005 SOL')).toBeVisible();
+  await amount.fill('11');
+  await expect(apply).toHaveCount(0);
+  await amount.fill('10');
+  await preview.click();
+  await apply.click();
+  await expect(page.getByText(/If submission is unconfirmed/)).toBeVisible();
+  await expect(amount).toBeDisabled();
+  await apply.click();
+  await expect(page.getByText('2.50 USD', { exact: true })).toBeVisible();
+  await expect(page.locator('summary')).toContainText('Pending review');
+  expect(applyCount).toBe(2);
+  await page.goto('http://127.0.0.1:5175/settlements');
+  await page.locator('summary').click();
+  await expect(page.getByText(target.address, { exact: false })).toBeVisible();
+  await page.getByLabel('Decision reason').fill('Verify wallet address');
+  await page.getByRole('button', { name: 'Reject and release funds' }).click();
+  await expect(page.getByText('No settlement requests')).toBeVisible();
+  await page.goto(url);
+  await expect(page.getByText('12.50 USD', { exact: true })).toBeVisible();
+  await page.locator('summary').click();
+  await expect(page.getByText(/Verify wallet address/)).toBeVisible();
 });

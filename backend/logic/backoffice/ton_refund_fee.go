@@ -182,7 +182,7 @@ func (s *Service) AuthorizeTONRefundFee(ctx context.Context, no string, in TONRe
 		}
 		add := q.CapUsd.Sub(r.FeeCapUsd)
 		if add.IsPositive() {
-			res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET refund_held_usd=refund_held_usd+? WHERE merchant_id=? AND balance_usd-refund_held_usd>=?`, add, order.MerchantId, add)
+			res, e := tx.ExecCtx(ctx, reserveRefundSQL, add, order.MerchantId, add)
 			if e != nil {
 				return e
 			}

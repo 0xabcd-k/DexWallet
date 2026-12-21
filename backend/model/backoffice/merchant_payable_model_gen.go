@@ -38,9 +38,10 @@ type (
 	}
 
 	MerchantPayable struct {
-		RefundHeldUsd decimal.Decimal `db:"refund_held_usd"`
-		MerchantId    int64           `db:"merchant_id"`
-		BalanceUsd    decimal.Decimal `db:"balance_usd"`
+		SettlementHeldUsd decimal.Decimal `db:"settlement_held_usd"`
+		RefundHeldUsd     decimal.Decimal `db:"refund_held_usd"`
+		MerchantId        int64           `db:"merchant_id"`
+		BalanceUsd        decimal.Decimal `db:"balance_usd"`
 	}
 )
 
@@ -72,14 +73,14 @@ func (m *defaultMerchantPayableModel) FindOne(ctx context.Context, merchantId in
 }
 
 func (m *defaultMerchantPayableModel) Insert(ctx context.Context, data *MerchantPayable) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?)", m.table, merchantPayableRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RefundHeldUsd, data.MerchantId, data.BalanceUsd)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?)", m.table, merchantPayableRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.SettlementHeldUsd, data.RefundHeldUsd, data.MerchantId, data.BalanceUsd)
 	return ret, err
 }
 
 func (m *defaultMerchantPayableModel) Update(ctx context.Context, data *MerchantPayable) error {
 	query := fmt.Sprintf("update %s set %s where `merchant_id` = ?", m.table, merchantPayableRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.RefundHeldUsd, data.BalanceUsd, data.MerchantId)
+	_, err := m.conn.ExecCtx(ctx, query, data.SettlementHeldUsd, data.RefundHeldUsd, data.BalanceUsd, data.MerchantId)
 	return err
 }
 

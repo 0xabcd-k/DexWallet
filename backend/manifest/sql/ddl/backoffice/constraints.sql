@@ -184,3 +184,17 @@ ALTER TABLE merchant_payable ADD CONSTRAINT ck_merchant_refund_held CHECK (refun
 ALTER TABLE merchant_delivery
   ADD CONSTRAINT fk_delivery_refund FOREIGN KEY (refund_id) REFERENCES merchant_balance_refund(id),
   ADD CONSTRAINT ck_delivery_refund CHECK ((event_version=1 AND refund_id IS NULL) OR (event_version=2 AND refund_id IS NOT NULL AND order_id IS NOT NULL));
+
+ALTER TABLE merchant_payable
+  ADD CONSTRAINT ck_merchant_settlement_held CHECK (
+    settlement_held_usd>=0 AND refund_held_usd+settlement_held_usd<=balance_usd);
+ALTER TABLE merchant_sol_settlement
+  ADD CONSTRAINT fk_sol_settlement_address FOREIGN KEY (merchant_id,address_version)
+    REFERENCES merchant_settlement_address (merchant_id,version),
+  ADD CONSTRAINT ck_sol_settlement_terms CHECK (
+    amount_usd>0 AND net_lamports>0 AND fee_cap_lamports>0 AND sender<>recipient),
+  ADD CONSTRAINT ck_sol_settlement_state CHECK (
+    (state='quoted' AND submitted_at IS NULL AND reviewed_at IS NULL AND review_reason='') OR
+    (submitted_at IS NOT NULL AND submitted_at<expires_at AND (
+      (state='pending' AND reviewed_at IS NULL AND review_reason='') OR
+      (state='rejected' AND reviewed_at IS NOT NULL AND review_reason<>''))));

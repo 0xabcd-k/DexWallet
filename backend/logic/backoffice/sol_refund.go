@@ -123,16 +123,14 @@ func (s *Service) estimateSolanaRefund(ctx context.Context, chain *chainassets.S
 	if payment.Terms.FeeLamports != o.ActualLamportsFee || order.PaidFeeUsd != payment.ChargedFeeUSD.String() {
 		return empty, apperror.New(apperror.Conflict, errors.New("merchant Solana fee differs from credited receipt"))
 	}
-	var funds struct {
-		Available decimal.Decimal `db:"available"`
-	}
-	if err = s.store.conn.QueryRowCtx(ctx, &funds, "SELECT balance_usd-refund_held_usd AS available FROM merchant_payable WHERE merchant_id=?", order.MerchantId); err != nil {
+	available, err := s.merchantRefundAvailable(ctx, order.MerchantId)
+	if err != nil {
 		return empty, err
 	}
 	if !time.Now().Before(quote.Expires) {
 		return empty, apperror.New(apperror.ServiceUnavailable, errors.New("expired merchant refund preview"))
 	}
-	return solanaRefundEstimate{order: order, previousID: last.Id, orderIdx: orderIdx, paymentIdx: paymentIdx, source: source, payment: payment, quote: quote, available: funds.Available}, nil
+	return solanaRefundEstimate{order: order, previousID: last.Id, orderIdx: orderIdx, paymentIdx: paymentIdx, source: source, payment: payment, quote: quote, available: available}, nil
 }
 
 func refundAtoms(r model.MerchantSolRefund) string {
@@ -390,8 +388,7 @@ func (s *Service) ApplySolRefund(ctx context.Context, in ApplySolRefund) (order 
 			return e
 		}
 		total := refundHold(r)
-		res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET refund_held_usd=refund_held_usd+?
- WHERE merchant_id=? AND balance_usd-refund_held_usd>=?`, total, p.MerchantID, total)
+		res, e := tx.ExecCtx(ctx, reserveRefundSQL, total, p.MerchantID, total)
 		if e != nil {
 			return e
 		}

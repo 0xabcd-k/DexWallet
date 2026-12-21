@@ -108,13 +108,11 @@ func (s *Service) PreviewSolRefundFee(ctx context.Context, chain *chainassets.Se
 		PreviousLamports: r.FeeCapLamports, CapLamports: cap, UsdPerSol: r.UsdPerSol,
 		PreviousUsd: r.FeeCapUsd, CapUsd: decimal.New(cap, -9).Mul(rate).Truncate(2), ExpiresAt: expiry,
 	}
-	var funds struct {
-		Available decimal.Decimal `db:"available"`
-	}
-	if err = s.store.conn.QueryRowCtx(ctx, &funds, "SELECT balance_usd-refund_held_usd AS available FROM merchant_payable WHERE merchant_id=?", p.MerchantID); err != nil {
+	available, err := s.merchantRefundAvailable(ctx, p.MerchantID)
+	if err != nil {
 		return empty, err
 	}
-	short := decimal.Max(decimal.Zero, additionalReserve(q).Sub(funds.Available))
+	short := decimal.Max(decimal.Zero, additionalReserve(q).Sub(available))
 	var quote string
 	if (cap > r.FeeCapLamports || funding > r.FundingCapLamports) && short.IsZero() {
 		res, e := s.store.conn.ExecCtx(ctx, `INSERT INTO merchant_sol_refund_fee
@@ -134,7 +132,7 @@ func (s *Service) PreviewSolRefundFee(ctx context.Context, chain *chainassets.Se
 	}
 	return SolRefundFeePreview{
 		SolRefundFeeConsent: feeConsent(q, quote, idx, r.PayoutSignature), RemainingSOL: decimal.New(r.FeeCapLamports-r.MerchantLamports, -9).String(),
-		RetryFeeSOL: decimal.New(fee, -9).String(), AvailableUSD: funds.Available.StringFixed(2), ShortfallUSD: short.StringFixed(2), ExpiresAt: expiry.UnixMilli(),
+		RetryFeeSOL: decimal.New(fee, -9).String(), AvailableUSD: available.StringFixed(2), ShortfallUSD: short.StringFixed(2), ExpiresAt: expiry.UnixMilli(),
 	}, nil
 }
 
@@ -238,7 +236,7 @@ func reserveSolFee(ctx context.Context, tx sqlx.Session, merchantID int64, previ
 		Held      decimal.Decimal `db:"refund_held_usd"`
 		Available decimal.Decimal `db:"available"`
 	}
-	if err := tx.QueryRowCtx(ctx, &funds, "SELECT refund_held_usd,balance_usd-refund_held_usd AS available FROM merchant_payable WHERE merchant_id=? FOR UPDATE", merchantID); err != nil {
+	if err := tx.QueryRowCtx(ctx, &funds, "SELECT refund_held_usd,"+availablePayableSQL+" AS available FROM merchant_payable WHERE merchant_id=? FOR UPDATE", merchantID); err != nil {
 		return err
 	}
 	if funds.Held.LessThan(previous) {

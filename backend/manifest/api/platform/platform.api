@@ -2116,6 +2116,69 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantIdentityCheckData `json:"data"`
     }
+    MerchantFundsData {
+        MerchantIdx string `json:"merchantIdx"`
+        IncomeUsd string `json:"incomeUsd"`
+        PayableUsd string `json:"payableUsd"`
+        RefundHeldUsd string `json:"refundHeldUsd"`
+        SettlementHeldUsd string `json:"settlementHeldUsd"`
+        AvailableUsd string `json:"availableUsd"`
+        MinimumUsd string `json:"minimumUsd"`
+        AddressVersion int64 `json:"addressVersion"`
+        Network string `json:"network"`
+        AssetId string `json:"assetId"`
+        Address string `json:"address"`
+        CanQuote bool `json:"canQuote"`
+        CanApply bool `json:"canApply"`
+    }
+    SolSettlementData {
+        SettlementIdx string `json:"settlementIdx"`
+        MerchantIdx string `json:"merchantIdx"`
+        State string `json:"state,options=quoted|pending|rejected"`
+        AddressVersion int64 `json:"addressVersion"`
+        Network string `json:"network"`
+        AssetId string `json:"assetId"`
+        Address string `json:"address"`
+        AmountUsd string `json:"amountUsd"`
+        UsdPerSol string `json:"usdPerSol"`
+        NetSol string `json:"netSol"`
+        FeeCapSol string `json:"feeCapSol"`
+        ExpiresAt int64 `json:"expiresAt"`
+        SubmittedAt int64 `json:"submittedAt"`
+        ReviewReason string `json:"reviewReason"`
+    }
+    SolSettlementListData {
+        Items []SolSettlementData `json:"items"`
+    }
+    QuoteSolSettlementRequest {
+        AddressVersion int64 `json:"addressVersion"`
+        AmountUsd string `json:"amountUsd"`
+    }
+    ApplySolSettlementRequest {
+        SettlementIdx string `path:"settlementIdx"`
+    }
+    RejectSolSettlementRequest {
+        SettlementIdx string `path:"settlementIdx"`
+        Reason string `json:"reason"`
+    }
+    MerchantFundsResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantFundsData `json:"data"`
+    }
+    SolSettlementResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data SolSettlementData `json:"data"`
+    }
+    SolSettlementListResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data SolSettlementListData `json:"data"`
+    }
     SettlementAddressVersion {
         MerchantIdx string `json:"merchantIdx"`
         Version int64 `json:"version"`
@@ -2313,6 +2376,14 @@ service platform {
     get /v1/merchant/api-credential returns (MerchantAPICredentialResponse)
     @handler changeMerchantCredential
     post /v1/merchant/api-credential (ChangeMerchantCredentialRequest) returns (MerchantAPICredentialResponse)
+    @handler ownMerchantFunds
+    get /v1/merchant/funds returns (MerchantFundsResponse)
+    @handler ownSolSettlements
+    get /v1/merchant/sol-settlements (MerchantApplicationListRequest) returns (SolSettlementListResponse)
+    @handler quoteSolSettlement
+    post /v1/merchant/sol-settlements/quote (QuoteSolSettlementRequest) returns (SolSettlementResponse)
+    @handler applySolSettlement
+    post /v1/merchant/sol-settlements/:settlementIdx/apply (ApplySolSettlementRequest) returns (SolSettlementResponse)
     @handler ownSettlementAddresses
     get /v1/merchant/settlement-addresses returns (MerchantSettlementAddressesResponse)
     @handler submitSettlementAddress
@@ -2347,6 +2418,10 @@ service platform {
     get /v1/admin/balance-refunds (MerchantApplicationListRequest) returns (BalanceRefundListResponse)
     @handler reviewBalanceRefund
     post /v1/admin/balance-refunds/:refundIdx/review (ReviewBalanceRefundRequest) returns (BalanceRefundResponse)
+    @handler pendingSolSettlements
+    get /v1/admin/sol-settlements (MerchantApplicationListRequest) returns (SolSettlementListResponse)
+    @handler rejectSolSettlement
+    post /v1/admin/sol-settlements/:settlementIdx/reject (RejectSolSettlementRequest) returns (SolSettlementResponse)
     @handler pendingSettlementAddresses
     get /v1/admin/settlement-addresses (MerchantApplicationListRequest) returns (PendingSettlementAddressesResponse)
     @handler reviewSettlementAddress

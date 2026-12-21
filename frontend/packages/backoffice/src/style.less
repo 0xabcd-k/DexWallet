@@ -33,3 +33,19 @@
 .merchant-summary { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 6px 16px; }
 .merchant-summary div { display: contents; }
 .merchant-summary dd { margin: 0; overflow-wrap: anywhere; }
+
+.bo-funds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 16px;
+  padding: 18px;
+  background: #f3f7f5;
+  border-radius: 10px;
+  dt { color: #52645e; }
+  dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; font-weight: 600; overflow-wrap: anywhere; }
+  div:first-child dd { color: #087455; font-size: 1.25em; }
+}
+.bo-settlement {
+  border-top: 1px solid #dce6e2;
+  summary { padding: 14px 0; cursor: pointer; overflow-wrap: anywhere; }
+}

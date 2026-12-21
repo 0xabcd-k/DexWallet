@@ -1,0 +1,49 @@
+package backoffice
+
+import (
+	"context"
+
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/shopspring/decimal"
+)
+
+func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettlementData, err error) {
+	v.SettlementIdx, err = s.Idx(domain.SolSettlementRealm, r.Id)
+	if err != nil {
+		return v, err
+	}
+	v.MerchantIdx, err = s.Idx(domain.MerchantProfile, r.MerchantId)
+	if err != nil {
+		return v, err
+	}
+	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
+	v.AmountUsd, v.UsdPerSol = r.AmountUsd.StringFixed(2), r.UsdPerSol
+	v.NetSol, v.FeeCapSol = decimal.New(r.NetLamports, -9).String(), decimal.New(r.FeeCapLamports, -9).String()
+	v.ExpiresAt, v.ReviewReason = r.ExpiresAt.UnixMilli(), r.ReviewReason
+	if r.SubmittedAt.Valid {
+		v.SubmittedAt = r.SubmittedAt.Time.UnixMilli()
+	}
+	return v, nil
+}
+
+func settlementReply(ctx context.Context, s *domain.Service, r domain.SolSettlement) (*types.SolSettlementResponse, error) {
+	v, err := settlementData(s, r)
+	if err != nil {
+		return nil, err
+	}
+	return &types.SolSettlementResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: v}, nil
+}
+
+func settlementListReply(ctx context.Context, s *domain.Service, rows []domain.SolSettlement) (*types.SolSettlementListResponse, error) {
+	items := make([]types.SolSettlementData, 0, len(rows))
+	for _, r := range rows {
+		v, err := settlementData(s, r)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, v)
+	}
+	return &types.SolSettlementListResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: types.SolSettlementListData{Items: items}}, nil
+}

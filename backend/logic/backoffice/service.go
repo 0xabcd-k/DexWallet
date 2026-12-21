@@ -11,6 +11,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	auth "github.com/0xabcd-k/DexWallet/backend/logic/auth"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	userlogic "github.com/0xabcd-k/DexWallet/backend/logic/user"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
@@ -38,6 +39,8 @@ const (
 )
 
 type Config struct {
+	DevnetSettlementTreasury       string `json:",optional"`
+	DevnetSOLSettlements           bool   `json:",optional"`
 	TONTestnetCombinedUSDTRefunds  bool   `json:",optional"`
 	TONTestnetCombinedRefunds      bool   `json:",optional"`
 	TONTestnetUSDTRefunds          bool   `json:",optional"`
@@ -88,6 +91,8 @@ func Authorized(ctx context.Context) (Authorization, error) {
 type Service struct {
 	webhook                 *webhookSender
 	accounts                *account.Service
+	settlementTreasury      string
+	settlementApplications  bool
 	localPaymentsEnabled    bool
 	tonUSDTRefunds          bool
 	tonRefunds              bool
@@ -134,6 +139,13 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		combinedSOLRefunds:      localPaymentsEnabled && c.DevnetCombinedSOLRefunds,
 		testUSDTRefunds:         localPaymentsEnabled && c.DevnetTestUSDTRefunds,
 		merchantAudience:        namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
+	if localPaymentsEnabled && c.DevnetSettlementTreasury != "" {
+		if err := chainassets.CheckSolWithdrawalTreasury(c.DevnetSettlementTreasury); err != nil {
+			return nil, err
+		}
+		s.settlementTreasury = c.DevnetSettlementTreasury
+		s.settlementApplications = c.DevnetSOLSettlements
+	}
 	for _, r := range []Realm{Admin, Merchant} {
 		kind, secret, aud := idcodec.Admin, c.AdminSecret, session.AdminAudience
 		if r == Merchant {
@@ -164,7 +176,8 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		return nil, err
 	}
 	for realm, kind := range map[Realm]idcodec.Kind{
-		TONRefundRealm: idcodec.MerchantTONRefund, TONRefundFeeRealm: idcodec.MerchantTONRefundFee,
+		SolSettlementRealm: idcodec.MerchantSolSettlement,
+		TONRefundRealm:     idcodec.MerchantTONRefund, TONRefundFeeRealm: idcodec.MerchantTONRefundFee,
 		BaseRefundRealm: idcodec.MerchantBaseRefund, BaseRefundFeeRealm: idcodec.MerchantBaseRefundFee,
 		SolRefundRealm: idcodec.MerchantSolRefund, SolRefundFeeRealm: idcodec.MerchantSolRefundFee,
 		RefundRealm: idcodec.MerchantRefund, DeliveryRealm: idcodec.MerchantDelivery,

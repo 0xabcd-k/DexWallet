@@ -167,4 +167,19 @@ func checkSettlementAddresses(t *testing.T, s *shared.ServiceContext, admin, mer
 	if d.CurrentVersion != 3 || d.LatestVersion != 3 || len(d.Versions) != 1 || d.Versions[0].Address != input.Address || readVersion(1) != a || len(pending()) != 0 {
 		t.Fatal("new current or old snapshot", d)
 	}
+
+	_, raw := call("GET", "/v1/merchant/funds", merchant, nil, 200, "OK")
+	var funds types.MerchantFundsData
+	if err := json.Unmarshal(raw, &funds); err != nil || funds.MerchantIdx != idx || funds.AddressVersion != 3 || funds.Address != input.Address ||
+		funds.CanApply || funds.CanQuote || funds.AvailableUsd != "0.00" || funds.MinimumUsd != "10.00" {
+		t.Fatal("funds with unsupported settlement destination", funds, err)
+	}
+	call("POST", "/v1/merchant/sol-settlements/quote", merchant, types.QuoteSolSettlementRequest{AddressVersion: 3, AmountUsd: "10"}, 403, "PERMISSION_DENIED")
+	for path, token := range map[string]string{"/v1/merchant/sol-settlements": merchant, "/v1/admin/sol-settlements": admin} {
+		_, raw = call("GET", path, token, nil, 200, "OK")
+		var list types.SolSettlementListData
+		if err := json.Unmarshal(raw, &list); err != nil || list.Items == nil || len(list.Items) != 0 {
+			t.Fatal("empty settlements", list, err)
+		}
+	}
 }
