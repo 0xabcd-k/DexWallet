@@ -345,6 +345,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/merchant/sol-settlements/:settlementIdx/confirm",
+					Handler: backoffice.ConfirmSolSettlementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/sol-settlements/:settlementIdx/requote",
+					Handler: backoffice.RequoteSolSettlementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/merchant/sol-settlements/quote",
 					Handler: backoffice.QuoteSolSettlementHandler(serverCtx),
 				},
@@ -458,8 +468,18 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/admin/sol-settlements/:settlementIdx/approve",
+					Handler: backoffice.ApproveSolSettlementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/admin/sol-settlements/:settlementIdx/reject",
 					Handler: backoffice.RejectSolSettlementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/sol-settlements/:settlementIdx/request-payout",
+					Handler: backoffice.RequestSolPayoutHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodGet,

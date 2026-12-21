@@ -40,6 +40,7 @@ const (
 
 type Config struct {
 	DevnetSettlementTreasury       string `json:",optional"`
+	DevnetSOLSettlementReview      bool   `json:",optional"`
 	DevnetSOLSettlements           bool   `json:",optional"`
 	TONTestnetCombinedUSDTRefunds  bool   `json:",optional"`
 	TONTestnetCombinedRefunds      bool   `json:",optional"`
@@ -92,6 +93,7 @@ type Service struct {
 	webhook                 *webhookSender
 	accounts                *account.Service
 	settlementTreasury      string
+	settlementReview        bool
 	settlementApplications  bool
 	localPaymentsEnabled    bool
 	tonUSDTRefunds          bool
@@ -145,6 +147,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		}
 		s.settlementTreasury = c.DevnetSettlementTreasury
 		s.settlementApplications = c.DevnetSOLSettlements
+		s.settlementReview = c.DevnetSOLSettlements && c.DevnetSOLSettlementReview
 	}
 	for _, r := range []Realm{Admin, Merchant} {
 		kind, secret, aud := idcodec.Admin, c.AdminSecret, session.AdminAudience
@@ -176,8 +179,8 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		return nil, err
 	}
 	for realm, kind := range map[Realm]idcodec.Kind{
-		SolSettlementRealm: idcodec.MerchantSolSettlement,
-		TONRefundRealm:     idcodec.MerchantTONRefund, TONRefundFeeRealm: idcodec.MerchantTONRefundFee,
+		SolSettlementRealm: idcodec.MerchantSolSettlement, SolSettlementQuoteRealm: idcodec.MerchantSolSettlementQuote,
+		TONRefundRealm: idcodec.MerchantTONRefund, TONRefundFeeRealm: idcodec.MerchantTONRefundFee,
 		BaseRefundRealm: idcodec.MerchantBaseRefund, BaseRefundFeeRealm: idcodec.MerchantBaseRefundFee,
 		SolRefundRealm: idcodec.MerchantSolRefund, SolRefundFeeRealm: idcodec.MerchantSolRefundFee,
 		RefundRealm: idcodec.MerchantRefund, DeliveryRealm: idcodec.MerchantDelivery,

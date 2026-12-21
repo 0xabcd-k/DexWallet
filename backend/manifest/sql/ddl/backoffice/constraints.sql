@@ -188,13 +188,24 @@ ALTER TABLE merchant_delivery
 ALTER TABLE merchant_payable
   ADD CONSTRAINT ck_merchant_settlement_held CHECK (
     settlement_held_usd>=0 AND refund_held_usd+settlement_held_usd<=balance_usd);
+ALTER TABLE merchant_sol_settlement_quote
+  ADD CONSTRAINT fk_sol_quote_settlement FOREIGN KEY (settlement_id) REFERENCES merchant_sol_settlement (id),
+  ADD CONSTRAINT ck_sol_settlement_quote CHECK (previous_id>=0 AND net_lamports>0 AND fee_cap_lamports>0
+    AND fee_policy<>'' AND (accepted_at IS NULL OR accepted_at<expires_at));
 ALTER TABLE merchant_sol_settlement
   ADD CONSTRAINT fk_sol_settlement_address FOREIGN KEY (merchant_id,address_version)
     REFERENCES merchant_settlement_address (merchant_id,version),
   ADD CONSTRAINT ck_sol_settlement_terms CHECK (
     amount_usd>0 AND net_lamports>0 AND fee_cap_lamports>0 AND sender<>recipient),
-  ADD CONSTRAINT ck_sol_settlement_state CHECK (
-    (state='quoted' AND submitted_at IS NULL AND reviewed_at IS NULL AND review_reason='') OR
-    (submitted_at IS NOT NULL AND submitted_at<expires_at AND (
-      (state='pending' AND reviewed_at IS NULL AND review_reason='') OR
-      (state='rejected' AND reviewed_at IS NOT NULL AND review_reason<>''))));
+  ADD CONSTRAINT fk_sol_settlement_quote FOREIGN KEY (id,accepted_quote_id)
+    REFERENCES merchant_sol_settlement_quote (settlement_id,id),
+  ADD CONSTRAINT ck_sol_settlement_review CHECK (
+    (state='quoted' AND submitted_at IS NULL AND accepted_quote_id IS NULL) OR
+    (state IN ('pending','approved','requested','rejected') AND submitted_at IS NOT NULL AND submitted_at<expires_at)),
+  ADD CONSTRAINT ck_sol_settlement_decision CHECK (
+    (state IN ('quoted','pending') AND reviewed_at IS NULL AND review_reason='') OR
+    (state IN ('approved','requested','rejected') AND reviewed_at IS NOT NULL AND review_reason<>'')),
+  ADD CONSTRAINT ck_sol_settlement_request CHECK (
+    (state NOT IN ('approved','requested') OR accepted_quote_id IS NOT NULL) AND
+    ((state='requested' AND requested_at IS NOT NULL AND request_fee_lamports>0) OR
+     (state<>'requested' AND requested_at IS NULL AND request_fee_lamports=0)));

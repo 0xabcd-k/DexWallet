@@ -50,17 +50,11 @@ func (s *Service) QuoteSolSettlement(ctx context.Context, a Actor, chain SolSett
 	if amount.GreaterThan(v.Available) {
 		return row, apperror.New(apperror.InsufficientBalance, nil)
 	}
-	terms, err := chain.QuoteSolWithdrawal(ctx, -v.MerchantID, s.settlementTreasury, v.Address.Address, amount)
-	if err != nil {
+	row = SolSettlement{MerchantId: v.MerchantID, AddressVersion: version, Network: v.Address.Network, AssetId: v.Address.AssetId,
+		Recipient: v.Address.Address, Sender: s.settlementTreasury, AmountUsd: amount, State: SettlementQuoted}
+	if err = priceSolSettlement(ctx, chain, &row); err != nil {
 		return row, err
 	}
-	if !terms.NetAtoms.BigInt().IsInt64() || !terms.FeeAtoms.BigInt().IsInt64() {
-		return row, apperror.New(apperror.InvalidArgument, errors.New("settlement exceeds supported lamports"))
-	}
-	row = SolSettlement{MerchantId: v.MerchantID, AddressVersion: version, Network: v.Address.Network, AssetId: v.Address.AssetId,
-		Recipient: v.Address.Address, Sender: s.settlementTreasury, AmountUsd: amount, UsdPerSol: terms.Rate.String(),
-		RateSource: terms.RateSource, RateVersion: terms.RateVersion, NetLamports: terms.NetAtoms.IntPart(),
-		FeeCapLamports: terms.FeeAtoms.IntPart(), ExpiresAt: terms.ExpiresAt, State: SettlementQuoted}
 	if !v.CanApply {
 		return row, nil
 	}
@@ -73,14 +67,14 @@ func (s *Service) QuoteSolSettlement(ctx context.Context, a Actor, chain SolSett
 }
 
 func (m *store) lockSolSettlement(ctx context.Context, id int64) (row SolSettlement, err error) {
-	err = m.conn.QueryRowCtx(ctx, &row, "SELECT * FROM merchant_sol_settlement WHERE id=? FOR UPDATE", id)
+	err = m.conn.QueryRowCtx(ctx, &row, settlementSelect+" WHERE s.id=? FOR UPDATE", id)
 	if errors.Is(err, sqlx.ErrNotFound) {
 		err = apperror.New(apperror.NotFound, err)
 	}
 	return row, err
 }
 
-func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx string) (row SolSettlement, err error) {
+func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx, feePolicy string) (row SolSettlement, err error) {
 	id, err := s.Decode(SolSettlementRealm, idx)
 	if err != nil {
 		return row, apperror.New(apperror.InvalidArgument, err)
@@ -133,11 +127,24 @@ func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx string) (
 		if !now.Before(row.ExpiresAt) {
 			return apperror.New(apperror.Conflict, errors.New("settlement quote expired"))
 		}
+		before := row
 		row.State, row.SubmittedAt = SettlementPending, sql.NullTime{Time: now, Valid: true}
-		if _, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,submitted_at=? WHERE id=?", row.State, now, id); e != nil {
+		// Legacy clients may still reserve funds. They cannot authorize a payout implicitly.
+		if feePolicy != "" {
+			if !s.settlementReview || feePolicy != SolSettlementGasPolicy {
+				return apperror.New(apperror.Conflict, nil)
+			}
+			quote := settlementQuote(row)
+			quote.AcceptedAt = row.SubmittedAt
+			if e = m.saveSettlementQuote(ctx, &quote); e != nil {
+				return e
+			}
+			row.AcceptedQuoteId = sql.NullInt64{Int64: quote.Id, Valid: true}
+		}
+		if _, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,submitted_at=?,accepted_quote_id=? WHERE id=?", row.State, now, row.AcceptedQuoteId, id); e != nil {
 			return e
 		}
-		return s.audit(ctx, m, a, actionApplySettlement, SolSettlementRealm, &Account{Id: id}, SettlementQuoted, row.State, "", ResultSuccess)
+		return s.auditSettlement(ctx, m, a, actionApplySettlement, before, row, "")
 	})
 	if err != nil {
 		err = s.failure(ctx, a, actionApplySettlement, SolSettlementRealm, &Account{Id: id}, "", err)
@@ -145,9 +152,14 @@ func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx string) (
 	return row, err
 }
 
-// Rejection only applies before any payout task exists. A disabled application
-// switch must not prevent release of an existing pending reservation.
-func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx, reason string) (row SolSettlement, err error) {
+// An application switch must not block release of an unexecuted hold.
+// "requested" is strictly unsigned and unexported. A signer must move out
+// of this state under the same row lock before releasing any executable data.
+func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx string, decision SettlementReview) (row SolSettlement, err error) {
+	reason := decision.Reason
+	if decision.ExpectedState == "" {
+		decision.ExpectedState = SettlementPending
+	}
 	id, err := s.Decode(SolSettlementRealm, idx)
 	if err != nil || !reasonOK(reason) {
 		return row, apperror.New(apperror.InvalidArgument, err)
@@ -166,12 +178,16 @@ func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx, reason 
 		if e != nil {
 			return e
 		}
+		if !s.matchesSettlementQuote(row, decision.QuoteIdx) {
+			return apperror.New(apperror.Conflict, nil)
+		}
 		if row.State == SettlementRejected && row.ReviewReason == reason {
 			return nil
 		}
-		if row.State != SettlementPending {
+		if row.State != decision.ExpectedState || !canReviseUnsignedSettlement(row, time.Now()) {
 			return apperror.New(apperror.Conflict, nil)
 		}
+		before := row
 		res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET settlement_held_usd=settlement_held_usd-?
     WHERE merchant_id=? AND settlement_held_usd>=?`, row.AmountUsd, row.MerchantId, row.AmountUsd)
 		if e != nil {
@@ -185,11 +201,12 @@ func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx, reason 
 			return apperror.New(apperror.Conflict, errors.New("missing merchant settlement hold"))
 		}
 		row.State, row.ReviewReason = SettlementRejected, reason
+		row.RequestedAt, row.RequestFeeLamports = sql.NullTime{}, 0
 		row.ReviewedAt = sql.NullTime{Time: time.Now().UTC().Truncate(time.Millisecond), Valid: true}
-		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=? WHERE id=?`, row.State, reason, row.ReviewedAt, id); e != nil {
+		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=NULL,request_fee_lamports=0 WHERE id=?`, row.State, reason, row.ReviewedAt, id); e != nil {
 			return e
 		}
-		return s.audit(ctx, m, a, actionRejectSettlement, SolSettlementRealm, &Account{Id: id}, SettlementPending, row.State, reason, ResultSuccess)
+		return s.auditSettlement(ctx, m, a, actionRejectSettlement, before, row, reason)
 	})
 	if err != nil {
 		err = s.failure(ctx, a, actionRejectSettlement, SolSettlementRealm, &Account{Id: id}, reason, err)
@@ -205,8 +222,8 @@ func (s *Service) OwnSolSettlements(ctx context.Context, a Actor, page int64) (r
 	if page < 1 || page > 1000000 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, `SELECT * FROM merchant_sol_settlement WHERE merchant_id=? AND submitted_at IS NOT NULL
- ORDER BY submitted_at DESC,id DESC LIMIT ? OFFSET ?`, p.MerchantID, PageSize, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, settlementSelect+` WHERE s.merchant_id=? AND s.submitted_at IS NOT NULL
+ ORDER BY s.submitted_at DESC,s.id DESC LIMIT ? OFFSET ?`, p.MerchantID, PageSize, (page-1)*PageSize)
 	return rows, err
 }
 
@@ -217,7 +234,7 @@ func (s *Service) PendingSolSettlements(ctx context.Context, a Actor, page int64
 	if page < 1 || page > 1000000 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, `SELECT * FROM merchant_sol_settlement WHERE state=?
- ORDER BY submitted_at,id LIMIT ? OFFSET ?`, SettlementPending, PageSize, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, settlementSelect+` WHERE s.state IN (?,?,?)
+ ORDER BY s.submitted_at,s.id LIMIT ? OFFSET ?`, SettlementPending, SettlementApproved, SettlementRequested, PageSize, (page-1)*PageSize)
 	return rows, err
 }

@@ -141,6 +141,7 @@ type ApplySolRefundRequest struct {
 
 type ApplySolSettlementRequest struct {
 	SettlementIdx string `path:"settlementIdx"`
+	FeePolicy     string `json:"feePolicy,optional"`
 }
 
 type ApplyTestUsdtRefundRequest struct {
@@ -202,6 +203,12 @@ type ApplyUsdcRefundRequest struct {
 	FundingCapSol    string `json:"fundingCapSol"`
 	FundingCapUsd    string `json:"fundingCapUsd"`
 	Reason           string `json:"reason"`
+}
+
+type ApproveSolSettlementRequest struct {
+	SettlementIdx string `path:"settlementIdx"`
+	QuoteIdx      string `json:"quoteIdx"`
+	Reason        string `json:"reason"`
 }
 
 type AssignLimitPlanRequest struct {
@@ -883,6 +890,12 @@ type CompletionListRequest struct {
 	Before  string `form:"before,optional"`
 	TaskIdx string `form:"taskIdx,optional"`
 	Limit   int64  `form:"limit,default=20,range=[1:100]"`
+}
+
+type ConfirmSolSettlementRequest struct {
+	SettlementIdx string `path:"settlementIdx"`
+	QuoteIdx      string `json:"quoteIdx"`
+	FeePolicy     string `json:"feePolicy"`
 }
 
 type ConfirmedDepositQuoteData struct {
@@ -2805,7 +2818,19 @@ type ReferralFriendsResponse struct {
 
 type RejectSolSettlementRequest struct {
 	SettlementIdx string `path:"settlementIdx"`
+	QuoteIdx      string `json:"quoteIdx,optional"`
+	ExpectedState string `json:"expectedState,optional"`
 	Reason        string `json:"reason"`
+}
+
+type RequestSolPayoutRequest struct {
+	SettlementIdx string `path:"settlementIdx"`
+	QuoteIdx      string `json:"quoteIdx"`
+}
+
+type RequoteSolSettlementRequest struct {
+	SettlementIdx    string `path:"settlementIdx"`
+	PreviousQuoteIdx string `json:"previousQuoteIdx,optional"`
 }
 
 type ReviewBalanceRefundRequest struct {
@@ -3169,7 +3194,12 @@ type SolReturnPriorAttempt struct {
 type SolSettlementData struct {
 	SettlementIdx  string `json:"settlementIdx"`
 	MerchantIdx    string `json:"merchantIdx"`
-	State          string `json:"state,options=quoted|pending|rejected"`
+	State          string `json:"state,options=quoted|pending|approved|requested|rejected"`
+	QuoteIdx       string `json:"quoteIdx"`
+	FeePolicy      string `json:"feePolicy"`
+	ReviewEnabled  bool   `json:"reviewEnabled"`
+	RequestedAt    int64  `json:"requestedAt"`
+	RequestFeeSol  string `json:"requestFeeSol"`
 	AddressVersion int64  `json:"addressVersion"`
 	Network        string `json:"network"`
 	AssetId        string `json:"assetId"`

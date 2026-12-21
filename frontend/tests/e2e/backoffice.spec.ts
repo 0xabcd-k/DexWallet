@@ -1476,7 +1476,7 @@ test('merchant settlement reserves the quoted amount once and admin rejection re
   }
   const target = { merchantIdx: userIdx, network: 'solana-devnet', assetId: 'solana-devnet:sol',
     address: '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf', addressVersion: 3 };
-  const entry: SolSettlementData = { ...target, settlementIdx: '01234567890123456', amountUsd: '10.00', usdPerSol: '100',
+  const entry: SolSettlementData = { ...target, feePolicy: '', quoteIdx: '', reviewEnabled: false, requestedAt: 0, requestFeeSol: '', settlementIdx: '01234567890123456', amountUsd: '10.00', usdPerSol: '100',
     feeCapSol: '0.000005', netSol: '0.099995', expiresAt: Date.now() + 60_000, submittedAt: 0, state: 'quoted', reviewReason: '' };
   let applyCount = 0, enabled = false;
   await page.route('**/api/v1/merchant/funds', route => {
@@ -1545,4 +1545,103 @@ test('merchant settlement reserves the quoted amount once and admin rejection re
   await expect(page.getByText('12.50 USD', { exact: true })).toBeVisible();
   await page.locator('summary').click();
   await expect(page.getByText(/Verify wallet address/)).toBeVisible();
+});
+
+test('merchant settlement binds Gas consent, reapproval and one manual payout request to the same quote', async ({ page }) => {
+  for (const realm of ['admin', 'merchant']) {
+    (await mockBackoffice(page, realm)).mustChangePassword = false;
+    await page.addInitScript(({ realm, raw }) => localStorage.setItem('dexwallet:' + realm + ':session',
+      JSON.stringify({ generation: 'settlement-review', token: raw })), { realm, raw: token(realm, 1) });
+  }
+  const merchant = 'http://127.0.0.1:5174/settlements', admin = 'http://127.0.0.1:5175/settlements';
+  const feePolicy = 'sol_actual_shared_v1', settlementIdx = '01234567890123456';
+  const target = { merchantIdx: userIdx, network: 'solana-devnet', assetId: 'solana-devnet:sol',
+    address: '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf', addressVersion: 3 };
+  const entry: SolSettlementData = { ...target, settlementIdx, feePolicy, quoteIdx: '', reviewEnabled: true,
+    amountUsd: '10.00', usdPerSol: '100', netSol: '0.099995', feeCapSol: '0.000005', expiresAt: Date.now() + 120_000,
+    submittedAt: 0, requestedAt: 0, requestFeeSol: '', state: 'quoted', reviewReason: '' };
+  const first = '00123456789012345', next = '00123456789012346';
+  const terms = { quoteIdx: next, netSol: '0.079995', usdPerSol: '125' };
+  let requested = 0;
+  await page.route('**/api/v1/merchant/funds', route => route.fulfill({ json: envelope({ ...target,
+    incomeUsd: '10.00', payableUsd: '10.00', minimumUsd: '10.00', refundHeldUsd: '0.00',
+    settlementHeldUsd: entry.submittedAt ? '10.00' : '0.00', availableUsd: entry.submittedAt ? '0.00' : '10.00',
+    canQuote: true, canApply: true } satisfies MerchantFundsData) }));
+  await page.route('**/api/v1/*/sol-settlements?*', route => route.fulfill({ json: envelope({ items: entry.submittedAt ? [entry] : [] }) }));
+  await page.route('**/api/v1/merchant/sol-settlements/quote', route => route.fulfill({ json: envelope(entry) }));
+  const url = '**/api/v1/merchant/sol-settlements/' + settlementIdx, review = '**/api/v1/admin/sol-settlements/' + settlementIdx;
+  await page.route(url + '/apply', route => {
+    expect(route.request().postDataJSON()).toEqual({ feePolicy });
+    entry.state = 'pending'; entry.submittedAt = Date.now(); entry.quoteIdx = first;
+    return route.fulfill({ json: envelope(entry) });
+  });
+  await page.route(url + '/requote', route => {
+    expect(route.request().postDataJSON()).toEqual({ previousQuoteIdx: first });
+    return route.fulfill({ json: envelope({ ...entry, ...terms, state: 'quoted', expiresAt: Date.now() + 120_000 }) });
+  });
+  await page.route(url + '/confirm', route => {
+    expect(route.request().postDataJSON()).toEqual({ quoteIdx: next, feePolicy });
+    Object.assign(entry, terms, { state: 'pending', reviewReason: '', expiresAt: Date.now() + 120_000 });
+    return route.fulfill({ json: envelope(entry) });
+  });
+  await page.route(review + '/approve', route => {
+    expect(route.request().postDataJSON()).toEqual({ quoteIdx: entry.quoteIdx, reason: 'Wallet checked' });
+    entry.state = 'approved'; entry.reviewReason = 'Wallet checked';
+    return route.fulfill({ json: envelope(entry) });
+  });
+  await page.route(review + '/request-payout', route => {
+    expect(route.request().postDataJSON()).toEqual({ quoteIdx: next });
+    requested++;
+    entry.state = 'requested'; entry.requestedAt = Date.now(); entry.requestFeeSol = '0.000005';
+    return route.fulfill({ json: envelope(entry) });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const consent = page.getByRole('checkbox', { name: /I authorize actual network fees/ });
+  const approve = async () => {
+    await page.goto(admin);
+    await page.locator('summary').click();
+    await expect(button('Request payout')).toHaveCount(0);
+    await page.getByLabel('Decision reason').fill('Wallet checked');
+    await button('Approve settlement').click();
+    await expect(page.locator('summary')).toContainText('Approved, awaiting payout request');
+  };
+  await page.goto(merchant);
+  await page.getByLabel('Settlement amount (USD)').fill('10');
+  await button('Estimate net payout').click();
+  const submit = button('Reserve funds and submit for review');
+  await expect(submit).toBeDisabled();
+  await consent.check();
+  await submit.click();
+  await expect(page.locator('summary')).toContainText('Pending review');
+  await approve();
+  entry.expiresAt = Date.now() - 1;
+  await page.reload();
+  await page.locator('summary').click();
+  await expect(button('Request payout')).toHaveCount(0);
+  await page.goto(merchant);
+  await page.locator('summary').click();
+  await button('Requote original address').click();
+  await expect(page.getByText('0.079995 SOL')).toBeVisible();
+  const confirm = button('Confirm new quote and resubmit for review');
+  await expect(confirm).toBeDisabled();
+  await consent.check();
+  await confirm.click();
+  await expect(page.locator('summary')).toContainText('Pending review');
+  await approve();
+  await page.locator('summary').click();
+  await button('Request payout').click();
+  await expect(page.locator('summary')).toContainText('Requested, awaiting signature');
+  await page.locator('summary').click();
+  await expect(button('Reject and release funds')).toHaveCount(0);
+  await expect(button('Request payout')).toHaveCount(0);
+  await page.goto(merchant);
+  await expect(page.locator('summary')).toContainText('Requested, awaiting signature');
+  expect(requested).toBe(1);
+  entry.expiresAt = Date.now() - 1;
+  await page.goto(admin);
+  await expect(page.locator('summary')).toContainText('Merchant confirmation needed');
+  await page.locator('summary').click();
+  await expect(page.getByText(/no signature or exported proposal/)).toBeVisible();
+  await expect(button('Reject and release funds')).toBeDisabled();
+  await expect(button('Request payout')).toHaveCount(0);
 });

@@ -39,24 +39,27 @@ type (
 	}
 
 	MerchantSolSettlement struct {
-		Id             int64           `db:"id"`
-		MerchantId     int64           `db:"merchant_id"`
-		AddressVersion int64           `db:"address_version"`
-		Network        string          `db:"network"`
-		AssetId        string          `db:"asset_id"`
-		Recipient      string          `db:"recipient"`
-		Sender         string          `db:"sender"`
-		AmountUsd      decimal.Decimal `db:"amount_usd"`
-		UsdPerSol      string          `db:"usd_per_sol"`
-		RateSource     string          `db:"rate_source"`
-		RateVersion    string          `db:"rate_version"`
-		NetLamports    int64           `db:"net_lamports"`
-		FeeCapLamports int64           `db:"fee_cap_lamports"`
-		ExpiresAt      time.Time       `db:"expires_at"`
-		State          string          `db:"state"`
-		SubmittedAt    sql.NullTime    `db:"submitted_at"`
-		ReviewedAt     sql.NullTime    `db:"reviewed_at"`
-		ReviewReason   string          `db:"review_reason"`
+		AcceptedQuoteId    sql.NullInt64   `db:"accepted_quote_id"`
+		RequestedAt        sql.NullTime    `db:"requested_at"`
+		RequestFeeLamports int64           `db:"request_fee_lamports"`
+		Id                 int64           `db:"id"`
+		MerchantId         int64           `db:"merchant_id"`
+		AddressVersion     int64           `db:"address_version"`
+		Network            string          `db:"network"`
+		AssetId            string          `db:"asset_id"`
+		Recipient          string          `db:"recipient"`
+		Sender             string          `db:"sender"`
+		AmountUsd          decimal.Decimal `db:"amount_usd"`
+		UsdPerSol          string          `db:"usd_per_sol"`
+		RateSource         string          `db:"rate_source"`
+		RateVersion        string          `db:"rate_version"`
+		NetLamports        int64           `db:"net_lamports"`
+		FeeCapLamports     int64           `db:"fee_cap_lamports"`
+		ExpiresAt          time.Time       `db:"expires_at"`
+		State              string          `db:"state"`
+		SubmittedAt        sql.NullTime    `db:"submitted_at"`
+		ReviewedAt         sql.NullTime    `db:"reviewed_at"`
+		ReviewReason       string          `db:"review_reason"`
 	}
 )
 
@@ -88,14 +91,14 @@ func (m *defaultMerchantSolSettlementModel) FindOne(ctx context.Context, id int6
 }
 
 func (m *defaultMerchantSolSettlementModel) Insert(ctx context.Context, data *MerchantSolSettlement) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.AcceptedQuoteId, data.RequestedAt, data.RequestFeeLamports, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason)
 	return ret, err
 }
 
 func (m *defaultMerchantSolSettlementModel) Update(ctx context.Context, data *MerchantSolSettlement) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolSettlementRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason, data.Id)
+	_, err := m.conn.ExecCtx(ctx, query, data.AcceptedQuoteId, data.RequestedAt, data.RequestFeeLamports, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason, data.Id)
 	return err
 }
 

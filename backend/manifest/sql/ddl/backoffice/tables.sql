@@ -161,7 +161,26 @@ CREATE TABLE `merchant_balance_refund` (
   KEY `ix_balance_refund_queue` (`state`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
+CREATE TABLE `merchant_sol_settlement_quote` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `settlement_id` bigint NOT NULL,
+  `previous_id` bigint NOT NULL,
+  `usd_per_sol` varchar(80) NOT NULL,
+  `rate_source` varchar(128) NOT NULL,
+  `rate_version` varchar(128) NOT NULL,
+  `net_lamports` bigint NOT NULL,
+  `fee_cap_lamports` bigint NOT NULL,
+  `expires_at` datetime(3) NOT NULL,
+  `fee_policy` varchar(32) NOT NULL,
+  `accepted_at` datetime(3) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_sol_settlement_quote` (`settlement_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
 CREATE TABLE `merchant_sol_settlement` (
+  `accepted_quote_id` bigint DEFAULT NULL,
+  `requested_at` datetime(3) DEFAULT NULL,
+  `request_fee_lamports` bigint NOT NULL DEFAULT 0,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `merchant_id` bigint NOT NULL,
   `address_version` bigint NOT NULL,
@@ -181,6 +200,7 @@ CREATE TABLE `merchant_sol_settlement` (
   `reviewed_at` datetime(3) DEFAULT NULL,
   `review_reason` varchar(512) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
+  KEY `idx_sol_settlement_quote` (`id`,`accepted_quote_id`),
   KEY `idx_settlement_history` (`merchant_id`,`submitted_at`,`id`),
   KEY `idx_settlement_pending` (`state`,`submitted_at`,`id`),
   KEY `idx_settlement_address` (`merchant_id`,`address_version`)

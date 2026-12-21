@@ -46,6 +46,8 @@ const (
 	Withdrawal            Kind = "WithdrawalId"
 	Payment               Kind = "PaymentId"
 )
+const MerchantSolSettlementQuote Kind = "MerchantSolSettlementQuoteId"
+
 const minDigits = 16
 const maxDigits = 19
 

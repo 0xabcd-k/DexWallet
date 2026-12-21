@@ -18,6 +18,18 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	if err != nil {
 		return v, err
 	}
+	v.QuoteIdx, err = s.Idx(domain.SolSettlementQuoteRealm, r.AcceptedQuoteId.Int64)
+	if err != nil {
+		return v, err
+	}
+	v.ReviewEnabled = s.SettlementReviewEnabled()
+	if r.AcceptedQuoteId.Valid || (v.ReviewEnabled && r.State == domain.SettlementQuoted) {
+		v.FeePolicy = domain.SolSettlementGasPolicy
+	}
+	if r.RequestedAt.Valid {
+		v.RequestedAt = r.RequestedAt.Time.UnixMilli()
+		v.RequestFeeSol = decimal.New(r.RequestFeeLamports, -9).String()
+	}
 	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
 	v.AmountUsd, v.UsdPerSol = r.AmountUsd.StringFixed(2), r.UsdPerSol
 	v.NetSol, v.FeeCapSol = decimal.New(r.NetLamports, -9).String(), decimal.New(r.FeeCapLamports, -9).String()

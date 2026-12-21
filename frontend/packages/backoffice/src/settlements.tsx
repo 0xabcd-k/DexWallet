@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Alert, Button, Input, Space, Tag } from 'antd';
+import { Alert, Button, Checkbox, Input, Space, Tag } from 'antd';
 import { ApiError, decodeData, decodeItems } from '@dexwallet/api-client';
 import type {
-  MerchantFundsData, QuoteSolSettlementRequest, RejectSolSettlementRequest, SolSettlementData,
+  ApplySolSettlementRequest, ApproveSolSettlementRequest, ConfirmSolSettlementRequest, MerchantFundsData,
+  QuoteSolSettlementRequest, RejectSolSettlementRequest, RequestSolPayoutRequest, RequoteSolSettlementRequest, SolSettlementData,
 } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
@@ -11,6 +12,25 @@ import { Paging } from './paging';
 
 const path = '/sol-settlements';
 type Entry = SolSettlementData;
+const gasPolicy = 'sol_actual_shared_v1';
+
+function useExpired(until: number) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!until || until <= Date.now()) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), until - Date.now() + 1);
+    return () => window.clearTimeout(timer);
+  }, [until]);
+  return until <= Math.max(now, Date.now());
+}
+
+function GasConsent({ checked, disabled, change }: { checked: boolean; disabled: boolean; change: (v: boolean) => void }) {
+  const { t } = useTranslation();
+  return <>
+    <p>{t('stGasTerms')}</p>
+    <Checkbox checked={checked} disabled={disabled} onChange={e => change(e.target.checked)}>{t('stConsent')}</Checkbox>
+  </>;
+}
 
 function Destination({ row }: { row: Entry | MerchantFundsData }) {
   const { t } = useTranslation();
@@ -45,12 +65,8 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
   const { client } = useAuth(), { t } = useTranslation();
   const [amount, setAmount] = useState(''), [quote, setQuote] = useState<Entry>();
   const [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
-  const [expired, setExpired] = useState(false), [uncertain, setUncertain] = useState(false);
-  useEffect(() => {
-    if (!quote) return;
-    const timer = window.setTimeout(() => setExpired(true), Math.max(0, quote.expiresAt - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [quote]);
+  const [consent, setConsent] = useState(false), [uncertain, setUncertain] = useState(false);
+  const expired = useExpired(quote?.expiresAt ?? 0);
   const minimum = cents(funds.minimumUsd), available = cents(funds.availableUsd);
   const requested = /^(0|[1-9]\d{0,17})(\.\d{1,2})?$/.test(amount) ? cents(amount) : undefined;
   const valid = requested !== undefined && requested >= minimum && requested <= available;
@@ -62,15 +78,17 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
       const row = await client.request(path + '/quote', decodeData<Entry>, {
         method: 'POST', body: { addressVersion: funds.addressVersion, amountUsd: amount } satisfies QuoteSolSettlementRequest,
       });
-      setQuote(row); setExpired(row.expiresAt <= Date.now());
+      setQuote(row); setConsent(false);
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   async function apply() {
     if (!quote?.settlementIdx || busy || (!uncertain && Date.now() >= quote.expiresAt)) return;
+    if (quote.reviewEnabled && (!consent || quote.feePolicy !== gasPolicy)) return;
+    const body: ApplySolSettlementRequest = quote.reviewEnabled ? { feePolicy: gasPolicy } : {};
     setBusy(true); setError(undefined);
     try {
       await client.request(path + '/' + encodeURIComponent(quote.settlementIdx) + '/apply', decodeData<Entry>,
-        { method: 'POST', body: {} });
+        { method: 'POST', body });
       reload();
     } catch (e) {
       setError(e);
@@ -103,7 +121,9 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
           <Terms row={quote}/>
           {expired && !uncertain && <p role="status">{t('stExpired')}</p>}
           {uncertain && <Alert type="warning" title={t('stUnknown')}/>}
-          {funds.canApply && quote.settlementIdx && <Button type="primary" disabled={busy || (expired && !uncertain)}
+          {quote.reviewEnabled && <GasConsent checked={consent} disabled={busy || uncertain} change={setConsent}/>}
+          {funds.canApply && quote.settlementIdx && <Button type="primary"
+            disabled={busy || (expired && !uncertain) || (quote.reviewEnabled && (!consent || quote.feePolicy !== gasPolicy))}
             onClick={() => void apply()}>{t('stApply')}</Button>}
         </>}
         {error !== undefined && <Failure error={error}/>}
@@ -112,30 +132,98 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
   </div>;
 }
 
-function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; reload: () => void }) {
+function MerchantRequote({ row, reload }: { row: Entry; reload: () => void }) {
   const { client } = useAuth(), { t } = useTranslation();
-  const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  async function reject() {
+  const [draft, setDraft] = useState<Entry>(), [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const expired = useExpired(draft?.expiresAt ?? 0);
+  const url = path + '/' + encodeURIComponent(row.settlementIdx);
+  async function estimate() {
+    setBusy(true); setError(undefined); setDraft(undefined); setConsent(false);
+    try {
+      const result = await client.request(url + '/requote', decodeData<Entry>, {
+        method: 'POST', body: { previousQuoteIdx: row.quoteIdx } satisfies RequoteSolSettlementRequest,
+      });
+      setDraft(result);
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  async function confirm() {
+    if (!draft || !consent || draft.feePolicy !== gasPolicy || Date.now() >= draft.expiresAt) return;
     setBusy(true); setError(undefined);
     try {
-      await client.request(path + '/' + encodeURIComponent(row.settlementIdx) + '/reject', decodeData<Entry>,
-        { method: 'POST', body: { reason } satisfies RejectSolSettlementRequest });
+      await client.request(url + '/confirm', decodeData<Entry>, {
+        method: 'POST', body: { quoteIdx: draft.quoteIdx, feePolicy: gasPolicy } satisfies ConfirmSolSettlementRequest,
+      });
       reload();
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
+  return <>
+    <p>{t('stRequoteHint')}</p>
+    <Button disabled={busy} onClick={() => void estimate()}>{t('stRequote')}</Button>
+    {draft && <>
+      <h3>{t('stNewTerms')}</h3>
+      <Terms row={draft}/>
+      {expired ? <p role="status">{t('stExpired')}</p> : <>
+        <GasConsent checked={consent} disabled={busy} change={setConsent}/>
+        <Button type="primary" disabled={busy || !consent || draft.feePolicy !== gasPolicy}
+          onClick={() => void confirm()}>{t('stConfirm')}</Button>
+      </>}
+    </>}
+    {error !== undefined && <Failure error={error}/>}
+  </>;
+}
+
+function AdminReview({ row, reload, expired }: { row: Entry; reload: () => void; expired: boolean }) {
+  const { client } = useAuth(), { t } = useTranslation();
+  const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const canAdvance = row.reviewEnabled && !!row.quoteIdx && row.feePolicy === gasPolicy && !expired;
+  async function submit(action: 'approve' | 'request-payout' | 'reject') {
+    const quoteIdx = row.quoteIdx;
+    const body = action === 'approve' ? { quoteIdx, reason } satisfies ApproveSolSettlementRequest
+      : action === 'request-payout' ? { quoteIdx } satisfies RequestSolPayoutRequest
+        : { reason, ...(quoteIdx && { quoteIdx, expectedState: row.state }) } satisfies RejectSolSettlementRequest;
+    setBusy(true); setError(undefined);
+    try {
+      await client.request(path + '/' + encodeURIComponent(row.settlementIdx) + '/' + action,
+        decodeData<Entry>, { method: 'POST', body });
+      reload();
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  }
+  return <>
+    {canAdvance && row.state === 'approved' && <>
+      <p>{t('stRequestHint')}</p>
+      <Button type="primary" disabled={busy} onClick={() => void submit('request-payout')}>{t('stRequest')}</Button>
+    </>}
+    <label>{t('moReviewReason')}<Input.TextArea maxLength={512} disabled={busy} value={reason}
+      onChange={e => setReason(e.target.value)}/></label>
+    {canAdvance && row.state === 'pending' && <Button type="primary" disabled={busy || !reason.trim()}
+      onClick={() => void submit('approve')}>{t('stApprove')}</Button>}
+    {row.state === 'requested' && <p>{t('stUnsigned')}</p>}
+    <Button danger disabled={busy || !reason.trim()} onClick={() => void submit('reject')}>{t('stReject')}</Button>
+    {error !== undefined && <Failure error={error}/>}
+  </>;
+}
+
+const statuses = { pending: 'rf_pending', rejected: 'rf_rejected', approved: 'stApproved', requested: 'stRequested', quoted: 'stNewTerms' };
+
+function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; reload: () => void }) {
+  const { t } = useTranslation();
+  const expired = useExpired(row.expiresAt);
+  const editable = row.state === 'pending' || row.state === 'approved' || (row.state === 'requested' && expired);
   return <details className="bo-settlement">
-    <summary><Tag color={row.state === 'pending' ? 'gold' : 'default'}>{t(row.state === 'pending' ? 'rf_pending' : 'rf_rejected')}</Tag>
+    <summary><Tag color={row.state === 'requested' ? 'blue' : row.state === 'rejected' ? 'default' : 'gold'}>{t(statuses[row.state])}</Tag>
+      {row.state !== 'rejected' && row.reviewEnabled && (!row.quoteIdx || expired) && <Tag color="orange">{t('stNeedsConsent')}</Tag>}
       <strong>{row.amountUsd} USD</strong> · {new Date(row.submittedAt).toLocaleString()} · {t('stId')} {row.settlementIdx}</summary>
     <div className="bo-form">
       <p>{t('moMerchantId')} {row.merchantIdx}</p>
       <Terms row={row}/>
       {row.reviewReason && <p>{t('moReviewReason')} · {row.reviewReason}</p>}
-      {admin && row.state === 'pending' && <>
-        <label>{t('moReviewReason')}<Input.TextArea maxLength={512} disabled={busy} value={reason}
-          onChange={e => setReason(e.target.value)}/></label>
-        <Button danger disabled={busy || !reason.trim()} onClick={() => void reject()}>{t('stReject')}</Button>
-        {error !== undefined && <Failure error={error}/>}
-      </>}
+      {row.requestedAt > 0 && <p>{t('stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {row.requestFeeSol} SOL</p>}
+      {row.state !== 'rejected' && (!row.quoteIdx || expired) &&
+        <Alert type="warning" title={t(!row.quoteIdx ? 'stNoConsent' : 'stNeedsRefresh')}/>}
+      {admin && editable && <AdminReview row={row} expired={expired} reload={reload}/>}
+      {!admin && row.reviewEnabled && editable &&
+        <MerchantRequote row={row} reload={reload}/>}
     </div>
   </details>;
 }

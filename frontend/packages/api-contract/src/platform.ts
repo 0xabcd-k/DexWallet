@@ -146,6 +146,7 @@ export interface ApplySolRefundRequestParams {
 }
 
 export interface ApplySolSettlementRequest {
+	feePolicy?: string
 }
 export interface ApplySolSettlementRequestParams {
 }
@@ -213,6 +214,13 @@ export interface ApplyUsdcRefundRequest {
 	reason: string
 }
 export interface ApplyUsdcRefundRequestParams {
+}
+
+export interface ApproveSolSettlementRequest {
+	quoteIdx: string
+	reason: string
+}
+export interface ApproveSolSettlementRequestParams {
 }
 
 export interface AssignLimitPlanRequest {
@@ -912,6 +920,13 @@ export interface CompletionListRequestParams {
 	before?: string
 	taskIdx?: string
 	limit: number
+}
+
+export interface ConfirmSolSettlementRequest {
+	quoteIdx: string
+	feePolicy: string
+}
+export interface ConfirmSolSettlementRequestParams {
 }
 
 export interface ConfirmedDepositQuoteData {
@@ -2857,9 +2872,23 @@ export interface ReferralFriendsResponse {
 }
 
 export interface RejectSolSettlementRequest {
+	quoteIdx?: string
+	expectedState?: string
 	reason: string
 }
 export interface RejectSolSettlementRequestParams {
+}
+
+export interface RequestSolPayoutRequest {
+	quoteIdx: string
+}
+export interface RequestSolPayoutRequestParams {
+}
+
+export interface RequoteSolSettlementRequest {
+	previousQuoteIdx?: string
+}
+export interface RequoteSolSettlementRequestParams {
 }
 
 export interface ReviewBalanceRefundRequest {
@@ -3232,7 +3261,12 @@ export interface SolReturnPriorAttempt {
 export interface SolSettlementData {
 	settlementIdx: string
 	merchantIdx: string
-	state: 'quoted' | 'pending' | 'rejected'
+	state: 'quoted' | 'pending' | 'approved' | 'requested' | 'rejected'
+	quoteIdx: string
+	feePolicy: string
+	reviewEnabled: boolean
+	requestedAt: number
+	requestFeeSol: string
 	addressVersion: number
 	network: string
 	assetId: string

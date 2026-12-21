@@ -33,7 +33,7 @@ func (l *RejectSolSettlementLogic) RejectSolSettlement(req *types.RejectSolSettl
 		return nil, err
 	}
 	svc := l.svcCtx.Backoffice
-	v, err := svc.RejectSolSettlement(l.ctx, a.Actor, req.SettlementIdx, req.Reason)
+	v, err := svc.RejectSolSettlement(l.ctx, a.Actor, req.SettlementIdx, domain.SettlementReview{QuoteIdx: req.QuoteIdx, ExpectedState: req.ExpectedState, Reason: req.Reason})
 	if err != nil {
 		return nil, err
 	}

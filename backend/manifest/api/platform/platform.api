@@ -2134,7 +2134,12 @@ type (
     SolSettlementData {
         SettlementIdx string `json:"settlementIdx"`
         MerchantIdx string `json:"merchantIdx"`
-        State string `json:"state,options=quoted|pending|rejected"`
+        State string `json:"state,options=quoted|pending|approved|requested|rejected"`
+        QuoteIdx string `json:"quoteIdx"`
+        FeePolicy string `json:"feePolicy"`
+        ReviewEnabled bool `json:"reviewEnabled"`
+        RequestedAt int64 `json:"requestedAt"`
+        RequestFeeSol string `json:"requestFeeSol"`
         AddressVersion int64 `json:"addressVersion"`
         Network string `json:"network"`
         AssetId string `json:"assetId"`
@@ -2156,9 +2161,30 @@ type (
     }
     ApplySolSettlementRequest {
         SettlementIdx string `path:"settlementIdx"`
+        FeePolicy string `json:"feePolicy,optional"`
+    }
+    RequoteSolSettlementRequest {
+        SettlementIdx string `path:"settlementIdx"`
+        PreviousQuoteIdx string `json:"previousQuoteIdx,optional"`
+    }
+    ConfirmSolSettlementRequest {
+        SettlementIdx string `path:"settlementIdx"`
+        QuoteIdx string `json:"quoteIdx"`
+        FeePolicy string `json:"feePolicy"`
+    }
+    ApproveSolSettlementRequest {
+        SettlementIdx string `path:"settlementIdx"`
+        QuoteIdx string `json:"quoteIdx"`
+        Reason string `json:"reason"`
+    }
+    RequestSolPayoutRequest {
+        SettlementIdx string `path:"settlementIdx"`
+        QuoteIdx string `json:"quoteIdx"`
     }
     RejectSolSettlementRequest {
         SettlementIdx string `path:"settlementIdx"`
+        QuoteIdx string `json:"quoteIdx,optional"`
+        ExpectedState string `json:"expectedState,optional"`
         Reason string `json:"reason"`
     }
     MerchantFundsResponse {
@@ -2382,6 +2408,10 @@ service platform {
     get /v1/merchant/sol-settlements (MerchantApplicationListRequest) returns (SolSettlementListResponse)
     @handler quoteSolSettlement
     post /v1/merchant/sol-settlements/quote (QuoteSolSettlementRequest) returns (SolSettlementResponse)
+    @handler requoteSolSettlement
+    post /v1/merchant/sol-settlements/:settlementIdx/requote (RequoteSolSettlementRequest) returns (SolSettlementResponse)
+    @handler confirmSolSettlement
+    post /v1/merchant/sol-settlements/:settlementIdx/confirm (ConfirmSolSettlementRequest) returns (SolSettlementResponse)
     @handler applySolSettlement
     post /v1/merchant/sol-settlements/:settlementIdx/apply (ApplySolSettlementRequest) returns (SolSettlementResponse)
     @handler ownSettlementAddresses
@@ -2420,6 +2450,10 @@ service platform {
     post /v1/admin/balance-refunds/:refundIdx/review (ReviewBalanceRefundRequest) returns (BalanceRefundResponse)
     @handler pendingSolSettlements
     get /v1/admin/sol-settlements (MerchantApplicationListRequest) returns (SolSettlementListResponse)
+    @handler approveSolSettlement
+    post /v1/admin/sol-settlements/:settlementIdx/approve (ApproveSolSettlementRequest) returns (SolSettlementResponse)
+    @handler requestSolPayout
+    post /v1/admin/sol-settlements/:settlementIdx/request-payout (RequestSolPayoutRequest) returns (SolSettlementResponse)
     @handler rejectSolSettlement
     post /v1/admin/sol-settlements/:settlementIdx/reject (RejectSolSettlementRequest) returns (SolSettlementResponse)
     @handler pendingSettlementAddresses
