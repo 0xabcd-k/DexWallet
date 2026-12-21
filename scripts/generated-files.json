@@ -1,7 +1,7 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "5ee2b8c83f37db0858e4deed97ac3f9dbeb27238278ca6290a9aacd3374a72bf",
-    "backend/api/internal/types/types.go": "4844ddab4115aafa3fb8455aba7f5c8f2546e61bb9b9e9b45829aa9704671a94",
+    "backend/api/internal/types/types.go": "a1b896d2d966add7ff60d5bae52846210741e3c818df4d32ccb55759ca06a977",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -40,8 +40,8 @@
     "backend/model/backoffice/merchant_sol_refund_model_gen.go": "9ce1c8f300c50f581caf9a596439752ac4de108470e674f92678446dae126382",
     "backend/model/backoffice/merchant_sol_return_attempt_model_gen.go": "37b00ba1b3d4edf8c2114bdc3f43516889ba969df31041ff93ca3408059cd28c",
     "backend/model/backoffice/merchant_sol_settlement_attempt_model_gen.go": "ae3ebf3acc9b9e1ef98118483f8698f6524556f7243edf3b1fa05014ec4d382c",
-    "backend/model/backoffice/merchant_sol_settlement_model_gen.go": "db95daad0f48191d1f05676b100114b36f39c4b68aab9fb5ba21f38a15de7742",
-    "backend/model/backoffice/merchant_sol_settlement_quote_model_gen.go": "bf364d203c367e9f1468503fd71184f087db4c4831ed934a782cc3aa0011baf8",
+    "backend/model/backoffice/merchant_sol_settlement_model_gen.go": "99fbfdc2af062308a636e968d17254182a05c7035dff6ac15fe78afbb2b3d5d3",
+    "backend/model/backoffice/merchant_sol_settlement_quote_model_gen.go": "baba1cba54aeb335b2b5a7e7929a03986b1601d69956e04830c319669056d4be",
     "backend/model/backoffice/merchant_ton_change_failure_model_gen.go": "32ab4c4f087bc860c1c02a5127b231b2be792dc85effd80a1ac1ddc149ec8e99",
     "backend/model/backoffice/merchant_ton_change_model_gen.go": "a937f7bd543976ec17797aedd6584097ac2efde29e75b5adf8209f2d59cf644c",
     "backend/model/backoffice/merchant_ton_fee_quote_model_gen.go": "1a0f7b0ec2153934ac8ead2d98382f6bd6fbcf1adebc56af5f63fe6e712f3343",
@@ -90,7 +90,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "213f082bce084740a46a011c7a756651467684326d1bf5a74b964b20d2b7cf3f"
+    "frontend/packages/api-contract/src/platform.ts": "ec914b86767350e9dc73b562e6d2e5c370e3792d3cffa30fd5b07d02a928c724"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",

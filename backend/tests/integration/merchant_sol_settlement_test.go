@@ -61,8 +61,9 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 			DevnetUSDCSettlements: token == chainassets.SolanaDevnetUSDC, DevnetTestUSDTSettlements: token == merchantTestUSDT,
 			SettlementTestUSDTAsset: merchantTestUSDT,
 		}
-		if asset == chainassets.BaseSepoliaETH {
-			cfg = bo.Config{BaseSepoliaSettlementTreasury: treasury, BaseSepoliaETHSettlements: enabled}
+		if chainassets.IsBaseWithdrawalAsset(asset) {
+			eth := asset == chainassets.BaseSepoliaETH
+			cfg = bo.Config{BaseSepoliaSettlementTreasury: treasury, BaseSepoliaETHSettlements: enabled == eth, BaseSepoliaUSDCSettlements: enabled != eth}
 		}
 		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, cfg)
 		if e != nil {

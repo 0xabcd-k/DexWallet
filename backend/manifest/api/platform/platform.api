@@ -2155,6 +2155,7 @@ type (
         NetUsdc string `json:"netUsdc"`
         UsdPerEth string `json:"usdPerEth"`
         NetEth string `json:"netEth"`
+        FirstReceiptFeeEth string `json:"firstReceiptFeeEth,optional,omitempty"`
         FeeCapEth string `json:"feeCapEth"`
         RequestFeeEth string `json:"requestFeeEth"`
         NetworkFeeEth string `json:"networkFeeEth"`

@@ -1,4 +1,4 @@
-// Operate a reviewed Base Sepolia ETH merchant settlement. Never accepts a destination,
+// Operate a reviewed Base Sepolia ETH or USDC merchant settlement. Never accepts a destination,
 // principal, exchange rate or merchant fee authorization from the operator.
 package main
 
@@ -60,11 +60,11 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=121 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=122 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business migration 121 or later required")
+		return errors.New("clean business migration 122 or later required")
 	}
 	chain, err := chainassets.New(chainassets.Config{Timeout: 15 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: *rpc}}}, nil)
 	if err != nil {
@@ -118,8 +118,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("settlement_idx=%s state=%s recipient=%s net_wei=%s amount_usd=%s usd_per_eth=%s hash=%s used_wei=%s fee_limit_wei=%s charged_usd=%s\n",
-		*idx, r.State, r.Recipient, r.NetWei, r.AmountUsd.StringFixed(2), r.UsdPerEth, r.PayoutSignature, r.UsedFeeWei, r.FeeCapWei, r.ChargedUsd.StringFixed(2))
+	fmt.Printf("settlement_idx=%s state=%s asset=%s recipient=%s net_wei=%s net_usdc_atoms=%d usd_per_usdc=%s first_receipt_fee_wei=%s amount_usd=%s usd_per_eth=%s hash=%s used_wei=%s fee_limit_wei=%s charged_usd=%s\n",
+		*idx, r.State, r.AssetId, r.Recipient, r.NetWei, r.NetTokenAtoms, r.UsdPerToken, r.FirstReceiptFeeWei, r.AmountUsd.StringFixed(2), r.UsdPerEth, r.PayoutSignature, r.UsedFeeWei, r.FeeCapWei, r.ChargedUsd.StringFixed(2))
 	if r.BasePayoutId.Valid {
 		var fee, bearer, operator, reason, proof string
 		if err = db.QueryRowContext(ctx, `SELECT COALESCE(CAST(actual_wei AS CHAR),'pending'),fee_bearer,operator_name,decision_reason,COALESCE(failure_json,'')

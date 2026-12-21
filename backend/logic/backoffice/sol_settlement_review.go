@@ -11,14 +11,13 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
-	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 // Preflight checks the confirmed net amount against a fresh network snapshot.
 type SettlementPreflight interface {
 	SolReturnTransfer(context.Context, string, string, string, string) (chainassets.SolReturnTransfer, error)
-	CheckBaseSettlement(context.Context, string, string, decimal.Decimal, decimal.Decimal) (chainassets.BaseETHWithdrawalQuote, error)
+	CheckBaseSettlement(context.Context, chainassets.BaseSettlementTerms) (chainassets.BaseSettlementPlan, error)
 }
 
 func (s *Service) ApproveSolSettlement(ctx context.Context, a Actor, chain SettlementPreflight, idx, quoteIdx, reason string) (SolSettlement, error) {
@@ -92,9 +91,9 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		return original, e
 	}
 	var plan chainassets.SolReturnTransfer
-	var base chainassets.BaseETHWithdrawalQuote
-	if original.AssetId == chainassets.BaseSepoliaETH {
-		base, err = chain.CheckBaseSettlement(ctx, original.Sender, original.Recipient, original.NetWei, original.FeeCapWei)
+	var base chainassets.BaseSettlementPlan
+	if chainassets.IsBaseWithdrawalAsset(original.AssetId) {
+		base, err = chain.CheckBaseSettlement(ctx, baseSettlementTerms(original, original.FeeCapWei))
 		if errors.Is(err, chainassets.ErrBaseWithdrawalTermsChanged) {
 			return r, apperror.New(apperror.Conflict, err)
 		}
@@ -139,8 +138,8 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if !now.Before(r.ExpiresAt) {
 			return apperror.New(apperror.Conflict, errors.New("settlement quote expired during review"))
 		}
-		if r.AssetId == chainassets.BaseSepoliaETH {
-			if !now.Before(base.ExpiresAt) || !base.FeeBudgetWei.IsPositive() || base.FeeBudgetWei.GreaterThan(r.FeeCapWei) || !r.NetWei.Equal(base.NetWei) || r.Sender != base.Sender || r.Recipient != base.Recipient {
+		if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
+			if !now.Before(base.ExpiresAt) || !base.FeeBudgetWei.IsPositive() || base.FeeBudgetWei.GreaterThan(r.FeeCapWei) {
 				return apperror.New(apperror.Conflict, nil)
 			}
 		}
@@ -148,7 +147,7 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if approving {
 			r.State, r.ReviewReason, r.ReviewedAt = SettlementApproved, reason, sql.NullTime{Time: now, Valid: true}
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=? WHERE id=?", r.State, reason, now, r.Id)
-		} else if r.AssetId == chainassets.BaseSepoliaETH {
+		} else if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 			r.State, r.RequestedAt, r.RequestFeeWei = SettlementRequested, sql.NullTime{Time: now, Valid: true}, base.FeeBudgetWei
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,requested_at=?,request_fee_wei=? WHERE id=?", r.State, now, r.RequestFeeWei, r.Id)
 		} else {
@@ -197,7 +196,7 @@ func settlementPlanAllowed(r SolSettlement, plan chainassets.SolReturnTransfer) 
 
 func sameSettlementTerms(a, b SolSettlement) bool {
 	return a.AcceptedQuoteId == b.AcceptedQuoteId && a.MerchantId == b.MerchantId && a.Sender == b.Sender && a.Recipient == b.Recipient &&
-		a.UsdPerEth == b.UsdPerEth && a.NetWei.Equal(b.NetWei) && a.FeeCapWei.Equal(b.FeeCapWei) &&
+		a.UsdPerEth == b.UsdPerEth && a.NetWei.Equal(b.NetWei) && a.FeeCapWei.Equal(b.FeeCapWei) && a.FirstReceiptFeeWei.Equal(b.FirstReceiptFeeWei) &&
 		a.Network == b.Network && a.AssetId == b.AssetId && a.NetLamports == b.NetLamports && a.NetTokenAtoms == b.NetTokenAtoms &&
 		a.UsdPerSol == b.UsdPerSol && a.UsdPerToken == b.UsdPerToken && a.FeeCapLamports == b.FeeCapLamports &&
 		a.FundingCapLamports == b.FundingCapLamports && a.AmountUsd.Equal(b.AmountUsd)

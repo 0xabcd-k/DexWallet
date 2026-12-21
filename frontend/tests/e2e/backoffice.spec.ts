@@ -1745,50 +1745,69 @@ for (const tokenCase of [
   });
 }
 
-test('merchant settlement in Base ETH shows wei precision, bound consent and final cost', async ({ page }) => {
-  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
-  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session',
-    JSON.stringify({ generation: 'base-settlement', token: raw })), token('merchant', 1));
-  const target = { merchantIdx: userIdx, network: 'base-sepolia', assetId: 'base-sepolia:eth',
-    addressVersion: 1, address: '0xecd14f7586f5053cecae148ae26309c2277d86a8' };
-  const entry: SolSettlementData = { ...target, settlementIdx: '01234567890123456', quoteIdx: '', reviewEnabled: true,
-    feePolicy: 'base_eth_actual_shared_v1', submittedAt: 0, requestedAt: 0, closedAt: 0, amountUsd: '10.00',
-    usdPerEth: '1000000', netEth: '0.000009766579999549', feeCapEth: '0.000000233420000451',
-    requestFeeEth: '', networkFeeEth: '0', usedFeeEth: '0', chargedUsd: '0.00', payoutSignature: '',
-    usdPerSol: '', netSol: '', requestFeeSol: '', networkFeeSol: '', usedFeeSol: '', feeCapSol: '',
-    usdPerUsdc: '', netUsdc: '', usdPerTestUsdt: '', netTestUsdt: '', fundingCapSol: '', fundedSol: '',
-    expiresAt: Date.now() + 120_000, state: 'quoted', reviewReason: '' };
-  await page.route('**/api/v1/merchant/funds', route => route.fulfill({ json: envelope({ ...target,
-    incomeUsd: '12.50', payableUsd: '12.50', minimumUsd: '10.00', refundHeldUsd: '0.00',
-    settlementHeldUsd: entry.submittedAt ? '10.00' : '0.00', availableUsd: entry.submittedAt ? '2.50' : '12.50',
-    canQuote: true, canApply: true } satisfies MerchantFundsData) }));
-  const path = '**/api/v1/merchant/sol-settlements';
-  await page.route(path + '?*', route => route.fulfill({ json: envelope({ items: entry.submittedAt ? [entry] : [] }) }));
-  await page.route(path + '/quote', route => route.fulfill({ json: envelope(entry) }));
-  await page.route(path + '/' + entry.settlementIdx + '/apply', route => {
-    expect(route.request().postDataJSON()).toEqual({ feePolicy: 'base_eth_actual_shared_v1' });
-    entry.submittedAt = Date.now(); entry.state = 'pending'; entry.quoteIdx = '00123456789012345';
-    return route.fulfill({ json: envelope(entry) });
+for (const usdc of [false, true]) {
+  test(`merchant settlement in Base ${usdc ? 'USDC' : 'ETH'} shows precise terms, bound consent and final cost`, async ({ page }) => {
+    (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+    await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session',
+      JSON.stringify({ generation: 'base-settlement', token: raw })), token('merchant', 1));
+    const target = { merchantIdx: userIdx, network: 'base-sepolia', assetId: usdc ? 'base-sepolia:usdc' : 'base-sepolia:eth',
+      addressVersion: 1, address: '0xecd14f7586f5053cecae148ae26309c2277d86a8' };
+    const entry: SolSettlementData = { ...target, settlementIdx: '01234567890123456', quoteIdx: '', reviewEnabled: true,
+      feePolicy: usdc ? 'base_usdc_actual_shared_v1' : 'base_eth_actual_shared_v1', submittedAt: 0, requestedAt: 0, closedAt: 0, amountUsd: '10.00',
+      usdPerEth: '1000000', netEth: '0.000009766579999549', feeCapEth: '0.000000233420000451',
+      requestFeeEth: '', networkFeeEth: '0', usedFeeEth: '0', chargedUsd: '0.00', payoutSignature: '',
+      usdPerSol: '', netSol: '', requestFeeSol: '', networkFeeSol: '', usedFeeSol: '', feeCapSol: '',
+      usdPerUsdc: '', netUsdc: '', usdPerTestUsdt: '', netTestUsdt: '', fundingCapSol: '', fundedSol: '',
+      expiresAt: Date.now() + 120_000, state: 'quoted', reviewReason: '' };
+    if (usdc) {
+      entry.usdPerEth = '2000'; entry.netEth = ''; entry.feeCapEth = '0.000021';
+      entry.usdPerUsdc = '0.98'; entry.netUsdc = '10.161224';
+      entry.firstReceiptFeeEth = '0.000003';
+    }
+    await page.route('**/api/v1/merchant/funds', route => route.fulfill({ json: envelope({ ...target,
+      incomeUsd: '12.50', payableUsd: '12.50', minimumUsd: '10.00', refundHeldUsd: '0.00',
+      settlementHeldUsd: entry.submittedAt ? '10.00' : '0.00', availableUsd: entry.submittedAt ? '2.50' : '12.50',
+      canQuote: true, canApply: true } satisfies MerchantFundsData) }));
+    const path = '**/api/v1/merchant/sol-settlements';
+    await page.route(path + '?*', route => route.fulfill({ json: envelope({ items: entry.submittedAt ? [entry] : [] }) }));
+    await page.route(path + '/quote', route => route.fulfill({ json: envelope(entry) }));
+    await page.route(path + '/' + entry.settlementIdx + '/apply', route => {
+      expect(route.request().postDataJSON()).toEqual({ feePolicy: usdc ? 'base_usdc_actual_shared_v1' : 'base_eth_actual_shared_v1' });
+      entry.submittedAt = Date.now(); entry.state = 'pending'; entry.quoteIdx = '00123456789012345';
+      return route.fulfill({ json: envelope(entry) });
+    });
+    await page.goto('http://127.0.0.1:5174/settlements');
+    await page.getByLabel('Settlement amount (USD)').fill('10');
+    await page.getByRole('button', { name: 'Estimate net payout' }).click();
+    if (usdc) {
+      await expect(page.getByText('10.161224 USDC')).toBeVisible();
+      await expect(page.getByText('0.98 USD')).toBeVisible();
+      await expect(page.getByText('2000 USD')).toBeVisible();
+      await expect(page.getByText(/extra gas for first USDC receipt/)).toBeVisible();
+      await expect(page.getByText('0.000003 ETH')).toBeVisible();
+      await expect(page.getByRole('checkbox')).toHaveCount(1);
+      delete entry.firstReceiptFeeEth;
+      await page.getByRole('button', { name: 'Estimate net payout' }).click();
+      await expect(page.getByText(/extra gas for first USDC receipt/)).toHaveCount(0);
+    } else {
+      await expect(page.getByText(entry.netEth + ' ETH')).toBeVisible();
+    }
+    await expect(page.getByText(entry.feeCapEth + ' ETH')).toBeVisible();
+    await expect(page.getByText(/L1 data and operator fees/)).toBeVisible();
+    const submit = page.getByRole('button', { name: 'Reserve funds and submit for review' });
+    await expect(submit).toBeDisabled();
+    await page.getByRole('checkbox', { name: /I authorize actual network fees/ }).check();
+    await submit.click();
+    await expect(page.locator('summary')).toContainText('Pending review');
+    entry.state = 'settled'; entry.closedAt = Date.now(); entry.chargedUsd = usdc ? '9.96' : '9.89';
+    entry.payoutSignature = '0x' + 'a'.repeat(64);
+    entry.networkFeeEth = entry.usedFeeEth = usdc ? '0.0000042' : '0.000000126330000451';
+    await page.reload();
+    await page.locator('summary').click();
+    await expect(page.getByText('Transaction hash')).toBeVisible();
+    await expect(page.getByText(entry.payoutSignature)).toBeVisible();
+    await expect(page.getByText(entry.networkFeeEth + ' ETH').first()).toBeVisible();
+    await expect(page.getByText(usdc ? '0.04 USD' : '0.11 USD', { exact: true })).toBeVisible();
+    await expect(page.locator('details.bo-settlement')).not.toContainText('SOL');
   });
-  await page.goto('http://127.0.0.1:5174/settlements');
-  await page.getByLabel('Settlement amount (USD)').fill('10');
-  await page.getByRole('button', { name: 'Estimate net payout' }).click();
-  await expect(page.getByText(entry.netEth + ' ETH')).toBeVisible();
-  await expect(page.getByText(entry.feeCapEth + ' ETH')).toBeVisible();
-  await expect(page.getByText(/L1 data and operator fees/)).toBeVisible();
-  const submit = page.getByRole('button', { name: 'Reserve funds and submit for review' });
-  await expect(submit).toBeDisabled();
-  await page.getByRole('checkbox', { name: /I authorize actual network fees/ }).check();
-  await submit.click();
-  await expect(page.locator('summary')).toContainText('Pending review');
-  entry.state = 'settled'; entry.closedAt = Date.now(); entry.chargedUsd = '9.89';
-  entry.payoutSignature = '0x' + 'a'.repeat(64);
-  entry.networkFeeEth = entry.usedFeeEth = '0.000000126330000451';
-  await page.reload();
-  await page.locator('summary').click();
-  await expect(page.getByText('Transaction hash')).toBeVisible();
-  await expect(page.getByText(entry.payoutSignature)).toBeVisible();
-  await expect(page.getByText(entry.networkFeeEth + ' ETH').first()).toBeVisible();
-  await expect(page.getByText('0.11 USD', { exact: true })).toBeVisible();
-  await expect(page.locator('details.bo-settlement')).not.toContainText('SOL');
-});
+}

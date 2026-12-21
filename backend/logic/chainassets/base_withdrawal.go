@@ -314,11 +314,26 @@ func limitBaseWithdrawalFee(tx *types.DynamicFeeTx, next, l1Budget, operator *bi
 	return nil
 }
 
-// CheckBaseSettlement fixes the merchant's authorized net wei. It needs a fresh
-// block and an unused sender nonce, but never reprices an accepted settlement.
-func (s *Service) CheckBaseSettlement(ctx context.Context, from, to string, net, cap decimal.Decimal) (BaseETHWithdrawalQuote, error) {
-	var q BaseETHWithdrawalQuote
-	if !net.IsPositive() || !cap.IsPositive() || from == to || CheckBaseWithdrawalTreasury(from) != nil || CheckBaseWithdrawalTreasury(to) != nil {
+// BaseSettlementTerms fixes the approved transfer in the asset's smallest
+// units. The fee and any first-receipt premium are always denominated in wei.
+type BaseSettlementTerms struct {
+	AssetID, Sender, Recipient              string
+	NetAtoms, FeeCapWei, FirstReceiptFeeWei decimal.Decimal
+}
+
+type BaseSettlementPlan struct {
+	Nonce, GasLimit                               uint64
+	MaxFeePerGas, PriorityFeePerGas, FeeBudgetWei decimal.Decimal
+	ExpiresAt                                     time.Time
+}
+
+// CheckBaseSettlement uses the current block only for execution and inventory.
+// Changing either USD price requires a newly accepted quote.
+func (s *Service) CheckBaseSettlement(ctx context.Context, terms BaseSettlementTerms) (BaseSettlementPlan, error) {
+	var q BaseSettlementPlan
+	from, to := terms.Sender, terms.Recipient
+	if !IsBaseWithdrawalAsset(terms.AssetID) || !terms.NetAtoms.IsPositive() || !terms.FeeCapWei.IsPositive() ||
+		from == to || CheckBaseWithdrawalTreasury(from) != nil || CheckBaseWithdrawalTreasury(to) != nil {
 		return q, ErrBaseWithdrawalTermsChanged
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
@@ -327,7 +342,31 @@ func (s *Service) CheckBaseSettlement(ctx context.Context, from, to string, net,
 	if err != nil {
 		return q, err
 	}
-	if err = n.checkWithdrawalWallets(from, to, net.Add(cap).BigInt()); err != nil {
+	if terms.AssetID == BaseSepoliaETH {
+		q, err = n.ethSettlementPlan(from, to, terms.NetAtoms, terms.FeeCapWei)
+	} else {
+		original := BaseUSDCWithdrawalQuote{NetAtoms: terms.NetAtoms, FeeBudgetWei: terms.FeeCapWei, FirstReceiptFeeWei: terms.FirstReceiptFeeWei}
+		var checked BaseUSDCWithdrawalQuote
+		checked, err = n.quoteUSDCWithdrawal(from, to, decimal.Zero, depositPrices{until: n.block.expiresAt()}, &original)
+		q = BaseSettlementPlan{Nonce: checked.Nonce, GasLimit: checked.GasLimit, FeeBudgetWei: checked.FeeBudgetWei,
+			MaxFeePerGas: checked.MaxFeePerGas, PriorityFeePerGas: checked.PriorityFeePerGas, ExpiresAt: checked.ExpiresAt}
+	}
+	if err != nil {
+		return q, err
+	}
+	pending, err := s.PendingBaseNonce(ctx, from)
+	if err != nil {
+		return q, err
+	}
+	if pending != q.Nonce || !time.Now().Before(q.ExpiresAt) {
+		return q, ErrBaseWithdrawalTermsChanged
+	}
+	return q, nil
+}
+
+func (n baseFeeSnapshot) ethSettlementPlan(from, to string, net, cap decimal.Decimal) (BaseSettlementPlan, error) {
+	var q BaseSettlementPlan
+	if err := n.checkWithdrawalWallets(from, to, net.Add(cap).BigInt()); err != nil {
 		return q, err
 	}
 	tx, next, err := n.withdrawalEnvelope(from, to)
@@ -351,16 +390,7 @@ func (s *Service) CheckBaseSettlement(ctx context.Context, from, to string, net,
 	if err = sim.limitFee(cap.BigInt()); err != nil {
 		return q, err
 	}
-	pending, err := s.PendingBaseNonce(ctx, from)
-	if err != nil {
-		return q, err
-	}
-	until := n.block.expiresAt()
-	if pending != tx.Nonce || !time.Now().Before(until) {
-		return q, ErrBaseWithdrawalTermsChanged
-	}
-	q = BaseETHWithdrawalQuote{Sender: from, Recipient: to, NetWei: net, Nonce: tx.Nonce, GasLimit: tx.Gas,
+	return BaseSettlementPlan{Nonce: tx.Nonce, GasLimit: tx.Gas,
 		MaxFeePerGas: decimal.NewFromBigInt(tx.GasFeeCap, 0), PriorityFeePerGas: decimal.NewFromBigInt(tx.GasTipCap, 0),
-		FeeBudgetWei: decimal.NewFromBigInt(sim.budget(), 0), ExpiresAt: until}
-	return q, nil
+		FeeBudgetWei: decimal.NewFromBigInt(sim.budget(), 0), ExpiresAt: n.block.expiresAt()}, nil
 }

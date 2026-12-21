@@ -191,23 +191,27 @@ ALTER TABLE merchant_payable
 ALTER TABLE merchant_sol_settlement_quote
   ADD CONSTRAINT fk_sol_quote_settlement FOREIGN KEY (settlement_id) REFERENCES merchant_sol_settlement (id),
   ADD CONSTRAINT ck_sol_settlement_quote CHECK (previous_id>=0 AND (
-    (net_wei=0 AND fee_cap_wei=0 AND usd_per_eth='' AND fee_cap_lamports>0
+    (net_wei=0 AND first_receipt_fee_wei=0 AND fee_cap_wei=0 AND usd_per_eth='' AND fee_cap_lamports>0
       AND ((net_lamports>0 AND net_token_atoms=0 AND usd_per_token='' AND funding_cap_lamports=0)
        OR (net_lamports=0 AND net_token_atoms>0 AND usd_per_token<>'' AND funding_cap_lamports>=0)))
-    OR (net_lamports=0 AND fee_cap_lamports=0 AND net_token_atoms=0 AND usd_per_sol='' AND usd_per_token=''
-      AND funding_cap_lamports=0 AND net_wei>0 AND fee_cap_wei>0 AND usd_per_eth<>''))
+    OR (net_lamports=0 AND fee_cap_lamports=0 AND usd_per_sol='' AND funding_cap_lamports=0
+      AND fee_cap_wei>0 AND usd_per_eth<>'' AND (
+        (net_wei>0 AND net_token_atoms=0 AND usd_per_token='' AND first_receipt_fee_wei=0 AND fee_policy='base_eth_actual_shared_v1')
+        OR (net_wei=0 AND net_token_atoms>0 AND usd_per_token<>'' AND first_receipt_fee_wei BETWEEN 0 AND fee_cap_wei AND fee_policy='base_usdc_actual_shared_v1'))))
     AND fee_policy<>'' AND (accepted_at IS NULL OR accepted_at<expires_at));
 ALTER TABLE merchant_sol_settlement
   ADD CONSTRAINT fk_sol_settlement_address FOREIGN KEY (merchant_id,address_version)
     REFERENCES merchant_settlement_address (merchant_id,version),
   ADD CONSTRAINT ck_sol_settlement_terms CHECK (amount_usd>0 AND sender<>recipient AND (
-    (network='solana-devnet' AND net_wei=0 AND fee_cap_wei=0 AND usd_per_eth='' AND fee_cap_lamports>0 AND base_payout_id IS NULL
+    (network='solana-devnet' AND net_wei=0 AND first_receipt_fee_wei=0 AND fee_cap_wei=0 AND usd_per_eth='' AND fee_cap_lamports>0 AND base_payout_id IS NULL
       AND used_fee_wei=0 AND network_fee_wei=0 AND request_fee_wei=0 AND (
        (asset_id='solana-devnet:sol' AND net_lamports>0 AND net_token_atoms=0 AND usd_per_token='' AND funding_cap_lamports=0 AND funded_lamports=0)
        OR ((asset_id='solana-devnet:usdc' OR asset_id LIKE 'solana-devnet:usdt:_%') AND net_lamports=0 AND net_token_atoms>0
          AND usd_per_token<>'' AND funding_cap_lamports>=0 AND funded_lamports>=0 AND (funded_lamports=0 OR state='settled'))))
-    OR (network='base-sepolia' AND asset_id='base-sepolia:eth' AND net_lamports=0 AND fee_cap_lamports=0 AND net_token_atoms=0 AND usd_per_sol='' AND usd_per_token=''
-      AND funding_cap_lamports=0 AND net_wei>0 AND fee_cap_wei>0 AND usd_per_eth<>''
+    OR (network='base-sepolia' AND net_lamports=0 AND fee_cap_lamports=0 AND usd_per_sol=''
+      AND funding_cap_lamports=0 AND fee_cap_wei>0 AND usd_per_eth<>'' AND (
+        (asset_id='base-sepolia:eth' AND net_wei>0 AND net_token_atoms=0 AND usd_per_token='' AND first_receipt_fee_wei=0)
+        OR (asset_id='base-sepolia:usdc' AND net_wei=0 AND net_token_atoms>0 AND usd_per_token<>'' AND first_receipt_fee_wei BETWEEN 0 AND fee_cap_wei))
       AND payout_id IS NULL AND request_fee_lamports=0 AND funded_lamports=0 AND used_fee_lamports=0 AND network_fee_lamports=0
       AND used_fee_wei>=0 AND network_fee_wei>=used_fee_wei AND request_fee_wei>=0))),
   ADD CONSTRAINT fk_sol_settlement_quote FOREIGN KEY (id,accepted_quote_id)

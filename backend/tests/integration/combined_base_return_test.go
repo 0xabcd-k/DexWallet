@@ -131,6 +131,10 @@ func baseReturnFeeNode(t *testing.T, from string, nonce *atomic.Uint64) *chainas
 }
 
 func baseReturnFeeRPC(t *testing.T, from string, nonce *atomic.Uint64, simulateUSDC func(map[string]string) bool) *chainassets.Service {
+	return baseTransferFeeRPC(t, from, nonce, simulateUSDC, false)
+}
+
+func baseTransferFeeRPC(t *testing.T, from string, nonce *atomic.Uint64, simulateUSDC func(map[string]string) bool, emptyRecipient bool) *chainassets.Service {
 	rpc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Method string
@@ -157,6 +161,10 @@ func baseReturnFeeRPC(t *testing.T, from string, nonce *atomic.Uint64, simulateU
 			out = "0x"
 		case "eth_estimateGas":
 			out = "0x5208"
+			// The control request sets a non-zero USDC balance via a state override.
+			if emptyRecipient && len(q.Params) == 2 {
+				out = hexutil.EncodeUint64(38000)
+			}
 		case "eth_call":
 			out = "0x"
 			var call map[string]string
@@ -169,7 +177,13 @@ func baseReturnFeeRPC(t *testing.T, from string, nonce *atomic.Uint64, simulateU
 				out = common.Hash{}.Hex()
 			case strings.EqualFold(call["to"], baseusdc.SepoliaContract):
 				out = common.Hash{}.Hex()
-				if simulateUSDC == nil || simulateUSDC(call) {
+				if strings.HasPrefix(call["data"], "0x70a08231") {
+					if strings.HasSuffix(call["data"], strings.TrimPrefix(from, "0x")) {
+						out = common.BigToHash(big.NewInt(100000000)).Hex()
+					} else if !emptyRecipient || len(q.Params) == 3 {
+						out = common.BigToHash(big.NewInt(1)).Hex()
+					}
+				} else if simulateUSDC == nil || simulateUSDC(call) {
 					out = common.BigToHash(big.NewInt(1)).Hex()
 				}
 			}

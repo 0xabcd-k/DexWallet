@@ -44,6 +44,7 @@ type (
 		UsdPerEth          string          `db:"usd_per_eth"`
 		NetWei             decimal.Decimal `db:"net_wei"`
 		FeeCapWei          decimal.Decimal `db:"fee_cap_wei"`
+		FirstReceiptFeeWei decimal.Decimal `db:"first_receipt_fee_wei"`
 		BasePayoutId       sql.NullInt64   `db:"base_payout_id"`
 		RequestFeeWei      decimal.Decimal `db:"request_fee_wei"`
 		UsedFeeWei         decimal.Decimal `db:"used_fee_wei"`
@@ -138,14 +139,14 @@ func (m *defaultMerchantSolSettlementModel) FindOneByPayoutId(ctx context.Contex
 }
 
 func (m *defaultMerchantSolSettlementModel) Insert(ctx context.Context, data *MerchantSolSettlement) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.BasePayoutId, data.RequestFeeWei, data.UsedFeeWei, data.NetworkFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.FundedLamports, data.PayoutId, data.PayoutSignature, data.UsedFeeLamports, data.NetworkFeeLamports, data.ChargedUsd, data.ClosedAt, data.AcceptedQuoteId, data.RequestedAt, data.RequestFeeLamports, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.BasePayoutId, data.RequestFeeWei, data.UsedFeeWei, data.NetworkFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.FundedLamports, data.PayoutId, data.PayoutSignature, data.UsedFeeLamports, data.NetworkFeeLamports, data.ChargedUsd, data.ClosedAt, data.AcceptedQuoteId, data.RequestedAt, data.RequestFeeLamports, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason)
 	return ret, err
 }
 
 func (m *defaultMerchantSolSettlementModel) Update(ctx context.Context, newData *MerchantSolSettlement) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolSettlementRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.BasePayoutId, newData.RequestFeeWei, newData.UsedFeeWei, newData.NetworkFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.FundedLamports, newData.PayoutId, newData.PayoutSignature, newData.UsedFeeLamports, newData.NetworkFeeLamports, newData.ChargedUsd, newData.ClosedAt, newData.AcceptedQuoteId, newData.RequestedAt, newData.RequestFeeLamports, newData.MerchantId, newData.AddressVersion, newData.Network, newData.AssetId, newData.Recipient, newData.Sender, newData.AmountUsd, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.State, newData.SubmittedAt, newData.ReviewedAt, newData.ReviewReason, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.BasePayoutId, newData.RequestFeeWei, newData.UsedFeeWei, newData.NetworkFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.FundedLamports, newData.PayoutId, newData.PayoutSignature, newData.UsedFeeLamports, newData.NetworkFeeLamports, newData.ChargedUsd, newData.ClosedAt, newData.AcceptedQuoteId, newData.RequestedAt, newData.RequestFeeLamports, newData.MerchantId, newData.AddressVersion, newData.Network, newData.AssetId, newData.Recipient, newData.Sender, newData.AmountUsd, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.State, newData.SubmittedAt, newData.ReviewedAt, newData.ReviewReason, newData.Id)
 	return err
 }
 

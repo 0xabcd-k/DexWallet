@@ -3285,6 +3285,7 @@ export interface SolSettlementData {
 	netUsdc: string
 	usdPerEth: string
 	netEth: string
+	firstReceiptFeeEth?: string
 	feeCapEth: string
 	requestFeeEth: string
 	networkFeeEth: string

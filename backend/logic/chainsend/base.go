@@ -297,15 +297,19 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	refund := strings.HasPrefix(key, MerchantRefundPrefix)
 	var boundBudget string
 	if settlement {
-		if s.settleMerchant == nil || row.AssetId != chainassets.BaseSepoliaETH {
+		if s.settleMerchant == nil || !chainassets.IsBaseWithdrawalAsset(row.AssetId) {
 			return row, ErrConflict
+		}
+		atoms := row.TokenAtoms
+		if row.AssetId == chainassets.BaseSepoliaETH {
+			atoms = "0"
 		}
 		// Never send an orphan, a superseded attempt or a transfer for a different authorization.
 		err = s.conn.QueryRowCtx(ctx, &boundBudget, `SELECT CAST(a.budget_wei AS CHAR) FROM merchant_base_settlement_attempt a
  JOIN merchant_sol_settlement r ON r.id=a.settlement_id AND r.base_payout_id=a.payout_id AND r.accepted_quote_id=a.quote_id
  JOIN merchant_sol_settlement_quote q ON q.id=a.quote_id AND q.settlement_id=r.id
  WHERE a.payout_id=? AND r.state='paying' AND r.payout_signature=? AND r.sender=? AND r.recipient=? AND r.asset_id=?
- AND q.net_wei=? AND a.actual_wei IS NULL AND q.accepted_at IS NOT NULL AND a.budget_wei<=q.fee_cap_wei-r.used_fee_wei`, row.Id, row.TxHash, row.Sender, row.Recipient, row.AssetId, row.WeiAmount)
+ AND CAST(q.net_wei AS CHAR)=? AND CAST(q.net_token_atoms AS CHAR)=? AND a.actual_wei IS NULL AND q.accepted_at IS NOT NULL AND a.budget_wei<=q.fee_cap_wei-r.used_fee_wei`, row.Id, row.TxHash, row.Sender, row.Recipient, row.AssetId, row.WeiAmount, atoms)
 		if err != nil {
 			return row, err
 		}
@@ -330,7 +334,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	var logIndex sql.NullInt64
 	var stored chainreceipt.Stored
 	if row.AssetId == baseusdc.AssetID {
-		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || refund || strings.HasPrefix(key, MerchantChangePrefix))
+		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || settlement || refund || strings.HasPrefix(key, MerchantChangePrefix))
 		if err == nil {
 			logIndex = sql.NullInt64{Valid: true, Int64: int64(stored.Receipt.Event.Instruction)}
 		}

@@ -53,7 +53,7 @@ func (s *Base) InsertMerchantChange(ctx context.Context, tx sqlx.Session, reques
 }
 
 func (s *Base) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, request string, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
-	if q.AssetID != chainassets.BaseSepoliaETH || !strings.HasPrefix(request, MerchantSettlementPrefix) || !requestKey.MatchString(request) || s.settleMerchant == nil {
+	if !chainassets.IsBaseWithdrawalAsset(q.AssetID) || !strings.HasPrefix(request, MerchantSettlementPrefix) || !requestKey.MatchString(request) || s.settleMerchant == nil {
 		return 0, "", ErrInvalidRequest
 	}
 	return s.insertMerchantTransfer(ctx, tx, request, q, key)

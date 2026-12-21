@@ -40,6 +40,7 @@ const (
 
 type Config struct {
 	BaseSepoliaSettlementTreasury  string `json:",optional"`
+	BaseSepoliaUSDCSettlements     bool   `json:",optional"`
 	BaseSepoliaETHSettlements      bool   `json:",optional"`
 	DevnetSettlementTreasury       string `json:",optional"`
 	DevnetSOLSettlementReview      bool   `json:",optional"`
@@ -96,6 +97,7 @@ func Authorized(ctx context.Context) (Authorization, error) {
 
 type Service struct {
 	baseSettlementTreasury  string
+	baseUSDCSettlements     bool
 	baseETHSettlements      bool
 	webhook                 *webhookSender
 	accounts                *account.Service
@@ -157,6 +159,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		}
 		s.baseSettlementTreasury, _ = chainassets.NormalizeBaseAddress(c.BaseSepoliaSettlementTreasury)
 		s.baseETHSettlements = c.BaseSepoliaETHSettlements
+		s.baseUSDCSettlements = c.BaseSepoliaUSDCSettlements
 	}
 	if localPaymentsEnabled && c.DevnetSettlementTreasury != "" {
 		if err := chainassets.CheckSolWithdrawalTreasury(c.DevnetSettlementTreasury); err != nil {

@@ -43,6 +43,7 @@ type (
 		UsdPerEth          string          `db:"usd_per_eth"`
 		NetWei             decimal.Decimal `db:"net_wei"`
 		FeeCapWei          decimal.Decimal `db:"fee_cap_wei"`
+		FirstReceiptFeeWei decimal.Decimal `db:"first_receipt_fee_wei"`
 		NetTokenAtoms      int64           `db:"net_token_atoms"`
 		UsdPerToken        string          `db:"usd_per_token"`
 		FundingCapLamports int64           `db:"funding_cap_lamports"`
@@ -103,14 +104,14 @@ func (m *defaultMerchantSolSettlementQuoteModel) FindOneBySettlementIdId(ctx con
 }
 
 func (m *defaultMerchantSolSettlementQuoteModel) Insert(ctx context.Context, data *MerchantSolSettlementQuote) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementQuoteRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.PreviousPayoutId, data.SettlementId, data.PreviousId, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.FeePolicy, data.AcceptedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementQuoteRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.PreviousPayoutId, data.SettlementId, data.PreviousId, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.FeePolicy, data.AcceptedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantSolSettlementQuoteModel) Update(ctx context.Context, newData *MerchantSolSettlementQuote) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolSettlementQuoteRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.PreviousPayoutId, newData.SettlementId, newData.PreviousId, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.FeePolicy, newData.AcceptedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.PreviousPayoutId, newData.SettlementId, newData.PreviousId, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.FeePolicy, newData.AcceptedAt, newData.Id)
 	return err
 }
 

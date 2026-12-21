@@ -38,8 +38,8 @@ func (p settlementFunds) SolReturnTransfer(_ context.Context, asset, sender, rec
 	return chainassets.SolReturnTransfer{Fee: p.fee}, nil
 }
 
-func (settlementFunds) CheckBaseSettlement(context.Context, string, string, decimal.Decimal, decimal.Decimal) (chainassets.BaseETHWithdrawalQuote, error) {
-	return chainassets.BaseETHWithdrawalQuote{}, errors.New("unexpected Base treasury check for Solana")
+func (settlementFunds) CheckBaseSettlement(context.Context, chainassets.BaseSettlementTerms) (chainassets.BaseSettlementPlan, error) {
+	return chainassets.BaseSettlementPlan{}, errors.New("unexpected Base treasury check for Solana")
 }
 
 func TestMerchantSolSettlementReview(t *testing.T) {

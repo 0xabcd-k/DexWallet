@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
@@ -37,7 +38,7 @@ func NewSepoliaBaseSettlements(db *sql.DB, secret string) (*BaseSettlements, err
 
 func (s *BaseSettlements) Find(ctx context.Context, idx string) (SolSettlement, error) {
 	r, e := s.svc.readSolSettlement(ctx, idx)
-	if e == nil && (r.Network != chainassets.BaseSepolia || r.AssetId != chainassets.BaseSepoliaETH) {
+	if e == nil && (r.Network != chainassets.BaseSepolia || !chainassets.IsBaseWithdrawalAsset(r.AssetId)) {
 		return SolSettlement{}, chainsend.ErrConflict
 	}
 	return r, e
@@ -50,6 +51,23 @@ func (s *BaseSettlements) sender(chain *chainassets.Service, address string) (*c
 		return nil, err
 	}
 	return send.WithMerchantSettlement(s.Settle), nil
+}
+
+func baseSettlementTerms(r SolSettlement, limit decimal.Decimal) chainassets.BaseSettlementTerms {
+	net := r.NetWei
+	if r.AssetId == baseusdc.AssetID {
+		net = decimal.NewFromInt(r.NetTokenAtoms)
+	}
+	return chainassets.BaseSettlementTerms{AssetID: r.AssetId, Sender: r.Sender, Recipient: r.Recipient,
+		NetAtoms: net, FeeCapWei: limit, FirstReceiptFeeWei: r.FirstReceiptFeeWei}
+}
+
+func baseSettlementTransfer(r SolSettlement) chainsend.BaseTransfer {
+	t := chainsend.BaseTransfer{AssetID: r.AssetId, Recipient: r.Recipient, WeiAmount: r.NetWei.String()}
+	if r.AssetId == baseusdc.AssetID {
+		t.TokenAtoms = settlementAtoms(r)
+	}
+	return t
 }
 
 func baseSettlementSignable(r SolSettlement, previous string) bool {
@@ -79,7 +97,7 @@ func (s *BaseSettlements) Sign(ctx context.Context, chain *chainassets.Service, 
 		return r, chainsend.ErrConflict
 	}
 	budget := decimal.Min(r.FeeCapWei.Sub(r.UsedFeeWei), decimal.NewFromBigInt(limit, 0))
-	plan, err := chain.CheckBaseSettlement(ctx, r.Sender, r.Recipient, r.NetWei, budget)
+	plan, err := chain.CheckBaseSettlement(ctx, baseSettlementTerms(r, budget))
 	if err != nil {
 		return r, err
 	}
@@ -89,7 +107,7 @@ func (s *BaseSettlements) Sign(ctx context.Context, chain *chainassets.Service, 
 	}
 	req := fmt.Sprintf("%s%d:%d", chainsend.MerchantSettlementPrefix, r.AcceptedQuoteId.Int64, r.BasePayoutId.Int64)
 	intent := chainsend.BaseWithdrawalSigning{
-		BaseTransfer: chainsend.BaseTransfer{AssetID: r.AssetId, Recipient: r.Recipient, WeiAmount: r.NetWei.String()},
+		BaseTransfer: baseSettlementTransfer(r),
 		Sender:       r.Sender, Nonce: plan.Nonce, GasLimit: plan.GasLimit, MaxFeePerGas: plan.MaxFeePerGas, PriorityFeePerGas: plan.PriorityFeePerGas, ExpiresAt: plan.ExpiresAt}
 	if r.ExpiresAt.Before(intent.ExpiresAt) {
 		intent.ExpiresAt = r.ExpiresAt
@@ -170,17 +188,22 @@ func (s *BaseSettlements) Advance(ctx context.Context, chain *chainassets.Servic
 // Settle is invoked only after the Base verifier has checked the signed hash,
 // finality and historical cost. A finalized revert still needs attribution.
 func (s *BaseSettlements) Settle(ctx context.Context, p *pm.BasePayout, stored chainreceipt.Stored, failure *chainreceipt.BasePayoutFailure) error {
+	var logIndex any
 	facts := stored.Receipt.Transaction
 	if failure != nil {
 		facts = failure.Transaction()
 	} else {
 		event := stored.Receipt.Event
-		if event.AssetID != p.AssetId || event.SourceOwner != p.Sender || event.RecipientOwner != p.Recipient || event.Atoms != p.WeiAmount {
+		atoms := p.WeiAmount
+		if p.AssetId == baseusdc.AssetID {
+			atoms, logIndex = p.TokenAtoms, event.Instruction
+		}
+		if event.AssetID != p.AssetId || event.SourceOwner != p.Sender || event.RecipientOwner != p.Recipient || event.Atoms != atoms {
 			return chainsend.ErrConflict
 		}
 	}
 	cost, ok := new(big.Int).SetString(facts.FeeAtoms, 10)
-	if !ok || cost.Sign() < 0 || facts.Network != chainassets.BaseSepolia || facts.FeePayer != p.Sender || facts.Signature != p.TxHash || p.AssetId != chainassets.BaseSepoliaETH {
+	if !ok || cost.Sign() < 0 || facts.Network != chainassets.BaseSepolia || facts.FeePayer != p.Sender || facts.Signature != p.TxHash || !chainassets.IsBaseWithdrawalAsset(p.AssetId) {
 		return chainsend.ErrConflict
 	}
 	fee := decimal.NewFromBigInt(cost, 0)
@@ -193,7 +216,9 @@ func (s *BaseSettlements) Settle(ctx context.Context, p *pm.BasePayout, stored c
 		if err != nil {
 			return err
 		}
-		if r.BasePayoutId.Int64 != p.Id || r.PayoutSignature != p.TxHash || r.Sender != p.Sender || r.Recipient != p.Recipient || r.AssetId != p.AssetId || r.NetWei.String() != p.WeiAmount {
+		expected := baseSettlementTransfer(r)
+		if r.BasePayoutId.Int64 != p.Id || r.PayoutSignature != p.TxHash || r.Sender != p.Sender || expected.Recipient != p.Recipient ||
+			expected.AssetID != p.AssetId || expected.WeiAmount != p.WeiAmount || expected.TokenAtoms != p.TokenAtoms {
 			return chainsend.ErrConflict
 		}
 		if r.State != SettlementPaying {
@@ -212,8 +237,8 @@ func (s *BaseSettlements) Settle(ctx context.Context, p *pm.BasePayout, stored c
 			state, recovery, bearer = chainsend.BaseFailed, chainsend.RecoveryFailed, ""
 			proof = failure.EvidenceJSON()
 		}
-		res, err := tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
- WHERE id=? AND tx_hash=? AND state IN (?,?)`, state, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
+		res, err := tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
+ WHERE id=? AND tx_hash=? AND state IN (?,?)`, state, logIndex, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
 		if err != nil {
 			return err
 		}
@@ -296,16 +321,20 @@ func (s *BaseSettlements) post(ctx context.Context, tx sqlx.Session, r SolSettle
 	}
 	billable := decimal.Min(fee, r.FeeCapWei.Sub(r.UsedFeeWei))
 	used := r.UsedFeeWei.Add(billable)
-	total := used
+	total := used.Shift(-18).Mul(prices.eth)
 	source := account.Source{Type: account.BusinessMerchantBaseFee, ID: r.BasePayoutId.Int64, Action: account.ActionPost}
 	if state == SettlementSettled {
-		total = total.Add(r.NetWei)
+		if r.AssetId == baseusdc.AssetID {
+			total = total.Add(decimal.New(r.NetTokenAtoms, -6).Mul(prices.token))
+		} else {
+			total = total.Add(r.NetWei.Shift(-18).Mul(prices.eth))
+		}
 		source = account.Source{Type: account.BusinessMerchantBaseSettlement, ID: r.Id, Action: account.ActionPost}
 	}
 	// Round the cumulative cost of this authorization once, then subtract
 	// ordinary failures already posted under the same ETH/USD quote.
-	usd := func(wei decimal.Decimal) decimal.Decimal { return wei.Shift(-18).Mul(prices.eth).Truncate(2) }
-	debit := usd(total).Sub(usd(r.UsedFeeWei))
+	previous := r.UsedFeeWei.Shift(-18).Mul(prices.eth).Truncate(2)
+	debit := total.Truncate(2).Sub(previous)
 	if billable.IsNegative() || debit.IsNegative() || debit.GreaterThan(settlementRemaining(r)) {
 		return errors.New("Base settlement outside confirmed USD hold")
 	}
