@@ -31,6 +31,7 @@ type (
 		FindOne(ctx context.Context, id int64) (*MerchantSolSettlement, error)
 		FindOneByBasePayoutId(ctx context.Context, basePayoutId sql.NullInt64) (*MerchantSolSettlement, error)
 		FindOneByPayoutId(ctx context.Context, payoutId sql.NullInt64) (*MerchantSolSettlement, error)
+		FindOneByTronPayoutId(ctx context.Context, tronPayoutId sql.NullInt64) (*MerchantSolSettlement, error)
 		Update(ctx context.Context, data *MerchantSolSettlement) error
 		Delete(ctx context.Context, id int64) error
 	}
@@ -41,6 +42,16 @@ type (
 	}
 
 	MerchantSolSettlement struct {
+		UsdPerTrx          string          `db:"usd_per_trx"`
+		NetSun             int64           `db:"net_sun"`
+		FeeCapSun          int64           `db:"fee_cap_sun"`
+		EstimatedFeeSun    int64           `db:"estimated_fee_sun"`
+		ActivationFeeSun   int64           `db:"activation_fee_sun"`
+		FirstReceiptFeeSun int64           `db:"first_receipt_fee_sun"`
+		RequestFeeSun      int64           `db:"request_fee_sun"`
+		UsedFeeSun         int64           `db:"used_fee_sun"`
+		NetworkFeeSun      int64           `db:"network_fee_sun"`
+		TronPayoutId       sql.NullInt64   `db:"tron_payout_id"`
 		UsdPerEth          string          `db:"usd_per_eth"`
 		NetWei             decimal.Decimal `db:"net_wei"`
 		FeeCapWei          decimal.Decimal `db:"fee_cap_wei"`
@@ -138,15 +149,29 @@ func (m *defaultMerchantSolSettlementModel) FindOneByPayoutId(ctx context.Contex
 	}
 }
 
+func (m *defaultMerchantSolSettlementModel) FindOneByTronPayoutId(ctx context.Context, tronPayoutId sql.NullInt64) (*MerchantSolSettlement, error) {
+	var resp MerchantSolSettlement
+	query := fmt.Sprintf("select %s from %s where `tron_payout_id` = ? limit 1", merchantSolSettlementRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, tronPayoutId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultMerchantSolSettlementModel) Insert(ctx context.Context, data *MerchantSolSettlement) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.BasePayoutId, data.RequestFeeWei, data.UsedFeeWei, data.NetworkFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.FundedLamports, data.PayoutId, data.PayoutSignature, data.UsedFeeLamports, data.NetworkFeeLamports, data.ChargedUsd, data.ClosedAt, data.AcceptedQuoteId, data.RequestedAt, data.RequestFeeLamports, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerTrx, data.NetSun, data.FeeCapSun, data.EstimatedFeeSun, data.ActivationFeeSun, data.FirstReceiptFeeSun, data.RequestFeeSun, data.UsedFeeSun, data.NetworkFeeSun, data.TronPayoutId, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.BasePayoutId, data.RequestFeeWei, data.UsedFeeWei, data.NetworkFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.FundedLamports, data.PayoutId, data.PayoutSignature, data.UsedFeeLamports, data.NetworkFeeLamports, data.ChargedUsd, data.ClosedAt, data.AcceptedQuoteId, data.RequestedAt, data.RequestFeeLamports, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason)
 	return ret, err
 }
 
 func (m *defaultMerchantSolSettlementModel) Update(ctx context.Context, newData *MerchantSolSettlement) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolSettlementRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.BasePayoutId, newData.RequestFeeWei, newData.UsedFeeWei, newData.NetworkFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.FundedLamports, newData.PayoutId, newData.PayoutSignature, newData.UsedFeeLamports, newData.NetworkFeeLamports, newData.ChargedUsd, newData.ClosedAt, newData.AcceptedQuoteId, newData.RequestedAt, newData.RequestFeeLamports, newData.MerchantId, newData.AddressVersion, newData.Network, newData.AssetId, newData.Recipient, newData.Sender, newData.AmountUsd, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.State, newData.SubmittedAt, newData.ReviewedAt, newData.ReviewReason, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerTrx, newData.NetSun, newData.FeeCapSun, newData.EstimatedFeeSun, newData.ActivationFeeSun, newData.FirstReceiptFeeSun, newData.RequestFeeSun, newData.UsedFeeSun, newData.NetworkFeeSun, newData.TronPayoutId, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.BasePayoutId, newData.RequestFeeWei, newData.UsedFeeWei, newData.NetworkFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.FundedLamports, newData.PayoutId, newData.PayoutSignature, newData.UsedFeeLamports, newData.NetworkFeeLamports, newData.ChargedUsd, newData.ClosedAt, newData.AcceptedQuoteId, newData.RequestedAt, newData.RequestFeeLamports, newData.MerchantId, newData.AddressVersion, newData.Network, newData.AssetId, newData.Recipient, newData.Sender, newData.AmountUsd, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.State, newData.SubmittedAt, newData.ReviewedAt, newData.ReviewReason, newData.Id)
 	return err
 }
 

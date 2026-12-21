@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	NileTRXSettlementGasPolicy        = "nile_trx_actual_shared_v1"
 	BaseUSDCSettlementGasPolicy       = "base_usdc_actual_shared_v1"
 	BaseETHSettlementGasPolicy        = "base_eth_actual_shared_v1"
 	SolSettlementQuoteRealm     Realm = "settlement_quote"
@@ -32,6 +33,9 @@ const (
 // Keep the original application unchanged. A draft never changes the price
 // visible to either party until the merchant accepts it in the hold transaction.
 const settlementSelect = `SELECT s.id,s.merchant_id,s.address_version,s.network,s.asset_id,s.recipient,s.sender,s.amount_usd,
+ COALESCE(q.usd_per_trx,s.usd_per_trx) usd_per_trx,COALESCE(q.net_sun,s.net_sun) net_sun,COALESCE(q.fee_cap_sun,s.fee_cap_sun) fee_cap_sun,
+ COALESCE(q.estimated_fee_sun,s.estimated_fee_sun) estimated_fee_sun,COALESCE(q.activation_fee_sun,s.activation_fee_sun) activation_fee_sun,
+ COALESCE(q.first_receipt_fee_sun,s.first_receipt_fee_sun) first_receipt_fee_sun,s.tron_payout_id,s.request_fee_sun,s.used_fee_sun,s.network_fee_sun,
  COALESCE(q.usd_per_eth,s.usd_per_eth) usd_per_eth,COALESCE(q.net_wei,s.net_wei) net_wei,COALESCE(q.fee_cap_wei,s.fee_cap_wei) fee_cap_wei,
  COALESCE(q.first_receipt_fee_wei,s.first_receipt_fee_wei) first_receipt_fee_wei,
  s.base_payout_id,s.used_fee_wei,s.network_fee_wei,s.request_fee_wei,
@@ -50,6 +54,8 @@ type SettlementReview struct {
 
 func (s *Service) SettlementReviewEnabled(asset string) bool {
 	switch SettlementPolicy(asset) {
+	case NileTRXSettlementGasPolicy:
+		return s.nileTRXSettlements
 	case BaseUSDCSettlementGasPolicy:
 		return s.baseUSDCSettlements
 	case BaseETHSettlementGasPolicy:
@@ -69,6 +75,8 @@ type SettlementConsent struct{ FeePolicy, FundingCapSOL string }
 
 func SettlementPolicy(asset string) string {
 	switch asset {
+	case chainassets.TRONNileTRX:
+		return NileTRXSettlementGasPolicy
 	case baseusdc.AssetID:
 		return BaseUSDCSettlementGasPolicy
 	case chainassets.BaseSepoliaETH:
@@ -126,6 +134,9 @@ func (s *Service) matchesSettlementQuote(r SolSettlement, idx string) bool {
 }
 
 func previousSettlementPayout(r SolSettlement) int64 {
+	if r.TronPayoutId.Valid {
+		return r.TronPayoutId.Int64
+	}
 	if r.BasePayoutId.Valid {
 		return r.BasePayoutId.Int64
 	}
@@ -134,6 +145,8 @@ func previousSettlementPayout(r SolSettlement) int64 {
 
 func settlementQuote(r SolSettlement) model.MerchantSolSettlementQuote {
 	return model.MerchantSolSettlementQuote{SettlementId: r.Id, PreviousId: r.AcceptedQuoteId.Int64, PreviousPayoutId: previousSettlementPayout(r),
+		UsdPerTrx: r.UsdPerTrx, NetSun: r.NetSun, FeeCapSun: r.FeeCapSun, EstimatedFeeSun: r.EstimatedFeeSun,
+		ActivationFeeSun: r.ActivationFeeSun, FirstReceiptFeeSun: r.FirstReceiptFeeSun,
 		UsdPerEth: r.UsdPerEth, NetWei: r.NetWei, FeeCapWei: r.FeeCapWei, FirstReceiptFeeWei: r.FirstReceiptFeeWei,
 		UsdPerSol: r.UsdPerSol, RateSource: r.RateSource, RateVersion: r.RateVersion,
 		NetLamports: r.NetLamports, NetTokenAtoms: r.NetTokenAtoms, UsdPerToken: r.UsdPerToken,
@@ -163,6 +176,9 @@ func (s *Service) readSolSettlement(ctx context.Context, idx string) (r SolSettl
 }
 
 func (s *Service) settlementSender(asset string) string {
+	if asset == chainassets.TRONNileTRX {
+		return s.nileSettlementTreasury
+	}
 	if chainassets.IsBaseWithdrawalAsset(asset) {
 		return s.baseSettlementTreasury
 	}
@@ -170,6 +186,9 @@ func (s *Service) settlementSender(asset string) string {
 }
 
 func (s *Service) settlementRoute(r SolSettlement) bool {
+	if r.AssetId == chainassets.TRONNileTRX {
+		return s.nileTRXSettlements && r.Network == chainassets.TRONNile && r.Sender == s.nileSettlementTreasury
+	}
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		return s.SettlementReviewEnabled(r.AssetId) && r.Network == chainassets.BaseSepolia && r.Sender == s.baseSettlementTreasury
 	}
@@ -215,6 +234,7 @@ func (s *Service) RequoteSolSettlement(ctx context.Context, a Actor, chain SolSe
 	r.ReviewReason = ""
 	r.RequestedAt = sql.NullTime{}
 	r.RequestFeeLamports = 0
+	r.RequestFeeSun, r.TronPayoutId = 0, sql.NullInt64{}
 	r.RequestFeeWei, r.BasePayoutId = decimal.Zero, sql.NullInt64{}
 	r.PayoutSignature, r.PayoutId = "", sql.NullInt64{}
 	return r, nil
@@ -295,7 +315,7 @@ func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteI
 			return e
 		}
 		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET accepted_quote_id=?,state=?,reviewed_at=NULL,
-    review_reason='',requested_at=NULL,request_fee_lamports=0,request_fee_wei=0,base_payout_id=NULL,used_fee_wei=0,payout_id=NULL,payout_signature='',used_fee_lamports=0 WHERE id=?`, qid, SettlementPending, id); e != nil {
+    review_reason='',requested_at=NULL,request_fee_sun=0,tron_payout_id=NULL,used_fee_sun=0,request_fee_lamports=0,request_fee_wei=0,base_payout_id=NULL,used_fee_wei=0,payout_id=NULL,payout_signature='',used_fee_lamports=0 WHERE id=?`, qid, SettlementPending, id); e != nil {
 			return e
 		}
 		r, e = m.lockSolSettlement(ctx, id)
@@ -321,6 +341,17 @@ func priceSolSettlement(ctx context.Context, chain SolSettlementQuoter, r *SolSe
 	}
 	r.RateVersion, r.RateSource = terms.RateVersion, terms.RateSource
 	r.ExpiresAt = terms.ExpiresAt.UTC().Truncate(time.Millisecond)
+	if r.AssetId == chainassets.TRONNileTRX {
+		for _, value := range []decimal.Decimal{terms.NetAtoms, terms.FeeAtoms, terms.EstimatedFeeAtoms, terms.FirstReceiptFeeAtoms} {
+			if !value.IsInteger() || !value.BigInt().IsInt64() || value.IsNegative() {
+				return apperror.New(apperror.ServiceUnavailable, errors.New("invalid Nile TRX settlement amount"))
+			}
+		}
+		r.UsdPerTrx, r.NetSun, r.FeeCapSun, r.UsedFeeSun = terms.Rate.String(), terms.NetAtoms.IntPart(), terms.FeeAtoms.IntPart(), 0
+		r.EstimatedFeeSun, r.ActivationFeeSun, r.FirstReceiptFeeSun = terms.EstimatedFeeAtoms.IntPart(), terms.ActivationFeeSun, terms.FirstReceiptFeeAtoms.IntPart()
+		_, err = settlementRatesFor(*r)
+		return err
+	}
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		r.FeeCapWei, r.UsedFeeWei = terms.FeeAtoms, decimal.Zero
 		if r.AssetId == baseusdc.AssetID {
@@ -364,13 +395,28 @@ func settlementAsset(asset string) bool {
 	return SettlementPolicy(asset) != ""
 }
 
-type settlementPrices struct{ sol, token, eth decimal.Decimal }
+type settlementPrices struct{ sol, token, eth, trx decimal.Decimal }
 
 // Rebuild the original budget including fees already posted on this quote.
 // The net quantity must use the maximum whole atoms left after the fee caps.
 func settlementRatesFor(r SolSettlement) (settlementPrices, error) {
 	var rates settlementPrices
 	invalid := apperror.New(apperror.Conflict, errors.New("settlement quantity or rates differ from the authorized USD budget"))
+	if r.AssetId == chainassets.TRONNileTRX {
+		trx, err := decimal.NewFromString(r.UsdPerTrx)
+		if err != nil || !trx.IsPositive() || r.NetSun <= 0 || r.FeeCapSun <= 0 || r.UsedFeeSun < 0 || r.UsedFeeSun > r.FeeCapSun ||
+			r.ActivationFeeSun < 0 || r.ActivationFeeSun > r.EstimatedFeeSun || r.EstimatedFeeSun > r.FeeCapSun ||
+			r.FirstReceiptFeeSun < 0 || r.FirstReceiptFeeSun > r.EstimatedFeeSun {
+			return rates, invalid
+		}
+		budget := settlementRemaining(r).Add(decimal.New(r.UsedFeeSun, -6).Mul(trx).Truncate(2))
+		// The encoded bandwidth can jump at a protobuf length boundary, leaving some sun unused.
+		if decimal.New(r.NetSun, -6).Add(decimal.New(r.FeeCapSun, -6)).Mul(trx).GreaterThan(budget) {
+			return rates, invalid
+		}
+		rates.trx = trx
+		return rates, nil
+	}
 	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		eth, err := decimal.NewFromString(r.UsdPerEth)
 		if err != nil || !eth.IsPositive() || !r.FeeCapWei.IsPositive() || r.UsedFeeWei.IsNegative() || r.UsedFeeWei.GreaterThan(r.FeeCapWei) {

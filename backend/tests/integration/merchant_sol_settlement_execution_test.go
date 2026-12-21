@@ -49,7 +49,9 @@ func seedSettlementPayable(t *testing.T, ctx context.Context, db *sql.DB, ledger
 		t.Fatal(err)
 	}
 	network := chainassets.SolanaDevnet
-	if chainassets.IsBaseWithdrawalAsset(asset) {
+	if asset == chainassets.TRONNileTRX {
+		network = chainassets.TRONNile
+	} else if chainassets.IsBaseWithdrawalAsset(asset) {
 		network = chainassets.BaseSepolia
 	}
 	mustExec(t, db, `INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state)

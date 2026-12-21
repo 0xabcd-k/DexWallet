@@ -12,6 +12,7 @@ import { Paging } from './paging';
 
 const path = '/sol-settlements';
 type Entry = SolSettlementData;
+const nileTrx = 'tron-nile:trx';
 const baseEth = 'base-sepolia:eth';
 const baseUsdc = 'base-sepolia:usdc';
 const devnetUsdc = 'solana-devnet:usdc';
@@ -34,12 +35,20 @@ function isUsdc(row: Entry) {
 }
 
 function gasFor(row: Entry) {
+  if (row.assetId === nileTrx) {
+    return { symbol: 'TRX', rate: row.usdPerTrx, cap: row.feeCapTrx, used: row.usedFeeTrx,
+      actual: row.networkFeeTrx, requested: row.requestFeeTrx };
+  }
   return isBase(row)
     ? { symbol: 'ETH', rate: row.usdPerEth, cap: row.feeCapEth, used: row.usedFeeEth, actual: row.networkFeeEth, requested: row.requestFeeEth }
     : { symbol: 'SOL', rate: row.usdPerSol, cap: row.feeCapSol, used: row.usedFeeSol, actual: row.networkFeeSol, requested: row.requestFeeSol };
 }
 
 function matchesPolicy(row: Entry) {
+  if (row.assetId === nileTrx) {
+    return row.feePolicy === 'nile_trx_actual_shared_v1'
+      && Boolean(row.netTrx && row.usdPerTrx && row.feeCapTrx && row.estimatedFeeTrx);
+  }
   if (row.assetId === baseUsdc) return row.feePolicy === 'base_usdc_actual_shared_v1';
   if (row.assetId === baseEth) return row.feePolicy === 'base_eth_actual_shared_v1';
   if (isTestUsdt(row)) return row.feePolicy === 'test_usdt_actual_shared_v1';
@@ -77,7 +86,8 @@ function GasConsent({ row, checked, disabled, change }: {
 }) {
   const { t } = useTranslation();
   return <>
-    <p>{t(row.assetId === baseUsdc ? 'stBaseUsdcTerms' : row.assetId === baseEth ? 'stEthTerms'
+    <p>{t(row.assetId === nileTrx ? 'stTrxTerms'
+      : row.assetId === baseUsdc ? 'stBaseUsdcTerms' : row.assetId === baseEth ? 'stEthTerms'
       : isSolanaToken(row) ? 'stTokenTerms' : 'stGasTerms')}</p>
     <Checkbox checked={checked.gas} disabled={disabled}
       onChange={e => change({ ...checked, gas: e.target.checked })}>{t('stConsent')}</Checkbox>
@@ -100,7 +110,8 @@ function Destination({ row }: { row: Entry | MerchantFundsData }) {
 function Terms({ row }: { row: Entry }) {
   const { t } = useTranslation();
   const gas = gasFor(row);
-  const net = row.assetId === baseEth ? row.netEth + ' ETH'
+  const net = row.assetId === nileTrx ? row.netTrx + ' TRX'
+    : row.assetId === baseEth ? row.netEth + ' ETH'
     : isTestUsdt(row) ? row.netTestUsdt + ' ' + t('stTestUsdt')
     : isUsdc(row) ? row.netUsdc + ' USDC' : row.netSol + ' SOL';
   return <>
@@ -109,8 +120,14 @@ function Terms({ row }: { row: Entry }) {
       <dt>{t('stAmount')}</dt><dd>{row.amountUsd} USD</dd>
       {isUsdc(row) && <><dt>{t('stUsdcRate')}</dt><dd>{row.usdPerUsdc} USD</dd></>}
       {isTestUsdt(row) && <><dt>{t('stTestUsdtRate')}</dt><dd>{row.usdPerTestUsdt} USD</dd></>}
-      <dt>{t(isBase(row) ? 'stEthRate' : 'stRate')}</dt><dd>{gas.rate} USD</dd>
-      <dt>{t(isBase(row) ? 'stEthCap' : 'stFee')}</dt><dd>{gas.cap} {gas.symbol}</dd>
+      <dt>{t(row.assetId === nileTrx ? 'stTrxRate' : isBase(row) ? 'stEthRate' : 'stRate')}</dt><dd>{gas.rate} USD</dd>
+      <dt>{t(isBase(row) || row.assetId === nileTrx ? 'stNetworkCap' : 'stFee')}</dt><dd>{gas.cap} {gas.symbol}</dd>
+      {row.assetId === nileTrx && <>
+        <dt>{t('stTrxEstimate')}</dt><dd>{row.estimatedFeeTrx} TRX</dd>
+        {row.firstReceiptFeeTrx && row.firstReceiptFeeTrx !== '0' && <>
+          <dt>{t('stTrxFirstReceipt')}</dt><dd>{row.firstReceiptFeeTrx} TRX</dd>
+        </>}
+      </>}
       {row.assetId === baseUsdc && row.firstReceiptFeeEth && row.firstReceiptFeeEth !== '0' && <>
         <dt>{t('stBaseFirstReceipt')}</dt><dd>{row.firstReceiptFeeEth} ETH</dd>
       </>}
@@ -127,7 +144,7 @@ function Terms({ row }: { row: Entry }) {
         <dt>{t('stNetworkFee')}</dt><dd>{gas.actual} {gas.symbol}</dd>
         <dt>{t('stUsedFee')}</dt><dd>{gas.used} {gas.symbol}</dd>
       </>}
-      {row.payoutSignature && <><dt>{t(isBase(row) ? 'stHash' : 'stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
+      {row.payoutSignature && <><dt>{t(isBase(row) || row.assetId === nileTrx ? 'stHash' : 'stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
       {row.closedAt > 0 && <><dt>{t('stClosed')}</dt><dd>{new Date(row.closedAt).toLocaleString()}</dd></>}
       <dt>{t('stUntil')}</dt><dd>{new Date(row.expiresAt).toLocaleString()}</dd>
     </dl>
@@ -313,7 +330,7 @@ function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; rel
       <p>{t('moMerchantId')} {row.merchantIdx}</p>
       <Terms row={row}/>
       {row.reviewReason && <p>{t('moReviewReason')} · {row.reviewReason}</p>}
-      {row.requestedAt > 0 && <p>{t('stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {gas.requested} {gas.symbol}</p>}
+      {row.requestedAt > 0 && <p>{t(row.assetId === nileTrx ? 'stTrxRequest' : 'stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {gas.requested} {gas.symbol}</p>}
       {needsConsent &&
         <Alert type="warning" title={t(exhausted ? 'stExhausted' : !row.quoteIdx ? 'stNoConsent' : 'stNeedsRefresh')}/>}
       {admin && canRequote && <AdminReview row={row} expired={expired} reload={reload}/>}

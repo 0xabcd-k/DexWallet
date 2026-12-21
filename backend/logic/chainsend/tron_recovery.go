@@ -35,6 +35,11 @@ func (r *TRONRecovery) WithWithdrawalSettlement(f TRONWithdrawalSettlement) *TRO
 	return r
 }
 
+func (r *TRONRecovery) WithMerchantSettlement(f TRONWithdrawalSettlement) *TRONRecovery {
+	r.executor.WithMerchantSettlement(f)
+	return r
+}
+
 type TRONRecoveryView struct {
 	Key               string        `db:"request_key" json:"key"`
 	Sender            string        `db:"sender" json:"sender"`
@@ -70,7 +75,7 @@ func (r *TRONRecovery) RunOne(ctx context.Context) (bool, error) {
 	return r.store.runOne(ctx, r.observe)
 }
 func (r *TRONRecovery) observe(ctx context.Context, claim recoveryClaim) (string, string, error) {
-	row, err := r.executor.step(ctx, claim.Key, &claim)
+	row, err := r.executor.step(ctx, claim.Key, &claim, false)
 	switch {
 	case err == nil && row.State == TRONFailed:
 		return RecoveryFailed, "", nil

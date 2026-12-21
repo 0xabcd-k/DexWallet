@@ -181,3 +181,7 @@ go run ./tools/tron_withdrawal_nile order -f "$config" -action step -order "$ord
 ```
 
 **2026-11-30 真实测试网验证。** 在项目控制的收款钱包收到 **0.006632 测试 USDT**，固化区块 **73154911**，转账日志序号 **0**。原测试报价每 USDT 为 $0.98、每 TRX 为 $0.30，美元冻结 $1.01，网络费预算 3.345 TRX。实际 Energy 烧掉 1.465 TRX，带宽烧掉 0.345 TRX，总费用 1.810 TRX。账本扣 $0.54，退回 $0.47，冻结归零。独立的无密钥进程接手续办和重读原单，保持一笔广播和一张核销凭证。零代币余额地址只做模拟。固化失败、费用超限、证据矛盾及并发判责使用隔离数据库回放验证。[链上交易](https://nile.tronscan.org/#/transaction/fbde939ab214ee213ea328422cca1a7a035fb6d7ebf69e00fa7a04f0d60ddcc1) · [用于复验的原单和固化证据](../../backend/logic/chainreceipt/testdata/tron-payout-withdrawal-usdt.json)
+
+## TRON Nile TRX 商户结算
+
+平台从独立配置的 Nile 钱包签名，按原交易核对收款地址、数量、固化区块和实耗。签名工具与商户申请、费用判责及后台恢复配置见[商户结算实施记录](../design/工程工作记录/06-商户与支付结算/6.9-商户结算/03实施记录.md#tron-nile-trx-商户结算)。实转和未激活地址对照见[验证记录](../design/工程工作记录/06-商户与支付结算/6.9-商户结算/04验证记录.md#tron-nile-trx-商户结算)。

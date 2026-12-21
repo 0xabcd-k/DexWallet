@@ -36,7 +36,17 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	}
 	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
 	v.AmountUsd = r.AmountUsd.StringFixed(2)
-	if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
+	if r.AssetId == chainassets.TRONNileTRX {
+		trx := func(sun int64) string { return decimal.New(sun, -6).String() }
+		v.UsdPerTrx, v.NetTrx, v.FeeCapTrx = r.UsdPerTrx, trx(r.NetSun), trx(r.FeeCapSun)
+		v.EstimatedFeeTrx, v.NetworkFeeTrx, v.UsedFeeTrx = trx(r.EstimatedFeeSun), trx(r.NetworkFeeSun), trx(r.UsedFeeSun)
+		if r.FirstReceiptFeeSun > 0 {
+			v.FirstReceiptFeeTrx = trx(r.FirstReceiptFeeSun)
+		}
+		if r.RequestedAt.Valid {
+			v.RequestFeeTrx = trx(r.RequestFeeSun)
+		}
+	} else if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
 		v.UsdPerEth = r.UsdPerEth
 		if r.AssetId == chainassets.BaseSepoliaETH {
 			v.NetEth = r.NetWei.Shift(-18).String()

@@ -213,9 +213,9 @@ func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx string, 
 			row.State, row.ClosedAt = SettlementFailed, row.ReviewedAt
 		} else {
 			row.State = SettlementRejected
-			row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei = sql.NullTime{}, 0, decimal.Zero
+			row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei, row.RequestFeeSun = sql.NullTime{}, 0, decimal.Zero, 0
 		}
-		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=?,request_fee_lamports=?,request_fee_wei=?,closed_at=? WHERE id=?`, row.State, reason, row.ReviewedAt, row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei, row.ClosedAt, id); e != nil {
+		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=?,request_fee_lamports=?,request_fee_wei=?,request_fee_sun=?,closed_at=? WHERE id=?`, row.State, reason, row.ReviewedAt, row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei, row.RequestFeeSun, row.ClosedAt, id); e != nil {
 			return e
 		}
 		return s.auditSettlement(ctx, m, a, actionRejectSettlement, before, row, reason)

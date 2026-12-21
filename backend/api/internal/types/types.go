@@ -3217,6 +3217,14 @@ type SolSettlementData struct {
 	UsdPerUsdc         string `json:"usdPerUsdc"`
 	NetUsdc            string `json:"netUsdc"`
 	UsdPerEth          string `json:"usdPerEth"`
+	UsdPerTrx          string `json:"usdPerTrx,optional,omitempty"`
+	NetTrx             string `json:"netTrx,optional,omitempty"`
+	FeeCapTrx          string `json:"feeCapTrx,optional,omitempty"`
+	EstimatedFeeTrx    string `json:"estimatedFeeTrx,optional,omitempty"`
+	FirstReceiptFeeTrx string `json:"firstReceiptFeeTrx,optional,omitempty"`
+	RequestFeeTrx      string `json:"requestFeeTrx,optional,omitempty"`
+	NetworkFeeTrx      string `json:"networkFeeTrx,optional,omitempty"`
+	UsedFeeTrx         string `json:"usedFeeTrx,optional,omitempty"`
 	NetEth             string `json:"netEth"`
 	FirstReceiptFeeEth string `json:"firstReceiptFeeEth,optional,omitempty"`
 	FeeCapEth          string `json:"feeCapEth"`

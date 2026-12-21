@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
@@ -29,10 +30,24 @@ func TRONWithdrawalKey(id int64) string { return withdrawalPrefix + strconv.Form
 
 // The signed request and its USD order link commit together before any broadcast.
 func (s *TRON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id int64, payment tronnative.Transfer, until time.Time, key *ecdsa.PrivateKey) (int64, string, error) {
+	if id <= 0 {
+		return 0, "", ErrInvalidRequest
+	}
+	return s.insertSigned(ctx, tx, TRONWithdrawalKey(id), payment, until, key)
+}
+
+func (s *TRON) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, request string, payment tronnative.Transfer, until time.Time, key *ecdsa.PrivateKey) (int64, string, error) {
+	if s.settleMerchant == nil || !strings.HasPrefix(request, MerchantSettlementPrefix) || !requestKey.MatchString(request) || payment.TokenContract != "" || payment.Sun <= 0 {
+		return 0, "", ErrInvalidRequest
+	}
+	return s.insertSigned(ctx, tx, request, payment, until, key)
+}
+
+func (s *TRON) insertSigned(ctx context.Context, tx sqlx.Session, request string, payment tronnative.Transfer, until time.Time, key *ecdsa.PrivateKey) (int64, string, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, "", err
 	}
-	if id <= 0 || key == nil || payment.Sender != s.sender || !time.Now().Before(until) {
+	if key == nil || payment.Sender != s.sender || !time.Now().Before(until) {
 		return 0, "", ErrInvalidRequest
 	}
 	asset := chainassets.TRONNileTRX
@@ -59,7 +74,7 @@ func (s *TRON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id i
 		return 0, "", ErrInvalidSignature
 	}
 	res, err := tx.ExecCtx(ctx, `INSERT INTO tron_payout(request_key,network,sender,recipient,sun,asset_id,token_contract,token_atoms,fee_limit_sun,ref_block_id,ref_height,timestamp_ms,expiration_ms,raw_hex,tx_id,signature,state)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, TRONWithdrawalKey(id), chainassets.TRONNile, s.sender, payment.Recipient, payment.Sun, asset, payment.TokenContract, payment.TokenAtoms, payment.FeeLimitSun, payment.Reference.ID, payment.Reference.Height, payment.Reference.Timestamp, payment.Expiration, rawHex, hash, signature, Signed)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, request, chainassets.TRONNile, s.sender, payment.Recipient, payment.Sun, asset, payment.TokenContract, payment.TokenAtoms, payment.FeeLimitSun, payment.Reference.ID, payment.Reference.Height, payment.Reference.Timestamp, payment.Expiration, rawHex, hash, signature, Signed)
 	if err != nil {
 		return 0, "", err
 	}

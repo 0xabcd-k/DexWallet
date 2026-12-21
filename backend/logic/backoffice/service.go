@@ -3,12 +3,14 @@ package backoffice
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	auth "github.com/0xabcd-k/DexWallet/backend/logic/auth"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -39,6 +41,8 @@ const (
 )
 
 type Config struct {
+	NileSettlementTreasury         string `json:",optional"`
+	NileTRXSettlements             bool   `json:",optional"`
 	BaseSepoliaSettlementTreasury  string `json:",optional"`
 	BaseSepoliaUSDCSettlements     bool   `json:",optional"`
 	BaseSepoliaETHSettlements      bool   `json:",optional"`
@@ -96,6 +100,8 @@ func Authorized(ctx context.Context) (Authorization, error) {
 }
 
 type Service struct {
+	nileSettlementTreasury  string
+	nileTRXSettlements      bool
 	baseSettlementTreasury  string
 	baseUSDCSettlements     bool
 	baseETHSettlements      bool
@@ -153,6 +159,12 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		combinedSOLRefunds:      localPaymentsEnabled && c.DevnetCombinedSOLRefunds,
 		testUSDTRefunds:         localPaymentsEnabled && c.DevnetTestUSDTRefunds,
 		merchantAudience:        namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
+	if localPaymentsEnabled && c.NileSettlementTreasury != "" {
+		if _, err := tronnative.AddressBytes(c.NileSettlementTreasury); err != nil {
+			return nil, fmt.Errorf("invalid Nile settlement treasury: %w", err)
+		}
+		s.nileSettlementTreasury, s.nileTRXSettlements = c.NileSettlementTreasury, c.NileTRXSettlements
+	}
 	if localPaymentsEnabled && c.BaseSepoliaSettlementTreasury != "" {
 		if err := chainassets.CheckBaseWithdrawalTreasury(c.BaseSepoliaSettlementTreasury); err != nil {
 			return nil, err
