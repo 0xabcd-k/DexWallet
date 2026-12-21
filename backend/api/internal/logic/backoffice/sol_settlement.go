@@ -30,6 +30,12 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 		v.RequestedAt = r.RequestedAt.Time.UnixMilli()
 		v.RequestFeeSol = decimal.New(r.RequestFeeLamports, -9).String()
 	}
+	v.PayoutSignature, v.ChargedUsd = r.PayoutSignature, r.ChargedUsd.StringFixed(2)
+	v.NetworkFeeSol = decimal.New(r.NetworkFeeLamports, -9).String()
+	v.UsedFeeSol = decimal.New(r.UsedFeeLamports, -9).String()
+	if r.ClosedAt.Valid {
+		v.ClosedAt = r.ClosedAt.Time.UnixMilli()
+	}
 	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
 	v.AmountUsd, v.UsdPerSol = r.AmountUsd.StringFixed(2), r.UsdPerSol
 	v.NetSol, v.FeeCapSol = decimal.New(r.NetLamports, -9).String(), decimal.New(r.FeeCapLamports, -9).String()

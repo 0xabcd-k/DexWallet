@@ -121,14 +121,8 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SolSe
 		if e = m.verifySettlementHold(ctx, r); e != nil {
 			return e
 		}
-		var consent bool
-		if e = tx.QueryRowCtx(ctx, &consent, `SELECT accepted_at IS NOT NULL AND fee_policy=? FROM merchant_sol_settlement_quote
- WHERE settlement_id=? AND id=? FOR UPDATE`, SolSettlementGasPolicy, r.Id, r.AcceptedQuoteId.Int64); e != nil {
+		if e = verifySettlementConsent(ctx, tx, r); e != nil {
 			return e
-		}
-		rate, e := decimal.NewFromString(r.UsdPerSol)
-		if !consent || e != nil || !rate.IsPositive() || !withinSettlementAmount(r.AmountUsd, rate, decimal.NewFromInt(r.NetLamports), decimal.NewFromInt(r.FeeCapLamports)) {
-			return apperror.New(apperror.Conflict, errors.New("unverified settlement consent or economics"))
 		}
 		now := time.Now().UTC().Truncate(time.Millisecond)
 		if !now.Before(r.ExpiresAt) {
@@ -151,4 +145,22 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SolSe
 		err = s.failure(ctx, a, action, SolSettlementRealm, &Account{Id: original.Id}, reason, err)
 	}
 	return r, err
+}
+
+func verifySettlementConsent(ctx context.Context, tx sqlx.Session, r SolSettlement) error {
+	var consent bool
+	if e := tx.QueryRowCtx(ctx, &consent, `SELECT accepted_at IS NOT NULL AND fee_policy=? FROM merchant_sol_settlement_quote
+ WHERE settlement_id=? AND id=? FOR UPDATE`, SolSettlementGasPolicy, r.Id, r.AcceptedQuoteId.Int64); e != nil {
+		return e
+	}
+	rate, e := decimal.NewFromString(r.UsdPerSol)
+	if !consent || e != nil || !rate.IsPositive() || r.UsedFeeLamports > r.FeeCapLamports {
+		return apperror.New(apperror.Conflict, errors.New("missing settlement consent or invalid fee allowance"))
+	}
+	// Failed attempts billed under this quote are part of its original USD budget.
+	budget := settlementRemaining(r).Add(settlementValue(r.UsedFeeLamports, rate))
+	if !withinSettlementAmount(budget, rate, decimal.NewFromInt(r.NetLamports), decimal.NewFromInt(r.FeeCapLamports)) {
+		return apperror.New(apperror.Conflict, errors.New("unverified settlement consent or economics"))
+	}
+	return nil
 }

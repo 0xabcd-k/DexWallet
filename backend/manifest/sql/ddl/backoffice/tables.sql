@@ -162,6 +162,7 @@ CREATE TABLE `merchant_balance_refund` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_settlement_quote` (
+  `previous_payout_id` bigint NOT NULL DEFAULT 0,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `settlement_id` bigint NOT NULL,
   `previous_id` bigint NOT NULL,
@@ -178,6 +179,12 @@ CREATE TABLE `merchant_sol_settlement_quote` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_settlement` (
+  `payout_id` bigint DEFAULT NULL,
+  `payout_signature` varchar(88) NOT NULL DEFAULT '',
+  `used_fee_lamports` bigint NOT NULL DEFAULT 0,
+  `network_fee_lamports` bigint NOT NULL DEFAULT 0,
+  `charged_usd` decimal(20,2) NOT NULL DEFAULT 0,
+  `closed_at` datetime(3) DEFAULT NULL,
   `accepted_quote_id` bigint DEFAULT NULL,
   `requested_at` datetime(3) DEFAULT NULL,
   `request_fee_lamports` bigint NOT NULL DEFAULT 0,
@@ -200,10 +207,30 @@ CREATE TABLE `merchant_sol_settlement` (
   `reviewed_at` datetime(3) DEFAULT NULL,
   `review_reason` varchar(512) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_sol_settlement_payout` (`payout_id`),
   KEY `idx_sol_settlement_quote` (`id`,`accepted_quote_id`),
   KEY `idx_settlement_history` (`merchant_id`,`submitted_at`,`id`),
   KEY `idx_settlement_pending` (`state`,`submitted_at`,`id`),
   KEY `idx_settlement_address` (`merchant_id`,`address_version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_sol_settlement_attempt` (
+  `payout_id` bigint NOT NULL,
+  `settlement_id` bigint NOT NULL,
+  `quote_id` bigint NOT NULL,
+  `blockhash_slot` bigint NOT NULL,
+  `scan_json` mediumtext NULL,
+  `outcome` varchar(16) NOT NULL DEFAULT 'pending',
+  `failure_json` mediumtext NULL,
+  `network_fee` bigint NOT NULL DEFAULT 0,
+  `merchant_fee` bigint NOT NULL DEFAULT 0,
+  `fee_bearer` varchar(12) NOT NULL DEFAULT '',
+  `operator_name` varchar(96) NOT NULL DEFAULT '',
+  `decision_reason` varchar(512) NOT NULL DEFAULT '',
+  `decided_at` datetime(6) DEFAULT NULL,
+  `voucher_id` bigint DEFAULT NULL,
+  PRIMARY KEY (`payout_id`),
+  KEY `ix_sol_settlement_attempt` (`settlement_id`,`quote_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_payable` (

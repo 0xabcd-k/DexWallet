@@ -30,11 +30,12 @@ const settlementSelect = `SELECT s.id,s.merchant_id,s.address_version,s.network,
  COALESCE(q.usd_per_sol,s.usd_per_sol) usd_per_sol,COALESCE(q.rate_source,s.rate_source) rate_source,
  COALESCE(q.rate_version,s.rate_version) rate_version,COALESCE(q.net_lamports,s.net_lamports) net_lamports,
  COALESCE(q.fee_cap_lamports,s.fee_cap_lamports) fee_cap_lamports,COALESCE(q.expires_at,s.expires_at) expires_at,
+ s.payout_id,s.payout_signature,s.used_fee_lamports,s.network_fee_lamports,s.charged_usd,s.closed_at,
  s.state,s.submitted_at,s.reviewed_at,s.review_reason,s.accepted_quote_id,s.requested_at,s.request_fee_lamports
  FROM merchant_sol_settlement s LEFT JOIN merchant_sol_settlement_quote q ON q.id=s.accepted_quote_id`
 
 type SettlementReview struct {
-	QuoteIdx, ExpectedState, Reason string
+	QuoteIdx, ExpectedState, PayoutSignature, Reason string
 }
 
 func (s *Service) SettlementReviewEnabled() bool { return s.settlementReview }
@@ -70,7 +71,7 @@ func (s *Service) matchesSettlementQuote(r SolSettlement, idx string) bool {
 }
 
 func settlementQuote(r SolSettlement) model.MerchantSolSettlementQuote {
-	return model.MerchantSolSettlementQuote{SettlementId: r.Id, PreviousId: r.AcceptedQuoteId.Int64,
+	return model.MerchantSolSettlementQuote{SettlementId: r.Id, PreviousId: r.AcceptedQuoteId.Int64, PreviousPayoutId: r.PayoutId.Int64,
 		UsdPerSol: r.UsdPerSol, RateSource: r.RateSource, RateVersion: r.RateVersion,
 		NetLamports: r.NetLamports, FeeCapLamports: r.FeeCapLamports, ExpiresAt: r.ExpiresAt, FeePolicy: SolSettlementGasPolicy}
 }
@@ -100,9 +101,9 @@ func (s *Service) settlementRoute(r SolSettlement) bool {
 	return s.settlementReview && r.Sender == s.settlementTreasury && r.AssetId == chainassets.SolanaDevnetSOL && r.Network == chainassets.SolanaDevnet
 }
 
-func canReviseUnsignedSettlement(r SolSettlement, now time.Time) bool {
+func canReviseSettlement(r SolSettlement, now time.Time) bool {
 	// Once manually requested, an unexpired execution must not be displaced.
-	return r.State == SettlementPending || r.State == SettlementApproved || r.State == SettlementRequested && !now.Before(r.ExpiresAt)
+	return r.State == SettlementPending || r.State == SettlementApproved || r.State == SettlementRetryReady || r.State == SettlementRequested && !now.Before(r.ExpiresAt)
 }
 
 // Repricing spends no new availability. It binds the existing hold and original
@@ -123,7 +124,7 @@ func (s *Service) RequoteSolSettlement(ctx context.Context, a Actor, chain SolSe
 	if !s.settlementRoute(r) || p.State != Active {
 		return empty, apperror.New(apperror.PermissionDenied, nil)
 	}
-	if !s.matchesSettlementQuote(r, previous) || !canReviseUnsignedSettlement(r, time.Now()) {
+	if !s.matchesSettlementQuote(r, previous) || !canReviseSettlement(r, time.Now()) {
 		return empty, apperror.New(apperror.Conflict, nil)
 	}
 	if err = priceSolSettlement(ctx, chain, &r); err != nil {
@@ -139,6 +140,7 @@ func (s *Service) RequoteSolSettlement(ctx context.Context, a Actor, chain SolSe
 	r.ReviewReason = ""
 	r.RequestedAt = sql.NullTime{}
 	r.RequestFeeLamports = 0
+	r.UsedFeeLamports, r.PayoutSignature, r.PayoutId = 0, "", sql.NullInt64{}
 	return r, nil
 }
 
@@ -153,7 +155,7 @@ func (m *store) verifySettlementHold(ctx context.Context, r SolSettlement) error
 		return apperror.New(apperror.Conflict, errors.New("original settlement destination differs"))
 	}
 	var reserved bool
-	if err = m.conn.QueryRowCtx(ctx, &reserved, "SELECT settlement_held_usd>=? FROM merchant_payable WHERE merchant_id=? FOR UPDATE", r.AmountUsd, r.MerchantId); err != nil {
+	if err = m.conn.QueryRowCtx(ctx, &reserved, "SELECT settlement_held_usd>=? FROM merchant_payable WHERE merchant_id=? FOR UPDATE", settlementRemaining(r), r.MerchantId); err != nil {
 		return err
 	}
 	if !reserved {
@@ -199,14 +201,14 @@ func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteI
 		} else if e != nil {
 			return e
 		}
-		if q.AcceptedAt.Valid || q.FeePolicy != policy || q.PreviousId != r.AcceptedQuoteId.Int64 {
+		if q.AcceptedAt.Valid || q.FeePolicy != policy || q.PreviousId != r.AcceptedQuoteId.Int64 || q.PreviousPayoutId != r.PayoutId.Int64 {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if e = m.verifySettlementHold(ctx, r); e != nil {
 			return e
 		}
 		now := time.Now().UTC().Truncate(time.Millisecond)
-		if !canReviseUnsignedSettlement(r, now) || !now.Before(q.ExpiresAt) {
+		if !canReviseSettlement(r, now) || !now.Before(q.ExpiresAt) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		before := r
@@ -214,7 +216,7 @@ func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteI
 			return e
 		}
 		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET accepted_quote_id=?,state=?,reviewed_at=NULL,
-    review_reason='',requested_at=NULL,request_fee_lamports=0 WHERE id=?`, qid, SettlementPending, id); e != nil {
+    review_reason='',requested_at=NULL,request_fee_lamports=0,payout_id=NULL,payout_signature='',used_fee_lamports=0 WHERE id=?`, qid, SettlementPending, id); e != nil {
 			return e
 		}
 		r, e = m.lockSolSettlement(ctx, id)
@@ -230,7 +232,7 @@ func (s *Service) ConfirmSolSettlement(ctx context.Context, a Actor, idx, quoteI
 }
 
 func priceSolSettlement(ctx context.Context, chain SolSettlementQuoter, r *SolSettlement) error {
-	terms, err := chain.QuoteSolWithdrawal(ctx, -r.MerchantId, r.Sender, r.Recipient, r.AmountUsd)
+	terms, err := chain.QuoteSolWithdrawal(ctx, -r.MerchantId, r.Sender, r.Recipient, settlementRemaining(*r))
 	if err != nil {
 		return err
 	}
@@ -238,13 +240,15 @@ func priceSolSettlement(ctx context.Context, chain SolSettlementQuoter, r *SolSe
 		!terms.NetAtoms.IsInteger() || !terms.FeeAtoms.IsInteger() || !terms.NetAtoms.BigInt().IsInt64() || !terms.FeeAtoms.BigInt().IsInt64() {
 		return apperror.New(apperror.ServiceUnavailable, errors.New("invalid SOL settlement terms"))
 	}
-	if !withinSettlementAmount(r.AmountUsd, terms.Rate, terms.NetAtoms, terms.FeeAtoms) {
+	if !withinSettlementAmount(settlementRemaining(*r), terms.Rate, terms.NetAtoms, terms.FeeAtoms) {
 		return apperror.New(apperror.Conflict, errors.New("settlement quantity differs from USD total"))
 	}
 	r.UsdPerSol, r.RateVersion, r.RateSource = terms.Rate.String(), terms.RateVersion, terms.RateSource
 	r.NetLamports, r.FeeCapLamports, r.ExpiresAt = terms.NetAtoms.IntPart(), terms.FeeAtoms.IntPart(), terms.ExpiresAt
 	return nil
 }
+
+func settlementRemaining(r SolSettlement) decimal.Decimal { return r.AmountUsd.Sub(r.ChargedUsd) }
 
 func withinSettlementAmount(amount, rate, net, fee decimal.Decimal) bool {
 	gross, _ := amount.Shift(9).QuoRem(rate, 0)

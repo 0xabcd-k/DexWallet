@@ -42,6 +42,11 @@ func (settlementRates) QuoteSolWithdrawal(_ context.Context, merchant int64, sen
 
 func settlementFixture(t *testing.T, name string, review bool) (context.Context, *sql.DB, *ledgerFixture, *bo.Service, *bo.Service) {
 	t.Helper()
+	return settlementTreasuryFixture(t, name, review, settlementTreasury)
+}
+
+func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury string) (context.Context, *sql.DB, *ledgerFixture, *bo.Service, *bo.Service) {
+	t.Helper()
 	db, users := userDatabase(t, name)
 	seedBaseMerchant(t, db)
 	client := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
@@ -51,7 +56,7 @@ func settlementFixture(t *testing.T, name string, review bool) (context.Context,
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := &ledgerFixture{db, account.New(am.NewUserAccountModel(conn)), tx}
 	svc := func(enabled bool) *bo.Service {
-		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{DevnetSettlementTreasury: settlementTreasury, DevnetSOLSettlements: enabled, DevnetSOLSettlementReview: review})
+		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{DevnetSettlementTreasury: treasury, DevnetSOLSettlements: enabled, DevnetSOLSettlementReview: review})
 		if e != nil {
 			t.Fatal(e)
 		}

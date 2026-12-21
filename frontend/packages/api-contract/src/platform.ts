@@ -2872,6 +2872,7 @@ export interface ReferralFriendsResponse {
 }
 
 export interface RejectSolSettlementRequest {
+	payoutSignature?: string
 	quoteIdx?: string
 	expectedState?: string
 	reason: string
@@ -3261,12 +3262,17 @@ export interface SolReturnPriorAttempt {
 export interface SolSettlementData {
 	settlementIdx: string
 	merchantIdx: string
-	state: 'quoted' | 'pending' | 'approved' | 'requested' | 'rejected'
+	state: 'quoted' | 'pending' | 'approved' | 'requested' | 'rejected' | 'paying' | 'fee_review' | 'retry_ready' | 'settled' | 'failed'
 	quoteIdx: string
 	feePolicy: string
 	reviewEnabled: boolean
 	requestedAt: number
 	requestFeeSol: string
+	payoutSignature: string
+	usedFeeSol: string
+	networkFeeSol: string
+	chargedUsd: string
+	closedAt: number
 	addressVersion: number
 	network: string
 	assetId: string

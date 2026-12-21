@@ -178,18 +178,21 @@ func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx string, 
 		if e != nil {
 			return e
 		}
-		if !s.matchesSettlementQuote(row, decision.QuoteIdx) {
+		if !s.matchesSettlementQuote(row, decision.QuoteIdx) || row.PayoutSignature != decision.PayoutSignature {
 			return apperror.New(apperror.Conflict, nil)
 		}
-		if row.State == SettlementRejected && row.ReviewReason == reason {
+		if (row.State == SettlementRejected || row.State == SettlementFailed && decision.ExpectedState == SettlementRetryReady) && row.ReviewReason == reason {
 			return nil
 		}
-		if row.State != decision.ExpectedState || !canReviseUnsignedSettlement(row, time.Now()) {
+		// Retry-ready has no executable transfer left. The exact last signature
+		// prevents a stale review from releasing a replacement's reservation.
+		stop := row.State == SettlementRetryReady
+		if row.State != decision.ExpectedState || !canReviseSettlement(row, time.Now()) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		before := row
 		res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET settlement_held_usd=settlement_held_usd-?
-    WHERE merchant_id=? AND settlement_held_usd>=?`, row.AmountUsd, row.MerchantId, row.AmountUsd)
+    WHERE merchant_id=? AND settlement_held_usd>=?`, settlementRemaining(row), row.MerchantId, settlementRemaining(row))
 		if e != nil {
 			return e
 		}
@@ -200,10 +203,15 @@ func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx string, 
 		if n != 1 {
 			return apperror.New(apperror.Conflict, errors.New("missing merchant settlement hold"))
 		}
-		row.State, row.ReviewReason = SettlementRejected, reason
-		row.RequestedAt, row.RequestFeeLamports = sql.NullTime{}, 0
+		row.ReviewReason = reason
 		row.ReviewedAt = sql.NullTime{Time: time.Now().UTC().Truncate(time.Millisecond), Valid: true}
-		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=NULL,request_fee_lamports=0 WHERE id=?`, row.State, reason, row.ReviewedAt, id); e != nil {
+		if stop {
+			row.State, row.ClosedAt = SettlementFailed, row.ReviewedAt
+		} else {
+			row.State = SettlementRejected
+			row.RequestedAt, row.RequestFeeLamports = sql.NullTime{}, 0
+		}
+		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=?,request_fee_lamports=?,closed_at=? WHERE id=?`, row.State, reason, row.ReviewedAt, row.RequestedAt, row.RequestFeeLamports, row.ClosedAt, id); e != nil {
 			return e
 		}
 		return s.auditSettlement(ctx, m, a, actionRejectSettlement, before, row, reason)
@@ -234,7 +242,7 @@ func (s *Service) PendingSolSettlements(ctx context.Context, a Actor, page int64
 	if page < 1 || page > 1000000 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, settlementSelect+` WHERE s.state IN (?,?,?)
- ORDER BY s.submitted_at,s.id LIMIT ? OFFSET ?`, SettlementPending, SettlementApproved, SettlementRequested, PageSize, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, settlementSelect+` WHERE s.state IN (?,?,?,?,?,?)
+ ORDER BY s.submitted_at,s.id LIMIT ? OFFSET ?`, SettlementPending, SettlementApproved, SettlementRequested, SettlementPaying, SettlementFeeReview, SettlementRetryReady, PageSize, (page-1)*PageSize)
 	return rows, err
 }

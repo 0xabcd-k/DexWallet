@@ -2817,10 +2817,11 @@ type ReferralFriendsResponse struct {
 }
 
 type RejectSolSettlementRequest struct {
-	SettlementIdx string `path:"settlementIdx"`
-	QuoteIdx      string `json:"quoteIdx,optional"`
-	ExpectedState string `json:"expectedState,optional"`
-	Reason        string `json:"reason"`
+	SettlementIdx   string `path:"settlementIdx"`
+	PayoutSignature string `json:"payoutSignature,optional"`
+	QuoteIdx        string `json:"quoteIdx,optional"`
+	ExpectedState   string `json:"expectedState,optional"`
+	Reason          string `json:"reason"`
 }
 
 type RequestSolPayoutRequest struct {
@@ -3192,25 +3193,30 @@ type SolReturnPriorAttempt struct {
 }
 
 type SolSettlementData struct {
-	SettlementIdx  string `json:"settlementIdx"`
-	MerchantIdx    string `json:"merchantIdx"`
-	State          string `json:"state,options=quoted|pending|approved|requested|rejected"`
-	QuoteIdx       string `json:"quoteIdx"`
-	FeePolicy      string `json:"feePolicy"`
-	ReviewEnabled  bool   `json:"reviewEnabled"`
-	RequestedAt    int64  `json:"requestedAt"`
-	RequestFeeSol  string `json:"requestFeeSol"`
-	AddressVersion int64  `json:"addressVersion"`
-	Network        string `json:"network"`
-	AssetId        string `json:"assetId"`
-	Address        string `json:"address"`
-	AmountUsd      string `json:"amountUsd"`
-	UsdPerSol      string `json:"usdPerSol"`
-	NetSol         string `json:"netSol"`
-	FeeCapSol      string `json:"feeCapSol"`
-	ExpiresAt      int64  `json:"expiresAt"`
-	SubmittedAt    int64  `json:"submittedAt"`
-	ReviewReason   string `json:"reviewReason"`
+	SettlementIdx   string `json:"settlementIdx"`
+	MerchantIdx     string `json:"merchantIdx"`
+	State           string `json:"state,options=quoted|pending|approved|requested|rejected|paying|fee_review|retry_ready|settled|failed"`
+	QuoteIdx        string `json:"quoteIdx"`
+	FeePolicy       string `json:"feePolicy"`
+	ReviewEnabled   bool   `json:"reviewEnabled"`
+	RequestedAt     int64  `json:"requestedAt"`
+	RequestFeeSol   string `json:"requestFeeSol"`
+	PayoutSignature string `json:"payoutSignature"`
+	UsedFeeSol      string `json:"usedFeeSol"`
+	NetworkFeeSol   string `json:"networkFeeSol"`
+	ChargedUsd      string `json:"chargedUsd"`
+	ClosedAt        int64  `json:"closedAt"`
+	AddressVersion  int64  `json:"addressVersion"`
+	Network         string `json:"network"`
+	AssetId         string `json:"assetId"`
+	Address         string `json:"address"`
+	AmountUsd       string `json:"amountUsd"`
+	UsdPerSol       string `json:"usdPerSol"`
+	NetSol          string `json:"netSol"`
+	FeeCapSol       string `json:"feeCapSol"`
+	ExpiresAt       int64  `json:"expiresAt"`
+	SubmittedAt     int64  `json:"submittedAt"`
+	ReviewReason    string `json:"reviewReason"`
 }
 
 type SolSettlementListData struct {

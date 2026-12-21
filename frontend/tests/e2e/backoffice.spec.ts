@@ -1476,7 +1476,7 @@ test('merchant settlement reserves the quoted amount once and admin rejection re
   }
   const target = { merchantIdx: userIdx, network: 'solana-devnet', assetId: 'solana-devnet:sol',
     address: '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf', addressVersion: 3 };
-  const entry: SolSettlementData = { ...target, feePolicy: '', quoteIdx: '', reviewEnabled: false, requestedAt: 0, requestFeeSol: '', settlementIdx: '01234567890123456', amountUsd: '10.00', usdPerSol: '100',
+  const entry: SolSettlementData = { ...target, feePolicy: '', quoteIdx: '', reviewEnabled: false, requestedAt: 0, requestFeeSol: '', payoutSignature: '', chargedUsd: '0.00', networkFeeSol: '0', usedFeeSol: '0', closedAt: 0, settlementIdx: '01234567890123456', amountUsd: '10.00', usdPerSol: '100',
     feeCapSol: '0.000005', netSol: '0.099995', expiresAt: Date.now() + 60_000, submittedAt: 0, state: 'quoted', reviewReason: '' };
   let applyCount = 0, enabled = false;
   await page.route('**/api/v1/merchant/funds', route => {
@@ -1559,7 +1559,7 @@ test('merchant settlement binds Gas consent, reapproval and one manual payout re
     address: '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf', addressVersion: 3 };
   const entry: SolSettlementData = { ...target, settlementIdx, feePolicy, quoteIdx: '', reviewEnabled: true,
     amountUsd: '10.00', usdPerSol: '100', netSol: '0.099995', feeCapSol: '0.000005', expiresAt: Date.now() + 120_000,
-    submittedAt: 0, requestedAt: 0, requestFeeSol: '', state: 'quoted', reviewReason: '' };
+    submittedAt: 0, requestedAt: 0, requestFeeSol: '', payoutSignature: '', chargedUsd: '0.00', networkFeeSol: '0', usedFeeSol: '0', closedAt: 0, state: 'quoted', reviewReason: '' };
   const first = '00123456789012345', next = '00123456789012346';
   const terms = { quoteIdx: next, netSol: '0.079995', usdPerSol: '125' };
   let requested = 0;
@@ -1597,9 +1597,15 @@ test('merchant settlement binds Gas consent, reapproval and one manual payout re
   });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const consent = page.getByRole('checkbox', { name: /I authorize actual network fees/ });
+  const openRecord = async () => {
+    const details = page.locator('details.bo-settlement');
+    await expect(details).toBeVisible();
+    if (!await details.evaluate(node => node.hasAttribute('open'))) await details.locator('summary').click();
+    await expect(details).toHaveJSProperty('open', true);
+  };
   const approve = async () => {
     await page.goto(admin);
-    await page.locator('summary').click();
+    await openRecord();
     await expect(button('Request payout')).toHaveCount(0);
     await page.getByLabel('Decision reason').fill('Wallet checked');
     await button('Approve settlement').click();
@@ -1616,10 +1622,10 @@ test('merchant settlement binds Gas consent, reapproval and one manual payout re
   await approve();
   entry.expiresAt = Date.now() - 1;
   await page.reload();
-  await page.locator('summary').click();
+  await openRecord();
   await expect(button('Request payout')).toHaveCount(0);
   await page.goto(merchant);
-  await page.locator('summary').click();
+  await openRecord();
   await button('Requote original address').click();
   await expect(page.getByText('0.079995 SOL')).toBeVisible();
   const confirm = button('Confirm new quote and resubmit for review');
@@ -1628,10 +1634,10 @@ test('merchant settlement binds Gas consent, reapproval and one manual payout re
   await confirm.click();
   await expect(page.locator('summary')).toContainText('Pending review');
   await approve();
-  await page.locator('summary').click();
+  await openRecord();
   await button('Request payout').click();
   await expect(page.locator('summary')).toContainText('Requested, awaiting signature');
-  await page.locator('summary').click();
+  await openRecord();
   await expect(button('Reject and release funds')).toHaveCount(0);
   await expect(button('Request payout')).toHaveCount(0);
   await page.goto(merchant);
@@ -1640,8 +1646,42 @@ test('merchant settlement binds Gas consent, reapproval and one manual payout re
   entry.expiresAt = Date.now() - 1;
   await page.goto(admin);
   await expect(page.locator('summary')).toContainText('Merchant confirmation needed');
-  await page.locator('summary').click();
+  await openRecord();
   await expect(page.getByText(/no signature or exported proposal/)).toBeVisible();
   await expect(button('Reject and release funds')).toBeDisabled();
   await expect(button('Request payout')).toHaveCount(0);
+
+  entry.state = 'paying'; entry.payoutSignature = 'originalDevnetSignature';
+  await page.reload();
+  await expect(page.locator('summary')).toContainText('Signed, awaiting delivery');
+  await openRecord();
+  await expect(page.getByText(entry.payoutSignature)).toBeVisible();
+  await expect(button('Reject and release funds')).toHaveCount(0);
+  await page.goto(merchant);
+  await openRecord();
+  await expect(button('Requote original address')).toHaveCount(0);
+  entry.state = 'fee_review'; entry.networkFeeSol = '0.000005';
+  await page.reload();
+  await expect(page.locator('summary')).toContainText('reviewing fee responsibility');
+  await openRecord();
+  await expect(button('Requote original address')).toHaveCount(0);
+  entry.state = 'retry_ready'; entry.usedFeeSol = entry.feeCapSol;
+  await page.reload();
+  await openRecord();
+  await expect(page.getByText(/Fee limit reached/)).toBeVisible();
+  await expect(button('Requote original address')).toBeEnabled();
+  await page.goto(admin);
+  await openRecord();
+  await expect(button('Stop retries and release remaining hold')).toBeDisabled();
+  await expect(button('Request payout')).toHaveCount(0);
+  await page.goto(merchant);
+  entry.state = 'settled'; entry.chargedUsd = '9.99'; entry.closedAt = Date.now();
+  entry.payoutSignature = 'verifiedReplacementSignature';
+  await page.reload();
+  await expect(page.locator('summary')).toContainText('Delivered and settled');
+  await expect(page.locator('summary')).not.toContainText('Merchant confirmation needed');
+  await openRecord();
+  await expect(page.getByText(entry.payoutSignature)).toBeVisible();
+  await expect(page.getByText('0.01 USD', { exact: true })).toBeVisible();
+  await expect(button('Requote original address')).toHaveCount(0);
 });

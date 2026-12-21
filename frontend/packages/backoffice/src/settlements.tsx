@@ -49,7 +49,16 @@ function Terms({ row }: { row: Entry }) {
       <dt>{t('stAmount')}</dt><dd>{row.amountUsd} USD</dd>
       <dt>{t('stRate')}</dt><dd>{row.usdPerSol} USD</dd>
       <dt>{t('stFee')}</dt><dd>{row.feeCapSol} SOL</dd>
-      <dt>{t('stNet')}</dt><dd><strong>{row.netSol} SOL</strong></dd>
+      <dt>{t(row.state === 'settled' ? 'stDelivered' : 'stNet')}</dt><dd><strong>{row.netSol} SOL</strong></dd>
+      {(row.payoutSignature || row.chargedUsd !== '0.00' || row.networkFeeSol !== '0') && <>
+        <dt>{t('stCharged')}</dt><dd>{row.chargedUsd} USD</dd>
+        <dt>{t(row.closedAt || row.state === 'rejected' ? 'stReleased' : 'stRemaining')}</dt>
+        <dd>{remainingUsd(row)} USD</dd>
+        <dt>{t('stNetworkFee')}</dt><dd>{row.networkFeeSol} SOL</dd>
+        <dt>{t('stUsedFee')}</dt><dd>{row.usedFeeSol} SOL</dd>
+      </>}
+      {row.payoutSignature && <><dt>{t('stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
+      {row.closedAt > 0 && <><dt>{t('stClosed')}</dt><dd>{new Date(row.closedAt).toLocaleString()}</dd></>}
       <dt>{t('stUntil')}</dt><dd>{new Date(row.expiresAt).toLocaleString()}</dd>
     </dl>
   </>;
@@ -59,6 +68,11 @@ function Terms({ row }: { row: Entry }) {
 function cents(usd: string) {
   const [whole = '0', fraction = ''] = usd.split('.');
   return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
+}
+
+function remainingUsd(row: Entry) {
+  const remaining = cents(row.amountUsd) - cents(row.chargedUsd);
+  return `${remaining / 100n}.${String(remaining % 100n).padStart(2, '0')}`;
 }
 
 function Application({ funds, reload }: { funds: MerchantFundsData; reload: () => void }) {
@@ -181,7 +195,8 @@ function AdminReview({ row, reload, expired }: { row: Entry; reload: () => void;
     const quoteIdx = row.quoteIdx;
     const body = action === 'approve' ? { quoteIdx, reason } satisfies ApproveSolSettlementRequest
       : action === 'request-payout' ? { quoteIdx } satisfies RequestSolPayoutRequest
-        : { reason, ...(quoteIdx && { quoteIdx, expectedState: row.state }) } satisfies RejectSolSettlementRequest;
+        : { reason, ...(quoteIdx && { quoteIdx, expectedState: row.state }),
+          ...(row.payoutSignature && { payoutSignature: row.payoutSignature }) } satisfies RejectSolSettlementRequest;
     setBusy(true); setError(undefined);
     try {
       await client.request(path + '/' + encodeURIComponent(row.settlementIdx) + '/' + action,
@@ -199,30 +214,38 @@ function AdminReview({ row, reload, expired }: { row: Entry; reload: () => void;
     {canAdvance && row.state === 'pending' && <Button type="primary" disabled={busy || !reason.trim()}
       onClick={() => void submit('approve')}>{t('stApprove')}</Button>}
     {row.state === 'requested' && <p>{t('stUnsigned')}</p>}
-    <Button danger disabled={busy || !reason.trim()} onClick={() => void submit('reject')}>{t('stReject')}</Button>
+    <Button danger disabled={busy || !reason.trim()} onClick={() => void submit('reject')}>{t(row.state === 'retry_ready' ? 'stStopRetry' : 'stReject')}</Button>
     {error !== undefined && <Failure error={error}/>}
   </>;
 }
 
-const statuses = { pending: 'rf_pending', rejected: 'rf_rejected', approved: 'stApproved', requested: 'stRequested', quoted: 'stNewTerms' };
+const statuses = {
+  pending: 'rf_pending', rejected: 'rf_rejected', approved: 'stApproved', requested: 'stRequested', quoted: 'stNewTerms',
+  paying: 'stPaying', fee_review: 'stFeeReview', retry_ready: 'stRetryReady', settled: 'stSettled', failed: 'stFailed',
+};
 
 function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; reload: () => void }) {
   const { t } = useTranslation();
   const expired = useExpired(row.expiresAt);
-  const editable = row.state === 'pending' || row.state === 'approved' || (row.state === 'requested' && expired);
+  const unsigned = row.state === 'pending' || row.state === 'approved' || (row.state === 'requested' && expired);
+  const canRequote = unsigned || row.state === 'retry_ready';
+  const exhausted = row.state === 'retry_ready' && row.usedFeeSol === row.feeCapSol;
+  const needsConsent = canRequote && (!row.quoteIdx || expired || exhausted);
+  const color = row.state === 'settled' ? 'green' : row.state === 'failed' ? 'red'
+    : row.state === 'requested' || row.state === 'paying' ? 'blue' : row.state === 'rejected' ? 'default' : 'gold';
   return <details className="bo-settlement">
-    <summary><Tag color={row.state === 'requested' ? 'blue' : row.state === 'rejected' ? 'default' : 'gold'}>{t(statuses[row.state])}</Tag>
-      {row.state !== 'rejected' && row.reviewEnabled && (!row.quoteIdx || expired) && <Tag color="orange">{t('stNeedsConsent')}</Tag>}
+    <summary><Tag color={color}>{t(statuses[row.state])}</Tag>
+      {needsConsent && row.reviewEnabled && <Tag color="orange">{t('stNeedsConsent')}</Tag>}
       <strong>{row.amountUsd} USD</strong> · {new Date(row.submittedAt).toLocaleString()} · {t('stId')} {row.settlementIdx}</summary>
     <div className="bo-form">
       <p>{t('moMerchantId')} {row.merchantIdx}</p>
       <Terms row={row}/>
       {row.reviewReason && <p>{t('moReviewReason')} · {row.reviewReason}</p>}
       {row.requestedAt > 0 && <p>{t('stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {row.requestFeeSol} SOL</p>}
-      {row.state !== 'rejected' && (!row.quoteIdx || expired) &&
-        <Alert type="warning" title={t(!row.quoteIdx ? 'stNoConsent' : 'stNeedsRefresh')}/>}
-      {admin && editable && <AdminReview row={row} expired={expired} reload={reload}/>}
-      {!admin && row.reviewEnabled && editable &&
+      {needsConsent &&
+        <Alert type="warning" title={t(exhausted ? 'stExhausted' : !row.quoteIdx ? 'stNoConsent' : 'stNeedsRefresh')}/>}
+      {admin && canRequote && <AdminReview row={row} expired={expired} reload={reload}/>}
+      {!admin && row.reviewEnabled && canRequote &&
         <MerchantRequote row={row} reload={reload}/>}
     </div>
   </details>;

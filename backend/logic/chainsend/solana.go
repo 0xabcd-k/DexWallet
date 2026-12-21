@@ -33,15 +33,15 @@ type SolanaNode interface {
 	SubmitSolana(context.Context, []byte) error
 }
 type Solana struct {
-	conn             sqlx.SqlConn
-	rows             model.SolanaPayoutModel
-	sender           string
-	node             SolanaNode
-	tokens           solanaTokens
-	receipts         *chainreceipt.Service
-	settleWithdrawal SettleWithdrawal
-	failWithdrawal   FailWithdrawal
-	merchantRefund   MerchantRefundSettlement
+	conn                               sqlx.SqlConn
+	rows                               model.SolanaPayoutModel
+	sender                             string
+	node                               SolanaNode
+	tokens                             solanaTokens
+	receipts                           *chainreceipt.Service
+	settleWithdrawal                   SettleWithdrawal
+	failWithdrawal                     FailWithdrawal
+	merchantRefund, merchantSettlement MerchantPayoutSettlement
 }
 
 func solanaKey(s string) ([]byte, error) {
@@ -266,12 +266,16 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	if row.State == SolanaConfirmed || row.State == SolanaFailed {
 		return row, nil
 	}
-	refund := strings.HasPrefix(key, merchantRefundPrefix)
-	if refund {
-		if s.merchantRefund == nil {
-			return row, fmt.Errorf("%w: merchant SOL refund settlement required", ErrSolanaIntent)
+	handler := s.merchantRefund
+	merchant := strings.HasPrefix(key, merchantRefundPrefix)
+	if strings.HasPrefix(key, merchantSettlementPrefix) {
+		handler, merchant = s.merchantSettlement, true
+	}
+	if merchant {
+		if handler == nil {
+			return row, fmt.Errorf("%w: merchant SOL payout handler required", ErrSolanaIntent)
 		}
-		if err = s.merchantRefund.ValidatePayout(ctx, row); err != nil {
+		if err = handler.ValidatePayout(ctx, row); err != nil {
 			return row, err
 		}
 	}
@@ -285,19 +289,19 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 		req.Atoms = row.TokenAtoms
 		req.Instruction = int(row.CreateAta)
 		record := s.receipts.RecordSolanaTokenPayout
-		if bound || refund {
+		if bound || merchant {
 			record = s.receipts.RecordBoundTokenPayout
 		}
 		proof, funding, err = record(ctx, req, s.sender, row.Blockhash, row.Mint)
 	}
-	if refund {
+	if merchant {
 		var failure *chainreceipt.SolanaPayoutFailure
 		if err == nil || errors.As(err, &failure) {
 			if failure != nil {
-				err = s.merchantRefund.FailPayout(ctx, row, failure)
+				err = handler.FailPayout(ctx, row, failure)
 			} else {
 				row.AtaFundingLamports = funding
-				err = s.merchantRefund.SettlePayout(ctx, row, proof.Receipt)
+				err = handler.SettlePayout(ctx, row, proof.Receipt)
 			}
 			if err != nil {
 				return row, err
