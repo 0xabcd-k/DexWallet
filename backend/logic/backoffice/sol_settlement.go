@@ -130,7 +130,7 @@ func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx string, c
 		before := row
 		row.State, row.SubmittedAt = SettlementPending, sql.NullTime{Time: now, Valid: true}
 		// Legacy clients may still reserve funds. They cannot authorize a payout implicitly.
-		if consent != (SettlementConsent{}) || row.AssetId == chainassets.SolanaDevnetUSDC {
+		if consent != (SettlementConsent{}) || row.AssetId != chainassets.SolanaDevnetSOL {
 			if !s.settlementRoute(row) || !consent.matches(row.AssetId, row.FundingCapLamports) {
 				return apperror.New(apperror.Conflict, nil)
 			}

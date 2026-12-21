@@ -15,14 +15,15 @@ import (
 )
 
 const (
-	SolSettlementQuoteRealm Realm = "settlement_quote"
-	SolSettlementGasPolicy        = "sol_actual_shared_v1"
-	USDCSettlementGasPolicy       = "usdc_actual_shared_v1"
-	SettlementApproved            = "approved"
-	SettlementRequested           = "requested"
-	actionConfirmSettlement       = "confirm_sol_settlement"
-	actionApproveSettlement       = "approve_sol_settlement"
-	actionRequestSolPayout        = "request_sol_payout"
+	SolSettlementQuoteRealm     Realm = "settlement_quote"
+	SolSettlementGasPolicy            = "sol_actual_shared_v1"
+	USDCSettlementGasPolicy           = "usdc_actual_shared_v1"
+	TestUSDTSettlementGasPolicy       = "test_usdt_actual_shared_v1"
+	SettlementApproved                = "approved"
+	SettlementRequested               = "requested"
+	actionConfirmSettlement           = "confirm_sol_settlement"
+	actionApproveSettlement           = "approve_sol_settlement"
+	actionRequestSolPayout            = "request_sol_payout"
 )
 
 // Keep the original application unchanged. A draft never changes the price
@@ -42,7 +43,16 @@ type SettlementReview struct {
 }
 
 func (s *Service) SettlementReviewEnabled(asset string) bool {
-	return s.settlementReview && (asset == chainassets.SolanaDevnetSOL || asset == chainassets.SolanaDevnetUSDC && s.usdcSettlements)
+	switch SettlementPolicy(asset) {
+	case SolSettlementGasPolicy:
+		return s.settlementReview
+	case USDCSettlementGasPolicy:
+		return s.usdcSettlements
+	case TestUSDTSettlementGasPolicy:
+		return s.testUSDTSettlements && asset == s.settlementTestUSDTAsset
+	default:
+		return false
+	}
 }
 
 type SettlementConsent struct{ FeePolicy, FundingCapSOL string }
@@ -54,6 +64,9 @@ func SettlementPolicy(asset string) string {
 	case chainassets.SolanaDevnetUSDC:
 		return USDCSettlementGasPolicy
 	default:
+		if _, ok := chainassets.SolanaTokenMint(asset); ok {
+			return TestUSDTSettlementGasPolicy
+		}
 		return ""
 	}
 }
@@ -65,7 +78,7 @@ func (c SettlementConsent) matches(asset string, funding int64) bool {
 	if funding == 0 {
 		return c.FundingCapSOL == ""
 	}
-	return funding > 0 && asset == chainassets.SolanaDevnetUSDC && c.FundingCapSOL == decimal.New(funding, -9).String()
+	return funding > 0 && asset != chainassets.SolanaDevnetSOL && c.FundingCapSOL == decimal.New(funding, -9).String()
 }
 
 func (s *Service) auditSettlement(ctx context.Context, m *store, a Actor, action string, before, after SolSettlement, reason string) error {
@@ -275,13 +288,13 @@ func priceSolSettlement(ctx context.Context, chain SolSettlementQuoter, r *SolSe
 	}
 	r.RateVersion, r.RateSource = terms.RateVersion, terms.RateSource
 	r.FeeCapLamports, r.ExpiresAt = terms.FeeAtoms.IntPart(), terms.ExpiresAt
-	switch r.AssetId {
-	case chainassets.SolanaDevnetSOL:
+	switch SettlementPolicy(r.AssetId) {
+	case SolSettlementGasPolicy:
 		r.UsdPerSol, r.NetLamports = terms.Rate.String(), terms.NetAtoms.IntPart()
-	case chainassets.SolanaDevnetUSDC:
+	case USDCSettlementGasPolicy, TestUSDTSettlementGasPolicy:
 		funding := terms.FirstReceiptFeeAtoms
 		if !terms.GasRate.IsPositive() || !funding.IsInteger() || !funding.BigInt().IsInt64() || funding.IsNegative() || funding.IsPositive() && !terms.CreateATA {
-			return apperror.New(apperror.ServiceUnavailable, errors.New("invalid SOL price or USDC funding"))
+			return apperror.New(apperror.ServiceUnavailable, errors.New("invalid SOL price or token account funding"))
 		}
 		r.UsdPerSol, r.UsdPerToken = terms.GasRate.String(), terms.Rate.String()
 		r.NetTokenAtoms, r.FundingCapLamports = terms.NetAtoms.IntPart(), funding.IntPart()
@@ -297,7 +310,7 @@ func priceSolSettlement(ctx context.Context, chain SolSettlementQuoter, r *SolSe
 func settlementRemaining(r SolSettlement) decimal.Decimal { return r.AmountUsd.Sub(r.ChargedUsd) }
 
 func settlementAsset(asset string) bool {
-	return asset == chainassets.SolanaDevnetSOL || asset == chainassets.SolanaDevnetUSDC
+	return SettlementPolicy(asset) != ""
 }
 
 type settlementPrices struct{ sol, token decimal.Decimal }
@@ -314,13 +327,13 @@ func settlementRatesFor(r SolSettlement) (settlementPrices, error) {
 	rates.sol = sol
 	// Failed attempts posted against this quote still count toward its original USD budget.
 	budget := settlementRemaining(r).Add(settlementValue(r.UsedFeeLamports, sol))
-	switch r.AssetId {
-	case chainassets.SolanaDevnetSOL:
+	switch SettlementPolicy(r.AssetId) {
+	case SolSettlementGasPolicy:
 		gross, _ := budget.Shift(9).QuoRem(sol, 0)
 		if r.NetLamports <= 0 || r.NetTokenAtoms != 0 || r.FundingCapLamports != 0 || !gross.Equal(decimal.NewFromInt(r.NetLamports).Add(decimal.NewFromInt(r.FeeCapLamports))) {
 			return rates, invalid
 		}
-	case chainassets.SolanaDevnetUSDC:
+	case USDCSettlementGasPolicy, TestUSDTSettlementGasPolicy:
 		token, e := decimal.NewFromString(r.UsdPerToken)
 		if e != nil || !token.IsPositive() || r.NetTokenAtoms <= 0 || r.NetLamports != 0 {
 			return rates, invalid

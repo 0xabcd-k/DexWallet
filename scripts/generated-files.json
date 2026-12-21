@@ -1,7 +1,7 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "5ee2b8c83f37db0858e4deed97ac3f9dbeb27238278ca6290a9aacd3374a72bf",
-    "backend/api/internal/types/types.go": "ecd8996909d9033c98d46e0aea27b4c8a975a43e40c7c7d3845bdb88aa92222a",
+    "backend/api/internal/types/types.go": "01ea4b068fbcdbf85e4543f09544ac4998cff6630740d5c057ab9966f80c19cc",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -89,7 +89,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "5c389ccdb59928b40449601a6192ef516c8b179039597b6ab73c1ee9f3594eb9"
+    "frontend/packages/api-contract/src/platform.ts": "7f302fc27129e48ea805351479e620e1c52e21ef6e3ede17d55377b67740bd54"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",

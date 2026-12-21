@@ -158,7 +158,7 @@ func verifySettlementConsent(ctx context.Context, tx sqlx.Session, r SolSettleme
 }
 
 func settlementAtoms(r SolSettlement) string {
-	if r.AssetId == chainassets.SolanaDevnetUSDC {
+	if r.NetTokenAtoms > 0 {
 		return strconv.FormatInt(r.NetTokenAtoms, 10)
 	}
 	return strconv.FormatInt(r.NetLamports, 10)
@@ -169,7 +169,7 @@ func settlementPlanAllowed(r SolSettlement, plan chainassets.SolReturnTransfer) 
 		return false
 	}
 	if plan.CreateATA {
-		return r.AssetId == chainassets.SolanaDevnetUSDC
+		return r.NetTokenAtoms > 0
 	}
 	return plan.Funding == 0
 }

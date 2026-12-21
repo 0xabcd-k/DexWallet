@@ -13,19 +13,31 @@ import { Paging } from './paging';
 const path = '/sol-settlements';
 type Entry = SolSettlementData;
 const devnetUsdc = 'solana-devnet:usdc';
-const gasPolicies: Record<string, string> = {
-  'solana-devnet:sol': 'sol_actual_shared_v1',
-  [devnetUsdc]: 'usdc_actual_shared_v1',
-};
+const testUsdtPrefix = 'solana-devnet:usdt:';
+
+function isTestUsdt(row: Entry) {
+  return row.assetId.startsWith(testUsdtPrefix) && row.assetId.length > testUsdtPrefix.length;
+}
+
+function isToken(row: Entry) {
+  return row.assetId === devnetUsdc || isTestUsdt(row);
+}
+
+function matchesPolicy(row: Entry) {
+  if (isTestUsdt(row)) return row.feePolicy === 'test_usdt_actual_shared_v1';
+  if (row.assetId === devnetUsdc) return row.feePolicy === 'usdc_actual_shared_v1';
+  return row.assetId === 'solana-devnet:sol' && row.feePolicy === 'sol_actual_shared_v1';
+}
+
 type Consent = { gas: boolean; funding: boolean };
 const unchecked: Consent = { gas: false, funding: false };
 
 function needsFunding(row: Entry) {
-  return row.assetId === devnetUsdc && row.fundingCapSol !== '0';
+  return isToken(row) && row.fundingCapSol !== '0';
 }
 
 function authorized(row: Entry, consent: Consent) {
-  return consent.gas && row.feePolicy === gasPolicies[row.assetId] && (!needsFunding(row) || consent.funding);
+  return consent.gas && matchesPolicy(row) && (!needsFunding(row) || consent.funding);
 }
 
 function feeTerms(row: Entry) {
@@ -47,7 +59,7 @@ function GasConsent({ row, checked, disabled, change }: {
 }) {
   const { t } = useTranslation();
   return <>
-    <p>{t(row.assetId === devnetUsdc ? 'stUsdcTerms' : 'stGasTerms')}</p>
+    <p>{t(isToken(row) ? 'stTokenTerms' : 'stGasTerms')}</p>
     <Checkbox checked={checked.gas} disabled={disabled}
       onChange={e => change({ ...checked, gas: e.target.checked })}>{t('stConsent')}</Checkbox>
     {needsFunding(row) && <Checkbox checked={checked.funding} disabled={disabled}
@@ -68,11 +80,14 @@ function Destination({ row }: { row: Entry | MerchantFundsData }) {
 
 function Terms({ row }: { row: Entry }) {
   const { t } = useTranslation();
+  const net = isTestUsdt(row) ? row.netTestUsdt + ' ' + t('stTestUsdt')
+    : row.assetId === devnetUsdc ? row.netUsdc + ' USDC' : row.netSol + ' SOL';
   return <>
     <Destination row={row}/>
     <dl className="merchant-summary">
       <dt>{t('stAmount')}</dt><dd>{row.amountUsd} USD</dd>
       {row.assetId === devnetUsdc && <><dt>{t('stUsdcRate')}</dt><dd>{row.usdPerUsdc} USD</dd></>}
+      {isTestUsdt(row) && <><dt>{t('stTestUsdtRate')}</dt><dd>{row.usdPerTestUsdt} USD</dd></>}
       <dt>{t('stRate')}</dt><dd>{row.usdPerSol} USD</dd>
       <dt>{t('stFee')}</dt><dd>{row.feeCapSol} SOL</dd>
       {needsFunding(row) && <>
@@ -80,7 +95,7 @@ function Terms({ row }: { row: Entry }) {
         {row.closedAt > 0 && <><dt>{t('stFunded')}</dt><dd>{row.fundedSol} SOL</dd></>}
       </>}
       <dt>{t(row.state === 'settled' ? 'stDelivered' : 'stNet')}</dt>
-      <dd><strong>{row.assetId === devnetUsdc ? row.netUsdc + ' USDC' : row.netSol + ' SOL'}</strong></dd>
+      <dd><strong>{net}</strong></dd>
       {(row.payoutSignature || row.chargedUsd !== '0.00' || row.networkFeeSol !== '0') && <>
         <dt>{t('stCharged')}</dt><dd>{row.chargedUsd} USD</dd>
         <dt>{t(row.closedAt || row.state === 'rejected' ? 'stReleased' : 'stRemaining')}</dt>
@@ -222,7 +237,7 @@ function MerchantRequote({ row, reload }: { row: Entry; reload: () => void }) {
 function AdminReview({ row, reload, expired }: { row: Entry; reload: () => void; expired: boolean }) {
   const { client } = useAuth(), { t } = useTranslation();
   const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
-  const canAdvance = row.reviewEnabled && !!row.quoteIdx && row.feePolicy === gasPolicies[row.assetId] && !expired;
+  const canAdvance = row.reviewEnabled && !!row.quoteIdx && matchesPolicy(row) && !expired;
   async function submit(action: 'approve' | 'request-payout' | 'reject') {
     const quoteIdx = row.quoteIdx;
     const body = action === 'approve' ? { quoteIdx, reason } satisfies ApproveSolSettlementRequest

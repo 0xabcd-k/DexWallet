@@ -104,7 +104,7 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 				t.Fatal(err)
 			}
 			treasury := base58.Encode(pub)
-			ctx, db, ledger, s, _ := settlementTreasuryFixture(t, "p_"+scenario, true, treasury, false)
+			ctx, db, ledger, s, _ := settlementTreasuryFixture(t, "p_"+scenario, true, treasury, chainassets.SolanaDevnetSOL)
 			chain, node := refundRPC(t, chainassets.DepositPreview{AssetID: chainassets.SolanaDevnetSOL, FeePayer: treasury, WalletAddress: settlementWallet, Recipient: settlementWallet})
 			if scenario == "reprice" {
 				node.fee.Store(5000)

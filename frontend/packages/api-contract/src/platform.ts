@@ -3283,6 +3283,8 @@ export interface SolSettlementData {
 	usdPerSol: string
 	usdPerUsdc: string
 	netUsdc: string
+	usdPerTestUsdt: string
+	netTestUsdt: string
 	fundingCapSol: string
 	fundedSol: string
 	netSol: string

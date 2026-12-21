@@ -42,10 +42,10 @@ func (settlementRates) QuoteWithdrawal(_ context.Context, merchant int64, asset,
 
 func settlementFixture(t *testing.T, name string, review bool) (context.Context, *sql.DB, *ledgerFixture, *bo.Service, *bo.Service) {
 	t.Helper()
-	return settlementTreasuryFixture(t, name, review, settlementTreasury, false)
+	return settlementTreasuryFixture(t, name, review, settlementTreasury, chainassets.SolanaDevnetSOL)
 }
 
-func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury string, usdc bool) (context.Context, *sql.DB, *ledgerFixture, *bo.Service, *bo.Service) {
+func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury, asset string) (context.Context, *sql.DB, *ledgerFixture, *bo.Service, *bo.Service) {
 	t.Helper()
 	db, users := userDatabase(t, name)
 	seedBaseMerchant(t, db)
@@ -55,15 +55,25 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury 
 	ctx := merchantRefundContext(t, context.Background(), merchantSolFixture{db: db, ns: ns})
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := &ledgerFixture{db, account.New(am.NewUserAccountModel(conn)), tx}
-	svc := func(enabled, usdcEnabled bool) *bo.Service {
-		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{DevnetSettlementTreasury: treasury, DevnetSOLSettlements: enabled, DevnetSOLSettlementReview: review, DevnetUSDCSettlements: usdcEnabled})
+	svc := func(enabled bool, token string) *bo.Service {
+		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{
+			DevnetSettlementTreasury: treasury, DevnetSOLSettlements: enabled, DevnetSOLSettlementReview: review,
+			DevnetUSDCSettlements: token == chainassets.SolanaDevnetUSDC, DevnetTestUSDTSettlements: token == merchantTestUSDT,
+			SettlementTestUSDTAsset: merchantTestUSDT,
+		})
 		if e != nil {
 			t.Fatal(e)
 		}
 		return s
 	}
-	// For USDC the preview still has the entire native SOL path enabled.
-	return ctx, db, ledger, svc(true, usdc), svc(usdc, false)
+	// Enable the other token in preview to exercise the independent switches.
+	other := ""
+	if asset == merchantTestUSDT {
+		other = chainassets.SolanaDevnetUSDC
+	} else if asset == chainassets.SolanaDevnetUSDC {
+		other = merchantTestUSDT
+	}
+	return ctx, db, ledger, svc(true, asset), svc(other != "", other)
 }
 
 func TestMerchantSolSettlementApplication(t *testing.T) {

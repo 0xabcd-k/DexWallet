@@ -13,6 +13,16 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// SolanaTestUSDTWithdrawalAssetID identifies the priced test mint without
+// requiring a merchant checkout or deposit execution route.
+func (s *Service) SolanaTestUSDTWithdrawalAssetID() string {
+	id := SolanaDevnetTestUSDTPrefix + s.endpoints[SolanaDevnet].TestUSDTContract
+	if _, ok := s.quotes.assets[id]; !ok {
+		return ""
+	}
+	return id
+}
+
 // QuoteWithdrawal includes the recipient-specific cost of the exact payout.
 func (s *Service) QuoteWithdrawal(ctx context.Context, user int64, assetID, sender, recipient string, total decimal.Decimal) (WithdrawalTerms, error) {
 	if assetID == TRONNileTRX {

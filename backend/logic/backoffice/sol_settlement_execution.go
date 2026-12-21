@@ -98,7 +98,7 @@ func (s *SolSettlements) SignWithFundingLimit(ctx context.Context, chain *chaina
 		return r, fmt.Errorf("SOL settlement needs %d lamports, operator limit %d, remaining merchant limit %d", plan.Fee, limit, remaining)
 	}
 	if !settlementPlanAllowed(r, plan) || plan.Funding > fundingLimit {
-		return r, fmt.Errorf("USDC settlement needs %d lamports for ATA, operator limit %d, merchant limit %d", plan.Funding, fundingLimit, r.FundingCapLamports)
+		return r, fmt.Errorf("token settlement needs %d lamports for ATA, operator limit %d, merchant limit %d", plan.Funding, fundingLimit, r.FundingCapLamports)
 	}
 	sender, err := s.sender(chain, r.Sender)
 	if err != nil {
@@ -156,10 +156,10 @@ func matchesSettlementPayout(r SolSettlement, p *pm.SolanaPayout) bool {
 	switch r.AssetId {
 	case chainassets.SolanaDevnetSOL:
 		return p.Lamports == settlementAtoms(r) && p.CreateAta == 0 && p.Mint == "" && p.TokenAtoms == ""
-	case chainassets.SolanaDevnetUSDC:
-		return p.Mint == chainassets.DevnetUSDCMint && p.Lamports == "0" && p.TokenAtoms == settlementAtoms(r) && (p.CreateAta == 0 || p.CreateAta == 1)
 	default:
-		return false
+		// Recovery binds the original mint even if the configured fixture has changed.
+		mint, ok := chainassets.SolanaTokenMint(r.AssetId)
+		return ok && p.Mint == mint && p.Lamports == "0" && p.TokenAtoms == settlementAtoms(r) && (p.CreateAta == 0 || p.CreateAta == 1)
 	}
 }
 

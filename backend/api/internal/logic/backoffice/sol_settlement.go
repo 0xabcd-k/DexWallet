@@ -40,8 +40,12 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	v.AmountUsd, v.UsdPerSol = r.AmountUsd.StringFixed(2), r.UsdPerSol
 	v.FeeCapSol = decimal.New(r.FeeCapLamports, -9).String()
 	if r.NetTokenAtoms > 0 {
-		v.NetUsdc = decimal.New(r.NetTokenAtoms, -6).String()
-		v.UsdPerUsdc = r.UsdPerToken
+		net := decimal.New(r.NetTokenAtoms, -6).String()
+		if domain.SettlementPolicy(r.AssetId) == domain.TestUSDTSettlementGasPolicy {
+			v.NetTestUsdt, v.UsdPerTestUsdt = net, r.UsdPerToken
+		} else {
+			v.NetUsdc, v.UsdPerUsdc = net, r.UsdPerToken
+		}
 		v.FundingCapSol = decimal.New(r.FundingCapLamports, -9).String()
 		v.FundedSol = decimal.New(r.FundedLamports, -9).String()
 	} else {

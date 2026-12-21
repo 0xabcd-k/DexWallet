@@ -3216,6 +3216,8 @@ type SolSettlementData struct {
 	UsdPerSol       string `json:"usdPerSol"`
 	UsdPerUsdc      string `json:"usdPerUsdc"`
 	NetUsdc         string `json:"netUsdc"`
+	UsdPerTestUsdt  string `json:"usdPerTestUsdt"`
+	NetTestUsdt     string `json:"netTestUsdt"`
 	FundingCapSol   string `json:"fundingCapSol"`
 	FundedSol       string `json:"fundedSol"`
 	NetSol          string `json:"netSol"`

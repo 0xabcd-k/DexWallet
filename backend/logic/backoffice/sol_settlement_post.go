@@ -129,7 +129,7 @@ func (s *SolSettlements) post(ctx context.Context, tx sqlx.Session, r SolSettlem
 	total := decimal.New(used, -9).Mul(rate)
 	source := account.Source{Type: account.BusinessMerchantSolFee, ID: r.PayoutId.Int64, Action: account.ActionPost}
 	if state == SettlementSettled {
-		if r.AssetId == chainassets.SolanaDevnetUSDC {
+		if r.NetTokenAtoms > 0 {
 			// ATA funding is recoverable by the merchant. Its cap is never gas headroom.
 			funding := decimal.New(min(r.FundedLamports, r.FundingCapLamports), -9).Mul(rate)
 			total = total.Add(funding).Add(decimal.New(r.NetTokenAtoms, -6).Mul(prices.token))
