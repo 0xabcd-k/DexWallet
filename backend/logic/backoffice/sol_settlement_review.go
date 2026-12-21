@@ -11,16 +11,17 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-// SolReturnTransfer builds the same fixed-quantity system transfer and checks
-// both system wallets, rent, the treasury's balance and current message fee.
-type SolSettlementPreflight interface {
+// Preflight checks the confirmed net amount against a fresh network snapshot.
+type SettlementPreflight interface {
 	SolReturnTransfer(context.Context, string, string, string, string) (chainassets.SolReturnTransfer, error)
+	CheckBaseSettlement(context.Context, string, string, decimal.Decimal, decimal.Decimal) (chainassets.BaseETHWithdrawalQuote, error)
 }
 
-func (s *Service) ApproveSolSettlement(ctx context.Context, a Actor, chain SolSettlementPreflight, idx, quoteIdx, reason string) (SolSettlement, error) {
+func (s *Service) ApproveSolSettlement(ctx context.Context, a Actor, chain SettlementPreflight, idx, quoteIdx, reason string) (SolSettlement, error) {
 	if !reasonOK(reason) {
 		return SolSettlement{}, apperror.New(apperror.InvalidArgument, nil)
 	}
@@ -29,7 +30,7 @@ func (s *Service) ApproveSolSettlement(ctx context.Context, a Actor, chain SolSe
 
 // The settlement row itself is the unique durable work item. No request
 // creates a signed transaction, releases the hold or records settlement.
-func (s *Service) RequestSolPayout(ctx context.Context, a Actor, chain SolSettlementPreflight, idx, quoteIdx string) (SolSettlement, error) {
+func (s *Service) RequestSolPayout(ctx context.Context, a Actor, chain SettlementPreflight, idx, quoteIdx string) (SolSettlement, error) {
 	return s.advanceSolSettlement(ctx, a, chain, idx, quoteIdx, "", actionRequestSolPayout)
 }
 
@@ -53,7 +54,7 @@ func (m *store) lockSettlementOwner(ctx context.Context, merchant int64) error {
 	return nil
 }
 
-func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SolSettlementPreflight, idx, quoteIdx, reason, action string) (r SolSettlement, err error) {
+func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SettlementPreflight, idx, quoteIdx, reason, action string) (r SolSettlement, err error) {
 	if _, err = s.check(ctx, s.store, a, true, false); err != nil {
 		return r, err
 	}
@@ -90,12 +91,24 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SolSe
 	if replay, e := validate(original); e != nil || replay {
 		return original, e
 	}
-	plan, err := chain.SolReturnTransfer(ctx, original.AssetId, original.Sender, original.Recipient, settlementAtoms(original))
-	if err != nil {
-		return r, apperror.New(apperror.ServiceUnavailable, err)
-	}
-	if !settlementPlanAllowed(original, plan) {
-		return r, apperror.New(apperror.Conflict, errors.New("settlement requires a new fee authorization"))
+	var plan chainassets.SolReturnTransfer
+	var base chainassets.BaseETHWithdrawalQuote
+	if original.AssetId == chainassets.BaseSepoliaETH {
+		base, err = chain.CheckBaseSettlement(ctx, original.Sender, original.Recipient, original.NetWei, original.FeeCapWei)
+		if errors.Is(err, chainassets.ErrBaseWithdrawalTermsChanged) {
+			return r, apperror.New(apperror.Conflict, err)
+		}
+		if err != nil {
+			return r, apperror.New(apperror.ServiceUnavailable, err)
+		}
+	} else {
+		plan, err = chain.SolReturnTransfer(ctx, original.AssetId, original.Sender, original.Recipient, settlementAtoms(original))
+		if err != nil {
+			return r, apperror.New(apperror.ServiceUnavailable, err)
+		}
+		if !settlementPlanAllowed(original, plan) {
+			return r, apperror.New(apperror.Conflict, errors.New("settlement requires a new fee authorization"))
+		}
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		m := s.store.session(tx)
@@ -126,10 +139,18 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain SolSe
 		if !now.Before(r.ExpiresAt) {
 			return apperror.New(apperror.Conflict, errors.New("settlement quote expired during review"))
 		}
+		if r.AssetId == chainassets.BaseSepoliaETH {
+			if !now.Before(base.ExpiresAt) || !base.FeeBudgetWei.IsPositive() || base.FeeBudgetWei.GreaterThan(r.FeeCapWei) || !r.NetWei.Equal(base.NetWei) || r.Sender != base.Sender || r.Recipient != base.Recipient {
+				return apperror.New(apperror.Conflict, nil)
+			}
+		}
 		before := r
 		if approving {
 			r.State, r.ReviewReason, r.ReviewedAt = SettlementApproved, reason, sql.NullTime{Time: now, Valid: true}
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=? WHERE id=?", r.State, reason, now, r.Id)
+		} else if r.AssetId == chainassets.BaseSepoliaETH {
+			r.State, r.RequestedAt, r.RequestFeeWei = SettlementRequested, sql.NullTime{Time: now, Valid: true}, base.FeeBudgetWei
+			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,requested_at=?,request_fee_wei=? WHERE id=?", r.State, now, r.RequestFeeWei, r.Id)
 		} else {
 			r.State, r.RequestedAt, r.RequestFeeLamports = SettlementRequested, sql.NullTime{Time: now, Valid: true}, plan.Fee
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,requested_at=?,request_fee_lamports=? WHERE id=?", r.State, now, plan.Fee, r.Id)
@@ -176,6 +197,7 @@ func settlementPlanAllowed(r SolSettlement, plan chainassets.SolReturnTransfer) 
 
 func sameSettlementTerms(a, b SolSettlement) bool {
 	return a.AcceptedQuoteId == b.AcceptedQuoteId && a.MerchantId == b.MerchantId && a.Sender == b.Sender && a.Recipient == b.Recipient &&
+		a.UsdPerEth == b.UsdPerEth && a.NetWei.Equal(b.NetWei) && a.FeeCapWei.Equal(b.FeeCapWei) &&
 		a.Network == b.Network && a.AssetId == b.AssetId && a.NetLamports == b.NetLamports && a.NetTokenAtoms == b.NetTokenAtoms &&
 		a.UsdPerSol == b.UsdPerSol && a.UsdPerToken == b.UsdPerToken && a.FeeCapLamports == b.FeeCapLamports &&
 		a.FundingCapLamports == b.FundingCapLamports && a.AmountUsd.Equal(b.AmountUsd)

@@ -51,7 +51,7 @@ func (s *Service) QuoteSolSettlement(ctx context.Context, a Actor, chain SolSett
 		return row, apperror.New(apperror.InsufficientBalance, nil)
 	}
 	row = SolSettlement{MerchantId: v.MerchantID, AddressVersion: version, Network: v.Address.Network, AssetId: v.Address.AssetId,
-		Recipient: v.Address.Address, Sender: s.settlementTreasury, AmountUsd: amount, State: SettlementQuoted}
+		Recipient: v.Address.Address, Sender: s.settlementSender(v.Address.AssetId), AmountUsd: amount, State: SettlementQuoted}
 	if err = priceSolSettlement(ctx, chain, &row); err != nil {
 		return row, err
 	}
@@ -100,14 +100,18 @@ func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx string, c
 		if row.SubmittedAt.Valid {
 			return nil
 		}
-		if !s.settlementApplications || p.State != Active || row.AssetId != chainassets.SolanaDevnetSOL && !s.settlementRoute(row) {
+		enabled := s.settlementApplications
+		if row.AssetId != chainassets.SolanaDevnetSOL {
+			enabled = s.settlementRoute(row)
+		}
+		if !enabled || p.State != Active {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
 		target, e := m.currentSettlementAddress(ctx, p.MerchantID, true)
 		if e != nil {
 			return e
 		}
-		if target.Version != row.AddressVersion || target.Network != row.Network || target.AssetId != row.AssetId || target.Address != row.Recipient || row.Sender != s.settlementTreasury || row.State != SettlementQuoted {
+		if target.Version != row.AddressVersion || target.Network != row.Network || target.AssetId != row.AssetId || target.Address != row.Recipient || row.Sender != s.settlementSender(row.AssetId) || row.State != SettlementQuoted {
 			return apperror.New(apperror.Conflict, errors.New("settlement target or terms changed"))
 		}
 		res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET settlement_held_usd=settlement_held_usd+?
@@ -209,9 +213,9 @@ func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx string, 
 			row.State, row.ClosedAt = SettlementFailed, row.ReviewedAt
 		} else {
 			row.State = SettlementRejected
-			row.RequestedAt, row.RequestFeeLamports = sql.NullTime{}, 0
+			row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei = sql.NullTime{}, 0, decimal.Zero
 		}
-		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=?,request_fee_lamports=?,closed_at=? WHERE id=?`, row.State, reason, row.ReviewedAt, row.RequestedAt, row.RequestFeeLamports, row.ClosedAt, id); e != nil {
+		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=?,request_fee_lamports=?,request_fee_wei=?,closed_at=? WHERE id=?`, row.State, reason, row.ReviewedAt, row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei, row.ClosedAt, id); e != nil {
 			return e
 		}
 		return s.auditSettlement(ctx, m, a, actionRejectSettlement, before, row, reason)

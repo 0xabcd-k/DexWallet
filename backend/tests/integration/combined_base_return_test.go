@@ -151,6 +151,10 @@ func baseReturnFeeRPC(t *testing.T, from string, nonce *atomic.Uint64, simulateU
 			out = map[string]any{"oldestBlock": "0x123", "baseFeePerGas": []string{price, price}, "reward": [][]string{{"0x0"}}}
 		case "eth_getTransactionCount":
 			out = hexutil.EncodeUint64(nonce.Load())
+		case "eth_getBalance":
+			out = "0xde0b6b3a7640000"
+		case "eth_getCode":
+			out = "0x"
 		case "eth_estimateGas":
 			out = "0x5208"
 		case "eth_call":

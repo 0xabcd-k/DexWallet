@@ -14,6 +14,8 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/builder"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"github.com/zeromicro/go-zero/core/stringx"
+
+	"github.com/shopspring/decimal"
 )
 
 var (
@@ -38,21 +40,24 @@ type (
 	}
 
 	MerchantSolSettlementQuote struct {
-		NetTokenAtoms      int64        `db:"net_token_atoms"`
-		UsdPerToken        string       `db:"usd_per_token"`
-		FundingCapLamports int64        `db:"funding_cap_lamports"`
-		PreviousPayoutId   int64        `db:"previous_payout_id"`
-		Id                 int64        `db:"id"`
-		SettlementId       int64        `db:"settlement_id"`
-		PreviousId         int64        `db:"previous_id"`
-		UsdPerSol          string       `db:"usd_per_sol"`
-		RateSource         string       `db:"rate_source"`
-		RateVersion        string       `db:"rate_version"`
-		NetLamports        int64        `db:"net_lamports"`
-		FeeCapLamports     int64        `db:"fee_cap_lamports"`
-		ExpiresAt          time.Time    `db:"expires_at"`
-		FeePolicy          string       `db:"fee_policy"`
-		AcceptedAt         sql.NullTime `db:"accepted_at"`
+		UsdPerEth          string          `db:"usd_per_eth"`
+		NetWei             decimal.Decimal `db:"net_wei"`
+		FeeCapWei          decimal.Decimal `db:"fee_cap_wei"`
+		NetTokenAtoms      int64           `db:"net_token_atoms"`
+		UsdPerToken        string          `db:"usd_per_token"`
+		FundingCapLamports int64           `db:"funding_cap_lamports"`
+		PreviousPayoutId   int64           `db:"previous_payout_id"`
+		Id                 int64           `db:"id"`
+		SettlementId       int64           `db:"settlement_id"`
+		PreviousId         int64           `db:"previous_id"`
+		UsdPerSol          string          `db:"usd_per_sol"`
+		RateSource         string          `db:"rate_source"`
+		RateVersion        string          `db:"rate_version"`
+		NetLamports        int64           `db:"net_lamports"`
+		FeeCapLamports     int64           `db:"fee_cap_lamports"`
+		ExpiresAt          time.Time       `db:"expires_at"`
+		FeePolicy          string          `db:"fee_policy"`
+		AcceptedAt         sql.NullTime    `db:"accepted_at"`
 	}
 )
 
@@ -98,14 +103,14 @@ func (m *defaultMerchantSolSettlementQuoteModel) FindOneBySettlementIdId(ctx con
 }
 
 func (m *defaultMerchantSolSettlementQuoteModel) Insert(ctx context.Context, data *MerchantSolSettlementQuote) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementQuoteRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.PreviousPayoutId, data.SettlementId, data.PreviousId, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.FeePolicy, data.AcceptedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementQuoteRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.PreviousPayoutId, data.SettlementId, data.PreviousId, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.FeePolicy, data.AcceptedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantSolSettlementQuoteModel) Update(ctx context.Context, newData *MerchantSolSettlementQuote) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolSettlementQuoteRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.PreviousPayoutId, newData.SettlementId, newData.PreviousId, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.FeePolicy, newData.AcceptedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.PreviousPayoutId, newData.SettlementId, newData.PreviousId, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.FeePolicy, newData.AcceptedAt, newData.Id)
 	return err
 }
 

@@ -48,8 +48,12 @@ func seedSettlementPayable(t *testing.T, ctx context.Context, db *sql.DB, ledger
 	if _, err = s.PayBalance(ctx, user.Actor{UserID: 1, AuthVersion: 1}, order.ShareToken, orderIdx, amount); err != nil {
 		t.Fatal(err)
 	}
+	network := chainassets.SolanaDevnet
+	if asset == chainassets.BaseSepoliaETH {
+		network = chainassets.BaseSepolia
+	}
 	mustExec(t, db, `INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state)
- VALUES(1,1,?,?,?,'approved')`, chainassets.SolanaDevnet, asset, recipient)
+ VALUES(1,1,?,?,?,'approved')`, network, asset, recipient)
 }
 
 func submitSettlement(t *testing.T, ctx context.Context, s *bo.Service, chain *chainassets.Service, consent bo.SettlementConsent) (string, string, bo.SolSettlement) {

@@ -38,6 +38,10 @@ func (p settlementFunds) SolReturnTransfer(_ context.Context, asset, sender, rec
 	return chainassets.SolReturnTransfer{Fee: p.fee}, nil
 }
 
+func (settlementFunds) CheckBaseSettlement(context.Context, string, string, decimal.Decimal, decimal.Decimal) (chainassets.BaseETHWithdrawalQuote, error) {
+	return chainassets.BaseETHWithdrawalQuote{}, errors.New("unexpected Base treasury check for Solana")
+}
+
 func TestMerchantSolSettlementReview(t *testing.T) {
 	ctx, db, _, s, disabled := settlementFixture(t, "sol_review", true)
 	merchant := bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}

@@ -23,6 +23,7 @@ import (
 
 const BaseConfirmed = "confirmed"
 const BaseFailed = "failed"
+const MerchantSettlementPrefix = "merchant-settlement:"
 const MerchantRefundPrefix = "merchant-refund:"
 const MerchantChangePrefix = "merchant-change:"
 const nativeTransferGas = 21000
@@ -45,6 +46,7 @@ type Base struct {
 	settleWithdrawal BaseWithdrawalSettlement
 	settleChange     BaseWithdrawalSettlement
 	settleRefund     BaseWithdrawalSettlement
+	settleMerchant   BaseWithdrawalSettlement
 }
 
 func baseAddress(address string) (string, error) {
@@ -153,7 +155,7 @@ type BaseTransfer struct {
 // The caller explicitly approves the gas limit and both EIP-1559 caps. A new
 // business key may reserve only the current pending nonce on this test wallet.
 func (s *Base) Prepare(ctx context.Context, key string, payment BaseTransfer) (*model.BasePayout, error) {
-	if strings.HasPrefix(key, MerchantChangePrefix) || strings.HasPrefix(key, MerchantRefundPrefix) {
+	if strings.HasPrefix(key, MerchantSettlementPrefix) || strings.HasPrefix(key, MerchantChangePrefix) || strings.HasPrefix(key, MerchantRefundPrefix) {
 		return nil, ErrInvalidRequest
 	}
 	if payment.AssetID == "" {
@@ -253,10 +255,17 @@ func (s *Base) Bind(ctx context.Context, key, wire string) (*model.BasePayout, e
 	return row, nil
 }
 func (s *Base) Step(ctx context.Context, key string) (*model.BasePayout, error) {
-	return s.step(ctx, key, nil)
+	return s.step(ctx, key, nil, false)
 }
 
-func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*model.BasePayout, error) {
+func (s *Base) CheckMerchantSettlement(ctx context.Context, key string) (*model.BasePayout, error) {
+	if !strings.HasPrefix(key, MerchantSettlementPrefix) {
+		return nil, ErrInvalidRequest
+	}
+	return s.step(ctx, key, nil, true)
+}
+
+func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, checkOnly bool) (*model.BasePayout, error) {
 	row, err := s.Find(ctx, key)
 	if err != nil {
 		return nil, err
@@ -284,9 +293,23 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 			return row, fmt.Errorf("%w: Base withdrawal settlement unavailable", ErrConflict)
 		}
 	}
+	settlement := strings.HasPrefix(key, MerchantSettlementPrefix)
 	refund := strings.HasPrefix(key, MerchantRefundPrefix)
-	var refundBudget string
-	if refund {
+	var boundBudget string
+	if settlement {
+		if s.settleMerchant == nil || row.AssetId != chainassets.BaseSepoliaETH {
+			return row, ErrConflict
+		}
+		// Never send an orphan, a superseded attempt or a transfer for a different authorization.
+		err = s.conn.QueryRowCtx(ctx, &boundBudget, `SELECT CAST(a.budget_wei AS CHAR) FROM merchant_base_settlement_attempt a
+ JOIN merchant_sol_settlement r ON r.id=a.settlement_id AND r.base_payout_id=a.payout_id AND r.accepted_quote_id=a.quote_id
+ JOIN merchant_sol_settlement_quote q ON q.id=a.quote_id AND q.settlement_id=r.id
+ WHERE a.payout_id=? AND r.state='paying' AND r.payout_signature=? AND r.sender=? AND r.recipient=? AND r.asset_id=?
+ AND q.net_wei=? AND a.actual_wei IS NULL AND q.accepted_at IS NOT NULL AND a.budget_wei<=q.fee_cap_wei-r.used_fee_wei`, row.Id, row.TxHash, row.Sender, row.Recipient, row.AssetId, row.WeiAmount)
+		if err != nil {
+			return row, err
+		}
+	} else if refund {
 		if s.settleRefund == nil || !chainassets.IsBaseWithdrawalAsset(row.AssetId) {
 			return row, fmt.Errorf("%w: merchant Base refund settlement unavailable", ErrConflict)
 		}
@@ -296,7 +319,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 		}
 		// Only the current signed attempt can be replayed. A change transaction
 		// or an old refund hash must never be used as an approval.
-		err = s.conn.QueryRowCtx(ctx, &refundBudget, `SELECT CAST(a.budget_wei AS CHAR) FROM merchant_base_refund_attempt a
+		err = s.conn.QueryRowCtx(ctx, &boundBudget, `SELECT CAST(a.budget_wei AS CHAR) FROM merchant_base_refund_attempt a
  JOIN merchant_base_refund r ON a.refund_id=r.id AND r.payout_id=a.payout_id
  WHERE a.payout_id=? AND r.payout_hash=? AND r.sender=? AND r.recipient=? AND r.asset_id=? AND r.principal_atoms=? AND a.actual_wei IS NULL
  AND a.budget_wei<=r.fee_cap_wei-r.merchant_wei`, row.Id, row.TxHash, row.Sender, row.Recipient, row.AssetId, atoms)
@@ -314,9 +337,11 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	} else {
 		stored, err = s.receipts.RecordNativePayout(ctx, row.TxHash, s.sender, row.Recipient, row.WeiAmount)
 	}
-	if refund || row.MerchantBudgetWei.Valid {
+	if settlement || refund || row.MerchantBudgetWei.Valid {
 		settle := s.settleChange
-		if refund {
+		if settlement {
+			settle = s.settleMerchant
+		} else if refund {
 			settle = s.settleRefund
 		}
 		if settle == nil {
@@ -360,7 +385,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 		}
 		return s.Find(ctx, key)
 	}
-	if !errors.Is(err, chainreceipt.ErrBaseHashAbsent) {
+	if checkOnly || !errors.Is(err, chainreceipt.ErrBaseHashAbsent) {
 		return row, err
 	}
 	nonce, err := s.node.PendingBaseNonce(ctx, s.sender)
@@ -374,14 +399,14 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 	if err != nil {
 		return row, err
 	}
-	if refund || row.MerchantBudgetWei.Valid {
+	if settlement || refund || row.MerchantBudgetWei.Valid {
 		guard, ok := s.node.(interface {
 			CheckBaseChangeBudget(context.Context, *types.Transaction, string, *big.Int) error
 		})
-		if !refund {
-			refundBudget = row.MerchantBudgetWei.String
+		if !refund && !settlement {
+			boundBudget = row.MerchantBudgetWei.String
 		}
-		cap, e := baseUint(refundBudget)
+		cap, e := baseUint(boundBudget)
 		if !ok || e != nil || cap.Sign() == 0 {
 			return row, errors.New("Base refund budget guard unavailable")
 		}
@@ -431,6 +456,15 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim) (*mod
 }
 
 func (s *Base) WithChangeSettlement(f BaseWithdrawalSettlement) *Base { s.settleChange = f; return s }
+
+func (s *Base) WithMerchantSettlement(f BaseWithdrawalSettlement) *Base {
+	s.settleMerchant = f
+	return s
+}
+func (r *BaseRecovery) WithMerchantSettlement(f BaseWithdrawalSettlement) *BaseRecovery {
+	r.executor.WithMerchantSettlement(f)
+	return r
+}
 
 func (s *Base) WithMerchantRefund(f BaseWithdrawalSettlement) *Base { s.settleRefund = f; return s }
 func (r *BaseRecovery) WithMerchantRefund(f BaseWithdrawalSettlement) *BaseRecovery {

@@ -143,14 +143,30 @@ func (s *SolSettlements) post(ctx context.Context, tx sqlx.Session, r SolSettlem
 	if billable < 0 || debit.IsNegative() || debit.GreaterThan(outstanding) {
 		return errors.New("SOL settlement outside confirmed USD hold")
 	}
+	voucher, err := s.svc.debitSettlement(ctx, tx, r, state, debit, source)
+	if err != nil {
+		return err
+	}
+	terminal := state == SettlementSettled || state == SettlementFailed
+	if _, err = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement_attempt SET merchant_fee=?,voucher_id=? WHERE payout_id=?", billable, voucher, r.PayoutId.Int64); err != nil {
+		return err
+	}
+	_, err = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,network_fee_lamports=?,used_fee_lamports=?,funded_lamports=?,charged_usd=charged_usd+?,
+ closed_at=IF(?,UTC_TIMESTAMP(3),NULL) WHERE id=?`, state, r.NetworkFeeLamports, used, r.FundedLamports, debit, terminal, r.Id)
+	return err
+}
+
+// Debit the same payable and release its hold atomically with the chain result.
+func (s *Service) debitSettlement(ctx context.Context, tx sqlx.Session, r SolSettlement, state string, debit decimal.Decimal, source account.Source) (sql.NullInt64, error) {
+	outstanding := settlementRemaining(r)
 	var voucher sql.NullInt64
 	if debit.IsPositive() {
-		id, e := s.svc.accounts.Post(ctx, tx, account.Posting{Source: source, Entries: []account.Entry{
+		id, e := s.accounts.Post(ctx, tx, account.Posting{Source: source, Entries: []account.Entry{
 			{System: account.SystemMerchantPayable, Side: account.SideDebit, Amount: debit},
 			{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: debit},
 		}})
 		if e != nil {
-			return e
+			return voucher, e
 		}
 		voucher = sql.NullInt64{Int64: id, Valid: true}
 	}
@@ -163,18 +179,14 @@ func (s *SolSettlements) post(ctx context.Context, tx sqlx.Session, r SolSettlem
 		res, e := tx.ExecCtx(ctx, `UPDATE merchant_payable SET settlement_held_usd=settlement_held_usd-?,balance_usd=balance_usd-?
  WHERE merchant_id=? AND settlement_held_usd>=? AND balance_usd>=?`, release, debit, r.MerchantId, outstanding, debit)
 		if e != nil {
-			return e
+			return voucher, e
 		}
 		if n, e := res.RowsAffected(); e != nil {
-			return e
+			return voucher, e
 		} else if n != 1 {
-			return errors.New("missing SOL settlement reservation")
+			return voucher, errors.New("missing settlement reservation")
 		}
 	}
-	if _, err = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement_attempt SET merchant_fee=?,voucher_id=? WHERE payout_id=?", billable, voucher, r.PayoutId.Int64); err != nil {
-		return err
-	}
-	_, err = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,network_fee_lamports=?,used_fee_lamports=?,funded_lamports=?,charged_usd=charged_usd+?,
- closed_at=IF(?,UTC_TIMESTAMP(3),NULL) WHERE id=?`, state, r.NetworkFeeLamports, used, r.FundedLamports, debit, terminal, r.Id)
-	return err
+
+	return voucher, nil
 }

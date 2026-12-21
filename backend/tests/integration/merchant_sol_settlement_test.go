@@ -56,11 +56,15 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 	conn, tx := sqlx.NewSqlConnFromDB(db), transaction.New(db)
 	ledger := &ledgerFixture{db, account.New(am.NewUserAccountModel(conn)), tx}
 	svc := func(enabled bool, token string) *bo.Service {
-		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, bo.Config{
+		cfg := bo.Config{
 			DevnetSettlementTreasury: treasury, DevnetSOLSettlements: enabled, DevnetSOLSettlementReview: review,
 			DevnetUSDCSettlements: token == chainassets.SolanaDevnetUSDC, DevnetTestUSDTSettlements: token == merchantTestUSDT,
 			SettlementTestUSDTAsset: merchantTestUSDT,
-		})
+		}
+		if asset == chainassets.BaseSepoliaETH {
+			cfg = bo.Config{BaseSepoliaSettlementTreasury: treasury, BaseSepoliaETHSettlements: enabled}
+		}
+		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, cfg)
 		if e != nil {
 			t.Fatal(e)
 		}

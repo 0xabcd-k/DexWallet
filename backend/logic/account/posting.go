@@ -27,34 +27,36 @@ const (
 type BusinessType string
 
 const (
-	BusinessRewardTransfer        BusinessType = "reward_transfer"
-	BusinessDraw                  BusinessType = "point_draw"
-	BusinessTransfer              BusinessType = "transfer"
-	BusinessDeposit               BusinessType = "deposit"
-	BusinessReward                BusinessType = "reward"
-	BusinessCombinedTONReturn     BusinessType = "combined_ton_return"
-	BusinessCombinedTONPrincipal  BusinessType = "combined_ton_principal"
-	BusinessCombinedBasePrincipal BusinessType = "combined_base_principal"
-	BusinessCombinedSolPrincipal  BusinessType = "combined_sol_principal"
-	BusinessCombinedReturnATA     BusinessType = "combined_return_ata"
-	BusinessCombinedBaseReturn    BusinessType = "combined_base_return"
-	BusinessCombinedSolReturn     BusinessType = "combined_sol_return"
-	BusinessCombinedSolFailure    BusinessType = "combined_sol_failure"
-	BusinessTONMerchantFailure    BusinessType = "ton_merchant_failure"
-	BusinessTONMerchantChange     BusinessType = "ton_merchant_change"
-	BusinessTONDepositGasFee      BusinessType = "ton_deposit_gas_fee"
-	BusinessBaseDepositGasFee     BusinessType = "base_deposit_gas_fee"
-	BusinessBaseGasFee            BusinessType = "base_gas_fee"
-	BusinessSolGasFee             BusinessType = "sol_gas_fee"
-	BusinessWithdrawalFee         BusinessType = "withdrawal_fee"
-	BusinessWithdrawal            BusinessType = "withdrawal"
-	BusinessMerchantTONRefund     BusinessType = "merchant_ton_refund"
-	BusinessMerchantBaseRefund    BusinessType = "merchant_base_refund"
-	BusinessMerchantSolSettlement BusinessType = "merchant_sol_settlement"
-	BusinessMerchantSolFee        BusinessType = "merchant_sol_settlement_fee"
-	BusinessMerchantSolRefund     BusinessType = "merchant_sol_refund"
-	BusinessMerchantRefund        BusinessType = "merchant_refund"
-	BusinessPayment               BusinessType = "payment"
+	BusinessRewardTransfer         BusinessType = "reward_transfer"
+	BusinessDraw                   BusinessType = "point_draw"
+	BusinessTransfer               BusinessType = "transfer"
+	BusinessDeposit                BusinessType = "deposit"
+	BusinessReward                 BusinessType = "reward"
+	BusinessCombinedTONReturn      BusinessType = "combined_ton_return"
+	BusinessCombinedTONPrincipal   BusinessType = "combined_ton_principal"
+	BusinessCombinedBasePrincipal  BusinessType = "combined_base_principal"
+	BusinessCombinedSolPrincipal   BusinessType = "combined_sol_principal"
+	BusinessCombinedReturnATA      BusinessType = "combined_return_ata"
+	BusinessCombinedBaseReturn     BusinessType = "combined_base_return"
+	BusinessCombinedSolReturn      BusinessType = "combined_sol_return"
+	BusinessCombinedSolFailure     BusinessType = "combined_sol_failure"
+	BusinessTONMerchantFailure     BusinessType = "ton_merchant_failure"
+	BusinessTONMerchantChange      BusinessType = "ton_merchant_change"
+	BusinessTONDepositGasFee       BusinessType = "ton_deposit_gas_fee"
+	BusinessBaseDepositGasFee      BusinessType = "base_deposit_gas_fee"
+	BusinessBaseGasFee             BusinessType = "base_gas_fee"
+	BusinessSolGasFee              BusinessType = "sol_gas_fee"
+	BusinessWithdrawalFee          BusinessType = "withdrawal_fee"
+	BusinessWithdrawal             BusinessType = "withdrawal"
+	BusinessMerchantTONRefund      BusinessType = "merchant_ton_refund"
+	BusinessMerchantBaseRefund     BusinessType = "merchant_base_refund"
+	BusinessMerchantBaseSettlement BusinessType = "merchant_base_settlement"
+	BusinessMerchantBaseFee        BusinessType = "merchant_base_settlement_fee"
+	BusinessMerchantSolSettlement  BusinessType = "merchant_sol_settlement"
+	BusinessMerchantSolFee         BusinessType = "merchant_sol_settlement_fee"
+	BusinessMerchantSolRefund      BusinessType = "merchant_sol_refund"
+	BusinessMerchantRefund         BusinessType = "merchant_refund"
+	BusinessPayment                BusinessType = "payment"
 )
 
 func (b BusinessType) IDKind() (idcodec.Kind, bool) {
@@ -63,7 +65,9 @@ func (b BusinessType) IDKind() (idcodec.Kind, bool) {
 		return idcodec.MerchantTONRefund, true
 	case BusinessMerchantBaseRefund:
 		return idcodec.MerchantBaseRefund, true
-	case BusinessMerchantSolSettlement:
+	case BusinessMerchantBaseFee:
+		return idcodec.BaseSettlementAttempt, true
+	case BusinessMerchantSolSettlement, BusinessMerchantBaseSettlement:
 		return idcodec.MerchantSolSettlement, true
 	case BusinessMerchantSolFee:
 		return idcodec.SolSettlementAttempt, true

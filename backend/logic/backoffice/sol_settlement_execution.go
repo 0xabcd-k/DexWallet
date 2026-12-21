@@ -35,6 +35,14 @@ type SolSettlements struct{ svc *Service }
 func (s *Service) SolSettlements() *SolSettlements { return &SolSettlements{s} }
 
 func NewDevnetSolSettlements(db *sql.DB, secret string) (*SolSettlements, error) {
+	s, err := settlementExecutionService(db, secret)
+	if err != nil {
+		return nil, err
+	}
+	return s.SolSettlements(), nil
+}
+
+func settlementExecutionService(db *sql.DB, secret string) (*Service, error) {
 	conn := sqlx.NewSqlConnFromDB(db)
 	s := &Service{store: &store{conn: conn}, tx: transaction.New(db), accounts: account.New(am.NewUserAccountModel(conn)), codecs: map[Realm]*idcodec.Codec{}}
 	for realm, kind := range map[Realm]idcodec.Kind{SolSettlementRealm: idcodec.MerchantSolSettlement, SolSettlementQuoteRealm: idcodec.MerchantSolSettlementQuote} {
@@ -44,11 +52,15 @@ func NewDevnetSolSettlements(db *sql.DB, secret string) (*SolSettlements, error)
 		}
 		s.codecs[realm] = codec
 	}
-	return s.SolSettlements(), nil
+	return s, nil
 }
 
 func (s *SolSettlements) Find(ctx context.Context, idx string) (SolSettlement, error) {
-	return s.svc.readSolSettlement(ctx, idx)
+	r, e := s.svc.readSolSettlement(ctx, idx)
+	if e == nil && r.Network != chainassets.SolanaDevnet {
+		return SolSettlement{}, chainsend.ErrSolanaIntent
+	}
+	return r, e
 }
 
 func (s *SolSettlements) sender(chain *chainassets.Service, sender string) (*chainsend.Solana, error) {

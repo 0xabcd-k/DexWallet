@@ -313,3 +313,54 @@ func limitBaseWithdrawalFee(tx *types.DynamicFeeTx, next, l1Budget, operator *bi
 	}
 	return nil
 }
+
+// CheckBaseSettlement fixes the merchant's authorized net wei. It needs a fresh
+// block and an unused sender nonce, but never reprices an accepted settlement.
+func (s *Service) CheckBaseSettlement(ctx context.Context, from, to string, net, cap decimal.Decimal) (BaseETHWithdrawalQuote, error) {
+	var q BaseETHWithdrawalQuote
+	if !net.IsPositive() || !cap.IsPositive() || from == to || CheckBaseWithdrawalTreasury(from) != nil || CheckBaseWithdrawalTreasury(to) != nil {
+		return q, ErrBaseWithdrawalTermsChanged
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	n, err := s.currentBaseFeeBlock(ctx, Network{ID: BaseSepolia, Family: Base, Testnet: true})
+	if err != nil {
+		return q, err
+	}
+	if err = n.checkWithdrawalWallets(from, to, net.Add(cap).BigInt()); err != nil {
+		return q, err
+	}
+	tx, next, err := n.withdrawalEnvelope(from, to)
+	if err != nil {
+		return q, err
+	}
+	tx.Value = net.BigInt()
+	tx.Gas, err = n.estimateWithdrawalGas(from, tx)
+	if err != nil {
+		return q, err
+	}
+	l1, err := n.withdrawalL1Budget(tx)
+	if err != nil {
+		return q, err
+	}
+	op, err := n.readWord(BaseGasPriceOracle, baseOracleCall("getOperatorFee(uint256)", new(big.Int).SetUint64(tx.Gas)))
+	if err != nil {
+		return q, err
+	}
+	sim := baseChangeSimulation{tx: tx, next: next, l1Budget: l1, operator: op, gasUsed: tx.Gas}
+	if err = sim.limitFee(cap.BigInt()); err != nil {
+		return q, err
+	}
+	pending, err := s.PendingBaseNonce(ctx, from)
+	if err != nil {
+		return q, err
+	}
+	until := n.block.expiresAt()
+	if pending != tx.Nonce || !time.Now().Before(until) {
+		return q, ErrBaseWithdrawalTermsChanged
+	}
+	q = BaseETHWithdrawalQuote{Sender: from, Recipient: to, NetWei: net, Nonce: tx.Nonce, GasLimit: tx.Gas,
+		MaxFeePerGas: decimal.NewFromBigInt(tx.GasFeeCap, 0), PriorityFeePerGas: decimal.NewFromBigInt(tx.GasTipCap, 0),
+		FeeBudgetWei: decimal.NewFromBigInt(sim.budget(), 0), ExpiresAt: until}
+	return q, nil
+}

@@ -2153,6 +2153,12 @@ type (
         UsdPerSol string `json:"usdPerSol"`
         UsdPerUsdc string `json:"usdPerUsdc"`
         NetUsdc string `json:"netUsdc"`
+        UsdPerEth string `json:"usdPerEth"`
+        NetEth string `json:"netEth"`
+        FeeCapEth string `json:"feeCapEth"`
+        RequestFeeEth string `json:"requestFeeEth"`
+        NetworkFeeEth string `json:"networkFeeEth"`
+        UsedFeeEth string `json:"usedFeeEth"`
         UsdPerTestUsdt string `json:"usdPerTestUsdt"`
         NetTestUsdt string `json:"netTestUsdt"`
         FundingCapSol string `json:"fundingCapSol"`

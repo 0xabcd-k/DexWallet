@@ -12,6 +12,7 @@ import { Paging } from './paging';
 
 const path = '/sol-settlements';
 type Entry = SolSettlementData;
+const baseEth = 'base-sepolia:eth';
 const devnetUsdc = 'solana-devnet:usdc';
 const testUsdtPrefix = 'solana-devnet:usdt:';
 
@@ -23,7 +24,14 @@ function isToken(row: Entry) {
   return row.assetId === devnetUsdc || isTestUsdt(row);
 }
 
+function gasFor(row: Entry) {
+  return row.assetId === baseEth
+    ? { symbol: 'ETH', rate: row.usdPerEth, cap: row.feeCapEth, used: row.usedFeeEth, actual: row.networkFeeEth, requested: row.requestFeeEth }
+    : { symbol: 'SOL', rate: row.usdPerSol, cap: row.feeCapSol, used: row.usedFeeSol, actual: row.networkFeeSol, requested: row.requestFeeSol };
+}
+
 function matchesPolicy(row: Entry) {
+  if (row.assetId === baseEth) return row.feePolicy === 'base_eth_actual_shared_v1';
   if (isTestUsdt(row)) return row.feePolicy === 'test_usdt_actual_shared_v1';
   if (row.assetId === devnetUsdc) return row.feePolicy === 'usdc_actual_shared_v1';
   return row.assetId === 'solana-devnet:sol' && row.feePolicy === 'sol_actual_shared_v1';
@@ -59,7 +67,7 @@ function GasConsent({ row, checked, disabled, change }: {
 }) {
   const { t } = useTranslation();
   return <>
-    <p>{t(isToken(row) ? 'stTokenTerms' : 'stGasTerms')}</p>
+    <p>{t(row.assetId === baseEth ? 'stEthTerms' : isToken(row) ? 'stTokenTerms' : 'stGasTerms')}</p>
     <Checkbox checked={checked.gas} disabled={disabled}
       onChange={e => change({ ...checked, gas: e.target.checked })}>{t('stConsent')}</Checkbox>
     {needsFunding(row) && <Checkbox checked={checked.funding} disabled={disabled}
@@ -80,7 +88,9 @@ function Destination({ row }: { row: Entry | MerchantFundsData }) {
 
 function Terms({ row }: { row: Entry }) {
   const { t } = useTranslation();
-  const net = isTestUsdt(row) ? row.netTestUsdt + ' ' + t('stTestUsdt')
+  const gas = gasFor(row);
+  const net = row.assetId === baseEth ? row.netEth + ' ETH'
+    : isTestUsdt(row) ? row.netTestUsdt + ' ' + t('stTestUsdt')
     : row.assetId === devnetUsdc ? row.netUsdc + ' USDC' : row.netSol + ' SOL';
   return <>
     <Destination row={row}/>
@@ -88,22 +98,22 @@ function Terms({ row }: { row: Entry }) {
       <dt>{t('stAmount')}</dt><dd>{row.amountUsd} USD</dd>
       {row.assetId === devnetUsdc && <><dt>{t('stUsdcRate')}</dt><dd>{row.usdPerUsdc} USD</dd></>}
       {isTestUsdt(row) && <><dt>{t('stTestUsdtRate')}</dt><dd>{row.usdPerTestUsdt} USD</dd></>}
-      <dt>{t('stRate')}</dt><dd>{row.usdPerSol} USD</dd>
-      <dt>{t('stFee')}</dt><dd>{row.feeCapSol} SOL</dd>
+      <dt>{t(row.assetId === baseEth ? 'stEthRate' : 'stRate')}</dt><dd>{gas.rate} USD</dd>
+      <dt>{t(row.assetId === baseEth ? 'stEthCap' : 'stFee')}</dt><dd>{gas.cap} {gas.symbol}</dd>
       {needsFunding(row) && <>
         <dt>{t('stFundingCap')}</dt><dd>{row.fundingCapSol} SOL</dd>
         {row.closedAt > 0 && <><dt>{t('stFunded')}</dt><dd>{row.fundedSol} SOL</dd></>}
       </>}
       <dt>{t(row.state === 'settled' ? 'stDelivered' : 'stNet')}</dt>
       <dd><strong>{net}</strong></dd>
-      {(row.payoutSignature || row.chargedUsd !== '0.00' || row.networkFeeSol !== '0') && <>
+      {(row.payoutSignature || row.chargedUsd !== '0.00' || gas.actual !== '0') && <>
         <dt>{t('stCharged')}</dt><dd>{row.chargedUsd} USD</dd>
         <dt>{t(row.closedAt || row.state === 'rejected' ? 'stReleased' : 'stRemaining')}</dt>
         <dd>{remainingUsd(row)} USD</dd>
-        <dt>{t('stNetworkFee')}</dt><dd>{row.networkFeeSol} SOL</dd>
-        <dt>{t('stUsedFee')}</dt><dd>{row.usedFeeSol} SOL</dd>
+        <dt>{t('stNetworkFee')}</dt><dd>{gas.actual} {gas.symbol}</dd>
+        <dt>{t('stUsedFee')}</dt><dd>{gas.used} {gas.symbol}</dd>
       </>}
-      {row.payoutSignature && <><dt>{t('stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
+      {row.payoutSignature && <><dt>{t(row.assetId === baseEth ? 'stHash' : 'stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
       {row.closedAt > 0 && <><dt>{t('stClosed')}</dt><dd>{new Date(row.closedAt).toLocaleString()}</dd></>}
       <dt>{t('stUntil')}</dt><dd>{new Date(row.expiresAt).toLocaleString()}</dd>
     </dl>
@@ -276,7 +286,8 @@ function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; rel
   const expired = useExpired(row.expiresAt);
   const unsigned = row.state === 'pending' || row.state === 'approved' || (row.state === 'requested' && expired);
   const canRequote = unsigned || row.state === 'retry_ready';
-  const exhausted = row.state === 'retry_ready' && row.usedFeeSol === row.feeCapSol;
+  const gas = gasFor(row);
+  const exhausted = row.state === 'retry_ready' && gas.used === gas.cap;
   const needsConsent = canRequote && (!row.quoteIdx || expired || exhausted);
   const color = row.state === 'settled' ? 'green' : row.state === 'failed' ? 'red'
     : row.state === 'requested' || row.state === 'paying' ? 'blue' : row.state === 'rejected' ? 'default' : 'gold';
@@ -288,7 +299,7 @@ function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; rel
       <p>{t('moMerchantId')} {row.merchantIdx}</p>
       <Terms row={row}/>
       {row.reviewReason && <p>{t('moReviewReason')} · {row.reviewReason}</p>}
-      {row.requestedAt > 0 && <p>{t('stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {row.requestFeeSol} SOL</p>}
+      {row.requestedAt > 0 && <p>{t('stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {gas.requested} {gas.symbol}</p>}
       {needsConsent &&
         <Alert type="warning" title={t(exhausted ? 'stExhausted' : !row.quoteIdx ? 'stNoConsent' : 'stNeedsRefresh')}/>}
       {admin && canRequote && <AdminReview row={row} expired={expired} reload={reload}/>}

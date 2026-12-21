@@ -76,7 +76,7 @@ func (r *BaseRecovery) RunOne(ctx context.Context) (bool, error) {
 	return r.store.runOne(ctx, r.observe)
 }
 func (r *BaseRecovery) observe(ctx context.Context, claim recoveryClaim) (string, string, error) {
-	row, err := r.executor.step(ctx, claim.Key, &claim)
+	row, err := r.executor.step(ctx, claim.Key, &claim, false)
 	switch {
 	case err == nil && row.State == BaseFailed:
 		return RecoveryFailed, "", nil

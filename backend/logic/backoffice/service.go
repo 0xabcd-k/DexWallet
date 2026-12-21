@@ -39,6 +39,8 @@ const (
 )
 
 type Config struct {
+	BaseSepoliaSettlementTreasury  string `json:",optional"`
+	BaseSepoliaETHSettlements      bool   `json:",optional"`
 	DevnetSettlementTreasury       string `json:",optional"`
 	DevnetSOLSettlementReview      bool   `json:",optional"`
 	DevnetTestUSDTSettlements      bool   `json:",optional"`
@@ -93,6 +95,8 @@ func Authorized(ctx context.Context) (Authorization, error) {
 }
 
 type Service struct {
+	baseSettlementTreasury  string
+	baseETHSettlements      bool
 	webhook                 *webhookSender
 	accounts                *account.Service
 	settlementTreasury      string
@@ -147,6 +151,13 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		combinedSOLRefunds:      localPaymentsEnabled && c.DevnetCombinedSOLRefunds,
 		testUSDTRefunds:         localPaymentsEnabled && c.DevnetTestUSDTRefunds,
 		merchantAudience:        namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
+	if localPaymentsEnabled && c.BaseSepoliaSettlementTreasury != "" {
+		if err := chainassets.CheckBaseWithdrawalTreasury(c.BaseSepoliaSettlementTreasury); err != nil {
+			return nil, err
+		}
+		s.baseSettlementTreasury, _ = chainassets.NormalizeBaseAddress(c.BaseSepoliaSettlementTreasury)
+		s.baseETHSettlements = c.BaseSepoliaETHSettlements
+	}
 	if localPaymentsEnabled && c.DevnetSettlementTreasury != "" {
 		if err := chainassets.CheckSolWithdrawalTreasury(c.DevnetSettlementTreasury); err != nil {
 			return nil, err

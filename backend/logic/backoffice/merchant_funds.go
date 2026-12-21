@@ -78,6 +78,11 @@ func (s *Service) OwnMerchantFunds(ctx context.Context, a Actor) (v MerchantFund
 	if err != nil {
 		return v, err
 	}
+	if v.Address.AssetId == chainassets.BaseSepoliaETH {
+		v.CanQuote = p.State == Active && s.baseSettlementTreasury != "" && v.Address.Network == chainassets.BaseSepolia
+		v.CanApply = v.CanQuote && s.baseETHSettlements
+		return v, nil
+	}
 	policy := SettlementPolicy(v.Address.AssetId)
 	v.CanQuote = p.State == Active && s.settlementTreasury != "" && v.Address.Network == chainassets.SolanaDevnet &&
 		policy != "" && (policy != TestUSDTSettlementGasPolicy || v.Address.AssetId == s.settlementTestUSDTAsset)

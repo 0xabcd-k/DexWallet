@@ -6,6 +6,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/shopspring/decimal"
 )
 
@@ -28,28 +29,42 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	}
 	if r.RequestedAt.Valid {
 		v.RequestedAt = r.RequestedAt.Time.UnixMilli()
-		v.RequestFeeSol = decimal.New(r.RequestFeeLamports, -9).String()
 	}
 	v.PayoutSignature, v.ChargedUsd = r.PayoutSignature, r.ChargedUsd.StringFixed(2)
-	v.NetworkFeeSol = decimal.New(r.NetworkFeeLamports, -9).String()
-	v.UsedFeeSol = decimal.New(r.UsedFeeLamports, -9).String()
 	if r.ClosedAt.Valid {
 		v.ClosedAt = r.ClosedAt.Time.UnixMilli()
 	}
 	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
-	v.AmountUsd, v.UsdPerSol = r.AmountUsd.StringFixed(2), r.UsdPerSol
-	v.FeeCapSol = decimal.New(r.FeeCapLamports, -9).String()
-	if r.NetTokenAtoms > 0 {
-		net := decimal.New(r.NetTokenAtoms, -6).String()
-		if domain.SettlementPolicy(r.AssetId) == domain.TestUSDTSettlementGasPolicy {
-			v.NetTestUsdt, v.UsdPerTestUsdt = net, r.UsdPerToken
-		} else {
-			v.NetUsdc, v.UsdPerUsdc = net, r.UsdPerToken
+	v.AmountUsd = r.AmountUsd.StringFixed(2)
+	if r.AssetId == chainassets.BaseSepoliaETH {
+		v.UsdPerEth = r.UsdPerEth
+		v.NetEth = r.NetWei.Shift(-18).String()
+		v.FeeCapEth = r.FeeCapWei.Shift(-18).String()
+		v.UsedFeeEth = r.UsedFeeWei.Shift(-18).String()
+		v.NetworkFeeEth = r.NetworkFeeWei.Shift(-18).String()
+		if r.RequestedAt.Valid {
+			v.RequestFeeEth = r.RequestFeeWei.Shift(-18).String()
 		}
-		v.FundingCapSol = decimal.New(r.FundingCapLamports, -9).String()
-		v.FundedSol = decimal.New(r.FundedLamports, -9).String()
 	} else {
-		v.NetSol = decimal.New(r.NetLamports, -9).String()
+		v.UsdPerSol = r.UsdPerSol
+		if r.RequestedAt.Valid {
+			v.RequestFeeSol = decimal.New(r.RequestFeeLamports, -9).String()
+		}
+		v.NetworkFeeSol = decimal.New(r.NetworkFeeLamports, -9).String()
+		v.UsedFeeSol = decimal.New(r.UsedFeeLamports, -9).String()
+		v.FeeCapSol = decimal.New(r.FeeCapLamports, -9).String()
+		if r.NetTokenAtoms > 0 {
+			net := decimal.New(r.NetTokenAtoms, -6).String()
+			if domain.SettlementPolicy(r.AssetId) == domain.TestUSDTSettlementGasPolicy {
+				v.NetTestUsdt, v.UsdPerTestUsdt = net, r.UsdPerToken
+			} else {
+				v.NetUsdc, v.UsdPerUsdc = net, r.UsdPerToken
+			}
+			v.FundingCapSol = decimal.New(r.FundingCapLamports, -9).String()
+			v.FundedSol = decimal.New(r.FundedLamports, -9).String()
+		} else {
+			v.NetSol = decimal.New(r.NetLamports, -9).String()
+		}
 	}
 	v.ExpiresAt, v.ReviewReason = r.ExpiresAt.UnixMilli(), r.ReviewReason
 	if r.SubmittedAt.Valid {
