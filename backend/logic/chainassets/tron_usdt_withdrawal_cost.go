@@ -256,18 +256,37 @@ func (s *Service) CheckNileUSDTWithdrawal(ctx context.Context, sender, recipient
 	if prices.source != original.RateSource || !prices.pay.Equal(original.Rate) || !prices.native.Equal(original.GasRate) {
 		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
 	}
-	c, err := s.NileUSDTWithdrawalCost(ctx, sender, recipient, original.NetAtoms.String(), limit)
-	if errors.Is(err, errNileEnergyLimit) || errors.Is(err, errNileRecipientType) {
-		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
-	}
+	plan, err := s.CheckNileUSDTTransfer(ctx, sender, recipient, original.NetAtoms.String(), original.FeeAtoms, limit, original.FirstReceiptFeeAtoms.IsPositive())
 	if err != nil {
 		return empty, time.Time{}, err
 	}
-	if (c.FirstReceiptBurnSun > 0 && original.FirstReceiptFeeAtoms.IsZero()) || decimal.NewFromInt(c.BurnBudgetSun).GreaterThan(original.FeeAtoms) {
-		return empty, time.Time{}, ErrNileWithdrawalTermsChanged
+	if prices.until.Before(plan.ExpiresAt) {
+		plan.ExpiresAt = prices.until
+	}
+	return plan.Transfer, plan.ExpiresAt, nil
+}
+
+// CheckNileUSDTTransfer uses the exact token amount and signed Energy limit.
+// The full bandwidth burn must also fit the remaining authorization.
+func (s *Service) CheckNileUSDTTransfer(ctx context.Context, sender, recipient, atoms string, budget decimal.Decimal, limit int64, extraAuthorized bool) (NileTransferPlan, error) {
+	c, err := s.NileUSDTWithdrawalCost(ctx, sender, recipient, atoms, limit)
+	if errors.Is(err, errNileEnergyLimit) || errors.Is(err, errNileRecipientType) {
+		return NileTransferPlan{}, ErrNileWithdrawalTermsChanged
+	}
+	if err != nil {
+		return NileTransferPlan{}, err
+	}
+	if (c.FirstReceiptBurnSun > 0 && !extraAuthorized) || decimal.NewFromInt(c.BurnBudgetSun).GreaterThan(budget) {
+		return NileTransferPlan{}, ErrNileWithdrawalTermsChanged
 	}
 	if c.TreasuryBalanceSun < c.BurnBudgetSun {
-		return empty, time.Time{}, nileEstimateUnavailable("insufficient treasury TRX")
+		return NileTransferPlan{}, nileEstimateUnavailable("insufficient treasury TRX")
 	}
-	return tronnative.Transfer{Sender: sender, Recipient: recipient, Reference: c.Reference, Expiration: c.Reference.Timestamp + tronnative.Lifetime.Milliseconds(), TokenContract: c.Contract, TokenAtoms: c.TokenAtoms, FeeLimitSun: limit}, nileUSDTExpiry(c, prices), nil
+	return NileTransferPlan{
+		Transfer: tronnative.Transfer{
+			Sender: sender, Recipient: recipient, Reference: c.Reference, Expiration: c.Reference.Timestamp + tronnative.Lifetime.Milliseconds(),
+			TokenContract: c.Contract, TokenAtoms: c.TokenAtoms, FeeLimitSun: limit,
+		},
+		BudgetSun: c.BurnBudgetSun, ExpiresAt: time.UnixMilli(c.Reference.Timestamp).Add(depositPreviewTTL),
+	}, nil
 }

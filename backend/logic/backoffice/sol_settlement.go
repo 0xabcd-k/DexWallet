@@ -27,6 +27,7 @@ const (
 type SolSettlement = model.MerchantSolSettlement
 
 type SolSettlementQuoter interface {
+	QuoteNileUSDTWithdrawal(context.Context, int64, string, string, decimal.Decimal, int64) (chainassets.WithdrawalTerms, error)
 	QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error)
 }
 
@@ -52,7 +53,7 @@ func (s *Service) QuoteSolSettlement(ctx context.Context, a Actor, chain SolSett
 	}
 	row = SolSettlement{MerchantId: v.MerchantID, AddressVersion: version, Network: v.Address.Network, AssetId: v.Address.AssetId,
 		Recipient: v.Address.Address, Sender: s.settlementSender(v.Address.AssetId), AmountUsd: amount, State: SettlementQuoted}
-	if err = priceSolSettlement(ctx, chain, &row); err != nil {
+	if err = s.priceSolSettlement(ctx, chain, &row); err != nil {
 		return row, err
 	}
 	if !v.CanApply {

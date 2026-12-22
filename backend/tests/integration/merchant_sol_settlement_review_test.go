@@ -38,8 +38,12 @@ func (p settlementFunds) SolReturnTransfer(_ context.Context, asset, sender, rec
 	return chainassets.SolReturnTransfer{Fee: p.fee}, nil
 }
 
-func (settlementFunds) CheckNileTRXTransfer(context.Context, string, string, int64, decimal.Decimal, int64, bool) (chainassets.NileTRXPlan, error) {
-	return chainassets.NileTRXPlan{}, errors.New("unexpected Nile check for Solana")
+func (settlementFunds) CheckNileUSDTTransfer(context.Context, string, string, string, decimal.Decimal, int64, bool) (chainassets.NileTransferPlan, error) {
+	return chainassets.NileTransferPlan{}, errors.New("unexpected Nile USDT check for Solana")
+}
+
+func (settlementFunds) CheckNileTRXTransfer(context.Context, string, string, int64, decimal.Decimal, int64, bool) (chainassets.NileTransferPlan, error) {
+	return chainassets.NileTransferPlan{}, errors.New("unexpected Nile check for Solana")
 }
 
 func (settlementFunds) CheckBaseSettlement(context.Context, chainassets.BaseSettlementTerms) (chainassets.BaseSettlementPlan, error) {

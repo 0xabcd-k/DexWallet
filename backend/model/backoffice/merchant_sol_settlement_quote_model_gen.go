@@ -40,6 +40,8 @@ type (
 	}
 
 	MerchantSolSettlementQuote struct {
+		EnergyLimitSun     int64           `db:"energy_limit_sun"`
+		EstimatedEnergySun int64           `db:"estimated_energy_sun"`
 		UsdPerTrx          string          `db:"usd_per_trx"`
 		NetSun             int64           `db:"net_sun"`
 		FeeCapSun          int64           `db:"fee_cap_sun"`
@@ -110,14 +112,14 @@ func (m *defaultMerchantSolSettlementQuoteModel) FindOneBySettlementIdId(ctx con
 }
 
 func (m *defaultMerchantSolSettlementQuoteModel) Insert(ctx context.Context, data *MerchantSolSettlementQuote) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementQuoteRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerTrx, data.NetSun, data.FeeCapSun, data.EstimatedFeeSun, data.ActivationFeeSun, data.FirstReceiptFeeSun, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.PreviousPayoutId, data.SettlementId, data.PreviousId, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.FeePolicy, data.AcceptedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementQuoteRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EnergyLimitSun, data.EstimatedEnergySun, data.UsdPerTrx, data.NetSun, data.FeeCapSun, data.EstimatedFeeSun, data.ActivationFeeSun, data.FirstReceiptFeeSun, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.PreviousPayoutId, data.SettlementId, data.PreviousId, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.FeePolicy, data.AcceptedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantSolSettlementQuoteModel) Update(ctx context.Context, newData *MerchantSolSettlementQuote) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolSettlementQuoteRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerTrx, newData.NetSun, newData.FeeCapSun, newData.EstimatedFeeSun, newData.ActivationFeeSun, newData.FirstReceiptFeeSun, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.PreviousPayoutId, newData.SettlementId, newData.PreviousId, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.FeePolicy, newData.AcceptedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.EnergyLimitSun, newData.EstimatedEnergySun, newData.UsdPerTrx, newData.NetSun, newData.FeeCapSun, newData.EstimatedFeeSun, newData.ActivationFeeSun, newData.FirstReceiptFeeSun, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.PreviousPayoutId, newData.SettlementId, newData.PreviousId, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.FeePolicy, newData.AcceptedAt, newData.Id)
 	return err
 }
 

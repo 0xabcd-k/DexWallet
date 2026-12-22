@@ -37,7 +37,7 @@ func (s *TRON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id i
 }
 
 func (s *TRON) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, request string, payment tronnative.Transfer, until time.Time, key *ecdsa.PrivateKey) (int64, string, error) {
-	if s.settleMerchant == nil || !strings.HasPrefix(request, MerchantSettlementPrefix) || !requestKey.MatchString(request) || payment.TokenContract != "" || payment.Sun <= 0 {
+	if s.settleMerchant == nil || !strings.HasPrefix(request, MerchantSettlementPrefix) || !requestKey.MatchString(request) || (payment.TokenContract == "" && payment.Sun <= 0) || (payment.TokenContract != "" && payment.Sun != 0) {
 		return 0, "", ErrInvalidRequest
 	}
 	return s.insertSigned(ctx, tx, request, payment, until, key)

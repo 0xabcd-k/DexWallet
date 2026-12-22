@@ -49,7 +49,7 @@ func seedSettlementPayable(t *testing.T, ctx context.Context, db *sql.DB, ledger
 		t.Fatal(err)
 	}
 	network := chainassets.SolanaDevnet
-	if asset == chainassets.TRONNileTRX {
+	if chainassets.IsNileWithdrawalAsset(asset) {
 		network = chainassets.TRONNile
 	} else if chainassets.IsBaseWithdrawalAsset(asset) {
 		network = chainassets.BaseSepolia

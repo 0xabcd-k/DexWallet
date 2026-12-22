@@ -42,3 +42,19 @@ func TestNileTRXSettlementPreview(t *testing.T) {
 		t.Fatal("activation", got)
 	}
 }
+
+func TestNileUSDTSettlementPreview(t *testing.T) {
+	r := domain.SolSettlement{State: domain.SettlementQuoted, AssetId: chainassets.NileWithdrawalUSDT, Network: chainassets.TRONNile,
+		AmountUsd: decimal.NewFromInt(10), NetTokenAtoms: 9180102, UsdPerToken: "0.98", UsdPerTrx: "0.3", FeeCapSun: 3345000, EnergyLimitSun: 3000000,
+		EstimatedEnergySun: 2965000, EstimatedFeeSun: 2965000, FirstReceiptFeeSun: 1500000}
+	v, err := settlementData(&domain.Service{}, r)
+	if err != nil || v.NetTestUsdt != "9.180102" || v.UsdPerTestUsdt != "0.98" || v.UsdPerTrx != "0.3" || v.NetTrx != "" || v.NetSol != "" || v.FundingCapSol != "" ||
+		v.FeeCapTrx != "3.345" || v.EnergyLimitTrx != "3" || v.EstimatedEnergyTrx != "2.965" || v.EstimatedBandwidthTrx != "0" || v.FirstReceiptFeeTrx != "1.5" || v.FeePolicy != "" {
+		t.Fatal("wrong preview", v, err)
+	}
+	r.EstimatedEnergySun, r.EstimatedFeeSun, r.FirstReceiptFeeSun = 1465000, 1810000, 0
+	v, err = settlementData(&domain.Service{}, r)
+	if err != nil || v.EstimatedBandwidthTrx != "0.345" || v.FirstReceiptFeeTrx != "" || v.EstimatedFeeTrx != "1.81" {
+		t.Fatal("no extra Energy cost", v, err)
+	}
+}

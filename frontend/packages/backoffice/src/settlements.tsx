@@ -13,17 +13,26 @@ import { Paging } from './paging';
 const path = '/sol-settlements';
 type Entry = SolSettlementData;
 const nileTrx = 'tron-nile:trx';
+const nileUsdt = 'tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
 const baseEth = 'base-sepolia:eth';
 const baseUsdc = 'base-sepolia:usdc';
 const devnetUsdc = 'solana-devnet:usdc';
 const testUsdtPrefix = 'solana-devnet:usdt:';
 
+function isNile(row: Entry) {
+  return row.assetId === nileTrx || row.assetId === nileUsdt;
+}
+
 function isTestUsdt(row: Entry) {
+  return row.assetId === nileUsdt || isDevnetTestUsdt(row);
+}
+
+function isDevnetTestUsdt(row: Entry) {
   return row.assetId.startsWith(testUsdtPrefix) && row.assetId.length > testUsdtPrefix.length;
 }
 
 function isSolanaToken(row: Entry) {
-  return row.assetId === devnetUsdc || isTestUsdt(row);
+  return row.assetId === devnetUsdc || isDevnetTestUsdt(row);
 }
 
 function isBase(row: Entry) {
@@ -35,7 +44,7 @@ function isUsdc(row: Entry) {
 }
 
 function gasFor(row: Entry) {
-  if (row.assetId === nileTrx) {
+  if (isNile(row)) {
     return { symbol: 'TRX', rate: row.usdPerTrx, cap: row.feeCapTrx, used: row.usedFeeTrx,
       actual: row.networkFeeTrx, requested: row.requestFeeTrx };
   }
@@ -45,13 +54,18 @@ function gasFor(row: Entry) {
 }
 
 function matchesPolicy(row: Entry) {
+  if (row.assetId === nileUsdt) {
+    return row.feePolicy === 'nile_usdt_actual_shared_v1'
+      && Boolean(row.netTestUsdt && row.usdPerTestUsdt && row.usdPerTrx && row.feeCapTrx && row.estimatedFeeTrx
+        && row.estimatedEnergyTrx && row.estimatedBandwidthTrx && row.energyLimitTrx);
+  }
   if (row.assetId === nileTrx) {
     return row.feePolicy === 'nile_trx_actual_shared_v1'
       && Boolean(row.netTrx && row.usdPerTrx && row.feeCapTrx && row.estimatedFeeTrx);
   }
   if (row.assetId === baseUsdc) return row.feePolicy === 'base_usdc_actual_shared_v1';
   if (row.assetId === baseEth) return row.feePolicy === 'base_eth_actual_shared_v1';
-  if (isTestUsdt(row)) return row.feePolicy === 'test_usdt_actual_shared_v1';
+  if (isDevnetTestUsdt(row)) return row.feePolicy === 'test_usdt_actual_shared_v1';
   if (row.assetId === devnetUsdc) return row.feePolicy === 'usdc_actual_shared_v1';
   return row.assetId === 'solana-devnet:sol' && row.feePolicy === 'sol_actual_shared_v1';
 }
@@ -86,7 +100,7 @@ function GasConsent({ row, checked, disabled, change }: {
 }) {
   const { t } = useTranslation();
   return <>
-    <p>{t(row.assetId === nileTrx ? 'stTrxTerms'
+    <p>{t(row.assetId === nileUsdt ? 'stNileUsdtTerms' : row.assetId === nileTrx ? 'stTrxTerms'
       : row.assetId === baseUsdc ? 'stBaseUsdcTerms' : row.assetId === baseEth ? 'stEthTerms'
       : isSolanaToken(row) ? 'stTokenTerms' : 'stGasTerms')}</p>
     <Checkbox checked={checked.gas} disabled={disabled}
@@ -120,12 +134,17 @@ function Terms({ row }: { row: Entry }) {
       <dt>{t('stAmount')}</dt><dd>{row.amountUsd} USD</dd>
       {isUsdc(row) && <><dt>{t('stUsdcRate')}</dt><dd>{row.usdPerUsdc} USD</dd></>}
       {isTestUsdt(row) && <><dt>{t('stTestUsdtRate')}</dt><dd>{row.usdPerTestUsdt} USD</dd></>}
-      <dt>{t(row.assetId === nileTrx ? 'stTrxRate' : isBase(row) ? 'stEthRate' : 'stRate')}</dt><dd>{gas.rate} USD</dd>
-      <dt>{t(isBase(row) || row.assetId === nileTrx ? 'stNetworkCap' : 'stFee')}</dt><dd>{gas.cap} {gas.symbol}</dd>
-      {row.assetId === nileTrx && <>
+      <dt>{t(isNile(row) ? 'stTrxRate' : isBase(row) ? 'stEthRate' : 'stRate')}</dt><dd>{gas.rate} USD</dd>
+      <dt>{t(isBase(row) || isNile(row) ? 'stNetworkCap' : 'stFee')}</dt><dd>{gas.cap} {gas.symbol}</dd>
+      {row.assetId === nileUsdt && <>
+        <dt>{t('stEnergyCap')}</dt><dd>{row.energyLimitTrx} TRX</dd>
+        <dt>{t('stEnergyEstimate')}</dt><dd>{row.estimatedEnergyTrx} TRX</dd>
+        <dt>{t('stBandwidthEstimate')}</dt><dd>{row.estimatedBandwidthTrx} TRX</dd>
+      </>}
+      {isNile(row) && <>
         <dt>{t('stTrxEstimate')}</dt><dd>{row.estimatedFeeTrx} TRX</dd>
         {row.firstReceiptFeeTrx && row.firstReceiptFeeTrx !== '0' && <>
-          <dt>{t('stTrxFirstReceipt')}</dt><dd>{row.firstReceiptFeeTrx} TRX</dd>
+          <dt>{t(row.assetId === nileUsdt ? 'stNileUsdtFirstReceipt' : 'stTrxFirstReceipt')}</dt><dd>{row.firstReceiptFeeTrx} TRX</dd>
         </>}
       </>}
       {row.assetId === baseUsdc && row.firstReceiptFeeEth && row.firstReceiptFeeEth !== '0' && <>
@@ -144,7 +163,7 @@ function Terms({ row }: { row: Entry }) {
         <dt>{t('stNetworkFee')}</dt><dd>{gas.actual} {gas.symbol}</dd>
         <dt>{t('stUsedFee')}</dt><dd>{gas.used} {gas.symbol}</dd>
       </>}
-      {row.payoutSignature && <><dt>{t(isBase(row) || row.assetId === nileTrx ? 'stHash' : 'stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
+      {row.payoutSignature && <><dt>{t(isBase(row) || isNile(row) ? 'stHash' : 'stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
       {row.closedAt > 0 && <><dt>{t('stClosed')}</dt><dd>{new Date(row.closedAt).toLocaleString()}</dd></>}
       <dt>{t('stUntil')}</dt><dd>{new Date(row.expiresAt).toLocaleString()}</dd>
     </dl>
@@ -330,7 +349,7 @@ function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; rel
       <p>{t('moMerchantId')} {row.merchantIdx}</p>
       <Terms row={row}/>
       {row.reviewReason && <p>{t('moReviewReason')} · {row.reviewReason}</p>}
-      {row.requestedAt > 0 && <p>{t(row.assetId === nileTrx ? 'stTrxRequest' : 'stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {gas.requested} {gas.symbol}</p>}
+      {row.requestedAt > 0 && <p>{t(isNile(row) ? 'stTrxRequest' : 'stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {gas.requested} {gas.symbol}</p>}
       {needsConsent &&
         <Alert type="warning" title={t(exhausted ? 'stExhausted' : !row.quoteIdx ? 'stNoConsent' : 'stNeedsRefresh')}/>}
       {admin && canRequote && <AdminReview row={row} expired={expired} reload={reload}/>}

@@ -1812,58 +1812,80 @@ for (const usdc of [false, true]) {
   });
 }
 
-test('merchant settlement in Nile TRX distinguishes free bandwidth from extra activation costs', async ({ page }) => {
-  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
-  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session',
-    JSON.stringify({ generation: 'nile-settlement', token: raw })), token('merchant', 1));
-  const target = { merchantIdx: userIdx, network: 'tron-nile', assetId: 'tron-nile:trx',
-    addressVersion: 1, address: 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio' };
-  const entry: SolSettlementData = { ...target, settlementIdx: '01234567890123456', quoteIdx: '', reviewEnabled: true,
-    feePolicy: 'nile_trx_actual_shared_v1', submittedAt: 0, requestedAt: 0, closedAt: 0, amountUsd: '10.00',
-    usdPerTrx: '5', netTrx: '0.9', feeCapTrx: '1.1', estimatedFeeTrx: '1.1', firstReceiptFeeTrx: '1.1',
-    usdPerEth: '', netEth: '', feeCapEth: '', requestFeeEth: '', networkFeeEth: '', usedFeeEth: '',
-    networkFeeTrx: '0', usedFeeTrx: '0', chargedUsd: '0.00', payoutSignature: '',
-    usdPerSol: '', netSol: '', requestFeeSol: '', networkFeeSol: '', usedFeeSol: '', feeCapSol: '',
-    usdPerUsdc: '', netUsdc: '', usdPerTestUsdt: '', netTestUsdt: '', fundingCapSol: '', fundedSol: '',
-    expiresAt: Date.now() + 120_000, state: 'quoted', reviewReason: '' };
-  await page.route('**/api/v1/merchant/funds', route => route.fulfill({ json: envelope({ ...target,
-    incomeUsd: '12.50', payableUsd: '12.50', minimumUsd: '10.00', refundHeldUsd: '0.00',
-    settlementHeldUsd: '0.00', availableUsd: '12.50', canQuote: true, canApply: true } satisfies MerchantFundsData) }));
-  const path = '**/api/v1/merchant/sol-settlements';
-  await page.route(path + '?*', route => route.fulfill({ json: envelope({ items: entry.submittedAt ? [entry] : [] }) }));
-  await page.route(path + '/quote', route => route.fulfill({ json: envelope(entry) }));
-  await page.route(path + '/' + entry.settlementIdx + '/apply', route => {
-    expect(route.request().postDataJSON()).toEqual({ feePolicy: 'nile_trx_actual_shared_v1' });
-    entry.submittedAt = Date.now(); entry.state = 'pending'; entry.quoteIdx = '00123456789012345';
-    return route.fulfill({ json: envelope(entry) });
+for (const usdt of [false, true]) {
+  test(`merchant settlement in Nile ${usdt ? 'test USDT' : 'TRX'} updates the first receipt estimate before consent`, async ({ page }) => {
+    (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+    await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session',
+      JSON.stringify({ generation: 'nile-settlement', token: raw })), token('merchant', 1));
+    const target = { merchantIdx: userIdx, network: 'tron-nile', assetId: usdt ? 'tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn' : 'tron-nile:trx',
+      addressVersion: 1, address: 'TDHZum2JgP2ZgfnveW9f3VM3UjaafdJXio' };
+    const entry: SolSettlementData = { ...target, settlementIdx: '01234567890123456', quoteIdx: '', reviewEnabled: true,
+      feePolicy: usdt ? 'nile_usdt_actual_shared_v1' : 'nile_trx_actual_shared_v1', submittedAt: 0, requestedAt: 0, closedAt: 0, amountUsd: '10.00',
+      usdPerEth: '', netEth: '', feeCapEth: '', requestFeeEth: '', networkFeeEth: '', usedFeeEth: '',
+      ...(usdt
+        ? { usdPerTrx: '0.3', feeCapTrx: '3.345', estimatedFeeTrx: '2.965', firstReceiptFeeTrx: '1.5',
+          estimatedEnergyTrx: '2.965', estimatedBandwidthTrx: '0', energyLimitTrx: '3' }
+        : { usdPerTrx: '5', netTrx: '0.9', feeCapTrx: '1.1', estimatedFeeTrx: '1.1', firstReceiptFeeTrx: '1.1' }),
+      networkFeeTrx: '0', usedFeeTrx: '0', chargedUsd: '0.00', payoutSignature: '',
+      usdPerSol: '', netSol: '', requestFeeSol: '', networkFeeSol: '', usedFeeSol: '', feeCapSol: '',
+      usdPerUsdc: '', netUsdc: '', usdPerTestUsdt: usdt ? '1000' : '', netTestUsdt: usdt ? '0.008996' : '', fundingCapSol: '', fundedSol: '',
+      expiresAt: Date.now() + 120_000, state: 'quoted', reviewReason: '' };
+    await page.route('**/api/v1/merchant/funds', route => route.fulfill({ json: envelope({ ...target,
+      incomeUsd: '12.50', payableUsd: '12.50', minimumUsd: '10.00', refundHeldUsd: '0.00',
+      settlementHeldUsd: '0.00', availableUsd: '12.50', canQuote: true, canApply: true } satisfies MerchantFundsData) }));
+    const path = '**/api/v1/merchant/sol-settlements';
+    await page.route(path + '?*', route => route.fulfill({ json: envelope({ items: entry.submittedAt ? [entry] : [] }) }));
+    await page.route(path + '/quote', route => route.fulfill({ json: envelope(entry) }));
+    await page.route(path + '/' + entry.settlementIdx + '/apply', route => {
+      expect(route.request().postDataJSON()).toEqual({ feePolicy: entry.feePolicy });
+      entry.submittedAt = Date.now(); entry.state = 'pending'; entry.quoteIdx = '00123456789012345';
+      return route.fulfill({ json: envelope(entry) });
+    });
+    await page.goto('http://127.0.0.1:5174/settlements');
+    await page.getByLabel('Settlement amount (USD)').fill('10');
+    const estimate = page.getByRole('button', { name: 'Estimate net payout' });
+    await estimate.click();
+    const extra = page.getByText(usdt ? /extra Energy for first Test USDT receipt/ : /extra cost to activate the receiving wallet/);
+    await expect(extra).toBeVisible();
+    if (usdt) {
+      for (const amount of ['0.008996 Test USDT', '1000 USD', '0.3 USD', '3.345 TRX', '3 TRX', '1.5 TRX', '0 TRX']) {
+        await expect(page.getByText(amount, { exact: true })).toBeVisible();
+      }
+      await expect(page.getByText('Estimated bandwidth cost')).toBeVisible();
+      await expect(page.getByText('Estimated Energy cost')).toBeVisible();
+    } else {
+      await expect(page.getByText('0.9 TRX')).toBeVisible();
+    }
+    const consent = page.getByRole('checkbox');
+    await consent.check();
+    delete entry.firstReceiptFeeTrx;
+    if (usdt) {
+      entry.estimatedEnergyTrx = entry.estimatedFeeTrx = '1.465';
+    } else {
+      entry.estimatedFeeTrx = '0'; entry.netTrx = '1.733'; entry.feeCapTrx = '0.267';
+    }
+    await estimate.click();
+    await expect(extra).toHaveCount(0);
+    await expect(page.getByText('0 TRX', { exact: true })).toBeVisible();
+    if (usdt) {
+      await expect(page.getByText('1.465 TRX')).toHaveCount(2);
+    } else {
+      await expect(page.getByText('1.733 TRX')).toBeVisible();
+      await expect(page.getByText('0.267 TRX')).toBeVisible();
+    }
+    await expect(consent).not.toBeChecked();
+    const submit = page.getByRole('button', { name: 'Reserve funds and submit for review' });
+    await expect(submit).toBeDisabled();
+    await consent.check();
+    await submit.click();
+    await expect(page.locator('summary')).toContainText('Pending review');
+    entry.state = 'settled'; entry.closedAt = Date.now(); entry.chargedUsd = usdt ? '9.43' : '8.66';
+    if (usdt) entry.networkFeeTrx = entry.usedFeeTrx = '1.465';
+    entry.payoutSignature = 'a'.repeat(64);
+    await page.reload();
+    await page.locator('summary').click();
+    await expect(page.getByText('Transaction hash')).toBeVisible();
+    await expect(page.getByText(usdt ? '0.57 USD' : '1.34 USD', { exact: true })).toBeVisible();
+    await expect(page.locator('details.bo-settlement')).not.toContainText('SOL');
   });
-  await page.goto('http://127.0.0.1:5174/settlements');
-  await page.getByLabel('Settlement amount (USD)').fill('10');
-  const estimate = page.getByRole('button', { name: 'Estimate net payout' });
-  await estimate.click();
-  const extra = page.getByText(/extra cost to activate the receiving wallet/);
-  await expect(extra).toBeVisible();
-  await expect(page.getByText('0.9 TRX')).toBeVisible();
-  const consent = page.getByRole('checkbox');
-  await consent.check();
-  delete entry.firstReceiptFeeTrx;
-  entry.estimatedFeeTrx = '0'; entry.netTrx = '1.733'; entry.feeCapTrx = '0.267';
-  await estimate.click();
-  await expect(page.getByText('1.733 TRX')).toBeVisible();
-  await expect(extra).toHaveCount(0);
-  await expect(page.getByText('0 TRX', { exact: true })).toBeVisible();
-  await expect(page.getByText('0.267 TRX')).toBeVisible();
-  await expect(consent).not.toBeChecked();
-  const submit = page.getByRole('button', { name: 'Reserve funds and submit for review' });
-  await expect(submit).toBeDisabled();
-  await consent.check();
-  await submit.click();
-  await expect(page.locator('summary')).toContainText('Pending review');
-  entry.state = 'settled'; entry.closedAt = Date.now(); entry.chargedUsd = '8.66';
-  entry.payoutSignature = 'a'.repeat(64);
-  await page.reload();
-  await page.locator('summary').click();
-  await expect(page.getByText('Transaction hash')).toBeVisible();
-  await expect(page.getByText('1.34 USD', { exact: true })).toBeVisible();
-  await expect(page.locator('details.bo-settlement')).not.toContainText('SOL');
-});
+}

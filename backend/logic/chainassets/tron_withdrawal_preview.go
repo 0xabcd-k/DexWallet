@@ -170,49 +170,50 @@ func (s *Service) CheckNileTRXWithdrawal(ctx context.Context, sender, recipient 
 	return plan.Transfer, plan.ExpiresAt, nil
 }
 
-// NileTRXPlan binds an exact transfer to a fresh reference and the full burn
+// NileTransferPlan binds an exact transfer to a fresh reference and the full burn
 // without bandwidth. It never changes an accepted merchant exchange rate.
-type NileTRXPlan struct {
+type NileTransferPlan struct {
 	Transfer  tronnative.Transfer
 	BudgetSun int64
 	ExpiresAt time.Time
 }
 
-type NileTRXChecker interface {
-	CheckNileTRXTransfer(context.Context, string, string, int64, decimal.Decimal, int64, bool) (NileTRXPlan, error)
+type NileTransferChecker interface {
+	CheckNileUSDTTransfer(context.Context, string, string, string, decimal.Decimal, int64, bool) (NileTransferPlan, error)
+	CheckNileTRXTransfer(context.Context, string, string, int64, decimal.Decimal, int64, bool) (NileTransferPlan, error)
 }
 
-func (s *Service) CheckNileTRXTransfer(ctx context.Context, sender, recipient string, net int64, budget decimal.Decimal, activationFeeSun int64, extraAuthorized bool) (NileTRXPlan, error) {
+func (s *Service) CheckNileTRXTransfer(ctx context.Context, sender, recipient string, net int64, budget decimal.Decimal, activationFeeSun int64, extraAuthorized bool) (NileTransferPlan, error) {
 	c, err := s.NileTRXWithdrawalCost(ctx, sender, recipient, net)
 	if errors.Is(err, errNileRecipientType) {
-		return NileTRXPlan{}, ErrNileWithdrawalTermsChanged
+		return NileTransferPlan{}, ErrNileWithdrawalTermsChanged
 	}
 	if err != nil {
-		return NileTRXPlan{}, err
+		return NileTransferPlan{}, err
 	}
 	if !c.ActiveRecipient && c.ActivationSun != activationFeeSun {
-		return NileTRXPlan{}, ErrNileWithdrawalTermsChanged
+		return NileTransferPlan{}, ErrNileWithdrawalTermsChanged
 	}
 	if !c.ActiveRecipient && !extraAuthorized {
 		size, err := c.transferBandwidth(sender, recipient, net)
 		if err != nil {
-			return NileTRXPlan{}, err
+			return NileTransferPlan{}, err
 		}
 		extra, _, err := c.activationPremium(size)
 		if err != nil {
-			return NileTRXPlan{}, err
+			return NileTransferPlan{}, err
 		}
 		if extra > 0 {
-			return NileTRXPlan{}, ErrNileWithdrawalTermsChanged
+			return NileTransferPlan{}, ErrNileWithdrawalTermsChanged
 		}
 	}
 	if decimal.NewFromInt(c.BurnWithoutBandwidthSun).GreaterThan(budget) {
-		return NileTRXPlan{}, ErrNileWithdrawalTermsChanged
+		return NileTransferPlan{}, ErrNileWithdrawalTermsChanged
 	}
 	if c.AmountSun > c.TreasuryBalanceSun || c.BurnWithoutBandwidthSun > c.TreasuryBalanceSun-c.AmountSun {
-		return NileTRXPlan{}, nileEstimateUnavailable("insufficient Nile treasury balance")
+		return NileTransferPlan{}, nileEstimateUnavailable("insufficient Nile treasury balance")
 	}
-	return NileTRXPlan{Transfer: tronnative.Transfer{Sender: sender, Recipient: recipient, Sun: c.AmountSun, Reference: c.Reference, Expiration: c.Reference.Timestamp + tronnative.Lifetime.Milliseconds()},
+	return NileTransferPlan{Transfer: tronnative.Transfer{Sender: sender, Recipient: recipient, Sun: c.AmountSun, Reference: c.Reference, Expiration: c.Reference.Timestamp + tronnative.Lifetime.Milliseconds()},
 		BudgetSun: c.BurnWithoutBandwidthSun, ExpiresAt: time.UnixMilli(c.Reference.Timestamp).Add(depositPreviewTTL)}, nil
 }
 

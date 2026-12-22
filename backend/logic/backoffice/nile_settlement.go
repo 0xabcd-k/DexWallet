@@ -42,7 +42,7 @@ func NewNileSettlements(db *sql.DB, secret string) (*NileSettlements, error) {
 
 func (s *NileSettlements) Find(ctx context.Context, idx string) (SolSettlement, error) {
 	r, e := s.svc.readSolSettlement(ctx, idx)
-	if e == nil && (r.Network != chainassets.TRONNile || r.AssetId != chainassets.TRONNileTRX) {
+	if e == nil && (r.Network != chainassets.TRONNile || !chainassets.IsNileWithdrawalAsset(r.AssetId)) {
 		return SolSettlement{}, chainsend.ErrConflict
 	}
 	return r, e
@@ -57,9 +57,27 @@ func (s *NileSettlements) sender(chain *chainassets.Service, address string) (*c
 	return send.WithMerchantSettlement(s.Settle), nil
 }
 
-func checkNileSettlement(ctx context.Context, chain chainassets.NileTRXChecker, r SolSettlement, cap int64) (chainassets.NileTRXPlan, error) {
+func checkNileSettlement(ctx context.Context, chain chainassets.NileTransferChecker, r SolSettlement, cap int64) (chainassets.NileTransferPlan, error) {
 	if cap <= 0 {
-		return chainassets.NileTRXPlan{}, chainassets.ErrNileWithdrawalTermsChanged
+		return chainassets.NileTransferPlan{}, chainassets.ErrNileWithdrawalTermsChanged
+	}
+	if r.AssetId == chainassets.NileWithdrawalUSDT {
+		// Reserve the quoted full bandwidth cost even on retry. Lower the signed
+		// Energy limit to fit the remaining budget, then re-simulate that exact call.
+		limit := min(r.EnergyLimitSun, cap-(r.FeeCapSun-r.EnergyLimitSun))
+		if limit <= 0 {
+			return chainassets.NileTransferPlan{}, chainassets.ErrNileWithdrawalTermsChanged
+		}
+		atoms := strconv.FormatInt(r.NetTokenAtoms, 10)
+		plan, err := chain.CheckNileUSDTTransfer(ctx, r.Sender, r.Recipient, atoms, decimal.NewFromInt(cap), limit, r.FirstReceiptFeeSun > 0)
+		if err != nil {
+			return plan, err
+		}
+		p := plan.Transfer
+		if p.Sender != r.Sender || p.Recipient != r.Recipient || p.Sun != 0 || p.TokenContract != chainassets.NileDepositUSDTContract || p.TokenAtoms != atoms || p.FeeLimitSun != limit || plan.BudgetSun <= limit || plan.BudgetSun > cap {
+			return plan, chainsend.ErrConflict
+		}
+		return plan, nil
 	}
 	plan, err := chain.CheckNileTRXTransfer(ctx, r.Sender, r.Recipient, r.NetSun, decimal.NewFromInt(cap), r.ActivationFeeSun, r.FirstReceiptFeeSun > 0)
 	if err != nil {
@@ -184,19 +202,38 @@ func (s *NileSettlements) Advance(ctx context.Context, chain *chainassets.Servic
 	return s.Find(ctx, idx)
 }
 
-// Settle accepts only the outcome of the exact signed, solidified native transfer.
+// Settle accepts only the outcome of the exact signed, solidified Nile transfer.
 func (s *NileSettlements) Settle(ctx context.Context, p *pm.TronPayout, stored chainreceipt.Stored, failure *chainreceipt.TRONPayoutFailure) error {
+	token := p.AssetId == chainassets.NileWithdrawalUSDT
+	atoms := strconv.FormatInt(p.Sun, 10)
+	if token {
+		if p.TokenContract != chainassets.NileDepositUSDTContract || p.Sun != 0 || p.FeeLimitSun <= 0 {
+			return chainsend.ErrConflict
+		}
+		atoms = p.TokenAtoms
+	} else if p.AssetId != chainassets.TRONNileTRX || p.TokenContract != "" {
+		return chainsend.ErrConflict
+	}
+	var logIndex sql.NullInt64
 	facts := stored.Receipt.Transaction
 	if failure != nil {
 		facts = failure.Transaction()
 	} else {
 		e := stored.Receipt.Event
-		if e.Kind != chainreceipt.TRONTransfer || e.Instruction != 0 || e.AssetID != p.AssetId || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != strconv.FormatInt(p.Sun, 10) {
+		if token {
+			if e.Kind != chainreceipt.TRONLog || e.Mint != p.TokenContract || e.ProgramID != p.TokenContract || e.Instruction < 0 {
+				return chainsend.ErrConflict
+			}
+			logIndex = sql.NullInt64{Int64: int64(e.Instruction), Valid: true}
+		} else if e.Kind != chainreceipt.TRONTransfer || e.Instruction != 0 {
+			return chainsend.ErrConflict
+		}
+		if e.AssetID != p.AssetId || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != atoms {
 			return chainsend.ErrConflict
 		}
 	}
 	fee, err := strconv.ParseInt(facts.FeeAtoms, 10, 64)
-	if err != nil || fee < 0 || facts.Network != chainassets.TRONNile || facts.FeePayer != p.Sender || facts.Signature != p.TxId || p.AssetId != chainassets.TRONNileTRX {
+	if err != nil || fee < 0 || facts.Network != chainassets.TRONNile || facts.FeePayer != p.Sender || facts.Signature != p.TxId || facts.Slot <= 0 {
 		return chainsend.ErrConflict
 	}
 	var id int64
@@ -208,7 +245,8 @@ func (s *NileSettlements) Settle(ctx context.Context, p *pm.TronPayout, stored c
 		if err != nil {
 			return err
 		}
-		if r.TronPayoutId.Int64 != p.Id || r.PayoutSignature != p.TxId || r.Sender != p.Sender || r.Recipient != p.Recipient || r.AssetId != p.AssetId || r.NetSun != p.Sun {
+		if r.TronPayoutId.Int64 != p.Id || r.PayoutSignature != p.TxId || r.Sender != p.Sender || r.Recipient != p.Recipient || r.AssetId != p.AssetId || r.NetSun != p.Sun ||
+			token && (strconv.FormatInt(r.NetTokenAtoms, 10) != p.TokenAtoms || p.FeeLimitSun > r.EnergyLimitSun) {
 			return chainsend.ErrConflict
 		}
 		if r.State != SettlementPaying {
@@ -218,7 +256,7 @@ func (s *NileSettlements) Settle(ctx context.Context, p *pm.TronPayout, stored c
 		if err != nil {
 			return err
 		}
-		if a.ActualSun.Valid {
+		if a.ActualSun.Valid || token && p.FeeLimitSun >= a.BudgetSun {
 			return chainsend.ErrConflict
 		}
 		state, recovery, bearer := chainsend.TRONConfirmed, chainsend.RecoveryConfirmed, NileFeeMerchant
@@ -227,8 +265,8 @@ func (s *NileSettlements) Settle(ctx context.Context, p *pm.TronPayout, stored c
 			state, recovery, bearer = chainsend.TRONFailed, chainsend.RecoveryFailed, ""
 			proof = failure.EvidenceJSON()
 		}
-		res, err := tx.ExecCtx(ctx, `UPDATE tron_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
- WHERE id=? AND tx_id=? AND state IN (?,?)`, state, recovery, p.Id, p.TxId, chainsend.Signed, chainsend.Submitted)
+		res, err := tx.ExecCtx(ctx, `UPDATE tron_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
+ WHERE id=? AND tx_id=? AND state IN (?,?)`, state, logIndex, recovery, p.Id, p.TxId, chainsend.Signed, chainsend.Submitted)
 		if err != nil {
 			return err
 		}
@@ -314,14 +352,18 @@ func (s *NileSettlements) post(ctx context.Context, tx sqlx.Session, r SolSettle
 	}
 	billable := min(fee, r.FeeCapSun-r.UsedFeeSun)
 	used := r.UsedFeeSun + billable
-	total := decimal.New(used, -6)
+	total := decimal.New(used, -6).Mul(prices.trx)
 	source := account.Source{Type: account.BusinessMerchantNileFee, ID: r.TronPayoutId.Int64, Action: account.ActionPost}
 	if state == SettlementSettled {
-		total = total.Add(decimal.New(r.NetSun, -6))
+		if r.AssetId == chainassets.NileWithdrawalUSDT {
+			total = total.Add(decimal.New(r.NetTokenAtoms, -6).Mul(prices.token))
+		} else {
+			total = total.Add(decimal.New(r.NetSun, -6).Mul(prices.trx))
+		}
 		source = account.Source{Type: account.BusinessMerchantNileSettlement, ID: r.Id, Action: account.ActionPost}
 	}
 	previous := decimal.New(r.UsedFeeSun, -6).Mul(prices.trx).Truncate(2)
-	debit := total.Mul(prices.trx).Truncate(2).Sub(previous)
+	debit := total.Truncate(2).Sub(previous)
 	if billable < 0 || debit.IsNegative() || debit.GreaterThan(settlementRemaining(r)) {
 		return errors.New("Nile settlement outside confirmed USD hold")
 	}

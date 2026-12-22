@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -229,17 +230,19 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim, check
 	var activationFeeSun int64
 	var bound bool
 	var terms struct {
-		Budget     int64 `db:"budget_sun"`
-		Activation int64 `db:"activation_fee_sun"`
-		Extra      int64 `db:"first_receipt_fee_sun"`
+		Budget      int64 `db:"budget_sun"`
+		TokenAtoms  int64 `db:"net_token_atoms"`
+		EnergyLimit int64 `db:"energy_limit_sun"`
+		Activation  int64 `db:"activation_fee_sun"`
+		Extra       int64 `db:"first_receipt_fee_sun"`
 	}
 	merchant := strings.HasPrefix(key, MerchantSettlementPrefix)
 	settle := s.settleWithdrawal
 	if merchant {
-		if row.AssetId != chainassets.TRONNileTRX || s.settleMerchant == nil {
+		if !chainassets.IsNileWithdrawalAsset(row.AssetId) || s.settleMerchant == nil {
 			return row, ErrConflict
 		}
-		err = s.conn.QueryRowCtx(ctx, &terms, `SELECT a.budget_sun,q.activation_fee_sun,q.first_receipt_fee_sun
+		err = s.conn.QueryRowCtx(ctx, &terms, `SELECT a.budget_sun,q.net_token_atoms,q.energy_limit_sun,q.activation_fee_sun,q.first_receipt_fee_sun
  FROM merchant_nile_settlement_attempt a JOIN merchant_sol_settlement r
  ON r.id=a.settlement_id AND r.tron_payout_id=a.payout_id AND r.accepted_quote_id=a.quote_id
  JOIN merchant_sol_settlement_quote q ON q.id=a.quote_id AND q.settlement_id=r.id
@@ -248,6 +251,14 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim, check
 			row.Id, row.TxId, row.Sender, row.Recipient, row.AssetId, row.Sun)
 		if err != nil {
 			return row, err
+		}
+		if row.AssetId == chainassets.NileWithdrawalUSDT {
+			if row.TokenContract != chainassets.NileDepositUSDTContract || row.Sun != 0 || row.TokenAtoms != strconv.FormatInt(terms.TokenAtoms, 10) ||
+				row.FeeLimitSun <= 0 || row.FeeLimitSun > terms.EnergyLimit || row.FeeLimitSun >= terms.Budget {
+				return row, ErrConflict
+			}
+		} else if row.TokenContract != "" || terms.TokenAtoms != 0 {
+			return row, ErrConflict
 		}
 		bound, activationFeeSun, settle = true, terms.Activation, s.settleMerchant
 	} else if strings.HasPrefix(row.RequestKey, withdrawalPrefix) {
@@ -315,11 +326,16 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim, check
 		return row, chainreceipt.ErrUnconfirmed
 	}
 	if merchant {
-		guard, ok := s.node.(chainassets.NileTRXChecker)
+		guard, ok := s.node.(chainassets.NileTransferChecker)
 		if !ok {
 			return row, ErrConflict
 		}
-		if _, err = guard.CheckNileTRXTransfer(ctx, row.Sender, row.Recipient, row.Sun, decimal.NewFromInt(terms.Budget), terms.Activation, terms.Extra > 0); err != nil {
+		if row.AssetId == chainassets.NileWithdrawalUSDT {
+			_, err = guard.CheckNileUSDTTransfer(ctx, row.Sender, row.Recipient, row.TokenAtoms, decimal.NewFromInt(terms.Budget), row.FeeLimitSun, terms.Extra > 0)
+		} else {
+			_, err = guard.CheckNileTRXTransfer(ctx, row.Sender, row.Recipient, row.Sun, decimal.NewFromInt(terms.Budget), terms.Activation, terms.Extra > 0)
+		}
+		if err != nil {
 			return row, err
 		}
 		if signed.Expired(time.Now()) {

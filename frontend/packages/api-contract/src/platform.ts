@@ -3288,6 +3288,9 @@ export interface SolSettlementData {
 	netTrx?: string
 	feeCapTrx?: string
 	estimatedFeeTrx?: string
+	estimatedEnergyTrx?: string
+	estimatedBandwidthTrx?: string
+	energyLimitTrx?: string
 	firstReceiptFeeTrx?: string
 	requestFeeTrx?: string
 	networkFeeTrx?: string

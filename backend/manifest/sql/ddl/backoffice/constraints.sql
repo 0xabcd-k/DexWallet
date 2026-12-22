@@ -191,7 +191,7 @@ ALTER TABLE merchant_payable
 ALTER TABLE merchant_sol_settlement_quote
   ADD CONSTRAINT fk_sol_quote_settlement FOREIGN KEY (settlement_id) REFERENCES merchant_sol_settlement (id),
   ADD CONSTRAINT ck_sol_settlement_quote CHECK (previous_id>=0 AND (
-    (usd_per_trx='' AND net_sun=0 AND fee_cap_sun=0 AND estimated_fee_sun=0
+    (energy_limit_sun=0 AND estimated_energy_sun=0 AND usd_per_trx='' AND net_sun=0 AND fee_cap_sun=0 AND estimated_fee_sun=0
       AND activation_fee_sun=0 AND first_receipt_fee_sun=0 AND (
       (net_wei=0 AND first_receipt_fee_wei=0 AND fee_cap_wei=0 AND usd_per_eth='' AND fee_cap_lamports>0
         AND ((net_lamports>0 AND net_token_atoms=0 AND usd_per_token='' AND funding_cap_lamports=0)
@@ -200,17 +200,22 @@ ALTER TABLE merchant_sol_settlement_quote
         AND fee_cap_wei>0 AND usd_per_eth<>'' AND (
           (net_wei>0 AND net_token_atoms=0 AND usd_per_token='' AND first_receipt_fee_wei=0 AND fee_policy='base_eth_actual_shared_v1')
           OR (net_wei=0 AND net_token_atoms>0 AND usd_per_token<>'' AND first_receipt_fee_wei BETWEEN 0 AND fee_cap_wei AND fee_policy='base_usdc_actual_shared_v1')))))
-    OR (fee_policy='nile_trx_actual_shared_v1'
-      AND net_lamports=0 AND fee_cap_lamports=0 AND net_token_atoms=0 AND usd_per_sol='' AND usd_per_token=''
+    OR (net_lamports=0 AND fee_cap_lamports=0 AND usd_per_sol=''
       AND funding_cap_lamports=0 AND net_wei=0 AND fee_cap_wei=0 AND first_receipt_fee_wei=0 AND usd_per_eth=''
-      AND net_sun>0 AND fee_cap_sun>0 AND usd_per_trx<>'' AND estimated_fee_sun BETWEEN 0 AND fee_cap_sun
-      AND activation_fee_sun BETWEEN 0 AND estimated_fee_sun AND first_receipt_fee_sun BETWEEN 0 AND estimated_fee_sun))
+      AND fee_cap_sun>0 AND usd_per_trx<>'' AND estimated_fee_sun BETWEEN 0 AND fee_cap_sun
+      AND ((fee_policy='nile_trx_actual_shared_v1' AND net_sun>0 AND net_token_atoms=0 AND usd_per_token=''
+        AND energy_limit_sun=0 AND estimated_energy_sun=0 AND activation_fee_sun BETWEEN 0 AND estimated_fee_sun
+        AND first_receipt_fee_sun BETWEEN 0 AND estimated_fee_sun)
+       OR (fee_policy='nile_usdt_actual_shared_v1' AND net_sun=0 AND net_token_atoms>0 AND usd_per_token<>'' AND activation_fee_sun=0
+        AND energy_limit_sun>0 AND energy_limit_sun<fee_cap_sun AND estimated_energy_sun BETWEEN 0 AND energy_limit_sun
+        AND first_receipt_fee_sun BETWEEN 0 AND estimated_energy_sun
+        AND estimated_fee_sun-estimated_energy_sun BETWEEN 0 AND fee_cap_sun-energy_limit_sun))))
     AND fee_policy<>'' AND (accepted_at IS NULL OR accepted_at<expires_at));
 ALTER TABLE merchant_sol_settlement
   ADD CONSTRAINT fk_sol_settlement_address FOREIGN KEY (merchant_id,address_version)
     REFERENCES merchant_settlement_address (merchant_id,version),
   ADD CONSTRAINT ck_sol_settlement_terms CHECK (amount_usd>0 AND sender<>recipient AND (
-    (usd_per_trx='' AND net_sun=0 AND fee_cap_sun=0 AND estimated_fee_sun=0
+    (energy_limit_sun=0 AND estimated_energy_sun=0 AND usd_per_trx='' AND net_sun=0 AND fee_cap_sun=0 AND estimated_fee_sun=0
       AND activation_fee_sun=0 AND first_receipt_fee_sun=0 AND request_fee_sun=0 AND used_fee_sun=0 AND network_fee_sun=0 AND tron_payout_id IS NULL AND (
       (network='solana-devnet' AND net_wei=0 AND first_receipt_fee_wei=0 AND fee_cap_wei=0 AND usd_per_eth='' AND fee_cap_lamports>0 AND base_payout_id IS NULL
         AND used_fee_wei=0 AND network_fee_wei=0 AND request_fee_wei=0 AND (
@@ -223,14 +228,20 @@ ALTER TABLE merchant_sol_settlement
           OR (asset_id='base-sepolia:usdc' AND net_wei=0 AND net_token_atoms>0 AND usd_per_token<>'' AND first_receipt_fee_wei BETWEEN 0 AND fee_cap_wei))
         AND payout_id IS NULL AND request_fee_lamports=0 AND funded_lamports=0 AND used_fee_lamports=0 AND network_fee_lamports=0
         AND used_fee_wei>=0 AND network_fee_wei>=used_fee_wei AND request_fee_wei>=0)))
-    OR (network='tron-nile' AND asset_id='tron-nile:trx' AND payout_id IS NULL AND base_payout_id IS NULL
+    OR (network='tron-nile' AND payout_id IS NULL AND base_payout_id IS NULL
       AND request_fee_wei=0 AND used_fee_wei=0 AND network_fee_wei=0 AND request_fee_lamports=0
       AND used_fee_lamports=0 AND network_fee_lamports=0 AND funded_lamports=0
       AND used_fee_sun>=0 AND network_fee_sun>=used_fee_sun AND request_fee_sun>=0
-      AND net_lamports=0 AND fee_cap_lamports=0 AND net_token_atoms=0 AND usd_per_sol='' AND usd_per_token=''
+      AND net_lamports=0 AND fee_cap_lamports=0 AND usd_per_sol=''
       AND funding_cap_lamports=0 AND net_wei=0 AND fee_cap_wei=0 AND first_receipt_fee_wei=0 AND usd_per_eth=''
-      AND net_sun>0 AND fee_cap_sun>0 AND usd_per_trx<>'' AND estimated_fee_sun BETWEEN 0 AND fee_cap_sun
-      AND activation_fee_sun BETWEEN 0 AND estimated_fee_sun AND first_receipt_fee_sun BETWEEN 0 AND estimated_fee_sun))),
+      AND fee_cap_sun>0 AND usd_per_trx<>'' AND estimated_fee_sun BETWEEN 0 AND fee_cap_sun
+      AND ((asset_id='tron-nile:trx' AND net_sun>0 AND net_token_atoms=0 AND usd_per_token=''
+        AND energy_limit_sun=0 AND estimated_energy_sun=0 AND activation_fee_sun BETWEEN 0 AND estimated_fee_sun
+        AND first_receipt_fee_sun BETWEEN 0 AND estimated_fee_sun)
+       OR (asset_id='tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn' AND net_sun=0 AND net_token_atoms>0 AND usd_per_token<>'' AND activation_fee_sun=0
+        AND energy_limit_sun>0 AND energy_limit_sun<fee_cap_sun AND estimated_energy_sun BETWEEN 0 AND energy_limit_sun
+        AND first_receipt_fee_sun BETWEEN 0 AND estimated_energy_sun
+        AND estimated_fee_sun-estimated_energy_sun BETWEEN 0 AND fee_cap_sun-energy_limit_sun))))),
   ADD CONSTRAINT fk_sol_settlement_quote FOREIGN KEY (id,accepted_quote_id)
     REFERENCES merchant_sol_settlement_quote (settlement_id,id),
   ADD CONSTRAINT ck_sol_settlement_review CHECK (

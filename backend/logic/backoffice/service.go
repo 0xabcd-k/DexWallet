@@ -41,8 +41,11 @@ const (
 )
 
 type Config struct {
-	NileSettlementTreasury         string `json:",optional"`
-	NileTRXSettlements             bool   `json:",optional"`
+	NileSettlementTreasury           string `json:",optional"`
+	NileUSDTSettlements              bool   `json:",optional"`
+	NileSettlementUSDTEnergyLimitSun int64  `json:",optional"`
+	NileTRXSettlements               bool   `json:",optional"`
+
 	BaseSepoliaSettlementTreasury  string `json:",optional"`
 	BaseSepoliaUSDCSettlements     bool   `json:",optional"`
 	BaseSepoliaETHSettlements      bool   `json:",optional"`
@@ -100,8 +103,11 @@ func Authorized(ctx context.Context) (Authorization, error) {
 }
 
 type Service struct {
-	nileSettlementTreasury  string
-	nileTRXSettlements      bool
+	nileUSDTSettlements              bool
+	nileSettlementUSDTEnergyLimitSun int64
+	nileSettlementTreasury           string
+	nileTRXSettlements               bool
+
 	baseSettlementTreasury  string
 	baseUSDCSettlements     bool
 	baseETHSettlements      bool
@@ -163,7 +169,11 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		if _, err := tronnative.AddressBytes(c.NileSettlementTreasury); err != nil {
 			return nil, fmt.Errorf("invalid Nile settlement treasury: %w", err)
 		}
+		if c.NileSettlementUSDTEnergyLimitSun < 0 || c.NileUSDTSettlements && c.NileSettlementUSDTEnergyLimitSun == 0 {
+			return nil, errors.New("Nile test USDT settlement requires a positive Energy fee limit")
+		}
 		s.nileSettlementTreasury, s.nileTRXSettlements = c.NileSettlementTreasury, c.NileTRXSettlements
+		s.nileUSDTSettlements, s.nileSettlementUSDTEnergyLimitSun = c.NileUSDTSettlements, c.NileSettlementUSDTEnergyLimitSun
 	}
 	if localPaymentsEnabled && c.BaseSepoliaSettlementTreasury != "" {
 		if err := chainassets.CheckBaseWithdrawalTreasury(c.BaseSepoliaSettlementTreasury); err != nil {

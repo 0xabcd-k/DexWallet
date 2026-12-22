@@ -31,6 +31,10 @@ const (
 
 type settlementRates struct{}
 
+func (settlementRates) QuoteNileUSDTWithdrawal(context.Context, int64, string, string, decimal.Decimal, int64) (chainassets.WithdrawalTerms, error) {
+	return chainassets.WithdrawalTerms{}, errors.New("unexpected Nile test USDT quote for SOL")
+}
+
 func (settlementRates) QuoteWithdrawal(_ context.Context, merchant int64, asset, sender, to string, total decimal.Decimal) (chainassets.WithdrawalTerms, error) {
 	if asset != chainassets.SolanaDevnetSOL || merchant != -1 || sender != settlementTreasury || to != settlementWallet {
 		return chainassets.WithdrawalTerms{}, errors.New("wrong merchant, treasury or approved wallet")
@@ -61,7 +65,9 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 			DevnetUSDCSettlements: token == chainassets.SolanaDevnetUSDC, DevnetTestUSDTSettlements: token == merchantTestUSDT,
 			SettlementTestUSDTAsset: merchantTestUSDT,
 		}
-		if asset == chainassets.TRONNileTRX {
+		if asset == chainassets.NileWithdrawalUSDT {
+			cfg = bo.Config{NileSettlementTreasury: treasury, NileTRXSettlements: !enabled, NileUSDTSettlements: enabled, NileSettlementUSDTEnergyLimitSun: 3000000}
+		} else if asset == chainassets.TRONNileTRX {
 			cfg = bo.Config{NileSettlementTreasury: treasury, NileTRXSettlements: enabled}
 		} else if chainassets.IsBaseWithdrawalAsset(asset) {
 			eth := asset == chainassets.BaseSepoliaETH

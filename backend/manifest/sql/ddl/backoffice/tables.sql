@@ -162,6 +162,8 @@ CREATE TABLE `merchant_balance_refund` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_settlement_quote` (
+  `energy_limit_sun` bigint NOT NULL DEFAULT 0,
+  `estimated_energy_sun` bigint NOT NULL DEFAULT 0,
   `usd_per_trx` varchar(80) NOT NULL DEFAULT '',
   `net_sun` bigint NOT NULL DEFAULT 0,
   `fee_cap_sun` bigint NOT NULL DEFAULT 0,
@@ -192,6 +194,8 @@ CREATE TABLE `merchant_sol_settlement_quote` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_settlement` (
+  `energy_limit_sun` bigint NOT NULL DEFAULT 0,
+  `estimated_energy_sun` bigint NOT NULL DEFAULT 0,
   `usd_per_trx` varchar(80) NOT NULL DEFAULT '',
   `net_sun` bigint NOT NULL DEFAULT 0,
   `fee_cap_sun` bigint NOT NULL DEFAULT 0,

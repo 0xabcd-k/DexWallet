@@ -34,9 +34,20 @@ func nileMerchantBalances(t *testing.T, db *sql.DB, payable, held string, princi
 
 func nileSettlementNode(t *testing.T, url, price string) *chainassets.Service {
 	t.Helper()
+	return nileSettlementPrices(t, url, price, "")
+}
+
+func nileSettlementPrices(t *testing.T, url, price, tokenPrice string) *chainassets.Service {
+	t.Helper()
 	now := time.Now().Unix()
-	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TRONNile, URL: url}}, DepositQuotes: &chainassets.DepositQuoteConfig{
-		Version: "nile-settlement-test", AsOf: now - 10, ValidUntil: now + 600, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TRONNileTRX, USDPerCoin: price, EstimatedGas: "0"}}}}, wdTestLimiter{})
+	endpoint := chainassets.Endpoint{Network: chainassets.TRONNile, URL: url}
+	rates := []chainassets.DepositQuoteRate{{AssetID: chainassets.TRONNileTRX, USDPerCoin: price, EstimatedGas: "0"}}
+	if tokenPrice != "" {
+		endpoint.TestUSDTContract = chainassets.NileDepositUSDTContract
+		rates = append(rates, chainassets.DepositQuoteRate{AssetID: chainassets.NileWithdrawalUSDT, USDPerCoin: tokenPrice, EstimatedGas: "0"})
+	}
+	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{endpoint}, DepositQuotes: &chainassets.DepositQuoteConfig{
+		Version: "nile-settlement-test", AsOf: now - 10, ValidUntil: now + 600, Assets: rates}}, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,16 +58,31 @@ func nileSettlementNode(t *testing.T, url, price string) *chainassets.Service {
 // This test uses fixed project wallets. An exclusive txID file prevents
 // accidentally running a second transfer with the same test configuration.
 func TestMerchantNileTRXSettlementLive(t *testing.T) {
-	marker := os.Getenv("DEXWALLET_TEST_NILE_SETTLEMENT_TXID_FILE")
+	runNileSettlementLive(t, os.Getenv("DEXWALLET_TEST_NILE_SETTLEMENT_TXID_FILE"), chainassets.TRONNileTRX)
+}
+
+func TestMerchantNileUSDTSettlementLive(t *testing.T) {
+	runNileSettlementLive(t, os.Getenv("DEXWALLET_TEST_NILE_USDT_SETTLEMENT_TXID_FILE"), chainassets.NileWithdrawalUSDT)
+}
+
+func runNileSettlementLive(t *testing.T, marker, asset string) {
+	t.Helper()
+	token := asset == chainassets.NileWithdrawalUSDT
 	if marker == "" {
 		t.Skip("explicit Nile test transfer only")
 	}
-	ctx, db, ledger, s, _ := settlementTreasuryFixture(t, "nile_m_live", true, nileWithdrawalSender, chainassets.TRONNileTRX)
-	seedSettlementPayable(t, ctx, db, ledger, s, chainassets.TRONNileTRX, nileWithdrawalRecipient)
-	chain := nileSettlementNode(t, "https://nile.trongrid.io", "10")
-	id, q, r := submitSettlement(t, ctx, s, chain, bo.SettlementConsent{FeePolicy: bo.NileTRXSettlementGasPolicy})
-	const budget = 267000
-	if r.Sender != nileWithdrawalSender || r.Recipient != nileWithdrawalRecipient || r.NetSun != 733000 || r.FeeCapSun != budget || r.ActivationFeeSun != 0 || r.UsdPerTrx != "10" {
+	name, price, tokenPrice := "nile_m_live", "10", ""
+	budget, net, atoms := int64(267000), int64(733000), int64(0)
+	if token {
+		name, price, tokenPrice = "nile_usdt_m_live", "0.3", "1000"
+		budget, net, atoms = 3345000, 0, 8996
+	}
+	ctx, db, ledger, s, _ := settlementTreasuryFixture(t, name, true, nileWithdrawalSender, asset)
+	seedSettlementPayable(t, ctx, db, ledger, s, asset, nileWithdrawalRecipient)
+	chain := nileSettlementPrices(t, "https://nile.trongrid.io", price, tokenPrice)
+	id, q, r := submitSettlement(t, ctx, s, chain, bo.SettlementConsent{FeePolicy: bo.SettlementPolicy(asset)})
+	if r.AssetId != asset || r.Sender != nileWithdrawalSender || r.Recipient != nileWithdrawalRecipient || r.NetSun != net || r.FeeCapSun != budget || r.ActivationFeeSun != 0 || r.UsdPerTrx != price ||
+		r.NetTokenAtoms != atoms || r.UsdPerToken != tokenPrice || token && r.EnergyLimitSun != 3000000 {
 		t.Fatal("unexpected Nile test terms", r)
 	}
 	raw, err := os.ReadFile(os.Getenv("DEXWALLET_TEST_NILE_SETTLEMENT_KEY_FILE"))
@@ -86,7 +112,7 @@ func TestMerchantNileTRXSettlementLive(t *testing.T) {
 	if closeErr := f.Close(); err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)
 	}
-	t.Logf("signed settlement=%s txID=%s net_sun=%d budget_sun=%d estimate_sun=%d", id, hash, r.NetSun, r.FeeCapSun, r.EstimatedFeeSun)
+	t.Logf("signed settlement=%s txID=%s net_sun=%d token_atoms=%d budget_sun=%d estimate_sun=%d energy_sun=%d", id, hash, r.NetSun, r.NetTokenAtoms, r.FeeCapSun, r.EstimatedFeeSun, r.EstimatedEnergySun)
 	exec, err := bo.NewNileSettlements(db, strings.Repeat("i", 32))
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +136,16 @@ func TestMerchantNileTRXSettlementLive(t *testing.T) {
 	if r.State != bo.SettlementSettled || r.PayoutSignature != hash {
 		t.Fatal(r)
 	}
-	debit := decimal.New(r.NetSun+min(r.NetworkFeeSun, r.FeeCapSun), -5).Truncate(2)
+	debit := decimal.New(net+min(r.NetworkFeeSun, budget), -6).Mul(decimal.RequireFromString(price))
+	if token {
+		debit = debit.Add(decimal.New(atoms, -6).Mul(decimal.RequireFromString(tokenPrice)))
+		var logIndex int64
+		if err = db.QueryRow("SELECT transfer_log_index FROM tron_payout WHERE tx_id=? AND token_contract=? AND token_atoms=? AND fee_limit_sun=3000000", hash, chainassets.NileDepositUSDTContract, atoms).Scan(&logIndex); err != nil || logIndex < 0 {
+			t.Fatal("transfer event", err)
+		}
+		t.Logf("verified USDT Transfer log index %d", logIndex)
+	}
+	debit = debit.Truncate(2)
 	if !debit.Equal(r.ChargedUsd) {
 		t.Fatal("wrong debit", r.ChargedUsd, debit)
 	}

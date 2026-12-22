@@ -16,7 +16,7 @@ import (
 
 // Preflight checks the confirmed net amount against a fresh network snapshot.
 type SettlementPreflight interface {
-	chainassets.NileTRXChecker
+	chainassets.NileTransferChecker
 	SolReturnTransfer(context.Context, string, string, string, string) (chainassets.SolReturnTransfer, error)
 	CheckBaseSettlement(context.Context, chainassets.BaseSettlementTerms) (chainassets.BaseSettlementPlan, error)
 }
@@ -93,8 +93,8 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 	}
 	var plan chainassets.SolReturnTransfer
 	var base chainassets.BaseSettlementPlan
-	var nile chainassets.NileTRXPlan
-	if original.AssetId == chainassets.TRONNileTRX {
+	var nile chainassets.NileTransferPlan
+	if chainassets.IsNileWithdrawalAsset(original.AssetId) {
 		nile, err = checkNileSettlement(ctx, chain, original, original.FeeCapSun)
 		if errors.Is(err, chainassets.ErrNileWithdrawalTermsChanged) {
 			return r, apperror.New(apperror.Conflict, err)
@@ -148,7 +148,7 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if !now.Before(r.ExpiresAt) {
 			return apperror.New(apperror.Conflict, errors.New("settlement quote expired during review"))
 		}
-		if r.AssetId == chainassets.TRONNileTRX && !now.Before(nile.ExpiresAt) {
+		if chainassets.IsNileWithdrawalAsset(r.AssetId) && !now.Before(nile.ExpiresAt) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
@@ -160,7 +160,7 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if approving {
 			r.State, r.ReviewReason, r.ReviewedAt = SettlementApproved, reason, sql.NullTime{Time: now, Valid: true}
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=? WHERE id=?", r.State, reason, now, r.Id)
-		} else if r.AssetId == chainassets.TRONNileTRX {
+		} else if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 			r.State, r.RequestedAt, r.RequestFeeSun = SettlementRequested, sql.NullTime{Time: now, Valid: true}, nile.BudgetSun
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,requested_at=?,request_fee_sun=? WHERE id=?", r.State, now, r.RequestFeeSun, r.Id)
 		} else if chainassets.IsBaseWithdrawalAsset(r.AssetId) {
@@ -212,7 +212,7 @@ func settlementPlanAllowed(r SolSettlement, plan chainassets.SolReturnTransfer) 
 
 func sameSettlementTerms(a, b SolSettlement) bool {
 	return a.AcceptedQuoteId == b.AcceptedQuoteId && a.MerchantId == b.MerchantId && a.Sender == b.Sender && a.Recipient == b.Recipient &&
-		a.UsdPerTrx == b.UsdPerTrx && a.NetSun == b.NetSun && a.FeeCapSun == b.FeeCapSun &&
+		a.EnergyLimitSun == b.EnergyLimitSun && a.EstimatedEnergySun == b.EstimatedEnergySun && a.UsdPerTrx == b.UsdPerTrx && a.NetSun == b.NetSun && a.FeeCapSun == b.FeeCapSun &&
 		a.EstimatedFeeSun == b.EstimatedFeeSun && a.FirstReceiptFeeSun == b.FirstReceiptFeeSun && a.ActivationFeeSun == b.ActivationFeeSun &&
 		a.UsdPerEth == b.UsdPerEth && a.NetWei.Equal(b.NetWei) && a.FeeCapWei.Equal(b.FeeCapWei) && a.FirstReceiptFeeWei.Equal(b.FirstReceiptFeeWei) &&
 		a.Network == b.Network && a.AssetId == b.AssetId && a.NetLamports == b.NetLamports && a.NetTokenAtoms == b.NetTokenAtoms &&

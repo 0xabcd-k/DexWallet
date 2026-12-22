@@ -1,4 +1,4 @@
-// Operate a reviewed TRON Nile TRX merchant settlement. Never accepts a destination,
+// Operate a reviewed TRON Nile TRX or project test USDT merchant settlement. Never accepts a destination,
 // principal, exchange rate or merchant fee authorization from the operator.
 package main
 
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-
 	"os"
 	"os/signal"
 	"strings"
@@ -60,13 +59,13 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=123 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=124 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business migration 123 or later required")
+		return errors.New("clean business migration 124 or later required")
 	}
-	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TRONNile, URL: *rpc}}}, nil)
+	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TRONNile, URL: *rpc, TestUSDTContract: chainassets.NileDepositUSDTContract}}}, nil)
 	if err != nil {
 		return err
 	}
@@ -120,6 +119,9 @@ func run() error {
 	}
 	fmt.Printf("settlement_idx=%s state=%s asset=%s recipient=%s net_sun=%d amount_usd=%s usd_per_trx=%s tx_id=%s estimated_fee_sun=%d first_receipt_fee_sun=%d used_sun=%d fee_limit_sun=%d charged_usd=%s\n",
 		*idx, r.State, r.AssetId, r.Recipient, r.NetSun, r.AmountUsd.StringFixed(2), r.UsdPerTrx, r.PayoutSignature, r.EstimatedFeeSun, r.FirstReceiptFeeSun, r.UsedFeeSun, r.FeeCapSun, r.ChargedUsd.StringFixed(2))
+	if r.AssetId == chainassets.NileWithdrawalUSDT {
+		fmt.Printf("net_token_atoms=%d usd_per_token=%s energy_limit_sun=%d estimated_energy_sun=%d estimated_bandwidth_sun=%d\n", r.NetTokenAtoms, r.UsdPerToken, r.EnergyLimitSun, r.EstimatedEnergySun, r.EstimatedFeeSun-r.EstimatedEnergySun)
+	}
 	if r.TronPayoutId.Valid {
 		var fee, bearer, operator, reason, proof string
 		if err = db.QueryRowContext(ctx, `SELECT COALESCE(CAST(actual_sun AS CHAR),'pending'),fee_bearer,operator_name,decision_reason,COALESCE(failure_json,'')

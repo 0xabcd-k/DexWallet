@@ -36,9 +36,16 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	}
 	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
 	v.AmountUsd = r.AmountUsd.StringFixed(2)
-	if r.AssetId == chainassets.TRONNileTRX {
+	if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 		trx := func(sun int64) string { return decimal.New(sun, -6).String() }
-		v.UsdPerTrx, v.NetTrx, v.FeeCapTrx = r.UsdPerTrx, trx(r.NetSun), trx(r.FeeCapSun)
+		v.UsdPerTrx, v.FeeCapTrx = r.UsdPerTrx, trx(r.FeeCapSun)
+		if r.AssetId == chainassets.NileWithdrawalUSDT {
+			v.UsdPerTestUsdt, v.NetTestUsdt = r.UsdPerToken, decimal.New(r.NetTokenAtoms, -6).String()
+			v.EnergyLimitTrx, v.EstimatedEnergyTrx = trx(r.EnergyLimitSun), trx(r.EstimatedEnergySun)
+			v.EstimatedBandwidthTrx = trx(r.EstimatedFeeSun - r.EstimatedEnergySun)
+		} else {
+			v.NetTrx = trx(r.NetSun)
+		}
 		v.EstimatedFeeTrx, v.NetworkFeeTrx, v.UsedFeeTrx = trx(r.EstimatedFeeSun), trx(r.NetworkFeeSun), trx(r.UsedFeeSun)
 		if r.FirstReceiptFeeSun > 0 {
 			v.FirstReceiptFeeTrx = trx(r.FirstReceiptFeeSun)

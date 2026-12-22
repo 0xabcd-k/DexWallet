@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -43,10 +44,14 @@ func nileSettlementRPC(t *testing.T, owner string, active *atomic.Bool) string {
 	if err = json.Unmarshal(b, &f); err != nil {
 		t.Fatal(err)
 	}
+	token := nileTokenSimulation(t, active)
 	var ref atomic.Int64
 	ref.Store(time.Now().Add(-time.Second).UnixMilli())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Address string }
+		var req struct {
+			Address string
+			nileTrigger
+		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 			return
@@ -72,7 +77,13 @@ func nileSettlementRPC(t *testing.T, owner string, active *atomic.Bool) string {
 		case "/wallet/getaccountresource":
 			value = f.Resources
 		case "/wallet/getchainparameters":
-			value = f.Tariffs
+			tariffs := f.Tariffs
+			editBaseJSON(t, &tariffs, func(m map[string]any) {
+				m["chainParameter"] = append(m["chainParameter"].([]any), map[string]any{"key": "getEnergyFee", "value": 100}, map[string]any{"key": "getMaxFeeLimit", "value": 15000000000})
+			})
+			value = tariffs
+		case "/wallet/getcontractinfo", "/wallet/triggerconstantcontract":
+			value = token(r.URL.Path, req.nileTrigger)
 		default:
 			t.Errorf("unexpected RPC %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -88,27 +99,54 @@ func nileSettlementRPC(t *testing.T, owner string, active *atomic.Bool) string {
 
 type merchantTRONNode struct {
 	*tronSendNode
-	chainassets.NileTRXChecker
+	chainassets.NileTransferChecker
 }
 
 func nileSettlementEvidence(t *testing.T, p *pm.TronPayout, owner string, fee, bandwidth int64, failed bool) chainassets.TRONEvidence {
 	t.Helper()
-	e := loadTRONPayout(t, "withdrawal-trx").Evidence
+	token := p.AssetId == chainassets.NileWithdrawalUSDT
+	fixture := "withdrawal-trx"
+	if token {
+		fixture = "withdrawal-usdt"
+	}
+	e := loadTRONPayout(t, fixture).Evidence
 	editBaseJSON(t, &e.Transaction, func(m map[string]any) {
 		m["txID"], m["raw_data_hex"], m["signature"] = p.TxId, p.RawHex, []string{p.Signature}
 		raw := m["raw_data"].(map[string]any)
 		raw["timestamp"], raw["expiration"] = p.TimestampMs, p.ExpirationMs
 		raw["ref_block_bytes"], raw["ref_block_hash"] = p.RefBlockId[12:16], p.RefBlockId[16:32]
 		args := raw["contract"].([]any)[0].(map[string]any)["parameter"].(map[string]any)["value"].(map[string]any)
-		args["owner_address"], args["amount"] = owner, p.Sun
+		args["owner_address"] = owner
+		status := "TRANSFER_FAILED"
+		if token {
+			data, err := tronnative.TransferData(p.Recipient, p.TokenAtoms)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw["fee_limit"], args["data"] = p.FeeLimitSun, hex.EncodeToString(data)
+			status = "REVERT"
+		} else {
+			args["amount"] = p.Sun
+		}
 		if failed {
-			m["ret"] = []any{map[string]any{"ret": "FAILED", "contractRet": "TRANSFER_FAILED"}}
+			m["ret"] = []any{map[string]any{"ret": "FAILED", "contractRet": status}}
 		}
 	})
 	editBaseJSON(t, &e.Block, func(m map[string]any) { m["transactions"] = []json.RawMessage{e.Transaction} })
 	editBaseJSON(t, &e.Info, func(m map[string]any) {
 		m["id"], m["fee"] = p.TxId, fee
-		if bandwidth > 0 {
+		if token {
+			energyFee := fee - bandwidth
+			receipt := map[string]any{"energy_fee": energyFee, "energy_usage_total": energyFee / 100, "net_fee": bandwidth, "result": "SUCCESS"}
+			m["receipt"] = receipt
+			if failed {
+				receipt["result"] = "REVERT"
+				delete(m, "log")
+			} else {
+				data, _ := tronnative.TransferData(p.Recipient, p.TokenAtoms)
+				m["log"] = []any{nileTokenEvent(owner, hex.EncodeToString(data))}
+			}
+		} else if bandwidth > 0 {
 			m["receipt"] = map[string]any{"net_fee": bandwidth}
 		}
 		if failed {
@@ -118,17 +156,23 @@ func nileSettlementEvidence(t *testing.T, p *pm.TronPayout, owner string, fee, b
 	return e
 }
 
+func nileSettlementTreasury(t *testing.T) (*ecdsa.PrivateKey, string, string) {
+	t.Helper()
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := append([]byte{0x41}, crypto.PubkeyToAddress(key.PublicKey).Bytes()...)
+	h := sha256.Sum256(payload)
+	sum := sha256.Sum256(h[:])
+	sender, owner := base58.Encode(append(payload, sum[:4]...)), hex.EncodeToString(payload)
+	return key, sender, owner
+}
+
 func TestMerchantNileTRXSettlementExecution(t *testing.T) {
 	for _, name := range []string{"activation", "over", "ordinary", "platform", "requote"} {
 		t.Run(name, func(t *testing.T) {
-			key, err := crypto.GenerateKey()
-			if err != nil {
-				t.Fatal(err)
-			}
-			payload := append([]byte{0x41}, crypto.PubkeyToAddress(key.PublicKey).Bytes()...)
-			h := sha256.Sum256(payload)
-			sum := sha256.Sum256(h[:])
-			sender, owner := base58.Encode(append(payload, sum[:4]...)), hex.EncodeToString(payload)
+			key, sender, owner := nileSettlementTreasury(t)
 			var active atomic.Bool
 			active.Store(name != "activation" && name != "ordinary")
 			price := "10"
@@ -180,7 +224,7 @@ func TestMerchantNileTRXSettlementExecution(t *testing.T) {
 			if _, e := exec.Sign(ctx, chain, id, q, "", key, r.FeeCapSun-1); !errors.Is(e, chainassets.ErrNileWithdrawalTermsChanged) {
 				t.Fatal("operator limit", e)
 			}
-			r, err = exec.Sign(ctx, chain, id, q, "", key, r.FeeCapSun)
+			r, err := exec.Sign(ctx, chain, id, q, "", key, r.FeeCapSun)
 			if err != nil {
 				t.Fatal("sign", err)
 			}
