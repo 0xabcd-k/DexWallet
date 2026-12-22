@@ -315,6 +315,9 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	call("POST", identity, sign(b, claims(2)), body, 200, "OK")
 	review := "/v1/admin/merchant-applications/" + p.MerchantIdx + "/review"
 	call("POST", review, admin, types.ReviewMerchantApplicationRequest{Revision: p.Revision, Decision: bo.Pause, Reason: "pause new orders"}, 200, "OK")
+	if v := readDashboard(t, call, merchant); v.State != bo.Paused || v.Reason != "pause new orders" || v.OrderCount == 0 {
+		t.Fatal("paused merchant lost history", v)
+	}
 	pausedInput := orderFixture("paused-new")
 	call("POST", "/v1/merchant/orders", merchant, pausedInput, 403, "PERMISSION_DENIED")
 	call("POST", "/v1/merchant/orders", merchant, orderFixture("shop-001"), 200, "OK")

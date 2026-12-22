@@ -2109,6 +2109,32 @@ export interface MerchantCombinedUsdcReservationResponse {
 	data: MerchantCombinedUsdcReservationData
 }
 
+export interface MerchantDashboardData {
+	state: 'unbound' | 'ready' | 'draft' | 'pending' | 'returned' | 'active' | 'paused'
+	merchantIdx: string
+	displayName: string
+	reason: string
+	asOf: number
+	orderCount: number
+	todayPaidCount: number
+	todayPaidUsd: string
+	openCount: number
+	processingCount: number
+	refundingCount: number
+	refundingUsd: string
+	attentionCount: number
+	refundHeldUsd: string
+	settlementHeldUsd: string
+	availableUsd: string
+}
+
+export interface MerchantDashboardResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantDashboardData
+}
+
 export interface MerchantDeliveryData {
 	eventType: string
 	eventIdx: string
@@ -2242,6 +2268,8 @@ export interface MerchantOnboardingResponse {
 }
 
 export interface MerchantOrderData {
+	postedAt?: number
+	webhookAttention?: boolean
 	refundBalanceUsd?: string
 	refundChainUsd?: string
 	refundUsdPerTestUsdt?: string
@@ -2309,6 +2337,13 @@ export interface MerchantOrderData {
 
 export interface MerchantOrderListData {
 	items: Array<MerchantOrderData>
+}
+
+export interface MerchantOrderListRequest {
+}
+export interface MerchantOrderListRequestParams {
+	page: number
+	view: string
 }
 
 export interface MerchantOrderListResponse {

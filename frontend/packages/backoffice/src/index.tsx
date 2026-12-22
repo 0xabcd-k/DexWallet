@@ -1,4 +1,4 @@
-import { createBrowserRouter, Link, Navigate } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
 import {
   DesktopLayout,
   DesktopError,
@@ -7,7 +7,7 @@ import {
 } from '@dexwallet/ui-desktop';
 import { useTranslation } from '@dexwallet/i18n';
 import { createBackofficeClient, type Realm } from './client';
-import { Provider, Guard, useAuth } from './auth';
+import { Provider, Guard } from './auth';
 import { Login } from './login';
 import './style.less';
 export { backofficeResources } from './locales';
@@ -15,16 +15,9 @@ function Loading() {
   const { t } = useTranslation();
   return <p role="status">{t('common:loading')}</p>;
 }
-function Overview() {
+function AdminOverview() {
   const { t } = useTranslation();
-  const auth = useAuth();
-  return (
-    <>
-      {auth.client.realm === 'merchant'
-        ? <section className="desktop-page"><h1>{t('overview')}</h1><Link to="/orders/new">{t('orCreate')}</Link> · <Link to="/onboarding">{t('moTitle')}</Link></section>
-        : <Unavailable title={t('overview')} />}
-    </>
-  );
+  return <Unavailable title={t('overview')} />;
 }
 export function createBackofficeRouter(
   realm: Realm,
@@ -69,7 +62,9 @@ export function createBackofficeRouter(
               element: <DesktopLayout app={realm} navigation={navigation} />,
               children: [
                 { index: true, element: <Navigate to="/overview" replace /> },
-                { path: '/overview', element: <Overview /> },
+                { path: '/overview', lazy: async () => ({
+                  Component: realm === 'merchant' ? (await import('./merchant-dashboard')).MerchantDashboard : AdminOverview,
+                }) },
                 {
                   path: '/settings',
                   lazy: async () => ({

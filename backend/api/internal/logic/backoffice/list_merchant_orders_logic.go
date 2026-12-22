@@ -27,17 +27,21 @@ func NewListMerchantOrdersLogic(ctx context.Context, svcCtx *svc.ServiceContext)
 	}
 }
 
-func (l *ListMerchantOrdersLogic) ListMerchantOrders(req *types.MerchantApplicationListRequest) (resp *types.MerchantOrderListResponse, err error) {
+func (l *ListMerchantOrdersLogic) ListMerchantOrders(req *types.MerchantOrderListRequest) (resp *types.MerchantOrderListResponse, err error) {
 	s := l.svcCtx.Backoffice
-	rows, err := s.OrderList(l.ctx, req.Page)
+	rows, err := s.OrderList(l.ctx, req.Page, req.View)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]types.MerchantOrderData, 0, len(rows))
 	for _, row := range rows {
-		v, err := httpapi.OrderData(s, row)
+		v, err := httpapi.OrderData(s, row.MerchantOrder)
 		if err != nil {
 			return nil, err
+		}
+		v.RefundState, v.WebhookAttention = row.RefundState, row.WebhookAttention
+		if row.PostedAt.Valid {
+			v.PostedAt = row.PostedAt.Time.UnixMilli()
 		}
 		items = append(items, v)
 	}

@@ -20,12 +20,26 @@ type orderHTTPCall = func(string, string, string, any, int, string) (http.Header
 func orderFixture(no string) types.CreateMerchantOrderRequest {
 	return types.CreateMerchantOrderRequest{OrderNo: no, Title: "Books", AmountUsd: "12.50", Note: "internal reference", Methods: []string{bo.OrderBalance, bo.OrderChain}, ValidMinutes: 15}
 }
+func readDashboard(t *testing.T, call orderHTTPCall, token string) types.MerchantDashboardData {
+	t.Helper()
+	_, raw := call("GET", "/v1/merchant/dashboard", token, nil, 200, "OK")
+	var v types.MerchantDashboardData
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 func checkMerchantOrders(t *testing.T, s *shared.ServiceContext, merchant, other string, sign func(string, string, any) string, call orderHTTPCall) {
 	t.Helper()
 	const manage = "/v1/merchant/orders"
 	const api = "/v1/merchant-api/orders"
 	ctx := context.Background()
 	input := orderFixture("shop-001")
+	if v := readDashboard(t, call, merchant); v.State != bo.Active || v.MerchantIdx == "" || v.DisplayName == "" || v.AvailableUsd != "0.00" || v.AsOf <= 0 || v.OrderCount != 0 {
+		t.Fatal("empty dashboard", v)
+	}
+	call("GET", manage+"?view=unknown", merchant, nil, 400, "INVALID_ARGUMENT")
 	load := func(method, path, token string, body any) types.MerchantOrderData {
 		t.Helper()
 		_, raw := call(method, path, token, body, 200, "OK")
@@ -98,6 +112,26 @@ func checkMerchantOrders(t *testing.T, s *shared.ServiceContext, merchant, other
 	}
 	if expired := load("POST", manage+"/"+expiredInput.OrderNo+"/close", merchant, nil); expired.State != bo.OrderExpired || expired.Idx != exp.Idx || load("POST", manage, merchant, expiredInput).State != bo.OrderExpired {
 		t.Fatal("expiry", expired)
+	}
+	if v := readDashboard(t, call, merchant); v.OrderCount != 3 || v.OpenCount != 1 || v.ProcessingCount != 0 || v.TodayPaidCount != 0 || v.TodayPaidUsd != "0.00" {
+		t.Fatal("closed, expired or foreign order in totals", v)
+	}
+	_, raw = call("GET", manage+"?view=open", merchant, nil, 200, "OK")
+	if json.Unmarshal(raw, &list) != nil || len(list.Items) != 1 || list.Items[0].Idx != first.Idx {
+		t.Fatal("open drilldown", list)
+	}
+	// An accepted in-flight payment remains processing beyond checkout expiry.
+	processing := orderFixture("processing")
+	load("POST", manage, merchant, processing)
+	if _, err := s.DB.Exec("UPDATE merchant_order SET state=?,created_at=UTC_TIMESTAMP(3)-INTERVAL 16 MINUTE,expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 MINUTE WHERE order_no=?", bo.OrderProcessing, processing.OrderNo); err != nil {
+		t.Fatal(err)
+	}
+	if v := readDashboard(t, call, merchant); v.OpenCount != 1 || v.ProcessingCount != 1 || v.TodayPaidCount != 0 {
+		t.Fatal("processing counted as paid or expired", v)
+	}
+	_, raw = call("GET", manage+"?view=processing", merchant, nil, 200, "OK")
+	if json.Unmarshal(raw, &list) != nil || len(list.Items) != 1 || list.Items[0].OrderNo != processing.OrderNo {
+		t.Fatal("processing drilldown", list)
 	}
 	auth, err := s.Backoffice.Authenticate(ctx, bo.Merchant, merchant, "race")
 	if err != nil {

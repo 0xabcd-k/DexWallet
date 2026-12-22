@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { Button, Checkbox, Input, QRCode, Space, Table } from 'antd';
-import { decodeData, decodeItems } from '@dexwallet/api-client';
+import { Button, Checkbox, Input, QRCode, Space } from 'antd';
+import { decodeData } from '@dexwallet/api-client';
 import type { CreateMerchantOrderRequest, MerchantOnboardingData, MerchantOrderData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
@@ -9,39 +9,34 @@ import { MerchantTonRefund, MerchantTonUsdtRefund } from './ton-refund';
 import { MerchantBaseRefund } from './base-refund';
 import { MerchantSolRefund } from './sol-refunds';
 import { MerchantRefund } from './balance-refunds';
-import { Paging } from './paging';
+import { detailPath, orderQuery, OrderTable, orderViews, useOrderFilter } from './order-list';
 
 const path = '/orders';
-const detailPath = (no: string) => '/orders/view/' + encodeURIComponent(no);
 const methods = ['balance', 'chain', 'combined'] as const;
 type Order = MerchantOrderData;
 const validNumber = '[A-Za-z0-9][A-Za-z0-9_\\-]{0,63}';
 
 export function MerchantOrders() {
   const { t } = useTranslation(), { client, session } = useAuth(), navigate = useNavigate();
-  const [page, setPage] = useState(1), [refresh, setRefresh] = useState(0), [search, setSearch] = useState('');
-  const [rows, setRows] = useState<Order[]>(), [error, setError] = useState<unknown>();
-  useEffect(() => {
-    const c = new AbortController();
-    setRows(undefined); setError(undefined);
-    void client.request(path + '?page=' + page, decodeItems<Order>(), { signal: c.signal }).then(
-      v => { if (!c.signal.aborted) setRows(v); }, e => { if (!c.signal.aborted) setError(e); });
-    return () => c.abort();
-  }, [client, session.generation, refresh, page]);
-  return <section className="desktop-page"><h1>{t('orList')}</h1><Space>
-    <Link to="/orders/new">{t('orCreate')}</Link><Button onClick={() => setRefresh(n => n + 1)}>{t('opRefresh')}</Button></Space>
-    <form className="bo-form" onSubmit={e => { e.preventDefault(); void navigate(detailPath(search)); }}>
+  const { view, page, setFilter } = useOrderFilter();
+  const [refresh, setRefresh] = useState(0), [search, setSearch] = useState('');
+  return <section className="desktop-page"><h1>{t('orList')}</h1>
+    <Space wrap>
+      <Link to="/orders/new">{t('orCreate')}</Link>
+      <Button onClick={() => setRefresh(n => n + 1)}>{t('opRefresh')}</Button>
+    </Space>
+    <form className="bo-order-filter" onSubmit={e => { e.preventDefault(); void navigate(detailPath(search) + orderQuery(view, page)); }}>
+      <label>{t('mdFilter')}
+        <select value={view} onChange={e => setFilter(orderViews[e.target.selectedIndex]!)}>
+          {orderViews.map(v => <option key={v} value={v}>{t('md_' + v)}</option>)}
+        </select>
+      </label>
       <label>{t('orNo')}<Input required pattern={validNumber} maxLength={64} value={search} onChange={e => setSearch(e.target.value)}/></label>
       <Button htmlType="submit">{t('boSearch')}</Button>
     </form>
-    {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> : <Table rowKey="idx" dataSource={rows} pagination={false}
-      locale={{ emptyText: t('orEmpty') }} columns={[
-        { title: t('orNo'), render: (_, row) => <Link to={detailPath(row.orderNo)}>{row.orderNo}</Link> },
-        { title: t('orTitle'), dataIndex: 'title' }, { title: t('orAmount'), dataIndex: 'amountUsd' },
-        { title: t('orState'), render: (_, row) => t('or_' + row.state) },
-        { title: t('orExpires'), render: (_, row) => new Date(row.expiresAt).toLocaleString() },
-      ]}/>}
-    <Paging page={page} count={rows?.length ?? 0} busy={!rows && error === undefined} onPage={setPage}/>
+    {view === 'today' && <p>{t('mdGross')}</p>}
+    {view === 'attention' && <p>{t('mdAttentionHint')}</p>}
+    <OrderTable view={view} page={page} refresh={refresh} onPage={n => setFilter(view, n)}/>
   </section>;
 }
 
@@ -80,6 +75,7 @@ export function CreateOrder() {
 }
 
 export function MerchantOrderDetail() {
+  const { view, page } = useOrderFilter();
   const { t } = useTranslation(), { client, session } = useAuth(), { orderNo = '' } = useParams();
   const [row, setRow] = useState<Order>(), [error, setError] = useState<unknown>(), [refresh, setRefresh] = useState(0);
   const [closing, setClosing] = useState(false), [busy, setBusy] = useState(false), [copied, setCopied] = useState(false);
@@ -107,7 +103,7 @@ export function MerchantOrderDetail() {
     if (!canvas) return;
     const link = document.createElement('a'); link.href = canvas.toDataURL('image/png'); link.download = orderNo + '.png'; link.click();
   }
-  return <section className="desktop-page"><Link to={path}>{t('orList')}</Link><h1>{t('orDetail')}</h1>
+  return <section className="desktop-page"><Link to={path + orderQuery(view, page)}>{t('orList')}</Link><h1>{t('orDetail')}</h1>
     <Space><Button onClick={() => setRefresh(n => n + 1)}>{t('opRefresh')}</Button><Link to="/orders/new">{t('orCreate')}</Link></Space>
     {error !== undefined && <Failure error={error}/>}
     {row?.orderNo === orderNo ? <><dl className="merchant-summary">{[

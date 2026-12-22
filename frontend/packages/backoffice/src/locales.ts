@@ -1,5 +1,13 @@
 export const backofficeResources = {
   'zh-CN': {
+    mdUpdated: '更新于 {{time}}', mdProfile: '查看开通进度', mdPaused: '暂停期间可查询历史记录。',
+    md_all: '全部订单', md_today: '今日收款', md_open: '待付款', md_processing: '付款处理中',
+    md_refunding: '退款中', md_attention: '需跟进', mdPaidCount: '{{total}} 笔',
+    mdGross: '按 UTC 入账日统计，未扣退款，不含处理中订单。',
+    mdRecent: '最近订单', mdMore: '查看完整列表', mdFilter: '筛选订单', mdNoMatches: '暂无符合条件的订单',
+    mdOriginal: '原单合计', mdTime: '入账或付款截止（UTC）', mdPosted: '入账时间', mdDelivery: '查看通知异常', mdRefundStatus: '退款进度 · {{state}}',
+    mdAttentionHint: '通知投递异常，或退款需要补资、判责、重试或追加费用授权。同一订单只计一次。',
+    mdFirst: '点击上方“创建收款单”，生成首笔订单的收款码。',
     orList: "收款订单",
     orCreate: "创建收款单",
     orNo: "商户订单号",
@@ -420,6 +428,14 @@ export const backofficeResources = {
     boResult_unknown: '结果待核实',
   },
   en: {
+    mdUpdated: 'Updated {{time}}', mdProfile: 'View application', mdPaused: 'You can still review past orders.',
+    md_all: 'All orders', md_today: 'Payments today', md_open: 'Awaiting payment', md_processing: 'Processing',
+    md_refunding: 'Refunds in progress', md_attention: 'Needs attention', mdPaidCount: 'Payments · {{total}}',
+    mdGross: 'Posted today in UTC, before refunds. Excludes processing orders.',
+    mdRecent: 'Recent orders', mdMore: 'View full list', mdFilter: 'Filter orders', mdNoMatches: 'No matching orders',
+    mdOriginal: 'Order value', mdTime: 'Posted or due (UTC)', mdPosted: 'Posted at', mdDelivery: 'Review webhook failure', mdRefundStatus: 'Refund · {{state}}',
+    mdAttentionHint: 'Webhook failures and refunds awaiting funds, fee review, retry or additional authorization. Each order counts once.',
+    mdFirst: 'Choose “Create payment order” above to generate your first payment QR code.',
     orList: "Payment orders",
     orCreate: "Create payment order",
     orNo: "Merchant order number",

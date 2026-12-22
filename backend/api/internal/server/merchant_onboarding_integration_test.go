@@ -30,6 +30,10 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 		}
 		return row
 	}
+	call("GET", "/v1/merchant/dashboard", admin, nil, 401, "UNAUTHENTICATED")
+	if v := readDashboard(t, call, merchant); v.State != bo.Unbound || v.MerchantIdx != "" || v.OrderCount != 0 {
+		t.Fatal("unbound dashboard", v)
+	}
 	if r := read("GET", own, merchant, nil); r.State != bo.Unbound || r.EnterpriseIdx != "" {
 		t.Fatal("existing unbound account", r)
 	}

@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "169d3c462466b8b79449dea99f5800c6459ec5e223c489d806cd84ec4afeaab9",
-    "backend/api/internal/types/types.go": "d1ca9af409988e0b8c06be7435a093e0ebd7ddb616eca042d52e20b9e6acfc71",
+    "backend/api/internal/handler/routes.go": "722125c9507df15cba9378a36cf38b60c113019869db8324109713b8a0058180",
+    "backend/api/internal/types/types.go": "bd61c64d9d32af3916831daf453342eafa8275de3262cc34d16778266da28137",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -92,7 +92,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "390e7c24318cc25a19c8c659540b1022806ee0f10e2e6e3331f39cb9adb4fca2"
+    "frontend/packages/api-contract/src/platform.ts": "6723494efb615277da54a53e3365f27f3d1c69c269092d3062f397ed671fe3e6"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -156,6 +156,7 @@
     "backend/api/internal/handler/backoffice/merchant_login_handler.go",
     "backend/api/internal/handler/backoffice/merchant_password_handler.go",
     "backend/api/internal/handler/backoffice/own_merchant_credential_handler.go",
+    "backend/api/internal/handler/backoffice/own_merchant_dashboard_handler.go",
     "backend/api/internal/handler/backoffice/own_merchant_funds_handler.go",
     "backend/api/internal/handler/backoffice/own_merchant_onboarding_handler.go",
     "backend/api/internal/handler/backoffice/own_settlement_address_version_handler.go",
@@ -389,6 +390,7 @@
     "backend/api/internal/logic/backoffice/merchant_login_logic.go",
     "backend/api/internal/logic/backoffice/merchant_password_logic.go",
     "backend/api/internal/logic/backoffice/own_merchant_credential_logic.go",
+    "backend/api/internal/logic/backoffice/own_merchant_dashboard_logic.go",
     "backend/api/internal/logic/backoffice/own_merchant_funds_logic.go",
     "backend/api/internal/logic/backoffice/own_merchant_onboarding_logic.go",
     "backend/api/internal/logic/backoffice/own_settlement_address_version_logic.go",

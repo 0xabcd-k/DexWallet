@@ -2059,6 +2059,32 @@ type MerchantCombinedUsdcReservationResponse struct {
 	Data    MerchantCombinedUsdcReservationData `json:"data"`
 }
 
+type MerchantDashboardData struct {
+	State             string `json:"state,options=unbound|ready|draft|pending|returned|active|paused"`
+	MerchantIdx       string `json:"merchantIdx"`
+	DisplayName       string `json:"displayName"`
+	Reason            string `json:"reason"`
+	AsOf              int64  `json:"asOf"`
+	OrderCount        int64  `json:"orderCount"`
+	TodayPaidCount    int64  `json:"todayPaidCount"`
+	TodayPaidUsd      string `json:"todayPaidUsd"`
+	OpenCount         int64  `json:"openCount"`
+	ProcessingCount   int64  `json:"processingCount"`
+	RefundingCount    int64  `json:"refundingCount"`
+	RefundingUsd      string `json:"refundingUsd"`
+	AttentionCount    int64  `json:"attentionCount"`
+	RefundHeldUsd     string `json:"refundHeldUsd"`
+	SettlementHeldUsd string `json:"settlementHeldUsd"`
+	AvailableUsd      string `json:"availableUsd"`
+}
+
+type MerchantDashboardResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    MerchantDashboardData `json:"data"`
+}
+
 type MerchantDeliveryData struct {
 	EventType       string `json:"eventType"`
 	EventIdx        string `json:"eventIdx"`
@@ -2192,6 +2218,8 @@ type MerchantOnboardingResponse struct {
 }
 
 type MerchantOrderData struct {
+	PostedAt                       int64    `json:"postedAt,optional,omitempty"`
+	WebhookAttention               bool     `json:"webhookAttention,optional,omitempty"`
 	RefundBalanceUsd               string   `json:"refundBalanceUsd,optional,omitempty"`
 	RefundChainUsd                 string   `json:"refundChainUsd,optional,omitempty"`
 	RefundUsdPerTestUsdt           string   `json:"refundUsdPerTestUsdt,optional,omitempty"`
@@ -2259,6 +2287,11 @@ type MerchantOrderData struct {
 
 type MerchantOrderListData struct {
 	Items []MerchantOrderData `json:"items"`
+}
+
+type MerchantOrderListRequest struct {
+	Page int64  `form:"page,default=1"`
+	View string `form:"view,default=all,options=all|today|open|processing|refunding|attention"`
 }
 
 type MerchantOrderListResponse struct {

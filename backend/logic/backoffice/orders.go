@@ -191,18 +191,6 @@ func (s *Service) FindOrder(ctx context.Context, no string) (model.MerchantOrder
 	}
 	return s.store.order(ctx, p.MerchantID, no)
 }
-func (s *Service) OrderList(ctx context.Context, page int64) ([]model.MerchantOrder, error) {
-	if page < 1 || page > 1000000 {
-		return nil, apperror.New(apperror.InvalidArgument, nil)
-	}
-	p, _, err := s.orderOwner(ctx, s.store, false)
-	if err != nil {
-		return nil, err
-	}
-	var rows []model.MerchantOrder
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, orderSelect+" WHERE merchant_id=? ORDER BY id DESC LIMIT ? OFFSET ?", p.MerchantID, PageSize, (page-1)*PageSize)
-	return rows, err
-}
 func (s *Service) CloseOrder(ctx context.Context, no string) (result model.MerchantOrder, err error) {
 	if !orderNumber.MatchString(no) {
 		return result, apperror.New(apperror.InvalidArgument, nil)

@@ -2,13 +2,19 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { MerchantFundsData, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { MerchantDashboardData, MerchantFundsData, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
   const exp = Math.floor(Date.now() / 1000) + 259200;
   return `e30.${Buffer.from(JSON.stringify({ iss: 'dexwallet_test', aud: [`${realm}-user`], sub: userIdx, auth_version: version, iat: exp - 259200, exp })).toString('base64url')}.test-signature`;
 }
+const emptyDashboard: MerchantDashboardData = {
+  state: 'active', merchantIdx: userIdx, displayName: 'Paper Shop', reason: '', asOf: Date.UTC(2026, 11, 22, 8, 30),
+  orderCount: 0, todayPaidCount: 0, todayPaidUsd: '0.00', openCount: 0, processingCount: 0, refundingCount: 0,
+  refundingUsd: '0.00', attentionCount: 0, refundHeldUsd: '0.00', settlementHeldUsd: '0.00', availableUsd: '0.00',
+};
+
 async function mockBackoffice(page: Page, realm: string) {
   const state = {
     version: 1,
@@ -79,6 +85,7 @@ async function mockBackoffice(page: Page, realm: string) {
       claims.aud[0] !== `${realm}-user`
     )
       return fail(401, 'UNAUTHENTICATED');
+    if (realm === 'merchant' && path === '/dashboard') return ok(emptyDashboard);
     if (path === '/current')
       return ok({
         idx: userIdx,
@@ -464,6 +471,79 @@ test('merchant registers only a public key and confirms credential rotation and 
   await page.reload();
   await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
   expect(changes).toBe(3);
+});
+
+test('merchant dashboard shows posted income and preserves filtered order links', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'dashboard', token: raw })), token('merchant', 1));
+  const data: MerchantDashboardData = { ...emptyDashboard, orderCount: 83, todayPaidCount: 19, todayPaidUsd: '1294.50',
+    openCount: 12, processingCount: 2, refundingCount: 1, refundingUsd: '12.50', attentionCount: 1,
+    refundHeldUsd: '0.00', settlementHeldUsd: '200.00', availableUsd: '1940.90' };
+  const order: MerchantOrderData = {
+    idx: userIdx, orderNo: 'books-12', merchantName: data.displayName, title: 'Sketchbook', amountUsd: '12.50',
+    methods: ['balance'], note: '', validMinutes: 15, state: 'paid', createdAt: data.asOf - 900000,
+    expiresAt: data.asOf, postedAt: data.asOf - 300000, payUrl: '', telegramUrl: '',
+    webhookAttention: true, refundState: 'awaiting_funds',
+  };
+  await page.route('**/api/v1/merchant/dashboard', route => route.fulfill({ json: envelope(data) }));
+  await page.route('**/api/v1/merchant/orders?*', route => {
+    const view = new URL(route.request().url()).searchParams.get('view');
+    return route.fulfill({ json: envelope({ items: view === 'processing' ? [] : [order] }) });
+  });
+  await page.route('**/api/v1/merchant/orders/books-12', route => route.fulfill({ json: envelope(order) }));
+  await page.goto('http://127.0.0.1:5174/overview');
+  await expect(page.getByRole('link', { name: /Available to settle/ })).toContainText('1,940.90');
+  await expect(page.getByRole('link', { name: /Available to settle/ })).toHaveAttribute('href', '/settlements');
+  await expect(page.getByRole('link', { name: /Payments today/ })).toContainText('1,294.50');
+  await expect(page.getByRole('link', { name: /Refunds in progress/ })).toContainText('12.50');
+  await expect(page.getByRole('link', { name: 'Review webhook failure' })).toHaveAttribute('href', '/webhook?orderNo=books-12');
+  await expect(page.getByRole('button', { name: 'Needs attention' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('combobox').selectOption('zh-CN');
+  await expect(page.getByRole('link', { name: /退款中/ })).toContainText('原单合计 12.50');
+  await expect(page.getByRole('link', { name: '退款进度 · 待补资' })).toBeVisible();
+  await page.getByRole('combobox').selectOption('en');
+  await page.getByRole('link', { name: 'View full list' }).click();
+  await expect(page.getByLabel('Filter orders')).toHaveValue('attention');
+  await page.getByRole('link', { name: 'books-12' }).click();
+  await expect(page).toHaveURL(/orders\/view\/books-12\?view=attention$/);
+  await page.locator('.desktop-page').getByRole('link', { name: 'Payment orders', exact: true }).click();
+  await expect(page.getByLabel('Filter orders')).toHaveValue('attention');
+  await page.getByLabel('Filter orders').selectOption('processing');
+  await expect(page.getByText('No matching orders')).toBeVisible();
+  await page.getByRole('link', { name: 'Overview' }).click();
+  await page.getByRole('link', { name: /Payments today/ }).click();
+  await expect(page.getByLabel('Filter orders')).toHaveValue('today');
+  await expect(page.getByText('2026-12-22 08:25:00 UTC')).toBeVisible();
+  await page.goto('http://127.0.0.1:5174/orders?view=today&page=2');
+  await page.getByRole('link', { name: 'books-12' }).click();
+  await page.locator('.desktop-page').getByRole('link', { name: 'Payment orders', exact: true }).click();
+  await expect(page).toHaveURL(/orders\?view=today&page=2$/);
+});
+
+test('merchant dashboard handles an outage, setup, paused collection and first order', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'setup', token: raw })), token('merchant', 1));
+  let data: MerchantDashboardData | undefined;
+  await page.route('**/api/v1/merchant/dashboard', route => data ? route.fulfill({ json: envelope(data) }) :
+    route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'offline', traceId: 'dashboard' } }));
+  await page.goto('http://127.0.0.1:5174/overview');
+  await expect(page.getByRole('alert')).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  const create = page.getByRole('link', { name: 'Create payment order' });
+  data = { ...emptyDashboard, state: 'returned', reason: 'Update registration', asOf: 0 };
+  await refresh.click();
+  await expect(page.getByText(data.reason)).toBeVisible();
+  await expect(create).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Available to settle/ })).toHaveCount(0);
+  data = { ...emptyDashboard, state: 'paused', reason: 'Under review', availableUsd: '24.00' };
+  await refresh.click();
+  await expect(page.getByRole('status')).toContainText(data.reason);
+  await expect(page.getByRole('link', { name: /Available to settle/ })).toContainText('24.00');
+  await expect(create).toHaveCount(0);
+  data = emptyDashboard;
+  await refresh.click();
+  await expect(page.getByText(/your first payment QR code/)).toBeVisible();
+  await expect(create).toBeVisible();
 });
 
 test('merchant shares a fixed order and the payer can inspect it and see its closure', async ({ page }) => {

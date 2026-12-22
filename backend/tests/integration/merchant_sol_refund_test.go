@@ -296,13 +296,29 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 			}
 			return bo.ApplySolRefund{OrderNo: v.OrderNo, PaymentIdx: v.PaymentIdx, QuoteIdx: v.QuoteIdx, PrincipalSOL: v.PrincipalSOL, PrincipalUSD: v.PrincipalUSD, FeeCapSOL: v.NetworkFeeSOL, FeeCapUSD: v.FeeCapUSD, RefundUSDPerSOL: v.RefundUSDPerSOL, Reason: "duplicate"}
 		}
-		checkHeld := func(amount string) {
+		checkHeld := func(amount, refundState string) {
 			t.Helper()
 			var ok bool
 			err := f.db.QueryRow(`SELECT balance_usd=0.03 AND refund_held_usd=? AND (SELECT COUNT(*) FROM solana_payout)=0 AND
    (SELECT COUNT(*) FROM merchant_order WHERE state='paid')=1 FROM merchant_payable`, amount).Scan(&ok)
 			if err != nil || !ok {
 				t.Fatal("reservation or settlement differs", amount, err)
+			}
+			// Original gross order value stays distinct from the re-priced principal and fee hold.
+			dashboard, err := f.service.OwnMerchantDashboard(ctx, bo.Actor{ID: 1, Version: 1, Realm: bo.Merchant})
+			if err != nil || dashboard.RefundHeld.StringFixed(2) != amount {
+				t.Fatal("dashboard hold", dashboard, err)
+			}
+			rows, err := f.service.OrderList(ctx, 1, bo.OrderViewRefunding)
+			if err != nil || int64(len(rows)) != dashboard.RefundingCount {
+				t.Fatal("dashboard list", err)
+			}
+			if refundState == "" {
+				if len(rows) != 0 || !dashboard.Refunding.IsZero() {
+					t.Fatal("rejected or unsubmitted refund counted", dashboard)
+				}
+			} else if len(rows) != 1 || rows[0].RefundState != refundState || rows[0].Id != order.Id || !rows[0].PostedAt.Valid || dashboard.Refunding.StringFixed(2) != "0.01" {
+				t.Fatal("refund amount must reflect the original order", dashboard)
 			}
 		}
 		failApply := func(req bo.ApplySolRefund) {
@@ -314,7 +330,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 		expired := newRequest()
 		mustExec(t, f.db, "UPDATE merchant_sol_refund SET expires_at=UTC_TIMESTAMP(6)")
 		failApply(expired)
-		checkHeld("0.00")
+		checkHeld("0.00", "")
 		req, other := newRequest(), newRequest()
 		changed := req
 		changed.FeeCapUSD = "0.00"
@@ -324,7 +340,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 		failApply(changed)
 		mustExec(t, f.db, "UPDATE merchant_payable SET refund_held_usd=0.01")
 		failApply(req)
-		checkHeld("0.01")
+		checkHeld("0.01", "")
 		mustExec(t, f.db, "UPDATE merchant_payable SET refund_held_usd=0")
 		admin := bo.Actor{Realm: bo.Super}
 		if rows, err := f.service.SolRefunds(ctx, admin, 1); err != nil || len(rows) != 0 {
@@ -342,7 +358,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 				t.Fatal(e)
 			}
 		}
-		checkHeld("0.03")
+		checkHeld("0.03", bo.RefundPending)
 		failApply(other)
 		if _, err := preview(); err == nil {
 			t.Fatal("second active refund")
@@ -357,7 +373,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 				t.Fatal(r, e)
 			}
 		}
-		checkHeld("0.00")
+		checkHeld("0.00", "")
 		failApply(other)
 		retry := newRequest()
 		if _, err := f.service.ApplySolRefund(ctx, retry); err != nil {
@@ -380,17 +396,17 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 				t.Fatal(r, e)
 			}
 		}
-		checkHeld("0.03")
+		checkHeld("0.03", bo.SolRefundApproved)
 		review.Decision, review.Reason = bo.RejectRefund, "cancel before signature"
 		if _, e := f.service.ReviewSolRefund(ctx, admin, review); e == nil {
 			t.Fatal("stale rejection released approved reservation")
 		}
-		checkHeld("0.03")
+		checkHeld("0.03", bo.SolRefundApproved)
 		review.ExpectedState = bo.SolRefundApproved
 		if _, e := f.service.ReviewSolRefund(ctx, admin, review); e != nil {
 			t.Fatal(e)
 		}
-		checkHeld("0.00")
+		checkHeld("0.00", "")
 	})
 }
 
