@@ -59,6 +59,7 @@ func (s *Service) PreviewMerchantTON(ctx context.Context, payer int64, order str
 		result.ChangeBudgetUSD = change.budget.Mul(price).Truncate(2).StringFixed(2)
 		if s.quotes.tonExecution[TONTestnetNative] {
 			q.ExpiresAt, q.MaxGas, q.MerchantOrderIdx = expires, q.EstimatedGas, order
+			q.MerchantReviewDelayMS = s.quotes.merchantReviewDelayMS[q.AssetID]
 			q.TONChangeBudget, q.TONChangeCapUSD = result.ChangeBudgetTON, result.ChangeBudgetUSD
 			result.Execution = &q
 		}
@@ -128,6 +129,7 @@ func (s *Service) PreviewMerchantTONUSDT(ctx context.Context, payer int64, order
 		result.ChangeReserveTON = change.reserve.String()
 		if s.SupportsMerchantTONUSDTExecution() {
 			q.ExpiresAt, q.MaxGas, q.MerchantOrderIdx = expires, q.EstimatedGas, order
+			q.MerchantReviewDelayMS = s.quotes.merchantReviewDelayMS[q.AssetID]
 			q.TONChangeBudget, q.TONChangeReserve = change.network.Add(change.reserve).String(), change.reserve.String()
 			result.Execution = &q
 		}

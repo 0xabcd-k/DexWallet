@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	"github.com/0xabcd-k/DexWallet/backend/logic/solreview"
+	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	account "github.com/0xabcd-k/DexWallet/backend/model/account"
 	bm "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	"github.com/shopspring/decimal"
@@ -47,6 +47,7 @@ type PaymentReview struct {
 	ReturnFee                      decimal.NullDecimal            `db:"return_held"`
 	Execution                      string                         `db:"execution"`
 	Signature                      string                         `db:"signature"`
+	ReviewKind                     string                         `db:"review_kind"`
 	HistorySource                  int64                          `db:"history_source"`
 	ReviewSource                   int64                          `db:"review_source"`
 	ReviewAfter                    sql.NullTime                   `db:"review_after"`
@@ -74,7 +75,7 @@ type ReviewTerms struct{ AssetID, PayQuantity, WalletAddress, Recipient string }
 
 // Use the original quote for both legs. A returned or reassigned payment must
 // never pick up the order's next quote or its holds.
-const paymentReviewSQL = `WITH receipts AS (` + pendingReceipts + `), target AS (
+var paymentReviewSQL = `WITH receipts AS (` + pendingReceipts + `), target AS (
  SELECT o.id order_id,COALESCE(o.sol_quote_idx,sq.quote_idx,o.base_quote_idx,o.ton_quote_idx) quote_idx,
         0 event_id,NULL stage,NULL reason,NULL payer_id
  FROM merchant_order o LEFT JOIN merchant_combined_sol_quote sq ON sq.id=o.combined_attempt_id
@@ -92,8 +93,13 @@ SELECT o.order_no,o.merchant_id,o.merchant_name,o.amount_usd,o.created_at,o.expi
     COALESCE(sp.state,bp.state,tc.failure_state,'')) execution,
  IF(k.event_id=0,COALESCE(sd.tx_signature,bd.tx_hash,td.dispatch_hash,''),
     COALESCE(sp.signature,bp.tx_hash,tc.body_hash,'')) signature,
- COALESCE(IF(k.event_id=0 AND s.id IS NOT NULL,sd.id,sp.id),0) history_source,
- COALESCE(rv.source_id,0) review_source,COALESCE(rv.review_after,IF(k.event_id=0,sd.review_after,NULL)) review_after,
+ IF(k.event_id=0,CASE WHEN bd.id IS NOT NULL THEN '` + paymentreview.BasePayment + `'
+   WHEN td.id IS NOT NULL THEN '` + paymentreview.TONPayment + `' ELSE '` + paymentreview.Payment + `' END,
+   CASE WHEN bp.id IS NOT NULL THEN '` + paymentreview.BaseRefund + `'
+   WHEN tc.quote_idx IS NOT NULL THEN '` + paymentreview.TONRefund + `' ELSE '` + paymentreview.Refund + `' END) review_kind,
+ IF(k.event_id=0,COALESCE(sd.id,bd.id,td.id,0),COALESCE(sp.id,bp.id,t.id,0)) history_source,
+ IF(rv.review_after<=UTC_TIMESTAMP(3),rv.source_id,0) review_source,
+ COALESCE(rv.review_after,IF(k.event_id=0,sd.review_after,NULL)) review_after,
  COALESCE(rv.last_valid_height,IF(k.event_id=0,sd.last_valid_height,sp.last_valid_height),0) last_valid_height,
  COALESCE(rv.checked_slot,IF(k.event_id=0,JSON_EXTRACT(s.expiry_scan_json,'$.CheckedSlot'),NULL),0) checked_slot,
  COALESCE(k.stage,'') receipt_state,COALESCE(sr.responsibility,br.responsibility,
@@ -126,14 +132,10 @@ SELECT o.order_no,o.merchant_id,o.merchant_name,o.amount_usd,o.created_at,o.expi
  LEFT JOIN account_hold ch ON ch.id=COALESCE(cg.hold_id,IF(k.event_id=0,t.change_hold_id,NULL)) AND ch.status=?
  LEFT JOIN account_hold rh ON rh.id=COALESCE(sr.fee_hold_id,br.fee_hold_id,IF(k.event_id<>0,t.change_hold_id,NULL)) AND rh.status=?
  LEFT JOIN account_hold fund ON fund.id=sr.funding_hold_id AND fund.status=?
- LEFT JOIN (` + solreview.ActiveSQL + `) rv ON rv.order_id=k.order_id AND rv.quote_idx=k.quote_idx AND rv.event_id=k.event_id`
+ LEFT JOIN (` + paymentreview.OpenSQL + `) rv ON rv.order_id=k.order_id AND rv.quote_idx=k.quote_idx AND rv.event_id=k.event_id`
 
-func (r PaymentReview) reviewKey() solreview.Key {
-	kind := solreview.Payment
-	if r.ReceiptSignature != "" {
-		kind = solreview.Refund
-	}
-	return solreview.Key{Kind: kind, SourceID: r.ReviewSource, Signature: r.Signature}
+func (r PaymentReview) reviewKey() paymentreview.Key {
+	return paymentreview.Key{Kind: r.ReviewKind, SourceID: r.ReviewSource, Signature: r.Signature}
 }
 
 func (s *Service) reviewSource(ctx context.Context, actor Actor, target ReviewTarget) (r PaymentReview, order int64, err error) {
@@ -197,12 +199,12 @@ func (s *Service) AdminPaymentReview(ctx context.Context, actor Actor, target Re
 	if r.HistorySource > 0 && r.Signature != "" {
 		key := r.reviewKey()
 		key.SourceID = r.HistorySource
-		r.History, err = solreview.New(s.store.conn, s.tx).History(ctx, key)
+		r.History, err = paymentreview.New(s.store.conn, s.tx).History(ctx, key)
 	}
 	return r, err
 }
 
-func (s *Service) AssignPaymentReview(ctx context.Context, actor Actor, target ReviewTarget, signature string, revision int64, in solreview.Assignment) error {
+func (s *Service) AssignPaymentReview(ctx context.Context, actor Actor, target ReviewTarget, signature string, revision int64, in paymentreview.Assignment) error {
 	r, order, err := s.reviewSource(ctx, actor, target)
 	if err != nil {
 		return err
@@ -224,13 +226,13 @@ func (s *Service) AssignPaymentReview(ctx context.Context, actor Actor, target R
 			return e
 		}
 		if key.SourceID == 0 || signature != key.Signature {
-			return apperror.New(apperror.Conflict, solreview.ErrInactive)
+			return apperror.New(apperror.Conflict, paymentreview.ErrInactive)
 		}
-		added, e := solreview.AssignInSession(ctx, tx, key, revision, in)
+		added, e := paymentreview.AssignInSession(ctx, tx, key, revision, in)
 		switch {
-		case errors.Is(e, solreview.ErrInvalid):
+		case errors.Is(e, paymentreview.ErrInvalid):
 			return apperror.New(apperror.InvalidArgument, e)
-		case errors.Is(e, solreview.ErrInactive), errors.Is(e, solreview.ErrRevision):
+		case errors.Is(e, paymentreview.ErrInactive), errors.Is(e, paymentreview.ErrRevision):
 			return apperror.New(apperror.Conflict, e)
 		case e != nil || !added:
 			return e

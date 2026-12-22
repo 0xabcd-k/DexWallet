@@ -190,6 +190,7 @@ func (s *Service) estimateBasePayment(ctx context.Context, user int64, assetID s
 	}
 	q.Recipient, q.FeePayer, q.WalletAddress = route.Recipient, route.FeePayer, address
 	if order != "" {
+		q.MerchantReviewDelayMS = s.quotes.merchantReviewDelayMS[assetID]
 		q.MerchantOrderIdx, q.MaxGas, q.NetUSD = order, q.EstimatedGas, q.TargetUSD
 		terms, err := merchantBaseTerms(q)
 		if err != nil {

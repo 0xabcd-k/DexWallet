@@ -482,16 +482,50 @@ test('payment review keeps a separate receipt distinct from the outgoing signatu
   await expect(save).toHaveCount(0);
 });
 
-test('payment review leaves other routes read only even past the order deadline', async ({ page }) => {
+test('payment review waits for the Base review time even past the order deadline', async ({ page }) => {
   await openAdminSession(page);
   await page.route(reviewPath + '?*', route => route.fulfill({ json: envelope({
-    ...initialReview, canAssign: false, assetId: 'base-sepolia:eth', signature: 'base-tx',
+    ...initialReview, canAssign: false, assetId: 'base-sepolia:eth', signature: 'base-tx', reviewAfter: reviewTime + 60000,
   }) }));
   await page.goto('http://127.0.0.1:5175/payment-review?orderIdx=' + reviewOrder + '&quoteIdx=' + reviewQuote);
   await expect(page.getByText('base-tx')).toBeVisible();
   await expect(page.getByText(/Read only. Assignment/)).toBeVisible();
   await expect(page.locator('main form')).toHaveCount(0);
 });
+
+for (const item of [
+  { title: 'Base payment transaction hash', assetId: 'base-sepolia:eth', signature: '0x' + 'c'.repeat(64), eventIdx: '' },
+  { title: 'TON return message body hash', assetId: 'ton-testnet:ton', signature: 'd'.repeat(64), eventIdx: '01234567890123458' },
+]) {
+  test('payment review assigns the original ' + item.title, async ({ page }) => {
+    await openAdminSession(page);
+    const { assetId, signature, eventIdx } = item;
+    const target = eventIdx ? { eventIdx } : { quoteIdx: reviewQuote };
+    const incoming = 'e'.repeat(64);
+    let assigned = false;
+    await page.route(reviewPath + '?*', route => route.fulfill({ json: envelope({
+      ...initialReview, assetId, signature, eventIdx, checkedSlot: undefined, lastValidHeight: undefined,
+      receiptSignature: eventIdx ? incoming : undefined,
+      history: assigned ? [{ revision: 1, owner: 'Ops', operator: userIdx, missingEvidence: 'Delivery',
+        nextCheckAt: Date.UTC(2026, 11, 22, 10), createdAt: reviewTime }] : [],
+    }) }));
+    await page.route(reviewPath + '/assign', route => {
+      expect(route.request().postDataJSON()).toEqual({ ...target, signature, revision: 0, owner: 'Ops',
+        missingEvidence: 'Delivery', nextCheckAt: Date.UTC(2026, 11, 22, 10) });
+      assigned = true;
+      return route.fulfill({ json: envelope({ revision: 1 }) });
+    });
+    const query = eventIdx ? '&eventIdx=' + eventIdx : '&quoteIdx=' + reviewQuote;
+    await page.goto('http://127.0.0.1:5175/payment-review?orderIdx=' + reviewOrder + query);
+    await expect(page.getByText(item.title).locator('..')).toContainText(signature);
+    if (eventIdx) await expect(page.getByText(incoming)).toBeVisible();
+    await page.getByLabel('Owner or team').fill('Ops');
+    await page.getByLabel('Missing evidence').fill('Delivery');
+    await page.getByLabel('Next check (UTC)').fill('2026-12-22T10:00');
+    await page.getByRole('button', { name: 'Save review schedule' }).click();
+    await expect(page.getByText('Handoff history')).toBeVisible();
+  });
+}
 
 test('operations inbox passes the settlement address version and does not substitute a later submission', async ({ page }) => {
   await openAdminSession(page);

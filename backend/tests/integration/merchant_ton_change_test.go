@@ -149,6 +149,7 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var probe reviewProbe
 			independent := mode == "independent" || mode == "platform"
 			if independent {
 				q.CombinedBalanceUSD = "0.01"
@@ -193,7 +194,8 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 				}
 				mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_due_nano,change_hold_id,return_event_id,return_origin_id,return_reason)
                     VALUES(?,1,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,27,?,1,1,'fixture')`, idx, snap, hold)
-				detail := independentReview(t, ledger, "ton_change_"+mode, hash)
+				detail, reviewer := independentReview(t, ledger, "ton_change_"+mode, hash)
+				probe = reviewer
 				if detail.QuoteIdx != q.QuoteIdx || detail.Asset != q.AssetID || detail.Quantity != "0.000000027" || detail.Responsibility != terms.Responsibility || detail.ReturnFee.Valid != (hold != nil) || detail.Change.Valid || detail.Terms.Recipient != q.Recipient {
 					t.Fatal("TON origin and return fee", detail.QuoteIdx, detail.Asset, detail.Quantity, detail.Responsibility, detail.ReturnFee, detail.Change, detail.Terms.Recipient)
 				}
@@ -237,6 +239,22 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 			}
 			advance()
 			first := advance().BodyHash
+			// Simulate aging only for the review queries, then restore the
+			// original signed terms for the worker's evidence verification.
+			handoff := func(body, stale string) {
+				t.Helper()
+				if !independent {
+					return
+				}
+				probe.reject(t, body, 0)
+				mustExec(t, db, "UPDATE merchant_ton_change SET valid_until=valid_until-3600 WHERE body_hash=?", body)
+				if stale != "" {
+					probe.reject(t, stale, 1)
+				}
+				probe.assign(t, body)
+				mustExec(t, db, "UPDATE merchant_ton_change SET valid_until=valid_until+3600 WHERE body_hash=?", body)
+			}
+			handoff(first, "")
 			if node.sends != 1 || review(first, deposit.TonGasOrdinaryFailure) == nil {
 				t.Fatal("review without verified failure")
 			}
@@ -280,6 +298,7 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 			node.plan.Seqno++
 			node.evidence = absent
 			second := advance().BodyHash
+			handoff(second, first)
 			if first == second || node.lastBudget != q.TONChangeBudget {
 				t.Fatal("platform fault used budget")
 			}

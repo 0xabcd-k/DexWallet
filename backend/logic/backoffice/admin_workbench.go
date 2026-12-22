@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	"github.com/0xabcd-k/DexWallet/backend/logic/rewardtransfer"
-	"github.com/0xabcd-k/DexWallet/backend/logic/solreview"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	"github.com/shopspring/decimal"
 )
@@ -84,7 +84,7 @@ const pendingReceipts = `
 
 // Read counts and rows from the same snapshot. Each receipt is identified by
 // its observed event, even when multiple transfers refer to the same order.
-const workbenchSQL = `WITH receipts AS (` + pendingReceipts + `), work (scope,kind,object_id,merchant_id,user_id,version,stage,since_at,order_id,amount_usd,asset_id,reason,reference,event_id) AS (
+var workbenchSQL = `WITH receipts AS (` + pendingReceipts + `), work (scope,kind,object_id,merchant_id,user_id,version,stage,since_at,order_id,amount_usd,asset_id,reason,reference,event_id) AS (
     SELECT 'review','application',p.id,p.id,0,p.revision,p.state,a.submitted_at,NULL,NULL,NULL,NULL,NULL,NULL
       FROM merchant_profile p JOIN merchant_application a ON a.merchant_id=p.id AND a.revision=p.revision WHERE p.state=?
     UNION ALL
@@ -102,6 +102,7 @@ const workbenchSQL = `WITH receipts AS (` + pendingReceipts + `), work (scope,ki
     SELECT 'payment','payment',o.id,o.merchant_id,COALESCE(o.sol_payer_id,b.payer_id,bq.payer_id,t.payer_id),0,IF(o.expires_at<=UTC_TIMESTAMP(3),?,o.state),
       COALESCE(o.sol_accepted_at,b.accepted_at,bq.reserved_at,t.accepted_at,t.reserved_at,o.created_at),
       o.id,o.amount_usd,COALESCE(s.asset_id,bd.asset_id,
+         JSON_UNQUOTE(JSON_EXTRACT(t.snapshot_json,'$.Execution.AssetID')),
          JSON_UNQUOTE(JSON_EXTRACT(COALESCE(sq.snapshot_json,bq.snapshot_json,t.snapshot_json),'$.AssetID'))),
       NULL,COALESCE(s.tx_signature,bd.tx_hash,td.dispatch_hash),NULL
       FROM merchant_order o LEFT JOIN sol_deposit_order s ON s.quote_idx=o.sol_quote_idx
@@ -150,8 +151,8 @@ SELECT totals.*,COALESCE(w.kind,'') kind,COALESCE(w.object_id,0) object_id,COALE
     COALESCE(rv.owner,'') review_owner,rv.due_at review_due_at
     FROM totals LEFT JOIN visible w ON TRUE LEFT JOIN merchant_order o ON o.id=w.order_id
     LEFT JOIN merchant_combined_sol_quote sq ON sq.id=o.combined_attempt_id
-    LEFT JOIN (` + solreview.ActiveSQL + `) rv ON rv.order_id=o.id AND
-      ((w.kind='payment' AND rv.event_id=0 AND rv.quote_idx=o.sol_quote_idx) OR (w.kind='receipt' AND rv.event_id=w.event_id))
+    LEFT JOIN (` + paymentreview.ActiveSQL + `) rv ON rv.order_id=o.id AND
+      ((w.kind='payment' AND rv.event_id=0 AND rv.quote_idx=COALESCE(o.sol_quote_idx,o.base_quote_idx,o.ton_quote_idx)) OR (w.kind='receipt' AND rv.event_id=w.event_id))
     LEFT JOIN chain_transfer_event e ON e.id=w.event_id
     LEFT JOIN merchant_delivery d ON w.kind='delivery' AND d.id=w.object_id
     LEFT JOIN merchant_delivery_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts ORDER BY %s`

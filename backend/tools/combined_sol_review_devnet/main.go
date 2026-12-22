@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
-	"github.com/0xabcd-k/DexWallet/backend/logic/solreview"
+	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
@@ -31,6 +31,9 @@ func run() error {
 	limit := flag.Int("limit", 50, "page size, 1..200")
 	offset := flag.Int("offset", 0, "number of queue entries to skip")
 	flag.Parse()
+	if *action != "list" && *kind != paymentreview.Payment && *kind != paymentreview.Refund {
+		return errors.New("this Devnet tool only supports payment and refund")
+	}
 	cfg, err := testenv.ValidateDSN(os.Getenv("DEXWALLET_MYSQL_DSN"), "deposit-credit")
 	if err != nil {
 		return err
@@ -51,12 +54,25 @@ func run() error {
 	if !ready {
 		return errors.New("clean business schema >=90 required")
 	}
-	service := solreview.New(sqlx.NewSqlConnFromDB(db), transaction.New(db))
-	key := solreview.Key{Kind: *kind, SourceID: *id, Signature: *sig}
+	// Pure SOL payments share the signature table but use the audited admin
+	// endpoint. Keep this local tool scoped to combined quotes.
+	if *action != "list" && *kind == paymentreview.Payment {
+		var combined bool
+		err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sol_deposit_order d
+			JOIN merchant_combined_sol_quote q ON q.quote_idx=d.quote_idx WHERE d.id=?)`, *id).Scan(&combined)
+		if err != nil {
+			return err
+		}
+		if !combined {
+			return paymentreview.ErrInactive
+		}
+	}
+	service := paymentreview.New(sqlx.NewSqlConnFromDB(db), transaction.New(db))
+	key := paymentreview.Key{Kind: *kind, SourceID: *id, Signature: *sig}
 	out := json.NewEncoder(os.Stdout)
 	switch *action {
 	case "list":
-		rows, err := service.List(ctx, solreview.Filter{Owner: *owner, DueOnly: *due, Limit: *limit, Offset: *offset})
+		rows, err := service.List(ctx, paymentreview.Filter{Owner: *owner, DueOnly: *due, Limit: *limit, Offset: *offset})
 		if err != nil {
 			return err
 		}
@@ -70,7 +86,7 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("next check: %w", err)
 		}
-		return service.Assign(ctx, key, *version, solreview.Assignment{Operator: *operator, Owner: *owner, MissingEvidence: *missing, NextCheck: at})
+		return service.Assign(ctx, key, *version, paymentreview.Assignment{Operator: *operator, Owner: *owner, MissingEvidence: *missing, NextCheck: at})
 	case "history":
 		rows, err := service.History(ctx, key)
 		if err != nil {

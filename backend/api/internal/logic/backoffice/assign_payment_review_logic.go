@@ -7,7 +7,7 @@ import (
 	"context"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
-	"github.com/0xabcd-k/DexWallet/backend/logic/solreview"
+	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
@@ -36,7 +36,7 @@ func (l *AssignPaymentReviewLogic) AssignPaymentReview(req *types.AssignPaymentR
 		return nil, err
 	}
 	target := domain.ReviewTarget{OrderIdx: req.OrderIdx, QuoteIdx: req.QuoteIdx, EventIdx: req.EventIdx}
-	err = l.svcCtx.Backoffice.AssignPaymentReview(l.ctx, a.Actor, target, req.Signature, req.Revision, solreview.Assignment{
+	err = l.svcCtx.Backoffice.AssignPaymentReview(l.ctx, a.Actor, target, req.Signature, req.Revision, paymentreview.Assignment{
 		Owner: req.Owner, MissingEvidence: req.MissingEvidence, NextCheck: time.UnixMilli(req.NextCheckAt).UTC(),
 	})
 	if err != nil {

@@ -18,6 +18,12 @@ function Facts({ rows }: { rows: [string, string | undefined][] }) {
 function Evidence({ row }: { row: Detail }) {
   const { t } = useTranslation();
   const receipt = !!row.eventIdx;
+  const asset = row.assetId || row.expectedAssetId;
+  const reference = asset?.startsWith('ton-testnet:')
+    ? t(receipt ? 'prTonBody' : 'prTonDispatch')
+    : asset?.startsWith('base-sepolia:')
+      ? t(receipt ? 'prBaseReturn' : 'prBaseTx')
+      : t(receipt ? 'prReturnSignature' : 'prSignature');
   return <>
     <article>
       <h2>{t('prOrder')}</h2>
@@ -55,7 +61,7 @@ function Evidence({ row }: { row: Detail }) {
       <h2>{t(receipt ? 'prReturn' : 'prPayment')}</h2>
       <Facts rows={[
         [t('prQuote'), row.quoteIdx], [t('prWallet'), row.wallet], [t('prRecipient'), row.recipient],
-        [t('prState'), row.executionState], [t(receipt ? 'prReturnSignature' : 'prSignature'), row.signature || t('prUnsigned')],
+        [t('prState'), row.executionState], [reference, row.signature || t('prUnsigned')],
         [t('prHeight'), row.lastValidHeight?.toString()], [t('prChecked'), row.checkedSlot?.toString()],
         [t('prReviewAfter'), row.reviewAfter ? utcTime(row.reviewAfter) : undefined],
       ]}/>

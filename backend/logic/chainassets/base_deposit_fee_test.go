@@ -165,6 +165,7 @@ func checkBaseDepositBudget(t *testing.T, assetID, fixture string) {
 					if tc.name == "authorization enabled" {
 						c.DepositQuotes.BaseUSDCBeneficiary = true
 						c.DepositQuotes.BaseUSDCExecutionWindow = 5 * time.Minute
+						c.DepositQuotes.BaseUSDCReviewAfter = 13 * time.Minute
 					}
 				}
 			})
@@ -191,6 +192,12 @@ func checkBaseDepositBudget(t *testing.T, assetID, fixture string) {
 				}
 				if err != nil || auth.Amount.String() != wantAtoms {
 					t.Fatal(auth.Amount, err)
+				}
+				if assetID == baseusdc.AssetID {
+					merchant, err := s.PreviewMerchantBase(context.Background(), 7, assetID, "order-1", "0.01", evidence.Preview.WalletAddress, false)
+					if err != nil || merchant.MerchantReviewDelayMS != (13*time.Minute).Milliseconds() || merchant.BaseValidBefore != time.UnixMilli(merchant.ExpiresAt).Add(5*time.Minute).Unix() || gross.MerchantReviewDelayMS != 0 {
+						t.Fatal("review delay changed execution or unrelated deposits", merchant.MerchantReviewDelayMS, merchant.BaseValidBefore, err)
+					}
 				}
 			}
 			if q.BaseValidBefore != wantExpiry {

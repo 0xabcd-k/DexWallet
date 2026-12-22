@@ -556,7 +556,7 @@ CREATE TABLE `merchant_sol_evidence_review` (
   next_check_at DATETIME(3) NOT NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
-  UNIQUE KEY uk_sol_review_revision (attempt_kind,source_id,revision)
+  UNIQUE KEY uk_payment_review_revision (attempt_kind,source_id,signature,revision)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_combined_base_quote` (

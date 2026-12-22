@@ -368,7 +368,7 @@ func checkCombinedBaseReturn(t *testing.T, asset string) {
 	if !token {
 		rejectMerchantAttribution(t, db, kind, "independent", wallet.Hex(), collector.Hex(), asset, "8765", hash, idx)
 	}
-	detail := independentReview(t, &ledgerFixture{db, ledger, tx}, schema, hash)
+	detail, probe := independentReview(t, &ledgerFixture{db, ledger, tx}, schema, hash)
 	if detail.QuoteIdx != quote || detail.Asset != asset || detail.Position != int64(idx) || !strings.EqualFold(detail.Terms.WalletAddress, wallet.Hex()) {
 		t.Fatal("Base incoming evidence", detail.QuoteIdx, detail.Asset, detail.Position)
 	}
@@ -423,6 +423,9 @@ func checkCombinedBaseReturn(t *testing.T, asset string) {
 	mustExec(t, db, "UPDATE user_account SET balance=1 WHERE user_id=1")
 	signed, err := svc.Sign(ctx, chain, send, limits, sponsor)
 	check(err)
+	probe.reject(t, signed.TxHash, 0)
+	mustExec(t, db, "UPDATE base_payout SET created_at=created_at-INTERVAL 1 HOUR WHERE tx_hash=?", signed.TxHash)
+	probe.assign(t, signed.TxHash)
 	if svc.Quote(ctx, chain, actor, share, hash) == nil {
 		t.Fatal("replaced consent after signing")
 	}
@@ -442,6 +445,7 @@ func checkCombinedBaseReturn(t *testing.T, asset string) {
 		}
 	}
 	observe(signed.SignedTx, false)
+	probe.reject(t, signed.TxHash, 1)
 	limits.PreviousHash = signed.TxHash
 	if _, err = svc.Sign(ctx, chain, send, limits, sponsor); err == nil {
 		t.Fatal("unreviewed failure retried")
@@ -451,6 +455,9 @@ func checkCombinedBaseReturn(t *testing.T, asset string) {
 	nonce.Add(1)
 	retry, err := svc.Sign(ctx, chain, send, limits, sponsor)
 	check(err)
+	mustExec(t, db, "UPDATE base_payout SET created_at=created_at-INTERVAL 1 HOUR WHERE tx_hash=?", retry.TxHash)
+	probe.reject(t, signed.TxHash, 1)
+	probe.assign(t, retry.TxHash)
 	if retry.MerchantBudgetWei.String != "18900000000000" {
 		t.Fatal("wrong remaining", retry.MerchantBudgetWei.String)
 	}

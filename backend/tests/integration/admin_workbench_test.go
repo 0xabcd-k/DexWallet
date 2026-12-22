@@ -32,7 +32,7 @@ func reviewAdmin(t *testing.T, db *sql.DB, service *bo.Service, ns string) bo.Ac
 	return bo.Actor{Realm: bo.Admin, ID: 1, Version: 1}
 }
 
-func independentReview(t *testing.T, f *ledgerFixture, name, hash string) bo.PaymentReview {
+func independentReview(t *testing.T, f *ledgerFixture, name, hash string) (bo.PaymentReview, reviewProbe) {
 	t.Helper()
 	client := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
 	t.Cleanup(func() { client.Close() })
@@ -49,15 +49,16 @@ func independentReview(t *testing.T, f *ledgerFixture, name, hash string) bo.Pay
 	}
 	for _, row := range rows {
 		if row.EventIdx != "" && strings.HasPrefix(row.Reference, hash+" / ") {
-			r, e := s.AdminPaymentReview(ctx, admin, bo.ReviewTarget{OrderIdx: row.Idx, EventIdx: row.EventIdx})
+			target := bo.ReviewTarget{OrderIdx: row.Idx, EventIdx: row.EventIdx}
+			r, e := s.AdminPaymentReview(ctx, admin, target)
 			if e != nil || r.ReviewSource != 0 || r.ReceiptSignature != hash || r.Principal.Valid || r.Quantity != row.Quantity || r.Asset != row.Asset {
 				t.Fatal("unexpected independent receipt", e, r.ReceiptSignature, r.Quantity, r.Asset)
 			}
-			return r
+			return r, reviewProbe{s, admin, target}
 		}
 	}
 	t.Fatal("missing independent event", hash, rows)
-	return bo.PaymentReview{}
+	return bo.PaymentReview{}, reviewProbe{}
 }
 
 func TestAdminWorkbench(t *testing.T) {

@@ -19,16 +19,16 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
+	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	"github.com/0xabcd-k/DexWallet/backend/logic/solreturn"
-	"github.com/0xabcd-k/DexWallet/backend/logic/solreview"
 	bm "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	"github.com/mr-tron/base58"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func reviewQueue(t *testing.T, ctx context.Context, s *solreview.Service, owner string, due bool, want int) []solreview.Item {
+func reviewQueue(t *testing.T, ctx context.Context, s *paymentreview.Service, owner string, due bool, want int) []paymentreview.Item {
 	t.Helper()
-	rows, err := s.List(ctx, solreview.Filter{Limit: 50, Owner: owner, DueOnly: due})
+	rows, err := s.List(ctx, paymentreview.Filter{Limit: 50, Owner: owner, DueOnly: due})
 	if err != nil || len(rows) != want {
 		t.Fatalf("queue owner=%q due=%t: got %v, want %d: %v", owner, due, rows, want, err)
 	}
@@ -39,7 +39,7 @@ func TestCombinedSolPaymentReview(t *testing.T) {
 	withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetSOL, "_queue", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 		q := f.acceptCombined(t, ctx)
 		conn := sqlx.NewSqlConnFromDB(f.db)
-		s := solreview.New(conn, f.tx)
+		s := paymentreview.New(conn, f.tx)
 		terms, err := q.MerchantSolPayment()
 		if err != nil {
 			t.Fatal(err)
@@ -75,18 +75,18 @@ func TestCombinedSolPaymentReview(t *testing.T) {
 			t.Fatal("archive unexpectedly complete")
 		}
 		item := reviewQueue(t, ctx, s, "", true, 1)[0]
-		if item.Kind != solreview.Payment || item.SourceID != o.Id || item.Signature != o.TxSignature.String || item.Revision != 0 || item.CheckedSlot == 0 || item.OrderIdx != q.MerchantOrderIdx || item.QuoteIdx != q.QuoteIdx {
+		if item.Kind != paymentreview.Payment || item.SourceID != o.Id || item.Signature != o.TxSignature.String || item.Revision != 0 || item.CheckedSlot == 0 || item.OrderIdx != q.MerchantOrderIdx || item.QuoteIdx != q.QuoteIdx {
 			t.Fatal("unassigned original", item)
 		}
-		key := solreview.Key{Kind: item.Kind, SourceID: item.SourceID, Signature: item.Signature}
-		a := solreview.Assignment{Owner: "甲", Operator: "值班人", MissingEvidence: "缺少下一页最终区块", NextCheck: time.Now().UTC().Add(time.Hour)}
+		key := paymentreview.Key{Kind: item.Kind, SourceID: item.SourceID, Signature: item.Signature}
+		a := paymentreview.Assignment{Owner: "甲", Operator: "值班人", MissingEvidence: "缺少下一页最终区块", NextCheck: time.Now().UTC().Add(time.Hour)}
 		detail, err := f.service.AdminPaymentReview(ctx, admin, target)
 		if err != nil || detail.ReviewSource != o.Id || detail.Signature != item.Signature || detail.CheckedSlot != item.CheckedSlot || detail.Terms.PayQuantity != q.PayQuantity || detail.Principal.Decimal.StringFixed(2) != q.CombinedBalanceUSD || detail.Failure.Decimal.StringFixed(2) != q.SolFailureFeeCapUSD || len(detail.History) != 0 {
 			t.Fatal("payment review", err, detail.ReviewSource, detail.Signature, detail.CheckedSlot, detail.Terms.PayQuantity, detail.Principal)
 		}
 		wrong := key
 		wrong.Signature = base58.Encode(ed25519.Sign(f.payer, []byte("another transaction")))
-		if err = s.Assign(ctx, wrong, 0, a); !errors.Is(err, solreview.ErrInactive) {
+		if err = s.Assign(ctx, wrong, 0, a); !errors.Is(err, paymentreview.ErrInactive) {
 			t.Fatal("wrong signature", err)
 		}
 		incomplete := a
@@ -120,7 +120,7 @@ func TestCombinedSolPaymentReview(t *testing.T) {
 			switch {
 			case err == nil:
 				wrote++
-			case errors.Is(err, solreview.ErrRevision):
+			case errors.Is(err, paymentreview.ErrRevision):
 				conflict++
 			default:
 				t.Fatal(err)
@@ -173,14 +173,14 @@ func TestCombinedSolPaymentReview(t *testing.T) {
 			t.Fatal(err)
 		}
 		reviewQueue(t, ctx, s, "", false, 0)
-		if err = s.Assign(ctx, key, 2, a); !errors.Is(err, solreview.ErrInactive) {
+		if err = s.Assign(ctx, key, 2, a); !errors.Is(err, paymentreview.ErrInactive) {
 			t.Fatal("assigned proven original", err)
 		}
 		detail, err = f.service.AdminPaymentReview(ctx, admin, target)
 		if err != nil || detail.ReviewSource != 0 || detail.Execution != deposit.SolExpiredUnpaid || len(detail.History) != 2 {
 			t.Fatal("proven payment should be read-only until settlement", err, detail.Execution, len(detail.History))
 		}
-		if err = f.service.AssignPaymentReview(ctx, admin, target, item.Signature, 2, a); !errors.Is(err, solreview.ErrInactive) {
+		if err = f.service.AssignPaymentReview(ctx, admin, target, item.Signature, 2, a); !errors.Is(err, paymentreview.ErrInactive) {
 			t.Fatal("assigned after proof", err)
 		}
 		h, err = s.History(ctx, key)
@@ -207,7 +207,7 @@ func TestCombinedSolPaymentReview(t *testing.T) {
 func TestCombinedSolRefundReview(t *testing.T) {
 	withMerchantSolFixture(t, false, false, chainassets.SolanaDevnetSOL, "_rqueue", func(f merchantSolFixture, t *testing.T, ctx context.Context, _ int) {
 		k, r, chain, node := signedRecoveryCase(t, ctx, f, refundBlock{refundTestHash, 850, 500}, solreturn.Cumulative)
-		s := solreview.New(sqlx.NewSqlConnFromDB(f.db), f.tx)
+		s := paymentreview.New(sqlx.NewSqlConnFromDB(f.db), f.tx)
 		refunds := f.service.CombinedSolReturns()
 		reviewQueue(t, ctx, s, "", false, 0)
 		age := func(id int64) {
@@ -215,11 +215,11 @@ func TestCombinedSolRefundReview(t *testing.T) {
 		}
 		age(r.PayoutId.Int64)
 		row := reviewQueue(t, ctx, s, "", true, 1)[0]
-		if row.Kind != solreview.Refund || row.Signature != r.PayoutSignature.String || row.IncomingSignature != k.Signature || row.Instruction != k.Instruction {
+		if row.Kind != paymentreview.Refund || row.Signature != r.PayoutSignature.String || row.IncomingSignature != k.Signature || row.Instruction != k.Instruction {
 			t.Fatal("refund and incoming event", row)
 		}
-		key := solreview.Key{Kind: row.Kind, SourceID: row.SourceID, Signature: row.Signature}
-		a := solreview.Assignment{Owner: "refund", Operator: "shift", MissingEvidence: "original refund receipt", NextCheck: time.Now().Add(time.Hour)}
+		key := paymentreview.Key{Kind: row.Kind, SourceID: row.SourceID, Signature: row.Signature}
+		a := paymentreview.Assignment{Owner: "refund", Operator: "shift", MissingEvidence: "original refund receipt", NextCheck: time.Now().Add(time.Hour)}
 		if err := s.Assign(ctx, key, 0, a); err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +250,7 @@ func TestCombinedSolRefundReview(t *testing.T) {
 		if newItem.Signature == key.Signature || newItem.Revision != 0 || newItem.Owner != "" || newItem.IncomingSignature != row.IncomingSignature || next.FeeHoldId != r.FeeHoldId {
 			t.Fatal("replacement inherited old review or new funding", newItem)
 		}
-		if err = f.service.AssignPaymentReview(ctx, admin, target, key.Signature, 0, a); !errors.Is(err, solreview.ErrInactive) {
+		if err = f.service.AssignPaymentReview(ctx, admin, target, key.Signature, 0, a); !errors.Is(err, paymentreview.ErrInactive) {
 			t.Fatal("admin stale signature", err)
 		}
 		detail, e = f.service.AdminPaymentReview(ctx, admin, target)
@@ -260,7 +260,7 @@ func TestCombinedSolRefundReview(t *testing.T) {
 		if e = f.service.AssignPaymentReview(ctx, admin, target, newItem.Signature, 0, a); e != nil {
 			t.Fatal("new payout assignment", e)
 		}
-		if err = s.Assign(ctx, key, 1, a); !errors.Is(err, solreview.ErrInactive) {
+		if err = s.Assign(ctx, key, 1, a); !errors.Is(err, paymentreview.ErrInactive) {
 			t.Fatal("stale assignment", err)
 		}
 		if _, err = refunds.Step(ctx, chain, k); !errors.Is(err, chainsend.ErrOutcomeUnknown) {

@@ -27,7 +27,7 @@ type (
 	merchantSolEvidenceReviewModel interface {
 		Insert(ctx context.Context, data *MerchantSolEvidenceReview) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*MerchantSolEvidenceReview, error)
-		FindOneByAttemptKindSourceIdRevision(ctx context.Context, attemptKind string, sourceId int64, revision int64) (*MerchantSolEvidenceReview, error)
+		FindOneByAttemptKindSourceIdSignatureRevision(ctx context.Context, attemptKind string, sourceId int64, signature string, revision int64) (*MerchantSolEvidenceReview, error)
 		Update(ctx context.Context, data *MerchantSolEvidenceReview) error
 		Delete(ctx context.Context, id int64) error
 	}
@@ -78,10 +78,10 @@ func (m *defaultMerchantSolEvidenceReviewModel) FindOne(ctx context.Context, id 
 	}
 }
 
-func (m *defaultMerchantSolEvidenceReviewModel) FindOneByAttemptKindSourceIdRevision(ctx context.Context, attemptKind string, sourceId int64, revision int64) (*MerchantSolEvidenceReview, error) {
+func (m *defaultMerchantSolEvidenceReviewModel) FindOneByAttemptKindSourceIdSignatureRevision(ctx context.Context, attemptKind string, sourceId int64, signature string, revision int64) (*MerchantSolEvidenceReview, error) {
 	var resp MerchantSolEvidenceReview
-	query := fmt.Sprintf("select %s from %s where `attempt_kind` = ? and `source_id` = ? and `revision` = ? limit 1", merchantSolEvidenceReviewRows, m.table)
-	err := m.conn.QueryRowCtx(ctx, &resp, query, attemptKind, sourceId, revision)
+	query := fmt.Sprintf("select %s from %s where `attempt_kind` = ? and `source_id` = ? and `signature` = ? and `revision` = ? limit 1", merchantSolEvidenceReviewRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, attemptKind, sourceId, signature, revision)
 	switch err {
 	case nil:
 		return &resp, nil

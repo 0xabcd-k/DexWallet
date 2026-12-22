@@ -14,6 +14,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// DefaultMerchantReviewDelay is also used for Base and TON offers predating
+// the review interval snapshot. It never changes signing or execution windows.
+const DefaultMerchantReviewDelay = 10 * time.Minute
+
 // Gas estimates are in the network's native coin. Rate inputs come either
 // from the static test sheet (Unix seconds) or from the shared market table.
 type DepositQuoteConfig struct {
@@ -34,6 +38,10 @@ type DepositQuoteConfig struct {
 	TRONTRXExecution          bool                  `json:",optional"`
 	BaseETHExecutionWindow    time.Duration         `json:",optional"`
 	BaseUSDCExecutionWindow   time.Duration         `json:",optional"`
+	BaseETHReviewAfter        time.Duration         `json:",optional"`
+	BaseUSDCReviewAfter       time.Duration         `json:",optional"`
+	TONNativeReviewAfter      time.Duration         `json:",optional"`
+	TONTestUSDTReviewAfter    time.Duration         `json:",optional"`
 	SolanaTestUSDTReviewAfter time.Duration         `json:",optional"`
 	SolanaUSDCReviewAfter     time.Duration         `json:",optional"`
 	SolanaSOLReviewAfter      time.Duration         `json:",optional"`
@@ -78,6 +86,7 @@ type depositBook struct {
 	tonExecution                  map[string]bool
 	tronExecution                 map[string]bool
 	baseETHWindow, baseUSDCWindow time.Duration
+	merchantReviewDelayMS         map[string]int64
 	solReviewAfter                map[string]time.Duration
 	ton                           map[string]*tonDepositRoute
 	tron                          map[string]*nileDepositRoute
@@ -165,6 +174,19 @@ func newDepositBook(c *DepositQuoteConfig, networks []Network, testMint, tonMast
 		return book, fmt.Errorf("combined test USDT execution requires merchant Jetton execution")
 	}
 	book = depositBook{tonCombinedUSDTExecution: c.TONCombinedUSDTExecution, tonMerchantUSDTExecution: c.TONMerchantUSDTExecution, beneficiaryAssets: map[string]bool{tonDepositAsset: c.TONNativeBeneficiary, TONDepositTestUSDT: c.TONTestUSDTBeneficiary, nileDepositUSDTID: c.TRONTestUSDTBeneficiary, TRONNileTRX: c.TRONTRXBeneficiary, BaseSepoliaETH: c.BaseETHBeneficiary, baseusdc.AssetID: c.BaseUSDCBeneficiary, SolanaDevnetSOL: c.SolanaSOLBeneficiary, SolanaDevnetUSDC: c.SolanaUSDCBeneficiary}, tonExecution: map[string]bool{tonDepositAsset: c.TONNativeExecution, TONDepositTestUSDT: c.TONTestUSDTExecution}, tronExecution: map[string]bool{TRONNileTRX: c.TRONTRXExecution, nileDepositUSDTID: c.TRONTestUSDTExecution}, baseETHWindow: c.BaseETHExecutionWindow, baseUSDCWindow: c.BaseUSDCExecutionWindow, solReviewAfter: map[string]time.Duration{SolanaDevnetSOL: c.SolanaSOLReviewAfter, SolanaDevnetUSDC: c.SolanaUSDCReviewAfter}, market: c.Market, version: c.Version, asOf: c.AsOf, until: c.ValidUntil, assets: make(map[string]depositAsset)}
+	book.merchantReviewDelayMS = make(map[string]int64)
+	for asset, delay := range map[string]time.Duration{
+		BaseSepoliaETH: c.BaseETHReviewAfter, baseusdc.AssetID: c.BaseUSDCReviewAfter,
+		TONTestnetNative: c.TONNativeReviewAfter, TONDepositTestUSDT: c.TONTestUSDTReviewAfter,
+	} {
+		if delay == 0 {
+			delay = DefaultMerchantReviewDelay
+		}
+		if delay < time.Second {
+			return book, fmt.Errorf("merchant review interval for %s must be at least one second", asset)
+		}
+		book.merchantReviewDelayMS[asset] = delay.Milliseconds()
+	}
 	catalog := make(map[string]depositAsset)
 	for _, n := range networks {
 		if n.Testnet {
@@ -311,6 +333,7 @@ type DepositPreview struct {
 	CombinedBalanceUSD              string              `json:",omitempty"`
 	SolFailureFeeCapUSD             string              `json:",omitempty"`
 	FeeFundingPending               bool                `json:",omitempty"`
+	MerchantReviewDelayMS           int64               `json:",omitempty"`
 	MerchantOrderIdx                string              `json:",omitempty"`
 	Beneficiary                     *DepositBeneficiary `json:",omitempty"`
 	TON                             *TONDepositTerms    `json:",omitempty"`
