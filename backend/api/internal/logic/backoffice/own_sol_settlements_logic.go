@@ -27,13 +27,13 @@ func NewOwnSolSettlementsLogic(ctx context.Context, svcCtx *svc.ServiceContext) 
 	}
 }
 
-func (l *OwnSolSettlementsLogic) OwnSolSettlements(req *types.MerchantApplicationListRequest) (resp *types.SolSettlementListResponse, err error) {
+func (l *OwnSolSettlementsLogic) OwnSolSettlements(req *types.MerchantSettlementListRequest) (resp *types.SolSettlementListResponse, err error) {
 	a, err := domain.Authorized(l.ctx)
 	if err != nil {
 		return nil, err
 	}
 	svc := l.svcCtx.Backoffice
-	v, err := svc.OwnSolSettlements(l.ctx, a.Actor, req.Page)
+	v, err := svc.OwnSolSettlements(l.ctx, a.Actor, req.Page, req.SettlementIdx)
 	if err != nil {
 		return nil, err
 	}

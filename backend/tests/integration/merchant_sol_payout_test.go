@@ -226,7 +226,12 @@ func TestMerchantSolRefundExecution(t *testing.T) {
 					}
 					verifySolRefundSettlement(t, f, result, wantBalance, wantFee)
 				}
+				checkRefundStatement(t, ctx, f.service, "0", 1)
 				if applied.QuoteIdx != "" {
+					v, e := f.service.OwnMerchantStatement(ctx, bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}, bo.StatementFilter{Page: 1, Mode: bo.StatementPage, View: bo.StatementRefund})
+					if e != nil || len(v.Items) != 3 || v.Items[1].Kind != bo.StatementRefundIncrease || v.Items[1].RefundHeld.StringFixed(2) != applied.AddedUSD {
+						t.Fatal("expected one additional consent", v, e)
+					}
 					if _, e = f.service.AuthorizeSolRefundFee(ctx, "book-1", applied); e != nil {
 						t.Fatal("replay after settlement", e)
 					}

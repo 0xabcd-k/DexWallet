@@ -126,6 +126,7 @@ export function createBackofficeRouter(
                       },
                     ]
                   : [{ path: '/orders', lazy: async () => ({ Component: (await import('./merchant-orders')).MerchantOrders }) },
+                     { path: '/settlements/statement', lazy: async () => ({ Component: (await import('./fund-statement')).FundStatement }) },
                      { path: '/orders/new', lazy: async () => ({ Component: (await import('./merchant-orders')).CreateOrder }) },
                      { path: '/orders/view/:orderNo', lazy: async () => ({ Component: (await import('./merchant-orders')).MerchantOrderDetail }) },
                      { path: '/webhook', lazy: async () => ({ Component: (await import('./merchant-webhook')).MerchantWebhook }) },

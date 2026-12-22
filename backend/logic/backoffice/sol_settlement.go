@@ -236,7 +236,7 @@ func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx string, 
 	return row, err
 }
 
-func (s *Service) OwnSolSettlements(ctx context.Context, a Actor, page int64) (rows []SolSettlement, err error) {
+func (s *Service) OwnSolSettlements(ctx context.Context, a Actor, page int64, idx string) (rows []SolSettlement, err error) {
 	p, err := s.OwnOnboarding(ctx, a)
 	if err != nil {
 		return nil, err
@@ -244,8 +244,17 @@ func (s *Service) OwnSolSettlements(ctx context.Context, a Actor, page int64) (r
 	if page < 1 || page > 1000000 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, settlementSelect+` WHERE s.merchant_id=? AND s.submitted_at IS NOT NULL
- ORDER BY s.submitted_at DESC,s.id DESC LIMIT ? OFFSET ?`, p.MerchantID, PageSize, (page-1)*PageSize)
+	query := settlementSelect + " WHERE s.merchant_id=? AND s.submitted_at IS NOT NULL"
+	args := []any{p.MerchantID}
+	if idx != "" {
+		id, e := s.Decode(SolSettlementRealm, idx)
+		if e != nil || id <= 0 {
+			return nil, apperror.New(apperror.InvalidArgument, e)
+		}
+		query += " AND s.id=?"
+		args = append(args, id)
+	}
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, query+" ORDER BY s.submitted_at DESC,s.id DESC LIMIT ? OFFSET ?", append(args, PageSize, (page-1)*PageSize)...)
 	return rows, err
 }
 

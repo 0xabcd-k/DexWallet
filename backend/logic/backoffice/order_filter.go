@@ -55,17 +55,8 @@ func (s *Service) orderPredicate(f OrderFilter) (string, []any, error) {
 		}
 		add("id=?", id)
 	}
-	if f.CreatedFrom != "" && f.CreatedTo != "" && f.CreatedFrom > f.CreatedTo {
+	if !validMerchantDates(f.CreatedFrom, f.CreatedTo) {
 		return "", nil, invalid
-	}
-	for _, value := range []string{f.CreatedFrom, f.CreatedTo} {
-		if value == "" {
-			continue
-		}
-		day, err := time.Parse(time.DateOnly, value)
-		if err != nil || day.Year() < 1000 {
-			return "", nil, invalid
-		}
 	}
 	if f.CreatedFrom != "" {
 		add("created_at>=?", f.CreatedFrom)
@@ -147,4 +138,20 @@ func (s *Service) readOrders(ctx context.Context, f OrderFilter, limit, offset i
 	var rows []OrderListItem
 	err = s.store.conn.QueryRowsCtx(ctx, &rows, query, append(params, limit, offset)...)
 	return rows, err
+}
+
+func validMerchantDates(from, to string) bool {
+	if from != "" && to != "" && from > to {
+		return false
+	}
+	for _, value := range []string{from, to} {
+		if value == "" {
+			continue
+		}
+		day, err := time.Parse(time.DateOnly, value)
+		if err != nil || day.Year() < 1000 {
+			return false
+		}
+	}
+	return true
 }

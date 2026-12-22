@@ -180,6 +180,9 @@ func TestMerchantSolSettlementApplication(t *testing.T) {
 	if funds(amount, amount, "0.00", "0.00", amount).CanApply {
 		t.Fatal("paused merchant could apply")
 	}
+	if data, e := s.OwnMerchantStatement(ctx, merchant, bo.StatementFilter{Page: 1, Mode: bo.StatementPage, View: bo.StatementAll}); e != nil || len(data.Items) != 1 || data.Items[0].Kind != bo.StatementPayment {
+		t.Fatal("paused merchant history should only show payment", data, e)
+	}
 	if _, err = s.ApplySolSettlement(ctx, merchant, first, bo.SettlementConsent{}); err == nil {
 		t.Fatal("paused merchant submitted a prior quote")
 	}
@@ -206,6 +209,17 @@ func TestMerchantSolSettlementApplication(t *testing.T) {
 	var problem *apperror.Error
 	if winner.err != nil || !errors.As(loser.err, &problem) || problem.Code != apperror.InsufficientBalance {
 		t.Fatal("competing holds", winner, loser)
+	}
+	if rows, e := s.OwnSolSettlements(ctx, other, 1, winner.idx); e != nil || len(rows) != 0 {
+		t.Fatal("another merchant saw settlement", e)
+	}
+	for _, filter := range []bo.StatementFilter{
+		{View: bo.StatementAll, Page: 1, Mode: bo.StatementPage},
+		{View: bo.StatementSettlement, Page: 1, Mode: bo.StatementExport, SettlementIdx: winner.idx},
+	} {
+		if data, e := s.OwnMerchantStatement(ctx, other, filter); e != nil || len(data.Items) != 0 {
+			t.Fatal("another merchant saw movements", e)
+		}
 	}
 	if _, err = s.RejectSolSettlement(ctx, merchant, winner.idx, bo.SettlementReview{Reason: "wrong role"}); err == nil {
 		t.Fatal("merchant rejected application")
@@ -261,7 +275,7 @@ func TestMerchantSolSettlementApplication(t *testing.T) {
 	if funds(amount, amount, "0.00", "10.00", "2.50").Address.Version != 2 {
 		t.Fatal("current address not updated")
 	}
-	history, err := s.OwnSolSettlements(ctx, merchant, 1)
+	history, err := s.OwnSolSettlements(ctx, merchant, 1, "")
 	if err != nil || len(history) != 2 {
 		t.Fatal("history includes unsubmitted quotes", history, err)
 	}

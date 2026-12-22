@@ -2377,6 +2377,11 @@ type MerchantSettlementAddressesResponse struct {
 	Data    MerchantSettlementAddressesData `json:"data"`
 }
 
+type MerchantSettlementListRequest struct {
+	Page          int64  `form:"page,default=1"`
+	SettlementIdx string `form:"settlementIdx,optional"`
+}
+
 type MerchantSolQuoteData struct {
 	SolFailureFeeCapUsd string `json:"solFailureFeeCapUsd,optional,omitempty"`
 	FeeFundingPending   bool   `json:"feeFundingPending,optional,omitempty"`
@@ -2476,6 +2481,41 @@ type MerchantSolTokenQuoteResponse struct {
 	Message string                    `json:"message"`
 	TraceId string                    `json:"traceId"`
 	Data    MerchantSolTokenQuoteData `json:"data"`
+}
+
+type MerchantStatementData struct {
+	State   string                  `json:"state,options=ready|too_many"`
+	Limit   int64                   `json:"limit"`
+	HasMore bool                    `json:"hasMore"`
+	Items   []MerchantStatementItem `json:"items"`
+}
+
+type MerchantStatementItem struct {
+	OccurredAt             int64  `json:"occurredAt"`
+	Kind                   string `json:"kind,options=payment|refund_hold|refund_increase|refund_release|refund_debit|settlement_hold|settlement_release|settlement_debit|settlement_fee"`
+	ReferenceIdx           string `json:"referenceIdx"`
+	OrderNo                string `json:"orderNo"`
+	PayableDeltaUsd        string `json:"payableDeltaUsd"`
+	RefundHeldDeltaUsd     string `json:"refundHeldDeltaUsd"`
+	SettlementHeldDeltaUsd string `json:"settlementHeldDeltaUsd"`
+	AvailableDeltaUsd      string `json:"availableDeltaUsd"`
+}
+
+type MerchantStatementRequest struct {
+	Page          int64  `form:"page,default=1"`
+	Mode          string `form:"mode,default=page,options=page|export"`
+	View          string `form:"view,default=all,options=all|payment|refund|settlement"`
+	FromDate      string `form:"fromDate,optional"`
+	ToDate        string `form:"toDate,optional"`
+	OrderNo       string `form:"orderNo,optional"`
+	SettlementIdx string `form:"settlementIdx,optional"`
+}
+
+type MerchantStatementResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    MerchantStatementData `json:"data"`
 }
 
 type MerchantTestUsdtRefundPreviewData struct {

@@ -359,6 +359,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 			}
 		}
 		checkHeld("0.03", bo.RefundPending)
+		checkRefundStatement(t, ctx, f.service, "0.03", 0)
 		failApply(other)
 		if _, err := preview(); err == nil {
 			t.Fatal("second active refund")
@@ -407,6 +408,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 			t.Fatal(e)
 		}
 		checkHeld("0.00", "")
+		checkRefundStatement(t, ctx, f.service, "0", 0)
 	})
 }
 

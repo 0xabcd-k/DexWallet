@@ -42,6 +42,7 @@ func (f tonPaidFixture) application(t *testing.T, limit int64) bo.ApplyTONRefund
 }
 
 func (f tonPaidFixture) check(t *testing.T, balance, hold string, completed int) {
+	checkRefundStatement(t, f.ctx, f.svc, hold, completed)
 	t.Helper()
 	var ok bool
 	err := f.db.QueryRow(`SELECT balance_usd=? AND refund_held_usd=? AND

@@ -316,6 +316,20 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 					t.Fatal("replay", done, e)
 				}
 				settlementBalances(t, db, balance, "0", 1, fees)
+				statement, err := s.OwnMerchantStatement(ctx, merchant, bo.StatementFilter{Mode: bo.StatementPage, View: bo.StatementSettlement, Page: 1, SettlementIdx: id})
+				if err != nil {
+					t.Fatal(err)
+				}
+				total, held := done.ChargedUsd, decimal.Zero
+				kinds := map[string]int{}
+				for _, entry := range statement.Items {
+					total = total.Add(entry.Payable)
+					held = held.Add(entry.SettlementHeld)
+					kinds[entry.Kind]++
+				}
+				if !total.IsZero() || !held.IsZero() || kinds[bo.StatementSettlementHold] != 1 || kinds[bo.StatementSettlementFee] != fees || kinds[bo.StatementSettlementDebit] != 1 {
+					t.Fatal("settlement statement", charged, fees, statement.Items)
+				}
 			}
 		})
 	}

@@ -174,6 +174,7 @@ func checkBaseRefundLifecycle(t *testing.T, coin string) {
 			mustExec(t, db, "UPDATE merchant_payable SET balance_usd=1")
 			mustExec(t, db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
 			check := func(balance, held string, num int) {
+				checkRefundStatement(t, ctx, svc, held, num)
 				t.Helper()
 				var ok bool
 				err := db.QueryRow(`SELECT balance_usd=? AND refund_held_usd=? AND

@@ -164,6 +164,21 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	call("POST", path+"/refund", merchant, cmd, 409, "CONFLICT")
 	call("POST", "/v1/user/merchant-checkout/pay-balance", tokens[0], in, 200, "OK")
 	check("80.00", "0", "0", 1)
+	const report = "/v1/merchant/fund-statement"
+	call("GET", report, admin, nil, 401, "UNAUTHENTICATED")
+	for _, bad := range []string{"?view=unknown", "?mode=download", "?fromDate=2026-09-31", "?fromDate=2026-03-10&toDate=2026-03-01", "?settlementIdx=bad"} {
+		call("GET", report+bad, merchant, nil, 400, "INVALID_ARGUMENT")
+	}
+	_, file := call("GET", report+"?mode=export&orderNo="+order.OrderNo, merchant, nil, 200, "OK")
+	var data types.MerchantStatementData
+	if json.Unmarshal(file, &data) != nil || data.State != bo.StatementReady || len(data.Items) != 5 {
+		t.Fatal("expected payment, two holds, one release and one debit", string(file))
+	}
+	debit, payment := data.Items[0], data.Items[4]
+	if debit.Kind != bo.StatementRefundDebit || debit.ReferenceIdx != second.RefundIdx || debit.PayableDeltaUsd != "-12.50" || debit.RefundHeldDeltaUsd != "-12.50" || debit.AvailableDeltaUsd != "0.00" ||
+		payment.ReferenceIdx != order.PaymentIdx || payment.AvailableDeltaUsd != "12.50" || payment.OccurredAt <= 0 {
+		t.Fatal("statement", data)
+	}
 	var linked bool
 	err = s.DB.QueryRow(`SELECT v.original_voucher_id=p.voucher_id AND v.business_id=r.id AND r.state='refunded' AND
  (SELECT COUNT(*) FROM ledger_entry WHERE voucher_id=v.id AND amount=12.50)=2

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Alert, Button, Checkbox, Input, Space, Tag } from 'antd';
 import { ApiError, decodeData, decodeItems } from '@dexwallet/api-client';
 import type {
@@ -380,7 +380,7 @@ const statuses = {
   paying: 'stPaying', fee_review: 'stFeeReview', retry_ready: 'stRetryReady', settled: 'stSettled', failed: 'stFailed',
 };
 
-function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; reload: () => void }) {
+function RecordDetails({ row, admin, reload, expanded }: { row: Entry; admin: boolean; expanded: boolean; reload: () => void }) {
   const { t } = useTranslation();
   const expired = useExpired(row.expiresAt);
   const unsigned = row.state === 'pending' || row.state === 'approved' || (row.state === 'requested' && expired);
@@ -390,7 +390,7 @@ function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; rel
   const needsConsent = canRequote && (!row.quoteIdx || expired || exhausted);
   const color = row.state === 'settled' ? 'green' : row.state === 'failed' ? 'red'
     : row.state === 'requested' || row.state === 'paying' ? 'blue' : row.state === 'rejected' ? 'default' : 'gold';
-  return <details className="bo-settlement">
+  return <details open={expanded} className="bo-settlement">
     <summary><Tag color={color}>{t(statuses[row.state])}</Tag>
       {needsConsent && row.reviewEnabled && <Tag color="orange">{t('stNeedsConsent')}</Tag>}
       <strong>{row.amountUsd} USD</strong> · {new Date(row.submittedAt).toLocaleString()} · {t('stId')} {row.settlementIdx}</summary>
@@ -411,6 +411,8 @@ function RecordDetails({ row, admin, reload }: { row: Entry; admin: boolean; rel
 export function Settlements() {
   const { client, session } = useAuth(), { t } = useTranslation();
   const admin = client.realm === 'admin';
+  const [params] = useSearchParams();
+  const idx = admin ? '' : params.get('settlementIdx') || '';
   const [page, setPage] = useState(1), [refresh, setRefresh] = useState(0);
   const [funds, setFunds] = useState<MerchantFundsData>(), [rows, setRows] = useState<Entry[]>(), [error, setError] = useState<unknown>();
   useEffect(() => {
@@ -418,15 +420,21 @@ export function Settlements() {
     setFunds(undefined); setRows(undefined); setError(undefined);
     void Promise.all([
       admin ? undefined : client.request('/funds', decodeData<MerchantFundsData>, options),
-      client.request(path + '?page=' + page, decodeItems<Entry>(), options),
+      client.request(path + (idx ? '?page=1&settlementIdx=' + encodeURIComponent(idx) : '?page=' + page), decodeItems<Entry>(), options),
     ]).then(([data, items]) => {
       if (!c.signal.aborted) { setFunds(data); setRows(items); }
     }, e => { if (!c.signal.aborted) setError(e); });
     return () => c.abort();
-  }, [client, session.generation, admin, page, refresh]);
+  }, [client, session.generation, admin, idx, page, refresh]);
   function reload() { setPage(1); setRefresh(n => n + 1); }
   return <section className="desktop-page">
-    <Space><h1>{t(admin ? 'stQueue' : 'stTitle')}</h1><Button onClick={reload}>{t('opRefresh')}</Button></Space>
+    <div className="bo-order-bar">
+      <h1>{t(admin ? 'stQueue' : 'stTitle')}</h1>
+      <Space size="large">
+        {!admin && <Link to="/settlements/statement">{t('fsTitle')}</Link>}
+        <Button onClick={reload}>{t('opRefresh')}</Button>
+      </Space>
+    </div>
     {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> : <>
       {funds && <>
         <dl className="bo-funds">
@@ -434,12 +442,12 @@ export function Settlements() {
             stHeld: funds.settlementHeldUsd, stIncome: funds.incomeUsd }).map(([label, value]) =>
             <div key={label}><dt>{t(label)}</dt><dd>{value} USD</dd></div>)}
         </dl>
-        <Application funds={funds} reload={reload}/>
+        {idx ? <Link to="/settlements">{t('fsAllSettlements')}</Link> : <Application funds={funds} reload={reload}/>}
         <h2>{t('stHistory')}</h2>
       </>}
       {admin && <p>{t('stReviewHint')}</p>}
-      {rows.length ? rows.map(row => <RecordDetails key={row.settlementIdx} row={row} admin={admin} reload={reload}/>) : <p>{t('stEmpty')}</p>}
-      <Paging page={page} count={rows.length} busy={false} onPage={setPage}/>
+      {rows.length ? rows.map(row => <RecordDetails expanded={!!idx} key={row.settlementIdx} row={row} admin={admin} reload={reload}/>) : <p>{t('stEmpty')}</p>}
+      {!idx && <Paging page={page} count={rows.length} busy={false} onPage={setPage}/>}
     </>}
   </section>;
 }

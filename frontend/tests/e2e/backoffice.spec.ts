@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { MerchantDashboardData, MerchantFundsData, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { MerchantDashboardData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -1630,6 +1630,68 @@ for (const [jetton, combined] of [[false, false], [true, false], [false, true], 
 });
 
 const emptyEthTerms = { usdPerEth: '', netEth: '', feeCapEth: '', usedFeeEth: '', networkFeeEth: '', requestFeeEth: '' };
+
+test('merchant fund statement filters and exports all matching movements and opens the original settlement', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session',
+    JSON.stringify({ generation: 'statement', token: raw })), token('merchant', 1));
+  const idx = '01234567890123456';
+  const target = { merchantIdx: userIdx, network: 'solana-devnet', assetId: 'solana-devnet:sol',
+    address: 'test-address', addressVersion: 3 };
+  await page.route('**/api/v1/merchant/funds', route => route.fulfill({ json: envelope({ ...target,
+    incomeUsd: '12.50', payableUsd: '12.50', refundHeldUsd: '0.00', settlementHeldUsd: '10.00',
+    availableUsd: '2.50', minimumUsd: '10.00', canQuote: false, canApply: false } satisfies MerchantFundsData) }));
+  await page.route('**/api/v1/merchant/sol-settlements?*', route => {
+    const selected = new URL(route.request().url()).searchParams.get('settlementIdx');
+    return route.fulfill({ json: envelope({ items: selected === idx ? [{ ...target, ...emptyEthTerms,
+      settlementIdx: idx, state: 'pending', submittedAt: Date.now(), amountUsd: '10.00', usdPerSol: '100', feeCapSol: '0.000005',
+      netSol: '0.099995', expiresAt: Date.now() + 60000, chargedUsd: '0.00', reviewEnabled: false }] : [] }) });
+  });
+  const hold: MerchantStatementItem = { referenceIdx: idx, occurredAt: Date.UTC(2026, 11, 22, 12), kind: 'settlement_hold',
+    orderNo: '', payableDeltaUsd: '0.00', refundHeldDeltaUsd: '0.00', settlementHeldDeltaUsd: '10.00', availableDeltaUsd: '-10.00' };
+  const paid: MerchantStatementItem = { ...hold, orderNo: 'book', referenceIdx: userIdx, kind: 'payment',
+    payableDeltaUsd: '12.50', settlementHeldDeltaUsd: '0.00', availableDeltaUsd: '12.50' };
+  await page.route('**/api/v1/merchant/fund-statement?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const filtered = params.get('view') === 'settlement' && params.get('fromDate') === '2026-12-22' && params.get('settlementIdx') === idx;
+    if (params.get('mode') === 'export') {
+      expect(filtered).toBe(true);
+      expect(params.has('page')).toBe(false);
+      return route.fulfill({ json: envelope({ state: 'ready', limit: 1000, hasMore: false, items: [hold] }) });
+    }
+    const more = !filtered && !params.has('page');
+    return route.fulfill({ json: envelope({ state: 'ready', limit: 50, hasMore: more, items: more ? [paid] : [hold] }) });
+  });
+  await page.goto('http://127.0.0.1:5174/settlements');
+  await page.getByRole('link', { name: 'Account statement' }).click();
+  const order = page.getByRole('link', { name: 'book', exact: true });
+  await expect(order).toHaveAttribute('href', '/orders/view/book');
+  await expect(page.getByText('+12.50')).toHaveCount(2);
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await next.click();
+  await expect(page.getByText('-10.00')).toBeVisible();
+  await expect(next).toBeDisabled();
+  await page.getByLabel('Category').selectOption('settlement');
+  await page.getByLabel('From date (UTC)').fill('2026-12-22');
+  await page.getByLabel('Settlement ID').fill(idx);
+  const generate = page.getByRole('button', { name: 'Export results (CSV)' });
+  await expect(generate).toHaveCount(0);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await generate.click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download CSV (1)' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('merchant-statement.csv');
+  const csv = await readFile((await file.path())!, 'utf8');
+  expect(csv).toContain('2026-12-22T12:00:00.000Z');
+  expect(csv).toContain('"' + idx + '",0.00,0.00,10.00,-10.00');
+  await page.getByRole('link', { name: idx }).click();
+  await expect(page.getByText('0.099995 SOL')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel('Settlement ID')).toHaveValue(idx);
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(order).toBeVisible();
+});
 
 test('merchant settlement reserves the quoted amount once and admin rejection releases it', async ({ page }) => {
   for (const realm of ['admin', 'merchant']) {

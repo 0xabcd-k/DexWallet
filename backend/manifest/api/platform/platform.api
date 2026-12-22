@@ -2191,6 +2191,41 @@ type (
         TraceId string `json:"traceId"`
         Data MerchantIdentityCheckData `json:"data"`
     }
+    MerchantStatementRequest {
+        Page int64 `form:"page,default=1"`
+        Mode string `form:"mode,default=page,options=page|export"`
+        View string `form:"view,default=all,options=all|payment|refund|settlement"`
+        FromDate string `form:"fromDate,optional"`
+        ToDate string `form:"toDate,optional"`
+        OrderNo string `form:"orderNo,optional"`
+        SettlementIdx string `form:"settlementIdx,optional"`
+    }
+    MerchantStatementItem {
+        OccurredAt int64 `json:"occurredAt"`
+        Kind string `json:"kind,options=payment|refund_hold|refund_increase|refund_release|refund_debit|settlement_hold|settlement_release|settlement_debit|settlement_fee"`
+        ReferenceIdx string `json:"referenceIdx"`
+        OrderNo string `json:"orderNo"`
+        PayableDeltaUsd string `json:"payableDeltaUsd"`
+        RefundHeldDeltaUsd string `json:"refundHeldDeltaUsd"`
+        SettlementHeldDeltaUsd string `json:"settlementHeldDeltaUsd"`
+        AvailableDeltaUsd string `json:"availableDeltaUsd"`
+    }
+    MerchantStatementData {
+        State string `json:"state,options=ready|too_many"`
+        Limit int64 `json:"limit"`
+        HasMore bool `json:"hasMore"`
+        Items []MerchantStatementItem `json:"items"`
+    }
+    MerchantStatementResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantStatementData `json:"data"`
+    }
+    MerchantSettlementListRequest {
+        Page int64 `form:"page,default=1"`
+        SettlementIdx string `form:"settlementIdx,optional"`
+    }
     MerchantFundsData {
         MerchantIdx string `json:"merchantIdx"`
         IncomeUsd string `json:"incomeUsd"`
@@ -2529,10 +2564,12 @@ service platform {
     get /v1/merchant/api-credential returns (MerchantAPICredentialResponse)
     @handler changeMerchantCredential
     post /v1/merchant/api-credential (ChangeMerchantCredentialRequest) returns (MerchantAPICredentialResponse)
+    @handler ownMerchantStatement
+    get /v1/merchant/fund-statement (MerchantStatementRequest) returns (MerchantStatementResponse)
     @handler ownMerchantFunds
     get /v1/merchant/funds returns (MerchantFundsResponse)
     @handler ownSolSettlements
-    get /v1/merchant/sol-settlements (MerchantApplicationListRequest) returns (SolSettlementListResponse)
+    get /v1/merchant/sol-settlements (MerchantSettlementListRequest) returns (SolSettlementListResponse)
     @handler confirmSolSettlement
     post /v1/merchant/sol-settlements/:settlementIdx/confirm (ConfirmSolSettlementRequest) returns (SolSettlementResponse)
     @handler applySolSettlement

@@ -172,6 +172,12 @@ func TestMerchantCombinedSolRefund(t *testing.T) {
 			}
 		}
 		f.checkSplitRefund(t, "1.00", "0.02", "0", 1)
+		checkRefundStatement(t, ctx, s, "0", 1)
+		report, e := s.OwnMerchantStatement(ctx, bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}, bo.StatementFilter{Page: 1, Mode: bo.StatementPage, View: bo.StatementAll, OrderNo: "combined"})
+		if e != nil || len(report.Items) != 3 || report.Items[0].Payable.StringFixed(2) != "-0.06" ||
+			report.Items[0].Available().StringFixed(2) != "0.02" || report.Items[1].RefundHeld.StringFixed(2) != "0.08" || report.Items[2].Payable.StringFixed(2) != "0.03" {
+			t.Fatal("split refund movements", report, e)
+		}
 	})
 }
 

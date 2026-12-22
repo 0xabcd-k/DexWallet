@@ -6,11 +6,13 @@ export const BACKOFFICE_PAGE_SIZE = 50;
 export function Paging({
   page,
   count,
+  hasMore,
   busy,
   onPage,
 }: {
   page: number;
   count: number;
+  hasMore?: boolean;
   busy: boolean;
   onPage: (n: number) => void;
 }) {
@@ -23,7 +25,7 @@ export function Paging({
       <span>
         {t('common:page')} {page}
       </span>
-      <Button disabled={busy || count < BACKOFFICE_PAGE_SIZE} onClick={() => onPage(page + 1)}>
+      <Button disabled={busy || !(hasMore ?? count >= BACKOFFICE_PAGE_SIZE)} onClick={() => onPage(page + 1)}>
         {t('boNext')}
       </Button>
     </Space>

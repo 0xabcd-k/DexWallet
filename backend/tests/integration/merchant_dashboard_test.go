@@ -9,6 +9,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/shopspring/decimal"
 )
 
 func TestMerchantDashboard(t *testing.T) {
@@ -40,6 +41,28 @@ func TestMerchantDashboard(t *testing.T) {
 		}
 		return v
 	}
+	statement := func(view, orderNo, settlementIdx string, count int) []bo.StatementItem {
+		t.Helper()
+		data, err := s.OwnMerchantStatement(ctx, merchant, bo.StatementFilter{Page: 1, Mode: bo.StatementPage, View: view, OrderNo: orderNo, SettlementIdx: settlementIdx})
+		if err != nil || data.State != bo.StatementReady || data.HasMore || len(data.Items) != count {
+			t.Fatalf("statement %s want %d got %+v, %v", view, count, data, err)
+		}
+		return data.Items
+	}
+	reconcile := func(count int) {
+		t.Helper()
+		var payable, refund, held, available decimal.Decimal
+		for _, r := range statement(bo.StatementAll, "", "", count) {
+			payable = payable.Add(r.Payable)
+			refund = refund.Add(r.RefundHeld)
+			held = held.Add(r.SettlementHeld)
+			available = available.Add(r.Available())
+		}
+		v, err := s.OwnMerchantFunds(ctx, merchant)
+		if err != nil || !payable.Equal(v.Payable) || !refund.Equal(v.RefundHeld) || !held.Equal(v.SettlementHeld) || !available.Equal(v.Available) {
+			t.Fatal("statement mismatch", payable, refund, held, available, v, err)
+		}
+	}
 	// A payment posted today counts even when the order was created yesterday.
 	mustExec(t, db, "UPDATE merchant_order SET created_at=UTC_DATE()-INTERVAL 1 MINUTE WHERE order_no='book'")
 	mustExec(t, db, "UPDATE ledger_voucher SET created_at=UTC_DATE() WHERE business_type=? AND action=?", account.BusinessPayment, account.ActionPost)
@@ -47,6 +70,7 @@ func TestMerchantDashboard(t *testing.T) {
 	if v := read(); !order.PostedAt.Valid || v.TodayPaidCount != 1 || v.TodayPaid.StringFixed(2) != "12.50" || v.Available.StringFixed(2) != "12.50" {
 		t.Fatal(v)
 	}
+	reconcile(1)
 	q, err := s.QuoteSolSettlement(ctx, merchant, settlementRates{}, 1, "10")
 	if err != nil {
 		t.Fatal(err)
@@ -65,12 +89,21 @@ func TestMerchantDashboard(t *testing.T) {
 	if r := list(bo.OrderViewAttention, 1)[0]; r.DeliveryState == bo.DeliveryAttention || r.RefundState != bo.RefundAwaitingFunds {
 		t.Fatal(r)
 	}
+	reconcile(2) // Waiting for funds is not a reservation.
+	statement(bo.StatementRefund, order.OrderNo, "", 0)
+	if rows, err := s.OwnSolSettlements(ctx, merchant, 1, settlement); err != nil || len(rows) != 1 || rows[0].Id != q.Id {
+		t.Fatal("settlement link", rows, err)
+	}
 	admin := bo.Actor{Realm: bo.Super}
 	if _, err = s.RejectSolSettlement(ctx, admin, settlement, bo.SettlementReview{Reason: "release"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.ApplyBalanceRefund(ctx, refund); err != nil {
 		t.Fatal(err)
+	}
+	reconcile(4)
+	if events := statement(bo.StatementAll, "", settlement, 2); events[0].Kind != bo.StatementSettlementRelease || events[1].Kind != bo.StatementSettlementHold {
+		t.Fatal(events)
 	}
 	list(bo.OrderViewAttention, 0)
 	if r := list(bo.OrderViewRefunding, 1)[0]; r.RefundState != bo.RefundPending {
@@ -86,6 +119,12 @@ func TestMerchantDashboard(t *testing.T) {
 	if _, err = s.ReviewBalanceRefund(ctx, admin, bo.ReviewRefund{RefundIdx: idx(bo.RefundRealm, held.Id), PaymentIdx: refund.PaymentIdx, AmountUSD: refund.AmountUSD, Decision: bo.Approve, Reason: "approved"}); err != nil {
 		t.Fatal(err)
 	}
+	reconcile(5)
+	if events := statement(bo.StatementRefund, order.OrderNo, "", 2); events[0].Kind != bo.StatementRefundDebit || !events[0].Available().IsZero() || events[1].Kind != bo.StatementRefundHold {
+		t.Fatal(events)
+	}
+	statement(bo.StatementAll, order.OrderNo, "", 3)
+	statement(bo.StatementAll, "other", "", 0)
 	// Two failed callback events for one refunded order must not double its gross receipts.
 	res, err := db.Exec("UPDATE merchant_delivery SET state=?,due_at=NULL WHERE order_id=?", bo.DeliveryAttention, order.Id)
 	if err != nil {
@@ -164,5 +203,58 @@ func TestMerchantOrderExport(t *testing.T) {
 	filter.MaxUSD = "12.49"
 	if rows, err := s.OrderList(ctx, 1, filter); err != nil || len(rows) != 0 {
 		t.Fatal("maximum amount", len(rows), err)
+	}
+}
+
+// Some chain fixtures seed extra payable directly. Reconcile the full
+// reservation history and number of debits independently of that seed.
+func checkRefundStatement(t *testing.T, ctx context.Context, s *bo.Service, held string, completed int) {
+	t.Helper()
+	merchant := bo.Actor{ID: 1, Version: 1, Realm: bo.Merchant}
+	v, err := s.OwnMerchantStatement(ctx, merchant, bo.StatementFilter{Page: 1, Mode: bo.StatementPage, View: bo.StatementRefund})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total decimal.Decimal
+	count := 0
+	for _, r := range v.Items {
+		total = total.Add(r.RefundHeld)
+		if r.Kind == bo.StatementRefundDebit && r.Payable.IsNegative() {
+			count++
+		}
+	}
+	expected, err := decimal.NewFromString(held)
+	if err != nil || !total.Equal(expected) || count != completed {
+		t.Fatal("refund statement", held, completed, v.Items, err)
+	}
+}
+
+func TestMerchantStatementExport(t *testing.T) {
+	ctx, db, _, s, _ := settlementFixture(t, "statement_export", false)
+	merchant := bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}
+	mustExec(t, db, `INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state)
+        VALUES(1,1,?,?,?,'approved')`, chainassets.SolanaDevnet, chainassets.SolanaDevnetSOL, settlementWallet)
+	// Same millisecond for every hold. Verify the secondary sort across pages.
+	mustExec(t, db, `INSERT INTO merchant_sol_settlement
+        (id,merchant_id,address_version,network,asset_id,recipient,sender,amount_usd,usd_per_sol,rate_source,rate_version,net_lamports,fee_cap_lamports,expires_at,state,submitted_at)
+        WITH RECURSIVE digits AS (SELECT 0 AS d UNION ALL SELECT d+1 FROM digits WHERE d<9),
+        seq AS (SELECT a.d+10*b.d+100*c.d+1000*e.d+1 AS n FROM digits a CROSS JOIN digits b CROSS JOIN digits c CROSS JOIN digits e)
+        SELECT n,1,1,'solana-devnet',?,?,'sender',10,100,'test','1',99995000,5000,'2026-02-01 00:01:00','pending','2026-01-31 23:59:59.999'
+        FROM seq WHERE n<=?`, chainassets.SolanaDevnetSOL, settlementWallet, bo.StatementExportLimit+1)
+	f := bo.StatementFilter{View: bo.StatementAll, Mode: bo.StatementExport, Page: 1, FromDate: "2026-01-31", ToDate: "2026-01-31"}
+	if data, e := s.OwnMerchantStatement(ctx, merchant, f); e != nil || data.State != bo.StatementTooMany || len(data.Items) != 0 {
+		t.Fatal("truncated file", data.State, len(data.Items), e)
+	}
+	mustExec(t, db, "UPDATE merchant_sol_settlement SET submitted_at='2026-02-01' WHERE id=1")
+	if data, e := s.OwnMerchantStatement(ctx, merchant, f); e != nil || data.State != bo.StatementReady || len(data.Items) != bo.StatementExportLimit {
+		t.Fatal("inclusive day", len(data.Items), e)
+	}
+	f.Mode = bo.StatementPage
+	for _, page := range []int64{1, 2, bo.StatementExportLimit / bo.PageSize} {
+		f.Page = page
+		data, e := s.OwnMerchantStatement(ctx, merchant, f)
+		if e != nil || len(data.Items) != bo.PageSize || data.HasMore != (page*bo.PageSize < bo.StatementExportLimit) || data.Items[0].ReferenceID != bo.StatementExportLimit+1-(page-1)*bo.PageSize {
+			t.Fatal("page boundary", page, len(data.Items), data.HasMore, e)
+		}
 	}
 }

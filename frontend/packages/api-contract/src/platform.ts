@@ -2430,6 +2430,13 @@ export interface MerchantSettlementAddressesResponse {
 	data: MerchantSettlementAddressesData
 }
 
+export interface MerchantSettlementListRequest {
+}
+export interface MerchantSettlementListRequestParams {
+	page: number
+	settlementIdx?: string
+}
+
 export interface MerchantSolQuoteData {
 	solFailureFeeCapUsd?: string
 	feeFundingPending?: boolean
@@ -2529,6 +2536,43 @@ export interface MerchantSolTokenQuoteResponse {
 	message: string
 	traceId: string
 	data: MerchantSolTokenQuoteData
+}
+
+export interface MerchantStatementData {
+	state: 'ready' | 'too_many'
+	limit: number
+	hasMore: boolean
+	items: Array<MerchantStatementItem>
+}
+
+export interface MerchantStatementItem {
+	occurredAt: number
+	kind: 'payment' | 'refund_hold' | 'refund_increase' | 'refund_release' | 'refund_debit' | 'settlement_hold' | 'settlement_release' | 'settlement_debit' | 'settlement_fee'
+	referenceIdx: string
+	orderNo: string
+	payableDeltaUsd: string
+	refundHeldDeltaUsd: string
+	settlementHeldDeltaUsd: string
+	availableDeltaUsd: string
+}
+
+export interface MerchantStatementRequest {
+}
+export interface MerchantStatementRequestParams {
+	page: number
+	mode: string
+	view: string
+	fromDate?: string
+	toDate?: string
+	orderNo?: string
+	settlementIdx?: string
+}
+
+export interface MerchantStatementResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantStatementData
 }
 
 export interface MerchantTestUsdtRefundPreviewData {
