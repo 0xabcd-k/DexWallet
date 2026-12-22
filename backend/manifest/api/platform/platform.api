@@ -2156,6 +2156,8 @@ type (
         UsdPerEth string `json:"usdPerEth"`
         UsdPerTrx string `json:"usdPerTrx,optional,omitempty"`
         UsdPerTon string `json:"usdPerTon,optional,omitempty"`
+        EstimatedFundingTon string `json:"estimatedFundingTon,optional,omitempty"`
+        ActualFundingTon string `json:"actualFundingTon,optional,omitempty"`
         SentTon string `json:"sentTon,optional,omitempty"`
         EstimatedGainTon string `json:"estimatedGainTon,optional,omitempty"`
         RecipientFeeTon string `json:"recipientFeeTon,optional,omitempty"`
@@ -2201,6 +2203,7 @@ type (
         AmountUsd string `json:"amountUsd"`
     }
     ApplySolSettlementRequest {
+        EstimatedFundingTon string `json:"estimatedFundingTon,optional"`
         FundingCapSol string `json:"fundingCapSol,optional"`
         SettlementIdx string `path:"settlementIdx"`
         FeePolicy string `json:"feePolicy,optional"`
@@ -2210,6 +2213,7 @@ type (
         PreviousQuoteIdx string `json:"previousQuoteIdx,optional"`
     }
     ConfirmSolSettlementRequest {
+        EstimatedFundingTon string `json:"estimatedFundingTon,optional"`
         FundingCapSol string `json:"fundingCapSol,optional"`
         SettlementIdx string `path:"settlementIdx"`
         QuoteIdx string `json:"quoteIdx"`

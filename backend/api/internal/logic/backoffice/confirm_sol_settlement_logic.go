@@ -33,7 +33,7 @@ func (l *ConfirmSolSettlementLogic) ConfirmSolSettlement(req *types.ConfirmSolSe
 		return nil, err
 	}
 	svc := l.svcCtx.Backoffice
-	v, err := svc.ConfirmSolSettlement(l.ctx, a.Actor, req.SettlementIdx, req.QuoteIdx, domain.SettlementConsent{FeePolicy: req.FeePolicy, FundingCapSOL: req.FundingCapSol})
+	v, err := svc.ConfirmSolSettlement(l.ctx, a.Actor, req.SettlementIdx, req.QuoteIdx, domain.SettlementConsent{FeePolicy: req.FeePolicy, FundingCapSOL: req.FundingCapSol, EstimatedFundingTON: req.EstimatedFundingTon})
 	if err != nil {
 		return nil, err
 	}

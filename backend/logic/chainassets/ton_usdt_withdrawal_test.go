@@ -62,15 +62,22 @@ func TestTONUSDTWithdrawalPreview(t *testing.T) {
 				_, _ = w.Write(raw)
 			}, func(cfg *Config) {
 				cfg.Networks[0].TestUSDTContract = TONDepositTestMaster
-				cfg.DepositQuotes = &DepositQuoteConfig{Version: "jetton-test", AsOf: head.Time - 1, ValidUntil: head.Time + 120, Assets: []DepositQuoteRate{{TONTestnetNative, "10", "0"}, {TONDepositTestUSDT, "2", "0"}}}
+				cfg.DepositQuotes = &DepositQuoteConfig{Version: "jetton-test", AsOf: head.Time - 1, ValidUntil: head.Time + 90, Assets: []DepositQuoteRate{{TONTestnetNative, "10", "0"}, {TONDepositTestUSDT, "2", "0"}}}
 			})
 			cfg := TONWithdrawalConfig{Treasury: "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212", TonAPIURL: s.endpoints[TONTestnet].URL, FeeBudgetNano: 1000000, JettonFeeBudgetNano: 5000000}
 			quote := func(total, key string) (TONUSDTWithdrawalPreview, error) {
-				return s.previewTONUSDTWithdrawal(context.Background(), 1, cfg, c.Recipient, key, decimal.RequireFromString(total), func() time.Time { return now })
+				return s.previewTONUSDTTransfer(context.Background(), 1, cfg, c.Recipient, key, decimal.RequireFromString(total), func() time.Time { return now }, depositPreviewTTL)
 			}
 			q, err := quote("0.25", c.PublicKey)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if q.ExpiresAt.Unix() != head.Time+30 {
+				t.Fatal("withdrawal expiry", q.ExpiresAt)
+			}
+			merchant, err := s.previewTONUSDTTransfer(context.Background(), -1, cfg, c.Recipient, c.PublicKey, decimal.RequireFromString("0.25"), func() time.Time { return now }, tonUSDTSettlementQuoteTTL)
+			if err != nil || merchant.ExpiresAt.Unix() != head.Time+90 || !merchant.NetUSDT.Equal(q.NetUSDT) {
+				t.Fatal("merchant quote must respect the source expiry", merchant, err)
 			}
 			want := expected[c.Name]
 			if q.NetUSDT.String() != "0.1" || q.FirstReceipt != want.first || q.NetworkFee.String() != want.network ||

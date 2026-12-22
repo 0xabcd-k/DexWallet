@@ -37,7 +37,7 @@ func NewTONSettlements(db *sql.DB, secret string) (*TONSettlements, error) {
 
 func (s *TONSettlements) Find(ctx context.Context, idx string) (SolSettlement, error) {
 	r, e := s.svc.readSolSettlement(ctx, idx)
-	if e == nil && (r.Network != chainassets.TONTestnet || r.AssetId != chainassets.TONTestnetNative) {
+	if e == nil && (r.Network != chainassets.TONTestnet || !chainassets.IsTONWithdrawalAsset(r.AssetId)) {
 		return SolSettlement{}, chainsend.ErrConflict
 	}
 	return r, e
@@ -73,23 +73,40 @@ func (s *TONSettlements) Sign(ctx context.Context, chain *chainassets.Service, i
 	if budget <= 0 {
 		return r, chainassets.ErrTONWithdrawalFeeBudget
 	}
-	cfg := chainassets.TONWithdrawalConfig{Treasury: r.Sender, TonAPIURL: tonAPI, FeeBudgetNano: budget}
-	plan, err := chain.CheckTONSettlement(ctx, cfg, r.Recipient, r.TonPublicKey, r.SentNano)
-	if err != nil {
-		return r, err
+	cfg := chainassets.TONWithdrawalConfig{Treasury: r.Sender, TonAPIURL: tonAPI, FeeBudgetNano: budget, JettonFeeBudgetNano: budget}
+	w := chainsend.Wallet{PublicKey: key.Public().(ed25519.PublicKey)}
+	var plan chainassets.TONWithdrawalPreview
+	var token chainassets.TONUSDTWithdrawalPreview
+	if r.AssetId == chainassets.TONDepositTestUSDT {
+		token, err = chain.CheckTONUSDTSettlement(ctx, cfg, r.Recipient, r.TonPublicKey, r.NetTokenAtoms)
+		if err != nil {
+			return r, err
+		}
+		if !tonUSDTSettlementAllowed(r, token, budget) {
+			return r, chainsend.ErrConflict
+		}
+		w.SubwalletID, w.JettonMaster = token.Subwallet, chainassets.TONDepositTestMaster
+		if r.ExpiresAt.Before(token.ExpiresAt) {
+			token.ExpiresAt = r.ExpiresAt
+		}
+	} else {
+		plan, err = chain.CheckTONSettlement(ctx, cfg, r.Recipient, r.TonPublicKey, r.SentNano)
+		if err != nil {
+			return r, err
+		}
+		if !tonSettlementAllowed(r, plan, budget) {
+			return r, chainsend.ErrConflict
+		}
+		w.SubwalletID = plan.Subwallet
+		if r.ExpiresAt.Before(plan.ExpiresAt) {
+			plan.ExpiresAt = r.ExpiresAt
+		}
 	}
-	if !tonSettlementAllowed(r, plan, budget) {
-		return r, chainsend.ErrConflict
-	}
-	w := chainsend.Wallet{PublicKey: key.Public().(ed25519.PublicKey), SubwalletID: plan.Subwallet}
 	send, err := chainsend.NewTON(chainsend.NewStore(s.svc.store.conn, s.svc.tx), w, nil, chain)
 	if err != nil {
 		return r, err
 	}
 	req := fmt.Sprintf("%s%d:%d", chainsend.MerchantSettlementPrefix, r.AcceptedQuoteId.Int64, r.TonIntentId.Int64)
-	if r.ExpiresAt.Before(plan.ExpiresAt) {
-		plan.ExpiresAt = r.ExpiresAt
-	}
 	err = s.svc.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		m := s.svc.store.session(tx)
 		if e := m.lockSettlementOwner(ctx, r.MerchantId); e != nil {
@@ -114,7 +131,13 @@ func (s *TONSettlements) Sign(ctx context.Context, chain *chainassets.Service, i
 		if _, e = verifySettlementConsent(ctx, tx, current); e != nil {
 			return e
 		}
-		id, hash, e := send.InsertMerchantSettlement(ctx, tx, req, plan, key)
+		var id int64
+		var hash string
+		if r.AssetId == chainassets.TONDepositTestUSDT {
+			id, hash, e = send.InsertMerchantJettonSettlement(ctx, tx, req, token, key)
+		} else {
+			id, hash, e = send.InsertMerchantSettlement(ctx, tx, req, plan, key)
+		}
 		if e != nil {
 			return e
 		}
@@ -153,11 +176,15 @@ func (s *TONSettlements) Advance(ctx context.Context, chain *chainassets.Service
 	if err != nil {
 		return r, err
 	}
-	send, err := chainsend.NewTON(chainsend.NewStore(conn, tx), chainsend.Wallet{PublicKey: pub, SubwalletID: uint32(intent.SubwalletId)}, nil, chain)
+	w := chainsend.Wallet{PublicKey: pub, SubwalletID: uint32(intent.SubwalletId)}
+	if r.AssetId == chainassets.TONDepositTestUSDT {
+		w.JettonMaster = chainassets.TONDepositTestMaster
+	}
+	send, err := chainsend.NewTON(chainsend.NewStore(conn, tx), w, nil, chain)
 	if err != nil {
 		return r, err
 	}
-	send.WithMerchantSettlement(s.Settle, s.Fail)
+	send.WithMerchantSettlement(s.Settle, s.SettleUSDT, s.Fail)
 	receipts := chainreceipt.NewTON(conn, tx, chain)
 	if checkOnly {
 		_, err = send.Reconcile(ctx, intent.RequestKey, receipts)
@@ -171,9 +198,10 @@ func (s *TONSettlements) Advance(ctx context.Context, chain *chainassets.Service
 }
 
 type tonSettlementCost struct {
-	receipt            string
-	fee, storage, gain int64
-	failure            *chainreceipt.TONWithdrawalFailure
+	receipt                     string
+	fee, storage, gain, funding int64
+	jettonEvidence              string
+	failure                     *chainreceipt.TONWithdrawalFailure
 }
 
 // Both callbacks are invoked only after the original signed message and
@@ -183,10 +211,20 @@ func (s *TONSettlements) Settle(ctx context.Context, p *pm.ChainSendIntent, c ch
 	storage, e2 := strconv.ParseInt(c.StorageNano, 10, 64)
 	gain, e3 := strconv.ParseInt(c.RecipientGainNano, 10, 64)
 	sent, e4 := strconv.ParseInt(c.SentNano, 10, 64)
-	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || gain <= 0 || gain > sent || p.AmountAtoms != c.SentNano || strconv.FormatInt(sent-gain, 10) != c.RecipientFeeNano {
+	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || p.AssetId != chainassets.TONTestnetNative || gain <= 0 || gain > sent || p.AmountAtoms != c.SentNano || strconv.FormatInt(sent-gain, 10) != c.RecipientFeeNano {
 		return chainsend.ErrConflict
 	}
 	return s.record(ctx, p, tonSettlementCost{fee: fee, storage: storage, receipt: c.RecipientTx, gain: gain})
+}
+
+func (s *TONSettlements) SettleUSDT(ctx context.Context, p *pm.ChainSendIntent, c chainreceipt.TONJettonWithdrawalCost) error {
+	fee, e1 := strconv.ParseInt(c.NetworkNano, 10, 64)
+	storage, e2 := strconv.ParseInt(c.PlatformStorageNano, 10, 64)
+	funding, e3 := strconv.ParseInt(c.FundingNano, 10, 64)
+	if e1 != nil || e2 != nil || e3 != nil || funding < 0 || p.AssetId != chainassets.TONDepositTestUSDT || c.BodyHash != p.BodyHash || c.Atoms != p.AmountAtoms || c.Evidence() == "" {
+		return chainsend.ErrConflict
+	}
+	return s.record(ctx, p, tonSettlementCost{receipt: c.RecipientTx, fee: fee, storage: storage, funding: funding, jettonEvidence: c.Evidence()})
 }
 
 func (s *TONSettlements) Fail(ctx context.Context, p *pm.ChainSendIntent, f *chainreceipt.TONWithdrawalFailure) error {
@@ -200,7 +238,7 @@ func (s *TONSettlements) Fail(ctx context.Context, p *pm.ChainSendIntent, f *cha
 }
 
 func (s *TONSettlements) record(ctx context.Context, p *pm.ChainSendIntent, c tonSettlementCost) error {
-	if p.Network != chainassets.TONTestnet || p.AssetId != chainassets.TONTestnetNative || !strings.HasPrefix(p.RequestKey, chainsend.MerchantSettlementPrefix) || c.receipt == "" || c.fee < 0 || c.storage < 0 {
+	if p.Network != chainassets.TONTestnet || !chainassets.IsTONWithdrawalAsset(p.AssetId) || !strings.HasPrefix(p.RequestKey, chainsend.MerchantSettlementPrefix) || c.receipt == "" || c.fee < 0 || c.storage < 0 {
 		return chainsend.ErrConflict
 	}
 	var id int64
@@ -212,7 +250,11 @@ func (s *TONSettlements) record(ctx context.Context, p *pm.ChainSendIntent, c to
 		if err != nil {
 			return err
 		}
-		if r.TonIntentId.Int64 != p.Id || r.PayoutSignature != p.BodyHash || r.Sender != p.Sender || r.Recipient != p.Recipient || r.AssetId != p.AssetId || strconv.FormatInt(r.SentNano, 10) != p.AmountAtoms {
+		amount := r.SentNano
+		if r.AssetId == chainassets.TONDepositTestUSDT {
+			amount = r.NetTokenAtoms
+		}
+		if r.TonIntentId.Int64 != p.Id || r.PayoutSignature != p.BodyHash || r.Sender != p.Sender || r.Recipient != p.Recipient || r.AssetId != p.AssetId || strconv.FormatInt(amount, 10) != p.AmountAtoms {
 			return chainsend.ErrConflict
 		}
 		a, err := lockTONSettlementAttempt(ctx, tx, r)
@@ -220,7 +262,7 @@ func (s *TONSettlements) record(ctx context.Context, p *pm.ChainSendIntent, c to
 			return err
 		}
 		if a.ActualNano.Valid {
-			if a.ActualNano.Int64 == c.fee && a.StorageNano == c.storage && r.ActualGainNano == c.gain && a.FailureJson.Valid == (c.failure != nil) {
+			if a.ActualNano.Int64 == c.fee && a.StorageNano == c.storage && a.FundingNano == c.funding && r.ActualGainNano == c.gain && a.FailureJson.Valid == (c.failure != nil) {
 				return nil
 			}
 			return chainsend.ErrConflict
@@ -246,17 +288,23 @@ func (s *TONSettlements) record(ctx context.Context, p *pm.ChainSendIntent, c to
 		} else if n != 1 {
 			return chainsend.ErrConflict
 		}
-		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_settlement_attempt SET actual_nano=?,storage_nano=?,platform_shortfall=?,failure_json=?,fee_bearer=? WHERE intent_id=?", c.fee, c.storage, shortfall, proof, bearer, p.Id); err != nil {
+		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_settlement_attempt SET actual_nano=?,storage_nano=?,funding_nano=?,jetton_evidence=NULLIF(?,''),platform_shortfall=?,failure_json=?,fee_bearer=? WHERE intent_id=?", c.fee, c.storage, c.funding, c.jettonEvidence, shortfall, proof, bearer, p.Id); err != nil {
 			return err
 		}
 		r.NetworkFeeNano += c.fee
 		r.PlatformStorageNano += c.storage
-		r.ActualGainNano = c.gain
+		r.ActualGainNano, r.ActualFundingNano = c.gain, c.funding
 		if c.failure != nil {
 			_, err = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,network_fee_nano=?,platform_storage_nano=? WHERE id=?", SettlementFeeReview, r.NetworkFeeNano, r.PlatformStorageNano, id)
 			return err
 		}
-		return s.post(ctx, tx, r, SettlementSettled, min(c.fee, a.BudgetNano))
+		// Funding can change between emulation and finalization. Keep the
+		// observed amount, but never charge a reserve without consent.
+		billable := min(c.fee, a.BudgetNano)
+		if r.EstimatedFundingNano > 0 {
+			billable += min(c.funding, a.BudgetNano-billable)
+		}
+		return s.post(ctx, tx, r, SettlementSettled, billable)
 	})
 }
 
@@ -320,14 +368,18 @@ func (s *TONSettlements) Assess(ctx context.Context, idx, hash string, d TONSett
 
 // Charge only the difference from the amount already posted on this quote.
 // Recipient costs come out of the delivered TON. Treasury storage is excluded.
-func tonSettlementCharge(r SolSettlement, rate decimal.Decimal, delivered bool, fee int64) (int64, decimal.Decimal, error) {
+func tonSettlementCharge(r SolSettlement, prices settlementPrices, delivered bool, fee int64) (int64, decimal.Decimal, error) {
 	billable := min(fee, r.FeeCapNano-r.UsedFeeNano)
-	total := decimal.New(r.UsedFeeNano+billable, -9)
+	total := decimal.New(r.UsedFeeNano+billable, -9).Mul(prices.ton)
 	if delivered {
-		total = total.Add(decimal.New(r.SentNano, -9))
+		if r.AssetId == chainassets.TONDepositTestUSDT {
+			total = total.Add(decimal.New(r.NetTokenAtoms, -6).Mul(prices.token))
+		} else {
+			total = total.Add(decimal.New(r.SentNano, -9).Mul(prices.ton))
+		}
 	}
-	previous := decimal.New(r.UsedFeeNano, -9).Mul(rate).Truncate(2)
-	debit := total.Mul(rate).Truncate(2).Sub(previous)
+	previous := decimal.New(r.UsedFeeNano, -9).Mul(prices.ton).Truncate(2)
+	debit := total.Truncate(2).Sub(previous)
 	if billable < 0 || debit.IsNegative() || debit.GreaterThan(settlementRemaining(r)) {
 		return 0, decimal.Zero, errors.New("TON settlement outside confirmed USD hold")
 	}
@@ -339,7 +391,7 @@ func (s *TONSettlements) post(ctx context.Context, tx sqlx.Session, r SolSettlem
 	if err != nil {
 		return err
 	}
-	billable, debit, err := tonSettlementCharge(r, prices.ton, state == SettlementSettled, fee)
+	billable, debit, err := tonSettlementCharge(r, prices, state == SettlementSettled, fee)
 	if err != nil {
 		return err
 	}
@@ -354,7 +406,7 @@ func (s *TONSettlements) post(ctx context.Context, tx sqlx.Session, r SolSettlem
 	if _, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_settlement_attempt SET merchant_nano=?,voucher_id=? WHERE intent_id=?", billable, voucher, r.TonIntentId.Int64); err != nil {
 		return err
 	}
-	_, err = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,network_fee_nano=?,used_fee_nano=?,actual_gain_nano=?,platform_storage_nano=?,
- charged_usd=charged_usd+?,closed_at=IF(?,UTC_TIMESTAMP(3),NULL) WHERE id=?`, state, r.NetworkFeeNano, r.UsedFeeNano+billable, r.ActualGainNano, r.PlatformStorageNano, debit, state == SettlementSettled || state == SettlementFailed, r.Id)
+	_, err = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,network_fee_nano=?,used_fee_nano=?,actual_gain_nano=?,actual_funding_nano=?,platform_storage_nano=?,
+ charged_usd=charged_usd+?,closed_at=IF(?,UTC_TIMESTAMP(3),NULL) WHERE id=?`, state, r.NetworkFeeNano, r.UsedFeeNano+billable, r.ActualGainNano, r.ActualFundingNano, r.PlatformStorageNano, debit, state == SettlementSettled || state == SettlementFailed, r.Id)
 	return err
 }

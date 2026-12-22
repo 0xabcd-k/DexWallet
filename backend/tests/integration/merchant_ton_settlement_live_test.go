@@ -38,20 +38,50 @@ func TestMerchantTONSettlementLive(t *testing.T) {
 	if marker == "" {
 		t.Skip("explicit TON test transfer only")
 	}
+	runTONMerchantLive(t, marker, false)
+}
+
+func TestMerchantTONUSDTSettlementLive(t *testing.T) {
+	marker := os.Getenv("DEXWALLET_TEST_TON_USDT_SETTLEMENT_HASH_FILE")
+	if marker == "" {
+		t.Skip("explicit TON test USDT transfer only")
+	}
+	runTONMerchantLive(t, marker, true)
+}
+
+func runTONMerchantLive(t *testing.T, marker string, token bool) {
+	t.Helper()
 	const sender = "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212"
-	const recipient = "0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53"
-	const pub = "ad717fcbf82906341200620945abcec7bfb2bb60a3b3da5f2990b5344a680fbe"
-	ctx, db, ledger, s, _ := settlementTreasuryFixture(t, "ton_m_live", true, sender, chainassets.TONTestnetNative)
-	seedSettlementPayable(t, ctx, db, ledger, s, chainassets.TONTestnetNative, recipient)
+	recipient := "0:0a8aa130219132959f7fe5096918597273462b12d12a2c51175844263b285e53"
+	pub := "ad717fcbf82906341200620945abcec7bfb2bb60a3b3da5f2990b5344a680fbe"
+	name, asset, master := "ton_m_live", chainassets.TONTestnetNative, ""
+	rates := []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1000", EstimatedGas: "0"}}
+	if token {
+		name, asset, master = "ton_usdt_m_live", chainassets.TONDepositTestUSDT, chainassets.TONDepositTestMaster
+		recipient = "0:6e72cdea8ca9271c0a7d073b8fc4a73c1ba6c88b6addd65d89019795ff70f9dd"
+		pub = "550e737009b9087e9667aa25decef8536364e28374a8c64bc2f7f2dfddb6128c"
+		rates[0].USDPerCoin = "200"
+		rates = append(rates, chainassets.DepositQuoteRate{AssetID: asset, USDPerCoin: "1000", EstimatedGas: "0"})
+	}
+	ctx, db, ledger, s, _ := settlementTreasuryFixture(t, name, true, sender, asset)
+	seedSettlementPayable(t, ctx, db, ledger, s, asset, recipient)
 	now := time.Now().Unix()
-	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}},
-		DepositQuotes: &chainassets.DepositQuoteConfig{Version: "ton-settlement-test", AsOf: now - 10, ValidUntil: now + 600, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.TONTestnetNative, USDPerCoin: "1000", EstimatedGas: "0"}}}}, wdTestLimiter{})
+	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com", TestUSDTContract: master, APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}},
+		DepositQuotes: &chainassets.DepositQuoteConfig{Version: "ton-settlement-test", AsOf: now - 10, ValidUntil: now + 600, Assets: rates}}, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer chain.Close()
-	id, q, r := submitSettlementWithKey(t, ctx, s, chain, bo.SettlementConsent{FeePolicy: bo.TONSettlementGasPolicy}, pub)
-	if r.Sender != sender || r.Recipient != recipient || r.SentNano != 9000000 || r.FeeCapNano != 1000000 || r.UsdPerTon != "1000" || r.TonPublicKey != pub {
+	id, q, r := submitSettlementWithKey(t, ctx, s, chain, bo.SettlementConsent{FeePolicy: bo.SettlementPolicy(asset)}, pub)
+	if r.Sender != sender || r.Recipient != recipient || r.AssetId != asset || r.TonPublicKey != pub {
+		t.Fatal("unexpected TON destination", r)
+	}
+	if token {
+		if r.UsdPerTon != "200" || r.UsdPerToken != "1000" || r.NetTokenAtoms != 9000 || r.FeeCapNano != 5000000 {
+			t.Fatal("test USDT terms", r)
+		}
+		t.Logf("test USDT atoms=%d estimated_fee=%d estimated_funding=%d", r.NetTokenAtoms, r.EstimatedFeeNano, r.EstimatedFundingNano)
+	} else if r.SentNano != 9000000 || r.FeeCapNano != 1000000 || r.UsdPerTon != "1000" {
 		t.Fatal("unexpected TON settlement", r)
 	}
 	key, err := withdrawalprobe.ReadTONTestKey(os.Getenv("DEXWALLET_TEST_TON_SETTLEMENT_KEY_FILE"))
@@ -98,7 +128,15 @@ func TestMerchantTONSettlementLive(t *testing.T) {
 	}
 
 	debit := decimal.New(r.SentNano+min(r.NetworkFeeNano, r.FeeCapNano), -9).Mul(decimal.NewFromInt(1000)).Truncate(2)
-	if !debit.Equal(r.ChargedUsd) || r.ActualGainNano <= 0 || r.ActualGainNano > r.SentNano {
+	if token {
+		actual := min(r.NetworkFeeNano+r.ActualFundingNano, r.FeeCapNano)
+		if r.UsedFeeNano != actual || r.ActualGainNano != 0 {
+			t.Fatal("incorrect USDT fees", r)
+		}
+		debit = decimal.NewFromInt(9).Add(decimal.New(actual, -9).Mul(decimal.NewFromInt(200))).Truncate(2)
+		t.Logf("test USDT settled atoms=%d actual_funding=%d", r.NetTokenAtoms, r.ActualFundingNano)
+	}
+	if !debit.Equal(r.ChargedUsd) || !token && (r.ActualGainNano <= 0 || r.ActualGainNano > r.SentNano) {
 		t.Fatal("incorrect settlement", r)
 	}
 	if again, e := exec.Advance(ctx, chain, id, hash, false); e != nil || again.PayoutSignature != hash || again.State != bo.SettlementSettled {

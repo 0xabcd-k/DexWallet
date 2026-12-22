@@ -42,6 +42,8 @@ type (
 		BudgetNano        int64          `db:"budget_nano"`
 		ActualNano        sql.NullInt64  `db:"actual_nano"`
 		MerchantNano      int64          `db:"merchant_nano"`
+		FundingNano       int64          `db:"funding_nano"`
+		JettonEvidence    sql.NullString `db:"jetton_evidence"`
 		StorageNano       int64          `db:"storage_nano"`
 		PlatformShortfall int64          `db:"platform_shortfall"`
 		FailureJson       sql.NullString `db:"failure_json"`
@@ -81,14 +83,14 @@ func (m *defaultMerchantTonSettlementAttemptModel) FindOne(ctx context.Context, 
 }
 
 func (m *defaultMerchantTonSettlementAttemptModel) Insert(ctx context.Context, data *MerchantTonSettlementAttempt) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonSettlementAttemptRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.IntentId, data.SettlementId, data.QuoteId, data.BudgetNano, data.ActualNano, data.MerchantNano, data.StorageNano, data.PlatformShortfall, data.FailureJson, data.FeeBearer, data.OperatorName, data.DecisionReason, data.DecidedAt, data.VoucherId)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantTonSettlementAttemptRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.IntentId, data.SettlementId, data.QuoteId, data.BudgetNano, data.ActualNano, data.MerchantNano, data.FundingNano, data.JettonEvidence, data.StorageNano, data.PlatformShortfall, data.FailureJson, data.FeeBearer, data.OperatorName, data.DecisionReason, data.DecidedAt, data.VoucherId)
 	return ret, err
 }
 
 func (m *defaultMerchantTonSettlementAttemptModel) Update(ctx context.Context, data *MerchantTonSettlementAttempt) error {
 	query := fmt.Sprintf("update %s set %s where `intent_id` = ?", m.table, merchantTonSettlementAttemptRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.SettlementId, data.QuoteId, data.BudgetNano, data.ActualNano, data.MerchantNano, data.StorageNano, data.PlatformShortfall, data.FailureJson, data.FeeBearer, data.OperatorName, data.DecisionReason, data.DecidedAt, data.VoucherId, data.IntentId)
+	_, err := m.conn.ExecCtx(ctx, query, data.SettlementId, data.QuoteId, data.BudgetNano, data.ActualNano, data.MerchantNano, data.FundingNano, data.JettonEvidence, data.StorageNano, data.PlatformShortfall, data.FailureJson, data.FeeBearer, data.OperatorName, data.DecisionReason, data.DecidedAt, data.VoucherId, data.IntentId)
 	return err
 }
 

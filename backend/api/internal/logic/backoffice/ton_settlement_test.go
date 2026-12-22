@@ -23,3 +23,17 @@ func TestTONSettlementAmounts(t *testing.T) {
 		t.Fatal(result, err)
 	}
 }
+
+func TestTONUSDTSettlementAmounts(t *testing.T) {
+	r := domain.SolSettlement{State: domain.SettlementQuoted, AssetId: chainassets.TONDepositTestUSDT, Network: chainassets.TONTestnet,
+		AmountUsd: decimal.NewFromInt(10), NetTokenAtoms: 9000, UsdPerToken: "1000", UsdPerTon: "200", FeeCapNano: 5000000, EstimatedFeeNano: 2769808, EstimatedFundingNano: 974433}
+	preview, err := settlementData(&domain.Service{}, r)
+	if err != nil || preview.UsdPerTestUsdt != "1000" || preview.UsdPerTon != "200" || preview.NetTestUsdt != "0.009" || preview.EstimatedFundingTon != "0.000974433" || preview.ActualFundingTon != "" || preview.SentTon != "" || preview.RecipientFeeTon != "" {
+		t.Fatal(preview, err)
+	}
+	r.State = domain.SettlementSettled
+	result, err := settlementData(&domain.Service{}, r)
+	if err != nil || result.ActualFundingTon != "0" || result.ActualGainTon != "" || result.EstimatedFundingTon != preview.EstimatedFundingTon {
+		t.Fatal(result, err)
+	}
+}

@@ -57,13 +57,13 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=125 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=126 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business migration 125 or later required")
+		return errors.New("clean business migration 126 or later required")
 	}
-	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: *rpc, APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
+	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: *rpc, TestUSDTContract: chainassets.TONDepositTestMaster, APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
 	if err != nil {
 		return err
 	}
@@ -108,6 +108,9 @@ func run() error {
 	}
 	fmt.Printf("settlement_idx=%s state=%s recipient=%s sent_nano=%d estimated_gain_nano=%d actual_gain_nano=%d amount_usd=%s usd_per_ton=%s body_hash=%s fee_cap_nano=%d used_nano=%d platform_storage_nano=%d charged_usd=%s\n",
 		*idx, r.State, r.Recipient, r.SentNano, r.EstimatedGainNano, r.ActualGainNano, r.AmountUsd.StringFixed(2), r.UsdPerTon, r.PayoutSignature, r.FeeCapNano, r.UsedFeeNano, r.PlatformStorageNano, r.ChargedUsd.StringFixed(2))
+	if r.AssetId == chainassets.TONDepositTestUSDT {
+		fmt.Printf("asset=%s net_token_atoms=%d usd_per_token=%s estimated_funding_nano=%d actual_funding_nano=%d\n", r.AssetId, r.NetTokenAtoms, r.UsdPerToken, r.EstimatedFundingNano, r.ActualFundingNano)
+	}
 	if r.TonIntentId.Valid {
 		var fee, bearer, operator, reason, proof string
 		if err = db.QueryRowContext(ctx, `SELECT COALESCE(CAST(actual_nano AS CHAR),'pending'),fee_bearer,operator_name,decision_reason,COALESCE(failure_json,'')

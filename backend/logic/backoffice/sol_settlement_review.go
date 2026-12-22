@@ -17,6 +17,7 @@ import (
 
 // Preflight checks the confirmed net amount against a fresh network snapshot.
 type SettlementPreflight interface {
+	CheckTONUSDTSettlement(context.Context, chainassets.TONWithdrawalConfig, string, string, int64) (chainassets.TONUSDTWithdrawalPreview, error)
 	CheckTONSettlement(context.Context, chainassets.TONWithdrawalConfig, string, string, int64) (chainassets.TONWithdrawalPreview, error)
 	chainassets.NileTransferChecker
 	SolReturnTransfer(context.Context, string, string, string, string) (chainassets.SolReturnTransfer, error)
@@ -96,9 +97,22 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 	var plan chainassets.SolReturnTransfer
 	var base chainassets.BaseSettlementPlan
 	var nile chainassets.NileTransferPlan
-	var ton chainassets.TONWithdrawalPreview
-	if original.AssetId == chainassets.TONTestnetNative {
-		ton, err = chain.CheckTONSettlement(ctx, s.tonSettlementPreview, original.Recipient, original.TonPublicKey, original.SentNano)
+	var tonExpiry time.Time
+	var tonBudget int64
+	if original.AssetId == chainassets.TONDepositTestUSDT {
+		token, e := chain.CheckTONUSDTSettlement(ctx, s.tonSettlementPreview, original.Recipient, original.TonPublicKey, original.NetTokenAtoms)
+		if errors.Is(e, chainassets.ErrTONWithdrawalFeeBudget) {
+			return r, apperror.New(apperror.Conflict, e)
+		}
+		if e != nil {
+			return r, e
+		}
+		if !tonUSDTSettlementAllowed(original, token, original.FeeCapNano) {
+			return r, apperror.New(apperror.Conflict, errors.New("TON USDT settlement requires new authorization"))
+		}
+		tonExpiry, tonBudget = token.ExpiresAt, token.Budget.Shift(9).IntPart()
+	} else if original.AssetId == chainassets.TONTestnetNative {
+		ton, err := chain.CheckTONSettlement(ctx, s.tonSettlementPreview, original.Recipient, original.TonPublicKey, original.SentNano)
 		if errors.Is(err, chainassets.ErrTONWithdrawalFeeBudget) {
 			return r, apperror.New(apperror.Conflict, err)
 		}
@@ -108,6 +122,7 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if !tonSettlementAllowed(original, ton, original.FeeCapNano) {
 			return r, apperror.New(apperror.Conflict, nil)
 		}
+		tonExpiry, tonBudget = ton.ExpiresAt, ton.FeeBudget.Shift(9).IntPart()
 	} else if chainassets.IsNileWithdrawalAsset(original.AssetId) {
 		nile, err = checkNileSettlement(ctx, chain, original, original.FeeCapSun)
 		if errors.Is(err, chainassets.ErrNileWithdrawalTermsChanged) {
@@ -162,7 +177,7 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if !now.Before(r.ExpiresAt) {
 			return apperror.New(apperror.Conflict, errors.New("settlement quote expired during review"))
 		}
-		if r.AssetId == chainassets.TONTestnetNative && !now.Before(ton.ExpiresAt) {
+		if chainassets.IsTONWithdrawalAsset(r.AssetId) && !now.Before(tonExpiry) {
 			return apperror.New(apperror.Conflict, nil)
 		}
 		if chainassets.IsNileWithdrawalAsset(r.AssetId) && !now.Before(nile.ExpiresAt) {
@@ -177,8 +192,8 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if approving {
 			r.State, r.ReviewReason, r.ReviewedAt = SettlementApproved, reason, sql.NullTime{Time: now, Valid: true}
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=? WHERE id=?", r.State, reason, now, r.Id)
-		} else if r.AssetId == chainassets.TONTestnetNative {
-			r.State, r.RequestedAt, r.RequestFeeNano = SettlementRequested, sql.NullTime{Time: now, Valid: true}, ton.FeeBudget.Shift(9).IntPart()
+		} else if chainassets.IsTONWithdrawalAsset(r.AssetId) {
+			r.State, r.RequestedAt, r.RequestFeeNano = SettlementRequested, sql.NullTime{Time: now, Valid: true}, tonBudget
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,requested_at=?,request_fee_nano=? WHERE id=?", r.State, now, r.RequestFeeNano, r.Id)
 		} else if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 			r.State, r.RequestedAt, r.RequestFeeSun = SettlementRequested, sql.NullTime{Time: now, Valid: true}, nile.BudgetSun
@@ -233,7 +248,7 @@ func settlementPlanAllowed(r SolSettlement, plan chainassets.SolReturnTransfer) 
 func sameSettlementTerms(a, b SolSettlement) bool {
 	return a.AcceptedQuoteId == b.AcceptedQuoteId && a.MerchantId == b.MerchantId && a.Sender == b.Sender && a.Recipient == b.Recipient &&
 		a.TonPublicKey == b.TonPublicKey && a.SentNano == b.SentNano && a.EstimatedGainNano == b.EstimatedGainNano &&
-		a.FeeCapNano == b.FeeCapNano && a.EstimatedFeeNano == b.EstimatedFeeNano && a.UsdPerTon == b.UsdPerTon &&
+		a.EstimatedFundingNano == b.EstimatedFundingNano && a.FeeCapNano == b.FeeCapNano && a.EstimatedFeeNano == b.EstimatedFeeNano && a.UsdPerTon == b.UsdPerTon &&
 		a.EnergyLimitSun == b.EnergyLimitSun && a.EstimatedEnergySun == b.EstimatedEnergySun && a.UsdPerTrx == b.UsdPerTrx && a.NetSun == b.NetSun && a.FeeCapSun == b.FeeCapSun &&
 		a.EstimatedFeeSun == b.EstimatedFeeSun && a.FirstReceiptFeeSun == b.FirstReceiptFeeSun && a.ActivationFeeSun == b.ActivationFeeSun &&
 		a.UsdPerEth == b.UsdPerEth && a.NetWei.Equal(b.NetWei) && a.FeeCapWei.Equal(b.FeeCapWei) && a.FirstReceiptFeeWei.Equal(b.FirstReceiptFeeWei) &&
@@ -246,4 +261,10 @@ func tonSettlementAllowed(r SolSettlement, q chainassets.TONWithdrawalPreview, b
 	return q.Sender == r.Sender && q.Recipient == r.Recipient && q.PublicKey == r.TonPublicKey && q.Sent.Equal(decimal.New(r.SentNano, -9)) &&
 		q.FeeBudget.IsPositive() && q.FeeBudget.LessThanOrEqual(decimal.New(budget, -9)) &&
 		!q.PlatformFee.IsNegative() && q.PlatformFee.LessThanOrEqual(q.FeeBudget) && q.EstimatedGain.IsPositive()
+}
+
+func tonUSDTSettlementAllowed(r SolSettlement, q chainassets.TONUSDTWithdrawalPreview, budget int64) bool {
+	return q.Sender == r.Sender && q.Recipient == r.Recipient && q.PublicKey == r.TonPublicKey && q.NetUSDT.Equal(decimal.New(r.NetTokenAtoms, -6)) &&
+		q.Budget.IsPositive() && q.Budget.LessThanOrEqual(decimal.New(budget, -9)) && !q.NetworkFee.IsNegative() && !q.AccountFunding.IsNegative() &&
+		q.NetworkFee.Add(q.AccountFunding).LessThanOrEqual(q.Budget) && (r.EstimatedFundingNano > 0 || q.AccountFunding.IsZero())
 }

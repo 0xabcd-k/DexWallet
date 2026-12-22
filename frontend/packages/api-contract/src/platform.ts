@@ -146,6 +146,7 @@ export interface ApplySolRefundRequestParams {
 }
 
 export interface ApplySolSettlementRequest {
+	estimatedFundingTon?: string
 	fundingCapSol?: string
 	feePolicy?: string
 }
@@ -924,6 +925,7 @@ export interface CompletionListRequestParams {
 }
 
 export interface ConfirmSolSettlementRequest {
+	estimatedFundingTon?: string
 	fundingCapSol?: string
 	quoteIdx: string
 	feePolicy: string
@@ -3287,6 +3289,8 @@ export interface SolSettlementData {
 	usdPerEth: string
 	usdPerTrx?: string
 	usdPerTon?: string
+	estimatedFundingTon?: string
+	actualFundingTon?: string
 	sentTon?: string
 	estimatedGainTon?: string
 	recipientFeeTon?: string

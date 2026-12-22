@@ -1890,62 +1890,84 @@ for (const usdt of [false, true]) {
   });
 }
 
-test('merchant TON settlement separates sent amount, recipient costs and net gain', async ({ page }) => {
-  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
-  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session',
-    JSON.stringify({ generation: 'ton-settlement', token: raw })), token('merchant', 1));
-  const target = { merchantIdx: userIdx, network: 'ton-testnet', assetId: 'ton-testnet:ton',
-    addressVersion: 1, address: '0:' + 'a'.repeat(64) };
-  const entry: SolSettlementData = { ...target, settlementIdx: '01234567890123456', quoteIdx: '', reviewEnabled: true,
-    feePolicy: 'ton_actual_shared_v1', submittedAt: 0, requestedAt: 0, closedAt: 0, amountUsd: '10.00',
-    usdPerEth: '', netEth: '', feeCapEth: '', requestFeeEth: '', networkFeeEth: '', usedFeeEth: '',
-    usdPerTon: '1000', sentTon: '0.009', estimatedGainTon: '0.0089', feeCapTon: '0.001', estimatedFeeTon: '0.00039',
-    recipientFeeTon: '0.0001', networkFeeTon: '0', usedFeeTon: '0', chargedUsd: '0.00', payoutSignature: '',
-    usdPerSol: '', netSol: '', requestFeeSol: '', networkFeeSol: '', usedFeeSol: '', feeCapSol: '',
-    usdPerUsdc: '', netUsdc: '', usdPerTestUsdt: '', netTestUsdt: '', fundingCapSol: '', fundedSol: '',
-    expiresAt: Date.now() + 120_000, state: 'quoted', reviewReason: '' };
-  await page.route('**/api/v1/merchant/funds', route => route.fulfill({ json: envelope({ ...target,
-    incomeUsd: '12.50', payableUsd: '12.50', minimumUsd: '10.00', refundHeldUsd: '0.00',
-    settlementHeldUsd: '0.00', availableUsd: '12.50', canQuote: true, canApply: true } satisfies MerchantFundsData) }));
-  const path = '**/api/v1/merchant/sol-settlements';
-  await page.route(path + '?*', route => route.fulfill({ json: envelope({ items: entry.submittedAt ? [entry] : [] }) }));
-  const publicKey = 'b'.repeat(64);
-  await page.route(path + '/quote', route => {
-    expect(route.request().postDataJSON()).toEqual({ addressVersion: 1, amountUsd: '10', tonPublicKey: publicKey });
-    return route.fulfill({ json: envelope(entry) });
+for (const jetton of [false, true]) {
+  test(jetton ? 'merchant TON USDT settlement requires consent only for positive funding'
+    : 'merchant TON settlement separates sent amount, recipient costs and net gain', async ({ page }) => {
+    (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+    await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session',
+      JSON.stringify({ generation: 'ton-settlement', token: raw })), token('merchant', 1));
+    const target = { merchantIdx: userIdx, network: 'ton-testnet', assetId: jetton
+      ? 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e' : 'ton-testnet:ton',
+      addressVersion: 1, address: '0:' + 'a'.repeat(64) };
+    const entry: SolSettlementData = { ...target, settlementIdx: '01234567890123456', quoteIdx: '', reviewEnabled: true,
+      feePolicy: 'ton_actual_shared_v1', submittedAt: 0, requestedAt: 0, closedAt: 0, amountUsd: '10.00',
+      usdPerEth: '', netEth: '', feeCapEth: '', requestFeeEth: '', networkFeeEth: '', usedFeeEth: '',
+      usdPerTon: '1000', sentTon: '0.009', estimatedGainTon: '0.0089', feeCapTon: '0.001', estimatedFeeTon: '0.00039',
+      recipientFeeTon: '0.0001', networkFeeTon: '0', usedFeeTon: '0', chargedUsd: '0.00', payoutSignature: '',
+      usdPerSol: '', netSol: '', requestFeeSol: '', networkFeeSol: '', usedFeeSol: '', feeCapSol: '',
+      usdPerUsdc: '', netUsdc: '', usdPerTestUsdt: '', netTestUsdt: '', fundingCapSol: '', fundedSol: '',
+      expiresAt: Date.now() + 120_000, state: 'quoted', reviewReason: '' };
+    if (jetton) Object.assign(entry, { feePolicy: 'ton_usdt_actual_shared_v1', netTestUsdt: '0.009',
+      usdPerTestUsdt: '1000', usdPerTon: '200', estimatedFundingTon: '0', estimatedFeeTon: '0.002771941', feeCapTon: '0.005',
+      sentTon: undefined, estimatedGainTon: undefined, recipientFeeTon: undefined });
+    await page.route('**/api/v1/merchant/funds', route => route.fulfill({ json: envelope({ ...target,
+      incomeUsd: '12.50', payableUsd: '12.50', minimumUsd: '10.00', refundHeldUsd: '0.00',
+      settlementHeldUsd: '0.00', availableUsd: '12.50', canQuote: true, canApply: true } satisfies MerchantFundsData) }));
+    const path = '**/api/v1/merchant/sol-settlements';
+    await page.route(path + '?*', route => route.fulfill({ json: envelope({ items: entry.submittedAt ? [entry] : [] }) }));
+    const publicKey = 'b'.repeat(64);
+    await page.route(path + '/quote', route => {
+      expect(route.request().postDataJSON()).toEqual({ addressVersion: 1, amountUsd: '10', tonPublicKey: publicKey });
+      return route.fulfill({ json: envelope(entry) });
+    });
+    await page.route(path + '/' + entry.settlementIdx + '/apply', route => {
+      expect(route.request().postDataJSON()).toEqual({ feePolicy: entry.feePolicy,
+        ...(jetton && { estimatedFundingTon: '0.000974433' }) });
+      entry.submittedAt = Date.now(); entry.state = 'pending'; entry.quoteIdx = '00123456789012345';
+      return route.fulfill({ json: envelope(entry) });
+    });
+    await page.goto('http://127.0.0.1:5174/settlements');
+    await page.getByLabel('Settlement amount (USD)').fill('10');
+    const estimate = page.getByRole('button', { name: 'Estimate net payout' });
+    const key = page.getByLabel(/Receiving wallet public key/);
+    await key.fill(publicKey);
+    await estimate.click();
+    for (const value of jetton ? ['0.009 Test USDT', '1000 USD', '200 USD', '0.005 TON', '0.002771941 TON']
+      : ['0.009 TON', '0.0089 TON', '0.0001 TON', '0.00039 TON', '0.001 TON']) {
+      await expect(page.getByText(value, { exact: true })).toBeVisible();
+    }
+    const consent = page.getByRole('checkbox', { name: /I authorize actual network fees/ });
+    if (jetton) {
+      await expect(page.getByRole('checkbox')).toHaveCount(1);
+      await expect(page.getByText('Estimated token account top-up')).toHaveCount(0);
+      entry.estimatedFundingTon = '0.000974433';
+    }
+    await consent.check();
+    await key.clear();
+    await expect(consent).toHaveCount(0);
+    await key.fill(publicKey);
+    await estimate.click();
+    await expect(consent).not.toBeChecked();
+    const submit = page.getByRole('button', { name: 'Reserve funds and submit for review' });
+    await expect(submit).toBeDisabled();
+    await consent.check();
+    if (jetton) {
+      await expect(page.getByText('Estimated token account top-up')).toBeVisible();
+      await expect(submit).toBeDisabled();
+      await page.getByRole('checkbox', { name: /authorize actual token account funding/ }).check();
+    }
+    await submit.click();
+    await expect(page.locator('summary')).toContainText('Pending review');
+    Object.assign(entry, { state: 'settled', closedAt: Date.now(), chargedUsd: '9.38', actualGainTon: '0.00889',
+      networkFeeTon: '0.000388', usedFeeTon: '0.000388', platformStorageTon: '0.000000023', payoutSignature: 'c'.repeat(64) });
+    if (jetton) Object.assign(entry, { actualGainTon: undefined, chargedUsd: '9.74', actualFundingTon: '0.000974433',
+      networkFeeTon: '0.002771941', usedFeeTon: '0.003746374' });
+    await page.reload();
+    await page.locator('summary').click();
+    for (const value of jetton ? ['0.26 USD', '0.003746374 TON', 'Actual reserve deposited', 'Combined network and reserve cap']
+      : ['Actual wallet increase', '0.00889 TON', '0.000000023 TON', '0.62 USD', 'Signed message body hash']) {
+      await expect(page.getByText(value, { exact: true })).toBeVisible();
+    }
+    await expect(page.locator('details.bo-settlement')).not.toContainText('SOL');
   });
-  await page.route(path + '/' + entry.settlementIdx + '/apply', route => {
-    expect(route.request().postDataJSON()).toEqual({ feePolicy: entry.feePolicy });
-    entry.submittedAt = Date.now(); entry.state = 'pending'; entry.quoteIdx = '00123456789012345';
-    return route.fulfill({ json: envelope(entry) });
-  });
-  await page.goto('http://127.0.0.1:5174/settlements');
-  await page.getByLabel('Settlement amount (USD)').fill('10');
-  const estimate = page.getByRole('button', { name: 'Estimate net payout' });
-  const key = page.getByLabel(/Receiving wallet public key/);
-  await key.fill(publicKey);
-  await estimate.click();
-  for (const value of ['0.009 TON', '0.0089 TON', '0.0001 TON', '0.00039 TON', '0.001 TON']) {
-    await expect(page.getByText(value, { exact: true })).toBeVisible();
-  }
-  const consent = page.getByRole('checkbox');
-  await consent.check();
-  await key.clear();
-  await expect(consent).toHaveCount(0);
-  await key.fill(publicKey);
-  await estimate.click();
-  await expect(consent).not.toBeChecked();
-  const submit = page.getByRole('button', { name: 'Reserve funds and submit for review' });
-  await expect(submit).toBeDisabled();
-  await consent.check();
-  await submit.click();
-  await expect(page.locator('summary')).toContainText('Pending review');
-  Object.assign(entry, { state: 'settled', closedAt: Date.now(), chargedUsd: '9.38', actualGainTon: '0.00889',
-    networkFeeTon: '0.000388', usedFeeTon: '0.000388', platformStorageTon: '0.000000023', payoutSignature: 'c'.repeat(64) });
-  await page.reload();
-  await page.locator('summary').click();
-  for (const value of ['Actual wallet increase', '0.00889 TON', '0.000000023 TON', '0.62 USD', 'Signed message body hash']) {
-    await expect(page.getByText(value, { exact: true })).toBeVisible();
-  }
-  await expect(page.locator('details.bo-settlement')).not.toContainText('SOL');
-});
+}

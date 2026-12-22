@@ -27,12 +27,13 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	var bound bool
 	j := view(r).Jetton
 	var jettonCost chainreceipt.TONJettonWithdrawalCost
-	settle, fail := s.settleWithdrawal, s.failWithdrawal
-	if strings.HasPrefix(key, MerchantSettlementPrefix) {
+	settle, settleJetton, fail := s.settleWithdrawal, s.settleJetton, s.failWithdrawal
+	merchant := strings.HasPrefix(key, MerchantSettlementPrefix)
+	if merchant {
 		if err = s.checkMerchantSettlement(ctx, r); err != nil {
 			return result, err
 		}
-		bound, settle, fail = true, s.settleMerchant, s.failMerchant
+		bound, settle, settleJetton, fail = true, s.settleMerchant, s.settleMerchantJetton, s.failMerchant
 	} else if strings.HasPrefix(key, tonWithdrawalPrefix) {
 		if err = s.store.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE ton_intent_id=?)", r.Id); err != nil {
 			return result, err
@@ -53,7 +54,11 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		jettonRequest := chainreceipt.TONJettonSentRequest{TONSentRequest: request, AssetID: r.AssetId, Master: j.Master, Wallet: j.Wallet, AttachTON: j.AttachTON, ForwardTON: j.ForwardTON, QueryID: j.QueryID}
 		if bound {
 			var archive string
-			err = s.store.conn.QueryRowCtx(ctx, &archive, "SELECT ton_jetton_evidence FROM usd_withdrawal WHERE ton_intent_id=? AND status='completed'", r.Id)
+			query := "SELECT ton_jetton_evidence FROM usd_withdrawal WHERE ton_intent_id=? AND status='completed'"
+			if merchant {
+				query = "SELECT jetton_evidence FROM merchant_ton_settlement_attempt WHERE intent_id=? AND jetton_evidence IS NOT NULL"
+			}
+			err = s.store.conn.QueryRowCtx(ctx, &archive, query, r.Id)
 			switch {
 			case err == nil:
 				result, jettonCost, err = receipts.StoredJettonWithdrawal(ctx, jettonRequest, archive)
@@ -78,7 +83,7 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		return result, fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
 	}
 	if bound && j.Master != "" {
-		return result, s.settleJetton(ctx, r, jettonCost)
+		return result, settleJetton(ctx, r, jettonCost)
 	}
 	if bound {
 		cost, err := receipts.StoredNativeWithdrawalCost(ctx, request, result.Receipt.Transaction.Signature)

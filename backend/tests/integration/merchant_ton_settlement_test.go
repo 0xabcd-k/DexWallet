@@ -82,7 +82,7 @@ func TestMerchantTONSettlementExecution(t *testing.T) {
 			source := recoveryFixtureSource(t, f)
 			receipts := chainreceipt.NewTON(sqlx.NewSqlConnFromDB(db), tx, source)
 			out := tonSender(t, db, tx, f.Wallet, nil, tonSendBroadcast(tonNoBroadcast))
-			out.WithMerchantSettlement(exec.Settle, exec.Fail)
+			out.WithMerchantSettlement(exec.Settle, exec.SettleUSDT, exec.Fail)
 			if _, err = out.Step(ctx, key, receipts); !errors.Is(err, chainsend.ErrConflict) {
 				t.Fatal("unbound transfer", err)
 			}
@@ -207,6 +207,11 @@ func TestMerchantTONSettlementMigration(t *testing.T) {
 	for _, bad := range []string{"net_sun=1", "usd_per_ton=''", "estimated_gain_nano=9000001", "estimated_fee_nano=1000001", "used_fee_nano=1", "actual_gain_nano=1"} {
 		if _, err = db.Exec("UPDATE merchant_sol_settlement SET " + bad + " WHERE address_version=2"); err == nil || !strings.Contains(err.Error(), "ck_sol_settlement_terms") {
 			t.Fatal("invalid terms", bad, err)
+		}
+	}
+	for _, version := range []uint{126, 125} {
+		if err = m.Migrate(version); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if err = m.Migrate(124); err == nil || !strings.Contains(err.Error(), "ck_sol_settlement_terms") {

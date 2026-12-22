@@ -42,6 +42,7 @@ const (
 
 type Config struct {
 	TONSettlementPreview             *chainassets.TONWithdrawalConfig `json:",optional"`
+	TONUSDTSettlements               bool                             `json:",optional"`
 	TONSettlements                   bool                             `json:",optional"`
 	NileSettlementTreasury           string                           `json:",optional"`
 	NileUSDTSettlements              bool                             `json:",optional"`
@@ -108,6 +109,7 @@ type Service struct {
 	nileUSDTSettlements              bool
 	nileSettlementUSDTEnergyLimitSun int64
 	tonSettlementPreview             chainassets.TONWithdrawalConfig
+	tonUSDTSettlements               bool
 	tonSettlements                   bool
 	nileSettlementTreasury           string
 	nileTRXSettlements               bool
@@ -179,7 +181,11 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 			return nil, err
 		}
 		cfg.Treasury = treasury
+		if c.TONUSDTSettlements && cfg.JettonFeeBudgetNano <= 0 {
+			return nil, fmt.Errorf("TON USDT settlement requires a positive Jetton fee budget")
+		}
 		s.tonSettlementPreview, s.tonSettlements = cfg, c.TONSettlements
+		s.tonUSDTSettlements = c.TONUSDTSettlements
 	}
 	if localPaymentsEnabled && c.NileSettlementTreasury != "" {
 		if _, err := tronnative.AddressBytes(c.NileSettlementTreasury); err != nil {

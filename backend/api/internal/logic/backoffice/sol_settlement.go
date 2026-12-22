@@ -36,16 +36,24 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	}
 	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
 	v.AmountUsd = r.AmountUsd.StringFixed(2)
-	if r.AssetId == chainassets.TONTestnetNative {
+	if chainassets.IsTONWithdrawalAsset(r.AssetId) {
 		ton := func(n int64) string { return decimal.New(n, -9).String() }
-		v.UsdPerTon, v.SentTon, v.EstimatedGainTon = r.UsdPerTon, ton(r.SentNano), ton(r.EstimatedGainNano)
-		v.RecipientFeeTon, v.FeeCapTon, v.EstimatedFeeTon = ton(r.SentNano-r.EstimatedGainNano), ton(r.FeeCapNano), ton(r.EstimatedFeeNano)
+		v.UsdPerTon, v.FeeCapTon, v.EstimatedFeeTon = r.UsdPerTon, ton(r.FeeCapNano), ton(r.EstimatedFeeNano)
 		v.NetworkFeeTon, v.UsedFeeTon, v.PlatformStorageTon = ton(r.NetworkFeeNano), ton(r.UsedFeeNano), ton(r.PlatformStorageNano)
 		if r.RequestedAt.Valid {
 			v.RequestFeeTon = ton(r.RequestFeeNano)
 		}
-		if r.State == domain.SettlementSettled {
-			v.ActualGainTon = ton(r.ActualGainNano)
+		if r.AssetId == chainassets.TONDepositTestUSDT {
+			v.UsdPerTestUsdt, v.NetTestUsdt = r.UsdPerToken, decimal.New(r.NetTokenAtoms, -6).String()
+			v.EstimatedFundingTon = ton(r.EstimatedFundingNano)
+			if r.State == domain.SettlementSettled {
+				v.ActualFundingTon = ton(r.ActualFundingNano)
+			}
+		} else {
+			v.SentTon, v.EstimatedGainTon, v.RecipientFeeTon = ton(r.SentNano), ton(r.EstimatedGainNano), ton(r.SentNano-r.EstimatedGainNano)
+			if r.State == domain.SettlementSettled {
+				v.ActualGainTon = ton(r.ActualGainNano)
+			}
 		}
 	} else if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 		trx := func(sun int64) string { return decimal.New(sun, -6).String() }

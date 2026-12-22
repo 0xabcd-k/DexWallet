@@ -190,7 +190,7 @@ ALTER TABLE merchant_payable
     settlement_held_usd>=0 AND refund_held_usd+settlement_held_usd<=balance_usd);
 ALTER TABLE merchant_sol_settlement_quote
   ADD CONSTRAINT fk_sol_quote_settlement FOREIGN KEY (settlement_id) REFERENCES merchant_sol_settlement (id),
-  ADD CONSTRAINT ck_sol_settlement_quote CHECK (previous_id>=0 AND ((usd_per_ton='' AND sent_nano=0 AND estimated_gain_nano=0 AND fee_cap_nano=0 AND estimated_fee_nano=0 AND (
+  ADD CONSTRAINT ck_sol_settlement_quote CHECK (previous_id>=0 AND ((usd_per_ton='' AND estimated_funding_nano=0 AND sent_nano=0 AND estimated_gain_nano=0 AND fee_cap_nano=0 AND estimated_fee_nano=0 AND (
     (energy_limit_sun=0 AND estimated_energy_sun=0 AND usd_per_trx='' AND net_sun=0 AND fee_cap_sun=0 AND estimated_fee_sun=0
       AND activation_fee_sun=0 AND first_receipt_fee_sun=0 AND (
       (net_wei=0 AND first_receipt_fee_wei=0 AND fee_cap_wei=0 AND usd_per_eth='' AND fee_cap_lamports>0
@@ -210,17 +210,21 @@ ALTER TABLE merchant_sol_settlement_quote
         AND energy_limit_sun>0 AND energy_limit_sun<fee_cap_sun AND estimated_energy_sun BETWEEN 0 AND energy_limit_sun
         AND first_receipt_fee_sun BETWEEN 0 AND estimated_energy_sun
         AND estimated_fee_sun-estimated_energy_sun BETWEEN 0 AND fee_cap_sun-energy_limit_sun)))))
-    OR (usd_per_ton<>'' AND sent_nano>0 AND estimated_gain_nano BETWEEN 1 AND sent_nano
+    OR (usd_per_ton<>''
      AND fee_cap_nano>0 AND estimated_fee_nano BETWEEN 0 AND fee_cap_nano
-     AND net_lamports=0 AND fee_cap_lamports=0 AND net_token_atoms=0 AND usd_per_sol='' AND usd_per_token=''
+     AND net_lamports=0 AND fee_cap_lamports=0 AND usd_per_sol=''
      AND funding_cap_lamports=0 AND net_wei=0 AND fee_cap_wei=0 AND first_receipt_fee_wei=0 AND usd_per_eth=''
      AND energy_limit_sun=0 AND estimated_energy_sun=0 AND usd_per_trx='' AND net_sun=0 AND fee_cap_sun=0
-     AND estimated_fee_sun=0 AND activation_fee_sun=0 AND first_receipt_fee_sun=0 AND fee_policy='ton_actual_shared_v1'))
+     AND estimated_fee_sun=0 AND activation_fee_sun=0 AND first_receipt_fee_sun=0 AND (
+       (fee_policy='ton_actual_shared_v1' AND sent_nano>0 AND estimated_gain_nano BETWEEN 1 AND sent_nano
+        AND net_token_atoms=0 AND usd_per_token='' AND estimated_funding_nano=0)
+       OR (fee_policy='ton_usdt_actual_shared_v1' AND sent_nano=0 AND estimated_gain_nano=0
+        AND net_token_atoms>0 AND usd_per_token<>'' AND estimated_funding_nano BETWEEN 0 AND fee_cap_nano-estimated_fee_nano))))
     AND fee_policy<>'' AND (accepted_at IS NULL OR accepted_at<expires_at));
 ALTER TABLE merchant_sol_settlement
   ADD CONSTRAINT fk_sol_settlement_address FOREIGN KEY (merchant_id,address_version)
     REFERENCES merchant_settlement_address (merchant_id,version),
-  ADD CONSTRAINT ck_sol_settlement_terms CHECK (amount_usd>0 AND sender<>recipient AND ((usd_per_ton='' AND sent_nano=0 AND estimated_gain_nano=0 AND fee_cap_nano=0 AND estimated_fee_nano=0
+  ADD CONSTRAINT ck_sol_settlement_terms CHECK (amount_usd>0 AND sender<>recipient AND ((usd_per_ton='' AND estimated_funding_nano=0 AND actual_funding_nano=0 AND sent_nano=0 AND estimated_gain_nano=0 AND fee_cap_nano=0 AND estimated_fee_nano=0
      AND ton_public_key='' AND used_fee_nano=0 AND network_fee_nano=0 AND request_fee_nano=0
      AND actual_gain_nano=0 AND platform_storage_nano=0 AND ton_intent_id IS NULL AND (
     (energy_limit_sun=0 AND estimated_energy_sun=0 AND usd_per_trx='' AND net_sun=0 AND fee_cap_sun=0 AND estimated_fee_sun=0
@@ -250,17 +254,23 @@ ALTER TABLE merchant_sol_settlement
         AND energy_limit_sun>0 AND energy_limit_sun<fee_cap_sun AND estimated_energy_sun BETWEEN 0 AND energy_limit_sun
         AND first_receipt_fee_sun BETWEEN 0 AND estimated_energy_sun
         AND estimated_fee_sun-estimated_energy_sun BETWEEN 0 AND fee_cap_sun-energy_limit_sun)))))
-    OR (usd_per_ton<>'' AND sent_nano>0 AND estimated_gain_nano BETWEEN 1 AND sent_nano
+    OR (usd_per_ton<>''
      AND fee_cap_nano>0 AND estimated_fee_nano BETWEEN 0 AND fee_cap_nano
-     AND net_lamports=0 AND fee_cap_lamports=0 AND net_token_atoms=0 AND usd_per_sol='' AND usd_per_token=''
+     AND net_lamports=0 AND fee_cap_lamports=0 AND usd_per_sol=''
      AND funding_cap_lamports=0 AND net_wei=0 AND fee_cap_wei=0 AND first_receipt_fee_wei=0 AND usd_per_eth=''
      AND energy_limit_sun=0 AND estimated_energy_sun=0 AND usd_per_trx='' AND net_sun=0 AND fee_cap_sun=0
      AND estimated_fee_sun=0 AND activation_fee_sun=0 AND first_receipt_fee_sun=0
-     AND network='ton-testnet' AND asset_id='ton-testnet:ton' AND payout_id IS NULL AND base_payout_id IS NULL AND tron_payout_id IS NULL
+     AND network='ton-testnet' AND payout_id IS NULL AND base_payout_id IS NULL AND tron_payout_id IS NULL
      AND request_fee_wei=0 AND used_fee_wei=0 AND network_fee_wei=0 AND request_fee_lamports=0
      AND used_fee_lamports=0 AND network_fee_lamports=0 AND funded_lamports=0 AND request_fee_sun=0 AND used_fee_sun=0 AND network_fee_sun=0
-     AND used_fee_nano>=0 AND network_fee_nano>=used_fee_nano AND request_fee_nano>=0 AND platform_storage_nano>=0
-     AND ((state='settled' AND actual_gain_nano>0) OR (state<>'settled' AND actual_gain_nano=0))))),
+     AND used_fee_nano>=0 AND network_fee_nano>=0 AND network_fee_nano>=used_fee_nano-actual_funding_nano AND request_fee_nano>=0 AND platform_storage_nano>=0
+     AND (
+       (asset_id='ton-testnet:ton' AND sent_nano>0 AND estimated_gain_nano BETWEEN 1 AND sent_nano
+        AND net_token_atoms=0 AND usd_per_token='' AND estimated_funding_nano=0 AND actual_funding_nano=0
+        AND ((state='settled' AND actual_gain_nano>0) OR (state<>'settled' AND actual_gain_nano=0)))
+       OR (asset_id='ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e' AND sent_nano=0 AND estimated_gain_nano=0 AND actual_gain_nano=0
+        AND net_token_atoms>0 AND usd_per_token<>'' AND estimated_funding_nano BETWEEN 0 AND fee_cap_nano-estimated_fee_nano
+        AND actual_funding_nano>=0 AND (actual_funding_nano=0 OR state='settled')))))),
   ADD CONSTRAINT fk_sol_settlement_quote FOREIGN KEY (id,accepted_quote_id)
     REFERENCES merchant_sol_settlement_quote (settlement_id,id),
   ADD CONSTRAINT ck_sol_settlement_review CHECK (
@@ -288,7 +298,9 @@ ALTER TABLE merchant_ton_settlement_attempt
   ADD CONSTRAINT fk_ton_settlement_quote FOREIGN KEY (settlement_id,quote_id) REFERENCES merchant_sol_settlement_quote (settlement_id,id),
   ADD CONSTRAINT fk_ton_settlement_voucher FOREIGN KEY (voucher_id) REFERENCES ledger_voucher (id),
   ADD CONSTRAINT ck_ton_settlement_cost CHECK (budget_nano>0 AND storage_nano>=0 AND (platform_shortfall=0 OR merchant_nano=0) AND merchant_nano>=0 AND merchant_nano<=budget_nano
-    AND ((actual_nano IS NULL AND merchant_nano=0) OR (actual_nano IS NOT NULL AND actual_nano>=merchant_nano)));
+    AND funding_nano>=0 AND (funding_nano=0 OR jetton_evidence IS NOT NULL)
+    AND (jetton_evidence IS NULL OR (failure_json IS NULL AND actual_nano IS NOT NULL))
+    AND ((actual_nano IS NULL AND merchant_nano=0) OR (actual_nano IS NOT NULL AND actual_nano>=0 AND actual_nano>=merchant_nano-funding_nano)));
 ALTER TABLE merchant_nile_settlement_attempt
   ADD CONSTRAINT fk_nile_settlement_payment FOREIGN KEY (payout_id) REFERENCES tron_payout (id),
   ADD CONSTRAINT fk_nile_settlement_quote FOREIGN KEY (settlement_id,quote_id) REFERENCES merchant_sol_settlement_quote (settlement_id,id),

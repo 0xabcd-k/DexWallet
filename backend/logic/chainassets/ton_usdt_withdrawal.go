@@ -19,6 +19,10 @@ import (
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
+func IsTONWithdrawalAsset(asset string) bool {
+	return asset == TONTestnetNative || asset == TONDepositTestUSDT
+}
+
 type TONUSDTWithdrawalPreview struct {
 	NetUSDT, NetworkFee, AccountFunding, Budget, DebitUSD, USDPerTON, USDPerUSDT decimal.Decimal
 	FirstReceipt                                                                 bool
@@ -29,10 +33,19 @@ type TONUSDTWithdrawalPreview struct {
 }
 
 func (s *Service) PreviewTONUSDTWithdrawal(ctx context.Context, user int64, c TONWithdrawalConfig, recipient, publicKey string, total decimal.Decimal) (TONUSDTWithdrawalPreview, error) {
-	return s.previewTONUSDTWithdrawal(ctx, user, c, recipient, publicKey, total, time.Now)
+	return s.previewTONUSDTTransfer(ctx, user, c, recipient, publicKey, total, time.Now, depositPreviewTTL)
 }
 
-func (s *Service) previewTONUSDTWithdrawal(ctx context.Context, user int64, c TONWithdrawalConfig, recipient, publicKey string, total decimal.Decimal, now func() time.Time) (TONUSDTWithdrawalPreview, error) {
+// Approval, payout request and signing each require their own fresh simulation.
+// Only the merchant's price authorization gets the longer window, never the
+// rate source or the simulation used for signing.
+const tonUSDTSettlementQuoteTTL = 2 * time.Minute
+
+func (s *Service) PreviewTONUSDTSettlement(ctx context.Context, merchant int64, c TONWithdrawalConfig, recipient, publicKey string, total decimal.Decimal) (TONUSDTWithdrawalPreview, error) {
+	return s.previewTONUSDTTransfer(ctx, merchant, c, recipient, publicKey, total, time.Now, tonUSDTSettlementQuoteTTL)
+}
+
+func (s *Service) previewTONUSDTTransfer(ctx context.Context, user int64, c TONWithdrawalConfig, recipient, publicKey string, total decimal.Decimal, now func() time.Time, ttl time.Duration) (TONUSDTWithdrawalPreview, error) {
 	var q TONUSDTWithdrawalPreview
 	if !total.IsPositive() || !total.Equal(total.Truncate(2)) {
 		return q, badTarget("expected positive USD to cents")
@@ -63,6 +76,41 @@ func (s *Service) previewTONUSDTWithdrawal(ctx context.Context, user int64, c TO
 	if atoms.BigInt().BitLen() > 120 {
 		return q, badTarget("USDT exceeds Jetton transfer precision")
 	}
+	q, err = s.simulateTONUSDTTransfer(ctx, n, route, owner, key, atoms, q.Budget, now, ttl)
+	if err != nil {
+		return q, err
+	}
+	q.USDPerTON, q.USDPerUSDT, q.RateSource, q.RateVersion = rates.native, rates.pay, rates.source, rates.version
+	q.DebitUSD = q.NetUSDT.Mul(rates.pay).Add(q.NetworkFee.Add(q.AccountFunding).Mul(rates.native)).Truncate(2)
+	if rates.until.Before(q.ExpiresAt) {
+		q.ExpiresAt = rates.until
+	}
+	if !now().Before(q.ExpiresAt) {
+		return q, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("test USDT estimate expired"))
+	}
+	return q, nil
+}
+
+// CheckTONUSDTSettlement prices only the network work for the original
+// token amount. A market price update cannot change an approved transfer.
+func (s *Service) CheckTONUSDTSettlement(ctx context.Context, c TONWithdrawalConfig, recipient, publicKey string, atoms int64) (TONUSDTWithdrawalPreview, error) {
+	var q TONUSDTWithdrawalPreview
+	n := Network{ID: TONTestnet, Family: TON, Testnet: true}
+	route, err := newTONDepositRoute(TONDepositFeeConfig{c.Treasury, c.TonAPIURL}, n)
+	if err != nil || atoms <= 0 || c.JettonFeeBudgetNano <= 0 || s.endpoints[TONTestnet].TestUSDTContract != TONDepositTestMaster {
+		return q, badTarget("invalid TON test USDT settlement")
+	}
+	owner, key, err := tonWithdrawalRecipient(n, route.platform, recipient, publicKey)
+	if err != nil {
+		return q, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	return s.simulateTONUSDTTransfer(ctx, n, route, owner, key, decimal.NewFromInt(atoms), decimal.New(c.JettonFeeBudgetNano, -9), time.Now, depositPreviewTTL)
+}
+
+func (s *Service) simulateTONUSDTTransfer(ctx context.Context, n Network, route *tonDepositRoute, owner string, key []byte, atoms, budget decimal.Decimal, now func() time.Time, ttl time.Duration) (TONUSDTWithdrawalPreview, error) {
+	q := TONUSDTWithdrawalPreview{Budget: budget}
 	head, err := s.tonDepositHead(ctx, n, route.emulator, now)
 	if err != nil {
 		return q, err
@@ -124,18 +172,9 @@ func (s *Service) previewTONUSDTWithdrawal(ctx context.Context, user int64, c TO
 		return q, apperror.New(apperror.ServiceUnavailable, ErrTONWithdrawalFeeBudget)
 	}
 	q.Sender, q.Recipient, q.RecipientState, q.PublicKey = route.platform, owner, dst.Status, hex.EncodeToString(key)
-	q.RateVersion = rates.version
 	q.Seqno, q.Subwallet, q.ValidUntil = seq, id, until
 	q.JettonWallet, q.PayloadHash = token.sender.StringRaw(), hex.EncodeToString(payload.Hash())
-	q.USDPerTON, q.USDPerUSDT, q.RateSource = rates.native, rates.pay, rates.source
-	q.DebitUSD = q.NetUSDT.Mul(rates.pay).Add(spent.Mul(rates.native)).Truncate(2)
-	q.ExpiresAt = head.Add(depositPreviewTTL)
-	if rates.until.Before(q.ExpiresAt) {
-		q.ExpiresAt = rates.until
-	}
-	if !now().Before(q.ExpiresAt) {
-		return q, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("test USDT estimate expired"))
-	}
+	q.ExpiresAt = head.Add(ttl)
 	return q, nil
 }
 

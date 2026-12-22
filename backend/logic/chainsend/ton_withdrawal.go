@@ -46,12 +46,20 @@ func (s *TON) InsertSignedWithdrawal(ctx context.Context, tx sqlx.Session, id in
 }
 
 func (s *TON) InsertJettonWithdrawal(ctx context.Context, tx sqlx.Session, id int64, q chainassets.TONUSDTWithdrawalPreview, key ed25519.PrivateKey) (int64, string, error) {
-	if id <= 0 || s.sender != q.Sender || s.wallet.SubwalletID != q.Subwallet || s.wallet.JettonMaster != chainassets.TONDepositTestMaster || len(q.PayloadHash) != 64 {
+	if id <= 0 {
 		return 0, "", ErrConflict
 	}
-	p := Proposal{Key: TONWithdrawalKey(id), Recipient: q.Recipient, Atoms: q.NetUSDT.Shift(6).String(), Seqno: q.Seqno, ValidUntil: q.ValidUntil, Jetton: JettonTransfer{Master: chainassets.TONDepositTestMaster, Wallet: q.JettonWallet, AttachTON: strconv.FormatInt(chainassets.TONJettonTransferNano, 10), ForwardTON: "1", QueryID: strconv.FormatUint(uint64(q.ValidUntil), 10)}}
+	return s.insertJetton(ctx, tx, TONWithdrawalKey(id), q, key)
+}
+
+func (s *TON) insertJetton(ctx context.Context, tx sqlx.Session, req string, q chainassets.TONUSDTWithdrawalPreview, key ed25519.PrivateKey) (int64, string, error) {
+	if s.sender != q.Sender || s.wallet.SubwalletID != q.Subwallet || s.wallet.JettonMaster != chainassets.TONDepositTestMaster || len(q.PayloadHash) != 64 {
+		return 0, "", ErrConflict
+	}
+	p := Proposal{Key: req, Recipient: q.Recipient, Atoms: q.NetUSDT.Shift(6).String(), Seqno: q.Seqno, ValidUntil: q.ValidUntil, Jetton: JettonTransfer{Master: chainassets.TONDepositTestMaster, Wallet: q.JettonWallet, AttachTON: strconv.FormatInt(chainassets.TONJettonTransferNano, 10), ForwardTON: "1", QueryID: strconv.FormatUint(uint64(q.ValidUntil), 10)}}
 	return s.insertWithdrawal(ctx, tx, p, q.Subwallet, q.ExpiresAt, q.PayloadHash, key)
 }
+
 func (s *TON) insertWithdrawal(ctx context.Context, tx sqlx.Session, p Proposal, subwallet uint32, expires time.Time, expectedPayload string, key ed25519.PrivateKey) (int64, string, error) {
 	r, body, err := s.candidate(p)
 	if err != nil {

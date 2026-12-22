@@ -140,9 +140,10 @@ type ApplySolRefundRequest struct {
 }
 
 type ApplySolSettlementRequest struct {
-	FundingCapSol string `json:"fundingCapSol,optional"`
-	SettlementIdx string `path:"settlementIdx"`
-	FeePolicy     string `json:"feePolicy,optional"`
+	EstimatedFundingTon string `json:"estimatedFundingTon,optional"`
+	FundingCapSol       string `json:"fundingCapSol,optional"`
+	SettlementIdx       string `path:"settlementIdx"`
+	FeePolicy           string `json:"feePolicy,optional"`
 }
 
 type ApplyTestUsdtRefundRequest struct {
@@ -894,10 +895,11 @@ type CompletionListRequest struct {
 }
 
 type ConfirmSolSettlementRequest struct {
-	FundingCapSol string `json:"fundingCapSol,optional"`
-	SettlementIdx string `path:"settlementIdx"`
-	QuoteIdx      string `json:"quoteIdx"`
-	FeePolicy     string `json:"feePolicy"`
+	EstimatedFundingTon string `json:"estimatedFundingTon,optional"`
+	FundingCapSol       string `json:"fundingCapSol,optional"`
+	SettlementIdx       string `path:"settlementIdx"`
+	QuoteIdx            string `json:"quoteIdx"`
+	FeePolicy           string `json:"feePolicy"`
 }
 
 type ConfirmedDepositQuoteData struct {
@@ -3220,6 +3222,8 @@ type SolSettlementData struct {
 	UsdPerEth             string `json:"usdPerEth"`
 	UsdPerTrx             string `json:"usdPerTrx,optional,omitempty"`
 	UsdPerTon             string `json:"usdPerTon,optional,omitempty"`
+	EstimatedFundingTon   string `json:"estimatedFundingTon,optional,omitempty"`
+	ActualFundingTon      string `json:"actualFundingTon,optional,omitempty"`
 	SentTon               string `json:"sentTon,optional,omitempty"`
 	EstimatedGainTon      string `json:"estimatedGainTon,optional,omitempty"`
 	RecipientFeeTon       string `json:"recipientFeeTon,optional,omitempty"`

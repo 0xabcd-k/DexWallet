@@ -20,6 +20,10 @@ const TONMainnetZeroState = "F6OpKZKqvqeFp6CQmFomXNMfMj2EnaUSOXN+Mh+wVWk="
 const TONTestnetZeroState = "gj+B8wb/AmlPk1z1AhVI484rhrUpgSr2oSFIh56VoSg="
 const tonPublicRequestInterval = 1100 * time.Millisecond
 
+// Leave room for variable arrival times during consecutive public testnet
+// emulations. Keyed providers and TON Center have separate quotas.
+const tonAPIRequestInterval = 1700 * time.Millisecond
+
 type TONEvidence struct {
 	JettonHistory *TONJettonWalletHistory `json:"jettonHistory,omitempty"`
 	Trace         json.RawMessage         `json:"trace,omitempty"`

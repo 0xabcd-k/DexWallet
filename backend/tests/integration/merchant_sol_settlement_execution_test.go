@@ -21,6 +21,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/mr-tron/base58"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -49,7 +50,7 @@ func seedSettlementPayable(t *testing.T, ctx context.Context, db *sql.DB, ledger
 		t.Fatal(err)
 	}
 	network := chainassets.SolanaDevnet
-	if asset == chainassets.TONTestnetNative {
+	if chainassets.IsTONWithdrawalAsset(asset) {
 		network = chainassets.TONTestnet
 	} else if chainassets.IsNileWithdrawalAsset(asset) {
 		network = chainassets.TRONNile
@@ -87,6 +88,9 @@ func submitSettlementWithKey(t *testing.T, ctx context.Context, s *bo.Service, c
 		t.Fatal("quote", err)
 	}
 	id := idx(bo.SolSettlementRealm, r.Id)
+	if consent.FeePolicy == bo.TONUSDTSettlementGasPolicy && r.EstimatedFundingNano > 0 {
+		consent.EstimatedFundingTON = decimal.New(r.EstimatedFundingNano, -9).String()
+	}
 	r, err = s.ApplySolSettlement(ctx, merchant, id, consent)
 	if err != nil {
 		t.Fatal(err)

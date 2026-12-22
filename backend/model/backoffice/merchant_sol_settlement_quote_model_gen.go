@@ -40,38 +40,39 @@ type (
 	}
 
 	MerchantSolSettlementQuote struct {
-		UsdPerTon          string          `db:"usd_per_ton"`
-		SentNano           int64           `db:"sent_nano"`
-		EstimatedGainNano  int64           `db:"estimated_gain_nano"`
-		FeeCapNano         int64           `db:"fee_cap_nano"`
-		EstimatedFeeNano   int64           `db:"estimated_fee_nano"`
-		EnergyLimitSun     int64           `db:"energy_limit_sun"`
-		EstimatedEnergySun int64           `db:"estimated_energy_sun"`
-		UsdPerTrx          string          `db:"usd_per_trx"`
-		NetSun             int64           `db:"net_sun"`
-		FeeCapSun          int64           `db:"fee_cap_sun"`
-		EstimatedFeeSun    int64           `db:"estimated_fee_sun"`
-		ActivationFeeSun   int64           `db:"activation_fee_sun"`
-		FirstReceiptFeeSun int64           `db:"first_receipt_fee_sun"`
-		UsdPerEth          string          `db:"usd_per_eth"`
-		NetWei             decimal.Decimal `db:"net_wei"`
-		FeeCapWei          decimal.Decimal `db:"fee_cap_wei"`
-		FirstReceiptFeeWei decimal.Decimal `db:"first_receipt_fee_wei"`
-		NetTokenAtoms      int64           `db:"net_token_atoms"`
-		UsdPerToken        string          `db:"usd_per_token"`
-		FundingCapLamports int64           `db:"funding_cap_lamports"`
-		PreviousPayoutId   int64           `db:"previous_payout_id"`
-		Id                 int64           `db:"id"`
-		SettlementId       int64           `db:"settlement_id"`
-		PreviousId         int64           `db:"previous_id"`
-		UsdPerSol          string          `db:"usd_per_sol"`
-		RateSource         string          `db:"rate_source"`
-		RateVersion        string          `db:"rate_version"`
-		NetLamports        int64           `db:"net_lamports"`
-		FeeCapLamports     int64           `db:"fee_cap_lamports"`
-		ExpiresAt          time.Time       `db:"expires_at"`
-		FeePolicy          string          `db:"fee_policy"`
-		AcceptedAt         sql.NullTime    `db:"accepted_at"`
+		UsdPerTon            string          `db:"usd_per_ton"`
+		SentNano             int64           `db:"sent_nano"`
+		EstimatedFundingNano int64           `db:"estimated_funding_nano"`
+		EstimatedGainNano    int64           `db:"estimated_gain_nano"`
+		FeeCapNano           int64           `db:"fee_cap_nano"`
+		EstimatedFeeNano     int64           `db:"estimated_fee_nano"`
+		EnergyLimitSun       int64           `db:"energy_limit_sun"`
+		EstimatedEnergySun   int64           `db:"estimated_energy_sun"`
+		UsdPerTrx            string          `db:"usd_per_trx"`
+		NetSun               int64           `db:"net_sun"`
+		FeeCapSun            int64           `db:"fee_cap_sun"`
+		EstimatedFeeSun      int64           `db:"estimated_fee_sun"`
+		ActivationFeeSun     int64           `db:"activation_fee_sun"`
+		FirstReceiptFeeSun   int64           `db:"first_receipt_fee_sun"`
+		UsdPerEth            string          `db:"usd_per_eth"`
+		NetWei               decimal.Decimal `db:"net_wei"`
+		FeeCapWei            decimal.Decimal `db:"fee_cap_wei"`
+		FirstReceiptFeeWei   decimal.Decimal `db:"first_receipt_fee_wei"`
+		NetTokenAtoms        int64           `db:"net_token_atoms"`
+		UsdPerToken          string          `db:"usd_per_token"`
+		FundingCapLamports   int64           `db:"funding_cap_lamports"`
+		PreviousPayoutId     int64           `db:"previous_payout_id"`
+		Id                   int64           `db:"id"`
+		SettlementId         int64           `db:"settlement_id"`
+		PreviousId           int64           `db:"previous_id"`
+		UsdPerSol            string          `db:"usd_per_sol"`
+		RateSource           string          `db:"rate_source"`
+		RateVersion          string          `db:"rate_version"`
+		NetLamports          int64           `db:"net_lamports"`
+		FeeCapLamports       int64           `db:"fee_cap_lamports"`
+		ExpiresAt            time.Time       `db:"expires_at"`
+		FeePolicy            string          `db:"fee_policy"`
+		AcceptedAt           sql.NullTime    `db:"accepted_at"`
 	}
 )
 
@@ -117,14 +118,14 @@ func (m *defaultMerchantSolSettlementQuoteModel) FindOneBySettlementIdId(ctx con
 }
 
 func (m *defaultMerchantSolSettlementQuoteModel) Insert(ctx context.Context, data *MerchantSolSettlementQuote) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementQuoteRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerTon, data.SentNano, data.EstimatedGainNano, data.FeeCapNano, data.EstimatedFeeNano, data.EnergyLimitSun, data.EstimatedEnergySun, data.UsdPerTrx, data.NetSun, data.FeeCapSun, data.EstimatedFeeSun, data.ActivationFeeSun, data.FirstReceiptFeeSun, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.PreviousPayoutId, data.SettlementId, data.PreviousId, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.FeePolicy, data.AcceptedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementQuoteRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerTon, data.SentNano, data.EstimatedFundingNano, data.EstimatedGainNano, data.FeeCapNano, data.EstimatedFeeNano, data.EnergyLimitSun, data.EstimatedEnergySun, data.UsdPerTrx, data.NetSun, data.FeeCapSun, data.EstimatedFeeSun, data.ActivationFeeSun, data.FirstReceiptFeeSun, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.PreviousPayoutId, data.SettlementId, data.PreviousId, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.FeePolicy, data.AcceptedAt)
 	return ret, err
 }
 
 func (m *defaultMerchantSolSettlementQuoteModel) Update(ctx context.Context, newData *MerchantSolSettlementQuote) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolSettlementQuoteRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerTon, newData.SentNano, newData.EstimatedGainNano, newData.FeeCapNano, newData.EstimatedFeeNano, newData.EnergyLimitSun, newData.EstimatedEnergySun, newData.UsdPerTrx, newData.NetSun, newData.FeeCapSun, newData.EstimatedFeeSun, newData.ActivationFeeSun, newData.FirstReceiptFeeSun, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.PreviousPayoutId, newData.SettlementId, newData.PreviousId, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.FeePolicy, newData.AcceptedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerTon, newData.SentNano, newData.EstimatedFundingNano, newData.EstimatedGainNano, newData.FeeCapNano, newData.EstimatedFeeNano, newData.EnergyLimitSun, newData.EstimatedEnergySun, newData.UsdPerTrx, newData.NetSun, newData.FeeCapSun, newData.EstimatedFeeSun, newData.ActivationFeeSun, newData.FirstReceiptFeeSun, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.PreviousPayoutId, newData.SettlementId, newData.PreviousId, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.FeePolicy, newData.AcceptedAt, newData.Id)
 	return err
 }
 

@@ -82,7 +82,7 @@ func recoveryFixtureSource(t *testing.T, f recoveryFixture) *recoverySource {
 	defer a.Close()
 	return &recoverySource{tonReceiptSource: &tonReceiptSource{catalog: a.Catalog(), proof: f.Evidence}}
 }
-func restoreRecoveryFixture(t *testing.T, db *sql.DB, f recoveryFixture) {
+func recoveryEnvelope(t *testing.T, f recoveryFixture) (*cell.Cell, *cell.Cell) {
 	t.Helper()
 	raw := f.Evidence.Parent
 	if f.Intent.Jetton.Master != "" {
@@ -111,13 +111,19 @@ func restoreRecoveryFixture(t *testing.T, db *sql.DB, f recoveryFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return body, ext
+}
+
+func restoreRecoveryFixture(t *testing.T, db *sql.DB, f recoveryFixture) {
+	t.Helper()
+	_, ext := recoveryEnvelope(t, f)
 	j := ""
 	if f.Intent.Jetton.Master != "" {
 		b, _ := json.Marshal(f.Intent.Jetton)
 		j = string(b)
 	}
 	row := &sendmodel.ChainSendIntent{Network: f.Intent.Network, RequestKey: f.Intent.Key, Sender: f.Intent.Sender, Recipient: f.Intent.Recipient, AssetId: f.Intent.AssetID, AmountAtoms: f.Intent.Atoms, JettonJson: j, PublicKey: hex.EncodeToString(f.Wallet.PublicKey), SubwalletId: int64(f.Wallet.SubwalletID), Seqno: int64(f.Intent.Seqno), ValidUntil: int64(f.Intent.ValidUntil), PayloadHash: f.Intent.PayloadHash, SignedBoc: sql.NullString{String: base64.StdEncoding.EncodeToString(ext.ToBOC()), Valid: true}, MessageHash: f.Intent.MessageHash, BodyHash: f.Intent.BodyHash, State: chainsend.BroadcastUnknown, Attempts: 1, RecoveryState: chainsend.RecoveryReady, RecoveryNextAt: time.Now().Add(-time.Minute)}
-	if _, err = sendmodel.NewChainSendIntentModel(sqlx.NewSqlConnFromDB(db)).Insert(context.Background(), row); err != nil {
+	if _, err := sendmodel.NewChainSendIntentModel(sqlx.NewSqlConnFromDB(db)).Insert(context.Background(), row); err != nil {
 		t.Fatal(err)
 	}
 }

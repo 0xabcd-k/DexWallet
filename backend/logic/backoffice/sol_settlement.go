@@ -27,6 +27,7 @@ const (
 type SolSettlement = model.MerchantSolSettlement
 
 type SolSettlementQuoter interface {
+	PreviewTONUSDTSettlement(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONUSDTWithdrawalPreview, error)
 	PreviewTONWithdrawal(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONWithdrawalPreview, error)
 	QuoteNileUSDTWithdrawal(context.Context, int64, string, string, decimal.Decimal, int64) (chainassets.WithdrawalTerms, error)
 	QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error)
@@ -56,7 +57,7 @@ func (s *Service) QuoteSettlement(ctx context.Context, a Actor, chain SolSettlem
 	if amount.GreaterThan(v.Available) {
 		return row, apperror.New(apperror.InsufficientBalance, nil)
 	}
-	if tonPublicKey != "" && v.Address.AssetId != chainassets.TONTestnetNative {
+	if tonPublicKey != "" && !chainassets.IsTONWithdrawalAsset(v.Address.AssetId) {
 		return row, apperror.New(apperror.InvalidArgument, nil)
 	}
 	row = SolSettlement{TonPublicKey: tonPublicKey, MerchantId: v.MerchantID, AddressVersion: version, Network: v.Address.Network, AssetId: v.Address.AssetId,
@@ -144,7 +145,7 @@ func (s *Service) ApplySolSettlement(ctx context.Context, a Actor, idx string, c
 		row.State, row.SubmittedAt = SettlementPending, sql.NullTime{Time: now, Valid: true}
 		// Legacy clients may still reserve funds. They cannot authorize a payout implicitly.
 		if consent != (SettlementConsent{}) || row.AssetId != chainassets.SolanaDevnetSOL {
-			if !s.settlementRoute(row) || !consent.matches(row.AssetId, row.FundingCapLamports) {
+			if !s.settlementRoute(row) || !consent.matches(row.AssetId, row.FundingCapLamports, row.EstimatedFundingNano) {
 				return apperror.New(apperror.Conflict, nil)
 			}
 			quote := settlementQuote(row)

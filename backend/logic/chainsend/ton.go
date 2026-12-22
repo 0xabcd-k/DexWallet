@@ -89,17 +89,18 @@ type Broadcaster interface {
 	SubmitTON(context.Context, string, []byte) error
 }
 type TON struct {
-	store            *Store
-	wallet           Wallet
-	sender           string
-	signer           Signer
-	broadcaster      Broadcaster
-	now              func() time.Time
-	settleMerchant   TONWithdrawalSettlement
-	failMerchant     TONFailureSettlement
-	settleWithdrawal TONWithdrawalSettlement
-	failWithdrawal   TONFailureSettlement
-	settleJetton     TONJettonSettlement
+	store                *Store
+	wallet               Wallet
+	sender               string
+	signer               Signer
+	broadcaster          Broadcaster
+	now                  func() time.Time
+	settleMerchant       TONWithdrawalSettlement
+	settleMerchantJetton TONJettonSettlement
+	failMerchant         TONFailureSettlement
+	settleWithdrawal     TONWithdrawalSettlement
+	failWithdrawal       TONFailureSettlement
+	settleJetton         TONJettonSettlement
 }
 
 func NewTON(store *Store, w Wallet, signer Signer, broadcaster Broadcaster) (*TON, error) {

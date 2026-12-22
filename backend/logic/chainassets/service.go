@@ -141,7 +141,7 @@ func NewWithMarketRates(c Config, limiter Limiter, rates MarketRateReader) (*Ser
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 4
 	transport.MaxConnsPerHost = 16
-	s := &Service{publicSolHistory: rate.NewLimiter(rate.Every(2*time.Second), 1), publicTONCenter: rate.NewLimiter(rate.Every(tonPublicRequestInterval), 1), publicTonAPI: rate.NewLimiter(rate.Every(tonPublicRequestInterval), 1), marketRates: rates, networks: catalog(), endpoints: map[string]Endpoint{}, timeout: timeout, limiter: limiter,
+	s := &Service{publicSolHistory: rate.NewLimiter(rate.Every(2*time.Second), 1), publicTONCenter: rate.NewLimiter(rate.Every(tonPublicRequestInterval), 1), publicTonAPI: rate.NewLimiter(rate.Every(tonAPIRequestInterval), 1), marketRates: rates, networks: catalog(), endpoints: map[string]Endpoint{}, timeout: timeout, limiter: limiter,
 		client: &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
 	for _, e := range c.Networks {
 		s.endpoints[e.Network] = e

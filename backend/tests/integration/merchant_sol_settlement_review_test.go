@@ -42,6 +42,10 @@ func (settlementFunds) CheckNileUSDTTransfer(context.Context, string, string, st
 	return chainassets.NileTransferPlan{}, errors.New("unexpected Nile USDT check for Solana")
 }
 
+func (settlementFunds) CheckTONUSDTSettlement(context.Context, chainassets.TONWithdrawalConfig, string, string, int64) (chainassets.TONUSDTWithdrawalPreview, error) {
+	panic("unexpected TON USDT check")
+}
+
 func (settlementFunds) CheckTONSettlement(context.Context, chainassets.TONWithdrawalConfig, string, string, int64) (chainassets.TONWithdrawalPreview, error) {
 	panic("unexpected TON transfer")
 }

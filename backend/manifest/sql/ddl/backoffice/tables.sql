@@ -164,6 +164,7 @@ CREATE TABLE `merchant_balance_refund` (
 CREATE TABLE `merchant_sol_settlement_quote` (
   `usd_per_ton` varchar(80) NOT NULL DEFAULT '',
   `sent_nano` bigint NOT NULL DEFAULT 0,
+  `estimated_funding_nano` bigint NOT NULL DEFAULT 0,
   `estimated_gain_nano` bigint NOT NULL DEFAULT 0,
   `fee_cap_nano` bigint NOT NULL DEFAULT 0,
   `estimated_fee_nano` bigint NOT NULL DEFAULT 0,
@@ -201,6 +202,7 @@ CREATE TABLE `merchant_sol_settlement_quote` (
 CREATE TABLE `merchant_sol_settlement` (
   `usd_per_ton` varchar(80) NOT NULL DEFAULT '',
   `sent_nano` bigint NOT NULL DEFAULT 0,
+  `estimated_funding_nano` bigint NOT NULL DEFAULT 0,
   `estimated_gain_nano` bigint NOT NULL DEFAULT 0,
   `fee_cap_nano` bigint NOT NULL DEFAULT 0,
   `estimated_fee_nano` bigint NOT NULL DEFAULT 0,
@@ -219,6 +221,7 @@ CREATE TABLE `merchant_sol_settlement` (
   `used_fee_nano` bigint NOT NULL DEFAULT 0,
   `network_fee_nano` bigint NOT NULL DEFAULT 0,
   `request_fee_nano` bigint NOT NULL DEFAULT 0,
+  `actual_funding_nano` bigint NOT NULL DEFAULT 0,
   `actual_gain_nano` bigint NOT NULL DEFAULT 0,
   `platform_storage_nano` bigint NOT NULL DEFAULT 0,
   `ton_intent_id` bigint DEFAULT NULL,
@@ -299,6 +302,8 @@ CREATE TABLE `merchant_ton_settlement_attempt` (
   `budget_nano` bigint NOT NULL,
   `actual_nano` bigint DEFAULT NULL,
   `merchant_nano` bigint NOT NULL DEFAULT 0,
+  `funding_nano` bigint NOT NULL DEFAULT 0,
+  `jetton_evidence` mediumtext NULL,
   `storage_nano` bigint NOT NULL DEFAULT 0,
   `platform_shortfall` tinyint NOT NULL DEFAULT 0,
   `failure_json` mediumtext NULL,
