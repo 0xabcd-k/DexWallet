@@ -30,6 +30,10 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 		}
 		return row
 	}
+	call("GET", integrationPath, admin, nil, 401, "UNAUTHENTICATED")
+	if v := readIntegration(t, call, merchant); v.State != bo.Unbound || v.Credential.CanManage || v.Credential.MerchantIdx != "" || v.Webhook.Available || v.Webhook.PublicKey != "" || len(v.Addresses) > 0 || v.BalancePaymentsEnabled {
+		t.Fatal("integration before onboarding", v)
+	}
 	call("GET", "/v1/merchant/fund-statement", merchant, nil, 403, "PERMISSION_DENIED")
 	call("GET", "/v1/merchant/dashboard", admin, nil, 401, "UNAUTHENTICATED")
 	if v := readDashboard(t, call, merchant); v.State != bo.Unbound || v.MerchantIdx != "" || v.OrderCount != 0 {

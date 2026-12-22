@@ -133,6 +133,9 @@ func checkSettlementAddresses(t *testing.T, s *shared.ServiceContext, admin, mer
 	call("POST", own, merchant, input, 409, "CONFLICT")
 	input.ExpectedVersion = 1
 	call("POST", own, merchant, input, 200, "OK")
+	if v := readIntegration(t, call, merchant); v.CurrentVersion != 1 || v.LatestVersion != 2 || len(v.Addresses) != 2 || v.Addresses[0].State != bo.Pending || v.Addresses[1] != a {
+		t.Fatal("pending version obscured approved address", v)
+	}
 	if d := read(merchant); d.CurrentVersion != 1 || d.LatestVersion != 2 || len(d.Versions) != 2 || d.CanSubmit {
 		t.Fatal("change replaced active destination", d)
 	}

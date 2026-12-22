@@ -32,6 +32,18 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+const integrationPath = "/v1/merchant/integration"
+
+func readIntegration(t *testing.T, call orderHTTPCall, token string) types.MerchantIntegrationData {
+	t.Helper()
+	_, raw := call("GET", integrationPath, token, nil, 200, "OK")
+	var v types.MerchantIntegrationData
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, other string, p, otherP types.MerchantOnboardingData, call func(string, string, string, any, int, string) (http.Header, json.RawMessage), api http.Handler) {
 	t.Helper()
 	ctx := context.Background()
@@ -160,6 +172,10 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	call("POST", reviewOther, admin, types.ReviewMerchantApplicationRequest{Revision: otherP.Revision + 2, Decision: bo.Approve, Reason: "distinct enterprise verified"}, 200, "OK")
 	foreign.PublicKey = pb
 	call("POST", manage, other, foreign, 200, "OK")
+	own, another := readIntegration(t, call, merchant), readIntegration(t, call, other)
+	if own.State != bo.Active || own.DisplayName != p.Details.DisplayName || own.Credential.Fingerprint != fa || own.Credential.MerchantIdx != p.MerchantIdx || another.Credential.MerchantIdx != otherP.MerchantIdx || another.Credential.Fingerprint != fb || !own.BalancePaymentsEnabled {
+		t.Fatal("merchant profile or credential mismatch", own, another)
+	}
 	otherClaims := claims(1)
 	otherClaims["iss"] = otherP.MerchantIdx
 	otherID, err := s.Backoffice.Decode(bo.MerchantProfile, otherP.MerchantIdx)
@@ -318,6 +334,9 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	if v := readDashboard(t, call, merchant); v.State != bo.Paused || v.Reason != "pause new orders" || v.OrderCount == 0 {
 		t.Fatal("paused merchant lost history", v)
 	}
+	if v := readIntegration(t, call, merchant); v.State != bo.Paused || v.BalancePaymentsEnabled || !v.Credential.CanManage || v.Credential.Version != 2 || v.Credential.Fingerprint != fb {
+		t.Fatal("paused integration lost rotated credential", v)
+	}
 	pausedInput := orderFixture("paused-new")
 	call("POST", "/v1/merchant/orders", merchant, pausedInput, 403, "PERMISSION_DENIED")
 	call("POST", "/v1/merchant/orders", merchant, orderFixture("shop-001"), 200, "OK")
@@ -328,6 +347,9 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	call("POST", review, admin, types.ReviewMerchantApplicationRequest{Revision: p.Revision + 1, Decision: bo.Resume, Reason: "restore"}, 200, "OK")
 	change.Reason = "remove retired integration"
 	call("POST", manage, merchant, change, 200, "OK")
+	if v := readIntegration(t, call, merchant); v.Credential.State != bo.CredentialRevoked || v.Credential.Fingerprint != "" || v.Credential.Version != 3 {
+		t.Fatal("stale revoked credential", v)
+	}
 	if v := read(merchant); v.State != bo.CredentialRevoked || v.Version != 3 || v.Fingerprint != "" {
 		t.Fatal("revoked", v)
 	}

@@ -145,6 +145,9 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	hook := webhookData(t, raw)
 	settings := types.MerchantWebhookCommand{MerchantIdx: hook.MerchantIdx, ExpectedVersion: hook.Version, Operation: bo.WebhookSave, Endpoint: sink.url, Reason: "refund test"}
 	call("POST", hookPath, merchant, settings, 200, "OK")
+	if w := readIntegration(t, call, merchant).Webhook; w.Endpoint != sink.url || w.Version != hook.Version+1 || w.TestState != bo.WebhookTestNone || w.TestCreatedAt != 0 {
+		t.Fatal("old test reused after re-enabling the same URL", w)
+	}
 	exec("ALTER TABLE merchant_delivery ADD CONSTRAINT test_refund_fault CHECK (event_version=1)")
 	call("POST", endpoint(second.RefundIdx), admin, review, 500, "INTERNAL_ERROR")
 	check("67.50", "12.50", "12.50", 0)

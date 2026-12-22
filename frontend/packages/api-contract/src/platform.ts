@@ -2199,6 +2199,35 @@ export interface MerchantIdentityCheckResponse {
 	data: MerchantIdentityCheckData
 }
 
+export interface MerchantIntegrationData {
+	state: 'unbound' | 'ready' | 'draft' | 'pending' | 'returned' | 'active' | 'paused'
+	displayName: string
+	reason: string
+	credential: MerchantAPICredentialData
+	webhook: MerchantIntegrationWebhook
+	currentVersion: number
+	latestVersion: number
+	addresses: Array<SettlementAddressVersion>
+	balancePaymentsEnabled: boolean
+}
+
+export interface MerchantIntegrationResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantIntegrationData
+}
+
+export interface MerchantIntegrationWebhook {
+	available: boolean
+	version: number
+	endpoint: string
+	publicKey: string
+	audience: string
+	testState: 'none' | 'pending' | 'sending' | 'delivered' | 'attention'
+	testCreatedAt: number
+}
+
 export interface MerchantNileTrxPreviewData {
 	orderIdx: string
 	walletAddress: string

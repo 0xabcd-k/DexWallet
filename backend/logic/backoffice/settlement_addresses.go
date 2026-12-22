@@ -35,12 +35,16 @@ func (s *Service) OwnSettlementAddresses(ctx context.Context, a Actor) (Settleme
 	if err != nil {
 		return SettlementAddresses{}, err
 	}
+	return s.store.settlementAddresses(ctx, p)
+}
+
+func (m *store) settlementAddresses(ctx context.Context, p Onboarding) (SettlementAddresses, error) {
 	result := SettlementAddresses{MerchantID: p.MerchantID, CanSubmit: acceptsAddresses(p)}
 	if p.MerchantID == 0 {
 		return result, nil
 	}
 	// Read both versions from one database snapshot even while another operator approves a change.
-	err = s.store.conn.QueryRowsCtx(ctx, &result.Versions, addressSelect+` WHERE merchant_id=? AND
+	err := m.conn.QueryRowsCtx(ctx, &result.Versions, addressSelect+` WHERE merchant_id=? AND
 		(version=(SELECT MAX(version) FROM merchant_settlement_address WHERE merchant_id=?) OR
 		 version=(SELECT MAX(version) FROM merchant_settlement_address WHERE merchant_id=? AND state=?))
 		ORDER BY version DESC`, p.MerchantID, p.MerchantID, p.MerchantID, AddressApproved)

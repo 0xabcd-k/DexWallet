@@ -190,6 +190,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/merchant/integration",
+					Handler: backoffice.OwnMerchantIntegrationHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/merchant/onboarding",
 					Handler: backoffice.OwnMerchantOnboardingHandler(serverCtx),
 				},

@@ -128,7 +128,13 @@ func (p *webhookSink) setup(t *testing.T, s *shared.ServiceContext, token, merch
 	if len(v.Items) != 1 || v.Items[0].OrderNo != "" {
 		t.Fatal("test event", v)
 	}
+	if w := readIntegration(t, call, token).Webhook; !w.Available || w.TestState != bo.DeliveryPending || w.Version != 1 || w.TestCreatedAt <= 0 || w.Endpoint != p.url || w.PublicKey != p.publicKey || w.Audience != v.Audience {
+		t.Fatal("pending callback test", w)
+	}
 	hookStep(t, s, true)
+	if w := readIntegration(t, call, token).Webhook; w.TestState != bo.DeliveryDone {
+		t.Fatal("test acknowledgement", w)
+	}
 	select {
 	case raw := <-p.received:
 		var msg bo.WebhookMessage
@@ -180,6 +186,9 @@ func (p *webhookSink) checkPayment(t *testing.T, s *shared.ServiceContext, token
 		hookStep(t, s, true)
 	}
 	row = current()
+	if w := readIntegration(t, call, token).Webhook; w.TestState != bo.DeliveryDone {
+		t.Fatal("payment failure overwrote test result", w)
+	}
 	if row.Attempts != 6 || row.State != bo.DeliveryAttention || row.HttpStatus != 503 || row.DueAt != 0 {
 		t.Fatal("retry budget", row)
 	}

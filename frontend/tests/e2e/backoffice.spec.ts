@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { MerchantDashboardData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -13,6 +13,13 @@ const emptyDashboard: MerchantDashboardData = {
   state: 'active', merchantIdx: userIdx, displayName: 'Paper Shop', reason: '', asOf: Date.UTC(2026, 11, 22, 8, 30),
   orderCount: 0, todayPaidCount: 0, todayPaidUsd: '0.00', openCount: 0, processingCount: 0, refundingCount: 0,
   refundingUsd: '0.00', attentionCount: 0, refundHeldUsd: '0.00', settlementHeldUsd: '0.00', availableUsd: '0.00',
+};
+
+const emptyIntegration: MerchantIntegrationData = {
+  state: 'active', displayName: 'Paper Shop', reason: '', currentVersion: 0, latestVersion: 0, addresses: [],
+  balancePaymentsEnabled: true,
+  credential: { merchantIdx: userIdx, canManage: true, state: 'none', version: 0, fingerprint: '', audience: 'local:merchant_api' },
+  webhook: { available: false, version: 0, endpoint: '', publicKey: '', audience: '', testState: 'none', testCreatedAt: 0 },
 };
 
 async function mockBackoffice(page: Page, realm: string) {
@@ -86,6 +93,7 @@ async function mockBackoffice(page: Page, realm: string) {
     )
       return fail(401, 'UNAUTHENTICATED');
     if (realm === 'merchant' && path === '/dashboard') return ok(emptyDashboard);
+    if (realm === 'merchant' && path === '/integration') return ok(emptyIntegration);
     if (path === '/current')
       return ok({
         idx: userIdx,
@@ -417,6 +425,82 @@ test('settlement review switches the effective address and preserves the earlier
   await expect(page.getByText(first, { exact: true })).toBeVisible();
 });
 
+test('merchant integration returns to setup after sign-in and handles unconfigured delivery', async ({ page }) => {
+  const state = await mockBackoffice(page, 'merchant');
+  state.mustChangePassword = false;
+  const target = 'http://127.0.0.1:5174/integration';
+  await page.goto(target);
+  await page.getByLabel('Email', { exact: true }).fill('merchant@example.com');
+  await page.getByLabel('Password', { exact: true }).fill(state.password);
+  await page.getByRole('button', { name: 'Verify password and send code' }).click();
+  await page.getByLabel('Email verification code').fill('123456');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(target);
+  await expect(page.getByText('No key registered')).toBeVisible();
+  await expect(page.getByText('No approved settlement address yet')).toBeVisible();
+  await page.getByRole('tab', { name: 'Verify webhooks' }).click();
+  await expect(page.getByRole('tabpanel')).toContainText('Delivery is paused');
+  await expect(page.getByRole('button', { name: 'Copy example' })).toHaveCount(0);
+});
+
+test('merchant integration scopes settings, examples and webhook tests to the current versions', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => {
+    localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'integration', token: raw }));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => {
+      if (text.includes('private.pem')) throw new Error('clipboard denied');
+      sessionStorage.setItem('example', text);
+    } } });
+  }, token('merchant', 1));
+  let data: MerchantIntegrationData | undefined;
+  await page.route('**/api/v1/merchant/integration', route => {
+    expect(route.request().method()).toBe('GET');
+    return data ? route.fulfill({ json: envelope(data) }) :
+      route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'offline', traceId: 'integration' } });
+  });
+  await page.goto('http://127.0.0.1:5174/integration');
+  await expect(page.getByRole('alert')).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  data = { ...emptyIntegration, state: 'returned', reason: 'Update the registration' };
+  await refresh.click();
+  await expect(page.getByText(data.reason)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View application' })).toHaveAttribute('href', '/onboarding');
+  await expect(page.getByRole('link', { name: 'Merchant API credential' })).toHaveCount(0);
+  const first: SettlementAddressVersion = { merchantIdx: userIdx, version: 2, network: 'base-sepolia',
+    assetId: 'base-sepolia:usdc', address: '0x1111111111111111111111111111111111111111', state: 'approved', reason: '' };
+  const next: SettlementAddressVersion = { ...first, version: 3, state: 'pending', address: '0x2222222222222222222222222222222222222222' };
+  data = { ...emptyIntegration, state: 'paused', reason: 'Confirm ownership', balancePaymentsEnabled: false,
+    currentVersion: 2, latestVersion: 3, addresses: [next, first],
+    credential: { ...emptyIntegration.credential, version: 4, state: 'active', fingerprint: 'abc'.repeat(21) + '0' },
+    webhook: { version: 2, available: true, endpoint: 'https://shop.example/notify', audience: 'test:merchant_webhook',
+      publicKey: 'platformKey', testState: 'delivered', testCreatedAt: Date.UTC(2026, 11, 22, 5) } };
+  await refresh.click();
+  await expect(page.getByText(/Confirm ownership/)).toBeVisible();
+  await expect(page.getByText('Delivered', { exact: true })).toBeVisible();
+  await expect(page.getByText('2026-12-22 05:00:00 UTC')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Settlement addresses' })).toHaveAttribute('href', '/settlement-addresses');
+  await expect(page.getByText(first.address).locator('..')).toContainText('Approved');
+  await expect(page.getByText(next.address).locator('..')).toContainText('Awaiting review');
+  await expect(page.locator('pre').first()).toContainText(userIdx + ' 4 local:merchant_api private.pem');
+  const copy = page.getByRole('button', { name: 'Copy example' });
+  await copy.first().click();
+  await expect(page.getByText(/Clipboard unavailable/)).toBeVisible();
+  await page.getByRole('tab', { name: 'Create and close orders' }).click();
+  await copy.click();
+  const example = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('example')!));
+  expect(await example()).toMatchObject({ orderNo: 'books-12', amountUsd: '12.50', methods: ['balance'] });
+  await page.getByRole('tab', { name: 'Verify webhooks' }).click();
+  await copy.click();
+  expect(await example()).toEqual({ merchantIdx: userIdx, audience: data.webhook.audience, publicKey: data.webhook.publicKey });
+  data = { ...emptyIntegration, credential: { ...emptyIntegration.credential, state: 'revoked', version: 5 },
+    webhook: { ...data.webhook, version: 3, testState: 'none', testCreatedAt: 0 } };
+  await refresh.click();
+  await expect(page.getByText('No test for this URL version')).toBeVisible();
+  await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
+  await expect(page.locator('pre')).toHaveCount(0);
+  await expect(page.getByText('Delivered', { exact: true })).toHaveCount(0);
+});
+
 test('merchant registers only a public key and confirms credential rotation and revocation', async ({ page }) => {
   const merchant = await mockBackoffice(page, 'merchant');
   merchant.mustChangePassword = false;
@@ -439,6 +523,7 @@ test('merchant registers only a public key and confirms credential rotation and 
     return route.fulfill({ json: envelope(row) });
   });
   await page.goto('http://127.0.0.1:5174/overview');
+  await page.getByRole('link', { name: 'Integration settings' }).click();
   await page.getByRole('link', { name: 'Merchant API credential' }).click();
   await expect(page.getByText('No key registered')).toBeVisible();
   const input = page.getByLabel('Enterprise public key (PEM)');
@@ -742,6 +827,7 @@ test('merchant webhook settings, failed attempts and confirmed redelivery', asyn
     return route.fulfill({ json: envelope(data) });
   });
   await page.goto('http://127.0.0.1:5174/overview');
+  await page.getByRole('link', { name: 'Integration settings' }).click();
   await page.getByRole('link', { name: 'Payment webhooks' }).click();
   await expect(page.getByText('verificationKey')).toBeVisible();
   const reason = page.getByLabel('Reason', { exact: true });

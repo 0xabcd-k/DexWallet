@@ -192,3 +192,36 @@
   .fs-in { color: #14604f; }
   .fs-out { color: #964222; }
 }
+
+.merchant-integration {
+  .mi-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+    @media (max-width: 1100px) { grid-template-columns: minmax(0, 1fr); }
+  }
+  .mi-grid section, .mi-guide, .mi-methods {
+    padding: 20px 24px; background: white; border-radius: 14px; border: 1px solid #dfe8e3;
+    overflow-wrap: anywhere;
+  }
+  h2 { margin: 0 0 14px; font-size: 18px; font-weight: 600; }
+  h2 a { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  h2 a::after {
+    content: ''; width: 7px; height: 7px; border-top: 2px solid; border-right: 2px solid; transform: rotate(45deg);
+  }
+  h3 { font-size: 13px; font-weight: 500; color: #52645e; margin: 14px 0 5px; }
+  code { font-size: 13px; line-height: 1.65; }
+  p { color: #52645e; line-height: 1.6; }
+  p:last-child { margin-bottom: 0; }
+  .mi-address > div { margin: 6px 0 2px; }
+  dl { display: grid; grid-template-columns: minmax(140px, 22%) 1fr; gap: 10px 20px; line-height: 1.6; margin-bottom: 0; }
+  dt { font-weight: 600; }
+  dd { margin: 0; }
+  .mi-guide { min-width: 0; }
+  .mi-guide h2 { margin: 0; }
+  .mi-guide p:first-child { margin-top: 0; }
+  .mi-example {
+    margin-top: 16px; padding: 14px 18px; border-radius: 10px; background: #f3f7f5;
+    > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+    pre { white-space: pre-wrap; margin-bottom: 0; user-select: all; }
+    [role=status] { display: block; margin-top: 8px; color: #206657; }
+  }
+}

@@ -43,9 +43,11 @@ export function createBackofficeRouter(
  { path: '/reward-transfers', labelKey: 'boRewardTransfers' },
           { path: '/audits', labelKey: 'boAudits' },
         ]
-      : [{ path: '/orders', labelKey: 'orList' }, { path: '/webhook', labelKey: 'whTitle' }, { path: '/onboarding', labelKey: 'moTitle' }, { path: '/api-credential', labelKey: 'mcTitle' }]),
+      : [{ path: '/orders', labelKey: 'orList' }]),
     { path: '/settlements', labelKey: realm === 'admin' ? 'stQueue' : 'stTitle' },
-    { path: '/settlement-addresses', labelKey: realm === 'admin' ? 'saQueue' : 'saTitle' },
+    ...(realm === 'admin'
+      ? [{ path: '/settlement-addresses', labelKey: 'saQueue' }]
+      : [{ path: '/integration', labelKey: 'miTitle' }, { path: '/onboarding', labelKey: 'moTitle' }]),
     { path: '/settings', labelKey: 'common:settings' },
   ];
   return createBrowserRouter([
@@ -130,6 +132,7 @@ export function createBackofficeRouter(
                      { path: '/orders/new', lazy: async () => ({ Component: (await import('./merchant-orders')).CreateOrder }) },
                      { path: '/orders/view/:orderNo', lazy: async () => ({ Component: (await import('./merchant-orders')).MerchantOrderDetail }) },
                      { path: '/webhook', lazy: async () => ({ Component: (await import('./merchant-webhook')).MerchantWebhook }) },
+                     { path: '/integration', lazy: async () => ({ Component: (await import('./merchant-integration')).MerchantIntegration }) },
                      { path: '/api-credential', lazy: async () => ({ Component: (await import('./merchant-credential')).MerchantCredential }) },
                      { path: '/onboarding', lazy: async () => ({ Component: (await import('./merchant-onboarding')).MerchantOnboarding }) }]),
               ],

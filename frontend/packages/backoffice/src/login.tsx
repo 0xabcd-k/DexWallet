@@ -2,19 +2,18 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from '@dexwallet/i18n';
 import { Button, Input, Space } from 'antd';
 import { useAuth, Failure } from './auth';
+import type { Realm } from './client';
 import { Navigate, useLocation } from 'react-router';
 import { LanguageControl } from '@dexwallet/i18n';
 import type { ChallengeData } from '@dexwallet/api-contract/platform';
-export function safeReturn(raw: string | null): string {
+export function safeReturn(raw: string | null, realm: Realm): string {
   if (!raw) return '/overview';
   try {
     const u = new URL(raw, 'https://backoffice.invalid');
-    if (
-      u.origin !== 'https://backoffice.invalid' ||
-      !['/overview', '/settings', '/accounts', '/users', '/audits'].includes(
-        u.pathname,
-      )
-    )
+    const allowed = realm === 'merchant'
+      ? ['/overview', '/settings', '/integration', '/webhook', '/api-credential', '/settlement-addresses', '/onboarding']
+      : ['/overview', '/settings', '/accounts', '/users', '/audits'];
+    if (u.origin !== 'https://backoffice.invalid' || !allowed.includes(u.pathname))
       return '/overview';
     return u.pathname + u.search;
   } catch {
@@ -26,7 +25,7 @@ export function Login() {
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const target = safeReturn(
-    new URLSearchParams(location.search).get('returnTo'),
+    new URLSearchParams(location.search).get('returnTo'), client.realm,
   );
   const [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),

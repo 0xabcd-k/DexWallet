@@ -2149,6 +2149,35 @@ type MerchantIdentityCheckResponse struct {
 	Data    MerchantIdentityCheckData `json:"data"`
 }
 
+type MerchantIntegrationData struct {
+	State                  string                     `json:"state,options=unbound|ready|draft|pending|returned|active|paused"`
+	DisplayName            string                     `json:"displayName"`
+	Reason                 string                     `json:"reason"`
+	Credential             MerchantAPICredentialData  `json:"credential"`
+	Webhook                MerchantIntegrationWebhook `json:"webhook"`
+	CurrentVersion         int64                      `json:"currentVersion"`
+	LatestVersion          int64                      `json:"latestVersion"`
+	Addresses              []SettlementAddressVersion `json:"addresses"`
+	BalancePaymentsEnabled bool                       `json:"balancePaymentsEnabled"`
+}
+
+type MerchantIntegrationResponse struct {
+	Code    string                  `json:"code,options=OK"`
+	Message string                  `json:"message"`
+	TraceId string                  `json:"traceId"`
+	Data    MerchantIntegrationData `json:"data"`
+}
+
+type MerchantIntegrationWebhook struct {
+	Available     bool   `json:"available"`
+	Version       int64  `json:"version"`
+	Endpoint      string `json:"endpoint"`
+	PublicKey     string `json:"publicKey"`
+	Audience      string `json:"audience"`
+	TestState     string `json:"testState,options=none|pending|sending|delivered|attention"`
+	TestCreatedAt int64  `json:"testCreatedAt"`
+}
+
 type MerchantNileTrxPreviewData struct {
 	OrderIdx                string `json:"orderIdx"`
 	WalletAddress           string `json:"walletAddress"`

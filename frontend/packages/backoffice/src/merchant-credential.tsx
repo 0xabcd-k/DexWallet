@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { apiCheckCommand } from './merchant-examples';
 import { Button, Input } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
 import type { ChangeMerchantCredentialRequest, MerchantAPICredentialData } from '@dexwallet/api-contract/platform';
@@ -71,7 +72,7 @@ export function MerchantCredential() {
         <details><summary>{t('mcIntegration')}</summary>
           <p>{t('mcSampleHelp')}</p>
           <a href={import.meta.env.BASE_URL + 'merchant_api_check.mjs'} download="merchant_api_check.mjs">{t('mcDownload')}</a>
-          {data.state === 'active' && <pre><code>{`node merchant_api_check.mjs "$API_ORIGIN" ${data.merchantIdx} ${data.version} ${data.audience} private.pem`}</code></pre>}
+          {data.state === 'active' && <pre><code>{apiCheckCommand(data)}</code></pre>}
         </details></> : <p>{t('mcNeedsApproval')}</p>}
     </>}
   </section>;
