@@ -3,6 +3,7 @@ import { Button } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
 import type { WithdrawalData, WithdrawalQueueData, WithdrawalQueueItem } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
+import { QueueBack, useQueueFocus } from './queue-focus';
 import { Failure, useAuth } from './auth';
 
 const tonUSDT = 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e';
@@ -23,6 +24,7 @@ function payoutSymbol(order: WithdrawalData) {
 export function Withdrawals() {
   const { client } = useAuth();
   const { t } = useTranslation();
+  const { idx } = useQueueFocus(1);
   const [page, setPage] = useState<WithdrawalQueueData>();
   const [before, setBefore] = useState('');
   const [revision, setRevision] = useState(0);
@@ -38,10 +40,10 @@ export function Withdrawals() {
     setSelected(undefined);
     setReason('');
     setError(undefined);
-    client.request('/withdrawals?before=' + encodeURIComponent(before), decodeData<WithdrawalQueueData>, { signal: controller.signal })
-      .then(p => { if (!controller.signal.aborted) setPage(p); }, e => { if (!controller.signal.aborted) setError(e); });
+    client.request('/withdrawals?' + (idx ? 'focusIdx=' + encodeURIComponent(idx) : 'before=' + encodeURIComponent(before)), decodeData<WithdrawalQueueData>, { signal: controller.signal })
+      .then(p => { if (!controller.signal.aborted) { setPage(p); if (idx && p.items[0]?.order.idx === idx) setSelected(p.items[0]); } }, e => { if (!controller.signal.aborted) setError(e); });
     return () => controller.abort();
-  }, [client, before, revision]);
+  }, [client, before, revision, idx]);
 
   async function review(decision: 'approve' | 'reject' | 'ordinary_failure' | 'platform_fault') {
     if (!selected || busy) return;
@@ -63,14 +65,14 @@ export function Withdrawals() {
   const gas = ton || jetton ? 'TON' : nile ? 'TRX' : base ? 'ETH' : 'SOL';
   const failed = selected?.order.status === 'failure_review';
   return <section className="desktop-page">
-    <h1>{t('boWd')}</h1>
+    <h1>{t('boWd')}</h1>{idx && <QueueBack/>}
     {page?.items.map(r => <article key={r.order.idx}>
       <strong>{r.order.idx}</strong> · {r.userIdx} · ${r.order.totalUsd} · {r.order.status === 'failure_review' ? t('boWdFailureReview') : r.order.netQuantity + ' ' + payoutSymbol(r.order)}
       <Button disabled={busy} onClick={() => { setSelected(r); setReason(''); setResult(''); }}>{t('boRewardOpen')}</Button>
     </article>)}
     {page?.items.length === 0 && <p>{t('boRewardEmpty')}</p>}
     {page?.nextCursor && <Button disabled={busy} onClick={() => setBefore(page.nextCursor!)}>{t('boNext')}</Button>}
-    {before && <Button disabled={busy} onClick={() => setBefore('')}>{t('boRewardFirst')}</Button>}
+    {!idx && before && <Button disabled={busy} onClick={() => setBefore('')}>{t('boRewardFirst')}</Button>}
     <Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('boRewardRefresh')}</Button>
     {selected && <section>
       <h2>{selected.order.idx}</h2>

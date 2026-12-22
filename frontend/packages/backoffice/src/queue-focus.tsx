@@ -1,0 +1,24 @@
+import { Link, useLocation, useSearchParams } from 'react-router';
+import { useTranslation } from '@dexwallet/i18n';
+
+export function useQueueFocus(page: number) {
+  const [params] = useSearchParams();
+  const idx = params.get('focusIdx') || '';
+  const search = new URLSearchParams({ page: idx ? '1' : String(page) });
+  if (idx) {
+    search.set('focusIdx', idx);
+    const version = params.get('version');
+    if (version) search.set('version', version);
+  }
+  return { idx, query: '?' + search.toString() };
+}
+
+export function QueueBack() {
+  const { t } = useTranslation();
+  const { pathname, state } = useLocation();
+  const query = typeof state?.workQuery === 'string' && state.workQuery.startsWith('?') ? state.workQuery : '';
+  return <nav className="work-back">
+    <Link to={'/overview' + query}>{t('workBack')}</Link>
+    <Link to={pathname}>{t('workQueue')}</Link>
+  </nav>;
+}

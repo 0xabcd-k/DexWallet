@@ -184,6 +184,9 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	const queue = "/v1/admin/withdrawals"
 	call("GET", queue, merchant, nil, 401, "UNAUTHENTICATED")
 	_, raw = call("GET", queue, admin, nil, 200, "OK")
+	if d := readWorkbench(t, call, admin, "?scope=review&sort=newest"); len(d.Items) == 0 || d.Items[0].Kind != "withdrawal" || d.Items[0].Idx != order.Idx || d.Items[0].UserIdx != idx {
+		t.Fatal("missing withdrawal", d)
+	}
 	var items types.WithdrawalQueueData
 	if e = json.Unmarshal(raw, &items); e != nil || len(items.Items) != 1 || items.Items[0].UserIdx != idx {
 		t.Fatal(items, e)
@@ -283,6 +286,13 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	_, raw = call("GET", queue, admin, nil, 200, "OK")
 	if e = json.Unmarshal(raw, &items); e != nil || len(items.Items) != 1 || items.Items[0].Order.Status != withdrawal.FailureReview {
 		t.Fatal(items, e)
+	}
+	_, raw = call("GET", queue+"?focusIdx="+order.Idx, admin, nil, 200, "OK")
+	if json.Unmarshal(raw, &items) != nil || len(items.Items) != 1 || items.Items[0].Order.Idx != order.Idx {
+		t.Fatal("focused withdrawal", items)
+	}
+	if d := readWorkbench(t, call, admin, "?scope=review&sort=newest"); len(d.Items) == 0 || d.Items[0].State != withdrawal.FailureReview || d.Items[0].Idx != order.Idx {
+		t.Fatal("withdrawal fee review", d)
 	}
 	resolve := queue + "/" + order.Idx + "/review"
 	decision := map[string]string{"decision": withdrawal.OrdinaryFailure, "reason": "checked original signature"}

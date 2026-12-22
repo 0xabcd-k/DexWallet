@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "3e652f0f79b2aaa5c37eabe365f43278ff6cd14a2e069e53363afd0416093e78",
-    "backend/api/internal/types/types.go": "66f3c90c539b60a48168f30df4c75939750f6f1b5283efb3b9791087e4f9d7d6",
+    "backend/api/internal/handler/routes.go": "aae1d2a9f7c02e46430a9884d6b4682dfc7c323df19f9d16659b57032868a71c",
+    "backend/api/internal/types/types.go": "17d596e9eaf5c6123dd656388e1a241652b9b962c504be0fad3dfd1ed2cddbc4",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -93,7 +93,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "583714feb3b6576655963ffb99708f3de1b4de0814e79734345ad0df6f6f4386"
+    "frontend/packages/api-contract/src/platform.ts": "8b28a9cc913bae11920be16b572daf0534f1fd8790a321cce5416eaf5457a1d4"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -111,6 +111,7 @@
     "backend/api/internal/handler/backoffice/admin_current_handler.go",
     "backend/api/internal/handler/backoffice/admin_login_handler.go",
     "backend/api/internal/handler/backoffice/admin_password_handler.go",
+    "backend/api/internal/handler/backoffice/admin_workbench_handler.go",
     "backend/api/internal/handler/backoffice/apply_balance_refund_handler.go",
     "backend/api/internal/handler/backoffice/apply_base_eth_refund_handler.go",
     "backend/api/internal/handler/backoffice/apply_base_usdc_refund_handler.go",
@@ -349,6 +350,7 @@
     "backend/api/internal/logic/backoffice/admin_current_logic.go",
     "backend/api/internal/logic/backoffice/admin_login_logic.go",
     "backend/api/internal/logic/backoffice/admin_password_logic.go",
+    "backend/api/internal/logic/backoffice/admin_workbench_logic.go",
     "backend/api/internal/logic/backoffice/apply_balance_refund_logic.go",
     "backend/api/internal/logic/backoffice/apply_base_eth_refund_logic.go",
     "backend/api/internal/logic/backoffice/apply_base_usdc_refund_logic.go",

@@ -16,7 +16,7 @@ import (
 
 func WithdrawalQueueHandler(svcCtx *svc.ServiceContext) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req types.DrawListRequest
+		var req types.WithdrawalQueueRequest
 		if err := httpx.Parse(r, &req); err != nil {
 			httpapi.Error(r.Context(), w, apperror.New(apperror.InvalidArgument, err))
 			return

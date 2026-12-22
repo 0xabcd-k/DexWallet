@@ -525,6 +525,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/admin/user/status",
 					Handler: backoffice.ManagedUserStatusHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/workbench",
+					Handler: backoffice.AdminWorkbenchHandler(serverCtx),
+				},
 			}...,
 		),
 	)

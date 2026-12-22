@@ -8,6 +8,7 @@ import type {
 } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
+import { QueueBack } from './queue-focus';
 import { Paging } from './paging';
 
 const path = '/sol-settlements';
@@ -412,7 +413,7 @@ export function Settlements() {
   const { client, session } = useAuth(), { t } = useTranslation();
   const admin = client.realm === 'admin';
   const [params] = useSearchParams();
-  const idx = admin ? '' : params.get('settlementIdx') || '';
+  const idx = params.get(admin ? 'focusIdx' : 'settlementIdx') || '';
   const [page, setPage] = useState(1), [refresh, setRefresh] = useState(0);
   const [funds, setFunds] = useState<MerchantFundsData>(), [rows, setRows] = useState<Entry[]>(), [error, setError] = useState<unknown>();
   useEffect(() => {
@@ -420,7 +421,7 @@ export function Settlements() {
     setFunds(undefined); setRows(undefined); setError(undefined);
     void Promise.all([
       admin ? undefined : client.request('/funds', decodeData<MerchantFundsData>, options),
-      client.request(path + (idx ? '?page=1&settlementIdx=' + encodeURIComponent(idx) : '?page=' + page), decodeItems<Entry>(), options),
+      client.request(path + (idx ? (admin ? '?page=1&focusIdx=' : '?page=1&settlementIdx=') + encodeURIComponent(idx) : '?page=' + page), decodeItems<Entry>(), options),
     ]).then(([data, items]) => {
       if (!c.signal.aborted) { setFunds(data); setRows(items); }
     }, e => { if (!c.signal.aborted) setError(e); });
@@ -435,6 +436,7 @@ export function Settlements() {
         <Button onClick={reload}>{t('opRefresh')}</Button>
       </Space>
     </div>
+    {admin && idx && <QueueBack/>}
     {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> : <>
       {funds && <>
         <dl className="bo-funds">

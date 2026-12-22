@@ -1,3 +1,4 @@
+import { QueueBack, useQueueFocus } from './queue-focus';
 import { useEffect, useState } from 'react';
 import { Button, Input, Space } from 'antd';
 import { decodeData, decodeItems } from '@dexwallet/api-client';
@@ -114,18 +115,19 @@ function AddressReview({ row, reload }: { row: Version; reload: () => void }) {
 export function SettlementAddressQueue() {
   const { client, session } = useAuth(), { t } = useTranslation();
   const [page, setPage] = useState(1), [refresh, setRefresh] = useState(0);
+  const { idx, query } = useQueueFocus(page);
   const [rows, setRows] = useState<Version[]>(), [error, setError] = useState<unknown>();
   useEffect(() => {
     const c = new AbortController();
     setRows(undefined); setError(undefined);
-    void client.request(path + '?page=' + page, decodeItems<Version>(), { signal: c.signal }).then(
+    void client.request(path + query, decodeItems<Version>(), { signal: c.signal }).then(
       v => { if (!c.signal.aborted) setRows(v); }, e => { if (!c.signal.aborted) setError(e); });
     return () => c.abort();
-  }, [client, session.generation, page, refresh]);
+  }, [client, session.generation, query, refresh]);
   const reload = () => setRefresh(n => n + 1);
-  return <section className="desktop-page"><h1>{t('saQueue')}</h1><Button onClick={reload}>{t('opRefresh')}</Button>
+  return <section className="desktop-page"><h1>{t('saQueue')}</h1>{idx && <QueueBack/>}<Button onClick={reload}>{t('opRefresh')}</Button>
     {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> :
       rows.length ? rows.map(row => <AddressReview key={row.merchantIdx + '/' + row.version} row={row} reload={reload}/>) : <p>{t('saEmptyQueue')}</p>}
-    <Paging page={page} count={rows?.length ?? 0} busy={!rows && !error} onPage={setPage}/>
+    {!idx && <Paging page={page} count={rows?.length ?? 0} busy={!rows && !error} onPage={setPage}/>}
   </section>;
 }

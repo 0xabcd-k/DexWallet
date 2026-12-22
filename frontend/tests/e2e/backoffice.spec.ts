@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -21,6 +21,10 @@ const emptyIntegration: MerchantIntegrationData = {
   balancePaymentsEnabled: true,
   credential: { merchantIdx: userIdx, canManage: true, state: 'none', version: 0, fingerprint: '', audience: 'local:merchant_api' },
   webhook: { available: false, version: 0, endpoint: '', publicKey: '', audience: '', testState: 'none', testCreatedAt: 0 },
+};
+
+const emptyWorkbench: AdminWorkbenchData = {
+  asOf: Date.UTC(2026, 11, 22, 8, 30), review: 0, payment: 0, refund: 0, settlement: 0, delivery: 0, items: [],
 };
 
 async function mockBackoffice(page: Page, realm: string) {
@@ -111,6 +115,7 @@ async function mockBackoffice(page: Page, realm: string) {
       return issue();
     }
     if (state.mustChangePassword) return fail(403, 'PERMISSION_DENIED');
+    if (realm === 'admin' && path === '/workbench') return ok({ ...emptyWorkbench, items: [] });
     if (path === '/accounts') return ok({ items: state.merchants });
     if (path === '/merchants') {
       const row = {
@@ -297,6 +302,104 @@ test('administrator creates an immutable plan and assigns it with previous plan 
   await panel.getByRole('combobox').selectOption(plans[1]!.idx); await panel.getByLabel('Reason', { exact: true }).fill('Reviewed user activity');
   await expect(panel.getByText('Used today 400.00', { exact: false })).toBeVisible(); await panel.getByRole('button', { name: 'Confirm assignment', exact: true }).click();
   await expect(panel.getByText('remaining 200.00 USD', { exact: false })).toBeVisible(); expect(assignment).toEqual({ planIdx: plans[1]!.idx, expectedPlanIdx: initial.idx, reason: 'Reviewed user activity' });
+});
+
+async function openAdminSession(page: Page) {
+  (await mockBackoffice(page, 'admin')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:admin:session',
+    JSON.stringify({ generation: 'workbench', token: raw })), token('admin', 1));
+}
+
+test('operations inbox preserves filters and targets the exact refund, even beyond the first page', async ({ page }) => {
+  await openAdminSession(page);
+  const idx = '01234567890123457';
+  const row: AdminWorkbenchItem = { kind: 'balance_refund', idx, state: 'pending', merchantIdx: userIdx,
+    amountUsd: '12.50', orderNo: 'books-42', sinceAt: emptyWorkbench.asOf - 3900000 };
+  let resolved = false;
+  await page.route('**/api/v1/admin/workbench?*', route => {
+    expect(route.request().method()).toBe('GET');
+    const query = new URL(route.request().url()).searchParams;
+    const items = query.get('page') === '2' && !resolved ? [row] : [];
+    return route.fulfill({ json: envelope({ ...emptyWorkbench, refund: resolved ? 50 : 51, items }) });
+  });
+  await page.route('**/api/v1/admin/balance-refunds?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('focusIdx')).toBe(idx);
+    expect(query.get('page')).toBe('1');
+    return route.fulfill({ json: envelope({ items: [{ ...row, reason: 'Duplicate purchase', reviewedAt: 0, createdAt: row.sinceAt,
+      merchantName: 'Book shop', paymentIdx: '01234567890123458', payerIdx: '01234567890123459' }] }) });
+  });
+  await page.goto('http://127.0.0.1:5175/overview');
+  const refunds = page.getByRole('button', { name: 'Refunds 51' });
+  await refunds.click();
+  await expect(refunds).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Waiting time').selectOption('newest');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText('books-42')).toBeVisible();
+  await expect(page.getByText('1 h 5 min')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  await expect(page.getByText('12.50 USD')).toBeVisible();
+  const url = page.url();
+  expect(url).toContain('scope=refund&sort=newest&page=2');
+  await page.getByRole('link', { name: 'Open record' }).click();
+  await expect(page.getByText('Duplicate purchase')).toBeVisible();
+  await expect(page.getByLabel('Decision reason')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+  resolved = true;
+  await page.getByRole('link', { name: 'Back to operations inbox' }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByText(/No items remain on this page/)).toBeVisible();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(page.getByText('No matching items.')).toBeVisible();
+});
+
+test('operations inbox keeps exceptions read only and shows evidence after a retry', async ({ page }) => {
+  await openAdminSession(page);
+  const common = { merchantIdx: userIdx, idx: '01234567890123457', orderNo: 'book-09', sinceAt: emptyWorkbench.asOf };
+  const items: AdminWorkbenchItem[] = [
+    { ...common, kind: 'payment', state: 'overdue', amountUsd: '9007199254740993.01', reference: 'original-signature' },
+    { ...common, kind: 'receipt', state: 'source_review', quantity: '0.000000001', assetId: 'solana-devnet:sol', reference: 'observed / solana_instruction #2' },
+    { ...common, kind: 'delivery', state: 'attention', version: 2, attempts: 6, httpStatus: 503, reason: 'http_error', amountUsd: '12.50' },
+  ];
+  let failed = true;
+  await page.route('**/api/v1/admin/workbench?*', route => failed ?
+    route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'offline', traceId: 'inbox' } }) :
+    route.fulfill({ json: envelope({ ...emptyWorkbench, payment: 2, delivery: 1, items }) }));
+  await page.goto('http://127.0.0.1:5175/overview');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('No matching items.')).toHaveCount(0);
+  failed = false;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('Past deadline, outcome unknown')).toBeVisible();
+  await expect(page.getByText('9007199254740993.01 USD')).toBeVisible();
+  await expect(page.getByText('0.000000001')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open record' })).toHaveCount(0);
+  const details = page.getByRole('button', { name: 'Details', exact: true });
+  await expect(details).toHaveCount(items.length);
+  for (const _row of items) await details.first().click();
+  await expect(page.getByText('original-signature')).toBeVisible();
+  await expect(page.getByText('observed / solana_instruction #2')).toBeVisible();
+  await expect(page.getByText(/6 attempts · HTTP 503/)).toBeVisible();
+  await expect(page.getByText(/After recovery the merchant/)).toBeVisible();
+  await expect(page.locator('main form')).toHaveCount(0);
+});
+
+test('operations inbox passes the settlement address version and does not substitute a later submission', async ({ page }) => {
+  await openAdminSession(page);
+  const row: AdminWorkbenchItem = { kind: 'address', idx: userIdx, merchantIdx: userIdx, version: 2, state: 'pending' };
+  await page.route('**/api/v1/admin/workbench?*', route =>
+    route.fulfill({ json: envelope({ ...emptyWorkbench, review: 1, items: [row] }) }));
+  await page.route('**/api/v1/admin/settlement-addresses?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('focusIdx')).toBe(userIdx);
+    expect(query.get('version')).toBe('2');
+    return route.fulfill({ json: envelope({ items: [] }) });
+  });
+  await page.goto('http://127.0.0.1:5175/overview');
+  await expect(page.getByText('Time unavailable')).toBeVisible();
+  await page.getByRole('link', { name: 'Open record' }).click();
+  await expect(page.getByRole('link', { name: 'View full queue' })).toHaveAttribute('href', '/settlement-addresses');
+  await expect(page.getByLabel('Decision reason')).toHaveCount(0);
 });
 
 test('enterprise binding, merchant application and platform review share the same profile', async ({ page }) => {

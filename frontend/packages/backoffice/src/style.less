@@ -230,3 +230,24 @@
     [role=status] { display: block; margin-top: 8px; color: #206657; }
   }
 }
+
+.work-back { display: flex; flex-wrap: wrap; gap: 18px; margin: 12px 0; }
+.workbench {
+  .work-groups {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px;
+    button {
+      display: grid; gap: 10px; padding: 16px 18px; border-radius: 12px; text-align: left;
+      border: 1px solid #d6e5df; background: white; color: #284f46; font: inherit; cursor: pointer;
+      strong { font-size: 28px; font-weight: 600; }
+      &:hover { border-color: #2b7767; }
+      &[aria-pressed=true] { background: #176451; border-color: #176451; color: white; }
+    }
+    @media (max-width: 1100px) { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); }
+  }
+  select { border: 1px solid #c0cec9; background: #fff; padding: 7px 10px; border-radius: 6px; color: inherit; font: inherit; }
+  .md-orders { min-width: 0; }
+  .ant-table-cell { max-width: 280px; overflow-wrap: anywhere; }
+  .ant-tag { white-space: normal; margin: 5px 0 0; }
+  .work-evidence { display: grid; gap: 6px; overflow-wrap: anywhere; }
+  .work-evidence p { margin: 0; color: #52645e; }
+}

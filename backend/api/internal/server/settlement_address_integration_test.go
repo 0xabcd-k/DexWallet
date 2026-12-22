@@ -115,6 +115,9 @@ func checkSettlementAddresses(t *testing.T, s *shared.ServiceContext, admin, mer
 	if got := read(merchant); got.CanSubmit || got.CurrentVersion != 0 || got.LatestVersion != 1 || len(got.Versions) != 1 {
 		t.Fatal("unapproved first address", got)
 	}
+	if work := readWorkbench(t, call, admin, "?scope=review&sort=newest"); len(work.Items) == 0 || work.Items[0].Kind != "address" || work.Items[0].MerchantIdx != idx || work.Items[0].Version != 1 || work.Items[0].SinceAt <= 0 {
+		t.Fatal("address work", work)
+	}
 	if q := pending(); len(q) != 1 || q[0] != readVersion(1) || q[0].Address != input.Address || q[0].AssetId != input.AssetId || q[0].MerchantIdx != idx {
 		t.Fatal("incomplete review target", q)
 	}

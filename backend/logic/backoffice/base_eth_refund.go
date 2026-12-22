@@ -210,14 +210,12 @@ type BaseRefundRecord struct {
 const baseRefundSelect = `SELECT r.*,o.merchant_id,o.merchant_name,o.order_no
  FROM merchant_base_refund r JOIN merchant_order o ON r.order_id=o.id`
 
-func (s *Service) BaseRefunds(ctx context.Context, a Actor, page int64) (rows []BaseRefundRecord, err error) {
-	if page < 1 || page > 1000000 {
-		return nil, apperror.New(apperror.InvalidArgument, nil)
+func (s *Service) BaseRefunds(ctx context.Context, a Actor, q QueuePage) (rows []BaseRefundRecord, err error) {
+	focus, err := s.adminFocus(ctx, a, q, BaseRefundRealm)
+	if err != nil {
+		return nil, err
 	}
-	if _, err = s.check(ctx, s.store, a, true, false); err != nil {
-		return
-	}
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, baseRefundSelect+` WHERE r.state<>? ORDER BY (r.state=?) DESC,r.id DESC LIMIT ? OFFSET ?`, BaseRefundQuoted, RefundPending, PageSize, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, baseRefundSelect+` WHERE (?=0 OR r.id=?) AND r.state<>? ORDER BY (r.state=?) DESC,r.id DESC LIMIT ? OFFSET ?`, focus, focus, BaseRefundQuoted, RefundPending, PageSize, (q.Page-1)*PageSize)
 	return
 }
 

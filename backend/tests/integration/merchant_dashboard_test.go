@@ -94,12 +94,28 @@ func TestMerchantDashboard(t *testing.T) {
 	if rows, err := s.OwnSolSettlements(ctx, merchant, 1, settlement); err != nil || len(rows) != 1 || rows[0].Id != q.Id {
 		t.Fatal("settlement link", rows, err)
 	}
+	mustExec(t, db, "INSERT INTO admin_user(email,password_hash,must_change_password) VALUES('ops@example.test','unused',0)")
+	if err = testRun.Record("redis", testRun.Name("redis", "dashboard")+":backoffice:account:admin:1"); err != nil {
+		t.Fatal(err)
+	}
+	reviewer := bo.Actor{Realm: bo.Admin, ID: 1, Version: 1}
+	workCounts, work, err := s.AdminWorkbench(ctx, reviewer, bo.WorkSettlement, bo.WorkOldest, 1)
+	if err != nil || workCounts.Refund != 1 || workCounts.Settlement != 1 || len(work) != 1 || work[0].Idx != settlement || work[0].Amount.Decimal.StringFixed(2) != "10.00" {
+		t.Fatal("settlement work", workCounts, work, err)
+	}
+	target := bo.QueuePage{Page: 1, FocusIdx: settlement}
+	if rows, e := s.PendingSolSettlements(ctx, reviewer, target); e != nil || len(rows) != 1 || rows[0].Id != q.Id {
+		t.Fatal("focused settlement", e)
+	}
 	admin := bo.Actor{Realm: bo.Super}
 	if _, err = s.RejectSolSettlement(ctx, admin, settlement, bo.SettlementReview{Reason: "release"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.ApplyBalanceRefund(ctx, refund); err != nil {
 		t.Fatal(err)
+	}
+	if rows, e := s.PendingSolSettlements(ctx, reviewer, target); e != nil || len(rows) != 0 {
+		t.Fatal("rejected settlement in queue", e)
 	}
 	reconcile(4)
 	if events := statement(bo.StatementAll, "", settlement, 2); events[0].Kind != bo.StatementSettlementRelease || events[1].Kind != bo.StatementSettlementHold {

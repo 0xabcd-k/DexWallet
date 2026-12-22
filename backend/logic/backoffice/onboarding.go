@@ -212,15 +212,13 @@ func (s *Service) SaveApplication(ctx context.Context, a Actor, entity string, r
 	return row, err
 }
 
-func (s *Service) Applications(ctx context.Context, a Actor, page int64) ([]Onboarding, error) {
-	if _, err := s.check(ctx, s.store, a, true, false); err != nil {
+func (s *Service) Applications(ctx context.Context, a Actor, q QueuePage) ([]Onboarding, error) {
+	focus, err := s.adminFocus(ctx, a, q, MerchantProfile)
+	if err != nil {
 		return nil, err
 	}
-	if page < 1 || page > 1000000 {
-		return nil, apperror.New(apperror.InvalidArgument, nil)
-	}
 	var rows []Onboarding
-	err := s.store.conn.QueryRowsCtx(ctx, &rows, onboardingSelect+" WHERE p.state<>? ORDER BY p.id DESC LIMIT ? OFFSET ?", Draft, PageSize, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, onboardingSelect+" WHERE p.state<>? AND (?=0 OR (p.id=? AND p.revision=? AND p.state=?)) ORDER BY p.id DESC LIMIT ? OFFSET ?", Draft, focus, focus, q.Version, Pending, PageSize, (q.Page-1)*PageSize)
 	return rows, err
 }
 

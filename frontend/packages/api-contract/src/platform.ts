@@ -93,6 +93,49 @@ export interface AccountHoldsResponse {
 	traceId: string
 }
 
+export interface AdminWorkbenchData {
+	asOf: number
+	review: number
+	payment: number
+	refund: number
+	settlement: number
+	delivery: number
+	items: Array<AdminWorkbenchItem>
+}
+
+export interface AdminWorkbenchItem {
+	kind: 'application' | 'address' | 'reward' | 'withdrawal' | 'payment' | 'receipt' | 'balance_refund' | 'sol_refund' | 'base_refund' | 'ton_refund' | 'settlement' | 'delivery'
+	idx: string
+	version?: number
+	merchantIdx?: string
+	userIdx?: string
+	orderNo?: string
+	amountUsd?: string
+	assetId?: string
+	quantity?: string
+	state: string
+	sinceAt?: number
+	reason?: string
+	reference?: string
+	attempts?: number
+	httpStatus?: number
+}
+
+export interface AdminWorkbenchRequest {
+}
+export interface AdminWorkbenchRequestParams {
+	scope: string
+	sort: string
+	page: number
+}
+
+export interface AdminWorkbenchResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminWorkbenchData
+}
+
 export interface ApplyBalanceRefundRequest {
 	paymentIdx: string
 	amountUsd: string
@@ -1406,6 +1449,8 @@ export interface MerchantApplicationListRequest {
 }
 export interface MerchantApplicationListRequestParams {
 	page: number
+	focusIdx?: string
+	version?: number
 }
 
 export interface MerchantApplicationsData {
@@ -4062,6 +4107,14 @@ export interface WithdrawalQueueItem {
 	userIdx: string
 	riskVersion: string
 	riskReason: string
+}
+
+export interface WithdrawalQueueRequest {
+}
+export interface WithdrawalQueueRequestParams {
+	before?: string
+	limit: number
+	focusIdx?: string
 }
 
 export interface WithdrawalQueueResponse {

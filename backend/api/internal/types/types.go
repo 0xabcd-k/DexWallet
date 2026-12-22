@@ -91,6 +91,47 @@ type AccountHoldsResponse struct {
 	TraceId string           `json:"traceId"`
 }
 
+type AdminWorkbenchData struct {
+	AsOf       int64                `json:"asOf"`
+	Review     int64                `json:"review"`
+	Payment    int64                `json:"payment"`
+	Refund     int64                `json:"refund"`
+	Settlement int64                `json:"settlement"`
+	Delivery   int64                `json:"delivery"`
+	Items      []AdminWorkbenchItem `json:"items"`
+}
+
+type AdminWorkbenchItem struct {
+	Kind        string `json:"kind,options=application|address|reward|withdrawal|payment|receipt|balance_refund|sol_refund|base_refund|ton_refund|settlement|delivery"`
+	Idx         string `json:"idx"`
+	Version     int64  `json:"version,optional,omitempty"`
+	MerchantIdx string `json:"merchantIdx,optional,omitempty"`
+	UserIdx     string `json:"userIdx,optional,omitempty"`
+	OrderNo     string `json:"orderNo,optional,omitempty"`
+	AmountUsd   string `json:"amountUsd,optional,omitempty"`
+	AssetId     string `json:"assetId,optional,omitempty"`
+	Quantity    string `json:"quantity,optional,omitempty"`
+	State       string `json:"state"`
+	SinceAt     int64  `json:"sinceAt,optional,omitempty"`
+	Reason      string `json:"reason,optional,omitempty"`
+	Reference   string `json:"reference,optional,omitempty"`
+	Attempts    int64  `json:"attempts,optional,omitempty"`
+	HttpStatus  int64  `json:"httpStatus,optional,omitempty"`
+}
+
+type AdminWorkbenchRequest struct {
+	Scope string `form:"scope,default=all,options=all|review|payment|refund|settlement|delivery"`
+	Sort  string `form:"sort,default=oldest,options=oldest|newest"`
+	Page  int64  `form:"page,default=1"`
+}
+
+type AdminWorkbenchResponse struct {
+	Code    string             `json:"code,options=OK"`
+	Message string             `json:"message"`
+	TraceId string             `json:"traceId"`
+	Data    AdminWorkbenchData `json:"data"`
+}
+
 type ApplyBalanceRefundRequest struct {
 	OrderNo    string `path:"orderNo"`
 	PaymentIdx string `json:"paymentIdx"`
@@ -1357,7 +1398,9 @@ type MerchantAPICredentialResponse struct {
 }
 
 type MerchantApplicationListRequest struct {
-	Page int64 `form:"page,default=1"`
+	Page     int64  `form:"page,default=1"`
+	FocusIdx string `form:"focusIdx,optional"`
+	Version  int64  `form:"version,optional"`
 }
 
 type MerchantApplicationsData struct {
@@ -3975,6 +4018,12 @@ type WithdrawalQueueItem struct {
 	UserIdx     string         `json:"userIdx"`
 	RiskVersion string         `json:"riskVersion"`
 	RiskReason  string         `json:"riskReason"`
+}
+
+type WithdrawalQueueRequest struct {
+	Before   string `form:"before,optional"`
+	Limit    int64  `form:"limit,default=20,range=[1:100]"`
+	FocusIdx string `form:"focusIdx,optional"`
 }
 
 type WithdrawalQueueResponse struct {

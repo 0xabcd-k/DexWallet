@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +16,18 @@ import (
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 )
+
+const workbenchPath = "/v1/admin/workbench"
+
+func readWorkbench(t *testing.T, call orderHTTPCall, admin, query string) types.AdminWorkbenchData {
+	t.Helper()
+	_, raw := call("GET", workbenchPath+query, admin, nil, 200, "OK")
+	var d types.AdminWorkbenchData
+	if err := json.Unmarshal(raw, &d); err != nil || d.AsOf <= 0 || d.Items == nil {
+		t.Fatal("invalid workbench", err, d)
+	}
+	return d
+}
 
 func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merchant string, account types.BackofficeAccount, call func(string, string, string, any, int, string) (http.Header, json.RawMessage), api http.Handler) {
 	t.Helper()
@@ -69,7 +82,22 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 	details.DisplayName = "Example Shop"
 	details.Purpose = "Books"
 	input.Details = details
+	call("GET", workbenchPath, merchant, nil, 401, "UNAUTHENTICATED")
+	call("GET", workbenchPath+"?scope=other", admin, nil, 400, "INVALID_ARGUMENT")
+	call("GET", workbenchPath+"?page=0", admin, nil, 400, "INVALID_ARGUMENT")
+	initial := readWorkbench(t, call, admin, "")
 	pending := read("POST", own, merchant, input)
+	dashboard := readWorkbench(t, call, admin, "?scope=review&sort=newest")
+	if dashboard.Review != initial.Review+1 || len(dashboard.Items) == 0 || dashboard.Items[0].Kind != "application" || dashboard.Items[0].Idx != pending.MerchantIdx || dashboard.Items[0].Version != pending.Revision || dashboard.Items[0].SinceAt == 0 {
+		t.Fatal("application missing", dashboard)
+	}
+	target := list + "?page=1&focusIdx=" + pending.MerchantIdx + "&version=" + strconv.FormatInt(pending.Revision, 10)
+	_, rawFocus := call("GET", target, admin, nil, 200, "OK")
+	var focused types.MerchantApplicationsData
+	if json.Unmarshal(rawFocus, &focused) != nil || len(focused.Items) != 1 || focused.Items[0].MerchantIdx != pending.MerchantIdx {
+		t.Fatal("focused application", focused)
+	}
+	call("GET", list+"?focusIdx="+pending.MerchantIdx, admin, nil, 400, "INVALID_ARGUMENT")
 	reviewPath := list + "/" + pending.MerchantIdx + "/review"
 	review := types.ReviewMerchantApplicationRequest{Decision: bo.Return, Revision: pending.Revision, Reason: "Describe the product range"}
 	returned := read("POST", reviewPath, admin, review)
@@ -87,6 +115,10 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 	input.Operation = bo.SubmitApplication
 	input.Revision = correcting.Revision
 	resubmitted := read("POST", own, merchant, input)
+	_, rawFocus = call("GET", target, admin, nil, 200, "OK")
+	if json.Unmarshal(rawFocus, &focused) != nil || len(focused.Items) != 0 {
+		t.Fatal("old shortcut opened a newer application", focused)
+	}
 	if resubmitted.MerchantIdx != draft.MerchantIdx || resubmitted.Revision != correcting.Revision+1 || resubmitted.Reason != "" {
 		t.Fatal("did not preserve identity", resubmitted)
 	}

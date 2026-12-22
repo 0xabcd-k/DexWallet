@@ -36,7 +36,7 @@ func (l *ListSolRefundsLogic) ListSolRefunds(req *types.MerchantApplicationListR
 		return nil, err
 	}
 	s := l.svcCtx.Backoffice
-	rows, err := s.SolRefunds(l.ctx, a.Actor, req.Page)
+	rows, err := s.SolRefunds(l.ctx, a.Actor, queuePage(req))
 	if err != nil {
 		return nil, err
 	}

@@ -225,7 +225,7 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	if err := json.Unmarshal(raw, &detail); err != nil || detail.State != bo.OrderPaid || detail.PaymentIdx != paid.PaymentIdx {
 		t.Fatal("merchant receipt", detail, err)
 	}
-	sink.checkPayment(t, s, merchant, hook, detail, call)
+	sink.checkPayment(t, s, merchant, admin, hook, detail, call)
 	var amount, payable string
 	var vouchers, events int
 	if err := s.DB.QueryRow(`SELECT a.balance,m.balance_usd,(SELECT COUNT(*) FROM ledger_voucher WHERE business_type='payment'),(SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.balance_paid') FROM user_account a JOIN merchant_payable m WHERE a.kind='usd_balance' AND a.user_id=?`, actors[0].UserID).Scan(&amount, &payable, &vouchers, &events); err != nil || !decimal.RequireFromString(amount).Equal(decimal.RequireFromString("67.50")) || payable != "12.50" || vouchers != 1 || events != 1 {

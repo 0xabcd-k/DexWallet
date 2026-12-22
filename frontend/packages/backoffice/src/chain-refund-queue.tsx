@@ -1,3 +1,4 @@
+import { QueueBack, useQueueFocus } from './queue-focus';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button, Input, Popconfirm, Space, Table, Tag } from 'antd';
 import { decodeData, decodeItems } from '@dexwallet/api-client';
@@ -54,20 +55,21 @@ export function ChainRefundQueue<R extends ReviewRow>(props: QueueProps<R>) {
   const { queue, title, quantity } = props;
   const { t } = useTranslation(), { client, session } = useAuth();
   const [page, setPage] = useState(1), [refresh, setRefresh] = useState(0);
+  const { idx, query } = useQueueFocus(page);
   const [rows, setRows] = useState<R[]>(), [error, setError] = useState<unknown>();
   const reload = () => setRefresh(n => n + 1);
   useEffect(() => {
     const c = new AbortController();
     setRows(undefined); setError(undefined);
-    void client.request(queue + '?page=' + page, decodeItems<R>(), { signal: c.signal }).then(
+    void client.request(queue + query, decodeItems<R>(), { signal: c.signal }).then(
       v => { if (!c.signal.aborted) setRows(v); }, e => { if (!c.signal.aborted) setError(e); });
     return () => c.abort();
-  }, [client, session.generation, page, refresh, queue]);
-  return <section className="desktop-page"><h1>{title}</h1>
+  }, [client, session.generation, query, refresh, queue]);
+  return <section className="desktop-page"><h1>{title}</h1>{idx && <QueueBack/>}
     <Button onClick={reload}>{t('opRefresh')}</Button>
     {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> :
       <Table rowKey="idx" dataSource={rows} pagination={false} locale={{ emptyText: t('rfEmpty') }}
-        expandable={{ expandedRowRender: row => <Review {...props} row={row} reload={reload}/>,
+        expandable={{ defaultExpandAllRows: !!idx, expandedRowRender: row => <Review {...props} row={row} reload={reload}/>,
           expandIcon: ({ record, expanded, onExpand }) => <Button type="link" aria-expanded={expanded} onClick={e => onExpand(record, e)}>{t('rfDetails')}</Button> }}
         columns={[
           { title: t('rfMerchant'), dataIndex: 'merchantName' }, { title: t('orNo'), dataIndex: 'orderNo' },
@@ -75,6 +77,6 @@ export function ChainRefundQueue<R extends ReviewRow>(props: QueueProps<R>) {
           { title: t('rfState'), render: (_, r) => <Tag>{t('rf_' + r.state)}</Tag> },
           { title: t('whCreated'), render: (_, r) => new Date(r.submittedAt).toLocaleString() },
         ]}/>}
-    <Paging page={page} count={rows?.length ?? 0} busy={!rows && error === undefined} onPage={setPage}/>
+    {!idx && <Paging page={page} count={rows?.length ?? 0} busy={!rows && error === undefined} onPage={setPage}/>}
   </section>;
 }

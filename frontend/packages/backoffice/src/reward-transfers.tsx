@@ -4,8 +4,14 @@ import { decodeData } from '@dexwallet/api-client';
 import type { RewardTransferData, RewardTransferListData, RewardTransferAdminData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
+import { QueueBack, useQueueFocus } from './queue-focus';
 export function RewardTransfers() {
-  const { session } = useAuth(); return <Queue key={session.generation} />;
+  const { session } = useAuth(), { t } = useTranslation();
+  const { idx } = useQueueFocus(1);
+  if (idx) return <section className="desktop-page"><h1>{t('boRewardTransfers')}</h1><QueueBack/>
+    {/^0[0-9]{16,19}$/.test(idx) ? <Review key={session.generation + idx} idx={idx}/> : <p role="alert">{t('workInvalid')}</p>}
+  </section>;
+  return <Queue key={session.generation} />;
 }
 function Queue() {
   const { client } = useAuth(); const { t } = useTranslation();
@@ -25,7 +31,7 @@ function Queue() {
   </section>;
 }
 function Summary({row}:{row:RewardTransferData}) {const {t}=useTranslation();return <p>{row.idx} · {t('boRewardUser')}: {row.userIdx} · ${row.amount} USD · {t(`rt_${row.status}`)}<br/>{t('boRewardFee')}<br/>{row.reviewReason}</p>;}
-function Review({idx,onChange}:{idx:string;onChange:()=>void}) {
+function Review({idx,onChange}:{idx:string;onChange?:()=>void}) {
   const {client}=useAuth();const {t}=useTranslation();const [data,setData]=useState<RewardTransferAdminData>();const [reason,setReason]=useState('');
   const [error,setError]=useState<unknown>();const [busy,setBusy]=useState(false);const [revision,setRevision]=useState(0);
   const [attempt,setAttempt]=useState<{decision:'approve'|'reject';reason:string}>();
@@ -34,7 +40,7 @@ function Review({idx,onChange}:{idx:string;onChange:()=>void}) {
   },[client,idx,revision]);
   async function review(decision:'approve'|'reject') {
     const body=attempt??{decision,reason:reason.trim()};setAttempt(body);setBusy(true);setError(undefined);
-    try {const d=await client.request(`/reward-transfers/${idx}/review`,decodeData<RewardTransferAdminData>,{method:'POST',body});setData(d);setAttempt(undefined);onChange();}
+    try {const d=await client.request(`/reward-transfers/${idx}/review`,decodeData<RewardTransferAdminData>,{method:'POST',body});setData(d);setAttempt(undefined);onChange?.();}
     catch(e){setError(e);}finally{setBusy(false);}
   }
   return <section className="bo-form"><h2>{t('boRewardReview')}</h2>{data&&<><Summary row={data.transfer}/>

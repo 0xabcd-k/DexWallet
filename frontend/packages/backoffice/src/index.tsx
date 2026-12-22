@@ -3,7 +3,6 @@ import {
   DesktopLayout,
   DesktopError,
   DesktopNotFound,
-  Unavailable,
 } from '@dexwallet/ui-desktop';
 import { useTranslation } from '@dexwallet/i18n';
 import { createBackofficeClient, type Realm } from './client';
@@ -14,10 +13,6 @@ export { backofficeResources } from './locales';
 function Loading() {
   const { t } = useTranslation();
   return <p role="status">{t('common:loading')}</p>;
-}
-function AdminOverview() {
-  const { t } = useTranslation();
-  return <Unavailable title={t('overview')} />;
 }
 export function createBackofficeRouter(
   realm: Realm,
@@ -65,7 +60,7 @@ export function createBackofficeRouter(
               children: [
                 { index: true, element: <Navigate to="/overview" replace /> },
                 { path: '/overview', lazy: async () => ({
-                  Component: realm === 'merchant' ? (await import('./merchant-dashboard')).MerchantDashboard : AdminOverview,
+                  Component: realm === 'merchant' ? (await import('./merchant-dashboard')).MerchantDashboard : (await import('./admin-workbench')).AdminWorkbench,
                 }) },
                 {
                   path: '/settings',

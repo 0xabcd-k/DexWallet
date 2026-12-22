@@ -141,6 +141,18 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	if json.Unmarshal(raw, &list) != nil || len(list.Items) != 2 || list.Items[0].Idx != second.RefundIdx || list.Items[0].PayerIdx == "" {
 		t.Fatal("review queue", list)
 	}
+	work := readWorkbench(t, call, admin, "?scope=refund")
+	if work.Refund != 1 || len(work.Items) != 1 || work.Items[0].Idx != second.RefundIdx || work.Items[0].State != bo.RefundPending || work.Items[0].AmountUsd != order.AmountUsd {
+		t.Fatal("refund work", work)
+	}
+	if d := readWorkbench(t, call, admin, "?scope=refund&page=2"); d.Refund != 1 || len(d.Items) != 0 {
+		t.Fatal("lost count on empty page", d)
+	}
+	_, raw = call("GET", queue+"?focusIdx="+second.RefundIdx, admin, nil, 200, "OK")
+	if json.Unmarshal(raw, &list) != nil || len(list.Items) != 1 || list.Items[0].Idx != second.RefundIdx {
+		t.Fatal("focused refund", list)
+	}
+	call("GET", queue+"?page=2&focusIdx="+second.RefundIdx, admin, nil, 400, "INVALID_ARGUMENT")
 	_, raw = call("GET", hookPath, merchant, nil, 200, "OK")
 	hook := webhookData(t, raw)
 	settings := types.MerchantWebhookCommand{MerchantIdx: hook.MerchantIdx, ExpectedVersion: hook.Version, Operation: bo.WebhookSave, Endpoint: sink.url, Reason: "refund test"}

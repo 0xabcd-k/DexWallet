@@ -34,7 +34,7 @@ func (l *ListBalanceRefundsLogic) ListBalanceRefunds(req *types.MerchantApplicat
 		return nil, err
 	}
 	s := l.svcCtx.Backoffice
-	rows, err := s.BalanceRefunds(l.ctx, a.Actor, req.Page)
+	rows, err := s.BalanceRefunds(l.ctx, a.Actor, queuePage(req))
 	if err != nil {
 		return nil, err
 	}

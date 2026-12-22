@@ -258,14 +258,12 @@ func (s *Service) OwnSolSettlements(ctx context.Context, a Actor, page int64, id
 	return rows, err
 }
 
-func (s *Service) PendingSolSettlements(ctx context.Context, a Actor, page int64) (rows []SolSettlement, err error) {
-	if _, err = s.check(ctx, s.store, a, true, false); err != nil {
+func (s *Service) PendingSolSettlements(ctx context.Context, a Actor, q QueuePage) (rows []SolSettlement, err error) {
+	focus, err := s.adminFocus(ctx, a, q, SolSettlementRealm)
+	if err != nil {
 		return nil, err
 	}
-	if page < 1 || page > 1000000 {
-		return nil, apperror.New(apperror.InvalidArgument, nil)
-	}
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, settlementSelect+` WHERE s.state IN (?,?,?,?,?,?)
- ORDER BY s.submitted_at,s.id LIMIT ? OFFSET ?`, SettlementPending, SettlementApproved, SettlementRequested, SettlementPaying, SettlementFeeReview, SettlementRetryReady, PageSize, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, settlementSelect+` WHERE (?=0 OR s.id=?) AND s.state IN (?,?,?,?,?,?)
+ ORDER BY s.submitted_at,s.id LIMIT ? OFFSET ?`, focus, focus, SettlementPending, SettlementApproved, SettlementRequested, SettlementPaying, SettlementFeeReview, SettlementRetryReady, PageSize, (q.Page-1)*PageSize)
 	return rows, err
 }

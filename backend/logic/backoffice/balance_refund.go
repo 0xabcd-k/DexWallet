@@ -174,14 +174,12 @@ const refundRecordSelect = `SELECT r.id,o.merchant_id,o.merchant_name,r.order_id
   r.amount_usd,r.attempt,r.state,r.reason,r.review_reason,r.created_at,r.reviewed_at
   FROM merchant_balance_refund r JOIN merchant_order o ON o.id=r.order_id JOIN merchant_balance_payment p ON p.id=o.id`
 
-func (s *Service) BalanceRefunds(ctx context.Context, a Actor, page int64) (rows []BalanceRefundRecord, err error) {
-	if page < 1 || page > 1000000 {
-		return nil, apperror.New(apperror.InvalidArgument, nil)
+func (s *Service) BalanceRefunds(ctx context.Context, a Actor, q QueuePage) (rows []BalanceRefundRecord, err error) {
+	focus, err := s.adminFocus(ctx, a, q, RefundRealm)
+	if err != nil {
+		return nil, err
 	}
-	if _, err = s.check(ctx, s.store, a, true, false); err != nil {
-		return
-	}
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, refundRecordSelect+` ORDER BY (r.state=?) DESC,(r.state=?) DESC,r.id DESC LIMIT ? OFFSET ?`, RefundPending, RefundAwaitingFunds, PageSize, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, refundRecordSelect+` WHERE (?=0 OR r.id=?) ORDER BY (r.state=?) DESC,(r.state=?) DESC,r.id DESC LIMIT ? OFFSET ?`, focus, focus, RefundPending, RefundAwaitingFunds, PageSize, (q.Page-1)*PageSize)
 	return
 }
 

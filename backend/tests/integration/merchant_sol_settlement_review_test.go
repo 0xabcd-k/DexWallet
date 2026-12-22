@@ -226,7 +226,7 @@ func TestMerchantSolSettlementReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFunds("10.00")
-	queue, err := s.PendingSolSettlements(ctx, admin, 1)
+	queue, err := s.PendingSolSettlements(ctx, admin, bo.QueuePage{Page: 1})
 	if err != nil || len(queue) != 1 || queue[0].State != bo.SettlementRequested || queue[0].NetLamports != 79995000 {
 		t.Fatal(queue, err)
 	}

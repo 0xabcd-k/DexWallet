@@ -233,7 +233,7 @@ func TestMerchantSolSettlementApplication(t *testing.T) {
 		t.Fatal("refund spent settlement hold", held, err)
 	}
 	funds(amount, amount, "0.00", "10.00", "2.50")
-	pending, err := s.PendingSolSettlements(ctx, admin, 1)
+	pending, err := s.PendingSolSettlements(ctx, admin, bo.QueuePage{Page: 1})
 	if err != nil || len(pending) != 1 || pending[0].Recipient != settlementWallet {
 		t.Fatal("review queue", pending, err)
 	}

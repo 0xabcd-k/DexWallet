@@ -158,15 +158,13 @@ func (s *Service) SubmitSettlementAddress(ctx context.Context, a Actor, chains *
 	return row, err
 }
 
-func (s *Service) PendingSettlementAddresses(ctx context.Context, a Actor, page int64) ([]SettlementAddress, error) {
-	if _, err := s.check(ctx, s.store, a, true, false); err != nil {
+func (s *Service) PendingSettlementAddresses(ctx context.Context, a Actor, q QueuePage) ([]SettlementAddress, error) {
+	focus, err := s.adminFocus(ctx, a, q, MerchantProfile)
+	if err != nil {
 		return nil, err
 	}
-	if page < 1 || page > 1000000 {
-		return nil, apperror.New(apperror.InvalidArgument, nil)
-	}
 	var rows []SettlementAddress
-	err := s.store.conn.QueryRowsCtx(ctx, &rows, addressSelect+" WHERE state=? ORDER BY id LIMIT ? OFFSET ?", Pending, PageSize, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, addressSelect+" WHERE state=? AND (?=0 OR (merchant_id=? AND version=?)) ORDER BY id LIMIT ? OFFSET ?", Pending, focus, focus, q.Version, PageSize, (q.Page-1)*PageSize)
 	return rows, err
 }
 

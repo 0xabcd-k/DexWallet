@@ -148,7 +148,7 @@ func (p *webhookSink) setup(t *testing.T, s *shared.ServiceContext, token, merch
 	return v
 }
 
-func (p *webhookSink) checkPayment(t *testing.T, s *shared.ServiceContext, token string, v types.MerchantWebhookData, paid types.MerchantOrderData, call orderHTTPCall) {
+func (p *webhookSink) checkPayment(t *testing.T, s *shared.ServiceContext, token, admin string, v types.MerchantWebhookData, paid types.MerchantOrderData, call orderHTTPCall) {
 	t.Helper()
 	current := func() types.MerchantDeliveryData {
 		t.Helper()
@@ -192,6 +192,10 @@ func (p *webhookSink) checkPayment(t *testing.T, s *shared.ServiceContext, token
 	if row.Attempts != 6 || row.State != bo.DeliveryAttention || row.HttpStatus != 503 || row.DueAt != 0 {
 		t.Fatal("retry budget", row)
 	}
+	work := readWorkbench(t, call, admin, "?scope=delivery")
+	if work.Delivery != 1 || len(work.Items) != 1 || work.Items[0].Idx != row.EventIdx || work.Items[0].Attempts != 6 || work.Items[0].HttpStatus != 503 || work.Items[0].OrderNo != paid.OrderNo || work.Items[0].Reason != row.LastOutcome {
+		t.Fatal("incorrect delivery attention", work)
+	}
 	_, raw := call("GET", "/v1/merchant/orders/"+paid.OrderNo, token, nil, 200, "OK")
 	var original types.MerchantOrderData
 	if json.Unmarshal(raw, &original) != nil || original.State != bo.OrderPaid || original.PaymentIdx != paid.PaymentIdx {
@@ -200,6 +204,9 @@ func (p *webhookSink) checkPayment(t *testing.T, s *shared.ServiceContext, token
 	retry := types.MerchantWebhookCommand{MerchantIdx: v.MerchantIdx, ExpectedVersion: v.Version, ExpectedAttempts: row.Attempts, EventIdx: row.EventIdx, Operation: bo.WebhookRetry, Reason: "receiver recovered"}
 	call("POST", hookPath, token, retry, 200, "OK")
 	call("POST", hookPath, token, retry, 409, "CONFLICT")
+	if work = readWorkbench(t, call, admin, "?scope=delivery"); work.Delivery != 0 || len(work.Items) != 0 {
+		t.Fatal("redelivery remained in attention queue", work)
+	}
 	// Simulate losing the worker after the POST. A late negative response must not overwrite the new acknowledgment.
 	p.status.Store(409)
 	done := make(chan error, 1)

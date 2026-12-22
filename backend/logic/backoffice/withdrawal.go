@@ -12,12 +12,21 @@ const Withdrawal Realm = "withdrawal"
 const ActionReviewWithdrawal = "review_withdrawal"
 const ActionSettleWithdrawalFailure = "settle_withdrawal_failure"
 
-func (s *Service) WithdrawalQueue(ctx context.Context, a Actor, w *withdrawal.Service, before, limit int64) ([]model.UsdWithdrawal, int64, error) {
+func (s *Service) WithdrawalQueue(ctx context.Context, a Actor, w *withdrawal.Service, before, limit int64, focusIdx string) ([]model.UsdWithdrawal, int64, error) {
 	if a.Realm != Admin {
 		return nil, 0, apperror.New(apperror.PermissionDenied, nil)
 	}
 	if _, err := s.check(ctx, s.store, a, true, false); err != nil {
 		return nil, 0, err
+	}
+	if focusIdx != "" {
+		id, err := s.Decode(Withdrawal, focusIdx)
+		if err != nil || id <= 0 || before != 0 {
+			return nil, 0, apperror.New(apperror.InvalidArgument, err)
+		}
+		var rows []model.UsdWithdrawal
+		err = s.store.conn.QueryRowsCtx(ctx, &rows, "SELECT * FROM usd_withdrawal WHERE id=? AND status IN (?,?)", id, withdrawal.PendingReview, withdrawal.FailureReview)
+		return rows, 0, err
 	}
 	return w.Page(ctx, 0, before, limit)
 }

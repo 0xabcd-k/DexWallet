@@ -98,7 +98,7 @@ func TestMerchantTONRefundReview(t *testing.T) {
 		t.Fatal("competing request accepted")
 	}
 	admin := bo.Actor{Realm: bo.Super}
-	rows, err := s.TONRefunds(ctx, admin, 1)
+	rows, err := s.TONRefunds(ctx, admin, bo.QueuePage{Page: 1})
 	if err != nil || len(rows) != 1 || rows[0].State != bo.RefundPending || rows[0].PaymentHash == "" {
 		t.Fatal("review queue", err)
 	}

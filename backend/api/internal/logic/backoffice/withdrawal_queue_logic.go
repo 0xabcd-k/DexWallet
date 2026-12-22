@@ -29,7 +29,7 @@ func NewWithdrawalQueueLogic(ctx context.Context, svcCtx *svc.ServiceContext) *W
 	}
 }
 
-func (l *WithdrawalQueueLogic) WithdrawalQueue(req *types.DrawListRequest) (resp *types.WithdrawalQueueResponse, err error) {
+func (l *WithdrawalQueueLogic) WithdrawalQueue(req *types.WithdrawalQueueRequest) (resp *types.WithdrawalQueueResponse, err error) {
 	a, err := backoffice.Authorized(l.ctx)
 	if err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func (l *WithdrawalQueueLogic) WithdrawalQueue(req *types.DrawListRequest) (resp
 	if err != nil {
 		return nil, err
 	}
-	rows, next, err := l.svcCtx.Backoffice.WithdrawalQueue(l.ctx, a.Actor, l.svcCtx.Withdrawals, before, req.Limit)
+	rows, next, err := l.svcCtx.Backoffice.WithdrawalQueue(l.ctx, a.Actor, l.svcCtx.Withdrawals, before, req.Limit, req.FocusIdx)
 	if err != nil {
 		return nil, err
 	}

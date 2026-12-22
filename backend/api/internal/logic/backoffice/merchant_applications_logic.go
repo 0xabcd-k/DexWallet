@@ -33,7 +33,7 @@ func (l *MerchantApplicationsLogic) MerchantApplications(req *types.MerchantAppl
 	if err != nil {
 		return nil, err
 	}
-	rows, err := l.svcCtx.Backoffice.Applications(l.ctx, a.Actor, req.Page)
+	rows, err := l.svcCtx.Backoffice.Applications(l.ctx, a.Actor, queuePage(req))
 	if err != nil {
 		return nil, err
 	}
@@ -46,4 +46,8 @@ func (l *MerchantApplicationsLogic) MerchantApplications(req *types.MerchantAppl
 		items = append(items, item)
 	}
 	return &types.MerchantApplicationsResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.MerchantApplicationsData{Items: items}}, nil
+}
+
+func queuePage(req *types.MerchantApplicationListRequest) domain.QueuePage {
+	return domain.QueuePage{Page: req.Page, FocusIdx: req.FocusIdx, Version: req.Version}
 }

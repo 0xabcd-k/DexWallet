@@ -343,10 +343,10 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 		checkHeld("0.01", "")
 		mustExec(t, f.db, "UPDATE merchant_payable SET refund_held_usd=0")
 		admin := bo.Actor{Realm: bo.Super}
-		if rows, err := f.service.SolRefunds(ctx, admin, 1); err != nil || len(rows) != 0 {
+		if rows, err := f.service.SolRefunds(ctx, admin, bo.QueuePage{Page: 1}); err != nil || len(rows) != 0 {
 			t.Fatal("drafts visible to reviewer", err)
 		}
-		if _, err := f.service.SolRefunds(ctx, bo.Actor{Realm: bo.Merchant, ID: 1}, 1); err == nil {
+		if _, err := f.service.SolRefunds(ctx, bo.Actor{Realm: bo.Merchant, ID: 1}, bo.QueuePage{Page: 1}); err == nil {
 			t.Fatal("merchant can review")
 		}
 		errs := make(chan error, 2)
@@ -364,7 +364,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 		if _, err := preview(); err == nil {
 			t.Fatal("second active refund")
 		}
-		rows, err := f.service.SolRefunds(ctx, admin, 1)
+		rows, err := f.service.SolRefunds(ctx, admin, bo.QueuePage{Page: 1})
 		if err != nil || len(rows) != 1 || rows[0].State != bo.RefundPending || rows[0].Recipient != node.source || rows[0].PaymentSignature != node.sponsorSig || rows[0].PrincipalLamports != 5556 || rows[0].FeeCapLamports != 5000 {
 			t.Fatal(rows, err)
 		}

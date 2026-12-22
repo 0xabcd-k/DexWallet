@@ -243,7 +243,7 @@ func checkBaseRefundLifecycle(t *testing.T, coin string) {
 				}
 			}
 			check("1", "0.05", 0)
-			rows, err := svc.BaseRefunds(ctx, admin, 1)
+			rows, err := svc.BaseRefunds(ctx, admin, bo.QueuePage{Page: 1})
 			if err != nil || len(rows) != 1 || rows[0].State != bo.RefundPending {
 				t.Fatal("review queue", len(rows), err)
 			}

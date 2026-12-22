@@ -35,7 +35,7 @@ func (l *ListTonRefundsLogic) ListTonRefunds(req *types.MerchantApplicationListR
 		return nil, err
 	}
 	s := l.svcCtx.Backoffice
-	rows, err := s.TONRefunds(l.ctx, a.Actor, req.Page)
+	rows, err := s.TONRefunds(l.ctx, a.Actor, queuePage(req))
 	if err != nil {
 		return nil, err
 	}

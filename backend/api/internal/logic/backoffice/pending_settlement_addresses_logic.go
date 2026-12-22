@@ -34,7 +34,7 @@ func (l *PendingSettlementAddressesLogic) PendingSettlementAddresses(req *types.
 		return nil, err
 	}
 	s := l.svcCtx.Backoffice
-	rows, err := s.PendingSettlementAddresses(l.ctx, a.Actor, req.Page)
+	rows, err := s.PendingSettlementAddresses(l.ctx, a.Actor, queuePage(req))
 	if err != nil {
 		return nil, err
 	}

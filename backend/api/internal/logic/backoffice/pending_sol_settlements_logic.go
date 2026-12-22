@@ -33,7 +33,7 @@ func (l *PendingSolSettlementsLogic) PendingSolSettlements(req *types.MerchantAp
 		return nil, err
 	}
 	svc := l.svcCtx.Backoffice
-	v, err := svc.PendingSolSettlements(l.ctx, a.Actor, req.Page)
+	v, err := svc.PendingSolSettlements(l.ctx, a.Actor, queuePage(req))
 	if err != nil {
 		return nil, err
 	}

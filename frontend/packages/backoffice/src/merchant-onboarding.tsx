@@ -1,3 +1,4 @@
+import { QueueBack, useQueueFocus } from './queue-focus';
 import { useEffect, useState } from 'react';
 import { Button, Input, Space, Table } from 'antd';
 import { decodeData, decodeItems } from '@dexwallet/api-client';
@@ -104,23 +105,24 @@ function Review({ row, onSaved }: { row: Application; onSaved: () => void }) {
 export function MerchantApplications() {
   const { client, session } = useAuth(), { t } = useTranslation();
   const [page, setPage] = useState(1), [refresh, setRefresh] = useState(0);
+  const { idx, query } = useQueueFocus(page);
   const [rows, setRows] = useState<Application[]>(), [error, setError] = useState<unknown>();
   useEffect(() => {
     const c = new AbortController();
     setRows(undefined); setError(undefined);
-    void client.request('/merchant-applications?page=' + page, decodeItems<Application>(), { signal: c.signal }).then(
+    void client.request('/merchant-applications' + query, decodeItems<Application>(), { signal: c.signal }).then(
       v => { if (!c.signal.aborted) setRows(v); }, e => { if (!c.signal.aborted) setError(e); });
     return () => c.abort();
-  }, [client, session.generation, page, refresh]);
+  }, [client, session.generation, query, refresh]);
   const reload = () => setRefresh(n => n + 1);
-  return <section className="desktop-page"><h1>{t('moQueue')}</h1><Button onClick={reload}>{t('opRefresh')}</Button>
+  return <section className="desktop-page"><h1>{t('moQueue')}</h1>{idx && <QueueBack/>}<Button onClick={reload}>{t('opRefresh')}</Button>
     {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> :
       <Table rowKey="merchantIdx" dataSource={rows} pagination={false} columns={[
         { title: t('mo_displayName'), dataIndex: ['details', 'displayName'] },
         { title: t('mo_legalName'), dataIndex: ['details', 'legalName'] },
         { title: t('boEmail'), dataIndex: 'accountEmail' },
         { title: t('moStatus'), render: (_, r) => t('mo_' + r.state) },
-      ]} expandable={{ expandedRowRender: row => <Review key={row.merchantIdx + '/' + row.revision} row={row} onSaved={reload}/> }}/>}
-    <Paging page={page} count={rows?.length ?? 0} busy={!rows && !error} onPage={setPage}/>
+      ]} expandable={{ defaultExpandAllRows: !!idx, expandedRowRender: row => <Review key={row.merchantIdx + '/' + row.revision} row={row} onSaved={reload}/> }}/>}
+    {!idx && <Paging page={page} count={rows?.length ?? 0} busy={!rows && !error} onPage={setPage}/>}
   </section>;
 }
