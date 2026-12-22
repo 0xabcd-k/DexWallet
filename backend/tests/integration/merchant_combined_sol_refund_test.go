@@ -75,6 +75,7 @@ func TestMerchantCombinedSolRefund(t *testing.T) {
 		const principal = 11112
 		original := merchantRefundRPCWithAmounts(t, f, 10000, principal, principal+10000, false)
 		chain := refundPricing(t, original.endpoint, original.treasury, original.recipient, "3600")
+		checkCombinedHistory(t, ctx, s, "combined", "0.01")
 		order, err := s.FindOrder(ctx, "combined")
 		if err != nil {
 			t.Fatal(err)

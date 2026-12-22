@@ -515,9 +515,13 @@ test('merchant dashboard shows posted income and preserves filtered order links'
   await expect(page.getByLabel('Filter orders')).toHaveValue('today');
   await expect(page.getByText('2026-12-22 08:25:00 UTC')).toBeVisible();
   await page.goto('http://127.0.0.1:5174/orders?view=today&page=2');
+  await page.getByLabel('Merchant order number', { exact: true }).fill(order.orderNo);
+  await expect(page.getByRole('link', { name: 'Open by merchant order number' })).toHaveAttribute('href', '/orders/view/books-12?view=today&page=2');
   await page.getByRole('link', { name: 'books-12' }).click();
   await page.locator('.desktop-page').getByRole('link', { name: 'Payment orders', exact: true }).click();
   await expect(page).toHaveURL(/orders\?view=today&page=2$/);
+  await expect(page.getByRole('link', { name: 'books-12' })).toBeVisible();
+  await expect(page.getByLabel('Filter orders')).toHaveValue('today');
 });
 
 test('merchant dashboard handles an outage, setup, paused collection and first order', async ({ page }) => {
@@ -544,6 +548,84 @@ test('merchant dashboard handles an outage, setup, paused collection and first o
   await refresh.click();
   await expect(page.getByText(/your first payment QR code/)).toBeVisible();
   await expect(create).toBeVisible();
+});
+
+test('merchant order filters, complete CSV export and payment timeline follow the selected scope', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session', JSON.stringify({ generation: 'history', token: raw })), token('merchant', 1));
+  const at = Date.UTC(2026, 11, 22, 12);
+  const order: MerchantOrderData = {
+    idx: userIdx, orderNo: 'books-A', title: '=SUM(2,3) "纸张"\nA', merchantName: 'Paper Shop', note: 'private-note',
+    amountUsd: '12.50', state: 'paid', paidMethod: 'combined', methods: ['combined'], feeUsd: '0.03', validMinutes: 15,
+    createdAt: at, expiresAt: at + 900000, postedAt: at + 5000, refundState: 'refunded', deliveryState: 'attention',
+    webhookAttention: true, payUrl: 'https://example.test/private-link', telegramUrl: '', paidBalanceUsd: '2.00', paidChainUsd: '10.50',
+    timeline: [
+      { kind: 'created', at }, { kind: 'paid', at: at + 5000 }, { kind: 'refund_submitted', at: at + 6000 },
+      { kind: 'refund_approved', at: at + 7000 }, { kind: 'refunded', at: at + 8000 },
+      { kind: 'delivery_attempt', at: at + 9000, attempt: 2, eventVersion: 2, outcome: 'timeout' },
+    ],
+  };
+  const expected = {
+    orderNo: order.orderNo, orderIdx: order.idx, createdFrom: '2026-12-01', createdTo: '2026-12-22',
+    minUsd: '12.00', maxUsd: '12.50', paymentState: 'paid', refundState: 'refunded', deliveryState: 'attention',
+  };
+  let exports = 0;
+  await page.route('**/api/v1/merchant/orders?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const match = Object.entries(expected).every(([k, v]) => params.get(k) === v);
+    return route.fulfill({ json: envelope({ items: match ? [order] : [] }) });
+  });
+  await page.route('**/api/v1/merchant/orders/books-A', route => route.fulfill({ json: envelope(order) }));
+  await page.route('**/api/v1/merchant/order-export?*', route => {
+    expect(Object.fromEntries(new URL(route.request().url()).searchParams)).toEqual(expected);
+    exports++;
+    if (exports === 1) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'offline', traceId: 'orders' } });
+    if (exports === 2) return route.fulfill({ json: envelope({ state: 'too_many', limit: 1000, items: [] }) });
+    return route.fulfill({ json: envelope({ state: 'ready', limit: 1000, items: [order] }) });
+  });
+  await page.goto('http://127.0.0.1:5174/orders');
+  await page.getByLabel('Merchant order number', { exact: true }).fill(expected.orderNo);
+  await page.getByLabel('Platform order ID').fill(expected.orderIdx);
+  await page.getByLabel('Created from (UTC)').fill(expected.createdFrom);
+  await page.getByLabel('Created through (UTC)').fill(expected.createdTo);
+  await page.getByLabel('Minimum (USD)').fill(expected.minUsd);
+  await page.getByLabel('Maximum (USD)').fill(expected.maxUsd);
+  await page.getByLabel('Order status').selectOption('paid');
+  await page.getByLabel('Refund status').selectOption('refunded');
+  await page.getByLabel('Webhook status').selectOption('attention');
+  const generate = page.getByRole('button', { name: 'Export results (CSV)' });
+  await expect(generate).toHaveCount(0);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const detail = page.getByRole('link', { name: order.orderNo, exact: true });
+  await expect(detail).toBeVisible();
+  await generate.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await generate.click();
+  await expect(page.getByText(/Narrow the filters/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /Download CSV/ })).toHaveCount(0);
+  await generate.click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download CSV (1)' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('orders.csv');
+  const csv = await readFile((await file.path())!, 'utf8');
+  expect(csv).toContain("\"'=SUM(2,3) \"\"纸张\"\"\nA\"");
+  expect(csv).toContain('2026-12-22 12:00:05 UTC');
+  expect(csv).not.toContain('private-');
+  await detail.click();
+  await expect(page.getByText('10.50', { exact: true })).toBeVisible();
+  await expect(page.getByText('2026-12-22 12:15:00 UTC', { exact: true })).toBeVisible();
+  const events = page.locator('.bo-timeline');
+  await expect(events.getByRole('listitem')).toHaveCount(6);
+  await expect(events).toContainText('Refund approved for payout');
+  await expect(events).toContainText('Refund completed');
+  await expect(events).toContainText('Refund webhook attempt 2 · Timed out');
+  await page.locator('.desktop-page').getByRole('link', { name: 'Payment orders', exact: true }).click();
+  await expect(page.getByLabel('Created through (UTC)')).toHaveValue(expected.createdTo);
+  await expect(detail).toBeVisible();
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(page.getByLabel('Refund status')).toHaveValue('');
 });
 
 test('merchant shares a fixed order and the payer can inspect it and see its closure', async ({ page }) => {

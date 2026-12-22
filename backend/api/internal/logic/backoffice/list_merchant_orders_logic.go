@@ -9,6 +9,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -29,7 +30,7 @@ func NewListMerchantOrdersLogic(ctx context.Context, svcCtx *svc.ServiceContext)
 
 func (l *ListMerchantOrdersLogic) ListMerchantOrders(req *types.MerchantOrderListRequest) (resp *types.MerchantOrderListResponse, err error) {
 	s := l.svcCtx.Backoffice
-	rows, err := s.OrderList(l.ctx, req.Page, req.View)
+	rows, err := s.OrderList(l.ctx, req.Page, orderFilter(req))
 	if err != nil {
 		return nil, err
 	}
@@ -39,11 +40,17 @@ func (l *ListMerchantOrdersLogic) ListMerchantOrders(req *types.MerchantOrderLis
 		if err != nil {
 			return nil, err
 		}
-		v.RefundState, v.WebhookAttention = row.RefundState, row.WebhookAttention
+		v.RefundState, v.DeliveryState = row.RefundState, row.DeliveryState
+		v.WebhookAttention = row.DeliveryState == domain.DeliveryAttention
 		if row.PostedAt.Valid {
 			v.PostedAt = row.PostedAt.Time.UnixMilli()
 		}
 		items = append(items, v)
 	}
 	return &types.MerchantOrderListResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.MerchantOrderListData{Items: items}}, nil
+}
+
+func orderFilter(req *types.MerchantOrderListRequest) domain.OrderFilter {
+	return domain.OrderFilter{View: req.View, OrderNo: req.OrderNo, OrderIdx: req.OrderIdx, CreatedFrom: req.CreatedFrom, CreatedTo: req.CreatedTo,
+		MinUSD: req.MinUsd, MaxUSD: req.MaxUsd, PaymentState: req.PaymentState, RefundState: req.RefundState, DeliveryState: req.DeliveryState}
 }

@@ -309,7 +309,7 @@ func TestMerchantSolRefundPreview(t *testing.T) {
 			if err != nil || dashboard.RefundHeld.StringFixed(2) != amount {
 				t.Fatal("dashboard hold", dashboard, err)
 			}
-			rows, err := f.service.OrderList(ctx, 1, bo.OrderViewRefunding)
+			rows, err := f.service.OrderList(ctx, 1, bo.OrderFilter{View: bo.OrderViewRefunding})
 			if err != nil || int64(len(rows)) != dashboard.RefundingCount {
 				t.Fatal("dashboard list", err)
 			}

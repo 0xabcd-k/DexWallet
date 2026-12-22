@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
@@ -98,12 +99,40 @@ func checkMerchantOrders(t *testing.T, s *shared.ServiceContext, merchant, other
 	if json.Unmarshal(raw, &list) != nil || len(list.Items) != 1 || list.Items[0].Idx != foreign.Idx {
 		t.Fatal("unscoped list", list)
 	}
+	const export = "/v1/merchant/order-export"
+	day := time.UnixMilli(first.CreatedAt).UTC().Format(time.DateOnly)
+	query := "?orderIdx=" + first.Idx + "&orderNo=shop-001&paymentState=open&deliveryState=none&refundState=none&minUsd=12.5&maxUsd=12.50&createdFrom=" + day + "&createdTo=" + day
+	_, raw = call("GET", manage+query, merchant, nil, 200, "OK")
+	if json.Unmarshal(raw, &list) != nil || len(list.Items) != 1 || list.Items[0].Idx != first.Idx {
+		t.Fatal("filtered list", list)
+	}
+	_, raw = call("GET", export+query, merchant, nil, 200, "OK")
+	var file types.MerchantOrderExportData
+	if json.Unmarshal(raw, &file) != nil || file.State != bo.OrderExportReady || len(file.Items) != 1 || file.Items[0].Idx != first.Idx || strings.Contains(string(raw), "payUrl") || strings.Contains(string(raw), input.Note) {
+		t.Fatal("export scope", file)
+	}
+	_, raw = call("GET", export+query, other, nil, 200, "OK")
+	if json.Unmarshal(raw, &file) != nil || len(file.Items) != 0 {
+		t.Fatal("foreign export", file)
+	}
+	for _, bad := range []string{"createdFrom=2026-02-30", "createdFrom=2026-12-01&createdTo=2026-11-30", "minUsd=0.001", "minUsd=10&maxUsd=9.99", "orderIdx=bad", "orderNo=abc!", "paymentState=unknown", "refundState=quoted", "deliveryState=invalid"} {
+		call("GET", export+"?"+bad, merchant, nil, 400, "INVALID_ARGUMENT")
+	}
 	temp := orderFixture("close-test")
 	v := load("POST", manage, merchant, temp)
 	closePath := api + "/" + temp.OrderNo + "/close"
 	closed := load("POST", closePath, sign("POST", closePath, nil), nil)
 	if closed.Idx != v.Idx || closed.State != bo.OrderClosed || load("POST", manage+"/"+temp.OrderNo+"/close", merchant, nil).State != bo.OrderClosed || load("POST", manage, merchant, temp).State != bo.OrderClosed {
 		t.Fatal("closed reopened", closed)
+	}
+	for _, no := range []string{temp.OrderNo, "shop-001"} {
+		item := load("GET", manage+"/"+no, merchant, nil)
+		if len(item.Timeline) == 0 || item.Timeline[0].Kind != bo.OrderCreatedEvent || item.Timeline[0].At != item.CreatedAt {
+			t.Fatal("creation history", item)
+		}
+		if no == temp.OrderNo && (len(item.Timeline) != 2 || item.Timeline[1].Kind != bo.OrderClosedEvent) {
+			t.Fatal("manual closure history", item)
+		}
 	}
 	expiredInput := orderFixture("expiry-test")
 	exp := load("POST", manage, merchant, expiredInput)
@@ -112,6 +141,9 @@ func checkMerchantOrders(t *testing.T, s *shared.ServiceContext, merchant, other
 	}
 	if expired := load("POST", manage+"/"+expiredInput.OrderNo+"/close", merchant, nil); expired.State != bo.OrderExpired || expired.Idx != exp.Idx || load("POST", manage, merchant, expiredInput).State != bo.OrderExpired {
 		t.Fatal("expiry", expired)
+	}
+	if item := load("GET", manage+"/"+expiredInput.OrderNo, merchant, nil); len(item.Timeline) != 2 || item.Timeline[1].Kind != bo.OrderExpiredEvent || item.Timeline[1].At != item.ExpiresAt {
+		t.Fatal("expiry history", item)
 	}
 	if v := readDashboard(t, call, merchant); v.OrderCount != 3 || v.OpenCount != 1 || v.ProcessingCount != 0 || v.TodayPaidCount != 0 || v.TodayPaidUsd != "0.00" {
 		t.Fatal("closed, expired or foreign order in totals", v)

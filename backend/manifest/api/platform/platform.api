@@ -994,9 +994,54 @@ type (
     }
     MerchantOrderListRequest {
         Page int64 `form:"page,default=1"`
+        OrderNo string `form:"orderNo,optional"`
+        OrderIdx string `form:"orderIdx,optional"`
+        CreatedFrom string `form:"createdFrom,optional"`
+        CreatedTo string `form:"createdTo,optional"`
+        MinUsd string `form:"minUsd,optional"`
+        MaxUsd string `form:"maxUsd,optional"`
+        PaymentState string `form:"paymentState,optional"`
+        RefundState string `form:"refundState,optional"`
+        DeliveryState string `form:"deliveryState,optional"`
         View string `form:"view,default=all,options=all|today|open|processing|refunding|attention"`
     }
+    MerchantOrderEvent {
+        Kind string `json:"kind,options=created|closed|expired|paid|refund_submitted|refund_approved|refund_rejected|refunded|delivery_queued|delivery_attempt"`
+        At int64 `json:"at"`
+        EventVersion int64 `json:"eventVersion,optional,omitempty"`
+        Attempt int64 `json:"attempt,optional,omitempty"`
+        Outcome string `json:"outcome,optional,omitempty"`
+    }
+    MerchantOrderExportRow {
+        Idx string `json:"idx"`
+        OrderNo string `json:"orderNo"`
+        Title string `json:"title"`
+        CreatedAt int64 `json:"createdAt"`
+        ExpiresAt int64 `json:"expiresAt"`
+        PostedAt int64 `json:"postedAt"`
+        AmountUsd string `json:"amountUsd"`
+        FeeUsd string `json:"feeUsd"`
+        State string `json:"state"`
+        PaidMethod string `json:"paidMethod"`
+        RefundState string `json:"refundState"`
+        DeliveryState string `json:"deliveryState"`
+    }
+    MerchantOrderExportData {
+        State string `json:"state,options=ready|too_many"`
+        Limit int64 `json:"limit"`
+        Items []MerchantOrderExportRow `json:"items"`
+    }
+    MerchantOrderExportResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MerchantOrderExportData `json:"data"`
+    }
     MerchantOrderData {
+        Timeline []MerchantOrderEvent `json:"timeline,optional,omitempty"`
+        PaidBalanceUsd string `json:"paidBalanceUsd,optional,omitempty"`
+        PaidChainUsd string `json:"paidChainUsd,optional,omitempty"`
+        DeliveryState string `json:"deliveryState,optional,omitempty"`
         PostedAt int64 `json:"postedAt,optional,omitempty"`
         WebhookAttention bool `json:"webhookAttention,optional,omitempty"`
         RefundBalanceUsd string `json:"refundBalanceUsd,optional,omitempty"`
@@ -2422,6 +2467,8 @@ service platform {
 service platform {
     @handler ownMerchantDashboard
     get /v1/merchant/dashboard returns (MerchantDashboardResponse)
+    @handler exportMerchantOrders
+    get /v1/merchant/order-export (MerchantOrderListRequest) returns (MerchantOrderExportResponse)
     @handler listMerchantOrders
     get /v1/merchant/orders (MerchantOrderListRequest) returns (MerchantOrderListResponse)
     @handler createMerchantOrder

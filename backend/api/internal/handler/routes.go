@@ -195,6 +195,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/merchant/order-export",
+					Handler: backoffice.ExportMerchantOrdersHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/merchant/orders",
 					Handler: backoffice.ListMerchantOrdersHandler(serverCtx),
 				},

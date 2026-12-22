@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	"github.com/shopspring/decimal"
@@ -29,25 +28,28 @@ type MerchantDashboard struct {
 
 type OrderListItem struct {
 	model.MerchantOrder
-	PostedAt         sql.NullTime `db:"posted_at"`
-	RefundState      string       `db:"refund_state"`
-	WebhookAttention bool         `db:"webhook_attention"`
+	PostedAt      sql.NullTime `db:"posted_at"`
+	RefundState   string       `db:"refund_state"`
+	DeliveryState string       `db:"delivery_state"`
 }
 
-// One row per order. Chain refunds have unique active order keys. A balance
-// refund can be resubmitted, and several delivery events can need attention.
+// Keep one row per order. Only submitted attempts count, including a rejection
+// whose active key has already been released. A failed callback takes priority
+// over any delivery that succeeded for the same order.
 const merchantOrderFacts = `SELECT o.*, v.created_at AS posted_at,
-    COALESCE(sr.state,br.state,tr.state,(SELECT r.state FROM merchant_balance_refund r
-        WHERE r.order_id=o.id ORDER BY r.attempt DESC LIMIT 1),'') AS refund_state,
-    EXISTS(SELECT 1 FROM merchant_delivery d WHERE d.order_id=o.id AND d.merchant_id=o.merchant_id AND d.state=?) AS webhook_attention
+    COALESCE(CASE WHEN o.state<>? THEN ''
+        WHEN o.sol_quote_idx IS NOT NULL THEN (SELECT state FROM merchant_sol_refund WHERE order_id=o.id AND submitted_at IS NOT NULL ORDER BY id DESC LIMIT 1)
+        WHEN o.base_quote_idx IS NOT NULL THEN (SELECT state FROM merchant_base_refund WHERE order_id=o.id AND submitted_at IS NOT NULL ORDER BY id DESC LIMIT 1)
+        WHEN o.ton_quote_idx IS NOT NULL THEN (SELECT state FROM merchant_ton_refund WHERE order_id=o.id AND submitted_at IS NOT NULL ORDER BY id DESC LIMIT 1)
+        ELSE (SELECT state FROM merchant_balance_refund WHERE order_id=o.id ORDER BY attempt DESC LIMIT 1)
+    END,'') AS refund_state,
+    COALESCE((SELECT d.state FROM merchant_delivery d WHERE d.order_id=o.id AND d.merchant_id=o.merchant_id
+        ORDER BY FIELD(d.state,?,?,?,?) DESC LIMIT 1),'') AS delivery_state
     FROM (` + orderSelect + ` WHERE merchant_id=?) o
-    LEFT JOIN ledger_voucher v ON o.state=? AND v.business_type=? AND v.business_id=o.id AND v.action=?
-    LEFT JOIN merchant_sol_refund sr ON sr.active_order_id=o.id
-    LEFT JOIN merchant_base_refund br ON br.active_order_id=o.id
-    LEFT JOIN merchant_ton_refund tr ON tr.active_order_id=o.id`
+    LEFT JOIN ledger_voucher v ON o.state=? AND v.business_type=? AND v.business_id=o.id AND v.action=?`
 
 func orderFactArgs(merchantID int64) []any {
-	return []any{DeliveryAttention, merchantID, OrderPaid, account.BusinessPayment, account.ActionPost}
+	return []any{OrderPaid, DeliveryDone, DeliveryPending, DeliverySending, DeliveryAttention, merchantID, OrderPaid, account.BusinessPayment, account.ActionPost}
 }
 
 // Both the totals and their drill-down lists use database time and the same predicates.
@@ -57,7 +59,7 @@ const (
 	processingOrderSQL = "state='" + OrderProcessing + "'"
 	refundActionSQL    = "refund_state IN ('" + RefundAwaitingFunds + "','" + SolRefundFeeReview + "','" + SolRefundRetryReady + "','" + SolRefundExhausted + "')"
 	refundingSQL       = "(" + refundActionSQL + " OR refund_state IN ('" + RefundPending + "','" + SolRefundApproved + "','" + SolRefundPaying + "'))"
-	attentionSQL       = "(webhook_attention OR " + refundActionSQL + ")"
+	attentionSQL       = "(delivery_state='" + DeliveryAttention + "' OR " + refundActionSQL + ")"
 )
 
 const dashboardSQL = `SELECT UTC_TIMESTAMP(3) AS as_of, totals.*,
@@ -100,23 +102,4 @@ var orderViews = map[string]string{
 	OrderViewProcessing: processingOrderSQL,
 	OrderViewRefunding:  refundingSQL,
 	OrderViewAttention:  attentionSQL,
-}
-
-func (s *Service) OrderList(ctx context.Context, page int64, view string) ([]OrderListItem, error) {
-	predicate, ok := orderViews[view]
-	if !ok || page < 1 || page > 1000000 {
-		return nil, apperror.New(apperror.InvalidArgument, nil)
-	}
-	p, _, err := s.orderOwner(ctx, s.store, false)
-	if err != nil {
-		return nil, err
-	}
-	sort := "id DESC"
-	if view == OrderViewToday {
-		sort = "posted_at DESC, id DESC"
-	}
-	var rows []OrderListItem
-	query := "SELECT * FROM (" + merchantOrderFacts + ") facts WHERE " + predicate + " ORDER BY " + sort + " LIMIT ? OFFSET ?"
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, query, append(orderFactArgs(p.MerchantID), PageSize, (page-1)*PageSize)...)
-	return rows, err
 }

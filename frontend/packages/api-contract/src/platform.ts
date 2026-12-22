@@ -2268,6 +2268,10 @@ export interface MerchantOnboardingResponse {
 }
 
 export interface MerchantOrderData {
+	timeline?: Array<MerchantOrderEvent>
+	paidBalanceUsd?: string
+	paidChainUsd?: string
+	deliveryState?: string
 	postedAt?: number
 	webhookAttention?: boolean
 	refundBalanceUsd?: string
@@ -2335,6 +2339,42 @@ export interface MerchantOrderData {
 	createdAt: number
 }
 
+export interface MerchantOrderEvent {
+	kind: 'created' | 'closed' | 'expired' | 'paid' | 'refund_submitted' | 'refund_approved' | 'refund_rejected' | 'refunded' | 'delivery_queued' | 'delivery_attempt'
+	at: number
+	eventVersion?: number
+	attempt?: number
+	outcome?: string
+}
+
+export interface MerchantOrderExportData {
+	state: 'ready' | 'too_many'
+	limit: number
+	items: Array<MerchantOrderExportRow>
+}
+
+export interface MerchantOrderExportResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MerchantOrderExportData
+}
+
+export interface MerchantOrderExportRow {
+	idx: string
+	orderNo: string
+	title: string
+	createdAt: number
+	expiresAt: number
+	postedAt: number
+	amountUsd: string
+	feeUsd: string
+	state: string
+	paidMethod: string
+	refundState: string
+	deliveryState: string
+}
+
 export interface MerchantOrderListData {
 	items: Array<MerchantOrderData>
 }
@@ -2343,6 +2383,15 @@ export interface MerchantOrderListRequest {
 }
 export interface MerchantOrderListRequestParams {
 	page: number
+	orderNo?: string
+	orderIdx?: string
+	createdFrom?: string
+	createdTo?: string
+	minUsd?: string
+	maxUsd?: string
+	paymentState?: string
+	refundState?: string
+	deliveryState?: string
 	view: string
 }
 

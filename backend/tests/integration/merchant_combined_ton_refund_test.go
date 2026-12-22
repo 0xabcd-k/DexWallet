@@ -45,6 +45,7 @@ func TestMerchantCombinedTONRefundSource(t *testing.T) {
 	f := combinedTONOrder(t, "ton_combo_source")
 	chain := tonRefundPreviewChain(t, f.q, "http://127.0.0.1:1")
 	defer chain.Close()
+	checkCombinedHistory(t, f.ctx, f.disabled, "book", "3.00")
 	order, err := f.disabled.FindOrder(f.ctx, "book")
 	if err != nil {
 		t.Fatal(err)

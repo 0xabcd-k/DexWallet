@@ -9,7 +9,9 @@ import { MerchantTonRefund, MerchantTonUsdtRefund } from './ton-refund';
 import { MerchantBaseRefund } from './base-refund';
 import { MerchantSolRefund } from './sol-refunds';
 import { MerchantRefund } from './balance-refunds';
-import { detailPath, orderQuery, OrderTable, orderViews, useOrderFilter } from './order-list';
+import { detailPath, orderQuery, OrderTable, useOrderFilter, utcTime } from './order-list';
+import { OrderFilters } from './order-filters';
+import { OrderTimeline } from './order-timeline';
 
 const path = '/orders';
 const methods = ['balance', 'chain', 'combined'] as const;
@@ -17,26 +19,22 @@ type Order = MerchantOrderData;
 const validNumber = '[A-Za-z0-9][A-Za-z0-9_\\-]{0,63}';
 
 export function MerchantOrders() {
-  const { t } = useTranslation(), { client, session } = useAuth(), navigate = useNavigate();
-  const { view, page, setFilter } = useOrderFilter();
-  const [refresh, setRefresh] = useState(0), [search, setSearch] = useState('');
-  return <section className="desktop-page"><h1>{t('orList')}</h1>
-    <Space wrap>
-      <Link to="/orders/new">{t('orCreate')}</Link>
-      <Button onClick={() => setRefresh(n => n + 1)}>{t('opRefresh')}</Button>
-    </Space>
-    <form className="bo-order-filter" onSubmit={e => { e.preventDefault(); void navigate(detailPath(search) + orderQuery(view, page)); }}>
-      <label>{t('mdFilter')}
-        <select value={view} onChange={e => setFilter(orderViews[e.target.selectedIndex]!)}>
-          {orderViews.map(v => <option key={v} value={v}>{t('md_' + v)}</option>)}
-        </select>
-      </label>
-      <label>{t('orNo')}<Input required pattern={validNumber} maxLength={64} value={search} onChange={e => setSearch(e.target.value)}/></label>
-      <Button htmlType="submit">{t('boSearch')}</Button>
-    </form>
+  const { t } = useTranslation();
+  const { view, page, fields, setFilter } = useOrderFilter();
+  const [refresh, setRefresh] = useState(0);
+  return <section className="desktop-page">
+    <div className="bo-order-bar">
+      <h1>{t('orList')}</h1>
+      <Space wrap>
+        <Button onClick={() => setRefresh(n => n + 1)}>{t('opRefresh')}</Button>
+        <Link to="/orders/new">{t('orCreate')}</Link>
+      </Space>
+    </div>
+    <OrderFilters key={refresh + orderQuery(view, page, fields)} view={view} page={page} fields={fields}
+      apply={(v, f) => { setFilter(v, 1, f); setRefresh(n => n + 1); }}/>
     {view === 'today' && <p>{t('mdGross')}</p>}
     {view === 'attention' && <p>{t('mdAttentionHint')}</p>}
-    <OrderTable view={view} page={page} refresh={refresh} onPage={n => setFilter(view, n)}/>
+    <OrderTable view={view} fields={fields} page={page} refresh={refresh} onPage={n => setFilter(view, n)}/>
   </section>;
 }
 
@@ -75,7 +73,7 @@ export function CreateOrder() {
 }
 
 export function MerchantOrderDetail() {
-  const { view, page } = useOrderFilter();
+  const { view, page, fields } = useOrderFilter();
   const { t } = useTranslation(), { client, session } = useAuth(), { orderNo = '' } = useParams();
   const [row, setRow] = useState<Order>(), [error, setError] = useState<unknown>(), [refresh, setRefresh] = useState(0);
   const [closing, setClosing] = useState(false), [busy, setBusy] = useState(false), [copied, setCopied] = useState(false);
@@ -103,14 +101,19 @@ export function MerchantOrderDetail() {
     if (!canvas) return;
     const link = document.createElement('a'); link.href = canvas.toDataURL('image/png'); link.download = orderNo + '.png'; link.click();
   }
-  return <section className="desktop-page"><Link to={path + orderQuery(view, page)}>{t('orList')}</Link><h1>{t('orDetail')}</h1>
-    <Space><Button onClick={() => setRefresh(n => n + 1)}>{t('opRefresh')}</Button><Link to="/orders/new">{t('orCreate')}</Link></Space>
+  return <section className="desktop-page">
+    <Link to={path + orderQuery(view, page, fields)}>{t('orList')}</Link>
+    <div className="bo-order-bar bo-detail-bar">
+      <h1>{t('orDetail')}</h1>
+      <Space><Button onClick={() => setRefresh(n => n + 1)}>{t('opRefresh')}</Button><Link to="/orders/new">{t('orCreate')}</Link></Space>
+    </div>
     {error !== undefined && <Failure error={error}/>}
-    {row?.orderNo === orderNo ? <><dl className="merchant-summary">{[
+    {row?.orderNo === orderNo ? <><div className="bo-order-info"><dl className="merchant-summary">{[
       ['orNo', row.orderNo], ['orPlatform', row.idx], ['orReceipt', row.paymentIdx ?? ''], ['orPaidVia', row.paidMethod && t('or_' + row.paidMethod)], ['orFee', row.feeUsd], ['orState', t('or_' + row.state)], ['orTitle', row.title],
-      ['orAmount', row.amountUsd], ['orMethods', row.methods.map(v => t('or_' + v)).join(' / ')],
-      ['orExpires', new Date(row.expiresAt).toLocaleString()], ['orNote', row.note],
+      ['orAmount', row.amountUsd], ['omBalance', row.paidBalanceUsd], ['omChain', row.paidChainUsd], ['orMethods', row.methods.map(v => t('or_' + v)).join(' / ')],
+      ['orExpires', utcTime(row.expiresAt)], ['orNote', row.note],
     ].filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{t(key!)}</dt><dd>{value}</dd></div>)}</dl>
+      {row.timeline && <OrderTimeline events={row.timeline}/>}</div>
       {row.state === 'paid' && (row.tonUsdtRefundPreviewAvailable || row.refundTonUsdt
         ? <MerchantTonUsdtRefund key={[row.paymentIdx, row.refundIdx, row.refundState, row.refundFeeCapTon, row.refundFundingCapTon].join('/')} order={row} reload={() => setRefresh(n => n + 1)}/>
         : row.tonRefundPreviewAvailable || row.refundTon

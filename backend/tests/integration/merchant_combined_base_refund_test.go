@@ -45,6 +45,7 @@ func checkCombinedBaseRefund(t *testing.T, db *sql.DB, payer, merchant, held str
 func TestMerchantCombinedBaseETHRefund(t *testing.T) {
 	db, svc, ctx, q, disabled := merchantBaseOrderFixture(t, "combined_eth_refund", readBaseOrder(t, "combined-eth"))
 	original := baseReturnFeeNode(t, q.FeePayer, new(atomic.Uint64))
+	checkCombinedHistory(t, ctx, svc, "book", "0.01")
 	order, err := svc.FindOrder(ctx, "book")
 	if err != nil {
 		t.Fatal(err)

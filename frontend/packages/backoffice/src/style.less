@@ -127,10 +127,52 @@
   }
 }
 
+.bo-order-bar, .bo-order-export {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  h1 { margin: 0; }
+  a { color: #14604f; font-weight: 550; }
+}
+.bo-order-search {
+  margin: 22px 0; padding: 18px; border-radius: 12px; background: #f3f7f5;
+}
 .bo-order-filter {
-  display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-top: 22px;
-  label { display: grid; gap: 6px; }
-  select { border-radius: 9px; border: 1px solid #d9d9d9; color: inherit; background: white; font: inherit; height: 32px; padding: 0 10px; }
+  display: grid; gap: 12px 16px; margin-bottom: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; }
+  label:nth-last-child(-n+2) { grid-column: span 2; }
+  input, select {
+    width: 100%; min-width: 0; border-radius: 8px; border: 1px solid #ccdcd6;
+    color: #263e37; background: white; font: inherit; font-weight: 400; height: 36px; padding: 0 9px;
+  }
+  @media (max-width: 1120px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.bo-order-sub { font-size: 12px; color: #5a7168; margin-top: 4px; }
+.bo-detail-bar { margin-top: 10px; }
+.bo-order-info {
+  display: grid; gap: 24px; align-items: start; margin: 24px 0;
+  grid-template-columns: minmax(0, 1fr);
+  .merchant-summary { margin: 0; gap: 10px 18px; }
+  dt { color: #566e65; }
+  dd { font-variant-numeric: tabular-nums; }
+  @media (min-width: 1180px) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+}
+.bo-timeline {
+  padding: 18px 22px; background: #f5f8f6; border-radius: 12px;
+  h2 { font-size: 17px; font-weight: 600; margin: 0 0 16px; }
+  ol { list-style: none; padding: 0; margin: 0; }
+  li {
+    display: flex; gap: 4px 24px; flex-wrap: wrap; align-items: baseline; padding: 0 0 14px 22px;
+    position: relative; border-left: 1px solid #bad6cd; margin-left: 5px;
+    &::before {
+      content: ''; position: absolute; width: 9px; height: 9px; border-radius: 50%;
+      left: -5px; top: 6px; background: #267660; box-shadow: 0 0 0 4px #f5f8f6;
+    }
+    &:last-child { padding-bottom: 0; border-color: transparent; }
+    &[data-failed=true] { color: #99441d; &::before { background: #bb5422; } }
+  }
+  time { color: #50655e; font-size: 13px; font-variant-numeric: tabular-nums; }
 }
 .bo-order-table {
   margin-top: 16px;

@@ -33,10 +33,19 @@ func NewGetMerchantOrderLogic(ctx context.Context, svcCtx *svc.ServiceContext) *
 
 func (l *GetMerchantOrderLogic) GetMerchantOrder(req *types.MerchantOrderNumberRequest) (resp *types.MerchantOrderResponse, err error) {
 	s := l.svcCtx.Backoffice
-	row, err := s.FindOrder(l.ctx, req.OrderNo)
+	history, err := s.MerchantOrderHistory(l.ctx, req.OrderNo)
+	row := history.Order
 	resp, err = httpapi.OrderReply(l.ctx, s, row, err)
 	if err != nil {
 		return nil, err
+	}
+	for _, event := range history.Events {
+		resp.Data.Timeline = append(resp.Data.Timeline, types.MerchantOrderEvent{Kind: event.Kind, At: event.At.UnixMilli(), EventVersion: event.EventVersion, Attempt: event.Attempt, Outcome: event.Outcome})
+	}
+	if !history.PostedAt.IsZero() {
+		resp.Data.PostedAt = history.PostedAt.UnixMilli()
+		resp.Data.PaidBalanceUsd = history.PaidBalance.StringFixed(2)
+		resp.Data.PaidChainUsd = history.PaidChain.StringFixed(2)
 	}
 	if row.TonQuoteIdx.Valid {
 		switch resp.Data.RefundState {
