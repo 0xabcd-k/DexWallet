@@ -133,6 +133,26 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	call("POST", pay, tokens[0], changed, 409, "CONFLICT")
 	chain := newOrder("chain-only", "1", bo.OrderChain)
 	call("POST", pay, tokens[0], chain, 409, "CONFLICT")
+	// A processing order can expire before the original transaction is resolved.
+	reviewPath := "/v1/admin/payment-reviews/" + chain.OrderIdx
+	quote := strings.Repeat("d", 32)
+	request := reviewPath + "?quoteIdx=" + quote
+	call("GET", request, merchant, nil, 401, "UNAUTHENTICATED")
+	call("GET", reviewPath, admin, nil, 400, "INVALID_ARGUMENT")
+	call("GET", request, admin, nil, 404, "NOT_FOUND")
+	exec(`INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at)
+        VALUES(?,?,'{"AssetID":"solana-devnet:sol","PayQuantity":"0.000123456","WalletAddress":"payer","Recipient":"collector","SolMessage":"private-wire"}',UTC_TIMESTAMP(3)+INTERVAL 10 MINUTE)`, quote, actors[0].UserID)
+	exec("UPDATE merchant_order SET state='processing',sol_quote_idx=?,sol_payer_id=?,sol_accepted_at=UTC_TIMESTAMP(3) WHERE order_no='chain-only'", quote, actors[0].UserID)
+	_, evidence := call("GET", request, admin, nil, 200, "OK")
+	var evidenceData types.AdminPaymentReviewData
+	if e := json.Unmarshal(evidence, &evidenceData); e != nil || evidenceData.OrderIdx != chain.OrderIdx || evidenceData.ExpectedQuantity != "0.000123456" || evidenceData.AmountUsd != "1.00" || evidenceData.UserIdx == "" || evidenceData.CanAssign || evidenceData.History == nil || strings.Contains(string(evidence), "private-wire") {
+		t.Fatal("pending payment evidence", e, string(evidence))
+	}
+	cmd := types.AssignPaymentReviewRequest{QuoteIdx: quote, Revision: 0, Owner: "ops", NextCheckAt: evidenceData.AsOf + 60000, Signature: "not-signed", MissingEvidence: "receipt"}
+	call("POST", reviewPath+"/assign", merchant, cmd, 401, "UNAUTHENTICATED")
+	call("POST", reviewPath+"/assign", admin, cmd, 409, "CONFLICT")
+	exec("UPDATE merchant_order SET state='open',sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE order_no='chain-only'")
+	call("GET", request, admin, nil, 404, "NOT_FOUND")
 	exec("UPDATE user SET payment_restricted_until=TIMESTAMPADD(HOUR,1,UTC_TIMESTAMP()) WHERE id=?", actors[0].UserID)
 	call("POST", pay, tokens[0], in, 423, "PAYMENT_RESTRICTED")
 	exec("UPDATE user SET payment_restricted_until=NULL WHERE id=?", actors[0].UserID)

@@ -368,6 +368,10 @@ func checkCombinedBaseReturn(t *testing.T, asset string) {
 	if !token {
 		rejectMerchantAttribution(t, db, kind, "independent", wallet.Hex(), collector.Hex(), asset, "8765", hash, idx)
 	}
+	detail := independentReview(t, &ledgerFixture{db, ledger, tx}, schema, hash)
+	if detail.QuoteIdx != quote || detail.Asset != asset || detail.Position != int64(idx) || !strings.EqualFold(detail.Terms.WalletAddress, wallet.Hex()) {
+		t.Fatal("Base incoming evidence", detail.QuoteIdx, detail.Asset, detail.Position)
+	}
 	rows, err := svc.List(ctx, 1, share)
 	check(err)
 	if len(rows) != 1 || rows[0].Hash != hash || !strings.EqualFold(rows[0].From, wallet.Hex()) || rows[0].AssetID != asset || rows[0].Amount != "8765" {

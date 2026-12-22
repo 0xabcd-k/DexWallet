@@ -477,6 +477,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/admin/payment-reviews/:orderIdx",
+					Handler: backoffice.AdminPaymentReviewHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/payment-reviews/:orderIdx/assign",
+					Handler: backoffice.AssignPaymentReviewHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/admin/settlement-addresses",
 					Handler: backoffice.PendingSettlementAddressesHandler(serverCtx),
 				},

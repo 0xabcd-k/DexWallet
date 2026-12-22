@@ -21,6 +21,11 @@ const settlementLabels: Record<string, string> = {
 };
 
 function destination(row: Item) {
+  if (row.kind === 'payment' || row.kind === 'receipt') {
+    const key = row.kind === 'payment' ? 'quoteIdx' : 'eventIdx';
+    const value = row[key];
+    return value ? '/payment-review?' + new URLSearchParams({ orderIdx: row.idx, [key]: value }).toString() : null;
+  }
   const path = queues[row.kind];
   if (!path) return null;
   const params = new URLSearchParams({ focusIdx: row.idx });
@@ -121,7 +126,14 @@ export function AdminWorkbench() {
             expandIcon: ({ record, expanded, onExpand }) => <Button type="link" aria-expanded={expanded}
               onClick={e => onExpand(record, e)}>{t(expanded ? 'workLess' : 'workDetails')}</Button> }}
           columns={[
-            { title: t('workKind'), render: (_, r) => <><div>{t('workKind_' + r.kind)}</div><Stage row={r}/></> },
+            { title: t('workKind'), render: (_, r) => <><div>{t('workKind_' + r.kind)}</div><Stage row={r}/>
+              {r.reviewDueAt && <div className="bo-order-sub">
+                <Tag color={r.reviewDueAt <= data.asOf ? 'orange' : 'green'}>
+                  {t(!r.reviewOwner ? 'prUnassigned' : r.reviewDueAt <= data.asOf ? 'prDue' : 'prScheduled')}
+                </Tag>
+                {r.reviewOwner && <div>{r.reviewOwner}</div>}
+                {utcTime(r.reviewDueAt)}
+              </div>}</> },
             { title: t('workTarget'), render: (_, r) => <>
               <strong>{r.orderNo || r.idx}</strong>{r.version && r.kind !== 'delivery' ? ' · ' + t('opRevision') + ' ' + r.version : ''}
               {r.merchantIdx && r.idx !== r.merchantIdx && <div className="bo-order-sub">{t('moMerchantId')} {r.merchantIdx}</div>}
@@ -132,7 +144,7 @@ export function AdminWorkbench() {
             { title: t('workAge'), render: (_, r) => <Waiting now={data.asOf} since={r.sinceAt}/> },
             { title: t('workView'), render: (_, r) => {
               const link = destination(r);
-              return link ? <Link to={link} state={{ workQuery: '?' + search }}>{t('workOpen')}</Link> :
+              return link ? <Link to={link} state={{ workQuery: '?' + search }}>{t(r.kind === 'payment' || r.kind === 'receipt' ? 'prOpen' : 'workOpen')}</Link> :
                 <span className="bo-order-sub">{t('workReadOnly')}</span>;
             } },
           ]}/>

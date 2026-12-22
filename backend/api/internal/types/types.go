@@ -91,6 +91,63 @@ type AccountHoldsResponse struct {
 	TraceId string           `json:"traceId"`
 }
 
+type AdminPaymentReviewData struct {
+	OrderIdx         string              `json:"orderIdx"`
+	OrderNo          string              `json:"orderNo"`
+	MerchantIdx      string              `json:"merchantIdx"`
+	MerchantName     string              `json:"merchantName"`
+	UserIdx          string              `json:"userIdx,optional,omitempty"`
+	QuoteIdx         string              `json:"quoteIdx"`
+	EventIdx         string              `json:"eventIdx,optional,omitempty"`
+	AmountUsd        string              `json:"amountUsd"`
+	CreatedAt        int64               `json:"createdAt"`
+	ExpiresAt        int64               `json:"expiresAt"`
+	AsOf             int64               `json:"asOf"`
+	AssetId          string              `json:"assetId,optional,omitempty"`
+	ExpectedAssetId  string              `json:"expectedAssetId,optional,omitempty"`
+	ExpectedQuantity string              `json:"expectedQuantity,optional,omitempty"`
+	Wallet           string              `json:"wallet,optional,omitempty"`
+	Recipient        string              `json:"recipient,optional,omitempty"`
+	BalanceUsd       string              `json:"balanceUsd,optional,omitempty"`
+	PrincipalHeldUsd string              `json:"principalHeldUsd,optional,omitempty"`
+	FailureHeldUsd   string              `json:"failureHeldUsd,optional,omitempty"`
+	ChangeHeldUsd    string              `json:"changeHeldUsd,optional,omitempty"`
+	FundingHeldUsd   string              `json:"fundingHeldUsd,optional,omitempty"`
+	ReturnHeldUsd    string              `json:"returnHeldUsd,optional,omitempty"`
+	ExecutionState   string              `json:"executionState,optional,omitempty"`
+	Signature        string              `json:"signature,optional,omitempty"`
+	CheckedSlot      int64               `json:"checkedSlot,optional,omitempty"`
+	LastValidHeight  int64               `json:"lastValidHeight,optional,omitempty"`
+	ReviewAfter      int64               `json:"reviewAfter,optional,omitempty"`
+	CanAssign        bool                `json:"canAssign"`
+	History          []PaymentReviewNote `json:"history"`
+	ReceiptState     string              `json:"receiptState,optional,omitempty"`
+	Responsibility   string              `json:"responsibility,optional,omitempty"`
+	Reason           string              `json:"reason,optional,omitempty"`
+	ReceiptSignature string              `json:"receiptSignature,optional,omitempty"`
+	EventKind        string              `json:"eventKind,optional,omitempty"`
+	Position         int64               `json:"position,optional,omitempty"`
+	Network          string              `json:"network,optional,omitempty"`
+	Slot             int64               `json:"slot,optional,omitempty"`
+	ObservedAt       int64               `json:"observedAt,optional,omitempty"`
+	Sender           string              `json:"sender,optional,omitempty"`
+	Receiver         string              `json:"receiver,optional,omitempty"`
+	Quantity         string              `json:"quantity,optional,omitempty"`
+}
+
+type AdminPaymentReviewRequest struct {
+	OrderIdx string `path:"orderIdx"`
+	QuoteIdx string `form:"quoteIdx,optional"`
+	EventIdx string `form:"eventIdx,optional"`
+}
+
+type AdminPaymentReviewResponse struct {
+	Code    string                 `json:"code,options=OK"`
+	Message string                 `json:"message"`
+	TraceId string                 `json:"traceId"`
+	Data    AdminPaymentReviewData `json:"data"`
+}
+
 type AdminWorkbenchData struct {
 	AsOf       int64                `json:"asOf"`
 	Review     int64                `json:"review"`
@@ -102,6 +159,10 @@ type AdminWorkbenchData struct {
 }
 
 type AdminWorkbenchItem struct {
+	QuoteIdx    string `json:"quoteIdx,optional,omitempty"`
+	EventIdx    string `json:"eventIdx,optional,omitempty"`
+	ReviewOwner string `json:"reviewOwner,optional,omitempty"`
+	ReviewDueAt int64  `json:"reviewDueAt,optional,omitempty"`
 	Kind        string `json:"kind,options=application|address|reward|withdrawal|payment|receipt|balance_refund|sol_refund|base_refund|ton_refund|settlement|delivery"`
 	Idx         string `json:"idx"`
 	Version     int64  `json:"version,optional,omitempty"`
@@ -259,6 +320,28 @@ type AssignLimitPlanRequest struct {
 	PlanIdx         string `json:"planIdx"`
 	ExpectedPlanIdx string `json:"expectedPlanIdx"`
 	Reason          string `json:"reason"`
+}
+
+type AssignPaymentReviewData struct {
+	Revision int64 `json:"revision"`
+}
+
+type AssignPaymentReviewRequest struct {
+	OrderIdx        string `path:"orderIdx"`
+	QuoteIdx        string `json:"quoteIdx,optional"`
+	EventIdx        string `json:"eventIdx,optional"`
+	Signature       string `json:"signature"`
+	Revision        int64  `json:"revision"`
+	Owner           string `json:"owner"`
+	MissingEvidence string `json:"missingEvidence"`
+	NextCheckAt     int64  `json:"nextCheckAt"`
+}
+
+type AssignPaymentReviewResponse struct {
+	Code    string                  `json:"code,options=OK"`
+	Message string                  `json:"message"`
+	TraceId string                  `json:"traceId"`
+	Data    AssignPaymentReviewData `json:"data"`
 }
 
 type AuthorizeBaseRefundFeeRequest struct {
@@ -2955,6 +3038,15 @@ type PayMerchantBalanceRequest struct {
 	ShareToken string `json:"shareToken"`
 	OrderIdx   string `json:"orderIdx"`
 	AmountUsd  string `json:"amountUsd"`
+}
+
+type PaymentReviewNote struct {
+	Revision        int64  `json:"revision"`
+	Owner           string `json:"owner"`
+	Operator        string `json:"operator"`
+	MissingEvidence string `json:"missingEvidence"`
+	NextCheckAt     int64  `json:"nextCheckAt"`
+	CreatedAt       int64  `json:"createdAt"`
 }
 
 type PendingDeposit struct {

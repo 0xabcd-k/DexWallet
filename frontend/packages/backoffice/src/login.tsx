@@ -12,7 +12,7 @@ export function safeReturn(raw: string | null, realm: Realm): string {
     const u = new URL(raw, 'https://backoffice.invalid');
     const allowed = realm === 'merchant'
       ? ['/overview', '/settings', '/integration', '/webhook', '/api-credential', '/settlement-addresses', '/onboarding']
-      : ['/overview', '/settings', '/accounts', '/users', '/audits', '/merchant-applications', '/settlement-addresses',
+      : ['/overview', '/settings', '/accounts', '/users', '/audits', '/payment-review', '/merchant-applications', '/settlement-addresses',
         '/reward-transfers', '/withdrawals', '/balance-refunds', '/sol-refunds', '/base-refunds', '/ton-refunds', '/settlements'];
     if (u.origin !== 'https://backoffice.invalid' || !allowed.includes(u.pathname))
       return '/overview';

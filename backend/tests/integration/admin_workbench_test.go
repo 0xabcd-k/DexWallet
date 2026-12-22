@@ -4,30 +4,67 @@ package integration
 
 import (
 	"context"
+	"database/sql"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/redis/go-redis/v9"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func TestAdminWorkbench(t *testing.T) {
-	const name = "admin_work"
-	ctx, db, ledger, svc, _ := settlementFixture(t, name, false)
+func reviewAdmin(t *testing.T, db *sql.DB, service *bo.Service, ns string) bo.Actor {
+	t.Helper()
 	codec, err := idcodec.New(strings.Repeat("i", 32), idcodec.User)
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.UserIdx = codec
-	if err = testRun.Record("redis", testRun.Name("redis", name)+":backoffice:account:admin:1"); err != nil {
+	service.UserIdx = codec
+	mustExec(t, db, "INSERT INTO admin_user(email,password_hash,must_change_password) VALUES('admin@example.test','unused',0)")
+	if err = testRun.Record("redis", ns+":backoffice:account:admin:1"); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, db, "INSERT INTO admin_user(email,password_hash,must_change_password) VALUES('reviewer@example.test','unused',0)")
-	admin := bo.Actor{Realm: bo.Admin, ID: 1, Version: 1}
-	if _, _, err = svc.AdminWorkbench(ctx, bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}, bo.WorkAll, bo.WorkOldest, 1); err == nil {
+	return bo.Actor{Realm: bo.Admin, ID: 1, Version: 1}
+}
+
+func independentReview(t *testing.T, f *ledgerFixture, name, hash string) bo.PaymentReview {
+	t.Helper()
+	client := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
+	t.Cleanup(func() { client.Close() })
+	ns := testRun.Name("redis", name)
+	s, err := newMerchantFixtureService(sqlx.NewSqlConnFromDB(f.db), f.tx, nil, client, ns, f.accounts, bo.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := reviewAdmin(t, f.db, s, ns)
+	ctx := context.Background()
+	_, rows, err := s.AdminWorkbench(ctx, admin, bo.WorkPayment, bo.WorkOldest, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.EventIdx != "" && strings.HasPrefix(row.Reference, hash+" / ") {
+			r, e := s.AdminPaymentReview(ctx, admin, bo.ReviewTarget{OrderIdx: row.Idx, EventIdx: row.EventIdx})
+			if e != nil || r.ReviewSource != 0 || r.ReceiptSignature != hash || r.Principal.Valid || r.Quantity != row.Quantity || r.Asset != row.Asset {
+				t.Fatal("unexpected independent receipt", e, r.ReceiptSignature, r.Quantity, r.Asset)
+			}
+			return r
+		}
+	}
+	t.Fatal("missing independent event", hash, rows)
+	return bo.PaymentReview{}
+}
+
+func TestAdminWorkbench(t *testing.T) {
+	const name = "admin_work"
+	ctx, db, ledger, svc, _ := settlementFixture(t, name, false)
+	admin := reviewAdmin(t, db, svc, testRun.Name("redis", name))
+	if _, _, err := svc.AdminWorkbench(ctx, bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}, bo.WorkAll, bo.WorkOldest, 1); err == nil {
 		t.Fatal("merchant read platform queue")
 	}
 	read := func(scope, sort string, page int64) (bo.WorkbenchTotals, []bo.WorkbenchItem) {
@@ -63,11 +100,11 @@ func TestAdminWorkbench(t *testing.T) {
 	if len(reviews) != 1 || reviews[0].UserIdx == "" || reviews[0].Amount.Decimal.String() != "2.25" || reviews[0].Reason != "manual" {
 		t.Fatal(reviews)
 	}
-	if _, err = ledger.post(funding(1, 1, "1")); err != nil {
+	if _, err := ledger.post(funding(1, 1, "1")); err != nil {
 		t.Fatal(err)
 	}
 	var hold int64
-	err = ledger.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+	err := ledger.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		var e error
 		hold, e = ledger.accounts.Hold(ctx, tx, account.HoldRequest{UserID: 1, BusinessType: account.BusinessCombinedSolPrincipal, BusinessID: 1, Amount: decimal.NewFromInt(1)})
 		return e
@@ -99,5 +136,11 @@ func TestAdminWorkbench(t *testing.T) {
 	if stats.Payment != 2 || len(rows) != 2 || rows[0].Idx != rows[1].Idx || rows[0].Reference == rows[1].Reference ||
 		rows[0].Quantity != "9007199.254740993" || rows[0].Amount.Valid || rows[0].State != "source_review" {
 		t.Fatal("independent receipts", stats, rows)
+	}
+	for i, row := range rows {
+		d, e := svc.AdminPaymentReview(ctx, admin, bo.ReviewTarget{OrderIdx: row.Idx, EventIdx: row.EventIdx})
+		if e != nil || d.Position != int64(i+1) || d.Quantity != row.Quantity || d.Sender != "from" || d.Receiver != "to" || d.ReviewSource != 0 || d.Principal.Valid {
+			t.Fatal("wrong transfer event", i, e, d.Position, d.Quantity)
+		}
 	}
 }

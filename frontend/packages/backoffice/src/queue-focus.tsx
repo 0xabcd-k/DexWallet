@@ -13,12 +13,12 @@ export function useQueueFocus(page: number) {
   return { idx, query: '?' + search.toString() };
 }
 
-export function QueueBack() {
+export function QueueBack({ workOnly = false }: { workOnly?: boolean } = {}) {
   const { t } = useTranslation();
   const { pathname, state } = useLocation();
   const query = typeof state?.workQuery === 'string' && state.workQuery.startsWith('?') ? state.workQuery : '';
   return <nav className="work-back">
     <Link to={'/overview' + query}>{t('workBack')}</Link>
-    <Link to={pathname}>{t('workQueue')}</Link>
+    {!workOnly && <Link to={pathname}>{t('workQueue')}</Link>}
   </nav>;
 }

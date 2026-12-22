@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -381,6 +381,115 @@ test('operations inbox keeps exceptions read only and shows evidence after a ret
   await expect(page.getByText('observed / solana_instruction #2')).toBeVisible();
   await expect(page.getByText(/6 attempts · HTTP 503/)).toBeVisible();
   await expect(page.getByText(/After recovery the merchant/)).toBeVisible();
+  await expect(page.locator('main form')).toHaveCount(0);
+});
+
+const reviewOrder = '01234567890123457';
+const reviewQuote = 'a'.repeat(32);
+const reviewTime = emptyWorkbench.asOf;
+const reviewPath = '**/api/v1/admin/payment-reviews/' + reviewOrder;
+const initialReview: AdminPaymentReviewData = {
+  orderIdx: reviewOrder, quoteIdx: reviewQuote, orderNo: 'book-91', merchantIdx: userIdx, merchantName: 'Paper Shop',
+  amountUsd: '10.00', createdAt: reviewTime - 3600000, expiresAt: reviewTime - 120000, asOf: reviewTime,
+  assetId: 'solana-devnet:sol', expectedQuantity: '0.001234567', principalHeldUsd: '2.00', failureHeldUsd: '0.01',
+  executionState: 'submitted', signature: 'signed-payment', checkedSlot: 90321, lastValidHeight: 90110,
+  reviewAfter: reviewTime - 60000, canAssign: true, history: [],
+};
+
+test('payment review records the original signature, UTC schedule and revision and returns to the inbox', async ({ page }) => {
+  await openAdminSession(page);
+  const detail = { ...initialReview };
+  const url = 'http://127.0.0.1:5175/overview?scope=payment&sort=newest&page=1';
+  await page.route('**/api/v1/admin/workbench?*', route => {
+    const last = detail.history.at(-1);
+    return route.fulfill({ json: envelope({ ...emptyWorkbench, payment: 1, items: [{
+      kind: 'payment', idx: reviewOrder, quoteIdx: reviewQuote, orderNo: detail.orderNo,
+      state: 'overdue', reviewOwner: last?.owner, reviewDueAt: last?.nextCheckAt ?? detail.reviewAfter,
+    }] }) });
+  });
+  await page.route(reviewPath + '?*', route => {
+    expect(new URL(route.request().url()).search).toBe('?quoteIdx=' + reviewQuote);
+    return route.fulfill({ json: envelope(detail) });
+  });
+  const nextCheckAt = Date.UTC(2026, 11, 22, 9, 45);
+  let saves = 0;
+  await page.route(reviewPath + '/assign', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ quoteIdx: reviewQuote, signature: 'signed-payment', owner: 'Night shift',
+      revision: 0, missingEvidence: 'Missing block 90322', nextCheckAt });
+    saves++;
+    detail.history = [{ revision: 1, operator: userIdx, owner: 'Night shift', missingEvidence: 'Missing block 90322',
+      nextCheckAt, createdAt: reviewTime }];
+    return route.fulfill({ json: envelope({ revision: 1 }) });
+  });
+  await page.goto(url);
+  await expect(page.getByText('Unassigned', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Review evidence' }).click();
+  await expect(page.getByText('0.001234567', { exact: true })).toBeVisible();
+  await expect(page.getByText('0.01 USD')).toBeVisible();
+  await expect(page.getByText('90321')).toBeVisible();
+  await page.getByLabel('Owner or team').fill(' Night shift ');
+  await page.getByLabel('Missing evidence').fill('Missing block 90322');
+  await page.getByLabel('Next check (UTC)').fill('2026-12-22T08:20');
+  const save = page.getByRole('button', { name: 'Save review schedule' });
+  await expect(save).toBeDisabled();
+  await page.getByLabel('Next check (UTC)').fill('2026-12-22T09:45');
+  await save.click();
+  await expect(page.getByText('Handoff history')).toBeVisible();
+  await expect(page.getByText(/Recorded by/)).toContainText(userIdx);
+  await page.getByRole('link', { name: 'Back to operations inbox' }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByText('Review scheduled')).toBeVisible();
+  await expect(page.getByText('Night shift')).toBeVisible();
+  expect(saves).toBe(1);
+});
+
+test('payment review keeps a separate receipt distinct from the outgoing signature and blocks stale changes', async ({ page }) => {
+  await openAdminSession(page);
+  const eventIdx = '01234567890123458';
+  let closed = false;
+  await page.route('**/api/v1/admin/workbench?*', route => route.fulfill({ json: envelope({ ...emptyWorkbench,
+    payment: 1, items: [{ kind: 'receipt', idx: reviewOrder, eventIdx, state: 'verified' }] }) }));
+  await page.route(reviewPath + '?*', route => {
+    expect(new URL(route.request().url()).search).toBe('?eventIdx=' + eventIdx);
+    if (closed) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'closed', traceId: 'closed' } });
+    const data: AdminPaymentReviewData = { ...initialReview, eventIdx, signature: 'return-signature', receiptSignature: 'incoming-signature',
+      receiptState: 'verified', eventKind: 'solana_instruction', quantity: '0.000000001', sender: 'payer-wallet',
+      fundingHeldUsd: '0.30', returnHeldUsd: '0.03',
+      history: [{ revision: 2, operator: 'ops', owner: 'North', missingEvidence: 'Finality', nextCheckAt: reviewTime, createdAt: reviewTime - 60000 }] };
+    return route.fulfill({ json: envelope(data) });
+  });
+  await page.route(reviewPath + '/assign', route => {
+    expect(route.request().postDataJSON()).toEqual({ eventIdx, signature: 'return-signature', revision: 2, owner: 'North',
+      missingEvidence: 'Finality', nextCheckAt: Date.UTC(2026, 11, 22, 10) });
+    closed = true;
+    return route.fulfill({ status: 409, json: { code: 'CONFLICT', message: 'changed', traceId: 'stale' } });
+  });
+  await page.goto('http://127.0.0.1:5175/overview');
+  await page.getByRole('link', { name: 'Review evidence' }).click();
+  await expect(page.getByText('incoming-signature')).toBeVisible();
+  await expect(page.getByText('return-signature')).toBeVisible();
+  await expect(page.getByText('solana_instruction #0')).toBeVisible();
+  await expect(page.getByText('Return account reserve held').locator('..')).toContainText('0.30 USD');
+  await expect(page.getByText('Return fee held', { exact: true }).locator('..')).toContainText('0.03 USD');
+  await page.getByLabel('Next check (UTC)').fill('2026-12-22T10:00');
+  const save = page.getByRole('button', { name: 'Save review schedule' });
+  await save.click();
+  await expect(page.getByText(/Refresh and check the original/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText(/no longer pending/)).toBeVisible();
+  await expect(save).toHaveCount(0);
+});
+
+test('payment review leaves other routes read only even past the order deadline', async ({ page }) => {
+  await openAdminSession(page);
+  await page.route(reviewPath + '?*', route => route.fulfill({ json: envelope({
+    ...initialReview, canAssign: false, assetId: 'base-sepolia:eth', signature: 'base-tx',
+  }) }));
+  await page.goto('http://127.0.0.1:5175/payment-review?orderIdx=' + reviewOrder + '&quoteIdx=' + reviewQuote);
+  await expect(page.getByText('base-tx')).toBeVisible();
+  await expect(page.getByText(/Read only. Assignment/)).toBeVisible();
   await expect(page.locator('main form')).toHaveCount(0);
 });
 

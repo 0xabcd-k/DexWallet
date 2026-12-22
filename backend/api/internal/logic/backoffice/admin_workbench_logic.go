@@ -40,8 +40,11 @@ func (l *AdminWorkbenchLogic) AdminWorkbench(req *types.AdminWorkbenchRequest) (
 	d := types.AdminWorkbenchData{AsOf: stats.AsOf.UnixMilli(), Review: stats.Review, Payment: stats.Payment, Refund: stats.Refund,
 		Settlement: stats.Settlement, Delivery: stats.Delivery, Items: make([]types.AdminWorkbenchItem, 0, len(rows))}
 	for _, r := range rows {
-		v := types.AdminWorkbenchItem{Kind: r.Kind, Idx: r.Idx, MerchantIdx: r.MerchantIdx, UserIdx: r.UserIdx, Version: r.Version,
+		v := types.AdminWorkbenchItem{QuoteIdx: r.QuoteIdx, EventIdx: r.EventIdx, ReviewOwner: r.ReviewOwner, Kind: r.Kind, Idx: r.Idx, MerchantIdx: r.MerchantIdx, UserIdx: r.UserIdx, Version: r.Version,
 			OrderNo: r.OrderNo, State: r.State, AssetId: r.Asset, Quantity: r.Quantity, Reference: r.Reference, Reason: r.Reason, Attempts: r.Attempts, HttpStatus: r.HTTPStatus}
+		if r.ReviewDueAt.Valid {
+			v.ReviewDueAt = r.ReviewDueAt.Time.UnixMilli()
+		}
 		if r.Since.Valid {
 			v.SinceAt = r.Since.Time.UnixMilli()
 		}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/rewardtransfer"
+	"github.com/0xabcd-k/DexWallet/backend/logic/solreview"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 	"github.com/shopspring/decimal"
 )
@@ -41,6 +42,10 @@ type WorkbenchTotals struct {
 }
 
 type WorkbenchItem struct {
+	QuoteIdx                            string              `db:"work_quote_idx"`
+	EventIdx                            string              `db:"-"`
+	ReviewOwner                         string              `db:"review_owner"`
+	ReviewDueAt                         sql.NullTime        `db:"review_due_at"`
 	Kind                                string              `db:"kind"`
 	State                               string              `db:"stage"`
 	Version                             int64               `db:"version"`
@@ -58,6 +63,7 @@ type WorkbenchItem struct {
 type workRow struct {
 	WorkbenchTotals
 	WorkbenchItem
+	EventID  int64  `db:"event_id"`
 	Object   int64  `db:"object_id"`
 	Merchant int64  `db:"merchant_id"`
 	User     int64  `db:"user_id"`
@@ -65,19 +71,20 @@ type workRow struct {
 	Decimals int32  `db:"places"`
 }
 
-// Read counts and rows from the same snapshot. Each receipt is identified by
-// its observed event, even when multiple transfers refer to the same order.
-const workbenchSQL = `WITH receipts AS (
-    SELECT q.order_id,q.payer_id,r.event_id,r.eligibility AS stage,r.review_reason AS reason
+const pendingReceipts = `
+    SELECT q.order_id,q.payer_id,r.event_id,q.quote_idx,r.eligibility AS stage,r.review_reason AS reason
       FROM merchant_combined_sol_return r JOIN merchant_combined_sol_quote q ON q.id=r.attempt_id WHERE r.returned_at IS NULL
     UNION ALL
-    SELECT q.order_id,q.payer_id,r.event_id,r.eligibility,r.review_reason
+    SELECT q.order_id,q.payer_id,r.event_id,q.quote_idx,r.eligibility,r.review_reason
       FROM merchant_combined_base_return r JOIN merchant_combined_base_quote q ON q.id=r.attempt_id WHERE r.returned_at IS NULL
     UNION ALL
-    SELECT q.order_id,q.payer_id,q.return_event_id,COALESCE(NULLIF(c.failure_state,''),?),q.return_reason
+    SELECT q.order_id,q.payer_id,q.return_event_id,q.quote_idx,COALESCE(NULLIF(c.failure_state,''),?),q.return_reason
       FROM merchant_ton_fee_quote q LEFT JOIN merchant_ton_change c ON c.quote_idx=q.quote_idx
-      WHERE q.return_event_id IS NOT NULL AND c.receive_hash IS NULL
-), work (scope,kind,object_id,merchant_id,user_id,version,stage,since_at,order_id,amount_usd,asset_id,reason,reference,event_id) AS (
+      WHERE q.return_event_id IS NOT NULL AND c.receive_hash IS NULL`
+
+// Read counts and rows from the same snapshot. Each receipt is identified by
+// its observed event, even when multiple transfers refer to the same order.
+const workbenchSQL = `WITH receipts AS (` + pendingReceipts + `), work (scope,kind,object_id,merchant_id,user_id,version,stage,since_at,order_id,amount_usd,asset_id,reason,reference,event_id) AS (
     SELECT 'review','application',p.id,p.id,0,p.revision,p.state,a.submitted_at,NULL,NULL,NULL,NULL,NULL,NULL
       FROM merchant_profile p JOIN merchant_application a ON a.merchant_id=p.id AND a.revision=p.revision WHERE p.state=?
     UNION ALL
@@ -138,8 +145,13 @@ SELECT totals.*,COALESCE(w.kind,'') kind,COALESCE(w.object_id,0) object_id,COALE
     COALESCE(w.user_id,0) user_id,COALESCE(w.version,0) version,COALESCE(w.stage,'') stage,w.since_at,
     COALESCE(o.order_no,'') order_no,w.amount_usd,COALESCE(w.asset_id,'') asset_id,COALESCE(w.reference,'') reference,
     COALESCE(a.outcome,w.reason,'') reason,COALESCE(d.attempts,0) attempts,COALESCE(a.http_status,0) http_status,
-    COALESCE(e.amount_atoms,'') atoms,COALESCE(e.decimals,0) places
+    COALESCE(e.amount_atoms,'') atoms,COALESCE(e.decimals,0) places,COALESCE(w.event_id,0) event_id,
+    IF(w.kind='payment',COALESCE(o.sol_quote_idx,sq.quote_idx,o.base_quote_idx,o.ton_quote_idx,''),'') work_quote_idx,
+    COALESCE(rv.owner,'') review_owner,rv.due_at review_due_at
     FROM totals LEFT JOIN visible w ON TRUE LEFT JOIN merchant_order o ON o.id=w.order_id
+    LEFT JOIN merchant_combined_sol_quote sq ON sq.id=o.combined_attempt_id
+    LEFT JOIN (` + solreview.ActiveSQL + `) rv ON rv.order_id=o.id AND
+      ((w.kind='payment' AND rv.event_id=0 AND rv.quote_idx=o.sol_quote_idx) OR (w.kind='receipt' AND rv.event_id=w.event_id))
     LEFT JOIN chain_transfer_event e ON e.id=w.event_id
     LEFT JOIN merchant_delivery d ON w.kind='delivery' AND d.id=w.object_id
     LEFT JOIN merchant_delivery_attempt a ON a.delivery_id=d.id AND a.attempt=d.attempts ORDER BY %s`
@@ -190,14 +202,23 @@ func (s *Service) AdminWorkbench(ctx context.Context, actor Actor, scope, sort s
 		if r.UserIdx, err = s.Idx(Product, r.User); err != nil {
 			return
 		}
-		if r.Atoms != "" {
-			v, e := decimal.NewFromString(r.Atoms)
-			if e != nil || r.Decimals < 0 || r.Decimals > 255 {
-				return totals, nil, fmt.Errorf("invalid receipt amount for order %s", r.Idx)
+		if r.EventID != 0 {
+			if r.EventIdx, err = s.Idx(TransferEventRealm, r.EventID); err != nil {
+				return
 			}
-			r.Quantity = v.Shift(-r.Decimals).String()
+			if r.Quantity, err = receiptQuantity(r.Atoms, r.Decimals); err != nil {
+				return
+			}
 		}
 		items = append(items, r.WorkbenchItem)
 	}
 	return
+}
+
+func receiptQuantity(atoms string, places int32) (string, error) {
+	v, err := decimal.NewFromString(atoms)
+	if err != nil || places < 0 || places > 255 {
+		return "", fmt.Errorf("invalid receipt amount %q with %d decimals", atoms, places)
+	}
+	return v.Shift(-places).String(), nil
 }

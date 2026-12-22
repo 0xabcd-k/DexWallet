@@ -251,3 +251,25 @@
   .work-evidence { display: grid; gap: 6px; overflow-wrap: anywhere; }
   .work-evidence p { margin: 0; color: #52645e; }
 }
+
+.payment-review {
+  .pr-grid, form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+  .pr-wide { grid-column: 1 / -1; }
+  article { border: 1px solid #d6e5df; padding: 20px 22px; border-radius: 12px; background: #fff; overflow-wrap: anywhere; }
+  h2 { margin: 0; font-size: 18px; }
+  dl { margin-bottom: 0; }
+  dl div { padding: 9px 0; display: grid; grid-template-columns: minmax(120px,35%) 1fr; gap: 12px; border-top: 1px solid #edf2ee; }
+  dt, small, p { color: #52645e; }
+  dd { margin: 0; min-width: 0; }
+  p { line-height: 1.6; }
+  form { max-width: 830px; margin-top: 16px; }
+  label { display: grid; gap: 6px; }
+  input, textarea { width: 100%; box-sizing: border-box; border-radius: 6px; border: 1px solid #acbfb9; padding: 9px; font: inherit; color: inherit; }
+  textarea { resize: vertical; }
+  button { justify-self: start; }
+  ol { list-style: none; padding: 0; margin: 0; }
+  li { border-left: 3px solid #b0c9c0; padding: 5px 14px; margin-top: 16px; line-height: 1.6; }
+  li p { white-space: pre-wrap; margin: 4px 0; }
+  @media (max-width: 1080px) { .pr-grid, form { grid-template-columns: minmax(0,1fr); } }
+  @media (max-width: 620px) { dl div { grid-template-columns: minmax(0,1fr); gap: 4px; } }
+}

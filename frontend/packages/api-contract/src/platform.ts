@@ -93,6 +93,64 @@ export interface AccountHoldsResponse {
 	traceId: string
 }
 
+export interface AdminPaymentReviewData {
+	orderIdx: string
+	orderNo: string
+	merchantIdx: string
+	merchantName: string
+	userIdx?: string
+	quoteIdx: string
+	eventIdx?: string
+	amountUsd: string
+	createdAt: number
+	expiresAt: number
+	asOf: number
+	assetId?: string
+	expectedAssetId?: string
+	expectedQuantity?: string
+	wallet?: string
+	recipient?: string
+	balanceUsd?: string
+	principalHeldUsd?: string
+	failureHeldUsd?: string
+	changeHeldUsd?: string
+	fundingHeldUsd?: string
+	returnHeldUsd?: string
+	executionState?: string
+	signature?: string
+	checkedSlot?: number
+	lastValidHeight?: number
+	reviewAfter?: number
+	canAssign: boolean
+	history: Array<PaymentReviewNote>
+	receiptState?: string
+	responsibility?: string
+	reason?: string
+	receiptSignature?: string
+	eventKind?: string
+	position?: number
+	network?: string
+	slot?: number
+	observedAt?: number
+	sender?: string
+	receiver?: string
+	quantity?: string
+}
+
+export interface AdminPaymentReviewRequest {
+}
+export interface AdminPaymentReviewRequestParams {
+	quoteIdx?: string
+	eventIdx?: string
+}
+
+export interface AdminPaymentReviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminPaymentReviewData
+}
+
 export interface AdminWorkbenchData {
 	asOf: number
 	review: number
@@ -104,6 +162,10 @@ export interface AdminWorkbenchData {
 }
 
 export interface AdminWorkbenchItem {
+	quoteIdx?: string
+	eventIdx?: string
+	reviewOwner?: string
+	reviewDueAt?: number
 	kind: 'application' | 'address' | 'reward' | 'withdrawal' | 'payment' | 'receipt' | 'balance_refund' | 'sol_refund' | 'base_refund' | 'ton_refund' | 'settlement' | 'delivery'
 	idx: string
 	version?: number
@@ -274,6 +336,29 @@ export interface AssignLimitPlanRequest {
 	reason: string
 }
 export interface AssignLimitPlanRequestParams {
+}
+
+export interface AssignPaymentReviewData {
+	revision: number
+}
+
+export interface AssignPaymentReviewRequest {
+	quoteIdx?: string
+	eventIdx?: string
+	signature: string
+	revision: number
+	owner: string
+	missingEvidence: string
+	nextCheckAt: number
+}
+export interface AssignPaymentReviewRequestParams {
+}
+
+export interface AssignPaymentReviewResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AssignPaymentReviewData
 }
 
 export interface AuthorizeBaseRefundFeeRequest {
@@ -3016,6 +3101,15 @@ export interface PayMerchantBalanceRequest {
 	shareToken: string
 	orderIdx: string
 	amountUsd: string
+}
+
+export interface PaymentReviewNote {
+	revision: number
+	owner: string
+	operator: string
+	missingEvidence: string
+	nextCheckAt: number
+	createdAt: number
 }
 
 export interface PendingDeposit {

@@ -193,6 +193,10 @@ func TestTONMerchantChangeRetry(t *testing.T) {
 				}
 				mustExec(t, db, `INSERT INTO merchant_ton_fee_quote(quote_idx,order_id,payer_id,snapshot_json,reserved_at,accepted_at,expires_at,change_due_nano,change_hold_id,return_event_id,return_origin_id,return_reason)
                     VALUES(?,1,1,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,27,?,1,1,'fixture')`, idx, snap, hold)
+				detail := independentReview(t, ledger, "ton_change_"+mode, hash)
+				if detail.QuoteIdx != q.QuoteIdx || detail.Asset != q.AssetID || detail.Quantity != "0.000000027" || detail.Responsibility != terms.Responsibility || detail.ReturnFee.Valid != (hold != nil) || detail.Change.Valid || detail.Terms.Recipient != q.Recipient {
+					t.Fatal("TON origin and return fee", detail.QuoteIdx, detail.Asset, detail.Quantity, detail.Responsibility, detail.ReturnFee, detail.Change, detail.Terms.Recipient)
+				}
 			} else {
 				var hold int64
 				err = ledger.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
