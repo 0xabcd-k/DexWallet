@@ -2782,6 +2782,7 @@ type PendingSettlementAddressesResponse struct {
 }
 
 type QuoteSolSettlementRequest struct {
+	TonPublicKey   string `json:"tonPublicKey,optional"`
 	AddressVersion int64  `json:"addressVersion"`
 	AmountUsd      string `json:"amountUsd"`
 }
@@ -3218,6 +3219,17 @@ type SolSettlementData struct {
 	NetUsdc               string `json:"netUsdc"`
 	UsdPerEth             string `json:"usdPerEth"`
 	UsdPerTrx             string `json:"usdPerTrx,optional,omitempty"`
+	UsdPerTon             string `json:"usdPerTon,optional,omitempty"`
+	SentTon               string `json:"sentTon,optional,omitempty"`
+	EstimatedGainTon      string `json:"estimatedGainTon,optional,omitempty"`
+	RecipientFeeTon       string `json:"recipientFeeTon,optional,omitempty"`
+	EstimatedFeeTon       string `json:"estimatedFeeTon,optional,omitempty"`
+	FeeCapTon             string `json:"feeCapTon,optional,omitempty"`
+	RequestFeeTon         string `json:"requestFeeTon,optional,omitempty"`
+	NetworkFeeTon         string `json:"networkFeeTon,optional,omitempty"`
+	UsedFeeTon            string `json:"usedFeeTon,optional,omitempty"`
+	ActualGainTon         string `json:"actualGainTon,optional,omitempty"`
+	PlatformStorageTon    string `json:"platformStorageTon,optional,omitempty"`
 	NetTrx                string `json:"netTrx,optional,omitempty"`
 	FeeCapTrx             string `json:"feeCapTrx,optional,omitempty"`
 	EstimatedFeeTrx       string `json:"estimatedFeeTrx,optional,omitempty"`

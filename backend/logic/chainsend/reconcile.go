@@ -27,7 +27,13 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	var bound bool
 	j := view(r).Jetton
 	var jettonCost chainreceipt.TONJettonWithdrawalCost
-	if strings.HasPrefix(key, tonWithdrawalPrefix) {
+	settle, fail := s.settleWithdrawal, s.failWithdrawal
+	if strings.HasPrefix(key, MerchantSettlementPrefix) {
+		if err = s.checkMerchantSettlement(ctx, r); err != nil {
+			return result, err
+		}
+		bound, settle, fail = true, s.settleMerchant, s.failMerchant
+	} else if strings.HasPrefix(key, tonWithdrawalPrefix) {
 		if err = s.store.conn.QueryRowCtx(ctx, &bound, "SELECT EXISTS(SELECT 1 FROM usd_withdrawal WHERE ton_intent_id=?)", r.Id); err != nil {
 			return result, err
 		}
@@ -60,7 +66,7 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	}
 	var failure *chainreceipt.TONWithdrawalFailure
 	if bound && errors.As(err, &failure) {
-		if err = s.failWithdrawal(ctx, r, failure); err != nil {
+		if err = fail(ctx, r, failure); err != nil {
 			return result, err
 		}
 		return result, ErrTONWithdrawalFailed
@@ -79,7 +85,7 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		if err != nil {
 			return result, err
 		}
-		if err = s.settleWithdrawal(ctx, r, cost); err != nil {
+		if err = settle(ctx, r, cost); err != nil {
 			return result, err
 		}
 	}

@@ -27,6 +27,7 @@ const (
 type SolSettlement = model.MerchantSolSettlement
 
 type SolSettlementQuoter interface {
+	PreviewTONWithdrawal(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONWithdrawalPreview, error)
 	QuoteNileUSDTWithdrawal(context.Context, int64, string, string, decimal.Decimal, int64) (chainassets.WithdrawalTerms, error)
 	QuoteWithdrawal(context.Context, int64, string, string, string, decimal.Decimal) (chainassets.WithdrawalTerms, error)
 }
@@ -34,6 +35,10 @@ type SolSettlementQuoter interface {
 // A quote has no spending authority. Only the server chooses the merchant,
 // approved destination and treasury. Never hold database locks across RPCs.
 func (s *Service) QuoteSolSettlement(ctx context.Context, a Actor, chain SolSettlementQuoter, version int64, raw string) (row SolSettlement, err error) {
+	return s.QuoteSettlement(ctx, a, chain, version, raw, "")
+}
+
+func (s *Service) QuoteSettlement(ctx context.Context, a Actor, chain SolSettlementQuoter, version int64, raw, tonPublicKey string) (row SolSettlement, err error) {
 	amount, err := transfer.ParseAmount(raw)
 	if err != nil || version < 1 || amount.LessThan(decimal.NewFromInt(devnetSettlementMinimumUSD)) {
 		return row, apperror.New(apperror.InvalidArgument, err)
@@ -51,7 +56,10 @@ func (s *Service) QuoteSolSettlement(ctx context.Context, a Actor, chain SolSett
 	if amount.GreaterThan(v.Available) {
 		return row, apperror.New(apperror.InsufficientBalance, nil)
 	}
-	row = SolSettlement{MerchantId: v.MerchantID, AddressVersion: version, Network: v.Address.Network, AssetId: v.Address.AssetId,
+	if tonPublicKey != "" && v.Address.AssetId != chainassets.TONTestnetNative {
+		return row, apperror.New(apperror.InvalidArgument, nil)
+	}
+	row = SolSettlement{TonPublicKey: tonPublicKey, MerchantId: v.MerchantID, AddressVersion: version, Network: v.Address.Network, AssetId: v.Address.AssetId,
 		Recipient: v.Address.Address, Sender: s.settlementSender(v.Address.AssetId), AmountUsd: amount, State: SettlementQuoted}
 	if err = s.priceSolSettlement(ctx, chain, &row); err != nil {
 		return row, err
@@ -214,9 +222,9 @@ func (s *Service) RejectSolSettlement(ctx context.Context, a Actor, idx string, 
 			row.State, row.ClosedAt = SettlementFailed, row.ReviewedAt
 		} else {
 			row.State = SettlementRejected
-			row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei, row.RequestFeeSun = sql.NullTime{}, 0, decimal.Zero, 0
+			row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei, row.RequestFeeSun, row.RequestFeeNano = sql.NullTime{}, 0, decimal.Zero, 0, 0
 		}
-		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=?,request_fee_lamports=?,request_fee_wei=?,request_fee_sun=?,closed_at=? WHERE id=?`, row.State, reason, row.ReviewedAt, row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei, row.RequestFeeSun, row.ClosedAt, id); e != nil {
+		if _, e = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=?,requested_at=?,request_fee_lamports=?,request_fee_wei=?,request_fee_sun=?,request_fee_nano=?,closed_at=? WHERE id=?`, row.State, reason, row.ReviewedAt, row.RequestedAt, row.RequestFeeLamports, row.RequestFeeWei, row.RequestFeeSun, row.RequestFeeNano, row.ClosedAt, id); e != nil {
 			return e
 		}
 		return s.auditSettlement(ctx, m, a, actionRejectSettlement, before, row, reason)

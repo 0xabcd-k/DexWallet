@@ -90,6 +90,40 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	if !nano.BigInt().IsInt64() {
 		return q, apperror.New(apperror.Unprocessable, fmt.Errorf("TON amount outside payout range after fee budget"))
 	}
+	q, err = s.simulateTONTransfer(ctx, n, route, owner, key, nano, c.FeeBudgetNano, now)
+	if err != nil {
+		return q, err
+	}
+	q.USDPerTON, q.RateSource, q.RateVersion = rates.pay, rates.source, rates.version
+	q.EstimatedDebitUSD = q.Sent.Add(q.PlatformFee).Mul(rates.pay).Truncate(2)
+	if rates.until.Before(q.ExpiresAt) {
+		q.ExpiresAt = rates.until
+	}
+	if !now().Before(q.ExpiresAt) {
+		return q, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON estimate expired"))
+	}
+	return q, nil
+}
+
+// CheckTONSettlement repeats the wallet and fee checks without repricing a confirmed transfer.
+func (s *Service) CheckTONSettlement(ctx context.Context, c TONWithdrawalConfig, recipient, publicKey string, sentNano int64) (TONWithdrawalPreview, error) {
+	var q TONWithdrawalPreview
+	n := Network{ID: TONTestnet, Family: TON, Testnet: true}
+	route, err := newTONDepositRoute(TONDepositFeeConfig{c.Treasury, c.TonAPIURL}, n)
+	if err != nil || sentNano <= 0 || c.FeeBudgetNano <= 0 {
+		return q, badTarget("invalid TON settlement terms")
+	}
+	owner, key, err := tonWithdrawalRecipient(n, route.platform, recipient, publicKey)
+	if err != nil {
+		return q, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	return s.simulateTONTransfer(ctx, n, route, owner, key, decimal.NewFromInt(sentNano), c.FeeBudgetNano, time.Now)
+}
+
+func (s *Service) simulateTONTransfer(ctx context.Context, n Network, route *tonDepositRoute, owner string, key []byte, nano decimal.Decimal, capNano int64, now func() time.Time) (TONWithdrawalPreview, error) {
+	var q TONWithdrawalPreview
 	head, err := s.tonDepositHead(ctx, n, route.emulator, now)
 	if err != nil {
 		return q, err
@@ -134,7 +168,7 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	}
 	q.Sender, q.Recipient, q.PublicKey = route.platform, owner, hex.EncodeToString(key)
 	q.RecipientState = dst.Status
-	q.FeeBudget = decimal.New(c.FeeBudgetNano, -9)
+	q.FeeBudget = decimal.New(capNano, -9)
 	q.PlatformFee = fees.sender.Sub(fees.storage)
 	q.RecipientFee = fees.recipient
 	q.EstimatedGain = q.Sent.Sub(fees.recipient)
@@ -147,15 +181,7 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	if !q.EstimatedGain.IsPositive() {
 		return q, apperror.New(apperror.WithdrawalBudgetTooLow, fmt.Errorf("recipient fees consume TON transfer"))
 	}
-	q.USDPerTON, q.RateSource, q.RateVersion = rates.pay, rates.source, rates.version
-	q.EstimatedDebitUSD = q.Sent.Add(q.PlatformFee).Mul(rates.pay).Truncate(2)
 	q.ExpiresAt = head.Add(depositPreviewTTL)
-	if rates.until.Before(q.ExpiresAt) {
-		q.ExpiresAt = rates.until
-	}
-	if !now().Before(q.ExpiresAt) {
-		return q, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("TON estimate expired"))
-	}
 	return q, nil
 }
 

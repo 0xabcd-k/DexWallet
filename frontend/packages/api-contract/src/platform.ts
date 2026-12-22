@@ -2837,6 +2837,7 @@ export interface PendingSettlementAddressesResponse {
 }
 
 export interface QuoteSolSettlementRequest {
+	tonPublicKey?: string
 	addressVersion: number
 	amountUsd: string
 }
@@ -3285,6 +3286,17 @@ export interface SolSettlementData {
 	netUsdc: string
 	usdPerEth: string
 	usdPerTrx?: string
+	usdPerTon?: string
+	sentTon?: string
+	estimatedGainTon?: string
+	recipientFeeTon?: string
+	estimatedFeeTon?: string
+	feeCapTon?: string
+	requestFeeTon?: string
+	networkFeeTon?: string
+	usedFeeTon?: string
+	actualGainTon?: string
+	platformStorageTon?: string
 	netTrx?: string
 	feeCapTrx?: string
 	estimatedFeeTrx?: string

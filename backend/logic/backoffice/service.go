@@ -41,10 +41,12 @@ const (
 )
 
 type Config struct {
-	NileSettlementTreasury           string `json:",optional"`
-	NileUSDTSettlements              bool   `json:",optional"`
-	NileSettlementUSDTEnergyLimitSun int64  `json:",optional"`
-	NileTRXSettlements               bool   `json:",optional"`
+	TONSettlementPreview             *chainassets.TONWithdrawalConfig `json:",optional"`
+	TONSettlements                   bool                             `json:",optional"`
+	NileSettlementTreasury           string                           `json:",optional"`
+	NileUSDTSettlements              bool                             `json:",optional"`
+	NileSettlementUSDTEnergyLimitSun int64                            `json:",optional"`
+	NileTRXSettlements               bool                             `json:",optional"`
 
 	BaseSepoliaSettlementTreasury  string `json:",optional"`
 	BaseSepoliaUSDCSettlements     bool   `json:",optional"`
@@ -105,6 +107,8 @@ func Authorized(ctx context.Context) (Authorization, error) {
 type Service struct {
 	nileUSDTSettlements              bool
 	nileSettlementUSDTEnergyLimitSun int64
+	tonSettlementPreview             chainassets.TONWithdrawalConfig
+	tonSettlements                   bool
 	nileSettlementTreasury           string
 	nileTRXSettlements               bool
 
@@ -165,6 +169,18 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		combinedSOLRefunds:      localPaymentsEnabled && c.DevnetCombinedSOLRefunds,
 		testUSDTRefunds:         localPaymentsEnabled && c.DevnetTestUSDTRefunds,
 		merchantAudience:        namespace + ":merchant_api", requestNonces: client, store: &store{conn: conn, cache: readcache.New[Account](client), prefix: namespace + accountCachePrefix}, tx: tx, users: users, UserIdx: userIdx, codecs: map[Realm]*idcodec.Codec{}, tokens: map[Realm]*session.Tokens{}, mail: mail, limits: map[Realm]auth.Limiter{}, proofs: auth.NewProofs(client, namespace, cfg.Secret)}
+	if localPaymentsEnabled && c.TONSettlementPreview != nil {
+		cfg := *c.TONSettlementPreview
+		if err := cfg.Check(); err != nil {
+			return nil, err
+		}
+		treasury, err := cfg.TreasuryAddress()
+		if err != nil {
+			return nil, err
+		}
+		cfg.Treasury = treasury
+		s.tonSettlementPreview, s.tonSettlements = cfg, c.TONSettlements
+	}
 	if localPaymentsEnabled && c.NileSettlementTreasury != "" {
 		if _, err := tronnative.AddressBytes(c.NileSettlementTreasury); err != nil {
 			return nil, fmt.Errorf("invalid Nile settlement treasury: %w", err)

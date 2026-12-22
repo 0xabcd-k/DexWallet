@@ -78,6 +78,11 @@ func (s *Service) OwnMerchantFunds(ctx context.Context, a Actor) (v MerchantFund
 	if err != nil {
 		return v, err
 	}
+	if v.Address.AssetId == chainassets.TONTestnetNative {
+		v.CanQuote = p.State == Active && s.tonSettlementPreview.Treasury != "" && v.Address.Network == chainassets.TONTestnet
+		v.CanApply = v.CanQuote && s.tonSettlements
+		return v, nil
+	}
 	if chainassets.IsNileWithdrawalAsset(v.Address.AssetId) {
 		v.CanQuote = p.State == Active && s.nileSettlementTreasury != "" && v.Address.Network == chainassets.TRONNile
 		if v.Address.AssetId == chainassets.NileWithdrawalUSDT && s.nileSettlementUSDTEnergyLimitSun == 0 {

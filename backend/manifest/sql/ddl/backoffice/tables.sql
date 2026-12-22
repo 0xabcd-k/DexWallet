@@ -162,6 +162,11 @@ CREATE TABLE `merchant_balance_refund` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_settlement_quote` (
+  `usd_per_ton` varchar(80) NOT NULL DEFAULT '',
+  `sent_nano` bigint NOT NULL DEFAULT 0,
+  `estimated_gain_nano` bigint NOT NULL DEFAULT 0,
+  `fee_cap_nano` bigint NOT NULL DEFAULT 0,
+  `estimated_fee_nano` bigint NOT NULL DEFAULT 0,
   `energy_limit_sun` bigint NOT NULL DEFAULT 0,
   `estimated_energy_sun` bigint NOT NULL DEFAULT 0,
   `usd_per_trx` varchar(80) NOT NULL DEFAULT '',
@@ -194,6 +199,11 @@ CREATE TABLE `merchant_sol_settlement_quote` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_sol_settlement` (
+  `usd_per_ton` varchar(80) NOT NULL DEFAULT '',
+  `sent_nano` bigint NOT NULL DEFAULT 0,
+  `estimated_gain_nano` bigint NOT NULL DEFAULT 0,
+  `fee_cap_nano` bigint NOT NULL DEFAULT 0,
+  `estimated_fee_nano` bigint NOT NULL DEFAULT 0,
   `energy_limit_sun` bigint NOT NULL DEFAULT 0,
   `estimated_energy_sun` bigint NOT NULL DEFAULT 0,
   `usd_per_trx` varchar(80) NOT NULL DEFAULT '',
@@ -205,6 +215,13 @@ CREATE TABLE `merchant_sol_settlement` (
   `request_fee_sun` bigint NOT NULL DEFAULT 0,
   `used_fee_sun` bigint NOT NULL DEFAULT 0,
   `network_fee_sun` bigint NOT NULL DEFAULT 0,
+  `ton_public_key` varchar(64) NOT NULL DEFAULT '',
+  `used_fee_nano` bigint NOT NULL DEFAULT 0,
+  `network_fee_nano` bigint NOT NULL DEFAULT 0,
+  `request_fee_nano` bigint NOT NULL DEFAULT 0,
+  `actual_gain_nano` bigint NOT NULL DEFAULT 0,
+  `platform_storage_nano` bigint NOT NULL DEFAULT 0,
+  `ton_intent_id` bigint DEFAULT NULL,
   `tron_payout_id` bigint DEFAULT NULL,
   `usd_per_eth` varchar(80) NOT NULL DEFAULT '',
   `net_wei` decimal(65,0) NOT NULL DEFAULT 0,
@@ -246,6 +263,7 @@ CREATE TABLE `merchant_sol_settlement` (
   `reviewed_at` datetime(3) DEFAULT NULL,
   `review_reason` varchar(512) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ton_settlement_intent` (`ton_intent_id`),
   UNIQUE KEY `uk_nile_settlement_payout` (`tron_payout_id`),
   UNIQUE KEY `uk_base_settlement_payout` (`base_payout_id`),
   UNIQUE KEY `uk_sol_settlement_payout` (`payout_id`),
@@ -272,6 +290,25 @@ CREATE TABLE `merchant_sol_settlement_attempt` (
   `voucher_id` bigint DEFAULT NULL,
   PRIMARY KEY (`payout_id`),
   KEY `ix_sol_settlement_attempt` (`settlement_id`,`quote_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_ton_settlement_attempt` (
+  `intent_id` bigint NOT NULL,
+  `settlement_id` bigint NOT NULL,
+  `quote_id` bigint NOT NULL,
+  `budget_nano` bigint NOT NULL,
+  `actual_nano` bigint DEFAULT NULL,
+  `merchant_nano` bigint NOT NULL DEFAULT 0,
+  `storage_nano` bigint NOT NULL DEFAULT 0,
+  `platform_shortfall` tinyint NOT NULL DEFAULT 0,
+  `failure_json` mediumtext NULL,
+  `fee_bearer` varchar(12) NOT NULL DEFAULT '',
+  `operator_name` varchar(96) NOT NULL DEFAULT '',
+  `decision_reason` varchar(512) NOT NULL DEFAULT '',
+  `decided_at` datetime(6) DEFAULT NULL,
+  `voucher_id` bigint DEFAULT NULL,
+  PRIMARY KEY (`intent_id`),
+  KEY `ix_ton_settlement_attempt` (`settlement_id`,`quote_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_nile_settlement_attempt` (

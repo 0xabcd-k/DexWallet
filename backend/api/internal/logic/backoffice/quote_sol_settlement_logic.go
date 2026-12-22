@@ -33,7 +33,7 @@ func (l *QuoteSolSettlementLogic) QuoteSolSettlement(req *types.QuoteSolSettleme
 		return nil, err
 	}
 	svc := l.svcCtx.Backoffice
-	v, err := svc.QuoteSolSettlement(l.ctx, a.Actor, l.svcCtx.ChainAssets, req.AddressVersion, req.AmountUsd)
+	v, err := svc.QuoteSettlement(l.ctx, a.Actor, l.svcCtx.ChainAssets, req.AddressVersion, req.AmountUsd, req.TonPublicKey)
 	if err != nil {
 		return nil, err
 	}

@@ -49,7 +49,9 @@ func seedSettlementPayable(t *testing.T, ctx context.Context, db *sql.DB, ledger
 		t.Fatal(err)
 	}
 	network := chainassets.SolanaDevnet
-	if chainassets.IsNileWithdrawalAsset(asset) {
+	if asset == chainassets.TONTestnetNative {
+		network = chainassets.TONTestnet
+	} else if chainassets.IsNileWithdrawalAsset(asset) {
 		network = chainassets.TRONNile
 	} else if chainassets.IsBaseWithdrawalAsset(asset) {
 		network = chainassets.BaseSepolia
@@ -59,6 +61,16 @@ func seedSettlementPayable(t *testing.T, ctx context.Context, db *sql.DB, ledger
 }
 
 func submitSettlement(t *testing.T, ctx context.Context, s *bo.Service, chain *chainassets.Service, consent bo.SettlementConsent) (string, string, bo.SolSettlement) {
+	t.Helper()
+	return submitSettlementWithKey(t, ctx, s, chain, consent, "")
+}
+
+type settlementNetwork interface {
+	bo.SolSettlementQuoter
+	bo.SettlementPreflight
+}
+
+func submitSettlementWithKey(t *testing.T, ctx context.Context, s *bo.Service, chain settlementNetwork, consent bo.SettlementConsent, publicKey string) (string, string, bo.SolSettlement) {
 	t.Helper()
 	merchant := bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}
 	admin := bo.Actor{Realm: bo.Super}
@@ -70,7 +82,7 @@ func submitSettlement(t *testing.T, ctx context.Context, s *bo.Service, chain *c
 		}
 		return v
 	}
-	r, err := s.QuoteSolSettlement(ctx, merchant, chain, 1, "10.00")
+	r, err := s.QuoteSettlement(ctx, merchant, chain, 1, "10.00", publicKey)
 	if err != nil {
 		t.Fatal("quote", err)
 	}

@@ -1,7 +1,7 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "5ee2b8c83f37db0858e4deed97ac3f9dbeb27238278ca6290a9aacd3374a72bf",
-    "backend/api/internal/types/types.go": "675251ef64384926d7f9ff1e4c94caf7d485a7b61f25fb703ca041fafd712e4e",
+    "backend/api/internal/types/types.go": "f3f1621ecd4ad6f2218d14f5fd54e5d9fc0114a86d894bb752d685b492afb84d",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -41,14 +41,15 @@
     "backend/model/backoffice/merchant_sol_refund_model_gen.go": "9ce1c8f300c50f581caf9a596439752ac4de108470e674f92678446dae126382",
     "backend/model/backoffice/merchant_sol_return_attempt_model_gen.go": "37b00ba1b3d4edf8c2114bdc3f43516889ba969df31041ff93ca3408059cd28c",
     "backend/model/backoffice/merchant_sol_settlement_attempt_model_gen.go": "ae3ebf3acc9b9e1ef98118483f8698f6524556f7243edf3b1fa05014ec4d382c",
-    "backend/model/backoffice/merchant_sol_settlement_model_gen.go": "553a2667fe82d6bcaa35fa802e278086329df23324a292659fdb0814b9a9d7bc",
-    "backend/model/backoffice/merchant_sol_settlement_quote_model_gen.go": "fbfbdcee2553fc1a1aff92f65e831be507fc211107c3c671f4574f472dcc4096",
+    "backend/model/backoffice/merchant_sol_settlement_model_gen.go": "0d3cd773523d6b5bace2d15c4277ee51cc7728508b04c12c599a3f3440493a60",
+    "backend/model/backoffice/merchant_sol_settlement_quote_model_gen.go": "839948142d7643fe5af688c71f4b85711e6ca360edbdaa0ca95619310f01dc61",
     "backend/model/backoffice/merchant_ton_change_failure_model_gen.go": "32ab4c4f087bc860c1c02a5127b231b2be792dc85effd80a1ac1ddc149ec8e99",
     "backend/model/backoffice/merchant_ton_change_model_gen.go": "a937f7bd543976ec17797aedd6584097ac2efde29e75b5adf8209f2d59cf644c",
     "backend/model/backoffice/merchant_ton_fee_quote_model_gen.go": "1a0f7b0ec2153934ac8ead2d98382f6bd6fbcf1adebc56af5f63fe6e712f3343",
     "backend/model/backoffice/merchant_ton_refund_attempt_model_gen.go": "cb67fc1419bd8ec1f3a07420ecd411e4c2de5a774a19ef684a904d3910349903",
     "backend/model/backoffice/merchant_ton_refund_fee_model_gen.go": "50d4bb15b264b85f202e02b64d4cfdd5025d8a70827454aa0d5e2ea72e7b0ff3",
     "backend/model/backoffice/merchant_ton_refund_model_gen.go": "007b2a7b45c4d9470b1ed1c3c4536335ac1898a6c56ba998970362cd5ae63cdc",
+    "backend/model/backoffice/merchant_ton_settlement_attempt_model_gen.go": "99ec22f9dce144bfeb7408de48d9a674e70639b3f5257d27928173fc07f1221b",
     "backend/model/backoffice/merchant_user_model_gen.go": "cae3d2365267248dff497a58a2d71cb2fe116b221510426073f4f59e1be82e84",
     "backend/model/backoffice/merchant_webhook_model_gen.go": "48a5355d6cad9d35987097d577f2abf55935b97b16a1ceda7fd8aaf99643db64",
     "backend/model/chainreceipt/base_receive_candidate_model_gen.go": "9d7150db56c5bac4c09379f8739834360ab334f532db84a9e8f057fee61ca266",
@@ -91,7 +92,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "92d10c272702e6a6f3c7238eece4a6358da10946e3acf30d9f36030a726e68dc"
+    "frontend/packages/api-contract/src/platform.ts": "d502f501f7e3459bc059a9c69f711102e0f60bc7cf8747ea26efd38ac56c5f49"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -618,6 +619,7 @@
     "backend/model/backoffice/merchant_ton_refund_attempt_model.go",
     "backend/model/backoffice/merchant_ton_refund_fee_model.go",
     "backend/model/backoffice/merchant_ton_refund_model.go",
+    "backend/model/backoffice/merchant_ton_settlement_attempt_model.go",
     "backend/model/backoffice/merchant_user_model.go",
     "backend/model/backoffice/merchant_webhook_model.go",
     "backend/model/backoffice/vars.go",

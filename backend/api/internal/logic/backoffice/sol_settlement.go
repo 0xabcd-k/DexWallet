@@ -36,7 +36,18 @@ func settlementData(s *domain.Service, r domain.SolSettlement) (v types.SolSettl
 	}
 	v.State, v.AddressVersion, v.Network, v.AssetId, v.Address = r.State, r.AddressVersion, r.Network, r.AssetId, r.Recipient
 	v.AmountUsd = r.AmountUsd.StringFixed(2)
-	if chainassets.IsNileWithdrawalAsset(r.AssetId) {
+	if r.AssetId == chainassets.TONTestnetNative {
+		ton := func(n int64) string { return decimal.New(n, -9).String() }
+		v.UsdPerTon, v.SentTon, v.EstimatedGainTon = r.UsdPerTon, ton(r.SentNano), ton(r.EstimatedGainNano)
+		v.RecipientFeeTon, v.FeeCapTon, v.EstimatedFeeTon = ton(r.SentNano-r.EstimatedGainNano), ton(r.FeeCapNano), ton(r.EstimatedFeeNano)
+		v.NetworkFeeTon, v.UsedFeeTon, v.PlatformStorageTon = ton(r.NetworkFeeNano), ton(r.UsedFeeNano), ton(r.PlatformStorageNano)
+		if r.RequestedAt.Valid {
+			v.RequestFeeTon = ton(r.RequestFeeNano)
+		}
+		if r.State == domain.SettlementSettled {
+			v.ActualGainTon = ton(r.ActualGainNano)
+		}
+	} else if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 		trx := func(sun int64) string { return decimal.New(sun, -6).String() }
 		v.UsdPerTrx, v.FeeCapTrx = r.UsdPerTrx, trx(r.FeeCapSun)
 		if r.AssetId == chainassets.NileWithdrawalUSDT {

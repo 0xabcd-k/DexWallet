@@ -11,11 +11,13 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 // Preflight checks the confirmed net amount against a fresh network snapshot.
 type SettlementPreflight interface {
+	CheckTONSettlement(context.Context, chainassets.TONWithdrawalConfig, string, string, int64) (chainassets.TONWithdrawalPreview, error)
 	chainassets.NileTransferChecker
 	SolReturnTransfer(context.Context, string, string, string, string) (chainassets.SolReturnTransfer, error)
 	CheckBaseSettlement(context.Context, chainassets.BaseSettlementTerms) (chainassets.BaseSettlementPlan, error)
@@ -94,7 +96,19 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 	var plan chainassets.SolReturnTransfer
 	var base chainassets.BaseSettlementPlan
 	var nile chainassets.NileTransferPlan
-	if chainassets.IsNileWithdrawalAsset(original.AssetId) {
+	var ton chainassets.TONWithdrawalPreview
+	if original.AssetId == chainassets.TONTestnetNative {
+		ton, err = chain.CheckTONSettlement(ctx, s.tonSettlementPreview, original.Recipient, original.TonPublicKey, original.SentNano)
+		if errors.Is(err, chainassets.ErrTONWithdrawalFeeBudget) {
+			return r, apperror.New(apperror.Conflict, err)
+		}
+		if err != nil {
+			return r, err
+		}
+		if !tonSettlementAllowed(original, ton, original.FeeCapNano) {
+			return r, apperror.New(apperror.Conflict, nil)
+		}
+	} else if chainassets.IsNileWithdrawalAsset(original.AssetId) {
 		nile, err = checkNileSettlement(ctx, chain, original, original.FeeCapSun)
 		if errors.Is(err, chainassets.ErrNileWithdrawalTermsChanged) {
 			return r, apperror.New(apperror.Conflict, err)
@@ -148,6 +162,9 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if !now.Before(r.ExpiresAt) {
 			return apperror.New(apperror.Conflict, errors.New("settlement quote expired during review"))
 		}
+		if r.AssetId == chainassets.TONTestnetNative && !now.Before(ton.ExpiresAt) {
+			return apperror.New(apperror.Conflict, nil)
+		}
 		if chainassets.IsNileWithdrawalAsset(r.AssetId) && !now.Before(nile.ExpiresAt) {
 			return apperror.New(apperror.Conflict, nil)
 		}
@@ -160,6 +177,9 @@ func (s *Service) advanceSolSettlement(ctx context.Context, a Actor, chain Settl
 		if approving {
 			r.State, r.ReviewReason, r.ReviewedAt = SettlementApproved, reason, sql.NullTime{Time: now, Valid: true}
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,review_reason=?,reviewed_at=? WHERE id=?", r.State, reason, now, r.Id)
+		} else if r.AssetId == chainassets.TONTestnetNative {
+			r.State, r.RequestedAt, r.RequestFeeNano = SettlementRequested, sql.NullTime{Time: now, Valid: true}, ton.FeeBudget.Shift(9).IntPart()
+			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,requested_at=?,request_fee_nano=? WHERE id=?", r.State, now, r.RequestFeeNano, r.Id)
 		} else if chainassets.IsNileWithdrawalAsset(r.AssetId) {
 			r.State, r.RequestedAt, r.RequestFeeSun = SettlementRequested, sql.NullTime{Time: now, Valid: true}, nile.BudgetSun
 			_, e = tx.ExecCtx(ctx, "UPDATE merchant_sol_settlement SET state=?,requested_at=?,request_fee_sun=? WHERE id=?", r.State, now, r.RequestFeeSun, r.Id)
@@ -212,10 +232,18 @@ func settlementPlanAllowed(r SolSettlement, plan chainassets.SolReturnTransfer) 
 
 func sameSettlementTerms(a, b SolSettlement) bool {
 	return a.AcceptedQuoteId == b.AcceptedQuoteId && a.MerchantId == b.MerchantId && a.Sender == b.Sender && a.Recipient == b.Recipient &&
+		a.TonPublicKey == b.TonPublicKey && a.SentNano == b.SentNano && a.EstimatedGainNano == b.EstimatedGainNano &&
+		a.FeeCapNano == b.FeeCapNano && a.EstimatedFeeNano == b.EstimatedFeeNano && a.UsdPerTon == b.UsdPerTon &&
 		a.EnergyLimitSun == b.EnergyLimitSun && a.EstimatedEnergySun == b.EstimatedEnergySun && a.UsdPerTrx == b.UsdPerTrx && a.NetSun == b.NetSun && a.FeeCapSun == b.FeeCapSun &&
 		a.EstimatedFeeSun == b.EstimatedFeeSun && a.FirstReceiptFeeSun == b.FirstReceiptFeeSun && a.ActivationFeeSun == b.ActivationFeeSun &&
 		a.UsdPerEth == b.UsdPerEth && a.NetWei.Equal(b.NetWei) && a.FeeCapWei.Equal(b.FeeCapWei) && a.FirstReceiptFeeWei.Equal(b.FirstReceiptFeeWei) &&
 		a.Network == b.Network && a.AssetId == b.AssetId && a.NetLamports == b.NetLamports && a.NetTokenAtoms == b.NetTokenAtoms &&
 		a.UsdPerSol == b.UsdPerSol && a.UsdPerToken == b.UsdPerToken && a.FeeCapLamports == b.FeeCapLamports &&
 		a.FundingCapLamports == b.FundingCapLamports && a.AmountUsd.Equal(b.AmountUsd)
+}
+
+func tonSettlementAllowed(r SolSettlement, q chainassets.TONWithdrawalPreview, budget int64) bool {
+	return q.Sender == r.Sender && q.Recipient == r.Recipient && q.PublicKey == r.TonPublicKey && q.Sent.Equal(decimal.New(r.SentNano, -9)) &&
+		q.FeeBudget.IsPositive() && q.FeeBudget.LessThanOrEqual(decimal.New(budget, -9)) &&
+		!q.PlatformFee.IsNegative() && q.PlatformFee.LessThanOrEqual(q.FeeBudget) && q.EstimatedGain.IsPositive()
 }

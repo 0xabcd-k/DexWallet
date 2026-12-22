@@ -31,6 +31,10 @@ const (
 
 type settlementRates struct{}
 
+func (settlementRates) PreviewTONWithdrawal(context.Context, int64, chainassets.TONWithdrawalConfig, string, string, decimal.Decimal) (chainassets.TONWithdrawalPreview, error) {
+	panic("unexpected TON quote")
+}
+
 func (settlementRates) QuoteNileUSDTWithdrawal(context.Context, int64, string, string, decimal.Decimal, int64) (chainassets.WithdrawalTerms, error) {
 	return chainassets.WithdrawalTerms{}, errors.New("unexpected Nile test USDT quote for SOL")
 }
@@ -65,7 +69,9 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 			DevnetUSDCSettlements: token == chainassets.SolanaDevnetUSDC, DevnetTestUSDTSettlements: token == merchantTestUSDT,
 			SettlementTestUSDTAsset: merchantTestUSDT,
 		}
-		if asset == chainassets.NileWithdrawalUSDT {
+		if asset == chainassets.TONTestnetNative {
+			cfg = bo.Config{TONSettlementPreview: &chainassets.TONWithdrawalConfig{Treasury: treasury, TonAPIURL: "https://testnet.tonapi.io", FeeBudgetNano: 1000000}, TONSettlements: enabled}
+		} else if asset == chainassets.NileWithdrawalUSDT {
 			cfg = bo.Config{NileSettlementTreasury: treasury, NileTRXSettlements: !enabled, NileUSDTSettlements: enabled, NileSettlementUSDTEnergyLimitSun: 3000000}
 		} else if asset == chainassets.TRONNileTRX {
 			cfg = bo.Config{NileSettlementTreasury: treasury, NileTRXSettlements: enabled}

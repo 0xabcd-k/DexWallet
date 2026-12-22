@@ -31,6 +31,7 @@ type (
 		FindOne(ctx context.Context, id int64) (*MerchantSolSettlement, error)
 		FindOneByBasePayoutId(ctx context.Context, basePayoutId sql.NullInt64) (*MerchantSolSettlement, error)
 		FindOneByPayoutId(ctx context.Context, payoutId sql.NullInt64) (*MerchantSolSettlement, error)
+		FindOneByTonIntentId(ctx context.Context, tonIntentId sql.NullInt64) (*MerchantSolSettlement, error)
 		FindOneByTronPayoutId(ctx context.Context, tronPayoutId sql.NullInt64) (*MerchantSolSettlement, error)
 		Update(ctx context.Context, data *MerchantSolSettlement) error
 		Delete(ctx context.Context, id int64) error
@@ -42,57 +43,69 @@ type (
 	}
 
 	MerchantSolSettlement struct {
-		EnergyLimitSun     int64           `db:"energy_limit_sun"`
-		EstimatedEnergySun int64           `db:"estimated_energy_sun"`
-		UsdPerTrx          string          `db:"usd_per_trx"`
-		NetSun             int64           `db:"net_sun"`
-		FeeCapSun          int64           `db:"fee_cap_sun"`
-		EstimatedFeeSun    int64           `db:"estimated_fee_sun"`
-		ActivationFeeSun   int64           `db:"activation_fee_sun"`
-		FirstReceiptFeeSun int64           `db:"first_receipt_fee_sun"`
-		RequestFeeSun      int64           `db:"request_fee_sun"`
-		UsedFeeSun         int64           `db:"used_fee_sun"`
-		NetworkFeeSun      int64           `db:"network_fee_sun"`
-		TronPayoutId       sql.NullInt64   `db:"tron_payout_id"`
-		UsdPerEth          string          `db:"usd_per_eth"`
-		NetWei             decimal.Decimal `db:"net_wei"`
-		FeeCapWei          decimal.Decimal `db:"fee_cap_wei"`
-		FirstReceiptFeeWei decimal.Decimal `db:"first_receipt_fee_wei"`
-		BasePayoutId       sql.NullInt64   `db:"base_payout_id"`
-		RequestFeeWei      decimal.Decimal `db:"request_fee_wei"`
-		UsedFeeWei         decimal.Decimal `db:"used_fee_wei"`
-		NetworkFeeWei      decimal.Decimal `db:"network_fee_wei"`
-		NetTokenAtoms      int64           `db:"net_token_atoms"`
-		UsdPerToken        string          `db:"usd_per_token"`
-		FundingCapLamports int64           `db:"funding_cap_lamports"`
-		FundedLamports     int64           `db:"funded_lamports"`
-		PayoutId           sql.NullInt64   `db:"payout_id"`
-		PayoutSignature    string          `db:"payout_signature"`
-		UsedFeeLamports    int64           `db:"used_fee_lamports"`
-		NetworkFeeLamports int64           `db:"network_fee_lamports"`
-		ChargedUsd         decimal.Decimal `db:"charged_usd"`
-		ClosedAt           sql.NullTime    `db:"closed_at"`
-		AcceptedQuoteId    sql.NullInt64   `db:"accepted_quote_id"`
-		RequestedAt        sql.NullTime    `db:"requested_at"`
-		RequestFeeLamports int64           `db:"request_fee_lamports"`
-		Id                 int64           `db:"id"`
-		MerchantId         int64           `db:"merchant_id"`
-		AddressVersion     int64           `db:"address_version"`
-		Network            string          `db:"network"`
-		AssetId            string          `db:"asset_id"`
-		Recipient          string          `db:"recipient"`
-		Sender             string          `db:"sender"`
-		AmountUsd          decimal.Decimal `db:"amount_usd"`
-		UsdPerSol          string          `db:"usd_per_sol"`
-		RateSource         string          `db:"rate_source"`
-		RateVersion        string          `db:"rate_version"`
-		NetLamports        int64           `db:"net_lamports"`
-		FeeCapLamports     int64           `db:"fee_cap_lamports"`
-		ExpiresAt          time.Time       `db:"expires_at"`
-		State              string          `db:"state"`
-		SubmittedAt        sql.NullTime    `db:"submitted_at"`
-		ReviewedAt         sql.NullTime    `db:"reviewed_at"`
-		ReviewReason       string          `db:"review_reason"`
+		UsdPerTon           string          `db:"usd_per_ton"`
+		SentNano            int64           `db:"sent_nano"`
+		EstimatedGainNano   int64           `db:"estimated_gain_nano"`
+		FeeCapNano          int64           `db:"fee_cap_nano"`
+		EstimatedFeeNano    int64           `db:"estimated_fee_nano"`
+		EnergyLimitSun      int64           `db:"energy_limit_sun"`
+		EstimatedEnergySun  int64           `db:"estimated_energy_sun"`
+		UsdPerTrx           string          `db:"usd_per_trx"`
+		NetSun              int64           `db:"net_sun"`
+		FeeCapSun           int64           `db:"fee_cap_sun"`
+		EstimatedFeeSun     int64           `db:"estimated_fee_sun"`
+		ActivationFeeSun    int64           `db:"activation_fee_sun"`
+		FirstReceiptFeeSun  int64           `db:"first_receipt_fee_sun"`
+		RequestFeeSun       int64           `db:"request_fee_sun"`
+		UsedFeeSun          int64           `db:"used_fee_sun"`
+		NetworkFeeSun       int64           `db:"network_fee_sun"`
+		TonPublicKey        string          `db:"ton_public_key"`
+		UsedFeeNano         int64           `db:"used_fee_nano"`
+		NetworkFeeNano      int64           `db:"network_fee_nano"`
+		RequestFeeNano      int64           `db:"request_fee_nano"`
+		ActualGainNano      int64           `db:"actual_gain_nano"`
+		PlatformStorageNano int64           `db:"platform_storage_nano"`
+		TonIntentId         sql.NullInt64   `db:"ton_intent_id"`
+		TronPayoutId        sql.NullInt64   `db:"tron_payout_id"`
+		UsdPerEth           string          `db:"usd_per_eth"`
+		NetWei              decimal.Decimal `db:"net_wei"`
+		FeeCapWei           decimal.Decimal `db:"fee_cap_wei"`
+		FirstReceiptFeeWei  decimal.Decimal `db:"first_receipt_fee_wei"`
+		BasePayoutId        sql.NullInt64   `db:"base_payout_id"`
+		RequestFeeWei       decimal.Decimal `db:"request_fee_wei"`
+		UsedFeeWei          decimal.Decimal `db:"used_fee_wei"`
+		NetworkFeeWei       decimal.Decimal `db:"network_fee_wei"`
+		NetTokenAtoms       int64           `db:"net_token_atoms"`
+		UsdPerToken         string          `db:"usd_per_token"`
+		FundingCapLamports  int64           `db:"funding_cap_lamports"`
+		FundedLamports      int64           `db:"funded_lamports"`
+		PayoutId            sql.NullInt64   `db:"payout_id"`
+		PayoutSignature     string          `db:"payout_signature"`
+		UsedFeeLamports     int64           `db:"used_fee_lamports"`
+		NetworkFeeLamports  int64           `db:"network_fee_lamports"`
+		ChargedUsd          decimal.Decimal `db:"charged_usd"`
+		ClosedAt            sql.NullTime    `db:"closed_at"`
+		AcceptedQuoteId     sql.NullInt64   `db:"accepted_quote_id"`
+		RequestedAt         sql.NullTime    `db:"requested_at"`
+		RequestFeeLamports  int64           `db:"request_fee_lamports"`
+		Id                  int64           `db:"id"`
+		MerchantId          int64           `db:"merchant_id"`
+		AddressVersion      int64           `db:"address_version"`
+		Network             string          `db:"network"`
+		AssetId             string          `db:"asset_id"`
+		Recipient           string          `db:"recipient"`
+		Sender              string          `db:"sender"`
+		AmountUsd           decimal.Decimal `db:"amount_usd"`
+		UsdPerSol           string          `db:"usd_per_sol"`
+		RateSource          string          `db:"rate_source"`
+		RateVersion         string          `db:"rate_version"`
+		NetLamports         int64           `db:"net_lamports"`
+		FeeCapLamports      int64           `db:"fee_cap_lamports"`
+		ExpiresAt           time.Time       `db:"expires_at"`
+		State               string          `db:"state"`
+		SubmittedAt         sql.NullTime    `db:"submitted_at"`
+		ReviewedAt          sql.NullTime    `db:"reviewed_at"`
+		ReviewReason        string          `db:"review_reason"`
 	}
 )
 
@@ -151,6 +164,20 @@ func (m *defaultMerchantSolSettlementModel) FindOneByPayoutId(ctx context.Contex
 	}
 }
 
+func (m *defaultMerchantSolSettlementModel) FindOneByTonIntentId(ctx context.Context, tonIntentId sql.NullInt64) (*MerchantSolSettlement, error) {
+	var resp MerchantSolSettlement
+	query := fmt.Sprintf("select %s from %s where `ton_intent_id` = ? limit 1", merchantSolSettlementRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, tonIntentId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultMerchantSolSettlementModel) FindOneByTronPayoutId(ctx context.Context, tronPayoutId sql.NullInt64) (*MerchantSolSettlement, error) {
 	var resp MerchantSolSettlement
 	query := fmt.Sprintf("select %s from %s where `tron_payout_id` = ? limit 1", merchantSolSettlementRows, m.table)
@@ -166,14 +193,14 @@ func (m *defaultMerchantSolSettlementModel) FindOneByTronPayoutId(ctx context.Co
 }
 
 func (m *defaultMerchantSolSettlementModel) Insert(ctx context.Context, data *MerchantSolSettlement) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EnergyLimitSun, data.EstimatedEnergySun, data.UsdPerTrx, data.NetSun, data.FeeCapSun, data.EstimatedFeeSun, data.ActivationFeeSun, data.FirstReceiptFeeSun, data.RequestFeeSun, data.UsedFeeSun, data.NetworkFeeSun, data.TronPayoutId, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.BasePayoutId, data.RequestFeeWei, data.UsedFeeWei, data.NetworkFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.FundedLamports, data.PayoutId, data.PayoutSignature, data.UsedFeeLamports, data.NetworkFeeLamports, data.ChargedUsd, data.ClosedAt, data.AcceptedQuoteId, data.RequestedAt, data.RequestFeeLamports, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, merchantSolSettlementRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.UsdPerTon, data.SentNano, data.EstimatedGainNano, data.FeeCapNano, data.EstimatedFeeNano, data.EnergyLimitSun, data.EstimatedEnergySun, data.UsdPerTrx, data.NetSun, data.FeeCapSun, data.EstimatedFeeSun, data.ActivationFeeSun, data.FirstReceiptFeeSun, data.RequestFeeSun, data.UsedFeeSun, data.NetworkFeeSun, data.TonPublicKey, data.UsedFeeNano, data.NetworkFeeNano, data.RequestFeeNano, data.ActualGainNano, data.PlatformStorageNano, data.TonIntentId, data.TronPayoutId, data.UsdPerEth, data.NetWei, data.FeeCapWei, data.FirstReceiptFeeWei, data.BasePayoutId, data.RequestFeeWei, data.UsedFeeWei, data.NetworkFeeWei, data.NetTokenAtoms, data.UsdPerToken, data.FundingCapLamports, data.FundedLamports, data.PayoutId, data.PayoutSignature, data.UsedFeeLamports, data.NetworkFeeLamports, data.ChargedUsd, data.ClosedAt, data.AcceptedQuoteId, data.RequestedAt, data.RequestFeeLamports, data.MerchantId, data.AddressVersion, data.Network, data.AssetId, data.Recipient, data.Sender, data.AmountUsd, data.UsdPerSol, data.RateSource, data.RateVersion, data.NetLamports, data.FeeCapLamports, data.ExpiresAt, data.State, data.SubmittedAt, data.ReviewedAt, data.ReviewReason)
 	return ret, err
 }
 
 func (m *defaultMerchantSolSettlementModel) Update(ctx context.Context, newData *MerchantSolSettlement) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, merchantSolSettlementRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.EnergyLimitSun, newData.EstimatedEnergySun, newData.UsdPerTrx, newData.NetSun, newData.FeeCapSun, newData.EstimatedFeeSun, newData.ActivationFeeSun, newData.FirstReceiptFeeSun, newData.RequestFeeSun, newData.UsedFeeSun, newData.NetworkFeeSun, newData.TronPayoutId, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.BasePayoutId, newData.RequestFeeWei, newData.UsedFeeWei, newData.NetworkFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.FundedLamports, newData.PayoutId, newData.PayoutSignature, newData.UsedFeeLamports, newData.NetworkFeeLamports, newData.ChargedUsd, newData.ClosedAt, newData.AcceptedQuoteId, newData.RequestedAt, newData.RequestFeeLamports, newData.MerchantId, newData.AddressVersion, newData.Network, newData.AssetId, newData.Recipient, newData.Sender, newData.AmountUsd, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.State, newData.SubmittedAt, newData.ReviewedAt, newData.ReviewReason, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UsdPerTon, newData.SentNano, newData.EstimatedGainNano, newData.FeeCapNano, newData.EstimatedFeeNano, newData.EnergyLimitSun, newData.EstimatedEnergySun, newData.UsdPerTrx, newData.NetSun, newData.FeeCapSun, newData.EstimatedFeeSun, newData.ActivationFeeSun, newData.FirstReceiptFeeSun, newData.RequestFeeSun, newData.UsedFeeSun, newData.NetworkFeeSun, newData.TonPublicKey, newData.UsedFeeNano, newData.NetworkFeeNano, newData.RequestFeeNano, newData.ActualGainNano, newData.PlatformStorageNano, newData.TonIntentId, newData.TronPayoutId, newData.UsdPerEth, newData.NetWei, newData.FeeCapWei, newData.FirstReceiptFeeWei, newData.BasePayoutId, newData.RequestFeeWei, newData.UsedFeeWei, newData.NetworkFeeWei, newData.NetTokenAtoms, newData.UsdPerToken, newData.FundingCapLamports, newData.FundedLamports, newData.PayoutId, newData.PayoutSignature, newData.UsedFeeLamports, newData.NetworkFeeLamports, newData.ChargedUsd, newData.ClosedAt, newData.AcceptedQuoteId, newData.RequestedAt, newData.RequestFeeLamports, newData.MerchantId, newData.AddressVersion, newData.Network, newData.AssetId, newData.Recipient, newData.Sender, newData.AmountUsd, newData.UsdPerSol, newData.RateSource, newData.RateVersion, newData.NetLamports, newData.FeeCapLamports, newData.ExpiresAt, newData.State, newData.SubmittedAt, newData.ReviewedAt, newData.ReviewReason, newData.Id)
 	return err
 }
 

@@ -12,6 +12,7 @@ import { Paging } from './paging';
 
 const path = '/sol-settlements';
 type Entry = SolSettlementData;
+const tonNative = 'ton-testnet:ton';
 const nileTrx = 'tron-nile:trx';
 const nileUsdt = 'tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn';
 const baseEth = 'base-sepolia:eth';
@@ -44,6 +45,10 @@ function isUsdc(row: Entry) {
 }
 
 function gasFor(row: Entry) {
+  if (row.assetId === tonNative) {
+    return { symbol: 'TON', rate: row.usdPerTon, cap: row.feeCapTon, used: row.usedFeeTon,
+      actual: row.networkFeeTon, requested: row.requestFeeTon };
+  }
   if (isNile(row)) {
     return { symbol: 'TRX', rate: row.usdPerTrx, cap: row.feeCapTrx, used: row.usedFeeTrx,
       actual: row.networkFeeTrx, requested: row.requestFeeTrx };
@@ -54,6 +59,10 @@ function gasFor(row: Entry) {
 }
 
 function matchesPolicy(row: Entry) {
+  if (row.assetId === tonNative) {
+    return row.feePolicy === 'ton_actual_shared_v1' && Boolean(row.usdPerTon && row.sentTon && row.estimatedGainTon
+      && row.recipientFeeTon && row.estimatedFeeTon && row.feeCapTon);
+  }
   if (row.assetId === nileUsdt) {
     return row.feePolicy === 'nile_usdt_actual_shared_v1'
       && Boolean(row.netTestUsdt && row.usdPerTestUsdt && row.usdPerTrx && row.feeCapTrx && row.estimatedFeeTrx
@@ -100,7 +109,7 @@ function GasConsent({ row, checked, disabled, change }: {
 }) {
   const { t } = useTranslation();
   return <>
-    <p>{t(row.assetId === nileUsdt ? 'stNileUsdtTerms' : row.assetId === nileTrx ? 'stTrxTerms'
+    <p>{t(row.assetId === tonNative ? 'stTonTerms' : row.assetId === nileUsdt ? 'stNileUsdtTerms' : row.assetId === nileTrx ? 'stTrxTerms'
       : row.assetId === baseUsdc ? 'stBaseUsdcTerms' : row.assetId === baseEth ? 'stEthTerms'
       : isSolanaToken(row) ? 'stTokenTerms' : 'stGasTerms')}</p>
     <Checkbox checked={checked.gas} disabled={disabled}
@@ -124,7 +133,9 @@ function Destination({ row }: { row: Entry | MerchantFundsData }) {
 function Terms({ row }: { row: Entry }) {
   const { t } = useTranslation();
   const gas = gasFor(row);
-  const net = row.assetId === nileTrx ? row.netTrx + ' TRX'
+  const ton = row.assetId === tonNative;
+  const net = ton ? (row.state === 'settled' ? row.actualGainTon : row.estimatedGainTon) + ' TON'
+    : row.assetId === nileTrx ? row.netTrx + ' TRX'
     : row.assetId === baseEth ? row.netEth + ' ETH'
     : isTestUsdt(row) ? row.netTestUsdt + ' ' + t('stTestUsdt')
     : isUsdc(row) ? row.netUsdc + ' USDC' : row.netSol + ' SOL';
@@ -134,8 +145,15 @@ function Terms({ row }: { row: Entry }) {
       <dt>{t('stAmount')}</dt><dd>{row.amountUsd} USD</dd>
       {isUsdc(row) && <><dt>{t('stUsdcRate')}</dt><dd>{row.usdPerUsdc} USD</dd></>}
       {isTestUsdt(row) && <><dt>{t('stTestUsdtRate')}</dt><dd>{row.usdPerTestUsdt} USD</dd></>}
-      <dt>{t(isNile(row) ? 'stTrxRate' : isBase(row) ? 'stEthRate' : 'stRate')}</dt><dd>{gas.rate} USD</dd>
-      <dt>{t(isBase(row) || isNile(row) ? 'stNetworkCap' : 'stFee')}</dt><dd>{gas.cap} {gas.symbol}</dd>
+      <dt>{t(ton ? 'stTonRate' : isNile(row) ? 'stTrxRate' : isBase(row) ? 'stEthRate' : 'stRate')}</dt><dd>{gas.rate} USD</dd>
+      <dt>{t(ton || isBase(row) || isNile(row) ? 'stNetworkCap' : 'stFee')}</dt><dd>{gas.cap} {gas.symbol}</dd>
+      {ton && <>
+        <dt>{t('stTonSent')}</dt><dd>{row.sentTon} TON</dd>
+        <dt>{t('stTonFee')}</dt><dd>{row.estimatedFeeTon} TON</dd>
+        <dt>{t('stTonRecipientFee')}</dt><dd>{row.recipientFeeTon} TON</dd>
+        {row.state === 'settled' && <><dt>{t('stTonEstimate')}</dt><dd>{row.estimatedGainTon} TON</dd></>}
+        {row.payoutSignature && <><dt>{t('stTonStorage')}</dt><dd>{row.platformStorageTon} TON</dd></>}
+      </>}
       {row.assetId === nileUsdt && <>
         <dt>{t('stEnergyCap')}</dt><dd>{row.energyLimitTrx} TRX</dd>
         <dt>{t('stEnergyEstimate')}</dt><dd>{row.estimatedEnergyTrx} TRX</dd>
@@ -154,7 +172,7 @@ function Terms({ row }: { row: Entry }) {
         <dt>{t('stFundingCap')}</dt><dd>{row.fundingCapSol} SOL</dd>
         {row.closedAt > 0 && <><dt>{t('stFunded')}</dt><dd>{row.fundedSol} SOL</dd></>}
       </>}
-      <dt>{t(row.state === 'settled' ? 'stDelivered' : 'stNet')}</dt>
+      <dt>{t(ton ? (row.state === 'settled' ? 'stTonGain' : 'stTonEstimate') : row.state === 'settled' ? 'stDelivered' : 'stNet')}</dt>
       <dd><strong>{net}</strong></dd>
       {(row.payoutSignature || row.chargedUsd !== '0.00' || gas.actual !== '0') && <>
         <dt>{t('stCharged')}</dt><dd>{row.chargedUsd} USD</dd>
@@ -163,7 +181,7 @@ function Terms({ row }: { row: Entry }) {
         <dt>{t('stNetworkFee')}</dt><dd>{gas.actual} {gas.symbol}</dd>
         <dt>{t('stUsedFee')}</dt><dd>{gas.used} {gas.symbol}</dd>
       </>}
-      {row.payoutSignature && <><dt>{t(isBase(row) || isNile(row) ? 'stHash' : 'stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
+      {row.payoutSignature && <><dt>{t(ton ? 'stTonBodyHash' : isBase(row) || isNile(row) ? 'stHash' : 'stSignature')}</dt><dd>{row.payoutSignature}</dd></>}
       {row.closedAt > 0 && <><dt>{t('stClosed')}</dt><dd>{new Date(row.closedAt).toLocaleString()}</dd></>}
       <dt>{t('stUntil')}</dt><dd>{new Date(row.expiresAt).toLocaleString()}</dd>
     </dl>
@@ -184,6 +202,7 @@ function remainingUsd(row: Entry) {
 
 function Application({ funds, reload }: { funds: MerchantFundsData; reload: () => void }) {
   const { client } = useAuth(), { t } = useTranslation();
+  const [tonPublicKey, setTonPublicKey] = useState('');
   const [amount, setAmount] = useState(''), [quote, setQuote] = useState<Entry>();
   const [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(unchecked), [uncertain, setUncertain] = useState(false);
@@ -197,7 +216,8 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
     setBusy(true); setQuote(undefined); setError(undefined);
     try {
       const row = await client.request(path + '/quote', decodeData<Entry>, {
-        method: 'POST', body: { addressVersion: funds.addressVersion, amountUsd: amount } satisfies QuoteSolSettlementRequest,
+        method: 'POST', body: { addressVersion: funds.addressVersion, amountUsd: amount,
+          ...(funds.assetId === tonNative && tonPublicKey && { tonPublicKey }) } satisfies QuoteSolSettlementRequest,
       });
       setQuote(row); setConsent(unchecked);
     } catch (e) { setError(e); } finally { setBusy(false); }
@@ -233,6 +253,12 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
           <label>{t('stAmount')}<Input inputMode="decimal" maxLength={21} disabled={busy || uncertain}
             aria-invalid={invalid} aria-describedby={invalid ? 'settlement-error' : undefined} status={invalid ? 'error' : ''}
             value={amount} onChange={e => { setAmount(e.target.value); setQuote(undefined); setError(undefined); }}/></label>
+          {funds.assetId === tonNative && <label>{t('stTonPublicKey')}
+            <Input autoComplete="off" value={tonPublicKey} disabled={busy || uncertain} maxLength={64}
+              pattern="[a-fA-F0-9]{64}" onChange={e => {
+                setTonPublicKey(e.target.value); setQuote(undefined); setConsent(unchecked); setError(undefined);
+              }}/>
+          </label>}
           {invalid && <span role="alert" id="settlement-error">
             {requested === undefined ? t('stFormat') : requested > available ? t('stOver') : t('stUnder')}
           </span>}
