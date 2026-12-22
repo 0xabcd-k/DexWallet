@@ -221,11 +221,40 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	if credit.BusinessIdx != second.RefundIdx || credit.Direction != "in" || credit.Amount != "12.50" || credit.MerchantOrderToken != in.ShareToken {
 		t.Fatal(credit)
 	}
+	// Disabling and then restoring even the same URL requires the merchant
+	// to confirm the new version before historical data may be sent to it.
+	settings.ExpectedVersion++
+	settings.Endpoint, settings.Operation = "", bo.WebhookDisable
+	call("POST", hookPath, merchant, settings, 200, "OK")
+	hookStep(t, s, true)
+	work = readWorkbench(t, call, admin, "?scope=delivery")
+	if len(work.Items) != 1 || work.Items[0].Version != 2 || len(sink.received) != 0 {
+		t.Fatal("stale endpoint sent refund", work)
+	}
+	event := work.Items[0].Idx
+	delivery := readAdminDelivery(t, call, admin, event)
+	if delivery.RetryStatus != "disabled" || delivery.EventType != bo.WebhookRefunded || delivery.RefundIdx != second.RefundIdx ||
+		delivery.PaymentIdx != order.PaymentIdx || delivery.EventVersion != 2 || len(delivery.History) != 1 || delivery.History[0].Outcome != "endpoint_changed" {
+		t.Fatal("disabled refund", delivery)
+	}
+	adminRetry := types.RetryAdminDeliveryRequest{ExpectedVersion: delivery.EndpointVersion, ExpectedAttempts: delivery.Attempts, Reason: "retry refund"}
+	call("POST", adminDeliveryPath+event+"/retry", admin, adminRetry, 409, "CONFLICT")
+	settings.ExpectedVersion++
+	settings.Endpoint, settings.Operation = sink.url, bo.WebhookSave
+	call("POST", hookPath, merchant, settings, 200, "OK")
+	delivery = readAdminDelivery(t, call, admin, event)
+	if delivery.RetryStatus != "changed" || delivery.CurrentVersion == delivery.EndpointVersion {
+		t.Fatal("changed destination", delivery)
+	}
+	adminRetry.ExpectedVersion = delivery.CurrentVersion
+	call("POST", adminDeliveryPath+event+"/retry", admin, adminRetry, 409, "CONFLICT")
+	retry := types.MerchantWebhookCommand{MerchantIdx: hook.MerchantIdx, ExpectedVersion: delivery.CurrentVersion, ExpectedAttempts: delivery.Attempts, EventIdx: event, Operation: bo.WebhookRetry, Reason: "confirm replacement receiver"}
+	call("POST", hookPath, merchant, retry, 200, "OK")
 	hookStep(t, s, true)
 	select {
 	case req := <-sink.received:
 		var msg bo.WebhookMessage
-		if json.Unmarshal(req.data, &msg) != nil || msg.Type != bo.WebhookRefunded || msg.RefundIdx != second.RefundIdx || msg.PaymentIdx != order.PaymentIdx || msg.Amount != "12.50" || msg.Version != 2 {
+		if json.Unmarshal(req.data, &msg) != nil || msg.EventIdx != event || msg.Type != bo.WebhookRefunded || msg.RefundIdx != second.RefundIdx || msg.PaymentIdx != order.PaymentIdx || msg.Amount != "12.50" || msg.Version != 2 {
 			t.Fatal(msg)
 		}
 	default:

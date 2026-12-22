@@ -21,6 +21,7 @@ const settlementLabels: Record<string, string> = {
 };
 
 function destination(row: Item) {
+  if (row.kind === 'delivery') return '/delivery-review?' + new URLSearchParams({ eventIdx: row.idx }).toString();
   if (row.kind === 'payment' || row.kind === 'receipt') {
     const key = row.kind === 'payment' ? 'quoteIdx' : 'eventIdx';
     const value = row[key];
@@ -144,7 +145,7 @@ export function AdminWorkbench() {
             { title: t('workAge'), render: (_, r) => <Waiting now={data.asOf} since={r.sinceAt}/> },
             { title: t('workView'), render: (_, r) => {
               const link = destination(r);
-              return link ? <Link to={link} state={{ workQuery: '?' + search }}>{t(r.kind === 'payment' || r.kind === 'receipt' ? 'prOpen' : 'workOpen')}</Link> :
+              return link ? <Link to={link} state={{ workQuery: '?' + search }}>{t(r.kind === 'delivery' ? 'drOpen' : r.kind === 'payment' || r.kind === 'receipt' ? 'prOpen' : 'workOpen')}</Link> :
                 <span className="bo-order-sub">{t('workReadOnly')}</span>;
             } },
           ]}/>

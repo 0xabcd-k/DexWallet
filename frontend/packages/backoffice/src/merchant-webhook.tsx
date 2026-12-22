@@ -6,12 +6,13 @@ import type { MerchantAttemptData, MerchantDeliveryData, MerchantWebhookCommand,
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { Paging } from './paging';
+import { DeliveryAttempts } from './delivery-attempts';
 
 const path = '/webhook';
 const date = (v: number) => v ? new Date(v).toLocaleString() : '—';
 
 function Attempts({ eventIdx }: { eventIdx: string }) {
-  const { client } = useAuth(), { t } = useTranslation();
+  const { client } = useAuth();
   const [page, setPage] = useState(1), [rows, setRows] = useState<MerchantAttemptData[]>(), [error, setError] = useState<unknown>();
   useEffect(() => {
     const c = new AbortController();
@@ -21,11 +22,7 @@ function Attempts({ eventIdx }: { eventIdx: string }) {
     return () => c.abort();
   }, [client, page, eventIdx]);
   return <>
-    {error !== undefined ? <Failure error={error}/> : <Table size="small" loading={!rows} rowKey="attempt" pagination={false} dataSource={rows} columns={[
-      { title: '#', dataIndex: 'attempt' }, { title: t('whVersion'), dataIndex: 'endpointVersion' },
-      { title: t('whStarted'), dataIndex: 'startedAt', render: date }, { title: t('whFinished'), dataIndex: 'finishedAt', render: date },
-      { title: t('whOutcome'), render: (_, r) => t('wh_' + r.outcome) }, { title: 'HTTP', render: (_, r) => r.httpStatus || '—' },
-    ]}/>}
+    {error !== undefined ? <Failure error={error}/> : <DeliveryAttempts rows={rows} date={date}/>}
     <Paging page={page} count={rows?.length ?? 0} busy={!rows && error === undefined} onPage={setPage}/>
   </>;
 }

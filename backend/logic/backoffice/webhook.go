@@ -113,8 +113,12 @@ func (s *Service) WebhookAttempts(ctx context.Context, a Actor, idx string, page
 	if !owned {
 		return nil, apperror.New(apperror.NotFound, nil)
 	}
+	return deliveryAttempts(ctx, s.store.conn, eventID, page)
+}
+
+func deliveryAttempts(ctx context.Context, conn sqlx.Session, eventID, page int64) ([]model.MerchantDeliveryAttempt, error) {
 	var rows []model.MerchantDeliveryAttempt
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, "SELECT * FROM merchant_delivery_attempt WHERE delivery_id=? ORDER BY attempt DESC LIMIT ? OFFSET ?", eventID, PageSize, (page-1)*PageSize)
+	err := conn.QueryRowsCtx(ctx, &rows, "SELECT * FROM merchant_delivery_attempt WHERE delivery_id=? ORDER BY attempt DESC LIMIT ? OFFSET ?", eventID, PageSize, (page-1)*PageSize)
 	return rows, err
 }
 
@@ -185,17 +189,8 @@ func (s *Service) ChangeWebhook(ctx context.Context, a Actor, in WebhookCommand)
 			if current.Endpoint == "" {
 				return conflict
 			}
-			res, updateErr := tx.ExecCtx(ctx, `UPDATE merchant_delivery SET endpoint_version=?,state=?,round_attempts=0,due_at=UTC_TIMESTAMP(6)
-     WHERE id=? AND merchant_id=? AND state=? AND attempts=?`, current.Version, DeliveryPending, eventID, id, DeliveryAttention, in.ExpectedAttempts)
-			if updateErr != nil {
-				return updateErr
-			}
-			n, updateErr := res.RowsAffected()
-			if updateErr != nil {
-				return updateErr
-			}
-			if n != 1 {
-				return conflict
+			if e = queueWebhookRetry(ctx, tx, eventID, id, current.Version, in.ExpectedAttempts); e != nil {
+				return e
 			}
 			after = fmt.Sprintf("retry %s after %d", in.EventIdx, in.ExpectedAttempts)
 		default:
@@ -210,4 +205,19 @@ func (s *Service) ChangeWebhook(ctx context.Context, a Actor, in WebhookCommand)
 		return s.failure(ctx, a, actionWebhook, MerchantProfile, &Account{Id: id}, in.Reason, err)
 	}
 	return nil
+}
+
+// A manual retry starts another worker round on the original event. Both
+// callers must authorize the endpoint version before entering this update.
+func queueWebhookRetry(ctx context.Context, tx sqlx.Session, eventID, merchantID, version, attempts int64) error {
+	res, err := tx.ExecCtx(ctx, `UPDATE merchant_delivery SET endpoint_version=?,state=?,round_attempts=0,due_at=UTC_TIMESTAMP(6)
+     WHERE id=? AND merchant_id=? AND state=? AND attempts=?`, version, DeliveryPending, eventID, merchantID, DeliveryAttention, attempts)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n != 1 {
+		return apperror.New(apperror.Conflict, nil)
+	}
+	return err
 }

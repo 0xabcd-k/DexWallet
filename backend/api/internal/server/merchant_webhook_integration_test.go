@@ -148,6 +148,18 @@ func (p *webhookSink) setup(t *testing.T, s *shared.ServiceContext, token, merch
 	return v
 }
 
+const adminDeliveryPath = "/v1/admin/deliveries/"
+
+func readAdminDelivery(t *testing.T, call orderHTTPCall, admin, event string) types.AdminDeliveryData {
+	t.Helper()
+	_, raw := call("GET", adminDeliveryPath+event, admin, nil, 200, "OK")
+	var row types.AdminDeliveryData
+	if err := json.Unmarshal(raw, &row); err != nil || row.EventIdx != event || bytes.Contains(raw, []byte("http://")) || bytes.Contains(raw, []byte("signature")) {
+		t.Fatal("unexpected admin delivery", err, row.EventIdx)
+	}
+	return row
+}
+
 func (p *webhookSink) checkPayment(t *testing.T, s *shared.ServiceContext, token, admin string, v types.MerchantWebhookData, paid types.MerchantOrderData, call orderHTTPCall) {
 	t.Helper()
 	current := func() types.MerchantDeliveryData {
@@ -202,8 +214,55 @@ func (p *webhookSink) checkPayment(t *testing.T, s *shared.ServiceContext, token
 		t.Fatal("notification failure changed payment", original)
 	}
 	retry := types.MerchantWebhookCommand{MerchantIdx: v.MerchantIdx, ExpectedVersion: v.Version, ExpectedAttempts: row.Attempts, EventIdx: row.EventIdx, Operation: bo.WebhookRetry, Reason: "receiver recovered"}
-	call("POST", hookPath, token, retry, 200, "OK")
+	path := adminDeliveryPath + row.EventIdx
+	call("GET", path, token, nil, 401, "UNAUTHENTICATED")
+	call("GET", path+"?page=0", admin, nil, 400, "INVALID_ARGUMENT")
+	call("GET", adminDeliveryPath+v.Items[0].EventIdx, admin, nil, 404, "NOT_FOUND")
+	detail := readAdminDelivery(t, call, admin, row.EventIdx)
+	if detail.EventType != bo.WebhookPaid || detail.OrderIdx != paid.Idx || detail.PaymentIdx != paid.PaymentIdx || detail.AmountUsd != paid.AmountUsd ||
+		detail.MerchantIdx != v.MerchantIdx || detail.EndpointVersion != v.Version || detail.CurrentVersion != v.Version || detail.RetryStatus != "ready" ||
+		len(detail.History) != 6 || detail.History[0].Attempt != 6 || detail.History[0].HttpStatus != 503 || detail.History[5].Outcome != "bad_ack" {
+		t.Fatal("payment delivery evidence", detail)
+	}
+	adminRetry := types.RetryAdminDeliveryRequest{ExpectedAttempts: row.Attempts, ExpectedVersion: v.Version, Reason: " receiver recovered "}
+	call("POST", path+"/retry", token, adminRetry, 401, "UNAUTHENTICATED")
+	call("POST", adminDeliveryPath+v.Items[0].EventIdx+"/retry", admin, adminRetry, 404, "NOT_FOUND")
+	stale := adminRetry
+	stale.ExpectedVersion++
+	call("POST", path+"/retry", admin, stale, 409, "CONFLICT")
+	stale = adminRetry
+	stale.ExpectedAttempts--
+	call("POST", path+"/retry", admin, stale, 409, "CONFLICT")
+	stale = adminRetry
+	stale.Reason = "  "
+	call("POST", path+"/retry", admin, stale, 400, "INVALID_ARGUMENT")
+	if _, err := s.DB.Exec("ALTER TABLE backoffice_audit ADD CONSTRAINT test_delivery_audit CHECK (action<>'retry_delivery' OR result<>'success')"); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", path+"/retry", admin, adminRetry, 500, "INTERNAL_ERROR")
+	if _, err := s.DB.Exec("ALTER TABLE backoffice_audit DROP CHECK test_delivery_audit"); err != nil {
+		t.Fatal(err)
+	}
+	if current().State != bo.DeliveryAttention {
+		t.Fatal("retry survived failed audit")
+	}
+	_, data := call("POST", path+"/retry", admin, adminRetry, 200, "OK")
+	var result types.RetryAdminDeliveryData
+	if json.Unmarshal(data, &result) != nil || result.EventIdx != row.EventIdx {
+		t.Fatal("wrong event queued", result)
+	}
+	call("POST", path+"/retry", admin, adminRetry, 409, "CONFLICT")
 	call("POST", hookPath, token, retry, 409, "CONFLICT")
+	detail = readAdminDelivery(t, call, admin, row.EventIdx)
+	if detail.State != bo.DeliveryPending || detail.DueAt == 0 || detail.RetryStatus != "inactive" || detail.Attempts != 6 || len(p.received) != 6 {
+		t.Fatal("manual intervention must only queue the event", detail)
+	}
+	var audits int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM backoffice_audit a JOIN merchant_delivery d ON d.id=a.target_id
+  WHERE a.actor_realm='admin' AND a.target_realm='delivery' AND a.action='retry_delivery' AND a.result='success'
+    AND a.reason='receiver recovered' AND d.order_no=? AND d.event_version=1`, paid.OrderNo).Scan(&audits); err != nil || audits != 1 {
+		t.Fatal("retry audit", audits, err)
+	}
 	if work = readWorkbench(t, call, admin, "?scope=delivery"); work.Delivery != 0 || len(work.Items) != 0 {
 		t.Fatal("redelivery remained in attention queue", work)
 	}
@@ -229,6 +288,12 @@ func (p *webhookSink) checkPayment(t *testing.T, s *shared.ServiceContext, token
 	if row.State != bo.DeliveryDone || row.EventIdx != first.EventIdx || row.Attempts != 8 || row.LastOutcome != "accepted" || len(p.received) != 8 {
 		t.Fatal(row, len(p.received))
 	}
+	detail = readAdminDelivery(t, call, admin, row.EventIdx)
+	if detail.State != bo.DeliveryDone || detail.RetryStatus != "inactive" || len(detail.History) != 8 || detail.History[1].Outcome != "unknown" {
+		t.Fatal("delivered event", detail)
+	}
+	adminRetry.ExpectedAttempts = row.Attempts
+	call("POST", path+"/retry", admin, adminRetry, 409, "CONFLICT")
 	var initial []byte
 	for range 8 {
 		req := <-p.received

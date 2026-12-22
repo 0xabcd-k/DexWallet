@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -353,7 +353,7 @@ test('operations inbox preserves filters and targets the exact refund, even beyo
   await expect(page.getByText('No matching items.')).toBeVisible();
 });
 
-test('operations inbox keeps exceptions read only and shows evidence after a retry', async ({ page }) => {
+test('operations inbox shows evidence after a refresh and links to the original delivery', async ({ page }) => {
   await openAdminSession(page);
   const common = { merchantIdx: userIdx, idx: '01234567890123457', orderNo: 'book-09', sinceAt: emptyWorkbench.asOf };
   const items: AdminWorkbenchItem[] = [
@@ -380,8 +380,79 @@ test('operations inbox keeps exceptions read only and shows evidence after a ret
   await expect(page.getByText('original-signature')).toBeVisible();
   await expect(page.getByText('observed / solana_instruction #2')).toBeVisible();
   await expect(page.getByText(/6 attempts · HTTP 503/)).toBeVisible();
-  await expect(page.getByText(/After recovery the merchant/)).toBeVisible();
+  await expect(page.getByText(/A new URL version requires confirmation/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View delivery' })).toHaveAttribute('href', '/delivery-review?eventIdx=' + common.idx);
   await expect(page.locator('main form')).toHaveCount(0);
+});
+
+const deliveryEvent = '01234567890123459';
+const deliveryPath = '**/api/v1/admin/deliveries/' + deliveryEvent;
+const failedDelivery: AdminDeliveryData = {
+  eventIdx: deliveryEvent, eventType: 'payment.refunded', eventVersion: 2, merchantIdx: userIdx, merchantName: 'Paper Shop',
+  orderNo: 'invoice-12', orderIdx: '01234567890123457', paymentIdx: '01234567890123458', refundIdx: '01234567890123460',
+  state: 'attention', amountUsd: '12.50', createdAt: emptyWorkbench.asOf - 7200000, attempts: 6, endpointVersion: 4,
+  currentVersion: 4, retryStatus: 'ready', history: [{
+    attempt: 6, endpointVersion: 4, startedAt: emptyWorkbench.asOf - 1000, finishedAt: emptyWorkbench.asOf,
+    outcome: 'http_error', httpStatus: 503,
+  }],
+};
+
+test('delivery review queues the original refund only after confirmation and returns to the filtered inbox', async ({ page }) => {
+  await openAdminSession(page);
+  const url = 'http://127.0.0.1:5175/overview?scope=delivery&sort=newest&page=1';
+  let queued = false;
+  await page.route('**/api/v1/admin/workbench?*', route => route.fulfill({ json: envelope(queued ? emptyWorkbench : {
+    ...emptyWorkbench, delivery: 1, items: [{ kind: 'delivery', idx: deliveryEvent, state: 'attention', version: 2, attempts: 6 }],
+  }) }));
+  await page.route(deliveryPath + '?*', route => route.fulfill({ json: envelope(queued ?
+    { ...failedDelivery, state: 'pending', retryStatus: 'inactive' } : failedDelivery) }));
+  await page.route(deliveryPath + '/retry', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ expectedAttempts: 6, expectedVersion: 4, reason: 'Receiver recovered' });
+    expect(queued).toBe(false);
+    queued = true;
+    return route.fulfill({ json: envelope({ eventIdx: deliveryEvent }) });
+  });
+  await page.goto(url);
+  await page.getByRole('link', { name: 'View delivery' }).click();
+  await expect(page.getByText('payment.refunded · v2')).toBeVisible();
+  await expect(page.getByText(failedDelivery.refundIdx!, { exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '503', exact: true })).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Retry delivery' });
+  await page.getByLabel('Reason', { exact: true }).fill('  ');
+  await expect(retry).toBeDisabled();
+  await page.getByLabel('Reason', { exact: true }).fill(' Receiver recovered ');
+  await retry.click();
+  await expect(page.getByText('Retry event ' + deliveryEvent + ' using URL version 4?')).toBeVisible();
+  expect(queued).toBe(false);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText(/original event was queued/)).toBeVisible();
+  await expect(page.getByText('Pending', { exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to operations inbox' }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByText('No matching items.')).toBeVisible();
+});
+
+test('delivery review blocks stale retries and leaves a changed destination to the merchant', async ({ page }) => {
+  await openAdminSession(page);
+  let changed = false;
+  await page.route(deliveryPath + '?*', route => route.fulfill({ json: envelope(changed ?
+    { ...failedDelivery, retryStatus: 'changed', currentVersion: 5 } : failedDelivery) }));
+  await page.route(deliveryPath + '/retry', route => {
+    changed = true;
+    return route.fulfill({ status: 409, json: { code: 'CONFLICT', message: 'changed', traceId: 'stale' } });
+  });
+  await page.goto('http://127.0.0.1:5175/delivery-review?eventIdx=' + deliveryEvent);
+  await page.getByLabel('Reason', { exact: true }).fill('Recovered');
+  const retry = page.getByRole('button', { name: 'Retry delivery' });
+  await retry.click();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText(/Refresh and check the event status/)).toBeVisible();
+  await expect(retry).toBeDisabled();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText(/merchant must confirm the current URL/)).toBeVisible();
+  await expect(retry).toHaveCount(0);
 });
 
 const reviewOrder = '01234567890123457';

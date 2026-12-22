@@ -456,6 +456,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.ReviewBaseRefundHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/deliveries/:eventIdx",
+					Handler: backoffice.AdminDeliveryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/deliveries/:eventIdx/retry",
+					Handler: backoffice.RetryAdminDeliveryHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodPost,
 					Path:    "/v1/admin/enterprise-bindings",
 					Handler: backoffice.BindEnterpriseHandler(serverCtx),

@@ -159,7 +159,11 @@ type WebhookMessage struct {
 }
 
 func (s *Service) webhookMessage(d *model.MerchantDelivery) (WebhookMessage, error) {
-	msg := WebhookMessage{Type: WebhookType(d.OrderNo, d.RefundId.Valid || d.SolRefundId.Valid || d.TonRefundId.Valid || d.BaseRefundId.Valid), Version: d.EventVersion, CreatedAt: d.CreatedAt.UnixMilli(), Audience: s.webhook.audience}
+	msg := WebhookMessage{Type: WebhookType(d.OrderNo, d.RefundId.Valid || d.SolRefundId.Valid || d.TonRefundId.Valid || d.BaseRefundId.Valid), Version: d.EventVersion, CreatedAt: d.CreatedAt.UnixMilli()}
+	// Administrators can inspect an existing event even when signing is off.
+	if s.webhook != nil {
+		msg.Audience = s.webhook.audience
+	}
 	var err error
 	if msg.MerchantIdx, err = s.Idx(MerchantProfile, d.MerchantId); err != nil {
 		return msg, err

@@ -8,6 +8,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -38,6 +39,10 @@ func (l *ListMerchantAttemptsLogic) ListMerchantAttempts(req *types.MerchantAtte
 	if err != nil {
 		return nil, err
 	}
+	return &types.MerchantAttemptResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.MerchantAttemptsData{Items: deliveryHistory(rows)}}, nil
+}
+
+func deliveryHistory(rows []model.MerchantDeliveryAttempt) []types.MerchantAttemptData {
 	items := make([]types.MerchantAttemptData, 0, len(rows))
 	for _, r := range rows {
 		item := types.MerchantAttemptData{Attempt: r.Attempt, EndpointVersion: r.EndpointVersion, Outcome: r.Outcome, HttpStatus: r.HttpStatus, StartedAt: r.StartedAt.UnixMilli()}
@@ -46,5 +51,5 @@ func (l *ListMerchantAttemptsLogic) ListMerchantAttempts(req *types.MerchantAtte
 		}
 		items = append(items, item)
 	}
-	return &types.MerchantAttemptResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.MerchantAttemptsData{Items: items}}, nil
+	return items
 }

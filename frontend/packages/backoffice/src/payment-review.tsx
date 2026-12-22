@@ -7,13 +7,10 @@ import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { utcTime } from './order-list';
 import { QueueBack } from './queue-focus';
+import { Facts } from './review-facts';
 
 const idxFormat = /^0[0-9]{16,19}$/;
 const usd = (amount?: string) => amount ? amount + ' USD' : undefined;
-
-function Facts({ rows }: { rows: [string, string | undefined][] }) {
-  return <dl>{rows.map(([label, value]) => value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
-}
 
 function Evidence({ row }: { row: Detail }) {
   const { t } = useTranslation();

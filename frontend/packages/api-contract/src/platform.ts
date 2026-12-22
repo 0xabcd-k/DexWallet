@@ -93,6 +93,40 @@ export interface AccountHoldsResponse {
 	traceId: string
 }
 
+export interface AdminDeliveryData {
+	eventIdx: string
+	eventType: string
+	eventVersion: number
+	merchantIdx: string
+	merchantName: string
+	orderIdx: string
+	orderNo: string
+	paymentIdx: string
+	refundIdx?: string
+	amountUsd: string
+	state: 'pending' | 'sending' | 'delivered' | 'attention'
+	createdAt: number
+	dueAt?: number
+	attempts: number
+	endpointVersion: number
+	currentVersion: number
+	retryStatus: 'ready' | 'inactive' | 'disabled' | 'changed' | 'unavailable'
+	history: Array<MerchantAttemptData>
+}
+
+export interface AdminDeliveryRequest {
+}
+export interface AdminDeliveryRequestParams {
+	page: number
+}
+
+export interface AdminDeliveryResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminDeliveryData
+}
+
 export interface AdminPaymentReviewData {
 	orderIdx: string
 	orderNo: string
@@ -3207,6 +3241,25 @@ export interface RequoteSolSettlementRequest {
 	previousQuoteIdx?: string
 }
 export interface RequoteSolSettlementRequestParams {
+}
+
+export interface RetryAdminDeliveryData {
+	eventIdx: string
+}
+
+export interface RetryAdminDeliveryRequest {
+	expectedVersion: number
+	expectedAttempts: number
+	reason: string
+}
+export interface RetryAdminDeliveryRequestParams {
+}
+
+export interface RetryAdminDeliveryResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: RetryAdminDeliveryData
 }
 
 export interface ReviewBalanceRefundRequest {

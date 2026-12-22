@@ -78,6 +78,8 @@ export function createBackofficeRouter(
                 ...(realm === 'admin'
                   ? [
                       {
+                        path: '/delivery-review', lazy: async () => ({ Component: (await import('./delivery-review')).DeliveryReview }),
+                      }, {
                         path: '/payment-review', lazy: async () => ({ Component: (await import('./payment-review')).PaymentReview }),
                       }, {
                         path: '/ton-refunds', lazy: async () => ({ Component: (await import('./ton-refund')).TonRefundQueue }),

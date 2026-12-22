@@ -91,6 +91,39 @@ type AccountHoldsResponse struct {
 	TraceId string           `json:"traceId"`
 }
 
+type AdminDeliveryData struct {
+	EventIdx        string                `json:"eventIdx"`
+	EventType       string                `json:"eventType"`
+	EventVersion    int64                 `json:"eventVersion"`
+	MerchantIdx     string                `json:"merchantIdx"`
+	MerchantName    string                `json:"merchantName"`
+	OrderIdx        string                `json:"orderIdx"`
+	OrderNo         string                `json:"orderNo"`
+	PaymentIdx      string                `json:"paymentIdx"`
+	RefundIdx       string                `json:"refundIdx,optional,omitempty"`
+	AmountUsd       string                `json:"amountUsd"`
+	State           string                `json:"state,options=pending|sending|delivered|attention"`
+	CreatedAt       int64                 `json:"createdAt"`
+	DueAt           int64                 `json:"dueAt,optional,omitempty"`
+	Attempts        int64                 `json:"attempts"`
+	EndpointVersion int64                 `json:"endpointVersion"`
+	CurrentVersion  int64                 `json:"currentVersion"`
+	RetryStatus     string                `json:"retryStatus,options=ready|inactive|disabled|changed|unavailable"`
+	History         []MerchantAttemptData `json:"history"`
+}
+
+type AdminDeliveryRequest struct {
+	EventIdx string `path:"eventIdx"`
+	Page     int64  `form:"page,default=1"`
+}
+
+type AdminDeliveryResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    AdminDeliveryData `json:"data"`
+}
+
 type AdminPaymentReviewData struct {
 	OrderIdx         string              `json:"orderIdx"`
 	OrderNo          string              `json:"orderNo"`
@@ -3139,6 +3172,24 @@ type RequestSolPayoutRequest struct {
 type RequoteSolSettlementRequest struct {
 	SettlementIdx    string `path:"settlementIdx"`
 	PreviousQuoteIdx string `json:"previousQuoteIdx,optional"`
+}
+
+type RetryAdminDeliveryData struct {
+	EventIdx string `json:"eventIdx"`
+}
+
+type RetryAdminDeliveryRequest struct {
+	EventIdx         string `path:"eventIdx"`
+	ExpectedVersion  int64  `json:"expectedVersion"`
+	ExpectedAttempts int64  `json:"expectedAttempts"`
+	Reason           string `json:"reason"`
+}
+
+type RetryAdminDeliveryResponse struct {
+	Code    string                 `json:"code,options=OK"`
+	Message string                 `json:"message"`
+	TraceId string                 `json:"traceId"`
+	Data    RetryAdminDeliveryData `json:"data"`
 }
 
 type ReviewBalanceRefundRequest struct {
