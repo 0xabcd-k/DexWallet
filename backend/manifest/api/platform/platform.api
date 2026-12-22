@@ -2454,10 +2454,6 @@ service platform {
     get /v1/merchant/funds returns (MerchantFundsResponse)
     @handler ownSolSettlements
     get /v1/merchant/sol-settlements (MerchantApplicationListRequest) returns (SolSettlementListResponse)
-    @handler quoteSolSettlement
-    post /v1/merchant/sol-settlements/quote (QuoteSolSettlementRequest) returns (SolSettlementResponse)
-    @handler requoteSolSettlement
-    post /v1/merchant/sol-settlements/:settlementIdx/requote (RequoteSolSettlementRequest) returns (SolSettlementResponse)
     @handler confirmSolSettlement
     post /v1/merchant/sol-settlements/:settlementIdx/confirm (ConfirmSolSettlementRequest) returns (SolSettlementResponse)
     @handler applySolSettlement
@@ -2476,6 +2472,18 @@ service platform {
     get /v1/merchant/current returns (BackofficeAccountResponse)
     @handler merchantPassword
     post /v1/merchant/password (BackofficeChangePasswordRequest) returns (TokenResponse)
+}
+
+@server(
+    group: backoffice
+    middleware: BackofficeTransport,MerchantAuth
+    timeout: 30s
+)
+service platform {
+    @handler quoteSolSettlement
+    post /v1/merchant/sol-settlements/quote (QuoteSolSettlementRequest) returns (SolSettlementResponse)
+    @handler requoteSolSettlement
+    post /v1/merchant/sol-settlements/:settlementIdx/requote (RequoteSolSettlementRequest) returns (SolSettlementResponse)
 }
 
 @server(group: backoffice middleware: BackofficeTransport,AdminAuth)
@@ -2498,10 +2506,6 @@ service platform {
     post /v1/admin/balance-refunds/:refundIdx/review (ReviewBalanceRefundRequest) returns (BalanceRefundResponse)
     @handler pendingSolSettlements
     get /v1/admin/sol-settlements (MerchantApplicationListRequest) returns (SolSettlementListResponse)
-    @handler approveSolSettlement
-    post /v1/admin/sol-settlements/:settlementIdx/approve (ApproveSolSettlementRequest) returns (SolSettlementResponse)
-    @handler requestSolPayout
-    post /v1/admin/sol-settlements/:settlementIdx/request-payout (RequestSolPayoutRequest) returns (SolSettlementResponse)
     @handler rejectSolSettlement
     post /v1/admin/sol-settlements/:settlementIdx/reject (RejectSolSettlementRequest) returns (SolSettlementResponse)
     @handler pendingSettlementAddresses
@@ -2528,6 +2532,18 @@ service platform {
     post /v1/admin/user/status (ManagedUserStatusRequest) returns (ManagedUserResponse)
     @handler backofficeAudits
     get /v1/admin/audits (BackofficeAuditRequest) returns (BackofficeAuditResponse)
+}
+
+@server(
+    group: backoffice
+    middleware: BackofficeTransport,AdminAuth
+    timeout: 30s
+)
+service platform {
+    @handler approveSolSettlement
+    post /v1/admin/sol-settlements/:settlementIdx/approve (ApproveSolSettlementRequest) returns (SolSettlementResponse)
+    @handler requestSolPayout
+    post /v1/admin/sol-settlements/:settlementIdx/request-payout (RequestSolPayoutRequest) returns (SolSettlementResponse)
 }
 
 // Only preview metadata, never a separate authentication credential.

@@ -366,3 +366,53 @@ func TestPanicAfterWriteAbortsInsteadOfReturningSuccess(t *testing.T) {
 		t.Fatal("panic diagnostic missing")
 	}
 }
+
+// Inspect the actual routed request deadline without sleeping or calling a node.
+// A public testnet simulation may take 25s. Local mutations stay on the
+// ordinary HTTP deadline.
+func TestSettlementPreflightDeadlines(t *testing.T) {
+	t.Setenv("DEXWALLET_ID_SECRET", "test-only-key123")
+	t.Setenv("DEXWALLET_MYSQL_DSN", "test@tcp(localhost:3306)/test")
+	c, err := config.Load("../../etc/platform.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := health.New(nil, time.Minute)
+	h.Refresh(context.Background(), nil, time.Second, nil)
+	app, rt, err := Build(&svc.ServiceContext{Config: c, Health: h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Stop()
+	app.Use(func(_ http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			deadline, ok := r.Context().Deadline()
+			if !ok {
+				t.Errorf("%s has no deadline", r.URL.Path)
+			}
+			if time.Until(deadline) >= 25*time.Second {
+				w.Header().Set("X-Allows-Simulation", "yes")
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	adapter, err := rest.NewServerless(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, simulate := range map[string]bool{
+		"merchant/sol-settlements/quote":           true,
+		"merchant/sol-settlements/123/requote":     true,
+		"admin/sol-settlements/123/approve":        true,
+		"admin/sol-settlements/123/request-payout": true,
+		"merchant/sol-settlements/123/confirm":     false,
+		"merchant/sol-settlements/123/apply":       false,
+		"admin/sol-settlements/123/reject":         false,
+	} {
+		res := httptest.NewRecorder()
+		adapter.Serve(res, httptest.NewRequest(http.MethodPost, "/v1/"+path, nil))
+		if res.Code != http.StatusNoContent || (res.Header().Get("X-Allows-Simulation") == "yes") != simulate {
+			t.Errorf("%s: status %d, headers %v", path, res.Code, res.Header())
+		}
+	}
+}

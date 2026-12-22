@@ -349,16 +349,6 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.ConfirmSolSettlementHandler(serverCtx),
 				},
 				{
-					Method:  http.MethodPost,
-					Path:    "/v1/merchant/sol-settlements/:settlementIdx/requote",
-					Handler: backoffice.RequoteSolSettlementHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/v1/merchant/sol-settlements/quote",
-					Handler: backoffice.QuoteSolSettlementHandler(serverCtx),
-				},
-				{
 					Method:  http.MethodGet,
 					Path:    "/v1/merchant/webhook",
 					Handler: backoffice.GetMerchantWebhookHandler(serverCtx),
@@ -375,6 +365,25 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 			}...,
 		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.BackofficeTransport, serverCtx.MerchantAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/sol-settlements/:settlementIdx/requote",
+					Handler: backoffice.RequoteSolSettlementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/sol-settlements/quote",
+					Handler: backoffice.QuoteSolSettlementHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithTimeout(30000*time.Millisecond),
 	)
 
 	server.AddRoutes(
@@ -468,18 +477,8 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
-					Path:    "/v1/admin/sol-settlements/:settlementIdx/approve",
-					Handler: backoffice.ApproveSolSettlementHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
 					Path:    "/v1/admin/sol-settlements/:settlementIdx/reject",
 					Handler: backoffice.RejectSolSettlementHandler(serverCtx),
-				},
-				{
-					Method:  http.MethodPost,
-					Path:    "/v1/admin/sol-settlements/:settlementIdx/request-payout",
-					Handler: backoffice.RequestSolPayoutHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodGet,
@@ -503,6 +502,25 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 			}...,
 		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.BackofficeTransport, serverCtx.AdminAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/sol-settlements/:settlementIdx/approve",
+					Handler: backoffice.ApproveSolSettlementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/sol-settlements/:settlementIdx/request-payout",
+					Handler: backoffice.RequestSolPayoutHandler(serverCtx),
+				},
+			}...,
+		),
+		rest.WithTimeout(30000*time.Millisecond),
 	)
 
 	server.AddRoutes(

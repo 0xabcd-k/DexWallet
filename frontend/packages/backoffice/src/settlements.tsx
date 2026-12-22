@@ -11,6 +11,8 @@ import { Failure, useAuth } from './auth';
 import { Paging } from './paging';
 
 const path = '/sol-settlements';
+// These four operations wait for a live chain simulation before committing.
+const settlementPreflightTimeoutMs = 30_000;
 type Entry = SolSettlementData;
 const tonUsdt = 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e';
 const tonNative = 'ton-testnet:ton';
@@ -237,7 +239,7 @@ function Application({ funds, reload }: { funds: MerchantFundsData; reload: () =
     setBusy(true); setQuote(undefined); setError(undefined);
     try {
       const row = await client.request(path + '/quote', decodeData<Entry>, {
-        method: 'POST', body: { addressVersion: funds.addressVersion, amountUsd: amount,
+        method: 'POST', timeoutMs: settlementPreflightTimeoutMs, body: { addressVersion: funds.addressVersion, amountUsd: amount,
           ...(isTon(funds) && tonPublicKey && { tonPublicKey }) } satisfies QuoteSolSettlementRequest,
       });
       setQuote(row); setConsent(unchecked);
@@ -310,7 +312,7 @@ function MerchantRequote({ row, reload }: { row: Entry; reload: () => void }) {
     setBusy(true); setError(undefined); setDraft(undefined); setConsent(unchecked);
     try {
       const result = await client.request(url + '/requote', decodeData<Entry>, {
-        method: 'POST', body: { previousQuoteIdx: row.quoteIdx } satisfies RequoteSolSettlementRequest,
+        method: 'POST', timeoutMs: settlementPreflightTimeoutMs, body: { previousQuoteIdx: row.quoteIdx } satisfies RequoteSolSettlementRequest,
       });
       setDraft(result);
     } catch (e) { setError(e); } finally { setBusy(false); }
@@ -354,7 +356,7 @@ function AdminReview({ row, reload, expired }: { row: Entry; reload: () => void;
     setBusy(true); setError(undefined);
     try {
       await client.request(path + '/' + encodeURIComponent(row.settlementIdx) + '/' + action,
-        decodeData<Entry>, { method: 'POST', body });
+        decodeData<Entry>, { method: 'POST', body, ...(action !== 'reject' && { timeoutMs: settlementPreflightTimeoutMs }) });
       reload();
     } catch (e) { setError(e); } finally { setBusy(false); }
   }

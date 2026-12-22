@@ -1,6 +1,6 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "5ee2b8c83f37db0858e4deed97ac3f9dbeb27238278ca6290a9aacd3374a72bf",
+    "backend/api/internal/handler/routes.go": "169d3c462466b8b79449dea99f5800c6459ec5e223c489d806cd84ec4afeaab9",
     "backend/api/internal/types/types.go": "d1ca9af409988e0b8c06be7435a093e0ebd7ddb616eca042d52e20b9e6acfc71",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",

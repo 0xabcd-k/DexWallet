@@ -174,7 +174,26 @@ func checkSettlementAddresses(t *testing.T, s *shared.ServiceContext, admin, mer
 		funds.CanApply || funds.CanQuote || funds.AvailableUsd != "0.00" || funds.MinimumUsd != "10.00" {
 		t.Fatal("funds with unsupported settlement destination", funds, err)
 	}
-	call("POST", "/v1/merchant/sol-settlements/quote", merchant, types.QuoteSolSettlementRequest{AddressVersion: 3, AmountUsd: "10"}, 403, "PERMISSION_DENIED")
+	// Chain preflights must enforce the route's audience before looking up
+	// a settlement or testing whether the destination is enabled.
+	quote := types.QuoteSolSettlementRequest{AddressVersion: 3, AmountUsd: "10"}
+	call("POST", "/v1/merchant/sol-settlements/quote", admin, quote, 401, "UNAUTHENTICATED")
+	call("POST", "/v1/merchant/sol-settlements/quote", merchant, quote, 403, "PERMISSION_DENIED")
+	missing, err := s.Backoffice.Idx(bo.SolSettlementRealm, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requote := "/v1/merchant/sol-settlements/" + missing + "/requote"
+	call("POST", requote, admin, types.RequoteSolSettlementRequest{}, 401, "UNAUTHENTICATED")
+	call("POST", requote, merchant, types.RequoteSolSettlementRequest{}, 404, "NOT_FOUND")
+	for action, body := range map[string]any{
+		"approve":        types.ApproveSolSettlementRequest{QuoteIdx: "missing", Reason: "verify settlement"},
+		"request-payout": types.RequestSolPayoutRequest{QuoteIdx: "missing"},
+	} {
+		path := "/v1/admin/sol-settlements/" + missing + "/" + action
+		call("POST", path, merchant, body, 401, "UNAUTHENTICATED")
+		call("POST", path, admin, body, 404, "NOT_FOUND")
+	}
 	for path, token := range map[string]string{"/v1/merchant/sol-settlements": merchant, "/v1/admin/sol-settlements": admin} {
 		_, raw = call("GET", path, token, nil, 200, "OK")
 		var list types.SolSettlementListData
