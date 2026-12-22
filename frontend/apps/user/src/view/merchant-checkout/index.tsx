@@ -11,6 +11,7 @@ import { cents, getTransferPolicy } from '../../api/transfers';
 import { Failure, useAuth } from '../../auth/context';
 import { session } from '../../auth/session';
 import { baseDepositETH } from '../../app/native/chain-transfer/base-deposit-asset';
+import { CheckoutReturn } from './return';
 import { appDownloadPath } from '../transfers/app-download';
 
 const SolCheckout = import.meta.env.NATIVE_APP ? lazy(() => import('./sol')) : undefined;
@@ -124,9 +125,16 @@ function Checkout({ token, code }: { token: string; code: string }) {
   return <section className="transfer-page"><h1>{t('orderCheckout')}</h1>
     {error !== undefined && <Failure error={error}/>}
     {row ? <>
-      <h2>{row.title}</h2><p>{t('orderMerchant')} · {row.merchantName}</p>
-      <strong>{row.amountUsd} USD</strong><p>{t('order_' + row.state)}</p>
-      {row.state === 'paid' ? row.paymentIdx && <><p>{t('order_' + row.paidMethod)} · {t('transferFee')} {row.feeUsd} USD</p><p>{t('orderReceipt')} · {row.paymentIdx}<br/>{new Date(row.paidAt!).toLocaleString()}</p>{row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
+      <header className="checkout-summary" data-state={row.state}>
+        <h2>{row.title}</h2><p>{t('orderMerchant')} · {row.merchantName}</p>
+        <strong>{row.amountUsd} USD</strong><p role="status">{t('order_' + row.state)}</p>
+        {row.state === 'processing' && <p>{t('orderWait')}</p>}
+        {(row.state === 'closed' || row.state === 'expired') && <p>{t('orderEnded')}</p>}
+      </header>
+      {row.state === 'paid' ? row.paymentIdx && <>
+        {row.paidMethod && <p>{t('order_' + row.paidMethod)}{row.feeUsd && <> · {t('transferFee')} {row.feeUsd} USD</>}</p>}
+        <p>{t('orderReceipt')} · {row.paymentIdx}{!!row.paidAt && <><br/>{new Date(row.paidAt).toLocaleString()}</>}</p>
+        {row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
         {refundQuantity ? <><p>{t('solOrderRefund_' + row.refundState, { asset: refundAsset })} · {refundQuantity} {refundAsset}</p>
           {row.refundBalanceUsd && <p>{t(row.refundState === 'refunded' ? 'splitBalanceReturned' : 'splitBalanceOriginal')} · {row.refundBalanceUsd} USD</p>}
           {row.refundTonHash && <p className="chain-address">{t('baseOrderRefundHash')}<br/>{row.refundTonHash}</p>}
@@ -134,7 +142,9 @@ function Checkout({ token, code }: { token: string; code: string }) {
           {row.refundSolSignature && <p className="chain-address">{t('solOrderRefundSignature')}<br/>{row.refundSolSignature}</p>}
           <p>{t('solOrderRefundTerms')}</p></> : <p>{t('balanceRefund_' + row.refundState)} · {row.refundAmountUsd} USD</p>}
         <p>{t('balanceRefundId')} · {row.refundIdx}</p></section>}
-        {(row.paidMethod === 'balance' || (row.refundBalanceUsd && row.refundState === 'refunded')) && <Link to="/balance">{t('orderBill')}</Link>}</>
+        {(row.paidMethod === 'balance' || (row.refundBalanceUsd && row.refundState === 'refunded')) && <Link to="/balance">{t('orderBill')}</Link>}
+        <CheckoutReturn key={refresh} row={row} code={code}/>
+      </>
         : <p>{t('orderDeadline')} · {new Date(row.expiresAt).toLocaleString()}</p>}
       {row.solPaidUsdc && <p>{t('merchantTokenPaid', { total: row.solPaidUsdc, fee: row.solChargedFeeUsdc, asset: 'USDC' })}</p>}
       {row.solTokenAssetId?.startsWith(solanaTestUSDTPrefix) && row.solPaidToken && <p className="chain-address">

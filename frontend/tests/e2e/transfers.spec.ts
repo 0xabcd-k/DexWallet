@@ -271,6 +271,26 @@ test('a merchant link resumes its fixed order after sign-in and respects Telegra
   await expect(page.getByRole('link', { name: 'Send crypto in the App' })).toBeVisible();
 });
 
+test('Mini App checkout opens only the verified merchant page on explicit confirmation', async ({ page }) => {
+  await openMiniApp(page);
+  const events: unknown[] = [];
+  await page.exposeFunction('recordBridgeEvent', (name: string, payload: string) => events.push([name, JSON.parse(payload)]));
+  await page.evaluate(() => { Object.assign(window, { TelegramWebviewProxy: { postEvent: Reflect.get(window, 'recordBridgeEvent') } }); });
+  const shareToken = 'e'.repeat(32), returnUrl = 'https://shop.example/receipt';
+  await page.route('**/api/v1/user/merchant-checkout', route => route.fulfill({ json: envelope({
+    idx: userIdx, shareToken, merchantName: 'Shop', title: 'Book', amountUsd: '4.50', paidAt: Date.now(),
+    state: 'paid', methods: ['balance'], paidMethod: 'balance', paymentIdx: '03333333333333333', feeUsd: '0.00', returnUrl,
+  }) }));
+  await page.evaluate(token => { location.hash = '/checkout/' + token; }, shareToken);
+  await page.getByRole('button', { name: /Return to merchant/ }).click();
+  const site = page.getByRole('link', { name: 'Continue to shop.example' });
+  await expect(site).toHaveAttribute('href', returnUrl);
+  expect(events).toEqual([]);
+  await site.click();
+  await expect.poll(() => events).toEqual([['web_app_open_link', { url: returnUrl }]]);
+  await expect(page).toHaveURL(base + '/#/checkout/' + shareToken);
+});
+
 test('merchant balance checkout shows zero fee, requires available USD and recovers a lost reply by reading', async ({ page }) => {
   await fixture(page);
   const shareToken = '0123456789abcdef0123456789abcdef';

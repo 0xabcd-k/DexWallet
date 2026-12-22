@@ -114,7 +114,7 @@ func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert
 		t.Fatal(err)
 	}
 	if err = full.QueryRow("SHOW CREATE TABLE "+tableName).Scan(&table, &fromDDL); err != nil || fromMigration != fromDDL {
-		t.Fatal("schema mismatch", err)
+		t.Fatalf("schema mismatch %v\nmigrated\n%s\ndeclared\n%s", err, fromMigration, fromDDL)
 	}
 	var count int
 	if err = db.QueryRow("SELECT COUNT(*) FROM " + tableName).Scan(&count); err != nil || count != 0 {
@@ -131,12 +131,49 @@ func checkMerchantVersionMigration(t *testing.T, version uint, tableName, insert
 
 func loadMerchantDDL(t *testing.T, db *sql.DB) {
 	t.Helper()
-	for _, file := range []string{"user/tables.sql", "account/tables.sql", "transfer/tables.sql", "deposit/tables.sql", "backoffice/tables.sql", "backoffice/constraints.sql"} {
+	for _, file := range []string{"user/tables.sql", "account/tables.sql", "transfer/tables.sql", "deposit/tables.sql", "chainreceipt/tables.sql", "chainsend/tables.sql", "backoffice/tables.sql", "backoffice/constraints.sql"} {
 		raw, err := os.ReadFile("../../manifest/sql/ddl/" + file)
 		if err != nil {
 			t.Fatal(err)
 		}
 		mustExec(t, db, string(raw))
+	}
+}
+
+func TestMerchantCheckoutReturnMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "checkout_return_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(126); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "INSERT INTO merchant_user(email,password_hash) VALUES('upgrade@example.com','old')")
+	mustExec(t, db, "INSERT INTO merchant_enterprise(main_account_id) VALUES(1)")
+	mustExec(t, db, "INSERT INTO merchant_profile(enterprise_id,state,revision,details_json) VALUES(1,'active',1,'{}')")
+	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) VALUES(1,'old','Shop','Book',5,15,'balance','0123456789abcdef0123456789abcdef','https://example.test','open',TIMESTAMPADD(MINUTE,15,UTC_TIMESTAMP(3)))`)
+	for _, v := range []uint{127, 126, 127} {
+		if err = m.Migrate(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExec(t, db, "INSERT INTO merchant_checkout_return(merchant_id,version,target_url) VALUES(1,1,'https://shop.example/receipt')")
+	var version int64
+	if err = db.QueryRow("SELECT return_version FROM merchant_order WHERE order_no='old'").Scan(&version); err != nil || version != 0 {
+		t.Fatal("old order acquired a return destination", version, err)
+	}
+	if err = m.Migrate(126); err == nil || !strings.Contains(err.Error(), "checkout_return_rollback_guard") {
+		t.Fatal("rollback must preserve configured destinations", err)
+	}
+	if err = db.QueryRow("SELECT version FROM merchant_checkout_return WHERE merchant_id=1").Scan(&version); err != nil || version != 1 {
+		t.Fatal("lost return version", version, err)
 	}
 }
 

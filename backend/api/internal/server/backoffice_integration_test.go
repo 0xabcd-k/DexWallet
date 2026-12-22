@@ -92,6 +92,14 @@ func TestBackofficeHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	localConfig := *c.Backoffice
+	firstShop, err := s.Backoffice.Idx(backoffice.MerchantProfile, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localConfig.CheckoutReturnTargets = []backoffice.CheckoutReturnTarget{
+		{MerchantIdx: firstShop, URL: shopReturn},
+		{MerchantIdx: firstShop, URL: alternateReturn},
+	}
 	testSink := newWebhookSink(t, &localConfig)
 	s.Backoffice, err = backoffice.New(localConfig, cfg, conn, s.Tx, s.Users, s.UserIdx, s.Redis, s.Namespace, c.IDSecret, mail, s.Accounts, true)
 	if err != nil {

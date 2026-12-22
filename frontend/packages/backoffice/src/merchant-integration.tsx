@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Button, Tabs } from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Input, Tabs } from 'antd';
 import { Link } from 'react-router';
 import { decodeData } from '@dexwallet/api-client';
-import type { CreateMerchantOrderRequest, MerchantIntegrationData, SettlementAddressVersion } from '@dexwallet/api-contract/platform';
+import type { ChangeMerchantReturnRequest, CreateMerchantOrderRequest, MerchantIntegrationData, SettlementAddressVersion } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { apiCheckCommand } from './merchant-examples';
@@ -72,7 +72,67 @@ function Address({ row }: { row: SettlementAddressVersion }) {
   </div>;
 }
 
-function Configuration({ data }: { data: MerchantIntegrationData }) {
+type SettingsProps = { data: MerchantIntegrationData; onSaved: (data: MerchantIntegrationData) => void };
+
+function ReturnSettings({ data, onSaved }: SettingsProps) {
+  const { t } = useTranslation(), { client } = useAuth();
+  const { targetUrl, allowedUrls, version } = data.checkoutReturn;
+  const [saved, setSaved] = useState(false);
+  const [selected, setSelected] = useState(targetUrl), [reason, setReason] = useState('');
+  const [confirmed, setConfirmed] = useState(false), [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const revoked = !!targetUrl && !allowedUrls.includes(targetUrl);
+  const changed = selected !== targetUrl;
+  const ready = changed && !!reason.trim() && (!targetUrl || confirmed);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function save() {
+    if (pending.current || !ready) return;
+    const request = pending.current = new AbortController();
+    setBusy(true); setError(undefined);
+    const body: ChangeMerchantReturnRequest = {
+      merchantIdx: data.credential.merchantIdx, expectedVersion: version, reason: reason.trim(),
+      ...(selected ? { operation: 'save', targetUrl: selected } : { operation: 'disable' }),
+    };
+    try {
+      const next = await client.request('/checkout-return', decodeData<MerchantIntegrationData>,
+        { method: 'POST', body, signal: request.signal });
+      if (!request.signal.aborted) {
+        setSelected(next.checkoutReturn.targetUrl); setReason(''); setConfirmed(false);
+        setBusy(false); setSaved(true); onSaved(next);
+      }
+    } catch (e) {
+      if (!request.signal.aborted) { setError(e); setBusy(false); }
+    } finally { pending.current = null; }
+  }
+  return <section className="mi-return">
+    <h2>{t('miReturn')}</h2>
+    <strong>{t(revoked ? 'miRevoked' : targetUrl ? 'miConfigured' : 'miReturnOff')}</strong>
+    {version > 0 && <> · {t('opRevision')} {version}</>}
+    {targetUrl && <div><code>{targetUrl}</code></div>}
+    {saved && <p role="status">{t('boSaved')}</p>}
+    <p>{t('miReturnHelp')}</p>
+    {!allowedUrls.length && <p>{t('miReturnNone')}</p>}
+    {(!!allowedUrls.length || !!targetUrl) && <form onSubmit={e => { e.preventDefault(); void save(); }}>
+      <label>{t('miDestination')}
+        <select value={selected} disabled={busy} onChange={e => { setSelected(e.target.value); setConfirmed(false); setSaved(false); }}>
+          <option value="">{t('miReturnOff')}</option>
+          {revoked && <option value={targetUrl} disabled>{targetUrl}</option>}
+          {allowedUrls.map(url => <option key={url} value={url}>{url}</option>)}
+        </select>
+      </label>
+      {changed && <>
+        <label>{t('boReason')}<Input maxLength={512} value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/></label>
+        {targetUrl && <label><input type="checkbox" checked={confirmed} disabled={busy}
+          onChange={e => setConfirmed(e.target.checked)}/> {t('miReturnConfirm')}</label>}
+        <Button type="primary" htmlType="submit" danger={!selected} disabled={!ready} loading={busy}>{t(selected ? 'boSave' : 'boDisable')}</Button>
+      </>}
+      {error !== undefined && <><Failure error={error}/><p>{t('miReturnRefresh')}</p></>}
+    </form>}
+  </section>;
+}
+
+function Configuration({ data, onSaved }: SettingsProps) {
   const { t } = useTranslation();
   const { credential, webhook } = data;
   const current = data.addresses.find(v => v.version === data.currentVersion);
@@ -106,6 +166,7 @@ function Configuration({ data }: { data: MerchantIntegrationData }) {
         <p>{t('miExisting')}</p>
       </section>
     </div>
+    <ReturnSettings data={data} onSaved={onSaved}/>
     <section className="mi-methods">
       <h2>{t('miMethods')}</h2>
       <dl>
@@ -149,7 +210,7 @@ export function MerchantIntegration() {
         <Link to="/onboarding">{t('mdProfile')}</Link>
       </section> : <>
         {data.state === 'paused' && <div className="md-paused" role="status">{t('miPaused')} {data.reason}</div>}
-        <Configuration data={data}/>
+        <Configuration key={refresh} data={data} onSaved={setData}/>
       </>}
   </section>;
 }

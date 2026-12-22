@@ -33,6 +33,9 @@ import (
 )
 
 const integrationPath = "/v1/merchant/integration"
+const returnPath = "/v1/merchant/checkout-return"
+const shopReturn = "https://shop.example/receipt"
+const alternateReturn = "https://shop.example/orders"
 
 func readIntegration(t *testing.T, call orderHTTPCall, token string) types.MerchantIntegrationData {
 	t.Helper()
@@ -176,6 +179,14 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	if own.State != bo.Active || own.DisplayName != p.Details.DisplayName || own.Credential.Fingerprint != fa || own.Credential.MerchantIdx != p.MerchantIdx || another.Credential.MerchantIdx != otherP.MerchantIdx || another.Credential.Fingerprint != fb || !own.BalancePaymentsEnabled {
 		t.Fatal("merchant profile or credential mismatch", own, another)
 	}
+	if len(own.CheckoutReturn.AllowedUrls) != 2 || len(another.CheckoutReturn.AllowedUrls) != 0 {
+		t.Fatal("allowlist crossed merchant boundary", own.CheckoutReturn, another.CheckoutReturn)
+	}
+	dest := types.ChangeMerchantReturnRequest{Operation: bo.ReturnSave, MerchantIdx: p.MerchantIdx, TargetUrl: shopReturn, Reason: "add receipt page"}
+	call("POST", returnPath, admin, dest, 401, "UNAUTHENTICATED")
+	call("POST", returnPath, other, dest, 404, "NOT_FOUND")
+	dest.MerchantIdx = otherP.MerchantIdx
+	call("POST", returnPath, other, dest, 400, "INVALID_ARGUMENT")
 	otherClaims := claims(1)
 	otherClaims["iss"] = otherP.MerchantIdx
 	otherID, err := s.Backoffice.Decode(bo.MerchantProfile, otherP.MerchantIdx)

@@ -34,8 +34,11 @@ func (l *OwnMerchantIntegrationLogic) OwnMerchantIntegration() (resp *types.Merc
 	if err != nil {
 		return nil, err
 	}
-	s := l.svcCtx.Backoffice
-	v, err := s.OwnMerchantIntegration(l.ctx, a.Actor)
+	return integrationReply(l.ctx, l.svcCtx.Backoffice, a.Actor)
+}
+
+func integrationReply(ctx context.Context, s *domain.Service, actor domain.Actor) (*types.MerchantIntegrationResponse, error) {
+	v, err := s.OwnMerchantIntegration(ctx, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +52,8 @@ func (l *OwnMerchantIntegrationLogic) OwnMerchantIntegration() (resp *types.Merc
 	}
 	w := v.Webhook
 	data := types.MerchantIntegrationData{
-		DisplayName: p.Details.DisplayName, State: p.State, Reason: p.Reason,
+		CheckoutReturn: types.MerchantReturnSettings{Version: v.ReturnVersion, TargetUrl: v.ReturnURL, AllowedUrls: append([]string{}, v.AllowedReturns...)},
+		DisplayName:    p.Details.DisplayName, State: p.State, Reason: p.Reason,
 		Credential: credentialData(p.MerchantIdx, v.Credential),
 		Webhook: types.MerchantIntegrationWebhook{
 			Available: w.Available, Version: w.Version, Endpoint: w.Endpoint, Audience: w.Audience, PublicKey: w.PublicKey, TestState: w.TestState,
@@ -60,5 +64,5 @@ func (l *OwnMerchantIntegrationLogic) OwnMerchantIntegration() (resp *types.Merc
 	if !w.TestCreatedAt.IsZero() {
 		data.Webhook.TestCreatedAt = w.TestCreatedAt.UnixMilli()
 	}
-	return &types.MerchantIntegrationResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+	return &types.MerchantIntegrationResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}, nil
 }

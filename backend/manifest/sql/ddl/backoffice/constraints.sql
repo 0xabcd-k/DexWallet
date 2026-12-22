@@ -14,6 +14,9 @@ ALTER TABLE `merchant_api_credential`
   ADD CONSTRAINT `fk_api_credential_merchant` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`),
   ADD CONSTRAINT `ck_api_credential_version` CHECK (`version`>0);
 
+ALTER TABLE `merchant_checkout_return`
+  ADD CONSTRAINT `fk_checkout_return_merchant` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`);
+
 ALTER TABLE `merchant_order`
   ADD CONSTRAINT `fk_order_merchant` FOREIGN KEY (`merchant_id`) REFERENCES `merchant_profile` (`id`),
   ADD CONSTRAINT `ck_order_amount` CHECK (`amount_usd`>0 AND `valid_minutes` BETWEEN 1 AND 1440 AND `expires_at`>`created_at`),

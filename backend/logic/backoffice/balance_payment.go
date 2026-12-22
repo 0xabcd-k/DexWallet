@@ -27,6 +27,7 @@ const PaymentRealm Realm = "merchant_payment"
 const OrderPaid = model.OrderPaid
 
 type CheckoutStatus struct {
+	ReturnURL                                                                      string
 	TONReservedQuoteIdx, TONUSDTReservedQuoteIdx, TONBalanceUSD                    string
 	TONChangeUSDT, TONChangeFundingNano, TONChangeNetworkNano                      string
 	TONFailureCap, TONFailureCharged, TONFailureOutcome                            string
@@ -43,6 +44,14 @@ type CheckoutStatus struct {
 }
 
 func (s *Service) CheckoutStatus(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (CheckoutStatus, error) {
+	result, err := s.paymentStatus(ctx, row, actor)
+	if err == nil && row.State == OrderPaid && result.PaymentIdx != "" {
+		result.ReturnURL, err = s.checkoutReturnURL(ctx, row)
+	}
+	return result, err
+}
+
+func (s *Service) paymentStatus(ctx context.Context, row model.MerchantOrder, actor userlogic.Actor) (CheckoutStatus, error) {
 	var result CheckoutStatus
 	if row.CombinedTonId.Valid {
 		var terms struct {

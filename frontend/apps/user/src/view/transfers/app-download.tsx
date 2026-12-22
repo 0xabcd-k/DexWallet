@@ -4,7 +4,7 @@ import type { MouseEvent } from 'react';
 
 export const appDownloadPath = '/download-app';
 
-function openDownload(event: MouseEvent<HTMLAnchorElement>) {
+export function openExternalLink(event: MouseEvent<HTMLAnchorElement>) {
   try {
     if (supports('web_app_open_link', retrieveLaunchParams().tgWebAppVersion)) {
       postEvent('web_app_open_link', { url: event.currentTarget.href });
@@ -22,7 +22,7 @@ export default function AppDownload() {
     <h1>{t('appDownloadTitle')}</h1>
     <p>{t('appDownloadScope')}</p>
     <p>{t('appDownloadOrders')}</p>
-    {url ? <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={openDownload}>{t('appDownloadOfficial')}</a>
+    {url ? <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={openExternalLink}>{t('appDownloadOfficial')}</a>
       : <p role="status">{t('appDownloadUnavailable')}</p>}
   </section>;
 }

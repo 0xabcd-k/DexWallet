@@ -41,6 +41,7 @@ const (
 )
 
 type Config struct {
+	CheckoutReturnTargets            []CheckoutReturnTarget           `json:",optional"`
 	TONSettlementPreview             *chainassets.TONWithdrawalConfig `json:",optional"`
 	TONUSDTSettlements               bool                             `json:",optional"`
 	TONSettlements                   bool                             `json:",optional"`
@@ -117,6 +118,7 @@ type Service struct {
 	baseSettlementTreasury  string
 	baseUSDCSettlements     bool
 	baseETHSettlements      bool
+	checkoutTargets         map[int64][]string
 	webhook                 *webhookSender
 	accounts                *account.Service
 	settlementTreasury      string
@@ -258,6 +260,9 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		if err != nil {
 			return nil, err
 		}
+	}
+	if err = s.configureCheckoutTargets(c.CheckoutReturnTargets); err != nil {
+		return nil, err
 	}
 	if c.WebhookSeed != "" {
 		s.webhook, err = newWebhookSender(c, namespace, localPaymentsEnabled)

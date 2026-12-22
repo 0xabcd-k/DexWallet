@@ -71,7 +71,7 @@ func sameOrder(a, b model.MerchantOrder) bool {
 }
 
 // All checkout reads and close decisions use database time. Expiry can be observed without a worker.
-const orderSelect = `SELECT id,merchant_id,order_no,merchant_name,title,note,amount_usd,valid_minutes,methods,share_token,pay_url,telegram_url,
+const orderSelect = `SELECT id,merchant_id,order_no,merchant_name,title,note,amount_usd,valid_minutes,methods,share_token,pay_url,return_version,telegram_url,
 	CASE WHEN state='open' AND expires_at<=UTC_TIMESTAMP(3) THEN 'expired' ELSE state END AS state,created_at,expires_at,combined_ton_id,combined_base_id,combined_attempt_id,ton_quote_idx,base_quote_idx,sol_quote_idx,sol_payer_id,sol_accepted_at,paid_fee_usd FROM merchant_order`
 
 func (m *store) order(ctx context.Context, id int64, no string) (row model.MerchantOrder, err error) {
@@ -167,8 +167,12 @@ func (s *Service) CreateOrder(ctx context.Context, in OrderInput, links transfer
 		if links.TelegramURL != "" {
 			botURL = links.TelegramURL + "?startapp=order_" + token
 		}
-		_, err = m.conn.ExecCtx(ctx, `INSERT INTO merchant_order (merchant_id,order_no,merchant_name,title,note,amount_usd,valid_minutes,methods,share_token,pay_url,telegram_url,state,created_at,expires_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),TIMESTAMPADD(MINUTE,?,UTC_TIMESTAMP(3)))`, p.MerchantID, want.OrderNo, details.DisplayName, want.Title, want.Note, want.AmountUsd, want.ValidMinutes, want.Methods, token, payURL, botURL, OrderOpen, want.ValidMinutes)
+		target, err := s.activeCheckoutReturn(ctx, m, p.MerchantID)
+		if err != nil {
+			return err
+		}
+		_, err = m.conn.ExecCtx(ctx, `INSERT INTO merchant_order (merchant_id,order_no,merchant_name,title,note,amount_usd,valid_minutes,methods,share_token,pay_url,return_version,telegram_url,state,created_at,expires_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),TIMESTAMPADD(MINUTE,?,UTC_TIMESTAMP(3)))`, p.MerchantID, want.OrderNo, details.DisplayName, want.Title, want.Note, want.AmountUsd, want.ValidMinutes, want.Methods, token, payURL, target.Version, botURL, OrderOpen, want.ValidMinutes)
 		if err != nil {
 			return err
 		}

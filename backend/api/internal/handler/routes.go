@@ -169,6 +169,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.ChangeMerchantCredentialHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodPost,
+					Path:    "/v1/merchant/checkout-return",
+					Handler: backoffice.ChangeMerchantReturnHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodGet,
 					Path:    "/v1/merchant/current",
 					Handler: backoffice.MerchantCurrentHandler(serverCtx),

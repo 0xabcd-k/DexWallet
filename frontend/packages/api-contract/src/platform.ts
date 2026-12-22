@@ -732,6 +732,14 @@ export interface ChangeMerchantCredentialRequest {
 	reason: string
 }
 
+export interface ChangeMerchantReturnRequest {
+	merchantIdx: string
+	expectedVersion: number
+	operation: 'save' | 'disable'
+	targetUrl?: string
+	reason: string
+}
+
 export interface ClaimPreviewData {
 	task: TaskData
 	mode: 'self' | 'help'
@@ -1568,6 +1576,7 @@ export interface MerchantBaseUsdcRefundPreviewResponse {
 }
 
 export interface MerchantCheckoutData {
+	returnUrl?: string
 	refundBalanceUsd?: string
 	refundSolSignature?: string
 	refundTonUsdt?: string
@@ -2200,6 +2209,7 @@ export interface MerchantIdentityCheckResponse {
 }
 
 export interface MerchantIntegrationData {
+	checkoutReturn: MerchantReturnSettings
 	state: 'unbound' | 'ready' | 'draft' | 'pending' | 'returned' | 'active' | 'paused'
 	displayName: string
 	reason: string
@@ -2441,6 +2451,12 @@ export interface MerchantOrderResponse {
 	message: string
 	traceId: string
 	data: MerchantOrderData
+}
+
+export interface MerchantReturnSettings {
+	version: number
+	targetUrl: string
+	allowedUrls: Array<string>
 }
 
 export interface MerchantSettlementAddressesData {

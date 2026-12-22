@@ -1,5 +1,17 @@
 .transfer-page { padding: 20px; max-width: 520px; margin: auto; }
 .transfer-page h1 { font-size: 26px; }
+.checkout-summary {
+  padding: 18px 20px; border: 1px solid var(--adm-border-color); border-radius: 16px; overflow-wrap: anywhere;
+  h2 { margin: 0; font-size: 18px; }
+  strong { font-size: 28px; }
+  [role=status] { font-weight: 600; }
+  &[data-state=paid] [role=status] { color: #14704f; }
+  p:last-child { margin-bottom: 0; }
+}
+.checkout-return {
+  overflow-wrap: anywhere;
+  a { display: inline-block; padding: 12px 0; font-weight: 600; }
+}
 .transfer-page label { display: block; margin: 18px 0 8px; }
 .transfer-page input { width: 100%; box-sizing: border-box; }
 .transfer-page .adm-button { margin-top: 12px; }

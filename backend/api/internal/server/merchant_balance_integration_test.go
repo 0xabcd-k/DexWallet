@@ -74,7 +74,26 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 		}
 		return v
 	}
+	setup := readIntegration(t, call, merchant)
+	dest := types.ChangeMerchantReturnRequest{MerchantIdx: setup.Credential.MerchantIdx, Operation: bo.ReturnSave, Reason: "enable verified website"}
+	for _, bad := range []string{shopReturn + "?next=https://other.example", shopReturn + "/more", "https://another.example/receipt", "https://shop.example.evil.example/receipt"} {
+		dest.TargetUrl = bad
+		call("POST", returnPath, merchant, dest, 400, "INVALID_ARGUMENT")
+	}
+	dest.TargetUrl = shopReturn
+	exec("ALTER TABLE backoffice_audit ADD CONSTRAINT test_return_audit CHECK (action<>'merchant_checkout_return' OR result<>'success')")
+	call("POST", returnPath, merchant, dest, 500, "INTERNAL_ERROR")
+	exec("ALTER TABLE backoffice_audit DROP CHECK test_return_audit")
+	call("POST", returnPath, merchant, dest, 200, "OK")
+	dest.TargetUrl = alternateReturn
+	call("POST", returnPath, merchant, dest, 409, "CONFLICT")
+	if v := readIntegration(t, call, merchant).CheckoutReturn; v.TargetUrl != shopReturn || v.Version != 1 {
+		t.Fatal("stale setting or failed rollback", v)
+	}
 	in := newOrder("paid-book", "12.50", bo.OrderBalance)
+	if v := read(in, tokens[0]); v.ReturnUrl != "" {
+		t.Fatal("unpaid order returned a link", v)
+	}
 	if !read(in, tokens[0]).BalancePaymentAvailable {
 		t.Fatal("eligible order unavailable")
 	}
@@ -168,8 +187,30 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	if err := json.Unmarshal(raw, &paid); err != nil || paid.PaymentIdx == "" || paid.PaidAt == 0 || paid.FeeUsd != "0.00" || paid.PaidMethod != bo.OrderBalance || paid.State != bo.OrderPaid || paid.BalancePaymentAvailable {
 		t.Fatal("receipt", paid, err)
 	}
-	if read(in, tokens[0]).PaymentIdx != paid.PaymentIdx || read(in, tokens[1]).PaymentIdx != "" {
+	owner, visitor := read(in, tokens[0]), read(in, tokens[1])
+	if owner.PaymentIdx != paid.PaymentIdx || owner.ReturnUrl != shopReturn || paid.ReturnUrl != shopReturn || visitor.PaymentIdx != "" || visitor.ReturnUrl != "" {
 		t.Fatal("receipt recovery or privacy")
+	}
+	// The other service instance has no approved URLs. Removing approval
+	// must hide the destination even when the selection remains stored.
+	original, e := off.Checkout(ctx, in.ShareToken)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if status, e := off.CheckoutStatus(ctx, original, actors[0]); e != nil || status.ReturnURL != "" || status.PaymentIdx != paid.PaymentIdx {
+		t.Fatal("removed target still reachable", e)
+	}
+	dest.ExpectedVersion = 1
+	call("POST", returnPath, merchant, dest, 200, "OK")
+	if again := newOrder("paid-book", "12.50", bo.OrderBalance); again != in || read(in, tokens[0]).ReturnUrl != "" {
+		t.Fatal("replacement repointed an existing order")
+	}
+	dest.Operation, dest.TargetUrl, dest.ExpectedVersion = bo.ReturnDisable, "", 2
+	call("POST", returnPath, merchant, dest, 200, "OK")
+	dest.Operation, dest.TargetUrl, dest.ExpectedVersion = bo.ReturnSave, shopReturn, 3
+	call("POST", returnPath, merchant, dest, 200, "OK")
+	if v := read(in, tokens[0]); v.PaymentIdx != paid.PaymentIdx || v.ReturnUrl != "" {
+		t.Fatal("re-enabled old order", v)
 	}
 	if _, err = off.PayBalance(ctx, actors[0], in.ShareToken, in.OrderIdx, in.AmountUsd); err != nil {
 		t.Fatal("disabled channel lost receipt", err)

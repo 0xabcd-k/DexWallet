@@ -1956,6 +1956,7 @@ type (
         FeeWei string `json:"feeWei,optional,omitempty"`
     }
     MerchantCheckoutData {
+        ReturnUrl string `json:"returnUrl,optional"`
         RefundBalanceUsd string `json:"refundBalanceUsd,optional,omitempty"`
         RefundSolSignature string `json:"refundSolSignature,optional,omitempty"`
         RefundTonUsdt string `json:"refundTonUsdt,optional,omitempty"`
@@ -2200,7 +2201,20 @@ type (
         TestState string `json:"testState,options=none|pending|sending|delivered|attention"`
         TestCreatedAt int64 `json:"testCreatedAt"`
     }
+    MerchantReturnSettings {
+        Version int64 `json:"version"`
+        TargetUrl string `json:"targetUrl"`
+        AllowedUrls []string `json:"allowedUrls"`
+    }
+    ChangeMerchantReturnRequest {
+        MerchantIdx string `json:"merchantIdx"`
+        ExpectedVersion int64 `json:"expectedVersion"`
+        Operation string `json:"operation,options=save|disable"`
+        TargetUrl string `json:"targetUrl,optional"`
+        Reason string `json:"reason"`
+    }
     MerchantIntegrationData {
+        CheckoutReturn MerchantReturnSettings `json:"checkoutReturn"`
         State string `json:"state,options=unbound|ready|draft|pending|returned|active|paused"`
         DisplayName string `json:"displayName"`
         Reason string `json:"reason"`
@@ -2590,6 +2604,8 @@ service platform {
     get /v1/merchant/api-credential returns (MerchantAPICredentialResponse)
     @handler changeMerchantCredential
     post /v1/merchant/api-credential (ChangeMerchantCredentialRequest) returns (MerchantAPICredentialResponse)
+    @handler changeMerchantReturn
+    post /v1/merchant/checkout-return (ChangeMerchantReturnRequest) returns (MerchantIntegrationResponse)
     @handler ownMerchantIntegration
     get /v1/merchant/integration returns (MerchantIntegrationResponse)
     @handler ownMerchantStatement

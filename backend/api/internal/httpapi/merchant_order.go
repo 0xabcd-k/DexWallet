@@ -318,6 +318,9 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 	}
 	if status.PaymentIdx != "" {
 		data.PaidMethod = paidMethod(row)
+		if data.PaidMethod == backoffice.OrderBalance || a.CanUseAppChain(ctx) {
+			data.ReturnUrl = status.ReturnURL
+		}
 		if a.CanUseAppChain(ctx) && (data.PaidMethod == backoffice.OrderChain || data.PaidMethod == backoffice.OrderCombined) && row.TonQuoteIdx.Valid {
 			r, e := s.LatestTONRefund(ctx, row.Id)
 			if e != nil {

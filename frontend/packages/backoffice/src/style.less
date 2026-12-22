@@ -198,7 +198,12 @@
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
     @media (max-width: 1100px) { grid-template-columns: minmax(0, 1fr); }
   }
-  .mi-grid section, .mi-guide, .mi-methods {
+  .mi-return form {
+    display: grid; gap: 12px; max-width: 680px; grid-template-columns: minmax(0, 1fr);
+    select { display: block; margin-top: 6px; width: 100%; padding: 8px; border: 1px solid #c0cec9; border-radius: 6px; background: white; }
+    button { justify-self: start; }
+  }
+  .mi-grid section, .mi-guide, .mi-methods, .mi-return {
     padding: 20px 24px; background: white; border-radius: 14px; border: 1px solid #dfe8e3;
     overflow-wrap: anywhere;
   }

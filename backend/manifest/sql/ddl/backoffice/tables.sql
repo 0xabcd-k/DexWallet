@@ -106,30 +106,31 @@ CREATE TABLE `merchant_order` (
   `methods` varchar(32) NOT NULL,
   `share_token` char(32) NOT NULL,
   `pay_url` varchar(2048) NOT NULL,
+  `return_version` bigint NOT NULL DEFAULT 0,
   `telegram_url` varchar(2048) NOT NULL DEFAULT '',
   `state` varchar(16) NOT NULL,
   `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `expires_at` datetime(3) NOT NULL,
-  `combined_ton_id` BIGINT DEFAULT NULL,
-  UNIQUE KEY uk_order_combined_ton (combined_ton_id),
-  `combined_base_id` BIGINT DEFAULT NULL,
-  UNIQUE KEY uk_order_combined_base (combined_base_id),
-  `combined_attempt_id` BIGINT DEFAULT NULL,
-  UNIQUE KEY uk_order_combined_sol (combined_attempt_id),
   `sol_quote_idx` char(32) DEFAULT NULL,
   `sol_payer_id` bigint DEFAULT NULL,
   `sol_accepted_at` datetime(3) DEFAULT NULL,
   `paid_fee_usd` varchar(80) NOT NULL DEFAULT '0.00',
-  `ton_quote_idx` CHAR(32) DEFAULT NULL,
-  UNIQUE KEY uk_order_ton_quote (ton_quote_idx),
   `base_quote_idx` char(32) DEFAULT NULL,
+  `ton_quote_idx` char(32) DEFAULT NULL,
+  `combined_attempt_id` bigint DEFAULT NULL,
+  `combined_base_id` bigint DEFAULT NULL,
+  `combined_ton_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_merchant_order_no` (`merchant_id`,`order_no`),
   UNIQUE KEY `uk_merchant_order_share` (`share_token`),
   KEY `idx_merchant_orders` (`merchant_id`,`id`),
   UNIQUE KEY `uk_order_sol_quote` (`sol_quote_idx`),
   KEY `idx_order_sol_payer_day` (`sol_payer_id`,`sol_accepted_at`),
-  UNIQUE KEY `uk_order_base_quote` (`base_quote_idx`)
+  UNIQUE KEY `uk_order_base_quote` (`base_quote_idx`),
+  UNIQUE KEY `uk_order_ton_quote` (`ton_quote_idx`),
+  UNIQUE KEY `uk_order_combined_sol` (`combined_attempt_id`),
+  UNIQUE KEY `uk_order_combined_base` (`combined_base_id`),
+  UNIQUE KEY `uk_order_combined_ton` (`combined_ton_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_balance_payment` (
@@ -601,6 +602,13 @@ CREATE TABLE `merchant_combined_base_return` (
   UNIQUE KEY uk_base_return_quote (fee_quote_idx),
   UNIQUE KEY uk_base_return_hold (fee_hold_id),
   UNIQUE KEY uk_base_return_payout (payout_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `merchant_checkout_return` (
+  `merchant_id` bigint NOT NULL,
+  `version` bigint NOT NULL,
+  `target_url` varchar(512) NOT NULL,
+  PRIMARY KEY (`merchant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE `merchant_webhook` (

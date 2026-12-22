@@ -705,6 +705,14 @@ type ChangeMerchantCredentialRequest struct {
 	Reason          string `json:"reason"`
 }
 
+type ChangeMerchantReturnRequest struct {
+	MerchantIdx     string `json:"merchantIdx"`
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Operation       string `json:"operation,options=save|disable"`
+	TargetUrl       string `json:"targetUrl,optional"`
+	Reason          string `json:"reason"`
+}
+
 type ClaimPreviewData struct {
 	Task             TaskData `json:"task"`
 	Mode             string   `json:"mode,options=self|help"`
@@ -1518,6 +1526,7 @@ type MerchantBaseUsdcRefundPreviewResponse struct {
 }
 
 type MerchantCheckoutData struct {
+	ReturnUrl                         string              `json:"returnUrl,optional"`
 	RefundBalanceUsd                  string              `json:"refundBalanceUsd,optional,omitempty"`
 	RefundSolSignature                string              `json:"refundSolSignature,optional,omitempty"`
 	RefundTonUsdt                     string              `json:"refundTonUsdt,optional,omitempty"`
@@ -2150,6 +2159,7 @@ type MerchantIdentityCheckResponse struct {
 }
 
 type MerchantIntegrationData struct {
+	CheckoutReturn         MerchantReturnSettings     `json:"checkoutReturn"`
 	State                  string                     `json:"state,options=unbound|ready|draft|pending|returned|active|paused"`
 	DisplayName            string                     `json:"displayName"`
 	Reason                 string                     `json:"reason"`
@@ -2388,6 +2398,12 @@ type MerchantOrderResponse struct {
 	Message string            `json:"message"`
 	TraceId string            `json:"traceId"`
 	Data    MerchantOrderData `json:"data"`
+}
+
+type MerchantReturnSettings struct {
+	Version     int64    `json:"version"`
+	TargetUrl   string   `json:"targetUrl"`
+	AllowedUrls []string `json:"allowedUrls"`
 }
 
 type MerchantSettlementAddressesData struct {

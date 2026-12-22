@@ -11,6 +11,9 @@ import (
 const WebhookTestNone = "none"
 
 type MerchantIntegration struct {
+	ReturnVersion          int64
+	ReturnURL              string
+	AllowedReturns         []string
 	Profile                Onboarding
 	Credential             CredentialSummary
 	Addresses              SettlementAddresses
@@ -55,6 +58,12 @@ func (s *Service) OwnMerchantIntegration(ctx context.Context, a Actor) (v Mercha
 		if v.Addresses, e = m.settlementAddresses(ctx, p); e != nil {
 			return e
 		}
+		target, e := m.checkoutReturn(ctx, p.MerchantID)
+		if e != nil {
+			return e
+		}
+		v.ReturnVersion, v.ReturnURL = target.Version, target.TargetUrl
+		v.AllowedReturns = s.checkoutTargets[p.MerchantID]
 		hook, e := m.webhookSettings(ctx, p.MerchantID)
 		if e != nil {
 			return e

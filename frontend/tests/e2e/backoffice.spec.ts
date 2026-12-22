@@ -16,6 +16,7 @@ const emptyDashboard: MerchantDashboardData = {
 };
 
 const emptyIntegration: MerchantIntegrationData = {
+  checkoutReturn: { targetUrl: '', allowedUrls: [], version: 0 },
   state: 'active', displayName: 'Paper Shop', reason: '', currentVersion: 0, latestVersion: 0, addresses: [],
   balancePaymentsEnabled: true,
   credential: { merchantIdx: userIdx, canManage: true, state: 'none', version: 0, fingerprint: '', audience: 'local:merchant_api' },
@@ -441,6 +442,46 @@ test('merchant integration returns to setup after sign-in and handles unconfigur
   await page.getByRole('tab', { name: 'Verify webhooks' }).click();
   await expect(page.getByRole('tabpanel')).toContainText('Delivery is paused');
   await expect(page.getByRole('button', { name: 'Copy example' })).toHaveCount(0);
+});
+
+test('merchant return page is selected from approved pages and disabling it requires confirmation', async ({ page }) => {
+  (await mockBackoffice(page, 'merchant')).mustChangePassword = false;
+  await page.addInitScript(raw => localStorage.setItem('dexwallet:merchant:session',
+    JSON.stringify({ generation: 'checkoutReturn', token: raw })), token('merchant', 1));
+  const target = 'https://shop.example/receipt';
+  let checkoutReturn = { version: 0, targetUrl: '', allowedUrls: [target] };
+  const current = () => envelope({ ...emptyIntegration, checkoutReturn });
+  await page.route('**/api/v1/merchant/integration', route => route.fulfill({ json: current() }));
+  await page.route('**/api/v1/merchant/checkout-return', route => {
+    const enabling = checkoutReturn.version === 0;
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ merchantIdx: userIdx, expectedVersion: checkoutReturn.version,
+      reason: enabling ? 'New checkout' : 'Retire page',
+      ...(enabling ? { operation: 'save', targetUrl: target } : { operation: 'disable' }) });
+    checkoutReturn = { ...checkoutReturn, version: checkoutReturn.version + 1, targetUrl: enabling ? target : '' };
+    return route.fulfill({ json: current() });
+  });
+  await page.goto('http://127.0.0.1:5174/integration');
+  const select = page.getByRole('combobox', { name: 'Return page' });
+  await expect(select.locator('option')).toHaveText(['No return link', target]);
+  await select.selectOption(target);
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeDisabled();
+  await page.getByLabel('Reason', { exact: true }).fill('New checkout');
+  await save.click();
+  await expect(page.locator('.mi-return code')).toHaveText(target);
+  checkoutReturn.allowedUrls = [];
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('Page no longer approved')).toBeVisible();
+  await select.selectOption('');
+  await page.getByLabel('Reason', { exact: true }).fill('Retire page');
+  const disable = page.getByRole('button', { name: 'Disable', exact: true });
+  await expect(disable).toBeDisabled();
+  await page.getByRole('checkbox', { name: /previous orders/ }).check();
+  await disable.click();
+  await expect(select).toHaveCount(0);
+  await expect(page.getByText('No return link')).toBeVisible();
+  expect(checkoutReturn.version).toBe(2);
 });
 
 test('merchant integration scopes settings, examples and webhook tests to the current versions', async ({ page }) => {
