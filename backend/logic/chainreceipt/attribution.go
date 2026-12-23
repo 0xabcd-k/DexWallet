@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -58,10 +59,11 @@ type EventKey struct {
 
 type ReceiveRequest struct {
 	ReceiveTerms
-	Route     string    `json:"route"`
-	Reference string    `json:"reference,omitempty"`
-	OpensAt   int64     `json:"opensAt"`
-	Event     *EventKey `json:"event,omitempty"`
+	Route       string    `json:"route"`
+	Reference   string    `json:"reference,omitempty"`
+	OpensAt     int64     `json:"opensAt"`
+	Event       *EventKey `json:"event,omitempty"`
+	ExcessAtoms string    `json:"excessAtoms,omitempty"`
 }
 
 type Attribution struct {
@@ -188,6 +190,11 @@ func (a *Attribution) Find(ctx context.Context, requestKey string) (ReceiveReque
 		tx, err := a.observations.FindOne(ctx, ev.TransactionId)
 		if err != nil {
 			return ReceiveRequest{}, err
+		}
+		if ev.AmountAtoms != row.AmountAtoms {
+			if out.ExcessAtoms, err = MerchantExcess(row, ev.AmountAtoms); err != nil {
+				return ReceiveRequest{}, err
+			}
 		}
 		out.Event = &EventKey{Network: tx.Network, Signature: tx.Signature, Kind: ev.EventKind, Index: int(ev.InstructionIndex)}
 	}
@@ -367,7 +374,7 @@ func (k EventKey) normalized() (EventKey, error) {
 // Match accepts only the location of a previously verified event. The stored owner and
 // the event's own message determine the request. The caller cannot select a beneficiary.
 func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest, error) {
-	return a.match(ctx, hint, 0)
+	return a.match(ctx, hint, 0, false)
 }
 
 // MatchExpected requires the independently resolved request to match the one
@@ -377,10 +384,31 @@ func (a *Attribution) MatchExpected(ctx context.Context, hint EventKey, requestI
 	if requestID <= 0 {
 		return ReceiveRequest{}, ErrInvalidRequest
 	}
-	return a.match(ctx, hint, requestID)
+	return a.match(ctx, hint, requestID, false)
 }
 
-func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64) (ReceiveRequest, error) {
+// MerchantExcess splits canonical original-asset units without a decimal
+// precision limit. Both the preview and the binding use the frozen terms.
+func MerchantExcess(row *model.ChainReceiveRequest, received string) (string, error) {
+	actual, ok := new(big.Int).SetString(received, 10)
+	expected, valid := new(big.Int).SetString(row.AmountAtoms, 10)
+	if row.Purpose != ReceiveMerchantPayment || !ok || !valid || expected.Sign() <= 0 || actual.Cmp(expected) <= 0 {
+		return "", ErrReceiveMismatch
+	}
+	return actual.Sub(actual, expected).String(), nil
+}
+
+// AllocateMerchantExcess runs inside the review transaction holding the
+// original request and transfer locks. The operator supplies no amounts.
+func AllocateMerchantExcess(ctx context.Context, tx sqlx.Session, hint EventKey, requestID int64) (ReceiveRequest, error) {
+	if requestID <= 0 {
+		return ReceiveRequest{}, ErrInvalidRequest
+	}
+	a := NewAttribution(sqlx.NewSqlConnFromSession(tx), nil)
+	return a.match(ctx, hint, requestID, true)
+}
+
+func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64, allocate bool) (ReceiveRequest, error) {
 	var empty ReceiveRequest
 	k, err := hint.normalized()
 	if err != nil {
@@ -444,7 +472,17 @@ func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64
 	if expectedID != 0 && row.Id != expectedID {
 		return empty, ErrReceiveConflict
 	}
-	if row.PayerOwner != ev.SourceOwner || row.AssetId != ev.AssetId || row.AmountAtoms != ev.AmountAtoms {
+	if row.PayerOwner != ev.SourceOwner || row.AssetId != ev.AssetId {
+		return empty, ErrReceiveMismatch
+	}
+	if allocate {
+		if row.MatchedEventId.Valid {
+			return empty, ErrReceiveConflict
+		}
+		if _, err = MerchantExcess(row, ev.AmountAtoms); err != nil {
+			return empty, err
+		}
+	} else if row.AmountAtoms != ev.AmountAtoms {
 		return empty, ErrReceiveMismatch
 	}
 	if when < row.OpensAt || when >= row.ExpiresAt {
@@ -597,6 +635,11 @@ func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64
 	}
 	if *found.Event != k {
 		return empty, ErrReceiveConflict
+	}
+	if allocate {
+		if _, err = a.conn.ExecCtx(ctx, "INSERT INTO chain_receipt_surplus(event_id,excess_atoms) VALUES(?,?)", ev.Id, found.ExcessAtoms); err != nil {
+			return empty, err
+		}
 	}
 	return found, nil
 }

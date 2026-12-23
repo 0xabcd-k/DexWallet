@@ -42,3 +42,7 @@ ALTER TABLE `tron_receive_cursor`
 ALTER TABLE base_receive_candidate
  ADD CONSTRAINT fk_base_candidate_quote FOREIGN KEY (combined_quote_idx) REFERENCES merchant_combined_base_quote(quote_idx),
  ADD CONSTRAINT ck_base_candidate_owner CHECK ((request_id IS NULL)<>(combined_quote_idx IS NULL) AND (combined_quote_idx IS NULL OR event_kind IN ('evm_value','evm_log')));
+
+ALTER TABLE `chain_receipt_surplus`
+ ADD CONSTRAINT `fk_receipt_surplus_binding` FOREIGN KEY (`event_id`) REFERENCES `chain_receive_request` (`matched_event_id`),
+ ADD CONSTRAINT `ck_receipt_surplus_positive` CHECK (`excess_atoms` REGEXP '^[1-9][0-9]{0,77}$');

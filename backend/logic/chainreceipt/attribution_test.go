@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
 	"github.com/xssnick/tonutils-go/tlb"
 	"github.com/xssnick/tonutils-go/ton/jetton"
 	"github.com/xssnick/tonutils-go/tvm/cell"
@@ -90,5 +92,23 @@ func TestTONCollectionComment(t *testing.T) {
 		if _, _, err := ReceiveEvidence(EventKey{Network: network}, `{"block":{},"transaction":{},"info":{}}`, SingleUseAddress); !errors.Is(err, ErrInvalidEvidence) {
 			t.Fatal(network, err)
 		}
+	}
+}
+
+func TestMerchantExcessUnits(t *testing.T) {
+	// The one-unit difference must survive a 78-digit original amount.
+	q := &model.ChainReceiveRequest{Purpose: ReceiveMerchantPayment, AmountAtoms: strings.Repeat("9", 77)}
+	paid := "1" + strings.Repeat("0", 77)
+	if excess, err := MerchantExcess(q, paid); err != nil || excess != "1" {
+		t.Fatal(excess, err)
+	}
+	for _, value := range []string{q.AmountAtoms, "1"} {
+		if _, err := MerchantExcess(q, value); !errors.Is(err, ErrReceiveMismatch) {
+			t.Fatal("no excess", value, err)
+		}
+	}
+	q.Purpose = ReceiveDeposit
+	if _, err := MerchantExcess(q, paid); !errors.Is(err, ErrReceiveMismatch) {
+		t.Fatal("split a user deposit", err)
 	}
 }

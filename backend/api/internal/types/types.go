@@ -173,6 +173,9 @@ type AdminExceptionItem struct {
 	Issues            []string `json:"issues"`
 	RequestIdx        string   `json:"requestIdx,optional,omitempty"`
 	LiabilityQuantity string   `json:"liabilityQuantity,optional,omitempty"`
+	AllocatedQuantity string   `json:"allocatedQuantity,optional,omitempty"`
+	ExcessQuantity    string   `json:"excessQuantity,optional,omitempty"`
+	CanAllocate       bool     `json:"canAllocate"`
 	CanMatch          bool     `json:"canMatch"`
 	UserIdx           string   `json:"userIdx,optional,omitempty"`
 	MerchantIdx       string   `json:"merchantIdx,optional,omitempty"`

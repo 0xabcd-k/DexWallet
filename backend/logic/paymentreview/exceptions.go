@@ -19,7 +19,7 @@ const (
 
 // Collection events are keyed by event ID, even when one transaction
 // contains several transfers. Keep the joins in the locking SELECT itself.
-const unclaimed = chainreceipt.CollectionSources + " AND c.id IS NULL"
+const unclaimed = chainreceipt.PendingCollectionSources
 
 type exceptionSource struct {
 	id, signature, created, live string

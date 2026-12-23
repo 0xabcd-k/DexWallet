@@ -141,6 +141,7 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	cmd := types.MatchReceiptRequest{RequestIdx: r.RequestIdx, Signature: exact, Reason: "  "}
 	call("POST", matchURL, user, cmd, 401, "UNAUTHENTICATED")
 	call("POST", matchURL, admin, cmd, 400, "INVALID_ARGUMENT")
+	call("POST", path+"/"+matchedIdx+"/allocate", admin, types.MatchReceiptRequest{RequestIdx: r.RequestIdx, Signature: exact, Reason: "deposit"}, 409, "CONFLICT")
 	cmd.Reason = "verified original request"
 	cmd.Signature = signature
 	call("POST", matchURL, admin, cmd, 409, "CONFLICT")
@@ -172,6 +173,55 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 		if item.Idx == matchedIdx {
 			t.Fatal("resolved event still active")
 		}
+	}
+	// Allocation binds one event only. The original amount remains visible,
+	// but the residual is the sole liability for this event.
+	addr = exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('solana-devnet','merchant-wallet','single_use')")
+	exec(`INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at)
+        VALUES('sale-case',?,'','merchant_payment',1,'sender','solana-devnet:sol','10000000000',100,200)`, addr)
+	signature = exact
+	paid := transfer(1, "solana-devnet:sol", "merchant-wallet", "12000000000")
+	transfer(2, "solana-devnet:sol", "merchant-wallet", "11000000000")
+	transfer(3, "solana-devnet:sol", "merchant-wallet", "10000000000")
+	transfer(4, "solana-devnet:sol", "merchant-wallet", "9000000000")
+	rows = get("")
+	over := rows[1]
+	if !over.CanAllocate || over.CanMatch || over.AllocatedQuantity != "" || over.ExcessQuantity != "2" || over.ExpectedQuantity != "10" || over.LiabilityQuantity != "12" || rows[3].CanAllocate || rows[4].CanAllocate {
+		t.Fatal("bad allocation preview", rows)
+	}
+	cmd = types.MatchReceiptRequest{RequestIdx: over.RequestIdx, Signature: exact, Reason: "verified merchant principal"}
+	splitURL := path + "/" + over.Idx + "/allocate"
+	call("POST", splitURL, user, cmd, 401, "UNAUTHENTICATED")
+	for _, pos := range []int64{3, 4} {
+		call("POST", path+"/"+rows[pos].Idx+"/allocate", admin, cmd, 409, "CONFLICT")
+	}
+	call("POST", path+"/"+over.Idx+"/match", admin, cmd, 409, "CONFLICT")
+	call("POST", path+"/"+over.Idx+"/assign", admin, in, 200, "OK")
+	call("POST", splitURL, admin, cmd, 409, "CONFLICT")
+	cmd.Revision = 1
+	balance("", "18014440.509482086", 7)
+	for range 2 {
+		call("POST", splitURL, admin, cmd, 200, "OK")
+	}
+	call("POST", path+"/"+over.Idx+"/match", admin, cmd, 409, "CONFLICT")
+	cmd.Revision = 0
+	call("POST", path+"/"+rows[2].Idx+"/allocate", admin, cmd, 409, "CONFLICT")
+	rows = get("")
+	rest := rows[1]
+	if rest.Idx != over.Idx || rest.CanAllocate || rest.CanMatch || rest.Quantity != "12" || rest.LiabilityQuantity != "2" || rest.AllocatedQuantity != "10" || rest.ExcessQuantity != "2" ||
+		!slices.Equal(rest.Issues, []string{"excess_pending"}) || rest.Owner != in.Owner || rest.Revision != 1 ||
+		rows[2].CanAllocate || rows[2].LiabilityQuantity != "11" || rows[2].MatchedEventIdx != over.Idx || !slices.Contains(rows[2].Issues, "duplicate") {
+		t.Fatal("split or second transfer misclassified", rows)
+	}
+	balance("?scope=receipt&dueOnly=true", "18014430.509482086", 7)
+	in.Revision = 1
+	in.Owner = "return reviewer"
+	call("POST", path+"/"+rest.Idx+"/assign", admin, in, 200, "OK")
+	if get("")[1].Revision != 2 {
+		t.Fatal("surplus cannot be handed off")
+	}
+	if err := db.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='allocate_receipt' AND result='success' AND target_id=? AND after_value LIKE '%10000000000 pending 2000000000'", paid).Scan(&count); err != nil || count != 1 {
+		t.Fatal("allocation audit", count, err)
 	}
 	// Shared TON addresses can serve multiple payers with identical terms.
 	// An invalid memo must not pick a beneficiary by amount, address or time.

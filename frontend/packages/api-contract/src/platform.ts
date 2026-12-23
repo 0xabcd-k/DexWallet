@@ -176,6 +176,9 @@ export interface AdminExceptionItem {
 	issues: Array<string>
 	requestIdx?: string
 	liabilityQuantity?: string
+	allocatedQuantity?: string
+	excessQuantity?: string
+	canAllocate: boolean
 	canMatch: boolean
 	userIdx?: string
 	merchantIdx?: string

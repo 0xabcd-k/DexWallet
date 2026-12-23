@@ -482,6 +482,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/admin/exceptions/:idx/allocate",
+					Handler: backoffice.AllocateReceiptHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/admin/exceptions/:idx/assign",
 					Handler: backoffice.AssignExceptionHandler(serverCtx),
 				},

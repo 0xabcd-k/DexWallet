@@ -13,7 +13,10 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-const actionMatchReceipt = "match_receipt"
+const (
+	actionMatchReceipt    = "match_receipt"
+	actionAllocateReceipt = "allocate_receipt"
+)
 
 type ReceiptMatch struct {
 	EventIdx, RequestIdx, Signature, Reason string
@@ -23,6 +26,15 @@ type ReceiptMatch struct {
 // MatchReceipt can only repeat the listener's exact attribution. The request
 // ID is a precondition, never a way to select a different beneficiary.
 func (s *Service) MatchReceipt(ctx context.Context, actor Actor, in ReceiptMatch) error {
+	return s.applyReceipt(ctx, actor, in, actionMatchReceipt)
+}
+
+func (s *Service) AllocateReceipt(ctx context.Context, actor Actor, in ReceiptMatch) error {
+	return s.applyReceipt(ctx, actor, in, actionAllocateReceipt)
+}
+
+func (s *Service) applyReceipt(ctx context.Context, actor Actor, in ReceiptMatch, action string) error {
+	allocate := action == actionAllocateReceipt
 	if actor.Realm != Admin {
 		return apperror.New(apperror.PermissionDenied, nil)
 	}
@@ -68,8 +80,9 @@ func (s *Service) MatchReceipt(ctx context.Context, actor Actor, in ReceiptMatch
 			Position  int           `db:"instruction_index"`
 			Address   int64         `db:"address_id"`
 			Bound     sql.NullInt64 `db:"bound_id"`
+			Split     bool          `db:"is_split"`
 		}
-		e = tx.QueryRowCtx(ctx, &row, `SELECT x.network,x.signature,e.event_kind,e.instruction_index,a.id address_id,c.id bound_id`+
+		e = tx.QueryRowCtx(ctx, &row, `SELECT x.network,x.signature,e.event_kind,e.instruction_index,a.id address_id,c.id bound_id,z.event_id IS NOT NULL is_split`+
 			chainreceipt.CollectionSources+` AND e.id=? AND src.id IS NULL FOR UPDATE`, event)
 		if errors.Is(e, sql.ErrNoRows) {
 			return apperror.New(apperror.Conflict, chainreceipt.ErrReceiveConflict)
@@ -81,7 +94,7 @@ func (s *Service) MatchReceipt(ctx context.Context, actor Actor, in ReceiptMatch
 			return apperror.New(apperror.Conflict, chainreceipt.ErrReceiveConflict)
 		}
 		if row.Bound.Valid {
-			if row.Bound.Int64 == request {
+			if row.Bound.Int64 == request && row.Split == allocate {
 				return nil
 			}
 			return apperror.New(apperror.Conflict, chainreceipt.ErrReceiveConflict)
@@ -96,7 +109,12 @@ func (s *Service) MatchReceipt(ctx context.Context, actor Actor, in ReceiptMatch
 			return apperror.New(apperror.Conflict, paymentreview.ErrRevision)
 		}
 		pos := chainreceipt.EventKey{Network: row.Network, Signature: row.Signature, Kind: row.Kind, Index: row.Position}
-		matched, e := chainreceipt.NewAttribution(sqlx.NewSqlConnFromSession(tx), nil).MatchExpected(ctx, pos, request)
+		var matched chainreceipt.ReceiveRequest
+		if allocate {
+			matched, e = chainreceipt.AllocateMerchantExcess(ctx, tx, pos, request)
+		} else {
+			matched, e = chainreceipt.NewAttribution(sqlx.NewSqlConnFromSession(tx), nil).MatchExpected(ctx, pos, request)
+		}
 		switch {
 		case errors.Is(e, chainreceipt.ErrNoReceiveRequest), errors.Is(e, chainreceipt.ErrReceiveConflict),
 			errors.Is(e, chainreceipt.ErrReceiveMismatch), errors.Is(e, chainreceipt.ErrReceiveWindow),
@@ -107,10 +125,13 @@ func (s *Service) MatchReceipt(ctx context.Context, actor Actor, in ReceiptMatch
 		}
 		before := fmt.Sprintf("pending %s %s %d v%d", row.Signature, row.Kind, row.Position, revision)
 		after := fmt.Sprintf("attributed %s %s %s", in.RequestIdx, matched.AssetID, matched.Atoms)
-		return s.audit(ctx, m, actor, actionMatchReceipt, TransferEventRealm, target, before, after, in.Reason, ResultSuccess)
+		if allocate {
+			after += " pending " + matched.ExcessAtoms
+		}
+		return s.audit(ctx, m, actor, action, TransferEventRealm, target, before, after, in.Reason, ResultSuccess)
 	})
 	if err != nil {
-		return s.failure(ctx, actor, actionMatchReceipt, TransferEventRealm, target, in.Reason, err)
+		return s.failure(ctx, actor, action, TransferEventRealm, target, in.Reason, err)
 	}
 	return nil
 }

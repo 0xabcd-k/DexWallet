@@ -44,6 +44,7 @@ func (l *AdminExceptionsLogic) AdminExceptions(req *types.AdminExceptionsRequest
 	for _, r := range rows {
 		item := types.AdminExceptionItem{
 			RequestIdx: r.RequestIdx, LiabilityQuantity: r.LiabilityQuantity, CanMatch: r.CanMatch,
+			CanAllocate: r.CanAllocate, AllocatedQuantity: r.AllocatedQuantity, ExcessQuantity: r.ExcessQuantity,
 			Kind: r.Kind, Idx: r.Idx, Signature: r.Signature, AssetId: r.Asset, Recipient: r.Recipient, CreatedAt: r.CreatedAt.UnixMilli(), Issues: r.Issues,
 			UserIdx: r.UserIdx, MerchantIdx: r.MerchantIdx, OrderNo: r.OrderNo, AmountUsd: r.AmountUSD, Quantity: r.Quantity,
 			Sender: r.Sender, Network: r.Network, EventKind: r.EventKind, Position: r.Position, Slot: r.Slot, IncludedAt: r.IncludedAt,

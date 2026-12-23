@@ -2836,6 +2836,9 @@ type (
         Issues []string `json:"issues"`
         RequestIdx string `json:"requestIdx,optional,omitempty"`
         LiabilityQuantity string `json:"liabilityQuantity,optional,omitempty"`
+        AllocatedQuantity string `json:"allocatedQuantity,optional,omitempty"`
+        ExcessQuantity string `json:"excessQuantity,optional,omitempty"`
+        CanAllocate bool `json:"canAllocate"`
         CanMatch bool `json:"canMatch"`
         UserIdx string `json:"userIdx,optional,omitempty"`
         MerchantIdx string `json:"merchantIdx,optional,omitempty"`
@@ -3145,6 +3148,9 @@ service platform {
     get /v1/admin/exceptions (AdminExceptionsRequest) returns (AdminExceptionsResponse)
     @handler matchReceipt
     post /v1/admin/exceptions/:idx/match (MatchReceiptRequest) returns (MatchReceiptResponse)
+
+    @handler allocateReceipt
+    post /v1/admin/exceptions/:idx/allocate (MatchReceiptRequest) returns (MatchReceiptResponse)
     @handler assignException
     post /v1/admin/exceptions/:idx/assign (AssignExceptionRequest) returns (AssignPaymentReviewResponse)
     @handler adminReviews

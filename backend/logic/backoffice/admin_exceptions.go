@@ -31,6 +31,7 @@ const (
 	IssueAsset         = "wrong_asset"
 	IssueUnder         = "underpaid"
 	IssueOver          = "overpaid"
+	IssueSurplus       = "excess_pending"
 	IssueEarly         = "early"
 	IssueLate          = "late"
 	IssueUnmatched     = "unmatched"
@@ -57,7 +58,8 @@ type AdminException struct {
 	Priority        time.Time    `db:"priority_at"`
 
 	RequestIdx, LiabilityQuantity                  string   `db:"-"`
-	CanMatch                                       bool     `db:"-"`
+	AllocatedQuantity, ExcessQuantity              string   `db:"-"`
+	CanAllocate, CanMatch                          bool     `db:"-"`
 	Idx, UserIdx, MerchantIdx                      string   `db:"-"`
 	Issues                                         []string `db:"-"`
 	OrderNo, AmountUSD, Quantity                   string   `db:"-"`
@@ -178,26 +180,28 @@ func (s *Service) pendingPayouts(ctx context.Context, query string, args []any) 
 }
 
 const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,
- e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source
+ e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms
  FROM visible v JOIN chain_transfer_event e ON e.id=v.source_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
  LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
+ LEFT JOIN chain_receipt_surplus z ON z.event_id=e.id
  ORDER BY v.priority_at,v.source_id`
 
 type receiptRow struct {
 	AdminException
-	Address  int64  `db:"address_id"`
-	Route    string `db:"route"`
-	Chain    string `db:"network"`
-	Height   int64  `db:"slot"`
-	Evidence string `db:"evidence_json"`
-	Event    string `db:"event_kind"`
-	Index    int64  `db:"instruction_index"`
-	Source   string `db:"source_owner"`
-	Places   int32  `db:"decimals"`
-	Atoms    string `db:"amount_atoms"`
-	Platform bool   `db:"platform_source"`
+	Address  int64          `db:"address_id"`
+	Route    string         `db:"route"`
+	Chain    string         `db:"network"`
+	Height   int64          `db:"slot"`
+	Evidence string         `db:"evidence_json"`
+	Event    string         `db:"event_kind"`
+	Index    int64          `db:"instruction_index"`
+	Source   string         `db:"source_owner"`
+	Places   int32          `db:"decimals"`
+	Atoms    string         `db:"amount_atoms"`
+	Platform bool           `db:"platform_source"`
+	Surplus  sql.NullString `db:"excess_atoms"`
 }
 
 type receiveRoute struct {
@@ -221,7 +225,14 @@ func (s *Service) unmatchedReceipts(ctx context.Context, tx sqlx.Session, query 
 		if r.Quantity, err = receiptQuantity(r.Atoms, r.Places); err != nil {
 			return nil, err
 		}
-		if r.Platform {
+		if r.Surplus.Valid {
+			r.LiabilityQuantity, err = receiptQuantity(r.Surplus.String, r.Places)
+			if err != nil {
+				return nil, err
+			}
+			r.ExcessQuantity = r.LiabilityQuantity
+			r.Issues = append(r.Issues, IssueSurplus)
+		} else if r.Platform {
 			r.Issues = append(r.Issues, IssuePlatform)
 		} else {
 			r.LiabilityQuantity = r.Quantity
@@ -283,7 +294,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 	}
 	r.ExpectedAsset, r.ExpectedAtoms, r.ExpectedSender = q.AssetId, q.AmountAtoms, q.PayerOwner
 	r.OpensAt, r.ExpiresAt = q.OpensAt*1000, q.ExpiresAt*1000
-	if q.MatchedEventId.Valid {
+	if q.MatchedEventId.Valid && q.MatchedEventId.Int64 != r.SourceID {
 		r.Issues = append(r.Issues, IssueDuplicate)
 		if r.MatchedEventIdx, err = s.Idx(TransferEventRealm, q.MatchedEventId.Int64); err != nil {
 			return err
@@ -300,6 +311,12 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 		}
 		// Both values are canonical unsigned integers, including 256-bit amounts.
 		switch {
+		case r.Surplus.Valid:
+			excess, err := chainreceipt.MerchantExcess(q, r.Atoms)
+			if err != nil || excess != r.Surplus.String || !q.MatchedEventId.Valid || q.MatchedEventId.Int64 != r.SourceID {
+				return chainreceipt.ErrReceiveMismatch
+			}
+			r.AllocatedQuantity = r.ExpectedQuantity
 		case len(r.Atoms) < len(q.AmountAtoms) || len(r.Atoms) == len(q.AmountAtoms) && r.Atoms < q.AmountAtoms:
 			r.Issues = append(r.Issues, IssueUnder)
 		case r.Atoms != q.AmountAtoms:
@@ -311,6 +328,16 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 	}
 	if r.IncludedAt >= r.ExpiresAt {
 		r.Issues = append(r.Issues, IssueLate)
+	}
+	if len(r.Issues) == 1 && r.Issues[0] == IssueOver && q.Purpose == chainreceipt.ReceiveMerchantPayment {
+		excess, err := chainreceipt.MerchantExcess(q, r.Atoms)
+		if err != nil {
+			return err
+		}
+		if r.ExcessQuantity, err = receiptQuantity(excess, r.Places); err != nil {
+			return err
+		}
+		r.CanAllocate = true
 	}
 	if len(r.Issues) == 0 {
 		r.Issues = []string{IssueUnmatched}
