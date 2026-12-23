@@ -1000,6 +1000,15 @@ export interface ChangeMerchantReturnRequest {
 	reason: string
 }
 
+export interface ChangeTransactionRestrictionRequest {
+	scope: 'transfer' | 'merchant_payment' | 'deposit' | 'withdrawal' | 'reward_transfer'
+	operation: 'restrict' | 'restore'
+	revision: number
+	reason: string
+}
+export interface ChangeTransactionRestrictionRequestParams {
+}
+
 export interface ClaimPreviewData {
 	task: TaskData
 	mode: 'self' | 'help'
@@ -1401,7 +1410,7 @@ export interface EmailLoginRequest {
 }
 
 export interface ErrorResponse {
-	code: 'INVALID_ARGUMENT' | 'UNAUTHENTICATED' | 'PERMISSION_DENIED' | 'NOT_FOUND' | 'METHOD_NOT_ALLOWED' | 'CONFLICT' | 'UNPROCESSABLE' | 'RATE_LIMITED' | 'INTERNAL_ERROR' | 'SERVICE_UNAVAILABLE' | 'REQUEST_TIMEOUT' | 'PAYLOAD_TOO_LARGE' | 'AUTH_PROOF_INVALID' | 'IDENTITY_OCCUPIED' | 'ANOTHER_IDENTITY_REQUIRED' | 'IDENTITY_ALREADY_BOUND' | 'PAYMENT_RESTRICTED' | 'TRANSFER_AMOUNT_LIMIT' | 'TRANSFER_DAILY_LIMIT' | 'INSUFFICIENT_BALANCE' | 'TRANSFER_REQUEST_CONFLICT' | 'TRANSFER_OUTCOME_UNKNOWN' | 'TRANSFER_BUSY' | 'TRANSFER_RECIPIENT_UNAVAILABLE' | 'IDENTITY_HISTORY_UNKNOWN' | 'TASK_TELEGRAM_REQUIRED' | 'TASK_UNAVAILABLE' | 'TASK_ALREADY_COMPLETED' | 'TASK_BINDING_CHANGED' | 'TASK_VERIFICATION_UNAVAILABLE' | 'TASK_NOT_MEMBER' | 'TASK_CONTEXT_CHANGED' | 'TASK_INVITATION_INVALID' | 'TASK_INVITATION_REQUIRED_FIRST' | 'TASK_REQUEST_CONFLICT' | 'TASK_OUTCOME_UNKNOWN' | 'TASK_BUSY' | 'TASK_HISTORY_UNKNOWN' | 'DRAW_UNAVAILABLE' | 'DRAW_VERSION_CHANGED' | 'DRAW_REQUEST_CONFLICT' | 'DRAW_OUTCOME_UNKNOWN' | 'DRAW_BUSY' | 'REWARD_TRANSFER_PRO_REQUIRED' | 'REWARD_TRANSFER_MINIMUM' | 'REWARD_TRANSFER_REQUEST_CONFLICT' | 'REWARD_TRANSFER_OUTCOME_UNKNOWN' | 'REWARD_RISK_UNAVAILABLE' | 'WITHDRAWAL_BUDGET_TOO_LOW' | 'WITHDRAWAL_NILE_ACCOUNT_REQUIRED' | 'WITHDRAWAL_USDC_ACCOUNT_REQUIRED' | 'WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED' | 'MERCHANT_REGISTRATION_IN_USE'
+	code: 'INVALID_ARGUMENT' | 'UNAUTHENTICATED' | 'PERMISSION_DENIED' | 'NOT_FOUND' | 'METHOD_NOT_ALLOWED' | 'CONFLICT' | 'UNPROCESSABLE' | 'RATE_LIMITED' | 'INTERNAL_ERROR' | 'SERVICE_UNAVAILABLE' | 'REQUEST_TIMEOUT' | 'PAYLOAD_TOO_LARGE' | 'AUTH_PROOF_INVALID' | 'IDENTITY_OCCUPIED' | 'ANOTHER_IDENTITY_REQUIRED' | 'IDENTITY_ALREADY_BOUND' | 'PAYMENT_RESTRICTED' | 'TRANSACTION_RESTRICTED' | 'TRANSFER_AMOUNT_LIMIT' | 'TRANSFER_DAILY_LIMIT' | 'INSUFFICIENT_BALANCE' | 'TRANSFER_REQUEST_CONFLICT' | 'TRANSFER_OUTCOME_UNKNOWN' | 'TRANSFER_BUSY' | 'TRANSFER_RECIPIENT_UNAVAILABLE' | 'IDENTITY_HISTORY_UNKNOWN' | 'TASK_TELEGRAM_REQUIRED' | 'TASK_UNAVAILABLE' | 'TASK_ALREADY_COMPLETED' | 'TASK_BINDING_CHANGED' | 'TASK_VERIFICATION_UNAVAILABLE' | 'TASK_NOT_MEMBER' | 'TASK_CONTEXT_CHANGED' | 'TASK_INVITATION_INVALID' | 'TASK_INVITATION_REQUIRED_FIRST' | 'TASK_REQUEST_CONFLICT' | 'TASK_OUTCOME_UNKNOWN' | 'TASK_BUSY' | 'TASK_HISTORY_UNKNOWN' | 'DRAW_UNAVAILABLE' | 'DRAW_VERSION_CHANGED' | 'DRAW_REQUEST_CONFLICT' | 'DRAW_OUTCOME_UNKNOWN' | 'DRAW_BUSY' | 'REWARD_TRANSFER_PRO_REQUIRED' | 'REWARD_TRANSFER_MINIMUM' | 'REWARD_TRANSFER_REQUEST_CONFLICT' | 'REWARD_TRANSFER_OUTCOME_UNKNOWN' | 'REWARD_RISK_UNAVAILABLE' | 'WITHDRAWAL_BUDGET_TOO_LOW' | 'WITHDRAWAL_NILE_ACCOUNT_REQUIRED' | 'WITHDRAWAL_USDC_ACCOUNT_REQUIRED' | 'WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED' | 'MERCHANT_REGISTRATION_IN_USE'
 	message: string
 	traceId: string
 }
@@ -1677,6 +1686,7 @@ export interface ManagedUserData {
 }
 
 export interface ManagedUserDetails {
+	restrictions: TransactionRestrictions
 	idx: string
 	nickname: string
 	status: 'active' | 'disabled'
@@ -3617,6 +3627,7 @@ export interface RewardTransferReviewRequestParams {
 }
 
 export interface RewardTransferStateData {
+	restricted?: boolean
 	available: boolean
 	pro: boolean
 	minimumAmount: string
@@ -4233,6 +4244,18 @@ export interface TonWithdrawalPreviewResponse {
 	data: TonWithdrawalPreviewData
 }
 
+export interface TransactionRestrictions {
+	revision: number
+	scopes: Array<string>
+}
+
+export interface TransactionRestrictionsResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TransactionRestrictions
+}
+
 export interface TransferByRequestRequest {
 }
 export interface TransferByRequestRequestParams {
@@ -4263,6 +4286,8 @@ export interface TransferLimitPlan {
 }
 
 export interface TransferPolicyData {
+	transferRestricted?: boolean
+	merchantPaymentRestricted?: boolean
 	plan: TransferLimitPlan
 	usedToday: string
 	remainingToday: string

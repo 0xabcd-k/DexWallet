@@ -126,6 +126,9 @@ func (s *TronOrders) Authorize(ctx context.Context, actor user.Actor, idx, signa
 		if now.Before(record.ConfirmedAt) || now.UnixMilli() >= q.ExpiresAt {
 			return apperror.New(apperror.Conflict, errors.New("original quote expired"))
 		}
+		if user.ChainDeposit.Blocked(u.TransactionRestrictions) {
+			return apperror.New(apperror.TransactionRestricted, nil)
+		}
 		if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}

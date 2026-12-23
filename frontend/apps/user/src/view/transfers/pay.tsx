@@ -19,7 +19,7 @@ const BeneficiaryDeposit = import.meta.env.NATIVE_APP ? lazy(() => import('../ch
 interface Review { target: CurrentUserData; policy: TransferPolicyData; balance: string; amount: string; ticket: Session }
 // These reject a new operation before commit. Unknown recovery never discards
 // its saved key even when a subsequent request is rejected.
-const definiteRejections = new Set(['PAYMENT_RESTRICTED', 'TRANSFER_AMOUNT_LIMIT', 'TRANSFER_DAILY_LIMIT', 'INSUFFICIENT_BALANCE', 'TRANSFER_RECIPIENT_UNAVAILABLE', 'INVALID_ARGUMENT']);
+const definiteRejections = new Set(['PAYMENT_RESTRICTED', 'TRANSACTION_RESTRICTED', 'TRANSFER_AMOUNT_LIMIT', 'TRANSFER_DAILY_LIMIT', 'INSUFFICIENT_BALANCE', 'TRANSFER_RECIPIENT_UNAVAILABLE', 'INVALID_ARGUMENT']);
 export default function Pay() { const auth = useAuth(); return <Payment key={auth.session.generation} />; }
 function Payment() {
   const auth = useAuth(); const { t, i18n } = useTranslation(); const navigate = useNavigate(); const [chainHint, setChainHint] = useState(false); const [params, setParams] = useSearchParams();
@@ -88,7 +88,7 @@ function Payment() {
   const expired = review && now >= Date.parse(review.policy.resetAt);
   const restriction = review?.policy.restrictedUntil && now < Date.parse(review.policy.restrictedUntil);
   const problem = !review ? '' : value === undefined || value <= 0n ? 'invalidTransferAmount'
-    : restriction ? 'transferRestricted' : expired ? 'reviewExpired'
+    : review.policy.transferRestricted ? 'transactionRestricted' : restriction ? 'transferRestricted' : expired ? 'reviewExpired'
     : value < (cents(review.policy.plan.minAmount) ?? 0n) || value > (cents(review.policy.plan.maxAmount) ?? 0n) ? 'transferAmountLimit'
     : value > (cents(review.policy.remainingToday) ?? 0n) ? 'transferDailyLimit'
     : value > (cents(review.balance) ?? 0n) ? 'transferInsufficient' : '';
@@ -157,7 +157,7 @@ function Payment() {
         <p>{t('availableBalance')}: <span className={problem === 'transferInsufficient' ? 'auth-error' : ''}>{formatAmount(review.balance, 'USD')}</span></p>
         <p>{t('limitSummary', { min: review.policy.plan.minAmount, max: review.policy.plan.maxAmount, remaining: review.policy.remainingToday })}</p>
         <p>{t('limitReset', { time: new Date(review.policy.resetAt).toLocaleString(i18n.resolvedLanguage) })}</p>
-        {problem && <p role="alert">{t(problem)}</p>}{restriction && <p>{new Date(review.policy.restrictedUntil).toLocaleString(i18n.resolvedLanguage)}</p>}
+        {problem && <p role="alert">{t(problem)}</p>}{problem === 'transferRestricted' && <p>{new Date(review.policy.restrictedUntil).toLocaleString(i18n.resolvedLanguage)}</p>}
         <Button block color="primary" loading={busy} disabled={busy || !!problem || storageError} onClick={() => { void confirm(); }}>{t('confirmPayment')}</Button>
         </>}
         {BeneficiaryDeposit && !pending && <Suspense fallback={null}><BeneficiaryDeposit

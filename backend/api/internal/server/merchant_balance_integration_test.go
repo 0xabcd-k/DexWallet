@@ -156,6 +156,9 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	exec("UPDATE user SET payment_restricted_until=TIMESTAMPADD(HOUR,1,UTC_TIMESTAMP()) WHERE id=?", actors[0].UserID)
 	call("POST", pay, tokens[0], in, 423, "PAYMENT_RESTRICTED")
 	exec("UPDATE user SET payment_restricted_until=NULL WHERE id=?", actors[0].UserID)
+	payerIdx, _ := s.UserIdx.Encode(actors[0].UserID)
+	recipientIdx, _ := s.UserIdx.Encode(actors[1].UserID)
+	checkPaymentRestrictions(t, s, call, admin, merchant, tokens[0], payerIdx, recipientIdx, in)
 	hook := sink.setup(t, s, merchant, profile.MerchantIdx, call)
 	exec("ALTER TABLE merchant_delivery ADD CONSTRAINT test_webhook_fault CHECK (order_id IS NULL)")
 	call("POST", pay, tokens[0], in, 500, "INTERNAL_ERROR")
@@ -202,7 +205,12 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	if winners := race(in, 0, 0); len(winners) != 2 {
 		t.Fatal("same payer replay", winners)
 	}
+	// The personal transfer block did not prevent the payment. Blocking new
+	// payments now cannot suppress the original receipt.
+	changeRestriction(t, call, admin, payerIdx, "merchant_payment", "restrict")
 	_, raw := call("POST", pay, tokens[0], in, 200, "OK")
+	changeRestriction(t, call, admin, payerIdx, "merchant_payment", "restore")
+	changeRestriction(t, call, admin, payerIdx, "transfer", "restore")
 	var paid types.MerchantCheckoutData
 	if err := json.Unmarshal(raw, &paid); err != nil || paid.PaymentIdx == "" || paid.PaidAt == 0 || paid.FeeUsd != "0.00" || paid.PaidMethod != bo.OrderBalance || paid.State != bo.OrderPaid || paid.BalancePaymentAvailable {
 		t.Fatal("receipt", paid, err)

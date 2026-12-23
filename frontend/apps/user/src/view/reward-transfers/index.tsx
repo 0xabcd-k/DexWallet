@@ -52,14 +52,14 @@ function TransferPage() {
   return <section className="reward-transfer-page"><Link to="/rewards">{t('rewards')}</Link><h1>{t('rtTitle')}</h1>
     <p>{t('rtDestination')}</p><p>{t('rtFee')}</p>
     {state && <><dl><dt>{t('rewardCash')}</dt><dd>${state.rewardUsd}</dd><dt>{t('rtInFlight')}</dt><dd>${state.pendingUsd}</dd></dl>
-      <p>{t('rtMinimum', { amount: state.minimumAmount })}</p>{!state.pro && <p>{t('rtProRequired')}</p>}{!state.available && <p>{t('rtUnavailable')}</p>}</>}
+      <p>{t('rtMinimum', { amount: state.minimumAmount })}</p>{!state.pro && <p>{t('rtProRequired')}</p>}{state.restricted && <p role="alert">{t('transactionRestricted')}</p>}{!state.available && <p>{t('rtUnavailable')}</p>}</>}
     {pending ? <div role="status"><p>{t('rtPendingRequest', { amount: pending.amount })}</p>
       <Button disabled={busy} onClick={() => { void run(c => execute(pending, true, c)); }}>{t('rtLookup')}</Button>
       <Button disabled={busy} onClick={() => { void run(c => execute(pending, false, c)); }}>{t('rtRetry')}</Button></div> : <>
       <label>{t('rtAmount')}<Input aria-label={t('rtAmount')} inputMode="decimal" value={amount} onChange={setAmount} disabled={busy} maxLength={21} /></label>
       <Button size="small" disabled={busy || !state} onClick={() => setAmount(state!.rewardUsd)}>{t('rtAll')}</Button>
       {cents !== undefined && balance !== undefined && cents > balance && <p role="alert">{t('rtInsufficient')}</p>}
-      <Button color="primary" disabled={busy || !state?.available || !state.pro || !valid || loadError !== undefined} onClick={() => { void run(async c => {
+      <Button color="primary" disabled={busy || !state?.available || state.restricted || !state.pro || !valid || loadError !== undefined} onClick={() => { void run(async c => {
         if (!valid || cents === undefined) return;
         const normalized = `${cents / 100n}.${String(cents % 100n).padStart(2,'0')}`;
         const yes = await Dialog.confirm({ title: t('rtConfirm'), content: t('rtConfirmBody', { amount: normalized }), confirmText: t('rtSubmit'), cancelText: t('common:cancel') });

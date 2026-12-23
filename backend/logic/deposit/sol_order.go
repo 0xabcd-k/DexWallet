@@ -144,6 +144,9 @@ func (s *SolOrders) persist(ctx context.Context, actor user.Actor, record Confir
 		if now.UnixMilli() < record.ConfirmedAt.UnixMilli() || now.UnixMilli() >= q.ExpiresAt {
 			return apperror.New(apperror.Conflict, errors.New("confirmed quote outside admission window"))
 		}
+		if user.ChainDeposit.Blocked(u.TransactionRestrictions) {
+			return apperror.New(apperror.TransactionRestricted, nil)
+		}
 		if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}

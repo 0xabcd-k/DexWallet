@@ -118,7 +118,7 @@ func (s *Service) AuthorizeMerchantTON(ctx context.Context, chain *chainassets.S
 		if combined && !r.ReservedAt.Time.Before(policy.ResetAt.AddDate(0, 0, -1)) {
 			policy.Remaining = policy.Plan.DailyOutgoingLimit.Sub(policy.Used.Sub(order.AmountUsd))
 		}
-		if err = policy.CheckOutgoing(order.AmountUsd); err != nil {
+		if err = policy.CheckMerchantPayment(order.AmountUsd); err != nil {
 			return err
 		}
 		now = now.Truncate(time.Millisecond)

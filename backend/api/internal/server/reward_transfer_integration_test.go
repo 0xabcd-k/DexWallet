@@ -55,6 +55,10 @@ func checkRewardTransferHTTP(t *testing.T, s *shared.ServiceContext, adminToken,
 		if err = json.Unmarshal(raw, &result); err != nil || result.Status != rt.PendingReview || result.UserIdx != productIdx {
 			t.Fatal(result, err)
 		}
+		changeRestriction(t, call, adminToken, productIdx, "reward_transfer", "restrict")
+		other := req
+		other.RequestKey = "http_reward_blocked1"
+		call("POST", "/v1/user/reward-transfers", productToken, other, 423, "TRANSACTION_RESTRICTED")
 		call("POST", "/v1/user/reward-transfers", productToken, req, 200, "OK")
 		call("GET", "/v1/user/reward-transfers/by-request/"+key, productToken, nil, 200, "OK")
 		call("GET", "/v1/user/reward-transfers/"+result.Idx, productToken, nil, 200, "OK")
@@ -71,6 +75,7 @@ func checkRewardTransferHTTP(t *testing.T, s *shared.ServiceContext, adminToken,
 			t.Fatal(err)
 		}
 		_, raw = call("POST", path, adminToken, map[string]string{"decision": decision, "reason": "checked"}, 200, "OK")
+		changeRestriction(t, call, adminToken, productIdx, "reward_transfer", "restore")
 		var reviewed types.RewardTransferAdminData
 		if err = json.Unmarshal(raw, &reviewed); err != nil || reviewed.Transfer.Status == rt.PendingReview || reviewed.ReviewerIdx == "" {
 			t.Fatal(reviewed, err)

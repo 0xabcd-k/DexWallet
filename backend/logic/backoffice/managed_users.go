@@ -4,41 +4,46 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	userlogic "github.com/0xabcd-k/DexWallet/backend/logic/user"
+	usermodel "github.com/0xabcd-k/DexWallet/backend/model/user"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 const (
-	LookupUserIdx  = "idx"
-	LookupEmail    = "email"
-	LookupTelegram = "telegram"
+	ActionTransactionRestriction = "transaction_restriction"
+	LookupUserIdx                = "idx"
+	LookupEmail                  = "email"
+	LookupTelegram               = "telegram"
 )
 
 type ManagedProfile struct {
-	ID               int64           `db:"id"`
-	Nickname         string          `db:"nickname"`
-	Status           string          `db:"status"`
-	CreatedAt        time.Time       `db:"created_at"`
-	Email            string          `db:"email"`
-	TelegramID       string          `db:"telegram_id"`
-	TelegramUsername string          `db:"telegram_username"`
-	RestrictedUntil  sql.NullTime    `db:"restricted_until"`
-	ProProgress      decimal.Decimal `db:"pro_progress"`
-	ProUnlockedAt    sql.NullTime    `db:"pro_unlocked_at"`
-	ParentID         int64           `db:"parent_id"`
-	DirectReferrals  int64           `db:"direct_referrals"`
-	CompletedTasks   int64           `db:"completed_tasks"`
+	Restrictions        int64           `db:"transaction_restrictions"`
+	RestrictionRevision int64           `db:"restriction_revision"`
+	ID                  int64           `db:"id"`
+	Nickname            string          `db:"nickname"`
+	Status              string          `db:"status"`
+	CreatedAt           time.Time       `db:"created_at"`
+	Email               string          `db:"email"`
+	TelegramID          string          `db:"telegram_id"`
+	TelegramUsername    string          `db:"telegram_username"`
+	RestrictedUntil     sql.NullTime    `db:"restricted_until"`
+	ProProgress         decimal.Decimal `db:"pro_progress"`
+	ProUnlockedAt       sql.NullTime    `db:"pro_unlocked_at"`
+	ParentID            int64           `db:"parent_id"`
+	DirectReferrals     int64           `db:"direct_referrals"`
+	CompletedTasks      int64           `db:"completed_tasks"`
 }
 
 // Use the same read for the search predicate and the displayed bindings.
 // A detached or reassigned identity must never resolve through binding history.
-const managedProfileSQL = `SELECT u.id, u.status, u.nickname, u.created_at,
+const managedProfileSQL = `SELECT u.id, u.status, u.nickname, u.created_at, u.transaction_restrictions, u.restriction_revision,
     COALESCE(e.email_address,'') AS email,
     COALESCE(CAST(g.telegram_user_id AS CHAR),'') AS telegram_id, COALESCE(g.username,'') AS telegram_username,
     IF(u.payment_restricted_until>UTC_TIMESTAMP(6),u.payment_restricted_until,NULL) AS restricted_until,
@@ -91,4 +96,41 @@ func (s *Service) LookupProductUser(ctx context.Context, a Actor, by, value stri
 		err = apperror.New(apperror.NotFound, err)
 	}
 	return out, err
+}
+
+func (s *Service) ChangeTransactionRestriction(ctx context.Context, a Actor, idx, scope, operation string, revision int64, reason string) (*usermodel.User, error) {
+	if a.Realm != Admin {
+		return nil, apperror.New(apperror.PermissionDenied, nil)
+	}
+	id, err := s.UserIdx.Decode(strings.TrimSpace(idx))
+	if err != nil || !reasonOK(reason) {
+		return nil, apperror.New(apperror.InvalidArgument, err)
+	}
+	reason = strings.TrimSpace(reason)
+	target := &Account{Id: id}
+	var u *usermodel.User
+	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		m := s.store.session(tx)
+		if _, err := s.check(ctx, m, a, true, true); err != nil {
+			return err
+		}
+		var e error
+		u, e = s.users.ChangeRestrictionInSession(ctx, tx, id, scope, operation, revision)
+		if errors.Is(e, sqlx.ErrNotFound) {
+			return apperror.New(apperror.NotFound, e)
+		}
+		if e != nil {
+			return e
+		}
+		before, after := "allowed", "restricted"
+		if operation == userlogic.Restore {
+			before, after = after, before
+		}
+		return s.audit(ctx, m, a, ActionTransactionRestriction, Product, target,
+			fmt.Sprintf("%s %s v%d", scope, before, revision), fmt.Sprintf("%s %s v%d", scope, after, u.RestrictionRevision), reason, ResultSuccess)
+	})
+	if err != nil {
+		return nil, s.failure(ctx, a, ActionTransactionRestriction, Product, target, reason, err)
+	}
+	return u, nil
 }

@@ -71,7 +71,7 @@ func (s *Service) checkMerchantQuotePayer(ctx context.Context, row model.Merchan
 	if err != nil {
 		return err
 	}
-	return policy.CheckOutgoing(row.AmountUsd)
+	return policy.CheckMerchantPayment(row.AmountUsd)
 }
 
 func (s *Service) quoteMerchantChain(ctx context.Context, chain *chainassets.Service, actor user.Actor, token, wallet, asset string, includeFeeTerms bool) (chainassets.DepositPreview, error) {
@@ -263,7 +263,7 @@ func (s *Service) authorizeMerchantChain(ctx context.Context, chain *chainassets
 		if now.UnixMilli() >= q.ExpiresAt || now.Before(rec.ConfirmedAt) || !now.Before(row.ExpiresAt) {
 			return apperror.New(apperror.Conflict, nil)
 		}
-		if err = policy.CheckOutgoing(row.AmountUsd); err != nil {
+		if err = policy.CheckMerchantPayment(row.AmountUsd); err != nil {
 			return err
 		}
 		accepted := sql.NullTime{Time: now.Truncate(time.Millisecond), Valid: true}

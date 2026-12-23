@@ -317,6 +317,7 @@ test('administrator creates an immutable plan and assigns it with previous plan 
 });
 
 const managedPayer: ManagedUserDetails = {
+  restrictions: { revision: 0, scopes: [] },
   idx: userIdx, nickname: 'Payer', status: 'active', createdAt: Date.UTC(2026, 10, 1),
   email: 'owner@example.com', telegramId: '9007199254740993', telegramUsername: 'book_reader',
   restrictedUntil: Date.UTC(2027, 1, 1), proProgress: '2010', proUnlockedAt: Date.UTC(2026, 11, 1),
@@ -406,6 +407,60 @@ test('managed user search keeps exact identities, scopes activity and confirms t
   await expect(page.getByLabel('Account ID', { exact: true })).toHaveValue(userIdx);
   await expect(access.getByRole('button', { name: 'Enable' })).toBeVisible();
   await expect(entries.getByText('+12.50 USD')).toBeVisible();
+});
+
+test('managed user restrictions require confirmation and refresh after a concurrent change', async ({ page }) => {
+  await openAdminSession(page);
+  const profile = { ...managedPayer };
+  await page.route('**/api/v1/admin/users/lookup', route => {
+    expect(route.request().postDataJSON()).toEqual({ by: 'idx', value: userIdx });
+    return route.fulfill({ json: envelope(profile) });
+  });
+  await page.route('**/api/v1/admin/users/*/account-entries*', route => route.fulfill({ json: envelope({ entries: [], nextCursor: '' }) }));
+  await page.route('**/api/v1/admin/transfer-limit-plans*', route => route.fulfill({ json: envelope({ plans: [] }) }));
+  await page.route('**/api/v1/admin/users/*/transfer-limit-plan', route => route.fulfill({ json: envelope({
+    plan: { name: 'Standard', idx: '01234567890123457', minAmount: '0.01', maxAmount: '100.00', dailyOutgoingLimit: '500.00' },
+    usedToday: '0.00', remainingToday: '500.00', resetAt: '2027-01-31T00:00:00Z', restrictedUntil: '',
+  }) }));
+  let writes = 0;
+  await page.route('**/api/v1/admin/users/' + userIdx + '/transaction-restrictions', route => {
+    const revision = writes++;
+    expect(route.request().method()).toBe('PUT');
+    expect(route.request().postDataJSON()).toEqual({
+      scope: 'withdrawal', operation: revision === 0 ? 'restrict' : 'restore', revision, reason: 'Review ' + revision,
+    });
+    if (revision === 1) {
+      profile.restrictions = { revision: 2, scopes: ['withdrawal', 'transfer'] };
+      return route.fulfill({ status: 409, json: { code: 'CONFLICT', traceId: 'concurrent', message: 'conflict' } });
+    }
+    profile.restrictions = { revision: revision + 1, scopes: [revision === 0 ? 'withdrawal' : 'transfer'] };
+    return route.fulfill({ json: envelope(profile.restrictions) });
+  });
+  await page.goto('http://127.0.0.1:5175/users');
+  await page.getByLabel('Account ID', { exact: true }).fill(userIdx);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Transaction restrictions' });
+  const withdrawal = panel.getByRole('button', { name: /USD withdrawals/ });
+  const transfer = panel.getByRole('button', { name: /Personal USD transfers/ });
+  async function change(revision: number) {
+    await withdrawal.click();
+    const review = panel.getByRole('button', { name: 'Review change' });
+    await expect(review).toBeDisabled();
+    await panel.getByLabel('Reason for this restriction change').fill('Review ' + revision);
+    await review.click();
+    expect(writes).toBe(revision);
+    await panel.getByRole('button', { name: revision === 0 ? 'Confirm restriction' : 'Confirm restoration' }).click();
+  }
+  await change(0);
+  await expect(withdrawal).toContainText('Restricted');
+  await expect(transfer).toContainText('Unrestricted');
+  await change(1);
+  await panel.getByRole('button', { name: 'Check user restrictions again' }).click();
+  await expect(transfer).toContainText('Restricted');
+  await change(2);
+  await expect(withdrawal).toContainText('Unrestricted');
+  await expect(transfer).toContainText('Restricted');
+  expect(writes).toBe(3);
 });
 
 async function openAdminSession(page: Page) {

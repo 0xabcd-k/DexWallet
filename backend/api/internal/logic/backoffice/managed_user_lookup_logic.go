@@ -52,7 +52,8 @@ func (l *ManagedUserLookupLogic) ManagedUserLookup(req *types.ManagedUserLookupR
 		return nil, err
 	}
 	data := types.ManagedUserDetails{
-		Idx: idx, Nickname: u.Nickname, Status: u.Status, CreatedAt: u.CreatedAt.UnixMilli(),
+		Restrictions: restrictionData(u.RestrictionRevision, u.Restrictions),
+		Idx:          idx, Nickname: u.Nickname, Status: u.Status, CreatedAt: u.CreatedAt.UnixMilli(),
 		Email: u.Email, TelegramId: u.TelegramID, TelegramUsername: u.TelegramUsername,
 		ProProgress: u.ProProgress.String(), ParentIdx: parent, DirectReferrals: u.DirectReferrals,
 		CompletedTasks: u.CompletedTasks, Accounts: balances.Accounts,

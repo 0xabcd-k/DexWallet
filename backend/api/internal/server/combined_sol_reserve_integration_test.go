@@ -245,9 +245,15 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	original := prepare(a, terms.QuoteIdx)
 	req := types.AuthorizeMerchantSolRequest{QuoteIdx: original.QuoteIdx, ShareToken: share, UserSignature: sign(original), SolFailureFeeCapUsd: terms.FailureFeeCapUsd}
 	call("POST", prefix+"authorize-combined-sol", b.token, req, 404, "NOT_FOUND")
-	for range 2 {
-		call("POST", prefix+"authorize-combined-sol", a.token, req, 200, "OK")
-	}
+	// A reservation alone is not a signed payment. Recheck on authorization,
+	// while a submitted signature can still be replayed after a restriction.
+	exec("UPDATE user SET transaction_restrictions=? WHERE id=?", user.MerchantPayment, a.actor.UserID)
+	call("POST", prefix+"authorize-combined-sol", a.token, req, 423, "TRANSACTION_RESTRICTED")
+	exec("UPDATE user SET transaction_restrictions=0 WHERE id=?", a.actor.UserID)
+	call("POST", prefix+"authorize-combined-sol", a.token, req, 200, "OK")
+	exec("UPDATE user SET transaction_restrictions=? WHERE id=?", user.MerchantPayment, a.actor.UserID)
+	call("POST", prefix+"authorize-combined-sol", a.token, req, 200, "OK")
+	exec("UPDATE user SET transaction_restrictions=0 WHERE id=?", a.actor.UserID)
 	signed := checkout(a.token)
 	if signed.CombinedSolState != "accepted" || signed.SolAttemptStatus != "waiting" || signed.State != "processing" {
 		t.Fatal("missing accepted original", signed)

@@ -40,6 +40,10 @@ export function Audits() {
     };
   }, [client, page, revision]);
   const displayValue = (row: BackofficeAuditItem, value: string) => {
+    if (row.action === 'transaction_restriction' && value) {
+      const [scope, status, revision] = value.split(' ');
+      return [t('scope_' + scope), t(status === 'restricted' ? 'scopeBlocked' : 'scopeAllowed'), revision].join(' · ');
+    }
     if (row.action === 'change_status' || row.action === 'create_account') {
       if (value === 'active') return t('boActive');
       if (value === 'disabled') return t('boDisabled');

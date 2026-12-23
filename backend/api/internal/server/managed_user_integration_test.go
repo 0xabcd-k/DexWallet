@@ -4,6 +4,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,5 +86,64 @@ func checkManagedUser(t *testing.T, s *shared.ServiceContext, admin, merchant, u
 	r := read(users + other.Idx + "/account-entries?before=" + first.NextCursor)
 	if len(r.Entries) != 1 || r.Entries[0].Amount != "80.00" || r.Entries[0].BusinessIdx == payment {
 		t.Fatal("cursor escaped owner", r)
+	}
+}
+
+func changeRestriction(t *testing.T, call orderHTTPCall, admin, idx, scope, operation string) types.TransactionRestrictions {
+	t.Helper()
+	previous := readManagedUser(t, call, admin, bo.LookupUserIdx, idx).Restrictions
+	req := types.ChangeTransactionRestrictionRequest{Scope: scope, Operation: operation, Revision: previous.Revision, Reason: "reviewed transaction"}
+	_, raw := call("PUT", "/v1/admin/users/"+idx+"/transaction-restrictions", admin, req, 200, "OK")
+	var result types.TransactionRestrictions
+	if err := json.Unmarshal(raw, &result); err != nil || result.Revision != previous.Revision+1 || slices.Contains(result.Scopes, scope) != (operation == "restrict") {
+		t.Fatal("transaction restriction", err, previous, result)
+	}
+	return result
+}
+
+func checkPaymentRestrictions(t *testing.T, s *shared.ServiceContext, call orderHTTPCall, admin, merchant, payer, idx, recipient string, payment types.PayMerchantBalanceRequest) {
+	t.Helper()
+	url := "/v1/admin/users/" + idx + "/transaction-restrictions"
+	req := types.ChangeTransactionRestrictionRequest{Scope: "transfer", Operation: "restrict", Reason: "reviewed transaction"}
+	for _, token := range []string{merchant, payer} {
+		call("PUT", url, token, req, 401, "UNAUTHENTICATED")
+	}
+	bad := req
+	bad.Scope = "all"
+	call("PUT", url, admin, bad, 400, "INVALID_ARGUMENT")
+	bad = req
+	bad.Reason = "   "
+	call("PUT", url, admin, bad, 400, "INVALID_ARGUMENT")
+	if _, err := s.DB.Exec("ALTER TABLE backoffice_audit ADD CONSTRAINT test_restriction_audit CHECK (action<>'transaction_restriction' OR result<>'success')"); err != nil {
+		t.Fatal(err)
+	}
+	call("PUT", url, admin, req, 500, "INTERNAL_ERROR")
+	if _, err := s.DB.Exec("ALTER TABLE backoffice_audit DROP CHECK test_restriction_audit"); err != nil {
+		t.Fatal(err)
+	}
+	if r := readManagedUser(t, call, admin, bo.LookupUserIdx, idx).Restrictions; r.Revision != 0 || len(r.Scopes) != 0 {
+		t.Fatal("restriction survived failed audit", r)
+	}
+	changeRestriction(t, call, admin, idx, "transfer", "restrict")
+	call("POST", "/v1/user/transfers", payer, map[string]string{"recipientIdx": recipient, "amount": "1.00", "requestKey": "scope_transfer_one"}, 423, "TRANSACTION_RESTRICTED")
+	changeRestriction(t, call, admin, idx, "merchant_payment", "restrict")
+	call("POST", "/v1/user/merchant-checkout/pay-balance", payer, payment, 423, "TRANSACTION_RESTRICTED")
+	r := changeRestriction(t, call, admin, idx, "merchant_payment", "restore")
+	if !slices.Equal(r.Scopes, []string{"transfer"}) {
+		t.Fatal("another scope changed", r)
+	}
+	// The merchant permission went through a full cycle. An earlier screen must
+	// not be able to reapply its decision even when the visible state matches.
+	req.Revision = 1
+	req.Scope = "merchant_payment"
+	call("PUT", url, admin, req, 409, "CONFLICT")
+	_, raw := call("GET", "/v1/user/transfer-policy", payer, nil, 200, "OK")
+	var policy types.TransferPolicyData
+	if err := json.Unmarshal(raw, &policy); err != nil || !policy.TransferRestricted || policy.MerchantPaymentRestricted || policy.UsedToday != "0.00" || policy.RestrictedUntil != "" {
+		t.Fatal("user policy", err, policy)
+	}
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action=? AND target_realm=? AND result='success' AND reason=? AND before_value='merchant_payment restricted v2' AND after_value='merchant_payment allowed v3'", bo.ActionTransactionRestriction, bo.Product, req.Reason).Scan(&count); err != nil || count != 1 {
+		t.Fatal("restriction audit", err, count)
 	}
 }

@@ -127,7 +127,7 @@ func (s *Service) AuthorizeCombinedSolana(ctx context.Context, chain *chainasset
 		if !row.SolAcceptedAt.Time.Before(policy.ResetAt.AddDate(0, 0, -1)) {
 			policy.Remaining = policy.Plan.DailyOutgoingLimit.Sub(policy.Used.Sub(row.AmountUsd))
 		}
-		if err = policy.CheckOutgoing(row.AmountUsd); err != nil {
+		if err = policy.CheckMerchantPayment(row.AmountUsd); err != nil {
 			return err
 		}
 		now = now.Truncate(time.Millisecond)

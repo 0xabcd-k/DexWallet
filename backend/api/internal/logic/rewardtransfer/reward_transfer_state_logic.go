@@ -27,7 +27,7 @@ func (l *RewardTransferStateLogic) RewardTransferState() (*types.RewardTransferS
 	if err != nil {
 		return nil, err
 	}
-	data := types.RewardTransferStateData{Available: s.Available, Pro: s.Pro, MinimumAmount: decimal.NewFromInt(rewardtransfer.MinimumUSD).StringFixed(2), Fee: "0.00", RewardUsd: s.RewardUSD, PendingUsd: s.PendingUSD}
+	data := types.RewardTransferStateData{Restricted: s.Restricted, Available: s.Available, Pro: s.Pro, MinimumAmount: decimal.NewFromInt(rewardtransfer.MinimumUSD).StringFixed(2), Fee: "0.00", RewardUsd: s.RewardUSD, PendingUsd: s.PendingUSD}
 	if err != nil {
 		return nil, err
 	}

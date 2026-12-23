@@ -168,12 +168,19 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 
 	*origin = "https://localhost"
 	call("POST", orderPath+"/confirm", payer, nil, 409, "CONFLICT")
-	for range 2 {
+	changeRestriction(t, call, admin, idx, "withdrawal", "restrict")
+	call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.FailedFeeRule}, 423, "TRANSACTION_RESTRICTED")
+	changeRestriction(t, call, admin, idx, "withdrawal", "restore")
+	for i := range 2 {
+		if i == 1 {
+			changeRestriction(t, call, admin, idx, "withdrawal", "restrict")
+		}
 		_, raw = call("POST", orderPath+"/confirm", payer, map[string]string{"failureFeeRule": withdrawal.FailedFeeRule}, 200, "OK")
 		if e = json.Unmarshal(raw, &order); e != nil || order.Status != withdrawal.PendingReview {
 			t.Fatal(order, e)
 		}
 	}
+	changeRestriction(t, call, admin, idx, "withdrawal", "restore")
 	*origin = "https://mini.example.test"
 	call("POST", orderPath+"/cancel", central, nil, 403, "PERMISSION_DENIED")
 	_, raw = call("GET", orderPath, central, nil, 200, "OK")

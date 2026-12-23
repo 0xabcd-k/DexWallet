@@ -21,6 +21,7 @@ const (
 	AnotherIdentityRequired           Code = "ANOTHER_IDENTITY_REQUIRED"
 	IdentityAlreadyBound              Code = "IDENTITY_ALREADY_BOUND"
 	PaymentRestricted                 Code = "PAYMENT_RESTRICTED"
+	TransactionRestricted             Code = "TRANSACTION_RESTRICTED"
 	TransferAmountLimit               Code = "TRANSFER_AMOUNT_LIMIT"
 	TransferDailyLimit                Code = "TRANSFER_DAILY_LIMIT"
 	InsufficientBalance               Code = "INSUFFICIENT_BALANCE"

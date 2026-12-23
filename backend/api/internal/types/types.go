@@ -964,6 +964,14 @@ type ChangeMerchantReturnRequest struct {
 	Reason          string `json:"reason"`
 }
 
+type ChangeTransactionRestrictionRequest struct {
+	Idx       string `path:"idx"`
+	Scope     string `json:"scope,options=transfer|merchant_payment|deposit|withdrawal|reward_transfer"`
+	Operation string `json:"operation,options=restrict|restore"`
+	Revision  int64  `json:"revision"`
+	Reason    string `json:"reason"`
+}
+
 type ClaimPreviewData struct {
 	Task             TaskData `json:"task"`
 	Mode             string   `json:"mode,options=self|help"`
@@ -1358,7 +1366,7 @@ type EmailLoginRequest struct {
 }
 
 type ErrorResponse struct {
-	Code    string `json:"code,options=INVALID_ARGUMENT|UNAUTHENTICATED|PERMISSION_DENIED|NOT_FOUND|METHOD_NOT_ALLOWED|CONFLICT|UNPROCESSABLE|RATE_LIMITED|INTERNAL_ERROR|SERVICE_UNAVAILABLE|REQUEST_TIMEOUT|PAYLOAD_TOO_LARGE|AUTH_PROOF_INVALID|IDENTITY_OCCUPIED|ANOTHER_IDENTITY_REQUIRED|IDENTITY_ALREADY_BOUND|PAYMENT_RESTRICTED|TRANSFER_AMOUNT_LIMIT|TRANSFER_DAILY_LIMIT|INSUFFICIENT_BALANCE|TRANSFER_REQUEST_CONFLICT|TRANSFER_OUTCOME_UNKNOWN|TRANSFER_BUSY|TRANSFER_RECIPIENT_UNAVAILABLE|IDENTITY_HISTORY_UNKNOWN|TASK_TELEGRAM_REQUIRED|TASK_UNAVAILABLE|TASK_ALREADY_COMPLETED|TASK_BINDING_CHANGED|TASK_VERIFICATION_UNAVAILABLE|TASK_NOT_MEMBER|TASK_CONTEXT_CHANGED|TASK_INVITATION_INVALID|TASK_INVITATION_REQUIRED_FIRST|TASK_REQUEST_CONFLICT|TASK_OUTCOME_UNKNOWN|TASK_BUSY|TASK_HISTORY_UNKNOWN|DRAW_UNAVAILABLE|DRAW_VERSION_CHANGED|DRAW_REQUEST_CONFLICT|DRAW_OUTCOME_UNKNOWN|DRAW_BUSY|REWARD_TRANSFER_PRO_REQUIRED|REWARD_TRANSFER_MINIMUM|REWARD_TRANSFER_REQUEST_CONFLICT|REWARD_TRANSFER_OUTCOME_UNKNOWN|REWARD_RISK_UNAVAILABLE|WITHDRAWAL_BUDGET_TOO_LOW|WITHDRAWAL_NILE_ACCOUNT_REQUIRED|WITHDRAWAL_USDC_ACCOUNT_REQUIRED|WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED|MERCHANT_REGISTRATION_IN_USE"`
+	Code    string `json:"code,options=INVALID_ARGUMENT|UNAUTHENTICATED|PERMISSION_DENIED|NOT_FOUND|METHOD_NOT_ALLOWED|CONFLICT|UNPROCESSABLE|RATE_LIMITED|INTERNAL_ERROR|SERVICE_UNAVAILABLE|REQUEST_TIMEOUT|PAYLOAD_TOO_LARGE|AUTH_PROOF_INVALID|IDENTITY_OCCUPIED|ANOTHER_IDENTITY_REQUIRED|IDENTITY_ALREADY_BOUND|PAYMENT_RESTRICTED|TRANSACTION_RESTRICTED|TRANSFER_AMOUNT_LIMIT|TRANSFER_DAILY_LIMIT|INSUFFICIENT_BALANCE|TRANSFER_REQUEST_CONFLICT|TRANSFER_OUTCOME_UNKNOWN|TRANSFER_BUSY|TRANSFER_RECIPIENT_UNAVAILABLE|IDENTITY_HISTORY_UNKNOWN|TASK_TELEGRAM_REQUIRED|TASK_UNAVAILABLE|TASK_ALREADY_COMPLETED|TASK_BINDING_CHANGED|TASK_VERIFICATION_UNAVAILABLE|TASK_NOT_MEMBER|TASK_CONTEXT_CHANGED|TASK_INVITATION_INVALID|TASK_INVITATION_REQUIRED_FIRST|TASK_REQUEST_CONFLICT|TASK_OUTCOME_UNKNOWN|TASK_BUSY|TASK_HISTORY_UNKNOWN|DRAW_UNAVAILABLE|DRAW_VERSION_CHANGED|DRAW_REQUEST_CONFLICT|DRAW_OUTCOME_UNKNOWN|DRAW_BUSY|REWARD_TRANSFER_PRO_REQUIRED|REWARD_TRANSFER_MINIMUM|REWARD_TRANSFER_REQUEST_CONFLICT|REWARD_TRANSFER_OUTCOME_UNKNOWN|REWARD_RISK_UNAVAILABLE|WITHDRAWAL_BUDGET_TOO_LOW|WITHDRAWAL_NILE_ACCOUNT_REQUIRED|WITHDRAWAL_USDC_ACCOUNT_REQUIRED|WITHDRAWAL_TEST_USDT_ACCOUNT_REQUIRED|MERCHANT_REGISTRATION_IN_USE"`
 	Message string `json:"message"`
 	TraceId string `json:"traceId"`
 }
@@ -1622,20 +1630,21 @@ type ManagedUserData struct {
 }
 
 type ManagedUserDetails struct {
-	Idx              string           `json:"idx"`
-	Nickname         string           `json:"nickname"`
-	Status           string           `json:"status,options=active|disabled"`
-	CreatedAt        int64            `json:"createdAt"`
-	Email            string           `json:"email,optional,omitempty"`
-	TelegramId       string           `json:"telegramId,optional,omitempty"`
-	TelegramUsername string           `json:"telegramUsername,optional,omitempty"`
-	RestrictedUntil  int64            `json:"restrictedUntil,optional,omitempty"`
-	ProProgress      string           `json:"proProgress"`
-	ProUnlockedAt    int64            `json:"proUnlockedAt,optional,omitempty"`
-	ParentIdx        string           `json:"parentIdx,optional,omitempty"`
-	DirectReferrals  int64            `json:"directReferrals"`
-	CompletedTasks   int64            `json:"completedTasks"`
-	Accounts         []AccountBalance `json:"accounts"`
+	Restrictions     TransactionRestrictions `json:"restrictions"`
+	Idx              string                  `json:"idx"`
+	Nickname         string                  `json:"nickname"`
+	Status           string                  `json:"status,options=active|disabled"`
+	CreatedAt        int64                   `json:"createdAt"`
+	Email            string                  `json:"email,optional,omitempty"`
+	TelegramId       string                  `json:"telegramId,optional,omitempty"`
+	TelegramUsername string                  `json:"telegramUsername,optional,omitempty"`
+	RestrictedUntil  int64                   `json:"restrictedUntil,optional,omitempty"`
+	ProProgress      string                  `json:"proProgress"`
+	ProUnlockedAt    int64                   `json:"proUnlockedAt,optional,omitempty"`
+	ParentIdx        string                  `json:"parentIdx,optional,omitempty"`
+	DirectReferrals  int64                   `json:"directReferrals"`
+	CompletedTasks   int64                   `json:"completedTasks"`
+	Accounts         []AccountBalance        `json:"accounts"`
 }
 
 type ManagedUserEntriesRequest struct {
@@ -3532,6 +3541,7 @@ type RewardTransferReviewRequest struct {
 }
 
 type RewardTransferStateData struct {
+	Restricted    bool   `json:"restricted,optional,omitempty"`
 	Available     bool   `json:"available"`
 	Pro           bool   `json:"pro"`
 	MinimumAmount string `json:"minimumAmount"`
@@ -4139,6 +4149,18 @@ type TonWithdrawalPreviewResponse struct {
 	Data    TonWithdrawalPreviewData `json:"data"`
 }
 
+type TransactionRestrictions struct {
+	Revision int64    `json:"revision"`
+	Scopes   []string `json:"scopes"`
+}
+
+type TransactionRestrictionsResponse struct {
+	Code    string                  `json:"code,options=OK"`
+	Message string                  `json:"message"`
+	TraceId string                  `json:"traceId"`
+	Data    TransactionRestrictions `json:"data"`
+}
+
 type TransferByRequestRequest struct {
 	RequestKey string `path:"requestKey"`
 }
@@ -4167,11 +4189,13 @@ type TransferLimitPlan struct {
 }
 
 type TransferPolicyData struct {
-	Plan            TransferLimitPlan `json:"plan"`
-	UsedToday       string            `json:"usedToday"`
-	RemainingToday  string            `json:"remainingToday"`
-	ResetAt         string            `json:"resetAt"`
-	RestrictedUntil string            `json:"restrictedUntil"`
+	TransferRestricted        bool              `json:"transferRestricted,optional,omitempty"`
+	MerchantPaymentRestricted bool              `json:"merchantPaymentRestricted,optional,omitempty"`
+	Plan                      TransferLimitPlan `json:"plan"`
+	UsedToday                 string            `json:"usedToday"`
+	RemainingToday            string            `json:"remainingToday"`
+	ResetAt                   string            `json:"resetAt"`
+	RestrictedUntil           string            `json:"restrictedUntil"`
 }
 
 type TransferPolicyResponse struct {

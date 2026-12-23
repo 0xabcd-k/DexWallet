@@ -46,7 +46,9 @@ func PolicyReply(ctx context.Context, secret string, p *transfer.Policy, err err
 	if err != nil {
 		return nil, err
 	}
-	return &types.TransferPolicyResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: types.TransferPolicyData{Plan: plan, UsedToday: p.Used.StringFixed(2), RemainingToday: p.Remaining.StringFixed(2), ResetAt: TimeString(p.ResetAt), RestrictedUntil: TimeString(p.RestrictedUntil)}}, nil
+	return &types.TransferPolicyResponse{Code: SuccessCode, Message: "OK", TraceId: TraceID(ctx), Data: types.TransferPolicyData{
+		TransferRestricted: p.TransferRestricted, MerchantPaymentRestricted: p.MerchantPaymentRestricted,
+		Plan: plan, UsedToday: p.Used.StringFixed(2), RemainingToday: p.Remaining.StringFixed(2), ResetAt: TimeString(p.ResetAt), RestrictedUntil: TimeString(p.RestrictedUntil)}}, nil
 }
 func TransferReply(ctx context.Context, secret string, actorID int64, row *model.TransferOrder, err error) (*types.TransferResponse, error) {
 	if err != nil {

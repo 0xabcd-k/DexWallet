@@ -133,7 +133,7 @@ func (s *Service) ReserveCombinedSolana(ctx context.Context, chain *chainassets.
 		if !now.Before(r.ExpiresAt) || order.AmountUsd.Sub(r.BalanceUsd).StringFixed(2) != q.TargetUSD {
 			return apperror.New(apperror.Conflict, nil)
 		}
-		if err = policy.CheckOutgoing(order.AmountUsd); err != nil {
+		if err = policy.CheckMerchantPayment(order.AmountUsd); err != nil {
 			return err
 		}
 		principal, err := s.accounts.Hold(ctx, tx, account.HoldRequest{UserID: u.Id, BusinessType: account.BusinessCombinedSolPrincipal, BusinessID: r.Id, Amount: r.BalanceUsd})

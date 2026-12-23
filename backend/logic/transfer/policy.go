@@ -45,10 +45,11 @@ func ValidatePlan(p *model.TransferLimitPlan) error {
 }
 
 type Policy struct {
-	Plan            *model.TransferLimitPlan
-	Used, Remaining decimal.Decimal
-	ResetAt         time.Time
-	RestrictedUntil time.Time
+	TransferRestricted, MerchantPaymentRestricted bool
+	Plan                                          *model.TransferLimitPlan
+	Used, Remaining                               decimal.Decimal
+	ResetAt                                       time.Time
+	RestrictedUntil                               time.Time
 }
 
 // ReadPolicy must use the transaction connection after the user lock for writes.
@@ -83,7 +84,10 @@ func ReadPolicy(ctx context.Context, conn sqlx.SqlConn, u *usermodel.User) (*Pol
 		return nil, now, err
 	}
 	used := total.Used
-	policy := &Policy{Plan: p, Used: used, Remaining: decimal.Max(decimal.Zero, p.DailyOutgoingLimit.Sub(used)), ResetAt: end}
+	policy := &Policy{
+		TransferRestricted:        userlogic.PersonalTransfer.Blocked(u.TransactionRestrictions),
+		MerchantPaymentRestricted: userlogic.MerchantPayment.Blocked(u.TransactionRestrictions),
+		Plan:                      p, Used: used, Remaining: decimal.Max(decimal.Zero, p.DailyOutgoingLimit.Sub(used)), ResetAt: end}
 	if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 		policy.RestrictedUntil = u.PaymentRestrictedUntil.Time.UTC()
 	}
@@ -132,8 +136,14 @@ func (s *Service) Detail(ctx context.Context, actor userlogic.Actor, id int64) (
 	return row, completed(row)
 }
 
-// CheckOutgoing applies the payer's restrictions and remaining UTC day budget.
-func (p *Policy) CheckOutgoing(amount decimal.Decimal) error {
+func (p *Policy) CheckMerchantPayment(amount decimal.Decimal) error {
+	return p.checkOutgoing(amount, p.MerchantPaymentRestricted)
+}
+
+func (p *Policy) checkOutgoing(amount decimal.Decimal, restricted bool) error {
+	if restricted {
+		return apperror.New(apperror.TransactionRestricted, nil)
+	}
 	if !p.RestrictedUntil.IsZero() {
 		return ErrRestricted
 	}

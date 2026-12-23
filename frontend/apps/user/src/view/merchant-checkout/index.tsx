@@ -34,6 +34,7 @@ function paymentProblem(amount: string, { balance, policy }: Budget) {
   const value = cents(amount), min = cents(policy.plan.minAmount), max = cents(policy.plan.maxAmount);
   const remaining = cents(policy.remainingToday), available = cents(balance);
   if (value === undefined || min === undefined || max === undefined || remaining === undefined || available === undefined || value <= 0n) return 'invalidTransferAmount';
+  if (policy.merchantPaymentRestricted) return 'transactionRestricted';
   if (Date.parse(policy.restrictedUntil) > Date.now()) return 'transferRestricted';
   if (value < min || value > max) return 'transferAmountLimit';
   if (value > remaining) return 'transferDailyLimit';

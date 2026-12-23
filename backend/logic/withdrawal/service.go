@@ -362,6 +362,9 @@ func (s *Service) ConfirmOrder(ctx context.Context, a user.Actor, id int64, cons
 		if !now.Before(r.ExpiresAt) {
 			return apperror.New(apperror.Conflict, fmt.Errorf("quote expired"))
 		}
+		if user.USDWithdrawal.Blocked(u.TransactionRestrictions) {
+			return apperror.New(apperror.TransactionRestricted, nil)
+		}
 		if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 			return apperror.New(apperror.PaymentRestricted, nil)
 		}

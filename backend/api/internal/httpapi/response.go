@@ -63,6 +63,7 @@ var descriptions = map[apperror.Code]description{
 	apperror.WithdrawalBudgetTooLow:            {422, "USD withdrawal limit cannot cover the network costs and a positive payout"},
 	apperror.WithdrawalNileAccountRequired:     {422, "TRX preview requires an activated receiving wallet on Nile"},
 	apperror.WithdrawalUsdcAccountRequired:     {422, "Receiving wallet needs an existing USDC associated token account"},
+	apperror.TransactionRestricted:             {423, "This transaction type is restricted"},
 	apperror.PaymentRestricted:                 {423, "Payments temporarily restricted"},
 	apperror.TransferAmountLimit:               {422, "Transfer amount outside plan limits"},
 	apperror.TransferDailyLimit:                {422, "Daily transfer limit exceeded"},

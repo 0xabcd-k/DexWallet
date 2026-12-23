@@ -57,8 +57,8 @@ func New(conn sqlx.SqlConn, tx Transactor, a *account.Service, r risk.Assessor) 
 
 type Request struct{ Key, Amount string }
 type State struct {
-	Available, Pro        bool
-	RewardUSD, PendingUSD string
+	Available, Pro, Restricted bool
+	RewardUSD, PendingUSD      string
 }
 
 func ParseAmount(raw string) (decimal.Decimal, error) {
@@ -101,11 +101,14 @@ func isPro(ctx context.Context, conn sqlx.SqlConn, id int64) (bool, error) {
 	return r.ProUnlockedAt.Valid, nil
 }
 func (s *Service) State(ctx context.Context, a users.Actor) (*State, error) {
-	if err := s.authorized(ctx, a); err != nil {
+	u, err := usermodel.NewUserModel(s.conn).FindOne(ctx, a.UserID)
+	if err != nil {
 		return nil, err
 	}
-	state := &State{Available: s.risk != nil, RewardUSD: "0.00", PendingUSD: "0.00"}
-	var err error
+	if err = authorize(u, a); err != nil {
+		return nil, err
+	}
+	state := &State{Available: s.risk != nil, Restricted: users.RewardTransfer.Blocked(u.TransactionRestrictions), RewardUSD: "0.00", PendingUSD: "0.00"}
 	state.Pro, err = isPro(ctx, s.conn, a.UserID)
 	if err != nil {
 		return nil, err
@@ -228,6 +231,9 @@ func (s *Service) Submit(ctx context.Context, a users.Actor, req Request) (*mode
 	if err != nil {
 		return nil, err
 	}
+	if state.Restricted {
+		return nil, apperror.New(apperror.TransactionRestricted, nil)
+	}
 	if !state.Pro {
 		return nil, apperror.New(apperror.RewardTransferProRequired, nil)
 	}
@@ -268,6 +274,9 @@ func (s *Service) Submit(ctx context.Context, a users.Actor, req Request) (*mode
 		}
 		if !errors.Is(err, model.ErrNotFound) {
 			return err
+		}
+		if users.RewardTransfer.Blocked(u.TransactionRestrictions) {
+			return apperror.New(apperror.TransactionRestricted, nil)
 		}
 		pro, err := isPro(ctx, conn, a.UserID)
 		if err != nil {

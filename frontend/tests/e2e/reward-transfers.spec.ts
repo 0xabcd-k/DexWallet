@@ -25,6 +25,19 @@ test('risk review is shown independently from eligibility, then rejection return
 });
 test('automatic route credits USD after confirmation',async({page})=>{const s=await fixture(page);s.result={...s.result,status:'completed',resolvedAt:'2026-11-15T00:01:00Z'};await page.goto(`${base}/#/reward-transfers`);await submit(page);await expect(page.getByRole('heading',{name:'Transferred to USD balance'})).toBeVisible();expect(s.posts).toBe(1);});
 test('business eligibility and insufficient rewards disable confirmation',async({page})=>{const s=await fixture(page,false);await page.goto(`${base}/#/reward-transfers`);await page.getByRole('textbox',{name:'Amount (USD)',exact:true}).fill('4');await expect(page.getByRole('button',{name:'Confirm transfer',exact:true})).toBeDisabled();await expect(page.getByText('Pro is required to apply.',{exact:true})).toBeVisible();await expect(page.getByText('Insufficient available rewards.',{exact:true})).toBeVisible();expect(s.posts).toBe(0);});
+test('restricted reward transfers still allow viewing previous applications', async ({ page }) => {
+  const state = await fixture(page);
+  await page.route('**/api/v1/user/reward-transfer-state', route => route.fulfill({ json: envelope({
+    available: true, pro: true, restricted: true, minimumAmount: '2.00', rewardUsd: '3.00', pendingUsd: '2.00', fee: '0.00',
+  }) }));
+  await page.goto(`${base}/#/reward-transfers`);
+  await page.getByRole('textbox', { name: 'Amount (USD)', exact: true }).fill('2.00');
+  await expect(page.getByRole('alert')).toContainText('New transactions of this type are restricted');
+  await expect(page.getByRole('button', { name: 'Confirm transfer', exact: true })).toBeDisabled();
+  await page.getByRole('link', { name: 'My reward transfers' }).click();
+  await expect(page.getByText('Awaiting manual review')).toBeVisible();
+  expect(state.posts).toBe(0);
+});
 test('lost response retains amount and key across reload and lookup miss',async({page})=>{
  const s=await fixture(page);let visible=false;
  await page.route('**/api/v1/user/reward-transfers',route=>{s.posts++;s.key=route.request().postDataJSON().requestKey;return route.abort('failed');});

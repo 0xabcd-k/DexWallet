@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { Button, Input, Table } from 'antd';
 import { useTranslation } from '@dexwallet/i18n';
 import { decodeData } from '@dexwallet/api-client';
-import type { AccountEntry, AccountEntriesData, ManagedUserDetails, ManagedUserLookupRequest, ManagedUserStatusRequest } from '@dexwallet/api-contract/platform';
+import type { ChangeTransactionRestrictionRequest, TransactionRestrictions, AccountEntry, AccountEntriesData, ManagedUserDetails, ManagedUserLookupRequest, ManagedUserStatusRequest } from '@dexwallet/api-contract/platform';
 import { useAuth, Failure } from './auth';
 import { UserLimitPlan } from './limits';
 import { decodeUser } from './client';
@@ -95,6 +95,70 @@ function UserProfile({ user }: { user: ManagedUserDetails }) {
   </>;
 }
 
+type Scope = ChangeTransactionRestrictionRequest['scope'];
+const scopeLabels = {
+  transfer: 'scope_transfer', merchant_payment: 'scope_merchant_payment', deposit: 'scope_deposit',
+  withdrawal: 'scope_withdrawal', reward_transfer: 'scope_reward_transfer',
+} satisfies Record<Scope, string>;
+
+function RestrictionPanel({ user, busy, setSaving, onChange, reload }: {
+  user: ManagedUserDetails; busy: boolean; setSaving: (saving: boolean) => void;
+  onChange: (value: TransactionRestrictions) => void; reload: () => void;
+}) {
+  const { client } = useAuth(), { t } = useTranslation();
+  const [scope, setScope] = useState<Scope>();
+  const [reason, setReason] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const { scopes, revision } = user.restrictions;
+  const restore = scope && scopes.includes(scope);
+  function select(next?: Scope) {
+    setScope(next); setReason(''); setConfirming(false);
+  }
+  async function save() {
+    if (!scope || !confirming || !reason.trim() || busy || error !== undefined) return;
+    setSaving(true);
+    try {
+      const body: ChangeTransactionRestrictionRequest = {
+        scope, operation: restore ? 'restore' : 'restrict', reason: reason.trim(), revision,
+      };
+      const result = await client.request('/users/' + user.idx + '/transaction-restrictions',
+        decodeData<TransactionRestrictions>, { method: 'PUT', body });
+      onChange(result);
+      select();
+    } catch (e) {
+      setError(e);
+    } finally { setSaving(false); }
+  }
+  return <section className="md-orders mu-restrictions" aria-label={t('scopeTitle')}>
+    <div className="md-bar"><h2>{t('scopeTitle')}</h2><small>{t('opRevision')} {revision}</small></div>
+    <p>{t('scopeHelp')}</p>
+    {error !== undefined ? <>
+      <Failure error={error}/><Button disabled={busy} onClick={reload}>{t('scopeReload')}</Button>
+    </> : <>
+      <div className="mu-scopes">{(Object.keys(scopeLabels) as Scope[]).map(key => {
+        const blocked = scopes.includes(key);
+        return <button key={key} disabled={busy || confirming} type="button" aria-pressed={scope === key}
+          onClick={() => select(key)} data-blocked={blocked}>
+          {t(scopeLabels[key])}<strong>{t(blocked ? 'scopeBlocked' : 'scopeAllowed')}</strong>
+        </button>;
+      })}</div>
+      {scope && <div className="mu-decision">
+        <strong>{t(restore ? 'scopeRestore' : 'scopeRestrict', { scope: t(scopeLabels[scope]), idx: user.idx })}</strong>
+        <p>{t('scopeHint_' + scope)}</p>
+        <label>{t('scopeReason')}<Input.TextArea value={reason} maxLength={512} disabled={busy || confirming}
+          onChange={e => setReason(e.target.value)}/></label>
+        <div className="md-actions">
+          {confirming ? <Button type="primary" danger={!restore} disabled={busy} loading={busy} onClick={() => void save()}>
+            {t(restore ? 'scopeConfirmRestore' : 'scopeConfirmRestrict')}</Button>
+            : <Button disabled={!reason.trim() || busy} onClick={() => setConfirming(true)}>{t('scopeReview')}</Button>}
+          <Button disabled={busy} onClick={() => select()}>{t('boCancel')}</Button>
+        </div>
+      </div>}
+    </>}
+  </section>;
+}
+
 function UserSearch({ initialIdx }: { initialIdx: string }) {
   const { client } = useAuth();
   const { t } = useTranslation();
@@ -162,13 +226,17 @@ function UserSearch({ initialIdx }: { initialIdx: string }) {
     {error !== undefined && !user && <Failure error={error}/>}
     {user && <>
       <UserProfile user={user}/>
+      <RestrictionPanel key={user.idx} user={user} busy={saving || confirming} setSaving={setSaving}
+        onChange={restrictions => setUser({ ...user, restrictions })} reload={() => {
+          clearResult(); setBy('idx'); setValue(user.idx); setQuery({ by: 'idx', value: user.idx });
+        }}/>
       <div className="mu-controls">
         <UserLimitPlan key={user.idx} idx={user.idx}/>
         <section className="bo-form">
           <h2>{t('muAccess')}</h2>
           <p>{t(user.status === 'active' ? 'muDisableHint' : 'muEnableHint')}</p>
           <label>{t('boReason')}<Input.TextArea maxLength={512} value={reason} disabled={confirming} onChange={e => setReason(e.target.value)}/></label>
-          {!confirming ? <Button danger={user.status === 'active'} disabled={!reason.trim()} onClick={() => setConfirming(true)}>
+          {!confirming ? <Button danger={user.status === 'active'} disabled={saving || !reason.trim()} onClick={() => setConfirming(true)}>
             {t(user.status === 'active' ? 'boDisable' : 'boEnable')}
           </Button> : <>
             <p>{t(user.status === 'active' ? 'muConfirmDisable' : 'muConfirmEnable', { idx: user.idx })}</p>

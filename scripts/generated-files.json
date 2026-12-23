@@ -1,8 +1,8 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "63281aae608c15d0cebed94436996234c0ef72369e28a5c316966acaf372306b",
-    "backend/api/internal/types/types.go": "09a2d998e62abcaf793e17339c799de4c5a728beda6ad9e2f874dc55ee86e05f",
-    "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
+    "backend/api/internal/handler/routes.go": "5a091b00217591909f677cb04c7640bb82ffa195da234534cbda857820299df6",
+    "backend/api/internal/types/types.go": "adf8df6841eeec07aa06fa8304c1fff98ab847796897975fd10be71f02e0a6f3",
+    "backend/apperror/codes_gen.go": "ccfdbdf6590de007c090f3bac270aaa84a1af360da8f60a70ab1bb62d8261458",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
     "backend/model/account/ledger_voucher_model_gen.go": "10ab96993cfac0c5fa598d9fe7ec83b7301b2c2c76b4a502c00c74eff3e3f60a",
@@ -88,12 +88,12 @@
     "backend/model/transfer/transfer_order_model_gen.go": "bf5b976ca5121091736c11f588ca66134b96a009330f63935e81cdfd36b758ab",
     "backend/model/user/email_identity_model_gen.go": "15743791b48062339242e267c54282a0125f1b7b7da612e30c65cd65d5435bac",
     "backend/model/user/telegram_identity_model_gen.go": "9565153c4794fa9f0a77b506231a650f7c4cc89d568e4eb8ac30c08a219e6965",
-    "backend/model/user/user_model_gen.go": "0715e133a108e208e832f8e5a3c00ed3b7efc795a17e5dfd094b81f730f3ff73",
+    "backend/model/user/user_model_gen.go": "abebb034f772339c69896a32498315c50ab08c588e3a9e04d377e73771992fed",
     "backend/model/withdrawal/usd_withdrawal_model_gen.go": "c9a63bf4427e2dd54dbffcbdb64a8f4e2907390ff45a1dfcefee2d6c8e654297",
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "31c5ba89661a2d215d654b3a068ffeccaf08bfb4a66a14e2d425202ad39fad52"
+    "frontend/packages/api-contract/src/platform.ts": "42761fc1f3e535bdc399866841afec58d671c2d800d8135673b3cf21280a0d6f"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -140,6 +140,7 @@
     "backend/api/internal/handler/backoffice/change_merchant_credential_handler.go",
     "backend/api/internal/handler/backoffice/change_merchant_return_handler.go",
     "backend/api/internal/handler/backoffice/change_merchant_webhook_handler.go",
+    "backend/api/internal/handler/backoffice/change_transaction_restriction_handler.go",
     "backend/api/internal/handler/backoffice/close_merchant_order_handler.go",
     "backend/api/internal/handler/backoffice/confirm_sol_settlement_handler.go",
     "backend/api/internal/handler/backoffice/create_limit_plan_handler.go",
@@ -391,6 +392,7 @@
     "backend/api/internal/logic/backoffice/change_merchant_credential_logic.go",
     "backend/api/internal/logic/backoffice/change_merchant_return_logic.go",
     "backend/api/internal/logic/backoffice/change_merchant_webhook_logic.go",
+    "backend/api/internal/logic/backoffice/change_transaction_restriction_logic.go",
     "backend/api/internal/logic/backoffice/close_merchant_order_logic.go",
     "backend/api/internal/logic/backoffice/confirm_sol_settlement_logic.go",
     "backend/api/internal/logic/backoffice/create_limit_plan_logic.go",

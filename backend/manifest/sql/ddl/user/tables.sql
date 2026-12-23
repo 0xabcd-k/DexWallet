@@ -6,6 +6,8 @@ CREATE TABLE `user` (
     `auth_version` BIGINT NOT NULL DEFAULT 1,
     `transfer_limit_plan_id` BIGINT NOT NULL DEFAULT 1,
     `payment_restricted_until` DATETIME(6) NULL,
+    `transaction_restrictions` INT NOT NULL DEFAULT 0,
+    `restriction_revision` BIGINT NOT NULL DEFAULT 0,
     `identity_revision` BIGINT NOT NULL DEFAULT 1,
     `last_email_identity_id` BIGINT NOT NULL DEFAULT 0,
     `last_telegram_identity_id` BIGINT NOT NULL DEFAULT 0,

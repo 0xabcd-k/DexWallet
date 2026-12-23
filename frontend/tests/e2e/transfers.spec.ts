@@ -60,6 +60,22 @@ test('insufficient balance and binding restriction keep confirmation disabled', 
   await expect(page.getByRole('button', { name: 'Confirm payment', exact: true })).toBeDisabled();
   await expect(page.getByText('Payments are restricted after identity replacement until the time below.')).toBeVisible();
 });
+test('personal transfers check their own restriction independently from merchant payments', async ({ page }) => {
+  await fixture(page);
+  let transferRestricted = false;
+  await page.route('**/api/v1/user/transfer-policy', route => route.fulfill({ json: envelope({
+    ...policy, transferRestricted, merchantPaymentRestricted: !transferRestricted,
+  }) }));
+  await review(page);
+  const confirm = page.getByRole('button', { name: 'Confirm payment', exact: true });
+  await expect(confirm).toBeEnabled();
+  transferRestricted = true;
+  await page.reload();
+  await review(page);
+  await expect(confirm).toBeDisabled();
+  await expect(page.getByRole('alert')).toContainText('New transactions of this type are restricted');
+  await expect(page.getByText(/identity replacement/)).toHaveCount(0);
+});
 test('receive page renders a reusable QR without amount and personal links reject fixed amounts', async ({ page }) => {
   await fixture(page); await page.route('**/api/v1/user/receive-code', route => route.fulfill({ json: envelope({ user: { idx: userIdx, nickname: 'Payer', avatarUrl: '' }, code: 'sample-code', url: 'https://wallet.example/#/pay?code=sample-code', telegramUrl: '' }) }));
   await page.goto(`${base}/#/receive`); await expect(page.getByRole('img', { name: 'Personal receive QR code' })).toBeVisible();
@@ -314,6 +330,14 @@ test('merchant balance checkout shows zero fee, requires available USD and recov
     { kind: 'reward_usd', unit: 'USD', balance: '0.00', heldBalance: '0.00', totalBalance: '0.00' },
     { kind: 'task_points', unit: 'POINT', balance: '0', heldBalance: '0', totalBalance: '0' },
   ] }) }));
+  let merchantPaymentRestricted = true;
+  await page.route('**/api/v1/user/transfer-policy', route => route.fulfill({ json: envelope({
+    ...policy, merchantPaymentRestricted, transferRestricted: !merchantPaymentRestricted,
+  }) }));
+  await page.getByRole('button', { name: 'Check order status' }).click();
+  await expect(page.getByRole('alert')).toContainText('New transactions of this type are restricted');
+  await expect(confirm).toBeDisabled();
+  merchantPaymentRestricted = false;
   await page.getByRole('button', { name: 'Check order status' }).click();
   await expect(confirm).toBeEnabled();
   expect(writes).toBe(0);

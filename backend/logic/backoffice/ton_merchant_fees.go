@@ -118,7 +118,7 @@ func (s *Service) ReserveMerchantTONFees(ctx context.Context, chain *chainassets
 		if err != nil {
 			return err
 		}
-		if err = policy.CheckOutgoing(order.AmountUsd); err != nil {
+		if err = policy.CheckMerchantPayment(order.AmountUsd); err != nil {
 			return err
 		}
 		// The payer and order locks serialize offers for this pair, including zero-dollar grants.

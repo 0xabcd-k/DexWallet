@@ -581,6 +581,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.ManagedUserEntriesHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodPut,
+					Path:    "/v1/admin/users/:idx/transaction-restrictions",
+					Handler: backoffice.ChangeTransactionRestrictionHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodPost,
 					Path:    "/v1/admin/users/lookup",
 					Handler: backoffice.ManagedUserLookupHandler(serverCtx),

@@ -184,6 +184,14 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	if _, err := s.DB.Exec("UPDATE user SET payment_restricted_until=NULL WHERE id=?", uid); err != nil {
 		t.Fatal(err)
 	}
+	setDepositBlock := func(mask user.TransactionScope) {
+		if _, err := s.DB.Exec("UPDATE user SET transaction_restrictions=? WHERE id=?", mask, uid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setDepositBlock(user.ChainDeposit)
+	call("POST", path+"authorize", token, sigReq, 423, "TRANSACTION_RESTRICTED")
+	setDepositBlock(0)
 	call("POST", path+"authorize", central, sigReq, 403, "PERMISSION_DENIED")
 	_, beforeAccept := call("GET", path+sigReq.QuoteIdx, token, nil, 200, "OK")
 	var before types.SolDepositOrderData
@@ -213,7 +221,9 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		}
 		at = result.order.AcceptedAt.Time
 	}
+	setDepositBlock(user.ChainDeposit)
 	_, accepted := call("POST", path+"authorize", token, sigReq, 200, "OK")
+	setDepositBlock(0)
 	var got types.SolDepositOrderData
 	if err = json.Unmarshal(accepted, &got); err != nil || got.AcceptedAt <= 0 || got.State != deposit.Accepted {
 		t.Fatal(got, err)

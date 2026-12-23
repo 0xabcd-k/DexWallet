@@ -249,7 +249,7 @@ func (s *Service) PayBalance(ctx context.Context, actor userlogic.Actor, token, 
 		if !now.Before(row.ExpiresAt) {
 			return apperror.New(apperror.Conflict, nil)
 		}
-		if err = policy.CheckOutgoing(amount); err != nil {
+		if err = policy.CheckMerchantPayment(amount); err != nil {
 			return err
 		}
 		voucher, err := s.accounts.Post(ctx, tx, account.Posting{

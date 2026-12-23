@@ -344,3 +344,17 @@
   .md-tabs { margin-top: 0; }
   .ant-table-cell { overflow-wrap: anywhere; }
 }
+
+.mu-restrictions {
+  .mu-scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
+  .mu-scopes button {
+    display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 14px; text-align: left;
+    color: inherit; background: #f3f7f5; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+    strong { color: #166451; }
+    &[data-blocked=true] { background: #fff3da; strong { color: #894809; } }
+    &[aria-pressed=true], &:enabled:hover { border-color: #166451; }
+    &:disabled { cursor: default; }
+  }
+  .mu-decision { margin-top: 20px; }
+  .mu-decision textarea { margin-top: 6px; }
+}

@@ -321,13 +321,14 @@ func TestBackofficeHTTP(t *testing.T) {
 	if _, err = db.Exec("UPDATE user SET payment_restricted_until=TIMESTAMPADD(HOUR,1,UTC_TIMESTAMP(6)) WHERE id=?", product.User.Id); err != nil {
 		t.Fatal(err)
 	}
+	changeRestriction(t, call, token, productIdx, "deposit", "restrict")
 	restricted := readManagedUser(t, call, token, backoffice.LookupUserIdx, productIdx).RestrictedUntil
 	if restricted == 0 {
 		t.Fatal("missing identity restriction")
 	}
 	for _, status := range []string{"disabled", "active"} {
 		call("POST", "/v1/admin/user/status", token, map[string]string{"idx": productIdx, "status": status, "reason": "product status check"}, 200, "OK")
-		if u := readManagedUser(t, call, token, backoffice.LookupUserIdx, productIdx); u.Status != status || u.RestrictedUntil != restricted {
+		if u := readManagedUser(t, call, token, backoffice.LookupUserIdx, productIdx); u.Status != status || u.RestrictedUntil != restricted || len(u.Restrictions.Scopes) != 1 || u.Restrictions.Scopes[0] != "deposit" {
 			t.Fatal("management status or restriction", u.Status, u.RestrictedUntil)
 		}
 		if status == "disabled" {
@@ -335,6 +336,10 @@ func TestBackofficeHTTP(t *testing.T) {
 		} else {
 			call("GET", "/v1/user/current", productToken, nil, 401, "UNAUTHENTICATED")
 		}
+	}
+	changeRestriction(t, call, token, productIdx, "deposit", "restore")
+	if v := readManagedUser(t, call, token, backoffice.LookupUserIdx, productIdx); v.RestrictedUntil != restricted || len(v.Restrictions.Scopes) != 0 {
+		t.Fatal("restoring a scope changed the identity restriction", v)
 	}
 	// Reset revokes even a correct, unconsumed challenge from the earlier version.
 	if err = s.Redis.Del(ctx, proofs.Key("merchant", merchant.Email)+":cooldown").Err(); err != nil {
