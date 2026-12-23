@@ -44,6 +44,9 @@ type (
 		GrossAtoms      string         `db:"gross_atoms"`
 		PriorCharge     int64          `db:"prior_charge"`
 		QuotedFee       int64          `db:"quoted_fee"`
+		SolUsd          string         `db:"sol_usd"`
+		UsdcUsd         string         `db:"usdc_usd"`
+		QuotedFunding   int64          `db:"quoted_funding"`
 		FeeCap          int64          `db:"fee_cap"`
 		ValidUntil      int64          `db:"valid_until"`
 		WalletSignature string         `db:"wallet_signature"`
@@ -96,14 +99,14 @@ func (m *defaultChainSolSurplusAttemptModel) FindOneByEventIdPreviousId(ctx cont
 }
 
 func (m *defaultChainSolSurplusAttemptModel) Insert(ctx context.Context, data *ChainSolSurplusAttempt) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, chainSolSurplusAttemptRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.PayoutId, data.EventId, data.PreviousId, data.GrossAtoms, data.PriorCharge, data.QuotedFee, data.FeeCap, data.ValidUntil, data.WalletSignature, data.NetworkFee, data.FailureJson, data.FeeBearer)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, chainSolSurplusAttemptRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.PayoutId, data.EventId, data.PreviousId, data.GrossAtoms, data.PriorCharge, data.QuotedFee, data.SolUsd, data.UsdcUsd, data.QuotedFunding, data.FeeCap, data.ValidUntil, data.WalletSignature, data.NetworkFee, data.FailureJson, data.FeeBearer)
 	return ret, err
 }
 
 func (m *defaultChainSolSurplusAttemptModel) Update(ctx context.Context, newData *ChainSolSurplusAttempt) error {
 	query := fmt.Sprintf("update %s set %s where `payout_id` = ?", m.table, chainSolSurplusAttemptRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.EventId, newData.PreviousId, newData.GrossAtoms, newData.PriorCharge, newData.QuotedFee, newData.FeeCap, newData.ValidUntil, newData.WalletSignature, newData.NetworkFee, newData.FailureJson, newData.FeeBearer, newData.PayoutId)
+	_, err := m.conn.ExecCtx(ctx, query, newData.EventId, newData.PreviousId, newData.GrossAtoms, newData.PriorCharge, newData.QuotedFee, newData.SolUsd, newData.UsdcUsd, newData.QuotedFunding, newData.FeeCap, newData.ValidUntil, newData.WalletSignature, newData.NetworkFee, newData.FailureJson, newData.FeeBearer, newData.PayoutId)
 	return err
 }
 

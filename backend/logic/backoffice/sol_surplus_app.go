@@ -22,13 +22,24 @@ import (
 // A collection request has an original wallet, but no payer account. This
 // proof is account-bound and cannot authorize any transfer or fee.
 type SurplusAccess struct {
+	Asset             string
 	Wallet, Signature string
 	Until             int64
 }
 
 const surplusReadWindow = 5 * time.Minute
 
+func (a SurplusAccess) assetID() string {
+	if a.Asset == "" {
+		return chainassets.SolanaDevnetSOL
+	}
+	return a.Asset
+}
+
 func (a SurplusAccess) Message(userIdx string) string {
+	if a.assetID() == chainassets.SolanaDevnetUSDC {
+		return fmt.Sprintf("DexWallet USDC surplus inquiry v1\nNetwork: solana-devnet\nMint: %s\nAccount: %s\nWallet: %s\nRead refunds and request quotes only. No payment or fee authorization.\nValid until (Unix): %d", chainassets.DevnetUSDCMint, userIdx, a.Wallet, a.Until)
+	}
 	return fmt.Sprintf("DexWallet SOL surplus inquiry v1\nNetwork: solana-devnet\nAccount: %s\nWallet: %s\nRead refunds and request quotes only. No payment or fee authorization.\nValid until (Unix): %d", userIdx, a.Wallet, a.Until)
 }
 
@@ -41,13 +52,14 @@ func (s *Service) checkSurplusAccess(actor user.Actor, a SurplusAccess) error {
 		return err
 	}
 	now := time.Now()
-	if actor.UserID <= 0 || a.Until <= now.Unix() || a.Until > now.Add(surplusReadWindow+30*time.Second).Unix() || !verifySurplusSignature(a.Wallet, a.Message(idx), a.Signature) {
+	if (a.assetID() != chainassets.SolanaDevnetSOL && a.assetID() != chainassets.SolanaDevnetUSDC) || actor.UserID <= 0 || a.Until <= now.Unix() || a.Until > now.Add(surplusReadWindow+30*time.Second).Unix() || !verifySurplusSignature(a.Wallet, a.Message(idx), a.Signature) {
 		return apperror.New(apperror.PermissionDenied, nil)
 	}
 	return nil
 }
 
 type AppSurplus struct {
+	LastFunding int64
 	SurplusView
 	EventIdx, QuoteIdx string
 	LastFee            sql.NullInt64
@@ -56,29 +68,35 @@ type AppSurplus struct {
 }
 
 type appSurplusRow struct {
-	Event     int64         `db:"event_id"`
-	Incoming  string        `db:"signature"`
-	Position  int           `db:"instruction_index"`
-	Wallet    string        `db:"source_owner"`
-	Collector string        `db:"recipient_owner"`
-	Excess    string        `db:"excess_atoms"`
-	Pending   string        `db:"pending"`
-	Charged   int64         `db:"charged"`
-	State     string        `db:"return_state"`
-	Fault     string        `db:"fault"`
-	Previous  int64         `db:"previous_id"`
-	Outgoing  string        `db:"outgoing"`
-	Amount    string        `db:"lamports"`
-	Fee       sql.NullInt64 `db:"network_fee"`
-	Sponsor   string        `db:"sponsor"`
-	QuotedFee int64         `db:"quoted_fee"`
-	Until     int64         `db:"valid_until"`
+	LastFunding int64         `db:"actual_funding"`
+	Funding     int64         `db:"quoted_funding"`
+	SolUSD      string        `db:"sol_usd"`
+	UsdcUSD     string        `db:"usdc_usd"`
+	Event       int64         `db:"event_id"`
+	Incoming    string        `db:"signature"`
+	Position    int           `db:"instruction_index"`
+	Wallet      string        `db:"source_owner"`
+	Collector   string        `db:"recipient_owner"`
+	Excess      string        `db:"excess_atoms"`
+	Pending     string        `db:"pending"`
+	Charged     int64         `db:"charged"`
+	State       string        `db:"return_state"`
+	Fault       string        `db:"fault"`
+	Previous    int64         `db:"previous_id"`
+	Outgoing    string        `db:"outgoing"`
+	Amount      string        `db:"sent_atoms"`
+	Fee         sql.NullInt64 `db:"network_fee"`
+	Sponsor     string        `db:"sponsor"`
+	QuotedFee   int64         `db:"quoted_fee"`
+	Until       int64         `db:"valid_until"`
 }
 
 const walletSurplusSQL = `SELECT z.event_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,
- COALESCE(r.pending_atoms,z.excess_atoms) pending,COALESCE(r.charged_lamports,0) charged,
+ COALESCE(r.pending_atoms,z.excess_atoms) pending,COALESCE(r.charged_atoms,0) charged,
  COALESCE(r.state,?) return_state,COALESCE(r.responsibility,'') fault,COALESCE(r.payout_id,0) previous_id,
- COALESCE(p.signature,'') outgoing,COALESCE(p.lamports,'') lamports,a.network_fee,
+ COALESCE(p.signature,'') outgoing,COALESCE(IF(p.mint='',p.lamports,p.token_atoms),'') sent_atoms,a.network_fee,
+ COALESCE(p.ata_funding_lamports,0) actual_funding,COALESCE(c.quoted_funding,0) quoted_funding,
+ COALESCE(c.sol_usd,'') sol_usd,COALESCE(c.usdc_usd,'') usdc_usd,
  COALESCE(c.sponsor,'') sponsor,COALESCE(c.quoted_fee,0) quoted_fee,COALESCE(c.valid_until,0) valid_until
  FROM chain_receipt_surplus z JOIN chain_transfer_event e ON e.id=z.event_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
@@ -86,7 +104,7 @@ const walletSurplusSQL = `SELECT z.event_id,x.signature,e.instruction_index,e.so
  LEFT JOIN chain_sol_surplus_attempt a ON a.payout_id=r.payout_id
  LEFT JOIN solana_payout p ON p.id=r.payout_id
  LEFT JOIN chain_sol_surplus_consent c ON c.event_id=z.event_id AND c.previous_id=COALESCE(r.payout_id,0) AND c.accepted_at IS NOT NULL
- WHERE x.network=? AND e.asset_id=? AND e.event_kind=? AND e.source_owner=?`
+ WHERE x.network=? AND e.asset_id=? AND e.mint=? AND e.event_kind=? AND e.source_owner=?`
 
 func (s *Service) ListSolSurplus(ctx context.Context, actor user.Actor, access SurplusAccess, page int64) ([]AppSurplus, bool, error) {
 	if err := s.checkSurplusAccess(actor, access); err != nil {
@@ -96,7 +114,8 @@ func (s *Service) ListSolSurplus(ctx context.Context, actor user.Actor, access S
 		return nil, false, apperror.New(apperror.InvalidArgument, nil)
 	}
 	var rows []appSurplusRow
-	err := s.store.conn.QueryRowsCtx(ctx, &rows, walletSurplusSQL+" ORDER BY z.event_id DESC LIMIT ? OFFSET ?", SurplusReview, chainassets.SolanaDevnet, chainassets.SolanaDevnetSOL, chainreceipt.SolanaInstruction, access.Wallet, PageSize+1, (page-1)*PageSize)
+	mint, _ := chainassets.SolanaTokenMint(access.assetID())
+	err := s.store.conn.QueryRowsCtx(ctx, &rows, walletSurplusSQL+" ORDER BY z.event_id DESC LIMIT ? OFFSET ?", SurplusReview, chainassets.SolanaDevnet, access.assetID(), mint, chainreceipt.SolanaInstruction, access.Wallet, PageSize+1, (page-1)*PageSize)
 	if err != nil {
 		return nil, false, err
 	}
@@ -110,11 +129,11 @@ func (s *Service) ListSolSurplus(ctx context.Context, actor user.Actor, access S
 		if err != nil {
 			return nil, false, err
 		}
-		v := SurplusView{Incoming: SurplusKey{r.Incoming, r.Position}, Collector: r.Collector, Wallet: r.Wallet, Excess: r.Excess, Pending: r.Pending, Responsibility: r.Fault,
-			State: r.State, ChargedLamports: r.Charged, Outgoing: r.Outgoing, event: r.Event, previous: r.Previous}
-		item := AppSurplus{SurplusView: v, EventIdx: idx, LastFee: r.Fee}
+		v := SurplusView{Asset: access.assetID(), Incoming: SurplusKey{r.Incoming, r.Position}, Collector: r.Collector, Wallet: r.Wallet, Excess: r.Excess, Pending: r.Pending, Responsibility: r.Fault,
+			State: r.State, ChargedAtoms: r.Charged, Outgoing: r.Outgoing, event: r.Event, previous: r.Previous}
+		item := AppSurplus{SurplusView: v, EventIdx: idx, LastFee: r.Fee, LastFunding: r.LastFunding}
 		if v.State == SurplusReady && r.Until > time.Now().Unix() {
-			q, err := surplusTerms(v, r.Sponsor, r.QuotedFee, r.Until)
+			q, err := surplusTerms(v, r.Sponsor, r.QuotedFee, r.Until, SurplusPricing{SOLUSD: r.SolUSD, USDCUSD: r.UsdcUSD, Funding: r.Funding})
 			if err != nil {
 				return nil, false, err
 			}
@@ -164,13 +183,13 @@ func (s *Service) QuoteSolSurplus(ctx context.Context, chain *chainassets.Servic
 	if err != nil {
 		return out, appSurplusError(err)
 	}
-	if v.Wallet != access.Wallet {
+	if v.Wallet != access.Wallet || v.Asset != access.assetID() {
 		return out, apperror.New(apperror.NotFound, nil)
 	}
 	if v.State != SurplusReady {
 		return out, apperror.New(apperror.Conflict, nil)
 	}
-	sponsor, err := chain.SurplusSponsor(ctx, actor.UserID)
+	sponsor, err := chain.SurplusSponsor(ctx, actor.UserID, v.Asset)
 	if err != nil {
 		return out, err
 	}
@@ -194,13 +213,13 @@ func (s *Service) QuoteSolSurplus(ctx context.Context, chain *chainassets.Servic
 		if e != nil {
 			return e
 		}
-		if locked != q.SurplusView || locked.Wallet != access.Wallet || access.Until <= time.Now().Unix() {
+		if locked != q.SurplusView || locked.Wallet != access.Wallet || access.Until <= time.Now().Unix() || q.ValidUntil <= time.Now().Unix() {
 			return chainsend.ErrSolanaIntent
 		}
 		old, e := surplusConsent(ctx, tx, id, true)
 		if errors.Is(e, sql.ErrNoRows) {
-			_, e = tx.ExecCtx(ctx, `INSERT INTO chain_sol_surplus_consent(event_id,user_id,previous_id,quote_idx,sponsor,quoted_fee,valid_until) VALUES(?,?,?,?,?,?,?)`,
-				id, actor.UserID, locked.previous, quoteIdx, sponsor, q.NetworkFee, q.ValidUntil)
+			_, e = tx.ExecCtx(ctx, `INSERT INTO chain_sol_surplus_consent(event_id,user_id,previous_id,quote_idx,sponsor,quoted_fee,valid_until,sol_usd,usdc_usd,quoted_funding) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+				id, actor.UserID, locked.previous, quoteIdx, sponsor, q.NetworkFee, q.ValidUntil, q.SOLUSD, q.USDCUSD, q.Funding)
 			return e
 		}
 		if e != nil {
@@ -209,8 +228,8 @@ func (s *Service) QuoteSolSurplus(ctx context.Context, chain *chainassets.Servic
 		if old.AcceptedAt.Valid && old.PreviousId == locked.previous && old.ValidUntil > time.Now().Unix() {
 			return chainsend.ErrSolanaIntent
 		}
-		_, e = tx.ExecCtx(ctx, `UPDATE chain_sol_surplus_consent SET user_id=?,previous_id=?,quote_idx=?,sponsor=?,quoted_fee=?,valid_until=?,wallet_signature='',accepted_at=NULL WHERE event_id=?`,
-			actor.UserID, locked.previous, quoteIdx, sponsor, q.NetworkFee, q.ValidUntil, id)
+		_, e = tx.ExecCtx(ctx, `UPDATE chain_sol_surplus_consent SET user_id=?,previous_id=?,quote_idx=?,sponsor=?,quoted_fee=?,valid_until=?,sol_usd=?,usdc_usd=?,quoted_funding=?,wallet_signature='',accepted_at=NULL WHERE event_id=?`,
+			actor.UserID, locked.previous, quoteIdx, sponsor, q.NetworkFee, q.ValidUntil, q.SOLUSD, q.USDCUSD, q.Funding, id)
 		return e
 	})
 	if err != nil {
@@ -219,7 +238,11 @@ func (s *Service) QuoteSolSurplus(ctx context.Context, chain *chainassets.Servic
 	return AppSurplus{SurplusView: q.SurplusView, EventIdx: eventIdx, QuoteIdx: quoteIdx, Quote: &q}, nil
 }
 
-func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eventIdx, quoteIdx, signature string) (AppSurplus, error) {
+func consentPricing(c model.ChainSolSurplusConsent) SurplusPricing {
+	return SurplusPricing{SOLUSD: c.SolUsd, USDCUSD: c.UsdcUsd, Funding: c.QuotedFunding}
+}
+
+func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eventIdx, quoteIdx, signature string, acceptFunding bool) (AppSurplus, error) {
 	var out AppSurplus
 	if !s.localPaymentsEnabled {
 		return out, apperror.New(apperror.ServiceUnavailable, nil)
@@ -249,8 +272,8 @@ func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eve
 		if v.State != SurplusReady || c.PreviousId != v.previous || c.ValidUntil <= time.Now().Unix() {
 			return chainsend.ErrSolanaIntent
 		}
-		q, e := surplusTerms(v, c.Sponsor, c.QuotedFee, c.ValidUntil)
-		if e != nil || !q.verify(signature) {
+		q, e := surplusTerms(v, c.Sponsor, c.QuotedFee, c.ValidUntil, consentPricing(c))
+		if e != nil || acceptFunding != (v.Responsibility == SurplusPayer && q.Funding > 0) || !q.verify(signature) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
 		out = AppSurplus{SurplusView: v, EventIdx: eventIdx, Quote: &q}
@@ -266,7 +289,7 @@ func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eve
 
 // Only the isolated operator has a signing key. Rebuild the transfer with
 // current fees and verify the original signature again before persisting.
-func (s *SolSurplusReturns) SignAccepted(ctx context.Context, chain *chainassets.Service, k SurplusKey, key ed25519.PrivateKey, operatorCap int64) (SurplusView, error) {
+func (s *SolSurplusReturns) SignAccepted(ctx context.Context, chain *chainassets.Service, k SurplusKey, key ed25519.PrivateKey, operatorCap, fundingCap int64) (SurplusView, error) {
 	v, err := s.Find(ctx, k)
 	if err != nil {
 		return v, err
@@ -278,5 +301,5 @@ func (s *SolSurplusReturns) SignAccepted(ctx context.Context, chain *chainassets
 	if !c.AcceptedAt.Valid || (v.State == SurplusReady && v.previous != c.PreviousId) {
 		return v, chainsend.ErrSolanaIntent
 	}
-	return s.Sign(ctx, chain, k, key, c.ValidUntil, operatorCap, c.WalletSignature)
+	return s.sign(ctx, chain, k, key, c, operatorCap, fundingCap)
 }

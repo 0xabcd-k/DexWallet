@@ -38,13 +38,14 @@ type (
 	}
 
 	ChainSolSurplusReturn struct {
-		EventId         int64         `db:"event_id"`
-		Responsibility  string        `db:"responsibility"`
-		State           string        `db:"state"`
-		PendingAtoms    string        `db:"pending_atoms"`
-		ChargedLamports int64         `db:"charged_lamports"`
-		PayoutId        sql.NullInt64 `db:"payout_id"`
-		CreatedAt       time.Time     `db:"created_at"`
+		EventId        int64         `db:"event_id"`
+		Responsibility string        `db:"responsibility"`
+		State          string        `db:"state"`
+		PendingAtoms   string        `db:"pending_atoms"`
+		ChargedAtoms   int64         `db:"charged_atoms"`
+		AssetId        string        `db:"asset_id"`
+		PayoutId       sql.NullInt64 `db:"payout_id"`
+		CreatedAt      time.Time     `db:"created_at"`
 	}
 )
 
@@ -90,14 +91,14 @@ func (m *defaultChainSolSurplusReturnModel) FindOneByPayoutId(ctx context.Contex
 }
 
 func (m *defaultChainSolSurplusReturnModel) Insert(ctx context.Context, data *ChainSolSurplusReturn) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?)", m.table, chainSolSurplusReturnRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.Responsibility, data.State, data.PendingAtoms, data.ChargedLamports, data.PayoutId)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?)", m.table, chainSolSurplusReturnRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.Responsibility, data.State, data.PendingAtoms, data.ChargedAtoms, data.AssetId, data.PayoutId)
 	return ret, err
 }
 
 func (m *defaultChainSolSurplusReturnModel) Update(ctx context.Context, newData *ChainSolSurplusReturn) error {
 	query := fmt.Sprintf("update %s set %s where `event_id` = ?", m.table, chainSolSurplusReturnRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.Responsibility, newData.State, newData.PendingAtoms, newData.ChargedLamports, newData.PayoutId, newData.EventId)
+	_, err := m.conn.ExecCtx(ctx, query, newData.Responsibility, newData.State, newData.PendingAtoms, newData.ChargedAtoms, newData.AssetId, newData.PayoutId, newData.EventId)
 	return err
 }
 

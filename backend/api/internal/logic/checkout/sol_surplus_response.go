@@ -9,6 +9,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 )
 
@@ -24,14 +25,14 @@ func surplusActor(ctx context.Context, s *svc.ServiceContext) (user.Actor, error
 }
 
 func walletProof(a types.SolSurplusAccess) bo.SurplusAccess {
-	return bo.SurplusAccess{Wallet: a.Wallet, Signature: a.ReadSignature, Until: a.ReadUntil}
+	return bo.SurplusAccess{Asset: a.AssetId, Wallet: a.Wallet, Signature: a.ReadSignature, Until: a.ReadUntil}
 }
 
 func surplusItem(v bo.AppSurplus) types.SolSurplusItem {
 	d := types.SolSurplusItem{
 		EventIdx: v.EventIdx, Incoming: v.Incoming.Signature, Instruction: v.Incoming.Instruction, Wallet: v.Wallet, Collector: v.Collector,
-		State: v.State, Responsibility: v.Responsibility, ExcessLamports: v.Excess, PendingLamports: v.Pending,
-		ChargedLamports: strconv.FormatInt(v.ChargedLamports, 10), Outgoing: v.Outgoing, SentLamports: v.Sent,
+		State: v.State, Responsibility: v.Responsibility, AssetId: v.Asset, ExcessAtoms: v.Excess, PendingAtoms: v.Pending,
+		ChargedAtoms: strconv.FormatInt(v.ChargedAtoms, 10), Outgoing: v.Outgoing, SentAtoms: v.Sent,
 	}
 	if v.LastFee.Valid {
 		d.LastFeeLamports = strconv.FormatInt(v.LastFee.Int64, 10)
@@ -40,9 +41,24 @@ func surplusItem(v bo.AppSurplus) types.SolSurplusItem {
 		d.QuoteIdx = v.QuoteIdx
 		d.Sponsor = q.Sponsor
 		d.FeeLamports = strconv.FormatInt(q.NetworkFee, 10)
-		d.TotalCapLamports = strconv.FormatInt(q.TotalCap, 10)
-		d.NetLamports = q.Net
+		d.TotalCapAtoms = strconv.FormatInt(q.TotalCap, 10)
+		d.NetAtoms = q.Net
+		if v.Asset == chainassets.SolanaDevnetUSDC {
+			d.SolUsd, d.UsdcUsd = q.SOLUSD, q.USDCUSD
+			d.FundingLamports = strconv.FormatInt(q.Funding, 10)
+			d.FundingCapAtoms = strconv.FormatInt(q.FundingCap, 10)
+		}
 		d.ValidUntil = q.ValidUntil
+	}
+	if v.Asset == chainassets.SolanaDevnetUSDC {
+		d.Mint = chainassets.DevnetUSDCMint
+		if v.LastFee.Valid {
+			d.LastFundingLamports = strconv.FormatInt(v.LastFunding, 10)
+		}
+	} else {
+		// Existing native-only clients read the v1 lamport fields.
+		d.ExcessLamports, d.PendingLamports, d.ChargedLamports = d.ExcessAtoms, d.PendingAtoms, d.ChargedAtoms
+		d.SentLamports, d.NetLamports, d.TotalCapLamports = d.SentAtoms, d.NetAtoms, d.TotalCapAtoms
 	}
 	return d
 }

@@ -26,9 +26,10 @@ type SurplusKey struct {
 }
 
 type SurplusView struct {
+	Asset                                                     string
 	Incoming                                                  SurplusKey
 	Collector, Wallet, Excess, Pending, Responsibility, State string
-	ChargedLamports                                           int64
+	ChargedAtoms                                              int64
 	Outgoing                                                  string
 	event, previous                                           int64
 }
@@ -55,8 +56,11 @@ func surplusView(ctx context.Context, tx sqlx.Session, event int64, lock bool) (
 	if err != nil {
 		return v, err
 	}
-	v = SurplusView{Incoming: SurplusKey{origin.Signature, int(origin.Position)}, Collector: origin.Collector, Wallet: origin.Wallet, Excess: origin.Excess,
-		Pending: r.PendingAtoms, Responsibility: r.Responsibility, State: r.State, ChargedLamports: r.ChargedLamports, event: event, previous: r.PayoutId.Int64}
+	if r.AssetId != origin.Asset {
+		return v, chainsend.ErrSolanaIntent
+	}
+	v = SurplusView{Asset: origin.Asset, Incoming: SurplusKey{origin.Signature, int(origin.Position)}, Collector: origin.Collector, Wallet: origin.Wallet, Excess: origin.Excess,
+		Pending: r.PendingAtoms, Responsibility: r.Responsibility, State: r.State, ChargedAtoms: r.ChargedAtoms, event: event, previous: r.PayoutId.Int64}
 	if r.PayoutId.Valid {
 		err = tx.QueryRowCtx(ctx, &v.Outgoing, "SELECT signature FROM solana_payout WHERE id=?", r.PayoutId.Int64)
 	}
@@ -66,14 +70,19 @@ func surplusView(ctx context.Context, tx sqlx.Session, event int64, lock bool) (
 // The wallet signs a domain-separated off-chain statement. A changed amount,
 // previous attempt, fee or wallet invalidates the detached authorization.
 type SurplusQuote struct {
+	SurplusPricing
+	FundingCap int64
 	SurplusView
 	Sponsor, Net                     string
 	NetworkFee, TotalCap, ValidUntil int64
 }
 
 func (q SurplusQuote) Message() string {
+	if q.Asset == chainassets.SolanaDevnetUSDC {
+		return q.usdcMessage()
+	}
 	return fmt.Sprintf("DexWallet SOL surplus refund v1\nNetwork: solana-devnet\nIncoming: %s/%d\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\nAll amounts in lamports\nOriginal excess: %s\nPending: %s\nAlready charged: %d\nNetwork fee: %d\nCumulative payer cap including failed attempts: %d\nNet refund: %s\nValid until (Unix): %d",
-		q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility, q.Excess, q.Pending, q.ChargedLamports, q.NetworkFee, q.TotalCap, q.Net, q.ValidUntil)
+		q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility, q.Excess, q.Pending, q.ChargedAtoms, q.NetworkFee, q.TotalCap, q.Net, q.ValidUntil)
 }
 
 func (q SurplusQuote) verify(signature string) bool {
@@ -89,22 +98,6 @@ func verifySurplusSignature(address, message, signature string) bool {
 	return e1 == nil && e2 == nil && len(wallet) == ed25519.PublicKeySize && ed25519.Verify(wallet, []byte(message), sig)
 }
 
-func surplusTerms(v SurplusView, sender string, fee, until int64) (q SurplusQuote, err error) {
-	remaining, err := remainingAtoms(v.Excess, 0, v.ChargedLamports)
-	if err != nil || remaining != v.Pending || fee <= 0 || sender == v.Wallet || v.Responsibility != SurplusPayer && v.Responsibility != SurplusPlatform {
-		return q, chainsend.ErrSolanaIntent
-	}
-	charge := int64(0)
-	if v.Responsibility == SurplusPayer {
-		charge = fee
-	}
-	net, err := remainingAtoms(v.Pending, 0, charge)
-	if err != nil || net == "0" || math.MaxInt64-charge < v.ChargedLamports {
-		return q, chainsend.ErrSolanaIntent
-	}
-	return SurplusQuote{SurplusView: v, Sponsor: sender, Net: net, NetworkFee: fee, TotalCap: v.ChargedLamports + charge, ValidUntil: until}, nil
-}
-
 func (s *SolSurplusReturns) Quote(ctx context.Context, chain *chainassets.Service, k SurplusKey, sender string) (SurplusQuote, error) {
 	v, err := s.Find(ctx, k)
 	if err != nil {
@@ -113,11 +106,21 @@ func (s *SolSurplusReturns) Quote(ctx context.Context, chain *chainassets.Servic
 	if v.State != SurplusReady {
 		return SurplusQuote{}, chainsend.ErrSolanaIntent
 	}
+	if v.Asset == chainassets.SolanaDevnetUSDC {
+		price, err := chain.SurplusUSDCQuote(ctx, sender, v.Wallet, v.Pending)
+		if err != nil {
+			return SurplusQuote{}, err
+		}
+		if price.Expires.Unix() <= time.Now().Unix() {
+			return SurplusQuote{}, chainsend.ErrSolanaIntent
+		}
+		return surplusTerms(v, sender, price.Fee, price.Expires.Unix(), SurplusPricing{SOLUSD: price.Rate.String(), USDCUSD: price.AssetRate.String(), Funding: price.Funding})
+	}
 	plan, err := chain.SolSurplusTransfer(ctx, sender, v.Wallet, v.Pending, v.Responsibility == SurplusPayer)
 	if err != nil {
 		return SurplusQuote{}, err
 	}
-	return surplusTerms(v, sender, plan.Fee, time.Now().Add(surplusConsentTTL).Unix())
+	return surplusTerms(v, sender, plan.Fee, time.Now().Add(surplusConsentTTL).Unix(), SurplusPricing{})
 }
 
 func (s *SolSurplusReturns) executor(chain *chainassets.Service, sender string) (*chainsend.Solana, error) {
@@ -131,6 +134,11 @@ func (s *SolSurplusReturns) executor(chain *chainassets.Service, sender string) 
 // Sign is used only by the isolated Devnet operator tool. No private key
 // enters HTTP, database rows or the recovery worker.
 func (s *SolSurplusReturns) Sign(ctx context.Context, chain *chainassets.Service, k SurplusKey, key ed25519.PrivateKey, until, operatorCap int64, consent string) (SurplusView, error) {
+	return s.sign(ctx, chain, k, key, model.ChainSolSurplusConsent{ValidUntil: until, WalletSignature: consent}, operatorCap, 0)
+}
+
+func (s *SolSurplusReturns) sign(ctx context.Context, chain *chainassets.Service, k SurplusKey, key ed25519.PrivateKey, c model.ChainSolSurplusConsent, operatorCap, fundingCap int64) (SurplusView, error) {
+	until, consent := c.ValidUntil, c.WalletSignature
 	v, err := s.Find(ctx, k)
 	if err != nil {
 		return v, err
@@ -152,11 +160,30 @@ func (s *SolSurplusReturns) Sign(ctx context.Context, chain *chainassets.Service
 		return v, chainsend.ErrSolanaIntent
 	}
 	sender := base58.Encode(key.Public().(ed25519.PublicKey))
-	plan, err := chain.SolSurplusTransfer(ctx, sender, v.Wallet, v.Pending, v.Responsibility == SurplusPayer)
-	if err != nil {
-		return v, err
+	var q SurplusQuote
+	var plan chainassets.SolReturnTransfer
+	if v.Asset == chainassets.SolanaDevnetUSDC {
+		if !c.AcceptedAt.Valid || c.PreviousId != v.previous || c.Sponsor != sender || c.QuotedFunding > fundingCap {
+			return v, chainsend.ErrSolanaIntent
+		}
+		q, err = surplusTerms(v, sender, c.QuotedFee, until, consentPricing(c))
+		if err != nil {
+			return v, err
+		}
+		plan, err = chain.SolReturnTransfer(ctx, v.Asset, sender, v.Wallet, q.Net)
+		if err != nil {
+			return v, err
+		}
+		if plan.Fee != q.NetworkFee || plan.Funding != q.Funding {
+			return v, chainsend.ErrSolanaIntent
+		}
+	} else {
+		plan, err = chain.SolSurplusTransfer(ctx, sender, v.Wallet, v.Pending, v.Responsibility == SurplusPayer)
+		if err != nil {
+			return v, err
+		}
+		q, err = surplusTerms(v, sender, plan.Fee, until, SurplusPricing{})
 	}
-	q, err := surplusTerms(v, sender, plan.Fee, until)
 	if err != nil || plan.Fee > operatorCap || !q.verify(consent) {
 		return v, chainsend.ErrSolanaIntent
 	}
@@ -173,12 +200,12 @@ func (s *SolSurplusReturns) Sign(ctx context.Context, chain *chainassets.Service
 			return chainsend.ErrSolanaIntent
 		}
 		sig := base58.Encode(ed25519.Sign(key, plan.Message))
-		id, e := send.InsertSurplusReturn(ctx, tx, v.event, v.previous, v.Wallet, q.Net, plan, sig)
+		id, e := send.InsertSurplusReturn(ctx, tx, v.event, v.previous, v.Asset, v.Wallet, q.Net, plan, sig)
 		if e != nil {
 			return e
 		}
-		_, e = tx.ExecCtx(ctx, `INSERT INTO chain_sol_surplus_attempt(payout_id,event_id,previous_id,gross_atoms,prior_charge,quoted_fee,fee_cap,valid_until,wallet_signature)
-      VALUES(?,?,?,?,?,?,?,?,?)`, id, v.event, v.previous, v.Pending, v.ChargedLamports, plan.Fee, q.TotalCap, until, consent)
+		_, e = tx.ExecCtx(ctx, `INSERT INTO chain_sol_surplus_attempt(payout_id,event_id,previous_id,gross_atoms,prior_charge,quoted_fee,fee_cap,valid_until,wallet_signature,sol_usd,usdc_usd,quoted_funding)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, v.event, v.previous, v.Pending, v.ChargedAtoms, plan.Fee, q.TotalCap, until, consent, q.SOLUSD, q.USDCUSD, q.Funding)
 		if e != nil {
 			return e
 		}
@@ -233,13 +260,15 @@ func boundSurplus(ctx context.Context, tx sqlx.Session, p *pm.SolanaPayout, lock
 	if err != nil {
 		return
 	}
-	if v.previous != p.Id || v.Outgoing != p.Signature || p.AssetId != chainassets.SolanaDevnetSOL || p.Mint != "" || p.CreateAta != 0 || v.Wallet != p.Recipient {
+	mint, token := chainassets.SolanaTokenMint(v.Asset)
+	if v.previous != p.Id || v.Outgoing != p.Signature || p.AssetId != v.Asset || p.Mint != mint || (token && p.Lamports != "0") ||
+		(!token && p.CreateAta != 0) || (a.QuotedFunding > 0 && p.CreateAta != 1) || v.Wallet != p.Recipient {
 		return a, v, chainsend.ErrSolanaIntent
 	}
 	if v.State != SurplusPaying {
 		return a, v, nil
 	}
-	if v.Pending != a.GrossAtoms || v.ChargedLamports != a.PriorCharge || a.NetworkFee.Valid {
+	if v.Pending != a.GrossAtoms || v.ChargedAtoms != a.PriorCharge || a.NetworkFee.Valid {
 		return a, v, chainsend.ErrSolanaIntent
 	}
 	original := v
@@ -251,8 +280,8 @@ func boundSurplus(ctx context.Context, tx sqlx.Session, p *pm.SolanaPayout, lock
 			return
 		}
 	}
-	q, e := surplusTerms(original, p.Sender, a.QuotedFee, a.ValidUntil)
-	if e != nil || q.Net != p.Lamports || q.TotalCap != a.FeeCap || !q.verify(a.WalletSignature) {
+	q, e := surplusTerms(original, p.Sender, a.QuotedFee, a.ValidUntil, attemptPricing(a))
+	if e != nil || q.Net != payoutAtoms(p) || q.TotalCap != a.FeeCap || !q.verify(a.WalletSignature) {
 		return a, v, chainsend.ErrSolanaIntent
 	}
 	return
@@ -272,7 +301,7 @@ func (s *SolSurplusReturns) ValidatePayout(ctx context.Context, p *pm.SolanaPayo
 func (s *SolSurplusReturns) SettlePayout(ctx context.Context, p *pm.SolanaPayout, proof chainreceipt.Receipt) error {
 	t, e := proof.Transaction, proof.Event
 	fee, err := strconv.ParseInt(t.FeeAtoms, 10, 64)
-	if err != nil || t.Network != chainassets.SolanaDevnet || t.Signature != p.Signature || t.FeePayer != p.Sender || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != p.Lamports || e.AssetID != p.AssetId || e.Instruction != 0 {
+	if err != nil || t.Network != chainassets.SolanaDevnet || t.Signature != p.Signature || t.FeePayer != p.Sender || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != payoutAtoms(p) || e.AssetID != p.AssetId || e.Instruction != int(p.CreateAta) || e.Mint != p.Mint {
 		return chainsend.ErrSolanaIntent
 	}
 	return s.finish(ctx, p, fee, "")
@@ -280,14 +309,14 @@ func (s *SolSurplusReturns) SettlePayout(ctx context.Context, p *pm.SolanaPayout
 
 func (s *SolSurplusReturns) FailPayout(ctx context.Context, p *pm.SolanaPayout, proof *chainreceipt.SolanaPayoutFailure) error {
 	f := proof.Facts()
-	if f.Fee > math.MaxInt64 || f.Signature != p.Signature || f.Sender != p.Sender || f.Recipient != p.Recipient || f.Atoms != p.Lamports || f.Blockhash != p.Blockhash || f.AssetID != p.AssetId || proof.EvidenceJSON() == "" {
+	if f.Fee > math.MaxInt64 || f.Signature != p.Signature || f.Sender != p.Sender || f.Recipient != p.Recipient || f.Atoms != payoutAtoms(p) || f.Blockhash != p.Blockhash || f.AssetID != p.AssetId || proof.EvidenceJSON() == "" {
 		return chainsend.ErrSolanaIntent
 	}
 	return s.finish(ctx, p, int64(f.Fee), proof.EvidenceJSON())
 }
 
 func (s *SolSurplusReturns) finish(ctx context.Context, p *pm.SolanaPayout, fee int64, failure string) error {
-	if fee < 0 {
+	if fee < 0 || p.AtaFundingLamports < 0 || p.AtaFundingLamports != 0 && (p.CreateAta != 1 || failure != "") {
 		return chainsend.ErrSolanaIntent
 	}
 	return s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -310,19 +339,22 @@ func (s *SolSurplusReturns) finish(ctx context.Context, p *pm.SolanaPayout, fee 
 			if err = tx.QueryRowCtx(ctx, &recorded, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction x
               JOIN chain_transfer_event e ON e.transaction_id=x.id
               WHERE x.network=? AND x.signature=? AND x.fee_payer=? AND x.fee_atoms=? AND e.asset_id=?
-                AND e.event_kind=? AND e.instruction_index=0 AND e.source_owner=? AND e.recipient_owner=? AND e.amount_atoms=?)`,
-				chainassets.SolanaDevnet, p.Signature, p.Sender, strconv.FormatInt(fee, 10), p.AssetId, chainreceipt.SolanaInstruction, p.Sender, p.Recipient, p.Lamports); err != nil {
+                AND e.event_kind=? AND e.instruction_index=? AND e.mint=? AND e.source_owner=? AND e.recipient_owner=? AND e.amount_atoms=?)`,
+				chainassets.SolanaDevnet, p.Signature, p.Sender, strconv.FormatInt(fee, 10), p.AssetId, chainreceipt.SolanaInstruction, p.CreateAta, p.Mint, p.Sender, p.Recipient, payoutAtoms(p)); err != nil {
 				return err
 			}
 			if !recorded {
 				return chainsend.ErrSolanaIntent
 			}
-			sent, err := strconv.ParseUint(p.Lamports, 10, 64)
+			sent, err := strconv.ParseUint(payoutAtoms(p), 10, 64)
 			if err != nil {
 				return err
 			}
 			bearer = v.Responsibility
-			charge = surplusCharge(a, bearer, fee)
+			charge, err = surplusCharge(a, v.Asset, bearer, fee, p.AtaFundingLamports)
+			if err != nil {
+				return err
+			}
 			pending, err = remainingAtoms(v.Pending, sent, charge)
 			if err != nil {
 				return err
@@ -334,8 +366,8 @@ func (s *SolSurplusReturns) finish(ctx context.Context, p *pm.SolanaPayout, fee 
 				state = SurplusResidual
 			}
 		}
-		result, err := tx.ExecCtx(ctx, `UPDATE solana_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
- WHERE id=? AND signature=? AND state IN (?,?)`, status, recovery, p.Id, p.Signature, chainsend.Signed, chainsend.Submitted)
+		result, err := tx.ExecCtx(ctx, `UPDATE solana_payout SET state=?,ata_funding_lamports=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
+ WHERE id=? AND signature=? AND state IN (?,?)`, status, p.AtaFundingLamports, recovery, p.Id, p.Signature, chainsend.Signed, chainsend.Submitted)
 		if err != nil {
 			return err
 		}
@@ -350,7 +382,7 @@ func (s *SolSurplusReturns) finish(ctx context.Context, p *pm.SolanaPayout, fee 
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecCtx(ctx, "UPDATE chain_sol_surplus_return SET state=?,charged_lamports=charged_lamports+?,pending_atoms=? WHERE event_id=?", state, charge, pending, v.event)
+		_, err = tx.ExecCtx(ctx, "UPDATE chain_sol_surplus_return SET state=?,charged_atoms=charged_atoms+?,pending_atoms=? WHERE event_id=?", state, charge, pending, v.event)
 		return err
 	})
 }

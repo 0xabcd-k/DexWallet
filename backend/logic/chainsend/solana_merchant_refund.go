@@ -78,12 +78,14 @@ func (r *SolanaRecovery) WithSurplusReturn(service MerchantPayoutSettlement) *So
 
 // Unique per event and terminal predecessor. The business transaction owns
 // the matching payer consent and no observer may broadcast without it.
-func (s *Solana) InsertSurplusReturn(ctx context.Context, tx sqlx.Session, event, previous int64, recipient, atoms string, plan chainassets.SolReturnTransfer, signature string) (int64, error) {
+func (s *Solana) InsertSurplusReturn(ctx context.Context, tx sqlx.Session, event, previous int64, asset, recipient, atoms string, plan chainassets.SolReturnTransfer, signature string) (int64, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, err
 	}
-	if event <= 0 || previous < 0 || plan.Block.LastValidBlockHeight <= 0 || s.surplusReturn == nil || plan.CreateATA || plan.Funding != 0 {
+	if event <= 0 || previous < 0 || plan.Block.LastValidBlockHeight <= 0 || s.surplusReturn == nil ||
+		(asset != solanaNativeAsset && asset != chainassets.SolanaDevnetUSDC) ||
+		(plan.CreateATA && asset != chainassets.SolanaDevnetUSDC) || (plan.Funding != 0 && !plan.CreateATA) {
 		return 0, ErrSolanaIntent
 	}
-	return s.insertSignedTransfer(ctx, tx, fmt.Sprintf("%s%d:%d", surplusPrefix, event, previous), solanaNativeAsset, recipient, atoms, plan.Block, signature, false)
+	return s.insertSignedTransfer(ctx, tx, fmt.Sprintf("%s%d:%d", surplusPrefix, event, previous), asset, recipient, atoms, plan.Block, signature, plan.CreateATA)
 }

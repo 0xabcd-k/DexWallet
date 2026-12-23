@@ -43,6 +43,9 @@ type (
 		QuoteIdx        string       `db:"quote_idx"`
 		Sponsor         string       `db:"sponsor"`
 		QuotedFee       int64        `db:"quoted_fee"`
+		SolUsd          string       `db:"sol_usd"`
+		UsdcUsd         string       `db:"usdc_usd"`
+		QuotedFunding   int64        `db:"quoted_funding"`
 		ValidUntil      int64        `db:"valid_until"`
 		WalletSignature string       `db:"wallet_signature"`
 		AcceptedAt      sql.NullTime `db:"accepted_at"`
@@ -91,14 +94,14 @@ func (m *defaultChainSolSurplusConsentModel) FindOneByQuoteIdx(ctx context.Conte
 }
 
 func (m *defaultChainSolSurplusConsentModel) Insert(ctx context.Context, data *ChainSolSurplusConsent) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, chainSolSurplusConsentRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.UserId, data.PreviousId, data.QuoteIdx, data.Sponsor, data.QuotedFee, data.ValidUntil, data.WalletSignature, data.AcceptedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, chainSolSurplusConsentRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.UserId, data.PreviousId, data.QuoteIdx, data.Sponsor, data.QuotedFee, data.SolUsd, data.UsdcUsd, data.QuotedFunding, data.ValidUntil, data.WalletSignature, data.AcceptedAt)
 	return ret, err
 }
 
 func (m *defaultChainSolSurplusConsentModel) Update(ctx context.Context, newData *ChainSolSurplusConsent) error {
 	query := fmt.Sprintf("update %s set %s where `event_id` = ?", m.table, chainSolSurplusConsentRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.PreviousId, newData.QuoteIdx, newData.Sponsor, newData.QuotedFee, newData.ValidUntil, newData.WalletSignature, newData.AcceptedAt, newData.EventId)
+	_, err := m.conn.ExecCtx(ctx, query, newData.UserId, newData.PreviousId, newData.QuoteIdx, newData.Sponsor, newData.QuotedFee, newData.SolUsd, newData.UsdcUsd, newData.QuotedFunding, newData.ValidUntil, newData.WalletSignature, newData.AcceptedAt, newData.EventId)
 	return err
 }
 

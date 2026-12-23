@@ -595,6 +595,30 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
   expect(splits).toBe(1);
 });
 
+test('exception desk separates the USDC overpayment from failed refund fees in SOL', async ({ page }) => {
+  await openAdminSession(page);
+  const row: AdminExceptionItem = {
+    kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'merchant-receipt',
+    assetId: 'solana-devnet:usdc', recipient: 'merchant-address', sender: 'payer', expectedSender: 'payer',
+    expectedAssetId: 'solana-devnet:usdc', quantity: '0.7', expectedQuantity: '0.1', excessQuantity: '0.6',
+    allocatedQuantity: '0.1', liabilityQuantity: '0.584537', canReviewReturn: true, canAllocate: false, canMatch: false,
+    revision: 2, position: 0, createdAt: emptyWorkbench.asOf, issues: ['excess_pending'], returnState: 'fee_review',
+    returnSignature: 'failed-token-return', returnResponsibility: 'payer', returnFee: '0.000005', returnCharged: '0.015463',
+  };
+  await page.route('**/api/v1/admin/exceptions?*', route => route.fulfill({ json: envelope({
+    asOf: emptyWorkbench.asOf, items: [row], hasMore: false,
+    liabilities: [{ network: 'solana-devnet', assetId: row.assetId, quantity: row.liabilityQuantity, eventCount: 1 }],
+  }) }));
+  await page.goto('http://127.0.0.1:5175/exceptions');
+  await page.getByRole('button', { name: 'Review evidence' }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByText('Devnet USDC overpayment refund')).toBeVisible();
+  const amount = (label: string) => drawer.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
+  await expect(amount('Pending refund in USDC')).toHaveText('0.584537');
+  await expect(amount('Last network fee in SOL')).toHaveText('0.000005');
+  await expect(amount('Total charged to payer in USDC')).toHaveText('0.015463');
+});
+
 test('exception desk rechecks the original request and refreshes the full pending liability', async ({ page }) => {
   await openAdminSession(page);
   const r: AdminExceptionItem = {

@@ -57,6 +57,7 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const symbol = r.assetId === 'solana-devnet:usdc' ? 'USDC' : 'SOL';
   const failed = r.returnState === 'fee_review';
   const ready = r.canReviewReturn && !!fault && !!reason.trim() && !busy && error === undefined;
   async function review() {
@@ -73,12 +74,12 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
     } catch (e) { setError(e); setBusy(false); }
   }
   return <article className="pr-wide">
-    <h2>{t('exSolTitle')}</h2>
+    <h2>{t('exSolTitle', { symbol })}</h2>
     <Facts rows={[
       [t('exStatus'), t('exSolState_' + (r.returnState ?? 'unreviewed'))],
-      [t('exSolWallet'), r.sender], [t('exSolPending'), r.liabilityQuantity],
+      [t('exSolWallet'), r.sender], [t('exSolPending', { symbol }), r.liabilityQuantity],
       [t('exSolFault'), r.returnResponsibility && t('exSolFault_' + r.returnResponsibility)],
-      [t('exSolSignature'), r.returnSignature], [t('exSolFee'), r.returnFee], [t('exSolCharged'), r.returnCharged],
+      [t('exSolSignature'), r.returnSignature], [t('exSolFee'), r.returnFee], [t('exSolFunding'), r.returnFunding], [t('exSolCharged', { symbol }), r.returnCharged],
     ]}/>
     {r.canReviewReturn && <>
       <p>{t(failed ? 'exSolReviewFee' : 'exSolHelp')}</p>
@@ -93,7 +94,7 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
       <label className="pr-wide">{t('exSolEvidence')}
         <textarea rows={3} maxLength={512} required value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/>
       </label>
-      <Popconfirm title={t(failed ? 'exSolFailureConfirm' : 'exSolConfirm', { event: r.idx, amount: r.liabilityQuantity,
+      <Popconfirm title={t(failed ? 'exSolFailureConfirm' : 'exSolConfirm', { event: r.idx, symbol, amount: r.liabilityQuantity,
         wallet: r.sender, fault: fault ? t('exSolFault_' + fault) : '', signature: r.returnSignature, fee: r.returnFee })}
         okText={t('boConfirm')} cancelText={t('boCancel')} onConfirm={review} disabled={!ready}>
         <Button type="primary" loading={busy} disabled={!ready}>{t('exSolSubmit')}</Button>

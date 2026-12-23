@@ -1,0 +1,27 @@
+{
+  "quote": {
+    "assetId": "solana-devnet:usdc",
+    "mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "state": "ready",
+    "responsibility": "payer",
+    "eventIdx": "01234567890123457",
+    "quoteIdx": "dddddddddddddddddddddddddddddddd",
+    "wallet": "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf",
+    "collector": "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5",
+    "incoming": "5pThR1oJCmpWwqMTDXYbUsqACdLpzubvBeaTH4x7WrH5P41s7waVbbnRjLLMxqKYTKBCdTbYbijPmy5Usj4AMmWz",
+    "instruction": 0,
+    "sponsor": "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN",
+    "excessAtoms": "600000",
+    "pendingAtoms": "600000",
+    "chargedAtoms": "0",
+    "solUsd": "3000",
+    "usdcUsd": "0.97",
+    "feeLamports": "5000",
+    "fundingLamports": "100000",
+    "totalCapAtoms": "15463",
+    "fundingCapAtoms": "309278",
+    "netAtoms": "275259",
+    "validUntil": 1800000000
+  },
+  "message": "DexWallet USDC surplus refund v1\nNetwork: solana-devnet\nMint: 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU\nIncoming: 5pThR1oJCmpWwqMTDXYbUsqACdLpzubvBeaTH4x7WrH5P41s7waVbbnRjLLMxqKYTKBCdTbYbijPmy5Usj4AMmWz/0\nCollector: 7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5\nRefund wallet: 9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf\nSponsor: DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN\nPrevious refund: \nResponsibility: payer\nSOL/USD: 3000\nUSDC/USD: 0.97\nOriginal excess (USDC atoms): 600000\nPending (USDC atoms): 600000\nAlready charged (USDC atoms): 0\nNetwork fee (lamports): 5000\nCumulative payer gas cap including failed attempts (USDC atoms): 15463\nATA funding (lamports): 100000\nSeparate payer ATA cap (USDC atoms): 309278\nNet refund (USDC atoms): 275259\nValid until (Unix): 1800000000"
+}

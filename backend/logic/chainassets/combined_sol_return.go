@@ -121,14 +121,23 @@ func (s *Service) solReturnTransfer(ctx context.Context, asset, sender, recipien
 
 // SurplusSponsor uses the configured Devnet SOL route and the same per-user
 // RPC budget as checkout. The payer cannot supply a platform address.
-func (s *Service) SurplusSponsor(ctx context.Context, userID int64) (string, error) {
-	if !s.SupportsMerchantSol(SolanaDevnetSOL) || s.limiter == nil {
+func (s *Service) SurplusSponsor(ctx context.Context, userID int64, asset string) (string, error) {
+	if !s.SupportsMerchantSol(asset) || s.limiter == nil {
 		return "", apperror.New(apperror.ServiceUnavailable, nil)
 	}
 	if err := s.limiter.Allow(ctx, userID); err != nil {
 		return "", err
 	}
-	return base58.Encode(s.quotes.solana[SolanaDevnetSOL].payer[:]), nil
+	return base58.Encode(s.quotes.solana[asset].payer[:]), nil
+}
+
+// Use the same price feed and freshness window as other merchant returns.
+// Only the original overpayment funds the fee, so no USD debit is quoted.
+func (s *Service) SurplusUSDCQuote(ctx context.Context, sender, recipient, atoms string) (SolReturnQuote, error) {
+	if !s.SupportsMerchantSol(SolanaDevnetUSDC) || sender != base58.Encode(s.quotes.solana[SolanaDevnetUSDC].payer[:]) {
+		return SolReturnQuote{}, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	return s.priceSolReturn(ctx, SolanaDevnetUSDC, sender, recipient, atoms)
 }
 
 type SolReturnQuote struct {

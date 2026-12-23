@@ -26,6 +26,7 @@ func run() error {
 	file := flag.String("sponsor-key-file", "", "dedicated Devnet CLI key file for signing only")
 	walletSignature := flag.String("wallet-signature", "", "original wallet's detached base58 signature of the quoted message")
 	until := flag.Int64("valid-until", 0, "quoted Unix deadline")
+	fundingCap := flag.Int64("max-funding-lamports", 0, "separate ATA funding limit for a USDC refund")
 	cap := flag.Int64("max-fee-lamports", 0, "operator ceiling for this attempt")
 	outgoing := flag.String("outgoing", "", "exact signed refund for step")
 	flag.Parse()
@@ -45,11 +46,11 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=133 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=134 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=133 required")
+		return errors.New("clean business schema >=134 required")
 	}
 	service := bo.NewDevnetSurplusReturns(db)
 	chain, err := chainassets.New(chainassets.Config{Timeout: 12 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "https://api.devnet.solana.com"}}}, nil)
@@ -91,7 +92,7 @@ func run() error {
 		}
 		defer clear(key)
 		if *action == "sign-accepted" {
-			result, err = service.SignAccepted(ctx, chain, k, key, *cap)
+			result, err = service.SignAccepted(ctx, chain, k, key, *cap, *fundingCap)
 		} else {
 			result, err = service.Sign(ctx, chain, k, key, *until, *cap, *walletSignature)
 		}

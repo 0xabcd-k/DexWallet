@@ -32,7 +32,7 @@ func (l *AuthorizeSolSurplusLogic) AuthorizeSolSurplus(req *types.SolSurplusAuth
 	if e != nil {
 		return nil, e
 	}
-	v, e := l.svcCtx.Backoffice.AuthorizeSolSurplus(l.ctx, actor, req.EventIdx, req.QuoteIdx, req.WalletSignature)
+	v, e := l.svcCtx.Backoffice.AuthorizeSolSurplus(l.ctx, actor, req.EventIdx, req.QuoteIdx, req.WalletSignature, req.AcceptFunding)
 	if e != nil {
 		return nil, e
 	}

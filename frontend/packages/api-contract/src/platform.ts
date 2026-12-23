@@ -184,6 +184,7 @@ export interface AdminExceptionItem {
 	returnSignature?: string
 	returnFee?: string
 	returnCharged?: string
+	returnFunding?: string
 	canReviewReturn: boolean
 	canMatch: boolean
 	userIdx?: string
@@ -4080,26 +4081,41 @@ export interface SolSettlementResponse {
 }
 
 export interface SolSurplusAccess {
+	assetId?: string
 	wallet: string
 	readUntil: number
 	readSignature: string
 }
 
 export interface SolSurplusAuthorizeRequest {
+	acceptFunding?: boolean
 	eventIdx: string
 	quoteIdx: string
 	walletSignature: string
 }
 
 export interface SolSurplusItem {
+	assetId: string
+	excessAtoms: string
+	pendingAtoms: string
+	chargedAtoms: string
+	sentAtoms?: string
+	netAtoms?: string
+	totalCapAtoms?: string
+	mint?: string
+	solUsd?: string
+	usdcUsd?: string
+	fundingLamports?: string
+	fundingCapAtoms?: string
+	lastFundingLamports?: string
 	eventIdx: string
 	incoming: string
 	instruction: number
 	wallet: string
 	collector: string
-	excessLamports: string
-	pendingLamports: string
-	chargedLamports: string
+	excessLamports?: string
+	pendingLamports?: string
+	chargedLamports?: string
 	state: string
 	responsibility?: string
 	outgoing?: string

@@ -7,20 +7,21 @@ import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
 import * as signing from '../../apps/user/src/app/native/chain-transfer/sign-local-sol';
 import { displaySOL, refundMessage } from '../../apps/user/src/app/native/chain-transfer/sol-surplus';
+import tokenFixture from '../../../backend/api/internal/logic/checkout/testdata/usdc-surplus.json';
 import { WalletPicker } from '../../apps/user/src/view/sol-surplus';
 
 const idx = '01234567890123456';
 const ready: SolSurplusItem = {
-  eventIdx: '01234567890123457', state: 'ready', responsibility: 'payer',
+  assetId: 'solana-devnet:sol', eventIdx: '01234567890123457', state: 'ready', responsibility: 'payer',
   wallet: '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf',
   collector: '7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5',
   incoming: 'sp23awBQvj6YTdUpDxHoJ84YugvN8mEXQCzQVdsasGiwNbGLbHfAEU6Dxdkm3uLRt8qv3wcihJEZNuaMrYiGBzf',
-  instruction: 0, excessLamports: '50000', pendingLamports: '50000', chargedLamports: '0',
+  instruction: 0, excessAtoms: '50000', pendingAtoms: '50000', chargedAtoms: '0',
 };
 const outgoing = '3oXnmVKeXeeYxsCZoqVzbivccJPh1yZ6781WqkAqRn7DTH7Z1gcoy52AAhn8rB6Fjm1UQxJiy1VQeFk5Hz31fGLi';
 const quote = {
   ...ready, quoteIdx: 'f'.repeat(32), sponsor: 'DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN',
-  feeLamports: '5000', netLamports: '45000', totalCapLamports: '5000', validUntil: Math.floor(Date.now() / 1000) + 600,
+  feeLamports: '5000', netAtoms: '45000', totalCapAtoms: '5000', validUntil: Math.floor(Date.now() / 1000) + 600,
 };
 
 vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
@@ -35,14 +36,14 @@ it('binds the original payment and previous attempt, recomputes each fee and che
   expect(displaySOL('1')).toBe('0.000000001 SOL');
   for (const change of [
     { wallet: ready.collector }, { incoming: outgoing }, { instruction: 1 }, { outgoing }, { collector: ready.wallet },
-    { sponsor: 'junk\nNet refund: 1' }, { validUntil: 1 }, { netLamports: '45001' }, { totalCapLamports: '10000' },
-    { feeLamports: '-1' }, { netLamports: '0' }, { responsibility: 'platform' }, { excessLamports: '50001' },
+    { sponsor: 'junk\nNet refund: 1' }, { validUntil: 1 }, { netAtoms: '45001' }, { totalCapAtoms: '10000' },
+    { feeLamports: '-1' }, { netAtoms: '0' }, { responsibility: 'platform' }, { excessAtoms: '50001' },
   ]) expect(() => refundMessage({ ...quote, ...change }, ready, ready.wallet)).toThrow();
-  const platform = { ...quote, responsibility: 'platform', netLamports: '50000', totalCapLamports: '0' };
+  const platform = { ...quote, responsibility: 'platform', netAtoms: '50000', totalCapAtoms: '0' };
   expect(refundMessage(platform, platform, ready.wallet)).toContain('Net refund: 50000');
-  const retry = { ...quote, outgoing, pendingLamports: '45000', chargedLamports: '5000', totalCapLamports: '10000', netLamports: '40000' };
+  const retry = { ...quote, outgoing, pendingAtoms: '45000', chargedAtoms: '5000', totalCapAtoms: '10000', netAtoms: '40000' };
   expect(refundMessage(retry, retry, ready.wallet)).toContain('Previous refund: ' + outgoing);
-  expect(() => refundMessage({ ...retry, totalCapLamports: '5000' }, retry, ready.wallet)).toThrow();
+  expect(() => refundMessage({ ...retry, totalCapAtoms: '5000' }, retry, ready.wallet)).toThrow();
 });
 
 async function requestQuote() {
@@ -92,7 +93,7 @@ it('signs a short read statement first, then the reviewed terms, and only report
   expect(screen.queryByText('Refund received')).toBeNull();
   expect(new TextDecoder().decode(sign.mock.calls[1]![3])).toBe(
     `DexWallet SOL surplus refund v1\nNetwork: solana-devnet\nIncoming: ${ready.incoming}/0\nCollector: ${ready.collector}\nRefund wallet: ${ready.wallet}\nSponsor: ${quote.sponsor}\nPrevious refund: \nResponsibility: payer\nAll amounts in lamports\nOriginal excess: 50000\nPending: 50000\nAlready charged: 0\nNetwork fee: 5000\nCumulative payer cap including failed attempts: 5000\nNet refund: 45000\nValid until (Unix): ${quote.validUntil}`);
-  row = { ...ready, state: 'returned', outgoing, pendingLamports: '0', chargedLamports: '5000', lastFeeLamports: '5000', sentLamports: '45000' };
+  row = { ...ready, state: 'returned', outgoing, pendingAtoms: '0', chargedAtoms: '5000', lastFeeLamports: '5000', sentAtoms: '45000' };
   fireEvent.click(screen.getByText('Refresh status'));
   expect(await screen.findByText('Refund received')).toBeVisible();
   expect(sign).toHaveBeenCalledTimes(2);
@@ -115,4 +116,36 @@ it('requires a fresh status check after an ambiguous authorization response', as
   fireEvent.click(screen.getByText('Refresh status'));
   expect(await screen.findByText('Get refund quote')).toBeVisible();
   expect(sign).toHaveBeenCalledTimes(2);
+});
+
+it('shows the token account reserve separately and signs the same bytes as the USDC settlement service', async () => {
+  const q = { ...tokenFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 30 };
+  const item = { ...ready, assetId: q.assetId, mint: q.mint, incoming: q.incoming, excessAtoms: q.excessAtoms, pendingAtoms: q.pendingAtoms };
+  for (const change of [{ mint: ready.wallet }, { usdcUsd: '1' }, { fundingCapAtoms: '309279' }, { solUsd: '1e10' }, { netAtoms: '275260' }]) {
+    expect(() => refundMessage({ ...q, ...change }, item, item.wallet)).toThrow();
+  }
+  const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValueOnce('read').mockResolvedValueOnce('consent');
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/list')) {
+      expect(options?.body).toMatchObject({ access: { assetId: q.assetId, wallet: q.wallet, readSignature: 'read' } });
+      return decode({ data: { items: [item], hasMore: false } });
+    }
+    if (path.endsWith('/quote')) return decode({ data: q });
+    expect(options?.body).toEqual({ eventIdx: q.eventIdx, quoteIdx: q.quoteIdx, walletSignature: 'consent', acceptFunding: true });
+    return decode({ data: { ...q, state: 'authorized' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
+  fireEvent.change(await screen.findByLabelText('Overpaid asset'), { target: { value: q.assetId } });
+  fireEvent.click(screen.getByText('Sign to view refunds'));
+  fireEvent.click(await screen.findByText('Get refund quote'));
+  const confirm = await screen.findByRole('button', { name: 'Sign refund authorization' });
+  expect(confirm).toBeDisabled();
+  expect(screen.getByText('0.275259 USDC')).toBeVisible();
+  expect(screen.getByText('0.309278 USDC')).toBeVisible();
+  expect(new TextDecoder().decode(sign.mock.calls[0]![3])).toContain('Mint: ' + q.mint);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(confirm);
+  expect(await screen.findByText('Approved · Awaiting platform signature')).toBeVisible();
+  expect(new TextDecoder().decode(sign.mock.calls[1]![3])).toBe(tokenFixture.message.replace('1800000000', String(q.validUntil)));
 });

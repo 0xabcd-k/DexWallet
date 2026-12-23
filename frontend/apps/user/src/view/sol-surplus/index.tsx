@@ -6,7 +6,8 @@ import { ApiError } from '@dexwallet/api-client';
 import type { SolSurplusAccess, SolSurplusItem, SolSurplusListData } from '@dexwallet/api-contract/platform';
 import { Failure, RequireAuth, useAuth } from '../../auth/context';
 import { useViewingWallets } from '../../app/native/chain-assets/use-wallets';
-import { approveRefund, displaySOL, listRefunds, proveWallet, quoteRefund } from '../../app/native/chain-transfer/sol-surplus';
+import { solanaDepositSOL, solanaDepositUSDC } from '../../api/solana-assets';
+import { approveRefund, displayQuantity, displaySOL, needsFundingConsent, listRefunds, proveWallet, quoteRefund } from '../../app/native/chain-transfer/sol-surplus';
 import '../chain-assets/style.less';
 import './style.less';
 
@@ -20,6 +21,7 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
   const { t } = useTranslation();
   const { wallets, loading, error, refresh } = useViewingWallets(userIdx);
   const [id, setId] = useState('');
+  const [asset, setAsset] = useState(solanaDepositSOL);
   const options = wallets.flatMap(w => {
     const address = w.accounts.find(a => a.network === 'solana')?.address;
     return w.source === 'local' && address ? [{ id: w.id, name: w.name, address }] : [];
@@ -36,12 +38,17 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
         {options.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address.slice(-6)}</option>)}
       </select>
       <p className="chain-address">{selected.address}</p>
-      <Refunds key={selected.id + selected.address} userIdx={userIdx} id={selected.id} wallet={selected.address}/>
+      <label htmlFor="refund-asset">{t('surplusAsset')}</label>
+      <select id="refund-asset" value={asset} onChange={e => setAsset(e.target.value)}>
+        <option value={solanaDepositSOL}>SOL</option>
+        <option value={solanaDepositUSDC}>USDC</option>
+      </select>
+      <Refunds key={selected.id + selected.address + asset} asset={asset} userIdx={userIdx} id={selected.id} wallet={selected.address}/>
     </>}
   </section>;
 }
 
-function Refunds({ userIdx, id, wallet }: { userIdx: string; id: string; wallet: string }) {
+function Refunds({ userIdx, id, wallet, asset }: { userIdx: string; id: string; wallet: string; asset: string }) {
   const { t } = useTranslation();
   const [proof, setProof] = useState<SolSurplusAccess>();
   const [page, setPage] = useState(1);
@@ -69,17 +76,17 @@ function Refunds({ userIdx, id, wallet }: { userIdx: string; id: string; wallet:
   }
   function load(next: number) {
     void run(async signal => {
-      const access = proof ?? await proveWallet(userIdx, id, wallet, signal);
+      const access = proof ?? await proveWallet(userIdx, id, wallet, asset, signal);
       signal.throwIfAborted();
       const data = await listRefunds(access, next, signal);
       setResult(data); setPage(next); setProof(access); setQuote(undefined); setNeedsRefresh(false);
     });
   }
-  function confirm(item: SolSurplusItem, terms: SolSurplusItem) {
+  function confirm(item: SolSurplusItem, terms: SolSurplusItem, acceptFunding: boolean) {
     void run(async signal => {
       // A lost acknowledgement may hide an accepted signature. Read the case before signing again.
       setNeedsRefresh(true);
-      const accepted = await approveRefund(userIdx, id, wallet, item, terms, signal);
+      const accepted = await approveRefund(userIdx, id, wallet, item, terms, acceptFunding, signal);
       setResult(current => current && { ...current, items: current.items.map(r => r.eventIdx === item.eventIdx ? accepted : r) });
       setNeedsRefresh(false); setQuote(undefined);
     });
@@ -98,10 +105,11 @@ function Refunds({ userIdx, id, wallet }: { userIdx: string; id: string; wallet:
       return <article key={item.eventIdx}>
         <h2>{t('surplus_' + item.state)}</h2>
         <dl>
-          <dt>{t('surplusOriginal')}</dt><dd>{displaySOL(item.excessLamports)}</dd>
-          <dt>{t('surplusCharged')}</dt><dd>{displaySOL(item.chargedLamports)}</dd>
-          <dt>{t('surplusPending')}</dt><dd>{displaySOL(item.pendingLamports)}</dd>
-          {item.sentLamports && <><dt>{t('surplusSent')}</dt><dd className="chain-quantity">{displaySOL(item.sentLamports)}</dd></>}
+          <dt>{t('surplusOriginal')}</dt><dd>{displayQuantity(item.excessAtoms, item.assetId)}</dd>
+          <dt>{t('surplusCharged')}</dt><dd>{displayQuantity(item.chargedAtoms, item.assetId)}</dd>
+          <dt>{t('surplusPending')}</dt><dd>{displayQuantity(item.pendingAtoms, item.assetId)}</dd>
+          {item.sentAtoms && <><dt>{t('surplusSent')}</dt><dd className="chain-quantity">{displayQuantity(item.sentAtoms, item.assetId)}</dd></>}
+          {item.lastFundingLamports && item.lastFundingLamports !== '0' && <><dt>{t('surplusPaidFunding')}</dt><dd>{displaySOL(item.lastFundingLamports)}</dd></>}
           {item.lastFeeLamports && <><dt>{t('surplusLastFee')}</dt><dd>{displaySOL(item.lastFeeLamports)}</dd></>}
         </dl>
         <details><summary>{t('surplusEvidence')}</summary><dl>
@@ -113,7 +121,7 @@ function Refunds({ userIdx, id, wallet }: { userIdx: string; id: string; wallet:
         {item.state === 'ready' && !terms && <Button block disabled={!proof || busy || needsRefresh}
           onClick={() => proof && run(async signal => setQuote(await quoteRefund(proof, item, signal)))}>{t('surplusQuote')}</Button>}
         {item.state === 'authorized' && <Terms quote={item}/>}
-        {terms && <Terms quote={terms} busy={busy || needsRefresh} cancel={() => setQuote(undefined)} confirm={() => confirm(item, terms)}/>}
+        {terms && <Terms key={terms.quoteIdx} quote={terms} busy={busy || needsRefresh} cancel={() => setQuote(undefined)} confirm={accept => confirm(item, terms, accept)}/>}
       </article>;
     })}
     {result && (page > 1 || result.hasMore) && <div className="asset-actions">
@@ -123,8 +131,10 @@ function Refunds({ userIdx, id, wallet }: { userIdx: string; id: string; wallet:
   </>;
 }
 
-function Terms({ quote, busy, cancel, confirm }: { quote: SolSurplusItem; busy?: boolean; cancel?: () => void; confirm?: () => void }) {
+function Terms({ quote, busy, cancel, confirm }: { quote: SolSurplusItem; busy?: boolean; cancel?: () => void; confirm?: (acceptFunding: boolean) => void }) {
   const { t, i18n } = useTranslation();
+  const [acceptFunding, setAcceptFunding] = useState(false);
+  const needsFunding = needsFundingConsent(quote);
   const until = quote.validUntil! * 1000;
   const [expired, setExpired] = useState(Date.now() >= until);
   useEffect(() => {
@@ -134,15 +144,26 @@ function Terms({ quote, busy, cancel, confirm }: { quote: SolSurplusItem; busy?:
   return <div className="surplus-terms">
     <dl>
       <dt>{t('surplusFee')}</dt><dd>{displaySOL(quote.feeLamports!)}</dd>
-      <dt>{t('surplusCap')}</dt><dd>{displaySOL(quote.totalCapLamports!)}</dd>
-      <dt>{t('surplusNet')}</dt><dd className="chain-quantity">{displaySOL(quote.netLamports!)}</dd>
+      {quote.assetId === solanaDepositUSDC && <>
+        <dt>{t('surplusRates')}</dt><dd>SOL/USD {quote.solUsd} · USDC/USD {quote.usdcUsd}</dd>
+        <dt>{t('surplusTokenFee')}</dt><dd>{displayQuantity(String(BigInt(quote.totalCapAtoms!) - BigInt(quote.chargedAtoms)), quote.assetId)}</dd>
+        {quote.fundingLamports !== '0' && <>
+          <dt>{t('surplusFunding')}</dt><dd>{displaySOL(quote.fundingLamports!)}</dd>
+          <dt>{t('surplusFundingCap')}</dt><dd>{displayQuantity(quote.fundingCapAtoms!, quote.assetId)}</dd>
+        </>}
+        <dt>{t('surplusMint')}</dt><dd>{quote.mint}</dd>
+      </>}
+      <dt>{t('surplusCap')}</dt><dd>{displayQuantity(quote.totalCapAtoms!, quote.assetId)}</dd>
+      <dt>{t('surplusNet')}</dt><dd className="chain-quantity">{displayQuantity(quote.netAtoms!, quote.assetId)}</dd>
       <dt>{t('surplusSponsor')}</dt><dd>{quote.sponsor}</dd>
       <dt>{t('surplusUntil')}</dt><dd>{new Date(until).toLocaleString(i18n.resolvedLanguage)}</dd>
     </dl>
     {expired && <p role="alert">{t('surplusExpired')}</p>}
     {confirm && <>
       <p>{t('surplusConsent')}</p>
-      <Button block color="primary" disabled={busy || expired} onClick={confirm}>{t('surplusSign')}</Button>
+      {needsFunding && <label className="surplus-rebuild"><input type="checkbox" checked={acceptFunding} disabled={busy || expired}
+        onChange={e => setAcceptFunding(e.target.checked)}/>{t('surplusFundConsent', { cap: displayQuantity(quote.fundingCapAtoms!, quote.assetId) })}</label>}
+      <Button block color="primary" disabled={busy || expired || (needsFunding && !acceptFunding)} onClick={() => confirm(acceptFunding)}>{t('surplusSign')}</Button>
       <Button block fill="none" disabled={busy} onClick={cancel}>{t('surplusCancel')}</Button>
     </>}
   </div>;

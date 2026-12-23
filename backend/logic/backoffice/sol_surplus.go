@@ -44,6 +44,7 @@ func NewDevnetSurplusReturns(db *sql.DB) *SolSurplusReturns {
 }
 
 type surplusSource struct {
+	Asset     string `db:"asset_id"`
 	Event     int64  `db:"event_id"`
 	Request   int64  `db:"request_id"`
 	Signature string `db:"signature"`
@@ -59,16 +60,17 @@ type surplusSource struct {
 // accept a replacement wallet, mint or refund amount from the operator.
 func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock bool) (surplusSource, error) {
 	var r surplusSource
-	q := `SELECT z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
+	q := `SELECT e.asset_id,z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
  FROM chain_receipt_surplus z JOIN chain_receive_request c ON c.matched_event_id=z.event_id
  JOIN chain_transfer_event e ON e.id=z.event_id JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.id=c.address_id AND a.owner=e.recipient_owner AND a.network=x.network
- WHERE z.event_id=? AND x.network=? AND e.event_kind=? AND e.asset_id=? AND e.decimals=9
+ WHERE z.event_id=? AND x.network=? AND e.event_kind=? AND ((e.asset_id=? AND e.decimals=9 AND e.mint='') OR
+ (e.asset_id=? AND e.decimals=6 AND e.mint=? AND e.program_id=?))
  AND c.asset_id=e.asset_id AND c.payer_owner=e.source_owner AND c.purpose=?`
 	if lock {
 		q += " FOR UPDATE"
 	}
-	err := tx.QueryRowCtx(ctx, &r, q, event, chainassets.SolanaDevnet, chainreceipt.SolanaInstruction, chainassets.SolanaDevnetSOL, chainreceipt.ReceiveMerchantPayment)
+	err := tx.QueryRowCtx(ctx, &r, q, event, chainassets.SolanaDevnet, chainreceipt.SolanaInstruction, chainassets.SolanaDevnetSOL, chainassets.SolanaDevnetUSDC, chainassets.DevnetUSDCMint, chainreceipt.TokenProgram, chainreceipt.ReceiveMerchantPayment)
 	if err != nil {
 		return r, err
 	}
@@ -134,7 +136,7 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 			if !errors.Is(e, sql.ErrNoRows) {
 				return e
 			}
-			_, e = tx.ExecCtx(ctx, `INSERT INTO chain_sol_surplus_return(event_id,responsibility,state,pending_atoms) VALUES(?,?,?,?)`, event, fault, SurplusReady, origin.Excess)
+			_, e = tx.ExecCtx(ctx, `INSERT INTO chain_sol_surplus_return(event_id,responsibility,state,pending_atoms,asset_id) VALUES(?,?,?,?,?)`, event, fault, SurplusReady, origin.Excess, origin.Asset)
 		} else {
 			if e != nil {
 				return e
@@ -148,10 +150,13 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 			if a.FeeBearer == fault {
 				return nil
 			}
-			if r.State != SurplusFeeReview || r.PayoutId.Int64 != a.PayoutId || !a.NetworkFee.Valid || a.FeeBearer != "" || r.PendingAtoms != a.GrossAtoms || r.ChargedLamports != a.PriorCharge || (fault == SurplusPayer && r.Responsibility != SurplusPayer) {
+			if r.State != SurplusFeeReview || r.PayoutId.Int64 != a.PayoutId || !a.NetworkFee.Valid || a.FeeBearer != "" || r.PendingAtoms != a.GrossAtoms || r.ChargedAtoms != a.PriorCharge || (fault == SurplusPayer && r.Responsibility != SurplusPayer) {
 				return chainreceipt.ErrReceiveConflict
 			}
-			charge := surplusCharge(a, fault, a.NetworkFee.Int64)
+			charge, err := surplusCharge(a, origin.Asset, fault, a.NetworkFee.Int64, 0)
+			if err != nil {
+				return err
+			}
 			pending, err := remainingAtoms(r.PendingAtoms, 0, charge)
 			if err != nil || pending == "0" {
 				return chainsend.ErrSolanaIntent
@@ -159,7 +164,7 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 			if _, e = tx.ExecCtx(ctx, "UPDATE chain_sol_surplus_attempt SET fee_bearer=? WHERE payout_id=?", fault, a.PayoutId); e != nil {
 				return e
 			}
-			_, e = tx.ExecCtx(ctx, "UPDATE chain_sol_surplus_return SET state=?,pending_atoms=?,charged_lamports=charged_lamports+? WHERE event_id=?", SurplusReady, pending, charge, event)
+			_, e = tx.ExecCtx(ctx, "UPDATE chain_sol_surplus_return SET state=?,pending_atoms=?,charged_atoms=charged_atoms+? WHERE event_id=?", SurplusReady, pending, charge, event)
 			before += " failed " + outgoing
 			after += fmt.Sprintf(" fee %d charged %d pending %s", a.NetworkFee.Int64, charge, pending)
 		}
@@ -187,13 +192,6 @@ func checkReceiptRevision(ctx context.Context, tx sqlx.Session, event int64, sig
 		return apperror.New(apperror.Conflict, paymentreview.ErrRevision)
 	}
 	return nil
-}
-
-func surplusCharge(a model.ChainSolSurplusAttempt, fault string, actual int64) int64 {
-	if fault != SurplusPayer {
-		return 0
-	}
-	return min(actual, a.QuotedFee, a.FeeCap-a.PriorCharge)
 }
 
 func remainingAtoms(gross string, sent uint64, charge int64) (string, error) {

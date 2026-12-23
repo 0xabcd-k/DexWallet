@@ -22,14 +22,22 @@ import (
 
 // Only disposable project Devnet accounts. A new invocation spends test SOL.
 func TestDevnetSurplusLive(t *testing.T) {
-	if os.Getenv("DEXWALLET_TEST_SOL_SURPLUS_EXECUTE") != "1" {
+	testSurplusLive(t, "surplus_live", chainassets.SolanaDevnetSOL, "DEXWALLET_TEST_SOL_SURPLUS_EXECUTE")
+}
+
+func TestDevnetUSDCSurplusLive(t *testing.T) {
+	testSurplusLive(t, "usdc_surplus_live", chainassets.SolanaDevnetUSDC, "DEXWALLET_TEST_USDC_SURPLUS_EXECUTE")
+}
+
+func testSurplusLive(t *testing.T, name, asset, execute string) {
+	t.Helper()
+	if os.Getenv(execute) != "1" {
 		t.Skip("requires explicit Devnet execution")
 	}
 	const (
 		wallet    = "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf"
 		sponsor   = "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN"
 		collector = "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
-		name      = "surplus_live"
 		gross     = "150000"
 		principal = "100000"
 	)
@@ -60,7 +68,9 @@ func TestDevnetSurplusLive(t *testing.T) {
 		DepositQuotes: &chainassets.DepositQuoteConfig{
 			Version: "app-refund", AsOf: now - 20, ValidUntil: now + 300,
 			SolanaSOL: &chainassets.SolanaDepositFeeConfig{Recipient: collector, FeePayer: sponsor}, SolanaSOLReviewAfter: time.Minute,
-			Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "3000", EstimatedGas: "0"}},
+			SolanaUSDC: &chainassets.SolanaDepositFeeConfig{Recipient: collector, FeePayer: sponsor}, SolanaUSDCReviewAfter: time.Minute,
+			Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "150", EstimatedGas: "0"},
+				{AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "0.99", EstimatedGas: "0"}},
 		},
 	}, wdTestLimiter{})
 	if err != nil {
@@ -72,12 +82,12 @@ func TestDevnetSurplusLive(t *testing.T) {
 	if err = a.Register(ctx, chainassets.SolanaDevnet, collector, chainreceipt.SingleUseAddress); err != nil {
 		t.Fatal(err)
 	}
-	q, err := a.Open(ctx, chainreceipt.ReceiveTerms{Key: "devnet-surplus", Purpose: chainreceipt.ReceiveMerchantPayment, BeneficiaryID: 1, Network: chainassets.SolanaDevnet, AssetID: chainassets.SolanaDevnetSOL, Payer: wallet, Recipient: collector, Atoms: principal, ExpiresAt: time.Now().Add(10 * time.Minute).Unix()})
+	q, err := a.Open(ctx, chainreceipt.ReceiveTerms{Key: "devnet-surplus", Purpose: chainreceipt.ReceiveMerchantPayment, BeneficiaryID: 1, Network: chainassets.SolanaDevnet, AssetID: asset, Payer: wallet, Recipient: collector, Atoms: principal, ExpiresAt: time.Now().Add(10 * time.Minute).Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	transfer, err := chain.SolReturnTransfer(ctx, q.AssetID, wallet, collector, gross)
-	if err != nil || transfer.Fee > 10000 {
+	if err != nil || transfer.Fee > 10000 || transfer.CreateATA {
 		t.Fatal("incoming fee", transfer.Fee, err)
 	}
 	sig := ed25519.Sign(keys.User, transfer.Message)
@@ -110,21 +120,31 @@ func TestDevnetSurplusLive(t *testing.T) {
 	}
 	returns := s.SolSurplusReturns()
 	account, access := surplusReader(t, s, keys.User)
+	access.Asset = asset
+	idx, _ := s.Idx(bo.Product, account.UserID)
+	access.Signature = base58.Encode(ed25519.Sign(keys.User, []byte(access.Message(idx))))
 	pending, more, err := s.ListSolSurplus(ctx, account, access, 1)
 	if err != nil || more || len(pending) != 1 || pending[0].State != bo.SurplusReady || pending[0].Incoming != k {
 		t.Fatal(pending, err)
 	}
 	request, err := s.QuoteSolSurplus(ctx, chain, account, access, pending[0].EventIdx)
 	quote := request.Quote
-	if err != nil || quote == nil || quote.Sponsor != sponsor || quote.Wallet != wallet || quote.Pending != "50000" || quote.TotalCap > 10000 || quote.TotalCap != quote.NetworkFee {
+	if err != nil || quote == nil || quote.Sponsor != sponsor || quote.Wallet != wallet || quote.Pending != "50000" || quote.Asset != asset || quote.NetworkFee > 10000 || quote.Funding != 0 {
 		t.Fatal(quote, err)
 	}
+	want := quote.NetworkFee
+	if asset == chainassets.SolanaDevnetUSDC {
+		want = quote.NetworkFee * 150 / 990
+	}
+	if quote.TotalCap != want {
+		t.Fatal("incorrect atomic fee", quote)
+	}
 	consent := base58.Encode(ed25519.Sign(keys.User, []byte(quote.Message())))
-	accepted, err := s.AuthorizeSolSurplus(ctx, account, request.EventIdx, request.QuoteIdx, consent)
+	accepted, err := s.AuthorizeSolSurplus(ctx, account, request.EventIdx, request.QuoteIdx, consent, false)
 	if err != nil || accepted.State != bo.SurplusAuthorized {
 		t.Fatal(accepted, err)
 	}
-	signed, err := returns.SignAccepted(ctx, chain, k, keys.Sponsor, 10000)
+	signed, err := returns.SignAccepted(ctx, chain, k, keys.Sponsor, 10000, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,11 +160,11 @@ func TestDevnetSurplusLive(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	}
 	again, err := bo.NewDevnetSurplusReturns(db).Step(ctx, chain, k, signed.Outgoing)
-	if err != nil || again.Pending != "0" || again.ChargedLamports != quote.NetworkFee || again.Outgoing != signed.Outgoing {
+	if err != nil || again.Pending != "0" || again.ChargedAtoms != want || again.Outgoing != signed.Outgoing {
 		t.Fatal(again, err)
 	}
 	paid, err := receipts.Find(ctx, q.Network, signed.Outgoing, 0)
-	if err != nil || paid.Event.Atoms != quote.Net || paid.Event.RecipientOwner != wallet {
+	if err != nil || paid.Event.AssetID != asset || paid.Event.Atoms != quote.Net || paid.Event.RecipientOwner != wallet {
 		t.Fatal(paid, err)
 	}
 	items, _, err := s.ListSolSurplus(ctx, account, access, 1)
