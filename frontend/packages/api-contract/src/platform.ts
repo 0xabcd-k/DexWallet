@@ -224,6 +224,65 @@ export interface AdminPaymentReviewResponse {
 	data: AdminPaymentReviewData
 }
 
+export interface AdminReconciliationData {
+	asOf: number
+	availableUsd: string
+	heldUsd: string
+	rewardUsd: string
+	payableUsd: string
+	refundHeldUsd: string
+	settlementHeldUsd: string
+	user: number
+	merchant: number
+	document: number
+	voucher: number
+	items: Array<AdminReconciliationItem>
+}
+
+export interface AdminReconciliationEvidenceData {
+	items: Array<ReconciliationLine>
+	hasMore: boolean
+}
+
+export interface AdminReconciliationEvidenceRequest {
+}
+export interface AdminReconciliationEvidenceRequestParams {
+	kind: string
+	idx: string
+	page: number
+}
+
+export interface AdminReconciliationEvidenceResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminReconciliationEvidenceData
+}
+
+export interface AdminReconciliationItem {
+	kind: 'user_available' | 'user_held' | 'user_holds' | 'reward' | 'payable' | 'refund_held' | 'settlement_held' | 'payment' | 'balance_refund' | 'sol_refund' | 'base_refund' | 'ton_refund' | 'settlement' | 'voucher' | 'unassigned'
+	idx: string
+	merchantIdx?: string
+	orderNo?: string
+	recordedUsd: string
+	expectedUsd: string
+	differenceUsd: string
+}
+
+export interface AdminReconciliationRequest {
+}
+export interface AdminReconciliationRequestParams {
+	scope: string
+	page: number
+}
+
+export interface AdminReconciliationResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminReconciliationData
+}
+
 export interface AdminWorkbenchData {
 	asOf: number
 	review: number
@@ -3241,6 +3300,18 @@ export interface ReceiveCodeResponse {
 	message: string
 	data: ReceiveCodeData
 	traceId: string
+}
+
+export interface ReconciliationLine {
+	businessType: string
+	businessIdx?: string
+	orderNo?: string
+	voucherIdx?: string
+	action: string
+	amountUsd: string
+	at: number
+	account?: string
+	userIdx?: string
 }
 
 export interface ReferralFriendData {

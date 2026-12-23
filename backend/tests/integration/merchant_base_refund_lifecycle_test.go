@@ -24,6 +24,7 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -173,8 +174,14 @@ func checkBaseRefundLifecycle(t *testing.T, coin string) {
 			chain := baseReturnFeeNode(t, strings.ToLower(crypto.PubkeyToAddress(sponsor.PublicKey).Hex()), nonce)
 			mustExec(t, db, "UPDATE merchant_payable SET balance_usd=1")
 			mustExec(t, db, "INSERT INTO merchant_webhook(merchant_id,version,endpoint) VALUES(1,1,'https://shop.example/receive')")
+			reviewer := reviewAdmin(t, db, svc, testRun.Name("redis", coin+"_refund_"+bearer))
 			check := func(balance, held string, num int) {
 				checkRefundStatement(t, ctx, svc, held, num)
+				// This fixture seeds extra payable directly. Only that drift is expected.
+				stats, issues, e := svc.AdminReconciliation(ctx, reviewer, bo.ReconcileAll, 1)
+				if e != nil || len(issues) != 1 || issues[0].Kind != bo.ReconcilePayable || !stats.RefundHeld.Equal(decimal.RequireFromString(held)) {
+					t.Fatal("Base refund reconciliation", stats, issues, e)
+				}
 				t.Helper()
 				var ok bool
 				err := db.QueryRow(`SELECT balance_usd=? AND refund_held_usd=? AND
@@ -346,6 +353,14 @@ func checkBaseRefundLifecycle(t *testing.T, coin string) {
 				t.Fatal("second full refund")
 			}
 			check(balance, "0", 1)
+			if bearer == bo.BaseFeeMerchant {
+				// The debit still contains the cent charged for gas. Simulate an understated receipt.
+				mustExec(t, db, "UPDATE merchant_base_refund SET charged_fee_usd=0 WHERE id=?", r.Id)
+				_, issues, err := svc.AdminReconciliation(ctx, reviewer, bo.ReconcileDocument, 1)
+				if err != nil || len(issues) != 1 || issues[0].Kind != bo.ReconcileBaseRefund || issues[0].Recorded.Sub(issues[0].Expected).String() != "-0.01" {
+					t.Fatal("refund fee mismatch", issues, err)
+				}
+			}
 		})
 	}
 }

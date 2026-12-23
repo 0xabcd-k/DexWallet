@@ -128,6 +128,7 @@ func TestMerchantTONSettlementExecution(t *testing.T) {
 					t.Fatal("replay", err)
 				}
 				tonMerchantBalances(t, db, "3.06", "0", 1, 0)
+				checkBalanced(t, ctx, s, reviewAdmin(t, db, s, testRun.Name("redis", "ton_st_"+kind)))
 				return
 			}
 			if r.State != bo.SettlementFeeReview || r.NetworkFeeNano != 321602 || r.PlatformStorageNano != 51 || r.UsedFeeNano != 0 {
@@ -154,6 +155,7 @@ func TestMerchantTONSettlementExecution(t *testing.T) {
 				t.Fatal("failed fee budget", r)
 			}
 			tonMerchantBalances(t, db, "12.44", "9.94", 0, 1)
+			checkBalanced(t, ctx, s, reviewAdmin(t, db, s, testRun.Name("redis", "ton_st_"+kind)))
 			chain.rate = "903.63636"
 			draft, err := s.RequoteSolSettlement(ctx, merchant, chain, id, q)
 			if err != nil || draft.Recipient != f.Intent.Recipient || draft.SentNano != 10000000 {

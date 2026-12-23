@@ -254,8 +254,8 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		SolRefundRealm: idcodec.MerchantSolRefund, SolRefundFeeRealm: idcodec.MerchantSolRefundFee,
 		RefundRealm: idcodec.MerchantRefund, DeliveryRealm: idcodec.MerchantDelivery,
 		Task: idcodec.Task, DrawVersion: idcodec.DrawVersion, Enterprise: idcodec.Enterprise,
-		TransferEventRealm: idcodec.ChainTransferEvent,
-		MerchantProfile:    idcodec.MerchantProfile, OrderRealm: idcodec.MerchantOrder, PaymentRealm: idcodec.Payment,
+		TransferEventRealm: idcodec.ChainTransferEvent, VoucherRealm: idcodec.LedgerVoucher,
+		MerchantProfile: idcodec.MerchantProfile, OrderRealm: idcodec.MerchantOrder, PaymentRealm: idcodec.Payment,
 	} {
 		s.codecs[realm], err = idcodec.New(idSecret, kind)
 		if err != nil {

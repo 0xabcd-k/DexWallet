@@ -232,6 +232,25 @@
 }
 
 .work-back { display: flex; flex-wrap: wrap; gap: 18px; margin: 12px 0; }
+.rc-notice {
+  padding: 14px 18px; border: 1px solid #dfe8e3; background: #fff; border-radius: 12px;
+  h2 { font-size: 16px; margin: 0; }
+  > span, [role=alert] { display: block; margin-top: 6px; font-size: 14px; }
+  [role=alert] { color: #913e16; }
+}
+.reconciliation {
+  .md-orders { min-width: 0; }
+  h2 { margin: 0 0 14px; font-size: 18px; }
+  dl { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  dt, small { display: block; color: #546862; }
+  dd { margin: 5px 0 0; font-size: 21px; font-weight: 600; }
+  dd, code, small { overflow-wrap: anywhere; }
+  .rc-delta { color: #983d16; }
+  .rc-evidence article { display: grid; grid-template-columns: 1.1fr 1.4fr 1fr auto; align-items: start; gap: 14px; border-top: 1px solid #dfe8e3; padding: 12px 0; overflow-wrap: anywhere; }
+  @media (max-width: 820px) {
+    dl, .rc-evidence article { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+}
 .workbench {
   .channel-health {
     min-width: 0; background: white; padding: 14px 18px; border: 1px solid #dfe8e3; border-radius: 12px;

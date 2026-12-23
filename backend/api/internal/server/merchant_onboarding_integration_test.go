@@ -83,6 +83,16 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 	details.DisplayName = "Example Shop"
 	details.Purpose = "Books"
 	input.Details = details
+	const reconcilePath = "/v1/admin/reconciliation"
+	call("GET", reconcilePath, merchant, nil, 401, "UNAUTHENTICATED")
+	call("GET", reconcilePath+"/evidence?kind=user_available&idx=1", merchant, nil, 401, "UNAUTHENTICATED")
+	call("GET", reconcilePath+"?scope=outside", admin, nil, 400, "INVALID_ARGUMENT")
+	call("GET", reconcilePath+"/evidence?kind=payment&idx=1", admin, nil, 400, "INVALID_ARGUMENT")
+	_, result := call("GET", reconcilePath, admin, nil, 200, "OK")
+	var report types.AdminReconciliationData
+	if err := json.Unmarshal(result, &report); err != nil || report.AsOf <= 0 || report.Items == nil || len(report.Items) != 0 || report.PayableUsd != "0.00" || report.HeldUsd != "0.00" {
+		t.Fatal("unexpected empty reconciliation", err, report)
+	}
 	const healthPath = "/v1/admin/channel-health"
 	call("GET", healthPath, merchant, nil, 401, "UNAUTHENTICATED")
 	_, snapshot := call("GET", healthPath, admin, nil, 200, "OK")

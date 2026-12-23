@@ -207,6 +207,28 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	if err := json.Unmarshal(raw, &paid); err != nil || paid.PaymentIdx == "" || paid.PaidAt == 0 || paid.FeeUsd != "0.00" || paid.PaidMethod != bo.OrderBalance || paid.State != bo.OrderPaid || paid.BalancePaymentAvailable {
 		t.Fatal("receipt", paid, err)
 	}
+	// A discrepancy must link back to the original public ids without exposing a checkout token.
+	exec("UPDATE merchant_order SET amount_usd=amount_usd+0.01 WHERE order_no='paid-book'")
+	_, reportBody := call("GET", "/v1/admin/reconciliation?scope=document", admin, nil, 200, "OK")
+	var report types.AdminReconciliationData
+	if err := json.Unmarshal(reportBody, &report); err != nil || report.Document != 1 || len(report.Items) != 1 {
+		t.Fatal("expected one paid amount difference", err, report)
+	}
+	issue := report.Items[0]
+	if issue.Idx != in.OrderIdx || issue.Kind != bo.ReconcilePayment || issue.DifferenceUsd != "-0.01" || issue.MerchantIdx != profile.MerchantIdx {
+		t.Fatal("wrong payment discrepancy", issue)
+	}
+	_, lineBody := call("GET", "/v1/admin/reconciliation/evidence?kind=payment&idx="+issue.Idx, admin, nil, 200, "OK")
+	var lines types.AdminReconciliationEvidenceData
+	if err := json.Unmarshal(lineBody, &lines); err != nil || len(lines.Items) != 2 || lines.HasMore || strings.Contains(string(lineBody), in.ShareToken) {
+		t.Fatal("payment evidence", err)
+	}
+	for _, line := range lines.Items {
+		if line.VoucherIdx == "" || line.BusinessIdx != paid.PaymentIdx || line.OrderNo != "paid-book" {
+			t.Fatal("missing original reference", line)
+		}
+	}
+	exec("UPDATE merchant_order SET amount_usd=amount_usd-0.01 WHERE order_no='paid-book'")
 	owner, visitor := read(in, tokens[0]), read(in, tokens[1])
 	if owner.PaymentIdx != paid.PaymentIdx || owner.ReturnUrl != shopReturn || paid.ReturnUrl != shopReturn || visitor.PaymentIdx != "" || visitor.ReturnUrl != "" {
 		t.Fatal("receipt recovery or privacy")

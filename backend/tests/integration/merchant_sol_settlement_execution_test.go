@@ -127,6 +127,7 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 			}
 			treasury := base58.Encode(pub)
 			ctx, db, ledger, s, _ := settlementTreasuryFixture(t, "p_"+scenario, true, treasury, chainassets.SolanaDevnetSOL)
+			reviewer := reviewAdmin(t, db, s, testRun.Name("redis", "p_"+scenario))
 			chain, node := refundRPC(t, chainassets.DepositPreview{AssetID: chainassets.SolanaDevnetSOL, FeePayer: treasury, WalletAddress: settlementWallet, Recipient: settlementWallet})
 			if scenario == "reprice" {
 				node.fee.Store(5000)
@@ -208,6 +209,7 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 						t.Fatal("assess", r, err)
 					}
 				}
+				checkBalanced(t, ctx, s, reviewer)
 				d.Reason = "changed evidence"
 				if _, e := exec.Assess(ctx, id, sig, d); e == nil {
 					t.Fatal("changed assessment")
@@ -316,6 +318,11 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 					t.Fatal("replay", done, e)
 				}
 				settlementBalances(t, db, balance, "0", 1, fees)
+				checkBalanced(t, ctx, s, reviewer)
+				lines, more, e := s.AdminReconciliationEvidence(ctx, reviewer, bo.ReconcileSettlement, id, 1)
+				if e != nil || more || len(lines) != 2*(fees+1) {
+					t.Fatal("expected both sides of each settlement voucher", lines, e)
+				}
 				statement, err := s.OwnMerchantStatement(ctx, merchant, bo.StatementFilter{Mode: bo.StatementPage, View: bo.StatementSettlement, Page: 1, SettlementIdx: id})
 				if err != nil {
 					t.Fatal(err)

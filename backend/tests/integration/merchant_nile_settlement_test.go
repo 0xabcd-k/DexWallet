@@ -379,6 +379,7 @@ func TestMerchantNileTRXSettlementExecution(t *testing.T) {
 			if err != nil || r.State != bo.SettlementSettled || r.UsedFeeSun > r.FeeCapSun {
 				t.Fatal("settled", r, err)
 			}
+			checkBalanced(t, ctx, s, reviewAdmin(t, db, s, testRun.Name("redis", "m_trx_"+name)))
 		})
 	}
 }

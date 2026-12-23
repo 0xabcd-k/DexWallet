@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -25,6 +25,12 @@ const emptyIntegration: MerchantIntegrationData = {
 
 const emptyWorkbench: AdminWorkbenchData = {
   asOf: Date.UTC(2026, 11, 22, 8, 30), review: 0, payment: 0, refund: 0, settlement: 0, delivery: 0, items: [],
+};
+
+const balanced: AdminReconciliationData = {
+  asOf: emptyWorkbench.asOf, availableUsd: '9007199254740993.01', heldUsd: '1.00', rewardUsd: '0.25',
+  payableUsd: '12.50', refundHeldUsd: '0.00', settlementHeldUsd: '10.00',
+  user: 0, merchant: 0, document: 0, voucher: 0, items: [],
 };
 
 async function mockBackoffice(page: Page, realm: string) {
@@ -115,6 +121,7 @@ async function mockBackoffice(page: Page, realm: string) {
       return issue();
     }
     if (state.mustChangePassword) return fail(403, 'PERMISSION_DENIED');
+    if (realm === 'admin' && path === '/reconciliation') return ok(balanced);
     if (realm === 'admin' && path === '/channel-health') return ok({ asOf: emptyWorkbench.asOf, rateSource: 'none', channels: [] });
     if (realm === 'admin' && path === '/workbench') return ok({ ...emptyWorkbench, items: [] });
     if (path === '/accounts') return ok({ items: state.merchants });
@@ -467,6 +474,61 @@ const initialReview: AdminPaymentReviewData = {
   executionState: 'submitted', signature: 'signed-payment', checkedSlot: 90321, lastValidHeight: 90110,
   reviewAfter: reviewTime - 60000, canAssign: true, history: [],
 };
+
+test('USD reconciliation keeps amounts exact, filters differences and traces the original voucher', async ({ page }) => {
+  await openAdminSession(page);
+  const report: AdminReconciliationData = { ...balanced, user: 1, document: 1, items: [
+    { kind: 'user_available', idx: userIdx, recordedUsd: '9007199254740993.01',
+      expectedUsd: '9007199254740993.00', differenceUsd: '0.01' },
+    { kind: 'payment', idx: reviewOrder, merchantIdx: userIdx, orderNo: 'book-91',
+      recordedUsd: '12.50', expectedUsd: '12.51', differenceUsd: '-0.01' },
+  ] };
+  await page.route('**/api/v1/admin/reconciliation*', route => {
+    const url = new URL(route.request().url());
+    const items = url.searchParams.get('scope') === 'document' ? report.items.slice(1) : report.items;
+    return route.fulfill({ json: envelope({ ...report, items }) });
+  });
+  await page.route('**/api/v1/admin/reconciliation/evidence?*', route => {
+    expect(new URL(route.request().url()).search).toBe('?kind=payment&idx=' + reviewOrder + '&page=1');
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: envelope({ hasMore: false, items: [
+      { businessType: 'payment', businessIdx: userIdx, voucherIdx: '01234567890123459', orderNo: 'book-91',
+        action: 'post', amountUsd: '12.50', account: 'merchant_payable', at: reviewTime },
+    ] }) });
+  });
+  const url = 'http://127.0.0.1:5175/overview?scope=payment&sort=newest&page=1';
+  await page.goto(url);
+  await expect(page.getByRole('alert')).toHaveText('USD discrepancies to review · 2');
+  await page.getByRole('link', { name: 'View reconciliation' }).click();
+  await expect(page.getByText('9007199254740993.00', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Transactions · 1' }).click();
+  await expect(page.getByText('User available balance')).toHaveCount(0);
+  await expect(page.getByText('-0.01', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Inspect', exact: true }).click();
+  const evidence = page.getByRole('region', { name: 'Related records' });
+  await expect(evidence.getByText('01234567890123459')).toBeVisible();
+  await expect(evidence.getByText('12.50 USD')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to operations inbox' }).click();
+  await expect(page).toHaveURL(url);
+});
+
+test('USD reconciliation errors stay separate from the inbox and never report a clean result', async ({ page }) => {
+  await openAdminSession(page);
+  let online = false;
+  await page.route('**/api/v1/admin/reconciliation*', route => online ?
+    route.fulfill({ json: envelope(balanced) }) :
+    route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'offline', traceId: 'usd' } }));
+  await page.goto('http://127.0.0.1:5175/overview');
+  await expect(page.getByRole('alert')).toContainText('Reconciliation unavailable');
+  await expect(page.getByText('No matching items.')).toBeVisible();
+  await page.getByRole('link', { name: 'View reconciliation' }).click();
+  await expect(page.getByText('No internal USD discrepancies found')).toHaveCount(0);
+  await expect(page.getByText(/Reconciliation unavailable/)).toBeVisible();
+  online = true;
+  await page.getByRole('button', { name: 'Run again' }).click();
+  await expect(page.getByText('No internal USD discrepancies found')).toBeVisible();
+  await expect(page.getByText('9007199254740993.01')).toBeVisible();
+});
 
 test('channel health separates rate, scan and review alerts and opens the original payment', async ({ page }) => {
   await openAdminSession(page);

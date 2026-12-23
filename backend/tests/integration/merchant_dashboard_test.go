@@ -99,6 +99,13 @@ func TestMerchantDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	reviewer := bo.Actor{Realm: bo.Admin, ID: 1, Version: 1}
+	if report := checkBalanced(t, ctx, s, reviewer); !report.RefundHeld.IsZero() || report.SettlementHeld.StringFixed(2) != "10.00" {
+		t.Fatal("waiting for funds counted as reserved", report)
+	}
+	evidence, more, e := s.AdminReconciliationEvidence(ctx, reviewer, bo.ReconcileSettlementHeld, idx(bo.MerchantProfile, 1), 1)
+	if e != nil || more || len(evidence) != 1 || evidence[0].BusinessID != q.Id || evidence[0].Amount.String() != "10" {
+		t.Fatal("settlement held", evidence, e)
+	}
 	workCounts, work, err := s.AdminWorkbench(ctx, reviewer, bo.WorkSettlement, bo.WorkOldest, 1)
 	if err != nil || workCounts.Refund != 1 || workCounts.Settlement != 1 || len(work) != 1 || work[0].Idx != settlement || work[0].Amount.Decimal.StringFixed(2) != "10.00" {
 		t.Fatal("settlement work", workCounts, work, err)
@@ -118,6 +125,13 @@ func TestMerchantDashboard(t *testing.T) {
 		t.Fatal("rejected settlement in queue", e)
 	}
 	reconcile(4)
+	if report := checkBalanced(t, ctx, s, reviewer); !report.SettlementHeld.IsZero() || report.RefundHeld.StringFixed(2) != "12.50" {
+		t.Fatal(report)
+	}
+	evidence, more, e = s.AdminReconciliationEvidence(ctx, reviewer, bo.ReconcileRefundHeld, idx(bo.MerchantProfile, 1), 1)
+	if e != nil || more || len(evidence) != 1 || evidence[0].OrderNo != "book" || evidence[0].Amount.String() != "12.5" {
+		t.Fatal("refund held", evidence, e)
+	}
 	if events := statement(bo.StatementAll, "", settlement, 2); events[0].Kind != bo.StatementSettlementRelease || events[1].Kind != bo.StatementSettlementHold {
 		t.Fatal(events)
 	}
@@ -136,6 +150,9 @@ func TestMerchantDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcile(5)
+	if report := checkBalanced(t, ctx, s, reviewer); !report.Payable.IsZero() || !report.RefundHeld.IsZero() {
+		t.Fatal(report)
+	}
 	if events := statement(bo.StatementRefund, order.OrderNo, "", 2); events[0].Kind != bo.StatementRefundDebit || !events[0].Available().IsZero() || events[1].Kind != bo.StatementRefundHold {
 		t.Fatal(events)
 	}

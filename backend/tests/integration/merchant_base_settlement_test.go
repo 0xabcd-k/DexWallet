@@ -457,6 +457,7 @@ func baseSettlementExecution(t *testing.T, asset string) {
 			if e != nil || done.State != bo.SettlementSettled || done.ChargedUsd.StringFixed(2) != expected {
 				t.Fatal("Base settled", done, e)
 			}
+			checkBalanced(t, ctx, s, reviewAdmin(t, db, s, testRun.Name("redis", prefix+scenario)))
 			if token {
 				var log int
 				if err = db.QueryRow("SELECT transfer_log_index FROM base_payout WHERE tx_hash=?", hash).Scan(&log); err != nil || log != 5 {

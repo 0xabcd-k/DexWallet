@@ -220,6 +220,61 @@ type AdminPaymentReviewResponse struct {
 	Data    AdminPaymentReviewData `json:"data"`
 }
 
+type AdminReconciliationData struct {
+	AsOf              int64                     `json:"asOf"`
+	AvailableUsd      string                    `json:"availableUsd"`
+	HeldUsd           string                    `json:"heldUsd"`
+	RewardUsd         string                    `json:"rewardUsd"`
+	PayableUsd        string                    `json:"payableUsd"`
+	RefundHeldUsd     string                    `json:"refundHeldUsd"`
+	SettlementHeldUsd string                    `json:"settlementHeldUsd"`
+	User              int64                     `json:"user"`
+	Merchant          int64                     `json:"merchant"`
+	Document          int64                     `json:"document"`
+	Voucher           int64                     `json:"voucher"`
+	Items             []AdminReconciliationItem `json:"items"`
+}
+
+type AdminReconciliationEvidenceData struct {
+	Items   []ReconciliationLine `json:"items"`
+	HasMore bool                 `json:"hasMore"`
+}
+
+type AdminReconciliationEvidenceRequest struct {
+	Kind string `form:"kind,options=user_available|user_held|user_holds|reward|payable|refund_held|settlement_held|payment|balance_refund|sol_refund|base_refund|ton_refund|settlement|voucher|unassigned"`
+	Idx  string `form:"idx"`
+	Page int64  `form:"page,default=1,range=[1:1000000]"`
+}
+
+type AdminReconciliationEvidenceResponse struct {
+	Code    string                          `json:"code,options=OK"`
+	Message string                          `json:"message"`
+	TraceId string                          `json:"traceId"`
+	Data    AdminReconciliationEvidenceData `json:"data"`
+}
+
+type AdminReconciliationItem struct {
+	Kind          string `json:"kind,options=user_available|user_held|user_holds|reward|payable|refund_held|settlement_held|payment|balance_refund|sol_refund|base_refund|ton_refund|settlement|voucher|unassigned"`
+	Idx           string `json:"idx"`
+	MerchantIdx   string `json:"merchantIdx,optional,omitempty"`
+	OrderNo       string `json:"orderNo,optional,omitempty"`
+	RecordedUsd   string `json:"recordedUsd"`
+	ExpectedUsd   string `json:"expectedUsd"`
+	DifferenceUsd string `json:"differenceUsd"`
+}
+
+type AdminReconciliationRequest struct {
+	Scope string `form:"scope,default=all,options=all|user|merchant|document|voucher"`
+	Page  int64  `form:"page,default=1,range=[1:1000000]"`
+}
+
+type AdminReconciliationResponse struct {
+	Code    string                  `json:"code,options=OK"`
+	Message string                  `json:"message"`
+	TraceId string                  `json:"traceId"`
+	Data    AdminReconciliationData `json:"data"`
+}
+
 type AdminWorkbenchData struct {
 	AsOf       int64                `json:"asOf"`
 	Review     int64                `json:"review"`
@@ -3175,6 +3230,18 @@ type ReceiveCodeResponse struct {
 	Message string          `json:"message"`
 	Data    ReceiveCodeData `json:"data"`
 	TraceId string          `json:"traceId"`
+}
+
+type ReconciliationLine struct {
+	BusinessType string `json:"businessType"`
+	BusinessIdx  string `json:"businessIdx,optional,omitempty"`
+	OrderNo      string `json:"orderNo,optional,omitempty"`
+	VoucherIdx   string `json:"voucherIdx,optional,omitempty"`
+	Action       string `json:"action"`
+	AmountUsd    string `json:"amountUsd"`
+	At           int64  `json:"at"`
+	Account      string `json:"account,optional,omitempty"`
+	UserIdx      string `json:"userIdx,optional,omitempty"`
 }
 
 type ReferralFriendData struct {

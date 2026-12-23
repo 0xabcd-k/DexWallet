@@ -26,6 +26,7 @@ export function createBackofficeRouter(
       ? [
           { path: '/tasks', labelKey: 'boTasks' },
           { path: '/draw-versions', labelKey: 'boDrawVersions' },
+          { path: '/reconciliation', labelKey: 'rcTitle' },
           { path: '/accounts', labelKey: 'boAccounts' },
           { path: '/ton-refunds', labelKey: 'tonRefundQueue' },
           { path: '/base-refunds', labelKey: 'baseRefundQueue' },
@@ -78,6 +79,8 @@ export function createBackofficeRouter(
                 ...(realm === 'admin'
                   ? [
                       {
+                        path: '/reconciliation', lazy: async () => ({ Component: (await import('./reconciliation')).Reconciliation }),
+                      }, {
                         path: '/delivery-review', lazy: async () => ({ Component: (await import('./delivery-review')).DeliveryReview }),
                       }, {
                         path: '/payment-review', lazy: async () => ({ Component: (await import('./payment-review')).PaymentReview }),
