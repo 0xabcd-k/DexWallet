@@ -86,14 +86,14 @@ func TestChainReceiptSchemaAndPersistence(t *testing.T) {
 	}
 	defer full.Close()
 	// Base receive candidates can reference a merchant payment quote.
-	for _, name := range []string{"backoffice/tables.sql", "chainreceipt/tables.sql", "chainreceipt/constraints.sql"} {
+	for _, name := range []string{"backoffice/tables.sql", "chainsend/tables.sql", "chainreceipt/tables.sql", "chainreceipt/constraints.sql"} {
 		b, e := os.ReadFile(filepath.Join("../../manifest/sql/ddl", name))
 		if e != nil {
 			t.Fatal(e)
 		}
 		mustExec(t, full, string(b))
 	}
-	for _, name := range []string{"chain_observed_transaction", "chain_transfer_event", "chain_receive_address", "chain_receive_request", "chain_receipt_surplus", "ton_receive_cursor", "ton_receive_candidate", "solana_receive_cursor", "solana_receive_candidate", "base_receive_cursor", "base_receive_candidate", "tron_receive_cursor"} {
+	for _, name := range []string{"chain_observed_transaction", "chain_transfer_event", "chain_receive_address", "chain_receive_request", "chain_receipt_surplus", "chain_sol_surplus_return", "chain_sol_surplus_attempt", "ton_receive_cursor", "ton_receive_candidate", "solana_receive_cursor", "solana_receive_candidate", "base_receive_cursor", "base_receive_candidate", "tron_receive_cursor"} {
 		var table, a, b string
 		if err = db.QueryRow("SHOW CREATE TABLE "+name).Scan(&table, &a); err != nil {
 			t.Fatal(err)

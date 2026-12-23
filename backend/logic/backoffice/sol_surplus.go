@@ -1,0 +1,203 @@
+package backoffice
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
+	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const (
+	SurplusPayer        = "payer"
+	SurplusPlatform     = "platform"
+	SurplusReady        = "ready"
+	SurplusPaying       = "paying"
+	SurplusFeeReview    = "fee_review"
+	SurplusReturned     = "returned"
+	SurplusResidual     = "residual"
+	actionReviewSurplus = "review_surplus"
+)
+
+type SolSurplusReturns struct {
+	conn sqlx.SqlConn
+	tx   *transaction.Runner
+}
+
+func (s *Service) SolSurplusReturns() *SolSurplusReturns {
+	return &SolSurplusReturns{s.store.conn, s.tx}
+}
+func NewDevnetSurplusReturns(db *sql.DB) *SolSurplusReturns {
+	return &SolSurplusReturns{sqlx.NewSqlConnFromDB(db), transaction.New(db)}
+}
+
+type surplusSource struct {
+	Event     int64  `db:"event_id"`
+	Request   int64  `db:"request_id"`
+	Signature string `db:"signature"`
+	Position  int64  `db:"instruction_index"`
+	Wallet    string `db:"source_owner"`
+	Collector string `db:"recipient_owner"`
+	Excess    string `db:"excess_atoms"`
+	Principal string `db:"principal"`
+	Received  string `db:"amount_atoms"`
+}
+
+// Only the immutable event-to-request split authorizes a refund. Never
+// accept a replacement wallet, mint or refund amount from the operator.
+func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock bool) (surplusSource, error) {
+	var r surplusSource
+	q := `SELECT z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
+ FROM chain_receipt_surplus z JOIN chain_receive_request c ON c.matched_event_id=z.event_id
+ JOIN chain_transfer_event e ON e.id=z.event_id JOIN chain_observed_transaction x ON x.id=e.transaction_id
+ JOIN chain_receive_address a ON a.id=c.address_id AND a.owner=e.recipient_owner AND a.network=x.network
+ WHERE z.event_id=? AND x.network=? AND e.event_kind=? AND e.asset_id=? AND e.decimals=9
+ AND c.asset_id=e.asset_id AND c.payer_owner=e.source_owner AND c.purpose=?`
+	if lock {
+		q += " FOR UPDATE"
+	}
+	err := tx.QueryRowCtx(ctx, &r, q, event, chainassets.SolanaDevnet, chainreceipt.SolanaInstruction, chainassets.SolanaDevnetSOL, chainreceipt.ReceiveMerchantPayment)
+	if err != nil {
+		return r, err
+	}
+	amount, e1 := strconv.ParseUint(r.Received, 10, 64)
+	principal, e2 := strconv.ParseUint(r.Principal, 10, 64)
+	if e1 != nil || e2 != nil || principal == 0 || principal >= amount || strconv.FormatUint(amount-principal, 10) != r.Excess {
+		return r, chainreceipt.ErrReceiveMismatch
+	}
+	return r, nil
+}
+
+func readSurplusCase(ctx context.Context, tx sqlx.Session, event int64, lock bool) (r model.ChainSolSurplusReturn, err error) {
+	q := "SELECT * FROM chain_sol_surplus_return WHERE event_id=?"
+	if lock {
+		q += " FOR UPDATE"
+	}
+	err = tx.QueryRowCtx(ctx, &r, q, event)
+	return
+}
+
+func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatch, outgoing, fault string) error {
+	if actor.Realm != Admin || !s.localPaymentsEnabled {
+		return apperror.New(apperror.PermissionDenied, nil)
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if !reasonOK(in.Reason) || in.Revision < 0 || in.Signature == "" || len(in.Signature) > 88 || len(outgoing) > 88 || (fault != SurplusPayer && fault != SurplusPlatform) {
+		return apperror.New(apperror.InvalidArgument, nil)
+	}
+	event, err := s.Decode(TransferEventRealm, in.EventIdx)
+	if err != nil {
+		return apperror.New(apperror.InvalidArgument, err)
+	}
+	request, err := s.Decode(ReceiveRequestRealm, in.RequestIdx)
+	if err != nil {
+		return apperror.New(apperror.InvalidArgument, err)
+	}
+	target := &Account{Id: event}
+	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		m := s.store.session(tx)
+		if _, e := s.check(ctx, m, actor, true, true); e != nil {
+			return e
+		}
+		origin, e := readSurplusSource(ctx, tx, event, true)
+		if e != nil {
+			return e
+		}
+		if origin.Request != request || origin.Signature != in.Signature {
+			return chainreceipt.ErrReceiveConflict
+		}
+		if e = checkReceiptRevision(ctx, tx, event, in.Signature, in.Revision); e != nil {
+			return e
+		}
+		r, e := readSurplusCase(ctx, tx, event, true)
+		before := fmt.Sprintf("%s %d excess %s v%d", origin.Signature, origin.Position, origin.Excess, in.Revision)
+		after := fmt.Sprintf("%s %s", in.RequestIdx, fault)
+		if outgoing == "" {
+			if e == nil {
+				if r.Responsibility == fault {
+					return nil
+				}
+				return chainreceipt.ErrReceiveConflict
+			}
+			if !errors.Is(e, sql.ErrNoRows) {
+				return e
+			}
+			_, e = tx.ExecCtx(ctx, `INSERT INTO chain_sol_surplus_return(event_id,responsibility,state,pending_atoms) VALUES(?,?,?,?)`, event, fault, SurplusReady, origin.Excess)
+		} else {
+			if e != nil {
+				return e
+			}
+			var a model.ChainSolSurplusAttempt
+			e = tx.QueryRowCtx(ctx, &a, `SELECT a.* FROM chain_sol_surplus_attempt a JOIN solana_payout p ON p.id=a.payout_id
+            WHERE a.event_id=? AND p.signature=? AND p.state=? AND a.failure_json IS NOT NULL FOR UPDATE`, event, outgoing, chainsend.SolanaFailed)
+			if e != nil {
+				return e
+			}
+			if a.FeeBearer == fault {
+				return nil
+			}
+			if r.State != SurplusFeeReview || r.PayoutId.Int64 != a.PayoutId || !a.NetworkFee.Valid || a.FeeBearer != "" || r.PendingAtoms != a.GrossAtoms || r.ChargedLamports != a.PriorCharge || (fault == SurplusPayer && r.Responsibility != SurplusPayer) {
+				return chainreceipt.ErrReceiveConflict
+			}
+			charge := surplusCharge(a, fault, a.NetworkFee.Int64)
+			pending, err := remainingAtoms(r.PendingAtoms, 0, charge)
+			if err != nil || pending == "0" {
+				return chainsend.ErrSolanaIntent
+			}
+			if _, e = tx.ExecCtx(ctx, "UPDATE chain_sol_surplus_attempt SET fee_bearer=? WHERE payout_id=?", fault, a.PayoutId); e != nil {
+				return e
+			}
+			_, e = tx.ExecCtx(ctx, "UPDATE chain_sol_surplus_return SET state=?,pending_atoms=?,charged_lamports=charged_lamports+? WHERE event_id=?", SurplusReady, pending, charge, event)
+			before += " failed " + outgoing
+			after += fmt.Sprintf(" fee %d charged %d pending %s", a.NetworkFee.Int64, charge, pending)
+		}
+		if e != nil {
+			return e
+		}
+		return s.audit(ctx, m, actor, actionReviewSurplus, TransferEventRealm, target, before, after, in.Reason, ResultSuccess)
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, chainreceipt.ErrReceiveConflict) || errors.Is(err, chainreceipt.ErrReceiveMismatch) {
+			err = apperror.New(apperror.Conflict, err)
+		}
+		return s.failure(ctx, actor, actionReviewSurplus, TransferEventRealm, target, in.Reason, err)
+	}
+	return nil
+}
+
+func checkReceiptRevision(ctx context.Context, tx sqlx.Session, event int64, signature string, want int64) error {
+	var revision int64
+	err := tx.QueryRowCtx(ctx, &revision, `SELECT revision FROM merchant_sol_evidence_review WHERE attempt_kind=? AND source_id=? AND signature=? ORDER BY revision DESC LIMIT 1 FOR UPDATE`, paymentreview.Receipt, event, signature)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if revision != want {
+		return apperror.New(apperror.Conflict, paymentreview.ErrRevision)
+	}
+	return nil
+}
+
+func surplusCharge(a model.ChainSolSurplusAttempt, fault string, actual int64) int64 {
+	if fault != SurplusPayer {
+		return 0
+	}
+	return min(actual, a.QuotedFee, a.FeeCap-a.PriorCharge)
+}
+
+func remainingAtoms(gross string, sent uint64, charge int64) (string, error) {
+	amount, err := strconv.ParseUint(gross, 10, 64)
+	if err != nil || sent > amount || charge < 0 || uint64(charge) > amount-sent {
+		return "", chainsend.ErrSolanaIntent
+	}
+	return strconv.FormatUint(amount-sent-uint64(charge), 10), nil
+}

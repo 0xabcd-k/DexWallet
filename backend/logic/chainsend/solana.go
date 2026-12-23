@@ -33,15 +33,15 @@ type SolanaNode interface {
 	SubmitSolana(context.Context, []byte) error
 }
 type Solana struct {
-	conn                               sqlx.SqlConn
-	rows                               model.SolanaPayoutModel
-	sender                             string
-	node                               SolanaNode
-	tokens                             solanaTokens
-	receipts                           *chainreceipt.Service
-	settleWithdrawal                   SettleWithdrawal
-	failWithdrawal                     FailWithdrawal
-	merchantRefund, merchantSettlement MerchantPayoutSettlement
+	conn                                              sqlx.SqlConn
+	rows                                              model.SolanaPayoutModel
+	sender                                            string
+	node                                              SolanaNode
+	tokens                                            solanaTokens
+	receipts                                          *chainreceipt.Service
+	settleWithdrawal                                  SettleWithdrawal
+	failWithdrawal                                    FailWithdrawal
+	merchantRefund, merchantSettlement, surplusReturn MerchantPayoutSettlement
 }
 
 func solanaKey(s string) ([]byte, error) {
@@ -270,6 +270,9 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	merchant := strings.HasPrefix(key, merchantRefundPrefix)
 	if strings.HasPrefix(key, merchantSettlementPrefix) {
 		handler, merchant = s.merchantSettlement, true
+	}
+	if strings.HasPrefix(key, surplusPrefix) {
+		handler, merchant = s.surplusReturn, true
 	}
 	if merchant {
 		if handler == nil {

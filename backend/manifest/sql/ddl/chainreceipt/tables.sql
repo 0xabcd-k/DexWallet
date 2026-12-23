@@ -163,3 +163,33 @@ CREATE TABLE `chain_receipt_surplus` (
     `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (`event_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE chain_sol_surplus_return (
+    event_id BIGINT NOT NULL,
+    responsibility VARCHAR(12) NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    pending_atoms VARCHAR(20) NOT NULL,
+    charged_lamports BIGINT NOT NULL DEFAULT 0,
+    payout_id BIGINT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (event_id),
+    UNIQUE KEY uk_surplus_current_payout (payout_id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE chain_sol_surplus_attempt (
+    payout_id BIGINT NOT NULL,
+    event_id BIGINT NOT NULL,
+    previous_id BIGINT NOT NULL,
+    gross_atoms VARCHAR(20) NOT NULL,
+    prior_charge BIGINT NOT NULL,
+    quoted_fee BIGINT NOT NULL,
+    fee_cap BIGINT NOT NULL,
+    valid_until BIGINT NOT NULL,
+    wallet_signature VARCHAR(88) NOT NULL,
+    network_fee BIGINT NULL,
+    failure_json JSON NULL,
+    fee_bearer VARCHAR(12) NOT NULL DEFAULT '',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (payout_id),
+    UNIQUE KEY uk_surplus_predecessor (event_id,previous_id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

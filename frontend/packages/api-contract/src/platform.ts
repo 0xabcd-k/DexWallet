@@ -179,6 +179,12 @@ export interface AdminExceptionItem {
 	allocatedQuantity?: string
 	excessQuantity?: string
 	canAllocate: boolean
+	returnState?: string
+	returnResponsibility?: string
+	returnSignature?: string
+	returnFee?: string
+	returnCharged?: string
+	canReviewReturn: boolean
 	canMatch: boolean
 	userIdx?: string
 	merchantIdx?: string
@@ -3652,6 +3658,17 @@ export interface ReviewSolRefundRequest {
 	reason: string
 }
 export interface ReviewSolRefundRequestParams {
+}
+
+export interface ReviewSurplusRequest {
+	requestIdx: string
+	signature: string
+	revision: number
+	returnSignature?: string
+	responsibility: 'payer' | 'platform'
+	reason: string
+}
+export interface ReviewSurplusRequestParams {
 }
 
 export interface ReviewTonRefundRequest {

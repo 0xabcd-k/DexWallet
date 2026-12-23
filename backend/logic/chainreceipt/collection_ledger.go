@@ -21,6 +21,7 @@ const CollectionSources = ` FROM chain_transfer_event e
   LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
   LEFT JOIN chain_receive_request c ON c.matched_event_id=e.id
   LEFT JOIN chain_receipt_surplus z ON z.event_id=e.id
+  LEFT JOIN chain_sol_surplus_return sur ON sur.event_id=e.id
   LEFT JOIN merchant_combined_sol_return sr ON sr.event_id=e.id
   LEFT JOIN merchant_combined_base_return br ON br.event_id=e.id
   LEFT JOIN merchant_ton_fee_quote tr ON tr.return_event_id=e.id
@@ -40,7 +41,7 @@ const CollectionSources = ` FROM chain_transfer_event e
        SELECT 1 FROM chain_send_intent p WHERE p.network=x.network AND p.sender=e.source_owner
          AND p.signed_boc IS NOT NULL))))`
 
-const PendingCollectionSources = CollectionSources + ` AND (c.id IS NULL OR z.event_id IS NOT NULL)`
+const PendingCollectionSources = CollectionSources + ` AND (c.id IS NULL OR (z.event_id IS NOT NULL AND COALESCE(sur.pending_atoms,z.excess_atoms)<>'0'))`
 
 type ReceiptLiability struct {
 	Network, AssetID, Quantity string
@@ -54,7 +55,7 @@ const pendingBalances = `SELECT network,asset_id,MIN(decimals) places,MAX(decima
  COUNT(*) event_count,
  SUM(CAST(CONCAT('0',LEFT(atoms,GREATEST(0,CHAR_LENGTH(atoms)-39))) AS DECIMAL(39,0))) high_atoms,
  SUM(CAST(RIGHT(atoms,39) AS DECIMAL(39,0))) low_atoms
- FROM (SELECT x.network,e.asset_id,e.decimals,COALESCE(z.excess_atoms,e.amount_atoms) atoms` + PendingCollectionSources +
+ FROM (SELECT x.network,e.asset_id,e.decimals,COALESCE(sur.pending_atoms,z.excess_atoms,e.amount_atoms) atoms` + PendingCollectionSources +
 	` AND (src.id IS NULL OR z.event_id IS NOT NULL)) pending
  GROUP BY network,asset_id ORDER BY network,asset_id`
 

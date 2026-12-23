@@ -23,6 +23,16 @@ type SolReturnTransfer struct {
 
 // A return fixes the full incoming quantity. SOL fees and ATA funding are separate.
 func (s *Service) SolReturnTransfer(ctx context.Context, asset, sender, recipient, atoms string) (SolReturnTransfer, error) {
+	return s.solReturnTransfer(ctx, asset, sender, recipient, atoms, false)
+}
+
+// SOL surplus refunds may fund exactly one network fee from the remaining
+// amount. Requote the actual net message under the same blockhash.
+func (s *Service) SolSurplusTransfer(ctx context.Context, sender, recipient, remaining string, deductFee bool) (SolReturnTransfer, error) {
+	return s.solReturnTransfer(ctx, SolanaDevnetSOL, sender, recipient, remaining, deductFee)
+}
+
+func (s *Service) solReturnTransfer(ctx context.Context, asset, sender, recipient, atoms string, deductFee bool) (SolReturnTransfer, error) {
 	var empty SolReturnTransfer
 	src, err := depositKey(sender, true)
 	if err != nil {
@@ -78,6 +88,21 @@ func (s *Service) SolReturnTransfer(ctx context.Context, asset, sender, recipien
 		fee, e := s.messageFee(ctx, n, out.Message)
 		if e != nil {
 			return empty, e
+		}
+		if deductFee {
+			if native <= fee {
+				return empty, errors.New("SOL surplus does not cover network fee")
+			}
+			native -= fee
+			hash, _ := base58.Decode(block.Blockhash)
+			out.Message = solanaspl.NativeMessage(src[:], dst[:], hash, native)
+			exact, err := s.messageFee(ctx, n, out.Message)
+			if err != nil {
+				return empty, err
+			}
+			if exact != fee {
+				return empty, errors.New("SOL network fee changed during quote")
+			}
 		}
 		if fee == 0 || fee > math.MaxInt64 || native > math.MaxUint64-fee {
 			return empty, errors.New("invalid SOL return fee")

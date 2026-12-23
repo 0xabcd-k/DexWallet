@@ -64,3 +64,26 @@ func (s *Solana) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, 
 	key := fmt.Sprintf("%s%d:%d", merchantSettlementPrefix, quoteID, previousID)
 	return s.insertSignedTransfer(ctx, tx, key, asset, recipient, atoms, plan.Block, signature, plan.CreateATA)
 }
+
+const surplusPrefix = "sol-surplus:"
+
+func (s *Solana) WithSurplusReturn(service MerchantPayoutSettlement) *Solana {
+	s.surplusReturn = service
+	return s
+}
+func (r *SolanaRecovery) WithSurplusReturn(service MerchantPayoutSettlement) *SolanaRecovery {
+	r.executor.WithSurplusReturn(service)
+	return r
+}
+
+// Unique per event and terminal predecessor. The business transaction owns
+// the matching payer consent and no observer may broadcast without it.
+func (s *Solana) InsertSurplusReturn(ctx context.Context, tx sqlx.Session, event, previous int64, recipient, atoms string, plan chainassets.SolReturnTransfer, signature string) (int64, error) {
+	if err := transaction.RequireSession(ctx, tx); err != nil {
+		return 0, err
+	}
+	if event <= 0 || previous < 0 || plan.Block.LastValidBlockHeight <= 0 || s.surplusReturn == nil || plan.CreateATA || plan.Funding != 0 {
+		return 0, ErrSolanaIntent
+	}
+	return s.insertSignedTransfer(ctx, tx, fmt.Sprintf("%s%d:%d", surplusPrefix, event, previous), solanaNativeAsset, recipient, atoms, plan.Block, signature, false)
+}

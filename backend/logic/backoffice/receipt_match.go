@@ -9,7 +9,6 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
-	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -99,14 +98,8 @@ func (s *Service) applyReceipt(ctx context.Context, actor Actor, in ReceiptMatch
 			}
 			return apperror.New(apperror.Conflict, chainreceipt.ErrReceiveConflict)
 		}
-		var revision int64
-		e = tx.QueryRowCtx(ctx, &revision, `SELECT revision FROM merchant_sol_evidence_review
-            WHERE attempt_kind=? AND source_id=? AND signature=? ORDER BY revision DESC LIMIT 1 FOR UPDATE`, paymentreview.Receipt, event, in.Signature)
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		if e = checkReceiptRevision(ctx, tx, event, in.Signature, in.Revision); e != nil {
 			return e
-		}
-		if revision != in.Revision {
-			return apperror.New(apperror.Conflict, paymentreview.ErrRevision)
 		}
 		pos := chainreceipt.EventKey{Network: row.Network, Signature: row.Signature, Kind: row.Kind, Index: row.Position}
 		var matched chainreceipt.ReceiveRequest
@@ -123,7 +116,7 @@ func (s *Service) applyReceipt(ctx context.Context, actor Actor, in ReceiptMatch
 		case e != nil:
 			return e
 		}
-		before := fmt.Sprintf("pending %s %s %d v%d", row.Signature, row.Kind, row.Position, revision)
+		before := fmt.Sprintf("pending %s %s %d v%d", row.Signature, row.Kind, row.Position, in.Revision)
 		after := fmt.Sprintf("attributed %s %s %s", in.RequestIdx, matched.AssetID, matched.Atoms)
 		if allocate {
 			after += " pending " + matched.ExcessAtoms

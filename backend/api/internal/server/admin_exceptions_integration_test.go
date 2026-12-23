@@ -223,6 +223,35 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	if err := db.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='allocate_receipt' AND result='success' AND target_id=? AND after_value LIKE '%10000000000 pending 2000000000'", paid).Scan(&count); err != nil || count != 1 {
 		t.Fatal("allocation audit", count, err)
 	}
+	// Responsibility review alone does not transfer funds. It is tied to
+	// the same split, signature and latest handoff revision.
+	reviewURL := path + "/" + rest.Idx + "/review-return"
+	review := types.ReviewSurplusRequest{RequestIdx: rest.RequestIdx, Signature: exact, Revision: 1, Responsibility: "payer", Reason: "verified payment source"}
+	if !get("")[1].CanReviewReturn {
+		t.Fatal("missing review")
+	}
+	call("POST", reviewURL, user, review, 401, "UNAUTHENTICATED")
+	call("POST", reviewURL, admin, review, 409, "CONFLICT")
+	review.Revision = 2
+	review.ReturnSignature = "fabricated"
+	call("POST", reviewURL, admin, review, 409, "CONFLICT")
+	review.ReturnSignature = ""
+	review.Signature = "other"
+	call("POST", reviewURL, admin, review, 409, "CONFLICT")
+	review.Signature = exact
+	for range 2 {
+		call("POST", reviewURL, admin, review, 200, "OK")
+	}
+	review.Responsibility = "platform"
+	call("POST", reviewURL, admin, review, 409, "CONFLICT")
+	ready := get("")[1]
+	if ready.ReturnState != "ready" || ready.ReturnResponsibility != "payer" || ready.ReturnSignature != "" || ready.CanReviewReturn || ready.LiabilityQuantity != "2" || ready.ReturnCharged != "0" {
+		t.Fatal("wrong return status", ready)
+	}
+	if err := db.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='review_surplus' AND result='success' AND target_id=?", paid).Scan(&count); err != nil || count != 1 {
+		t.Fatal("duplicate responsibility", count, err)
+	}
+	balance("", "18014430.509482086", 7)
 	// Shared TON addresses can serve multiple payers with identical terms.
 	// An invalid memo must not pick a beneficiary by amount, address or time.
 	addr = exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('ton-testnet','shared-wallet','ton_memo')")

@@ -97,7 +97,7 @@ func run() (err error) {
 		}
 		recovery.WithWithdrawalSettlement(s.Withdrawals.SettleSolana, s.Withdrawals.FailSolana)
 		if s.Backoffice != nil && s.Backoffice.RefundsEnabled() {
-			recovery.WithMerchantRefund(s.Backoffice.SolPayouts()).WithMerchantSettlement(s.Backoffice.SolSettlements())
+			recovery.WithMerchantRefund(s.Backoffice.SolPayouts()).WithMerchantSettlement(s.Backoffice.SolSettlements()).WithSurplusReturn(s.Backoffice.SolSurplusReturns())
 		}
 		return runAction(ctx, recovery, *action, *state, *limit, *key, *reason)
 	}

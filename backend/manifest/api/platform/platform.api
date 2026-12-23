@@ -2839,6 +2839,12 @@ type (
         AllocatedQuantity string `json:"allocatedQuantity,optional,omitempty"`
         ExcessQuantity string `json:"excessQuantity,optional,omitempty"`
         CanAllocate bool `json:"canAllocate"`
+        ReturnState string `json:"returnState,optional,omitempty"`
+        ReturnResponsibility string `json:"returnResponsibility,optional,omitempty"`
+        ReturnSignature string `json:"returnSignature,optional,omitempty"`
+        ReturnFee string `json:"returnFee,optional,omitempty"`
+        ReturnCharged string `json:"returnCharged,optional,omitempty"`
+        CanReviewReturn bool `json:"canReviewReturn"`
         CanMatch bool `json:"canMatch"`
         UserIdx string `json:"userIdx,optional,omitempty"`
         MerchantIdx string `json:"merchantIdx,optional,omitempty"`
@@ -2869,6 +2875,15 @@ type (
         AssetId string `json:"assetId"`
         Quantity string `json:"quantity"`
         EventCount int64 `json:"eventCount"`
+    }
+    ReviewSurplusRequest {
+        Idx string `path:"idx"`
+        RequestIdx string `json:"requestIdx"`
+        Signature string `json:"signature"`
+        Revision int64 `json:"revision"`
+        ReturnSignature string `json:"returnSignature,optional"`
+        Responsibility string `json:"responsibility,options=payer|platform"`
+        Reason string `json:"reason"`
     }
     MatchReceiptRequest {
         Idx string `path:"idx"`
@@ -3151,6 +3166,8 @@ service platform {
 
     @handler allocateReceipt
     post /v1/admin/exceptions/:idx/allocate (MatchReceiptRequest) returns (MatchReceiptResponse)
+    @handler reviewSurplus
+    post /v1/admin/exceptions/:idx/review-return (ReviewSurplusRequest) returns (MatchReceiptResponse)
     @handler assignException
     post /v1/admin/exceptions/:idx/assign (AssignExceptionRequest) returns (AssignPaymentReviewResponse)
     @handler adminReviews

@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "0b317189bb6a8061643d11a284b2856c0953cc2d40ce3fa833ce4d2bf610b2d2",
-    "backend/api/internal/types/types.go": "3a5ec411ae431a8d99c27b103a51def9b4bc015ee12e79ec1737c713f8143d09",
+    "backend/api/internal/handler/routes.go": "adbc447d5d6d16d966456bdd1fa6d4770f78846ca0b37169550b4cc6f4748931",
+    "backend/api/internal/types/types.go": "83a40481b9ab69744ff23ca7aebab1fe47b6546fc8917eec9ef9d190923860f5",
     "backend/apperror/codes_gen.go": "ccfdbdf6590de007c090f3bac270aaa84a1af360da8f60a70ab1bb62d8261458",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -59,6 +59,8 @@
     "backend/model/chainreceipt/chain_receipt_surplus_model_gen.go": "06641a877f82e73dff1b414f294cb552c8aa43f39acd247931a364b0868219fa",
     "backend/model/chainreceipt/chain_receive_address_model_gen.go": "b32b99cb3ada6bf0d5fec00daee606dc3ff4f4576a589cdf5490633c793ac58a",
     "backend/model/chainreceipt/chain_receive_request_model_gen.go": "6eafaf241a680d78d80ce6ed4ed35c99731a17b24f9e8b61ae8edb9644dbedde",
+    "backend/model/chainreceipt/chain_sol_surplus_attempt_model_gen.go": "92da97fd6d0bc7cddcb5736e4f03296a07698a46adac792dc7d999191e3c9111",
+    "backend/model/chainreceipt/chain_sol_surplus_return_model_gen.go": "200e5ffd8c22bc68890318708051f7c1338714feedac707f59e1287fea0b8f2a",
     "backend/model/chainreceipt/chain_transfer_event_model_gen.go": "582ed350286a3678508323151cabdd13bdf8d6369d3f44173b85ed7795b8adf2",
     "backend/model/chainreceipt/solana_receive_candidate_model_gen.go": "ff1640ae1cd44ed3cc9d06c3077eed133df755fd164a3c666e7a1ff09beb71f7",
     "backend/model/chainreceipt/solana_receive_cursor_model_gen.go": "843a34357fd1bd78171c0c9ff04ebe8a54b1ded51671eb816a510b3d40ddeaef",
@@ -94,7 +96,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "66e43b2ca0e5b31ba2a6360d78b565887242387f78e11d5e6217ac5d97bd9e62"
+    "frontend/packages/api-contract/src/platform.ts": "21875651bdbd34fece82ec085922099dc714863d6ef5c680684403eec6d9aefc"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -208,6 +210,7 @@
     "backend/api/internal/handler/backoffice/review_merchant_application_handler.go",
     "backend/api/internal/handler/backoffice/review_settlement_address_handler.go",
     "backend/api/internal/handler/backoffice/review_sol_refund_handler.go",
+    "backend/api/internal/handler/backoffice/review_surplus_handler.go",
     "backend/api/internal/handler/backoffice/review_ton_refund_handler.go",
     "backend/api/internal/handler/backoffice/reward_transfer_audit_detail_handler.go",
     "backend/api/internal/handler/backoffice/reward_transfer_queue_handler.go",
@@ -465,6 +468,7 @@
     "backend/api/internal/logic/backoffice/review_merchant_application_logic.go",
     "backend/api/internal/logic/backoffice/review_settlement_address_logic.go",
     "backend/api/internal/logic/backoffice/review_sol_refund_logic.go",
+    "backend/api/internal/logic/backoffice/review_surplus_logic.go",
     "backend/api/internal/logic/backoffice/review_ton_refund_logic.go",
     "backend/api/internal/logic/backoffice/reward_transfer_audit_detail_logic.go",
     "backend/api/internal/logic/backoffice/reward_transfer_queue_logic.go",
@@ -680,6 +684,8 @@
     "backend/model/chainreceipt/chain_receipt_surplus_model.go",
     "backend/model/chainreceipt/chain_receive_address_model.go",
     "backend/model/chainreceipt/chain_receive_request_model.go",
+    "backend/model/chainreceipt/chain_sol_surplus_attempt_model.go",
+    "backend/model/chainreceipt/chain_sol_surplus_return_model.go",
     "backend/model/chainreceipt/chain_transfer_event_model.go",
     "backend/model/chainreceipt/solana_receive_candidate_model.go",
     "backend/model/chainreceipt/solana_receive_cursor_model.go",

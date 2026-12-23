@@ -46,3 +46,21 @@ ALTER TABLE base_receive_candidate
 ALTER TABLE `chain_receipt_surplus`
  ADD CONSTRAINT `fk_receipt_surplus_binding` FOREIGN KEY (`event_id`) REFERENCES `chain_receive_request` (`matched_event_id`),
  ADD CONSTRAINT `ck_receipt_surplus_positive` CHECK (`excess_atoms` REGEXP '^[1-9][0-9]{0,77}$');
+
+ALTER TABLE chain_sol_surplus_return
+ ADD CONSTRAINT fk_sol_surplus_event FOREIGN KEY (event_id) REFERENCES chain_receipt_surplus (event_id),
+ ADD CONSTRAINT fk_sol_surplus_current FOREIGN KEY (payout_id) REFERENCES solana_payout (id),
+ ADD CONSTRAINT ck_sol_surplus_case CHECK (
+    responsibility IN ('payer','platform') AND charged_lamports>=0
+    AND state IN ('ready','paying','fee_review','returned','residual')
+    AND (state='ready' OR payout_id IS NOT NULL)
+    AND pending_atoms REGEXP '^(0|[1-9][0-9]{0,19})$'
+    AND (state='returned')=(pending_atoms='0'));
+
+ALTER TABLE chain_sol_surplus_attempt
+ ADD CONSTRAINT fk_sol_surplus_case FOREIGN KEY (event_id) REFERENCES chain_sol_surplus_return (event_id),
+ ADD CONSTRAINT fk_sol_surplus_payout FOREIGN KEY (payout_id) REFERENCES solana_payout (id),
+ ADD CONSTRAINT ck_sol_surplus_attempt CHECK (
+    previous_id>=0 AND previous_id<>payout_id AND prior_charge>=0 AND quoted_fee>0 AND fee_cap>=prior_charge
+    AND valid_until>0 AND wallet_signature<>'' AND gross_atoms REGEXP '^[1-9][0-9]{0,19}$'
+    AND (network_fee IS NULL OR network_fee>=0) AND fee_bearer IN ('','platform','payer'));

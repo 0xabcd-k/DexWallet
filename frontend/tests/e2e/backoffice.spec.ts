@@ -472,14 +472,14 @@ async function openAdminSession(page: Page) {
 test('exception desk compares exact transfers and assigns only the selected event', async ({ page }) => {
   await openAdminSession(page);
   const item: AdminExceptionItem = {
-    kind: 'receipt', canAllocate: false, canMatch: false, idx: '01234567890123457', signature: 'receipt-hash', assetId: 'solana-devnet:sol', recipient: 'registered-address',
+    kind: 'receipt', canReviewReturn: false, canAllocate: false, canMatch: false, idx: '01234567890123457', signature: 'receipt-hash', assetId: 'solana-devnet:sol', recipient: 'registered-address',
     sender: 'actual-wallet', expectedSender: 'expected-wallet', expectedAssetId: 'solana-devnet:sol', quantity: '9007199.254740992',
     expectedQuantity: '9007199.254740993', revision: 0, eventKind: 'solana_instruction', position: 0,
     createdAt: emptyWorkbench.asOf, issues: ['underpaid', 'late', 'wrong_sender'],
   };
   const other = { ...item, idx: '01234567890123458', position: 1, issues: ['duplicate'] };
   const payout: AdminExceptionItem = {
-    kind: 'settlement', canAllocate: false, canMatch: false, idx: '01234567890123459', signature: 'original-payout', assetId: 'base-sepolia:eth', recipient: 'destination',
+    kind: 'settlement', canReviewReturn: false, canAllocate: false, canMatch: false, idx: '01234567890123459', signature: 'original-payout', assetId: 'base-sepolia:eth', recipient: 'destination',
     amountUsd: '22.00', revision: 0, position: 0, createdAt: emptyWorkbench.asOf, issues: ['pending_payout'],
   };
   await page.route('**/api/v1/admin/exceptions?*', route => {
@@ -531,12 +531,20 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'merchant-receipt',
     assetId: 'solana-devnet:sol', recipient: 'merchant-address', sender: 'payer', expectedSender: 'payer',
     expectedAssetId: 'solana-devnet:sol', quantity: '12', expectedQuantity: '10', excessQuantity: '2',
-    liabilityQuantity: '12', canAllocate: true, canMatch: false, revision: 2, position: 0,
+    liabilityQuantity: '12', canReviewReturn: false, canAllocate: true, canMatch: false, revision: 2, position: 0,
     createdAt: emptyWorkbench.asOf, issues: ['overpaid'], merchantIdx: '01234567890123459',
   };
   let splits = 0;
+  let reviewed = false;
+  await page.route('**/api/v1/admin/exceptions/' + r.idx + '/review-return', route => {
+    expect(route.request().postDataJSON()).toEqual({ requestIdx: r.requestIdx, signature: r.signature,
+      reason: 'wallet checked', responsibility: 'payer', revision: 2 });
+    reviewed = true;
+    return route.fulfill({ json: envelope({ eventIdx: r.idx, requestIdx: r.requestIdx }) });
+  });
   await page.route('**/api/v1/admin/exceptions?*', route => {
-    const item = splits ? { ...r, issues: ['excess_pending'], canAllocate: false, allocatedQuantity: '10', liabilityQuantity: '2' } : r;
+    const item = splits ? { ...r, issues: ['excess_pending'], canAllocate: false, allocatedQuantity: '10', liabilityQuantity: '2',
+      canReviewReturn: !reviewed, ...(reviewed ? { returnState: 'ready', returnResponsibility: 'payer' } : {}) } : r;
     return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items: [item], hasMore: false,
       liabilities: [{ network: 'solana-devnet', assetId: r.assetId, quantity: item.liabilityQuantity, eventCount: 1 }] }) });
   });
@@ -569,6 +577,17 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
   await expect(quantity('Pending quantity')).toHaveText('2');
   await expect(split).toHaveCount(0);
   await expect(drawer.getByRole('button', { name: 'Verify and link receipt' })).toHaveCount(0);
+  const review = drawer.getByRole('button', { name: 'Record responsibility' });
+  await expect(review).toBeDisabled();
+  await drawer.getByLabel('Payer pays').check();
+  await expect(review).toBeDisabled();
+  await drawer.getByLabel('Evidence for responsibility and wallet safety').fill('wallet checked');
+  await review.click();
+  await expect(page.getByText('Event ' + r.idx, { exact: false })).toContainText('2 SOL pending for payer');
+  expect(reviewed).toBe(false);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText('Awaiting original wallet signature')).toBeVisible();
+  await expect(page.locator('.ex-totals strong')).toHaveText('2');
   expect(splits).toBe(1);
 });
 
@@ -578,7 +597,7 @@ test('exception desk rechecks the original request and refreshes the full pendin
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'original-receipt',
     assetId: 'solana-devnet:sol', recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
     expectedAssetId: 'solana-devnet:sol', quantity: '0.000000001', expectedQuantity: '0.000000001',
-    liabilityQuantity: '0.000000001', canAllocate: false, canMatch: true, revision: 2, position: 0, eventKind: 'solana_instruction',
+    liabilityQuantity: '0.000000001', canReviewReturn: false, canAllocate: false, canMatch: true, revision: 2, position: 0, eventKind: 'solana_instruction',
     createdAt: emptyWorkbench.asOf, issues: ['unmatched'], userIdx,
   };
   let links = 0;

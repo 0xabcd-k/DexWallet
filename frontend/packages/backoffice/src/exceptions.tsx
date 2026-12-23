@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, Checkbox, Drawer, Popconfirm, Table, Tag } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest } from '@dexwallet/api-contract/platform';
+import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { EvidenceAssignment } from './evidence-assignment';
@@ -50,6 +50,59 @@ function MatchReceipt({ row, onMatched }: { row: Item; onMatched: (result: Match
   </>;
 }
 
+function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) {
+  const { t } = useTranslation();
+  const { client } = useAuth();
+  const [fault, setFault] = useState<ReviewSurplusRequest['responsibility']>();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const failed = r.returnState === 'fee_review';
+  const ready = r.canReviewReturn && !!fault && !!reason.trim() && !busy && error === undefined;
+  async function review() {
+    if (!ready || !fault || !r.requestIdx || (failed && !r.returnSignature)) return;
+    const body: ReviewSurplusRequest = {
+      requestIdx: r.requestIdx, signature: r.signature, revision: r.revision,
+      ...(failed && r.returnSignature ? { returnSignature: r.returnSignature } : {}),
+      responsibility: fault, reason: reason.trim(),
+    };
+    setBusy(true);
+    try {
+      await client.request('/exceptions/' + r.idx + '/review-return', decodeData<MatchReceiptData>, { method: 'POST', body });
+      refresh();
+    } catch (e) { setError(e); setBusy(false); }
+  }
+  return <article className="pr-wide">
+    <h2>{t('exSolTitle')}</h2>
+    <Facts rows={[
+      [t('exStatus'), t('exSolState_' + (r.returnState ?? 'unreviewed'))],
+      [t('exSolWallet'), r.sender], [t('exSolPending'), r.liabilityQuantity],
+      [t('exSolFault'), r.returnResponsibility && t('exSolFault_' + r.returnResponsibility)],
+      [t('exSolSignature'), r.returnSignature], [t('exSolFee'), r.returnFee], [t('exSolCharged'), r.returnCharged],
+    ]}/>
+    {r.canReviewReturn && <>
+      <p>{t(failed ? 'exSolReviewFee' : 'exSolHelp')}</p>
+      <fieldset disabled={busy}>
+        <legend>{t(failed ? 'exSolFailureFault' : 'exSolFault')}</legend>
+        {(['payer', 'platform'] as const).map(value => <label key={value}>
+          <input type="radio" name="surplusFault" checked={fault === value}
+            disabled={value === 'payer' && r.returnResponsibility === 'platform'} onChange={() => setFault(value)}/>
+          {t('exSolFault_' + value)}
+        </label>)}
+      </fieldset>
+      <label className="pr-wide">{t('exSolEvidence')}
+        <textarea rows={3} maxLength={512} required value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/>
+      </label>
+      <Popconfirm title={t(failed ? 'exSolFailureConfirm' : 'exSolConfirm', { event: r.idx, amount: r.liabilityQuantity,
+        wallet: r.sender, fault: fault ? t('exSolFault_' + fault) : '', signature: r.returnSignature, fee: r.returnFee })}
+        okText={t('boConfirm')} cancelText={t('boCancel')} onConfirm={review} disabled={!ready}>
+        <Button type="primary" loading={busy} disabled={!ready}>{t('exSolSubmit')}</Button>
+      </Popconfirm>
+      {error !== undefined && <><Failure error={error}/><p>{t('prRefresh')}</p></>}
+    </>}
+  </article>;
+}
+
 function CaseDetails({ row: r, asOf, refresh, onMatched }: {
   row: Item; asOf: number; refresh: () => void; onMatched: (result: MatchReceiptData) => void;
 }) {
@@ -81,6 +134,7 @@ function CaseDetails({ row: r, asOf, refresh, onMatched }: {
         ]}/>
         {receipt && (r.canMatch || r.canAllocate) && r.requestIdx && <MatchReceipt row={r} onMatched={onMatched}/>}
       </article>}
+      {receipt && (r.canReviewReturn || r.returnState) && <SurplusReturn row={r} refresh={refresh}/>}
       <article className="pr-wide">
         <h2>{t('prFollow')}</h2>
         {r.revision > 0 && <Facts rows={[
@@ -170,8 +224,10 @@ export function Exceptions() {
               <div className="bo-order-sub">{r.assetId}</div>
               {r.allocatedQuantity && <small>{t('exPending')}</small>}
             </> },
-            { title: t('exStatus'), render: (_, r) => r.issues.map(issue =>
-              <Tag key={issue} color="gold">{t('exIssue_' + issue)}</Tag>) },
+            { title: t('exStatus'), render: (_, r) => <>
+              {r.issues.map(issue => <Tag key={issue} color="gold">{t('exIssue_' + issue)}</Tag>)}
+              {r.returnState && <Tag color="blue">{t('exSolState_' + r.returnState)}</Tag>}
+            </> },
             { title: t('prFollow'), width: 200, render: (_, r) => r.nextCheckAt ? <>
               <div>{r.owner}</div>
               <Tag color={r.nextCheckAt <= data.asOf ? 'orange' : 'blue'}>{t(r.nextCheckAt <= data.asOf ? 'prDue' : 'prScheduled')}</Tag>
