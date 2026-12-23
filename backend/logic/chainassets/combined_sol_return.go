@@ -133,11 +133,11 @@ func (s *Service) SurplusSponsor(ctx context.Context, userID int64, asset string
 
 // Use the same price feed and freshness window as other merchant returns.
 // Only the original overpayment funds the fee, so no USD debit is quoted.
-func (s *Service) SurplusUSDCQuote(ctx context.Context, sender, recipient, atoms string) (SolReturnQuote, error) {
-	if !s.SupportsMerchantSol(SolanaDevnetUSDC) || sender != base58.Encode(s.quotes.solana[SolanaDevnetUSDC].payer[:]) {
+func (s *Service) SurplusTokenQuote(ctx context.Context, asset, sender, recipient, atoms string) (SolReturnQuote, error) {
+	if _, token := SolanaTokenMint(asset); !token || !s.SupportsMerchantSol(asset) || sender != base58.Encode(s.quotes.solana[asset].payer[:]) {
 		return SolReturnQuote{}, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	return s.priceSolReturn(ctx, SolanaDevnetUSDC, sender, recipient, atoms)
+	return s.priceSolReturn(ctx, asset, sender, recipient, atoms)
 }
 
 type SolReturnQuote struct {

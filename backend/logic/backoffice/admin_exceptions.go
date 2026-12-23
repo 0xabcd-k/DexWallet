@@ -349,7 +349,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			if r.ReturnState == SurplusReady && r.ConsentUntil.Int64 > time.Now().Unix() {
 				r.ReturnState = SurplusAuthorized
 			}
-			r.CanReviewReturn = s.localPaymentsEnabled && r.Chain == chainassets.SolanaDevnet && (r.Asset == chainassets.SolanaDevnetSOL || r.Asset == chainassets.SolanaDevnetUSDC) && r.Event == chainreceipt.SolanaInstruction && !r.Platform && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
+			r.CanReviewReturn = s.localPaymentsEnabled && r.Chain == chainassets.SolanaDevnet && (s.surplusAssetEnabled(r.Asset) || r.ReturnState == SurplusFeeReview) && r.Event == chainreceipt.SolanaInstruction && !r.Platform && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
 		case len(r.Atoms) < len(q.AmountAtoms) || len(r.Atoms) == len(q.AmountAtoms) && r.Atoms < q.AmountAtoms:
 			r.Issues = append(r.Issues, IssueUnder)
 		case r.Atoms != q.AmountAtoms:

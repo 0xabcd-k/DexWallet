@@ -235,7 +235,7 @@ func NewServiceContext(ctx context.Context, c config.Config) (d *ServiceContext,
 	}
 	if c.Backoffice != nil {
 		office := *c.Backoffice
-		office.SettlementTestUSDTAsset = d.ChainAssets.SolanaTestUSDTWithdrawalAssetID()
+		office.SetDevnetTestUSDTAssets(d.ChainAssets.MerchantTestUSDTAssetID(), d.ChainAssets.SolanaTestUSDTWithdrawalAssetID())
 		d.Backoffice, err = backoffice.New(office, *c.Auth, conn, d.Tx, d.Users, d.UserIdx, d.Redis, d.Namespace, c.IDSecret, sender, d.Accounts, c.Environment == "local" && c.Mode == "dev")
 		if err != nil {
 			return d, err

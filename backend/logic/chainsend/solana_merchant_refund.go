@@ -82,9 +82,10 @@ func (s *Solana) InsertSurplusReturn(ctx context.Context, tx sqlx.Session, event
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, err
 	}
+	_, token := chainassets.SolanaTokenMint(asset)
 	if event <= 0 || previous < 0 || plan.Block.LastValidBlockHeight <= 0 || s.surplusReturn == nil ||
-		(asset != solanaNativeAsset && asset != chainassets.SolanaDevnetUSDC) ||
-		(plan.CreateATA && asset != chainassets.SolanaDevnetUSDC) || (plan.Funding != 0 && !plan.CreateATA) {
+		(asset != solanaNativeAsset && !token) ||
+		(plan.CreateATA && !token) || (plan.Funding != 0 && !plan.CreateATA) {
 		return 0, ErrSolanaIntent
 	}
 	return s.insertSignedTransfer(ctx, tx, fmt.Sprintf("%s%d:%d", surplusPrefix, event, previous), asset, recipient, atoms, plan.Block, signature, plan.CreateATA)

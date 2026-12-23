@@ -16,6 +16,7 @@
     "chargedAtoms": "0",
     "solUsd": "3000",
     "usdcUsd": "0.97",
+    "tokenUsd": "0.97",
     "feeLamports": "5000",
     "fundingLamports": "100000",
     "totalCapAtoms": "15463",

@@ -4010,6 +4010,7 @@ type SolSurplusItem struct {
 	TotalCapAtoms       string `json:"totalCapAtoms,optional,omitempty"`
 	Mint                string `json:"mint,optional,omitempty"`
 	SolUsd              string `json:"solUsd,optional,omitempty"`
+	TokenUsd            string `json:"tokenUsd,optional,omitempty"`
 	UsdcUsd             string `json:"usdcUsd,optional,omitempty"`
 	FundingLamports     string `json:"fundingLamports,optional,omitempty"`
 	FundingCapAtoms     string `json:"fundingCapAtoms,optional,omitempty"`

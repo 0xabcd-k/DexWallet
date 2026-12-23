@@ -56,7 +56,8 @@ type Config struct {
 	DevnetSettlementTreasury       string `json:",optional"`
 	DevnetSOLSettlementReview      bool   `json:",optional"`
 	DevnetTestUSDTSettlements      bool   `json:",optional"`
-	SettlementTestUSDTAsset        string `json:"-"` // Derived from ChainAssets at startup.
+	surplusTestUSDTAsset           string
+	settlementTestUSDTAsset        string
 	DevnetUSDCSettlements          bool   `json:",optional"`
 	DevnetSOLSettlements           bool   `json:",optional"`
 	TONTestnetCombinedUSDTRefunds  bool   `json:",optional"`
@@ -74,6 +75,12 @@ type Config struct {
 	WebhookTestURL                 string `json:",optional"`
 	AdminSecret                    string `json:",optional"`
 	MerchantSecret                 string `json:",optional"`
+}
+
+// SetDevnetTestUSDTAssets binds the two independently enabled routes at startup.
+// Both IDs come from the chain configuration, never from backoffice YAML.
+func (c *Config) SetDevnetTestUSDTAssets(merchant, withdrawal string) {
+	c.surplusTestUSDTAsset, c.settlementTestUSDTAsset = merchant, withdrawal
 }
 
 func (c Config) Check() error {
@@ -126,6 +133,7 @@ type Service struct {
 	settlementApplications  bool
 	usdcSettlements         bool
 	testUSDTSettlements     bool
+	surplusTestUSDTAsset    string
 	settlementTestUSDTAsset string
 	localPaymentsEnabled    bool
 	tonUSDTRefunds          bool
@@ -161,6 +169,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		return nil, auth.ErrUnavailable
 	}
 	s := &Service{accounts: accounts, localPaymentsEnabled: localPaymentsEnabled,
+		surplusTestUSDTAsset:    c.surplusTestUSDTAsset,
 		tonUSDTRefunds:          localPaymentsEnabled && c.TONTestnetUSDTRefunds,
 		combinedTONUSDTRefunds:  localPaymentsEnabled && c.TONTestnetCombinedUSDTRefunds,
 		combinedTONRefunds:      localPaymentsEnabled && c.TONTestnetCombinedRefunds,
@@ -215,7 +224,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		s.settlementApplications = c.DevnetSOLSettlements
 		s.settlementReview = c.DevnetSOLSettlements && c.DevnetSOLSettlementReview
 		s.usdcSettlements = s.settlementReview && c.DevnetUSDCSettlements
-		s.settlementTestUSDTAsset = c.SettlementTestUSDTAsset
+		s.settlementTestUSDTAsset = c.settlementTestUSDTAsset
 		s.testUSDTSettlements = s.settlementReview && c.DevnetTestUSDTSettlements
 	}
 	for _, r := range []Realm{Admin, Merchant} {

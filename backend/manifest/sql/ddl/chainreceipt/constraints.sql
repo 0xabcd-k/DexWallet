@@ -51,7 +51,7 @@ ALTER TABLE chain_sol_surplus_return
  ADD CONSTRAINT fk_sol_surplus_event FOREIGN KEY (event_id) REFERENCES chain_receipt_surplus (event_id),
  ADD CONSTRAINT fk_sol_surplus_current FOREIGN KEY (payout_id) REFERENCES solana_payout (id),
  ADD CONSTRAINT ck_sol_surplus_case CHECK (
-    responsibility IN ('payer','platform') AND charged_atoms>=0 AND asset_id IN ('solana-devnet:sol','solana-devnet:usdc')
+    responsibility IN ('payer','platform') AND charged_atoms>=0 AND (asset_id IN ('solana-devnet:sol','solana-devnet:usdc') OR asset_id REGEXP '^solana-devnet:usdt:[1-9A-HJ-NP-Za-km-z]{32,44}$')
     AND state IN ('ready','paying','fee_review','returned','residual')
     AND (state='ready' OR payout_id IS NOT NULL)
     AND pending_atoms REGEXP '^(0|[1-9][0-9]{0,19})$'
@@ -73,7 +73,7 @@ ALTER TABLE chain_sol_surplus_consent
     AND (wallet_signature='')=(accepted_at IS NULL));
 
 ALTER TABLE chain_sol_surplus_attempt
- ADD CONSTRAINT ck_surplus_attempt_pricing CHECK (quoted_funding>=0 AND ((sol_usd='' AND usdc_usd='' AND quoted_funding=0) OR (sol_usd<>'' AND usdc_usd<>'')));
+ ADD CONSTRAINT ck_surplus_attempt_pricing CHECK (quoted_funding>=0 AND ((sol_usd='' AND token_usd='' AND quoted_funding=0) OR (sol_usd<>'' AND token_usd<>'')));
 
 ALTER TABLE chain_sol_surplus_consent
- ADD CONSTRAINT ck_surplus_consent_pricing CHECK (quoted_funding>=0 AND ((sol_usd='' AND usdc_usd='' AND quoted_funding=0) OR (sol_usd<>'' AND usdc_usd<>'')));
+ ADD CONSTRAINT ck_surplus_consent_pricing CHECK (quoted_funding>=0 AND ((sol_usd='' AND token_usd='' AND quoted_funding=0) OR (sol_usd<>'' AND token_usd<>'')));

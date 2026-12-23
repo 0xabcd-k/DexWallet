@@ -24,22 +24,33 @@ import (
 )
 
 func TestUSDCSurplusReturn(t *testing.T) {
-	const asset = chainassets.SolanaDevnetUSDC
+	testTokenSurplusReturn(t, "usdc", chainassets.SolanaDevnetUSDC, "0.97", 15463, 309278)
+}
+
+func TestProjectUSDTSurplusReturn(t *testing.T) {
+	testTokenSurplusReturn(t, "usdt", merchantTestUSDT, "0.98", 15306, 306122)
+}
+
+func testTokenSurplusReturn(t *testing.T, symbol, asset, rate string, gas, reserve int64) {
+	t.Helper()
+	mint, _ := chainassets.SolanaTokenMint(asset)
+	atoms := func(n int64) string { return strconv.FormatInt(n, 10) }
 	for i, tc := range []struct {
 		name, fault             string
 		create, restored, retry bool
 		net, charged, remaining string
 	}{
-		{"reuse", bo.SurplusPayer, false, false, false, "584537", "15463", "0"},
-		{"rebuild and retry", bo.SurplusPayer, true, false, true, "259796", "340204", "0"},
-		{"opened after signing", bo.SurplusPayer, true, true, false, "275259", "15463", "309278"},
+		{"reuse", bo.SurplusPayer, false, false, false, atoms(600000 - gas), atoms(gas), "0"},
+		{"rebuild and retry", bo.SurplusPayer, true, false, true, atoms(600000 - 2*gas - reserve), atoms(2*gas + reserve), "0"},
+		{"opened after signing", bo.SurplusPayer, true, true, false, atoms(600000 - gas - reserve), atoms(gas), atoms(reserve)},
 		{"platform error", bo.SurplusPlatform, true, false, false, "600000", "0", "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			name := fmt.Sprintf("usdc_surplus_%d", i)
-			ctx, db, _, s, _ := settlementFixture(t, name, false)
+			name := fmt.Sprintf("%s_surplus_%d", symbol, i)
+			ctx, db, _, s, retired := settlementTreasuryFixture(t, name, false, settlementTreasury, asset)
 			mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 			admin := reviewAdmin(t, db, s, testRun.Name("redis", name))
+			retired.UserIdx = s.UserIdx
 			pub, payer, _ := ed25519.GenerateKey(nil)
 			treasury, platform, _ := ed25519.GenerateKey(nil)
 			target, _, _ := ed25519.GenerateKey(nil)
@@ -48,7 +59,7 @@ func TestUSDCSurplusReturn(t *testing.T) {
 			node.fee.Store(5000)
 			node.missingATA.Store(tc.create)
 			incoming := base58.Encode(ed25519.Sign(payer, []byte("token overpayment")))
-			transfer, e := solanaspl.New(wallet, collector, chainassets.DevnetUSDCMint, "700000", false)
+			transfer, e := solanaspl.New(wallet, collector, mint, "700000", false)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -59,6 +70,11 @@ func TestUSDCSurplusReturn(t *testing.T) {
 				t.Fatal(e)
 			}
 			cmd := prepareSurplusReview(t, ctx, db, s, admin, recorded.Receipt, "100000")
+			if asset == merchantTestUSDT {
+				if e = retired.ReviewSurplus(ctx, admin, cmd, "", tc.fault); e == nil {
+					t.Fatal("retired mint review")
+				}
+			}
 			if e = s.ReviewSurplus(ctx, admin, cmd, "", tc.fault); e != nil {
 				t.Fatal(e)
 			}
@@ -67,7 +83,7 @@ func TestUSDCSurplusReturn(t *testing.T) {
 				t.Fatal("SOL filter", rows, e)
 			}
 			if _, e = s.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx); e == nil {
-				t.Fatal("native proof for USDC")
+				t.Fatal("native proof for token")
 			}
 			access.Asset = asset
 			if _, _, e = s.ListSolSurplus(ctx, account, access, 1); e == nil {
@@ -75,6 +91,22 @@ func TestUSDCSurplusReturn(t *testing.T) {
 			}
 			idx, _ := s.Idx(bo.Product, account.UserID)
 			access.Signature = base58.Encode(ed25519.Sign(payer, []byte(access.Message(idx))))
+			recovery := chain
+			if asset == merchantTestUSDT {
+				recovery, e = chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: node.url}}, Timeout: 5 * time.Second}, nil)
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer recovery.Close()
+				other := access
+				other.Asset = chainassets.SolanaDevnetTestUSDTPrefix + collector
+				if _, _, e = s.ListSolSurplus(ctx, account, other, 1); e == nil {
+					t.Fatal("inquiry reused for another mint")
+				}
+				if _, e = retired.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx); e == nil {
+					t.Fatal("retired mint quote")
+				}
+			}
 			returns := s.SolSurplusReturns()
 			k := bo.SurplusKey{Signature: incoming}
 			needsFunding := tc.create && tc.fault == bo.SurplusPayer
@@ -91,10 +123,21 @@ func TestUSDCSurplusReturn(t *testing.T) {
 					t.Fatal(err)
 				}
 				q := request.Quote
-				if q.Asset != asset || q.USDCUSD != "0.97" || q.SOLUSD != "3000" || q.NetworkFee != 5000 || (q.FundingCap == 309278) != needsFunding {
+				if q.Asset != asset || q.TokenUSD != rate || q.SOLUSD != "3000" || q.NetworkFee != 5000 || (q.FundingCap == reserve) != needsFunding {
 					t.Fatal(q)
 				}
 				auth := base58.Encode(ed25519.Sign(payer, []byte(q.Message())))
+				if asset == merchantTestUSDT {
+					if _, err = retired.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, request.QuoteIdx, auth, needsFunding); err == nil {
+						t.Fatal("retired mint authorization")
+					}
+					other := *q
+					other.Asset = chainassets.SolanaDevnetTestUSDTPrefix + collector
+					wrong := base58.Encode(ed25519.Sign(payer, []byte(other.Message())))
+					if _, err = s.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, request.QuoteIdx, wrong, needsFunding); err == nil {
+						t.Fatal("authorization reused for another mint")
+					}
+				}
 				if _, err = s.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, request.QuoteIdx, auth, !needsFunding); err == nil {
 					t.Fatal("invalid ATA consent")
 				}
@@ -108,6 +151,11 @@ func TestUSDCSurplusReturn(t *testing.T) {
 				if tc.create {
 					if _, err = returns.SignAccepted(ctx, chain, k, platform, 10000, 0); err == nil {
 						t.Fatal("missing operator funding limit")
+					}
+				}
+				if asset == merchantTestUSDT {
+					if _, err = returns.SignAccepted(ctx, recovery, k, platform, 10000, 100000); err == nil {
+						t.Fatal("retired mint signing")
 					}
 				}
 				node.missingATA.Store(!tc.create)
@@ -126,7 +174,7 @@ func TestUSDCSurplusReturn(t *testing.T) {
 			out := sign()
 			if tc.retry {
 				node.failedSig.Store(out.Outgoing)
-				if failed, err := returns.Step(ctx, chain, k, out.Outgoing); err != nil || failed.State != bo.SurplusFeeReview {
+				if failed, err := returns.Step(ctx, recovery, k, out.Outgoing); err != nil || failed.State != bo.SurplusFeeReview {
 					t.Fatal(failed, err)
 				}
 				rows, _, _, err := s.AdminExceptions(ctx, admin, bo.ExceptionReceipts, 1, false)
@@ -140,16 +188,16 @@ func TestUSDCSurplusReturn(t *testing.T) {
 				}
 				node.block.Store(refundBlock{base58.Encode(target), 950, 700})
 				out = sign()
-				if out.ChargedAtoms != 15463 || out.Pending != "584537" {
+				if out.ChargedAtoms != gas || out.Pending != atoms(600000-gas) {
 					t.Fatal(out)
 				}
 			}
 			node.restoredATA.Store(tc.restored)
-			if _, err := returns.Step(ctx, chain, k, out.Outgoing); !errors.Is(err, chainsend.ErrOutcomeUnknown) {
+			if _, err := returns.Step(ctx, recovery, k, out.Outgoing); !errors.Is(err, chainsend.ErrOutcomeUnknown) {
 				t.Fatal(err)
 			}
 			for range 2 {
-				final, err := bo.NewDevnetSurplusReturns(db).Step(ctx, chain, k, out.Outgoing)
+				final, err := bo.NewDevnetSurplusReturns(db).Step(ctx, recovery, k, out.Outgoing)
 				if err != nil || final.Pending != tc.remaining || strconv.FormatInt(final.ChargedAtoms, 10) != tc.charged || (final.State == bo.SurplusResidual) != tc.restored {
 					t.Fatal(final, err)
 				}
@@ -167,8 +215,17 @@ func TestUSDCSurplusReturn(t *testing.T) {
 }
 
 func TestUSDCSurplusMigration(t *testing.T) {
+	testSurplusMigration(t, false)
+}
+
+func TestProjectUSDTSurplusMigration(t *testing.T) {
+	testSurplusMigration(t, true)
+}
+
+func testSurplusMigration(t *testing.T, project bool) {
+	t.Helper()
 	ctx := context.Background()
-	name, dsn, db, err := testRun.NewDatabase(ctx, "usdc_surplus_migration")
+	name, dsn, db, err := testRun.NewDatabase(ctx, fmt.Sprintf("token_surplus_%t", project))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +261,24 @@ func TestUSDCSurplusMigration(t *testing.T) {
 		t.Fatal(charged, asset, err)
 	}
 	mustExec(t, db, "UPDATE chain_sol_surplus_return SET asset_id=?", chainassets.SolanaDevnetUSDC)
+	if project {
+		mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+		mustExec(t, db, "INSERT INTO chain_sol_surplus_consent(event_id,user_id,previous_id,quote_idx,sponsor,quoted_fee,valid_until,sol_usd,usdc_usd) SELECT event_id,1,0,REPEAT('a',32),'sender',5000,1000,'150','0.97' FROM chain_sol_surplus_return")
+		for _, ver := range []uint{135, 134, 135} {
+			if err = m.Migrate(ver); err != nil {
+				t.Fatal(ver, err)
+			}
+		}
+		var price string
+		if err = db.QueryRow("SELECT token_usd FROM chain_sol_surplus_consent").Scan(&price); err != nil || price != "0.97" {
+			t.Fatal("lost USDC pricing", price, err)
+		}
+		mustExec(t, db, "UPDATE chain_sol_surplus_return SET asset_id=?", merchantTestUSDT)
+		if err = m.Migrate(134); err == nil || !strings.Contains(err.Error(), "ck_supported_surplus_134") {
+			t.Fatal("missing downgrade protection", err)
+		}
+		return
+	}
 	if err = m.Migrate(133); err == nil || !strings.Contains(err.Error(), "ck_only_native_surplus") {
 		t.Fatal("missing downgrade protection", err)
 	}

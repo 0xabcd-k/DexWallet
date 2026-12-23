@@ -4104,6 +4104,7 @@ export interface SolSurplusItem {
 	totalCapAtoms?: string
 	mint?: string
 	solUsd?: string
+	tokenUsd?: string
 	usdcUsd?: string
 	fundingLamports?: string
 	fundingCapAtoms?: string

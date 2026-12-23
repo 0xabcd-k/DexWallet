@@ -21,12 +21,13 @@ func run() error {
 	action := flag.String("action", "inspect", "inspect, quote, sign, sign-accepted or step")
 	var k bo.SurplusKey
 	flag.StringVar(&k.Signature, "incoming", "", "original Devnet signature")
-	flag.IntVar(&k.Instruction, "instruction", 0, "original SOL transfer instruction")
+	flag.IntVar(&k.Instruction, "instruction", 0, "original Solana transfer instruction")
 	sponsor := flag.String("sponsor", "", "public fee payer for quote")
 	file := flag.String("sponsor-key-file", "", "dedicated Devnet CLI key file for signing only")
 	walletSignature := flag.String("wallet-signature", "", "original wallet's detached base58 signature of the quoted message")
 	until := flag.Int64("valid-until", 0, "quoted Unix deadline")
-	fundingCap := flag.Int64("max-funding-lamports", 0, "separate ATA funding limit for a USDC refund")
+	mint := flag.String("test-usdt-mint", "", "expected Devnet project mint for test USDT signing")
+	fundingCap := flag.Int64("max-funding-lamports", 0, "separate ATA funding limit for a token refund")
 	cap := flag.Int64("max-fee-lamports", 0, "operator ceiling for this attempt")
 	outgoing := flag.String("outgoing", "", "exact signed refund for step")
 	flag.Parse()
@@ -46,14 +47,14 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=134 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=135 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=134 required")
+		return errors.New("clean business schema >=135 required")
 	}
 	service := bo.NewDevnetSurplusReturns(db)
-	chain, err := chainassets.New(chainassets.Config{Timeout: 12 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "https://api.devnet.solana.com"}}}, nil)
+	chain, err := chainassets.New(chainassets.Config{Timeout: 12 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, TestUSDTContract: *mint, URL: "https://api.devnet.solana.com"}}}, nil)
 	if err != nil {
 		return err
 	}

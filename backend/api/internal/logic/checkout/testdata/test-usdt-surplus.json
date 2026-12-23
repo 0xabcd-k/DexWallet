@@ -1,0 +1,27 @@
+{
+  "quote": {
+    "assetId": "solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5",
+    "mint": "2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5",
+    "state": "ready",
+    "responsibility": "payer",
+    "eventIdx": "01234567890123457",
+    "quoteIdx": "dddddddddddddddddddddddddddddddd",
+    "wallet": "9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf",
+    "collector": "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5",
+    "incoming": "5pThR1oJCmpWwqMTDXYbUsqACdLpzubvBeaTH4x7WrH5P41s7waVbbnRjLLMxqKYTKBCdTbYbijPmy5Usj4AMmWz",
+    "instruction": 0,
+    "sponsor": "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN",
+    "excessAtoms": "600000",
+    "pendingAtoms": "600000",
+    "chargedAtoms": "0",
+    "solUsd": "3000",
+    "tokenUsd": "0.98",
+    "feeLamports": "5000",
+    "fundingLamports": "100000",
+    "totalCapAtoms": "15306",
+    "fundingCapAtoms": "306122",
+    "netAtoms": "278572",
+    "validUntil": 1800000000
+  },
+  "message": "DexWallet Test USDT surplus refund v1\nNetwork: solana-devnet\nMint: 2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5\nIncoming: 5pThR1oJCmpWwqMTDXYbUsqACdLpzubvBeaTH4x7WrH5P41s7waVbbnRjLLMxqKYTKBCdTbYbijPmy5Usj4AMmWz/0\nCollector: 7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5\nRefund wallet: 9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf\nSponsor: DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN\nPrevious refund: \nResponsibility: payer\nSOL/USD: 3000\nTest USDT/USD: 0.98\nOriginal excess (Test USDT atoms): 600000\nPending (Test USDT atoms): 600000\nAlready charged (Test USDT atoms): 0\nNetwork fee (lamports): 5000\nCumulative payer gas cap including failed attempts (Test USDT atoms): 15306\nATA funding (lamports): 100000\nSeparate payer ATA cap (Test USDT atoms): 306122\nNet refund (Test USDT atoms): 278572\nValid until (Unix): 1800000000"
+}

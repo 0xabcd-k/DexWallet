@@ -7,7 +7,8 @@ import { appResources } from '../../apps/user/src/locales';
 import * as api from '../../apps/user/src/api/account';
 import * as signing from '../../apps/user/src/app/native/chain-transfer/sign-local-sol';
 import { displaySOL, refundMessage } from '../../apps/user/src/app/native/chain-transfer/sol-surplus';
-import tokenFixture from '../../../backend/api/internal/logic/checkout/testdata/usdc-surplus.json';
+import usdtFixture from '../../../backend/api/internal/logic/checkout/testdata/test-usdt-surplus.json';
+import usdcFixture from '../../../backend/api/internal/logic/checkout/testdata/usdc-surplus.json';
 import { WalletPicker } from '../../apps/user/src/view/sol-surplus';
 
 const idx = '01234567890123456';
@@ -24,6 +25,12 @@ const quote = {
   feeLamports: '5000', netAtoms: '45000', totalCapAtoms: '5000', validUntil: Math.floor(Date.now() / 1000) + 600,
 };
 
+vi.mock('../../apps/user/src/app/native/chain-assets/api', () => ({
+  getCatalog: async () => [{
+    id: 'solana-devnet', family: 'solana', enabled: true, testnet: true,
+    assets: [{ id: usdtFixture.quote.assetId, origin: 'test_fixture', symbol: 'USDT', decimals: 6, contract: usdtFixture.quote.mint }],
+  }],
+}));
 vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
   listWalletRecords: async () => [ready.wallet, ready.collector].map((address, i) => ({
     walletId: 'local' + i, name: 'Wallet ' + i, available: true, state: 'ready', accounts: [{ network: 'solana', address }],
@@ -118,10 +125,14 @@ it('requires a fresh status check after an ambiguous authorization response', as
   expect(sign).toHaveBeenCalledTimes(2);
 });
 
-it('shows the token account reserve separately and signs the same bytes as the USDC settlement service', async () => {
+it.each([
+  { name: 'USDC', tokenFixture: usdcFixture, net: '0.275259 USDC', funding: '0.309278 USDC' },
+  { name: 'Project test USDT', tokenFixture: usdtFixture, net: '0.278572 USDT', funding: '0.306122 USDT' },
+])('shows the $name reserve separately and signs the same bytes as the refund service', async ({ name, tokenFixture, net, funding }) => {
   const q = { ...tokenFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 30 };
   const item = { ...ready, assetId: q.assetId, mint: q.mint, incoming: q.incoming, excessAtoms: q.excessAtoms, pendingAtoms: q.pendingAtoms };
-  for (const change of [{ mint: ready.wallet }, { usdcUsd: '1' }, { fundingCapAtoms: '309279' }, { solUsd: '1e10' }, { netAtoms: '275260' }]) {
+  for (const change of [{ mint: ready.wallet }, { usdcUsd: '1' }, { tokenUsd: '1' },
+    { assetId: 'solana-devnet:usdt:' + ready.wallet, mint: ready.wallet }, { fundingCapAtoms: '309279' }, { solUsd: '1e10' }, { netAtoms: '275260' }]) {
     expect(() => refundMessage({ ...q, ...change }, item, item.wallet)).toThrow();
   }
   const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValueOnce('read').mockResolvedValueOnce('consent');
@@ -136,14 +147,17 @@ it('shows the token account reserve separately and signs the same bytes as the U
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
+  await screen.findByRole('option', { name });
   fireEvent.change(await screen.findByLabelText('Overpaid asset'), { target: { value: q.assetId } });
   fireEvent.click(screen.getByText('Sign to view refunds'));
   fireEvent.click(await screen.findByText('Get refund quote'));
   const confirm = await screen.findByRole('button', { name: 'Sign refund authorization' });
   expect(confirm).toBeDisabled();
-  expect(screen.getByText('0.275259 USDC')).toBeVisible();
-  expect(screen.getByText('0.309278 USDC')).toBeVisible();
-  expect(new TextDecoder().decode(sign.mock.calls[0]![3])).toContain('Mint: ' + q.mint);
+  expect(screen.getByText(net)).toBeVisible();
+  expect(screen.getByText(funding)).toBeVisible();
+  const inquiry = new TextDecoder().decode(sign.mock.calls[0]![3]);
+  expect(inquiry).toContain('Mint: ' + q.mint);
+  expect(inquiry).toContain('DexWallet ' + (tokenFixture === usdtFixture ? 'Test USDT' : 'USDC') + ' surplus inquiry v1');
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(confirm);
   expect(await screen.findByText('Approved · Awaiting platform signature')).toBeVisible();

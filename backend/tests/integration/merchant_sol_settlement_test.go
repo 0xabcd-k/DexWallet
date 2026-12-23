@@ -71,8 +71,8 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 		cfg := bo.Config{
 			DevnetSettlementTreasury: treasury, DevnetSOLSettlements: enabled, DevnetSOLSettlementReview: review,
 			DevnetUSDCSettlements: token == chainassets.SolanaDevnetUSDC, DevnetTestUSDTSettlements: token == merchantTestUSDT,
-			SettlementTestUSDTAsset: merchantTestUSDT,
 		}
+		cfg.SetDevnetTestUSDTAssets(token, merchantTestUSDT)
 		if chainassets.IsTONWithdrawalAsset(asset) {
 			cfg = bo.Config{TONSettlementPreview: &chainassets.TONWithdrawalConfig{Treasury: treasury, TonAPIURL: "https://testnet.tonapi.io", FeeBudgetNano: 1000000, JettonFeeBudgetNano: 5000000}, TONSettlements: enabled && asset == chainassets.TONTestnetNative, TONUSDTSettlements: enabled && asset == chainassets.TONDepositTestUSDT}
 		} else if asset == chainassets.NileWithdrawalUSDT {

@@ -1,7 +1,7 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "b376aa4ec61ff6c8f8f209737edb37c09433190c6e55fb007797385c168eafd6",
-    "backend/api/internal/types/types.go": "75746e67adf786bd33c841e95366dcfe88900ffcd411c533acc0ee104bf81d08",
+    "backend/api/internal/types/types.go": "7b3bd3c690fafdd2067ec78699f69854f4a413626cc4bb4d25b0bad8938eb3d4",
     "backend/apperror/codes_gen.go": "ccfdbdf6590de007c090f3bac270aaa84a1af360da8f60a70ab1bb62d8261458",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -59,8 +59,8 @@
     "backend/model/chainreceipt/chain_receipt_surplus_model_gen.go": "06641a877f82e73dff1b414f294cb552c8aa43f39acd247931a364b0868219fa",
     "backend/model/chainreceipt/chain_receive_address_model_gen.go": "b32b99cb3ada6bf0d5fec00daee606dc3ff4f4576a589cdf5490633c793ac58a",
     "backend/model/chainreceipt/chain_receive_request_model_gen.go": "6eafaf241a680d78d80ce6ed4ed35c99731a17b24f9e8b61ae8edb9644dbedde",
-    "backend/model/chainreceipt/chain_sol_surplus_attempt_model_gen.go": "a42368530e72a4f94b980a1e748046565834c81a9bcbd50d4c7c1525f5751d0a",
-    "backend/model/chainreceipt/chain_sol_surplus_consent_model_gen.go": "95d931a211f213d22f3837f187fdd128bf63e0b990a24380a9ac8f2dd0364c7a",
+    "backend/model/chainreceipt/chain_sol_surplus_attempt_model_gen.go": "8ccb466d56ae2408e9756c36a48267eac2764f201658b2d17dc0d6247377f76e",
+    "backend/model/chainreceipt/chain_sol_surplus_consent_model_gen.go": "4c043b35dbc8c6621a44ac30240c68b2e83ec7e2db7e06fcd8c801b93e152132",
     "backend/model/chainreceipt/chain_sol_surplus_return_model_gen.go": "00b936d137240bbb0c55089313d08abc5799e92790981e6faaa354ef265cc6e2",
     "backend/model/chainreceipt/chain_transfer_event_model_gen.go": "582ed350286a3678508323151cabdd13bdf8d6369d3f44173b85ed7795b8adf2",
     "backend/model/chainreceipt/solana_receive_candidate_model_gen.go": "ff1640ae1cd44ed3cc9d06c3077eed133df755fd164a3c666e7a1ff09beb71f7",
@@ -97,7 +97,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "a00c974c0ca67fd66a3a9340adc2b3916d09acb968d3319c8d373f3ab39b24f9"
+    "frontend/packages/api-contract/src/platform.ts": "2f1c5e8af96936389f97cd5d1a27df8d774b8311713cbedbd5d1139560a36492"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",

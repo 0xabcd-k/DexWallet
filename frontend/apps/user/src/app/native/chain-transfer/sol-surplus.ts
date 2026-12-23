@@ -1,7 +1,7 @@
 import { decodeData } from '@dexwallet/api-client';
 import type { SolSurplusAccess, SolSurplusItem, SolSurplusListData } from '@dexwallet/api-contract/platform';
 import { base58 } from '@scure/base';
-import { solanaDepositSOL as sol, solanaDepositUSDC as usdc, solanaDevnetUSDCMint } from '../../../api/solana-assets';
+import { solanaDepositSOL as sol, solanaDepositUSDC as usdc, depositTokenMint, solanaAssetSymbol } from '../../../api/solana-assets';
 import { userRequest } from '../../../api/account';
 import { signLocalSolMessage } from './sign-local-sol';
 
@@ -12,11 +12,22 @@ const validIdx = (value: string) => typeof value === 'string' && /^0\d{16,19}$/.
 const bytes = (value: string, length: number) => typeof value === 'string' && value.length <= 88 && base58.decode(value).length === length;
 const atoms = (value: unknown): value is string => typeof value === 'string' && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 0xffffffffffffffffn;
 
+function refundMint(asset: string) {
+  if (asset === sol) return undefined;
+  const mint = depositTokenMint(asset);
+  if (!mint) throw new TypeError('Invalid refund asset');
+  return base58.encode(mint);
+}
+
+function statementLabel(asset: string) {
+  return asset === sol ? 'SOL' : asset === usdc ? 'USDC' : 'Test USDT';
+}
+
 export function displayQuantity(value: string, asset: string) {
-  const places = asset === usdc ? 6 : 9;
+  const places = asset === sol ? 9 : 6;
   const padded = value.padStart(places + 1, '0');
   const fraction = padded.slice(-places).replace(/0+$/, '');
-  return padded.slice(0, -places) + (fraction ? '.' + fraction : '') + (asset === usdc ? ' USDC' : ' SOL');
+  return padded.slice(0, -places) + (fraction ? '.' + fraction : '') + ' ' + solanaAssetSymbol(asset);
 }
 
 export function displaySOL(value: string) {
@@ -26,9 +37,10 @@ export function displaySOL(value: string) {
 export async function proveWallet(userIdx: string, id: string, wallet: string, assetId: string, signal: AbortSignal): Promise<SolSurplusAccess> {
   if (!validIdx(userIdx) || !bytes(wallet, 32)) throw new TypeError('Invalid wallet proof');
   const readUntil = seconds() + 300;
+  const mint = refundMint(assetId);
   const message = [
-    ...(assetId === usdc ? ['DexWallet USDC surplus inquiry v1', 'Network: solana-devnet', 'Mint: ' + solanaDevnetUSDCMint]
-      : ['DexWallet SOL surplus inquiry v1', 'Network: solana-devnet']),
+    'DexWallet ' + statementLabel(assetId) + ' surplus inquiry v1', 'Network: solana-devnet',
+    ...(mint ? ['Mint: ' + mint] : []),
     'Account: ' + userIdx, 'Wallet: ' + wallet,
     'Read refunds and request quotes only. No payment or fee authorization.', 'Valid until (Unix): ' + readUntil,
   ].join('\n');
@@ -38,7 +50,7 @@ export async function proveWallet(userIdx: string, id: string, wallet: string, a
 
 function checkItem(item: SolSurplusItem, wallet: string) {
   const completed = item.state === 'returned' || item.state === 'residual';
-  if ((item.assetId === usdc ? item.mint !== solanaDevnetUSDCMint : item.assetId !== sol || item.mint !== undefined) ||
+  if (item.mint !== refundMint(item.assetId) ||
     (item.lastFundingLamports !== undefined && !atoms(item.lastFundingLamports)) ||
     !validIdx(item.eventIdx) || item.wallet !== wallet || !bytes(wallet, 32) || !bytes(item.collector, 32) ||
     !bytes(item.incoming, 64) || !Number.isSafeInteger(item.instruction) || item.instruction < 0 ||
@@ -71,7 +83,7 @@ function rate(value?: string) {
 }
 
 export function needsFundingConsent(q: SolSurplusItem) {
-  return q.responsibility === 'payer' && q.assetId === usdc && q.fundingLamports !== '0';
+  return q.responsibility === 'payer' && q.assetId !== sol && q.fundingLamports !== '0';
 }
 
 function checkAmounts(q: SolSurplusItem) {
@@ -81,8 +93,11 @@ function checkAmounts(q: SolSurplusItem) {
   }
   let charge = q.responsibility === 'payer' ? BigInt(q.feeLamports) : 0n;
   let storage = 0n;
-  if (q.assetId === usdc) {
-    const native = rate(q.solUsd), token = rate(q.usdcUsd);
+  if (q.assetId !== sol) {
+    if (q.usdcUsd !== undefined && (q.assetId !== usdc || (q.tokenUsd !== undefined && q.tokenUsd !== q.usdcUsd))) {
+      throw new TypeError('Unexpected USDC rate');
+    }
+    const native = rate(q.solUsd), token = rate(q.tokenUsd ?? q.usdcUsd);
     const convert = (lamports: bigint) => lamports * native.amount * token.scale / (1000n * native.scale * token.amount);
     if (!atoms(q.fundingLamports) || !atoms(q.fundingCapAtoms)) throw new TypeError('Missing ATA terms');
     charge = convert(charge);
@@ -109,15 +124,16 @@ function statement(q: SolSurplusItem, original: SolSurplusItem, wallet: string) 
     q.excessAtoms !== original.excessAtoms || q.chargedAtoms !== original.chargedAtoms) {
     throw new TypeError('Stale SOL refund quote');
   }
-  if (q.assetId === usdc) return [
-    'DexWallet USDC surplus refund v1', 'Network: solana-devnet', 'Mint: ' + q.mint,
+  const label = statementLabel(q.assetId);
+  if (q.assetId !== sol) return [
+    'DexWallet ' + label + ' surplus refund v1', 'Network: solana-devnet', 'Mint: ' + q.mint,
     'Incoming: ' + q.incoming + '/' + q.instruction, 'Collector: ' + q.collector, 'Refund wallet: ' + q.wallet,
     'Sponsor: ' + q.sponsor, 'Previous refund: ' + (q.outgoing ?? ''), 'Responsibility: ' + q.responsibility,
-    'SOL/USD: ' + q.solUsd, 'USDC/USD: ' + q.usdcUsd, 'Original excess (USDC atoms): ' + q.excessAtoms,
-    'Pending (USDC atoms): ' + q.pendingAtoms, 'Already charged (USDC atoms): ' + q.chargedAtoms,
-    'Network fee (lamports): ' + q.feeLamports, 'Cumulative payer gas cap including failed attempts (USDC atoms): ' + q.totalCapAtoms,
-    'ATA funding (lamports): ' + q.fundingLamports, 'Separate payer ATA cap (USDC atoms): ' + q.fundingCapAtoms,
-    'Net refund (USDC atoms): ' + q.netAtoms, 'Valid until (Unix): ' + q.validUntil,
+    'SOL/USD: ' + q.solUsd, label + '/USD: ' + (q.tokenUsd ?? q.usdcUsd), 'Original excess (' + label + ' atoms): ' + q.excessAtoms,
+    'Pending (' + label + ' atoms): ' + q.pendingAtoms, 'Already charged (' + label + ' atoms): ' + q.chargedAtoms,
+    'Network fee (lamports): ' + q.feeLamports, 'Cumulative payer gas cap including failed attempts (' + label + ' atoms): ' + q.totalCapAtoms,
+    'ATA funding (lamports): ' + q.fundingLamports, 'Separate payer ATA cap (' + label + ' atoms): ' + q.fundingCapAtoms,
+    'Net refund (' + label + ' atoms): ' + q.netAtoms, 'Valid until (Unix): ' + q.validUntil,
   ].join('\n');
   return [
     'DexWallet SOL surplus refund v1', 'Network: solana-devnet', 'Incoming: ' + q.incoming + '/' + q.instruction,

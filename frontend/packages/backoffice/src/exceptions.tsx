@@ -57,7 +57,9 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const symbol = r.assetId === 'solana-devnet:usdc' ? 'USDC' : 'SOL';
+  const prefix = 'solana-devnet:usdt:';
+  const mint = r.assetId?.startsWith(prefix) ? r.assetId.slice(prefix.length) : undefined;
+  const symbol = mint ? t('srTestUsdt') : r.assetId === 'solana-devnet:usdc' ? 'USDC' : 'SOL';
   const failed = r.returnState === 'fee_review';
   const ready = r.canReviewReturn && !!fault && !!reason.trim() && !busy && error === undefined;
   async function review() {
@@ -77,7 +79,7 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
     <h2>{t('exSolTitle', { symbol })}</h2>
     <Facts rows={[
       [t('exStatus'), t('exSolState_' + (r.returnState ?? 'unreviewed'))],
-      [t('exSolWallet'), r.sender], [t('exSolPending', { symbol }), r.liabilityQuantity],
+      [t('exSolWallet'), r.sender], [t('exSolMint'), mint], [t('exSolPending', { symbol }), r.liabilityQuantity],
       [t('exSolFault'), r.returnResponsibility && t('exSolFault_' + r.returnResponsibility)],
       [t('exSolSignature'), r.returnSignature], [t('exSolFee'), r.returnFee], [t('exSolFunding'), r.returnFunding], [t('exSolCharged', { symbol }), r.returnCharged],
     ]}/>

@@ -29,6 +29,10 @@ func TestDevnetUSDCSurplusLive(t *testing.T) {
 	testSurplusLive(t, "usdc_surplus_live", chainassets.SolanaDevnetUSDC, "DEXWALLET_TEST_USDC_SURPLUS_EXECUTE")
 }
 
+func TestDevnetTestUSDTSurplusLive(t *testing.T) {
+	testSurplusLive(t, "usdt_surplus_live", merchantTestUSDT, "DEXWALLET_TEST_USDT_SURPLUS_EXECUTE")
+}
+
 func testSurplusLive(t *testing.T, name, asset, execute string) {
 	t.Helper()
 	if os.Getenv(execute) != "1" {
@@ -57,19 +61,21 @@ func testSurplusLive(t *testing.T, name, asset, execute string) {
 			t.Fatal("wrong Devnet fixture")
 		}
 	}
-	root, db, _, s, _ := settlementFixture(t, name, false)
+	root, db, _, s, _ := settlementTreasuryFixture(t, name, false, settlementTreasury, asset)
 	ctx, cancel := context.WithTimeout(root, 3*time.Minute)
 	defer cancel()
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer'),(2,'second')")
 	actor := reviewAdmin(t, db, s, testRun.Name("redis", name))
 	now := time.Now().Unix()
 	chain, err := chainassets.New(chainassets.Config{
-		Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "https://api.devnet.solana.com"}}, Timeout: 12 * time.Second,
+		Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, TestUSDTContract: liveTestUSDTMint, URL: "https://api.devnet.solana.com"}}, Timeout: 12 * time.Second,
 		DepositQuotes: &chainassets.DepositQuoteConfig{
 			Version: "app-refund", AsOf: now - 20, ValidUntil: now + 300,
 			SolanaSOL: &chainassets.SolanaDepositFeeConfig{Recipient: collector, FeePayer: sponsor}, SolanaSOLReviewAfter: time.Minute,
+			SolanaTestUSDT: &chainassets.SolanaDepositFeeConfig{Recipient: collector, FeePayer: sponsor}, SolanaTestUSDTReviewAfter: time.Minute,
 			SolanaUSDC: &chainassets.SolanaDepositFeeConfig{Recipient: collector, FeePayer: sponsor}, SolanaUSDCReviewAfter: time.Minute,
 			Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "150", EstimatedGas: "0"},
+				{AssetID: merchantTestUSDT, USDPerCoin: "0.98", EstimatedGas: "0"},
 				{AssetID: chainassets.SolanaDevnetUSDC, USDPerCoin: "0.99", EstimatedGas: "0"}},
 		},
 	}, wdTestLimiter{})
@@ -135,6 +141,8 @@ func testSurplusLive(t *testing.T, name, asset, execute string) {
 	want := quote.NetworkFee
 	if asset == chainassets.SolanaDevnetUSDC {
 		want = quote.NetworkFee * 150 / 990
+	} else if asset == merchantTestUSDT {
+		want = quote.NetworkFee * 150 / 980
 	}
 	if quote.TotalCap != want {
 		t.Fatal("incorrect atomic fee", quote)
@@ -164,7 +172,8 @@ func testSurplusLive(t *testing.T, name, asset, execute string) {
 		t.Fatal(again, err)
 	}
 	paid, err := receipts.Find(ctx, q.Network, signed.Outgoing, 0)
-	if err != nil || paid.Event.AssetID != asset || paid.Event.Atoms != quote.Net || paid.Event.RecipientOwner != wallet {
+	mint, _ := chainassets.SolanaTokenMint(asset)
+	if err != nil || paid.Event.Mint != mint || paid.Event.AssetID != asset || paid.Event.Atoms != quote.Net || paid.Event.RecipientOwner != wallet {
 		t.Fatal(paid, err)
 	}
 	items, _, err := s.ListSolSurplus(ctx, account, access, 1)

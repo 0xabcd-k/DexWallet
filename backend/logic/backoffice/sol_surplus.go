@@ -43,7 +43,15 @@ func NewDevnetSurplusReturns(db *sql.DB) *SolSurplusReturns {
 	return &SolSurplusReturns{sqlx.NewSqlConnFromDB(db), transaction.New(db)}
 }
 
+func (s *Service) surplusAssetEnabled(asset string) bool {
+	return asset == chainassets.SolanaDevnetSOL || asset == chainassets.SolanaDevnetUSDC ||
+		(asset != "" && asset == s.surplusTestUSDTAsset)
+}
+
 type surplusSource struct {
+	Mint      string `db:"mint"`
+	Program   string `db:"program_id"`
+	Decimals  int    `db:"decimals"`
 	Asset     string `db:"asset_id"`
 	Event     int64  `db:"event_id"`
 	Request   int64  `db:"request_id"`
@@ -60,19 +68,26 @@ type surplusSource struct {
 // accept a replacement wallet, mint or refund amount from the operator.
 func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock bool) (surplusSource, error) {
 	var r surplusSource
-	q := `SELECT e.asset_id,z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
+	q := `SELECT e.asset_id,e.mint,e.program_id,e.decimals,z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
  FROM chain_receipt_surplus z JOIN chain_receive_request c ON c.matched_event_id=z.event_id
  JOIN chain_transfer_event e ON e.id=z.event_id JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.id=c.address_id AND a.owner=e.recipient_owner AND a.network=x.network
- WHERE z.event_id=? AND x.network=? AND e.event_kind=? AND ((e.asset_id=? AND e.decimals=9 AND e.mint='') OR
- (e.asset_id=? AND e.decimals=6 AND e.mint=? AND e.program_id=?))
+ WHERE z.event_id=? AND x.network=? AND e.event_kind=?
  AND c.asset_id=e.asset_id AND c.payer_owner=e.source_owner AND c.purpose=?`
 	if lock {
 		q += " FOR UPDATE"
 	}
-	err := tx.QueryRowCtx(ctx, &r, q, event, chainassets.SolanaDevnet, chainreceipt.SolanaInstruction, chainassets.SolanaDevnetSOL, chainassets.SolanaDevnetUSDC, chainassets.DevnetUSDCMint, chainreceipt.TokenProgram, chainreceipt.ReceiveMerchantPayment)
+	err := tx.QueryRowCtx(ctx, &r, q, event, chainassets.SolanaDevnet, chainreceipt.SolanaInstruction, chainreceipt.ReceiveMerchantPayment)
 	if err != nil {
 		return r, err
+	}
+	// Derive the token from the original event, even after a mint rotation.
+	if r.Asset == chainassets.SolanaDevnetSOL {
+		if r.Mint != "" || r.Decimals != 9 {
+			return r, chainreceipt.ErrReceiveMismatch
+		}
+	} else if mint, token := chainassets.SolanaTokenMint(r.Asset); !token || mint != r.Mint || r.Decimals != 6 || r.Program != chainreceipt.TokenProgram {
+		return r, chainreceipt.ErrReceiveMismatch
 	}
 	amount, e1 := strconv.ParseUint(r.Received, 10, 64)
 	principal, e2 := strconv.ParseUint(r.Principal, 10, 64)
@@ -135,6 +150,9 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 			}
 			if !errors.Is(e, sql.ErrNoRows) {
 				return e
+			}
+			if !s.surplusAssetEnabled(origin.Asset) {
+				return chainreceipt.ErrReceiveMismatch
 			}
 			_, e = tx.ExecCtx(ctx, `INSERT INTO chain_sol_surplus_return(event_id,responsibility,state,pending_atoms,asset_id) VALUES(?,?,?,?,?)`, event, fault, SurplusReady, origin.Excess, origin.Asset)
 		} else {

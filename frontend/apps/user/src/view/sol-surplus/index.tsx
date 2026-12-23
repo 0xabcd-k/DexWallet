@@ -6,7 +6,8 @@ import { ApiError } from '@dexwallet/api-client';
 import type { SolSurplusAccess, SolSurplusItem, SolSurplusListData } from '@dexwallet/api-contract/platform';
 import { Failure, RequireAuth, useAuth } from '../../auth/context';
 import { useViewingWallets } from '../../app/native/chain-assets/use-wallets';
-import { solanaDepositSOL, solanaDepositUSDC } from '../../api/solana-assets';
+import { useChainCatalog } from '../chain-transfer/sources';
+import { isMerchantTestUsdt, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaDepositUSDC } from '../../api/solana-assets';
 import { approveRefund, displayQuantity, displaySOL, needsFundingConsent, listRefunds, proveWallet, quoteRefund } from '../../app/native/chain-transfer/sol-surplus';
 import '../chain-assets/style.less';
 import './style.less';
@@ -22,6 +23,9 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
   const { wallets, loading, error, refresh } = useViewingWallets(userIdx);
   const [id, setId] = useState('');
   const [asset, setAsset] = useState(solanaDepositSOL);
+  const catalog = useChainCatalog();
+  const project = catalog.networks.find(n => n.enabled && n.testnet && n.id === 'solana-devnet' && n.family === 'solana')
+    ?.assets.find(a => isSolanaBeneficiaryAsset(a) && isMerchantTestUsdt(a.id));
   const options = wallets.flatMap(w => {
     const address = w.accounts.find(a => a.network === 'solana')?.address;
     return w.source === 'local' && address ? [{ id: w.id, name: w.name, address }] : [];
@@ -42,7 +46,10 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
       <select id="refund-asset" value={asset} onChange={e => setAsset(e.target.value)}>
         <option value={solanaDepositSOL}>SOL</option>
         <option value={solanaDepositUSDC}>USDC</option>
+        {project && <option value={project.id}>{t('merchantTestUsdt')}</option>}
       </select>
+      {project && asset === project.id && <p className="chain-address">{t('surplusMint')} · {project.contract}</p>}
+      {catalog.error !== undefined && <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>}
       <Refunds key={selected.id + selected.address + asset} asset={asset} userIdx={userIdx} id={selected.id} wallet={selected.address}/>
     </>}
   </section>;
@@ -135,6 +142,7 @@ function Terms({ quote, busy, cancel, confirm }: { quote: SolSurplusItem; busy?:
   const { t, i18n } = useTranslation();
   const [acceptFunding, setAcceptFunding] = useState(false);
   const needsFunding = needsFundingConsent(quote);
+  const symbol = quote.assetId === solanaDepositUSDC ? 'USDC' : t('merchantTestUsdt');
   const until = quote.validUntil! * 1000;
   const [expired, setExpired] = useState(Date.now() >= until);
   useEffect(() => {
@@ -144,11 +152,11 @@ function Terms({ quote, busy, cancel, confirm }: { quote: SolSurplusItem; busy?:
   return <div className="surplus-terms">
     <dl>
       <dt>{t('surplusFee')}</dt><dd>{displaySOL(quote.feeLamports!)}</dd>
-      {quote.assetId === solanaDepositUSDC && <>
-        <dt>{t('surplusRates')}</dt><dd>SOL/USD {quote.solUsd} · USDC/USD {quote.usdcUsd}</dd>
+      {quote.assetId !== solanaDepositSOL && <>
+        <dt>{t('surplusRates')}</dt><dd>SOL/USD {quote.solUsd} · {symbol}/USD {quote.tokenUsd ?? quote.usdcUsd}</dd>
         <dt>{t('surplusTokenFee')}</dt><dd>{displayQuantity(String(BigInt(quote.totalCapAtoms!) - BigInt(quote.chargedAtoms)), quote.assetId)}</dd>
         {quote.fundingLamports !== '0' && <>
-          <dt>{t('surplusFunding')}</dt><dd>{displaySOL(quote.fundingLamports!)}</dd>
+          <dt>{t('surplusFunding', { symbol })}</dt><dd>{displaySOL(quote.fundingLamports!)}</dd>
           <dt>{t('surplusFundingCap')}</dt><dd>{displayQuantity(quote.fundingCapAtoms!, quote.assetId)}</dd>
         </>}
         <dt>{t('surplusMint')}</dt><dd>{quote.mint}</dd>
@@ -162,7 +170,7 @@ function Terms({ quote, busy, cancel, confirm }: { quote: SolSurplusItem; busy?:
     {confirm && <>
       <p>{t('surplusConsent')}</p>
       {needsFunding && <label className="surplus-rebuild"><input type="checkbox" checked={acceptFunding} disabled={busy || expired}
-        onChange={e => setAcceptFunding(e.target.checked)}/>{t('surplusFundConsent', { cap: displayQuantity(quote.fundingCapAtoms!, quote.assetId) })}</label>}
+        onChange={e => setAcceptFunding(e.target.checked)}/>{t('surplusFundConsent', { symbol, cap: displayQuantity(quote.fundingCapAtoms!, quote.assetId) })}</label>}
       <Button block color="primary" disabled={busy || expired || (needsFunding && !acceptFunding)} onClick={() => confirm(acceptFunding)}>{t('surplusSign')}</Button>
       <Button block fill="none" disabled={busy} onClick={cancel}>{t('surplusCancel')}</Button>
     </>}

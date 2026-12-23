@@ -37,21 +37,25 @@ func surplusItem(v bo.AppSurplus) types.SolSurplusItem {
 	if v.LastFee.Valid {
 		d.LastFeeLamports = strconv.FormatInt(v.LastFee.Int64, 10)
 	}
+	mint, token := chainassets.SolanaTokenMint(v.Asset)
 	if q := v.Quote; q != nil {
 		d.QuoteIdx = v.QuoteIdx
 		d.Sponsor = q.Sponsor
 		d.FeeLamports = strconv.FormatInt(q.NetworkFee, 10)
 		d.TotalCapAtoms = strconv.FormatInt(q.TotalCap, 10)
 		d.NetAtoms = q.Net
-		if v.Asset == chainassets.SolanaDevnetUSDC {
-			d.SolUsd, d.UsdcUsd = q.SOLUSD, q.USDCUSD
+		if token {
+			d.SolUsd, d.TokenUsd = q.SOLUSD, q.TokenUSD
+			if v.Asset == chainassets.SolanaDevnetUSDC {
+				d.UsdcUsd = q.TokenUSD
+			}
 			d.FundingLamports = strconv.FormatInt(q.Funding, 10)
 			d.FundingCapAtoms = strconv.FormatInt(q.FundingCap, 10)
 		}
 		d.ValidUntil = q.ValidUntil
 	}
-	if v.Asset == chainassets.SolanaDevnetUSDC {
-		d.Mint = chainassets.DevnetUSDCMint
+	if token {
+		d.Mint = mint
 		if v.LastFee.Valid {
 			d.LastFundingLamports = strconv.FormatInt(v.LastFunding, 10)
 		}

@@ -12,8 +12,8 @@ import (
 
 // Empty pricing preserves the original native SOL statement and unit.
 type SurplusPricing struct {
-	SOLUSD, USDCUSD string
-	Funding         int64
+	SOLUSD, TokenUSD string
+	Funding          int64
 }
 
 func (p SurplusPricing) cost(asset string, lamports int64) (int64, error) {
@@ -24,14 +24,14 @@ func (p SurplusPricing) cost(asset string, lamports int64) (int64, error) {
 		return lamports, nil
 	}
 	sol, e1 := decimal.NewFromString(p.SOLUSD)
-	usdc, e2 := decimal.NewFromString(p.USDCUSD)
-	if asset != chainassets.SolanaDevnetUSDC || e1 != nil || e2 != nil || !sol.IsPositive() || !usdc.IsPositive() ||
-		sol.String() != p.SOLUSD || usdc.String() != p.USDCUSD {
+	rate, e2 := decimal.NewFromString(p.TokenUSD)
+	if _, token := chainassets.SolanaTokenMint(asset); !token || e1 != nil || e2 != nil || !sol.IsPositive() || !rate.IsPositive() ||
+		sol.String() != p.SOLUSD || rate.String() != p.TokenUSD {
 		return 0, chainsend.ErrSolanaIntent
 	}
-	// 10^6 USDC atoms per coin and 10^9 lamports per SOL. Floor once
+	// 10^6 token atoms per coin and 10^9 lamports per SOL. Floor once
 	// per fee component without an intermediate USD-cent rounding.
-	atoms, _ := decimal.New(lamports, -3).Mul(sol).QuoRem(usdc, 0)
+	atoms, _ := decimal.New(lamports, -3).Mul(sol).QuoRem(rate, 0)
 	n := atoms.BigInt()
 	if !n.IsInt64() {
 		return 0, chainassets.ErrSurplusTooSmall
@@ -71,7 +71,7 @@ func surplusTerms(v SurplusView, sender string, fee, until int64, p SurplusPrici
 }
 
 func attemptPricing(a model.ChainSolSurplusAttempt) SurplusPricing {
-	return SurplusPricing{SOLUSD: a.SolUsd, USDCUSD: a.UsdcUsd, Funding: a.QuotedFunding}
+	return SurplusPricing{SOLUSD: a.SolUsd, TokenUSD: a.TokenUsd, Funding: a.QuotedFunding}
 }
 
 func surplusCharge(a model.ChainSolSurplusAttempt, asset, fault string, actual, funded int64) (int64, error) {
@@ -94,7 +94,19 @@ func surplusCharge(a model.ChainSolSurplusAttempt, asset, fault string, actual, 
 	return gas + storage, nil
 }
 
-func (q SurplusQuote) usdcMessage() string {
-	return fmt.Sprintf("DexWallet USDC surplus refund v1\nNetwork: solana-devnet\nMint: %s\nIncoming: %s/%d\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\nSOL/USD: %s\nUSDC/USD: %s\nOriginal excess (USDC atoms): %s\nPending (USDC atoms): %s\nAlready charged (USDC atoms): %d\nNetwork fee (lamports): %d\nCumulative payer gas cap including failed attempts (USDC atoms): %d\nATA funding (lamports): %d\nSeparate payer ATA cap (USDC atoms): %d\nNet refund (USDC atoms): %s\nValid until (Unix): %d",
-		chainassets.DevnetUSDCMint, q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility, q.SOLUSD, q.USDCUSD, q.Excess, q.Pending, q.ChargedAtoms, q.NetworkFee, q.TotalCap, q.Funding, q.FundingCap, q.Net, q.ValidUntil)
+func surplusTokenLabel(asset string) string {
+	if asset == chainassets.SolanaDevnetUSDC {
+		return "USDC"
+	}
+	return "Test USDT"
+}
+
+func (q SurplusQuote) tokenMessage(mint string) string {
+	label := surplusTokenLabel(q.Asset)
+	return fmt.Sprintf("DexWallet %s surplus refund v1\nNetwork: solana-devnet\nMint: %s\nIncoming: %s/%d\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\n"+
+		"SOL/USD: %s\n%s/USD: %s\nOriginal excess (%s atoms): %s\nPending (%s atoms): %s\nAlready charged (%s atoms): %d\n"+
+		"Network fee (lamports): %d\nCumulative payer gas cap including failed attempts (%s atoms): %d\nATA funding (lamports): %d\nSeparate payer ATA cap (%s atoms): %d\nNet refund (%s atoms): %s\nValid until (Unix): %d",
+		label, mint, q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility,
+		q.SOLUSD, label, q.TokenUSD, label, q.Excess, label, q.Pending, label, q.ChargedAtoms,
+		q.NetworkFee, label, q.TotalCap, q.Funding, label, q.FundingCap, label, q.Net, q.ValidUntil)
 }
