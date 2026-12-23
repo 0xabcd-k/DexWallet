@@ -1,6 +1,14 @@
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
 
+export function paymentReviewPath(orderIdx: string, quoteIdx?: string, eventIdx?: string) {
+  if (!quoteIdx && !eventIdx) return null;
+  const query = new URLSearchParams({ orderIdx });
+  if (eventIdx) query.set('eventIdx', eventIdx);
+  else if (quoteIdx) query.set('quoteIdx', quoteIdx);
+  return '/payment-review?' + query.toString();
+}
+
 export function useQueueFocus(page: number) {
   const [params] = useSearchParams();
   const idx = params.get('focusIdx') || '';

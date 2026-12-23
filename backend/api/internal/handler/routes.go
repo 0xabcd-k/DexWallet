@@ -457,6 +457,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/admin/channel-health",
+					Handler: backoffice.AdminChannelHealthHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/admin/deliveries/:eventIdx",
 					Handler: backoffice.AdminDeliveryHandler(serverCtx),
 				},

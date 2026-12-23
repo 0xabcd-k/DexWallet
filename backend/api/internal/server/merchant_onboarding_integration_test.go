@@ -14,6 +14,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 )
 
@@ -82,6 +83,20 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 	details.DisplayName = "Example Shop"
 	details.Purpose = "Books"
 	input.Details = details
+	const healthPath = "/v1/admin/channel-health"
+	call("GET", healthPath, merchant, nil, 401, "UNAUTHENTICATED")
+	_, snapshot := call("GET", healthPath, admin, nil, 200, "OK")
+	var health types.AdminChannelHealthData
+	if err := json.Unmarshal(snapshot, &health); err != nil || health.AsOf <= 0 || health.RateSource != "none" || len(health.Channels) != 4 {
+		t.Fatal("unexpected channel health", err, health)
+	}
+	expected := map[string]bool{chainassets.BaseSepolia: true, chainassets.SolanaDevnet: true, chainassets.TRONNile: true, chainassets.TONTestnet: true}
+	for _, ch := range health.Channels {
+		if !expected[ch.NetworkId] || ch.EndpointConfigured || ch.Polls == nil || len(ch.Polls) != 0 || ch.Rates == nil || len(ch.Rates) != 0 || ch.DueCount != 0 {
+			t.Fatal("wrong network or inactive channel reported activity", ch)
+		}
+		delete(expected, ch.NetworkId)
+	}
 	call("GET", workbenchPath, merchant, nil, 401, "UNAUTHENTICATED")
 	call("GET", workbenchPath+"?scope=other", admin, nil, 400, "INVALID_ARGUMENT")
 	call("GET", workbenchPath+"?page=0", admin, nil, 400, "INVALID_ARGUMENT")

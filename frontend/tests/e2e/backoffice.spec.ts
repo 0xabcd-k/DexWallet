@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -115,6 +115,7 @@ async function mockBackoffice(page: Page, realm: string) {
       return issue();
     }
     if (state.mustChangePassword) return fail(403, 'PERMISSION_DENIED');
+    if (realm === 'admin' && path === '/channel-health') return ok({ asOf: emptyWorkbench.asOf, rateSource: 'none', channels: [] });
     if (realm === 'admin' && path === '/workbench') return ok({ ...emptyWorkbench, items: [] });
     if (path === '/accounts') return ok({ items: state.merchants });
     if (path === '/merchants') {
@@ -466,6 +467,72 @@ const initialReview: AdminPaymentReviewData = {
   executionState: 'submitted', signature: 'signed-payment', checkedSlot: 90321, lastValidHeight: 90110,
   reviewAfter: reviewTime - 60000, canAssign: true, history: [],
 };
+
+test('channel health separates rate, scan and review alerts and opens the original payment', async ({ page }) => {
+  await openAdminSession(page);
+  const url = 'http://127.0.0.1:5175/overview?scope=delivery&sort=newest&page=1';
+  const snapshot: AdminChannelHealthData = {
+    asOf: reviewTime, rateSource: 'kraken', channels: [
+      { networkId: 'solana-devnet', endpointConfigured: true, rates: [{ symbol: 'SOL', state: 'current' }],
+        polls: [{ task: 'scan', state: 'ok', lastSuccessAt: reviewTime }], dueCount: 2,
+        oldestDueAt: reviewTime - 100000, orderIdx: reviewOrder, quoteIdx: reviewQuote },
+      { networkId: 'base-sepolia', endpointConfigured: true, dueCount: 0,
+        rates: [{ symbol: 'ETH', state: 'unavailable' }, { symbol: 'USDC', state: 'unavailable' }],
+        polls: [{ task: 'scan', state: 'failed', asset: 'ETH', lastFailureAt: reviewTime },
+          { task: 'scan', state: 'ok', asset: 'USDC', lastSuccessAt: reviewTime }] },
+      { networkId: 'tron-nile', endpointConfigured: false, polls: [], rates: [], dueCount: 0 },
+      { networkId: 'ton-testnet', endpointConfigured: true, rates: [{ symbol: 'TON', state: 'unknown' }],
+        polls: [{ task: 'verify', state: 'stalled' }], dueCount: 0 },
+    ],
+  };
+  await page.route('**/api/v1/admin/channel-health', route => route.fulfill({ json: envelope(snapshot) }));
+  await page.route(reviewPath + '?*', route => {
+    expect(new URL(route.request().url()).search).toBe('?quoteIdx=' + reviewQuote);
+    return route.fulfill({ json: envelope(initialReview) });
+  });
+  await page.goto(url);
+  const panel = page.getByRole('region', { name: 'Testnet payment channels' });
+  await expect(panel.getByRole('alert')).toHaveText('Needs attention · Solana Devnet / Base Sepolia / TON Testnet');
+  await panel.getByRole('button', { name: 'View channels' }).click();
+  await expect(panel.getByText('Due for review · 2')).toBeVisible();
+  await expect(panel.getByText('Merchant payments are preview only')).toBeVisible();
+  await expect(panel.getByText('USDC Scan · Poll succeeded')).toBeVisible();
+  await expect(panel.getByText('ETH Scan · Poll failed')).toBeVisible();
+  await expect(panel.getByText(/Last failure/)).toBeVisible();
+  await expect(panel.getByText(/USDC · Asset or gas rate missing/)).toBeVisible();
+  await expect(panel.getByText('TON · Rate lookup failed')).toBeVisible();
+  await expect(panel.getByText('Verification · Update overdue')).toBeVisible();
+  await panel.getByRole('link', { name: 'Review oldest payment' }).click();
+  await expect(page.getByText('signed-payment', { exact: true }).first()).toBeVisible();
+  await page.getByRole('link', { name: 'Back to operations inbox' }).click();
+  await expect(page).toHaveURL(url);
+});
+
+test('channel health automatically discards stale results after an error and keeps the inbox available', async ({ page }) => {
+  await openAdminSession(page);
+  await page.clock.install();
+  let offline = false;
+  const eventIdx = '01234567890123458';
+  await page.route('**/api/v1/admin/channel-health', route => offline ?
+    route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'offline', traceId: 'channels' } }) :
+    route.fulfill({ json: envelope({ asOf: reviewTime, rateSource: 'test_sheet', channels: [
+      { networkId: 'base-sepolia', endpointConfigured: false, polls: [], rates: [],
+        dueCount: 1, oldestDueAt: reviewTime, orderIdx: reviewOrder, eventIdx },
+    ] }) }));
+  await page.goto('http://127.0.0.1:5175/overview');
+  const panel = page.getByRole('region', { name: 'Testnet payment channels' });
+  await panel.getByRole('button', { name: 'View channels' }).click();
+  const link = panel.getByRole('link', { name: 'Review oldest independent return' });
+  await expect(link).toHaveAttribute('href', '/payment-review?orderIdx=' + reviewOrder + '&eventIdx=' + eventIdx);
+  offline = true;
+  await page.clock.fastForward(31000);
+  await expect(panel.getByText(/Channel status is unavailable/)).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(page.getByText('No matching items.')).toBeVisible();
+  offline = false;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(link).toBeVisible();
+});
 
 test('payment review records the original signature, UTC schedule and revision and returns to the inbox', async ({ page }) => {
   await openAdminSession(page);

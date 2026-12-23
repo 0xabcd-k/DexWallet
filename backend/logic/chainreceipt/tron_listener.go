@@ -61,15 +61,15 @@ func (s *TRONListener) Start(ctx context.Context, c TRONListenerConfig) (*Listen
 	}
 	var polls []listenerPoll
 	for id := range s.assets {
-		polls = append(polls, func(ctx context.Context) (bool, error) {
+		polls = append(polls, listenerPoll{PollScan, s.assets[id].Symbol, func(ctx context.Context) (bool, error) {
 			busy, err := s.Scan(ctx, id, c.AnchorHeight)
 			if err != nil {
 				return false, fmt.Errorf("%s: %w", id, err)
 			}
 			return busy, nil
-		})
+		}})
 	}
-	return runListener("TRON Nile", ListenerConfig{PollInterval: c.PollInterval, OperationTimeout: c.OperationTimeout}, polls...), nil
+	return parallelPolls("TRON Nile", ListenerConfig{PollInterval: c.PollInterval, OperationTimeout: c.OperationTimeout}, polls...), nil
 }
 
 // All evidence is available from the solid block and its bulk receipt list.

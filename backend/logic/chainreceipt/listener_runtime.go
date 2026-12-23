@@ -35,8 +35,10 @@ func (c ListenerConfig) Check() error {
 }
 
 type ListenerRuntime struct {
-	cancel context.CancelFunc
-	done   chan struct{}
+	cancel  context.CancelFunc
+	done    chan struct{}
+	mu      sync.Mutex
+	workers [][]pollHealth
 }
 type TONListenerRuntime = ListenerRuntime
 
@@ -52,22 +54,40 @@ func listenerSchema(ctx context.Context, db *sql.DB, version int) error {
 	return nil
 }
 
-type listenerPoll func(context.Context) (bool, error)
+type listenerPoll struct {
+	task, asset string
+	run         func(context.Context) (bool, error)
+}
 
-func runListener(network string, c ListenerConfig, polls ...listenerPoll) *ListenerRuntime {
+func parallelPolls(network string, c ListenerConfig, polls ...listenerPoll) *ListenerRuntime {
+	workers := make([][]listenerPoll, len(polls))
+	for i := range polls {
+		workers[i] = polls[i : i+1]
+	}
+	return runListener(network, c, workers...)
+}
+
+// Each worker runs its polls in sequence. TON alternates discovery and
+// verification on one worker. The other networks use one worker per poll.
+func runListener(network string, c ListenerConfig, workers ...[]listenerPoll) *ListenerRuntime {
 	run, cancel := context.WithCancel(context.Background())
-	r := &ListenerRuntime{cancel, make(chan struct{})}
+	r := &ListenerRuntime{cancel: cancel, done: make(chan struct{}), workers: make([][]pollHealth, len(workers))}
 	var group sync.WaitGroup
-	for _, poll := range polls {
+	for i, polls := range workers {
+		r.workers[i] = newPollHealth(polls, c, time.Now())
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			for run.Err() == nil {
+			for n := 0; run.Err() == nil; n = (n + 1) % len(polls) {
+				poll := polls[n]
 				op, stop := context.WithTimeout(run, c.OperationTimeout)
-				busy, err := poll(op)
+				busy, err := poll.run(op)
 				stop()
+				r.mu.Lock()
+				r.workers[i][n].complete(time.Now(), err)
+				r.mu.Unlock()
 				if err != nil && run.Err() == nil {
-					logx.Errorf("%s receipt listener: %v", network, err)
+					logx.Errorf("%s receipt listener %s %s: %v", network, poll.task, poll.asset, err)
 				}
 				if busy && err == nil {
 					continue
@@ -93,13 +113,9 @@ func (s *TONListener) Start(ctx context.Context, c TONListenerConfig) (*TONListe
 		return nil, err
 	}
 	// Space discovery and verification on the public TON endpoint.
-	scan := false
-	return runListener("TON", c, func(ctx context.Context) (bool, error) {
-		scan = !scan
-		if scan {
-			return false, s.Scan(ctx, c.PollInterval)
-		}
-		return false, s.Process(ctx, c.RetryInterval)
+	return runListener("TON", c, []listenerPoll{
+		{PollScan, "", func(ctx context.Context) (bool, error) { return false, s.Scan(ctx, c.PollInterval) }},
+		{PollVerify, "", func(ctx context.Context) (bool, error) { return false, s.Process(ctx, c.RetryInterval) }},
 	}), nil
 }
 func (s *SolanaListener) Start(ctx context.Context, c SolanaListenerConfig) (*ListenerRuntime, error) {
@@ -109,7 +125,9 @@ func (s *SolanaListener) Start(ctx context.Context, c SolanaListenerConfig) (*Li
 	if err := listenerSchema(ctx, s.db, 34); err != nil {
 		return nil, err
 	}
-	return runListener("Solana", c.ListenerConfig, func(ctx context.Context) (bool, error) { return s.Scan(ctx, c.AnchorSlot) }, func(ctx context.Context) (bool, error) { return s.Process(ctx, c.RetryInterval) }), nil
+	return parallelPolls("Solana", c.ListenerConfig,
+		listenerPoll{PollScan, "", func(ctx context.Context) (bool, error) { return s.Scan(ctx, c.AnchorSlot) }},
+		listenerPoll{PollVerify, "", func(ctx context.Context) (bool, error) { return s.Process(ctx, c.RetryInterval) }}), nil
 }
 func (r *ListenerRuntime) Stop() { r.cancel() }
 func (r *ListenerRuntime) Wait(ctx context.Context) error {

@@ -47,7 +47,14 @@ func TestMarketDepositFreshnessAndRecovery(t *testing.T) {
 	if err != nil || !active[usdc] || active[SolanaDevnetSOL] {
 		t.Fatal(active, err)
 	}
+	source, health, e := s.QuoteHealth(context.Background(), now)
+	if e != nil || source != marketdata.Kraken || health[usdc] != RateCurrent || health[SolanaDevnetSOL] != RateUnavailable || len(health) != 3 {
+		t.Fatal("configured rates and missing trade", source, health, e)
+	}
 	later := now.Add(5 * time.Second)
+	if _, health, e := s.QuoteHealth(context.Background(), later); e != nil || health[usdc] != RateUnavailable {
+		t.Fatal("expired gas price marked available", health, e)
+	}
 	if _, err = s.PreviewDeposit(usdc, "10", later); err == nil {
 		t.Fatal("used expired gas price")
 	}
@@ -62,6 +69,9 @@ func TestMarketDepositFreshnessAndRecovery(t *testing.T) {
 	fail = true
 	if _, err = s.PreviewDeposit(usdc, "10", later); err == nil {
 		t.Fatal("used static rate during a store failure")
+	}
+	if _, health, e := s.QuoteHealth(context.Background(), later); e == nil || len(health) != 3 || health[usdc] != RateUnknown {
+		t.Fatal("rate read failure dropped configured assets", health, e)
 	}
 	c.DepositQuotes.Assets[0].USDPerCoin = "1"
 	if mixed, err := NewWithMarketRates(c, nil, reader); err == nil {

@@ -12,6 +12,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 )
 
@@ -45,6 +46,17 @@ func (p reviewProbe) assign(t *testing.T, signature string) {
 	row := p.read(t)
 	if row.ReviewSource == 0 || row.Signature != signature || len(row.History) != 0 {
 		t.Fatal("expected fresh review", row.ReviewSource, row.Signature, len(row.History))
+	}
+	if p.target.EventIdx != "" {
+		due, err := p.svc.AdminChannelReviews(ctx, p.admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		network, _, _ := strings.Cut(row.Asset, ":")
+		alert := due[network]
+		if alert.Count != 1 || alert.EventIdx != p.target.EventIdx || alert.OrderIdx != p.target.OrderIdx || alert.QuoteIdx != "" {
+			t.Fatal("wrong independent return alert", alert)
+		}
 	}
 	a := paymentreview.Assignment{Owner: "shift-" + row.ReviewKind, MissingEvidence: "final receipt", NextCheck: time.Now().UTC().Add(time.Hour).Truncate(time.Millisecond)}
 	for range 2 {
@@ -82,6 +94,7 @@ func TestPaymentReviewChannels(t *testing.T) {
 	expires := now.Add(-time.Minute)
 	accepted := expires.Add(-time.Second)
 	sol, base, ton := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	other := strings.Repeat("d", 32)
 	probe := func(id int64, quote string) reviewProbe {
 		order, e := s.Idx(bo.OrderRealm, id)
 		if e != nil {
@@ -90,7 +103,7 @@ func TestPaymentReviewChannels(t *testing.T) {
 		return reviewProbe{s, admin, bo.ReviewTarget{OrderIdx: order, QuoteIdx: quote}}
 	}
 	for _, route := range []struct{ idx, asset string }{
-		{sol, "solana-devnet:sol"}, {base, "base-sepolia:usdc"}, {ton, "ton-testnet:ton"},
+		{sol, "solana-devnet:sol"}, {base, "base-sepolia:usdc"}, {ton, "ton-testnet:ton"}, {other, "solana-devnet:sol"},
 	} {
 		quote := route.idx
 		mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,created_at,expires_at)
@@ -119,13 +132,52 @@ func TestPaymentReviewChannels(t *testing.T) {
 	if r := baseProbe.read(t); !r.ReviewAfter.Time.Equal(expires.Add(12500 * time.Millisecond)) {
 		t.Fatal("Base interval", r.ReviewAfter)
 	}
+	ctx := context.Background()
+	for _, realm := range []bo.Realm{bo.Merchant, bo.Super} {
+		if _, err := s.AdminChannelReviews(ctx, bo.Actor{Realm: realm, ID: 1, Version: 1}); err == nil {
+			t.Fatal("unauthorized channel review", realm)
+		}
+	}
+	due := func() map[string]bo.ChannelReview {
+		t.Helper()
+		rows, err := s.AdminChannelReviews(ctx, admin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	if rows := due(); len(rows) != 2 || rows[chainassets.SolanaDevnet].OrderIdx != solProbe.target.OrderIdx || rows[chainassets.BaseSepolia].QuoteIdx != base || !rows[chainassets.SolanaDevnet].OldestDueAt.Equal(expires) {
+		t.Fatal("wrong due payment, or early TON alert", rows)
+	}
 	solProbe.assign(t, solSig)
 	baseProbe.assign(t, baseTx)
 	// Move this fixture's entire quote window to the past without waiting.
 	mustExec(t, db, "UPDATE merchant_ton_fee_quote SET reserved_at=reserved_at-INTERVAL 2 HOUR,accepted_at=accepted_at-INTERVAL 2 HOUR,expires_at=expires_at-INTERVAL 2 HOUR")
+	if rows := due(); len(rows) != 1 || rows[chainassets.TONTestnet].Count != 1 || rows[chainassets.TONTestnet].QuoteIdx != ton {
+		t.Fatal("scheduled assignments still alerted or missed due TON", rows)
+	}
 	tonProbe.assign(t, tonHash)
+	if rows := due(); len(rows) != 0 {
+		t.Fatal("future follow-ups still due", rows)
+	}
+	mustExec(t, db, "UPDATE merchant_sol_evidence_review SET created_at=UTC_TIMESTAMP(3)-INTERVAL 2 MINUTE,next_check_at=UTC_TIMESTAMP(3)-INTERVAL 1 MINUTE WHERE attempt_kind<>?", paymentreview.Payment)
+	if rows := due(); len(rows) != 2 {
+		t.Fatal("follow-ups did not reactivate", rows)
+	}
 	mustExec(t, db, "UPDATE base_deposit_order SET state='review',actual_fee_wei='100',finalized_height=123")
 	mustExec(t, db, "UPDATE ton_deposit_order SET execution_failed=1")
+	if rows := due(); len(rows) != 0 {
+		t.Fatal("resolved transactions still due", rows)
+	}
+	// Two open payments on one network. The original one only became due
+	// recently, so a newer order with an earlier deadline must be linked first.
+	mustExec(t, db, "UPDATE merchant_sol_evidence_review SET created_at=UTC_TIMESTAMP(3)-INTERVAL 2 MINUTE,next_check_at=UTC_TIMESTAMP(3)-INTERVAL 10 SECOND WHERE attempt_kind=?", paymentreview.Payment)
+	mustExec(t, db, "UPDATE merchant_order SET sol_quote_idx=?,sol_payer_id=1,sol_accepted_at=? WHERE id=4", other, accepted)
+	mustExec(t, db, `INSERT INTO sol_deposit_order(quote_idx,order_idx,message_base64,message_sha256,last_valid_height,review_after,user_signature,accepted_at,execution_state,sponsor_policy,tx_signature)
+    VALUES(?,?,'unused','hash2',100,?,'other',?,'submitted','fixture',?)`, other, other, expires, accepted, strings.Repeat("2", 64))
+	if row := due()[chainassets.SolanaDevnet]; row.Count != 2 || row.QuoteIdx != other || row.OrderIdx != probe(4, other).target.OrderIdx {
+		t.Fatal("expected oldest due payment on network", row)
+	}
 	baseProbe.reject(t, baseTx, 1)
 	tonProbe.reject(t, tonHash, 1)
 	for _, p := range []reviewProbe{baseProbe, tonProbe} {

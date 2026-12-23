@@ -91,6 +91,45 @@ type AccountHoldsResponse struct {
 	TraceId string           `json:"traceId"`
 }
 
+type AdminChannel struct {
+	NetworkId          string             `json:"networkId,options=solana-devnet|base-sepolia|tron-nile|ton-testnet"`
+	EndpointConfigured bool               `json:"endpointConfigured"`
+	Polls              []AdminChannelPoll `json:"polls"`
+	Rates              []AdminChannelRate `json:"rates"`
+	DueCount           int64              `json:"dueCount"`
+	OldestDueAt        int64              `json:"oldestDueAt,optional,omitempty"`
+	OrderIdx           string             `json:"orderIdx,optional,omitempty"`
+	QuoteIdx           string             `json:"quoteIdx,optional,omitempty"`
+	EventIdx           string             `json:"eventIdx,optional,omitempty"`
+}
+
+type AdminChannelHealthData struct {
+	AsOf       int64          `json:"asOf"`
+	RateSource string         `json:"rateSource,options=none|test_sheet|kraken"`
+	Channels   []AdminChannel `json:"channels"`
+}
+
+type AdminChannelHealthResponse struct {
+	Code    string                 `json:"code,options=OK"`
+	Message string                 `json:"message"`
+	TraceId string                 `json:"traceId"`
+	Data    AdminChannelHealthData `json:"data"`
+}
+
+type AdminChannelPoll struct {
+	Task          string `json:"task,options=scan|verify"`
+	Asset         string `json:"asset,optional,omitempty"`
+	State         string `json:"state,options=starting|ok|failed|stalled"`
+	CheckedAt     int64  `json:"checkedAt,optional,omitempty"`
+	LastSuccessAt int64  `json:"lastSuccessAt,optional,omitempty"`
+	LastFailureAt int64  `json:"lastFailureAt,optional,omitempty"`
+}
+
+type AdminChannelRate struct {
+	Symbol string `json:"symbol"`
+	State  string `json:"state,options=current|unavailable|unknown"`
+}
+
 type AdminDeliveryData struct {
 	EventIdx        string                `json:"eventIdx"`
 	EventType       string                `json:"eventType"`

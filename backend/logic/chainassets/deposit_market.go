@@ -66,6 +66,38 @@ func (b *depositBook) prices(id string, table marketdata.Table, now time.Time) (
 	return depositPrices{pay: pay.USDPerCoin, native: gas.USDPerCoin, asOf: asOf, until: until, version: version, source: b.market.Source}, true
 }
 
+const (
+	RateCurrent     = "current"
+	RateUnavailable = "unavailable"
+	RateUnknown     = "unknown"
+	NoRateSource    = "none"
+)
+
+// QuoteHealth only reports configured prices. Keep the configured asset
+// list on a read failure so a missing observation never looks disabled.
+func (s *Service) QuoteHealth(ctx context.Context, now time.Time) (string, map[string]string, error) {
+	if len(s.quotes.assets) == 0 {
+		return NoRateSource, nil, nil
+	}
+	source := testSheetSource
+	if s.quotes.market != nil {
+		source = s.quotes.market.Source
+	}
+	active, err := s.DepositAvailability(ctx, now)
+	status := make(map[string]string, len(s.quotes.assets))
+	for id := range s.quotes.assets {
+		switch {
+		case err != nil:
+			status[id] = RateUnknown
+		case active[id]:
+			status[id] = RateCurrent
+		default:
+			status[id] = RateUnavailable
+		}
+	}
+	return source, status, err
+}
+
 // HasDepositPreview is the single-asset availability check. The HTTP catalog
 // uses DepositAvailability to read all assets from a single observation table.
 func (s *Service) HasDepositPreview(assetID string, now time.Time) bool {

@@ -233,6 +233,20 @@
 
 .work-back { display: flex; flex-wrap: wrap; gap: 18px; margin: 12px 0; }
 .workbench {
+  .channel-health {
+    min-width: 0; background: white; padding: 14px 18px; border: 1px solid #dfe8e3; border-radius: 12px;
+    h2, h3 { margin: 0; font-size: 16px; }
+    button { color: #166451; border: none; background: none; cursor: pointer; font: inherit; padding: 6px 0; }
+    .ch-alert { color: #853d0e; background: #fff2de; padding: 8px 12px; border-radius: 6px; margin: 6px 0 10px; }
+    .ch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-top: 14px; }
+    article { padding: 16px; background: #f4f8f6; border-radius: 10px; overflow-wrap: anywhere; line-height: 1.6; }
+    article[data-attention=true] { background: #fff8ed; }
+    article > div { margin-top: 12px; }
+    [data-issue=true] { font-weight: 600; color: #913e16; }
+    small, p { color: #546862; display: block; font-size: 13px; }
+    a { text-decoration: underline; }
+    p { margin-bottom: 0; }
+  }
   .work-groups {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px;
     button {

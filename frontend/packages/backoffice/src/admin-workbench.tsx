@@ -5,6 +5,8 @@ import { decodeData } from '@dexwallet/api-client';
 import type { AdminWorkbenchData, AdminWorkbenchItem as Item } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
+import { ChannelHealth } from './channel-health';
+import { paymentReviewPath } from './queue-focus';
 import { utcTime } from './order-list';
 import { BACKOFFICE_PAGE_SIZE, Paging } from './paging';
 
@@ -22,11 +24,8 @@ const settlementLabels: Record<string, string> = {
 
 function destination(row: Item) {
   if (row.kind === 'delivery') return '/delivery-review?' + new URLSearchParams({ eventIdx: row.idx }).toString();
-  if (row.kind === 'payment' || row.kind === 'receipt') {
-    const key = row.kind === 'payment' ? 'quoteIdx' : 'eventIdx';
-    const value = row[key];
-    return value ? '/payment-review?' + new URLSearchParams({ orderIdx: row.idx, [key]: value }).toString() : null;
-  }
+  if (row.kind === 'payment') return paymentReviewPath(row.idx, row.quoteIdx);
+  if (row.kind === 'receipt') return paymentReviewPath(row.idx, undefined, row.eventIdx);
   const path = queues[row.kind];
   if (!path) return null;
   const params = new URLSearchParams({ focusIdx: row.idx });
@@ -104,6 +103,7 @@ export function AdminWorkbench() {
       </div>
       <Button disabled={!data && error === undefined} onClick={() => setRevision(r => r + 1)}>{t('opRefresh')}</Button>
     </header>
+    <ChannelHealth revision={revision} workQuery={'?' + search}/>
     {error !== undefined ? <Failure error={error}/> : !data ? <p role="status">{t('common:loading')}</p> : <>
       <div className="work-groups">
         {groups.map(g => <button key={g} aria-pressed={scope === g} onClick={() => change(g)}>

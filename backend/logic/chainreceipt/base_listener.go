@@ -59,12 +59,12 @@ func (s *BaseListener) Start(ctx context.Context, c BaseListenerConfig) (*Listen
 	if err := listenerSchema(ctx, s.db, 35); err != nil {
 		return nil, err
 	}
-	return runListener("Base Sepolia", c.ListenerConfig,
-		func(ctx context.Context) (bool, error) {
+	return parallelPolls("Base Sepolia", c.ListenerConfig,
+		listenerPoll{PollScan, s.assets[chainassets.BaseSepoliaETH].Symbol, func(ctx context.Context) (bool, error) {
 			return s.Scan(ctx, chainassets.BaseSepoliaETH, c.AnchorHeight)
-		},
-		func(ctx context.Context) (bool, error) { return s.Scan(ctx, baseusdc.AssetID, c.AnchorHeight) },
-		func(ctx context.Context) (bool, error) { return s.Process(ctx, c.RetryInterval) }), nil
+		}},
+		listenerPoll{PollScan, s.assets[baseusdc.AssetID].Symbol, func(ctx context.Context) (bool, error) { return s.Scan(ctx, baseusdc.AssetID, c.AnchorHeight) }},
+		listenerPoll{PollVerify, "", func(ctx context.Context) (bool, error) { return s.Process(ctx, c.RetryInterval) }}), nil
 }
 
 // Each asset has its own finalized chain of checkpoints. A node that cannot

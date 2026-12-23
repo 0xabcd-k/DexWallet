@@ -2512,6 +2512,40 @@ type (
         Limit int64 `form:"limit,default=20,range=[1:100]"`
         FocusIdx string `form:"focusIdx,optional"`
     }
+    AdminChannelPoll {
+        Task string `json:"task,options=scan|verify"`
+        Asset string `json:"asset,optional,omitempty"`
+        State string `json:"state,options=starting|ok|failed|stalled"`
+        CheckedAt int64 `json:"checkedAt,optional,omitempty"`
+        LastSuccessAt int64 `json:"lastSuccessAt,optional,omitempty"`
+        LastFailureAt int64 `json:"lastFailureAt,optional,omitempty"`
+    }
+    AdminChannelRate {
+        Symbol string `json:"symbol"`
+        State string `json:"state,options=current|unavailable|unknown"`
+    }
+    AdminChannel {
+        NetworkId string `json:"networkId,options=solana-devnet|base-sepolia|tron-nile|ton-testnet"`
+        EndpointConfigured bool `json:"endpointConfigured"`
+        Polls []AdminChannelPoll `json:"polls"`
+        Rates []AdminChannelRate `json:"rates"`
+        DueCount int64 `json:"dueCount"`
+        OldestDueAt int64 `json:"oldestDueAt,optional,omitempty"`
+        OrderIdx string `json:"orderIdx,optional,omitempty"`
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
+        EventIdx string `json:"eventIdx,optional,omitempty"`
+    }
+    AdminChannelHealthData {
+        AsOf int64 `json:"asOf"`
+        RateSource string `json:"rateSource,options=none|test_sheet|kraken"`
+        Channels []AdminChannel `json:"channels"`
+    }
+    AdminChannelHealthResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data AdminChannelHealthData `json:"data"`
+    }
     AdminDeliveryRequest {
         EventIdx string `path:"eventIdx"`
         Page int64 `form:"page,default=1"`
@@ -2830,6 +2864,8 @@ service platform {
     get /v1/admin/payment-reviews/:orderIdx (AdminPaymentReviewRequest) returns (AdminPaymentReviewResponse)
     @handler assignPaymentReview
     post /v1/admin/payment-reviews/:orderIdx/assign (AssignPaymentReviewRequest) returns (AssignPaymentReviewResponse)
+    @handler adminChannelHealth
+    get /v1/admin/channel-health returns (AdminChannelHealthResponse)
     @handler adminWorkbench
     get /v1/admin/workbench (AdminWorkbenchRequest) returns (AdminWorkbenchResponse)
     @handler listTonRefunds

@@ -93,6 +93,45 @@ export interface AccountHoldsResponse {
 	traceId: string
 }
 
+export interface AdminChannel {
+	networkId: 'solana-devnet' | 'base-sepolia' | 'tron-nile' | 'ton-testnet'
+	endpointConfigured: boolean
+	polls: Array<AdminChannelPoll>
+	rates: Array<AdminChannelRate>
+	dueCount: number
+	oldestDueAt?: number
+	orderIdx?: string
+	quoteIdx?: string
+	eventIdx?: string
+}
+
+export interface AdminChannelHealthData {
+	asOf: number
+	rateSource: 'none' | 'test_sheet' | 'kraken'
+	channels: Array<AdminChannel>
+}
+
+export interface AdminChannelHealthResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminChannelHealthData
+}
+
+export interface AdminChannelPoll {
+	task: 'scan' | 'verify'
+	asset?: string
+	state: 'starting' | 'ok' | 'failed' | 'stalled'
+	checkedAt?: number
+	lastSuccessAt?: number
+	lastFailureAt?: number
+}
+
+export interface AdminChannelRate {
+	symbol: string
+	state: 'current' | 'unavailable' | 'unknown'
+}
+
 export interface AdminDeliveryData {
 	eventIdx: string
 	eventType: string
