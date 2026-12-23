@@ -85,8 +85,9 @@ func TestChainReceiptSchemaAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer full.Close()
-	for _, name := range []string{"tables.sql", "constraints.sql"} {
-		b, e := os.ReadFile(filepath.Join("../../manifest/sql/ddl/chainreceipt", name))
+	// Base receive candidates can reference a merchant payment quote.
+	for _, name := range []string{"backoffice/tables.sql", "chainreceipt/tables.sql", "chainreceipt/constraints.sql"} {
+		b, e := os.ReadFile(filepath.Join("../../manifest/sql/ddl", name))
 		if e != nil {
 			t.Fatal(e)
 		}

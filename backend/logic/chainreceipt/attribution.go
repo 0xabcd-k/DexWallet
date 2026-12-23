@@ -367,6 +367,20 @@ func (k EventKey) normalized() (EventKey, error) {
 // Match accepts only the location of a previously verified event. The stored owner and
 // the event's own message determine the request. The caller cannot select a beneficiary.
 func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest, error) {
+	return a.match(ctx, hint, 0)
+}
+
+// MatchExpected requires the independently resolved request to match the one
+// reviewed by the operator, including on shared addresses. Check it before
+// writing so a stale or incorrect reference can never select another request.
+func (a *Attribution) MatchExpected(ctx context.Context, hint EventKey, requestID int64) (ReceiveRequest, error) {
+	if requestID <= 0 {
+		return ReceiveRequest{}, ErrInvalidRequest
+	}
+	return a.match(ctx, hint, requestID)
+}
+
+func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64) (ReceiveRequest, error) {
 	var empty ReceiveRequest
 	k, err := hint.normalized()
 	if err != nil {
@@ -426,6 +440,9 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 	}
 	if err != nil {
 		return empty, err
+	}
+	if expectedID != 0 && row.Id != expectedID {
+		return empty, ErrReceiveConflict
 	}
 	if row.PayerOwner != ev.SourceOwner || row.AssetId != ev.AssetId || row.AmountAtoms != ev.AmountAtoms {
 		return empty, ErrReceiveMismatch

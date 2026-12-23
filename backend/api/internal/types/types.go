@@ -164,42 +164,46 @@ type AdminDeliveryResponse struct {
 }
 
 type AdminExceptionItem struct {
-	Kind             string   `json:"kind,options=receipt|withdrawal|out_sol|out_base|out_ton|settlement"`
-	Idx              string   `json:"idx"`
-	Signature        string   `json:"signature"`
-	AssetId          string   `json:"assetId"`
-	Recipient        string   `json:"recipient"`
-	CreatedAt        int64    `json:"createdAt"`
-	Issues           []string `json:"issues"`
-	UserIdx          string   `json:"userIdx,optional,omitempty"`
-	MerchantIdx      string   `json:"merchantIdx,optional,omitempty"`
-	OrderNo          string   `json:"orderNo,optional,omitempty"`
-	AmountUsd        string   `json:"amountUsd,optional,omitempty"`
-	Quantity         string   `json:"quantity,optional,omitempty"`
-	Sender           string   `json:"sender,optional,omitempty"`
-	Network          string   `json:"network,optional,omitempty"`
-	EventKind        string   `json:"eventKind,optional,omitempty"`
-	Position         int64    `json:"position"`
-	Slot             int64    `json:"slot,optional,omitempty"`
-	IncludedAt       int64    `json:"includedAt,optional,omitempty"`
-	OpensAt          int64    `json:"opensAt,optional,omitempty"`
-	ExpiresAt        int64    `json:"expiresAt,optional,omitempty"`
-	ExpectedAssetId  string   `json:"expectedAssetId,optional,omitempty"`
-	ExpectedAtoms    string   `json:"expectedAtoms,optional,omitempty"`
-	ExpectedQuantity string   `json:"expectedQuantity,optional,omitempty"`
-	ExpectedSender   string   `json:"expectedSender,optional,omitempty"`
-	MatchedEventIdx  string   `json:"matchedEventIdx,optional,omitempty"`
-	Revision         int64    `json:"revision"`
-	Owner            string   `json:"owner,optional,omitempty"`
-	Operator         string   `json:"operator,optional,omitempty"`
-	MissingEvidence  string   `json:"missingEvidence,optional,omitempty"`
-	NextCheckAt      int64    `json:"nextCheckAt,optional,omitempty"`
+	Kind              string   `json:"kind,options=receipt|withdrawal|out_sol|out_base|out_ton|settlement"`
+	Idx               string   `json:"idx"`
+	Signature         string   `json:"signature"`
+	AssetId           string   `json:"assetId"`
+	Recipient         string   `json:"recipient"`
+	CreatedAt         int64    `json:"createdAt"`
+	Issues            []string `json:"issues"`
+	RequestIdx        string   `json:"requestIdx,optional,omitempty"`
+	LiabilityQuantity string   `json:"liabilityQuantity,optional,omitempty"`
+	CanMatch          bool     `json:"canMatch"`
+	UserIdx           string   `json:"userIdx,optional,omitempty"`
+	MerchantIdx       string   `json:"merchantIdx,optional,omitempty"`
+	OrderNo           string   `json:"orderNo,optional,omitempty"`
+	AmountUsd         string   `json:"amountUsd,optional,omitempty"`
+	Quantity          string   `json:"quantity,optional,omitempty"`
+	Sender            string   `json:"sender,optional,omitempty"`
+	Network           string   `json:"network,optional,omitempty"`
+	EventKind         string   `json:"eventKind,optional,omitempty"`
+	Position          int64    `json:"position"`
+	Slot              int64    `json:"slot,optional,omitempty"`
+	IncludedAt        int64    `json:"includedAt,optional,omitempty"`
+	OpensAt           int64    `json:"opensAt,optional,omitempty"`
+	ExpiresAt         int64    `json:"expiresAt,optional,omitempty"`
+	ExpectedAssetId   string   `json:"expectedAssetId,optional,omitempty"`
+	ExpectedAtoms     string   `json:"expectedAtoms,optional,omitempty"`
+	ExpectedQuantity  string   `json:"expectedQuantity,optional,omitempty"`
+	ExpectedSender    string   `json:"expectedSender,optional,omitempty"`
+	MatchedEventIdx   string   `json:"matchedEventIdx,optional,omitempty"`
+	Revision          int64    `json:"revision"`
+	Owner             string   `json:"owner,optional,omitempty"`
+	Operator          string   `json:"operator,optional,omitempty"`
+	MissingEvidence   string   `json:"missingEvidence,optional,omitempty"`
+	NextCheckAt       int64    `json:"nextCheckAt,optional,omitempty"`
 }
 
 type AdminExceptionsData struct {
-	AsOf    int64                `json:"asOf"`
-	Items   []AdminExceptionItem `json:"items"`
-	HasMore bool                 `json:"hasMore"`
+	Liabilities []ReceiptLiability   `json:"liabilities"`
+	AsOf        int64                `json:"asOf"`
+	Items       []AdminExceptionItem `json:"items"`
+	HasMore     bool                 `json:"hasMore"`
 }
 
 type AdminExceptionsRequest struct {
@@ -1785,6 +1789,26 @@ type ManagedUserStatusRequest struct {
 	Idx    string `json:"idx"`
 	Status string `json:"status,options=active|disabled"`
 	Reason string `json:"reason"`
+}
+
+type MatchReceiptData struct {
+	EventIdx   string `json:"eventIdx"`
+	RequestIdx string `json:"requestIdx"`
+}
+
+type MatchReceiptRequest struct {
+	Idx        string `path:"idx"`
+	RequestIdx string `json:"requestIdx"`
+	Signature  string `json:"signature"`
+	Revision   int64  `json:"revision"`
+	Reason     string `json:"reason"`
+}
+
+type MatchReceiptResponse struct {
+	Code    string           `json:"code,options=OK"`
+	Message string           `json:"message"`
+	TraceId string           `json:"traceId"`
+	Data    MatchReceiptData `json:"data"`
 }
 
 type MerchantAPICredentialData struct {
@@ -3412,6 +3436,13 @@ type QuoteSolSettlementRequest struct {
 	TonPublicKey   string `json:"tonPublicKey,optional"`
 	AddressVersion int64  `json:"addressVersion"`
 	AmountUsd      string `json:"amountUsd"`
+}
+
+type ReceiptLiability struct {
+	Network    string `json:"network"`
+	AssetId    string `json:"assetId"`
+	Quantity   string `json:"quantity"`
+	EventCount int64  `json:"eventCount"`
 }
 
 type ReceiveCodeData struct {

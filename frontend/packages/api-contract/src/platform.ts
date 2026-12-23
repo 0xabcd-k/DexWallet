@@ -174,6 +174,9 @@ export interface AdminExceptionItem {
 	recipient: string
 	createdAt: number
 	issues: Array<string>
+	requestIdx?: string
+	liabilityQuantity?: string
+	canMatch: boolean
 	userIdx?: string
 	merchantIdx?: string
 	orderNo?: string
@@ -200,6 +203,7 @@ export interface AdminExceptionItem {
 }
 
 export interface AdminExceptionsData {
+	liabilities: Array<ReceiptLiability>
 	asOf: number
 	items: Array<AdminExceptionItem>
 	hasMore: boolean
@@ -1851,6 +1855,27 @@ export interface ManagedUserStatusRequest {
 	reason: string
 }
 
+export interface MatchReceiptData {
+	eventIdx: string
+	requestIdx: string
+}
+
+export interface MatchReceiptRequest {
+	requestIdx: string
+	signature: string
+	revision: number
+	reason: string
+}
+export interface MatchReceiptRequestParams {
+}
+
+export interface MatchReceiptResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: MatchReceiptData
+}
+
 export interface MerchantAPICredentialData {
 	merchantIdx: string
 	canManage: boolean
@@ -3491,6 +3516,13 @@ export interface QuoteSolSettlementRequest {
 	tonPublicKey?: string
 	addressVersion: number
 	amountUsd: string
+}
+
+export interface ReceiptLiability {
+	network: string
+	assetId: string
+	quantity: string
+	eventCount: number
 }
 
 export interface ReceiveCodeData {

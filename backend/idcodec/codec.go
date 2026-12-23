@@ -36,6 +36,7 @@ const (
 	MerchantSolRefund     Kind = "MerchantSolRefundId"
 	MerchantRefund        Kind = "MerchantRefundId"
 	MerchantDelivery      Kind = "MerchantDeliveryId"
+	ChainReceiveRequest   Kind = "ChainReceiveRequestId"
 	ChainTransferEvent    Kind = "ChainTransferEventId"
 	MerchantOrder         Kind = "MerchantOrderId"
 	MerchantProfile       Kind = "MerchantProfileId"

@@ -472,21 +472,22 @@ async function openAdminSession(page: Page) {
 test('exception desk compares exact transfers and assigns only the selected event', async ({ page }) => {
   await openAdminSession(page);
   const item: AdminExceptionItem = {
-    kind: 'receipt', idx: '01234567890123457', signature: 'receipt-hash', assetId: 'solana-devnet:sol', recipient: 'registered-address',
+    kind: 'receipt', canMatch: false, idx: '01234567890123457', signature: 'receipt-hash', assetId: 'solana-devnet:sol', recipient: 'registered-address',
     sender: 'actual-wallet', expectedSender: 'expected-wallet', expectedAssetId: 'solana-devnet:sol', quantity: '9007199.254740992',
     expectedQuantity: '9007199.254740993', revision: 0, eventKind: 'solana_instruction', position: 0,
     createdAt: emptyWorkbench.asOf, issues: ['underpaid', 'late', 'wrong_sender'],
   };
   const other = { ...item, idx: '01234567890123458', position: 1, issues: ['duplicate'] };
   const payout: AdminExceptionItem = {
-    kind: 'settlement', idx: '01234567890123459', signature: 'original-payout', assetId: 'base-sepolia:eth', recipient: 'destination',
+    kind: 'settlement', canMatch: false, idx: '01234567890123459', signature: 'original-payout', assetId: 'base-sepolia:eth', recipient: 'destination',
     amountUsd: '22.00', revision: 0, position: 0, createdAt: emptyWorkbench.asOf, issues: ['pending_payout'],
   };
   await page.route('**/api/v1/admin/exceptions?*', route => {
     const query = new URL(route.request().url()).searchParams;
     const items = query.get('scope') === 'payout' ? [payout] :
       query.get('dueOnly') === 'true' && item.owner ? [other] : [item, other];
-    return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items, hasMore: false }) });
+    const liabilities = [{ network: 'solana-devnet', assetId: item.assetId, quantity: '18014398.509481984', eventCount: 2 }];
+    return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items, hasMore: false, liabilities }) });
   });
   await page.route('**/api/v1/admin/exceptions/' + item.idx + '/assign', route => {
     const schedule = { owner: 'Shift A', missingEvidence: 'Missing block', nextCheckAt: Date.UTC(2026, 11, 22, 10) };
@@ -503,6 +504,7 @@ test('exception desk compares exact transfers and assigns only the selected even
   await expect(drawer.getByText('9007199.254740993')).toBeVisible();
   await expect(drawer.getByText('solana_instruction · 0')).toBeVisible();
   await expect(drawer.getByText('expected-wallet')).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Verify and link receipt' })).toHaveCount(0);
   await drawer.getByLabel('Owner or team').fill('Shift A');
   await drawer.getByLabel('Missing evidence').fill('Missing block');
   await drawer.getByLabel('Next check (UTC)').fill('2026-12-22T10:00');
@@ -512,6 +514,7 @@ test('exception desk compares exact transfers and assigns only the selected even
   await onlyDue.click();
   await expect(onlyDue).toBeChecked();
   await expect(row).toHaveCount(0);
+  await expect(page.getByText('18014398.509481984')).toBeVisible();
   await expect(page.getByText('Request already paid')).toBeVisible();
   await page.getByRole('button', { name: 'Pending payouts' }).click();
   await expect(page).toHaveURL(/scope=payout.*dueOnly=true/);
@@ -520,6 +523,46 @@ test('exception desk compares exact transfers and assigns only the selected even
   await expect(drawer.getByText('original-payout')).toBeVisible();
   await expect(drawer.getByLabel('Owner or team')).toHaveValue('');
   await expect(drawer.getByRole('button', { name: /retry|approve|release|send payout/i })).toHaveCount(0);
+});
+
+test('exception desk rechecks the original request and refreshes the full pending liability', async ({ page }) => {
+  await openAdminSession(page);
+  const r: AdminExceptionItem = {
+    kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'original-receipt',
+    assetId: 'solana-devnet:sol', recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
+    expectedAssetId: 'solana-devnet:sol', quantity: '0.000000001', expectedQuantity: '0.000000001',
+    liabilityQuantity: '0.000000001', canMatch: true, revision: 2, position: 0, eventKind: 'solana_instruction',
+    createdAt: emptyWorkbench.asOf, issues: ['unmatched'], userIdx,
+  };
+  let links = 0;
+  await page.route('**/api/v1/admin/exceptions?*', route => {
+    const liabilities = [{ network: 'solana-devnet', assetId: r.assetId, quantity: r.quantity, eventCount: 1 }];
+    return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items: links ? [] : [r],
+      hasMore: false, liabilities: links ? [] : liabilities }) });
+  });
+  await page.route('**/api/v1/admin/exceptions/' + r.idx + '/match', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({
+      requestIdx: r.requestIdx, signature: r.signature, reason: 'original transfer verified', revision: 2,
+    });
+    links++;
+    return route.fulfill({ json: envelope({ eventIdx: r.idx, requestIdx: r.requestIdx }) });
+  });
+  await page.goto('http://127.0.0.1:5175/exceptions');
+  await expect(page.getByText('Receipts · 1')).toBeVisible();
+  await page.getByRole('button', { name: 'Review evidence' }).click();
+  const drawer = page.getByRole('dialog');
+  const link = drawer.getByRole('button', { name: 'Verify and link receipt' });
+  await expect(link).toBeDisabled();
+  await drawer.getByLabel('Reason', { exact: true }).fill(' original transfer verified ');
+  await link.click();
+  await expect(page.getByText('Check event ' + r.idx, { exact: false })).toContainText(r.requestIdx!);
+  expect(links).toBe(0);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText('No pending external receipts.')).toBeVisible();
+  await expect(page.getByText('Receipt ' + r.idx + ' is linked', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review evidence' })).toHaveCount(0);
+  expect(links).toBe(1);
 });
 
 test('review desk opens the exact request and returns to its filtered page after review', async ({ page }) => {

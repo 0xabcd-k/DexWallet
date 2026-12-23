@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	ExceptionReceipts     = "receipt"
-	ExceptionPayouts      = "payout"
-	actionAssignException = "assign_exception"
+	ReceiveRequestRealm   Realm = "receive_request"
+	ExceptionReceipts           = "receipt"
+	ExceptionPayouts            = "payout"
+	actionAssignException       = "assign_exception"
 
 	IssuePendingPayout = "pending_payout"
 	IssueNoRequest     = "no_request"
@@ -55,6 +56,8 @@ type AdminException struct {
 	NextCheck       sql.NullTime `db:"next_check_at"`
 	Priority        time.Time    `db:"priority_at"`
 
+	RequestIdx, LiabilityQuantity                  string   `db:"-"`
+	CanMatch                                       bool     `db:"-"`
 	Idx, UserIdx, MerchantIdx                      string   `db:"-"`
 	Issues                                         []string `db:"-"`
 	OrderNo, AmountUSD, Quantity                   string   `db:"-"`
@@ -64,20 +67,25 @@ type AdminException struct {
 	ExpectedQuantity, MatchedEventIdx              string   `db:"-"`
 }
 
-func (s *Service) AdminExceptions(ctx context.Context, actor Actor, scope string, page int64, dueOnly bool) ([]AdminException, bool, time.Time, error) {
-	now := time.Now().UTC().Truncate(time.Millisecond)
+type ExceptionSnapshot struct {
+	AsOf        time.Time
+	Liabilities []chainreceipt.ReceiptLiability
+}
+
+func (s *Service) AdminExceptions(ctx context.Context, actor Actor, scope string, page int64, dueOnly bool) ([]AdminException, bool, ExceptionSnapshot, error) {
+	snapshot := ExceptionSnapshot{AsOf: time.Now().UTC().Truncate(time.Millisecond)}
 	if actor.Realm != Admin {
-		return nil, false, now, apperror.New(apperror.PermissionDenied, nil)
+		return nil, false, snapshot, apperror.New(apperror.PermissionDenied, nil)
 	}
 	if _, err := s.check(ctx, s.store, actor, true, false); err != nil {
-		return nil, false, now, err
+		return nil, false, snapshot, err
 	}
 	if page < 1 || page > 1000000 || (scope != ExceptionReceipts && scope != ExceptionPayouts) {
-		return nil, false, now, apperror.New(apperror.InvalidArgument, nil)
+		return nil, false, snapshot, apperror.New(apperror.InvalidArgument, nil)
 	}
 	var args []any
 	if dueOnly {
-		args = append(args, now)
+		args = append(args, snapshot.AsOf)
 	}
 	args = append(args, PageSize+1, (page-1)*PageSize)
 	query := "WITH visible AS (" + paymentreview.ExceptionPageSQL(scope == ExceptionReceipts, dueOnly) + ") "
@@ -89,11 +97,15 @@ func (s *Service) AdminExceptions(ctx context.Context, actor Actor, scope string
 		err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 			var e error
 			items, e = s.unmatchedReceipts(ctx, tx, query, args)
+			if e != nil {
+				return e
+			}
+			snapshot.Liabilities, e = chainreceipt.PendingLiabilities(ctx, tx)
 			return e
 		})
 	}
 	if err != nil {
-		return nil, false, now, err
+		return nil, false, snapshot, err
 	}
 	more := len(items) > PageSize
 	if more {
@@ -102,10 +114,10 @@ func (s *Service) AdminExceptions(ctx context.Context, actor Actor, scope string
 	for i := range items {
 		r := &items[i]
 		if r.Idx, err = s.Idx(exceptionRealms[r.Kind], r.SourceID); err != nil {
-			return nil, false, now, err
+			return nil, false, snapshot, err
 		}
 	}
-	return items, more, now, nil
+	return items, more, snapshot, nil
 }
 
 func (s *Service) AssignException(ctx context.Context, actor Actor, kind, idx, signature string, revision int64, in paymentreview.Assignment) error {
@@ -211,6 +223,8 @@ func (s *Service) unmatchedReceipts(ctx context.Context, tx sqlx.Session, query 
 		}
 		if r.Platform {
 			r.Issues = append(r.Issues, IssuePlatform)
+		} else {
+			r.LiabilityQuantity = r.Quantity
 		}
 		k := chainreceipt.EventKey{Network: r.Chain, Kind: r.Event, Signature: r.Signature, Index: int(r.Index)}
 		when, ref, err := chainreceipt.ReceiveEvidence(k, r.Evidence, r.Route)
@@ -256,6 +270,9 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 		return nil
 	}
 	var err error
+	if r.RequestIdx, err = s.Idx(ReceiveRequestRealm, q.Id); err != nil {
+		return err
+	}
 	if q.Purpose == chainreceipt.ReceiveMerchantPayment {
 		r.MerchantIdx, err = s.Idx(MerchantProfile, q.BeneficiaryId)
 	} else {
@@ -297,6 +314,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 	}
 	if len(r.Issues) == 0 {
 		r.Issues = []string{IssueUnmatched}
+		r.CanMatch = true
 	}
 	return nil
 }

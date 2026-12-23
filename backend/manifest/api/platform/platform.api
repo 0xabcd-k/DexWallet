@@ -2834,6 +2834,9 @@ type (
         Recipient string `json:"recipient"`
         CreatedAt int64 `json:"createdAt"`
         Issues []string `json:"issues"`
+        RequestIdx string `json:"requestIdx,optional,omitempty"`
+        LiabilityQuantity string `json:"liabilityQuantity,optional,omitempty"`
+        CanMatch bool `json:"canMatch"`
         UserIdx string `json:"userIdx,optional,omitempty"`
         MerchantIdx string `json:"merchantIdx,optional,omitempty"`
         OrderNo string `json:"orderNo,optional,omitempty"`
@@ -2858,7 +2861,31 @@ type (
         MissingEvidence string `json:"missingEvidence,optional,omitempty"`
         NextCheckAt int64 `json:"nextCheckAt,optional,omitempty"`
     }
+    ReceiptLiability {
+        Network string `json:"network"`
+        AssetId string `json:"assetId"`
+        Quantity string `json:"quantity"`
+        EventCount int64 `json:"eventCount"`
+    }
+    MatchReceiptRequest {
+        Idx string `path:"idx"`
+        RequestIdx string `json:"requestIdx"`
+        Signature string `json:"signature"`
+        Revision int64 `json:"revision"`
+        Reason string `json:"reason"`
+    }
+    MatchReceiptData {
+        EventIdx string `json:"eventIdx"`
+        RequestIdx string `json:"requestIdx"`
+    }
+    MatchReceiptResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data MatchReceiptData `json:"data"`
+    }
     AdminExceptionsData {
+        Liabilities []ReceiptLiability `json:"liabilities"`
         AsOf int64 `json:"asOf"`
         Items []AdminExceptionItem `json:"items"`
         HasMore bool `json:"hasMore"`
@@ -3116,6 +3143,8 @@ service platform {
     get /v1/admin/channel-health returns (AdminChannelHealthResponse)
     @handler adminExceptions
     get /v1/admin/exceptions (AdminExceptionsRequest) returns (AdminExceptionsResponse)
+    @handler matchReceipt
+    post /v1/admin/exceptions/:idx/match (MatchReceiptRequest) returns (MatchReceiptResponse)
     @handler assignException
     post /v1/admin/exceptions/:idx/assign (AssignExceptionRequest) returns (AssignPaymentReviewResponse)
     @handler adminReviews

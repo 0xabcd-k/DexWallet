@@ -486,6 +486,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.AssignExceptionHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/exceptions/:idx/match",
+					Handler: backoffice.MatchReceiptHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodGet,
 					Path:    "/v1/admin/merchant-applications",
 					Handler: backoffice.MerchantApplicationsHandler(serverCtx),

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Button, Checkbox, Drawer, Table, Tag } from 'antd';
+import { Button, Checkbox, Drawer, Popconfirm, Table, Tag } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminExceptionItem as Item, AdminExceptionsData } from '@dexwallet/api-contract/platform';
+import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { EvidenceAssignment } from './evidence-assignment';
@@ -15,7 +15,41 @@ const labels: Record<Item['kind'], string> = {
   out_sol: 'workKind_sol_refund', out_base: 'workKind_base_refund', out_ton: 'workKind_ton_refund',
 };
 
-function CaseDetails({ row: r, asOf, refresh }: { row: Item; asOf: number; refresh: () => void }) {
+function MatchReceipt({ row, onMatched }: { row: Item; onMatched: (result: MatchReceiptData) => void }) {
+  const { t } = useTranslation();
+  const { client } = useAuth();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const ready = reason.trim() !== '' && !busy && error === undefined;
+  async function match() {
+    if (!ready || !row.canMatch || !row.requestIdx) return;
+    setBusy(true);
+    const body: MatchReceiptRequest = {
+      signature: row.signature, requestIdx: row.requestIdx, revision: row.revision, reason: reason.trim(),
+    };
+    try {
+      onMatched(await client.request('/exceptions/' + row.idx + '/match', decodeData<MatchReceiptData>, { method: 'POST', body }));
+    } catch (e) { setError(e); setBusy(false); }
+  }
+  return <>
+    <p>{t('exMatchHelp')}</p>
+    <form onSubmit={e => e.preventDefault()}>
+      <label className="pr-wide">{t('boReason')}
+        <textarea rows={2} maxLength={512} required value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/>
+      </label>
+      <Popconfirm title={t('exMatchConfirm', { event: row.idx, request: row.requestIdx })}
+        okText={t('boConfirm')} cancelText={t('boCancel')} onConfirm={match} disabled={!ready}>
+        <Button type="primary" loading={busy} disabled={!ready}>{t('exMatch')}</Button>
+      </Popconfirm>
+    </form>
+    {error !== undefined && <><Failure error={error}/><p>{t('prRefresh')}</p></>}
+  </>;
+}
+
+function CaseDetails({ row: r, asOf, refresh, onMatched }: {
+  row: Item; asOf: number; refresh: () => void; onMatched: (result: MatchReceiptData) => void;
+}) {
   const { t } = useTranslation();
   const receipt = r.kind === 'receipt';
   return <div className="payment-review">
@@ -29,16 +63,19 @@ function CaseDetails({ row: r, asOf, refresh }: { row: Item; asOf: number; refre
           [t('prLocation'), r.eventKind && r.eventKind + ' · ' + r.position],
           [t('prObserved'), utcTime(r.createdAt)], [t('exIncluded'), r.includedAt ? utcTime(r.includedAt) : undefined],
           [t('prSender'), r.sender], [t(receipt ? 'prReceiver' : 'exTo'), r.recipient],
+          [t('exPending'), r.liabilityQuantity],
           [t('workAsset'), r.assetId], [t('workAmount'), r.quantity ?? (r.amountUsd && r.amountUsd + ' USD')],
         ]}/>
       </article>
       {r.expectedAssetId && <article className="pr-wide">
         <h2>{t('exTerms')}</h2>
         <Facts rows={[
+          [t('exRequest'), r.requestIdx],
           [t('workAsset'), r.expectedAssetId], [t('exExpected'), r.expectedQuantity ?? (r.expectedAtoms && r.expectedAtoms + ' ' + t('exAtoms'))],
           [t('exFrom'), r.expectedSender], [t('exStart'), r.opensAt ? utcTime(r.opensAt) : undefined],
           [t('prExpires'), r.expiresAt ? utcTime(r.expiresAt) : undefined], [t('exMatched'), r.matchedEventIdx],
         ]}/>
+        {receipt && r.canMatch && r.requestIdx && <MatchReceipt row={r} onMatched={onMatched}/>}
       </article>}
       <article className="pr-wide">
         <h2>{t('prFollow')}</h2>
@@ -64,6 +101,7 @@ export function Exceptions() {
   const [version, reload] = useState(0);
   const [data, setData] = useState<AdminExceptionsData>();
   const [row, setRow] = useState<Item>();
+  const [matched, setMatched] = useState<MatchReceiptData>();
   const [error, setError] = useState<unknown>();
   useEffect(() => {
     const controller = new AbortController();
@@ -78,7 +116,12 @@ export function Exceptions() {
   }, [client, session.generation, scope, due, page, version]);
 
   const change = (group: string, dueOnly: boolean, p = 1) => setParams({ scope: group, page: String(p), dueOnly: String(dueOnly) });
-  const refresh = () => reload(v => v + 1);
+  const refresh = () => { setMatched(undefined); reload(v => v + 1); };
+  function onMatched(result: MatchReceiptData) {
+    setMatched(result);
+    setRow(undefined);
+    reload(v => v + 1);
+  }
   return <section className="merchant-dashboard workbench">
     <header className="md-bar">
       <h1>{t('exTitle')}</h1>
@@ -87,6 +130,21 @@ export function Exceptions() {
         <Button disabled={!data && error === undefined} onClick={refresh}>{t('opRefresh')}</Button>
       </div>
     </header>
+    {scope === 'receipt' && matched && <div role="status" className="md-paused">
+      {t('exMatchedResult', { event: matched.eventIdx, request: matched.requestIdx })}
+    </div>}
+    {scope === 'receipt' && data && <section className="md-orders">
+      <div className="md-bar">
+        <h2>{t('exLiabilities')}</h2>
+        <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>
+      </div>
+      <p>{t('exLiabilityHelp')}</p>
+      {data.liabilities.length === 0 ? <p>{t('exNone')}</p> : <dl className="ex-totals">
+        {data.liabilities.map(b => <div key={b.network + '/' + b.assetId}>
+          <dt>{b.assetId}</dt><dd><strong>{b.quantity}</strong> <small>{t('exEvents', { total: b.eventCount })}</small></dd>
+        </div>)}
+      </dl>}
+    </section>}
     <section className="md-orders">
       <div className="md-bar">
         <div className="md-tabs">
@@ -115,11 +173,11 @@ export function Exceptions() {
               <div className="bo-order-sub">{utcTime(r.nextCheckAt)}</div>
             </> : t('prUnassigned') },
             { title: t('workView'), width: 110, render: (_, r) =>
-              <Button type="link" onClick={() => setRow(r)}>{t('prOpen')}</Button> },
+              <Button type="link" onClick={() => { setMatched(undefined); setRow(r); }}>{t('prOpen')}</Button> },
           ]}/>
         <Paging busy={false} count={data.items.length} page={page} hasMore={data.hasMore} onPage={p => change(scope, due, p)}/>
         <Drawer open={!!row} onClose={() => setRow(undefined)} title={t('prOpen')} size="large">
-          {row && <CaseDetails row={row} asOf={data.asOf} refresh={refresh}/>}
+          {row && <CaseDetails row={row} asOf={data.asOf} refresh={refresh} onMatched={onMatched}/>}
         </Drawer>
       </>}
     </section>

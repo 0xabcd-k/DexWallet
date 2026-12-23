@@ -41,7 +41,6 @@ type (
 	SolanaReceiveCandidate struct {
 		Id                int64          `db:"id"`
 		RequestId         sql.NullInt64  `db:"request_id"`
-		CombinedCollector sql.NullString `db:"combined_collector"`
 		Signature         string         `db:"signature"`
 		Slot              int64          `db:"slot"`
 		BlockTime         int64          `db:"block_time"`
@@ -51,6 +50,7 @@ type (
 		Attempts          int64          `db:"attempts"`
 		NextTry           time.Time      `db:"next_try"`
 		Detail            string         `db:"detail"`
+		CombinedCollector sql.NullString `db:"combined_collector"`
 	}
 )
 
@@ -111,13 +111,13 @@ func (m *defaultSolanaReceiveCandidateModel) FindOneByRequestIdSignature(ctx con
 
 func (m *defaultSolanaReceiveCandidateModel) Insert(ctx context.Context, data *SolanaReceiveCandidate) (sql.Result, error) {
 	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, solanaReceiveCandidateRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RequestId, data.CombinedCollector, data.Signature, data.Slot, data.BlockTime, data.Status, data.MatchedEvents, data.UnmatchedEvents, data.Attempts, data.NextTry, data.Detail)
+	ret, err := m.conn.ExecCtx(ctx, query, data.RequestId, data.Signature, data.Slot, data.BlockTime, data.Status, data.MatchedEvents, data.UnmatchedEvents, data.Attempts, data.NextTry, data.Detail, data.CombinedCollector)
 	return ret, err
 }
 
 func (m *defaultSolanaReceiveCandidateModel) Update(ctx context.Context, newData *SolanaReceiveCandidate) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, solanaReceiveCandidateRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.RequestId, newData.CombinedCollector, newData.Signature, newData.Slot, newData.BlockTime, newData.Status, newData.MatchedEvents, newData.UnmatchedEvents, newData.Attempts, newData.NextTry, newData.Detail, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.RequestId, newData.Signature, newData.Slot, newData.BlockTime, newData.Status, newData.MatchedEvents, newData.UnmatchedEvents, newData.Attempts, newData.NextTry, newData.Detail, newData.CombinedCollector, newData.Id)
 	return err
 }
 

@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "b0ade63e4def65c5ac7e20e22525c94a29a7dfc9f58e0ddb7606f571f98ebef9",
-    "backend/api/internal/types/types.go": "28884aa16928f655053c3d31473664571f1e2426e57c001baf57e83cddefcf9b",
+    "backend/api/internal/handler/routes.go": "99c1abd244fb00ef7d74d69c394b431def0ee78dff6558ab6220272759c6c086",
+    "backend/api/internal/types/types.go": "12f591c32b9680baf3cd534ade66d7e1f6f94b66a45e9384c6b7d7c58f748b2d",
     "backend/apperror/codes_gen.go": "ccfdbdf6590de007c090f3bac270aaa84a1af360da8f60a70ab1bb62d8261458",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -59,7 +59,7 @@
     "backend/model/chainreceipt/chain_receive_address_model_gen.go": "b32b99cb3ada6bf0d5fec00daee606dc3ff4f4576a589cdf5490633c793ac58a",
     "backend/model/chainreceipt/chain_receive_request_model_gen.go": "6eafaf241a680d78d80ce6ed4ed35c99731a17b24f9e8b61ae8edb9644dbedde",
     "backend/model/chainreceipt/chain_transfer_event_model_gen.go": "582ed350286a3678508323151cabdd13bdf8d6369d3f44173b85ed7795b8adf2",
-    "backend/model/chainreceipt/solana_receive_candidate_model_gen.go": "5331dfc06d8abe752e11bb8f5394054679c6f51896ba7ce531ce0a4baa678032",
+    "backend/model/chainreceipt/solana_receive_candidate_model_gen.go": "ff1640ae1cd44ed3cc9d06c3077eed133df755fd164a3c666e7a1ff09beb71f7",
     "backend/model/chainreceipt/solana_receive_cursor_model_gen.go": "843a34357fd1bd78171c0c9ff04ebe8a54b1ded51671eb816a510b3d40ddeaef",
     "backend/model/chainreceipt/ton_receive_candidate_model_gen.go": "7fb6bfa8838bdc59776a00bdd4cfe9fb14bf78e97de6e98acfefb60d57ee170c",
     "backend/model/chainreceipt/ton_receive_cursor_model_gen.go": "fa812e64c97255bd167422b23d33c1fba49c225abe6691984fd5f8ee2e0051c5",
@@ -93,7 +93,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "60dccdcab8f9cf8e7ff9c644814280f4ed351ab6602dc31112f5eb9c83c89960"
+    "frontend/packages/api-contract/src/platform.ts": "9bdc000b50badf315a88b17110d0cb02589f5c44b030989789afa1dfc525a799"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -169,6 +169,7 @@
     "backend/api/internal/handler/backoffice/managed_user_handler.go",
     "backend/api/internal/handler/backoffice/managed_user_lookup_handler.go",
     "backend/api/internal/handler/backoffice/managed_user_status_handler.go",
+    "backend/api/internal/handler/backoffice/match_receipt_handler.go",
     "backend/api/internal/handler/backoffice/merchant_applications_handler.go",
     "backend/api/internal/handler/backoffice/merchant_code_handler.go",
     "backend/api/internal/handler/backoffice/merchant_current_handler.go",
@@ -424,6 +425,7 @@
     "backend/api/internal/logic/backoffice/managed_user_logic.go",
     "backend/api/internal/logic/backoffice/managed_user_lookup_logic.go",
     "backend/api/internal/logic/backoffice/managed_user_status_logic.go",
+    "backend/api/internal/logic/backoffice/match_receipt_logic.go",
     "backend/api/internal/logic/backoffice/merchant_applications_logic.go",
     "backend/api/internal/logic/backoffice/merchant_code_logic.go",
     "backend/api/internal/logic/backoffice/merchant_current_logic.go",

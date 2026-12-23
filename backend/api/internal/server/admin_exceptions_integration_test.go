@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/mr-tron/base58"
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
@@ -20,14 +21,24 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	t.Helper()
 	const path = "/v1/admin/exceptions"
 	call("GET", path, user, nil, 401, "UNAUTHENTICATED")
-	read := func(query string) []types.AdminExceptionItem {
+	page := func(query string) types.AdminExceptionsData {
 		t.Helper()
 		_, raw := call("GET", path+query, admin, nil, 200, "OK")
 		var data types.AdminExceptionsData
 		if err := json.Unmarshal(raw, &data); err != nil || data.Items == nil || data.AsOf <= 0 || strings.Contains(string(raw), "internal-only") {
 			t.Fatal("invalid exception response", err, string(raw))
 		}
-		return data.Items
+		return data
+	}
+	read := func(query string) []types.AdminExceptionItem { return page(query).Items }
+	balance := func(query string, want string, count int64) {
+		t.Helper()
+		for _, b := range page(query).Liabilities {
+			if b.AssetId == "solana-devnet:sol" && b.Network == "solana-devnet" && b.Quantity == want && b.EventCount == count {
+				return
+			}
+		}
+		t.Fatalf("expected %s SOL from %d receipts", want, count)
 	}
 	exec := func(query string, args ...any) int64 {
 		t.Helper()
@@ -46,8 +57,9 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('solana-devnet','no-terms','single_use')")
 	exec(`INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at)
         VALUES('internal-only',?,'','deposit',?,'sender','solana-devnet:sol','9007199254740993',100,200)`, addr, userID)
+	signature := base58.Encode([]byte(strings.Repeat("s", 64)))
 	tx := exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
-        VALUES('solana-devnet','receipt-signature',8,'sender','5000',REPEAT('a',64),'{"Transaction":{"blockTime":200},"raw":"internal-only"}')`)
+        VALUES('solana-devnet',?,8,'sender','5000',REPEAT('a',64),'{"Transaction":{"blockTime":200},"raw":"internal-only"}')`, signature)
 	transfer := func(index int, asset, recipient, atoms string) int64 {
 		t.Helper()
 		return exec(`INSERT INTO chain_transfer_event(transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
@@ -62,7 +74,7 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 		t.Helper()
 		out := map[int64]types.AdminExceptionItem{}
 		for _, r := range read(query) {
-			if r.Signature == "receipt-signature" {
+			if r.Signature == signature {
 				out[r.Position] = r
 			}
 		}
@@ -74,6 +86,13 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 		r.IncludedAt != r.ExpiresAt || !slices.Equal(r.Issues, []string{"underpaid", "late"}) || !slices.Equal(rows[1].Issues, []string{"overpaid", "late"}) ||
 		!slices.Equal(rows[2].Issues, []string{"no_request"}) || !slices.Equal(rows[3].Issues, []string{"wrong_asset", "late"}) || rows[3].ExpectedQuantity != "" {
 		t.Fatal("receipt evidence", rows)
+	}
+	if r.CanMatch || r.RequestIdx == "" || r.LiabilityQuantity != r.Quantity || rows[2].RequestIdx != "" {
+		t.Fatal("incorrect liability", rows)
+	}
+	balance("?page=2", "18014398.509482086", 3)
+	for _, pos := range []int64{0, 1, 2, 3} {
+		call("POST", path+"/"+rows[pos].Idx+"/match", admin, types.MatchReceiptRequest{RequestIdx: r.RequestIdx, Signature: signature, Reason: "check terms"}, 409, "CONFLICT")
 	}
 	endpoint := path + "/" + r.Idx + "/assign"
 	in := types.AssignExceptionRequest{Kind: "receipt", Signature: r.Signature, Owner: "reviewer", MissingEvidence: "verify sender", NextCheckAt: time.Now().Add(time.Hour).UnixMilli()}
@@ -90,6 +109,7 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	}
 	in.Owner = "other shift"
 	call("POST", endpoint, admin, in, 409, "CONFLICT")
+	balance("?scope=receipt&dueOnly=true", "18014398.509482086", 3)
 	if due := get("?scope=receipt&dueOnly=true"); len(due) != 3 || due[0].Idx != "" {
 		t.Fatal("due items", due)
 	}
@@ -103,24 +123,49 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	in.Signature = r.Signature
 	call("POST", endpoint, admin, in, 200, "OK")
 	// An independently verified event matches the original terms.
+	exact := base58.Encode([]byte(strings.Repeat("t", 64)))
 	tx = exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
-        VALUES('solana-devnet','matched-signature',7,'sender','5000',REPEAT('b',64),'{"Transaction":{"blockTime":100}}')`)
+        VALUES('solana-devnet',?,7,'sender','5000',REPEAT('b',64),'{"Transaction":{"blockTime":100}}')`, exact)
 	matched := transfer(0, "solana-devnet:sol", "case-wallet", "9007199254740993")
 	var matchedIdx string
 	for _, item := range read("") {
-		if item.Signature == "matched-signature" && slices.Equal(item.Issues, []string{"unmatched"}) {
+		if item.Signature == exact && item.CanMatch && item.RequestIdx == r.RequestIdx && slices.Equal(item.Issues, []string{"unmatched"}) {
 			matchedIdx = item.Idx
 		}
 	}
 	if matchedIdx == "" {
 		t.Fatal("exact event missing before attribution")
 	}
-	exec("UPDATE chain_receive_request SET matched_event_id=? WHERE address_id=?", matched, addr)
+	balance("", "27021597.764223079", 4)
+	matchURL := path + "/" + matchedIdx + "/match"
+	cmd := types.MatchReceiptRequest{RequestIdx: r.RequestIdx, Signature: exact, Reason: "  "}
+	call("POST", matchURL, user, cmd, 401, "UNAUTHENTICATED")
+	call("POST", matchURL, admin, cmd, 400, "INVALID_ARGUMENT")
+	cmd.Reason = "verified original request"
+	cmd.Signature = signature
+	call("POST", matchURL, admin, cmd, 409, "CONFLICT")
+	cmd.Signature = exact
+	in.Signature = exact
+	in.Revision = 0
+	call("POST", path+"/"+matchedIdx+"/assign", admin, in, 200, "OK")
+	call("POST", matchURL, admin, cmd, 409, "CONFLICT")
+	cmd.Revision = 1
+	for range 2 {
+		_, raw := call("POST", matchURL, admin, cmd, 200, "OK")
+		var result types.MatchReceiptData
+		if e := json.Unmarshal(raw, &result); e != nil || result.EventIdx != matchedIdx || result.RequestIdx != r.RequestIdx {
+			t.Fatal("wrong attribution", result, e)
+		}
+	}
+	if err := db.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='match_receipt' AND result='success' AND target_id=? AND reason=?", matched, cmd.Reason).Scan(&count); err != nil || count != 1 {
+		t.Fatal("matching audit", count, err)
+	}
+	balance("", "18014398.509482086", 3)
 	rows = get("")
 	if rows[0].MatchedEventIdx != matchedIdx || !slices.Contains(rows[0].Issues, "duplicate") || rows[0].Revision != 2 {
 		t.Fatal("matched event not identified", rows)
 	}
-	in.Signature = "matched-signature"
+	in.Signature = exact
 	in.Revision = 0
 	call("POST", path+"/"+matchedIdx+"/assign", admin, in, 409, "CONFLICT")
 	for _, item := range read("") {

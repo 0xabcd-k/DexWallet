@@ -3,7 +3,7 @@ package paymentreview
 import (
 	"strings"
 
-	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 )
 
@@ -17,21 +17,9 @@ const (
 	merchantPaying = "paying"
 )
 
-// Inbound events are scoped to registered addresses. Claims on individual
-// events and transactions reserved for sponsored payments have their own desks.
-const unclaimed = ` FROM chain_transfer_event e
- JOIN chain_observed_transaction x ON x.id=e.transaction_id
- JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
- LEFT JOIN chain_receive_request c ON c.matched_event_id=e.id
- LEFT JOIN merchant_combined_sol_return sr ON sr.event_id=e.id
- LEFT JOIN merchant_combined_base_return br ON br.event_id=e.id
- LEFT JOIN merchant_ton_fee_quote tr ON tr.return_event_id=e.id
- LEFT JOIN sol_deposit_order sd ON x.network='` + chainassets.SolanaDevnet + `' AND sd.tx_signature=x.signature
- LEFT JOIN base_deposit_order bd ON x.network='` + chainassets.BaseSepolia + `' AND bd.tx_hash=x.signature
- LEFT JOIN tron_deposit_order nd ON x.network='` + chainassets.TRONNile + `' AND nd.tx_id=x.signature
- LEFT JOIN ton_deposit_order td ON x.network='` + chainassets.TONTestnet + `' AND td.receive_hash=x.signature
- WHERE c.id IS NULL AND sr.event_id IS NULL AND br.event_id IS NULL AND tr.return_event_id IS NULL
- AND sd.id IS NULL AND bd.id IS NULL AND nd.id IS NULL AND td.id IS NULL`
+// Collection events are keyed by event ID, even when one transaction
+// contains several transfers. Keep the joins in the locking SELECT itself.
+const unclaimed = chainreceipt.CollectionSources + " AND c.id IS NULL"
 
 type exceptionSource struct {
 	id, signature, created, live string

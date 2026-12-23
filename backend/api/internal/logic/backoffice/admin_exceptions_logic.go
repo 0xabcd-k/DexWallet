@@ -33,13 +33,17 @@ func (l *AdminExceptionsLogic) AdminExceptions(req *types.AdminExceptionsRequest
 	if err != nil {
 		return nil, err
 	}
-	rows, more, asOf, err := l.svcCtx.Backoffice.AdminExceptions(l.ctx, a.Actor, req.Scope, req.Page, req.DueOnly)
+	rows, more, snapshot, err := l.svcCtx.Backoffice.AdminExceptions(l.ctx, a.Actor, req.Scope, req.Page, req.DueOnly)
 	if err != nil {
 		return nil, err
 	}
-	d := types.AdminExceptionsData{AsOf: asOf.UnixMilli(), HasMore: more, Items: make([]types.AdminExceptionItem, 0, len(rows))}
+	d := types.AdminExceptionsData{AsOf: snapshot.AsOf.UnixMilli(), Liabilities: make([]types.ReceiptLiability, 0, len(snapshot.Liabilities)), HasMore: more, Items: make([]types.AdminExceptionItem, 0, len(rows))}
+	for _, total := range snapshot.Liabilities {
+		d.Liabilities = append(d.Liabilities, types.ReceiptLiability{Network: total.Network, AssetId: total.AssetID, Quantity: total.Quantity, EventCount: total.EventCount})
+	}
 	for _, r := range rows {
 		item := types.AdminExceptionItem{
+			RequestIdx: r.RequestIdx, LiabilityQuantity: r.LiabilityQuantity, CanMatch: r.CanMatch,
 			Kind: r.Kind, Idx: r.Idx, Signature: r.Signature, AssetId: r.Asset, Recipient: r.Recipient, CreatedAt: r.CreatedAt.UnixMilli(), Issues: r.Issues,
 			UserIdx: r.UserIdx, MerchantIdx: r.MerchantIdx, OrderNo: r.OrderNo, AmountUsd: r.AmountUSD, Quantity: r.Quantity,
 			Sender: r.Sender, Network: r.Network, EventKind: r.EventKind, Position: r.Position, Slot: r.Slot, IncludedAt: r.IncludedAt,
