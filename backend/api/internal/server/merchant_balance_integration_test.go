@@ -274,7 +274,16 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 		t.Fatal("accounting", amount, payable, vouchers, events, err)
 	}
 
+	// A collection pause must not interrupt a paid order's refund or its accounting.
+	current := managedMerchant(t, call, admin, bo.LookupMerchant, profile.MerchantIdx).Profile
+	call("POST", review, admin, types.ReviewMerchantApplicationRequest{Revision: current.Revision, Decision: bo.Pause, Reason: "check refund during pause"}, 200, "OK")
 	checkBalanceRefund(t, s, admin, merchant, tokens, actors[0].UserID, in, detail, call, sink)
+	completed := managedOrders(t, call, admin, current.MerchantIdx, "?orderIdx="+detail.Idx)
+	if len(completed) != 1 || completed[0].RefundState != bo.RefundCompleted || completed[0].State != bo.OrderPaid || completed[0].PostedAt == 0 {
+		t.Fatal("admin lost refund receipt", completed)
+	}
+	call("POST", review, admin, types.ReviewMerchantApplicationRequest{Revision: current.Revision, Decision: bo.Resume, Reason: "stale revision"}, 409, "CONFLICT")
+	call("POST", review, admin, types.ReviewMerchantApplicationRequest{Revision: current.Revision + 1, Decision: bo.Resume, Reason: "resume receipts"}, 200, "OK")
 
 	// $12.50 merchant + $7.50 personal consumes the entire $20 UTC budget.
 	exec("INSERT INTO transfer_limit_plan(name,min_amount,max_amount,daily_outgoing_limit,creator_id,request_key) VALUES('Order test',0.01,20,20,0,'merchant-balance-test')")

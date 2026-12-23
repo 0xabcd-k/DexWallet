@@ -66,16 +66,18 @@ func (d *MerchantDetails) normalize(submit bool) error {
 }
 
 type Onboarding struct {
-	EnterpriseID int64  `db:"enterprise_id"`
-	MerchantID   int64  `db:"merchant_id"`
-	AccountEmail string `db:"email"`
-	State        string `db:"state"`
-	Revision     int64  `db:"revision"`
-	Reason       string `db:"reason"`
-	DetailsJSON  string `db:"details_json"`
+	AccountID     int64  `db:"account_id"`
+	AccountStatus string `db:"account_status"`
+	EnterpriseID  int64  `db:"enterprise_id"`
+	MerchantID    int64  `db:"merchant_id"`
+	AccountEmail  string `db:"email"`
+	State         string `db:"state"`
+	Revision      int64  `db:"revision"`
+	Reason        string `db:"reason"`
+	DetailsJSON   string `db:"details_json"`
 }
 
-const onboardingSelect = `SELECT u.email, COALESCE(e.id,0) AS enterprise_id, COALESCE(p.id,0) AS merchant_id,
+const onboardingSelect = `SELECT u.id AS account_id, u.status AS account_status, u.email, COALESCE(e.id,0) AS enterprise_id, COALESCE(p.id,0) AS merchant_id,
 	COALESCE(p.state, IF(e.id IS NULL,'unbound','ready')) AS state, COALESCE(p.revision,0) AS revision,
 	COALESCE(p.decision_reason,'') AS reason, COALESCE(p.details_json,'{}') AS details_json
 	FROM merchant_user u LEFT JOIN merchant_enterprise e ON e.main_account_id=u.id

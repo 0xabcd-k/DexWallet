@@ -1589,6 +1589,55 @@ export interface ManagedDrawVersion {
 	prizes: Array<DrawPrizeData>
 }
 
+export interface ManagedMerchantData {
+	profile: MerchantOnboardingData
+	accountIdx: string
+	accountStatus: 'active' | 'disabled'
+	incomeUsd: string
+	payableUsd: string
+	availableUsd: string
+	refundHeldUsd: string
+	settlementHeldUsd: string
+}
+
+export interface ManagedMerchantLookupRequest {
+	by: 'merchant' | 'enterprise' | 'account' | 'email'
+	value: string
+}
+
+export interface ManagedMerchantOrdersData {
+	items: Array<MerchantOrderExportRow>
+}
+
+export interface ManagedMerchantOrdersRequest {
+}
+export interface ManagedMerchantOrdersRequestParams {
+	page: number
+	orderNo?: string
+	orderIdx?: string
+}
+
+export interface ManagedMerchantOrdersResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: ManagedMerchantOrdersData
+}
+
+export interface ManagedMerchantResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: ManagedMerchantData
+}
+
+export interface ManagedMerchantSettlementsRequest {
+}
+export interface ManagedMerchantSettlementsRequestParams {
+	page: number
+	settlementIdx?: string
+}
+
 export interface ManagedTaskData {
 	idx: string
 	title: string

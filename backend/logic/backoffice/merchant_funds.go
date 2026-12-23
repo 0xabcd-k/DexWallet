@@ -62,13 +62,7 @@ func (s *Service) OwnMerchantFunds(ctx context.Context, a Actor) (v MerchantFund
 	if p.MerchantID == 0 {
 		return v, apperror.New(apperror.PermissionDenied, nil)
 	}
-	// A new merchant may have no payable row. Compute all displayed balances
-	// from one snapshot, including historical paid orders even after refunds.
-	err = s.store.conn.QueryRowCtx(ctx, &v.PayableTotals, `SELECT
- (SELECT COALESCE(SUM(amount_usd),0) FROM merchant_order WHERE merchant_id=? AND state=?) AS income,
- COALESCE(balance_usd,0) AS payable,COALESCE(refund_held_usd,0) AS refund_held,
- COALESCE(settlement_held_usd,0) AS settlement_held,COALESCE(`+availablePayableSQL+`,0) AS available
- FROM merchant_profile p LEFT JOIN merchant_payable f ON p.id=f.merchant_id WHERE p.id=?`, p.MerchantID, OrderPaid, p.MerchantID)
+	v.PayableTotals, err = s.store.payableTotals(ctx, p.MerchantID)
 	if err != nil {
 		return v, err
 	}
@@ -104,4 +98,15 @@ func (s *Service) OwnMerchantFunds(ctx context.Context, a Actor) (v MerchantFund
 		policy != "" && (policy != TestUSDTSettlementGasPolicy || v.Address.AssetId == s.settlementTestUSDTAsset)
 	v.CanApply = v.CanQuote && s.settlementApplications && (v.Address.AssetId == chainassets.SolanaDevnetSOL || s.SettlementReviewEnabled(v.Address.AssetId))
 	return v, nil
+}
+
+func (m *store) payableTotals(ctx context.Context, merchantID int64) (v PayableTotals, err error) {
+	// A new merchant may have no payable row. Compute all displayed balances
+	// from one snapshot, including historical paid orders even after refunds.
+	err = m.conn.QueryRowCtx(ctx, &v, `SELECT
+ (SELECT COALESCE(SUM(amount_usd),0) FROM merchant_order WHERE merchant_id=? AND state=?) AS income,
+ COALESCE(balance_usd,0) AS payable,COALESCE(refund_held_usd,0) AS refund_held,
+ COALESCE(settlement_held_usd,0) AS settlement_held,COALESCE(`+availablePayableSQL+`,0) AS available
+ FROM merchant_profile p LEFT JOIN merchant_payable f ON p.id=f.merchant_id WHERE p.id=?`, merchantID, OrderPaid, merchantID)
+	return v, err
 }

@@ -34,7 +34,16 @@ func (l *ExportMerchantOrdersLogic) ExportMerchantOrders(req *types.MerchantOrde
 	if err != nil {
 		return nil, err
 	}
-	data := types.MerchantOrderExportData{State: state, Limit: domain.OrderExportLimit, Items: make([]types.MerchantOrderExportRow, 0, len(rows))}
+	items, err := orderSummaries(s, rows)
+	if err != nil {
+		return nil, err
+	}
+	data := types.MerchantOrderExportData{State: state, Limit: domain.OrderExportLimit, Items: items}
+	return &types.MerchantOrderExportResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+}
+
+func orderSummaries(s *domain.Service, rows []domain.OrderListItem) ([]types.MerchantOrderExportRow, error) {
+	items := make([]types.MerchantOrderExportRow, 0, len(rows))
 	for _, row := range rows {
 		order, err := httpapi.OrderData(s, row.MerchantOrder)
 		if err != nil {
@@ -48,7 +57,7 @@ func (l *ExportMerchantOrdersLogic) ExportMerchantOrders(req *types.MerchantOrde
 		if row.PostedAt.Valid {
 			item.PostedAt = row.PostedAt.Time.UnixMilli()
 		}
-		data.Items = append(data.Items, item)
+		items = append(items, item)
 	}
-	return &types.MerchantOrderExportResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+	return items, nil
 }

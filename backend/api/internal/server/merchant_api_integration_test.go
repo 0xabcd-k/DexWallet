@@ -348,6 +348,7 @@ func checkMerchantAPI(t *testing.T, s *shared.ServiceContext, admin, merchant, o
 	if v := readIntegration(t, call, merchant); v.State != bo.Paused || v.BalancePaymentsEnabled || !v.Credential.CanManage || v.Credential.Version != 2 || v.Credential.Fingerprint != fb {
 		t.Fatal("paused integration lost rotated credential", v)
 	}
+	checkPausedMerchant(t, call, admin, merchant, p.MerchantIdx, otherP.MerchantIdx)
 	pausedInput := orderFixture("paused-new")
 	call("POST", "/v1/merchant/orders", merchant, pausedInput, 403, "PERMISSION_DENIED")
 	call("POST", "/v1/merchant/orders", merchant, orderFixture("shop-001"), 200, "OK")

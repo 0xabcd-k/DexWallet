@@ -241,11 +241,15 @@ func (s *Service) OwnSolSettlements(ctx context.Context, a Actor, page int64, id
 	if err != nil {
 		return nil, err
 	}
+	return s.merchantSettlements(ctx, p.MerchantID, page, idx)
+}
+
+func (s *Service) merchantSettlements(ctx context.Context, merchantID, page int64, idx string) (rows []SolSettlement, err error) {
 	if page < 1 || page > 1000000 {
 		return nil, apperror.New(apperror.InvalidArgument, nil)
 	}
 	query := settlementSelect + " WHERE s.merchant_id=? AND s.submitted_at IS NOT NULL"
-	args := []any{p.MerchantID}
+	args := []any{merchantID}
 	if idx != "" {
 		id, e := s.Decode(SolSettlementRealm, idx)
 		if e != nil || id <= 0 {

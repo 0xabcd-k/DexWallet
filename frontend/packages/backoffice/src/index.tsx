@@ -32,6 +32,7 @@ export function createBackofficeRouter(
           { path: '/base-refunds', labelKey: 'baseRefundQueue' },
           { path: '/sol-refunds', labelKey: 'srQueue' },
           { path: '/balance-refunds', labelKey: 'rfQueue' },
+          { path: '/merchants', labelKey: 'mmTitle' },
           { path: '/merchant-applications', labelKey: 'moQueue' },
           { path: '/users', labelKey: 'boUsers' },
           { path: '/limits', labelKey: 'boLimits' },
@@ -94,6 +95,9 @@ export function createBackofficeRouter(
                       },
                       {
                         path: '/balance-refunds', lazy: async () => ({ Component: (await import('./balance-refunds')).BalanceRefundQueue }),
+                      },
+                      {
+                        path: '/merchants', lazy: async () => ({ Component: (await import('./managed-merchants')).ManagedMerchants }),
                       },
                       {
                         path: '/merchant-applications', lazy: async () => ({ Component: (await import('./merchant-onboarding')).MerchantApplications }),

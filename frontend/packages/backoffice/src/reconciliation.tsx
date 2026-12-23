@@ -78,6 +78,17 @@ function EvidenceList({ issue }: { issue: Issue }) {
 const figures = ['availableUsd', 'heldUsd', 'rewardUsd', 'payableUsd', 'refundHeldUsd', 'settlementHeldUsd'] as const;
 const keyOf = (row: Issue) => row.kind + '/' + row.idx;
 
+function Target({ issue }: { issue: Issue }) {
+  const { idx, kind } = issue;
+  switch (kind) {
+    case 'user_available': case 'user_held': case 'user_holds': case 'reward':
+      return <Link to="/users" state={{ userIdx: idx }}>{idx}</Link>;
+    case 'payable': case 'refund_held': case 'settlement_held':
+      return <Link to="/merchants" state={{ merchantIdx: idx }}>{idx}</Link>;
+    default: return <code>{idx}</code>;
+  }
+}
+
 function basis(kind: Issue['kind']) {
   switch (kind) {
     case 'user_held': case 'user_available': case 'reward': case 'payable': return 'rcBasis_balance';
@@ -134,9 +145,8 @@ export function Reconciliation() {
           columns={[
             { title: t('rcCheck'), render: (_, row) => <><strong>{t('rcKind_' + row.kind)}</strong>
               <small>{t(basis(row.kind))}</small></> },
-            { title: t('rcTarget'), render: (_, row) => <>{row.orderNo && <div>{row.orderNo}</div>}{['user_available', 'user_held', 'user_holds', 'reward'].includes(row.kind) ?
-                <Link to="/users" state={{ userIdx: row.idx }}>{row.idx}</Link> : <code>{row.idx}</code>}
-              {row.merchantIdx && <small>{t('moMerchantId')} · {row.merchantIdx}</small>}</> },
+            { title: t('rcTarget'), render: (_, row) => <>{row.orderNo && <div>{row.orderNo}</div>}<Target issue={row}/>
+              {row.merchantIdx && <small>{t('moMerchantId')} · <Link to="/merchants" state={{ merchantIdx: row.merchantIdx }}>{row.merchantIdx}</Link></small>}</> },
             { title: t('rcRecorded'), dataIndex: 'recordedUsd', align: 'right' },
             { title: t('rcExpected'), dataIndex: 'expectedUsd', align: 'right' },
             { title: t('rcDifference'), align: 'right', render: (_, row) => <strong className="rc-delta">{row.differenceUsd}</strong> },

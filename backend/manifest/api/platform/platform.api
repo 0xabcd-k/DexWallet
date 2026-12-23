@@ -2534,6 +2534,46 @@ type (
         Decision string `json:"decision,options=approve|return|pause|resume"`
         Reason string `json:"reason"`
     }
+    ManagedMerchantLookupRequest {
+        By string `json:"by,options=merchant|enterprise|account|email"`
+        Value string `json:"value"`
+    }
+    ManagedMerchantData {
+        Profile MerchantOnboardingData `json:"profile"`
+        AccountIdx string `json:"accountIdx"`
+        AccountStatus string `json:"accountStatus,options=active|disabled"`
+        IncomeUsd string `json:"incomeUsd"`
+        PayableUsd string `json:"payableUsd"`
+        AvailableUsd string `json:"availableUsd"`
+        RefundHeldUsd string `json:"refundHeldUsd"`
+        SettlementHeldUsd string `json:"settlementHeldUsd"`
+    }
+    ManagedMerchantResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data ManagedMerchantData `json:"data"`
+    }
+    ManagedMerchantOrdersRequest {
+        MerchantIdx string `path:"merchantIdx"`
+        Page int64 `form:"page,default=1,range=[1:1000000]"`
+        OrderNo string `form:"orderNo,optional"`
+        OrderIdx string `form:"orderIdx,optional"`
+    }
+    ManagedMerchantOrdersData {
+        Items []MerchantOrderExportRow `json:"items"`
+    }
+    ManagedMerchantOrdersResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data ManagedMerchantOrdersData `json:"data"`
+    }
+    ManagedMerchantSettlementsRequest {
+        MerchantIdx string `path:"merchantIdx"`
+        Page int64 `form:"page,default=1,range=[1:1000000]"`
+        SettlementIdx string `form:"settlementIdx,optional"`
+    }
     MerchantApplicationListRequest {
         Page int64 `form:"page,default=1"`
         FocusIdx string `form:"focusIdx,optional"`
@@ -2989,6 +3029,12 @@ service platform {
     post /v1/admin/settlement-addresses/:merchantIdx/:version/review (ReviewSettlementAddressRequest) returns (SettlementAddressResponse)
     @handler bindEnterprise
     post /v1/admin/enterprise-bindings (BindEnterpriseRequest) returns (MerchantOnboardingResponse)
+    @handler managedMerchantLookup
+    post /v1/admin/merchants/lookup (ManagedMerchantLookupRequest) returns (ManagedMerchantResponse)
+    @handler managedMerchantOrders
+    get /v1/admin/merchants/:merchantIdx/orders (ManagedMerchantOrdersRequest) returns (ManagedMerchantOrdersResponse)
+    @handler managedMerchantSettlements
+    get /v1/admin/merchants/:merchantIdx/settlements (ManagedMerchantSettlementsRequest) returns (SolSettlementListResponse)
     @handler merchantApplications
     get /v1/admin/merchant-applications (MerchantApplicationListRequest) returns (MerchantApplicationsResponse)
     @handler reviewMerchantApplication

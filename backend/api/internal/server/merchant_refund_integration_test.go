@@ -45,6 +45,10 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 			funds.RefundHeldUsd != held || funds.SettlementHeldUsd != "0.00" || funds.AvailableUsd != available {
 			t.Fatal("merchant funds after payment or refund", err, funds)
 		}
+		v := managedMerchant(t, call, admin, bo.LookupMerchant, funds.MerchantIdx)
+		if v.Profile.State != bo.Paused || v.IncomeUsd != funds.IncomeUsd || v.PayableUsd != payable || v.RefundHeldUsd != held || v.SettlementHeldUsd != funds.SettlementHeldUsd || v.AvailableUsd != available {
+			t.Fatal("admin totals do not match merchant during pause", v, funds)
+		}
 		d := readDashboard(t, call, merchant)
 		if d.MerchantIdx != funds.MerchantIdx || d.AvailableUsd != funds.AvailableUsd || d.RefundHeldUsd != funds.RefundHeldUsd || d.SettlementHeldUsd != funds.SettlementHeldUsd {
 			t.Fatal("dashboard does not match merchant funds", d, funds)

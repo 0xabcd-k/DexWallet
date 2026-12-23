@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AccountEntry, ManagedUserDetails, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -2368,6 +2368,101 @@ test('merchant fund statement filters and exports all matching movements and ope
   await expect(page.getByLabel('Settlement ID')).toHaveValue(idx);
   await page.getByRole('button', { name: 'Reset filters' }).click();
   await expect(order).toBeVisible();
+});
+
+test('managed merchant links the enterprise, paid order, read-only settlement and versioned pause', async ({ page }) => {
+  await openAdminSession(page);
+  const merchantIdx = '01234567890123458';
+  const profile: MerchantOnboardingData = {
+    merchantIdx, enterpriseIdx: '01234567890123459', accountEmail: 'shop@example.com', revision: 4, state: 'active', reason: 'Verified',
+    details: { displayName: 'Paper Shop', legalName: 'Paper Books Ltd', registrationNumber: 'Book-01', region: 'CN',
+      contactName: 'Alice', contactEmail: 'contact@example.com', purpose: 'Books' },
+  };
+  const merchant: ManagedMerchantData = { profile, accountIdx: userIdx, accountStatus: 'active', incomeUsd: '50.00',
+    payableUsd: '48.00', settlementHeldUsd: '10.00', refundHeldUsd: '12.50', availableUsd: '25.50' };
+  const order: MerchantOrderExportRow = { idx: '01234567890123450', orderNo: 'book-01', title: 'Travel journal',
+    amountUsd: '12.50', feeUsd: '0.00', paidMethod: 'balance', state: 'paid', deliveryState: 'pending', refundState: 'pending',
+    createdAt: emptyWorkbench.asOf, postedAt: emptyWorkbench.asOf + 1000, expiresAt: emptyWorkbench.asOf + 60_000 };
+  const entry: SolSettlementData = { ...emptyEthTerms, merchantIdx, network: 'solana-devnet', assetId: 'solana-devnet:sol',
+    address: 'OriginalSettlementWallet', addressVersion: 3, settlementIdx: '01234567890123456', feePolicy: 'sol_actual_shared_v1',
+    quoteIdx: '01234567890123457', reviewEnabled: true, amountUsd: '10.00', usdPerSol: '100', netSol: '0.099995',
+    feeCapSol: '0.000005', expiresAt: Date.now() + 120_000, submittedAt: emptyWorkbench.asOf, requestedAt: 0,
+    requestFeeSol: '', usdPerUsdc: '', netUsdc: '', usdPerTestUsdt: '', netTestUsdt: '', fundingCapSol: '', fundedSol: '',
+    payoutSignature: '', chargedUsd: '0.00', networkFeeSol: '0', usedFeeSol: '0', closedAt: 0, state: 'pending', reviewReason: '' };
+  const base = '**/api/v1/admin';
+  await page.route(base + '/merchants/lookup', route => {
+    const body = route.request().postDataJSON();
+    if (body.by === 'email') expect(body.value).toBe(profile.accountEmail);
+    else expect(body).toEqual({ by: 'merchant', value: merchantIdx });
+    return route.fulfill({ json: envelope(merchant) });
+  });
+  await page.route(base + '/merchants/' + merchantIdx + '/orders?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    const match = !q.has('orderNo') || q.get('orderNo') === order.orderNo;
+    return route.fulfill({ json: envelope({ items: match ? [order] : [] }) });
+  });
+  await page.route(base + '/merchants/' + merchantIdx + '/settlements?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    expect(q.has('orderNo')).toBe(false);
+    return route.fulfill({ json: envelope({ items: [entry] }) });
+  });
+  let decisions = 0;
+  await page.route(base + '/merchant-applications/' + merchantIdx + '/review', route => {
+    const decision = profile.state === 'active' ? 'pause' : 'resume';
+    expect(route.request().postDataJSON()).toEqual({ decision, revision: profile.revision, reason: 'Case 73' });
+    decisions++;
+    profile.revision++;
+    if (decisions === 2) {
+      profile.reason = 'Updated by another reviewer';
+      return route.fulfill({ status: 409, json: { code: 'CONFLICT', message: 'Conflict', traceId: 'stale' } });
+    }
+    profile.state = decision === 'pause' ? 'paused' : 'active';
+    profile.reason = 'Case 73';
+    return route.fulfill({ json: envelope(profile) });
+  });
+  await page.goto('http://127.0.0.1:5175/merchants');
+  await page.getByRole('combobox', { name: 'Find by', exact: true }).selectOption('email');
+  await page.getByLabel('Main account email', { exact: true }).fill(profile.accountEmail);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('Paper Books Ltd', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('25.50 USD')).toBeVisible();
+  const history = page.getByRole('region', { name: 'Merchant history' });
+  await expect(history.getByText('Travel journal')).toBeVisible();
+  expect(page.url()).not.toContain('shop');
+  await page.screenshot({ path: `test-results/managed-merchant-${test.info().project.name}.png`, fullPage: true });
+  await history.getByRole('textbox').fill('other');
+  await history.getByRole('button', { name: 'Find records' }).click();
+  await expect(history.getByText('Travel journal')).toHaveCount(0);
+  await history.getByRole('button', { name: 'Settlement history' }).click();
+  await history.locator('summary').click();
+  await expect(history.getByText(entry.address, { exact: false })).toBeVisible();
+  await expect(history.locator('.bo-settlement button')).toHaveCount(0);
+
+  async function decide(button: string) {
+    await page.getByText('View application and manage payments').click();
+    await page.getByLabel('Decision reason').fill('Case 73');
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await expect(page.getByText('Paper Shop (' + merchantIdx + ')?', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  }
+  await decide('Pause new payments');
+  await expect(page.locator('h2').filter({ hasText: 'New payments paused' })).toBeVisible();
+  await expect(page.getByLabel('Merchant ID', { exact: true })).toHaveValue(merchantIdx);
+  await decide('Resume merchant');
+  await expect(page.getByRole('button', { name: 'Resume merchant' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Check merchant status again' }).click();
+  await expect(page.getByText(/Reason · Updated by another reviewer/)).toBeVisible();
+  await decide('Resume merchant');
+  await expect(page.locator('h2').filter({ hasText: 'Enabled' })).toBeVisible();
+  expect(decisions).toBe(3);
+  await page.getByLabel('Merchant ID', { exact: true }).fill('new');
+  await expect(history).toHaveCount(0);
+  await page.route(base + '/reconciliation?*', route => route.fulfill({ json: envelope({
+    ...balanced, merchant: 1, items: [{ kind: 'settlement_held', idx: merchantIdx, recordedUsd: '10.00', expectedUsd: '9.99', differenceUsd: '0.01' }],
+  }) }));
+  await page.getByRole('link', { name: 'USD reconciliation', exact: true }).click();
+  await page.locator('main').getByRole('link', { name: merchantIdx, exact: true }).click();
+  await expect(history.getByText('Travel journal')).toBeVisible();
 });
 
 test('merchant settlement reserves the quoted amount once and admin rejection releases it', async ({ page }) => {

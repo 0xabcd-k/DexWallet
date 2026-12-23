@@ -492,6 +492,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/admin/merchants/:merchantIdx/orders",
+					Handler: backoffice.ManagedMerchantOrdersHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/merchants/:merchantIdx/settlements",
+					Handler: backoffice.ManagedMerchantSettlementsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/merchants/lookup",
+					Handler: backoffice.ManagedMerchantLookupHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/admin/payment-reviews/:orderIdx",
 					Handler: backoffice.AdminPaymentReviewHandler(serverCtx),
 				},

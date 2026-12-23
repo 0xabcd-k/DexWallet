@@ -307,7 +307,7 @@
   @media (max-width: 620px) { dl div { grid-template-columns: minmax(0,1fr); gap: 4px; } }
 }
 
-.managed-users {
+.managed-users, .managed-merchants {
   .mu-search { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(220px, 3fr) auto; gap: 16px; align-items: end; }
   .mu-search label { display: grid; gap: 6px; }
   select { border: 1px solid #cbdcd6; border-radius: 6px; padding: 6px 10px; min-width: 0; background: white; }
@@ -327,4 +327,20 @@
     .mu-controls, .mu-search, .mu-balances { grid-template-columns: minmax(0,1fr); }
     .mu-details { grid-template-columns: repeat(2, minmax(0,1fr)); }
   }
+}
+
+.managed-merchants {
+  select { font: inherit; height: 32px; padding: 0 8px; }
+  @media (min-width: 1041px) {
+    .mu-search { grid-template-columns: minmax(216px, 1fr) minmax(220px, 3fr) auto; }
+  }
+  .bo-funds { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .mm-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
+  .mm-filter input { flex: 1; min-width: 170px; max-width: 380px; }
+  .mm-review summary { cursor: pointer; font-weight: 600; color: #166451; padding: 8px 0; }
+  .mm-review .bo-form { max-width: none; margin: 10px 0; }
+  .mm-review dl { margin: 0; }
+  .mm-review dd { margin: 0; }
+  .md-tabs { margin-top: 0; }
+  .ant-table-cell { overflow-wrap: anywhere; }
 }

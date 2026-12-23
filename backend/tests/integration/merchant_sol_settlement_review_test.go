@@ -184,6 +184,15 @@ func TestMerchantSolSettlementReview(t *testing.T) {
 	if _, err := s.RequestSolPayout(ctx, admin, changed, legacy, next); err == nil {
 		t.Fatal("paused merchant")
 	}
+	merchantIdx := idx(bo.MerchantProfile, 1)
+	history, err := s.ManagedMerchantSettlements(ctx, admin, merchantIdx, 1, legacy)
+	if err != nil || len(history) != 1 || history[0].Id != old.Id || history[0].State != bo.SettlementApproved || history[0].Recipient != settlementWallet {
+		t.Fatal("paused settlement history", history, err)
+	}
+	if _, err = s.ManagedMerchantSettlements(ctx, merchant, merchantIdx, 1, legacy); err == nil {
+		t.Fatal("merchant entered admin history")
+	}
+	checkFunds("20.00")
 	mustExec(t, db, "UPDATE merchant_profile SET state='active' WHERE id=1")
 	mustExec(t, db, "ALTER TABLE backoffice_audit ADD CONSTRAINT test_request_rollback CHECK (action<>'request_sol_payout' OR result<>'success')")
 	if _, err := s.RequestSolPayout(ctx, admin, good, legacy, next); err == nil {

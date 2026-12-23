@@ -1,5 +1,6 @@
 import { QueueBack, useQueueFocus } from './queue-focus';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { Button, Input, Space, Table } from 'antd';
 import { decodeData, decodeItems } from '@dexwallet/api-client';
 import type { MerchantDetails, MerchantOnboardingData, ReviewMerchantApplicationRequest, SaveMerchantApplicationRequest } from '@dexwallet/api-contract/platform';
@@ -80,25 +81,33 @@ export function MerchantOnboarding() {
   </section>;
 }
 
-function Review({ row, onSaved }: { row: Application; onSaved: () => void }) {
+export function MerchantReview({ row, onSaved, onBusy }: { row: Application; onSaved: () => void; onBusy?: (busy: boolean) => void }) {
+  const [confirming, setConfirming] = useState<Decision>();
   const { client } = useAuth(), { t } = useTranslation();
   const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   async function review(decision: Decision) {
-    setBusy(true); setError(undefined);
+    setBusy(true); onBusy?.(true); setError(undefined);
     try {
       await client.request('/merchant-applications/' + encodeURIComponent(row.merchantIdx) + '/review', decodeData<Application>, {
         method: 'POST', body: { decision, reason, revision: row.revision } satisfies ReviewMerchantApplicationRequest,
       });
       onSaved();
-    } catch (e) { setError(e); } finally { setBusy(false); }
+    } catch (e) { setError(e); } finally { setBusy(false); onBusy?.(false); setConfirming(undefined); }
   }
   const actions = decisions[row.state] ?? [];
   return <div className="bo-form"><Summary row={row}/><Profile row={row}/>
     {actions.length > 0 && <><label>{t('moReviewReason')}
-      <Input.TextArea maxLength={512} value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/></label>
-      <Space wrap>{actions.map(action => <Button key={action} disabled={busy || !reason.trim()} onClick={() => void review(action)}>
-        {t('mo_' + action)}</Button>)}</Space></>}
-    {error !== undefined && <Failure error={error}/>}
+      <Input.TextArea maxLength={512} value={reason} disabled={busy || !!confirming} onChange={e => setReason(e.target.value)}/></label>
+      {row.state === 'paused' && !confirming && <p>{t('mmPaused')}</p>}
+      {confirming ? <>
+        <strong>{t(confirming === 'pause' ? 'mmConfirmPause' : 'mmConfirmResume', { idx: row.merchantIdx, name: row.details.displayName })}</strong>
+        <p>{t(confirming === 'pause' ? 'mmPaused' : 'mmResume')}</p>
+        <Space><Button danger={confirming === 'pause'} loading={busy} onClick={() => void review(confirming)}>{t('boConfirm')}</Button>
+          <Button disabled={busy} onClick={() => setConfirming(undefined)}>{t('boCancel')}</Button></Space>
+      </> : <Space wrap>{actions.map(action => <Button key={action} disabled={busy || !reason.trim() || error !== undefined}
+        onClick={() => action === 'pause' || action === 'resume' ? setConfirming(action) : void review(action)}>
+        {t('mo_' + action)}</Button>)}</Space>}</>}
+    {error !== undefined && <><Failure error={error}/><Button onClick={onSaved}>{t('mmReload')}</Button></>}
   </div>;
 }
 
@@ -118,11 +127,11 @@ export function MerchantApplications() {
   return <section className="desktop-page"><h1>{t('moQueue')}</h1>{idx && <QueueBack/>}<Button onClick={reload}>{t('opRefresh')}</Button>
     {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> :
       <Table rowKey="merchantIdx" dataSource={rows} pagination={false} columns={[
-        { title: t('mo_displayName'), dataIndex: ['details', 'displayName'] },
+        { title: t('mo_displayName'), render: (_, row) => <Link to="/merchants" state={{ merchantIdx: row.merchantIdx }}>{row.details.displayName}</Link> },
         { title: t('mo_legalName'), dataIndex: ['details', 'legalName'] },
         { title: t('boEmail'), dataIndex: 'accountEmail' },
         { title: t('moStatus'), render: (_, r) => t('mo_' + r.state) },
-      ]} expandable={{ defaultExpandAllRows: !!idx, expandedRowRender: row => <Review key={row.merchantIdx + '/' + row.revision} row={row} onSaved={reload}/> }}/>}
+      ]} expandable={{ defaultExpandAllRows: !!idx, expandedRowRender: row => <MerchantReview key={row.merchantIdx + '/' + row.revision} row={row} onSaved={reload}/> }}/>}
     {!idx && <Paging page={page} count={rows?.length ?? 0} busy={!rows && !error} onPage={setPage}/>}
   </section>;
 }

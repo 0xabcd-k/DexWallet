@@ -121,11 +121,15 @@ func (s *Service) OrderExport(ctx context.Context, f OrderFilter) ([]OrderListIt
 }
 
 func (s *Service) readOrders(ctx context.Context, f OrderFilter, limit, offset int64) ([]OrderListItem, error) {
-	predicate, args, err := s.orderPredicate(f)
+	p, _, err := s.orderOwner(ctx, s.store, false)
 	if err != nil {
 		return nil, err
 	}
-	p, _, err := s.orderOwner(ctx, s.store, false)
+	return s.merchantOrders(ctx, p.MerchantID, f, limit, offset)
+}
+
+func (s *Service) merchantOrders(ctx context.Context, merchantID int64, f OrderFilter, limit, offset int64) ([]OrderListItem, error) {
+	predicate, args, err := s.orderPredicate(f)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +138,7 @@ func (s *Service) readOrders(ctx context.Context, f OrderFilter, limit, offset i
 		sort = "posted_at DESC, id DESC"
 	}
 	query := "SELECT * FROM (" + merchantOrderFacts + ") facts WHERE " + predicate + " ORDER BY " + sort + " LIMIT ? OFFSET ?"
-	params := append(orderFactArgs(p.MerchantID), args...)
+	params := append(orderFactArgs(merchantID), args...)
 	var rows []OrderListItem
 	err = s.store.conn.QueryRowsCtx(ctx, &rows, query, append(params, limit, offset)...)
 	return rows, err

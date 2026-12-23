@@ -74,6 +74,8 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 	}
 	call("POST", own, merchant, input, 409, "CONFLICT")
 	input.Operation = bo.SubmitApplication
+	call("POST", merchantLookupPath, admin, types.ManagedMerchantLookupRequest{By: bo.LookupMerchant, Value: draft.MerchantIdx}, 404, "NOT_FOUND")
+	call("GET", "/v1/admin/merchants/"+draft.MerchantIdx+"/orders", admin, nil, 404, "NOT_FOUND")
 	input.Revision = draft.Revision
 	call("POST", own, merchant, input, 400, "INVALID_ARGUMENT")
 	details.Region = "CN"
@@ -194,6 +196,15 @@ func checkMerchantOnboarding(t *testing.T, s *shared.ServiceContext, admin, merc
 	active := read("GET", own, merchant, nil)
 	if approved != 1 || stale != 1 || active.State != bo.Active {
 		t.Fatal("concurrent approval", approved, stale, active)
+	}
+	for _, key := range []types.ManagedMerchantLookupRequest{
+		{By: bo.LookupMerchant, Value: active.MerchantIdx}, {By: bo.LookupEnterprise, Value: active.EnterpriseIdx},
+		{By: bo.LookupAccount, Value: account.Idx}, {By: bo.LookupEmail, Value: " " + active.AccountEmail + " "},
+	} {
+		v := managedMerchant(t, call, admin, key.By, key.Value)
+		if v.Profile != active || v.AccountIdx != account.Idx || v.AccountStatus != "active" || v.AvailableUsd != "0.00" {
+			t.Fatal("merchant profile or starting balance mismatch", v)
+		}
 	}
 	paused := read("POST", reviewPath, admin, types.ReviewMerchantApplicationRequest{Decision: bo.Pause, Revision: active.Revision, Reason: "pause new orders"})
 	_, pausedAddressRaw := call("GET", "/v1/merchant/settlement-addresses", merchant, nil, 200, "OK")

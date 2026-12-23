@@ -381,7 +381,7 @@ const statuses = {
   paying: 'stPaying', fee_review: 'stFeeReview', retry_ready: 'stRetryReady', settled: 'stSettled', failed: 'stFailed',
 };
 
-function RecordDetails({ row, admin, reload, expanded }: { row: Entry; admin: boolean; expanded: boolean; reload: () => void }) {
+export function RecordDetails({ row, admin, reload, expanded }: { row: Entry; admin: boolean; expanded: boolean; reload?: () => void }) {
   const { t } = useTranslation();
   const expired = useExpired(row.expiresAt);
   const unsigned = row.state === 'pending' || row.state === 'approved' || (row.state === 'requested' && expired);
@@ -402,11 +402,22 @@ function RecordDetails({ row, admin, reload, expanded }: { row: Entry; admin: bo
       {row.requestedAt > 0 && <p>{t(isNile(row) ? 'stTrxRequest' : 'stRequestedAt')} · {new Date(row.requestedAt).toLocaleString()} · {gas.requested} {gas.symbol}</p>}
       {needsConsent &&
         <Alert type="warning" title={t(exhausted ? 'stExhausted' : !row.quoteIdx ? 'stNoConsent' : 'stNeedsRefresh')}/>}
-      {admin && canRequote && <AdminReview row={row} expired={expired} reload={reload}/>}
-      {!admin && row.reviewEnabled && canRequote &&
+      {reload && admin && canRequote && <AdminReview row={row} expired={expired} reload={reload}/>}
+      {reload && !admin && row.reviewEnabled && canRequote &&
         <MerchantRequote row={row} reload={reload}/>}
     </div>
   </details>;
+}
+
+type Totals = Pick<MerchantFundsData, 'availableUsd' | 'payableUsd' | 'refundHeldUsd' | 'settlementHeldUsd' | 'incomeUsd'>;
+
+export function FundsTotals({ funds }: { funds: Totals }) {
+  const { t } = useTranslation();
+  return <dl className="bo-funds">
+    {Object.entries({ stAvailable: funds.availableUsd, stPayable: funds.payableUsd, stRefund: funds.refundHeldUsd,
+      stHeld: funds.settlementHeldUsd, stIncome: funds.incomeUsd }).map(([label, value]) =>
+      <div key={label}><dt>{t(label)}</dt><dd>{value} USD</dd></div>)}
+  </dl>;
 }
 
 export function Settlements() {
@@ -439,11 +450,7 @@ export function Settlements() {
     {admin && idx && <QueueBack/>}
     {error !== undefined ? <Failure error={error}/> : !rows ? <p role="status">{t('common:loading')}</p> : <>
       {funds && <>
-        <dl className="bo-funds">
-          {Object.entries({ stAvailable: funds.availableUsd, stPayable: funds.payableUsd, stRefund: funds.refundHeldUsd,
-            stHeld: funds.settlementHeldUsd, stIncome: funds.incomeUsd }).map(([label, value]) =>
-            <div key={label}><dt>{t(label)}</dt><dd>{value} USD</dd></div>)}
-        </dl>
+        <FundsTotals funds={funds}/>
         {idx ? <Link to="/settlements">{t('fsAllSettlements')}</Link> : <Application funds={funds} reload={reload}/>}
         <h2>{t('stHistory')}</h2>
       </>}

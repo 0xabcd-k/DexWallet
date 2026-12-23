@@ -1536,6 +1536,53 @@ type ManagedDrawVersion struct {
 	Prizes []DrawPrizeData `json:"prizes"`
 }
 
+type ManagedMerchantData struct {
+	Profile           MerchantOnboardingData `json:"profile"`
+	AccountIdx        string                 `json:"accountIdx"`
+	AccountStatus     string                 `json:"accountStatus,options=active|disabled"`
+	IncomeUsd         string                 `json:"incomeUsd"`
+	PayableUsd        string                 `json:"payableUsd"`
+	AvailableUsd      string                 `json:"availableUsd"`
+	RefundHeldUsd     string                 `json:"refundHeldUsd"`
+	SettlementHeldUsd string                 `json:"settlementHeldUsd"`
+}
+
+type ManagedMerchantLookupRequest struct {
+	By    string `json:"by,options=merchant|enterprise|account|email"`
+	Value string `json:"value"`
+}
+
+type ManagedMerchantOrdersData struct {
+	Items []MerchantOrderExportRow `json:"items"`
+}
+
+type ManagedMerchantOrdersRequest struct {
+	MerchantIdx string `path:"merchantIdx"`
+	Page        int64  `form:"page,default=1,range=[1:1000000]"`
+	OrderNo     string `form:"orderNo,optional"`
+	OrderIdx    string `form:"orderIdx,optional"`
+}
+
+type ManagedMerchantOrdersResponse struct {
+	Code    string                    `json:"code,options=OK"`
+	Message string                    `json:"message"`
+	TraceId string                    `json:"traceId"`
+	Data    ManagedMerchantOrdersData `json:"data"`
+}
+
+type ManagedMerchantResponse struct {
+	Code    string              `json:"code,options=OK"`
+	Message string              `json:"message"`
+	TraceId string              `json:"traceId"`
+	Data    ManagedMerchantData `json:"data"`
+}
+
+type ManagedMerchantSettlementsRequest struct {
+	MerchantIdx   string `path:"merchantIdx"`
+	Page          int64  `form:"page,default=1,range=[1:1000000]"`
+	SettlementIdx string `form:"settlementIdx,optional"`
+}
+
 type ManagedTaskData struct {
 	Idx         string `json:"idx"`
 	Title       string `json:"title"`
