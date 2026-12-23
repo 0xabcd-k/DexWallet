@@ -193,3 +193,18 @@ CREATE TABLE chain_sol_surplus_attempt (
     PRIMARY KEY (payout_id),
     UNIQUE KEY uk_surplus_predecessor (event_id,previous_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE chain_sol_surplus_consent (
+    event_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    previous_id BIGINT NOT NULL,
+    quote_idx CHAR(32) NOT NULL,
+    sponsor VARCHAR(44) NOT NULL,
+    quoted_fee BIGINT NOT NULL,
+    valid_until BIGINT NOT NULL,
+    wallet_signature VARCHAR(88) NOT NULL DEFAULT '',
+    accepted_at DATETIME(6) NULL,
+    PRIMARY KEY (event_id),
+    UNIQUE KEY uk_sol_surplus_quote (quote_idx),
+    KEY idx_sol_surplus_consent_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

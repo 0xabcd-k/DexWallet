@@ -3985,6 +3985,69 @@ type SolSettlementResponse struct {
 	Data    SolSettlementData `json:"data"`
 }
 
+type SolSurplusAccess struct {
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+}
+
+type SolSurplusAuthorizeRequest struct {
+	EventIdx        string `json:"eventIdx"`
+	QuoteIdx        string `json:"quoteIdx"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type SolSurplusItem struct {
+	EventIdx         string `json:"eventIdx"`
+	Incoming         string `json:"incoming"`
+	Instruction      int    `json:"instruction"`
+	Wallet           string `json:"wallet"`
+	Collector        string `json:"collector"`
+	ExcessLamports   string `json:"excessLamports"`
+	PendingLamports  string `json:"pendingLamports"`
+	ChargedLamports  string `json:"chargedLamports"`
+	State            string `json:"state"`
+	Responsibility   string `json:"responsibility,optional,omitempty"`
+	Outgoing         string `json:"outgoing,optional,omitempty"`
+	LastFeeLamports  string `json:"lastFeeLamports,optional,omitempty"`
+	SentLamports     string `json:"sentLamports,optional,omitempty"`
+	QuoteIdx         string `json:"quoteIdx,optional,omitempty"`
+	Sponsor          string `json:"sponsor,optional,omitempty"`
+	NetLamports      string `json:"netLamports,optional,omitempty"`
+	FeeLamports      string `json:"feeLamports,optional,omitempty"`
+	TotalCapLamports string `json:"totalCapLamports,optional,omitempty"`
+	ValidUntil       int64  `json:"validUntil,optional,omitempty"`
+}
+
+type SolSurplusListData struct {
+	Items   []SolSurplusItem `json:"items"`
+	HasMore bool             `json:"hasMore"`
+}
+
+type SolSurplusListRequest struct {
+	Access SolSurplusAccess `json:"access"`
+	Page   int64            `json:"page"`
+}
+
+type SolSurplusListResponse struct {
+	Code    string             `json:"code,options=OK"`
+	Message string             `json:"message"`
+	TraceId string             `json:"traceId"`
+	Data    SolSurplusListData `json:"data"`
+}
+
+type SolSurplusQuoteRequest struct {
+	Access   SolSurplusAccess `json:"access"`
+	EventIdx string           `json:"eventIdx"`
+}
+
+type SolSurplusResponse struct {
+	Code    string         `json:"code,options=OK"`
+	Message string         `json:"message"`
+	TraceId string         `json:"traceId"`
+	Data    SolSurplusItem `json:"data"`
+}
+
 type SubmitSettlementAddressRequest struct {
 	MerchantIdx     string `json:"merchantIdx"`
 	ExpectedVersion int64  `json:"expectedVersion"`

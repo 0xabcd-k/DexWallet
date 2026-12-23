@@ -188,34 +188,36 @@ const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.ev
  e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms,
  COALESCE(sur.pending_atoms,z.excess_atoms,'') pending_atoms, COALESCE(sur.state,'') return_state,
  COALESCE(sur.responsibility,'') return_responsibility, COALESCE(sp.signature,'') return_signature,
- sa.network_fee, sur.charged_lamports
+ sa.network_fee, sur.charged_lamports,sc.valid_until consent_until
  FROM visible v JOIN chain_transfer_event e ON e.id=v.source_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
  LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
  LEFT JOIN chain_receipt_surplus z ON z.event_id=e.id
  LEFT JOIN chain_sol_surplus_return sur ON sur.event_id=e.id
+ LEFT JOIN chain_sol_surplus_consent sc ON sc.event_id=sur.event_id AND sc.previous_id=COALESCE(sur.payout_id,0) AND sc.accepted_at IS NOT NULL
  LEFT JOIN solana_payout sp ON sp.id=sur.payout_id
  LEFT JOIN chain_sol_surplus_attempt sa ON sa.payout_id=sur.payout_id
  ORDER BY v.priority_at,v.source_id`
 
 type receiptRow struct {
 	AdminException
-	Address  int64          `db:"address_id"`
-	Route    string         `db:"route"`
-	Chain    string         `db:"network"`
-	Height   int64          `db:"slot"`
-	Evidence string         `db:"evidence_json"`
-	Event    string         `db:"event_kind"`
-	Index    int64          `db:"instruction_index"`
-	Source   string         `db:"source_owner"`
-	Places   int32          `db:"decimals"`
-	Atoms    string         `db:"amount_atoms"`
-	Platform bool           `db:"platform_source"`
-	Surplus  sql.NullString `db:"excess_atoms"`
-	Pending  string         `db:"pending_atoms"`
-	Fee      sql.NullInt64  `db:"network_fee"`
-	Charged  sql.NullInt64  `db:"charged_lamports"`
+	ConsentUntil sql.NullInt64  `db:"consent_until"`
+	Address      int64          `db:"address_id"`
+	Route        string         `db:"route"`
+	Chain        string         `db:"network"`
+	Height       int64          `db:"slot"`
+	Evidence     string         `db:"evidence_json"`
+	Event        string         `db:"event_kind"`
+	Index        int64          `db:"instruction_index"`
+	Source       string         `db:"source_owner"`
+	Places       int32          `db:"decimals"`
+	Atoms        string         `db:"amount_atoms"`
+	Platform     bool           `db:"platform_source"`
+	Surplus      sql.NullString `db:"excess_atoms"`
+	Pending      string         `db:"pending_atoms"`
+	Fee          sql.NullInt64  `db:"network_fee"`
+	Charged      sql.NullInt64  `db:"charged_lamports"`
 }
 
 type receiveRoute struct {
@@ -340,6 +342,9 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 				return chainreceipt.ErrReceiveMismatch
 			}
 			r.AllocatedQuantity = r.ExpectedQuantity
+			if r.ReturnState == SurplusReady && r.ConsentUntil.Int64 > time.Now().Unix() {
+				r.ReturnState = SurplusAuthorized
+			}
 			r.CanReviewReturn = s.localPaymentsEnabled && r.Chain == chainassets.SolanaDevnet && r.Asset == chainassets.SolanaDevnetSOL && r.Event == chainreceipt.SolanaInstruction && !r.Platform && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
 		case len(r.Atoms) < len(q.AmountAtoms) || len(r.Atoms) == len(q.AmountAtoms) && r.Atoms < q.AmountAtoms:
 			r.Issues = append(r.Issues, IssueUnder)

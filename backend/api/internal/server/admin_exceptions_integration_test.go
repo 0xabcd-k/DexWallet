@@ -3,6 +3,7 @@
 package server
 
 import (
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -13,11 +14,12 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 	"github.com/mr-tron/base58"
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
 
-func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int64, userIdx string, call orderHTTPCall) {
+func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int64, userIdx string, svc *shared.ServiceContext, origin *string, call orderHTTPCall) {
 	t.Helper()
 	const path = "/v1/admin/exceptions"
 	call("GET", path, user, nil, 401, "UNAUTHENTICATED")
@@ -60,10 +62,11 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	signature := base58.Encode([]byte(strings.Repeat("s", 64)))
 	tx := exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
         VALUES('solana-devnet',?,8,'sender','5000',REPEAT('a',64),'{"Transaction":{"blockTime":200},"raw":"internal-only"}')`, signature)
+	payer := "sender"
 	transfer := func(index int, asset, recipient, atoms string) int64 {
 		t.Helper()
 		return exec(`INSERT INTO chain_transfer_event(transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
-            VALUES(?,?,?,'system','',9,'from','sender',?,?,?)`, tx, index, asset, recipient, recipient, atoms)
+            VALUES(?,?,?,'system','',9,'from',?,?,?,?)`, tx, index, asset, payer, recipient, recipient, atoms)
 	}
 	transfer(0, "solana-devnet:sol", "case-wallet", "9007199254740992")
 	transfer(1, "solana-devnet:sol", "case-wallet", "9007199254740994")
@@ -176,14 +179,20 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	}
 	// Allocation binds one event only. The original amount remains visible,
 	// but the residual is the sole liability for this event.
-	addr = exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('solana-devnet','merchant-wallet','single_use')")
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payer = base58.Encode(public)
+	const collector = "7Njq3pBVPhZWEoRh8w22eC2KBcGUhhCvwFFitsyTg7A5"
+	addr = exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('solana-devnet',?,'single_use')", collector)
 	exec(`INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at)
-        VALUES('sale-case',?,'','merchant_payment',1,'sender','solana-devnet:sol','10000000000',100,200)`, addr)
+        VALUES('sale-case',?,'','merchant_payment',1,?,'solana-devnet:sol','10000000000',100,200)`, addr, payer)
 	signature = exact
-	paid := transfer(1, "solana-devnet:sol", "merchant-wallet", "12000000000")
-	transfer(2, "solana-devnet:sol", "merchant-wallet", "11000000000")
-	transfer(3, "solana-devnet:sol", "merchant-wallet", "10000000000")
-	transfer(4, "solana-devnet:sol", "merchant-wallet", "9000000000")
+	paid := transfer(1, "solana-devnet:sol", collector, "12000000000")
+	transfer(2, "solana-devnet:sol", collector, "11000000000")
+	transfer(3, "solana-devnet:sol", collector, "10000000000")
+	transfer(4, "solana-devnet:sol", collector, "9000000000")
 	rows = get("")
 	over := rows[1]
 	if !over.CanAllocate || over.CanMatch || over.AllocatedQuantity != "" || over.ExcessQuantity != "2" || over.ExpectedQuantity != "10" || over.LiabilityQuantity != "12" || rows[3].CanAllocate || rows[4].CanAllocate {
@@ -252,6 +261,10 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 		t.Fatal("duplicate responsibility", count, err)
 	}
 	balance("", "18014430.509482086", 7)
+	checkAppSurplusHTTP(t, svc, user, userIdx, origin, call, key, collector, exact, rest.Idx)
+	if get("")[1].ReturnState != "authorized" {
+		t.Fatal("operator cannot see wallet authorization")
+	}
 	// Shared TON addresses can serve multiple payers with identical terms.
 	// An invalid memo must not pick a beneficiary by amount, address or time.
 	addr = exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('ton-testnet','shared-wallet','ton_memo')")

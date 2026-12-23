@@ -313,7 +313,7 @@ func TestBackofficeHTTP(t *testing.T) {
 	checkCombinedSolPreviewHTTP(t, s, productToken, product.User.Id, &origin, call)
 	checkTONMerchantFeeReservations(t, s, productToken, &origin, call)
 	call("GET", "/v1/admin/user?idx="+productIdx, token, nil, 200, "OK")
-	checkExceptionHTTP(t, db, token, productToken, product.User.Id, productIdx, call)
+	checkExceptionHTTP(t, db, token, productToken, product.User.Id, productIdx, s, &origin, call)
 	checkTransferPlanHTTP(t, s, token, productToken, mt, productIdx, call)
 	checkRewardTransferHTTP(t, s, token, productToken, mt, productIdx, call)
 	checkWithdrawalHTTP(t, s, token, productToken, mt, productIdx, &origin, call)

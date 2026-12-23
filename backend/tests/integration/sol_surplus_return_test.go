@@ -16,6 +16,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
+	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/mr-tron/base58"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -44,6 +45,18 @@ func prepareSurplusReview(t *testing.T, ctx context.Context, db *sql.DB, s *bo.S
 	return cmd
 }
 
+func surplusReader(t *testing.T, s *bo.Service, key ed25519.PrivateKey) (user.Actor, bo.SurplusAccess) {
+	t.Helper()
+	a := user.Actor{UserID: 1, AuthVersion: 1}
+	idx, err := s.Idx(bo.Product, a.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access := bo.SurplusAccess{Wallet: base58.Encode(key.Public().(ed25519.PublicKey)), Until: time.Now().Add(5 * time.Minute).Unix()}
+	access.Signature = base58.Encode(ed25519.Sign(key, []byte(access.Message(idx))))
+	return a, access
+}
+
 func TestSolSurplusReturn(t *testing.T) {
 	for i, tc := range []struct {
 		fault             string
@@ -54,6 +67,7 @@ func TestSolSurplusReturn(t *testing.T) {
 		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
 			name := fmt.Sprintf("sol_return_%d", i)
 			ctx, db, _, s, _ := settlementFixture(t, name, false)
+			mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer'),(2,'second')")
 			actor := reviewAdmin(t, db, s, testRun.Name("redis", name))
 			wallet, payer, _ := ed25519.GenerateKey(nil)
 			treasury, platform, _ := ed25519.GenerateKey(nil)
@@ -71,6 +85,40 @@ func TestSolSurplusReturn(t *testing.T) {
 			cmd := prepareSurplusReview(t, ctx, db, s, actor, proof.Receipt, "40000")
 			returns := s.SolSurplusReturns()
 			k := bo.SurplusKey{Signature: incoming}
+			account, access := surplusReader(t, s, payer)
+			list := func(state string) bo.AppSurplus {
+				t.Helper()
+				items, more, err := s.ListSolSurplus(ctx, account, access, 1)
+				if err != nil || more || len(items) != 1 || items[0].State != state || items[0].EventIdx != cmd.EventIdx || items[0].Wallet != dst {
+					t.Fatal("wallet progress", state, items, err)
+				}
+				return items[0]
+			}
+			list(bo.SurplusReview)
+			_, other := surplusReader(t, s, platform)
+			if items, _, err := s.ListSolSurplus(ctx, account, other, 1); err != nil || len(items) != 0 {
+				t.Fatal("foreign wallet", items, err)
+			}
+			if _, _, err := s.ListSolSurplus(ctx, user.Actor{UserID: 2, AuthVersion: 1}, access, 1); err == nil {
+				t.Fatal("cross-account read")
+			}
+			idx, err := s.Idx(bo.Product, account.UserID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, delta := range []time.Duration{-time.Second, 6 * time.Minute} {
+				expired := access
+				expired.Until = time.Now().Add(delta).Unix()
+				expired.Signature = base58.Encode(ed25519.Sign(payer, []byte(expired.Message(idx))))
+				if _, _, err := s.ListSolSurplus(ctx, account, expired, 1); err == nil {
+					t.Fatal("invalid read window", delta)
+				}
+			}
+			invalidRead := access
+			invalidRead.Signature = other.Signature
+			if _, _, err := s.ListSolSurplus(ctx, account, invalidRead, 1); err == nil {
+				t.Fatal("foreign signature")
+			}
 			if _, err = returns.Quote(ctx, chain, k, sender); err == nil {
 				t.Fatal("unreviewed return")
 			}
@@ -101,6 +149,10 @@ func TestSolSurplusReturn(t *testing.T) {
 				}
 			}
 			read("0.00006", bo.SurplusReady)
+			list(bo.SurplusReady)
+			if _, err = s.QuoteSolSurplus(ctx, chain, account, other, cmd.EventIdx); err == nil {
+				t.Fatal("foreign quote")
+			}
 			node.fee.Store(60000)
 			if _, err = returns.Quote(ctx, chain, k, sender); tc.fault == bo.SurplusPayer && err == nil {
 				t.Fatal("zero net quote")
@@ -109,12 +161,32 @@ func TestSolSurplusReturn(t *testing.T) {
 			if tc.lowerFee {
 				node.fee.Store(6000)
 			}
+			if tc.failure {
+				expired, e := s.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx)
+				if e != nil {
+					t.Fatal(e)
+				}
+				sig := base58.Encode(ed25519.Sign(payer, []byte(expired.Quote.Message())))
+				if _, e = s.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, expired.QuoteIdx, sig); e != nil {
+					t.Fatal(e)
+				}
+				mustExec(t, db, "UPDATE chain_sol_surplus_consent SET valid_until=1 WHERE quote_idx=?", expired.QuoteIdx)
+				list(bo.SurplusReady)
+				if _, e = returns.SignAccepted(ctx, chain, k, platform, 10000); e == nil {
+					t.Fatal("expired operator approval")
+				}
+			}
 			var previousConsent string
 			var previousDeadline int64
 			sign := func(want string, cap int64) bo.SurplusView {
 				t.Helper()
-				q, err := returns.Quote(ctx, chain, k, sender)
-				if err != nil || q.Net != want || q.TotalCap != cap {
+				old, err := s.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				request, err := s.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx)
+				q := request.Quote
+				if err != nil || q == nil || q.Sponsor != sender || q.Net != want || q.TotalCap != cap {
 					t.Fatal("quote", q, err)
 				}
 				if previousConsent != "" {
@@ -127,17 +199,53 @@ func TestSolSurplusReturn(t *testing.T) {
 					t.Fatal("accepted non-payer")
 				}
 				auth := base58.Encode(ed25519.Sign(payer, []byte(q.Message())))
-				if _, err = returns.Sign(ctx, chain, k, platform, q.ValidUntil, 1, auth); err == nil {
+				if _, err = returns.SignAccepted(ctx, chain, k, platform, 10000); err == nil {
+					t.Fatal("unsigned quote")
+				}
+				for _, tc := range []struct{ idx, sig string }{{old.QuoteIdx, auth}, {request.QuoteIdx, invalid}, {request.QuoteIdx, access.Signature}} {
+					if _, err = s.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, tc.idx, tc.sig); err == nil {
+						t.Fatal("invalid authorization")
+					}
+				}
+				if _, err = s.AuthorizeSolSurplus(ctx, user.Actor{UserID: 2, AuthVersion: 1}, cmd.EventIdx, request.QuoteIdx, auth); err == nil {
+					t.Fatal("cross-account authorization")
+				}
+				results := make(chan error, 2)
+				for range 2 {
+					go func() {
+						_, e := s.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, request.QuoteIdx, auth)
+						results <- e
+					}()
+				}
+				for range 2 {
+					if e := <-results; e != nil {
+						t.Fatal(e)
+					}
+				}
+				if pending := list(bo.SurplusAuthorized); pending.Quote == nil || pending.Quote.Message() != q.Message() || pending.Sent != "" {
+					t.Fatal(pending)
+				}
+				if previousConsent == "" {
+					read("0.00006", bo.SurplusAuthorized)
+				}
+				if _, err = s.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx); err == nil {
+					t.Fatal("overwrote accepted quote")
+				}
+				if _, err = returns.SignAccepted(ctx, chain, k, platform, 1); err == nil {
 					t.Fatal("operator fee limit")
 				}
 				node.fee.Store(q.NetworkFee + 1)
-				if _, err = returns.Sign(ctx, chain, k, platform, q.ValidUntil, 10000, auth); err == nil {
+				if _, err = returns.SignAccepted(ctx, chain, k, platform, 10000); err == nil {
 					t.Fatal("stale authorization")
 				}
 				node.fee.Store(q.NetworkFee)
-				v, err := returns.Sign(ctx, chain, k, platform, q.ValidUntil, 10000, auth)
+				v, err := returns.SignAccepted(ctx, chain, k, platform, 10000)
 				if err != nil || v.State != bo.SurplusPaying || v.Outgoing == "" {
 					t.Fatal("sign", v, err)
+				}
+				inflight := list(bo.SurplusPaying)
+				if inflight.Outgoing != v.Outgoing || inflight.Sent != "" || inflight.Quote != nil {
+					t.Fatal(inflight)
 				}
 				previousConsent, previousDeadline = auth, q.ValidUntil
 				if _, err = returns.Sign(ctx, chain, k, platform, q.ValidUntil, 10000, invalid); err == nil {
@@ -165,6 +273,9 @@ func TestSolSurplusReturn(t *testing.T) {
 					t.Fatal("final failure", failed, err)
 				}
 				read("0.00006", bo.SurplusFeeReview)
+				if failedView := list(bo.SurplusFeeReview); failedView.LastFee.Int64 != 5000 || failedView.ChargedLamports != 0 {
+					t.Fatal(failedView)
+				}
 				if err = s.ReviewSurplus(ctx, actor, cmd, "wrong", bo.SurplusPayer); err == nil {
 					t.Fatal("wrong failure")
 				}
@@ -206,6 +317,10 @@ func TestSolSurplusReturn(t *testing.T) {
 				final, err := returns.Step(ctx, chain, k, v.Outgoing)
 				if err != nil {
 					t.Fatal("final receipt", err)
+				}
+				item := list(final.State)
+				if item.Pending != final.Pending || item.Sent != strconv.FormatInt(60000-cap, 10) || item.LastFee.Int64 != 5000 || item.ChargedLamports != final.ChargedLamports {
+					t.Fatal("settled view", item)
 				}
 				if tc.lowerFee {
 					if final.State != bo.SurplusResidual || final.ChargedLamports != 5000 {

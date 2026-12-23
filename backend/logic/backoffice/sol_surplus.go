@@ -19,6 +19,8 @@ import (
 )
 
 const (
+	SurplusReview       = "review"
+	SurplusAuthorized   = "authorized"
 	SurplusPayer        = "payer"
 	SurplusPlatform     = "platform"
 	SurplusReady        = "ready"

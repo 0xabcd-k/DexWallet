@@ -27,6 +27,7 @@ function WalletAssets({ userIdx }: { userIdx: string }) {
     {!loading && !wallets.length && <p>{t('chainNoWallet')}</p>}
     <p><Link to="/receive?tab=chain">{t('receiveChain')}</Link>{' · '}<Link to="/chain-transfer">{t('transferChain')}</Link></p>
     <p><Link to="/local-wallets">{t('localWallets')}</Link>{' · '}<Link to="/wallet-connections">{t('nativeWallets')}</Link></p>
+    <p><Link to="/sol-surplus">{t('surplusTitle')}</Link></p>
     <Button onClick={refresh}>{t('localRefresh')}</Button>
   </section>;
 }

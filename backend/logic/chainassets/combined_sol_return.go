@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 	"github.com/mr-tron/base58"
 	"github.com/shopspring/decimal"
@@ -25,6 +26,8 @@ type SolReturnTransfer struct {
 func (s *Service) SolReturnTransfer(ctx context.Context, asset, sender, recipient, atoms string) (SolReturnTransfer, error) {
 	return s.solReturnTransfer(ctx, asset, sender, recipient, atoms, false)
 }
+
+var ErrSurplusTooSmall = errors.New("SOL surplus does not cover network fee")
 
 // SOL surplus refunds may fund exactly one network fee from the remaining
 // amount. Requote the actual net message under the same blockhash.
@@ -91,7 +94,7 @@ func (s *Service) solReturnTransfer(ctx context.Context, asset, sender, recipien
 		}
 		if deductFee {
 			if native <= fee {
-				return empty, errors.New("SOL surplus does not cover network fee")
+				return empty, ErrSurplusTooSmall
 			}
 			native -= fee
 			hash, _ := base58.Decode(block.Blockhash)
@@ -114,6 +117,18 @@ func (s *Service) solReturnTransfer(ctx context.Context, asset, sender, recipien
 		return out, nil
 	}
 	return empty, errors.New("Devnet route required")
+}
+
+// SurplusSponsor uses the configured Devnet SOL route and the same per-user
+// RPC budget as checkout. The payer cannot supply a platform address.
+func (s *Service) SurplusSponsor(ctx context.Context, userID int64) (string, error) {
+	if !s.SupportsMerchantSol(SolanaDevnetSOL) || s.limiter == nil {
+		return "", apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if err := s.limiter.Allow(ctx, userID); err != nil {
+		return "", err
+	}
+	return base58.Encode(s.quotes.solana[SolanaDevnetSOL].payer[:]), nil
 }
 
 type SolReturnQuote struct {

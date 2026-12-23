@@ -52,8 +52,17 @@ func TestDevnetSurplusLive(t *testing.T) {
 	root, db, _, s, _ := settlementFixture(t, name, false)
 	ctx, cancel := context.WithTimeout(root, 3*time.Minute)
 	defer cancel()
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer'),(2,'second')")
 	actor := reviewAdmin(t, db, s, testRun.Name("redis", name))
-	chain, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "https://api.devnet.solana.com"}}, Timeout: 12 * time.Second}, nil)
+	now := time.Now().Unix()
+	chain, err := chainassets.New(chainassets.Config{
+		Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "https://api.devnet.solana.com"}}, Timeout: 12 * time.Second,
+		DepositQuotes: &chainassets.DepositQuoteConfig{
+			Version: "app-refund", AsOf: now - 20, ValidUntil: now + 300,
+			SolanaSOL: &chainassets.SolanaDepositFeeConfig{Recipient: collector, FeePayer: sponsor}, SolanaSOLReviewAfter: time.Minute,
+			Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.SolanaDevnetSOL, USDPerCoin: "3000", EstimatedGas: "0"}},
+		},
+	}, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,12 +109,22 @@ func TestDevnetSurplusLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	returns := s.SolSurplusReturns()
-	quote, err := returns.Quote(ctx, chain, k, sponsor)
-	if err != nil || quote.Wallet != wallet || quote.Pending != "50000" || quote.TotalCap > 10000 || quote.TotalCap != quote.NetworkFee {
+	account, access := surplusReader(t, s, keys.User)
+	pending, more, err := s.ListSolSurplus(ctx, account, access, 1)
+	if err != nil || more || len(pending) != 1 || pending[0].State != bo.SurplusReady || pending[0].Incoming != k {
+		t.Fatal(pending, err)
+	}
+	request, err := s.QuoteSolSurplus(ctx, chain, account, access, pending[0].EventIdx)
+	quote := request.Quote
+	if err != nil || quote == nil || quote.Sponsor != sponsor || quote.Wallet != wallet || quote.Pending != "50000" || quote.TotalCap > 10000 || quote.TotalCap != quote.NetworkFee {
 		t.Fatal(quote, err)
 	}
 	consent := base58.Encode(ed25519.Sign(keys.User, []byte(quote.Message())))
-	signed, err := returns.Sign(ctx, chain, k, keys.Sponsor, quote.ValidUntil, 10000, consent)
+	accepted, err := s.AuthorizeSolSurplus(ctx, account, request.EventIdx, request.QuoteIdx, consent)
+	if err != nil || accepted.State != bo.SurplusAuthorized {
+		t.Fatal(accepted, err)
+	}
+	signed, err := returns.SignAccepted(ctx, chain, k, keys.Sponsor, 10000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +146,10 @@ func TestDevnetSurplusLive(t *testing.T) {
 	paid, err := receipts.Find(ctx, q.Network, signed.Outgoing, 0)
 	if err != nil || paid.Event.Atoms != quote.Net || paid.Event.RecipientOwner != wallet {
 		t.Fatal(paid, err)
+	}
+	items, _, err := s.ListSolSurplus(ctx, account, access, 1)
+	if err != nil || len(items) != 1 || items[0].State != bo.SurplusReturned || items[0].Sent != quote.Net || items[0].LastFee.Int64 != quote.NetworkFee || items[0].Outgoing != signed.Outgoing {
+		t.Fatal(items, err)
 	}
 	var payouts, vouchers int
 	if err = db.QueryRow("SELECT (SELECT COUNT(*) FROM solana_payout),(SELECT COUNT(*) FROM ledger_voucher)").Scan(&payouts, &vouchers); err != nil || payouts != 1 || vouchers != 0 {

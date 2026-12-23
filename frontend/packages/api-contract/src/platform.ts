@@ -4079,6 +4079,69 @@ export interface SolSettlementResponse {
 	data: SolSettlementData
 }
 
+export interface SolSurplusAccess {
+	wallet: string
+	readUntil: number
+	readSignature: string
+}
+
+export interface SolSurplusAuthorizeRequest {
+	eventIdx: string
+	quoteIdx: string
+	walletSignature: string
+}
+
+export interface SolSurplusItem {
+	eventIdx: string
+	incoming: string
+	instruction: number
+	wallet: string
+	collector: string
+	excessLamports: string
+	pendingLamports: string
+	chargedLamports: string
+	state: string
+	responsibility?: string
+	outgoing?: string
+	lastFeeLamports?: string
+	sentLamports?: string
+	quoteIdx?: string
+	sponsor?: string
+	netLamports?: string
+	feeLamports?: string
+	totalCapLamports?: string
+	validUntil?: number
+}
+
+export interface SolSurplusListData {
+	items: Array<SolSurplusItem>
+	hasMore: boolean
+}
+
+export interface SolSurplusListRequest {
+	access: SolSurplusAccess
+	page: number
+}
+
+export interface SolSurplusListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: SolSurplusListData
+}
+
+export interface SolSurplusQuoteRequest {
+	access: SolSurplusAccess
+	eventIdx: string
+}
+
+export interface SolSurplusResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: SolSurplusItem
+}
+
 export interface SubmitSettlementAddressRequest {
 	merchantIdx: string
 	expectedVersion: number

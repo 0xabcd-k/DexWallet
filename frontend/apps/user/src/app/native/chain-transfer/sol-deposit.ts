@@ -4,10 +4,8 @@ import { base58, base64 } from '@scure/base';
 import { bytesToHex, concatBytes } from '@noble/hashes/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { signWithSeed } from './sign-with-seed';
-import { HDKey } from 'micro-key-producer/slip10.js';
+import { signLocalSolMessage } from './sign-local-sol';
 import { userRequest } from '../../../api/account';
-import { DERIVATION, WalletError } from '../local-wallet/crypto';
 import { atomicAmount } from './api';
 
 import { solanaAssetSymbol, solanaDepositUSDC, solanaTestUSDTPrefix, depositTokenMint, solanaDepositSOL as sol } from '../../../api/solana-assets';
@@ -166,18 +164,6 @@ export function signLocalMerchantSol(userIdx: string, walletId: string, q: Merch
 
 export async function signLocalSolDeposit(userIdx: string, walletId: string, q: DepositQuoteData, o: SolDepositOrderData, signal: AbortSignal) {
   return signLocalSolMessage(userIdx, walletId, q.walletAddress!, checkedSolMessage(q, o), signal);
-}
-
-function signLocalSolMessage(userIdx: string, walletId: string, address: string, msg: Uint8Array, signal: AbortSignal) {
-  return signWithSeed(userIdx, walletId, signal, seed => {
-    const root = HDKey.fromMasterSeed(seed), key = root.derive(DERIVATION.solana);
-    try {
-      if (base58.encode(key.publicKeyRaw) !== address) throw new WalletError('LOCAL_VIEW_CLOSED');
-      return base58.encode(ed25519.sign(msg, key.privateKey));
-    } finally {
-      for (const node of [root, key]) { node.privateKey.fill(0); node.chainCode.fill(0); }
-    }
-  });
 }
 
 export async function authorizeSolDeposit(userIdx: string, walletId: string, quote: DepositQuoteData, deadline: number, signal: AbortSignal) {

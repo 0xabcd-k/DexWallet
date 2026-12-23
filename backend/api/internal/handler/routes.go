@@ -1239,6 +1239,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/user/merchant-checkout/reserve-ton-fees",
 					Handler: checkout.ReserveMerchantTonFeesHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/sol-surplus-returns/authorize",
+					Handler: checkout.AuthorizeSolSurplusHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/sol-surplus-returns/list",
+					Handler: checkout.ListSolSurplusHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/sol-surplus-returns/quote",
+					Handler: checkout.QuoteSolSurplusHandler(serverCtx),
+				},
 			}...,
 		),
 	)

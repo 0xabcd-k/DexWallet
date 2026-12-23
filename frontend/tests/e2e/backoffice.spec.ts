@@ -536,6 +536,7 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
   };
   let splits = 0;
   let reviewed = false;
+  let authorized = false;
   await page.route('**/api/v1/admin/exceptions/' + r.idx + '/review-return', route => {
     expect(route.request().postDataJSON()).toEqual({ requestIdx: r.requestIdx, signature: r.signature,
       reason: 'wallet checked', responsibility: 'payer', revision: 2 });
@@ -544,7 +545,7 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
   });
   await page.route('**/api/v1/admin/exceptions?*', route => {
     const item = splits ? { ...r, issues: ['excess_pending'], canAllocate: false, allocatedQuantity: '10', liabilityQuantity: '2',
-      canReviewReturn: !reviewed, ...(reviewed ? { returnState: 'ready', returnResponsibility: 'payer' } : {}) } : r;
+      canReviewReturn: !reviewed, ...(reviewed ? { returnState: authorized ? 'authorized' : 'ready', returnResponsibility: 'payer' } : {}) } : r;
     return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items: [item], hasMore: false,
       liabilities: [{ network: 'solana-devnet', assetId: r.assetId, quantity: item.liabilityQuantity, eventCount: 1 }] }) });
   });
@@ -587,6 +588,9 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
   expect(reviewed).toBe(false);
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByText('Awaiting original wallet signature')).toBeVisible();
+  authorized = true;
+  await page.reload();
+  await expect(page.getByText('Approved by original wallet, awaiting platform signature')).toBeVisible();
   await expect(page.locator('.ex-totals strong')).toHaveText('2');
   expect(splits).toBe(1);
 });

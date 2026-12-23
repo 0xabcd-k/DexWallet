@@ -64,3 +64,10 @@ ALTER TABLE chain_sol_surplus_attempt
     previous_id>=0 AND previous_id<>payout_id AND prior_charge>=0 AND quoted_fee>0 AND fee_cap>=prior_charge
     AND valid_until>0 AND wallet_signature<>'' AND gross_atoms REGEXP '^[1-9][0-9]{0,19}$'
     AND (network_fee IS NULL OR network_fee>=0) AND fee_bearer IN ('','platform','payer'));
+
+ALTER TABLE chain_sol_surplus_consent
+ ADD CONSTRAINT fk_sol_consent_case FOREIGN KEY (event_id) REFERENCES chain_sol_surplus_return (event_id),
+ ADD CONSTRAINT fk_sol_consent_user FOREIGN KEY (user_id) REFERENCES `user` (id),
+ ADD CONSTRAINT ck_sol_surplus_consent CHECK (
+    previous_id>=0 AND quoted_fee>0 AND valid_until>0 AND sponsor<>'' AND CHAR_LENGTH(quote_idx)=32
+    AND (wallet_signature='')=(accepted_at IS NULL));

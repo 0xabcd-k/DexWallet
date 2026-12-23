@@ -77,12 +77,16 @@ func (q SurplusQuote) Message() string {
 }
 
 func (q SurplusQuote) verify(signature string) bool {
-	if len(signature) > 88 {
+	return verifySurplusSignature(q.Wallet, q.Message(), signature)
+}
+
+func verifySurplusSignature(address, message, signature string) bool {
+	if len(address) > 44 || len(signature) > 88 || address == chainreceipt.SystemProgram {
 		return false
 	}
-	wallet, e1 := base58.Decode(q.Wallet)
+	wallet, e1 := base58.Decode(address)
 	sig, e2 := base58.Decode(signature)
-	return e1 == nil && e2 == nil && len(wallet) == ed25519.PublicKeySize && ed25519.Verify(wallet, []byte(q.Message()), sig)
+	return e1 == nil && e2 == nil && len(wallet) == ed25519.PublicKeySize && ed25519.Verify(wallet, []byte(message), sig)
 }
 
 func surplusTerms(v SurplusView, sender string, fee, until int64) (q SurplusQuote, err error) {
