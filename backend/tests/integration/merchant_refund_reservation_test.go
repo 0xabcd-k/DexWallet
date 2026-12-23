@@ -82,7 +82,16 @@ func TestMerchantRefundSharedPayable(t *testing.T) {
 	for range 2 {
 		reviewCash(second, bo.Approve)
 	}
-	f.check(t, "3.10", "0", 0)
+	// The TON refund was rejected. The merchant statement covers both orders
+	// and must contain exactly one debit for the second balance refund.
+	f.checkTONAccounting(t, "3.10", "0", 0)
+	rows := checkRefundStatement(t, ctx, s, "0", 1)
+	for _, row := range rows {
+		if row.Kind == bo.StatementRefundDebit && (row.Realm != bo.RefundRealm || idx(row.Realm, row.ReferenceID) != second ||
+			row.OrderNo != o.OrderNo || row.Payable.StringFixed(2) != "-"+amount || !row.Available().IsZero()) {
+			t.Fatal("debit attributed to the wrong refund", row)
+		}
+	}
 	f.checkCombinedTONCredit(t, false)
 	var count int
 	if err = f.db.QueryRow("SELECT COUNT(*) FROM merchant_delivery WHERE event_version=2 AND order_id=? AND refund_id IS NOT NULL", o.Id).Scan(&count); err != nil || count != 1 {

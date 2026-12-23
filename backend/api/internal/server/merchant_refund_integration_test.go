@@ -35,6 +35,28 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 			t.Fatal("inconsistent refund accounting", usd, payable, held, completed, err)
 		}
 	}
+	// Both users started with $80. This is the only paid order. Check the
+	// merchant and platform views at the same business transitions.
+	checkViews := func(users, payable, held, available string) {
+		t.Helper()
+		_, body := call("GET", "/v1/merchant/funds", merchant, nil, 200, "OK")
+		var funds types.MerchantFundsData
+		if err := json.Unmarshal(body, &funds); err != nil || funds.IncomeUsd != order.AmountUsd || funds.PayableUsd != payable ||
+			funds.RefundHeldUsd != held || funds.SettlementHeldUsd != "0.00" || funds.AvailableUsd != available {
+			t.Fatal("merchant funds after payment or refund", err, funds)
+		}
+		d := readDashboard(t, call, merchant)
+		if d.MerchantIdx != funds.MerchantIdx || d.AvailableUsd != funds.AvailableUsd || d.RefundHeldUsd != funds.RefundHeldUsd || d.SettlementHeldUsd != funds.SettlementHeldUsd {
+			t.Fatal("dashboard does not match merchant funds", d, funds)
+		}
+		_, body = call("GET", "/v1/admin/reconciliation", admin, nil, 200, "OK")
+		var report types.AdminReconciliationData
+		if err := json.Unmarshal(body, &report); err != nil || report.AvailableUsd != users || report.PayableUsd != payable ||
+			report.RefundHeldUsd != held || report.SettlementHeldUsd != "0.00" || report.User+report.Merchant+report.Document+report.Voucher != 0 || len(report.Items) != 0 {
+			t.Fatal("unexpected platform reconciliation after payment or refund", err, report)
+		}
+	}
+	checkViews("147.50", "12.50", "0.00", "12.50")
 	if !order.RefundEnabled || order.RefundableUsd != "12.50" || order.EventVersion != 1 {
 		t.Fatal(order)
 	}
@@ -95,6 +117,7 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 		t.Fatal("duplicate reservation")
 	}
 	check("67.50", "12.50", "12.50", 0)
+	checkViews("147.50", "12.50", "12.50", "0.00")
 	review.Decision, review.Reason = bo.RejectRefund, "more information needed"
 	call("POST", endpoint(first.RefundIdx), admin, review, 200, "OK")
 	call("POST", endpoint(first.RefundIdx), admin, review, 200, "OK")
@@ -106,6 +129,7 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	}
 	call("POST", path+"/refund", merchant, cmd, 200, "OK") // lost response from the rejected application
 	check("67.50", "12.50", "0", 0)
+	checkViews("147.50", "12.50", "0.00", "12.50")
 	cmd.Attempt++
 	cmd.Reason = "new evidence"
 	auth, err := s.Backoffice.Authenticate(ctx, bo.Merchant, merchant, "refund-race")
@@ -163,6 +187,7 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	exec("ALTER TABLE merchant_delivery ADD CONSTRAINT test_refund_fault CHECK (event_version=1)")
 	call("POST", endpoint(second.RefundIdx), admin, review, 500, "INTERNAL_ERROR")
 	check("67.50", "12.50", "12.50", 0)
+	checkViews("147.50", "12.50", "12.50", "0.00")
 	exec("ALTER TABLE merchant_delivery DROP CHECK test_refund_fault")
 	operator, err := s.Backoffice.Authenticate(ctx, bo.Admin, admin, "refund-review-race")
 	if err != nil {
@@ -179,6 +204,7 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	call("POST", path+"/refund", merchant, cmd, 409, "CONFLICT")
 	call("POST", "/v1/user/merchant-checkout/pay-balance", tokens[0], in, 200, "OK")
 	check("80.00", "0", "0", 1)
+	checkViews("160.00", "0.00", "0.00", "0.00")
 	const report = "/v1/merchant/fund-statement"
 	call("GET", report, admin, nil, 401, "UNAUTHENTICATED")
 	for _, bad := range []string{"?view=unknown", "?mode=download", "?fromDate=2026-09-31", "?fromDate=2026-03-10&toDate=2026-03-01", "?settlementIdx=bad"} {
@@ -260,6 +286,10 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	default:
 		t.Fatal("missing signed refund webhook")
 	}
+	if work = readWorkbench(t, call, admin, "?scope=delivery"); work.Delivery != 0 || work.Refund != 0 {
+		t.Fatal("resolved refund or delivery still awaiting action", work)
+	}
+	checkViews("160.00", "0.00", "0.00", "0.00")
 	settings.ExpectedVersion++
 	settings.Endpoint, settings.Operation = "", bo.WebhookDisable
 	call("POST", hookPath, merchant, settings, 200, "OK")

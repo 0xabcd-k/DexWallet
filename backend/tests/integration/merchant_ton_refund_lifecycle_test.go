@@ -42,7 +42,12 @@ func (f tonPaidFixture) application(t *testing.T, limit int64) bo.ApplyTONRefund
 }
 
 func (f tonPaidFixture) check(t *testing.T, balance, hold string, completed int) {
+	t.Helper()
 	checkRefundStatement(t, f.ctx, f.svc, hold, completed)
+	f.checkTONAccounting(t, balance, hold, completed)
+}
+
+func (f tonPaidFixture) checkTONAccounting(t *testing.T, balance, hold string, completed int) {
 	t.Helper()
 	var ok bool
 	err := f.db.QueryRow(`SELECT balance_usd=? AND refund_held_usd=? AND
@@ -218,7 +223,7 @@ func testTONRefundRecovery(t *testing.T, combined bool) {
 			if mode == "settled" {
 				node.proof = archive.Evidence
 				if combined {
-					f.checkTONRefundRollback(t, held, advance)
+					f.checkTONRefundRollback(t, label+mode, held, advance)
 					payouts = f.payouts(t)
 					f.settleBehindBalancePayment(t, advance)
 				}
@@ -471,13 +476,43 @@ func (f tonPaidFixture) settleBehindBalancePayment(t *testing.T, advance func() 
 	}
 }
 
-func (f tonPaidFixture) checkTONRefundRollback(t *testing.T, held string, advance func() error) {
+func (f tonPaidFixture) checkTONRefundRollback(t *testing.T, name, held string, advance func() error) {
 	t.Helper()
 	mustExec(t, f.db, "UPDATE merchant_payable SET refund_held_usd=?-0.01 WHERE merchant_id=1", held)
 	if err := advance(); err == nil {
 		t.Fatal("settled without the full reservation")
 	}
-	f.check(t, "12.50", decimal.RequireFromString(held).Sub(decimal.New(1, -2)).StringFixed(2), 0)
+	// The injected shortfall changes the payable row only. The original
+	// authorization still backs the full statement and reconciliation amount.
+	short := decimal.RequireFromString(held).Sub(decimal.New(1, -2)).StringFixed(2)
+	f.checkTONAccounting(t, "12.50", short, 0)
+	checkRefundStatement(t, f.ctx, f.svc, held, 0)
+	admin := reviewAdmin(t, f.db, f.svc, testRun.Name("redis", name))
+	checkDifference := func(want int) {
+		t.Helper()
+		_, issues, err := f.svc.AdminReconciliation(f.ctx, admin, bo.ReconcileMerchant, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, issue := range issues {
+			if issue.Kind != bo.ReconcileRefundHeld {
+				continue
+			}
+			found++
+			if issue.Recorded.StringFixed(2) != short || issue.Expected.StringFixed(2) != held {
+				t.Fatal("wrong refund hold difference", issue)
+			}
+			rows, more, err := f.svc.AdminReconciliationEvidence(f.ctx, admin, issue.Kind, issue.Idx, 1)
+			if err != nil || more || len(rows) != 1 || rows[0].OrderNo != "book" || rows[0].Amount.StringFixed(2) != held {
+				t.Fatal("missing original TON refund reservation", rows, err)
+			}
+		}
+		if found != want {
+			t.Fatal("unexpected refund hold discrepancy count", found, issues)
+		}
+	}
+	checkDifference(1)
 	f.checkCombinedTONCredit(t, false)
 	mustExec(t, f.db, "UPDATE merchant_payable SET refund_held_usd=? WHERE merchant_id=1", held)
 	mustExec(t, f.db, "ALTER TABLE event_outbox ADD CONSTRAINT reject_ton_refund CHECK (kind<>'merchant.ton_refunded')")
@@ -485,6 +520,7 @@ func (f tonPaidFixture) checkTONRefundRollback(t *testing.T, held string, advanc
 		t.Fatal("missing rollback", err)
 	}
 	f.check(t, "12.50", held, 0)
+	checkDifference(0)
 	f.checkCombinedTONCredit(t, false)
 	mustExec(t, f.db, "ALTER TABLE event_outbox DROP CHECK reject_ton_refund")
 }
@@ -561,7 +597,7 @@ func testTONUSDTRefundRecovery(t *testing.T, combined bool) {
 			if mode == "settled" {
 				node.proof = archive.Evidence
 				if combined {
-					f.checkTONRefundRollback(t, held, advance)
+					f.checkTONRefundRollback(t, label+mode, held, advance)
 					payouts = f.payouts(t)
 					f.settleBehindBalancePayment(t, advance)
 				}

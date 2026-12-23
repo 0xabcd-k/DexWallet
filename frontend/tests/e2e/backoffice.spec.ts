@@ -510,6 +510,10 @@ test('USD reconciliation keeps amounts exact, filters differences and traces the
   await expect(evidence.getByText('12.50 USD')).toBeVisible();
   await page.getByRole('link', { name: 'Back to operations inbox' }).click();
   await expect(page).toHaveURL(url);
+  await expect(page.getByRole('button', { name: 'Payment tracking 0' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Waiting time')).toHaveValue('newest');
+  await expect(page.getByText('No matching items.')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('USD discrepancies to review · 2');
 });
 
 test('USD reconciliation errors stay separate from the inbox and never report a clean result', async ({ page }) => {
@@ -568,6 +572,10 @@ test('channel health separates rate, scan and review alerts and opens the origin
   await expect(page.getByText('signed-payment', { exact: true }).first()).toBeVisible();
   await page.getByRole('link', { name: 'Back to operations inbox' }).click();
   await expect(page).toHaveURL(url);
+  await expect(page.getByRole('button', { name: 'Webhook issues 0' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Waiting time')).toHaveValue('newest');
+  await expect(page.getByText('No matching items.')).toBeVisible();
+  await expect(panel.getByRole('alert')).toContainText('Solana Devnet');
 });
 
 test('channel health automatically discards stale results after an error and keeps the inbox available', async ({ page }) => {

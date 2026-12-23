@@ -241,7 +241,7 @@ func TestMerchantOrderExport(t *testing.T) {
 
 // Some chain fixtures seed extra payable directly. Reconcile the full
 // reservation history and number of debits independently of that seed.
-func checkRefundStatement(t *testing.T, ctx context.Context, s *bo.Service, held string, completed int) {
+func checkRefundStatement(t *testing.T, ctx context.Context, s *bo.Service, held string, completed int) []bo.StatementItem {
 	t.Helper()
 	merchant := bo.Actor{ID: 1, Version: 1, Realm: bo.Merchant}
 	v, err := s.OwnMerchantStatement(ctx, merchant, bo.StatementFilter{Page: 1, Mode: bo.StatementPage, View: bo.StatementRefund})
@@ -257,9 +257,10 @@ func checkRefundStatement(t *testing.T, ctx context.Context, s *bo.Service, held
 		}
 	}
 	expected, err := decimal.NewFromString(held)
-	if err != nil || !total.Equal(expected) || count != completed {
+	if err != nil || v.HasMore || !total.Equal(expected) || count != completed {
 		t.Fatal("refund statement", held, completed, v.Items, err)
 	}
+	return v.Items
 }
 
 func TestMerchantStatementExport(t *testing.T) {
