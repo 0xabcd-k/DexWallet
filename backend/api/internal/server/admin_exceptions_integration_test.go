@@ -265,6 +265,7 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	if get("")[1].ReturnState != "authorized" {
 		t.Fatal("operator cannot see wallet authorization")
 	}
+	checkAppBaseSurplusHTTP(t, svc, admin, user, userIdx, origin, call, exec, read)
 	// Shared TON addresses can serve multiple payers with identical terms.
 	// An invalid memo must not pick a beneficiary by amount, address or time.
 	addr = exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('ton-testnet','shared-wallet','ton_memo')")

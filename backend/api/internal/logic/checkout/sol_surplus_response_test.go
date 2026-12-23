@@ -1,6 +1,7 @@
 package checkout
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/ethereum/go-ethereum/accounts"
 )
 
 // Shared with the App signer. SPL token quantities must never be exposed in
@@ -41,5 +43,26 @@ func testTokenRefundStatement(t *testing.T, name, asset, rate, net string, gas, 
 	item := surplusItem(bo.AppSurplus{SurplusView: v, EventIdx: row.EventIdx, QuoteIdx: row.QuoteIdx, Quote: &q})
 	if item != row || q.Message() != fixture.Message {
 		t.Fatalf("token terms differ: %+v\n%s", item, q.Message())
+	}
+}
+
+func TestBaseSurplusStatement(t *testing.T) {
+	data, err := os.ReadFile("testdata/base-eth-surplus.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Quote           types.BaseSurplusItem
+		Message, Digest string
+	}
+	if err = json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	r := fixture.Quote
+	v := bo.BaseSurplus{EventIdx: r.EventIdx, Incoming: r.Incoming, Collector: r.Collector, Wallet: r.Wallet, State: bo.SurplusReady, Responsibility: bo.SurplusPayer,
+		ExcessWei: r.ExcessWei, PendingWei: r.PendingWei, ChargedWei: r.ChargedWei, Outgoing: r.Outgoing, LastFeeWei: r.LastFeeWei, QuoteIdx: r.QuoteIdx,
+		Sponsor: r.Sponsor, BudgetWei: r.BudgetWei, TotalCapWei: r.TotalCapWei, NetWei: r.NetWei, ValidUntil: r.ValidUntil}
+	if baseSurplusItem(v) != r || v.Message() != fixture.Message || hex.EncodeToString(accounts.TextHash([]byte(v.Message()))) != fixture.Digest {
+		t.Fatal("Base statement differs from App", v.Message())
 	}
 }

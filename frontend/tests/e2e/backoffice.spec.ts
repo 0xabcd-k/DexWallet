@@ -596,9 +596,10 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
 });
 
 for (const { symbol, assetId } of [
+  { symbol: 'ETH', assetId: 'base-sepolia:eth' },
   { symbol: 'USDC', assetId: 'solana-devnet:usdc' },
   { symbol: 'test USDT', assetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5' },
-]) test('exception desk separates the ' + symbol + ' overpayment from failed refund fees in SOL', async ({ page }) => {
+]) test('exception desk separates the ' + symbol + ' overpayment from failed refund fees', async ({ page }) => {
   await openAdminSession(page);
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'merchant-receipt',
@@ -615,11 +616,12 @@ for (const { symbol, assetId } of [
   await page.goto('http://127.0.0.1:5175/exceptions');
   await page.getByRole('button', { name: 'Review evidence' }).click();
   const drawer = page.getByRole('dialog');
-  await expect(drawer.getByText('Devnet ' + symbol + ' overpayment refund')).toBeVisible();
+  const network = symbol === 'ETH' ? 'Base Sepolia' : 'Devnet';
+  await expect(drawer.getByText(network + ' ' + symbol + ' overpayment refund')).toBeVisible();
   const amount = (label: string) => drawer.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
   if (symbol === 'test USDT') await expect(amount('Project token mint')).toHaveText(assetId.split(':')[2]!);
   await expect(amount('Pending refund in ' + symbol)).toHaveText('0.584537');
-  await expect(amount('Last network fee in SOL')).toHaveText('0.000005');
+  await expect(amount('Last network fee in ' + (symbol === 'ETH' ? 'ETH' : 'SOL'))).toHaveText('0.000005');
   await expect(amount('Total charged to payer in ' + symbol)).toHaveText('0.015463');
 });
 

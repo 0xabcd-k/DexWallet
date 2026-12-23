@@ -89,7 +89,7 @@ func (d *ServiceContext) startBaseRecovery(ctx context.Context) error {
 	}
 	settlement := deposit.NewBaseExecution(sqlx.NewSqlConnFromDB(d.DB), d.Tx, d.Accounts, d.ChainAssets)
 	if d.Backoffice != nil && d.Backoffice.RefundsEnabled() {
-		recovery.WithMerchantRefund(d.Backoffice.BasePayouts().Settle).WithMerchantSettlement(d.Backoffice.BaseSettlements().Settle)
+		recovery.WithMerchantRefund(d.Backoffice.BasePayouts().Settle).WithSurplus(d.Backoffice.BaseSurplusReturns()).WithMerchantSettlement(d.Backoffice.BaseSettlements().Settle)
 	}
 	d.BaseRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleBase).WithChangeSettlement(settlement.SettleMerchantChange))
 	return d.BaseRecovery.Start(ctx)

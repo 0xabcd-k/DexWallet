@@ -66,3 +66,13 @@ func surplusItem(v bo.AppSurplus) types.SolSurplusItem {
 	}
 	return d
 }
+
+func baseWalletProof(a types.BaseSurplusAccess) bo.BaseSurplusAccess {
+	return bo.BaseSurplusAccess{Wallet: a.Wallet, Signature: a.ReadSignature, Until: a.ReadUntil}
+}
+
+func baseSurplusItem(v bo.BaseSurplus) types.BaseSurplusItem {
+	return types.BaseSurplusItem{EventIdx: v.EventIdx, Incoming: v.Incoming, Wallet: v.Wallet, Collector: v.Collector, State: v.State, Responsibility: v.Responsibility,
+		ExcessWei: v.ExcessWei, PendingWei: v.PendingWei, ChargedWei: v.ChargedWei, Outgoing: v.Outgoing, SentWei: v.SentWei, LastFeeWei: v.LastFeeWei,
+		QuoteIdx: v.QuoteIdx, Sponsor: v.Sponsor, BudgetWei: v.BudgetWei, TotalCapWei: v.TotalCapWei, NetWei: v.NetWei, ValidUntil: v.ValidUntil}
+}

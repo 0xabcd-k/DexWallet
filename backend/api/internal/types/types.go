@@ -903,6 +903,68 @@ type BaseRefundResponse struct {
 	Data    BaseRefundData `json:"data"`
 }
 
+type BaseSurplusAccess struct {
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+}
+
+type BaseSurplusAuthorizeRequest struct {
+	EventIdx        string `json:"eventIdx"`
+	QuoteIdx        string `json:"quoteIdx"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type BaseSurplusItem struct {
+	EventIdx       string `json:"eventIdx"`
+	Incoming       string `json:"incoming"`
+	Wallet         string `json:"wallet"`
+	Collector      string `json:"collector"`
+	State          string `json:"state"`
+	Responsibility string `json:"responsibility,optional,omitempty"`
+	ExcessWei      string `json:"excessWei"`
+	PendingWei     string `json:"pendingWei"`
+	ChargedWei     string `json:"chargedWei"`
+	Outgoing       string `json:"outgoing,optional,omitempty"`
+	SentWei        string `json:"sentWei,optional,omitempty"`
+	LastFeeWei     string `json:"lastFeeWei,optional,omitempty"`
+	QuoteIdx       string `json:"quoteIdx,optional,omitempty"`
+	Sponsor        string `json:"sponsor,optional,omitempty"`
+	BudgetWei      string `json:"budgetWei,optional,omitempty"`
+	TotalCapWei    string `json:"totalCapWei,optional,omitempty"`
+	NetWei         string `json:"netWei,optional,omitempty"`
+	ValidUntil     int64  `json:"validUntil,optional,omitempty"`
+}
+
+type BaseSurplusListData struct {
+	Items   []BaseSurplusItem `json:"items"`
+	HasMore bool              `json:"hasMore"`
+}
+
+type BaseSurplusListRequest struct {
+	Access BaseSurplusAccess `json:"access"`
+	Page   int64             `json:"page"`
+}
+
+type BaseSurplusListResponse struct {
+	Code    string              `json:"code,options=OK"`
+	Message string              `json:"message"`
+	TraceId string              `json:"traceId"`
+	Data    BaseSurplusListData `json:"data"`
+}
+
+type BaseSurplusQuoteRequest struct {
+	Access   BaseSurplusAccess `json:"access"`
+	EventIdx string            `json:"eventIdx"`
+}
+
+type BaseSurplusResponse struct {
+	Code    string          `json:"code,options=OK"`
+	Message string          `json:"message"`
+	TraceId string          `json:"traceId"`
+	Data    BaseSurplusItem `json:"data"`
+}
+
 type BaseUsdcWithdrawalPreviewData struct {
 	FirstReceiptFeeUsd string `json:"firstReceiptFeeUsd,optional,omitempty"`
 	Recipient          string `json:"recipient"`

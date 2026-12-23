@@ -942,6 +942,68 @@ export interface BaseRefundResponse {
 	data: BaseRefundData
 }
 
+export interface BaseSurplusAccess {
+	wallet: string
+	readUntil: number
+	readSignature: string
+}
+
+export interface BaseSurplusAuthorizeRequest {
+	eventIdx: string
+	quoteIdx: string
+	walletSignature: string
+}
+
+export interface BaseSurplusItem {
+	eventIdx: string
+	incoming: string
+	wallet: string
+	collector: string
+	state: string
+	responsibility?: string
+	excessWei: string
+	pendingWei: string
+	chargedWei: string
+	outgoing?: string
+	sentWei?: string
+	lastFeeWei?: string
+	quoteIdx?: string
+	sponsor?: string
+	budgetWei?: string
+	totalCapWei?: string
+	netWei?: string
+	validUntil?: number
+}
+
+export interface BaseSurplusListData {
+	items: Array<BaseSurplusItem>
+	hasMore: boolean
+}
+
+export interface BaseSurplusListRequest {
+	access: BaseSurplusAccess
+	page: number
+}
+
+export interface BaseSurplusListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BaseSurplusListData
+}
+
+export interface BaseSurplusQuoteRequest {
+	access: BaseSurplusAccess
+	eventIdx: string
+}
+
+export interface BaseSurplusResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BaseSurplusItem
+}
+
 export interface BaseUsdcWithdrawalPreviewData {
 	firstReceiptFeeUsd?: string
 	recipient: string

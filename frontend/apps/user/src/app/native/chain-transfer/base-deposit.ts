@@ -119,7 +119,7 @@ export async function authorizeBaseDeposit(userIdx: string, walletId: string, q:
   return accepted;
 }
 
-function signBaseDigest(userIdx: string, walletId: string, wallet: string, digest: Uint8Array, signal: AbortSignal, check: () => void) {
+export function signBaseDigest(userIdx: string, walletId: string, wallet: string, digest: Uint8Array, signal: AbortSignal, check: () => void) {
   return signWithSeed(userIdx, walletId, signal, seed => {
     const root = HDKey.fromMasterSeed(seed), key = root.derive(DERIVATION.base);
     try {

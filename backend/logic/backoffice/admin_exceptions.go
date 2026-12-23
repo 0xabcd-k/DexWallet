@@ -186,14 +186,19 @@ func (s *Service) pendingPayouts(ctx context.Context, query string, args []any) 
 
 const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,
  e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms,
- COALESCE(sur.pending_atoms,z.excess_atoms,'') pending_atoms, COALESCE(sur.state,'') return_state,
- COALESCE(sur.responsibility,'') return_responsibility, COALESCE(sp.signature,'') return_signature,
- sa.network_fee, sp.ata_funding_lamports, sur.charged_atoms,sc.valid_until consent_until
+ COALESCE(sur.pending_atoms,bsur.pending_wei,z.excess_atoms,'') pending_atoms, COALESCE(sur.state,bsur.state,'') return_state,
+ COALESCE(sur.responsibility,bsur.responsibility,'') return_responsibility, COALESCE(sp.signature,bp.tx_hash,'') return_signature,
+ COALESCE(CAST(sa.network_fee AS CHAR),ba.actual_wei) network_fee, sp.ata_funding_lamports,
+ COALESCE(CAST(sur.charged_atoms AS CHAR),bsur.charged_wei) charged_atoms,COALESCE(sc.valid_until,bc.valid_until) consent_until
  FROM visible v JOIN chain_transfer_event e ON e.id=v.source_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
  LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
  LEFT JOIN chain_receipt_surplus z ON z.event_id=e.id
+ LEFT JOIN chain_base_surplus_return bsur ON bsur.event_id=e.id
+ LEFT JOIN base_payout bp ON bp.id=bsur.payout_id
+ LEFT JOIN chain_base_surplus_attempt ba ON ba.payout_id=bp.id
+ LEFT JOIN chain_base_surplus_attempt bc ON bc.event_id=e.id AND bc.previous_id=COALESCE(bsur.payout_id,0) AND bc.wallet_signature<>'' AND bc.payout_id IS NULL
  LEFT JOIN chain_sol_surplus_return sur ON sur.event_id=e.id
  LEFT JOIN chain_sol_surplus_consent sc ON sc.event_id=sur.event_id AND sc.previous_id=COALESCE(sur.payout_id,0) AND sc.accepted_at IS NOT NULL
  LEFT JOIN solana_payout sp ON sp.id=sur.payout_id
@@ -217,8 +222,8 @@ type receiptRow struct {
 	Platform     bool           `db:"platform_source"`
 	Surplus      sql.NullString `db:"excess_atoms"`
 	Pending      string         `db:"pending_atoms"`
-	Fee          sql.NullInt64  `db:"network_fee"`
-	Charged      sql.NullInt64  `db:"charged_atoms"`
+	Fee          sql.NullString `db:"network_fee"`
+	Charged      sql.NullString `db:"charged_atoms"`
 }
 
 type receiveRoute struct {
@@ -252,13 +257,23 @@ func (s *Service) unmatchedReceipts(ctx context.Context, tx sqlx.Session, query 
 				return nil, err
 			}
 			if r.Fee.Valid {
-				r.ReturnFee = decimal.New(r.Fee.Int64, -9).String()
+				gasPlaces := int32(9)
+				if r.Chain == chainassets.BaseSepolia {
+					gasPlaces = 18
+				}
+				r.ReturnFee, err = receiptQuantity(r.Fee.String, gasPlaces)
+				if err != nil {
+					return nil, err
+				}
 				if r.Funding.Int64 > 0 {
 					r.ReturnFunding = decimal.New(r.Funding.Int64, -9).String()
 				}
 			}
 			if r.Charged.Valid {
-				r.ReturnCharged = decimal.NewFromInt(r.Charged.Int64).Shift(-r.Places).String()
+				r.ReturnCharged, err = receiptQuantity(r.Charged.String, r.Places)
+				if err != nil {
+					return nil, err
+				}
 			}
 			r.Issues = append(r.Issues, IssueSurplus)
 		} else if r.Platform {
@@ -349,7 +364,9 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			if r.ReturnState == SurplusReady && r.ConsentUntil.Int64 > time.Now().Unix() {
 				r.ReturnState = SurplusAuthorized
 			}
-			r.CanReviewReturn = s.localPaymentsEnabled && r.Chain == chainassets.SolanaDevnet && (s.surplusAssetEnabled(r.Asset) || r.ReturnState == SurplusFeeReview) && r.Event == chainreceipt.SolanaInstruction && !r.Platform && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
+			sol := r.Chain == chainassets.SolanaDevnet && (s.surplusAssetEnabled(r.Asset) || r.ReturnState == SurplusFeeReview) && r.Event == chainreceipt.SolanaInstruction
+			base := r.Chain == chainassets.BaseSepolia && r.Asset == chainassets.BaseSepoliaETH && r.Event == chainreceipt.EVMValue && r.Index == 0
+			r.CanReviewReturn = s.localPaymentsEnabled && (sol || base) && !r.Platform && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
 		case len(r.Atoms) < len(q.AmountAtoms) || len(r.Atoms) == len(q.AmountAtoms) && r.Atoms < q.AmountAtoms:
 			r.Issues = append(r.Issues, IssueUnder)
 		case r.Atoms != q.AmountAtoms:

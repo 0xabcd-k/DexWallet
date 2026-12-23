@@ -24,6 +24,7 @@ import (
 const BaseConfirmed = "confirmed"
 const BaseFailed = "failed"
 const MerchantSettlementPrefix = "merchant-settlement:"
+const BaseSurplusPrefix = "base-surplus:"
 const MerchantRefundPrefix = "merchant-refund:"
 const MerchantChangePrefix = "merchant-change:"
 const nativeTransferGas = 21000
@@ -37,7 +38,13 @@ type BaseNode interface {
 	PendingBaseNonce(context.Context, string) (uint64, error)
 	SubmitBaseETH(context.Context, *types.Transaction) error
 }
+type BaseSurplusSettlement interface {
+	ValidateBaseSurplus(context.Context, *model.BasePayout) (string, error)
+	SettleBaseSurplus(context.Context, *model.BasePayout, chainreceipt.Stored, *chainreceipt.BasePayoutFailure) error
+}
+
 type Base struct {
+	surplus          BaseSurplusSettlement
 	conn             sqlx.SqlConn
 	rows             model.BasePayoutModel
 	sender           string
@@ -155,7 +162,7 @@ type BaseTransfer struct {
 // The caller explicitly approves the gas limit and both EIP-1559 caps. A new
 // business key may reserve only the current pending nonce on this test wallet.
 func (s *Base) Prepare(ctx context.Context, key string, payment BaseTransfer) (*model.BasePayout, error) {
-	if strings.HasPrefix(key, MerchantSettlementPrefix) || strings.HasPrefix(key, MerchantChangePrefix) || strings.HasPrefix(key, MerchantRefundPrefix) {
+	if strings.HasPrefix(key, MerchantSettlementPrefix) || strings.HasPrefix(key, MerchantChangePrefix) || strings.HasPrefix(key, MerchantRefundPrefix) || strings.HasPrefix(key, BaseSurplusPrefix) {
 		return nil, ErrInvalidRequest
 	}
 	if payment.AssetID == "" {
@@ -295,8 +302,17 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	}
 	settlement := strings.HasPrefix(key, MerchantSettlementPrefix)
 	refund := strings.HasPrefix(key, MerchantRefundPrefix)
+	surplus := strings.HasPrefix(key, BaseSurplusPrefix)
 	var boundBudget string
-	if settlement {
+	if surplus {
+		if s.surplus == nil || row.AssetId != chainassets.BaseSepoliaETH {
+			return row, ErrConflict
+		}
+		boundBudget, err = s.surplus.ValidateBaseSurplus(ctx, row)
+		if err != nil {
+			return row, err
+		}
+	} else if settlement {
 		if s.settleMerchant == nil || !chainassets.IsBaseWithdrawalAsset(row.AssetId) {
 			return row, ErrConflict
 		}
@@ -341,9 +357,11 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	} else {
 		stored, err = s.receipts.RecordNativePayout(ctx, row.TxHash, s.sender, row.Recipient, row.WeiAmount)
 	}
-	if settlement || refund || row.MerchantBudgetWei.Valid {
+	if settlement || refund || surplus || row.MerchantBudgetWei.Valid {
 		settle := s.settleChange
-		if settlement {
+		if surplus {
+			settle = s.surplus.SettleBaseSurplus
+		} else if settlement {
 			settle = s.settleMerchant
 		} else if refund {
 			settle = s.settleRefund
@@ -389,6 +407,11 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 		}
 		return s.Find(ctx, key)
 	}
+	// After the first broadcast attempt a missing hash is inconclusive.
+	// Keep observing the original hash even when the pending nonce is unchanged.
+	if surplus && row.Attempts > 0 && errors.Is(err, chainreceipt.ErrBaseHashAbsent) {
+		return row, ErrOutcomeUnknown
+	}
 	if checkOnly || !errors.Is(err, chainreceipt.ErrBaseHashAbsent) {
 		return row, err
 	}
@@ -403,18 +426,32 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	if err != nil {
 		return row, err
 	}
-	if settlement || refund || row.MerchantBudgetWei.Valid {
-		guard, ok := s.node.(interface {
-			CheckBaseChangeBudget(context.Context, *types.Transaction, string, *big.Int) error
-		})
-		if !refund && !settlement {
+	if settlement || refund || surplus || row.MerchantBudgetWei.Valid {
+		if !refund && !settlement && !surplus {
 			boundBudget = row.MerchantBudgetWei.String
 		}
 		cap, e := baseUint(boundBudget)
-		if !ok || e != nil || cap.Sign() == 0 {
+		if e != nil || cap.Sign() == 0 {
 			return row, errors.New("Base refund budget guard unavailable")
 		}
-		if err = guard.CheckBaseChangeBudget(ctx, tx, s.sender, cap); err != nil {
+		if surplus {
+			checker, ok := s.node.(interface {
+				CheckBaseSurplusBudget(context.Context, *types.Transaction, string, *big.Int) error
+			})
+			if !ok {
+				return row, ErrConflict
+			}
+			err = checker.CheckBaseSurplusBudget(ctx, tx, s.sender, cap)
+		} else {
+			guard, ok := s.node.(interface {
+				CheckBaseChangeBudget(context.Context, *types.Transaction, string, *big.Int) error
+			})
+			if !ok {
+				return row, errors.New("Base refund budget guard unavailable")
+			}
+			err = guard.CheckBaseChangeBudget(ctx, tx, s.sender, cap)
+		}
+		if err != nil {
 			return row, err
 		}
 	}
@@ -473,5 +510,11 @@ func (r *BaseRecovery) WithMerchantSettlement(f BaseWithdrawalSettlement) *BaseR
 func (s *Base) WithMerchantRefund(f BaseWithdrawalSettlement) *Base { s.settleRefund = f; return s }
 func (r *BaseRecovery) WithMerchantRefund(f BaseWithdrawalSettlement) *BaseRecovery {
 	r.executor.WithMerchantRefund(f)
+	return r
+}
+
+func (s *Base) WithSurplus(f BaseSurplusSettlement) *Base { s.surplus = f; return s }
+func (r *BaseRecovery) WithSurplus(f BaseSurplusSettlement) *BaseRecovery {
+	r.executor.WithSurplus(f)
 	return r
 }

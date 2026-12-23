@@ -215,3 +215,38 @@ CREATE TABLE chain_sol_surplus_consent (
     UNIQUE KEY uk_sol_surplus_quote (quote_idx),
     KEY idx_sol_surplus_consent_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE chain_base_surplus_return (
+    event_id BIGINT NOT NULL,
+    responsibility VARCHAR(12) NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    pending_wei VARCHAR(78) NOT NULL,
+    charged_wei VARCHAR(78) NOT NULL DEFAULT '0',
+    payout_id BIGINT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (event_id),
+    UNIQUE KEY uk_base_surplus_current (payout_id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE chain_base_surplus_attempt (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    previous_id BIGINT NOT NULL,
+    quote_idx CHAR(32) NOT NULL,
+    user_id BIGINT NOT NULL,
+    sponsor VARCHAR(42) NOT NULL,
+    gross_wei VARCHAR(78) NOT NULL,
+    prior_wei VARCHAR(78) NOT NULL,
+    budget_wei VARCHAR(78) NOT NULL,
+    valid_until BIGINT NOT NULL,
+    wallet_signature VARCHAR(132) NOT NULL DEFAULT '',
+    payout_id BIGINT NULL,
+    actual_wei VARCHAR(78) NULL,
+    failure_json JSON NULL,
+    fee_bearer VARCHAR(12) NOT NULL DEFAULT '',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_base_surplus_quote (quote_idx),
+    UNIQUE KEY uk_base_surplus_predecessor (event_id,previous_id),
+    UNIQUE KEY uk_base_surplus_payout (payout_id),
+    KEY idx_base_surplus_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

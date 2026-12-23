@@ -49,6 +49,8 @@ func (s *Service) surplusAssetEnabled(asset string) bool {
 }
 
 type surplusSource struct {
+	Network   string `db:"network"`
+	Kind      string `db:"event_kind"`
 	Mint      string `db:"mint"`
 	Program   string `db:"program_id"`
 	Decimals  int    `db:"decimals"`
@@ -68,18 +70,31 @@ type surplusSource struct {
 // accept a replacement wallet, mint or refund amount from the operator.
 func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock bool) (surplusSource, error) {
 	var r surplusSource
-	q := `SELECT e.asset_id,e.mint,e.program_id,e.decimals,z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
+	q := `SELECT x.network,e.event_kind,e.asset_id,e.mint,e.program_id,e.decimals,z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
  FROM chain_receipt_surplus z JOIN chain_receive_request c ON c.matched_event_id=z.event_id
  JOIN chain_transfer_event e ON e.id=z.event_id JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.id=c.address_id AND a.owner=e.recipient_owner AND a.network=x.network
- WHERE z.event_id=? AND x.network=? AND e.event_kind=?
+ WHERE z.event_id=?
  AND c.asset_id=e.asset_id AND c.payer_owner=e.source_owner AND c.purpose=?`
 	if lock {
 		q += " FOR UPDATE"
 	}
-	err := tx.QueryRowCtx(ctx, &r, q, event, chainassets.SolanaDevnet, chainreceipt.SolanaInstruction, chainreceipt.ReceiveMerchantPayment)
+	err := tx.QueryRowCtx(ctx, &r, q, event, chainreceipt.ReceiveMerchantPayment)
 	if err != nil {
 		return r, err
+	}
+	if r.Network == chainassets.BaseSepolia {
+		if r.Kind != chainreceipt.EVMValue || r.Position != 0 || r.Asset != chainassets.BaseSepoliaETH || r.Program != chainreceipt.EVMNativeProgram || r.Mint != "" || r.Decimals != 18 {
+			return r, chainreceipt.ErrReceiveMismatch
+		}
+		excess, err := chainreceipt.MerchantExcess(&model.ChainReceiveRequest{Purpose: chainreceipt.ReceiveMerchantPayment, AmountAtoms: r.Principal}, r.Received)
+		if err != nil || excess != r.Excess {
+			return r, chainreceipt.ErrReceiveMismatch
+		}
+		return r, nil
+	}
+	if r.Network != chainassets.SolanaDevnet || r.Kind != chainreceipt.SolanaInstruction {
+		return r, chainreceipt.ErrReceiveMismatch
 	}
 	// Derive the token from the original event, even after a mint rotation.
 	if r.Asset == chainassets.SolanaDevnetSOL {
@@ -137,6 +152,13 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 		}
 		if e = checkReceiptRevision(ctx, tx, event, in.Signature, in.Revision); e != nil {
 			return e
+		}
+		if origin.Network == chainassets.BaseSepolia {
+			before, after, e := reviewBaseSurplus(ctx, tx, origin, outgoing, fault)
+			if e != nil || before == "" {
+				return e
+			}
+			return s.audit(ctx, m, actor, actionReviewSurplus, TransferEventRealm, target, before, after, in.Reason, ResultSuccess)
 		}
 		r, e := readSurplusCase(ctx, tx, event, true)
 		before := fmt.Sprintf("%s %d excess %s v%d", origin.Signature, origin.Position, origin.Excess, in.Revision)

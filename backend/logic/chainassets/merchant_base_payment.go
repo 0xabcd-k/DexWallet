@@ -119,6 +119,14 @@ func (m MerchantBaseTerms) FeeDifference(wei *big.Int) (outsideWei, roundingUSD 
 
 // Build the exact return transfer to the original wallet under a separate platform ETH budget.
 func (s *Service) MerchantBaseChangeEnvelope(ctx context.Context, asset, from, to string, atoms, maxFee *big.Int) (*types.DynamicFeeTx, time.Time, error) {
+	return s.baseChangeEnvelope(ctx, asset, from, to, atoms, maxFee, false)
+}
+
+func (s *Service) BaseSurplusEnvelope(ctx context.Context, from, to string, atoms, maxFee *big.Int) (*types.DynamicFeeTx, time.Time, error) {
+	return s.baseChangeEnvelope(ctx, BaseSepoliaETH, from, to, atoms, maxFee, true)
+}
+
+func (s *Service) baseChangeEnvelope(ctx context.Context, asset, from, to string, atoms, maxFee *big.Int, surplus bool) (*types.DynamicFeeTx, time.Time, error) {
 	if atoms == nil || atoms.Sign() <= 0 || maxFee == nil || maxFee.Sign() <= 0 {
 		return nil, time.Time{}, errors.New("positive refund and platform budget required")
 	}
@@ -127,6 +135,11 @@ func (s *Service) MerchantBaseChangeEnvelope(ctx context.Context, asset, from, t
 	n, err := s.currentBaseFeeBlock(ctx, Network{ID: BaseSepolia, Family: Base, Testnet: true})
 	if err != nil {
 		return nil, time.Time{}, err
+	}
+	if surplus {
+		if err = n.checkWithdrawalWallets(from, to, new(big.Int).Add(atoms, maxFee)); err != nil {
+			return nil, time.Time{}, err
+		}
 	}
 	sim, err := n.simulateChange(asset, from, to, atoms, false)
 	if err != nil {
@@ -306,11 +319,19 @@ func (q DepositPreview) baseGasBudgets(terms MerchantBaseTerms) (BaseGasAllowanc
 // Check the original signed envelope against its remaining order budget before
 // every broadcast. L1 and operator fees can change after the refund was signed.
 func (s *Service) CheckBaseChangeBudget(ctx context.Context, tx *types.Transaction, from string, cap *big.Int) error {
+	return s.checkBaseChangeBudget(ctx, tx, from, cap, false)
+}
+func (s *Service) checkBaseChangeBudget(ctx context.Context, tx *types.Transaction, from string, cap *big.Int, surplus bool) error {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	n, err := s.currentBaseFeeBlock(ctx, Network{ID: BaseSepolia, Family: Base, Testnet: true})
 	if err != nil {
 		return err
+	}
+	if surplus {
+		if err = n.checkWithdrawalWallets(from, strings.ToLower(tx.To().Hex()), new(big.Int).Add(tx.Value(), cap)); err != nil {
+			return err
+		}
 	}
 	if n.block.BaseFeePerGas.ToInt().Cmp(tx.GasFeeCap()) > 0 {
 		return ErrBaseWithdrawalTermsChanged

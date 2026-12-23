@@ -165,7 +165,7 @@ func appSurplusError(err error) error {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return apperror.New(apperror.NotFound, nil)
-	case errors.Is(err, chainsend.ErrSolanaIntent):
+	case errors.Is(err, chainsend.ErrSolanaIntent), errors.Is(err, chainsend.ErrConflict):
 		return apperror.New(apperror.Conflict, err)
 	default:
 		return err
