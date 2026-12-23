@@ -17,6 +17,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
+	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	transfers "github.com/0xabcd-k/DexWallet/backend/logic/transfer"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
@@ -147,6 +148,16 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 				t.Fatal(r.State, err)
 			}
 			sig := r.PayoutSignature
+			followup := paymentreview.Assignment{Owner: "second shift", MissingEvidence: "finalized inclusion", NextCheck: time.Now().Add(time.Hour)}
+			if scenario == "ordinary" {
+				rows, more, _, e := s.AdminExceptions(ctx, reviewer, bo.ExceptionPayouts, 1, true)
+				if e != nil || more || len(rows) != 1 || rows[0].Idx != id || rows[0].Signature != sig || rows[0].AmountUSD != "10.00" || rows[0].MerchantIdx == "" {
+					t.Fatal("pending signed settlement", rows, e)
+				}
+				if e = s.AssignException(ctx, reviewer, paymentreview.Settlement, id, sig, 0, followup); e != nil {
+					t.Fatal(e)
+				}
+			}
 			if replay, e := exec.Sign(ctx, chain, id, q, "", key, 5000); e != nil || sig == "" || replay.PayoutSignature != sig {
 				t.Fatal("duplicate signature", e)
 			}
@@ -292,6 +303,15 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 			r, err = exec.Sign(ctx, chain, id, q, previous, key, 5000)
 			if err != nil || sig == r.PayoutSignature {
 				t.Fatal("replacement", r, err)
+			}
+			if scenario == "ordinary" {
+				if e := s.AssignException(ctx, reviewer, paymentreview.Settlement, id, sig, 1, followup); e == nil {
+					t.Fatal("stale handoff followed retry")
+				}
+				rows, _, _, e := s.AdminExceptions(ctx, reviewer, bo.ExceptionPayouts, 1, true)
+				if e != nil || len(rows) != 1 || rows[0].Signature != r.PayoutSignature || rows[0].Revision != 0 || rows[0].Owner != "" {
+					t.Fatal("retry inherited previous assignment", rows, e)
+				}
 			}
 			if _, e := exec.Advance(ctx, chain, id, sig, false); e == nil {
 				t.Fatal("stale signature")

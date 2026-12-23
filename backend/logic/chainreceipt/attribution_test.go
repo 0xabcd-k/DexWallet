@@ -29,7 +29,7 @@ func TestTONCollectionEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			at, ref, err := receiveEvidence(key, string(raw), TONMemo)
+			at, ref, err := ReceiveEvidence(key, string(raw), TONMemo)
 			if err != nil || at != 1795257327 || ref != tc.reference {
 				t.Fatal(at, ref, err)
 			}
@@ -60,7 +60,7 @@ func TestTONCollectionEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err = receiveEvidence(key, string(raw), TONMemo); !errors.Is(err, ErrInvalidEvidence) {
+			if _, _, err = ReceiveEvidence(key, string(raw), TONMemo); !errors.Is(err, ErrInvalidEvidence) {
 				t.Fatal("payer message with a different reference accepted", err)
 			}
 		})
@@ -87,7 +87,7 @@ func TestTONCollectionComment(t *testing.T) {
 		}
 	}
 	for _, network := range []string{chainassets.BaseSepolia, chainassets.SolanaDevnet, chainassets.TRONNile, chainassets.TONTestnet} {
-		if _, _, err := receiveEvidence(EventKey{Network: network}, `{"block":{},"transaction":{},"info":{}}`, SingleUseAddress); !errors.Is(err, ErrInvalidEvidence) {
+		if _, _, err := ReceiveEvidence(EventKey{Network: network}, `{"block":{},"transaction":{},"info":{}}`, SingleUseAddress); !errors.Is(err, ErrInvalidEvidence) {
 			t.Fatal(network, err)
 		}
 	}

@@ -1,0 +1,56 @@
+// Code scaffolded by goctl. Safe to edit.
+// goctl 1.10.2
+
+package backoffice
+
+import (
+	"context"
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
+	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+
+	"github.com/zeromicro/go-zero/core/logx"
+)
+
+type AdminExceptionsLogic struct {
+	logx.Logger
+	ctx    context.Context
+	svcCtx *svc.ServiceContext
+}
+
+func NewAdminExceptionsLogic(ctx context.Context, svcCtx *svc.ServiceContext) *AdminExceptionsLogic {
+	return &AdminExceptionsLogic{
+		Logger: logx.WithContext(ctx),
+		ctx:    ctx,
+		svcCtx: svcCtx,
+	}
+}
+
+func (l *AdminExceptionsLogic) AdminExceptions(req *types.AdminExceptionsRequest) (resp *types.AdminExceptionsResponse, err error) {
+	a, err := domain.Authorized(l.ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, more, asOf, err := l.svcCtx.Backoffice.AdminExceptions(l.ctx, a.Actor, req.Scope, req.Page, req.DueOnly)
+	if err != nil {
+		return nil, err
+	}
+	d := types.AdminExceptionsData{AsOf: asOf.UnixMilli(), HasMore: more, Items: make([]types.AdminExceptionItem, 0, len(rows))}
+	for _, r := range rows {
+		item := types.AdminExceptionItem{
+			Kind: r.Kind, Idx: r.Idx, Signature: r.Signature, AssetId: r.Asset, Recipient: r.Recipient, CreatedAt: r.CreatedAt.UnixMilli(), Issues: r.Issues,
+			UserIdx: r.UserIdx, MerchantIdx: r.MerchantIdx, OrderNo: r.OrderNo, AmountUsd: r.AmountUSD, Quantity: r.Quantity,
+			Sender: r.Sender, Network: r.Network, EventKind: r.EventKind, Position: r.Position, Slot: r.Slot, IncludedAt: r.IncludedAt,
+			OpensAt: r.OpensAt, ExpiresAt: r.ExpiresAt, ExpectedAssetId: r.ExpectedAsset, ExpectedAtoms: r.ExpectedAtoms,
+			ExpectedQuantity: r.ExpectedQuantity, ExpectedSender: r.ExpectedSender, MatchedEventIdx: r.MatchedEventIdx,
+			Revision: r.Revision, Owner: r.Owner, Operator: r.Operator, MissingEvidence: r.MissingEvidence,
+		}
+		if r.NextCheck.Valid {
+			item.NextCheckAt = r.NextCheck.Time.UnixMilli()
+		}
+		d.Items = append(d.Items, item)
+	}
+	return &types.AdminExceptionsResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: d}, nil
+}

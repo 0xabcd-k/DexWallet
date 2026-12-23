@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -468,6 +468,59 @@ async function openAdminSession(page: Page) {
   await page.addInitScript(raw => localStorage.setItem('dexwallet:admin:session',
     JSON.stringify({ generation: 'workbench', token: raw })), token('admin', 1));
 }
+
+test('exception desk compares exact transfers and assigns only the selected event', async ({ page }) => {
+  await openAdminSession(page);
+  const item: AdminExceptionItem = {
+    kind: 'receipt', idx: '01234567890123457', signature: 'receipt-hash', assetId: 'solana-devnet:sol', recipient: 'registered-address',
+    sender: 'actual-wallet', expectedSender: 'expected-wallet', expectedAssetId: 'solana-devnet:sol', quantity: '9007199.254740992',
+    expectedQuantity: '9007199.254740993', revision: 0, eventKind: 'solana_instruction', position: 0,
+    createdAt: emptyWorkbench.asOf, issues: ['underpaid', 'late', 'wrong_sender'],
+  };
+  const other = { ...item, idx: '01234567890123458', position: 1, issues: ['duplicate'] };
+  const payout: AdminExceptionItem = {
+    kind: 'settlement', idx: '01234567890123459', signature: 'original-payout', assetId: 'base-sepolia:eth', recipient: 'destination',
+    amountUsd: '22.00', revision: 0, position: 0, createdAt: emptyWorkbench.asOf, issues: ['pending_payout'],
+  };
+  await page.route('**/api/v1/admin/exceptions?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    const items = query.get('scope') === 'payout' ? [payout] :
+      query.get('dueOnly') === 'true' && item.owner ? [other] : [item, other];
+    return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items, hasMore: false }) });
+  });
+  await page.route('**/api/v1/admin/exceptions/' + item.idx + '/assign', route => {
+    const schedule = { owner: 'Shift A', missingEvidence: 'Missing block', nextCheckAt: Date.UTC(2026, 11, 22, 10) };
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ kind: 'receipt', signature: item.signature, revision: 0, ...schedule });
+    Object.assign(item, schedule, { revision: 1, operator: userIdx });
+    return route.fulfill({ json: envelope({ revision: 1 }) });
+  });
+  await page.goto('http://127.0.0.1:5175/exceptions');
+  const row = page.getByRole('row').filter({ hasText: 'Underpaid' });
+  await expect(row).toContainText('Late');
+  await row.getByRole('button', { name: 'Review evidence' }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByText('9007199.254740993')).toBeVisible();
+  await expect(drawer.getByText('solana_instruction · 0')).toBeVisible();
+  await expect(drawer.getByText('expected-wallet')).toBeVisible();
+  await drawer.getByLabel('Owner or team').fill('Shift A');
+  await drawer.getByLabel('Missing evidence').fill('Missing block');
+  await drawer.getByLabel('Next check (UTC)').fill('2026-12-22T10:00');
+  await drawer.getByRole('button', { name: 'Save review schedule' }).click();
+  await expect(row).toContainText('Shift A');
+  const onlyDue = page.getByLabel('Only unassigned or due');
+  await onlyDue.click();
+  await expect(onlyDue).toBeChecked();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByText('Request already paid')).toBeVisible();
+  await page.getByRole('button', { name: 'Pending payouts' }).click();
+  await expect(page).toHaveURL(/scope=payout.*dueOnly=true/);
+  await expect(page.getByText('22.00 USD')).toBeVisible();
+  await page.getByRole('button', { name: 'Review evidence' }).click();
+  await expect(drawer.getByText('original-payout')).toBeVisible();
+  await expect(drawer.getByLabel('Owner or team')).toHaveValue('');
+  await expect(drawer.getByRole('button', { name: /retry|approve|release|send payout/i })).toHaveCount(0);
+});
 
 test('review desk opens the exact request and returns to its filtered page after review', async ({ page }) => {
   await openAdminSession(page);

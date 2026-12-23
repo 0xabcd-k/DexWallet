@@ -163,6 +163,58 @@ type AdminDeliveryResponse struct {
 	Data    AdminDeliveryData `json:"data"`
 }
 
+type AdminExceptionItem struct {
+	Kind             string   `json:"kind,options=receipt|withdrawal|out_sol|out_base|out_ton|settlement"`
+	Idx              string   `json:"idx"`
+	Signature        string   `json:"signature"`
+	AssetId          string   `json:"assetId"`
+	Recipient        string   `json:"recipient"`
+	CreatedAt        int64    `json:"createdAt"`
+	Issues           []string `json:"issues"`
+	UserIdx          string   `json:"userIdx,optional,omitempty"`
+	MerchantIdx      string   `json:"merchantIdx,optional,omitempty"`
+	OrderNo          string   `json:"orderNo,optional,omitempty"`
+	AmountUsd        string   `json:"amountUsd,optional,omitempty"`
+	Quantity         string   `json:"quantity,optional,omitempty"`
+	Sender           string   `json:"sender,optional,omitempty"`
+	Network          string   `json:"network,optional,omitempty"`
+	EventKind        string   `json:"eventKind,optional,omitempty"`
+	Position         int64    `json:"position"`
+	Slot             int64    `json:"slot,optional,omitempty"`
+	IncludedAt       int64    `json:"includedAt,optional,omitempty"`
+	OpensAt          int64    `json:"opensAt,optional,omitempty"`
+	ExpiresAt        int64    `json:"expiresAt,optional,omitempty"`
+	ExpectedAssetId  string   `json:"expectedAssetId,optional,omitempty"`
+	ExpectedAtoms    string   `json:"expectedAtoms,optional,omitempty"`
+	ExpectedQuantity string   `json:"expectedQuantity,optional,omitempty"`
+	ExpectedSender   string   `json:"expectedSender,optional,omitempty"`
+	MatchedEventIdx  string   `json:"matchedEventIdx,optional,omitempty"`
+	Revision         int64    `json:"revision"`
+	Owner            string   `json:"owner,optional,omitempty"`
+	Operator         string   `json:"operator,optional,omitempty"`
+	MissingEvidence  string   `json:"missingEvidence,optional,omitempty"`
+	NextCheckAt      int64    `json:"nextCheckAt,optional,omitempty"`
+}
+
+type AdminExceptionsData struct {
+	AsOf    int64                `json:"asOf"`
+	Items   []AdminExceptionItem `json:"items"`
+	HasMore bool                 `json:"hasMore"`
+}
+
+type AdminExceptionsRequest struct {
+	Scope   string `form:"scope,default=receipt,options=receipt|payout"`
+	Page    int64  `form:"page,default=1"`
+	DueOnly bool   `form:"dueOnly,optional"`
+}
+
+type AdminExceptionsResponse struct {
+	Code    string              `json:"code,options=OK"`
+	Message string              `json:"message"`
+	TraceId string              `json:"traceId"`
+	Data    AdminExceptionsData `json:"data"`
+}
+
 type AdminPaymentReviewData struct {
 	OrderIdx         string              `json:"orderIdx"`
 	OrderNo          string              `json:"orderNo"`
@@ -482,6 +534,16 @@ type ApproveSolSettlementRequest struct {
 	SettlementIdx string `path:"settlementIdx"`
 	QuoteIdx      string `json:"quoteIdx"`
 	Reason        string `json:"reason"`
+}
+
+type AssignExceptionRequest struct {
+	Idx             string `path:"idx"`
+	Kind            string `json:"kind,options=receipt|withdrawal|out_sol|out_base|out_ton|settlement"`
+	Signature       string `json:"signature"`
+	Revision        int64  `json:"revision"`
+	Owner           string `json:"owner"`
+	MissingEvidence string `json:"missingEvidence"`
+	NextCheckAt     int64  `json:"nextCheckAt"`
 }
 
 type AssignLimitPlanRequest struct {

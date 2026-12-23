@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Button, Tag } from 'antd';
 import { ApiError, decodeData } from '@dexwallet/api-client';
-import type { AdminPaymentReviewData as Detail, AssignPaymentReviewData, AssignPaymentReviewRequest } from '@dexwallet/api-contract/platform';
+import type { AdminPaymentReviewData as Detail } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { utcTime } from './order-list';
 import { QueueBack } from './queue-focus';
+import { EvidenceAssignment } from './evidence-assignment';
 import { Facts } from './review-facts';
 
 const idxFormat = /^0[0-9]{16,19}$/;
@@ -68,44 +69,17 @@ function Evidence({ row }: { row: Detail }) {
 }
 
 function Handoff({ row, path, refresh }: { row: Detail; path: string; refresh: () => void }) {
-  const { t } = useTranslation(), { client } = useAuth();
+  const { t } = useTranslation();
   const last = row.history.at(-1);
-  const [owner, setOwner] = useState(last?.owner ?? '');
-  const [missing, setMissing] = useState(last?.missingEvidence ?? '');
-  const [next, setNext] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>();
-  const nextCheckAt = Date.parse(next + 'Z');
-  const valid = owner.trim() && missing.trim() && nextCheckAt > row.asOf && nextCheckAt <= Date.UTC(9999, 11, 31, 23, 59);
-  async function submit() {
-    if (busy || !valid || error || !row.signature || !row.canAssign) return;
-    const body: AssignPaymentReviewRequest = {
-      ...(row.eventIdx ? { eventIdx: row.eventIdx } : { quoteIdx: row.quoteIdx }),
-      signature: row.signature, revision: last?.revision ?? 0, owner: owner.trim(),
-      missingEvidence: missing.trim(), nextCheckAt,
-    };
-    setBusy(true);
-    try {
-      await client.request(path + '/assign', decodeData<AssignPaymentReviewData>, { method: 'POST', body });
-      refresh();
-    } catch (e) { setError(e); setBusy(false); }
-  }
   return <article className="pr-wide">
     <div className="md-bar">
       <h2>{t('prFollow')}</h2>
       {row.canAssign && <Tag color="gold">{t(!last ? 'prUnassigned' : last.nextCheckAt <= row.asOf ? 'prDue' : 'prScheduled')}</Tag>}
     </div>
     {row.canAssign && row.signature ? <>
-      <p>{t('prHandoffHelp')}</p>
-      <form onSubmit={e => { e.preventDefault(); void submit(); }}>
-        <label>{t('prOwner')}<input value={owner} required maxLength={96} onChange={e => setOwner(e.target.value)}/></label>
-        <label>{t('prNext')}<input type="datetime-local" required value={next} onChange={e => setNext(e.target.value)}/></label>
-        <label className="pr-wide">{t('prMissing')}<textarea value={missing} required maxLength={512} rows={2}
-          onChange={e => setMissing(e.target.value)}/></label>
-        <Button type="primary" htmlType="submit" loading={busy} disabled={!valid || !!error}>{t('prSave')}</Button>
-        {next && !(nextCheckAt > row.asOf) && <p role="alert">{t('prFuture')}</p>}
-      </form>
-      {error !== undefined && <><Failure error={error}/><p>{t('prRefresh')}</p></>}
+      <EvidenceAssignment path={path} refresh={refresh} target={row.eventIdx ? { eventIdx: row.eventIdx } : { quoteIdx: row.quoteIdx }}
+        asOf={row.asOf} signature={row.signature} revision={last?.revision ?? 0}
+        ownerName={last?.owner} evidence={last?.missingEvidence}/>
     </> : <p>{t('prReadOnly')}</p>}
     {row.history.length > 0 && <>
       <h3>{t('prHistory')}</h3>

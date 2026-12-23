@@ -416,7 +416,7 @@ func (a *Attribution) Match(ctx context.Context, hint EventKey) (ReceiveRequest,
 	if err != nil {
 		return empty, err
 	}
-	when, ref, err := receiveEvidence(k, tx.EvidenceJson, addr.Route)
+	when, ref, err := ReceiveEvidence(k, tx.EvidenceJson, addr.Route)
 	if err != nil {
 		return empty, err
 	}

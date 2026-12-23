@@ -14,9 +14,9 @@ const receiveMemoPrefix = "dw:"
 
 var receiveMemo = regexp.MustCompile(`^dw:[0-9a-f]{32}$`)
 
-// Read inclusion time from the original finalized evidence, not from the time it was indexed.
+// ReceiveEvidence reads inclusion time from the original finalized evidence, not from the time it was indexed.
 // The four stored evidence formats are immutable and predate collection requests.
-func receiveEvidence(k EventKey, raw, route string) (int64, string, error) {
+func ReceiveEvidence(k EventKey, raw, route string) (int64, string, error) {
 	var record struct{ Transaction, Block, Info, Parent json.RawMessage }
 	if err := json.Unmarshal([]byte(raw), &record); err != nil {
 		return 0, "", bad("invalid stored receipt evidence")

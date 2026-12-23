@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	TransferEventRealm Realm = "chain_transfer_event"
+	TransferEventRealm Realm = "receipt_event"
 	actionAssignReview       = "assign_payment_review"
 )
 
@@ -209,7 +209,12 @@ func (s *Service) AssignPaymentReview(ctx context.Context, actor Actor, target R
 	if err != nil {
 		return err
 	}
-	u := &Account{Id: order}
+	return s.assignEvidence(ctx, actor, actionAssignReview, OrderRealm, order, r.reviewKey(), signature, revision, in)
+}
+
+func (s *Service) assignEvidence(ctx context.Context, actor Actor, action string, realm Realm, id int64, key paymentreview.Key, signature string, revision int64, in paymentreview.Assignment) error {
+	u := &Account{Id: id}
+	var err error
 	in.Operator, err = s.Idx(Admin, actor.ID)
 	if err != nil {
 		return err
@@ -219,7 +224,6 @@ func (s *Service) AssignPaymentReview(ctx context.Context, actor Actor, target R
 	if !utf8.ValidString(reason) || utf8.RuneCountInString(reason) > 512 {
 		reason = ""
 	}
-	key := r.reviewKey()
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		m := s.store.session(tx)
 		if _, e := s.check(ctx, m, actor, true, true); e != nil {
@@ -239,10 +243,10 @@ func (s *Service) AssignPaymentReview(ctx context.Context, actor Actor, target R
 		}
 		before := fmt.Sprintf("%s %s v%d", key.Kind, signature, revision)
 		after := fmt.Sprintf("v%d %s %s", revision+1, strings.TrimSpace(in.Owner), in.NextCheck.UTC().Format(time.RFC3339Nano))
-		return s.audit(ctx, m, actor, actionAssignReview, OrderRealm, u, before, after, reason, ResultSuccess)
+		return s.audit(ctx, m, actor, action, realm, u, before, after, reason, ResultSuccess)
 	})
 	if err != nil {
-		return s.failure(ctx, actor, actionAssignReview, OrderRealm, u, reason, err)
+		return s.failure(ctx, actor, action, realm, u, reason, err)
 	}
 	return nil
 }

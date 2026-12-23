@@ -1,0 +1,158 @@
+//go:build integration
+
+package server
+
+import (
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/xssnick/tonutils-go/tvm/cell"
+)
+
+func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int64, userIdx string, call orderHTTPCall) {
+	t.Helper()
+	const path = "/v1/admin/exceptions"
+	call("GET", path, user, nil, 401, "UNAUTHENTICATED")
+	read := func(query string) []types.AdminExceptionItem {
+		t.Helper()
+		_, raw := call("GET", path+query, admin, nil, 200, "OK")
+		var data types.AdminExceptionsData
+		if err := json.Unmarshal(raw, &data); err != nil || data.Items == nil || data.AsOf <= 0 || strings.Contains(string(raw), "internal-only") {
+			t.Fatal("invalid exception response", err, string(raw))
+		}
+		return data.Items
+	}
+	exec := func(query string, args ...any) int64 {
+		t.Helper()
+		result, err := db.Exec(query, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := result.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	read("?scope=payout")
+	addr := exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('solana-devnet','case-wallet','single_use')")
+	exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('solana-devnet','no-terms','single_use')")
+	exec(`INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at)
+        VALUES('internal-only',?,'','deposit',?,'sender','solana-devnet:sol','9007199254740993',100,200)`, addr, userID)
+	tx := exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+        VALUES('solana-devnet','receipt-signature',8,'sender','5000',REPEAT('a',64),'{"Transaction":{"blockTime":200},"raw":"internal-only"}')`)
+	transfer := func(index int, asset, recipient, atoms string) int64 {
+		t.Helper()
+		return exec(`INSERT INTO chain_transfer_event(transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+            VALUES(?,?,?,'system','',9,'from','sender',?,?,?)`, tx, index, asset, recipient, recipient, atoms)
+	}
+	transfer(0, "solana-devnet:sol", "case-wallet", "9007199254740992")
+	transfer(1, "solana-devnet:sol", "case-wallet", "9007199254740994")
+	transfer(2, "solana-devnet:sol", "no-terms", "100")
+	transfer(3, "solana-devnet:usdc", "case-wallet", "1")
+	transfer(4, "solana-devnet:sol", "unregistered", "1")
+	get := func(query string) map[int64]types.AdminExceptionItem {
+		t.Helper()
+		out := map[int64]types.AdminExceptionItem{}
+		for _, r := range read(query) {
+			if r.Signature == "receipt-signature" {
+				out[r.Position] = r
+			}
+		}
+		return out
+	}
+	rows := get("")
+	r := rows[0]
+	if len(rows) != 4 || r.Idx == "" || r.Idx == rows[1].Idx || r.UserIdx != userIdx || r.Quantity != "9007199.254740992" || r.ExpectedQuantity != "9007199.254740993" ||
+		r.IncludedAt != r.ExpiresAt || !slices.Equal(r.Issues, []string{"underpaid", "late"}) || !slices.Equal(rows[1].Issues, []string{"overpaid", "late"}) ||
+		!slices.Equal(rows[2].Issues, []string{"no_request"}) || !slices.Equal(rows[3].Issues, []string{"wrong_asset", "late"}) || rows[3].ExpectedQuantity != "" {
+		t.Fatal("receipt evidence", rows)
+	}
+	endpoint := path + "/" + r.Idx + "/assign"
+	in := types.AssignExceptionRequest{Kind: "receipt", Signature: r.Signature, Owner: "reviewer", MissingEvidence: "verify sender", NextCheckAt: time.Now().Add(time.Hour).UnixMilli()}
+	call("POST", endpoint, user, in, 401, "UNAUTHENTICATED")
+	expired := in
+	expired.NextCheckAt = time.Now().Add(-time.Minute).UnixMilli()
+	call("POST", endpoint, admin, expired, 400, "INVALID_ARGUMENT")
+	for range 2 {
+		call("POST", endpoint, admin, in, 200, "OK")
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='assign_exception' AND result='success' AND target_realm='receipt_event'").Scan(&count); err != nil || count != 1 {
+		t.Fatal("replayed assignment", count, err)
+	}
+	in.Owner = "other shift"
+	call("POST", endpoint, admin, in, 409, "CONFLICT")
+	if due := get("?scope=receipt&dueOnly=true"); len(due) != 3 || due[0].Idx != "" {
+		t.Fatal("due items", due)
+	}
+	rows = get("")
+	if rows[0].Revision != 1 || rows[0].Operator == "" || rows[0].Owner != "reviewer" || rows[1].Revision != 0 {
+		t.Fatal("assignment isolation", rows)
+	}
+	in.Revision = 1
+	in.Signature = "wrong"
+	call("POST", endpoint, admin, in, 409, "CONFLICT")
+	in.Signature = r.Signature
+	call("POST", endpoint, admin, in, 200, "OK")
+	// An independently verified event matches the original terms.
+	tx = exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+        VALUES('solana-devnet','matched-signature',7,'sender','5000',REPEAT('b',64),'{"Transaction":{"blockTime":100}}')`)
+	matched := transfer(0, "solana-devnet:sol", "case-wallet", "9007199254740993")
+	var matchedIdx string
+	for _, item := range read("") {
+		if item.Signature == "matched-signature" && slices.Equal(item.Issues, []string{"unmatched"}) {
+			matchedIdx = item.Idx
+		}
+	}
+	if matchedIdx == "" {
+		t.Fatal("exact event missing before attribution")
+	}
+	exec("UPDATE chain_receive_request SET matched_event_id=? WHERE address_id=?", matched, addr)
+	rows = get("")
+	if rows[0].MatchedEventIdx != matchedIdx || !slices.Contains(rows[0].Issues, "duplicate") || rows[0].Revision != 2 {
+		t.Fatal("matched event not identified", rows)
+	}
+	in.Signature = "matched-signature"
+	in.Revision = 0
+	call("POST", path+"/"+matchedIdx+"/assign", admin, in, 409, "CONFLICT")
+	for _, item := range read("") {
+		if item.Idx == matchedIdx {
+			t.Fatal("resolved event still active")
+		}
+	}
+	// Shared TON addresses can serve multiple payers with identical terms.
+	// An invalid memo must not pick a beneficiary by amount, address or time.
+	addr = exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('ton-testnet','shared-wallet','ton_memo')")
+	memo := "dw:" + strings.Repeat("a", 32)
+	exec(`INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at)
+        VALUES('internal-only-ton',?,?,'merchant_payment',1,'sender','ton-testnet:ton','100',100,200)`, addr, memo)
+	for index, note := range []string{memo, "unreadable"} {
+		body := cell.BeginCell().MustStoreUInt(0, 32).MustStoreStringSnake(note).EndCell()
+		raw := fmt.Sprintf(`{"Transaction":{"transactions":[{"now":150,"in_msg":{"message_content":{"hash":"%s","body":"%s"}}}]}}`,
+			base64.StdEncoding.EncodeToString(body.Hash()), base64.StdEncoding.EncodeToString(body.ToBOC()))
+		tx = exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+            VALUES('ton-testnet',?,3,'sender','0',REPEAT('c',64),?)`, fmt.Sprintf("memo-%d", index), raw)
+		exec(`INSERT INTO chain_transfer_event(transaction_id,event_kind,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+            VALUES(?,'ton_incoming',0,'ton-testnet:ton','','',9,'sender','sender','shared-wallet','shared-wallet','100')`, tx)
+	}
+	var verified, missing bool
+	for _, item := range read("") {
+		switch item.Signature {
+		case "memo-0":
+			verified = item.MerchantIdx != "" && item.IncludedAt == 150000 && slices.Equal(item.Issues, []string{"unmatched"})
+		case "memo-1":
+			missing = item.MerchantIdx == "" && item.ExpectedSender == "" && slices.Equal(item.Issues, []string{"no_request"})
+		}
+	}
+	if !verified || !missing {
+		t.Fatal("TON memo routing", verified, missing)
+	}
+}

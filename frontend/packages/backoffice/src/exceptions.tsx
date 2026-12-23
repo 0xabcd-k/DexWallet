@@ -1,0 +1,127 @@
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { Button, Checkbox, Drawer, Table, Tag } from 'antd';
+import { decodeData } from '@dexwallet/api-client';
+import type { AdminExceptionItem as Item, AdminExceptionsData } from '@dexwallet/api-contract/platform';
+import { useTranslation } from '@dexwallet/i18n';
+import { Failure, useAuth } from './auth';
+import { EvidenceAssignment } from './evidence-assignment';
+import { utcTime } from './order-list';
+import { Paging } from './paging';
+import { Facts } from './review-facts';
+
+const labels: Record<Item['kind'], string> = {
+  receipt: 'exReceipt', withdrawal: 'workKind_withdrawal', settlement: 'workKind_settlement',
+  out_sol: 'workKind_sol_refund', out_base: 'workKind_base_refund', out_ton: 'workKind_ton_refund',
+};
+
+function CaseDetails({ row: r, asOf, refresh }: { row: Item; asOf: number; refresh: () => void }) {
+  const { t } = useTranslation();
+  const receipt = r.kind === 'receipt';
+  return <div className="payment-review">
+    <div className="pr-grid">
+      <article className="pr-wide">
+        <h2>{t(labels[r.kind])}</h2>
+        <Facts rows={[
+          [t('exStatus'), r.issues.map(issue => t('exIssue_' + issue)).join(' · ')],
+          [t('workRecord'), r.idx], [t('orNo'), r.orderNo], [t('moMerchantId'), r.merchantIdx], [t('boRewardUser'), r.userIdx],
+          [t('workReference'), r.signature], [t('prNetwork'), r.network], [t('prSlot'), r.slot?.toString()],
+          [t('prLocation'), r.eventKind && r.eventKind + ' · ' + r.position],
+          [t('prObserved'), utcTime(r.createdAt)], [t('exIncluded'), r.includedAt ? utcTime(r.includedAt) : undefined],
+          [t('prSender'), r.sender], [t(receipt ? 'prReceiver' : 'exTo'), r.recipient],
+          [t('workAsset'), r.assetId], [t('workAmount'), r.quantity ?? (r.amountUsd && r.amountUsd + ' USD')],
+        ]}/>
+      </article>
+      {r.expectedAssetId && <article className="pr-wide">
+        <h2>{t('exTerms')}</h2>
+        <Facts rows={[
+          [t('workAsset'), r.expectedAssetId], [t('exExpected'), r.expectedQuantity ?? (r.expectedAtoms && r.expectedAtoms + ' ' + t('exAtoms'))],
+          [t('exFrom'), r.expectedSender], [t('exStart'), r.opensAt ? utcTime(r.opensAt) : undefined],
+          [t('prExpires'), r.expiresAt ? utcTime(r.expiresAt) : undefined], [t('exMatched'), r.matchedEventIdx],
+        ]}/>
+      </article>}
+      <article className="pr-wide">
+        <h2>{t('prFollow')}</h2>
+        {r.revision > 0 && <Facts rows={[
+          [t('opRevision'), String(r.revision)], [t('prOperator'), r.operator], [t('prOwner'), r.owner],
+          [t('prMissing'), r.missingEvidence], [t('prNext'), r.nextCheckAt ? utcTime(r.nextCheckAt) : undefined],
+        ]}/>}
+        <EvidenceAssignment path={'/exceptions/' + r.idx} target={{ kind: r.kind }} refresh={refresh}
+          asOf={asOf} signature={r.signature} revision={r.revision} ownerName={r.owner} evidence={r.missingEvidence}/>
+      </article>
+    </div>
+  </div>;
+}
+
+export function Exceptions() {
+  const { t } = useTranslation();
+  const { client, session } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const scope = params.get('scope') === 'payout' ? 'payout' : 'receipt';
+  const due = params.get('dueOnly') === 'true';
+  const n = Number(params.get('page'));
+  const page = Number.isInteger(n) && n > 0 && n <= 1000000 ? n : 1;
+  const [version, reload] = useState(0);
+  const [data, setData] = useState<AdminExceptionsData>();
+  const [row, setRow] = useState<Item>();
+  const [error, setError] = useState<unknown>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setData(undefined); setError(undefined); setRow(undefined);
+    const query = new URLSearchParams({ scope, dueOnly: String(due), page: String(page) });
+    void client.request('/exceptions?' + query, decodeData<AdminExceptionsData>, { signal }).then(
+      d => { if (!signal.aborted) setData(d); },
+      e => { if (!signal.aborted) setError(e); },
+    );
+    return () => controller.abort();
+  }, [client, session.generation, scope, due, page, version]);
+
+  const change = (group: string, dueOnly: boolean, p = 1) => setParams({ scope: group, page: String(p), dueOnly: String(dueOnly) });
+  const refresh = () => reload(v => v + 1);
+  return <section className="merchant-dashboard workbench">
+    <header className="md-bar">
+      <h1>{t('exTitle')}</h1>
+      <div className="md-actions">
+        <Link to="/overview?scope=payment">{t('exPayments')}</Link>
+        <Button disabled={!data && error === undefined} onClick={refresh}>{t('opRefresh')}</Button>
+      </div>
+    </header>
+    <section className="md-orders">
+      <div className="md-bar">
+        <div className="md-tabs">
+          <button aria-pressed={scope === 'receipt'} onClick={() => change('receipt', due)}>{t('exReceipt')}</button>
+          <button aria-pressed={scope === 'payout'} onClick={() => change('payout', due)}>{t('exPayout')}</button>
+        </div>
+        <Checkbox checked={due} onChange={e => change(scope, e.target.checked)}>{t('exDue')}</Checkbox>
+      </div>
+      <p>{t(scope === 'receipt' ? 'exReceiptHelp' : 'exPayoutHelp')}</p>
+      {error !== undefined ? <Failure error={error}/> : !data ? <p role="status">{t('common:loading')}</p> : <>
+        <Table<Item> dataSource={data.items} rowKey={r => r.kind + ':' + r.idx + ':' + r.signature} pagination={false}
+          scroll={{ x: 850 }} locale={{ emptyText: t(page > 1 ? 'workPastEnd' : 'exEmpty') }} columns={[
+            { title: t('workTarget'), width: 220, render: (_, r) => <>
+              <strong>{t(labels[r.kind])}</strong><div>{r.orderNo ?? r.idx}</div>
+              <div className="bo-order-sub">{utcTime(r.createdAt)}</div>
+            </> },
+            { title: t('workAmount'), width: 200, render: (_, r) => <>
+              <strong>{r.quantity ?? (r.amountUsd && r.amountUsd + ' USD')}</strong>
+              <div className="bo-order-sub">{r.assetId}</div>
+            </> },
+            { title: t('exStatus'), render: (_, r) => r.issues.map(issue =>
+              <Tag key={issue} color="gold">{t('exIssue_' + issue)}</Tag>) },
+            { title: t('prFollow'), width: 200, render: (_, r) => r.nextCheckAt ? <>
+              <div>{r.owner}</div>
+              <Tag color={r.nextCheckAt <= data.asOf ? 'orange' : 'blue'}>{t(r.nextCheckAt <= data.asOf ? 'prDue' : 'prScheduled')}</Tag>
+              <div className="bo-order-sub">{utcTime(r.nextCheckAt)}</div>
+            </> : t('prUnassigned') },
+            { title: t('workView'), width: 110, render: (_, r) =>
+              <Button type="link" onClick={() => setRow(r)}>{t('prOpen')}</Button> },
+          ]}/>
+        <Paging busy={false} count={data.items.length} page={page} hasMore={data.hasMore} onPage={p => change(scope, due, p)}/>
+        <Drawer open={!!row} onClose={() => setRow(undefined)} title={t('prOpen')} size="large">
+          {row && <CaseDetails row={row} asOf={data.asOf} refresh={refresh}/>}
+        </Drawer>
+      </>}
+    </section>
+  </section>;
+}

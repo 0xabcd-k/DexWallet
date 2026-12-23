@@ -166,6 +166,60 @@ export interface AdminDeliveryResponse {
 	data: AdminDeliveryData
 }
 
+export interface AdminExceptionItem {
+	kind: 'receipt' | 'withdrawal' | 'out_sol' | 'out_base' | 'out_ton' | 'settlement'
+	idx: string
+	signature: string
+	assetId: string
+	recipient: string
+	createdAt: number
+	issues: Array<string>
+	userIdx?: string
+	merchantIdx?: string
+	orderNo?: string
+	amountUsd?: string
+	quantity?: string
+	sender?: string
+	network?: string
+	eventKind?: string
+	position: number
+	slot?: number
+	includedAt?: number
+	opensAt?: number
+	expiresAt?: number
+	expectedAssetId?: string
+	expectedAtoms?: string
+	expectedQuantity?: string
+	expectedSender?: string
+	matchedEventIdx?: string
+	revision: number
+	owner?: string
+	operator?: string
+	missingEvidence?: string
+	nextCheckAt?: number
+}
+
+export interface AdminExceptionsData {
+	asOf: number
+	items: Array<AdminExceptionItem>
+	hasMore: boolean
+}
+
+export interface AdminExceptionsRequest {
+}
+export interface AdminExceptionsRequestParams {
+	scope: string
+	page: number
+	dueOnly?: boolean
+}
+
+export interface AdminExceptionsResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminExceptionsData
+}
+
 export interface AdminPaymentReviewData {
 	orderIdx: string
 	orderNo: string
@@ -504,6 +558,17 @@ export interface ApproveSolSettlementRequest {
 	reason: string
 }
 export interface ApproveSolSettlementRequestParams {
+}
+
+export interface AssignExceptionRequest {
+	kind: 'receipt' | 'withdrawal' | 'out_sol' | 'out_base' | 'out_ton' | 'settlement'
+	signature: string
+	revision: number
+	owner: string
+	missingEvidence: string
+	nextCheckAt: number
+}
+export interface AssignExceptionRequestParams {
 }
 
 export interface AssignLimitPlanRequest {

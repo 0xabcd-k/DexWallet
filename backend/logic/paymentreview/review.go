@@ -1,4 +1,4 @@
-// Package paymentreview tracks human follow-up on unresolved signed merchant payments and independent returns.
+// Package paymentreview tracks human follow-up on unmatched receipts and unresolved transactions.
 package paymentreview
 
 import (
@@ -93,6 +93,10 @@ func (k Key) valid() bool {
 	if k.SourceID <= 0 || len(k.Signature) > 88 {
 		return false
 	}
+	if _, ok := exceptionSources[k.Kind]; ok {
+		// The exact identifier must match the locked source row, including case.
+		return k.Signature != ""
+	}
 	switch k.Kind {
 	case Payment, Refund:
 		signature, err := base58.Decode(k.Signature)
@@ -142,7 +146,13 @@ func AssignInSession(ctx context.Context, tx sqlx.Session, k Key, expected int64
 	var locked struct {
 		Signature string `db:"signature"`
 	}
-	err := tx.QueryRowCtx(ctx, &locked, sources[k.Kind].lockSQL(), k.SourceID, k.Signature)
+	var lock string
+	if source, ok := exceptionSources[k.Kind]; ok {
+		lock = source.lockSQL()
+	} else {
+		lock = sources[k.Kind].lockSQL()
+	}
+	err := tx.QueryRowCtx(ctx, &locked, lock, k.SourceID, k.Signature)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && locked.Signature != k.Signature) {
 		return false, ErrInactive
 	}

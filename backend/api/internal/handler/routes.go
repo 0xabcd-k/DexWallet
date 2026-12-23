@@ -477,6 +477,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/admin/exceptions",
+					Handler: backoffice.AdminExceptionsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/exceptions/:idx/assign",
+					Handler: backoffice.AssignExceptionHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/admin/merchant-applications",
 					Handler: backoffice.MerchantApplicationsHandler(serverCtx),
 				},

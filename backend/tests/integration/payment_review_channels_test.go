@@ -222,3 +222,37 @@ func TestPaymentReviewChannelsMigration(t *testing.T) {
 		t.Fatal("history lost on upgrade or refused downgrade", count, err)
 	}
 }
+
+func TestExceptionReviewMigration(t *testing.T) {
+	name, dsn, db, err := testRun.NewDatabase(context.Background(), "case_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	migrate := func(v uint) {
+		t.Helper()
+		if e := m.Migrate(v); e != nil {
+			t.Fatal(e)
+		}
+	}
+	migrate(129)
+	const insert = `INSERT INTO merchant_sol_evidence_review(attempt_kind,source_id,signature,revision,operator_name,owner_name,missing_evidence,next_check_at)
+ VALUES(?,1,?,1,'shift','team','receipt',UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)`
+	mustExec(t, db, insert, "payment", "existing")
+	migrate(130)
+	migrate(129)
+	migrate(130)
+	mustExec(t, db, insert, "receipt", "first")
+	if err = m.Migrate(129); err == nil {
+		t.Fatal("downgrade permitted exceptional receipt history")
+	}
+	var n int
+	if err = db.QueryRow("SELECT COUNT(*) FROM merchant_sol_evidence_review").Scan(&n); err != nil || n != 2 {
+		t.Fatal("failed downgrade lost evidence", n, err)
+	}
+}
