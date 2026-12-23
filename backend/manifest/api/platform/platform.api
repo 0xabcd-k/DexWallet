@@ -289,6 +289,38 @@ type (
         Password string `json:"password"`
         Reason string `json:"reason"`
     }
+    ManagedUserLookupRequest {
+        By string `json:"by,options=idx|email|telegram"`
+        Value string `json:"value"`
+    }
+    ManagedUserDetails {
+        Idx string `json:"idx"`
+        Nickname string `json:"nickname"`
+        Status string `json:"status,options=active|disabled"`
+        CreatedAt int64 `json:"createdAt"`
+        Email string `json:"email,optional,omitempty"`
+        TelegramId string `json:"telegramId,optional,omitempty"`
+        TelegramUsername string `json:"telegramUsername,optional,omitempty"`
+        RestrictedUntil int64 `json:"restrictedUntil,optional,omitempty"`
+        ProProgress string `json:"proProgress"`
+        ProUnlockedAt int64 `json:"proUnlockedAt,optional,omitempty"`
+        ParentIdx string `json:"parentIdx,optional,omitempty"`
+        DirectReferrals int64 `json:"directReferrals"`
+        CompletedTasks int64 `json:"completedTasks"`
+        Accounts []AccountBalance `json:"accounts"`
+    }
+    ManagedUserLookupResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data ManagedUserDetails `json:"data"`
+    }
+    ManagedUserEntriesRequest {
+        Idx string `path:"idx"`
+        Kind string `form:"kind,optional,options=usd_balance|reward_usd|task_points"`
+        Before string `form:"before,optional"`
+        Limit int `form:"limit,default=20,range=[1:100]"`
+    }
     ManagedUserRequest {
         Idx string `form:"idx"`
     }
@@ -2969,6 +3001,10 @@ service platform {
     post /v1/admin/accounts/status (BackofficeStatusRequest) returns (BackofficeAccountResponse)
     @handler backofficeReset
     post /v1/admin/accounts/reset (BackofficeResetRequest) returns (BackofficeAccountResponse)
+    @handler managedUserLookup
+    post /v1/admin/users/lookup (ManagedUserLookupRequest) returns (ManagedUserLookupResponse)
+    @handler managedUserEntries
+    get /v1/admin/users/:idx/account-entries (ManagedUserEntriesRequest) returns (AccountEntriesResponse)
     @handler managedUser
     get /v1/admin/user (ManagedUserRequest) returns (ManagedUserResponse)
     @handler managedUserStatus

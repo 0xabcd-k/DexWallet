@@ -247,6 +247,7 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	if credit.BusinessIdx != second.RefundIdx || credit.Direction != "in" || credit.Amount != "12.50" || credit.MerchantOrderToken != in.ShareToken {
 		t.Fatal(credit)
 	}
+	checkManagedUser(t, s, admin, merchant, tokens[0], payer, credit, order.PaymentIdx, call)
 	// Disabling and then restoring even the same URL requires the merchant
 	// to confirm the new version before historical data may be sent to it.
 	settings.ExpectedVersion++

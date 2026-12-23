@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "55746158e5e460611b47a2579fa7839b027eb682ec0cdae3be3ecc6ca9ed2ac0",
-    "backend/api/internal/types/types.go": "991f6c1fe2da470412e51f5a346769a4c89a10b41a8cb2a2258438d8630f573b",
+    "backend/api/internal/handler/routes.go": "664b2e2934f0f74f69c1e9775afdbc026bdb202a1d4baccf7d3914d77f054d4b",
+    "backend/api/internal/types/types.go": "07b6181423e5fe670159ef28e98b7317df9cc0611039d24009e1d35a86ef5b95",
     "backend/apperror/codes_gen.go": "a29738c08e7e2999d97f71059cf5e493fb006a358242472c141ce7b23c61cb2a",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -93,7 +93,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "e6b8abdcb4c0c7734822ca59ed1355c5fd8536a187285ba81c389982583c2240"
+    "frontend/packages/api-contract/src/platform.ts": "bd002bbeb8c519ce3065ca0c8fe303e68fefac51a3919378166be25d737be191"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
@@ -158,7 +158,9 @@
     "backend/api/internal/handler/backoffice/managed_completions_handler.go",
     "backend/api/internal/handler/backoffice/managed_draw_handler.go",
     "backend/api/internal/handler/backoffice/managed_tasks_handler.go",
+    "backend/api/internal/handler/backoffice/managed_user_entries_handler.go",
     "backend/api/internal/handler/backoffice/managed_user_handler.go",
+    "backend/api/internal/handler/backoffice/managed_user_lookup_handler.go",
     "backend/api/internal/handler/backoffice/managed_user_status_handler.go",
     "backend/api/internal/handler/backoffice/merchant_applications_handler.go",
     "backend/api/internal/handler/backoffice/merchant_code_handler.go",
@@ -404,7 +406,9 @@
     "backend/api/internal/logic/backoffice/managed_completions_logic.go",
     "backend/api/internal/logic/backoffice/managed_draw_logic.go",
     "backend/api/internal/logic/backoffice/managed_tasks_logic.go",
+    "backend/api/internal/logic/backoffice/managed_user_entries_logic.go",
     "backend/api/internal/logic/backoffice/managed_user_logic.go",
+    "backend/api/internal/logic/backoffice/managed_user_lookup_logic.go",
     "backend/api/internal/logic/backoffice/managed_user_status_logic.go",
     "backend/api/internal/logic/backoffice/merchant_applications_logic.go",
     "backend/api/internal/logic/backoffice/merchant_code_logic.go",

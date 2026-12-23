@@ -562,6 +562,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/admin/users/:idx/account-entries",
+					Handler: backoffice.ManagedUserEntriesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/users/lookup",
+					Handler: backoffice.ManagedUserLookupHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/admin/workbench",
 					Handler: backoffice.AdminWorkbenchHandler(serverCtx),
 				},

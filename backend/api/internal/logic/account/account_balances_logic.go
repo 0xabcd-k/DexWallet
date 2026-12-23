@@ -32,9 +32,17 @@ func (l *AccountBalancesLogic) AccountBalances() (resp *types.AccountBalancesRes
 	if err != nil {
 		return nil, err
 	}
-	balances, err := l.svcCtx.Accounts.List(l.ctx, a.Actor.UserID)
+	data, err := ReadBalances(l.ctx, l.svcCtx, a.Actor.UserID)
 	if err != nil {
 		return nil, err
+	}
+	return &types.AccountBalancesResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+}
+
+func ReadBalances(ctx context.Context, services *svc.ServiceContext, userID int64) (types.AccountBalancesData, error) {
+	balances, err := services.Accounts.List(ctx, userID)
+	if err != nil {
+		return types.AccountBalancesData{}, err
 	}
 	accounts := make([]types.AccountBalance, 0, len(balances))
 	for _, balance := range balances {
@@ -43,5 +51,5 @@ func (l *AccountBalancesLogic) AccountBalances() (resp *types.AccountBalancesRes
 			HeldBalance: balance.HeldBalance, TotalBalance: balance.TotalBalance,
 		})
 	}
-	return &types.AccountBalancesResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.AccountBalancesData{Accounts: accounts}}, nil
+	return types.AccountBalancesData{Accounts: accounts}, nil
 }

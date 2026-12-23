@@ -317,8 +317,19 @@ func TestBackofficeHTTP(t *testing.T) {
 	checkRewardTransferHTTP(t, s, token, productToken, mt, productIdx, call)
 	checkWithdrawalHTTP(t, s, token, productToken, mt, productIdx, &origin, call)
 	checkRewardOperationsHTTP(t, s, token, productToken, mt, call)
+	// An account status change must not end the separate identity-change restriction.
+	if _, err = db.Exec("UPDATE user SET payment_restricted_until=TIMESTAMPADD(HOUR,1,UTC_TIMESTAMP(6)) WHERE id=?", product.User.Id); err != nil {
+		t.Fatal(err)
+	}
+	restricted := readManagedUser(t, call, token, backoffice.LookupUserIdx, productIdx).RestrictedUntil
+	if restricted == 0 {
+		t.Fatal("missing identity restriction")
+	}
 	for _, status := range []string{"disabled", "active"} {
 		call("POST", "/v1/admin/user/status", token, map[string]string{"idx": productIdx, "status": status, "reason": "product status check"}, 200, "OK")
+		if u := readManagedUser(t, call, token, backoffice.LookupUserIdx, productIdx); u.Status != status || u.RestrictedUntil != restricted {
+			t.Fatal("management status or restriction", u.Status, u.RestrictedUntil)
+		}
 		if status == "disabled" {
 			call("GET", "/v1/user/current", productToken, nil, 403, "PERMISSION_DENIED")
 		} else {

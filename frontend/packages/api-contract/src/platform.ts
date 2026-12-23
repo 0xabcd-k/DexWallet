@@ -1627,6 +1627,43 @@ export interface ManagedUserData {
 	status: 'active' | 'disabled'
 }
 
+export interface ManagedUserDetails {
+	idx: string
+	nickname: string
+	status: 'active' | 'disabled'
+	createdAt: number
+	email?: string
+	telegramId?: string
+	telegramUsername?: string
+	restrictedUntil?: number
+	proProgress: string
+	proUnlockedAt?: number
+	parentIdx?: string
+	directReferrals: number
+	completedTasks: number
+	accounts: Array<AccountBalance>
+}
+
+export interface ManagedUserEntriesRequest {
+}
+export interface ManagedUserEntriesRequestParams {
+	kind?: string
+	before?: string
+	limit: number
+}
+
+export interface ManagedUserLookupRequest {
+	by: 'idx' | 'email' | 'telegram'
+	value: string
+}
+
+export interface ManagedUserLookupResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: ManagedUserDetails
+}
+
 export interface ManagedUserRequest {
 }
 export interface ManagedUserRequestParams {

@@ -43,7 +43,13 @@ func (l *AccountEntriesLogic) AccountEntries(req *types.AccountEntriesRequest) (
 	if err != nil {
 		return nil, err
 	}
-	entryIDs, err := idcodec.New(l.svcCtx.Config.IDSecret, idcodec.LedgerEntry)
+	return ReadEntries(l.ctx, l.svcCtx, a.Actor.UserID, *req, true)
+}
+
+// ReadEntries is shared by the two authenticated routes. Only the owner
+// receives checkout links. A cursor selects a position, never an account.
+func ReadEntries(ctx context.Context, services *svc.ServiceContext, userID int64, req types.AccountEntriesRequest, includeCheckout bool) (*types.AccountEntriesResponse, error) {
+	entryIDs, err := idcodec.New(services.Config.IDSecret, idcodec.LedgerEntry)
 	if err != nil {
 		return nil, err
 	}
@@ -54,12 +60,12 @@ func (l *AccountEntriesLogic) AccountEntries(req *types.AccountEntriesRequest) (
 			return nil, apperror.New(apperror.InvalidArgument, err)
 		}
 	}
-	page, err := l.svcCtx.Accounts.Entries(l.ctx, a.Actor.UserID, req.Kind, before, req.Limit)
+	page, err := services.Accounts.Entries(ctx, userID, req.Kind, before, req.Limit)
 	if err != nil {
 		return nil, err
 	}
 	encode := func(kind idcodec.Kind, id int64) (string, error) {
-		codec, err := idcodec.New(l.svcCtx.Config.IDSecret, kind)
+		codec, err := idcodec.New(services.Config.IDSecret, kind)
 		if err != nil {
 			return "", err
 		}
@@ -67,7 +73,10 @@ func (l *AccountEntriesLogic) AccountEntries(req *types.AccountEntriesRequest) (
 	}
 	data := types.AccountEntriesData{Entries: make([]types.AccountEntry, 0, len(page.Entries))}
 	for _, row := range page.Entries {
-		entry := types.AccountEntry{MerchantOrderToken: row.MerchantOrderToken, BalancePart: row.BalancePart, Activity: accountlogic.EntryActivity(row), BusinessType: row.BusinessType, Action: row.Action, Kind: row.Kind, Unit: row.Unit, Direction: accountlogic.DirectionIn, CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339Nano)}
+		entry := types.AccountEntry{BalancePart: row.BalancePart, Activity: accountlogic.EntryActivity(row), BusinessType: row.BusinessType, Action: row.Action, Kind: row.Kind, Unit: row.Unit, Direction: accountlogic.DirectionIn, CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339Nano)}
+		if includeCheckout {
+			entry.MerchantOrderToken = row.MerchantOrderToken
+		}
 		if accountlogic.Side(row.Side) == accountlogic.SideDebit {
 			entry.Direction = accountlogic.DirectionOut
 		}
@@ -99,5 +108,5 @@ func (l *AccountEntriesLogic) AccountEntries(req *types.AccountEntriesRequest) (
 			return nil, err
 		}
 	}
-	return &types.AccountEntriesResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
+	return &types.AccountEntriesResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(ctx), Data: data}, nil
 }

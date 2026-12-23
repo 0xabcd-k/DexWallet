@@ -1574,6 +1574,42 @@ type ManagedUserData struct {
 	Status   string `json:"status,options=active|disabled"`
 }
 
+type ManagedUserDetails struct {
+	Idx              string           `json:"idx"`
+	Nickname         string           `json:"nickname"`
+	Status           string           `json:"status,options=active|disabled"`
+	CreatedAt        int64            `json:"createdAt"`
+	Email            string           `json:"email,optional,omitempty"`
+	TelegramId       string           `json:"telegramId,optional,omitempty"`
+	TelegramUsername string           `json:"telegramUsername,optional,omitempty"`
+	RestrictedUntil  int64            `json:"restrictedUntil,optional,omitempty"`
+	ProProgress      string           `json:"proProgress"`
+	ProUnlockedAt    int64            `json:"proUnlockedAt,optional,omitempty"`
+	ParentIdx        string           `json:"parentIdx,optional,omitempty"`
+	DirectReferrals  int64            `json:"directReferrals"`
+	CompletedTasks   int64            `json:"completedTasks"`
+	Accounts         []AccountBalance `json:"accounts"`
+}
+
+type ManagedUserEntriesRequest struct {
+	Idx    string `path:"idx"`
+	Kind   string `form:"kind,optional,options=usd_balance|reward_usd|task_points"`
+	Before string `form:"before,optional"`
+	Limit  int    `form:"limit,default=20,range=[1:100]"`
+}
+
+type ManagedUserLookupRequest struct {
+	By    string `json:"by,options=idx|email|telegram"`
+	Value string `json:"value"`
+}
+
+type ManagedUserLookupResponse struct {
+	Code    string             `json:"code,options=OK"`
+	Message string             `json:"message"`
+	TraceId string             `json:"traceId"`
+	Data    ManagedUserDetails `json:"data"`
+}
+
 type ManagedUserRequest struct {
 	Idx string `form:"idx"`
 }

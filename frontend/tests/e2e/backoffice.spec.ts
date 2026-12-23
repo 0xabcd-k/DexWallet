@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AccountEntry, ManagedUserDetails, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -297,7 +297,11 @@ test('administrator creates an immutable plan and assigns it with previous plan 
     const plan = { idx: '02222222222222222', name: input.name, minAmount: input.minAmount, maxAmount: input.maxAmount, dailyOutgoingLimit: input.dailyOutgoingLimit }; plans.push(plan);
     return route.fulfill({ json: envelope(plan) });
   });
-  await page.route('**/api/v1/admin/user?*', route => route.fulfill({ json: envelope({ idx: userIdx, nickname: 'Payer', status: 'active', avatarUrl: '' }) }));
+  await page.route('**/api/v1/admin/users/lookup', route => {
+    expect(route.request().postDataJSON()).toEqual({ by: 'idx', value: userIdx });
+    return route.fulfill({ json: envelope(managedPayer) });
+  });
+  await page.route('**/api/v1/admin/users/*/account-entries*', route => route.fulfill({ json: envelope({ entries: [], nextCursor: '' }) }));
   await page.route('**/api/v1/admin/users/*/transfer-limit-plan', route => {
     if (route.request().method() === 'PUT') { assignment = route.request().postDataJSON(); current = plans[1]!; }
     return route.fulfill({ json: envelope(policy()) });
@@ -310,6 +314,98 @@ test('administrator creates an immutable plan and assigns it with previous plan 
   await panel.getByRole('combobox').selectOption(plans[1]!.idx); await panel.getByLabel('Reason', { exact: true }).fill('Reviewed user activity');
   await expect(panel.getByText('Used today 400.00', { exact: false })).toBeVisible(); await panel.getByRole('button', { name: 'Confirm assignment', exact: true }).click();
   await expect(panel.getByText('remaining 200.00 USD', { exact: false })).toBeVisible(); expect(assignment).toEqual({ planIdx: plans[1]!.idx, expectedPlanIdx: initial.idx, reason: 'Reviewed user activity' });
+});
+
+const managedPayer: ManagedUserDetails = {
+  idx: userIdx, nickname: 'Payer', status: 'active', createdAt: Date.UTC(2026, 10, 1),
+  email: 'owner@example.com', telegramId: '9007199254740993', telegramUsername: 'book_reader',
+  restrictedUntil: Date.UTC(2027, 1, 1), proProgress: '2010', proUnlockedAt: Date.UTC(2026, 11, 1),
+  completedTasks: 8, directReferrals: 2, parentIdx: '01234567890123459',
+  accounts: [
+    { kind: 'usd_balance', unit: 'USD', balance: '9007199254740993.01', heldBalance: '0.02', totalBalance: '9007199254740993.03' },
+    { kind: 'reward_usd', unit: 'USD', balance: '1.00', heldBalance: '0.00', totalBalance: '1.00' },
+    { kind: 'task_points', unit: 'POINT', balance: '250', heldBalance: '0', totalBalance: '250' },
+  ],
+};
+
+test('managed user search keeps exact identities, scopes activity and confirms the selected account', async ({ page }) => {
+  await openAdminSession(page);
+  const profile = { ...managedPayer };
+  let changed = false;
+  await page.route('**/api/v1/admin/users/lookup', route => {
+    expect(route.request().method()).toBe('POST');
+    const body = route.request().postDataJSON();
+    if (body.by === 'email') return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', traceId: 'detached', message: 'missing' } });
+    expect(body).toEqual(changed ? { by: 'idx', value: userIdx } : { by: 'telegram', value: managedPayer.telegramId });
+    return route.fulfill({ json: envelope(profile) });
+  });
+  await page.route('**/api/v1/admin/users/*/transfer-limit-plan', route => route.fulfill({ json: envelope({
+    plan: { name: 'Standard', idx: '01234567890123457', minAmount: '0.01', maxAmount: '100.00', dailyOutgoingLimit: '500.00' },
+    usedToday: '10.00', remainingToday: '490.00', resetAt: '2027-01-31T00:00:00Z', restrictedUntil: '2027-02-01T00:00:00Z',
+  }) }));
+  await page.route('**/api/v1/admin/transfer-limit-plans*', route => route.fulfill({ json: envelope({ plans: [] }) }));
+  const row: AccountEntry = { kind: 'usd_balance', unit: 'USD', idx: '01234567890123455', activity: 'posted',
+    balanceAfter: '80.00', voucherIdx: '01234567890123456', businessIdx: '01234567890123457', action: 'post',
+    businessType: 'merchant_refund', direction: 'in', amount: '12.50', createdAt: '2026-12-01T10:20:30Z', balancePart: 'available' };
+  await page.route('**/api/v1/admin/users/*/account-entries*', route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    expect(pathname).toContain('/users/' + userIdx + '/');
+    if (searchParams.has('kind')) {
+      expect(searchParams.get('kind')).toBe('task_points');
+      expect(searchParams.has('before')).toBe(false);
+      return route.fulfill({ json: envelope({ entries: [], nextCursor: '' }) });
+    }
+    const earlier = searchParams.get('before') === row.idx;
+    const entry = earlier ? { ...row, businessType: 'payment', direction: 'out', balanceAfter: '67.50' } : row;
+    return route.fulfill({ json: envelope({ entries: [entry], nextCursor: earlier ? '' : row.idx }) });
+  });
+  await page.route('**/api/v1/admin/user/status', route => {
+    expect(route.request().postDataJSON()).toEqual({ idx: userIdx, status: 'disabled', reason: 'Support review' });
+    changed = true;
+    profile.status = 'disabled';
+    return route.fulfill({ json: envelope({ idx: userIdx, nickname: 'Payer', status: profile.status }) });
+  });
+  await page.goto('http://127.0.0.1:5175/users');
+  await page.getByLabel('Find by').selectOption('telegram');
+  await page.getByLabel('Telegram user ID', { exact: true }).fill(managedPayer.telegramId!);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('9007199254740993 · @book_reader')).toBeVisible();
+  await expect(page.getByText('9007199254740993.01 USD')).toBeVisible();
+  await expect(page.getByText(/2010 · Unlocked/)).toBeVisible();
+  const entries = page.getByRole('region', { name: 'Account activity' });
+  await expect(entries.getByText('+12.50 USD')).toBeVisible();
+  await page.screenshot({ path: `test-results/managed-user-${test.info().project.name}.png`, fullPage: true });
+  await entries.getByRole('button', { name: 'Next' }).click();
+  await expect(entries.getByText('−12.50 USD')).toBeVisible();
+  await entries.getByRole('button', { name: 'Task points' }).click();
+  await expect(entries.getByText('No entries for this account')).toBeVisible();
+  const access = page.locator('section.bo-form').filter({ hasText: 'Account access' });
+  const disable = access.getByRole('button', { name: 'Disable' });
+  await expect(disable).toBeDisabled();
+  await access.getByLabel('Reason').fill('Support review');
+  await disable.click();
+  await expect(access.getByText('Disable user ' + userIdx + '?')).toBeVisible();
+  expect(changed).toBe(false);
+  await access.getByRole('button', { name: 'Confirm' }).click();
+  await expect(access.getByRole('button', { name: 'Enable' })).toBeVisible();
+  await expect(page.getByText(/Payments are restricted/)).toBeVisible();
+  await page.getByLabel('Find by').selectOption('email');
+  await expect(entries).toHaveCount(0);
+  await page.getByLabel('Email', { exact: true }).fill('detached@example.com');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('owner@example.com')).toHaveCount(0);
+  await expect(access).toHaveCount(0);
+  expect(page.url()).not.toContain('detached');
+
+  await page.route('**/api/v1/admin/reconciliation?*', route => route.fulfill({ json: envelope({
+    ...balanced, user: 1, items: [{ kind: 'user_held', idx: userIdx, recordedUsd: '0.02', expectedUsd: '0.01', differenceUsd: '0.01' }],
+  }) }));
+  await page.getByRole('link', { name: 'USD reconciliation', exact: true }).click();
+  await page.locator('main').getByRole('link', { name: userIdx, exact: true }).click();
+  await expect(page.getByLabel('Account ID', { exact: true })).toHaveValue(userIdx);
+  await expect(access.getByRole('button', { name: 'Enable' })).toBeVisible();
+  await expect(entries.getByText('+12.50 USD')).toBeVisible();
 });
 
 async function openAdminSession(page: Page) {

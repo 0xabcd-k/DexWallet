@@ -134,7 +134,8 @@ export function Reconciliation() {
           columns={[
             { title: t('rcCheck'), render: (_, row) => <><strong>{t('rcKind_' + row.kind)}</strong>
               <small>{t(basis(row.kind))}</small></> },
-            { title: t('rcTarget'), render: (_, row) => <>{row.orderNo && <div>{row.orderNo}</div>}<code>{row.idx}</code>
+            { title: t('rcTarget'), render: (_, row) => <>{row.orderNo && <div>{row.orderNo}</div>}{['user_available', 'user_held', 'user_holds', 'reward'].includes(row.kind) ?
+                <Link to="/users" state={{ userIdx: row.idx }}>{row.idx}</Link> : <code>{row.idx}</code>}
               {row.merchantIdx && <small>{t('moMerchantId')} · {row.merchantIdx}</small>}</> },
             { title: t('rcRecorded'), dataIndex: 'recordedUsd', align: 'right' },
             { title: t('rcExpected'), dataIndex: 'expectedUsd', align: 'right' },
