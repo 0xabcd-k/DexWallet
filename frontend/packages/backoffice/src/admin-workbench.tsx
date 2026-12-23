@@ -7,17 +7,11 @@ import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { ReconciliationNotice } from './reconciliation';
 import { ChannelHealth } from './channel-health';
-import { paymentReviewPath } from './queue-focus';
+import { focusedQueuePath, paymentReviewPath } from './queue-focus';
 import { utcTime } from './order-list';
 import { BACKOFFICE_PAGE_SIZE, Paging } from './paging';
 
 const groups = ['review', 'payment', 'refund', 'settlement', 'delivery'] as const;
-const queues: Record<Item['kind'], string | null> = {
-  application: '/merchant-applications', address: '/settlement-addresses', reward: '/reward-transfers',
-  withdrawal: '/withdrawals', settlement: '/settlements', balance_refund: '/balance-refunds',
-  sol_refund: '/sol-refunds', base_refund: '/base-refunds', ton_refund: '/ton-refunds',
-  payment: null, receipt: null, delivery: null,
-};
 const settlementLabels: Record<string, string> = {
   pending: 'rf_pending', approved: 'stApproved', requested: 'stRequested', paying: 'stPaying',
   fee_review: 'stFeeReview', retry_ready: 'stRetryReady',
@@ -27,11 +21,7 @@ function destination(row: Item) {
   if (row.kind === 'delivery') return '/delivery-review?' + new URLSearchParams({ eventIdx: row.idx }).toString();
   if (row.kind === 'payment') return paymentReviewPath(row.idx, row.quoteIdx);
   if (row.kind === 'receipt') return paymentReviewPath(row.idx, undefined, row.eventIdx);
-  const path = queues[row.kind];
-  if (!path) return null;
-  const params = new URLSearchParams({ focusIdx: row.idx });
-  if (row.version) params.set('version', String(row.version));
-  return path + '?' + params.toString();
+  return focusedQueuePath(row.kind, row.idx, row.version);
 }
 
 function Stage({ row }: { row: Item }) {

@@ -112,6 +112,9 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	}
 	exec("UPDATE merchant_payable SET balance_usd=12.49")
 	first := apply(bo.RefundAwaitingFunds)
+	if list := readReviews(t, call, admin, "?scope=refund"); len(list) != 1 || list[0].Idx != first.RefundIdx || list[0].State != bo.RefundAwaitingFunds || list[0].HeldUsd != "0.00" {
+		t.Fatal("unfunded refund", list)
+	}
 	check("67.50", "12.49", "0", 0)
 	review := types.ReviewBalanceRefundRequest{PaymentIdx: order.PaymentIdx, AmountUsd: order.AmountUsd, Decision: bo.Approve, Reason: "verified"}
 	endpoint := func(idx string) string { return queue + "/" + idx + "/review" }
@@ -168,6 +171,12 @@ func checkBalanceRefund(t *testing.T, s *shared.ServiceContext, admin, merchant 
 	var list types.BalanceRefundListData
 	if json.Unmarshal(raw, &list) != nil || len(list.Items) != 2 || list.Items[0].Idx != second.RefundIdx || list.Items[0].PayerIdx == "" {
 		t.Fatal("review queue", list)
+	}
+	if list := readReviews(t, call, admin, "?scope=refund"); len(list) != 1 || list[0].Idx != second.RefundIdx || list[0].HeldUsd != order.AmountUsd || list[0].OrderNo != order.OrderNo || list[0].MerchantIdx == "" {
+		t.Fatal("funded refund", list)
+	}
+	if list := readReviews(t, call, admin, "?view=history"); len(list) != 1 || list[0].Idx != first.RefundIdx || list[0].After != bo.RefundRejected || list[0].ReviewReason != "more information needed" {
+		t.Fatal("review history", list)
 	}
 	work := readWorkbench(t, call, admin, "?scope=refund")
 	if work.Refund != 1 || len(work.Items) != 1 || work.Items[0].Idx != second.RefundIdx || work.Items[0].State != bo.RefundPending || work.Items[0].AmountUsd != order.AmountUsd {

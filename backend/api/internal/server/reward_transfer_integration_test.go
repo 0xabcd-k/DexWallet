@@ -55,6 +55,19 @@ func checkRewardTransferHTTP(t *testing.T, s *shared.ServiceContext, adminToken,
 		if err = json.Unmarshal(raw, &result); err != nil || result.Status != rt.PendingReview || result.UserIdx != productIdx {
 			t.Fatal(result, err)
 		}
+		for _, token := range []string{"", productToken, merchantToken} {
+			call("GET", reviewsPath, token, nil, 401, "UNAUTHENTICATED")
+		}
+		for _, q := range []string{"?page=0", "?scope=payment", "?view=successful"} {
+			call("GET", reviewsPath+q, adminToken, nil, 400, "INVALID_ARGUMENT")
+		}
+		if list := readReviews(t, call, adminToken, ""); len(list) != 1 || list[0].Kind != "reward" || list[0].Idx != result.Idx ||
+			list[0].UserIdx != productIdx || list[0].AmountUsd != "2.00" || list[0].HeldUsd != "2.00" || list[0].SubmittedAt <= 0 || list[0].ReviewedAt != 0 {
+			t.Fatal("pending reward", list)
+		}
+		if list := readReviews(t, call, adminToken, "?scope=reward&page=2"); len(list) != 0 {
+			t.Fatal("empty page", list)
+		}
 		changeRestriction(t, call, adminToken, productIdx, "reward_transfer", "restrict")
 		other := req
 		other.RequestKey = "http_reward_blocked1"
@@ -71,6 +84,9 @@ func checkRewardTransferHTTP(t *testing.T, s *shared.ServiceContext, adminToken,
 			t.Fatal(err)
 		}
 		call("POST", path, adminToken, map[string]string{"decision": decision, "reason": "checked"}, 500, "INTERNAL_ERROR")
+		if list := readReviews(t, call, adminToken, "?scope=reward&view=history"); len(list) != 0 {
+			t.Fatal("failed review appeared", list)
+		}
 		if _, err = s.DB.Exec("ALTER TABLE backoffice_audit DROP CHECK test_review_audit_fault"); err != nil {
 			t.Fatal(err)
 		}
@@ -81,6 +97,13 @@ func checkRewardTransferHTTP(t *testing.T, s *shared.ServiceContext, adminToken,
 			t.Fatal(reviewed, err)
 		}
 		call("POST", path, adminToken, map[string]string{"decision": decision, "reason": "checked"}, 200, "OK")
+		if list := readReviews(t, call, adminToken, "?scope=reward"); len(list) != 0 {
+			t.Fatal("resolved reward still pending", list)
+		}
+		if list := readReviews(t, call, adminToken, "?scope=reward&view=history"); len(list) != 1 || list[0].Idx != result.Idx || list[0].ReviewerIdx != reviewed.ReviewerIdx ||
+			list[0].ReviewedAt < list[0].SubmittedAt || list[0].ReviewReason != "checked" || list[0].HeldUsd != "" || list[0].Before != rt.PendingReview || list[0].After != reviewed.Transfer.Status {
+			t.Fatal("reward review replay", list)
+		}
 		opposite := rt.Approve
 		if decision == rt.Approve {
 			opposite = rt.Reject

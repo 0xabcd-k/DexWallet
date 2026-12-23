@@ -281,6 +281,12 @@
   .md-orders { min-width: 0; }
   .ant-table-cell { max-width: 280px; overflow-wrap: anywhere; }
   .ant-tag { white-space: normal; margin: 5px 0 0; }
+  .review-details {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 24px; margin: 8px 0;
+    dt { color: #59716a; font-size: 13px; }
+    dd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .review-wide { grid-column: 1 / -1; }
+  }
   .work-evidence { display: grid; gap: 6px; overflow-wrap: anywhere; }
   .work-evidence p { margin: 0; color: #52645e; }
 }

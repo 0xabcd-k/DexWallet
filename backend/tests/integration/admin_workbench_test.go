@@ -145,3 +145,38 @@ func TestAdminWorkbench(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminReviewPages(t *testing.T) {
+	const name = "review_pages"
+	ctx, db, _, svc, _ := settlementFixture(t, name, false)
+	admin := reviewAdmin(t, db, svc, testRun.Name("redis", name))
+	if _, _, err := svc.AdminReviews(ctx, bo.Actor{Realm: bo.Merchant, ID: 1, Version: 1}, bo.ReviewHistory, bo.WorkAll, 1); err == nil {
+		t.Fatal("merchant read review records")
+	}
+	mustExec(t, db, "INSERT INTO user(id) VALUES(1)")
+	mustExec(t, db, `INSERT INTO merchant_settlement_address(merchant_id,version,network,asset_id,address,state)
+        VALUES(1,1,'solana-devnet','solana-devnet:sol',?,'approved')`, settlementWallet)
+	mustExec(t, db, `INSERT INTO reward_transfer (user_id,request_key,amount,status,risk_decision,risk_version,risk_reason,created_at)
+        WITH RECURSIVE seq AS (SELECT 1 n UNION ALL SELECT n+1 FROM seq WHERE n<52)
+        SELECT 1,CONCAT('review-',n),2.25,IF(n=52,'completed','pending_review'),'review','v1','manual','2026-01-01' FROM seq`)
+	mustExec(t, db, `INSERT INTO merchant_sol_settlement
+        (merchant_id,address_version,network,asset_id,recipient,sender,amount_usd,usd_per_sol,rate_source,rate_version,net_lamports,fee_cap_lamports,expires_at,state,submitted_at)
+        VALUES(1,1,'solana-devnet','solana-devnet:sol',?,'sender',10,100,'test','1',99995000,5000,'2026-02-01','pending','2026-01-01')`, settlementWallet)
+	first, more, err := svc.AdminReviews(ctx, admin, bo.ReviewPending, bo.WorkAll, 1)
+	if err != nil || len(first) != bo.PageSize || !more {
+		t.Fatal(len(first), more, err)
+	}
+	last, more, err := svc.AdminReviews(ctx, admin, bo.ReviewPending, bo.WorkAll, 2)
+	if err != nil || len(last) != 2 || more || last[0].Kind != bo.ReviewReward || last[1].Kind != bo.WorkSettlement || last[1].Recipient != settlementWallet || last[1].MerchantIdx == "" {
+		t.Fatal(last, more, err)
+	}
+	for i, r := range append(first, last[0]) {
+		id, e := svc.Decode(bo.RewardTransfer, r.Idx)
+		if e != nil || id != int64(i+1) {
+			t.Fatal("skipped or repeated row", i, id, e)
+		}
+	}
+	if history, _, e := svc.AdminReviews(ctx, admin, bo.ReviewHistory, bo.WorkAll, 1); e != nil || len(history) != 0 {
+		t.Fatal("automatic completion is not a review", history, e)
+	}
+}

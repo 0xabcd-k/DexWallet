@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -468,6 +468,95 @@ async function openAdminSession(page: Page) {
   await page.addInitScript(raw => localStorage.setItem('dexwallet:admin:session',
     JSON.stringify({ generation: 'workbench', token: raw })), token('admin', 1));
 }
+
+test('review desk opens the exact request and returns to its filtered page after review', async ({ page }) => {
+  await openAdminSession(page);
+  const application: AdminReviewItem = { kind: 'balance_refund', idx: '01234567890123457', orderNo: 'book-77',
+    merchantIdx: userIdx, state: 'pending', amountUsd: '12.50', heldUsd: '12.50', submittedAt: emptyWorkbench.asOf, reason: 'Two copies' };
+  let resolved = false;
+  await page.route('**/api/v1/admin/reviews?*', route => {
+    expect(route.request().method()).toBe('GET');
+    const query = new URL(route.request().url()).searchParams;
+    const refund = query.get('scope') === 'refund';
+    const first = query.get('page') === '1';
+    const rows: AdminReviewItem[] = [
+      { kind: 'withdrawal', idx: '04567890123456789', userIdx, state: 'failure_review', amountUsd: '80.00', heldUsd: '0.02',
+        submittedAt: emptyWorkbench.asOf, assetId: 'solana-devnet:sol', recipient: 'wallet-for-review' },
+      { kind: 'reward', idx: '05567890123456789', userIdx, state: 'pending_review', amountUsd: '2.00', heldUsd: '2.00',
+        submittedAt: emptyWorkbench.asOf, reason: 'Manual review requested' },
+      { kind: 'settlement', idx: '06567890123456789', merchantIdx: userIdx, state: 'pending', amountUsd: '9007199254740993.01',
+        heldUsd: '9007199254740993.01', submittedAt: emptyWorkbench.asOf },
+      application,
+    ];
+    return route.fulfill({ json: envelope({ hasMore: refund && first, items: !refund ? rows : first ?
+      [{ ...application, orderNo: 'book-55', idx: '01234567890123456' }] : resolved ? [] : [application] }) });
+  });
+  await page.route('**/api/v1/admin/balance-refunds?*', route => {
+    expect(new URL(route.request().url()).searchParams.get('focusIdx')).toBe(application.idx);
+    return route.fulfill({ json: envelope({ items: [{ ...application, reviewedAt: 0, createdAt: application.submittedAt,
+      merchantName: 'Book shop', paymentIdx: '01234567890123458', payerIdx: '01234567890123459' }] }) });
+  });
+  await page.goto('http://127.0.0.1:5175/overview');
+  await page.getByRole('link', { name: 'Review desk', exact: true }).click();
+  await expect(page.getByText('On hold · 0.02 USD')).toBeVisible();
+  await expect(page.getByText('9007199254740993.01 USD', { exact: true })).toBeVisible();
+  const withdrawal = page.getByRole('row').filter({ hasText: 'Failed · fee review' });
+  await expect(withdrawal.getByRole('link')).toHaveAttribute('href', '/withdrawals?focusIdx=04567890123456789');
+  await withdrawal.getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByText('wallet-for-review')).toBeVisible();
+  await page.screenshot({ path: `test-results/reviews-${test.info().project.name}.png`, fullPage: true });
+  await page.getByRole('combobox', { name: 'Review category' }).selectOption('refund');
+  await expect(page.getByText('book-55')).toBeVisible();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText('book-77')).toBeVisible();
+  const url = page.url();
+  expect(url).toContain('scope=refund&page=2');
+  await page.getByRole('link', { name: 'Review request' }).click();
+  await expect(page.getByText('Two copies')).toBeVisible();
+  await expect(page.getByLabel('Decision reason')).toBeVisible();
+  resolved = true;
+  await page.getByRole('link', { name: 'Back to review desk' }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByText(/No items remain on this page/)).toBeVisible();
+  await expect(page.getByText('book-77')).toHaveCount(0);
+});
+
+test('review desk history preserves each decision, shows current state separately and fails visibly', async ({ page }) => {
+  await openAdminSession(page);
+  const order: AdminReviewItem = { kind: 'settlement', idx: '01234567890123457', merchantIdx: userIdx,
+    state: 'retry_ready', amountUsd: '32.00', submittedAt: emptyWorkbench.asOf - 60000, reviewedAt: emptyWorkbench.asOf };
+  let failed = false;
+  await page.route('**/api/v1/admin/reviews?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get('view') === 'pending') return route.fulfill({ json: envelope({ items: [], hasMore: false }) });
+    expect(query.get('scope')).toBe('settlement');
+    if (failed) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'unavailable', traceId: 'review' } });
+    const items: AdminReviewItem[] = [
+      { ...order, action: 'fee_decision', after: 'platform', operatorName: 'Operator A', reviewReason: 'Original evidence', reference: 'original-attempt' },
+      { ...order, action: 'approve_sol_settlement', before: 'pending quote=first-quote', after: 'approved quote=first-quote',
+        reviewerIdx: userIdx, reviewReason: 'Verified address', traceId: 'first-approval' },
+    ];
+    return route.fulfill({ json: envelope({ items, hasMore: false }) });
+  });
+  await page.goto('http://127.0.0.1:5175/reviews?scope=settlement');
+  await expect(page.getByText('No requests awaiting review.')).toBeVisible();
+  await page.getByRole('button', { name: 'Review history' }).click();
+  await expect(page.getByText('Platform bears the fee')).toBeVisible();
+  await expect(page.getByText('Approved, awaiting payout request')).toBeVisible();
+  await expect(page.getByText('Nonpayment verified, awaiting retry')).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Review request' })).toHaveCount(0);
+  await page.getByRole('row').filter({ hasText: 'first-quote' }).getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByText('Verified address')).toBeVisible();
+  await expect(page.getByText('first-approval')).toBeVisible();
+  await expect(page.getByText('Original evidence')).toHaveCount(0);
+  await page.getByRole('row').filter({ hasText: 'Platform bears the fee' }).getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByText('original-attempt')).toBeVisible();
+  failed = true;
+  await page.getByRole('button', { name: /Refresh/ }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('Verified address')).toHaveCount(0);
+  await expect(page.getByText('No recorded decisions.')).toHaveCount(0);
+});
 
 test('operations inbox preserves filters and targets the exact refund, even beyond the first page', async ({ page }) => {
   await openAdminSession(page);

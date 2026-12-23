@@ -283,6 +283,50 @@ export interface AdminReconciliationResponse {
 	data: AdminReconciliationData
 }
 
+export interface AdminReviewItem {
+	reference?: string
+	kind: 'reward' | 'withdrawal' | 'balance_refund' | 'sol_refund' | 'base_refund' | 'ton_refund' | 'settlement'
+	idx: string
+	userIdx?: string
+	merchantIdx?: string
+	orderNo?: string
+	assetId?: string
+	recipient?: string
+	amountUsd: string
+	heldUsd?: string
+	state: string
+	submittedAt: number
+	reason?: string
+	action?: string
+	before?: string
+	after?: string
+	reviewerIdx?: string
+	operatorName?: string
+	reviewReason?: string
+	reviewedAt?: number
+	traceId?: string
+}
+
+export interface AdminReviewsData {
+	items: Array<AdminReviewItem>
+	hasMore: boolean
+}
+
+export interface AdminReviewsRequest {
+}
+export interface AdminReviewsRequestParams {
+	view: string
+	scope: string
+	page: number
+}
+
+export interface AdminReviewsResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminReviewsData
+}
+
 export interface AdminWorkbenchData {
 	asOf: number
 	review: number

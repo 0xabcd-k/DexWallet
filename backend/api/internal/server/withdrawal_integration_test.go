@@ -301,6 +301,9 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	if d := readWorkbench(t, call, admin, "?scope=review&sort=newest"); len(d.Items) == 0 || d.Items[0].State != withdrawal.FailureReview || d.Items[0].Idx != order.Idx {
 		t.Fatal("withdrawal fee review", d)
 	}
+	if list := readReviews(t, call, admin, "?scope=withdrawal"); len(list) != 1 || list[0].Idx != order.Idx || list[0].Reference != order.TxSignature || list[0].State != withdrawal.FailureReview || list[0].HeldUsd != "0.02" || list[0].AmountUsd != order.TotalUsd || list[0].Recipient != order.Recipient {
+		t.Fatal("review remaining fee", list)
+	}
 	resolve := queue + "/" + order.Idx + "/review"
 	decision := map[string]string{"decision": withdrawal.OrdinaryFailure, "reason": "checked original signature"}
 	call("POST", resolve, payer, decision, 401, "UNAUTHENTICATED")
@@ -324,6 +327,9 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	}
 	if e = s.DB.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='settle_withdrawal_failure' AND after_value='ordinary_failure'").Scan(&count); e != nil || count != 1 {
 		t.Fatal("failure audit", count, e)
+	}
+	if list := readReviews(t, call, admin, "?scope=withdrawal&view=history"); len(list) != 2 || list[0].Idx != order.Idx || list[0].Reference != order.TxSignature || list[0].After != withdrawal.OrdinaryFailure || list[0].State != withdrawal.Failed || list[1].After != withdrawal.Rejected {
+		t.Fatal("withdrawal decision history", list)
 	}
 
 }

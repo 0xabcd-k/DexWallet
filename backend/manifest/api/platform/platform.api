@@ -2821,6 +2821,44 @@ type (
         TraceId string `json:"traceId"`
         Data AssignPaymentReviewData `json:"data"`
     }
+    AdminReviewsRequest {
+        View string `form:"view,default=pending,options=pending|history"`
+        Scope string `form:"scope,default=all,options=all|reward|withdrawal|refund|settlement"`
+        Page int64 `form:"page,default=1"`
+    }
+    AdminReviewItem {
+        Reference string `json:"reference,optional,omitempty"`
+        Kind string `json:"kind,options=reward|withdrawal|balance_refund|sol_refund|base_refund|ton_refund|settlement"`
+        Idx string `json:"idx"`
+        UserIdx string `json:"userIdx,optional,omitempty"`
+        MerchantIdx string `json:"merchantIdx,optional,omitempty"`
+        OrderNo string `json:"orderNo,optional,omitempty"`
+        AssetId string `json:"assetId,optional,omitempty"`
+        Recipient string `json:"recipient,optional,omitempty"`
+        AmountUsd string `json:"amountUsd"`
+        HeldUsd string `json:"heldUsd,optional,omitempty"`
+        State string `json:"state"`
+        SubmittedAt int64 `json:"submittedAt"`
+        Reason string `json:"reason,optional,omitempty"`
+        Action string `json:"action,optional,omitempty"`
+        Before string `json:"before,optional,omitempty"`
+        After string `json:"after,optional,omitempty"`
+        ReviewerIdx string `json:"reviewerIdx,optional,omitempty"`
+        OperatorName string `json:"operatorName,optional,omitempty"`
+        ReviewReason string `json:"reviewReason,optional,omitempty"`
+        ReviewedAt int64 `json:"reviewedAt,optional,omitempty"`
+        TraceId string `json:"traceId,optional,omitempty"`
+    }
+    AdminReviewsData {
+        Items []AdminReviewItem `json:"items"`
+        HasMore bool `json:"hasMore"`
+    }
+    AdminReviewsResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data AdminReviewsData `json:"data"`
+    }
     AdminWorkbenchRequest {
         Scope string `form:"scope,default=all,options=all|review|payment|refund|settlement|delivery"`
         Sort string `form:"sort,default=oldest,options=oldest|newest"`
@@ -3019,6 +3057,8 @@ service platform {
     get /v1/admin/reconciliation/evidence (AdminReconciliationEvidenceRequest) returns (AdminReconciliationEvidenceResponse)
     @handler adminChannelHealth
     get /v1/admin/channel-health returns (AdminChannelHealthResponse)
+    @handler adminReviews
+    get /v1/admin/reviews (AdminReviewsRequest) returns (AdminReviewsResponse)
     @handler adminWorkbench
     get /v1/admin/workbench (AdminWorkbenchRequest) returns (AdminWorkbenchResponse)
     @handler listTonRefunds

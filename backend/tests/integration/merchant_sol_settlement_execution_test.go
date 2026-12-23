@@ -196,6 +196,10 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 				if _, e := exec.Sign(ctx, chain, id, q, sig, key, 5000); e == nil {
 					t.Fatal("unassessed failure")
 				}
+				pending, more, e := s.AdminReviews(ctx, reviewer, bo.ReviewPending, bo.WorkSettlement, 1)
+				if e != nil || more || len(pending) != 1 || pending[0].Idx != id || pending[0].Reference != sig || pending[0].State != bo.SettlementFeeReview || !pending[0].Held.Valid || pending[0].Held.Decimal.StringFixed(2) != "10.00" {
+					t.Fatal("settlement fee review", pending, e)
+				}
 				d := bo.SolSettlementDecision{Operator: "test", Reason: "finalized failure with no delivery", Bearer: bo.SolFeeMerchant, Next: bo.SettlementRetryReady}
 				if scenario == "stop" {
 					d.Next = bo.SettlementFailed
@@ -210,6 +214,13 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 					}
 				}
 				checkBalanced(t, ctx, s, reviewer)
+				history, more, e := s.AdminReviews(ctx, reviewer, bo.ReviewHistory, bo.WorkSettlement, 1)
+				if e != nil || more || len(history) != 3 || history[0].Idx != id || history[0].Reference != sig || history[0].Action != bo.ReviewFeeDecision || history[0].After != d.Bearer ||
+					history[0].OperatorName != d.Operator || history[0].ReviewReason != d.Reason || history[0].State != d.Next ||
+					history[1].After != bo.SettlementRequested+" quote="+q || history[2].After != bo.SettlementApproved+" quote="+q ||
+					history[2].OperatorName != string(bo.Super) || history[2].ReviewerIdx != "" {
+					t.Fatal("fee decision and earlier approvals", history, e)
+				}
 				d.Reason = "changed evidence"
 				if _, e := exec.Assess(ctx, id, sig, d); e == nil {
 					t.Fatal("changed assessment")
@@ -284,6 +295,21 @@ func TestMerchantSolSettlementExecution(t *testing.T) {
 			}
 			if _, e := exec.Advance(ctx, chain, id, sig, false); e == nil {
 				t.Fatal("stale signature")
+			}
+			if scenario == "ordinary" || scenario == "reprice" {
+				history, _, e := s.AdminReviews(ctx, reviewer, bo.ReviewHistory, bo.WorkSettlement, 1)
+				if e != nil {
+					t.Fatal(e)
+				}
+				var matches int
+				for _, row := range history {
+					if row.Action == bo.ReviewFeeDecision && row.Reference == sig && row.State == bo.SettlementPaying {
+						matches++
+					}
+				}
+				if matches != 1 {
+					t.Fatal("retry obscured original fee decision", history)
+				}
 			}
 			sig = r.PayoutSignature
 			if _, e := exec.Advance(ctx, chain, id, sig, false); !errors.Is(e, chainsend.ErrOutcomeUnknown) {
