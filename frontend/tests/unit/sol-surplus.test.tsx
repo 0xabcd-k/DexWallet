@@ -496,3 +496,72 @@ for (const symbol of ['ETH', 'USDC'] as const) {
     expect(screen.queryByText('Receipts linked')).toBeNull();
   });
 }
+
+for (const token of [false, true]) {
+  it('binds ' + (token ? 'test USDT and its memo' : 'TON') + ' to two recipient transactions and the original wallet', async () => {
+    const { wallet, collector, incoming, outgoing, publicKey } = tonFixture.quote;
+    const assetId = token ? jettonFixture.quote.assetId : tonFixture.quote.assetId;
+    const master = jettonFixture.quote.assetId.slice('ton-testnet:usdt:'.length);
+    const memo = 'dw:' + 'a'.repeat(32);
+    const item = {
+      ...supplement, assetId, wallet, collector, ...(token ? { master, memo } : {}),
+      first: { eventIdx: ready.eventIdx, txHash: incoming, atoms: token ? '700001' : '10000000000000000000' },
+      second: { eventIdx: supplement.second.eventIdx, txHash: outgoing, atoms: token ? '299999' : '1' },
+      totalAtoms: token ? '1000000' : '10000000000000000001',
+    };
+    const sign = vi.spyOn(tonRefund, 'signTonStatement')
+      .mockResolvedValueOnce({ publicKey, signature: 'query' }).mockResolvedValueOnce({ publicKey, signature: 'apply' });
+    const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+      if (path === '/v1/user/ton-supplements/list') {
+        expect(options?.body).toMatchObject({ wallet, assetId, publicKey, readSignature: 'query' });
+        return decode({ data: { items: [item], hasMore: false } });
+      }
+      expect(path).toBe('/v1/user/ton-supplements/confirm');
+      expect(options?.body).toEqual({ requestIdx: item.requestIdx, proposalIdx: item.proposalIdx, publicKey,
+        signedUntil: expect.any(Number), walletSignature: 'apply' });
+      return decode({ data: { ...item, confirmed: true } });
+    });
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx} supplement/></I18nextProvider>);
+    await screen.findByRole('option', { name: token ? /TON Testnet .*USDT/ : 'TON Testnet · TON' });
+    const select = screen.getByLabelText('Payment asset');
+    fireEvent.change(select, { target: { value: assetId } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign to view receipts' }));
+    const button = await screen.findByRole('button', { name: 'Sign to link both receipts' });
+    expect(screen.getByText(token ? '1 USDT' : '10000000000.000000001 TON')).toBeVisible();
+    expect(screen.getByText(new RegExp(incoming))).toBeVisible();
+    expect(screen.getByText(new RegExp(outgoing))).toBeVisible();
+    if (token) {
+      expect(screen.getByText(master)).toBeVisible();
+      expect(screen.getByText(memo)).toBeVisible();
+    }
+    const prefix = (action: string) => [
+      'DexWallet ' + (token ? 'TON test USDT' : 'TON') + ' ' + action + ' v1', 'Network: ton-testnet (-3)',
+      ...(token ? ['Master: ' + master, 'Decimals: 6'] : ['Decimals: 9']), 'Account: ' + idx, 'Wallet: ' + wallet,
+    ];
+    expect(sign.mock.calls[0]![3]).toBe([
+      ...prefix('supplement inquiry'), 'Read paired receipts only. No allocation, payment or fee authorization.',
+      'Valid until (Unix): ' + (request.mock.calls[0]![2]?.body as { readUntil: number }).readUntil,
+    ].join('\n'));
+    for (const change of [
+      { wallet: collector }, { master: collector }, { memo: 'other order' }, { totalAtoms: '1' },
+      { second: { ...item.second, txHash: incoming } }, { second: { ...item.second, txHash: '0x' + outgoing } },
+      { first: { ...item.first, atoms: (1n << 120n).toString() }, totalAtoms: ((1n << 120n) + BigInt(item.second.atoms)).toString() },
+    ]) {
+      await expect(confirmSupplement(idx, 'local0', wallet, assetId, { ...item, ...change }, new AbortController().signal)).rejects.toThrow();
+    }
+    expect(sign).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    expect(await screen.findByText('Receipts linked')).toBeVisible();
+    expect(sign.mock.calls[1]![3]).toBe([
+      ...prefix('supplement'), 'Collector: ' + collector, ...(token ? ['Memo: ' + memo] : []), 'Merchant: ' + item.merchantIdx,
+      'Request: ' + item.requestIdx, 'Proposal: ' + item.proposalIdx,
+      'First: ' + [item.first.eventIdx, incoming, 0, item.first.atoms].join(' '),
+      'Second: ' + [item.second.eventIdx, outgoing, 0, item.second.atoms].join(' '),
+      'Total atoms: ' + item.totalAtoms, 'Apply these two receipts only. No new transfer or fee.',
+      'Valid until (Unix): ' + (request.mock.calls[1]![2]?.body as { signedUntil: number }).signedUntil,
+    ].join('\n'));
+    fireEvent.change(select, { target: { value: ready.assetId } });
+    expect(screen.queryByText('Receipts linked')).toBeNull();
+  });
+}

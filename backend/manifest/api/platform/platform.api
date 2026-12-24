@@ -1674,6 +1674,56 @@ type (
         TraceId string `json:"traceId"`
         Data BaseSurplusItem `json:"data"`
     }
+    TonSupplementListRequest {
+        AssetId string `json:"assetId"`
+        Wallet string `json:"wallet"`
+        ReadUntil int64 `json:"readUntil"`
+        PublicKey string `json:"publicKey"`
+        ReadSignature string `json:"readSignature"`
+        Page int64 `json:"page,default=1"`
+    }
+    TonSupplementConfirmRequest {
+        RequestIdx string `json:"requestIdx"`
+        ProposalIdx string `json:"proposalIdx"`
+        SignedUntil int64 `json:"signedUntil"`
+        PublicKey string `json:"publicKey"`
+        WalletSignature string `json:"walletSignature"`
+    }
+    TonSupplementPayment {
+        EventIdx string `json:"eventIdx"`
+        TxHash string `json:"txHash"`
+        Atoms string `json:"atoms"`
+    }
+    TonSupplementItem {
+        RequestIdx string `json:"requestIdx"`
+        ProposalIdx string `json:"proposalIdx"`
+        MerchantIdx string `json:"merchantIdx"`
+        Wallet string `json:"wallet"`
+        Collector string `json:"collector"`
+        AssetId string `json:"assetId"`
+        Master string `json:"master,optional,omitempty"`
+        Memo string `json:"memo,optional,omitempty"`
+        TotalAtoms string `json:"totalAtoms"`
+        First TonSupplementPayment `json:"first"`
+        Second TonSupplementPayment `json:"second"`
+        Confirmed bool `json:"confirmed"`
+    }
+    TonSupplementListData {
+        Items []TonSupplementItem `json:"items"`
+        HasMore bool `json:"hasMore"`
+    }
+    TonSupplementListResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data TonSupplementListData `json:"data"`
+    }
+    TonSupplementResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data TonSupplementItem `json:"data"`
+    }
     BaseSupplementListRequest {
         AssetId string `json:"assetId"`
         Wallet string `json:"wallet"`
@@ -3199,6 +3249,14 @@ type (
         Responsibility string `json:"responsibility,options=payer|platform"`
         Reason string `json:"reason"`
     }
+    PrepareTonSupplementRequest {
+        Idx string `path:"idx"`
+        RequestIdx string `json:"requestIdx"`
+        Signature string `json:"signature"`
+        Revision int64 `json:"revision"`
+        SecondEventIdx string `json:"secondEventIdx"`
+        Reason string `json:"reason"`
+    }
     PrepareBaseSupplementRequest {
         Idx string `path:"idx"`
         RequestIdx string `json:"requestIdx"`
@@ -3494,6 +3552,8 @@ service platform {
     @handler matchReceipt
     post /v1/admin/exceptions/:idx/match (MatchReceiptRequest) returns (MatchReceiptResponse)
 
+    @handler prepareTonSupplement
+    post /v1/admin/exceptions/:idx/prepare-ton-supplement (PrepareTonSupplementRequest) returns (MatchReceiptResponse)
     @handler prepareBaseSupplement
     post /v1/admin/exceptions/:idx/prepare-base-supplement (PrepareBaseSupplementRequest) returns (MatchReceiptResponse)
     @handler prepareSolSupplement
@@ -5064,6 +5124,10 @@ service platform {
     post /v1/user/base-surplus-returns/quote (BaseSurplusQuoteRequest) returns (BaseSurplusResponse)
     @handler authorizeBaseSurplus
     post /v1/user/base-surplus-returns/authorize (BaseSurplusAuthorizeRequest) returns (BaseSurplusResponse)
+    @handler listTonSupplements
+    post /v1/user/ton-supplements/list (TonSupplementListRequest) returns (TonSupplementListResponse)
+    @handler confirmTonSupplement
+    post /v1/user/ton-supplements/confirm (TonSupplementConfirmRequest) returns (TonSupplementResponse)
     @handler listBaseSupplements
     post /v1/user/base-supplements/list (BaseSupplementListRequest) returns (BaseSupplementListResponse)
     @handler confirmBaseSupplement

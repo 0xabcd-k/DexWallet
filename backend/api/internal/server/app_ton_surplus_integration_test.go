@@ -71,6 +71,19 @@ func checkAppTONSurplusHTTP(t *testing.T, admin, token, idx string, origin *stri
 	*origin = httpapi.TestAppOrigin
 	call("POST", path+"list", "", req, 401, "UNAUTHENTICATED")
 	_, data := call("POST", path+"list", token, req, 200, "OK")
+	const pairs = "/v1/user/ton-supplements/"
+	query := types.TonSupplementListRequest{AssetId: chainassets.TONTestnetNative, Wallet: wallet, PublicKey: proof.PublicKey, ReadSignature: req.Access.ReadSignature, ReadUntil: until, Page: 1}
+	call("POST", pairs+"list", token, query, 403, "PERMISSION_DENIED")
+	query.ReadSignature = hex.EncodeToString(ed25519.Sign(key, []byte(bo.SupplementInquiry(idx, wallet, query.AssetId, until))))
+	*origin = ""
+	call("POST", pairs+"list", token, query, 403, "PERMISSION_DENIED")
+	*origin = httpapi.TestAppOrigin
+	_, receipts := call("POST", pairs+"list", token, query, 200, "OK")
+	var paired types.TonSupplementListData
+	if err = json.Unmarshal(receipts, &paired); err != nil || paired.Items == nil || len(paired.Items) != 0 {
+		t.Fatal("unexpected TON pair", err)
+	}
+	call("POST", pairs+"confirm", token, types.TonSupplementConfirmRequest{RequestIdx: row.RequestIdx, ProposalIdx: strings.Repeat("c", 32), PublicKey: proof.PublicKey, WalletSignature: query.ReadSignature, SignedUntil: until}, 409, "CONFLICT")
 	var list types.TonSurplusListData
 	if e := json.Unmarshal(data, &list); e != nil || len(list.Items) != 1 || list.Items[0].EventIdx != row.Idx || list.Items[0].PendingNano != "5000000" || list.Items[0].State != "ready" || list.Items[0].AssetId != "ton-testnet:ton" {
 		t.Fatal(list, e)

@@ -33,6 +33,8 @@ TON 批次以 business 18 扩宽地址列；当前记录入口统一要求 **bus
 3. 发送代币钱包交易成功，其入站 transfer 的调用 owner、目标 owner、数量、query_id 与 forward TON 和实际 internal_transfer 对应。
 4. 收款代币钱包执行成功，消息非 bounced，数量与预期一致，拒绝自转。原生币执行预算不当作 Jetton 数量。
 
+[TON Testnet 原生 TON 与项目测试 USDT 少付补齐](../design/工程工作记录/07-运营后台/7.3-异常订单处理/03实施记录.md#ton-testnet-原生-ton-与项目测试-usdt-少付补齐)逐笔核对发送端 `transfer` 和收款端 `internal_transfer` 的转发内容。支持内联和引用两种编码。解析库读取内联尾部时可能保留读指针，仅对这两类消息重新编码并比对完整单元哈希，其他未消费的位或引用仍拒绝。
+
 TEP-74 的字段及消息定义见 [官方标准](https://github.com/ton-blockchain/TEPs/blob/master/text/0074-jettons-standard.md)，白名单及从 master 派生钱包的安全依据见 [官方 Jetton 支付说明](https://docs.ton.org/applications/payments/jettons)。本批使用其中的指定合约 internal_transfer 形态，不声称兼容任意自定义 Jetton 协议。
 
 V3 get-method 返回**当前** master 的钱包映射，不能声称这是历史状态证明；若当前映射与历史接收地址不一致，本入口拒绝并留待人工核对/历史状态方案，不能自动改订单归属。真实测试的 master 为 `kQD0GKBM8ZbryVk2aESmzfU6b9b_8era_IkvBSELujFZPsyy`，资产 ID 包含完整 master；它是测试币，不能替代主网 USDT。此前付款 trace 中 1 nanoton 通知跳过计算的现象见 [历史验证](../design/工程工作记录/05-钱包与链上通道/5.1-用户钱包接入/16TON测试USDT代付与余款验证.md)，不影响已成功的代币钱包收款事实。

@@ -630,19 +630,22 @@ for (const { symbol, assetId } of [
 });
 
 for (const [assetId, receiptMint] of [
+  ['ton-testnet:ton', undefined],
+  ['ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e', '0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e'],
   ['base-sepolia:eth', undefined], ['base-sepolia:usdc', '0x036cbd53842c5426634e7929541ec2318f3dcf7e'],
   ['solana-devnet:sol', undefined], ['solana-devnet:usdc', '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'],
 ] as const) test('exception desk proposes an exact ' + assetId + ' supplement and keeps both receipts pending', async ({ page }) => {
   await openAdminSession(page);
   const base = assetId.startsWith('base-sepolia:');
-  const network = base ? 'base-sepolia' : 'solana-devnet';
+  const ton = assetId.startsWith('ton-testnet:');
+  const network = ton ? 'ton-testnet' : base ? 'base-sepolia' : 'solana-devnet';
   const second = '01234567890123460';
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'first-receipt',
     network, assetId, ...(receiptMint ? { receiptMint } : {}), recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
     expectedAssetId: assetId, quantity: '0.7', expectedQuantity: '1', shortQuantity: '0.3',
     liabilityQuantity: '0.7', canReviewReturn: false, canAllocate: false, canMatch: false, canPrepareSupplement: true,
-    revision: 2, position: 0, eventKind: base ? (receiptMint ? 'evm_log' : 'evm_value') : 'solana_instruction', createdAt: emptyWorkbench.asOf, issues: ['underpaid'], merchantIdx: userIdx,
+    revision: 2, position: 0, eventKind: ton ? (receiptMint ? 'ton_jetton' : 'ton_incoming') : base ? (receiptMint ? 'evm_log' : 'evm_value') : 'solana_instruction', createdAt: emptyWorkbench.asOf, issues: ['underpaid'], merchantIdx: userIdx,
   };
   let pairs = 0;
   await page.route('**/api/v1/admin/exceptions?*', route => {
@@ -650,7 +653,7 @@ for (const [assetId, receiptMint] of [
     return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items: [item], hasMore: false,
       liabilities: [{ network, assetId: row.assetId, quantity: '1', eventCount: 2 }] }) });
   });
-  await page.route('**/api/v1/admin/exceptions/' + row.idx + (base ? '/prepare-base-supplement' : '/prepare-sol-supplement'), route => {
+  await page.route('**/api/v1/admin/exceptions/' + row.idx + (ton ? '/prepare-ton-supplement' : base ? '/prepare-base-supplement' : '/prepare-sol-supplement'), route => {
     expect(route.request().postDataJSON()).toEqual({ requestIdx: row.requestIdx, signature: row.signature,
       reason: 'verified both receipts', secondEventIdx: second, revision: 2 });
     pairs++;
@@ -660,7 +663,7 @@ for (const [assetId, receiptMint] of [
   await page.getByRole('button', { name: 'Review evidence' }).click();
   const drawer = page.getByRole('dialog');
   const submit = drawer.getByRole('button', { name: 'Request wallet confirmation' });
-  if (receiptMint) await expect(drawer.getByText(receiptMint)).toBeVisible();
+  if (receiptMint) await expect(drawer.getByText(receiptMint, { exact: true })).toBeVisible();
   await expect(drawer.getByText('0.3', { exact: true })).toBeVisible();
   await drawer.getByLabel('Reason', { exact: true }).fill('verified both receipts');
   await drawer.getByLabel('Second receipt idx').fill(row.idx);

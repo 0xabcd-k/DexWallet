@@ -30,7 +30,7 @@ export function needsTonFunding(q: TonSurplusItem) {
   return q.assetId === testJettonAsset && q.responsibility === 'payer' && nano(q.estimatedFundingNano) > 0n;
 }
 
-async function signStatement(userIdx: string, id: string, wallet: string, statement: string, until: number, signal: AbortSignal) {
+export async function signTonStatement(userIdx: string, id: string, wallet: string, statement: string, until: number, signal: AbortSignal) {
   const check = () => {
     signal.throwIfAborted();
     if (document.visibilityState === 'hidden' || now() >= until) throw new WalletError('LOCAL_VIEW_CLOSED');
@@ -58,7 +58,7 @@ export async function proveTonWallet(userIdx: string, id: string, wallet: string
     ...(token ? ['Master: ' + testJettonMaster] : []), 'Account: ' + userIdx, 'Wallet: ' + wallet,
     'Read refunds and request quotes only. No payment or fee authorization.', 'Valid until (Unix): ' + readUntil,
   ].join('\n');
-  const { publicKey, signature } = await signStatement(userIdx, id, wallet, message, readUntil, signal);
+  const { publicKey, signature } = await signTonStatement(userIdx, id, wallet, message, readUntil, signal);
   return { wallet, assetId, publicKey, readUntil, readSignature: signature };
 }
 
@@ -163,7 +163,7 @@ export async function approveTonRefund(userIdx: string, id: string, wallet: stri
   const message = tonRefundMessage(q, item, wallet);
   if (q.assetId === testJettonAsset && q.executionEnabled !== true) throw new TypeError('TON test USDT refund is estimate only');
   if (needsTonFunding(q) !== acceptFunding) throw new TypeError('TON funding approval required');
-  const signed = await signStatement(userIdx, id, wallet, message, q.validUntil!, signal);
+  const signed = await signTonStatement(userIdx, id, wallet, message, q.validUntil!, signal);
   if (signed.publicKey !== q.publicKey) throw new WalletError('LOCAL_INVALID_SECRET');
   const body = { eventIdx: item.eventIdx, quoteIdx: q.quoteIdx, walletSignature: signed.signature, acceptFunding };
   return userRequest(path + 'authorize', value => {

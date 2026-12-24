@@ -4,7 +4,9 @@ import { useTranslation } from '@dexwallet/i18n';
 import { displayBase } from '../../app/native/chain-transfer/base-surplus';
 import { Failure } from '../../auth/context';
 import { displayQuantity } from '../../app/native/chain-transfer/sol-surplus';
-import { basePair, confirmSupplement, listSupplements, type SupplementItem } from '../../app/native/chain-transfer/receipt-supplement';
+import { fromNano } from '@ton/ton';
+import { testJettonAsset } from '../../app/native/chain-transfer/ton-deposit-asset';
+import { basePair, tonPair, confirmSupplement, listSupplements, type SupplementItem } from '../../app/native/chain-transfer/receipt-supplement';
 
 export function SupplementReceipts({ userIdx, id, wallet, asset }: { userIdx: string; id: string; wallet: string; asset: string }) {
   const { t } = useTranslation();
@@ -41,13 +43,25 @@ export function SupplementReceipts({ userIdx, id, wallet, asset }: { userIdx: st
     }
   }
 
+  function quantity(item: SupplementItem, atoms: string) {
+    if (basePair(item)) return displayBase(atoms, asset);
+    if (tonPair(item)) return asset === testJettonAsset ? fromNano(BigInt(atoms) * 1000n) + ' USDT' : fromNano(BigInt(atoms)) + ' TON';
+    return displayQuantity(atoms, asset);
+  }
+
+  function identity(item: SupplementItem) {
+    if (basePair(item)) return item.contract && <><dt>{t('surplusContract')}</dt><dd>{item.contract}</dd></>;
+    if (tonPair(item)) return <>
+      {item.master && <><dt>{t('surplusJettonMaster')}</dt><dd>{item.master}</dd></>}
+      {item.memo && <><dt>{t('supplementMemo')}</dt><dd>{item.memo}</dd></>}
+    </>;
+    return item.mint && <><dt>{t('surplusMint')}</dt><dd>{item.mint}</dd></>;
+  }
+
   function payment(item: SupplementItem, which: 'first' | 'second') {
-    if (basePair(item)) {
-      const part = item[which];
-      return <>{displayBase(part.atoms, asset)}<br/>{part.txHash}{item.contract && ' · ' + t('surplusLog') + ' ' + part.logIndex}</>;
-    }
     const part = item[which];
-    return <>{displayQuantity(part.atoms, asset)}<br/>{part.signature} · #{part.instruction}</>;
+    return <>{quantity(item, part.atoms)}<br/>{'txHash' in part ? part.txHash : part.signature + ' · #' + part.instruction}
+      {basePair(item) && item.contract && ' · ' + t('surplusLog') + ' ' + item[which].logIndex}</>;
   }
 
   return <>
@@ -63,10 +77,10 @@ export function SupplementReceipts({ userIdx, id, wallet, asset }: { userIdx: st
         <dt>{t('supplementMerchant')}</dt><dd>{item.merchantIdx}</dd>
         <dt>{t('supplementRequest')}</dt><dd>{item.requestIdx}</dd>
         <dt>{t('surplusCollector')}</dt><dd>{item.collector}</dd>
-        {basePair(item) ? item.contract && <><dt>{t('surplusContract')}</dt><dd>{item.contract}</dd></> : item.mint && <><dt>{t('surplusMint')}</dt><dd>{item.mint}</dd></>}
+        {identity(item)}
         <dt>{t('supplementFirst')}</dt><dd>{payment(item, 'first')}</dd>
         <dt>{t('supplementSecond')}</dt><dd>{payment(item, 'second')}</dd>
-        <dt>{t('supplementTotal')}</dt><dd>{(basePair(item) ? displayBase : displayQuantity)(item.totalAtoms, asset)}</dd>
+        <dt>{t('supplementTotal')}</dt><dd>{quantity(item, item.totalAtoms)}</dd>
       </dl>
       {!item.confirmed && <Button block color="primary" disabled={busy || refresh} onClick={() => run(page, item)}>{t('supplementConfirm')}</Button>}
     </article>)}

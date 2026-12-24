@@ -3676,6 +3676,16 @@ export interface PrepareSolSupplementRequest {
 export interface PrepareSolSupplementRequestParams {
 }
 
+export interface PrepareTonSupplementRequest {
+	requestIdx: string
+	signature: string
+	revision: number
+	secondEventIdx: string
+	reason: string
+}
+export interface PrepareTonSupplementRequestParams {
+}
+
 export interface QuoteSolSettlementRequest {
 	tonPublicKey?: string
 	addressVersion: number
@@ -4643,6 +4653,63 @@ export interface TonRefundResponse {
 	message: string
 	traceId: string
 	data: TonRefundData
+}
+
+export interface TonSupplementConfirmRequest {
+	requestIdx: string
+	proposalIdx: string
+	signedUntil: number
+	publicKey: string
+	walletSignature: string
+}
+
+export interface TonSupplementItem {
+	requestIdx: string
+	proposalIdx: string
+	merchantIdx: string
+	wallet: string
+	collector: string
+	assetId: string
+	master?: string
+	memo?: string
+	totalAtoms: string
+	first: TonSupplementPayment
+	second: TonSupplementPayment
+	confirmed: boolean
+}
+
+export interface TonSupplementListData {
+	items: Array<TonSupplementItem>
+	hasMore: boolean
+}
+
+export interface TonSupplementListRequest {
+	assetId: string
+	wallet: string
+	readUntil: number
+	publicKey: string
+	readSignature: string
+	page: number
+}
+
+export interface TonSupplementListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TonSupplementListData
+}
+
+export interface TonSupplementPayment {
+	eventIdx: string
+	txHash: string
+	atoms: string
+}
+
+export interface TonSupplementResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TonSupplementItem
 }
 
 export interface TonSurplusAccess {

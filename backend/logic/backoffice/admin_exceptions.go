@@ -259,7 +259,7 @@ func (s *Service) unmatchedReceipts(ctx context.Context, tx sqlx.Session, query 
 	for i := range rows {
 		r := &rows[i]
 		r.Network, r.Slot, r.Sender, r.EventKind, r.Position = r.Chain, r.Height, r.Source, r.Event, r.Index
-		if (r.Chain == chainassets.SolanaDevnet && r.Program == chainreceipt.TokenProgram) || (r.Chain == chainassets.BaseSepolia && r.Asset == baseusdc.AssetID) {
+		if (r.Chain == chainassets.SolanaDevnet && r.Program == chainreceipt.TokenProgram) || (r.Chain == chainassets.BaseSepolia && r.Asset == baseusdc.AssetID) || (r.Chain == chainassets.TONTestnet && r.Asset == chainassets.TONDepositTestUSDT) {
 			r.ReceiptMint = r.Mint
 		}
 		var err error
@@ -414,8 +414,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 		}
 		r.CanPrepareSupplement = s.localPaymentsEnabled && !r.Partner.Valid &&
 			s.supplementEnabled(r.Chain, r.Asset) &&
-			r.FeePayer == r.Source && r.Route == chainreceipt.SingleUseAddress &&
-			chainreceipt.SupplementEligible(r.Chain, q, r.Signature, r.Height, r.Evidence, chainreceipt.Event{
+			chainreceipt.SupplementEligible(r.Chain, r.Route, r.FeePayer, q, r.Signature, r.Height, r.Evidence, chainreceipt.Event{
 				Kind: r.Event, Instruction: int(r.Index), AssetID: r.Asset, ProgramID: r.Program, Mint: r.Mint, Decimals: int(r.Places),
 				SourceOwner: r.Source, SourceAccount: r.SourceAccount, RecipientOwner: r.Recipient, RecipientAccount: r.RecipientAccount, Atoms: r.Atoms,
 			})

@@ -50,6 +50,7 @@ type (
 		SignedUntil     int64         `db:"signed_until"`
 		ConfirmedAt     sql.NullTime  `db:"confirmed_at"`
 		Network         string        `db:"network"`
+		WalletPublicKey string        `db:"wallet_public_key"`
 	}
 )
 
@@ -123,14 +124,14 @@ func (m *defaultChainReceiptSupplementModel) FindOneBySecondEventId(ctx context.
 }
 
 func (m *defaultChainReceiptSupplementModel) Insert(ctx context.Context, data *ChainReceiptSupplement) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, chainReceiptSupplementRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.RequestId, data.FirstEventId, data.SecondEventId, data.FirstRevision, data.SecondRevision, data.ProposalIdx, data.UserId, data.WalletSignature, data.SignedUntil, data.ConfirmedAt, data.Network)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, chainReceiptSupplementRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.RequestId, data.FirstEventId, data.SecondEventId, data.FirstRevision, data.SecondRevision, data.ProposalIdx, data.UserId, data.WalletSignature, data.SignedUntil, data.ConfirmedAt, data.Network, data.WalletPublicKey)
 	return ret, err
 }
 
 func (m *defaultChainReceiptSupplementModel) Update(ctx context.Context, newData *ChainReceiptSupplement) error {
 	query := fmt.Sprintf("update %s set %s where `request_id` = ?", m.table, chainReceiptSupplementRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.FirstEventId, newData.SecondEventId, newData.FirstRevision, newData.SecondRevision, newData.ProposalIdx, newData.UserId, newData.WalletSignature, newData.SignedUntil, newData.ConfirmedAt, newData.Network, newData.RequestId)
+	_, err := m.conn.ExecCtx(ctx, query, newData.FirstEventId, newData.SecondEventId, newData.FirstRevision, newData.SecondRevision, newData.ProposalIdx, newData.UserId, newData.WalletSignature, newData.SignedUntil, newData.ConfirmedAt, newData.Network, newData.WalletPublicKey, newData.RequestId)
 	return err
 }
 

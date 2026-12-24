@@ -3594,6 +3594,15 @@ type PrepareSolSupplementRequest struct {
 	Reason         string `json:"reason"`
 }
 
+type PrepareTonSupplementRequest struct {
+	Idx            string `path:"idx"`
+	RequestIdx     string `json:"requestIdx"`
+	Signature      string `json:"signature"`
+	Revision       int64  `json:"revision"`
+	SecondEventIdx string `json:"secondEventIdx"`
+	Reason         string `json:"reason"`
+}
+
 type QuoteSolSettlementRequest struct {
 	TonPublicKey   string `json:"tonPublicKey,optional"`
 	AddressVersion int64  `json:"addressVersion"`
@@ -4539,6 +4548,63 @@ type TonRefundResponse struct {
 	Message string        `json:"message"`
 	TraceId string        `json:"traceId"`
 	Data    TonRefundData `json:"data"`
+}
+
+type TonSupplementConfirmRequest struct {
+	RequestIdx      string `json:"requestIdx"`
+	ProposalIdx     string `json:"proposalIdx"`
+	SignedUntil     int64  `json:"signedUntil"`
+	PublicKey       string `json:"publicKey"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type TonSupplementItem struct {
+	RequestIdx  string               `json:"requestIdx"`
+	ProposalIdx string               `json:"proposalIdx"`
+	MerchantIdx string               `json:"merchantIdx"`
+	Wallet      string               `json:"wallet"`
+	Collector   string               `json:"collector"`
+	AssetId     string               `json:"assetId"`
+	Master      string               `json:"master,optional,omitempty"`
+	Memo        string               `json:"memo,optional,omitempty"`
+	TotalAtoms  string               `json:"totalAtoms"`
+	First       TonSupplementPayment `json:"first"`
+	Second      TonSupplementPayment `json:"second"`
+	Confirmed   bool                 `json:"confirmed"`
+}
+
+type TonSupplementListData struct {
+	Items   []TonSupplementItem `json:"items"`
+	HasMore bool                `json:"hasMore"`
+}
+
+type TonSupplementListRequest struct {
+	AssetId       string `json:"assetId"`
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	PublicKey     string `json:"publicKey"`
+	ReadSignature string `json:"readSignature"`
+	Page          int64  `json:"page,default=1"`
+}
+
+type TonSupplementListResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    TonSupplementListData `json:"data"`
+}
+
+type TonSupplementPayment struct {
+	EventIdx string `json:"eventIdx"`
+	TxHash   string `json:"txHash"`
+	Atoms    string `json:"atoms"`
+}
+
+type TonSupplementResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    TonSupplementItem `json:"data"`
 }
 
 type TonSurplusAccess struct {

@@ -134,7 +134,7 @@ func TestTokenReceiptSupplement(t *testing.T) {
 		{"usdt", merchantTestUSDT, chainassets.SolanaDevnetUSDC, "Test USDT"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			name := "pair_" + tc.name
+			name := "sol_pair_" + tc.name
 			ctx, db, _, s, retired := settlementTreasuryFixture(t, name, false, settlementTreasury, tc.asset)
 			mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 			admin := reviewAdmin(t, db, s, testRun.Name("redis", name))

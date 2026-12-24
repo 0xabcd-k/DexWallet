@@ -193,7 +193,7 @@ func (a *Attribution) Find(ctx context.Context, requestKey string) (ReceiveReque
 			return ReceiveRequest{}, err
 		}
 		if ev.AmountAtoms != row.AmountAtoms {
-			if (addr.Network == chainassets.SolanaDevnet || addr.Network == chainassets.BaseSepolia) && row.Purpose == ReceiveMerchantPayment && lessAtoms(ev.AmountAtoms, row.AmountAtoms) {
+			if (addr.Network == chainassets.SolanaDevnet || addr.Network == chainassets.BaseSepolia || addr.Network == chainassets.TONTestnet) && row.Purpose == ReceiveMerchantPayment && lessAtoms(ev.AmountAtoms, row.AmountAtoms) {
 				out.Supplement, err = a.confirmedSupplement(ctx, row, ev, tx, addr)
 			} else {
 				out.ExcessAtoms, err = MerchantExcess(row, ev.AmountAtoms)

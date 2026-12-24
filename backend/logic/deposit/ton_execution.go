@@ -272,7 +272,10 @@ func (s *TonExecution) settle(ctx context.Context, o *model.TonDepositOrder, use
 			return err
 		}
 		var assigned bool
-		if err := tx.QueryRowCtx(ctx, &assigned, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction t JOIN chain_transfer_event e ON e.transaction_id=t.id JOIN chain_receive_request c ON c.matched_event_id=e.id WHERE t.network=? AND t.signature=? AND e.event_kind=?)`, chainassets.TONTestnet, r.Transaction.Signature, r.Event.Kind); err != nil {
+		if err := tx.QueryRowCtx(ctx, &assigned, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction t JOIN chain_transfer_event e ON e.transaction_id=t.id
+        WHERE t.network=? AND t.signature=? AND e.event_kind=? AND (
+        EXISTS(SELECT 1 FROM chain_receive_request c WHERE c.matched_event_id=e.id) OR
+        EXISTS(SELECT 1 FROM chain_receipt_supplement p WHERE p.second_event_id=e.id AND p.confirmed_at IS NOT NULL)))`, chainassets.TONTestnet, r.Transaction.Signature, r.Event.Kind); err != nil {
 			return err
 		}
 		if assigned {

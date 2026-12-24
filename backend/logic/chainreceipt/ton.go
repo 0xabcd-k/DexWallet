@@ -1,6 +1,7 @@
 package chainreceipt
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -436,10 +437,23 @@ type tonInternalTransfer struct {
 
 func tonPayload(c *cell.Cell, v any) error {
 	s := c.BeginParse()
-	if tlb.LoadFromCell(v, s) != nil || s.BitsLeft() != 0 || s.RefsNum() != 0 {
+	if tlb.LoadFromCell(v, s) != nil {
 		return bad("invalid TON transfer payload")
 	}
-	return nil
+	if s.BitsLeft() == 0 && s.RefsNum() == 0 {
+		return nil
+	}
+	// tonutils-go copies an inline trailing Cell without advancing the
+	// slice. Accept it only when the entire Jetton message round-trips.
+	// Extra data after a referenced payload must still fail.
+	switch v.(type) {
+	case *jetton.TransferPayload, *tonInternalTransfer:
+		encoded, err := tlb.ToCell(v)
+		if err == nil && bytes.Equal(encoded.Hash(), c.Hash()) {
+			return nil
+		}
+	}
+	return bad("invalid TON transfer payload")
 }
 func tonParsedAddress(n string, a *address.Address) (string, error) {
 	if a == nil || a.Type() != address.StdAddress {

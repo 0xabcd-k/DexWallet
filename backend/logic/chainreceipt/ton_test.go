@@ -279,3 +279,36 @@ func TestTONRPCFailureStaysAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestJettonForwardedCommentEncoding(t *testing.T) {
+	const memo = "dw:12345678901234567890123456789012"
+	body := cell.BeginCell().MustStoreUInt(0, 32).MustStoreStringSnake(memo).EndCell()
+	owner, err := address.ParseRawAddr(chainassets.TONDepositTestMaster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The last field of internal_transfer can be inline or a reference.
+	message := func() *cell.Builder {
+		return cell.BeginCell().MustStoreUInt(0x178d4519, 32).MustStoreUInt(12, 64).MustStoreCoins(123).MustStoreAddr(owner).MustStoreAddr(owner).MustStoreCoins(1)
+	}
+	for _, raw := range []*cell.Cell{
+		message().MustStoreBoolBit(false).MustStoreBuilder(body.ToBuilder()).EndCell(),
+		message().MustStoreBoolBit(true).MustStoreRef(body).EndCell(),
+	} {
+		var transfer tonInternalTransfer
+		if err = tonPayload(raw, &transfer); err != nil {
+			t.Fatal(err)
+		}
+		if got, e := tonPaymentComment(transfer.Payload); e != nil || got != memo {
+			t.Fatal(got, e)
+		}
+	}
+	for _, bad := range []*cell.Cell{
+		message().MustStoreBoolBit(true).MustStoreRef(body).MustStoreBoolBit(false).EndCell(),
+		message().MustStoreBoolBit(true).MustStoreRef(body).MustStoreRef(body).EndCell(),
+	} {
+		if err = tonPayload(bad, &tonInternalTransfer{}); err == nil {
+			t.Fatal("accepted trailing data after referenced memo")
+		}
+	}
+}

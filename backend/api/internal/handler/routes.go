@@ -507,6 +507,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/admin/exceptions/:idx/prepare-ton-supplement",
+					Handler: backoffice.PrepareTonSupplementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/admin/exceptions/:idx/review-return",
 					Handler: backoffice.ReviewSurplusHandler(serverCtx),
 				},
@@ -1298,6 +1303,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/sol-surplus-returns/quote",
 					Handler: checkout.QuoteSolSurplusHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/ton-supplements/confirm",
+					Handler: checkout.ConfirmTonSupplementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/ton-supplements/list",
+					Handler: checkout.ListTonSupplementsHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

@@ -297,7 +297,7 @@ func TestMerchantOverpaymentMigration(t *testing.T) {
 }
 
 func TestSolSupplementMigration(t *testing.T) {
-	for _, test := range []string{"sol", "base"} {
+	for _, test := range []string{"sol", "base", "ton"} {
 		t.Run(test, func(t *testing.T) { checkSupplementMigration(t, test) })
 	}
 }
@@ -344,6 +344,24 @@ func checkSupplementMigration(t *testing.T, network string) {
 	}
 	if network == "base" {
 		mustExec(t, db, "UPDATE chain_receipt_supplement SET network=?", chainassets.BaseSepolia)
+	}
+	if err := m.Migrate(142); err != nil {
+		t.Fatal(err)
+	}
+	if network == "ton" {
+		mustExec(t, db, "UPDATE chain_receipt_supplement SET network=?", chainassets.TONTestnet)
+		if err := m.Migrate(141); err == nil || !strings.Contains(err.Error(), "ck_no_ton_supplement") {
+			t.Fatal("missing TON rollback guard", err)
+		}
+		if err := db.QueryRow("SELECT network FROM chain_receipt_supplement").Scan(&chain); err != nil || chain != chainassets.TONTestnet {
+			t.Fatal("lost pending TON proposal", chain, err)
+		}
+		return
+	}
+	if err := m.Migrate(141); err != nil {
+		t.Fatal(err)
+	}
+	if network == "base" {
 		if err := m.Migrate(140); err == nil || !strings.Contains(err.Error(), "ck_no_base_supplement") {
 			t.Fatal("Base proposal must prevent downgrade", err)
 		}

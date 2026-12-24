@@ -313,6 +313,7 @@ CREATE TABLE chain_receipt_supplement (
     signed_until BIGINT NOT NULL DEFAULT 0,
     confirmed_at DATETIME(6) NULL,
     network VARCHAR(32) NOT NULL DEFAULT 'solana-devnet',
+    wallet_public_key VARCHAR(64) NOT NULL DEFAULT '',
     PRIMARY KEY (request_id),
     UNIQUE KEY uk_sol_supplement_first (first_event_id),
     UNIQUE KEY uk_sol_supplement_second (second_event_id),

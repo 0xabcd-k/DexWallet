@@ -23,14 +23,19 @@ import (
 const (
 	actionPrepareSolSupplement  = "prepare_sol_supplement"
 	actionPrepareBaseSupplement = "prepare_base_supplement"
+	actionPrepareTONSupplement  = "prepare_ton_supplement"
 )
 
 func (s *Service) supplementEnabled(network, asset string) bool {
-	return network == chainassets.BaseSepolia && chainassets.IsBaseWithdrawalAsset(asset) ||
+	return network == chainassets.TONTestnet && chainassets.IsTONWithdrawalAsset(asset) ||
+		network == chainassets.BaseSepolia && chainassets.IsBaseWithdrawalAsset(asset) ||
 		network == chainassets.SolanaDevnet && s.surplusAssetEnabled(asset)
 }
 
-func verifySupplement(network, wallet, message, signature string) bool {
+func verifySupplement(network, wallet, publicKey, message, signature string) bool {
+	if network == chainassets.TONTestnet {
+		return verifyTONSurplus(wallet, publicKey, message, signature)
+	}
 	if network == chainassets.BaseSepolia {
 		return verifyBaseSurplus(wallet, message, signature)
 	}
@@ -45,6 +50,7 @@ type ReceiptSupplementPayment struct {
 type ReceiptSupplement struct {
 	RequestIdx, ProposalIdx, MerchantIdx string
 	Asset, Wallet, Collector, TotalAtoms string
+	Memo                                 string
 	First, Second                        ReceiptSupplementPayment
 	Confirmed                            bool
 }
@@ -53,6 +59,10 @@ type ReceiptSupplement struct {
 // name the exact mint and precision, including the project test token.
 func supplementHeader(asset, action string) string {
 	switch asset {
+	case chainassets.TONTestnetNative:
+		return fmt.Sprintf("DexWallet TON %s v1\nNetwork: ton-testnet (-3)\nDecimals: 9", action)
+	case chainassets.TONDepositTestUSDT:
+		return fmt.Sprintf("DexWallet TON test USDT %s v1\nNetwork: ton-testnet (-3)\nMaster: %s\nDecimals: 6", action, chainassets.TONDepositTestMaster)
 	case chainassets.BaseSepoliaETH:
 		return fmt.Sprintf("DexWallet ETH %s v1\nNetwork: base-sepolia (%d)\nDecimals: 18", action, chainassets.BaseSepoliaChainID)
 	case baseusdc.AssetID:
@@ -69,12 +79,16 @@ func SupplementInquiry(idx, wallet, asset string, until int64) string {
 }
 
 func (v ReceiptSupplement) Message(idx string, until int64) string {
+	memo := ""
+	if v.Memo != "" {
+		memo = "\nMemo: " + v.Memo
+	}
 	unit := "lamports"
 	if v.Asset != chainassets.SolanaDevnetSOL {
 		unit = "atoms"
 	}
-	return fmt.Sprintf("%s\nAccount: %s\nWallet: %s\nCollector: %s\nMerchant: %s\nRequest: %s\nProposal: %s\nFirst: %s %s %d %s\nSecond: %s %s %d %s\nTotal %s: %s\nApply these two receipts only. No new transfer or fee.\nValid until (Unix): %d",
-		supplementHeader(v.Asset, "supplement"), idx, v.Wallet, v.Collector, v.MerchantIdx, v.RequestIdx, v.ProposalIdx,
+	return fmt.Sprintf("%s\nAccount: %s\nWallet: %s\nCollector: %s%s\nMerchant: %s\nRequest: %s\nProposal: %s\nFirst: %s %s %d %s\nSecond: %s %s %d %s\nTotal %s: %s\nApply these two receipts only. No new transfer or fee.\nValid until (Unix): %d",
+		supplementHeader(v.Asset, "supplement"), idx, v.Wallet, v.Collector, memo, v.MerchantIdx, v.RequestIdx, v.ProposalIdx,
 		v.First.EventIdx, v.First.Signature, v.First.Instruction, v.First.Atoms,
 		v.Second.EventIdx, v.Second.Signature, v.Second.Instruction, v.Second.Atoms, unit, v.TotalAtoms, until)
 }
@@ -99,12 +113,18 @@ func (s *Service) PrepareBaseSupplement(ctx context.Context, actor Actor, in Rec
 	return s.prepareSupplement(ctx, actor, chainassets.BaseSepolia, in, secondIdx)
 }
 
+func (s *Service) PrepareTONSupplement(ctx context.Context, actor Actor, in ReceiptMatch, secondIdx string) error {
+	return s.prepareSupplement(ctx, actor, chainassets.TONTestnet, in, secondIdx)
+}
+
 // Proposing a pair has no effect on attribution. Only the original payer can
 // bind it. A new handoff invalidates the old pair and permits a new proposal.
 func (s *Service) prepareSupplement(ctx context.Context, actor Actor, network string, in ReceiptMatch, secondIdx string) error {
 	action := actionPrepareSolSupplement
 	if network == chainassets.BaseSepolia {
 		action = actionPrepareBaseSupplement
+	} else if network == chainassets.TONTestnet {
+		action = actionPrepareTONSupplement
 	}
 	if actor.Realm != Admin {
 		return apperror.New(apperror.PermissionDenied, nil)
@@ -192,7 +212,7 @@ func (s *Service) prepareSupplement(ctx context.Context, actor Actor, network st
 const supplementCurrent = `NOT EXISTS (SELECT 1 FROM merchant_sol_evidence_review rv WHERE rv.attempt_kind='` + paymentreview.Receipt + `' AND
  ((rv.source_id=p.first_event_id AND rv.revision>p.first_revision) OR (rv.source_id=p.second_event_id AND rv.revision>p.second_revision)))`
 
-const supplementDetails = `SELECT p.*,q.asset_id,q.beneficiary_id,q.payer_owner,a.owner collector,q.amount_atoms,
+const supplementDetails = `SELECT p.*,q.asset_id,q.beneficiary_id,q.payer_owner,q.payment_reference,a.owner collector,q.amount_atoms,
  f.amount_atoms first_amount,f.instruction_index first_position,x.signature first_signature,
  t.amount_atoms second_amount,t.instruction_index second_position,y.signature second_signature
  FROM chain_receipt_supplement p JOIN chain_receive_request q ON q.id=p.request_id
@@ -202,6 +222,7 @@ const supplementDetails = `SELECT p.*,q.asset_id,q.beneficiary_id,q.payer_owner,
 
 type supplementRow struct {
 	model.ChainReceiptSupplement
+	Memo            string `db:"payment_reference"`
 	Asset           string `db:"asset_id"`
 	Merchant        int64  `db:"beneficiary_id"`
 	Wallet          string `db:"payer_owner"`
@@ -216,7 +237,7 @@ type supplementRow struct {
 }
 
 func (s *Service) supplementView(r supplementRow) (v ReceiptSupplement, err error) {
-	v = ReceiptSupplement{Asset: r.Asset, ProposalIdx: r.ProposalIdx, Wallet: r.Wallet, Collector: r.Collector, TotalAtoms: r.Total, Confirmed: r.ConfirmedAt.Valid,
+	v = ReceiptSupplement{Asset: r.Asset, Memo: r.Memo, ProposalIdx: r.ProposalIdx, Wallet: r.Wallet, Collector: r.Collector, TotalAtoms: r.Total, Confirmed: r.ConfirmedAt.Valid,
 		First:  ReceiptSupplementPayment{Signature: r.FirstSignature, Instruction: r.FirstPosition, Atoms: r.FirstAmount},
 		Second: ReceiptSupplementPayment{Signature: r.SecondSignature, Instruction: r.SecondPosition, Atoms: r.SecondAmount}}
 	if v.RequestIdx, err = s.Idx(ReceiveRequestRealm, r.RequestId); err != nil {
@@ -238,14 +259,18 @@ func validSupplementTime(until int64) bool {
 }
 
 func (s *Service) ListSolSupplements(ctx context.Context, actor user.Actor, wallet, asset, signature string, until, page int64) ([]ReceiptSupplement, bool, error) {
-	return s.listSupplements(ctx, actor, chainassets.SolanaDevnet, wallet, asset, signature, until, page)
+	return s.listSupplements(ctx, actor, chainassets.SolanaDevnet, wallet, asset, "", signature, until, page)
 }
 
 func (s *Service) ListBaseSupplements(ctx context.Context, actor user.Actor, wallet, asset, signature string, until, page int64) ([]ReceiptSupplement, bool, error) {
-	return s.listSupplements(ctx, actor, chainassets.BaseSepolia, wallet, asset, signature, until, page)
+	return s.listSupplements(ctx, actor, chainassets.BaseSepolia, wallet, asset, "", signature, until, page)
 }
 
-func (s *Service) listSupplements(ctx context.Context, actor user.Actor, network string, wallet, asset, signature string, until, page int64) ([]ReceiptSupplement, bool, error) {
+func (s *Service) ListTONSupplements(ctx context.Context, actor user.Actor, wallet, asset, publicKey, signature string, until, page int64) ([]ReceiptSupplement, bool, error) {
+	return s.listSupplements(ctx, actor, chainassets.TONTestnet, wallet, asset, publicKey, signature, until, page)
+}
+
+func (s *Service) listSupplements(ctx context.Context, actor user.Actor, network, wallet, asset, publicKey, signature string, until, page int64) ([]ReceiptSupplement, bool, error) {
 	if !s.localPaymentsEnabled {
 		return nil, false, apperror.New(apperror.ServiceUnavailable, nil)
 	}
@@ -263,8 +288,8 @@ func (s *Service) listSupplements(ctx context.Context, actor user.Actor, network
 		return nil, false, apperror.New(apperror.InvalidArgument, nil)
 	}
 	_, token := chainassets.SolanaTokenMint(asset)
-	validAsset := network == chainassets.SolanaDevnet && (asset == chainassets.SolanaDevnetSOL || token) || network == chainassets.BaseSepolia && chainassets.IsBaseWithdrawalAsset(asset)
-	if !validAsset || actor.UserID <= 0 || !validSupplementTime(until) || !verifySupplement(network, wallet, SupplementInquiry(idx, wallet, asset, until), signature) {
+	validAsset := s.supplementEnabled(network, asset) || network == chainassets.SolanaDevnet && token
+	if !validAsset || actor.UserID <= 0 || !validSupplementTime(until) || !verifySupplement(network, wallet, publicKey, SupplementInquiry(idx, wallet, asset, until), signature) {
 		return nil, false, apperror.New(apperror.PermissionDenied, nil)
 	}
 	var rows []supplementRow
@@ -291,14 +316,18 @@ func (s *Service) listSupplements(ctx context.Context, actor user.Actor, network
 }
 
 func (s *Service) ConfirmSolSupplement(ctx context.Context, actor user.Actor, requestIdx, proposal, signature string, until int64) (ReceiptSupplement, error) {
-	return s.confirmSupplement(ctx, actor, chainassets.SolanaDevnet, requestIdx, proposal, signature, until)
+	return s.confirmSupplement(ctx, actor, chainassets.SolanaDevnet, requestIdx, proposal, "", signature, until)
 }
 
 func (s *Service) ConfirmBaseSupplement(ctx context.Context, actor user.Actor, requestIdx, proposal, signature string, until int64) (ReceiptSupplement, error) {
-	return s.confirmSupplement(ctx, actor, chainassets.BaseSepolia, requestIdx, proposal, signature, until)
+	return s.confirmSupplement(ctx, actor, chainassets.BaseSepolia, requestIdx, proposal, "", signature, until)
 }
 
-func (s *Service) confirmSupplement(ctx context.Context, actor user.Actor, network string, requestIdx, proposal, signature string, until int64) (ReceiptSupplement, error) {
+func (s *Service) ConfirmTONSupplement(ctx context.Context, actor user.Actor, requestIdx, proposal, publicKey, signature string, until int64) (ReceiptSupplement, error) {
+	return s.confirmSupplement(ctx, actor, chainassets.TONTestnet, requestIdx, proposal, publicKey, signature, until)
+}
+
+func (s *Service) confirmSupplement(ctx context.Context, actor user.Actor, network, requestIdx, proposal, publicKey, signature string, until int64) (ReceiptSupplement, error) {
 	var out ReceiptSupplement
 	if !s.localPaymentsEnabled {
 		return out, apperror.New(apperror.ServiceUnavailable, nil)
@@ -327,7 +356,7 @@ func (s *Service) confirmSupplement(ctx context.Context, actor user.Actor, netwo
 			return e
 		}
 		if out.Confirmed {
-			if r.UserId.Int64 == actor.UserID && r.WalletSignature == signature && r.SignedUntil == until && q.MatchedEventId.Int64 == r.FirstEventId {
+			if r.UserId.Int64 == actor.UserID && r.WalletPublicKey == publicKey && r.WalletSignature == signature && r.SignedUntil == until && q.MatchedEventId.Int64 == r.FirstEventId {
 				return nil
 			}
 			return chainreceipt.ErrReceiveConflict
@@ -335,7 +364,7 @@ func (s *Service) confirmSupplement(ctx context.Context, actor user.Actor, netwo
 		if !s.supplementEnabled(network, q.AssetId) {
 			return chainreceipt.ErrReceiveMismatch
 		}
-		if !validSupplementTime(until) || !verifySupplement(network, r.Wallet, out.Message(idx, until), signature) {
+		if !validSupplementTime(until) || !verifySupplement(network, r.Wallet, publicKey, out.Message(idx, until), signature) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
 		if _, e = chainreceipt.LockSupplementParts(ctx, tx, network, q, r.FirstEventId, r.SecondEventId); e != nil {
@@ -356,8 +385,8 @@ func (s *Service) confirmSupplement(ctx context.Context, actor user.Actor, netwo
 		} else if n != 1 {
 			return chainreceipt.ErrReceiveConflict
 		}
-		res, e = tx.ExecCtx(ctx, `UPDATE chain_receipt_supplement SET user_id=?,wallet_signature=?,signed_until=?,confirmed_at=UTC_TIMESTAMP(6)
-		 WHERE request_id=? AND confirmed_at IS NULL AND UNIX_TIMESTAMP()<?`, actor.UserID, signature, until, id, until)
+		res, e = tx.ExecCtx(ctx, `UPDATE chain_receipt_supplement SET user_id=?,wallet_public_key=?,wallet_signature=?,signed_until=?,confirmed_at=UTC_TIMESTAMP(6)
+		 WHERE request_id=? AND confirmed_at IS NULL AND UNIX_TIMESTAMP()<?`, actor.UserID, publicKey, signature, until, id, until)
 		if e != nil {
 			return e
 		}

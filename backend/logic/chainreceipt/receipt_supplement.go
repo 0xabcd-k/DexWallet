@@ -31,11 +31,20 @@ type SupplementPart struct {
 	Signature string `db:"signature"`
 	Slot      int64  `db:"slot"`
 	Evidence  string `db:"evidence_json"`
+	Route     string `db:"route"`
+	FeePayer  string `db:"fee_payer"`
 }
 
 // SupplementEligible applies the same receipt checks in P06 and under lock.
-func SupplementEligible(network string, q *model.ChainReceiveRequest, signature string, height int64, evidence string, ev Event) bool {
-	if q.Purpose != ReceiveMerchantPayment || q.PaymentReference != "" || q.AssetId != ev.AssetID || q.PayerOwner != ev.SourceOwner {
+func SupplementEligible(network, route, feePayer string, q *model.ChainReceiveRequest, signature string, height int64, evidence string, ev Event) bool {
+	if q.Purpose != ReceiveMerchantPayment || q.AssetId != ev.AssetID || q.PayerOwner != ev.SourceOwner {
+		return false
+	}
+	if network == chainassets.TONTestnet {
+		// The fee stored on TON is the recipient transaction's cost.
+		return feePayer == ev.RecipientAccount && directTONSupplement(q, route, signature, height, evidence, ev)
+	}
+	if route != SingleUseAddress || q.PaymentReference != "" || feePayer != ev.SourceOwner {
 		return false
 	}
 	switch network {
@@ -50,6 +59,9 @@ func SupplementEligible(network string, q *model.ChainReceiveRequest, signature 
 func orderedParts(network string, a, b SupplementPart) bool {
 	if a.Signature == b.Signature {
 		return false
+	}
+	if network == chainassets.TONTestnet {
+		return a.Slot <= b.Slot && orderedTONReceipts(a.Evidence, b.Evidence)
 	}
 	if network == chainassets.BaseSepolia && a.Slot == b.Slot {
 		return sameBlockOrder(a.Evidence, b.Evidence)
@@ -89,17 +101,17 @@ func solSupplementEligible(q *model.ChainReceiveRequest, signature, evidence str
 }
 
 // The caller holds the request lock. Both verified transfers must still be
-// free of reservations. Only direct payments to a single-use address
-// are eligible, never an independent merchant-return memo or a sponsored order.
+// free of reservations. A shared TON address also requires the request memo
+// in both receipts. No sponsored order or independent return may be paired.
 func LockSupplementParts(ctx context.Context, tx sqlx.Session, network string, q *model.ChainReceiveRequest, first, second int64) ([]SupplementPart, error) {
-	if first == second || q.MatchedEventId.Valid || q.Purpose != ReceiveMerchantPayment || q.PaymentReference != "" {
+	if first == second || q.MatchedEventId.Valid || q.Purpose != ReceiveMerchantPayment {
 		return nil, ErrReceiveMismatch
 	}
 	var parts []SupplementPart
-	err := tx.QueryRowsCtx(ctx, &parts, `SELECT e.*,x.signature,x.slot,x.evidence_json`+CollectionSources+`
- AND e.id IN (?,?) AND c.id IS NULL AND src.id IS NULL AND a.id=? AND a.route=? AND x.network=?
- AND x.fee_payer=e.source_owner AND e.source_owner=? AND e.asset_id=?
- ORDER BY e.id=? DESC FOR UPDATE`, first, second, q.AddressId, SingleUseAddress, network, q.PayerOwner, q.AssetId, first)
+	err := tx.QueryRowsCtx(ctx, &parts, `SELECT e.*,x.signature,x.slot,x.evidence_json,x.fee_payer,a.route`+CollectionSources+`
+ AND e.id IN (?,?) AND c.id IS NULL AND src.id IS NULL AND a.id=? AND x.network=?
+ AND e.source_owner=? AND e.asset_id=?
+ ORDER BY e.id=? DESC FOR UPDATE`, first, second, q.AddressId, network, q.PayerOwner, q.AssetId, first)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +119,7 @@ func LockSupplementParts(ctx context.Context, tx sqlx.Session, network string, q
 		return nil, ErrReceiveMismatch
 	}
 	for _, p := range parts {
-		if !SupplementEligible(network, q, p.Signature, p.Slot, p.Evidence, eventFacts(&p.ChainTransferEvent)) {
+		if !SupplementEligible(network, p.Route, p.FeePayer, q, p.Signature, p.Slot, p.Evidence, eventFacts(&p.ChainTransferEvent)) {
 			return nil, ErrReceiveMismatch
 		}
 	}
@@ -137,12 +149,11 @@ func (a *Attribution) confirmedSupplement(ctx context.Context, q *model.ChainRec
 		return nil, err
 	}
 	short, err := MerchantShortfall(q, first.AmountAtoms)
-	if err != nil || ev.AmountAtoms != short || tx.Network != addr.Network || original.Network != tx.Network || addr.Route != SingleUseAddress ||
-		original.FeePayer != q.PayerOwner || tx.FeePayer != q.PayerOwner ||
+	if err != nil || ev.AmountAtoms != short || tx.Network != addr.Network || original.Network != tx.Network ||
 		!orderedParts(tx.Network, SupplementPart{Signature: original.Signature, Slot: original.Slot, Evidence: original.EvidenceJson}, SupplementPart{Signature: tx.Signature, Slot: tx.Slot, Evidence: tx.EvidenceJson}) ||
 		first.RecipientOwner != addr.Owner || ev.RecipientOwner != addr.Owner ||
-		!SupplementEligible(tx.Network, q, original.Signature, original.Slot, original.EvidenceJson, eventFacts(first)) ||
-		!SupplementEligible(tx.Network, q, tx.Signature, tx.Slot, tx.EvidenceJson, eventFacts(ev)) {
+		!SupplementEligible(tx.Network, addr.Route, original.FeePayer, q, original.Signature, original.Slot, original.EvidenceJson, eventFacts(first)) ||
+		!SupplementEligible(tx.Network, addr.Route, tx.FeePayer, q, tx.Signature, tx.Slot, tx.EvidenceJson, eventFacts(ev)) {
 		return nil, ErrReceiveMismatch
 	}
 	return &EventKey{Network: tx.Network, Signature: tx.Signature, Kind: ev.EventKind, Index: int(ev.InstructionIndex)}, nil

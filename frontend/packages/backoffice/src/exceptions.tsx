@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, Checkbox, Drawer, Popconfirm, Table, Tag } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, PrepareBaseSupplementRequest, PrepareSolSupplementRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
+import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, PrepareBaseSupplementRequest, PrepareSolSupplementRequest, PrepareTonSupplementRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { EvidenceAssignment } from './evidence-assignment';
@@ -33,8 +33,8 @@ function MatchReceipt({ row, onMatched }: { row: Item; onMatched: (result: Match
     const terms: MatchReceiptRequest = {
       signature: row.signature, requestIdx: row.requestIdx, revision: row.revision, reason: reason.trim(),
     };
-    const body: PrepareBaseSupplementRequest | PrepareSolSupplementRequest | MatchReceiptRequest = supplement ? { ...terms, secondEventIdx } : terms;
-    const prepare = row.network === 'base-sepolia' ? '/prepare-base-supplement' : '/prepare-sol-supplement';
+    const body: PrepareBaseSupplementRequest | PrepareSolSupplementRequest | PrepareTonSupplementRequest | MatchReceiptRequest = supplement ? { ...terms, secondEventIdx } : terms;
+    const prepare = row.network === 'ton-testnet' ? '/prepare-ton-supplement' : row.network === 'base-sepolia' ? '/prepare-base-supplement' : '/prepare-sol-supplement';
     const action = supplement ? prepare : split ? '/allocate' : '/match';
     try {
       onMatched(await client.request('/exceptions/' + row.idx + action, decodeData<MatchReceiptData>, { method: 'POST', body }));

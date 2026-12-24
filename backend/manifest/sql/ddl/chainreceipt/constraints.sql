@@ -136,4 +136,7 @@ ALTER TABLE chain_receipt_supplement
  ADD CONSTRAINT ck_sol_supplement_confirmation CHECK (
     (confirmed_at IS NULL AND user_id IS NULL AND wallet_signature=_ascii'' AND signed_until=0) OR
     (confirmed_at IS NOT NULL AND user_id IS NOT NULL AND wallet_signature<>_ascii'' AND signed_until>0)),
- ADD CONSTRAINT ck_receipt_supplement_network CHECK (network IN ('solana-devnet','base-sepolia'));
+ ADD CONSTRAINT ck_receipt_supplement_scope CHECK (
+    (network IN ('solana-devnet','base-sepolia') AND CHAR_LENGTH(wallet_public_key)=0) OR
+    (network='ton-testnet' AND ((confirmed_at IS NULL AND CHAR_LENGTH(wallet_public_key)=0) OR
+    (confirmed_at IS NOT NULL AND CHAR_LENGTH(wallet_public_key)=64 AND CHAR_LENGTH(wallet_signature)=128))));
