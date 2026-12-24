@@ -22,6 +22,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	pm "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/shopspring/decimal"
 	"github.com/xssnick/tonutils-go/address"
 	"github.com/xssnick/tonutils-go/ton/wallet"
@@ -30,9 +31,15 @@ import (
 
 type tonSurplusNode struct {
 	*recoverySource
-	submits int
-	funding int64
-	seq     uint32
+	lastLookup chainassets.TONSurplusLookup
+	submits    int
+	funding    int64
+	seq        uint32
+}
+
+func (n *tonSurplusNode) ReadTONSurplusEvidence(ctx context.Context, q chainassets.TONSurplusLookup) (chainassets.TONEvidence, error) {
+	n.lastLookup = q
+	return n.ReadTONSendEvidence(ctx, chainassets.TONTestnet, q.BodyHash)
 }
 
 func (n *tonSurplusNode) PreviewTONSurplus(ctx context.Context, _ int64, c chainassets.TONWithdrawalConfig, recipient, key string, sent int64) (chainassets.TONWithdrawalPreview, error) {
@@ -70,6 +77,35 @@ func (n *tonSurplusNode) CheckTONUSDTSettlement(ctx context.Context, c chainasse
 func (n *tonSurplusNode) SubmitTON(context.Context, string, []byte) error {
 	n.submits++
 	return errors.New("lost broadcast acknowledgement")
+}
+
+// Restart the actual scheduler after a lost acknowledgement. The node has no
+// indexed delivery yet. It must receive only the original signature window.
+func checkPendingTONSurplus(t *testing.T, db *sql.DB, node *tonSurplusNode, public ed25519.PublicKey, v bo.TONSurplus) {
+	t.Helper()
+	w := chainsend.Wallet{PublicKey: public, SubwalletID: wallet.DefaultSubwallet}
+	if v.Asset == chainassets.TONDepositTestUSDT {
+		w.JettonMaster = chainassets.TONDepositTestMaster
+	}
+	tx := transaction.New(db)
+	sender := tonSender(t, db, tx, w, nil, node)
+	sender.WithTONSurplus(bo.NewTestnetTONSurplusReturns(db))
+	worker, err := chainsend.NewRecovery(db, sender, chainreceipt.NewTON(sqlx.NewSqlConnFromDB(db), tx, node), recoveryConfig(w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := chainsend.TONSurplusPrefix + v.QuoteIdx
+	dueRecovery(t, db, key)
+	node.lastLookup = chainassets.TONSurplusLookup{}
+	worked, err := worker.RunOne(context.Background())
+	if !worked || !errors.Is(err, chainsend.ErrOutcomeUnknown) || node.submits != 1 {
+		t.Fatal("lost acknowledgement recovery", worked, err, node.submits)
+	}
+	row := recoveryRow(t, worker, key)
+	want := chainassets.TONSurplusLookup{Sender: row.Sender, Recipient: v.Wallet, AssetID: v.Asset, BodyHash: v.Outgoing, ValidUntil: uint32(row.ValidUntil)}
+	if node.lastLookup != want || row.State != chainsend.RecoveryReady || row.ReceiptHash != "" || row.SendState != chainsend.BroadcastUnknown {
+		t.Fatal("unresolved return was changed", row, node.lastLookup)
+	}
 }
 
 func TestTONSurplusReturn(t *testing.T) {
@@ -179,6 +215,7 @@ func TestTONSurplusReturn(t *testing.T) {
 			if _, err = exec.Step(ctx, node, incoming, v.QuoteIdx, v.Outgoing, false); !errors.Is(err, chainsend.ErrOutcomeUnknown) || node.submits != 1 {
 				t.Fatal("resubmitted after lost acknowledgement", err, node.submits)
 			}
+			checkPendingTONSurplus(t, db, node, sponsor.Public().(ed25519.PublicKey), v)
 			list(bo.SurplusPaying)
 			if _, err = quote(); err == nil {
 				t.Fatal("replaced unresolved payment")
@@ -369,6 +406,7 @@ func TestTONUSDTSurplusReturn(t *testing.T) {
 			t.Fatal("lost submission", err, node.submits)
 		}
 	}
+	checkPendingTONSurplus(t, db, node, sponsorPub, v)
 	// Reproduce the verified failure boundary. The token principal never arrived.
 	mustExec(t, db, "UPDATE chain_send_intent SET state=?,recovery_state=?,recovery_receipt_hash=REPEAT('f',64),recovery_checked_at=UTC_TIMESTAMP(6)", chainsend.Submitted, chainsend.RecoveryFailed)
 	mustExec(t, db, "UPDATE chain_ton_surplus_attempt SET actual_nano=1000000,storage_nano=1000,failure_json='{}'")

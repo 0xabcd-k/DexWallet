@@ -37,6 +37,10 @@ func (s *TONService) RecordJettonWithdrawal(ctx context.Context, r TONJettonSent
 	if err != nil {
 		return TONSentStored{}, TONJettonWithdrawalCost{}, err
 	}
+	return s.recordJettonWithdrawalProof(ctx, r, wallet, e)
+}
+
+func (s *TONService) recordJettonWithdrawalProof(ctx context.Context, r TONJettonSentRequest, wallet TONWithdrawalWallet, e chainassets.TONEvidence) (TONSentStored, TONJettonWithdrawalCost, error) {
 	if len(e.Dispatch) > 0 && nullOrAbsent(e.Parent) {
 		sender, err := tonOneTransaction(e.Dispatch)
 		if err != nil {

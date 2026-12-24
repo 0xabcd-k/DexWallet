@@ -144,12 +144,14 @@ business 21 增加 `chain_send_intent.jetton_json`，存储规范 JSON；旧原�
 
 ## 第九批：持久扫描与原请求恢复
 
+7.3 的 [TON 多付退款按原签名自动核验](../design/工程工作记录/07-运营后台/7.3-异常订单处理/03实施记录.md#ton-多付退款按原签名自动核验)支持原生 TON 和项目测试 USDT。`ton-surplus:` 请求按平台账户和签名有效窗口定位原交易。已有提交标记时只核验，不重复广播。查不到、轨迹未完成或证据矛盾均保留原单，按原调度策略继续核验或转人工。
+
 当前数据库 business 22。新增 `chainsend.Recovery` 与 `RecoveryRuntime`，只扫描固定测试钱包下已持久签名的 signed / broadcast_unknown / submitted 请求；prepared 不自动处理。运行时不持有 Signer，`NewTON` 允许只读/恢复执行器不配置签名器，此时显式 Execute 未签名请求返回 ErrSigningUnavailable。它不会创建新付款、续签、换 seqno 或延长有效期。
 
 调度规则以原消息为单位：
 
 1. 先用原 signed body hash 核验发送与收款事实。核验通过时复用已有事件去重，保存实收，再推进发送状态及调度确认标记。
-2. 原请求尚未确认、仍在有效期内，且发送状态为 signed / broadcast_unknown 时，最多执行一次原 BoC 恢复。submitted 只查询，不再次广播；RPC 错误或异常证据也不触发广播。
+2. 原请求尚未确认、仍在有效期内，且发送状态为 signed / broadcast_unknown 时，通常最多执行一次原 BoC 恢复。`ton-surplus:` 有提交标记后禁止重播。submitted 只查询，不再次广播。RPC 错误或异常证据也不触发广播。
 3. 原签名过期后继续只读核验。查询次数用尽、签名/证据不符或链上执行失败时转为 review，保留原消息和原因；review 不是付款失败、退款许可或资金释放。
 4. 运营核实问题后可按原请求 key 恢复一轮有上限的核验。重试不修改任何签名事实、数量、目标、预算、有效期或 nonce，旧租约代次继续失效。
 

@@ -52,7 +52,9 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		}
 	}
 	wallet := chainreceipt.TONWithdrawalWallet{PublicKey: s.wallet.PublicKey, Subwallet: s.wallet.SubwalletID, Seqno: uint32(r.Seqno), ValidUntil: uint32(r.ValidUntil)}
-	if bound && j.Master == "" {
+	if surplus && j.Master == "" {
+		result, _, err = receipts.RecordSurplus(ctx, chainreceipt.TONJettonSentRequest{TONSentRequest: request, AssetID: r.AssetId}, wallet)
+	} else if bound && j.Master == "" {
 		result, err = receipts.RecordNativeWithdrawal(ctx, request, wallet)
 	} else if j.Master == "" {
 		result, err = receipts.RecordSent(ctx, request)
@@ -70,6 +72,8 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 			switch {
 			case err == nil:
 				result, jettonCost, err = receipts.StoredJettonWithdrawal(ctx, jettonRequest, archive)
+			case surplus && errors.Is(err, sql.ErrNoRows):
+				result, jettonCost, err = receipts.RecordSurplus(ctx, jettonRequest, wallet)
 			case errors.Is(err, sql.ErrNoRows):
 				result, jettonCost, err = receipts.RecordJettonWithdrawal(ctx, jettonRequest, wallet)
 			}

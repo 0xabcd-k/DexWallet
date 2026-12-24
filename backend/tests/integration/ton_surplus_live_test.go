@@ -188,10 +188,10 @@ type tonSurplusObserver struct {
 	marker string
 }
 
-func (o *tonSurplusObserver) ReadTONSendEvidence(ctx context.Context, network, body string) (chainassets.TONEvidence, error) {
+func (o *tonSurplusObserver) ReadTONSurplusEvidence(ctx context.Context, q chainassets.TONSurplusLookup) (chainassets.TONEvidence, error) {
 	raw, err := os.ReadFile(o.marker + ".evidence.json")
 	if os.IsNotExist(err) {
-		return o.Service.ReadTONSendEvidence(ctx, network, body)
+		return o.Service.ReadTONSurplusEvidence(ctx, q)
 	}
 	var e chainassets.TONEvidence
 	if err != nil {
@@ -201,39 +201,57 @@ func (o *tonSurplusObserver) ReadTONSendEvidence(ctx context.Context, network, b
 	return e, err
 }
 
-func (o *tonSurplusObserver) ReadTONJettonWithdrawalEvidence(ctx context.Context, body, recipient string) (chainassets.TONEvidence, error) {
-	if _, err := os.Stat(o.marker + ".evidence.json"); os.IsNotExist(err) {
-		return o.Service.ReadTONJettonWithdrawalEvidence(ctx, body, recipient)
-	}
-	return o.ReadTONSendEvidence(ctx, chainassets.TONTestnet, body)
-}
-
 // Re-read the Dec 24 testnet transfer through direct transaction lookups.
 // This probe accepts no seed and never constructs an outgoing message.
 type verifiedSurplusPair struct{ *chainassets.Service }
 
-func (s verifiedSurplusPair) ReadTONSendEvidence(ctx context.Context, network, body string) (chainassets.TONEvidence, error) {
+func (s verifiedSurplusPair) ReadTONSurplusEvidence(ctx context.Context, q chainassets.TONSurplusLookup) (chainassets.TONEvidence, error) {
+	if q.AssetID == chainassets.TONDepositTestUSDT {
+		return s.ReadTONJettonPair(ctx, "fdc53ba45b44a84caabf52d1cc57a35cf01a27b18a3ae5cc93d0787282c8bd5b", "caa8935aa5adcac3775e1f468600604d7b026c9f9b41b3f350356122c3ab2807", q.Recipient)
+	}
 	return s.ReadTONNativePair(ctx, "3d4b3bacee10387b370d5cabd469eddb5f939e9c471e4b8fef6f96b3deef9694", "6098d2d5d9eae58d87cf669603ffb3c2758288c923b12368c451cadf9d246639")
 }
-func TestTONSurplusReadPair(t *testing.T) {
-	if os.Getenv("DEXWALLET_TEST_TON_SURPLUS_READ_PAIR") != "1" {
+
+func readOnlyTONSurplus(t *testing.T, name string, pair bool) *chainreceipt.TONService {
+	t.Helper()
+	flag := "DEXWALLET_TEST_TON_SURPLUS_READ_WINDOW"
+	if pair {
+		flag = "DEXWALLET_TEST_TON_SURPLUS_READ_PAIR"
+	}
+	if os.Getenv(flag) != "1" {
 		t.Skip("explicit public TON Testnet queries only")
 	}
-	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
+	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: chainassets.TONDepositTestMaster, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer chain.Close()
-	db, _ := userDatabase(t, "ton_surplus_pair")
+	t.Cleanup(func() { chain.Close() })
+	var source chainreceipt.TONSource = chain
+	if pair {
+		source = verifiedSurplusPair{chain}
+	}
+	db, _ := userDatabase(t, name)
+	return chainreceipt.NewTON(sqlx.NewSqlConnFromDB(db), transaction.New(db), source)
+}
+
+func TestTONSurplusReadPair(t *testing.T) {
+	verifyNativeSurplus(t, readOnlyTONSurplus(t, "ton_surplus_pair", true))
+}
+
+func TestTONSurplusReadWindow(t *testing.T) {
+	verifyNativeSurplus(t, readOnlyTONSurplus(t, "ton_surplus_window", false))
+}
+
+func verifyNativeSurplus(t *testing.T, receipts *chainreceipt.TONService) {
+	t.Helper()
 	ctx := context.Background()
-	receipts := chainreceipt.NewTON(sqlx.NewSqlConnFromDB(db), transaction.New(db), verifiedSurplusPair{chain})
 	req := chainreceipt.TONSentRequest{Sender: "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", Atoms: "4000000", BodyHash: "d19c395e075e7a7e9114f3bb57d97e021bef35a37dff80cc91f8d537658a4e23"}
-	stored, err := receipts.RecordSent(ctx, req)
+	stored, _, err := receipts.RecordSurplus(ctx, chainreceipt.TONJettonSentRequest{TONSentRequest: req, AssetID: chainassets.TONTestnetNative}, chainreceipt.TONWithdrawalWallet{ValidUntil: 1798097769})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cost, err := receipts.StoredNativeWithdrawalCost(ctx, req, stored.Receipt.Transaction.Signature)
-	if err != nil || cost.ChargeableNano != "387735" || cost.RecipientGainNano != "3963572" || cost.StorageNano != "27" {
+	if err != nil || cost.RecipientTx != "6098d2d5d9eae58d87cf669603ffb3c2758288c923b12368c451cadf9d246639" || cost.ChargeableNano != "387735" || cost.RecipientGainNano != "3963572" || cost.StorageNano != "27" {
 		t.Fatal(cost, err)
 	}
 	req.BodyHash = req.Sender[2:]
@@ -242,27 +260,21 @@ func TestTONSurplusReadPair(t *testing.T) {
 	}
 }
 
-func (s verifiedSurplusPair) ReadTONJettonWithdrawalEvidence(ctx context.Context, body, recipient string) (chainassets.TONEvidence, error) {
-	return s.ReadTONJettonPair(ctx, "fdc53ba45b44a84caabf52d1cc57a35cf01a27b18a3ae5cc93d0787282c8bd5b", "caa8935aa5adcac3775e1f468600604d7b026c9f9b41b3f350356122c3ab2807", recipient)
+func TestTONUSDTSurplusReadPair(t *testing.T) {
+	verifyUSDTSurplus(t, readOnlyTONSurplus(t, "ton_usdt_pair", true))
 }
 
-// Proof-only reproduction. No wallet secrets, signing or submission.
-func TestTONUSDTSurplusReadPair(t *testing.T) {
-	if os.Getenv("DEXWALLET_TEST_TON_SURPLUS_READ_PAIR") != "1" {
-		t.Skip("explicit public TON Testnet queries only")
-	}
-	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: chainassets.TONDepositTestMaster, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer chain.Close()
-	db, _ := userDatabase(t, "ton_usdt_pair")
+func TestTONUSDTSurplusReadWindow(t *testing.T) {
+	verifyUSDTSurplus(t, readOnlyTONSurplus(t, "ton_usdt_window", false))
+}
+
+func verifyUSDTSurplus(t *testing.T, receipts *chainreceipt.TONService) {
+	t.Helper()
 	ctx := context.Background()
-	receipts := chainreceipt.NewTON(sqlx.NewSqlConnFromDB(db), transaction.New(db), verifiedSurplusPair{chain})
 	req := chainreceipt.TONJettonSentRequest{TONSentRequest: chainreceipt.TONSentRequest{Sender: "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", Atoms: "25000", BodyHash: "2542e71936c48d8be27c1a32db8d0d055ceaa9326a4fc27d3c6d5bf2cc007ab8"},
 		Master: chainassets.TONDepositTestMaster, AssetID: chainassets.TONDepositTestUSDT, Wallet: "0:67e3cb5a0100716f20507fac834c6a96b2f146c72411ec57ee7416a5bd8f1325", AttachTON: "50000000", ForwardTON: "1", QueryID: "1798100096"}
-	_, cost, err := receipts.RecordJettonWithdrawal(ctx, req, chainreceipt.TONWithdrawalWallet{})
-	if err != nil || cost.NetworkNano != "2769816" || cost.FundingNano != "14129" || cost.PlatformStorageNano != "18" {
+	_, cost, err := receipts.RecordSurplus(ctx, req, chainreceipt.TONWithdrawalWallet{ValidUntil: 1798100096})
+	if err != nil || cost.RecipientTx != "caa8935aa5adcac3775e1f468600604d7b026c9f9b41b3f350356122c3ab2807" || cost.NetworkNano != "2769816" || cost.FundingNano != "14129" || cost.PlatformStorageNano != "18" {
 		t.Fatal("Jetton refund cost", cost.NetworkNano, cost.FundingNano, cost.PlatformStorageNano, err)
 	}
 	if _, _, err = receipts.StoredJettonWithdrawal(ctx, req, cost.Evidence()); err != nil {

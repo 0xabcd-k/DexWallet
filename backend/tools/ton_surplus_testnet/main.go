@@ -22,12 +22,11 @@ type observedPair struct {
 	senderTx, recipientTx string
 }
 
-func (o observedPair) ReadTONSendEvidence(ctx context.Context, network, body string) (chainassets.TONEvidence, error) {
+func (o observedPair) ReadTONSurplusEvidence(ctx context.Context, q chainassets.TONSurplusLookup) (chainassets.TONEvidence, error) {
+	if q.AssetID == chainassets.TONDepositTestUSDT {
+		return o.ReadTONJettonPair(ctx, o.senderTx, o.recipientTx, q.Recipient)
+	}
 	return o.ReadTONNativePair(ctx, o.senderTx, o.recipientTx)
-}
-
-func (o observedPair) ReadTONJettonWithdrawalEvidence(ctx context.Context, body, recipient string) (chainassets.TONEvidence, error) {
-	return o.ReadTONJettonPair(ctx, o.senderTx, o.recipientTx, recipient)
 }
 
 func run() error {
@@ -78,7 +77,7 @@ func run() error {
 	if row.QuoteIdx != *idx {
 		return errors.New("quote changed, inspect original transaction")
 	}
-	chain, err := chainassets.New(chainassets.Config{Timeout: 20 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: chainassets.TONDepositTestMaster, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
+	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: chainassets.TONDepositTestMaster, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
 	if err != nil {
 		return err
 	}

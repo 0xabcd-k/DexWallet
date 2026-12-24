@@ -55,6 +55,10 @@ func (s *TONService) recordNativeSent(ctx context.Context, r TONSentRequest, w *
 	if err != nil {
 		return TONSentStored{}, err
 	}
+	return s.recordNativeProof(ctx, r, w, evidence)
+}
+
+func (s *TONService) recordNativeProof(ctx context.Context, r TONSentRequest, w *TONWithdrawalWallet, evidence chainassets.TONEvidence) (TONSentStored, error) {
 	parent, err := tonOneTransaction(evidence.Parent)
 	if err != nil {
 		return TONSentStored{}, err
