@@ -76,6 +76,26 @@ func checkAppBaseSurplusHTTP(t *testing.T, svc *shared.ServiceContext, admin, to
 	call("POST", path+"list", token, req, 403, "PERMISSION_DENIED")
 	req.Access.ReadSignature = hexutil.Encode(sig)
 	_, data := call("POST", path+"list", token, req, 200, "OK")
+	// An existing refund proof does not grant access to a merchant payment pair.
+	const pairs = "/v1/user/base-supplements/"
+	query := types.BaseSupplementListRequest{AssetId: chainassets.BaseSepoliaETH, Wallet: wallet, ReadUntil: until, ReadSignature: req.Access.ReadSignature, Page: 1}
+	call("POST", pairs+"list", token, query, 403, "PERMISSION_DENIED")
+	pairProof, err := crypto.Sign(accounts.TextHash([]byte(bo.SupplementInquiry(idx, wallet, query.AssetId, until))), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairProof[64] += 27
+	query.ReadSignature = hexutil.Encode(pairProof)
+	*origin = ""
+	call("POST", pairs+"list", token, query, 403, "PERMISSION_DENIED")
+	*origin = httpapi.TestAppOrigin
+	_, pairsRaw := call("POST", pairs+"list", token, query, 200, "OK")
+	var pairsList types.BaseSupplementListData
+	if err = json.Unmarshal(pairsRaw, &pairsList); err != nil || pairsList.Items == nil || len(pairsList.Items) != 0 {
+		t.Fatal(pairsList, err)
+	}
+	call("POST", pairs+"confirm", token, types.BaseSupplementConfirmRequest{RequestIdx: row.RequestIdx, ProposalIdx: strings.Repeat("b", 32), WalletSignature: query.ReadSignature, SignedUntil: until}, 409, "CONFLICT")
+
 	var list types.BaseSurplusListData
 	if e = json.Unmarshal(data, &list); e != nil || len(list.Items) != 1 || list.Items[0].EventIdx != row.Idx || list.Items[0].PendingWei != "1" || list.Items[0].State != "ready" {
 		t.Fatal(list, e)

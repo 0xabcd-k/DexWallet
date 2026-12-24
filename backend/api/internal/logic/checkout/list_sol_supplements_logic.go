@@ -46,8 +46,8 @@ func (l *ListSolSupplementsLogic) ListSolSupplements(req *types.SolSupplementLis
 	return &types.SolSupplementListResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: d}, nil
 }
 
-func supplementItem(v bo.SolSupplement) types.SolSupplementItem {
-	payment := func(p bo.SolSupplementPayment) types.SolSupplementPayment {
+func supplementItem(v bo.ReceiptSupplement) types.SolSupplementItem {
+	payment := func(p bo.ReceiptSupplementPayment) types.SolSupplementPayment {
 		return types.SolSupplementPayment{EventIdx: p.EventIdx, Signature: p.Signature, Instruction: p.Instruction, Atoms: p.Atoms}
 	}
 	out := types.SolSupplementItem{RequestIdx: v.RequestIdx, ProposalIdx: v.ProposalIdx, MerchantIdx: v.MerchantIdx,

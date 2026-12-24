@@ -200,7 +200,7 @@ const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.ev
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
  LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
  LEFT JOIN chain_receipt_surplus z ON z.event_id=e.id
- LEFT JOIN chain_sol_supplement p ON (p.first_event_id=e.id OR p.second_event_id=e.id) AND p.confirmed_at IS NULL AND ` + supplementCurrent + `
+ LEFT JOIN chain_receipt_supplement p ON (p.first_event_id=e.id OR p.second_event_id=e.id) AND p.confirmed_at IS NULL AND ` + supplementCurrent + `
  LEFT JOIN chain_ton_surplus_return tsur ON tsur.event_id=e.id
   LEFT JOIN chain_base_surplus_return bsur ON bsur.event_id=e.id
  LEFT JOIN chain_send_intent tp ON tp.id=tsur.intent_id
@@ -259,7 +259,7 @@ func (s *Service) unmatchedReceipts(ctx context.Context, tx sqlx.Session, query 
 	for i := range rows {
 		r := &rows[i]
 		r.Network, r.Slot, r.Sender, r.EventKind, r.Position = r.Chain, r.Height, r.Source, r.Event, r.Index
-		if r.Chain == chainassets.SolanaDevnet && r.Program == chainreceipt.TokenProgram {
+		if (r.Chain == chainassets.SolanaDevnet && r.Program == chainreceipt.TokenProgram) || (r.Chain == chainassets.BaseSepolia && r.Asset == baseusdc.AssetID) {
 			r.ReceiptMint = r.Mint
 		}
 		var err error
@@ -413,9 +413,9 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			}
 		}
 		r.CanPrepareSupplement = s.localPaymentsEnabled && !r.Partner.Valid &&
-			r.Chain == chainassets.SolanaDevnet && s.surplusAssetEnabled(r.Asset) &&
+			s.supplementEnabled(r.Chain, r.Asset) &&
 			r.FeePayer == r.Source && r.Route == chainreceipt.SingleUseAddress &&
-			chainreceipt.SolSupplementEligible(q, r.Signature, r.Evidence, chainreceipt.Event{
+			chainreceipt.SupplementEligible(r.Chain, q, r.Signature, r.Height, r.Evidence, chainreceipt.Event{
 				Kind: r.Event, Instruction: int(r.Index), AssetID: r.Asset, ProgramID: r.Program, Mint: r.Mint, Decimals: int(r.Places),
 				SourceOwner: r.Source, SourceAccount: r.SourceAccount, RecipientOwner: r.Recipient, RecipientAccount: r.RecipientAccount, Atoms: r.Atoms,
 			})

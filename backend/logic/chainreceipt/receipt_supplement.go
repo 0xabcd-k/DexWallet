@@ -26,17 +26,40 @@ func MerchantShortfall(row *model.ChainReceiveRequest, paid string) (string, err
 	return expected.Sub(expected, n).String(), nil
 }
 
-type SolPart struct {
+type SupplementPart struct {
 	model.ChainTransferEvent
 	Signature string `db:"signature"`
 	Slot      int64  `db:"slot"`
 	Evidence  string `db:"evidence_json"`
 }
 
-// SolSupplementEligible applies the same receipt checks in P06 and under lock.
+// SupplementEligible applies the same receipt checks in P06 and under lock.
+func SupplementEligible(network string, q *model.ChainReceiveRequest, signature string, height int64, evidence string, ev Event) bool {
+	if q.Purpose != ReceiveMerchantPayment || q.PaymentReference != "" || q.AssetId != ev.AssetID || q.PayerOwner != ev.SourceOwner {
+		return false
+	}
+	switch network {
+	case chainassets.BaseSepolia:
+		return decimal256(q.AmountAtoms) && directBaseSupplement(q, signature, height, evidence, ev)
+	case chainassets.SolanaDevnet:
+		return key(q.PayerOwner, 32) && atoms(q.AmountAtoms) && solSupplementEligible(q, signature, evidence, ev)
+	}
+	return false
+}
+
+func orderedParts(network string, a, b SupplementPart) bool {
+	if a.Signature == b.Signature {
+		return false
+	}
+	if network == chainassets.BaseSepolia && a.Slot == b.Slot {
+		return sameBlockOrder(a.Evidence, b.Evidence)
+	}
+	return a.Slot < b.Slot
+}
+
 // A receipt tagged for an independent merchant return cannot also pay this request.
-func SolSupplementEligible(q *model.ChainReceiveRequest, signature, evidence string, ev Event) bool {
-	if ev.Kind != SolanaInstruction || q.AssetId != ev.AssetID || q.PayerOwner != ev.SourceOwner || !key(signature, 64) || !atoms(ev.Atoms) {
+func solSupplementEligible(q *model.ChainReceiveRequest, signature, evidence string, ev Event) bool {
+	if ev.Kind != SolanaInstruction || !key(signature, 64) || !atoms(ev.Atoms) {
 		return false
 	}
 	proof, ref, err := combinedMemo([]byte(evidence))
@@ -68,23 +91,23 @@ func SolSupplementEligible(q *model.ChainReceiveRequest, signature, evidence str
 // The caller holds the request lock. Both verified transfers must still be
 // free of reservations. Only direct payments to a single-use address
 // are eligible, never an independent merchant-return memo or a sponsored order.
-func LockSolParts(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveRequest, first, second int64) ([]SolPart, error) {
-	if first == second || q.MatchedEventId.Valid || q.Purpose != ReceiveMerchantPayment || q.PaymentReference != "" || !key(q.PayerOwner, 32) || !atoms(q.AmountAtoms) {
+func LockSupplementParts(ctx context.Context, tx sqlx.Session, network string, q *model.ChainReceiveRequest, first, second int64) ([]SupplementPart, error) {
+	if first == second || q.MatchedEventId.Valid || q.Purpose != ReceiveMerchantPayment || q.PaymentReference != "" {
 		return nil, ErrReceiveMismatch
 	}
-	var parts []SolPart
+	var parts []SupplementPart
 	err := tx.QueryRowsCtx(ctx, &parts, `SELECT e.*,x.signature,x.slot,x.evidence_json`+CollectionSources+`
  AND e.id IN (?,?) AND c.id IS NULL AND src.id IS NULL AND a.id=? AND a.route=? AND x.network=?
- AND x.fee_payer=e.source_owner AND e.source_owner=? AND e.asset_id=? AND e.event_kind=?
- ORDER BY x.slot FOR UPDATE`, first, second, q.AddressId, SingleUseAddress, chainassets.SolanaDevnet, q.PayerOwner, q.AssetId, SolanaInstruction)
+ AND x.fee_payer=e.source_owner AND e.source_owner=? AND e.asset_id=?
+ ORDER BY e.id=? DESC FOR UPDATE`, first, second, q.AddressId, SingleUseAddress, network, q.PayerOwner, q.AssetId, first)
 	if err != nil {
 		return nil, err
 	}
-	if len(parts) != 2 || parts[0].Id != first || parts[1].Id != second || parts[0].Slot >= parts[1].Slot {
+	if len(parts) != 2 || parts[0].Id != first || parts[1].Id != second || !orderedParts(network, parts[0], parts[1]) {
 		return nil, ErrReceiveMismatch
 	}
 	for _, p := range parts {
-		if !SolSupplementEligible(q, p.Signature, p.Evidence, eventFacts(&p.ChainTransferEvent)) {
+		if !SupplementEligible(network, q, p.Signature, p.Slot, p.Evidence, eventFacts(&p.ChainTransferEvent)) {
 			return nil, ErrReceiveMismatch
 		}
 	}
@@ -96,9 +119,9 @@ func LockSolParts(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveReq
 }
 
 // Find must never present the short first payment as the full collection.
-func (a *Attribution) confirmedSolSupplement(ctx context.Context, q *model.ChainReceiveRequest, first *model.ChainTransferEvent, original *model.ChainObservedTransaction, addr *model.ChainReceiveAddress) (*EventKey, error) {
+func (a *Attribution) confirmedSupplement(ctx context.Context, q *model.ChainReceiveRequest, first *model.ChainTransferEvent, original *model.ChainObservedTransaction, addr *model.ChainReceiveAddress) (*EventKey, error) {
 	var id int64
-	err := a.conn.QueryRowCtx(ctx, &id, `SELECT second_event_id FROM chain_sol_supplement WHERE request_id=? AND first_event_id=? AND confirmed_at IS NOT NULL`, q.Id, first.Id)
+	err := a.conn.QueryRowCtx(ctx, &id, `SELECT second_event_id FROM chain_receipt_supplement WHERE request_id=? AND first_event_id=? AND network=? AND confirmed_at IS NOT NULL`, q.Id, first.Id, addr.Network)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrReceiveMismatch
 	}
@@ -114,10 +137,12 @@ func (a *Attribution) confirmedSolSupplement(ctx context.Context, q *model.Chain
 		return nil, err
 	}
 	short, err := MerchantShortfall(q, first.AmountAtoms)
-	if err != nil || ev.AmountAtoms != short || tx.Slot <= original.Slot || tx.Network != addr.Network || tx.Network != chainassets.SolanaDevnet || original.Network != tx.Network ||
+	if err != nil || ev.AmountAtoms != short || tx.Network != addr.Network || original.Network != tx.Network || addr.Route != SingleUseAddress ||
+		original.FeePayer != q.PayerOwner || tx.FeePayer != q.PayerOwner ||
+		!orderedParts(tx.Network, SupplementPart{Signature: original.Signature, Slot: original.Slot, Evidence: original.EvidenceJson}, SupplementPart{Signature: tx.Signature, Slot: tx.Slot, Evidence: tx.EvidenceJson}) ||
 		first.RecipientOwner != addr.Owner || ev.RecipientOwner != addr.Owner ||
-		!SolSupplementEligible(q, original.Signature, original.EvidenceJson, eventFacts(first)) ||
-		!SolSupplementEligible(q, tx.Signature, tx.EvidenceJson, eventFacts(ev)) {
+		!SupplementEligible(tx.Network, q, original.Signature, original.Slot, original.EvidenceJson, eventFacts(first)) ||
+		!SupplementEligible(tx.Network, q, tx.Signature, tx.Slot, tx.EvidenceJson, eventFacts(ev)) {
 		return nil, ErrReceiveMismatch
 	}
 	return &EventKey{Network: tx.Network, Signature: tx.Signature, Kind: ev.EventKind, Index: int(ev.InstructionIndex)}, nil

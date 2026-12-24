@@ -402,7 +402,9 @@ func (s *BaseExecution) credit(ctx context.Context, o *model.BaseDepositOrder, u
 		}
 		var assigned bool
 		if err := session.QueryRowCtx(ctx, &assigned, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction t JOIN chain_transfer_event e ON e.transaction_id=t.id
-   JOIN chain_receive_request r ON r.matched_event_id=e.id WHERE t.network=? AND t.signature=? AND e.event_kind=? AND e.instruction_index=?)`, chainassets.BaseSepolia, o.TxHash.String, r.Event.Kind, r.Event.Instruction); err != nil {
+   WHERE t.network=? AND t.signature=? AND e.event_kind=? AND e.instruction_index=?
+    AND (EXISTS(SELECT 1 FROM chain_receive_request r WHERE r.matched_event_id=e.id)
+     OR EXISTS(SELECT 1 FROM chain_receipt_supplement p WHERE p.second_event_id=e.id AND p.confirmed_at IS NOT NULL)))`, chainassets.BaseSepolia, o.TxHash.String, r.Event.Kind, r.Event.Instruction); err != nil {
 			return err
 		}
 		if assigned {

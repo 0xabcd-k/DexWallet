@@ -84,7 +84,7 @@ func TestSolSupplementVsSinglePayment(t *testing.T) {
 		t.Fatal(err)
 	}
 	until := time.Now().Add(5 * time.Minute).Unix()
-	proof := sign(bo.SolSupplementInquiry(idx, wallet, chainassets.SolanaDevnetSOL, until))
+	proof := sign(bo.SupplementInquiry(idx, wallet, chainassets.SolanaDevnetSOL, until))
 	list, _, err := s.ListSolSupplements(ctx, account, wallet, "", proof, until, 1)
 	if err != nil || len(list) != 1 {
 		t.Fatal(list, err)

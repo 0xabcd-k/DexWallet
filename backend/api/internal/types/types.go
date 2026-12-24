@@ -907,6 +907,61 @@ type BaseRefundResponse struct {
 	Data    BaseRefundData `json:"data"`
 }
 
+type BaseSupplementConfirmRequest struct {
+	RequestIdx      string `json:"requestIdx"`
+	ProposalIdx     string `json:"proposalIdx"`
+	SignedUntil     int64  `json:"signedUntil"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type BaseSupplementItem struct {
+	RequestIdx  string                `json:"requestIdx"`
+	ProposalIdx string                `json:"proposalIdx"`
+	MerchantIdx string                `json:"merchantIdx"`
+	Wallet      string                `json:"wallet"`
+	Collector   string                `json:"collector"`
+	AssetId     string                `json:"assetId"`
+	Contract    string                `json:"contract,optional,omitempty"`
+	TotalAtoms  string                `json:"totalAtoms"`
+	First       BaseSupplementPayment `json:"first"`
+	Second      BaseSupplementPayment `json:"second"`
+	Confirmed   bool                  `json:"confirmed"`
+}
+
+type BaseSupplementListData struct {
+	Items   []BaseSupplementItem `json:"items"`
+	HasMore bool                 `json:"hasMore"`
+}
+
+type BaseSupplementListRequest struct {
+	AssetId       string `json:"assetId"`
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+	Page          int64  `json:"page,default=1"`
+}
+
+type BaseSupplementListResponse struct {
+	Code    string                 `json:"code,options=OK"`
+	Message string                 `json:"message"`
+	TraceId string                 `json:"traceId"`
+	Data    BaseSupplementListData `json:"data"`
+}
+
+type BaseSupplementPayment struct {
+	EventIdx string `json:"eventIdx"`
+	TxHash   string `json:"txHash"`
+	LogIndex int64  `json:"logIndex"`
+	Atoms    string `json:"atoms"`
+}
+
+type BaseSupplementResponse struct {
+	Code    string             `json:"code,options=OK"`
+	Message string             `json:"message"`
+	TraceId string             `json:"traceId"`
+	Data    BaseSupplementItem `json:"data"`
+}
+
 type BaseSurplusAccess struct {
 	AssetId       string `json:"assetId,optional,omitempty"`
 	Wallet        string `json:"wallet"`
@@ -3519,6 +3574,15 @@ type PendingSettlementAddressesResponse struct {
 	Message string                         `json:"message"`
 	TraceId string                         `json:"traceId"`
 	Data    PendingSettlementAddressesData `json:"data"`
+}
+
+type PrepareBaseSupplementRequest struct {
+	Idx            string `path:"idx"`
+	RequestIdx     string `json:"requestIdx"`
+	Signature      string `json:"signature"`
+	Revision       int64  `json:"revision"`
+	SecondEventIdx string `json:"secondEventIdx"`
+	Reason         string `json:"reason"`
 }
 
 type PrepareSolSupplementRequest struct {

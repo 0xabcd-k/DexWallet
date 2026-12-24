@@ -89,6 +89,7 @@ func checkAppSolSupplementHTTP(t *testing.T, db *sql.DB, admin, user, userIdx st
 		call("POST", path, admin, in, 409, "CONFLICT")
 	}
 	in.SecondEventIdx = b.Idx
+	call("POST", desk+a.Idx+"/prepare-base-supplement", admin, in, 409, "CONFLICT")
 	for range 2 {
 		call("POST", path, admin, in, 200, "OK")
 	}

@@ -53,14 +53,14 @@ export function WalletPicker({ userIdx, supplement = false }: { userIdx: string;
       <option value={solanaDepositSOL}>SOL</option>
       <option value={solanaDepositUSDC}>USDC</option>
       {project && <option value={project.id}>{t('merchantTestUsdt')}</option>}
-      {!supplement && baseAssets?.some(isBaseDepositETH) && <option value={baseDepositETH}>{t('chainNetwork_base-sepolia')} · ETH</option>}
-      {!supplement && baseAssets?.some(isBaseDepositUSDC) && <option value={baseDepositUSDC}>{t('chainNetwork_base-sepolia')} · USDC</option>}
+      {baseAssets?.some(isBaseDepositETH) && <option value={baseDepositETH}>{t('chainNetwork_base-sepolia')} · ETH</option>}
+      {baseAssets?.some(isBaseDepositUSDC) && <option value={baseDepositUSDC}>{t('chainNetwork_base-sepolia')} · USDC</option>}
       {!supplement && tonAssets?.some(isTestUSDTJetton) && <option value={testJettonAsset}>{t('chainNetwork_ton-testnet')} · {t('merchantTestUsdt')}</option>}
       {!supplement && tonAssets?.some(isNativeTon) && <option value={nativeTonAsset}>{t('chainNetwork_ton-testnet')} · TON</option>}
     </select>
     {!supplement && project && asset === project.id && <p className="chain-address">{t('surplusMint')} · {project.contract}</p>}
     {catalog.error !== undefined && <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>}
-    <p className="chain-testnet">{t(supplement ? 'supplementIntro' : asset === testJettonAsset ? 'surplusJettonIntro' : ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro')}</p>
+    <p className="chain-testnet">{supplement && (base ? t('chainNetwork_base-sepolia') : t('chainNetwork_solana-devnet')) + ' · '}{t(supplement ? 'supplementIntro' : asset === testJettonAsset ? 'surplusJettonIntro' : ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro')}</p>
     {loading && <p role="status">{t('common:loading')}</p>}
     {error !== undefined && <><Failure error={error}/><Button onClick={refresh}>{t('common:retry')}</Button></>}
     {!loading && !selected && <><p>{t(ton ? 'surplusTonNoWallet' : base ? 'surplusBaseNoWallet' : 'surplusNoWallet')}</p><Link to="/local-wallets">{t('localWallets')}</Link></>}

@@ -16,7 +16,7 @@ import * as eth from '../../apps/user/src/app/native/chain-transfer/base-deposit
 import jettonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-usdt-surplus.json';
 import tonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-surplus.json';
 import * as tonRefund from '../../apps/user/src/app/native/chain-transfer/ton-surplus';
-import { confirmSupplement } from '../../apps/user/src/app/native/chain-transfer/sol-supplement';
+import { confirmSupplement } from '../../apps/user/src/app/native/chain-transfer/receipt-supplement';
 import { WalletPicker } from '../../apps/user/src/view/sol-surplus';
 
 const idx = '01234567890123456';
@@ -432,5 +432,67 @@ for (const [label, fixture] of [['USDC', usdcFixture], ['Test USDT', usdtFixture
     expect(sign).toHaveBeenCalledTimes(2);
     fireEvent.change(select, { target: { value: ready.assetId } });
     expect(screen.queryByText(mint)).toBeNull();
+  });
+}
+
+for (const symbol of ['ETH', 'USDC'] as const) {
+  it('checks Base ' + symbol + ' receipt amounts and identities before signing the displayed pair', async () => {
+    const token = symbol === 'USDC';
+    const { wallet, collector, incoming, outgoing } = baseFixture.quote;
+    const assetId = token ? baseUsdcFixture.quote.assetId : baseFixture.quote.assetId;
+    const item = {
+      ...supplement, assetId, wallet, collector, ...(token ? { contract: baseUsdcFixture.quote.contract } : {}),
+      totalAtoms: token ? '1000000' : '20000000000000000001',
+      first: { eventIdx: ready.eventIdx, txHash: incoming, logIndex: token ? 5 : 0, atoms: token ? '700001' : '20000000000000000000' },
+      second: { eventIdx: supplement.second.eventIdx, txHash: outgoing, logIndex: token ? 6 : 0, atoms: token ? '299999' : '1' },
+    };
+    const sign = vi.spyOn(eth, 'signBaseDigest').mockResolvedValueOnce('query').mockResolvedValueOnce('apply');
+    const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+      if (path === '/v1/user/base-supplements/list') {
+        expect(options?.body).toMatchObject({ wallet, assetId, readSignature: 'query' });
+        return decode({ data: { items: [item], hasMore: false } });
+      }
+      expect(path).toBe('/v1/user/base-supplements/confirm');
+      expect(options?.body).toEqual({ requestIdx: item.requestIdx, proposalIdx: item.proposalIdx, signedUntil: expect.any(Number), walletSignature: 'apply' });
+      return decode({ data: { ...item, confirmed: true } });
+    });
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx} supplement/></I18nextProvider>);
+    await screen.findByRole('option', { name: 'Base Sepolia · ' + symbol });
+    const select = screen.getByLabelText('Payment asset');
+    fireEvent.change(select, { target: { value: assetId } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign to view receipts' }));
+    const button = await screen.findByRole('button', { name: 'Sign to link both receipts' });
+    expect(screen.getByText(token ? '1 USDC' : '20.000000000000000001 ETH')).toBeVisible();
+    if (token) expect(screen.getByText(baseUsdcFixture.quote.contract)).toBeVisible();
+    const prefix = (action: string) => [
+      'DexWallet ' + symbol + ' ' + action + ' v1', 'Network: base-sepolia (84532)',
+      ...(token ? ['Contract: ' + item.contract, 'Decimals: 6'] : ['Decimals: 18']),
+      'Account: ' + idx, 'Wallet: ' + wallet,
+    ];
+    expect(sign.mock.calls[0]![3]).toEqual(baseSurplusDigest([
+      ...prefix('supplement inquiry'), 'Read paired receipts only. No allocation, payment or fee authorization.',
+      'Valid until (Unix): ' + (request.mock.calls[0]![2]?.body as { readUntil: number }).readUntil,
+    ].join('\n')));
+    for (const change of [
+      { wallet: collector }, { contract: wallet }, { totalAtoms: '1' }, { totalAtoms: (1n << 256n).toString() },
+      { second: { ...item.second, txHash: incoming } }, { second: { ...item.second, logIndex: token ? -1 : 1 } },
+      { first: { ...item.first, eventIdx: item.second.eventIdx } },
+    ]) {
+      await expect(confirmSupplement(idx, 'local0', wallet, assetId, { ...item, ...change }, new AbortController().signal)).rejects.toThrow();
+    }
+    expect(sign).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    expect(await screen.findByText('Receipts linked')).toBeVisible();
+    expect(sign.mock.calls[1]![3]).toEqual(baseSurplusDigest([
+      ...prefix('supplement'), 'Collector: ' + collector, 'Merchant: ' + item.merchantIdx,
+      'Request: ' + item.requestIdx, 'Proposal: ' + item.proposalIdx,
+      'First: ' + [item.first.eventIdx, incoming, item.first.logIndex, item.first.atoms].join(' '),
+      'Second: ' + [item.second.eventIdx, outgoing, item.second.logIndex, item.second.atoms].join(' '),
+      'Total atoms: ' + item.totalAtoms, 'Apply these two receipts only. No new transfer or fee.',
+      'Valid until (Unix): ' + (request.mock.calls[1]![2]?.body as { signedUntil: number }).signedUntil,
+    ].join('\n')));
+    fireEvent.change(select, { target: { value: ready.assetId } });
+    expect(screen.queryByText('Receipts linked')).toBeNull();
   });
 }

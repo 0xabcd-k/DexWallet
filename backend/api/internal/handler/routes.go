@@ -497,6 +497,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/admin/exceptions/:idx/prepare-base-supplement",
+					Handler: backoffice.PrepareBaseSupplementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/admin/exceptions/:idx/prepare-sol-supplement",
 					Handler: backoffice.PrepareSolSupplementHandler(serverCtx),
 				},
@@ -989,6 +994,16 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 		rest.WithMiddlewares(
 			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
 			[]rest.Route{
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/base-supplements/confirm",
+					Handler: checkout.ConfirmBaseSupplementHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/base-supplements/list",
+					Handler: checkout.ListBaseSupplementsHandler(serverCtx),
+				},
 				{
 					Method:  http.MethodPost,
 					Path:    "/v1/user/base-surplus-returns/authorize",

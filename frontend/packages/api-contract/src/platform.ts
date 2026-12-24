@@ -946,6 +946,61 @@ export interface BaseRefundResponse {
 	data: BaseRefundData
 }
 
+export interface BaseSupplementConfirmRequest {
+	requestIdx: string
+	proposalIdx: string
+	signedUntil: number
+	walletSignature: string
+}
+
+export interface BaseSupplementItem {
+	requestIdx: string
+	proposalIdx: string
+	merchantIdx: string
+	wallet: string
+	collector: string
+	assetId: string
+	contract?: string
+	totalAtoms: string
+	first: BaseSupplementPayment
+	second: BaseSupplementPayment
+	confirmed: boolean
+}
+
+export interface BaseSupplementListData {
+	items: Array<BaseSupplementItem>
+	hasMore: boolean
+}
+
+export interface BaseSupplementListRequest {
+	assetId: string
+	wallet: string
+	readUntil: number
+	readSignature: string
+	page: number
+}
+
+export interface BaseSupplementListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BaseSupplementListData
+}
+
+export interface BaseSupplementPayment {
+	eventIdx: string
+	txHash: string
+	logIndex: number
+	atoms: string
+}
+
+export interface BaseSupplementResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: BaseSupplementItem
+}
+
 export interface BaseSurplusAccess {
 	assetId?: string
 	wallet: string
@@ -3599,6 +3654,16 @@ export interface PendingSettlementAddressesResponse {
 	message: string
 	traceId: string
 	data: PendingSettlementAddressesData
+}
+
+export interface PrepareBaseSupplementRequest {
+	requestIdx: string
+	signature: string
+	revision: number
+	secondEventIdx: string
+	reason: string
+}
+export interface PrepareBaseSupplementRequestParams {
 }
 
 export interface PrepareSolSupplementRequest {

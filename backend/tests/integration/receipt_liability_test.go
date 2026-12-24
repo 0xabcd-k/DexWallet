@@ -13,6 +13,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/shopspring/decimal"
 )
@@ -296,8 +297,14 @@ func TestMerchantOverpaymentMigration(t *testing.T) {
 }
 
 func TestSolSupplementMigration(t *testing.T) {
+	for _, test := range []string{"sol", "base"} {
+		t.Run(test, func(t *testing.T) { checkSupplementMigration(t, test) })
+	}
+}
+
+func checkSupplementMigration(t *testing.T, network string) {
 	ctx := context.Background()
-	name, dsn, db, err := testRun.NewDatabase(ctx, "supplement_upgrade")
+	name, dsn, db, err := testRun.NewDatabase(ctx, "supplement_"+network)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,6 +335,26 @@ func TestSolSupplementMigration(t *testing.T) {
  FROM chain_transfer_event e JOIN chain_observed_transaction t ON t.signature='supplement'`)
 	mustExec(t, db, `INSERT INTO chain_sol_supplement (request_id,first_event_id,second_event_id,first_revision,second_revision,proposal_idx)
  SELECT (SELECT id FROM chain_receive_request),MIN(id),MAX(id),0,0,REPEAT('a',32) FROM chain_transfer_event`)
+	if err := m.Migrate(141); err != nil {
+		t.Fatal(err)
+	}
+	var chain string
+	if err := db.QueryRow("SELECT network FROM chain_receipt_supplement WHERE confirmed_at IS NULL").Scan(&chain); err != nil || chain != chainassets.SolanaDevnet {
+		t.Fatal(chain, err)
+	}
+	if network == "base" {
+		mustExec(t, db, "UPDATE chain_receipt_supplement SET network=?", chainassets.BaseSepolia)
+		if err := m.Migrate(140); err == nil || !strings.Contains(err.Error(), "ck_no_base_supplement") {
+			t.Fatal("Base proposal must prevent downgrade", err)
+		}
+		if err := db.QueryRow("SELECT network FROM chain_receipt_supplement").Scan(&chain); err != nil || chain != chainassets.BaseSepolia {
+			t.Fatal("lost Base proposal", chain, err)
+		}
+		return
+	}
+	if err := m.Migrate(140); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Migrate(139); err == nil || !strings.Contains(err.Error(), "ck_no_sol_supplement") {
 		t.Fatal("expected supplement downgrade guard", err)
 	}

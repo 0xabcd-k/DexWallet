@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
-import type { SolSupplementItem, SolSupplementListData } from '@dexwallet/api-contract/platform';
+import { displayBase } from '../../app/native/chain-transfer/base-surplus';
 import { Failure } from '../../auth/context';
 import { displayQuantity } from '../../app/native/chain-transfer/sol-surplus';
-import { confirmSupplement, listSupplements } from '../../app/native/chain-transfer/sol-supplement';
+import { basePair, confirmSupplement, listSupplements, type SupplementItem } from '../../app/native/chain-transfer/receipt-supplement';
 
 export function SupplementReceipts({ userIdx, id, wallet, asset }: { userIdx: string; id: string; wallet: string; asset: string }) {
   const { t } = useTranslation();
-  const [result, setResult] = useState<SolSupplementListData>();
+  const [result, setResult] = useState<{ items: SupplementItem[]; hasMore: boolean }>();
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -16,7 +16,7 @@ export function SupplementReceipts({ userIdx, id, wallet, asset }: { userIdx: st
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
 
-  async function run(next: number, item?: SolSupplementItem) {
+  async function run(next: number, item?: SupplementItem) {
     if (active.current || (item && refresh)) return;
     const ctl = new AbortController();
     active.current = ctl;
@@ -41,6 +41,15 @@ export function SupplementReceipts({ userIdx, id, wallet, asset }: { userIdx: st
     }
   }
 
+  function payment(item: SupplementItem, which: 'first' | 'second') {
+    if (basePair(item)) {
+      const part = item[which];
+      return <>{displayBase(part.atoms, asset)}<br/>{part.txHash}{item.contract && ' · ' + t('surplusLog') + ' ' + part.logIndex}</>;
+    }
+    const part = item[which];
+    return <>{displayQuantity(part.atoms, asset)}<br/>{part.signature} · #{part.instruction}</>;
+  }
+
   return <>
     <Button color={result ? 'default' : 'primary'} loading={busy} disabled={busy} onClick={() => run(page)}>
       {t(result ? 'supplementRefresh' : 'supplementRead')}
@@ -54,10 +63,10 @@ export function SupplementReceipts({ userIdx, id, wallet, asset }: { userIdx: st
         <dt>{t('supplementMerchant')}</dt><dd>{item.merchantIdx}</dd>
         <dt>{t('supplementRequest')}</dt><dd>{item.requestIdx}</dd>
         <dt>{t('surplusCollector')}</dt><dd>{item.collector}</dd>
-        {item.mint && <><dt>{t('surplusMint')}</dt><dd>{item.mint}</dd></>}
-        <dt>{t('supplementFirst')}</dt><dd>{displayQuantity(item.first.atoms, asset)}<br/>{item.first.signature} · #{item.first.instruction}</dd>
-        <dt>{t('supplementSecond')}</dt><dd>{displayQuantity(item.second.atoms, asset)}<br/>{item.second.signature} · #{item.second.instruction}</dd>
-        <dt>{t('supplementTotal')}</dt><dd>{displayQuantity(item.totalAtoms, asset)}</dd>
+        {basePair(item) ? item.contract && <><dt>{t('surplusContract')}</dt><dd>{item.contract}</dd></> : item.mint && <><dt>{t('surplusMint')}</dt><dd>{item.mint}</dd></>}
+        <dt>{t('supplementFirst')}</dt><dd>{payment(item, 'first')}</dd>
+        <dt>{t('supplementSecond')}</dt><dd>{payment(item, 'second')}</dd>
+        <dt>{t('supplementTotal')}</dt><dd>{(basePair(item) ? displayBase : displayQuantity)(item.totalAtoms, asset)}</dd>
       </dl>
       {!item.confirmed && <Button block color="primary" disabled={busy || refresh} onClick={() => run(page, item)}>{t('supplementConfirm')}</Button>}
     </article>)}
