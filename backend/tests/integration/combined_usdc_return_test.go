@@ -25,6 +25,10 @@ import (
 // The late transfer is independent of the original payment. Only this transfer
 // carries the order memo. A signed refund must pay out its entire amount.
 func refundTokenEvidence(tr solanaspl.Transfer, sig, memo, hash string, when, funding int64, failed bool) chainassets.SolanaEvidence {
+	return tokenTransferEvidence(tr, sig, memo, hash, when, funding, failed, 900)
+}
+
+func tokenTransferEvidence(tr solanaspl.Transfer, sig, memo, hash string, when, funding int64, failed bool, slot int) chainassets.SolanaEvidence {
 	type fields = map[string]any
 	keys := tr.Keys()
 	var instructions []any
@@ -67,8 +71,8 @@ func refundTokenEvidence(tr solanaspl.Transfer, sig, memo, hash string, when, fu
 	}
 	meta := fields{"err": failure, "fee": 5000, "preBalances": pre, "postBalances": post, "preTokenBalances": before, "postTokenBalances": after}
 	msg := fields{"accountKeys": accounts, "instructions": instructions, "recentBlockhash": hash}
-	raw, _ := json.Marshal(fields{"slot": 900, "version": "legacy", "blockTime": when, "meta": meta, "transaction": fields{"signatures": []string{sig}, "message": msg}})
-	status, _ := json.Marshal(fields{"context": fields{"slot": 910}, "value": []fields{{"slot": 900, "err": failure, "confirmationStatus": "finalized"}}})
+	raw, _ := json.Marshal(fields{"slot": slot, "version": "legacy", "blockTime": when, "meta": meta, "transaction": fields{"signatures": []string{sig}, "message": msg}})
+	status, _ := json.Marshal(fields{"context": fields{"slot": 910}, "value": []fields{{"slot": slot, "err": failure, "confirmationStatus": "finalized"}}})
 	return chainassets.SolanaEvidence{Transaction: raw, Status: status}
 }
 

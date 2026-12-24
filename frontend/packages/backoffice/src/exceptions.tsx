@@ -137,6 +137,7 @@ function CaseDetails({ row: r, asOf, refresh, onMatched }: {
           [t('prObserved'), utcTime(r.createdAt)], [t('exIncluded'), r.includedAt ? utcTime(r.includedAt) : undefined],
           [t('prSender'), r.sender], [t(receipt ? 'prReceiver' : 'exTo'), r.recipient],
           [t('exPending'), r.liabilityQuantity], [t('exAllocated'), r.allocatedQuantity],
+          [t('exReceiptMint'), r.receiptMint],
           [t('exShort'), r.shortQuantity], [t('exPartner'), r.supplementPartnerIdx],
           [t('exExcess'), r.canAllocate ? r.excessQuantity : undefined],
           [t('workAsset'), r.assetId], [t(receipt ? 'exReceived' : 'workAmount'), r.quantity ?? (r.amountUsd && r.amountUsd + ' USD')],

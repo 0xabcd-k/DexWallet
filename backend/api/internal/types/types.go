@@ -176,6 +176,7 @@ type AdminExceptionItem struct {
 	AllocatedQuantity    string   `json:"allocatedQuantity,optional,omitempty"`
 	ExcessQuantity       string   `json:"excessQuantity,optional,omitempty"`
 	CanAllocate          bool     `json:"canAllocate"`
+	ReceiptMint          string   `json:"receiptMint,optional,omitempty"`
 	ShortQuantity        string   `json:"shortQuantity,optional,omitempty"`
 	CanPrepareSupplement bool     `json:"canPrepareSupplement,optional,omitempty"`
 	SupplementPartnerIdx string   `json:"supplementPartnerIdx,optional,omitempty"`
@@ -4086,7 +4087,10 @@ type SolSupplementItem struct {
 	MerchantIdx   string               `json:"merchantIdx"`
 	Wallet        string               `json:"wallet"`
 	Collector     string               `json:"collector"`
-	TotalLamports string               `json:"totalLamports"`
+	AssetId       string               `json:"assetId"`
+	Mint          string               `json:"mint,optional,omitempty"`
+	TotalAtoms    string               `json:"totalAtoms"`
+	TotalLamports string               `json:"totalLamports,optional,omitempty"`
 	First         SolSupplementPayment `json:"first"`
 	Second        SolSupplementPayment `json:"second"`
 	Confirmed     bool                 `json:"confirmed"`
@@ -4098,6 +4102,7 @@ type SolSupplementListData struct {
 }
 
 type SolSupplementListRequest struct {
+	AssetId       string `json:"assetId,optional"`
 	Wallet        string `json:"wallet"`
 	ReadUntil     int64  `json:"readUntil"`
 	ReadSignature string `json:"readSignature"`
@@ -4115,7 +4120,8 @@ type SolSupplementPayment struct {
 	EventIdx    string `json:"eventIdx"`
 	Signature   string `json:"signature"`
 	Instruction int64  `json:"instruction"`
-	Lamports    string `json:"lamports"`
+	Atoms       string `json:"atoms"`
+	Lamports    string `json:"lamports,optional,omitempty"`
 }
 
 type SolSupplementResponse struct {

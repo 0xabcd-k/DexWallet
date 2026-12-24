@@ -339,10 +339,11 @@ it('requires separate approval when TON test USDT needs an account reserve', asy
 });
 
 const supplement = {
+  assetId: ready.assetId,
   merchantIdx: '01234567890123458', requestIdx: '01234567890123459', proposalIdx: 'd'.repeat(32),
-  wallet: ready.wallet, collector: ready.collector, totalLamports: '1000000000', confirmed: false,
-  first: { eventIdx: ready.eventIdx, signature: ready.incoming, instruction: 0, lamports: '700000000' },
-  second: { eventIdx: '01234567890123460', signature: outgoing, instruction: 1, lamports: '300000000' },
+  wallet: ready.wallet, collector: ready.collector, totalAtoms: '1000000000', confirmed: false,
+  first: { eventIdx: ready.eventIdx, signature: ready.incoming, instruction: 0, atoms: '700000000' },
+  second: { eventIdx: '01234567890123460', signature: outgoing, instruction: 1, atoms: '300000000' },
 };
 
 it('separates SOL inquiry from confirmation and checks both signed receipt instructions', async () => {
@@ -382,10 +383,54 @@ it('separates SOL inquiry from confirmation and checks both signed receipt instr
 it('rejects mismatched or reused SOL receipts before asking the local wallet to sign', async () => {
   const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValue('proof');
   for (const changed of [
-    { confirmed: true }, { totalLamports: '1000000001' }, { wallet: ready.collector },
+    { confirmed: true }, { totalAtoms: '1000000001' }, { wallet: ready.collector },
     { second: { ...supplement.second, signature: ready.incoming } }, { second: { ...supplement.second, eventIdx: ready.eventIdx } },
   ]) {
-    await expect(confirmSupplement(idx, 'local0', ready.wallet, { ...supplement, ...changed }, new AbortController().signal)).rejects.toThrow();
+    await expect(confirmSupplement(idx, 'local0', ready.wallet, ready.assetId, { ...supplement, ...changed }, new AbortController().signal)).rejects.toThrow();
   }
   expect(sign).not.toHaveBeenCalled();
 });
+
+for (const [label, fixture] of [['USDC', usdcFixture], ['Test USDT', usdtFixture]] as const) {
+  it('binds ' + label + ' receipt inquiry and confirmation to one selected mint', async () => {
+    const { assetId, mint } = fixture.quote;
+    const item = {
+      ...supplement, assetId, mint, totalAtoms: '1000000',
+      first: { ...supplement.first, instruction: 1, atoms: '700001' },
+      second: { ...supplement.second, instruction: 0, atoms: '299999' },
+    };
+    const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValue('proof');
+    vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+      if (path.endsWith('/list')) {
+        expect(options?.body).toMatchObject({ assetId, wallet: ready.wallet, readSignature: 'proof' });
+        return decode({ data: { items: [item], hasMore: false } });
+      }
+      return decode({ data: { ...item, confirmed: true } });
+    });
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx} supplement/></I18nextProvider>);
+    const select = await screen.findByLabelText('Payment asset');
+    await waitFor(() => expect(select.querySelector('option[value="' + assetId + '"]')).toBeTruthy());
+    fireEvent.change(select, { target: { value: assetId } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign to view receipts' }));
+    const button = await screen.findByRole('button', { name: 'Sign to link both receipts' });
+    expect(screen.getByText(mint)).toBeVisible();
+    expect(screen.getByText('1 ' + (label === 'USDC' ? 'USDC' : 'USDT'))).toBeVisible();
+    expect(screen.getByText(/0\.299999 /)).toBeVisible();
+    const scope = '\nNetwork: solana-devnet\nMint: ' + mint + '\nDecimals: 6\nAccount: ' + idx;
+    expect(new TextDecoder().decode(sign.mock.calls[0]![3])).toContain('DexWallet ' + label + ' supplement inquiry v1' + scope);
+    fireEvent.click(button);
+    expect(await screen.findByText('Receipts linked')).toBeVisible();
+    const message = new TextDecoder().decode(sign.mock.calls[1]![3]);
+    expect(message).toContain('DexWallet ' + label + ' supplement v1' + scope);
+    expect(message).toContain('First: ' + ready.eventIdx + ' ' + ready.incoming + ' 1 700001\nSecond: ' +
+      item.second.eventIdx + ' ' + outgoing + ' 0 299999\nTotal atoms: 1000000\n');
+    const other = label === 'USDC' ? usdtFixture.quote : usdcFixture.quote;
+    for (const fields of [{ mint: other.mint }, { assetId: other.assetId, mint: other.mint }, { totalAtoms: '999999' }]) {
+      await expect(confirmSupplement(idx, 'local0', ready.wallet, assetId, { ...item, ...fields }, new AbortController().signal)).rejects.toThrow();
+    }
+    expect(sign).toHaveBeenCalledTimes(2);
+    fireEvent.change(select, { target: { value: ready.assetId } });
+    expect(screen.queryByText(mint)).toBeNull();
+  });
+}

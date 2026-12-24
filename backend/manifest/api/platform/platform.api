@@ -1675,6 +1675,7 @@ type (
         Data BaseSurplusItem `json:"data"`
     }
     SolSupplementListRequest {
+        AssetId string `json:"assetId,optional"`
         Wallet string `json:"wallet"`
         ReadUntil int64 `json:"readUntil"`
         ReadSignature string `json:"readSignature"`
@@ -1690,7 +1691,8 @@ type (
         EventIdx string `json:"eventIdx"`
         Signature string `json:"signature"`
         Instruction int64 `json:"instruction"`
-        Lamports string `json:"lamports"`
+        Atoms string `json:"atoms"`
+        Lamports string `json:"lamports,optional,omitempty"`
     }
     SolSupplementItem {
         RequestIdx string `json:"requestIdx"`
@@ -1698,7 +1700,10 @@ type (
         MerchantIdx string `json:"merchantIdx"`
         Wallet string `json:"wallet"`
         Collector string `json:"collector"`
-        TotalLamports string `json:"totalLamports"`
+        AssetId string `json:"assetId"`
+        Mint string `json:"mint,optional,omitempty"`
+        TotalAtoms string `json:"totalAtoms"`
+        TotalLamports string `json:"totalLamports,optional,omitempty"`
         First SolSupplementPayment `json:"first"`
         Second SolSupplementPayment `json:"second"`
         Confirmed bool `json:"confirmed"`
@@ -3095,6 +3100,7 @@ type (
         AllocatedQuantity string `json:"allocatedQuantity,optional,omitempty"`
         ExcessQuantity string `json:"excessQuantity,optional,omitempty"`
         CanAllocate bool `json:"canAllocate"`
+        ReceiptMint string `json:"receiptMint,optional,omitempty"`
         ShortQuantity string `json:"shortQuantity,optional,omitempty"`
         CanPrepareSupplement bool `json:"canPrepareSupplement,optional,omitempty"`
         SupplementPartnerIdx string `json:"supplementPartnerIdx,optional,omitempty"`

@@ -8,6 +8,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -34,7 +35,7 @@ func (l *ListSolSupplementsLogic) ListSolSupplements(req *types.SolSupplementLis
 	if e != nil {
 		return nil, e
 	}
-	rows, more, e := l.svcCtx.Backoffice.ListSolSupplements(l.ctx, actor, req.Wallet, req.ReadSignature, req.ReadUntil, req.Page)
+	rows, more, e := l.svcCtx.Backoffice.ListSolSupplements(l.ctx, actor, req.Wallet, req.AssetId, req.ReadSignature, req.ReadUntil, req.Page)
 	if e != nil {
 		return nil, e
 	}
@@ -47,7 +48,15 @@ func (l *ListSolSupplementsLogic) ListSolSupplements(req *types.SolSupplementLis
 
 func supplementItem(v bo.SolSupplement) types.SolSupplementItem {
 	payment := func(p bo.SolSupplementPayment) types.SolSupplementPayment {
-		return types.SolSupplementPayment{EventIdx: p.EventIdx, Signature: p.Signature, Instruction: p.Instruction, Lamports: p.Lamports}
+		return types.SolSupplementPayment{EventIdx: p.EventIdx, Signature: p.Signature, Instruction: p.Instruction, Atoms: p.Atoms}
 	}
-	return types.SolSupplementItem{RequestIdx: v.RequestIdx, ProposalIdx: v.ProposalIdx, MerchantIdx: v.MerchantIdx, Wallet: v.Wallet, Collector: v.Collector, TotalLamports: v.TotalLamports, First: payment(v.First), Second: payment(v.Second), Confirmed: v.Confirmed}
+	out := types.SolSupplementItem{RequestIdx: v.RequestIdx, ProposalIdx: v.ProposalIdx, MerchantIdx: v.MerchantIdx,
+		Wallet: v.Wallet, Collector: v.Collector, AssetId: v.Asset, TotalAtoms: v.TotalAtoms, First: payment(v.First), Second: payment(v.Second), Confirmed: v.Confirmed}
+	if v.Asset == chainassets.SolanaDevnetSOL {
+		// Older App versions only read SOL and expect these native units.
+		out.TotalLamports, out.First.Lamports, out.Second.Lamports = v.TotalAtoms, v.First.Atoms, v.Second.Atoms
+	} else {
+		out.Mint, _ = chainassets.SolanaTokenMint(v.Asset)
+	}
+	return out
 }

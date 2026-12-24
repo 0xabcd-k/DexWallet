@@ -629,13 +629,15 @@ for (const { symbol, assetId } of [
   await expect(amount('Total charged to payer in ' + symbol)).toHaveText('0.015463');
 });
 
-test('exception desk proposes an exact SOL supplement and keeps both receipts pending', async ({ page }) => {
+for (const [assetId, receiptMint] of [
+  ['solana-devnet:sol', undefined], ['solana-devnet:usdc', '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'],
+] as const) test('exception desk proposes an exact ' + assetId + ' supplement and keeps both receipts pending', async ({ page }) => {
   await openAdminSession(page);
   const second = '01234567890123460';
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'first-receipt',
-    assetId: 'solana-devnet:sol', recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
-    expectedAssetId: 'solana-devnet:sol', quantity: '0.7', expectedQuantity: '1', shortQuantity: '0.3',
+    assetId, ...(receiptMint ? { receiptMint } : {}), recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
+    expectedAssetId: assetId, quantity: '0.7', expectedQuantity: '1', shortQuantity: '0.3',
     liabilityQuantity: '0.7', canReviewReturn: false, canAllocate: false, canMatch: false, canPrepareSupplement: true,
     revision: 2, position: 0, eventKind: 'solana_instruction', createdAt: emptyWorkbench.asOf, issues: ['underpaid'], merchantIdx: userIdx,
   };
@@ -655,6 +657,7 @@ test('exception desk proposes an exact SOL supplement and keeps both receipts pe
   await page.getByRole('button', { name: 'Review evidence' }).click();
   const drawer = page.getByRole('dialog');
   const submit = drawer.getByRole('button', { name: 'Request wallet confirmation' });
+  if (receiptMint) await expect(drawer.getByText(receiptMint)).toBeVisible();
   await expect(drawer.getByText('0.3', { exact: true })).toBeVisible();
   await drawer.getByLabel('Reason', { exact: true }).fill('verified both receipts');
   await drawer.getByLabel('Second receipt idx').fill(row.idx);

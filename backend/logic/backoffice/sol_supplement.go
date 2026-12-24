@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
@@ -21,26 +22,39 @@ import (
 const actionPrepareSolSupplement = "prepare_sol_supplement"
 
 type SolSupplementPayment struct {
-	EventIdx, Signature, Lamports string
-	Instruction                   int64
+	EventIdx, Signature, Atoms string
+	Instruction                int64
 }
 
 type SolSupplement struct {
 	RequestIdx, ProposalIdx, MerchantIdx string
-	Wallet, Collector, TotalLamports     string
+	Asset, Wallet, Collector, TotalAtoms string
 	First, Second                        SolSupplementPayment
 	Confirmed                            bool
 }
 
-func SolSupplementInquiry(idx, wallet string, until int64) string {
-	return fmt.Sprintf("DexWallet SOL supplement inquiry v1\nNetwork: solana-devnet\nAccount: %s\nWallet: %s\nRead paired receipts only. No allocation, payment or fee authorization.\nValid until (Unix): %d", idx, wallet, until)
+// Preserve the original native SOL statements byte for byte. Token statements
+// name the exact mint and precision, including the project test token.
+func supplementHeader(asset, action string) string {
+	if mint, token := chainassets.SolanaTokenMint(asset); token {
+		return fmt.Sprintf("DexWallet %s %s v1\nNetwork: solana-devnet\nMint: %s\nDecimals: 6", surplusTokenLabel(asset), action, mint)
+	}
+	return "DexWallet SOL " + action + " v1\nNetwork: solana-devnet"
+}
+
+func SolSupplementInquiry(idx, wallet, asset string, until int64) string {
+	return fmt.Sprintf("%s\nAccount: %s\nWallet: %s\nRead paired receipts only. No allocation, payment or fee authorization.\nValid until (Unix): %d", supplementHeader(asset, "supplement inquiry"), idx, wallet, until)
 }
 
 func (v SolSupplement) Message(idx string, until int64) string {
-	return fmt.Sprintf("DexWallet SOL supplement v1\nNetwork: solana-devnet\nAccount: %s\nWallet: %s\nCollector: %s\nMerchant: %s\nRequest: %s\nProposal: %s\nFirst: %s %s %d %s\nSecond: %s %s %d %s\nTotal lamports: %s\nApply these two receipts only. No new transfer or fee.\nValid until (Unix): %d",
-		idx, v.Wallet, v.Collector, v.MerchantIdx, v.RequestIdx, v.ProposalIdx,
-		v.First.EventIdx, v.First.Signature, v.First.Instruction, v.First.Lamports,
-		v.Second.EventIdx, v.Second.Signature, v.Second.Instruction, v.Second.Lamports, v.TotalLamports, until)
+	unit := "lamports"
+	if v.Asset != chainassets.SolanaDevnetSOL {
+		unit = "atoms"
+	}
+	return fmt.Sprintf("%s\nAccount: %s\nWallet: %s\nCollector: %s\nMerchant: %s\nRequest: %s\nProposal: %s\nFirst: %s %s %d %s\nSecond: %s %s %d %s\nTotal %s: %s\nApply these two receipts only. No new transfer or fee.\nValid until (Unix): %d",
+		supplementHeader(v.Asset, "supplement"), idx, v.Wallet, v.Collector, v.MerchantIdx, v.RequestIdx, v.ProposalIdx,
+		v.First.EventIdx, v.First.Signature, v.First.Instruction, v.First.Atoms,
+		v.Second.EventIdx, v.Second.Signature, v.Second.Instruction, v.Second.Atoms, unit, v.TotalAtoms, until)
 }
 
 func supplementError(err error) error {
@@ -81,6 +95,9 @@ func (s *Service) PrepareSolSupplement(ctx context.Context, actor Actor, in Rece
 		q, err := lockSupplementRequest(ctx, tx, request)
 		if err != nil {
 			return err
+		}
+		if !s.surplusAssetEnabled(q.AssetId) {
+			return chainreceipt.ErrReceiveMismatch
 		}
 		parts, err := chainreceipt.LockSolParts(ctx, tx, q, first, second)
 		if err != nil {
@@ -142,7 +159,7 @@ func (s *Service) PrepareSolSupplement(ctx context.Context, actor Actor, in Rece
 const supplementCurrent = `NOT EXISTS (SELECT 1 FROM merchant_sol_evidence_review rv WHERE rv.attempt_kind='` + paymentreview.Receipt + `' AND
  ((rv.source_id=p.first_event_id AND rv.revision>p.first_revision) OR (rv.source_id=p.second_event_id AND rv.revision>p.second_revision)))`
 
-const supplementDetails = `SELECT p.*,q.beneficiary_id,q.payer_owner,a.owner collector,q.amount_atoms,
+const supplementDetails = `SELECT p.*,q.asset_id,q.beneficiary_id,q.payer_owner,a.owner collector,q.amount_atoms,
  f.amount_atoms first_amount,f.instruction_index first_position,x.signature first_signature,
  t.amount_atoms second_amount,t.instruction_index second_position,y.signature second_signature
  FROM chain_sol_supplement p JOIN chain_receive_request q ON q.id=p.request_id
@@ -152,6 +169,7 @@ const supplementDetails = `SELECT p.*,q.beneficiary_id,q.payer_owner,a.owner col
 
 type supplementRow struct {
 	model.ChainSolSupplement
+	Asset           string `db:"asset_id"`
 	Merchant        int64  `db:"beneficiary_id"`
 	Wallet          string `db:"payer_owner"`
 	Collector       string `db:"collector"`
@@ -165,9 +183,9 @@ type supplementRow struct {
 }
 
 func (s *Service) supplementView(r supplementRow) (v SolSupplement, err error) {
-	v = SolSupplement{ProposalIdx: r.ProposalIdx, Wallet: r.Wallet, Collector: r.Collector, TotalLamports: r.Total, Confirmed: r.ConfirmedAt.Valid,
-		First:  SolSupplementPayment{Signature: r.FirstSignature, Instruction: r.FirstPosition, Lamports: r.FirstAmount},
-		Second: SolSupplementPayment{Signature: r.SecondSignature, Instruction: r.SecondPosition, Lamports: r.SecondAmount}}
+	v = SolSupplement{Asset: r.Asset, ProposalIdx: r.ProposalIdx, Wallet: r.Wallet, Collector: r.Collector, TotalAtoms: r.Total, Confirmed: r.ConfirmedAt.Valid,
+		First:  SolSupplementPayment{Signature: r.FirstSignature, Instruction: r.FirstPosition, Atoms: r.FirstAmount},
+		Second: SolSupplementPayment{Signature: r.SecondSignature, Instruction: r.SecondPosition, Atoms: r.SecondAmount}}
 	if v.RequestIdx, err = s.Idx(ReceiveRequestRealm, r.RequestId); err != nil {
 		return
 	}
@@ -186,7 +204,7 @@ func validSupplementTime(until int64) bool {
 	return until > now.Unix() && until <= now.Add(surplusReadWindow+30*time.Second).Unix()
 }
 
-func (s *Service) ListSolSupplements(ctx context.Context, actor user.Actor, wallet, signature string, until, page int64) ([]SolSupplement, bool, error) {
+func (s *Service) ListSolSupplements(ctx context.Context, actor user.Actor, wallet, asset, signature string, until, page int64) ([]SolSupplement, bool, error) {
 	if !s.localPaymentsEnabled {
 		return nil, false, apperror.New(apperror.ServiceUnavailable, nil)
 	}
@@ -197,14 +215,21 @@ func (s *Service) ListSolSupplements(ctx context.Context, actor user.Actor, wall
 	if err != nil {
 		return nil, false, err
 	}
-	if actor.UserID <= 0 || !validSupplementTime(until) || !verifySurplusSignature(wallet, SolSupplementInquiry(idx, wallet, until), signature) {
+	if asset == "" {
+		asset = chainassets.SolanaDevnetSOL
+	}
+	if len(asset) > 96 {
+		return nil, false, apperror.New(apperror.InvalidArgument, nil)
+	}
+	_, token := chainassets.SolanaTokenMint(asset)
+	if (asset != chainassets.SolanaDevnetSOL && !token) || actor.UserID <= 0 || !validSupplementTime(until) || !verifySurplusSignature(wallet, SolSupplementInquiry(idx, wallet, asset, until), signature) {
 		return nil, false, apperror.New(apperror.PermissionDenied, nil)
 	}
 	var rows []supplementRow
-	err = s.store.conn.QueryRowsCtx(ctx, &rows, supplementDetails+` WHERE q.payer_owner=? AND (
-	 (p.confirmed_at IS NULL AND q.matched_event_id IS NULL AND `+supplementCurrent+`) OR
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, supplementDetails+` WHERE q.payer_owner=? AND q.asset_id=? AND (
+	 (? AND p.confirmed_at IS NULL AND q.matched_event_id IS NULL AND `+supplementCurrent+`) OR
 	 (p.confirmed_at IS NOT NULL AND q.matched_event_id=p.first_event_id))
-	 ORDER BY p.confirmed_at IS NULL DESC,p.request_id DESC LIMIT ? OFFSET ?`, wallet, PageSize+1, (page-1)*PageSize)
+	 ORDER BY p.confirmed_at IS NULL DESC,p.request_id DESC LIMIT ? OFFSET ?`, wallet, asset, s.surplusAssetEnabled(asset), PageSize+1, (page-1)*PageSize)
 	if err != nil {
 		return nil, false, err
 	}
@@ -256,6 +281,9 @@ func (s *Service) ConfirmSolSupplement(ctx context.Context, actor user.Actor, re
 				return nil
 			}
 			return chainreceipt.ErrReceiveConflict
+		}
+		if !s.surplusAssetEnabled(q.AssetId) {
+			return chainreceipt.ErrReceiveMismatch
 		}
 		if !validSupplementTime(until) || !verifySurplusSignature(r.Wallet, out.Message(idx, until), signature) {
 			return apperror.New(apperror.PermissionDenied, nil)

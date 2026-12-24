@@ -12,6 +12,7 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/mr-tron/base58"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -112,6 +113,15 @@ func checkAppSolSupplementHTTP(t *testing.T, db *sql.DB, admin, user, userIdx st
 	*origin = ""
 	call("POST", app+"list", user, req, 403, "PERMISSION_DENIED")
 	*origin = httpapi.TestAppOrigin
+	wrongAsset := req
+	wrongAsset.AssetId = chainassets.SolanaDevnetUSDC
+	call("POST", app+"list", user, wrongAsset, 403, "PERMISSION_DENIED")
+	wrongAsset.ReadSignature = sign(fmt.Sprintf("DexWallet USDC supplement inquiry v1\nNetwork: solana-devnet\nMint: %s\nDecimals: 6\nAccount: %s\nWallet: %s\nRead paired receipts only. No allocation, payment or fee authorization.\nValid until (Unix): %d", chainassets.DevnetUSDCMint, userIdx, wallet, until))
+	_, raw := call("POST", app+"list", user, wrongAsset, 200, "OK")
+	var tokens types.SolSupplementListData
+	if err := json.Unmarshal(raw, &tokens); err != nil || len(tokens.Items) != 0 {
+		t.Fatal("SOL pair in USDC list", tokens, err)
+	}
 	bad := req
 	bad.ReadUntil--
 	call("POST", app+"list", user, bad, 403, "PERMISSION_DENIED")
@@ -127,6 +137,9 @@ func checkAppSolSupplementHTTP(t *testing.T, db *sql.DB, admin, user, userIdx st
 		return out.Items[0]
 	}
 	proposal := list(1)
+	if proposal.AssetId != chainassets.SolanaDevnetSOL || proposal.Mint != "" || proposal.TotalAtoms != proposal.TotalLamports || proposal.First.Atoms != "700000000" || proposal.Second.Atoms != proposal.Second.Lamports {
+		t.Fatal("incorrect SOL units", proposal)
+	}
 	if proposal.Confirmed || proposal.First.Signature != first || proposal.Second.Signature != second || proposal.TotalLamports != "1000000000" || proposal.MerchantIdx != a.MerchantIdx {
 		t.Fatal(proposal)
 	}

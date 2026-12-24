@@ -58,23 +58,23 @@ type AdminException struct {
 	NextCheck       sql.NullTime `db:"next_check_at"`
 	Priority        time.Time    `db:"priority_at"`
 
-	RequestIdx, LiabilityQuantity                  string   `db:"-"`
-	AllocatedQuantity, ExcessQuantity              string   `db:"-"`
-	ReturnState                                    string   `db:"return_state"`
-	ReturnResponsibility                           string   `db:"return_responsibility"`
-	ReturnSignature                                string   `db:"return_signature"`
-	ReturnFee, ReturnCharged, ReturnFunding        string   `db:"-"`
-	CanReviewReturn                                bool     `db:"-"`
-	ShortQuantity, SupplementPartnerIdx            string   `db:"-"`
-	CanPrepareSupplement                           bool     `db:"-"`
-	CanAllocate, CanMatch                          bool     `db:"-"`
-	Idx, UserIdx, MerchantIdx                      string   `db:"-"`
-	Issues                                         []string `db:"-"`
-	OrderNo, AmountUSD, Quantity                   string   `db:"-"`
-	Network, Sender, EventKind                     string   `db:"-"`
-	Position, Slot, IncludedAt, OpensAt, ExpiresAt int64    `db:"-"`
-	ExpectedSender, ExpectedAsset, ExpectedAtoms   string   `db:"-"`
-	ExpectedQuantity, MatchedEventIdx              string   `db:"-"`
+	RequestIdx, LiabilityQuantity                    string   `db:"-"`
+	AllocatedQuantity, ExcessQuantity                string   `db:"-"`
+	ReturnState                                      string   `db:"return_state"`
+	ReturnResponsibility                             string   `db:"return_responsibility"`
+	ReturnSignature                                  string   `db:"return_signature"`
+	ReturnFee, ReturnCharged, ReturnFunding          string   `db:"-"`
+	CanReviewReturn                                  bool     `db:"-"`
+	ReceiptMint, ShortQuantity, SupplementPartnerIdx string   `db:"-"`
+	CanPrepareSupplement                             bool     `db:"-"`
+	CanAllocate, CanMatch                            bool     `db:"-"`
+	Idx, UserIdx, MerchantIdx                        string   `db:"-"`
+	Issues                                           []string `db:"-"`
+	OrderNo, AmountUSD, Quantity                     string   `db:"-"`
+	Network, Sender, EventKind                       string   `db:"-"`
+	Position, Slot, IncludedAt, OpensAt, ExpiresAt   int64    `db:"-"`
+	ExpectedSender, ExpectedAsset, ExpectedAtoms     string   `db:"-"`
+	ExpectedQuantity, MatchedEventIdx                string   `db:"-"`
 }
 
 type ExceptionSnapshot struct {
@@ -188,6 +188,7 @@ func (s *Service) pendingPayouts(ctx context.Context, query string, args []any) 
 }
 
 const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,x.fee_payer,
+ e.program_id,e.mint,e.source_account,e.recipient_account,
  IF(p.first_event_id=e.id,p.second_event_id,p.first_event_id) partner_event_id,
  e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms,
  COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_atoms AS CHAR),z.excess_atoms,'') pending_atoms, COALESCE(sur.state,bsur.state,tsur.state,'') return_state,
@@ -215,9 +216,13 @@ const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.ev
  ORDER BY v.priority_at,v.source_id`
 
 type receiptRow struct {
-	Partner  sql.NullInt64 `db:"partner_event_id"`
-	FeePayer string        `db:"fee_payer"`
-	Funding  sql.NullInt64 `db:"ata_funding_lamports"`
+	Program          string        `db:"program_id"`
+	Mint             string        `db:"mint"`
+	SourceAccount    string        `db:"source_account"`
+	RecipientAccount string        `db:"recipient_account"`
+	Partner          sql.NullInt64 `db:"partner_event_id"`
+	FeePayer         string        `db:"fee_payer"`
+	Funding          sql.NullInt64 `db:"ata_funding_lamports"`
 	AdminException
 	ConsentUntil sql.NullInt64  `db:"consent_until"`
 	Address      int64          `db:"address_id"`
@@ -254,6 +259,9 @@ func (s *Service) unmatchedReceipts(ctx context.Context, tx sqlx.Session, query 
 	for i := range rows {
 		r := &rows[i]
 		r.Network, r.Slot, r.Sender, r.EventKind, r.Position = r.Chain, r.Height, r.Source, r.Event, r.Index
+		if r.Chain == chainassets.SolanaDevnet && r.Program == chainreceipt.TokenProgram {
+			r.ReceiptMint = r.Mint
+		}
 		var err error
 		if r.Quantity, err = receiptQuantity(r.Atoms, r.Places); err != nil {
 			return nil, err
@@ -405,9 +413,12 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			}
 		}
 		r.CanPrepareSupplement = s.localPaymentsEnabled && !r.Partner.Valid &&
-			r.Chain == chainassets.SolanaDevnet && r.Asset == chainassets.SolanaDevnetSOL &&
-			r.Event == chainreceipt.SolanaInstruction && r.FeePayer == r.Source && r.Route == chainreceipt.SingleUseAddress &&
-			chainreceipt.SolSupplementEligible(q, r.Signature, r.Evidence)
+			r.Chain == chainassets.SolanaDevnet && s.surplusAssetEnabled(r.Asset) &&
+			r.FeePayer == r.Source && r.Route == chainreceipt.SingleUseAddress &&
+			chainreceipt.SolSupplementEligible(q, r.Signature, r.Evidence, chainreceipt.Event{
+				Kind: r.Event, Instruction: int(r.Index), AssetID: r.Asset, ProgramID: r.Program, Mint: r.Mint, Decimals: int(r.Places),
+				SourceOwner: r.Source, SourceAccount: r.SourceAccount, RecipientOwner: r.Recipient, RecipientAccount: r.RecipientAccount, Atoms: r.Atoms,
+			})
 	}
 	if len(r.Issues) == 1 && r.Issues[0] == IssueOver && q.Purpose == chainreceipt.ReceiveMerchantPayment {
 		excess, err := chainreceipt.MerchantExcess(q, r.Atoms)

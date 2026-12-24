@@ -3,10 +3,10 @@ import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { SolSupplementItem, SolSupplementListData } from '@dexwallet/api-contract/platform';
 import { Failure } from '../../auth/context';
-import { displaySOL } from '../../app/native/chain-transfer/sol-surplus';
+import { displayQuantity } from '../../app/native/chain-transfer/sol-surplus';
 import { confirmSupplement, listSupplements } from '../../app/native/chain-transfer/sol-supplement';
 
-export function SupplementReceipts({ userIdx, id, wallet }: { userIdx: string; id: string; wallet: string }) {
+export function SupplementReceipts({ userIdx, id, wallet, asset }: { userIdx: string; id: string; wallet: string; asset: string }) {
   const { t } = useTranslation();
   const [result, setResult] = useState<SolSupplementListData>();
   const [page, setPage] = useState(1);
@@ -26,10 +26,10 @@ export function SupplementReceipts({ userIdx, id, wallet }: { userIdx: string; i
       if (item) {
         // An interrupted response can hide a completed allocation. Re-read before another signature.
         setRefresh(true);
-        const accepted = await confirmSupplement(userIdx, id, wallet, item, ctl.signal);
+        const accepted = await confirmSupplement(userIdx, id, wallet, asset, item, ctl.signal);
         setResult(current => current && { ...current, items: current.items.map(r => r.proposalIdx === item.proposalIdx ? accepted : r) });
       } else {
-        setResult(await listSupplements(userIdx, id, wallet, next, ctl.signal));
+        setResult(await listSupplements(userIdx, id, wallet, asset, next, ctl.signal));
         setPage(next);
       }
       setRefresh(false);
@@ -54,9 +54,10 @@ export function SupplementReceipts({ userIdx, id, wallet }: { userIdx: string; i
         <dt>{t('supplementMerchant')}</dt><dd>{item.merchantIdx}</dd>
         <dt>{t('supplementRequest')}</dt><dd>{item.requestIdx}</dd>
         <dt>{t('surplusCollector')}</dt><dd>{item.collector}</dd>
-        <dt>{t('supplementFirst')}</dt><dd>{displaySOL(item.first.lamports)}<br/>{item.first.signature} · #{item.first.instruction}</dd>
-        <dt>{t('supplementSecond')}</dt><dd>{displaySOL(item.second.lamports)}<br/>{item.second.signature} · #{item.second.instruction}</dd>
-        <dt>{t('supplementTotal')}</dt><dd>{displaySOL(item.totalLamports)}</dd>
+        {item.mint && <><dt>{t('surplusMint')}</dt><dd>{item.mint}</dd></>}
+        <dt>{t('supplementFirst')}</dt><dd>{displayQuantity(item.first.atoms, asset)}<br/>{item.first.signature} · #{item.first.instruction}</dd>
+        <dt>{t('supplementSecond')}</dt><dd>{displayQuantity(item.second.atoms, asset)}<br/>{item.second.signature} · #{item.second.instruction}</dd>
+        <dt>{t('supplementTotal')}</dt><dd>{displayQuantity(item.totalAtoms, asset)}</dd>
       </dl>
       {!item.confirmed && <Button block color="primary" disabled={busy || refresh} onClick={() => run(page, item)}>{t('supplementConfirm')}</Button>}
     </article>)}

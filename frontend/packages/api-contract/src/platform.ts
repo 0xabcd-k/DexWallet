@@ -179,6 +179,7 @@ export interface AdminExceptionItem {
 	allocatedQuantity?: string
 	excessQuantity?: string
 	canAllocate: boolean
+	receiptMint?: string
 	shortQuantity?: string
 	canPrepareSupplement?: boolean
 	supplementPartnerIdx?: string
@@ -4181,7 +4182,10 @@ export interface SolSupplementItem {
 	merchantIdx: string
 	wallet: string
 	collector: string
-	totalLamports: string
+	assetId: string
+	mint?: string
+	totalAtoms: string
+	totalLamports?: string
 	first: SolSupplementPayment
 	second: SolSupplementPayment
 	confirmed: boolean
@@ -4193,6 +4197,7 @@ export interface SolSupplementListData {
 }
 
 export interface SolSupplementListRequest {
+	assetId?: string
 	wallet: string
 	readUntil: number
 	readSignature: string
@@ -4210,7 +4215,8 @@ export interface SolSupplementPayment {
 	eventIdx: string
 	signature: string
 	instruction: number
-	lamports: string
+	atoms: string
+	lamports?: string
 }
 
 export interface SolSupplementResponse {

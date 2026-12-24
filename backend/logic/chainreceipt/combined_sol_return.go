@@ -119,6 +119,34 @@ func combinedOrigin(ctx context.Context, conn sqlx.SqlConn, ref []string, recipi
 	return &o, q, nil
 }
 
+// The stored event already passed transferChecked verification. Confirm that
+// the original owner authorized it and both token balances moved by that amount.
+func (e solReturnEvidence) verifiedTokenMovement(ev Event, create bool) bool {
+	ixs := e.Transaction.Message.Instructions
+	if ev.Instruction < 0 || ev.Instruction >= len(ixs) {
+		return false
+	}
+	t, err := solanaspl.New(ev.SourceOwner, ev.RecipientOwner, ev.Mint, ev.Atoms, create)
+	if err != nil || ev.SourceAccount != t.SourceATA || ev.RecipientAccount != t.DestinationATA ||
+		(create && !validPayoutATACreation(t, ixs[0])) {
+		return false
+	}
+	var transfer parsedTransfer
+	if json.Unmarshal(ixs[ev.Instruction].Parsed, &transfer) != nil || transfer.Info.Authority != t.Sender {
+		return false
+	}
+	source, dest := -1, -1
+	for i, k := range e.Transaction.Message.AccountKeys {
+		switch k.Pubkey {
+		case t.SourceATA:
+			source = i
+		case t.DestinationATA:
+			dest = i
+		}
+	}
+	return source >= 0 && dest >= 0 && t.CheckTokenDeltas(source, dest, e.Meta.PreTokenBalances, e.Meta.PostTokenBalances) == nil
+}
+
 // The incoming event has already passed the independent finalized receipt verifier.
 // Only a separate transfer whose full net value reached the collector is actionable.
 func (e solReturnEvidence) verifiedAmount(r Receipt) bool {
@@ -130,25 +158,7 @@ func (e solReturnEvidence) verifiedAmount(r Receipt) bool {
 		if (!create && len(ixs) != 2) || r.Event.Instruction >= len(ixs) || r.Event.Mint != mint {
 			return false
 		}
-		t, err := solanaspl.New(r.Event.SourceOwner, r.Event.RecipientOwner, r.Event.Mint, r.Event.Atoms, create)
-		if err != nil || r.Event.SourceAccount != t.SourceATA || r.Event.RecipientAccount != t.DestinationATA ||
-			(create && !validPayoutATACreation(t, ixs[0])) {
-			return false
-		}
-		var transfer parsedTransfer
-		if json.Unmarshal(ixs[r.Event.Instruction].Parsed, &transfer) != nil || transfer.Info.Authority != t.Sender {
-			return false
-		}
-		source, dest := -1, -1
-		for i, k := range keys {
-			switch k.Pubkey {
-			case t.SourceATA:
-				source = i
-			case t.DestinationATA:
-				dest = i
-			}
-		}
-		return source >= 0 && dest >= 0 && t.CheckTokenDeltas(source, dest, e.Meta.PreTokenBalances, e.Meta.PostTokenBalances) == nil
+		return e.verifiedTokenMovement(r.Event, create)
 	}
 	if len(e.Transaction.Message.Instructions) != 2 || len(pre) != len(keys) || len(post) != len(keys) {
 		return false
