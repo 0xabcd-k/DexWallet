@@ -4408,6 +4408,7 @@ type TonRefundResponse struct {
 }
 
 type TonSurplusAccess struct {
+	AssetId       string `json:"assetId,optional,omitempty"`
 	PublicKey     string `json:"publicKey"`
 	Wallet        string `json:"wallet"`
 	ReadUntil     int64  `json:"readUntil"`
@@ -4415,34 +4416,47 @@ type TonSurplusAccess struct {
 }
 
 type TonSurplusAuthorizeRequest struct {
+	AcceptFunding   bool   `json:"acceptFunding,optional"`
 	EventIdx        string `json:"eventIdx"`
 	QuoteIdx        string `json:"quoteIdx"`
 	WalletSignature string `json:"walletSignature"`
 }
 
 type TonSurplusItem struct {
-	AssetId           string `json:"assetId"`
-	PublicKey         string `json:"publicKey,optional,omitempty"`
-	ExcessNano        string `json:"excessNano"`
-	PendingNano       string `json:"pendingNano"`
-	ChargedNano       string `json:"chargedNano"`
-	SentNano          string `json:"sentNano,optional,omitempty"`
-	GainNano          string `json:"gainNano,optional,omitempty"`
-	LastFeeNano       string `json:"lastFeeNano,optional,omitempty"`
-	EstimatedGainNano string `json:"estimatedGainNano,optional,omitempty"`
-	BudgetNano        string `json:"budgetNano,optional,omitempty"`
-	TotalCapNano      string `json:"totalCapNano,optional,omitempty"`
-	SendNano          string `json:"sendNano,optional,omitempty"`
-	EventIdx          string `json:"eventIdx"`
-	Incoming          string `json:"incoming"`
-	Wallet            string `json:"wallet"`
-	Collector         string `json:"collector"`
-	State             string `json:"state"`
-	Responsibility    string `json:"responsibility,optional,omitempty"`
-	Outgoing          string `json:"outgoing,optional,omitempty"`
-	QuoteIdx          string `json:"quoteIdx,optional,omitempty"`
-	Sponsor           string `json:"sponsor,optional,omitempty"`
-	ValidUntil        int64  `json:"validUntil,optional,omitempty"`
+	ExecutionEnabled     bool   `json:"executionEnabled,optional,omitempty"`
+	AssetId              string `json:"assetId"`
+	PublicKey            string `json:"publicKey,optional,omitempty"`
+	ExcessAtoms          string `json:"excessAtoms,optional,omitempty"`
+	PendingAtoms         string `json:"pendingAtoms,optional,omitempty"`
+	ChargedAtoms         string `json:"chargedAtoms,optional,omitempty"`
+	SentAtoms            string `json:"sentAtoms,optional,omitempty"`
+	TotalCapAtoms        string `json:"totalCapAtoms,optional,omitempty"`
+	SendAtoms            string `json:"sendAtoms,optional,omitempty"`
+	TonUsd               string `json:"tonUsd,optional,omitempty"`
+	UsdtUsd              string `json:"usdtUsd,optional,omitempty"`
+	EstimatedFeeNano     string `json:"estimatedFeeNano,optional,omitempty"`
+	EstimatedFundingNano string `json:"estimatedFundingNano,optional,omitempty"`
+	LastFundingNano      string `json:"lastFundingNano,optional,omitempty"`
+	ExcessNano           string `json:"excessNano,optional,omitempty"`
+	PendingNano          string `json:"pendingNano,optional,omitempty"`
+	ChargedNano          string `json:"chargedNano,optional,omitempty"`
+	SentNano             string `json:"sentNano,optional,omitempty"`
+	GainNano             string `json:"gainNano,optional,omitempty"`
+	LastFeeNano          string `json:"lastFeeNano,optional,omitempty"`
+	EstimatedGainNano    string `json:"estimatedGainNano,optional,omitempty"`
+	BudgetNano           string `json:"budgetNano,optional,omitempty"`
+	TotalCapNano         string `json:"totalCapNano,optional,omitempty"`
+	SendNano             string `json:"sendNano,optional,omitempty"`
+	EventIdx             string `json:"eventIdx"`
+	Incoming             string `json:"incoming"`
+	Wallet               string `json:"wallet"`
+	Collector            string `json:"collector"`
+	State                string `json:"state"`
+	Responsibility       string `json:"responsibility,optional,omitempty"`
+	Outgoing             string `json:"outgoing,optional,omitempty"`
+	QuoteIdx             string `json:"quoteIdx,optional,omitempty"`
+	Sponsor              string `json:"sponsor,optional,omitempty"`
+	ValidUntil           int64  `json:"validUntil,optional,omitempty"`
 }
 
 type TonSurplusListData struct {

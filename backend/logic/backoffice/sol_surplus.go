@@ -97,7 +97,9 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 		return r, nil
 	}
 	if r.Network == chainassets.TONTestnet {
-		if r.Asset != chainassets.TONTestnetNative || r.Kind != chainreceipt.TONIncoming || r.Position != 0 || r.Mint != "" || r.Program != chainreceipt.TONNativeProgram || r.Decimals != 9 {
+		native := r.Asset == chainassets.TONTestnetNative && r.Kind == chainreceipt.TONIncoming && r.Mint == "" && r.Program == chainreceipt.TONNativeProgram && r.Decimals == 9
+		usdt := r.Asset == chainassets.TONDepositTestUSDT && r.Kind == chainreceipt.TONJetton && r.Mint == chainassets.TONDepositTestMaster && r.Program == r.Mint && r.Decimals == 6
+		if r.Position != 0 || (!native && !usdt) {
 			return r, chainreceipt.ErrReceiveMismatch
 		}
 	} else if r.Network != chainassets.SolanaDevnet || r.Kind != chainreceipt.SolanaInstruction {

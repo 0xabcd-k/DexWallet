@@ -598,6 +598,8 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
 for (const { symbol, assetId } of [
   { symbol: 'ETH', assetId: 'base-sepolia:eth' },
   { symbol: 'USDC', assetId: 'base-sepolia:usdc' },
+  { symbol: 'TON', assetId: 'ton-testnet:ton' },
+  { symbol: 'test USDT', assetId: 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e' },
   { symbol: 'USDC', assetId: 'solana-devnet:usdc' },
   { symbol: 'test USDT', assetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5' },
 ]) test('exception desk separates the ' + assetId + ' overpayment from failed refund fees', async ({ page }) => {
@@ -617,12 +619,13 @@ for (const { symbol, assetId } of [
   await page.goto('http://127.0.0.1:5175/exceptions');
   await page.getByRole('button', { name: 'Review evidence' }).click();
   const drawer = page.getByRole('dialog');
-  const network = assetId.startsWith('base-sepolia:') ? 'Base Sepolia' : 'Devnet';
+  const network = assetId.startsWith('ton-testnet:') ? 'TON Testnet' : assetId.startsWith('base-sepolia:') ? 'Base Sepolia' : 'Devnet';
   await expect(drawer.getByText(network + ' ' + symbol + ' overpayment refund')).toBeVisible();
   const amount = (label: string) => drawer.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
-  if (symbol === 'test USDT') await expect(amount('Project token mint')).toHaveText(assetId.split(':')[2]!);
+  if (symbol === 'test USDT' && network === 'Devnet') await expect(amount('Project token mint')).toHaveText(assetId.split(':')[2]!);
+  if (symbol === 'test USDT' && network === 'TON Testnet') await expect(amount('Test USDT master contract')).toHaveText(assetId.slice('ton-testnet:usdt:'.length));
   await expect(amount('Pending refund in ' + symbol)).toHaveText('0.584537');
-  await expect(amount('Last network fee in ' + (network === 'Base Sepolia' ? 'ETH' : 'SOL'))).toHaveText('0.000005');
+  await expect(amount('Last network fee in ' + (network === 'TON Testnet' ? 'TON' : network === 'Base Sepolia' ? 'ETH' : 'SOL'))).toHaveText('0.000005');
   await expect(amount('Total charged to payer in ' + symbol)).toHaveText('0.015463');
 });
 

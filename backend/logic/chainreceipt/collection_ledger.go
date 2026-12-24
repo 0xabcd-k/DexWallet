@@ -43,7 +43,7 @@ const CollectionSources = ` FROM chain_transfer_event e
        SELECT 1 FROM chain_send_intent p WHERE p.network=x.network AND p.sender=e.source_owner
          AND p.signed_boc IS NOT NULL))))`
 
-const PendingCollectionSources = CollectionSources + ` AND (c.id IS NULL OR (z.event_id IS NOT NULL AND COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_nano AS CHAR),z.excess_atoms)<>'0'))`
+const PendingCollectionSources = CollectionSources + ` AND (c.id IS NULL OR (z.event_id IS NOT NULL AND COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_atoms AS CHAR),z.excess_atoms)<>'0'))`
 
 type ReceiptLiability struct {
 	Network, AssetID, Quantity string
@@ -57,7 +57,7 @@ const pendingBalances = `SELECT network,asset_id,MIN(decimals) places,MAX(decima
  COUNT(*) event_count,
  SUM(CAST(CONCAT('0',LEFT(atoms,GREATEST(0,CHAR_LENGTH(atoms)-39))) AS DECIMAL(39,0))) high_atoms,
  SUM(CAST(RIGHT(atoms,39) AS DECIMAL(39,0))) low_atoms
- FROM (SELECT x.network,e.asset_id,e.decimals,COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_nano AS CHAR),z.excess_atoms,e.amount_atoms) atoms` + PendingCollectionSources +
+ FROM (SELECT x.network,e.asset_id,e.decimals,COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_atoms AS CHAR),z.excess_atoms,e.amount_atoms) atoms` + PendingCollectionSources +
 	` AND (src.id IS NULL OR z.event_id IS NOT NULL)) pending
  GROUP BY network,asset_id ORDER BY network,asset_id`
 

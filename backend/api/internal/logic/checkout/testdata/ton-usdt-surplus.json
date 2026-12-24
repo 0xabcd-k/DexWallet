@@ -1,0 +1,28 @@
+{
+  "quote": {
+    "eventIdx": "01234567890123457",
+    "assetId": "ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e",
+    "wallet": "0:6a40f647c3cf72df7274ff15068664c0ed84a580bef4573f37d60247fb366aa6",
+    "incoming": "1111111111111111111111111111111111111111111111111111111111111111",
+    "collector": "0:2222222222222222222222222222222222222222222222222222222222222222",
+    "publicKey": "19204c8c3ba85ba059cd18ac9017bd02a18da5d10c68fb779a34be43ef067791",
+    "state": "ready",
+    "executionEnabled": true,
+    "responsibility": "payer",
+    "outgoing": "3333333333333333333333333333333333333333333333333333333333333333",
+    "quoteIdx": "44444444444444444444444444444444",
+    "sponsor": "0:5555555555555555555555555555555555555555555555555555555555555555",
+    "validUntil": 1900000000,
+    "excessAtoms": "50000",
+    "pendingAtoms": "47525",
+    "chargedAtoms": "2475",
+    "budgetNano": "9000000",
+    "totalCapAtoms": "24752",
+    "sendAtoms": "25248",
+    "estimatedFeeNano": "2771941",
+    "estimatedFundingNano": "14129",
+    "tonUsd": "2.5",
+    "usdtUsd": "1.01"
+  },
+  "message": "DexWallet TON test USDT surplus refund v1\nNetwork: ton-testnet (-3)\nMaster: 0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e\nQuote: 44444444444444444444444444444444\nIncoming: 1111111111111111111111111111111111111111111111111111111111111111\nCollector: 0:2222222222222222222222222222222222222222222222222222222222222222\nRefund wallet: 0:6a40f647c3cf72df7274ff15068664c0ed84a580bef4573f37d60247fb366aa6\nSponsor: 0:5555555555555555555555555555555555555555555555555555555555555555\nPrevious refund: 3333333333333333333333333333333333333333333333333333333333333333\nResponsibility: payer\nTON/USD: 2.5\nUSDT/USD: 1.01\nOriginal excess (micro USDT): 50000\nPending (micro USDT): 47525\nAlready charged (micro USDT): 2475\nEstimated network fee (nanoton): 2771941\nEstimated account funding (nanoton): 14129\nPayer accepts actual account funding within combined cap: true\nCombined budget (nanoton): 9000000\nCumulative payer cap including failed attempts (micro USDT): 24752\nFixed refund (micro USDT): 25248\nUnused budget remains owed. No automatic second transfer.\nValid until (Unix): 1900000000"
+}

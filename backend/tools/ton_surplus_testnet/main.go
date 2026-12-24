@@ -26,6 +26,10 @@ func (o observedPair) ReadTONSendEvidence(ctx context.Context, network, body str
 	return o.ReadTONNativePair(ctx, o.senderTx, o.recipientTx)
 }
 
+func (o observedPair) ReadTONJettonWithdrawalEvidence(ctx context.Context, body, recipient string) (chainassets.TONEvidence, error) {
+	return o.ReadTONJettonPair(ctx, o.senderTx, o.recipientTx, recipient)
+}
+
 func run() error {
 	action := flag.String("action", "inspect", "inspect, sign-accepted or step")
 	incoming := flag.String("incoming", "", "original TON Testnet collection transaction hash")
@@ -57,11 +61,11 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=138 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=139 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=138 required")
+		return errors.New("clean business schema >=139 required")
 	}
 	svc := bo.NewTestnetTONSurplusReturns(db)
 	row, err := svc.Inspect(ctx, *incoming)
@@ -74,7 +78,7 @@ func run() error {
 	if row.QuoteIdx != *idx {
 		return errors.New("quote changed, inspect original transaction")
 	}
-	chain, err := chainassets.New(chainassets.Config{Timeout: 20 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
+	chain, err := chainassets.New(chainassets.Config{Timeout: 20 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: chainassets.TONDepositTestMaster, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
 	if err != nil {
 		return err
 	}

@@ -91,6 +91,22 @@ func (s *Service) previewTONUSDTTransfer(ctx context.Context, user int64, c TONW
 	return q, nil
 }
 
+// TONSurplusRates bounds the refund authorization by the same live price
+// window as deposits. Signing rechecks the transfer without repricing it.
+func (s *Service) TONSurplusRates(ctx context.Context, user int64) (string, string, int64, error) {
+	if s.limiter == nil || s.endpoints[TONTestnet].TestUSDTContract != TONDepositTestMaster {
+		return "", "", 0, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if err := s.limiter.Allow(ctx, user); err != nil {
+		return "", "", 0, err
+	}
+	r, err := s.depositPrices(ctx, TONDepositTestUSDT, time.Now())
+	if err != nil {
+		return "", "", 0, err
+	}
+	return r.native.String(), r.pay.String(), r.until.Unix(), nil
+}
+
 // CheckTONUSDTSettlement prices only the network work for the original
 // token amount. A market price update cannot change an approved transfer.
 func (s *Service) CheckTONUSDTSettlement(ctx context.Context, c TONWithdrawalConfig, recipient, publicKey string, atoms int64) (TONUSDTWithdrawalPreview, error) {

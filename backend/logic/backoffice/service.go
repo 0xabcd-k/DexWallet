@@ -62,6 +62,7 @@ type Config struct {
 	DevnetSOLSettlements           bool   `json:",optional"`
 	TONTestnetCombinedUSDTRefunds  bool   `json:",optional"`
 	TONTestnetCombinedRefunds      bool   `json:",optional"`
+	TONTestnetUSDTSurplus          bool   `json:",optional"`
 	TONTestnetUSDTRefunds          bool   `json:",optional"`
 	TONTestnetRefunds              bool   `json:",optional"`
 	BaseSepoliaCombinedETHRefunds  bool   `json:",optional"`
@@ -136,6 +137,7 @@ type Service struct {
 	surplusTestUSDTAsset    string
 	settlementTestUSDTAsset string
 	localPaymentsEnabled    bool
+	tonUSDTSurplus          bool
 	tonUSDTRefunds          bool
 	tonRefunds              bool
 	combinedTONUSDTRefunds  bool
@@ -170,6 +172,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	}
 	s := &Service{accounts: accounts, localPaymentsEnabled: localPaymentsEnabled,
 		surplusTestUSDTAsset:    c.surplusTestUSDTAsset,
+		tonUSDTSurplus:          localPaymentsEnabled && c.TONTestnetUSDTSurplus,
 		tonUSDTRefunds:          localPaymentsEnabled && c.TONTestnetUSDTRefunds,
 		combinedTONUSDTRefunds:  localPaymentsEnabled && c.TONTestnetCombinedUSDTRefunds,
 		combinedTONRefunds:      localPaymentsEnabled && c.TONTestnetCombinedRefunds,

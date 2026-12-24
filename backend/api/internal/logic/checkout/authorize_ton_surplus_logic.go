@@ -31,7 +31,7 @@ func (l *AuthorizeTonSurplusLogic) AuthorizeTonSurplus(req *types.TonSurplusAuth
 	if e != nil {
 		return nil, e
 	}
-	v, e := l.svcCtx.Backoffice.AuthorizeTONSurplus(l.ctx, actor, req.EventIdx, req.QuoteIdx, req.WalletSignature)
+	v, e := l.svcCtx.Backoffice.AuthorizeTONSurplus(l.ctx, actor, req.EventIdx, req.QuoteIdx, req.WalletSignature, req.AcceptFunding)
 	if e != nil {
 		return nil, e
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	tw "github.com/xssnick/tonutils-go/ton/wallet"
 	"github.com/xssnick/tonutils-go/tvm/cell"
 )
@@ -73,6 +74,14 @@ func checkAppTONSurplusHTTP(t *testing.T, admin, token, idx string, origin *stri
 	var list types.TonSurplusListData
 	if e := json.Unmarshal(data, &list); e != nil || len(list.Items) != 1 || list.Items[0].EventIdx != row.Idx || list.Items[0].PendingNano != "5000000" || list.Items[0].State != "ready" || list.Items[0].AssetId != "ton-testnet:ton" {
 		t.Fatal(list, e)
+	}
+	req.Access.AssetId = chainassets.TONDepositTestUSDT
+	call("POST", path+"list", token, req, 403, "PERMISSION_DENIED")
+	proof.Asset = req.Access.AssetId
+	req.Access.ReadSignature = hex.EncodeToString(ed25519.Sign(key, []byte(proof.Message(idx))))
+	_, data = call("POST", path+"list", token, req, 200, "OK")
+	if e := json.Unmarshal(data, &list); e != nil || len(list.Items) != 0 {
+		t.Fatal("native receipt shown for USDT", e)
 	}
 	req.Access.Wallet = collector
 	call("POST", path+"list", token, req, 403, "PERMISSION_DENIED")

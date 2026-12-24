@@ -226,13 +226,21 @@ func nativeTONCost(p *pm.ChainSendIntent, c chainreceipt.TONNativeWithdrawalCost
 }
 
 func (s *TONSettlements) SettleUSDT(ctx context.Context, p *pm.ChainSendIntent, c chainreceipt.TONJettonWithdrawalCost) error {
+	cost, err := jettonTONCost(p, c)
+	if err != nil {
+		return err
+	}
+	return s.record(ctx, p, cost)
+}
+
+func jettonTONCost(p *pm.ChainSendIntent, c chainreceipt.TONJettonWithdrawalCost) (tonSettlementCost, error) {
 	fee, e1 := strconv.ParseInt(c.NetworkNano, 10, 64)
 	storage, e2 := strconv.ParseInt(c.PlatformStorageNano, 10, 64)
 	funding, e3 := strconv.ParseInt(c.FundingNano, 10, 64)
 	if e1 != nil || e2 != nil || e3 != nil || funding < 0 || p.AssetId != chainassets.TONDepositTestUSDT || c.BodyHash != p.BodyHash || c.Atoms != p.AmountAtoms || c.Evidence() == "" {
-		return chainsend.ErrConflict
+		return tonSettlementCost{}, chainsend.ErrConflict
 	}
-	return s.record(ctx, p, tonSettlementCost{receipt: c.RecipientTx, fee: fee, storage: storage, funding: funding, jettonEvidence: c.Evidence()})
+	return tonSettlementCost{receipt: c.RecipientTx, fee: fee, storage: storage, funding: funding, jettonEvidence: c.Evidence()}, nil
 }
 
 func (s *TONSettlements) Fail(ctx context.Context, p *pm.ChainSendIntent, f *chainreceipt.TONWithdrawalFailure) error {

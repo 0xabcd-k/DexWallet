@@ -11,9 +11,9 @@ import { isMerchantTestUsdt, isSolanaBeneficiaryAsset, solanaDepositSOL, solanaD
 import { approveRefund, displayQuantity, displaySOL, needsFundingConsent, listRefunds, proveWallet, quoteRefund } from '../../app/native/chain-transfer/sol-surplus';
 import { baseDepositETH, baseDepositUSDC, isBaseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-transfer/base-deposit-asset';
 import { approveBaseRefund, displayBase, displayETH, listBaseRefunds, proveBaseWallet, quoteBaseRefund } from '../../app/native/chain-transfer/base-surplus';
-import { nativeTonAsset, isNativeTon } from '../../app/native/chain-transfer/ton-deposit-asset';
+import { nativeTonAsset, isNativeTon, isTestUSDTJetton, testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { rawTonWithdrawalAddress } from '../../app/native/chain-transfer/ton-withdrawal-address';
-import { approveTonRefund, displayTonRefund, listTonRefunds, proveTonWallet, quoteTonRefund } from '../../app/native/chain-transfer/ton-surplus';
+import { approveTonRefund, displayTonRefund, listTonRefunds, needsTonFunding, proveTonWallet, quoteTonRefund } from '../../app/native/chain-transfer/ton-surplus';
 import '../chain-assets/style.less';
 import './style.less';
 
@@ -32,8 +32,8 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
   const project = catalog.networks.find(n => n.enabled && n.testnet && n.id === 'solana-devnet' && n.family === 'solana')
     ?.assets.find(a => isSolanaBeneficiaryAsset(a) && isMerchantTestUsdt(a.id));
   const base = isBaseAsset(asset);
-  const ton = asset === nativeTonAsset;
-  const tonEnabled = catalog.networks.some(n => n.enabled && n.testnet && n.id === 'ton-testnet' && n.family === 'ton' && n.assets.some(isNativeTon));
+  const ton = isTonAsset(asset);
+  const tonAssets = catalog.networks.find(n => n.enabled && n.testnet && n.id === 'ton-testnet' && n.family === 'ton')?.assets;
   const baseAssets = catalog.networks.find(n => n.enabled && n.testnet && n.id === 'base-sepolia' && n.family === 'base')?.assets;
   const options = wallets.flatMap(w => {
     const address = w.accounts.find(a => a.network === (ton ? 'ton-testnet' : base ? 'base' : 'solana'))?.address;
@@ -48,11 +48,12 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
       {project && <option value={project.id}>{t('merchantTestUsdt')}</option>}
       {baseAssets?.some(isBaseDepositETH) && <option value={baseDepositETH}>{t('chainNetwork_base-sepolia')} · ETH</option>}
       {baseAssets?.some(isBaseDepositUSDC) && <option value={baseDepositUSDC}>{t('chainNetwork_base-sepolia')} · USDC</option>}
-      {tonEnabled && <option value={nativeTonAsset}>{t('chainNetwork_ton-testnet')} · TON</option>}
+      {tonAssets?.some(isTestUSDTJetton) && <option value={testJettonAsset}>{t('chainNetwork_ton-testnet')} · {t('merchantTestUsdt')}</option>}
+      {tonAssets?.some(isNativeTon) && <option value={nativeTonAsset}>{t('chainNetwork_ton-testnet')} · TON</option>}
     </select>
     {project && asset === project.id && <p className="chain-address">{t('surplusMint')} · {project.contract}</p>}
     {catalog.error !== undefined && <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>}
-    <p className="chain-testnet">{t(ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro')}</p>
+    <p className="chain-testnet">{t(asset === testJettonAsset ? 'surplusJettonIntro' : ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro')}</p>
     {loading && <p role="status">{t('common:loading')}</p>}
     {error !== undefined && <><Failure error={error}/><Button onClick={refresh}>{t('common:retry')}</Button></>}
     {!loading && !selected && <><p>{t(ton ? 'surplusTonNoWallet' : base ? 'surplusBaseNoWallet' : 'surplusNoWallet')}</p><Link to="/local-wallets">{t('localWallets')}</Link></>}
@@ -68,7 +69,9 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
 }
 
 type Item = SolSurplusItem | BaseSurplusItem | TonSurplusItem;
-const isTonItem = (item: Item): item is TonSurplusItem => 'excessNano' in item;
+const isTonProof = (access: SolSurplusAccess | TonSurplusAccess): access is TonSurplusAccess => 'publicKey' in access;
+const isTonAsset = (asset: string) => asset === nativeTonAsset || asset === testJettonAsset;
+const isTonItem = (item: Item): item is TonSurplusItem => isTonAsset(item.assetId);
 
 const isBaseAsset = (asset: string) => asset === baseDepositETH || asset === baseDepositUSDC;
 const isBaseItem = (item: Item): item is BaseSurplusItem => isBaseAsset(item.assetId);
@@ -102,9 +105,9 @@ function Refunds({ userIdx, id, wallet, asset }: { userIdx: string; id: string; 
   function load(next: number) {
     void run(async signal => {
       const base = isBaseAsset(asset);
-      const access = proof ?? await (asset === nativeTonAsset ? proveTonWallet(userIdx, id, wallet, signal) : base ? proveBaseWallet(userIdx, id, wallet, asset, signal) : proveWallet(userIdx, id, wallet, asset, signal));
+      const access: SolSurplusAccess | TonSurplusAccess = proof ?? await (isTonAsset(asset) ? proveTonWallet(userIdx, id, wallet, signal, asset) : base ? proveBaseWallet(userIdx, id, wallet, asset, signal) : proveWallet(userIdx, id, wallet, asset, signal));
       signal.throwIfAborted();
-      const data = await ('publicKey' in access ? listTonRefunds(access, next, signal) : base ? listBaseRefunds(access, next, signal) : listRefunds(access, next, signal));
+      const data = await (isTonProof(access) ? listTonRefunds(access, next, signal) : base ? listBaseRefunds(access, next, signal) : listRefunds(access, next, signal));
       setResult(data); setPage(next); setProof(access); setQuote(undefined); setNeedsRefresh(false);
     });
   }
@@ -114,7 +117,7 @@ function Refunds({ userIdx, id, wallet, asset }: { userIdx: string; id: string; 
       setNeedsRefresh(true);
       let accepted: Item;
       if (isTonItem(terms) && isTonItem(item)) {
-        accepted = await approveTonRefund(userIdx, id, wallet, item, terms, signal);
+        accepted = await approveTonRefund(userIdx, id, wallet, item, terms, signal, acceptFunding);
       } else if (isBaseItem(terms) && isBaseItem(item)) {
         accepted = await approveBaseRefund(userIdx, id, wallet, item, terms, signal);
       } else if (!isTonItem(terms) && !isTonItem(item) && !isBaseItem(terms) && !isBaseItem(item)) {
@@ -141,15 +144,16 @@ function Refunds({ userIdx, id, wallet, asset }: { userIdx: string; id: string; 
       return <article key={item.eventIdx}>
         <h2>{t('surplus_' + item.state)}</h2>
         <dl>
-          <dt>{t('surplusOriginal')}</dt><dd>{quantity(ton ? item.excessNano : item.excessAtoms, item.assetId)}</dd>
-          <dt>{t('surplusCharged')}</dt><dd>{quantity(ton ? item.chargedNano : item.chargedAtoms, item.assetId)}</dd>
-          <dt>{t('surplusPending')}</dt><dd>{quantity(ton ? item.pendingNano : item.pendingAtoms, item.assetId)}</dd>
+          <dt>{t('surplusOriginal')}</dt><dd>{quantity(ton && item.assetId === nativeTonAsset ? item.excessNano! : item.excessAtoms!, item.assetId)}</dd>
+          <dt>{t('surplusCharged')}</dt><dd>{quantity(ton && item.assetId === nativeTonAsset ? item.chargedNano! : item.chargedAtoms!, item.assetId)}</dd>
+          <dt>{t('surplusPending')}</dt><dd>{quantity(ton && item.assetId === nativeTonAsset ? item.pendingNano! : item.pendingAtoms!, item.assetId)}</dd>
           {ton && item.sentNano && <>
             <dt>{t('surplusTonSend')}</dt><dd>{displayTonRefund(item.sentNano)}</dd>
             <dt>{t('surplusTonGain')}</dt><dd className="chain-quantity">{displayTonRefund(item.gainNano!)}</dd>
           </>}
           {ton && item.lastFeeNano && <><dt>{t('surplusLastFee')}</dt><dd>{displayTonRefund(item.lastFeeNano)}</dd></>}
-          {!ton && item.sentAtoms && <><dt>{t('surplusSent')}</dt><dd className="chain-quantity">{quantity(item.sentAtoms, item.assetId)}</dd></>}
+          {ton && item.lastFundingNano && item.lastFundingNano !== '0' && <><dt>{t('surplusJettonFunded')}</dt><dd>{displayTonRefund(item.lastFundingNano)}</dd></>}
+          {item.sentAtoms && <><dt>{t('surplusSent')}</dt><dd className="chain-quantity">{quantity(item.sentAtoms, item.assetId)}</dd></>}
           {base && item.lastFeeWei && <><dt>{t('surplusLastFee')}</dt><dd>{displayETH(item.lastFeeWei)}</dd></>}
           {!base && !ton && item.lastFundingLamports && item.lastFundingLamports !== '0' && <><dt>{t('surplusPaidFunding')}</dt><dd>{displaySOL(item.lastFundingLamports)}</dd></>}
           {!base && !ton && item.lastFeeLamports && <><dt>{t('surplusLastFee')}</dt><dd>{displaySOL(item.lastFeeLamports)}</dd></>}
@@ -183,7 +187,8 @@ function Terms({ quote, busy, cancel, confirm }: { quote: Item; busy?: boolean; 
   const [acceptFunding, setAcceptFunding] = useState(false);
   const base = isBaseItem(quote);
   const ton = isTonItem(quote);
-  const needsFunding = !ton && !base && needsFundingConsent(quote);
+  const jetton = ton && quote.assetId === testJettonAsset;
+  const needsFunding = ton ? needsTonFunding(quote) : !base && needsFundingConsent(quote);
   const symbol = !base && quote.assetId === solanaDepositUSDC ? 'USDC' : t('merchantTestUsdt');
   const until = quote.validUntil! * 1000;
   const [expired, setExpired] = useState(Date.now() >= until);
@@ -193,7 +198,16 @@ function Terms({ quote, busy, cancel, confirm }: { quote: Item; busy?: boolean; 
   }, [until]);
   return <div className="surplus-terms">
     <dl>
-      {ton ? <>
+      {jetton ? <>
+        <dt>{t('surplusRates')}</dt><dd>TON/USD {quote.tonUsd} · USDT/USD {quote.usdtUsd}</dd>
+        <dt>{t('surplusJettonMaster')}</dt><dd>{testJettonMaster}</dd>
+        <dt>{t('surplusJettonFee')}</dt><dd>{displayTonRefund(quote.estimatedFeeNano!)}</dd>
+        {quote.estimatedFundingNano !== '0' && <><dt>{t('surplusJettonFunding')}</dt><dd>{displayTonRefund(quote.estimatedFundingNano!)}</dd></>}
+        <dt>{t('surplusJettonBudget')}</dt><dd>{displayTonRefund(quote.budgetNano!)}</dd>
+        <dt>{t('surplusJettonLimit')}</dt><dd>{displayTonRefund(String(BigInt(quote.totalCapAtoms!) - BigInt(quote.chargedAtoms!)), quote.assetId)}</dd>
+        <dt>{t('surplusJettonTotal')}</dt><dd>{displayTonRefund(quote.totalCapAtoms!, quote.assetId)}</dd>
+        <dt>{t('surplusNet')}</dt><dd className="chain-quantity">{displayTonRefund(quote.sendAtoms!, quote.assetId)}</dd>
+      </> : ton ? <>
         <dt>{t('surplusTonBudget')}</dt><dd>{displayTonRefund(quote.budgetNano!)}</dd>
         <dt>{t('surplusCap')}</dt><dd>{displayTonRefund(quote.totalCapNano!)}</dd>
         <dt>{t('surplusTonSend')}</dt><dd>{displayTonRefund(quote.sendNano!)}</dd>
@@ -225,11 +239,16 @@ function Terms({ quote, busy, cancel, confirm }: { quote: Item; busy?: boolean; 
       <dt>{t('surplusSponsor')}</dt><dd>{quote.sponsor}</dd>
       <dt>{t('surplusUntil')}</dt><dd>{new Date(until).toLocaleString(i18n.resolvedLanguage)}</dd>
     </dl>
-    {ton && <p>{t('surplusTonReceive')}</p>}
+    {jetton ? <p>{t('surplusJettonHelp')}</p> : ton && <p>{t('surplusTonReceive')}</p>}
     {(base || ton) && quote.responsibility === 'payer' && <p>{t('surplusBaseRemainder')}</p>}
     {expired && <p role="alert">{t('surplusExpired')}</p>}
-    {confirm && <>
+    {confirm && jetton && quote.executionEnabled !== true ? <>
+      <p>{t('surplusJettonPreview')}</p>
+      <Button block fill="none" disabled={busy} onClick={cancel}>{t('surplusCancel')}</Button>
+    </> : confirm && <>
       <p>{t(ton ? 'surplusTonConsent' : 'surplusConsent')}</p>
+      {jetton && needsFunding && <label className="surplus-rebuild"><input type="checkbox" checked={acceptFunding} disabled={busy || expired}
+        onChange={e => setAcceptFunding(e.target.checked)}/>{t('surplusJettonConsent')}</label>}
       {!ton && !base && needsFunding && <label className="surplus-rebuild"><input type="checkbox" checked={acceptFunding} disabled={busy || expired}
         onChange={e => setAcceptFunding(e.target.checked)}/>{t('surplusFundConsent', { symbol, cap: displayQuantity(quote.fundingCapAtoms!, quote.assetId) })}</label>}
       <Button block color="primary" disabled={busy || expired || (needsFunding && !acceptFunding)} onClick={() => confirm(acceptFunding)}>{t('surplusSign')}</Button>

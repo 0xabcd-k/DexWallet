@@ -29,11 +29,12 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	var jettonCost chainreceipt.TONJettonWithdrawalCost
 	settle, settleJetton, fail := s.settleWithdrawal, s.settleJetton, s.failWithdrawal
 	merchant := strings.HasPrefix(key, MerchantSettlementPrefix)
-	if strings.HasPrefix(key, TONSurplusPrefix) {
+	surplus := strings.HasPrefix(key, TONSurplusPrefix)
+	if surplus {
 		if err = s.checkSurplus(ctx, r); err != nil {
 			return result, err
 		}
-		bound, settle, fail = true, s.surplus.SettleTONSurplus, s.surplus.FailTONSurplus
+		bound, settle, settleJetton, fail = true, s.surplus.SettleTONSurplus, s.surplus.SettleTONUSDTSurplus, s.surplus.FailTONSurplus
 	} else if merchant {
 		if err = s.checkMerchantSettlement(ctx, r); err != nil {
 			return result, err
@@ -60,7 +61,9 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		if bound {
 			var archive string
 			query := "SELECT ton_jetton_evidence FROM usd_withdrawal WHERE ton_intent_id=? AND status='completed'"
-			if merchant {
+			if surplus {
+				query = "SELECT jetton_evidence FROM chain_ton_surplus_attempt WHERE intent_id=? AND jetton_evidence IS NOT NULL"
+			} else if merchant {
 				query = "SELECT jetton_evidence FROM merchant_ton_settlement_attempt WHERE intent_id=? AND jetton_evidence IS NOT NULL"
 			}
 			err = s.store.conn.QueryRowCtx(ctx, &archive, query, r.Id)

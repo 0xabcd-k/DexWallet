@@ -4510,6 +4510,7 @@ export interface TonRefundResponse {
 }
 
 export interface TonSurplusAccess {
+	assetId?: string
 	publicKey: string
 	wallet: string
 	readUntil: number
@@ -4517,17 +4518,30 @@ export interface TonSurplusAccess {
 }
 
 export interface TonSurplusAuthorizeRequest {
+	acceptFunding?: boolean
 	eventIdx: string
 	quoteIdx: string
 	walletSignature: string
 }
 
 export interface TonSurplusItem {
+	executionEnabled?: boolean
 	assetId: string
 	publicKey?: string
-	excessNano: string
-	pendingNano: string
-	chargedNano: string
+	excessAtoms?: string
+	pendingAtoms?: string
+	chargedAtoms?: string
+	sentAtoms?: string
+	totalCapAtoms?: string
+	sendAtoms?: string
+	tonUsd?: string
+	usdtUsd?: string
+	estimatedFeeNano?: string
+	estimatedFundingNano?: string
+	lastFundingNano?: string
+	excessNano?: string
+	pendingNano?: string
+	chargedNano?: string
 	sentNano?: string
 	gainNano?: string
 	lastFeeNano?: string

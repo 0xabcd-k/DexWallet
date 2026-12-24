@@ -56,7 +56,20 @@ func TestTONSurplusLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clear(key)
-	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, wdTestLimiter{})
+	jetton := os.Getenv("DEXWALLET_TEST_TON_SURPLUS_USDT") == "1"
+	asset, amount, principal, master := chainassets.TONTestnetNative, "12000000", "7000000", ""
+	send, capAtoms, budget := int64(4000000), int64(1000000), int64(1000000)
+	var prices *chainassets.DepositQuoteConfig
+	if jetton {
+		asset, amount, principal, master = chainassets.TONDepositTestUSDT, "60000", "10000", chainassets.TONDepositTestMaster
+		send, capAtoms, budget = 25000, 25000, 10000000
+		now := time.Now().Unix()
+		prices = &chainassets.DepositQuoteConfig{Version: "surplus-test", AsOf: now - 5, ValidUntil: now + 600, Assets: []chainassets.DepositQuoteRate{
+			{AssetID: chainassets.TONTestnetNative, USDPerCoin: "2.5", EstimatedGas: "0"},
+			{AssetID: asset, USDPerCoin: "1", EstimatedGas: "0"},
+		}}
+	}
+	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: master, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}, DepositQuotes: prices}, wdTestLimiter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,11 +92,11 @@ func TestTONSurplusLive(t *testing.T) {
 		source = archived
 	}
 	receipts := chainreceipt.NewTON(sqlx.NewSqlConnFromDB(db), transaction.New(db), source)
-	entry, err := receipts.Record(ctx, chainreceipt.TONRequest{Network: chainassets.TONTestnet, Hash: incoming, AssetID: chainassets.TONTestnetNative, Recipient: sponsor, Atoms: "12000000"})
+	entry, err := receipts.Record(ctx, chainreceipt.TONRequest{Network: chainassets.TONTestnet, Hash: incoming, AssetID: asset, Recipient: sponsor, Atoms: amount})
 	if err != nil || entry.Receipt.Event.SourceOwner != owner {
 		t.Fatal("payment", err)
 	}
-	cmd := prepareSurplusReview(t, ctx, db, s, admin, entry.Receipt, "7000000")
+	cmd := prepareSurplusReview(t, ctx, db, s, admin, entry.Receipt, principal)
 	if err = s.ReviewSurplus(ctx, admin, cmd, "", bo.SurplusPayer); err != nil {
 		t.Fatal("review", err)
 	}
@@ -92,20 +105,20 @@ func TestTONSurplusLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof := bo.TONSurplusAccess{Wallet: owner, PublicKey: hex.EncodeToString(payer.Public().(ed25519.PublicKey)), Until: time.Now().Add(5 * time.Minute).Unix()}
+	proof := bo.TONSurplusAccess{Asset: asset, Wallet: owner, PublicKey: hex.EncodeToString(payer.Public().(ed25519.PublicKey)), Until: time.Now().Add(5 * time.Minute).Unix()}
 	proof.Signature = hex.EncodeToString(ed25519.Sign(payer, []byte(proof.Message(idx))))
-	cfg := chainassets.TONWithdrawalConfig{Treasury: sponsor, TonAPIURL: "https://testnet.tonapi.io", FeeBudgetNano: 1000000}
+	cfg := chainassets.TONWithdrawalConfig{Treasury: sponsor, TonAPIURL: "https://testnet.tonapi.io", FeeBudgetNano: 1000000, JettonFeeBudgetNano: budget}
 	q, err := s.QuoteTONSurplus(ctx, chain, cfg, actor, proof, cmd.EventIdx)
-	if err != nil || q.Wallet != owner || q.Send != 4000000 || q.TotalCap != 1000000 || q.Incoming != incoming {
+	if err != nil || q.Wallet != owner || q.Asset != asset || q.Send != send || q.TotalCap != capAtoms || q.Incoming != incoming {
 		t.Fatal("quote", err)
 	}
-	t.Log("quote", q.Send, q.EstimatedGain, q.Budget)
-	_, err = s.AuthorizeTONSurplus(ctx, actor, q.EventIdx, q.QuoteIdx, hex.EncodeToString(ed25519.Sign(payer, []byte(q.Message()))))
+	t.Log("quote", q.Send, q.EstimatedGain, q.Budget, q.EstimatedFee, q.EstimatedFunding)
+	_, err = s.AuthorizeTONSurplus(ctx, actor, q.EventIdx, q.QuoteIdx, hex.EncodeToString(ed25519.Sign(payer, []byte(q.Message()))), q.NeedsFundingConsent())
 	if err != nil {
 		t.Fatal("authorize", err)
 	}
 	time.Sleep(2 * time.Second)
-	v, err := s.TONSurplusReturns().Sign(ctx, chain, incoming, q.QuoteIdx, key, cfg.FeeBudgetNano, cfg.TonAPIURL)
+	v, err := s.TONSurplusReturns().Sign(ctx, chain, incoming, q.QuoteIdx, key, budget, cfg.TonAPIURL)
 	if err != nil || v.State != bo.SurplusPaying || v.Outgoing == "" {
 		t.Fatal("sign", err)
 	}
@@ -124,7 +137,7 @@ func TestTONSurplusLive(t *testing.T) {
 	// This fresh intent has never been submitted. Broadcast exactly once,
 	// then use only the observation path, including on a lost response.
 	exec := bo.NewTestnetTONSurplusReturns(db)
-	sender, err := chainsend.NewTON(chainsend.NewStore(sqlx.NewSqlConnFromDB(db), transaction.New(db)), chainsend.Wallet{PublicKey: key.Public().(ed25519.PublicKey), SubwalletID: wallet.DefaultSubwallet}, nil, chain)
+	sender, err := chainsend.NewTON(chainsend.NewStore(sqlx.NewSqlConnFromDB(db), transaction.New(db)), chainsend.Wallet{PublicKey: key.Public().(ed25519.PublicKey), SubwalletID: wallet.DefaultSubwallet, JettonMaster: master}, nil, chain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +157,17 @@ func TestTONSurplusLive(t *testing.T) {
 		t.Log("observing original", err)
 		time.Sleep(8 * time.Second)
 	}
-	if v.State != bo.SurplusResidual || v.Sent != "4000000" || v.Gain <= 0 || v.Gain > q.Send || !v.LastFee.Valid || v.Charged != v.LastFee.Int64 || v.Pending != strconv.FormatInt(q.Budget-v.Charged, 10) {
+	expectedCharge := v.LastFee.Int64
+	if jetton {
+		if q.EstimatedFunding > 0 {
+			expectedCharge += v.LastFunding
+		}
+		expectedCharge = expectedCharge * 25 / 10000
+		if v.Gain != send {
+			t.Fatal("token delivery differs", v.Gain)
+		}
+	}
+	if v.State != bo.SurplusResidual || v.Sent != strconv.FormatInt(send, 10) || v.Gain <= 0 || v.Gain > q.Send || !v.LastFee.Valid || v.Charged != expectedCharge || v.Pending != strconv.FormatInt(capAtoms-v.Charged, 10) {
 		t.Fatal("unexpected settlement", v)
 	}
 	again, err := bo.NewTestnetTONSurplusReturns(db).Step(ctx, chain, incoming, q.QuoteIdx, hash, false)
@@ -157,7 +180,7 @@ func TestTONSurplusLive(t *testing.T) {
 	if err != nil || submits != 1 || vouchers != 0 {
 		t.Fatal("duplicate or USD change", err, submits, vouchers)
 	}
-	t.Log("verified", receipt, "gain", v.Gain, "fee", v.Charged, "storage", storage, "pending", v.Pending, "submits", submits)
+	t.Log("verified", receipt, "network", v.LastFee.Int64, "funding", v.LastFunding, "gain", v.Gain, "fee", v.Charged, "storage", storage, "pending", v.Pending, "submits", submits)
 }
 
 type tonSurplusObserver struct {
@@ -176,6 +199,13 @@ func (o *tonSurplusObserver) ReadTONSendEvidence(ctx context.Context, network, b
 	}
 	err = json.Unmarshal(raw, &e)
 	return e, err
+}
+
+func (o *tonSurplusObserver) ReadTONJettonWithdrawalEvidence(ctx context.Context, body, recipient string) (chainassets.TONEvidence, error) {
+	if _, err := os.Stat(o.marker + ".evidence.json"); os.IsNotExist(err) {
+		return o.Service.ReadTONJettonWithdrawalEvidence(ctx, body, recipient)
+	}
+	return o.ReadTONSendEvidence(ctx, chainassets.TONTestnet, body)
 }
 
 // Re-read the Dec 24 testnet transfer through direct transaction lookups.
@@ -209,5 +239,37 @@ func TestTONSurplusReadPair(t *testing.T) {
 	req.BodyHash = req.Sender[2:]
 	if _, err = receipts.StoredNativeWithdrawalCost(ctx, req, stored.Receipt.Transaction.Signature); err == nil {
 		t.Fatal("substituted refund body")
+	}
+}
+
+func (s verifiedSurplusPair) ReadTONJettonWithdrawalEvidence(ctx context.Context, body, recipient string) (chainassets.TONEvidence, error) {
+	return s.ReadTONJettonPair(ctx, "fdc53ba45b44a84caabf52d1cc57a35cf01a27b18a3ae5cc93d0787282c8bd5b", "caa8935aa5adcac3775e1f468600604d7b026c9f9b41b3f350356122c3ab2807", recipient)
+}
+
+// Proof-only reproduction. No wallet secrets, signing or submission.
+func TestTONUSDTSurplusReadPair(t *testing.T) {
+	if os.Getenv("DEXWALLET_TEST_TON_SURPLUS_READ_PAIR") != "1" {
+		t.Skip("explicit public TON Testnet queries only")
+	}
+	chain, err := chainassets.New(chainassets.Config{Timeout: 30 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.TONTestnet, TestUSDTContract: chainassets.TONDepositTestMaster, URL: "https://testnet.toncenter.com", APIKey: os.Getenv("DEXWALLET_CHAIN_TON_TESTNET_API_KEY")}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer chain.Close()
+	db, _ := userDatabase(t, "ton_usdt_pair")
+	ctx := context.Background()
+	receipts := chainreceipt.NewTON(sqlx.NewSqlConnFromDB(db), transaction.New(db), verifiedSurplusPair{chain})
+	req := chainreceipt.TONJettonSentRequest{TONSentRequest: chainreceipt.TONSentRequest{Sender: "0:946a8fab314a8d2b92104dc2f3a8253bc6ccbdf7a964148ab895d6faa6bf2212", Recipient: "0:a393a594688a53f6138d88f3447a8991093cc387f0463d0acd955289fadbef7a", Atoms: "25000", BodyHash: "2542e71936c48d8be27c1a32db8d0d055ceaa9326a4fc27d3c6d5bf2cc007ab8"},
+		Master: chainassets.TONDepositTestMaster, AssetID: chainassets.TONDepositTestUSDT, Wallet: "0:67e3cb5a0100716f20507fac834c6a96b2f146c72411ec57ee7416a5bd8f1325", AttachTON: "50000000", ForwardTON: "1", QueryID: "1798100096"}
+	_, cost, err := receipts.RecordJettonWithdrawal(ctx, req, chainreceipt.TONWithdrawalWallet{})
+	if err != nil || cost.NetworkNano != "2769816" || cost.FundingNano != "14129" || cost.PlatformStorageNano != "18" {
+		t.Fatal("Jetton refund cost", cost.NetworkNano, cost.FundingNano, cost.PlatformStorageNano, err)
+	}
+	if _, _, err = receipts.StoredJettonWithdrawal(ctx, req, cost.Evidence()); err != nil {
+		t.Fatal(err)
+	}
+	req.Atoms = "25001"
+	if _, _, err = receipts.StoredJettonWithdrawal(ctx, req, cost.Evidence()); err == nil {
+		t.Fatal("changed Jetton principal accepted")
 	}
 }

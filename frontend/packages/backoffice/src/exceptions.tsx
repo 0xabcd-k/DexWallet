@@ -61,9 +61,10 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
   const mint = r.assetId?.startsWith(prefix) ? r.assetId.slice(prefix.length) : undefined;
   const baseUsdc = r.assetId === 'base-sepolia:usdc';
   const base = r.assetId === 'base-sepolia:eth' || baseUsdc;
-  const ton = r.assetId === 'ton-testnet:ton';
+  const jetton = r.assetId?.startsWith('ton-testnet:usdt:');
+  const ton = jetton || r.assetId === 'ton-testnet:ton';
   const gas = ton ? 'TON' : base ? 'ETH' : 'SOL';
-  const symbol = ton ? 'TON' : baseUsdc || r.assetId === 'solana-devnet:usdc' ? 'USDC' : base ? 'ETH' : mint ? t('srTestUsdt') : 'SOL';
+  const symbol = jetton ? t('srTestUsdt') : ton ? 'TON' : baseUsdc || r.assetId === 'solana-devnet:usdc' ? 'USDC' : base ? 'ETH' : mint ? t('srTestUsdt') : 'SOL';
   const failed = r.returnState === 'fee_review';
   const ready = r.canReviewReturn && !!fault && !!reason.trim() && !busy && error === undefined;
   async function review() {
@@ -83,9 +84,9 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
     <h2>{t('exSolTitle', { symbol, network: ton ? 'TON Testnet' : base ? 'Base Sepolia' : 'Devnet' })}</h2>
     <Facts rows={[
       [t('exStatus'), t('exSolState_' + (r.returnState ?? 'unreviewed'))],
-      [t('exSolWallet'), r.sender], [t('exSolMint'), mint], [t('exSolPending', { symbol }), r.liabilityQuantity],
+      [t('exSolWallet'), r.sender], [t('exSolMint'), mint], [t('exJettonMaster'), jetton ? r.assetId?.slice('ton-testnet:usdt:'.length) : undefined], [t('exSolPending', { symbol }), r.liabilityQuantity],
       [t('exSolFault'), r.returnResponsibility && t('exSolFault_' + r.returnResponsibility)],
-      [t(ton ? 'exTonBody' : base ? 'exBaseHash' : 'exSolSignature'), r.returnSignature], [t('exSolFee', { gas }), r.returnFee], [t('exSolFunding'), r.returnFunding], [t('exSolCharged', { symbol }), r.returnCharged],
+      [t(ton ? 'exTonBody' : base ? 'exBaseHash' : 'exSolSignature'), r.returnSignature], [t('exSolFee', { gas }), r.returnFee], [t(jetton ? 'exJettonFunding' : 'exSolFunding'), r.returnFunding], [t('exSolCharged', { symbol }), r.returnCharged],
     ]}/>
     {r.canReviewReturn && <>
       <p>{t(failed ? 'exSolReviewFee' : 'exSolHelp')}</p>

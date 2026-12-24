@@ -13,6 +13,7 @@ import baseUsdcFixture from '../../../backend/api/internal/logic/checkout/testda
 import baseFixture from '../../../backend/api/internal/logic/checkout/testdata/base-eth-surplus.json';
 import { baseRefundMessage, baseSurplusDigest, displayETH } from '../../apps/user/src/app/native/chain-transfer/base-surplus';
 import * as eth from '../../apps/user/src/app/native/chain-transfer/base-deposit';
+import jettonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-usdt-surplus.json';
 import tonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-surplus.json';
 import * as tonRefund from '../../apps/user/src/app/native/chain-transfer/ton-surplus';
 import { WalletPicker } from '../../apps/user/src/view/sol-surplus';
@@ -37,7 +38,8 @@ vi.mock('../../apps/user/src/app/native/chain-assets/api', () => ({
     assets: [{ id: usdtFixture.quote.assetId, origin: 'test_fixture', symbol: 'USDT', decimals: 6, contract: usdtFixture.quote.mint }],
   }, {
     id: 'ton-testnet', family: 'ton', enabled: true, testnet: true,
-    assets: [{ id: 'ton-testnet:ton', origin: 'native', symbol: 'TON', decimals: 9, contract: '' }],
+    assets: [{ id: jettonFixture.quote.assetId, origin: 'test_fixture', symbol: 'USDT', decimals: 6, contract: jettonFixture.quote.assetId.slice('ton-testnet:usdt:'.length) },
+      { id: 'ton-testnet:ton', origin: 'native', symbol: 'TON', decimals: 9, contract: '' }],
   }, {
     id: 'base-sepolia', family: 'base', enabled: true, testnet: true,
     assets: [{ id: 'base-sepolia:eth', origin: 'native', symbol: 'ETH', decimals: 18, contract: '' },
@@ -297,4 +299,40 @@ it('shows TON sent and net wallet gain separately and keeps a residual read-only
   expect(screen.getByText('0.004 TON')).toBeVisible();
   expect(screen.getByText('0.000512265 TON')).toBeVisible();
   expect(screen.queryByText('Get refund quote')).toBeNull();
+});
+
+it('checks test USDT, the combined TON budget, both rates and the original wallet before signing', async () => {
+  const q = { ...jettonFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 120 };
+  expect(tonRefund.tonRefundMessage(q, q, q.wallet)).toBe(jettonFixture.message.replace('1900000000', String(q.validUntil)));
+  for (const patch of [{ assetId: tonFixture.quote.assetId }, { assetId: q.assetId + 'x' }, { sendAtoms: '25249' },
+    { tonUsd: '2.51' }, { usdtUsd: '1' }, { totalCapAtoms: '24753' }, { estimatedFundingNano: '8000000' },
+    { wallet: q.sponsor }, { chargedAtoms: '2474' }, { responsibility: 'platform' }]) {
+    expect(() => tonRefund.tonRefundMessage({ ...q, ...patch }, q, q.wallet)).toThrow();
+  }
+  await expect(tonRefund.approveTonRefund(idx, 'local0', q.wallet, q, { ...q, executionEnabled: false }, new AbortController().signal, true)).rejects.toThrow(/estimate only/);
+  await expect(tonRefund.approveTonRefund(idx, 'local0', q.wallet, q, q, new AbortController().signal, false)).rejects.toThrow(/funding/);
+});
+
+it('requires separate approval when TON test USDT needs an account reserve', async () => {
+  const q = { ...jettonFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 120 };
+  vi.spyOn(tonRefund, 'proveTonWallet').mockResolvedValue({ assetId: q.assetId, wallet: q.wallet, publicKey: q.publicKey,
+    readSignature: 'query', readUntil: Math.floor(Date.now() / 1000) + 240 });
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.endsWith('/list')) return decode({ data: { items: [q], hasMore: false } });
+    expect(path).toBe('/v1/user/ton-surplus-returns/quote');
+    return decode({ data: q });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
+  await screen.findByRole('option', { name: /TON Testnet .*USDT/ });
+  fireEvent.change(screen.getByLabelText('Overpaid asset'), { target: { value: q.assetId } });
+  fireEvent.click(await screen.findByText('Sign to view refunds'));
+  fireEvent.click(await screen.findByText('Get refund quote'));
+  const button = await screen.findByRole('button', { name: 'Sign refund authorization' });
+  expect(button).toBeDisabled();
+  expect(screen.getByText('0.025248 USDT')).toBeVisible();
+  expect(screen.getByText('0.024752 USDT')).toBeVisible();
+  expect(screen.getByText('0.000014129 TON')).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(button).toBeEnabled();
 });

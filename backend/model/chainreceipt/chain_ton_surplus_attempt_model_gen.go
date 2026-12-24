@@ -39,26 +39,32 @@ type (
 	}
 
 	ChainTonSurplusAttempt struct {
-		Id                int64          `db:"id"`
-		EventId           int64          `db:"event_id"`
-		PreviousId        int64          `db:"previous_id"`
-		QuoteIdx          string         `db:"quote_idx"`
-		UserId            int64          `db:"user_id"`
-		Sponsor           string         `db:"sponsor"`
-		PublicKey         string         `db:"public_key"`
-		GrossNano         int64          `db:"gross_nano"`
-		PriorNano         int64          `db:"prior_nano"`
-		BudgetNano        int64          `db:"budget_nano"`
-		EstimatedGainNano int64          `db:"estimated_gain_nano"`
-		ValidUntil        int64          `db:"valid_until"`
-		WalletSignature   string         `db:"wallet_signature"`
-		IntentId          sql.NullInt64  `db:"intent_id"`
-		ActualNano        sql.NullInt64  `db:"actual_nano"`
-		StorageNano       int64          `db:"storage_nano"`
-		GainNano          int64          `db:"gain_nano"`
-		FailureJson       sql.NullString `db:"failure_json"`
-		PlatformShortfall bool           `db:"platform_shortfall"`
-		FeeBearer         string         `db:"fee_bearer"`
+		Id                   int64          `db:"id"`
+		EventId              int64          `db:"event_id"`
+		PreviousId           int64          `db:"previous_id"`
+		QuoteIdx             string         `db:"quote_idx"`
+		UserId               int64          `db:"user_id"`
+		Sponsor              string         `db:"sponsor"`
+		PublicKey            string         `db:"public_key"`
+		GrossAtoms           int64          `db:"gross_atoms"`
+		PriorAtoms           int64          `db:"prior_atoms"`
+		TonUsd               string         `db:"ton_usd"`
+		UsdtUsd              string         `db:"usdt_usd"`
+		EstimatedFeeNano     int64          `db:"estimated_fee_nano"`
+		EstimatedFundingNano int64          `db:"estimated_funding_nano"`
+		BudgetNano           int64          `db:"budget_nano"`
+		EstimatedGainAtoms   int64          `db:"estimated_gain_atoms"`
+		ValidUntil           int64          `db:"valid_until"`
+		WalletSignature      string         `db:"wallet_signature"`
+		IntentId             sql.NullInt64  `db:"intent_id"`
+		ActualNano           sql.NullInt64  `db:"actual_nano"`
+		StorageNano          int64          `db:"storage_nano"`
+		FundingNano          int64          `db:"funding_nano"`
+		JettonEvidence       sql.NullString `db:"jetton_evidence"`
+		GainAtoms            int64          `db:"gain_atoms"`
+		FailureJson          sql.NullString `db:"failure_json"`
+		PlatformShortfall    bool           `db:"platform_shortfall"`
+		FeeBearer            string         `db:"fee_bearer"`
 	}
 )
 
@@ -132,14 +138,14 @@ func (m *defaultChainTonSurplusAttemptModel) FindOneByQuoteIdx(ctx context.Conte
 }
 
 func (m *defaultChainTonSurplusAttemptModel) Insert(ctx context.Context, data *ChainTonSurplusAttempt) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, chainTonSurplusAttemptRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.PreviousId, data.QuoteIdx, data.UserId, data.Sponsor, data.PublicKey, data.GrossNano, data.PriorNano, data.BudgetNano, data.EstimatedGainNano, data.ValidUntil, data.WalletSignature, data.IntentId, data.ActualNano, data.StorageNano, data.GainNano, data.FailureJson, data.PlatformShortfall, data.FeeBearer)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, chainTonSurplusAttemptRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.PreviousId, data.QuoteIdx, data.UserId, data.Sponsor, data.PublicKey, data.GrossAtoms, data.PriorAtoms, data.TonUsd, data.UsdtUsd, data.EstimatedFeeNano, data.EstimatedFundingNano, data.BudgetNano, data.EstimatedGainAtoms, data.ValidUntil, data.WalletSignature, data.IntentId, data.ActualNano, data.StorageNano, data.FundingNano, data.JettonEvidence, data.GainAtoms, data.FailureJson, data.PlatformShortfall, data.FeeBearer)
 	return ret, err
 }
 
 func (m *defaultChainTonSurplusAttemptModel) Update(ctx context.Context, newData *ChainTonSurplusAttempt) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, chainTonSurplusAttemptRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.EventId, newData.PreviousId, newData.QuoteIdx, newData.UserId, newData.Sponsor, newData.PublicKey, newData.GrossNano, newData.PriorNano, newData.BudgetNano, newData.EstimatedGainNano, newData.ValidUntil, newData.WalletSignature, newData.IntentId, newData.ActualNano, newData.StorageNano, newData.GainNano, newData.FailureJson, newData.PlatformShortfall, newData.FeeBearer, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.EventId, newData.PreviousId, newData.QuoteIdx, newData.UserId, newData.Sponsor, newData.PublicKey, newData.GrossAtoms, newData.PriorAtoms, newData.TonUsd, newData.UsdtUsd, newData.EstimatedFeeNano, newData.EstimatedFundingNano, newData.BudgetNano, newData.EstimatedGainAtoms, newData.ValidUntil, newData.WalletSignature, newData.IntentId, newData.ActualNano, newData.StorageNano, newData.FundingNano, newData.JettonEvidence, newData.GainAtoms, newData.FailureJson, newData.PlatformShortfall, newData.FeeBearer, newData.Id)
 	return err
 }
 

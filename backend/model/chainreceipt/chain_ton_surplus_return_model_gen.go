@@ -39,10 +39,11 @@ type (
 
 	ChainTonSurplusReturn struct {
 		EventId        int64         `db:"event_id"`
+		AssetId        string        `db:"asset_id"`
 		Responsibility string        `db:"responsibility"`
 		State          string        `db:"state"`
-		PendingNano    int64         `db:"pending_nano"`
-		ChargedNano    int64         `db:"charged_nano"`
+		PendingAtoms   int64         `db:"pending_atoms"`
+		ChargedAtoms   int64         `db:"charged_atoms"`
 		IntentId       sql.NullInt64 `db:"intent_id"`
 		CreatedAt      time.Time     `db:"created_at"`
 	}
@@ -90,14 +91,14 @@ func (m *defaultChainTonSurplusReturnModel) FindOneByIntentId(ctx context.Contex
 }
 
 func (m *defaultChainTonSurplusReturnModel) Insert(ctx context.Context, data *ChainTonSurplusReturn) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?)", m.table, chainTonSurplusReturnRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.Responsibility, data.State, data.PendingNano, data.ChargedNano, data.IntentId)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?)", m.table, chainTonSurplusReturnRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.AssetId, data.Responsibility, data.State, data.PendingAtoms, data.ChargedAtoms, data.IntentId)
 	return ret, err
 }
 
 func (m *defaultChainTonSurplusReturnModel) Update(ctx context.Context, newData *ChainTonSurplusReturn) error {
 	query := fmt.Sprintf("update %s set %s where `event_id` = ?", m.table, chainTonSurplusReturnRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.Responsibility, newData.State, newData.PendingNano, newData.ChargedNano, newData.IntentId, newData.EventId)
+	_, err := m.conn.ExecCtx(ctx, query, newData.AssetId, newData.Responsibility, newData.State, newData.PendingAtoms, newData.ChargedAtoms, newData.IntentId, newData.EventId)
 	return err
 }
 

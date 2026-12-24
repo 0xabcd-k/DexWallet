@@ -31,6 +31,7 @@ func NewTestnetTONSurplusReturns(db *sql.DB) *TONSurplusReturns {
 }
 
 type TONSurplusNode interface {
+	tonSurplusUSDTNode
 	chainsend.Broadcaster
 	chainreceipt.TONSource
 	CheckTONSettlement(context.Context, chainassets.TONWithdrawalConfig, string, string, int64) (chainassets.TONWithdrawalPreview, error)
@@ -39,7 +40,7 @@ type TONSurplusNode interface {
 func (s *TONSurplusReturns) Inspect(ctx context.Context, incoming string) (TONSurplus, error) {
 	var id int64
 	err := s.conn.QueryRowCtx(ctx, &id, `SELECT e.id FROM chain_transfer_event e JOIN chain_observed_transaction x ON x.id=e.transaction_id
- WHERE x.network=? AND x.signature=? AND e.event_kind=? AND e.instruction_index=0`, chainassets.TONTestnet, incoming, chainreceipt.TONIncoming)
+ WHERE x.network=? AND x.signature=? AND e.event_kind IN (?,?) AND e.instruction_index=0`, chainassets.TONTestnet, incoming, chainreceipt.TONIncoming, chainreceipt.TONJetton)
 	if err != nil {
 		return TONSurplus{}, err
 	}
@@ -84,18 +85,39 @@ func (s *TONSurplusReturns) Sign(ctx context.Context, node TONSurplusNode, incom
 	if v.Budget > limit {
 		return v, chainassets.ErrTONWithdrawalFeeBudget
 	}
-	cfg := chainassets.TONWithdrawalConfig{Treasury: v.Sponsor, TonAPIURL: tonAPI, FeeBudgetNano: v.Budget}
-	plan, err := node.CheckTONSettlement(ctx, cfg, v.Wallet, v.PublicKey, v.Send)
-	if err != nil {
-		return v, err
+	cfg := chainassets.TONWithdrawalConfig{Treasury: v.Sponsor, TonAPIURL: tonAPI}
+	wallet := chainsend.Wallet{PublicKey: key.Public().(ed25519.PublicKey)}
+	var native chainassets.TONWithdrawalPreview
+	var token chainassets.TONUSDTWithdrawalPreview
+	expiry := time.Unix(v.ValidUntil, 0)
+	if v.Asset == chainassets.TONDepositTestUSDT {
+		cfg.JettonFeeBudgetNano = v.Budget
+		token, err = node.CheckTONUSDTSettlement(ctx, cfg, v.Wallet, v.PublicKey, v.Send)
+		if err != nil {
+			return v, err
+		}
+		if !v.matchesUSDT(token) {
+			return v, chainsend.ErrConflict
+		}
+		if expiry.Before(token.ExpiresAt) {
+			token.ExpiresAt = expiry
+		}
+		wallet.SubwalletID, wallet.JettonMaster = token.Subwallet, chainassets.TONDepositTestMaster
+	} else {
+		cfg.FeeBudgetNano = v.Budget
+		native, err = node.CheckTONSettlement(ctx, cfg, v.Wallet, v.PublicKey, v.Send)
+		if err != nil {
+			return v, err
+		}
+		if !v.matches(native) {
+			return v, chainsend.ErrConflict
+		}
+		if expiry.Before(native.ExpiresAt) {
+			native.ExpiresAt = expiry
+		}
+		wallet.SubwalletID = native.Subwallet
 	}
-	if !v.matches(plan) {
-		return v, chainsend.ErrConflict
-	}
-	if expires := time.Unix(v.ValidUntil, 0); expires.Before(plan.ExpiresAt) {
-		plan.ExpiresAt = expires
-	}
-	exec, err := s.executor(node, chainsend.Wallet{PublicKey: key.Public().(ed25519.PublicKey), SubwalletID: plan.Subwallet})
+	exec, err := s.executor(node, wallet)
 	if err != nil {
 		return v, err
 	}
@@ -114,7 +136,12 @@ func (s *TONSurplusReturns) Sign(ctx context.Context, node TONSurplusNode, incom
 		if a.IntentId.Valid || current.apply(a) != nil || current != v || !verifyTONSurplus(v.Wallet, a.PublicKey, v.Message(), a.WalletSignature) {
 			return chainsend.ErrInvalidSignature
 		}
-		id, _, e := exec.InsertTONSurplus(ctx, tx, chainsend.TONSurplusPrefix+quote, plan, key)
+		var id int64
+		if v.Asset == chainassets.TONDepositTestUSDT {
+			id, _, e = exec.InsertTONUSDTSurplus(ctx, tx, chainsend.TONSurplusPrefix+quote, token, key)
+		} else {
+			id, _, e = exec.InsertTONSurplus(ctx, tx, chainsend.TONSurplusPrefix+quote, native, key)
+		}
 		if e != nil {
 			return e
 		}
@@ -152,7 +179,11 @@ func (s *TONSurplusReturns) Step(ctx context.Context, node TONSurplusNode, incom
 	if err != nil {
 		return v, err
 	}
-	exec, err := s.executor(node, chainsend.Wallet{PublicKey: pub, SubwalletID: uint32(p.SubwalletId)})
+	wallet := chainsend.Wallet{PublicKey: pub, SubwalletID: uint32(p.SubwalletId)}
+	if v.Asset == chainassets.TONDepositTestUSDT {
+		wallet.JettonMaster = chainassets.TONDepositTestMaster
+	}
+	exec, err := s.executor(node, wallet)
 	if err != nil {
 		return v, err
 	}
@@ -178,7 +209,7 @@ func boundTONSurplus(ctx context.Context, tx sqlx.Session, p *pm.ChainSendIntent
 	if v, err = readTONSurplus(ctx, tx, event, lock); err != nil {
 		return
 	}
-	if p.Network != chainassets.TONTestnet || p.AssetId != chainassets.TONTestnetNative || v.Previous != p.Id || v.Outgoing != p.BodyHash || p.Recipient != v.Wallet {
+	if p.Network != chainassets.TONTestnet || p.AssetId != v.Asset || v.Previous != p.Id || v.Outgoing != p.BodyHash || p.Recipient != v.Wallet {
 		return v, a, chainsend.ErrConflict
 	}
 	query := "SELECT * FROM chain_ton_surplus_attempt WHERE intent_id=?"
@@ -227,6 +258,19 @@ func (s *TONSurplusReturns) SettleTONSurplus(ctx context.Context, p *pm.ChainSen
 	}
 	return s.record(ctx, p, cost)
 }
+
+func (s *TONSurplusReturns) SettleTONUSDTSurplus(ctx context.Context, p *pm.ChainSendIntent, c chainreceipt.TONJettonWithdrawalCost) error {
+	cost, err := jettonTONCost(p, c)
+	if err != nil {
+		return err
+	}
+	cost.gain, err = strconv.ParseInt(p.AmountAtoms, 10, 64)
+	if err != nil {
+		return err
+	}
+	return s.record(ctx, p, cost)
+}
+
 func (s *TONSurplusReturns) FailTONSurplus(ctx context.Context, p *pm.ChainSendIntent, f *chainreceipt.TONWithdrawalFailure) error {
 	cost, err := failedTONCost(p, f)
 	if err != nil {
@@ -244,13 +288,13 @@ func (s *TONSurplusReturns) record(ctx context.Context, p *pm.ChainSendIntent, c
 			return err
 		}
 		if a.ActualNano.Valid {
-			if a.ActualNano.Int64 == c.fee && a.StorageNano == c.storage && a.GainNano == c.gain && a.FailureJson.Valid == (c.failure != nil) {
+			if a.ActualNano.Int64 == c.fee && a.StorageNano == c.storage && a.GainAtoms == c.gain && a.FundingNano == c.funding && a.FailureJson.Valid == (c.failure != nil) {
 				return nil
 			}
 			return chainsend.ErrConflict
 		}
 		state, recovery, bearer := SurplusFeeReview, chainsend.RecoveryFailed, ""
-		pending, charged := a.GrossNano, a.PriorNano
+		pending, charged := a.GrossAtoms, a.PriorAtoms
 		var failure any
 		shortfall := false
 		if c.failure != nil {
@@ -260,7 +304,7 @@ func (s *TONSurplusReturns) record(ctx context.Context, p *pm.ChainSendIntent, c
 			if e != nil {
 				return e
 			}
-			pending, charged, e = tonSurplusBalance(a, v.Responsibility, c.fee, sent)
+			pending, charged, e = tonSurplusBalance(v.Asset, a, v.Responsibility, c.fee, c.funding, sent)
 			if e != nil {
 				return e
 			}
@@ -272,10 +316,10 @@ func (s *TONSurplusReturns) record(ctx context.Context, p *pm.ChainSendIntent, c
 		if err = finishTONIntent(ctx, tx, p, recovery, c.receipt); err != nil {
 			return err
 		}
-		if _, err = tx.ExecCtx(ctx, "UPDATE chain_ton_surplus_attempt SET actual_nano=?,storage_nano=?,gain_nano=?,failure_json=?,platform_shortfall=?,fee_bearer=? WHERE id=?", c.fee, c.storage, c.gain, failure, shortfall, bearer, a.Id); err != nil {
+		if _, err = tx.ExecCtx(ctx, "UPDATE chain_ton_surplus_attempt SET actual_nano=?,storage_nano=?,gain_atoms=?,funding_nano=?,jetton_evidence=NULLIF(?,''),failure_json=?,platform_shortfall=?,fee_bearer=? WHERE id=?", c.fee, c.storage, c.gain, c.funding, c.jettonEvidence, failure, shortfall, bearer, a.Id); err != nil {
 			return err
 		}
-		_, err = tx.ExecCtx(ctx, "UPDATE chain_ton_surplus_return SET state=?,pending_nano=?,charged_nano=? WHERE event_id=?", state, pending, charged, v.Event)
+		_, err = tx.ExecCtx(ctx, "UPDATE chain_ton_surplus_return SET state=?,pending_atoms=?,charged_atoms=? WHERE event_id=?", state, pending, charged, v.Event)
 		return err
 	})
 }
