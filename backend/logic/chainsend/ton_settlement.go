@@ -17,7 +17,14 @@ func (s *TON) WithMerchantSettlement(settle TONWithdrawalSettlement, jetton TONJ
 // A merchant intent is signed in the same transaction as its allocation and
 // cannot enter the generic send path without an accepted quote and an attempt.
 func (s *TON) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, req string, q chainassets.TONWithdrawalPreview, key ed25519.PrivateKey) (int64, string, error) {
-	if !strings.HasPrefix(req, MerchantSettlementPrefix) || s.sender != q.Sender || s.wallet.SubwalletID != q.Subwallet {
+	if !strings.HasPrefix(req, MerchantSettlementPrefix) {
+		return 0, "", ErrConflict
+	}
+	return s.insertNativeTransfer(ctx, tx, req, q, key)
+}
+
+func (s *TON) insertNativeTransfer(ctx context.Context, tx sqlx.Session, req string, q chainassets.TONWithdrawalPreview, key ed25519.PrivateKey) (int64, string, error) {
+	if s.sender != q.Sender || s.wallet.SubwalletID != q.Subwallet {
 		return 0, "", ErrConflict
 	}
 	p := Proposal{Key: req, Recipient: q.Recipient, Atoms: q.Sent.Shift(9).String(), Seqno: q.Seqno, ValidUntil: q.ValidUntil}

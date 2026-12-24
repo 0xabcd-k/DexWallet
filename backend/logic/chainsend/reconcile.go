@@ -29,7 +29,12 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	var jettonCost chainreceipt.TONJettonWithdrawalCost
 	settle, settleJetton, fail := s.settleWithdrawal, s.settleJetton, s.failWithdrawal
 	merchant := strings.HasPrefix(key, MerchantSettlementPrefix)
-	if merchant {
+	if strings.HasPrefix(key, TONSurplusPrefix) {
+		if err = s.checkSurplus(ctx, r); err != nil {
+			return result, err
+		}
+		bound, settle, fail = true, s.surplus.SettleTONSurplus, s.surplus.FailTONSurplus
+	} else if merchant {
 		if err = s.checkMerchantSettlement(ctx, r); err != nil {
 			return result, err
 		}

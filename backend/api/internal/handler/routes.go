@@ -1269,6 +1269,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Path:    "/v1/user/sol-surplus-returns/quote",
 					Handler: checkout.QuoteSolSurplusHandler(serverCtx),
 				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/ton-surplus-returns/authorize",
+					Handler: checkout.AuthorizeTonSurplusHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/ton-surplus-returns/list",
+					Handler: checkout.ListTonSurplusHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/ton-surplus-returns/quote",
+					Handler: checkout.QuoteTonSurplusHandler(serverCtx),
+				},
 			}...,
 		),
 	)

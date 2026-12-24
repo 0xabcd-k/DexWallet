@@ -187,16 +187,20 @@ func (s *Service) pendingPayouts(ctx context.Context, query string, args []any) 
 
 const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,
  e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms,
- COALESCE(sur.pending_atoms,bsur.pending_atoms,z.excess_atoms,'') pending_atoms, COALESCE(sur.state,bsur.state,'') return_state,
- COALESCE(sur.responsibility,bsur.responsibility,'') return_responsibility, COALESCE(sp.signature,bp.tx_hash,'') return_signature,
- COALESCE(CAST(sa.network_fee AS CHAR),ba.actual_wei) network_fee, sp.ata_funding_lamports,
- COALESCE(CAST(sur.charged_atoms AS CHAR),bsur.charged_atoms) charged_atoms,COALESCE(sc.valid_until,bc.valid_until) consent_until
+ COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_nano AS CHAR),z.excess_atoms,'') pending_atoms, COALESCE(sur.state,bsur.state,tsur.state,'') return_state,
+ COALESCE(sur.responsibility,bsur.responsibility,tsur.responsibility,'') return_responsibility, COALESCE(sp.signature,bp.tx_hash,tp.body_hash,'') return_signature,
+ COALESCE(CAST(sa.network_fee AS CHAR),ba.actual_wei,CAST(ta.actual_nano AS CHAR)) network_fee, sp.ata_funding_lamports,
+ COALESCE(CAST(sur.charged_atoms AS CHAR),bsur.charged_atoms,CAST(tsur.charged_nano AS CHAR)) charged_atoms,COALESCE(sc.valid_until,bc.valid_until,tc.valid_until) consent_until
  FROM visible v JOIN chain_transfer_event e ON e.id=v.source_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
  LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
  LEFT JOIN chain_receipt_surplus z ON z.event_id=e.id
- LEFT JOIN chain_base_surplus_return bsur ON bsur.event_id=e.id
+ LEFT JOIN chain_ton_surplus_return tsur ON tsur.event_id=e.id
+  LEFT JOIN chain_base_surplus_return bsur ON bsur.event_id=e.id
+ LEFT JOIN chain_send_intent tp ON tp.id=tsur.intent_id
+ LEFT JOIN chain_ton_surplus_attempt ta ON ta.intent_id=tp.id
+ LEFT JOIN chain_ton_surplus_attempt tc ON tc.event_id=e.id AND tc.previous_id=COALESCE(tsur.intent_id,0) AND tc.wallet_signature<>'' AND tc.intent_id IS NULL
  LEFT JOIN base_payout bp ON bp.id=bsur.payout_id
  LEFT JOIN chain_base_surplus_attempt ba ON ba.payout_id=bp.id
  LEFT JOIN chain_base_surplus_attempt bc ON bc.event_id=e.id AND bc.previous_id=COALESCE(bsur.payout_id,0) AND bc.wallet_signature<>'' AND bc.payout_id IS NULL
@@ -367,7 +371,8 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			}
 			sol := r.Chain == chainassets.SolanaDevnet && (s.surplusAssetEnabled(r.Asset) || r.ReturnState == SurplusFeeReview) && r.Event == chainreceipt.SolanaInstruction
 			base := r.Chain == chainassets.BaseSepolia && ((r.Asset == chainassets.BaseSepoliaETH && r.Event == chainreceipt.EVMValue && r.Index == 0) || (r.Asset == baseusdc.AssetID && r.Event == chainreceipt.EVMLog))
-			r.CanReviewReturn = s.localPaymentsEnabled && (sol || base) && !r.Platform && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
+			ton := r.Chain == chainassets.TONTestnet && r.Asset == chainassets.TONTestnetNative && r.Event == chainreceipt.TONIncoming && r.Index == 0
+			r.CanReviewReturn = s.localPaymentsEnabled && (sol || base || ton) && !r.Platform && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
 		case len(r.Atoms) < len(q.AmountAtoms) || len(r.Atoms) == len(q.AmountAtoms) && r.Atoms < q.AmountAtoms:
 			r.Issues = append(r.Issues, IssueUnder)
 		case r.Atoms != q.AmountAtoms:

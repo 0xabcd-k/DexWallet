@@ -93,7 +93,7 @@ func TestChainReceiptSchemaAndPersistence(t *testing.T) {
 		}
 		mustExec(t, full, string(b))
 	}
-	for _, name := range []string{"chain_observed_transaction", "chain_transfer_event", "chain_receive_address", "chain_receive_request", "chain_receipt_surplus", "chain_sol_surplus_return", "chain_sol_surplus_attempt", "chain_sol_surplus_consent", "ton_receive_cursor", "ton_receive_candidate", "solana_receive_cursor", "solana_receive_candidate", "base_receive_cursor", "base_receive_candidate", "tron_receive_cursor"} {
+	for _, name := range []string{"chain_observed_transaction", "chain_transfer_event", "chain_receive_address", "chain_receive_request", "chain_receipt_surplus", "chain_sol_surplus_return", "chain_sol_surplus_attempt", "chain_sol_surplus_consent", "chain_ton_surplus_return", "chain_ton_surplus_attempt", "ton_receive_cursor", "ton_receive_candidate", "solana_receive_cursor", "solana_receive_candidate", "base_receive_cursor", "base_receive_candidate", "tron_receive_cursor"} {
 		var table, a, b string
 		if err = db.QueryRow("SHOW CREATE TABLE "+name).Scan(&table, &a); err != nil {
 			t.Fatal(err)

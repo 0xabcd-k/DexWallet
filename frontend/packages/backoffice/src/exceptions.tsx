@@ -61,8 +61,9 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
   const mint = r.assetId?.startsWith(prefix) ? r.assetId.slice(prefix.length) : undefined;
   const baseUsdc = r.assetId === 'base-sepolia:usdc';
   const base = r.assetId === 'base-sepolia:eth' || baseUsdc;
-  const gas = base ? 'ETH' : 'SOL';
-  const symbol = baseUsdc || r.assetId === 'solana-devnet:usdc' ? 'USDC' : base ? 'ETH' : mint ? t('srTestUsdt') : 'SOL';
+  const ton = r.assetId === 'ton-testnet:ton';
+  const gas = ton ? 'TON' : base ? 'ETH' : 'SOL';
+  const symbol = ton ? 'TON' : baseUsdc || r.assetId === 'solana-devnet:usdc' ? 'USDC' : base ? 'ETH' : mint ? t('srTestUsdt') : 'SOL';
   const failed = r.returnState === 'fee_review';
   const ready = r.canReviewReturn && !!fault && !!reason.trim() && !busy && error === undefined;
   async function review() {
@@ -79,12 +80,12 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
     } catch (e) { setError(e); setBusy(false); }
   }
   return <article className="pr-wide">
-    <h2>{t('exSolTitle', { symbol, network: base ? 'Base Sepolia' : 'Devnet' })}</h2>
+    <h2>{t('exSolTitle', { symbol, network: ton ? 'TON Testnet' : base ? 'Base Sepolia' : 'Devnet' })}</h2>
     <Facts rows={[
       [t('exStatus'), t('exSolState_' + (r.returnState ?? 'unreviewed'))],
       [t('exSolWallet'), r.sender], [t('exSolMint'), mint], [t('exSolPending', { symbol }), r.liabilityQuantity],
       [t('exSolFault'), r.returnResponsibility && t('exSolFault_' + r.returnResponsibility)],
-      [t(base ? 'exBaseHash' : 'exSolSignature'), r.returnSignature], [t('exSolFee', { gas }), r.returnFee], [t('exSolFunding'), r.returnFunding], [t('exSolCharged', { symbol }), r.returnCharged],
+      [t(ton ? 'exTonBody' : base ? 'exBaseHash' : 'exSolSignature'), r.returnSignature], [t('exSolFee', { gas }), r.returnFee], [t('exSolFunding'), r.returnFunding], [t('exSolCharged', { symbol }), r.returnCharged],
     ]}/>
     {r.canReviewReturn && <>
       <p>{t(failed ? 'exSolReviewFee' : 'exSolHelp')}</p>

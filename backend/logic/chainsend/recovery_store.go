@@ -111,7 +111,7 @@ func (s *recoveryStore) finish(ctx context.Context, c recoveryClaim, state, rece
 	}
 	// The payout executors commit confirmation and clear the lease in
 	// one update. A verified receipt takes precedence over any observation lease.
-	if state == RecoveryConfirmed && (s.network != chainassets.TONTestnet || strings.HasPrefix(c.Key, MerchantSettlementPrefix)) || state == RecoveryFailed {
+	if state == RecoveryConfirmed && (s.network != chainassets.TONTestnet || strings.HasPrefix(c.Key, MerchantSettlementPrefix) || strings.HasPrefix(c.Key, TONSurplusPrefix)) || state == RecoveryFailed {
 		return nil
 	}
 	receiptSet := ""

@@ -121,6 +121,7 @@ func (d *ServiceContext) startTONRecovery(ctx context.Context) error {
 		return err
 	}
 	executor.WithWithdrawalSettlement(d.Withdrawals.SettleTON, d.Withdrawals.FailTON)
+	executor.WithTONSurplus(d.Backoffice.TONSurplusReturns())
 	merchant := d.Backoffice.TONSettlements()
 	executor.WithMerchantSettlement(merchant.Settle, merchant.SettleUSDT, merchant.Fail)
 	executor.WithJettonWithdrawalSettlement(d.Withdrawals.SettleTONUSDT)

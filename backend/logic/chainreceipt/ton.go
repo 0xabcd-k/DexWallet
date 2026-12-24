@@ -22,7 +22,7 @@ import (
 
 const TONIncoming = "ton_incoming"
 const TONJetton = "ton_jetton"
-const tonNativeProgram = "ton"
+const TONNativeProgram = "ton"
 
 type TONRequest struct {
 	Network   string `json:"network"`
@@ -556,7 +556,7 @@ func verifyTON(r TONRequest, asset chainassets.Asset, e chainassets.TONEvidence)
 			}
 		}
 		event.Kind = TONIncoming
-		event.ProgramID = tonNativeProgram
+		event.ProgramID = TONNativeProgram
 		event.SourceOwner = tx.In.Source
 		event.Atoms = tx.In.Value
 		if tx.Account != r.Recipient {

@@ -4407,6 +4407,73 @@ type TonRefundResponse struct {
 	Data    TonRefundData `json:"data"`
 }
 
+type TonSurplusAccess struct {
+	PublicKey     string `json:"publicKey"`
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+}
+
+type TonSurplusAuthorizeRequest struct {
+	EventIdx        string `json:"eventIdx"`
+	QuoteIdx        string `json:"quoteIdx"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type TonSurplusItem struct {
+	AssetId           string `json:"assetId"`
+	PublicKey         string `json:"publicKey,optional,omitempty"`
+	ExcessNano        string `json:"excessNano"`
+	PendingNano       string `json:"pendingNano"`
+	ChargedNano       string `json:"chargedNano"`
+	SentNano          string `json:"sentNano,optional,omitempty"`
+	GainNano          string `json:"gainNano,optional,omitempty"`
+	LastFeeNano       string `json:"lastFeeNano,optional,omitempty"`
+	EstimatedGainNano string `json:"estimatedGainNano,optional,omitempty"`
+	BudgetNano        string `json:"budgetNano,optional,omitempty"`
+	TotalCapNano      string `json:"totalCapNano,optional,omitempty"`
+	SendNano          string `json:"sendNano,optional,omitempty"`
+	EventIdx          string `json:"eventIdx"`
+	Incoming          string `json:"incoming"`
+	Wallet            string `json:"wallet"`
+	Collector         string `json:"collector"`
+	State             string `json:"state"`
+	Responsibility    string `json:"responsibility,optional,omitempty"`
+	Outgoing          string `json:"outgoing,optional,omitempty"`
+	QuoteIdx          string `json:"quoteIdx,optional,omitempty"`
+	Sponsor           string `json:"sponsor,optional,omitempty"`
+	ValidUntil        int64  `json:"validUntil,optional,omitempty"`
+}
+
+type TonSurplusListData struct {
+	Items   []TonSurplusItem `json:"items"`
+	HasMore bool             `json:"hasMore"`
+}
+
+type TonSurplusListRequest struct {
+	Access TonSurplusAccess `json:"access"`
+	Page   int64            `json:"page"`
+}
+
+type TonSurplusListResponse struct {
+	Code    string             `json:"code,options=OK"`
+	Message string             `json:"message"`
+	TraceId string             `json:"traceId"`
+	Data    TonSurplusListData `json:"data"`
+}
+
+type TonSurplusQuoteRequest struct {
+	Access   TonSurplusAccess `json:"access"`
+	EventIdx string           `json:"eventIdx"`
+}
+
+type TonSurplusResponse struct {
+	Code    string         `json:"code,options=OK"`
+	Message string         `json:"message"`
+	TraceId string         `json:"traceId"`
+	Data    TonSurplusItem `json:"data"`
+}
+
 type TonUsdtWithdrawalPreviewData struct {
 	Recipient         string `json:"recipient"`
 	TotalUsd          string `json:"totalUsd"`

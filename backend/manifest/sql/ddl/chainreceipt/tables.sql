@@ -253,3 +253,43 @@ CREATE TABLE chain_base_surplus_attempt (
     UNIQUE KEY uk_base_surplus_payout (payout_id),
     KEY idx_base_surplus_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE chain_ton_surplus_return (
+    event_id BIGINT NOT NULL,
+    responsibility VARCHAR(12) NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    pending_nano BIGINT NOT NULL,
+    charged_nano BIGINT NOT NULL DEFAULT 0,
+    intent_id BIGINT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (event_id),
+    UNIQUE KEY uk_ton_surplus_current (intent_id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE chain_ton_surplus_attempt (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    previous_id BIGINT NOT NULL,
+    quote_idx CHAR(32) NOT NULL,
+    user_id BIGINT NOT NULL,
+    sponsor VARCHAR(66) NOT NULL,
+    public_key CHAR(64) NOT NULL,
+    gross_nano BIGINT NOT NULL,
+    prior_nano BIGINT NOT NULL,
+    budget_nano BIGINT NOT NULL,
+    estimated_gain_nano BIGINT NOT NULL,
+    valid_until BIGINT NOT NULL,
+    wallet_signature VARCHAR(128) NOT NULL DEFAULT '',
+    intent_id BIGINT NULL,
+    actual_nano BIGINT NULL,
+    storage_nano BIGINT NOT NULL DEFAULT 0,
+    gain_nano BIGINT NOT NULL DEFAULT 0,
+    failure_json JSON NULL,
+    platform_shortfall BOOLEAN NOT NULL DEFAULT FALSE,
+    fee_bearer VARCHAR(12) NOT NULL DEFAULT '',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_ton_surplus_quote (quote_idx),
+    UNIQUE KEY uk_ton_surplus_predecessor (event_id,previous_id),
+    UNIQUE KEY uk_ton_surplus_intent (intent_id),
+    KEY idx_ton_surplus_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

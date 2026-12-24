@@ -96,11 +96,13 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 		}
 		return r, nil
 	}
-	if r.Network != chainassets.SolanaDevnet || r.Kind != chainreceipt.SolanaInstruction {
+	if r.Network == chainassets.TONTestnet {
+		if r.Asset != chainassets.TONTestnetNative || r.Kind != chainreceipt.TONIncoming || r.Position != 0 || r.Mint != "" || r.Program != chainreceipt.TONNativeProgram || r.Decimals != 9 {
+			return r, chainreceipt.ErrReceiveMismatch
+		}
+	} else if r.Network != chainassets.SolanaDevnet || r.Kind != chainreceipt.SolanaInstruction {
 		return r, chainreceipt.ErrReceiveMismatch
-	}
-	// Derive the token from the original event, even after a mint rotation.
-	if r.Asset == chainassets.SolanaDevnetSOL {
+	} else if r.Asset == chainassets.SolanaDevnetSOL {
 		if r.Mint != "" || r.Decimals != 9 {
 			return r, chainreceipt.ErrReceiveMismatch
 		}
@@ -156,8 +158,12 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 		if e = checkReceiptRevision(ctx, tx, event, in.Signature, in.Revision); e != nil {
 			return e
 		}
-		if origin.Network == chainassets.BaseSepolia {
-			before, after, e := reviewBaseSurplus(ctx, tx, origin, outgoing, fault)
+		if origin.Network == chainassets.BaseSepolia || origin.Network == chainassets.TONTestnet {
+			review := reviewBaseSurplus
+			if origin.Network == chainassets.TONTestnet {
+				review = reviewTONSurplus
+			}
+			before, after, e := review(ctx, tx, origin, outgoing, fault)
 			if e != nil || before == "" {
 				return e
 			}

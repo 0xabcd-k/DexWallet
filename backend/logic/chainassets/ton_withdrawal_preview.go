@@ -105,6 +105,16 @@ func (s *Service) previewTONWithdrawal(ctx context.Context, user int64, c TONWit
 	return q, nil
 }
 
+func (s *Service) PreviewTONSurplus(ctx context.Context, user int64, c TONWithdrawalConfig, recipient, publicKey string, sentNano int64) (TONWithdrawalPreview, error) {
+	if s.limiter == nil {
+		return TONWithdrawalPreview{}, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if err := s.limiter.Allow(ctx, user); err != nil {
+		return TONWithdrawalPreview{}, err
+	}
+	return s.CheckTONSettlement(ctx, c, recipient, publicKey, sentNano)
+}
+
 // CheckTONSettlement repeats the wallet and fee checks without repricing a confirmed transfer.
 func (s *Service) CheckTONSettlement(ctx context.Context, c TONWithdrawalConfig, recipient, publicKey string, sentNano int64) (TONWithdrawalPreview, error) {
 	var q TONWithdrawalPreview
@@ -185,6 +195,17 @@ func (s *Service) simulateTONTransfer(ctx context.Context, n Network, route *ton
 	return q, nil
 }
 
+// A wallet proof can be checked before revealing any original transfer.
+// Use the same default V4R2 and testnet W5 addresses as the transfer simulator.
+func TONTestnetWalletMatches(owner string, key ed25519.PublicKey) bool {
+	if len(key) != ed25519.PublicKeySize {
+		return false
+	}
+	v4, e4 := wallet.AddressFromPubKey(key, wallet.V4R2, wallet.DefaultSubwallet)
+	w5, e5 := wallet.AddressFromPubKey(key, wallet.ConfigV5R1Final{NetworkGlobalID: tonTestnetGlobalID}, 0)
+	return e4 == nil && owner == v4.StringRaw() || e5 == nil && owner == w5.StringRaw()
+}
+
 func tonWithdrawalRecipient(n Network, treasury, recipient, publicKey string) (string, []byte, error) {
 	owner, err := normalizeAddress(n, recipient)
 	if err != nil || !strings.HasPrefix(owner, "0:") || owner == treasury || owner == "0:"+strings.Repeat("0", 64) {
@@ -206,18 +227,8 @@ func tonWithdrawalRecipient(n Network, treasury, recipient, publicKey string) (s
 // The native send executor uses V4R2. Recipient wallets may also be default Testnet W5R1.
 func (a tonQuoteAccount) withdrawalWallet(proof []byte, sender bool) (uint32, uint32, error) {
 	if !sender && (a.Status == "nonexist" || a.Status == "uninit") {
-		if len(proof) == ed25519.PublicKeySize {
-			v4, err := wallet.AddressFromPubKey(proof, wallet.V4R2, wallet.DefaultSubwallet)
-			if err != nil {
-				return 0, 0, err
-			}
-			w5, err := wallet.AddressFromPubKey(proof, wallet.ConfigV5R1Final{NetworkGlobalID: tonTestnetGlobalID}, 0)
-			if err != nil {
-				return 0, 0, err
-			}
-			if a.Address == v4.StringRaw() || a.Address == w5.StringRaw() {
-				return 0, 0, nil
-			}
+		if TONTestnetWalletMatches(a.Address, proof) {
+			return 0, 0, nil
 		}
 		return 0, 0, badTarget("undeployed TON wallet requires matching public key")
 	}

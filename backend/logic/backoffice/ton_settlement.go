@@ -207,14 +207,22 @@ type tonSettlementCost struct {
 // Both callbacks are invoked only after the original signed message and
 // finalized chain evidence have been matched by the TON executor.
 func (s *TONSettlements) Settle(ctx context.Context, p *pm.ChainSendIntent, c chainreceipt.TONNativeWithdrawalCost) error {
+	cost, err := nativeTONCost(p, c)
+	if err != nil {
+		return err
+	}
+	return s.record(ctx, p, cost)
+}
+
+func nativeTONCost(p *pm.ChainSendIntent, c chainreceipt.TONNativeWithdrawalCost) (tonSettlementCost, error) {
 	fee, e1 := strconv.ParseInt(c.ChargeableNano, 10, 64)
 	storage, e2 := strconv.ParseInt(c.StorageNano, 10, 64)
 	gain, e3 := strconv.ParseInt(c.RecipientGainNano, 10, 64)
 	sent, e4 := strconv.ParseInt(c.SentNano, 10, 64)
 	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || p.AssetId != chainassets.TONTestnetNative || gain <= 0 || gain > sent || p.AmountAtoms != c.SentNano || strconv.FormatInt(sent-gain, 10) != c.RecipientFeeNano {
-		return chainsend.ErrConflict
+		return tonSettlementCost{}, chainsend.ErrConflict
 	}
-	return s.record(ctx, p, tonSettlementCost{fee: fee, storage: storage, receipt: c.RecipientTx, gain: gain})
+	return tonSettlementCost{fee: fee, storage: storage, receipt: c.RecipientTx, gain: gain}, nil
 }
 
 func (s *TONSettlements) SettleUSDT(ctx context.Context, p *pm.ChainSendIntent, c chainreceipt.TONJettonWithdrawalCost) error {
@@ -228,13 +236,21 @@ func (s *TONSettlements) SettleUSDT(ctx context.Context, p *pm.ChainSendIntent, 
 }
 
 func (s *TONSettlements) Fail(ctx context.Context, p *pm.ChainSendIntent, f *chainreceipt.TONWithdrawalFailure) error {
+	cost, err := failedTONCost(p, f)
+	if err != nil {
+		return err
+	}
+	return s.record(ctx, p, cost)
+}
+
+func failedTONCost(p *pm.ChainSendIntent, f *chainreceipt.TONWithdrawalFailure) (tonSettlementCost, error) {
 	c := f.Facts()
 	fee, e1 := strconv.ParseInt(c.FeeNano, 10, 64)
 	storage, e2 := strconv.ParseInt(c.StorageNano, 10, 64)
 	if e1 != nil || e2 != nil || c.AssetID != p.AssetId || c.Sender != p.Sender || c.Recipient != p.Recipient || c.Atoms != p.AmountAtoms || c.BodyHash != p.BodyHash {
-		return chainsend.ErrConflict
+		return tonSettlementCost{}, chainsend.ErrConflict
 	}
-	return s.record(ctx, p, tonSettlementCost{fee: fee, storage: storage, receipt: c.SenderTx, failure: f})
+	return tonSettlementCost{fee: fee, storage: storage, receipt: c.SenderTx, failure: f}, nil
 }
 
 func (s *TONSettlements) record(ctx context.Context, p *pm.ChainSendIntent, c tonSettlementCost) error {
@@ -277,16 +293,8 @@ func (s *TONSettlements) record(ctx context.Context, p *pm.ChainSendIntent, c to
 			recovery, bearer = chainsend.RecoveryFailed, ""
 			proof, shortfall = c.failure.EvidenceJSON(), c.failure.Facts().PlatformShortfall
 		}
-		res, err := tx.ExecCtx(ctx, `UPDATE chain_send_intent SET state=?,recovery_state=?,recovery_receipt_hash=?,recovery_lease_until=NULL,
- recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',last_error='',updated_at=UTC_TIMESTAMP(6)
- WHERE id=? AND body_hash=? AND state IN (?,?,?) AND recovery_state NOT IN (?,?)`, chainsend.Submitted, recovery, c.receipt, p.Id, p.BodyHash, chainsend.Signed, chainsend.BroadcastUnknown, chainsend.Submitted, chainsend.RecoveryFailed, chainsend.RecoveryConfirmed)
-		if err != nil {
+		if err = finishTONIntent(ctx, tx, p, recovery, c.receipt); err != nil {
 			return err
-		}
-		if n, e := res.RowsAffected(); e != nil {
-			return e
-		} else if n != 1 {
-			return chainsend.ErrConflict
 		}
 		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_ton_settlement_attempt SET actual_nano=?,storage_nano=?,funding_nano=?,jetton_evidence=NULLIF(?,''),platform_shortfall=?,failure_json=?,fee_bearer=? WHERE intent_id=?", c.fee, c.storage, c.funding, c.jettonEvidence, shortfall, proof, bearer, p.Id); err != nil {
 			return err
@@ -409,4 +417,19 @@ func (s *TONSettlements) post(ctx context.Context, tx sqlx.Session, r SolSettlem
 	_, err = tx.ExecCtx(ctx, `UPDATE merchant_sol_settlement SET state=?,network_fee_nano=?,used_fee_nano=?,actual_gain_nano=?,actual_funding_nano=?,platform_storage_nano=?,
  charged_usd=charged_usd+?,closed_at=IF(?,UTC_TIMESTAMP(3),NULL) WHERE id=?`, state, r.NetworkFeeNano, r.UsedFeeNano+billable, r.ActualGainNano, r.ActualFundingNano, r.PlatformStorageNano, debit, state == SettlementSettled || state == SettlementFailed, r.Id)
 	return err
+}
+
+func finishTONIntent(ctx context.Context, tx sqlx.Session, p *pm.ChainSendIntent, recovery, receipt string) error {
+	res, err := tx.ExecCtx(ctx, `UPDATE chain_send_intent SET state=?,recovery_state=?,recovery_receipt_hash=?,recovery_lease_until=NULL,
+ recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',last_error='',updated_at=UTC_TIMESTAMP(6)
+ WHERE id=? AND body_hash=? AND state IN (?,?,?) AND recovery_state NOT IN (?,?)`, chainsend.Submitted, recovery, receipt, p.Id, p.BodyHash, chainsend.Signed, chainsend.BroadcastUnknown, chainsend.Submitted, chainsend.RecoveryFailed, chainsend.RecoveryConfirmed)
+	if err != nil {
+		return err
+	}
+	if n, e := res.RowsAffected(); e != nil {
+		return e
+	} else if n != 1 {
+		return chainsend.ErrConflict
+	}
+	return nil
 }

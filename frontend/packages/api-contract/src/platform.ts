@@ -4509,6 +4509,73 @@ export interface TonRefundResponse {
 	data: TonRefundData
 }
 
+export interface TonSurplusAccess {
+	publicKey: string
+	wallet: string
+	readUntil: number
+	readSignature: string
+}
+
+export interface TonSurplusAuthorizeRequest {
+	eventIdx: string
+	quoteIdx: string
+	walletSignature: string
+}
+
+export interface TonSurplusItem {
+	assetId: string
+	publicKey?: string
+	excessNano: string
+	pendingNano: string
+	chargedNano: string
+	sentNano?: string
+	gainNano?: string
+	lastFeeNano?: string
+	estimatedGainNano?: string
+	budgetNano?: string
+	totalCapNano?: string
+	sendNano?: string
+	eventIdx: string
+	incoming: string
+	wallet: string
+	collector: string
+	state: string
+	responsibility?: string
+	outgoing?: string
+	quoteIdx?: string
+	sponsor?: string
+	validUntil?: number
+}
+
+export interface TonSurplusListData {
+	items: Array<TonSurplusItem>
+	hasMore: boolean
+}
+
+export interface TonSurplusListRequest {
+	access: TonSurplusAccess
+	page: number
+}
+
+export interface TonSurplusListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TonSurplusListData
+}
+
+export interface TonSurplusQuoteRequest {
+	access: TonSurplusAccess
+	eventIdx: string
+}
+
+export interface TonSurplusResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TonSurplusItem
+}
+
 export interface TonUsdtWithdrawalPreviewData {
 	recipient: string
 	totalUsd: string

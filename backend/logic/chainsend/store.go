@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainsend"
@@ -162,6 +163,11 @@ func (s *Store) beginBroadcast(ctx context.Context, original *model.ChainSendInt
 		if saved.State != Signed && saved.State != BroadcastUnknown {
 			return ErrConflict
 		}
+		// A TON surplus return permits one submission per signed attempt.
+		// Check under the intent lock so racing workers also observe the marker.
+		if strings.HasPrefix(saved.RequestKey, TONSurplusPrefix) && (saved.State == BroadcastUnknown || saved.Attempts != 0) {
+			return ErrOutcomeUnknown
+		}
 		now, err := model.Now(ctx, conn)
 		if err != nil {
 			return err
@@ -176,8 +182,7 @@ func (s *Store) beginBroadcast(ctx context.Context, original *model.ChainSendInt
 		send = true
 		return nil
 	})
-	// No broadcast is allowed after an unacknowledged marker commit. A later
-	// explicit execution can read it and submit the same durable artifact.
+	// No broadcast is allowed after an unacknowledged marker commit.
 	if unknownCommit(err) {
 		err = fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
 	}

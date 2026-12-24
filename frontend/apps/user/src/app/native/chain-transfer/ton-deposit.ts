@@ -154,6 +154,10 @@ export async function signMerchantTon(user: string, walletId: string, q: Merchan
 
 async function tonKey(material: WalletMaterial) {
   if (material.tonVersion !== 'v5r1') throw new WalletError('LOCAL_INVALID_SECRET');
+  return localTonKey(material);
+}
+
+export async function localTonKey(material: WalletMaterial) {
   if (material.scheme === 'ton') return mnemonicToPrivateKey(material.words.split(' '));
   const seed = await mnemonicToSeed(material.words, '');
   const root = HDKey.fromMasterSeed(seed), child = root.derive(DERIVATION.ton);

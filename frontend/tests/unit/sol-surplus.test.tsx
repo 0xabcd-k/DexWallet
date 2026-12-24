@@ -13,6 +13,8 @@ import baseUsdcFixture from '../../../backend/api/internal/logic/checkout/testda
 import baseFixture from '../../../backend/api/internal/logic/checkout/testdata/base-eth-surplus.json';
 import { baseRefundMessage, baseSurplusDigest, displayETH } from '../../apps/user/src/app/native/chain-transfer/base-surplus';
 import * as eth from '../../apps/user/src/app/native/chain-transfer/base-deposit';
+import tonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-surplus.json';
+import * as tonRefund from '../../apps/user/src/app/native/chain-transfer/ton-surplus';
 import { WalletPicker } from '../../apps/user/src/view/sol-surplus';
 
 const idx = '01234567890123456';
@@ -34,6 +36,9 @@ vi.mock('../../apps/user/src/app/native/chain-assets/api', () => ({
     id: 'solana-devnet', family: 'solana', enabled: true, testnet: true,
     assets: [{ id: usdtFixture.quote.assetId, origin: 'test_fixture', symbol: 'USDT', decimals: 6, contract: usdtFixture.quote.mint }],
   }, {
+    id: 'ton-testnet', family: 'ton', enabled: true, testnet: true,
+    assets: [{ id: 'ton-testnet:ton', origin: 'native', symbol: 'TON', decimals: 9, contract: '' }],
+  }, {
     id: 'base-sepolia', family: 'base', enabled: true, testnet: true,
     assets: [{ id: 'base-sepolia:eth', origin: 'native', symbol: 'ETH', decimals: 18, contract: '' },
       { id: 'base-sepolia:usdc', origin: 'issuer', symbol: 'USDC', decimals: 6, contract: baseUsdcFixture.quote.contract }],
@@ -41,7 +46,8 @@ vi.mock('../../apps/user/src/app/native/chain-assets/api', () => ({
 }));
 vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
   listWalletRecords: async () => [ready.wallet, ready.collector].map((address, i) => ({
-    walletId: 'local' + i, name: 'Wallet ' + i, available: true, state: 'ready', accounts: [{ network: 'solana', address }, { network: 'base', address: baseFixture.quote.wallet }],
+    walletId: 'local' + i, name: 'Wallet ' + i, available: true, state: 'ready', accounts: [{ network: 'solana', address }, { network: 'base', address: baseFixture.quote.wallet },
+      { network: 'ton-testnet', address: tonFixture.quote.wallet }],
   })),
 }));
 afterEach(() => vi.restoreAllMocks());
@@ -260,4 +266,35 @@ it('quotes USDC separately on Base, signs only after showing fees and clears pro
   fireEvent.change(select, { target: { value: baseFixture.quote.assetId } });
   expect(screen.queryByText('0.095348 USDC')).toBeNull();
   expect(screen.getByText('Sign to view refunds')).toBeVisible();
+});
+
+it('binds the TON source, previous attempt and cumulative cap to a fixed transfer independently of recipient fees', () => {
+  const q = { ...tonFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 60 };
+  expect(tonRefund.tonRefundMessage(q, q, q.wallet)).toBe(tonFixture.message.replace('1900000000', String(q.validUntil)));
+  for (const patch of [
+    { incoming: '9'.repeat(64) }, { outgoing: '9'.repeat(64) }, { sponsor: q.wallet }, { sendNano: q.estimatedGainNano },
+    { estimatedGainNano: '0' }, { estimatedGainNano: '4000001' }, { totalCapNano: '900000' },
+    { chargedNano: '0' }, { publicKey: '1'.repeat(64) }, { validUntil: 1 },
+  ]) expect(() => tonRefund.tonRefundMessage({ ...q, ...patch }, q, q.wallet)).toThrow();
+});
+
+it('shows TON sent and net wallet gain separately and keeps a residual read-only', async () => {
+  const q = tonFixture.quote;
+  const original = { ...q, sentNano: q.sendNano, gainNano: q.estimatedGainNano, lastFeeNano: '387735',
+    pendingNano: '512265', chargedNano: '487735', state: 'residual' };
+  vi.spyOn(tonRefund, 'proveTonWallet').mockResolvedValue({ wallet: q.wallet, publicKey: q.publicKey,
+    readSignature: 'query', readUntil: Math.floor(Date.now() / 1000) + 240 });
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode) => {
+    expect(path).toBe('/v1/user/ton-surplus-returns/list');
+    return decode({ data: { items: [original], hasMore: false } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
+  await screen.findByRole('option', { name: 'TON Testnet · TON' });
+  fireEvent.change(screen.getByLabelText('Overpaid asset'), { target: { value: q.assetId } });
+  fireEvent.click(await screen.findByText('Sign to view refunds'));
+  expect(await screen.findByText('0.003963572 TON')).toBeVisible();
+  expect(screen.getByText('0.004 TON')).toBeVisible();
+  expect(screen.getByText('0.000512265 TON')).toBeVisible();
+  expect(screen.queryByText('Get refund quote')).toBeNull();
 });
