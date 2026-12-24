@@ -179,6 +179,9 @@ export interface AdminExceptionItem {
 	allocatedQuantity?: string
 	excessQuantity?: string
 	canAllocate: boolean
+	shortQuantity?: string
+	canPrepareSupplement?: boolean
+	supplementPartnerIdx?: string
 	returnState?: string
 	returnResponsibility?: string
 	returnSignature?: string
@@ -3597,6 +3600,16 @@ export interface PendingSettlementAddressesResponse {
 	data: PendingSettlementAddressesData
 }
 
+export interface PrepareSolSupplementRequest {
+	requestIdx: string
+	signature: string
+	revision: number
+	secondEventIdx: string
+	reason: string
+}
+export interface PrepareSolSupplementRequestParams {
+}
+
 export interface QuoteSolSettlementRequest {
 	tonPublicKey?: string
 	addressVersion: number
@@ -4153,6 +4166,58 @@ export interface SolSettlementResponse {
 	message: string
 	traceId: string
 	data: SolSettlementData
+}
+
+export interface SolSupplementConfirmRequest {
+	requestIdx: string
+	proposalIdx: string
+	signedUntil: number
+	walletSignature: string
+}
+
+export interface SolSupplementItem {
+	requestIdx: string
+	proposalIdx: string
+	merchantIdx: string
+	wallet: string
+	collector: string
+	totalLamports: string
+	first: SolSupplementPayment
+	second: SolSupplementPayment
+	confirmed: boolean
+}
+
+export interface SolSupplementListData {
+	items: Array<SolSupplementItem>
+	hasMore: boolean
+}
+
+export interface SolSupplementListRequest {
+	wallet: string
+	readUntil: number
+	readSignature: string
+	page: number
+}
+
+export interface SolSupplementListResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: SolSupplementListData
+}
+
+export interface SolSupplementPayment {
+	eventIdx: string
+	signature: string
+	instruction: number
+	lamports: string
+}
+
+export interface SolSupplementResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: SolSupplementItem
 }
 
 export interface SolSurplusAccess {

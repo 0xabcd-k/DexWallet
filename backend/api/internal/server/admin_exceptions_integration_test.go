@@ -294,4 +294,5 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 		t.Fatal("TON memo routing", verified, missing)
 	}
 	checkAppTONSurplusHTTP(t, admin, user, userIdx, origin, call, exec, read)
+	checkAppSolSupplementHTTP(t, db, admin, user, userIdx, origin, call, exec, read)
 }

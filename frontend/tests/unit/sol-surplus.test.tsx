@@ -16,6 +16,7 @@ import * as eth from '../../apps/user/src/app/native/chain-transfer/base-deposit
 import jettonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-usdt-surplus.json';
 import tonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-surplus.json';
 import * as tonRefund from '../../apps/user/src/app/native/chain-transfer/ton-surplus';
+import { confirmSupplement } from '../../apps/user/src/app/native/chain-transfer/sol-supplement';
 import { WalletPicker } from '../../apps/user/src/view/sol-surplus';
 
 const idx = '01234567890123456';
@@ -335,4 +336,56 @@ it('requires separate approval when TON test USDT needs an account reserve', asy
   expect(screen.getByText('0.000014129 TON')).toBeVisible();
   fireEvent.click(screen.getByRole('checkbox'));
   expect(button).toBeEnabled();
+});
+
+const supplement = {
+  merchantIdx: '01234567890123458', requestIdx: '01234567890123459', proposalIdx: 'd'.repeat(32),
+  wallet: ready.wallet, collector: ready.collector, totalLamports: '1000000000', confirmed: false,
+  first: { eventIdx: ready.eventIdx, signature: ready.incoming, instruction: 0, lamports: '700000000' },
+  second: { eventIdx: '01234567890123460', signature: outgoing, instruction: 1, lamports: '300000000' },
+};
+
+it('separates SOL inquiry from confirmation and checks both signed receipt instructions', async () => {
+  const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValueOnce('read-proof').mockResolvedValueOnce('wallet-confirmation');
+  const request = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path === '/v1/user/sol-supplements/list') {
+      expect(options?.body).toMatchObject({ wallet: ready.wallet, page: 1, readSignature: 'read-proof' });
+      return decode({ data: { items: [supplement], hasMore: false } });
+    }
+    expect(path).toBe('/v1/user/sol-supplements/confirm');
+    expect(options?.body).toEqual({ requestIdx: supplement.requestIdx, proposalIdx: supplement.proposalIdx,
+      signedUntil: expect.any(Number), walletSignature: 'wallet-confirmation' });
+    return decode({ data: { ...supplement, confirmed: true } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx} supplement/></I18nextProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign to view receipts' }));
+  const button = await screen.findByRole('button', { name: 'Sign to link both receipts' });
+  expect(screen.getByText('1 SOL')).toBeVisible();
+  expect(screen.getByText(/0\.3 SOL/)).toBeVisible();
+  expect(sign).toHaveBeenCalledTimes(1);
+  expect(new TextDecoder().decode(sign.mock.calls[0]![3])).toContain('Read paired receipts only. No allocation, payment or fee authorization.');
+  fireEvent.click(button);
+  expect(await screen.findByText('Receipts linked')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Sign to link both receipts' })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(new TextDecoder().decode(sign.mock.calls[1]![3])).toEqual([
+    'DexWallet SOL supplement v1', 'Network: solana-devnet', 'Account: ' + idx, 'Wallet: ' + ready.wallet,
+    'Collector: ' + ready.collector, 'Merchant: ' + supplement.merchantIdx, 'Request: ' + supplement.requestIdx,
+    'Proposal: ' + supplement.proposalIdx, 'First: ' + ready.eventIdx + ' ' + ready.incoming + ' 0 700000000',
+    'Second: ' + supplement.second.eventIdx + ' ' + outgoing + ' 1 300000000', 'Total lamports: 1000000000',
+    'Apply these two receipts only. No new transfer or fee.',
+    'Valid until (Unix): ' + (request.mock.calls[1]![2]?.body as { signedUntil: number }).signedUntil,
+  ].join('\n'));
+});
+
+it('rejects mismatched or reused SOL receipts before asking the local wallet to sign', async () => {
+  const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValue('proof');
+  for (const changed of [
+    { confirmed: true }, { totalLamports: '1000000001' }, { wallet: ready.collector },
+    { second: { ...supplement.second, signature: ready.incoming } }, { second: { ...supplement.second, eventIdx: ready.eventIdx } },
+  ]) {
+    await expect(confirmSupplement(idx, 'local0', ready.wallet, { ...supplement, ...changed }, new AbortController().signal)).rejects.toThrow();
+  }
+  expect(sign).not.toHaveBeenCalled();
 });

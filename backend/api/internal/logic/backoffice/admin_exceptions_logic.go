@@ -45,6 +45,7 @@ func (l *AdminExceptionsLogic) AdminExceptions(req *types.AdminExceptionsRequest
 		item := types.AdminExceptionItem{
 			RequestIdx: r.RequestIdx, LiabilityQuantity: r.LiabilityQuantity, CanMatch: r.CanMatch,
 			CanReviewReturn: r.CanReviewReturn, ReturnState: r.ReturnState, ReturnSignature: r.ReturnSignature, ReturnFee: r.ReturnFee, ReturnCharged: r.ReturnCharged, ReturnFunding: r.ReturnFunding, ReturnResponsibility: r.ReturnResponsibility,
+			ShortQuantity: r.ShortQuantity, CanPrepareSupplement: r.CanPrepareSupplement, SupplementPartnerIdx: r.SupplementPartnerIdx,
 			CanAllocate: r.CanAllocate, AllocatedQuantity: r.AllocatedQuantity, ExcessQuantity: r.ExcessQuantity,
 			Kind: r.Kind, Idx: r.Idx, Signature: r.Signature, AssetId: r.Asset, Recipient: r.Recipient, CreatedAt: r.CreatedAt.UnixMilli(), Issues: r.Issues,
 			UserIdx: r.UserIdx, MerchantIdx: r.MerchantIdx, OrderNo: r.OrderNo, AmountUsd: r.AmountUSD, Quantity: r.Quantity,

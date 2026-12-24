@@ -64,6 +64,7 @@ type ReceiveRequest struct {
 	OpensAt     int64     `json:"opensAt"`
 	Event       *EventKey `json:"event,omitempty"`
 	ExcessAtoms string    `json:"excessAtoms,omitempty"`
+	Supplement  *EventKey `json:"supplement,omitempty"`
 }
 
 type Attribution struct {
@@ -192,7 +193,12 @@ func (a *Attribution) Find(ctx context.Context, requestKey string) (ReceiveReque
 			return ReceiveRequest{}, err
 		}
 		if ev.AmountAtoms != row.AmountAtoms {
-			if out.ExcessAtoms, err = MerchantExcess(row, ev.AmountAtoms); err != nil {
+			if row.AssetId == chainassets.SolanaDevnetSOL && row.Purpose == ReceiveMerchantPayment && lessAtoms(ev.AmountAtoms, row.AmountAtoms) {
+				out.Supplement, err = a.confirmedSolSupplement(ctx, row, ev, tx, addr)
+			} else {
+				out.ExcessAtoms, err = MerchantExcess(row, ev.AmountAtoms)
+			}
+			if err != nil {
 				return ReceiveRequest{}, err
 			}
 		}

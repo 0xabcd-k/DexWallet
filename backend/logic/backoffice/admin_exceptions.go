@@ -65,6 +65,8 @@ type AdminException struct {
 	ReturnSignature                                string   `db:"return_signature"`
 	ReturnFee, ReturnCharged, ReturnFunding        string   `db:"-"`
 	CanReviewReturn                                bool     `db:"-"`
+	ShortQuantity, SupplementPartnerIdx            string   `db:"-"`
+	CanPrepareSupplement                           bool     `db:"-"`
 	CanAllocate, CanMatch                          bool     `db:"-"`
 	Idx, UserIdx, MerchantIdx                      string   `db:"-"`
 	Issues                                         []string `db:"-"`
@@ -185,7 +187,8 @@ func (s *Service) pendingPayouts(ctx context.Context, query string, args []any) 
 	return out, nil
 }
 
-const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,
+const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,x.fee_payer,
+ IF(p.first_event_id=e.id,p.second_event_id,p.first_event_id) partner_event_id,
  e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms,
  COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_atoms AS CHAR),z.excess_atoms,'') pending_atoms, COALESCE(sur.state,bsur.state,tsur.state,'') return_state,
  COALESCE(sur.responsibility,bsur.responsibility,tsur.responsibility,'') return_responsibility, COALESCE(sp.signature,bp.tx_hash,tp.body_hash,'') return_signature,
@@ -196,6 +199,7 @@ const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.ev
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
  LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
  LEFT JOIN chain_receipt_surplus z ON z.event_id=e.id
+ LEFT JOIN chain_sol_supplement p ON (p.first_event_id=e.id OR p.second_event_id=e.id) AND p.confirmed_at IS NULL AND ` + supplementCurrent + `
  LEFT JOIN chain_ton_surplus_return tsur ON tsur.event_id=e.id
   LEFT JOIN chain_base_surplus_return bsur ON bsur.event_id=e.id
  LEFT JOIN chain_send_intent tp ON tp.id=tsur.intent_id
@@ -211,7 +215,9 @@ const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.ev
  ORDER BY v.priority_at,v.source_id`
 
 type receiptRow struct {
-	Funding sql.NullInt64 `db:"ata_funding_lamports"`
+	Partner  sql.NullInt64 `db:"partner_event_id"`
+	FeePayer string        `db:"fee_payer"`
+	Funding  sql.NullInt64 `db:"ata_funding_lamports"`
 	AdminException
 	ConsentUntil sql.NullInt64  `db:"consent_until"`
 	Address      int64          `db:"address_id"`
@@ -384,6 +390,24 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 	}
 	if r.IncludedAt >= r.ExpiresAt {
 		r.Issues = append(r.Issues, IssueLate)
+	}
+	if len(r.Issues) == 1 && r.Issues[0] == IssueUnder && q.Purpose == chainreceipt.ReceiveMerchantPayment {
+		short, err := chainreceipt.MerchantShortfall(q, r.Atoms)
+		if err != nil {
+			return err
+		}
+		if r.ShortQuantity, err = receiptQuantity(short, r.Places); err != nil {
+			return err
+		}
+		if r.Partner.Valid {
+			if r.SupplementPartnerIdx, err = s.Idx(TransferEventRealm, r.Partner.Int64); err != nil {
+				return err
+			}
+		}
+		r.CanPrepareSupplement = s.localPaymentsEnabled && !r.Partner.Valid &&
+			r.Chain == chainassets.SolanaDevnet && r.Asset == chainassets.SolanaDevnetSOL &&
+			r.Event == chainreceipt.SolanaInstruction && r.FeePayer == r.Source && r.Route == chainreceipt.SingleUseAddress &&
+			chainreceipt.SolSupplementEligible(q, r.Signature, r.Evidence)
 	}
 	if len(r.Issues) == 1 && r.Issues[0] == IssueOver && q.Purpose == chainreceipt.ReceiveMerchantPayment {
 		excess, err := chainreceipt.MerchantExcess(q, r.Atoms)

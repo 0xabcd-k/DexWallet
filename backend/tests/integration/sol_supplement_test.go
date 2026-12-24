@@ -1,0 +1,125 @@
+//go:build integration
+
+package integration
+
+import (
+	"crypto/ed25519"
+	"strconv"
+	"testing"
+	"time"
+
+	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/user"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/mr-tron/base58"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+// A later exact transfer may reach automatic matching while the original
+// wallet is approving the two earlier receipts. Only one can own the request.
+func TestSolSupplementVsSinglePayment(t *testing.T) {
+	const name = "sol_supplement_race"
+	ctx, db, _, s, _ := settlementFixture(t, name, false)
+	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
+	admin := reviewAdmin(t, db, s, testRun.Name("redis", name))
+	account := user.Actor{UserID: 1, AuthVersion: 1}
+	idx, err := s.Idx(bo.Product, account.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wallet, collector := base58.Encode(pub), base58.Encode(dest)
+	sign := func(message string) string { return base58.Encode(ed25519.Sign(key, []byte(message))) }
+	chain, _ := refundRPC(t, chainassets.DepositPreview{AssetID: chainassets.SolanaDevnetSOL, WalletAddress: wallet, FeePayer: wallet, Recipient: collector})
+	record := func(slot, n int) chainreceipt.Receipt {
+		t.Helper()
+		sig := sign(strconv.Itoa(slot))
+		input := solReturnProof{chain, solTransferEvidence(t, wallet, collector, sig, "", time.Now().Unix()-1, slot, n)}
+		result, e := chainreceipt.New(sqlx.NewSqlConnFromDB(db), transaction.New(db), input).Record(ctx, chainreceipt.Request{
+			Network: chainassets.SolanaDevnet, AssetID: chainassets.SolanaDevnetSOL, Recipient: collector, Signature: sig, Atoms: strconv.Itoa(n),
+		})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return result.Receipt
+	}
+	first, second := record(900, 70000), record(901, 30000)
+	a, terms, full := collectionSetup(db, record(902, 100000))
+	terms.Purpose = chainreceipt.ReceiveMerchantPayment
+	if err = a.Register(ctx, terms.Network, terms.Recipient, chainreceipt.SingleUseAddress); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.Open(ctx, terms); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "UPDATE chain_receive_request SET opens_at=1 WHERE request_key=?", terms.Key)
+	rows, _, _, err := s.AdminExceptions(ctx, admin, bo.ExceptionReceipts, 1, false)
+	if err != nil || len(rows) != 3 {
+		t.Fatal(rows, err)
+	}
+	var cmd bo.ReceiptMatch
+	var partner string
+	for _, row := range rows {
+		switch row.Signature {
+		case first.Transaction.Signature:
+			cmd = bo.ReceiptMatch{EventIdx: row.Idx, RequestIdx: row.RequestIdx, Signature: row.Signature, Reason: "verified original transfers"}
+		case second.Transaction.Signature:
+			partner = row.Idx
+		}
+	}
+	if err = s.PrepareSolSupplement(ctx, admin, cmd, partner); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(5 * time.Minute).Unix()
+	proof := sign(bo.SolSupplementInquiry(idx, wallet, until))
+	list, _, err := s.ListSolSupplements(ctx, account, wallet, proof, until, 1)
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	pair := list[0]
+	signature := sign(pair.Message(idx, until))
+	start := make(chan struct{})
+	matched := make(chan error, 1)
+	confirmed := make(chan error, 1)
+	go func() {
+		<-start
+		_, err := a.Match(ctx, full)
+		matched <- err
+	}()
+	go func() {
+		<-start
+		_, err := s.ConfirmSolSupplement(ctx, account, pair.RequestIdx, pair.ProposalIdx, signature, until)
+		confirmed <- err
+	}()
+	close(start)
+	single, paired := <-matched, <-confirmed
+	if (single == nil) == (paired == nil) {
+		t.Fatal("expected one successful attribution", single, paired)
+	}
+	result, err := a.Find(ctx, terms.Key)
+	if err != nil || result.Event == nil {
+		t.Fatal(result, err)
+	}
+	pending := 2
+	if paired == nil {
+		pending = 1
+		if result.Event.Signature != first.Transaction.Signature || result.Supplement == nil || result.Supplement.Signature != second.Transaction.Signature {
+			t.Fatal(result)
+		}
+	} else if *result.Event != full || result.Supplement != nil {
+		t.Fatal(result)
+	}
+	rows, _, snapshot, err := s.AdminExceptions(ctx, admin, bo.ExceptionReceipts, 1, false)
+	if err != nil || len(rows) != pending || len(snapshot.Liabilities) != 1 || snapshot.Liabilities[0].Quantity != "0.0001" || snapshot.Liabilities[0].EventCount != int64(pending) {
+		t.Fatal("wrong pending amount", rows, snapshot.Liabilities, err)
+	}
+}

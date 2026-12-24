@@ -1674,6 +1674,51 @@ type (
         TraceId string `json:"traceId"`
         Data BaseSurplusItem `json:"data"`
     }
+    SolSupplementListRequest {
+        Wallet string `json:"wallet"`
+        ReadUntil int64 `json:"readUntil"`
+        ReadSignature string `json:"readSignature"`
+        Page int64 `json:"page,default=1"`
+    }
+    SolSupplementConfirmRequest {
+        RequestIdx string `json:"requestIdx"`
+        ProposalIdx string `json:"proposalIdx"`
+        SignedUntil int64 `json:"signedUntil"`
+        WalletSignature string `json:"walletSignature"`
+    }
+    SolSupplementPayment {
+        EventIdx string `json:"eventIdx"`
+        Signature string `json:"signature"`
+        Instruction int64 `json:"instruction"`
+        Lamports string `json:"lamports"`
+    }
+    SolSupplementItem {
+        RequestIdx string `json:"requestIdx"`
+        ProposalIdx string `json:"proposalIdx"`
+        MerchantIdx string `json:"merchantIdx"`
+        Wallet string `json:"wallet"`
+        Collector string `json:"collector"`
+        TotalLamports string `json:"totalLamports"`
+        First SolSupplementPayment `json:"first"`
+        Second SolSupplementPayment `json:"second"`
+        Confirmed bool `json:"confirmed"`
+    }
+    SolSupplementListData {
+        Items []SolSupplementItem `json:"items"`
+        HasMore bool `json:"hasMore"`
+    }
+    SolSupplementListResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data SolSupplementListData `json:"data"`
+    }
+    SolSupplementResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data SolSupplementItem `json:"data"`
+    }
     SolSurplusAccess {
         AssetId string `json:"assetId,optional,omitempty"`
         Wallet string `json:"wallet"`
@@ -3050,6 +3095,9 @@ type (
         AllocatedQuantity string `json:"allocatedQuantity,optional,omitempty"`
         ExcessQuantity string `json:"excessQuantity,optional,omitempty"`
         CanAllocate bool `json:"canAllocate"`
+        ShortQuantity string `json:"shortQuantity,optional,omitempty"`
+        CanPrepareSupplement bool `json:"canPrepareSupplement,optional,omitempty"`
+        SupplementPartnerIdx string `json:"supplementPartnerIdx,optional,omitempty"`
         ReturnState string `json:"returnState,optional,omitempty"`
         ReturnResponsibility string `json:"returnResponsibility,optional,omitempty"`
         ReturnSignature string `json:"returnSignature,optional,omitempty"`
@@ -3095,6 +3143,14 @@ type (
         Revision int64 `json:"revision"`
         ReturnSignature string `json:"returnSignature,optional"`
         Responsibility string `json:"responsibility,options=payer|platform"`
+        Reason string `json:"reason"`
+    }
+    PrepareSolSupplementRequest {
+        Idx string `path:"idx"`
+        RequestIdx string `json:"requestIdx"`
+        Signature string `json:"signature"`
+        Revision int64 `json:"revision"`
+        SecondEventIdx string `json:"secondEventIdx"`
         Reason string `json:"reason"`
     }
     MatchReceiptRequest {
@@ -3376,6 +3432,8 @@ service platform {
     @handler matchReceipt
     post /v1/admin/exceptions/:idx/match (MatchReceiptRequest) returns (MatchReceiptResponse)
 
+    @handler prepareSolSupplement
+    post /v1/admin/exceptions/:idx/prepare-sol-supplement (PrepareSolSupplementRequest) returns (MatchReceiptResponse)
     @handler allocateReceipt
     post /v1/admin/exceptions/:idx/allocate (MatchReceiptRequest) returns (MatchReceiptResponse)
     @handler reviewSurplus
@@ -4942,6 +5000,10 @@ service platform {
     post /v1/user/base-surplus-returns/quote (BaseSurplusQuoteRequest) returns (BaseSurplusResponse)
     @handler authorizeBaseSurplus
     post /v1/user/base-surplus-returns/authorize (BaseSurplusAuthorizeRequest) returns (BaseSurplusResponse)
+    @handler listSolSupplements
+    post /v1/user/sol-supplements/list (SolSupplementListRequest) returns (SolSupplementListResponse)
+    @handler confirmSolSupplement
+    post /v1/user/sol-supplements/confirm (SolSupplementConfirmRequest) returns (SolSupplementResponse)
     @handler listSolSurplus
     post /v1/user/sol-surplus-returns/list (SolSurplusListRequest) returns (SolSurplusListResponse)
     @handler quoteSolSurplus

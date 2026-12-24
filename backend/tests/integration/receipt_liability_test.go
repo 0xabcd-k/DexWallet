@@ -294,3 +294,45 @@ func TestMerchantOverpaymentMigration(t *testing.T) {
 		t.Fatal("lost remainder on downgrade", pending, err)
 	}
 }
+
+func TestSolSupplementMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "supplement_upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for _, version := range []uint{139, 140, 139, 140} {
+		if err := m.Migrate(version); err != nil {
+			t.Fatal(version, err)
+		}
+	}
+	receipt := recordCollectionFixture(t, db, "sol")
+	a, q, _ := collectionSetup(db, receipt)
+	q.Purpose, q.Atoms = chainreceipt.ReceiveMerchantPayment, "2000"
+	if err := a.Register(ctx, q.Network, q.Recipient, chainreceipt.SingleUseAddress); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Open(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+ SELECT network,'supplement',slot+1,fee_payer,fee_atoms,fingerprint,evidence_json FROM chain_observed_transaction`)
+	mustExec(t, db, `INSERT INTO chain_transfer_event(transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+ SELECT t.id,e.instruction_index,e.asset_id,e.program_id,e.mint,e.decimals,e.source_account,e.source_owner,e.recipient_account,e.recipient_owner,e.amount_atoms
+ FROM chain_transfer_event e JOIN chain_observed_transaction t ON t.signature='supplement'`)
+	mustExec(t, db, `INSERT INTO chain_sol_supplement (request_id,first_event_id,second_event_id,first_revision,second_revision,proposal_idx)
+ SELECT (SELECT id FROM chain_receive_request),MIN(id),MAX(id),0,0,REPEAT('a',32) FROM chain_transfer_event`)
+	if err := m.Migrate(139); err == nil || !strings.Contains(err.Error(), "ck_no_sol_supplement") {
+		t.Fatal("expected supplement downgrade guard", err)
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM chain_sol_supplement WHERE confirmed_at IS NULL").Scan(&count); err != nil || count != 1 {
+		t.Fatal("lost pending proposal", count, err)
+	}
+}

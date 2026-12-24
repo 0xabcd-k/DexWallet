@@ -31,7 +31,8 @@ const CollectionSources = ` FROM chain_transfer_event e
   LEFT JOIN base_deposit_order bd ON x.network='` + chainassets.BaseSepolia + `' AND bd.tx_hash=x.signature
   LEFT JOIN tron_deposit_order nd ON x.network='` + chainassets.TRONNile + `' AND nd.tx_id=x.signature
   LEFT JOIN ton_deposit_order td ON x.network='` + chainassets.TONTestnet + `' AND td.receive_hash=x.signature
- WHERE (z.event_id IS NOT NULL OR (sr.event_id IS NULL AND br.event_id IS NULL AND tr.return_event_id IS NULL
+ WHERE NOT EXISTS (SELECT 1 FROM chain_sol_supplement spair WHERE spair.second_event_id=e.id AND spair.confirmed_at IS NOT NULL)
+   AND (z.event_id IS NOT NULL OR (sr.event_id IS NULL AND br.event_id IS NULL AND tr.return_event_id IS NULL
    AND sd.id IS NULL AND bd.id IS NULL AND nd.id IS NULL AND td.id IS NULL
    AND (x.network<>'` + chainassets.SolanaDevnet + `' OR NOT EXISTS (
        SELECT 1 FROM solana_payout p WHERE p.sender=e.source_owner AND p.signature=x.signature))

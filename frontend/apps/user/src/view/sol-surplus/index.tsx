@@ -14,6 +14,7 @@ import { approveBaseRefund, displayBase, displayETH, listBaseRefunds, proveBaseW
 import { nativeTonAsset, isNativeTon, isTestUSDTJetton, testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { rawTonWithdrawalAddress } from '../../app/native/chain-transfer/ton-withdrawal-address';
 import { approveTonRefund, displayTonRefund, listTonRefunds, needsTonFunding, proveTonWallet, quoteTonRefund } from '../../app/native/chain-transfer/ton-surplus';
+import { SupplementReceipts } from './supplements';
 import '../chain-assets/style.less';
 import './style.less';
 
@@ -23,7 +24,13 @@ export default function SolSurplus() {
   return <RequireAuth><WalletPicker key={userIdx} userIdx={userIdx}/></RequireAuth>;
 }
 
-export function WalletPicker({ userIdx }: { userIdx: string }) {
+export function SolSupplements() {
+  const { session } = useAuth();
+  const userIdx = session.credential?.idx ?? '';
+  return <RequireAuth><WalletPicker key={userIdx} userIdx={userIdx} supplement/></RequireAuth>;
+}
+
+export function WalletPicker({ userIdx, supplement = false }: { userIdx: string; supplement?: boolean }) {
   const { t } = useTranslation();
   const { wallets, loading, error, refresh } = useViewingWallets(userIdx);
   const [id, setId] = useState('');
@@ -41,19 +48,21 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
   });
   const selected = options.find(w => w.id === id) ?? options[0];
   return <section className="chain-assets surplus">
-    <label htmlFor="refund-asset">{t('surplusAsset')}</label>
-    <select id="refund-asset" value={asset} onChange={e => setAsset(e.target.value)}>
-      <option value={solanaDepositSOL}>SOL</option>
-      <option value={solanaDepositUSDC}>USDC</option>
-      {project && <option value={project.id}>{t('merchantTestUsdt')}</option>}
-      {baseAssets?.some(isBaseDepositETH) && <option value={baseDepositETH}>{t('chainNetwork_base-sepolia')} · ETH</option>}
-      {baseAssets?.some(isBaseDepositUSDC) && <option value={baseDepositUSDC}>{t('chainNetwork_base-sepolia')} · USDC</option>}
-      {tonAssets?.some(isTestUSDTJetton) && <option value={testJettonAsset}>{t('chainNetwork_ton-testnet')} · {t('merchantTestUsdt')}</option>}
-      {tonAssets?.some(isNativeTon) && <option value={nativeTonAsset}>{t('chainNetwork_ton-testnet')} · TON</option>}
-    </select>
-    {project && asset === project.id && <p className="chain-address">{t('surplusMint')} · {project.contract}</p>}
-    {catalog.error !== undefined && <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>}
-    <p className="chain-testnet">{t(asset === testJettonAsset ? 'surplusJettonIntro' : ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro')}</p>
+    {supplement ? <p className="chain-testnet">{t('supplementIntro')}</p> : <>
+      <label htmlFor="refund-asset">{t('surplusAsset')}</label>
+      <select id="refund-asset" value={asset} onChange={e => setAsset(e.target.value)}>
+        <option value={solanaDepositSOL}>SOL</option>
+        <option value={solanaDepositUSDC}>USDC</option>
+        {project && <option value={project.id}>{t('merchantTestUsdt')}</option>}
+        {baseAssets?.some(isBaseDepositETH) && <option value={baseDepositETH}>{t('chainNetwork_base-sepolia')} · ETH</option>}
+        {baseAssets?.some(isBaseDepositUSDC) && <option value={baseDepositUSDC}>{t('chainNetwork_base-sepolia')} · USDC</option>}
+        {tonAssets?.some(isTestUSDTJetton) && <option value={testJettonAsset}>{t('chainNetwork_ton-testnet')} · {t('merchantTestUsdt')}</option>}
+        {tonAssets?.some(isNativeTon) && <option value={nativeTonAsset}>{t('chainNetwork_ton-testnet')} · TON</option>}
+      </select>
+      {project && asset === project.id && <p className="chain-address">{t('surplusMint')} · {project.contract}</p>}
+      {catalog.error !== undefined && <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>}
+      <p className="chain-testnet">{t(asset === testJettonAsset ? 'surplusJettonIntro' : ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro')}</p>
+    </>}
     {loading && <p role="status">{t('common:loading')}</p>}
     {error !== undefined && <><Failure error={error}/><Button onClick={refresh}>{t('common:retry')}</Button></>}
     {!loading && !selected && <><p>{t(ton ? 'surplusTonNoWallet' : base ? 'surplusBaseNoWallet' : 'surplusNoWallet')}</p><Link to="/local-wallets">{t('localWallets')}</Link></>}
@@ -63,7 +72,9 @@ export function WalletPicker({ userIdx }: { userIdx: string }) {
         {options.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address.slice(-6)}</option>)}
       </select>
       <p className="chain-address">{selected.address}</p>
-      <Refunds key={selected.id + selected.address + asset} asset={asset} userIdx={userIdx} id={selected.id} wallet={selected.address}/>
+      {supplement
+        ? <SupplementReceipts key={selected.id + selected.address} userIdx={userIdx} id={selected.id} wallet={selected.address}/>
+        : <Refunds key={selected.id + selected.address + asset} asset={asset} userIdx={userIdx} id={selected.id} wallet={selected.address}/>}
     </>}
   </section>;
 }

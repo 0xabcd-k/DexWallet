@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, Checkbox, Drawer, Popconfirm, Table, Tag } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
+import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, PrepareSolSupplementRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { EvidenceAssignment } from './evidence-assignment';
@@ -22,28 +22,37 @@ function MatchReceipt({ row, onMatched }: { row: Item; onMatched: (result: Match
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const split = row.canAllocate;
-  const ready = reason.trim() !== '' && !busy && error === undefined;
+  const supplement = row.canPrepareSupplement;
+  const [partner, setPartner] = useState('');
+  const secondEventIdx = partner.trim();
+  const ready = reason.trim() !== '' && !busy && error === undefined &&
+    (!supplement || (/^0\d{16,19}$/.test(secondEventIdx) && secondEventIdx !== row.idx));
   async function match() {
-    if (!ready || !(split || row.canMatch) || !row.requestIdx) return;
+    if (!ready || !(supplement || split || row.canMatch) || !row.requestIdx) return;
     setBusy(true);
-    const body: MatchReceiptRequest = {
+    const terms: MatchReceiptRequest = {
       signature: row.signature, requestIdx: row.requestIdx, revision: row.revision, reason: reason.trim(),
     };
+    const body: PrepareSolSupplementRequest | MatchReceiptRequest = supplement ? { ...terms, secondEventIdx } : terms;
+    const action = supplement ? '/prepare-sol-supplement' : split ? '/allocate' : '/match';
     try {
-      onMatched(await client.request('/exceptions/' + row.idx + (split ? '/allocate' : '/match'), decodeData<MatchReceiptData>, { method: 'POST', body }));
+      onMatched(await client.request('/exceptions/' + row.idx + action, decodeData<MatchReceiptData>, { method: 'POST', body }));
     } catch (e) { setError(e); setBusy(false); }
   }
   return <>
-    <p>{t(split ? 'exAllocateHelp' : 'exMatchHelp')}</p>
+    <p>{t(supplement ? 'exPairHelp' : split ? 'exAllocateHelp' : 'exMatchHelp')}</p>
     <form onSubmit={e => e.preventDefault()}>
+      {supplement && <label className="pr-wide">{t('exSecondEvent')}
+        <input required maxLength={20} value={partner} disabled={busy} onChange={e => setPartner(e.target.value)}/>
+      </label>}
       <label className="pr-wide">{t('boReason')}
         <textarea rows={2} maxLength={512} required value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/>
       </label>
-      <Popconfirm title={t(split ? 'exAllocateConfirm' : 'exMatchConfirm', {
-        event: row.idx, request: row.requestIdx, principal: row.expectedQuantity, excess: row.excessQuantity, asset: row.assetId,
+      <Popconfirm title={t(supplement ? 'exPairConfirm' : split ? 'exAllocateConfirm' : 'exMatchConfirm', {
+        event: row.idx, second: secondEventIdx, request: row.requestIdx, principal: row.expectedQuantity, excess: row.excessQuantity, asset: row.assetId,
       })}
         okText={t('boConfirm')} cancelText={t('boCancel')} onConfirm={match} disabled={!ready}>
-        <Button type="primary" loading={busy} disabled={!ready}>{t(split ? 'exAllocate' : 'exMatch')}</Button>
+        <Button type="primary" loading={busy} disabled={!ready}>{t(supplement ? 'exPair' : split ? 'exAllocate' : 'exMatch')}</Button>
       </Popconfirm>
     </form>
     {error !== undefined && <><Failure error={error}/><p>{t('prRefresh')}</p></>}
@@ -128,6 +137,7 @@ function CaseDetails({ row: r, asOf, refresh, onMatched }: {
           [t('prObserved'), utcTime(r.createdAt)], [t('exIncluded'), r.includedAt ? utcTime(r.includedAt) : undefined],
           [t('prSender'), r.sender], [t(receipt ? 'prReceiver' : 'exTo'), r.recipient],
           [t('exPending'), r.liabilityQuantity], [t('exAllocated'), r.allocatedQuantity],
+          [t('exShort'), r.shortQuantity], [t('exPartner'), r.supplementPartnerIdx],
           [t('exExcess'), r.canAllocate ? r.excessQuantity : undefined],
           [t('workAsset'), r.assetId], [t(receipt ? 'exReceived' : 'workAmount'), r.quantity ?? (r.amountUsd && r.amountUsd + ' USD')],
         ]}/>
@@ -140,7 +150,7 @@ function CaseDetails({ row: r, asOf, refresh, onMatched }: {
           [t('exFrom'), r.expectedSender], [t('exStart'), r.opensAt ? utcTime(r.opensAt) : undefined],
           [t('prExpires'), r.expiresAt ? utcTime(r.expiresAt) : undefined], [t('exMatched'), r.matchedEventIdx],
         ]}/>
-        {receipt && (r.canMatch || r.canAllocate) && r.requestIdx && <MatchReceipt row={r} onMatched={onMatched}/>}
+        {receipt && (r.canMatch || r.canAllocate || r.canPrepareSupplement) && r.requestIdx && <MatchReceipt row={r} onMatched={onMatched}/>}
       </article>}
       {receipt && (r.canReviewReturn || r.returnState) && <SurplusReturn row={r} refresh={refresh}/>}
       <article className="pr-wide">
@@ -167,7 +177,7 @@ export function Exceptions() {
   const [version, reload] = useState(0);
   const [data, setData] = useState<AdminExceptionsData>();
   const [row, setRow] = useState<Item>();
-  const [matched, setMatched] = useState<MatchReceiptData & { split: boolean }>();
+  const [matched, setMatched] = useState<MatchReceiptData & { split: boolean; supplement: boolean }>();
   const [error, setError] = useState<unknown>();
   useEffect(() => {
     const controller = new AbortController();
@@ -184,7 +194,7 @@ export function Exceptions() {
   const change = (group: string, dueOnly: boolean, p = 1) => setParams({ scope: group, page: String(p), dueOnly: String(dueOnly) });
   const refresh = () => { setMatched(undefined); reload(v => v + 1); };
   function onMatched(result: MatchReceiptData) {
-    setMatched({ ...result, split: row?.canAllocate === true });
+    setMatched({ ...result, split: row?.canAllocate === true, supplement: row?.canPrepareSupplement === true });
     setRow(undefined);
     reload(v => v + 1);
   }
@@ -197,7 +207,7 @@ export function Exceptions() {
       </div>
     </header>
     {scope === 'receipt' && matched && <div role="status" className="md-paused">
-      {t(matched.split ? 'exAllocatedResult' : 'exMatchedResult', { event: matched.eventIdx, request: matched.requestIdx })}
+      {t(matched.supplement ? 'exPairResult' : matched.split ? 'exAllocatedResult' : 'exMatchedResult', { event: matched.eventIdx, request: matched.requestIdx })}
     </div>}
     {scope === 'receipt' && data && <section className="md-orders">
       <div className="md-bar">

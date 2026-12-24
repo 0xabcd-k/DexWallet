@@ -176,6 +176,9 @@ type AdminExceptionItem struct {
 	AllocatedQuantity    string   `json:"allocatedQuantity,optional,omitempty"`
 	ExcessQuantity       string   `json:"excessQuantity,optional,omitempty"`
 	CanAllocate          bool     `json:"canAllocate"`
+	ShortQuantity        string   `json:"shortQuantity,optional,omitempty"`
+	CanPrepareSupplement bool     `json:"canPrepareSupplement,optional,omitempty"`
+	SupplementPartnerIdx string   `json:"supplementPartnerIdx,optional,omitempty"`
 	ReturnState          string   `json:"returnState,optional,omitempty"`
 	ReturnResponsibility string   `json:"returnResponsibility,optional,omitempty"`
 	ReturnSignature      string   `json:"returnSignature,optional,omitempty"`
@@ -3517,6 +3520,15 @@ type PendingSettlementAddressesResponse struct {
 	Data    PendingSettlementAddressesData `json:"data"`
 }
 
+type PrepareSolSupplementRequest struct {
+	Idx            string `path:"idx"`
+	RequestIdx     string `json:"requestIdx"`
+	Signature      string `json:"signature"`
+	Revision       int64  `json:"revision"`
+	SecondEventIdx string `json:"secondEventIdx"`
+	Reason         string `json:"reason"`
+}
+
 type QuoteSolSettlementRequest struct {
 	TonPublicKey   string `json:"tonPublicKey,optional"`
 	AddressVersion int64  `json:"addressVersion"`
@@ -4059,6 +4071,58 @@ type SolSettlementResponse struct {
 	Message string            `json:"message"`
 	TraceId string            `json:"traceId"`
 	Data    SolSettlementData `json:"data"`
+}
+
+type SolSupplementConfirmRequest struct {
+	RequestIdx      string `json:"requestIdx"`
+	ProposalIdx     string `json:"proposalIdx"`
+	SignedUntil     int64  `json:"signedUntil"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type SolSupplementItem struct {
+	RequestIdx    string               `json:"requestIdx"`
+	ProposalIdx   string               `json:"proposalIdx"`
+	MerchantIdx   string               `json:"merchantIdx"`
+	Wallet        string               `json:"wallet"`
+	Collector     string               `json:"collector"`
+	TotalLamports string               `json:"totalLamports"`
+	First         SolSupplementPayment `json:"first"`
+	Second        SolSupplementPayment `json:"second"`
+	Confirmed     bool                 `json:"confirmed"`
+}
+
+type SolSupplementListData struct {
+	Items   []SolSupplementItem `json:"items"`
+	HasMore bool                `json:"hasMore"`
+}
+
+type SolSupplementListRequest struct {
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+	Page          int64  `json:"page,default=1"`
+}
+
+type SolSupplementListResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    SolSupplementListData `json:"data"`
+}
+
+type SolSupplementPayment struct {
+	EventIdx    string `json:"eventIdx"`
+	Signature   string `json:"signature"`
+	Instruction int64  `json:"instruction"`
+	Lamports    string `json:"lamports"`
+}
+
+type SolSupplementResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    SolSupplementItem `json:"data"`
 }
 
 type SolSurplusAccess struct {

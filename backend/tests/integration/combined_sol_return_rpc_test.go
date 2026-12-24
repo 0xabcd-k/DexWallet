@@ -40,12 +40,17 @@ const refundTestHash = "F1VvomZpGxaB9taEwSuT1WwAaqP99RYjQXoEkodmvxhA"
 
 func refundEvidence(t *testing.T, src, dst, sig, memo string, when int64) chainassets.SolanaEvidence {
 	t.Helper()
+	return solTransferEvidence(t, src, dst, sig, memo, when, 900, 100000)
+}
+
+func solTransferEvidence(t *testing.T, src, dst, sig, memo string, when int64, slot, lamports int) chainassets.SolanaEvidence {
+	t.Helper()
 	key := func(owner string, signer, writable bool) any {
 		return map[string]any{"pubkey": owner, "signer": signer, "writable": writable}
 	}
 	keys := []any{key(src, true, true), key(dst, false, true), key(solanaspl.SystemProgram, false, false)}
-	pre, post := []int{4000000, 1000000, 1}, []int{3895000, 1100000, 1}
-	ix := []any{map[string]any{"programId": solanaspl.SystemProgram, "parsed": map[string]any{"type": "transfer", "info": map[string]any{"source": src, "destination": dst, "lamports": 100000}}}}
+	pre, post := []int{4000000, 1000000, 1}, []int{4000000 - 5000 - lamports, 1000000 + lamports, 1}
+	ix := []any{map[string]any{"programId": solanaspl.SystemProgram, "parsed": map[string]any{"type": "transfer", "info": map[string]any{"source": src, "destination": dst, "lamports": lamports}}}}
 	if memo != "" {
 		keys = append(keys, key(solanaspl.MemoProgram, false, false))
 		pre = append(pre, 1)
@@ -53,11 +58,11 @@ func refundEvidence(t *testing.T, src, dst, sig, memo string, when int64) chaina
 		ix = append(ix, map[string]any{"programId": solanaspl.MemoProgram, "parsed": memo})
 	}
 	msg := map[string]any{"accountKeys": keys, "instructions": ix, "recentBlockhash": refundTestHash}
-	raw, e := json.Marshal(map[string]any{"slot": 900, "version": "legacy", "blockTime": when, "meta": map[string]any{"err": nil, "fee": 5000, "preBalances": pre, "postBalances": post}, "transaction": map[string]any{"signatures": []string{sig}, "message": msg}})
+	raw, e := json.Marshal(map[string]any{"slot": slot, "version": "legacy", "blockTime": when, "meta": map[string]any{"err": nil, "fee": 5000, "preBalances": pre, "postBalances": post}, "transaction": map[string]any{"signatures": []string{sig}, "message": msg}})
 	if e != nil {
 		t.Fatal(e)
 	}
-	return chainassets.SolanaEvidence{Transaction: raw, Status: json.RawMessage(`{"context":{"slot":910},"value":[{"slot":900,"err":null,"confirmationStatus":"finalized"}]}`)}
+	return chainassets.SolanaEvidence{Transaction: raw, Status: json.RawMessage(`{"context":{"slot":910},"value":[{"slot":` + strconv.Itoa(slot) + `,"err":null,"confirmationStatus":"finalized"}]}`)}
 }
 
 type refundBlock struct {

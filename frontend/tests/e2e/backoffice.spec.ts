@@ -629,6 +629,48 @@ for (const { symbol, assetId } of [
   await expect(amount('Total charged to payer in ' + symbol)).toHaveText('0.015463');
 });
 
+test('exception desk proposes an exact SOL supplement and keeps both receipts pending', async ({ page }) => {
+  await openAdminSession(page);
+  const second = '01234567890123460';
+  const row: AdminExceptionItem = {
+    kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'first-receipt',
+    assetId: 'solana-devnet:sol', recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
+    expectedAssetId: 'solana-devnet:sol', quantity: '0.7', expectedQuantity: '1', shortQuantity: '0.3',
+    liabilityQuantity: '0.7', canReviewReturn: false, canAllocate: false, canMatch: false, canPrepareSupplement: true,
+    revision: 2, position: 0, eventKind: 'solana_instruction', createdAt: emptyWorkbench.asOf, issues: ['underpaid'], merchantIdx: userIdx,
+  };
+  let pairs = 0;
+  await page.route('**/api/v1/admin/exceptions?*', route => {
+    const item = pairs ? { ...row, canPrepareSupplement: false, supplementPartnerIdx: second } : row;
+    return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items: [item], hasMore: false,
+      liabilities: [{ network: 'solana-devnet', assetId: row.assetId, quantity: '1', eventCount: 2 }] }) });
+  });
+  await page.route('**/api/v1/admin/exceptions/' + row.idx + '/prepare-sol-supplement', route => {
+    expect(route.request().postDataJSON()).toEqual({ requestIdx: row.requestIdx, signature: row.signature,
+      reason: 'verified both receipts', secondEventIdx: second, revision: 2 });
+    pairs++;
+    return route.fulfill({ json: envelope({ eventIdx: row.idx, requestIdx: row.requestIdx }) });
+  });
+  await page.goto('http://127.0.0.1:5175/exceptions');
+  await page.getByRole('button', { name: 'Review evidence' }).click();
+  const drawer = page.getByRole('dialog');
+  const submit = drawer.getByRole('button', { name: 'Request wallet confirmation' });
+  await expect(drawer.getByText('0.3', { exact: true })).toBeVisible();
+  await drawer.getByLabel('Reason', { exact: true }).fill('verified both receipts');
+  await drawer.getByLabel('Second receipt idx').fill(row.idx);
+  await expect(submit).toBeDisabled();
+  await drawer.getByLabel('Second receipt idx').fill(second);
+  await submit.click();
+  await expect(page.getByText('Ask the wallet to apply', { exact: false })).toContainText(second);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText('awaits wallet confirmation', { exact: false })).toBeVisible();
+  await expect(page.getByText('Receipts · 2')).toBeVisible();
+  await page.getByRole('button', { name: 'Review evidence' }).click();
+  await expect(drawer.getByText(second)).toBeVisible();
+  await expect(submit).toHaveCount(0);
+  expect(pairs).toBe(1);
+});
+
 test('exception desk rechecks the original request and refreshes the full pending liability', async ({ page }) => {
   await openAdminSession(page);
   const r: AdminExceptionItem = {

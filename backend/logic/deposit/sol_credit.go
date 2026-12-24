@@ -104,8 +104,10 @@ func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Serv
 func checkSolReceiptAvailable(ctx context.Context, session sqlx.Session, order *model.SolDepositOrder) error {
 	var assigned bool
 	err := session.QueryRowCtx(ctx, &assigned, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction t
-			JOIN chain_transfer_event e ON e.transaction_id=t.id JOIN chain_receive_request r ON r.matched_event_id=e.id
-			WHERE t.network=? AND t.signature=? AND e.event_kind=?)`,
+			JOIN chain_transfer_event e ON e.transaction_id=t.id
+			WHERE t.network=? AND t.signature=? AND e.event_kind=? AND (
+			EXISTS(SELECT 1 FROM chain_receive_request r WHERE r.matched_event_id=e.id) OR
+			EXISTS(SELECT 1 FROM chain_sol_supplement s WHERE s.second_event_id=e.id AND s.confirmed_at IS NOT NULL)))`,
 		chainassets.SolanaDevnet, order.TxSignature.String, chainreceipt.SolanaInstruction)
 	if err != nil {
 		return err

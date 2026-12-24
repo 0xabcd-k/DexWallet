@@ -1,0 +1,295 @@
+package backoffice
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
+	"github.com/0xabcd-k/DexWallet/backend/logic/user"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const actionPrepareSolSupplement = "prepare_sol_supplement"
+
+type SolSupplementPayment struct {
+	EventIdx, Signature, Lamports string
+	Instruction                   int64
+}
+
+type SolSupplement struct {
+	RequestIdx, ProposalIdx, MerchantIdx string
+	Wallet, Collector, TotalLamports     string
+	First, Second                        SolSupplementPayment
+	Confirmed                            bool
+}
+
+func SolSupplementInquiry(idx, wallet string, until int64) string {
+	return fmt.Sprintf("DexWallet SOL supplement inquiry v1\nNetwork: solana-devnet\nAccount: %s\nWallet: %s\nRead paired receipts only. No allocation, payment or fee authorization.\nValid until (Unix): %d", idx, wallet, until)
+}
+
+func (v SolSupplement) Message(idx string, until int64) string {
+	return fmt.Sprintf("DexWallet SOL supplement v1\nNetwork: solana-devnet\nAccount: %s\nWallet: %s\nCollector: %s\nMerchant: %s\nRequest: %s\nProposal: %s\nFirst: %s %s %d %s\nSecond: %s %s %d %s\nTotal lamports: %s\nApply these two receipts only. No new transfer or fee.\nValid until (Unix): %d",
+		idx, v.Wallet, v.Collector, v.MerchantIdx, v.RequestIdx, v.ProposalIdx,
+		v.First.EventIdx, v.First.Signature, v.First.Instruction, v.First.Lamports,
+		v.Second.EventIdx, v.Second.Signature, v.Second.Instruction, v.Second.Lamports, v.TotalLamports, until)
+}
+
+func supplementError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, chainreceipt.ErrReceiveMismatch) || errors.Is(err, chainreceipt.ErrReceiveConflict) {
+		return apperror.New(apperror.Conflict, err)
+	}
+	return err
+}
+
+func lockSupplementRequest(ctx context.Context, tx sqlx.Session, id int64) (*model.ChainReceiveRequest, error) {
+	var r model.ChainReceiveRequest
+	err := tx.QueryRowCtx(ctx, &r, "SELECT * FROM chain_receive_request WHERE id=? FOR UPDATE", id)
+	return &r, err
+}
+
+// Proposing a pair has no effect on attribution. Only the original payer can
+// bind it. A new handoff invalidates the old pair and permits a new proposal.
+func (s *Service) PrepareSolSupplement(ctx context.Context, actor Actor, in ReceiptMatch, secondIdx string) error {
+	if actor.Realm != Admin {
+		return apperror.New(apperror.PermissionDenied, nil)
+	}
+	if !s.localPaymentsEnabled {
+		return apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	request, e1 := s.Decode(ReceiveRequestRealm, in.RequestIdx)
+	first, e2 := s.Decode(TransferEventRealm, in.EventIdx)
+	second, e3 := s.Decode(TransferEventRealm, secondIdx)
+	if e1 != nil || e2 != nil || e3 != nil || first == second || !reasonOK(in.Reason) || in.Revision < 0 || len(in.Signature) > 88 || in.Signature == "" {
+		return apperror.New(apperror.InvalidArgument, nil)
+	}
+	target := &Account{Id: first}
+	err := s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		m := s.store.session(tx)
+		if _, err := s.check(ctx, m, actor, true, true); err != nil {
+			return err
+		}
+		q, err := lockSupplementRequest(ctx, tx, request)
+		if err != nil {
+			return err
+		}
+		parts, err := chainreceipt.LockSolParts(ctx, tx, q, first, second)
+		if err != nil {
+			return err
+		}
+		if parts[0].Signature != in.Signature {
+			return chainreceipt.ErrReceiveMismatch
+		}
+		if err = checkReceiptRevision(ctx, tx, first, in.Signature, in.Revision); err != nil {
+			return err
+		}
+		secondRevision, err := receiptRevision(ctx, tx, second, parts[1].Signature)
+		if err != nil {
+			return err
+		}
+		var old model.ChainSolSupplement
+		err = tx.QueryRowCtx(ctx, &old, "SELECT * FROM chain_sol_supplement WHERE request_id=? FOR UPDATE", request)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if old.ConfirmedAt.Valid {
+				return chainreceipt.ErrReceiveConflict
+			}
+			var active bool
+			if err = tx.QueryRowCtx(ctx, &active, "SELECT EXISTS(SELECT 1 FROM chain_sol_supplement p WHERE p.request_id=? AND "+supplementCurrent+")", request); err != nil {
+				return err
+			}
+			if active {
+				if old.FirstEventId == first && old.SecondEventId == second {
+					return nil
+				}
+				return chainreceipt.ErrReceiveConflict
+			}
+		}
+		var nonce [16]byte
+		if _, err = rand.Read(nonce[:]); err != nil {
+			return err
+		}
+		proposal := hex.EncodeToString(nonce[:])
+		if old.RequestId != 0 {
+			_, err = tx.ExecCtx(ctx, `UPDATE chain_sol_supplement SET first_event_id=?,second_event_id=?,first_revision=?,second_revision=?,proposal_idx=? WHERE request_id=?`, first, second, in.Revision, secondRevision, proposal, request)
+		} else {
+			_, err = tx.ExecCtx(ctx, `INSERT INTO chain_sol_supplement(first_event_id,second_event_id,first_revision,second_revision,proposal_idx,request_id) VALUES(?,?,?,?,?,?)`, first, second, in.Revision, secondRevision, proposal, request)
+		}
+		if err != nil {
+			return err
+		}
+		after := fmt.Sprintf("%s %s v%d %s v%d %s", in.RequestIdx, in.EventIdx, in.Revision, secondIdx, secondRevision, proposal)
+		return s.audit(ctx, m, actor, actionPrepareSolSupplement, TransferEventRealm, target, old.ProposalIdx, after, in.Reason, ResultSuccess)
+	})
+	if err != nil {
+		return s.failure(ctx, actor, actionPrepareSolSupplement, TransferEventRealm, target, in.Reason, supplementError(err))
+	}
+	return nil
+}
+
+// The transfer event ID identifies one immutable signature and instruction.
+const supplementCurrent = `NOT EXISTS (SELECT 1 FROM merchant_sol_evidence_review rv WHERE rv.attempt_kind='` + paymentreview.Receipt + `' AND
+ ((rv.source_id=p.first_event_id AND rv.revision>p.first_revision) OR (rv.source_id=p.second_event_id AND rv.revision>p.second_revision)))`
+
+const supplementDetails = `SELECT p.*,q.beneficiary_id,q.payer_owner,a.owner collector,q.amount_atoms,
+ f.amount_atoms first_amount,f.instruction_index first_position,x.signature first_signature,
+ t.amount_atoms second_amount,t.instruction_index second_position,y.signature second_signature
+ FROM chain_sol_supplement p JOIN chain_receive_request q ON q.id=p.request_id
+ JOIN chain_receive_address a ON a.id=q.address_id
+ JOIN chain_transfer_event f ON f.id=p.first_event_id JOIN chain_observed_transaction x ON x.id=f.transaction_id
+ JOIN chain_transfer_event t ON t.id=p.second_event_id JOIN chain_observed_transaction y ON y.id=t.transaction_id`
+
+type supplementRow struct {
+	model.ChainSolSupplement
+	Merchant        int64  `db:"beneficiary_id"`
+	Wallet          string `db:"payer_owner"`
+	Collector       string `db:"collector"`
+	Total           string `db:"amount_atoms"`
+	FirstAmount     string `db:"first_amount"`
+	FirstPosition   int64  `db:"first_position"`
+	FirstSignature  string `db:"first_signature"`
+	SecondAmount    string `db:"second_amount"`
+	SecondPosition  int64  `db:"second_position"`
+	SecondSignature string `db:"second_signature"`
+}
+
+func (s *Service) supplementView(r supplementRow) (v SolSupplement, err error) {
+	v = SolSupplement{ProposalIdx: r.ProposalIdx, Wallet: r.Wallet, Collector: r.Collector, TotalLamports: r.Total, Confirmed: r.ConfirmedAt.Valid,
+		First:  SolSupplementPayment{Signature: r.FirstSignature, Instruction: r.FirstPosition, Lamports: r.FirstAmount},
+		Second: SolSupplementPayment{Signature: r.SecondSignature, Instruction: r.SecondPosition, Lamports: r.SecondAmount}}
+	if v.RequestIdx, err = s.Idx(ReceiveRequestRealm, r.RequestId); err != nil {
+		return
+	}
+	if v.MerchantIdx, err = s.Idx(MerchantProfile, r.Merchant); err != nil {
+		return
+	}
+	if v.First.EventIdx, err = s.Idx(TransferEventRealm, r.FirstEventId); err != nil {
+		return
+	}
+	v.Second.EventIdx, err = s.Idx(TransferEventRealm, r.SecondEventId)
+	return
+}
+
+func validSupplementTime(until int64) bool {
+	now := time.Now()
+	return until > now.Unix() && until <= now.Add(surplusReadWindow+30*time.Second).Unix()
+}
+
+func (s *Service) ListSolSupplements(ctx context.Context, actor user.Actor, wallet, signature string, until, page int64) ([]SolSupplement, bool, error) {
+	if !s.localPaymentsEnabled {
+		return nil, false, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if page < 1 || page > 1000000 {
+		return nil, false, apperror.New(apperror.InvalidArgument, nil)
+	}
+	idx, err := s.Idx(Product, actor.UserID)
+	if err != nil {
+		return nil, false, err
+	}
+	if actor.UserID <= 0 || !validSupplementTime(until) || !verifySurplusSignature(wallet, SolSupplementInquiry(idx, wallet, until), signature) {
+		return nil, false, apperror.New(apperror.PermissionDenied, nil)
+	}
+	var rows []supplementRow
+	err = s.store.conn.QueryRowsCtx(ctx, &rows, supplementDetails+` WHERE q.payer_owner=? AND (
+	 (p.confirmed_at IS NULL AND q.matched_event_id IS NULL AND `+supplementCurrent+`) OR
+	 (p.confirmed_at IS NOT NULL AND q.matched_event_id=p.first_event_id))
+	 ORDER BY p.confirmed_at IS NULL DESC,p.request_id DESC LIMIT ? OFFSET ?`, wallet, PageSize+1, (page-1)*PageSize)
+	if err != nil {
+		return nil, false, err
+	}
+	more := len(rows) > PageSize
+	if more {
+		rows = rows[:PageSize]
+	}
+	items := make([]SolSupplement, 0, len(rows))
+	for _, r := range rows {
+		v, err := s.supplementView(r)
+		if err != nil {
+			return nil, false, err
+		}
+		items = append(items, v)
+	}
+	return items, more, nil
+}
+
+func (s *Service) ConfirmSolSupplement(ctx context.Context, actor user.Actor, requestIdx, proposal, signature string, until int64) (SolSupplement, error) {
+	var out SolSupplement
+	if !s.localPaymentsEnabled {
+		return out, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	id, err := s.Decode(ReceiveRequestRealm, requestIdx)
+	if err != nil || len(proposal) != 32 || len(signature) > 88 || signature == "" {
+		return out, apperror.New(apperror.InvalidArgument, err)
+	}
+	idx, err := s.Idx(Product, actor.UserID)
+	if err != nil {
+		return out, err
+	}
+	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		if _, e := s.users.CheckActorInSession(ctx, tx, actor); e != nil {
+			return e
+		}
+		q, e := lockSupplementRequest(ctx, tx, id)
+		if e != nil {
+			return e
+		}
+		var r supplementRow
+		if e = tx.QueryRowCtx(ctx, &r, supplementDetails+" WHERE p.request_id=? AND p.proposal_idx=? FOR UPDATE", id, proposal); e != nil {
+			return e
+		}
+		if out, e = s.supplementView(r); e != nil {
+			return e
+		}
+		if out.Confirmed {
+			if r.UserId.Int64 == actor.UserID && r.WalletSignature == signature && r.SignedUntil == until && q.MatchedEventId.Int64 == r.FirstEventId {
+				return nil
+			}
+			return chainreceipt.ErrReceiveConflict
+		}
+		if !validSupplementTime(until) || !verifySurplusSignature(r.Wallet, out.Message(idx, until), signature) {
+			return apperror.New(apperror.PermissionDenied, nil)
+		}
+		if _, e = chainreceipt.LockSolParts(ctx, tx, q, r.FirstEventId, r.SecondEventId); e != nil {
+			return e
+		}
+		if e = checkReceiptRevision(ctx, tx, r.FirstEventId, r.FirstSignature, r.FirstRevision); e != nil {
+			return e
+		}
+		if e = checkReceiptRevision(ctx, tx, r.SecondEventId, r.SecondSignature, r.SecondRevision); e != nil {
+			return e
+		}
+		res, e := tx.ExecCtx(ctx, `UPDATE chain_receive_request SET matched_event_id=? WHERE id=? AND matched_event_id IS NULL`, r.FirstEventId, id)
+		if e != nil {
+			return e
+		}
+		if n, e := res.RowsAffected(); e != nil {
+			return e
+		} else if n != 1 {
+			return chainreceipt.ErrReceiveConflict
+		}
+		res, e = tx.ExecCtx(ctx, `UPDATE chain_sol_supplement SET user_id=?,wallet_signature=?,signed_until=?,confirmed_at=UTC_TIMESTAMP(6)
+		 WHERE request_id=? AND confirmed_at IS NULL AND UNIX_TIMESTAMP()<?`, actor.UserID, signature, until, id, until)
+		if e != nil {
+			return e
+		}
+		if n, e := res.RowsAffected(); e != nil {
+			return e
+		} else if n != 1 {
+			return chainreceipt.ErrReceiveConflict
+		}
+		out.Confirmed = true
+		return nil
+	})
+	return out, supplementError(err)
+}

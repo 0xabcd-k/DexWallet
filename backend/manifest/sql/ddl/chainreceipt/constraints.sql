@@ -126,3 +126,13 @@ ALTER TABLE chain_ton_surplus_attempt
     AND storage_nano>=0 AND gain_atoms>=0 AND fee_bearer IN ('','payer','platform')
     AND (actual_nano IS NOT NULL OR (failure_json IS NULL AND fee_bearer='' AND gain_atoms=0))
     AND (failure_json IS NULL OR gain_atoms=0));
+
+ALTER TABLE chain_sol_supplement
+ ADD CONSTRAINT fk_sol_supplement_request FOREIGN KEY (request_id) REFERENCES chain_receive_request (id),
+ ADD CONSTRAINT fk_sol_supplement_first FOREIGN KEY (first_event_id) REFERENCES chain_transfer_event (id),
+ ADD CONSTRAINT fk_sol_supplement_second FOREIGN KEY (second_event_id) REFERENCES chain_transfer_event (id),
+ ADD CONSTRAINT fk_sol_supplement_user FOREIGN KEY (user_id) REFERENCES `user` (id),
+ ADD CONSTRAINT ck_sol_supplement_terms CHECK (first_event_id<>second_event_id AND first_revision>=0 AND second_revision>=0 AND CHAR_LENGTH(proposal_idx)=32),
+ ADD CONSTRAINT ck_sol_supplement_confirmation CHECK (
+    (confirmed_at IS NULL AND user_id IS NULL AND wallet_signature='' AND signed_until=0) OR
+    (confirmed_at IS NOT NULL AND user_id IS NOT NULL AND wallet_signature<>'' AND signed_until>0));
