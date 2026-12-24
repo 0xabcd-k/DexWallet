@@ -1,4 +1,4 @@
-// Isolated Base Sepolia ETH overpayment refunds. Never reads a payer key.
+// Isolated Base Sepolia ETH and USDC overpayment refunds. Never reads a payer key.
 package main
 
 import (
@@ -21,7 +21,8 @@ import (
 
 func run() error {
 	action := flag.String("action", "inspect", "inspect, sign-accepted or step")
-	incoming := flag.String("incoming", "", "original Base Sepolia ETH transaction hash")
+	incoming := flag.String("incoming", "", "original Base Sepolia transaction hash")
+	logIndex := flag.Int("log-index", -1, "original USDC Transfer log index, omit for native ETH")
 	idx := flag.String("quote-idx", "", "exact wallet-approved quote for sign-accepted or step")
 	hash := flag.String("outgoing", "", "exact signed transfer hash for step")
 	file := flag.String("sponsor-key-file", "", "dedicated Sepolia sponsor hex key file for sign-accepted")
@@ -44,14 +45,14 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=136 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=137 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=136 required")
+		return errors.New("clean business schema >=137 required")
 	}
 	svc := bo.NewSepoliaSurplusReturns(db)
-	row, err := svc.Inspect(ctx, *incoming)
+	row, err := svc.Inspect(ctx, *incoming, *logIndex)
 	if err != nil {
 		return err
 	}

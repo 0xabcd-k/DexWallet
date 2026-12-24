@@ -904,6 +904,7 @@ type BaseRefundResponse struct {
 }
 
 type BaseSurplusAccess struct {
+	AssetId       string `json:"assetId,optional,omitempty"`
 	Wallet        string `json:"wallet"`
 	ReadUntil     int64  `json:"readUntil"`
 	ReadSignature string `json:"readSignature"`
@@ -916,15 +917,27 @@ type BaseSurplusAuthorizeRequest struct {
 }
 
 type BaseSurplusItem struct {
+	AssetId        string `json:"assetId"`
+	Contract       string `json:"contract,optional,omitempty"`
+	LogIndex       int64  `json:"logIndex"`
+	EthUsd         string `json:"ethUsd,optional,omitempty"`
+	UsdcUsd        string `json:"usdcUsd,optional,omitempty"`
+	ExcessAtoms    string `json:"excessAtoms"`
+	PendingAtoms   string `json:"pendingAtoms"`
+	ChargedAtoms   string `json:"chargedAtoms"`
+	SentAtoms      string `json:"sentAtoms,optional,omitempty"`
+	BudgetAtoms    string `json:"budgetAtoms,optional,omitempty"`
+	TotalCapAtoms  string `json:"totalCapAtoms,optional,omitempty"`
+	NetAtoms       string `json:"netAtoms,optional,omitempty"`
 	EventIdx       string `json:"eventIdx"`
 	Incoming       string `json:"incoming"`
 	Wallet         string `json:"wallet"`
 	Collector      string `json:"collector"`
 	State          string `json:"state"`
 	Responsibility string `json:"responsibility,optional,omitempty"`
-	ExcessWei      string `json:"excessWei"`
-	PendingWei     string `json:"pendingWei"`
-	ChargedWei     string `json:"chargedWei"`
+	ExcessWei      string `json:"excessWei,optional,omitempty"`
+	PendingWei     string `json:"pendingWei,optional,omitempty"`
+	ChargedWei     string `json:"chargedWei,optional,omitempty"`
 	Outgoing       string `json:"outgoing,optional,omitempty"`
 	SentWei        string `json:"sentWei,optional,omitempty"`
 	LastFeeWei     string `json:"lastFeeWei,optional,omitempty"`

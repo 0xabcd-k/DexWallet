@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -22,6 +23,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
 	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/ethereum/go-ethereum/accounts"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -38,14 +40,14 @@ func signSurplusETH(t *testing.T, key *ecdsa.PrivateKey, msg string) string {
 	return hexutil.Encode(sig)
 }
 
-func baseSurplusReader(t *testing.T, s *bo.Service, payer *ecdsa.PrivateKey) (user.Actor, bo.BaseSurplusAccess) {
+func baseSurplusReader(t *testing.T, s *bo.Service, payer *ecdsa.PrivateKey, asset string) (user.Actor, bo.BaseSurplusAccess) {
 	t.Helper()
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	idx, err := s.Idx(bo.Product, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := bo.BaseSurplusAccess{Wallet: strings.ToLower(crypto.PubkeyToAddress(payer.PublicKey).Hex()), Until: time.Now().Add(5 * time.Minute).Unix()}
+	a := bo.BaseSurplusAccess{Asset: asset, Wallet: strings.ToLower(crypto.PubkeyToAddress(payer.PublicKey).Hex()), Until: time.Now().Add(5 * time.Minute).Unix()}
 	a.Signature = signSurplusETH(t, payer, a.Message(idx))
 	return actor, a
 }
@@ -56,7 +58,7 @@ func (n uncertainSurplus) CheckBaseSurplusBudget(ctx context.Context, tx *types.
 	return n.CheckBaseChangeBudget(ctx, tx, s, cap)
 }
 
-func observeSurplusETH(t *testing.T, ctx context.Context, db *sql.DB, v, q bo.BaseSurplus, success bool) {
+func observeBaseSurplus(t *testing.T, ctx context.Context, db *sql.DB, v, q bo.BaseSurplus, success bool) {
 	t.Helper()
 	var wire, request string
 	if err := db.QueryRow("SELECT signed_tx,request_key FROM base_payout WHERE tx_hash=?", v.Outgoing).Scan(&wire, &request); err != nil {
@@ -66,7 +68,15 @@ func observeSurplusETH(t *testing.T, ctx context.Context, db *sql.DB, v, q bo.Ba
 	if err := tx.UnmarshalBinary(hexutil.MustDecode(wire)); err != nil {
 		t.Fatal(err)
 	}
-	if tx.Hash().Hex() != v.Outgoing || tx.Value().String() != q.NetWei || strings.ToLower(tx.To().Hex()) != q.Wallet {
+	to, amount := *tx.To(), tx.Value()
+	if q.Asset == baseusdc.AssetID {
+		var ok bool
+		to, amount, ok = baseusdc.ParseTransfer(&tx)
+		if !ok {
+			t.Fatal("invalid USDC transfer")
+		}
+	}
+	if tx.Hash().Hex() != v.Outgoing || amount.String() != q.NetAtoms || strings.ToLower(to.Hex()) != q.Wallet {
 		t.Fatal("changed authorized ETH refund")
 	}
 	obs := uncertainSurplus{&uncertainBaseSettlement{historicalBaseDeposit: &historicalBaseDeposit{hash: v.Outgoing, e: chainassets.BaseEvidence{Transaction: json.RawMessage("null"), Receipt: json.RawMessage("null")}}, pending: tx.Nonce()}}
@@ -100,10 +110,17 @@ func observeSurplusETH(t *testing.T, ctx context.Context, db *sql.DB, v, q bo.Ba
 	}
 }
 
-func TestBaseETHSurplusReturn(t *testing.T) {
+func TestBaseETHSurplusReturn(t *testing.T)  { checkBaseSurplusReturn(t, chainassets.BaseSepoliaETH) }
+func TestBaseUSDCSurplusReturn(t *testing.T) { checkBaseSurplusReturn(t, baseusdc.AssetID) }
+
+func checkBaseSurplusReturn(t *testing.T, asset string) {
+	token := asset == baseusdc.AssetID
 	for _, fault := range []string{bo.SurplusPayer, bo.SurplusPlatform} {
 		t.Run(fault, func(t *testing.T) {
 			name := "eth_surplus_" + fault
+			if token {
+				name = "usdc_surplus_" + fault
+			}
 			ctx, db, _, s, _ := settlementFixture(t, name, false)
 			mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 			admin := reviewAdmin(t, db, s, testRun.Name("redis", name))
@@ -115,21 +132,31 @@ func TestBaseETHSurplusReturn(t *testing.T) {
 			// A valid ETH receipt can exceed a uint64 even for a modest excess.
 			principal := new(big.Int).Lsh(big.NewInt(1), 70)
 			gross := new(big.Int).Add(principal, big.NewInt(900000000000000))
-			incoming, e := types.SignNewTx(payer, types.NewLondonSigner(id), &types.DynamicFeeTx{ChainID: id, To: &collector, Gas: 21000, GasFeeCap: big.NewInt(1000000000), GasTipCap: big.NewInt(1), Value: gross})
+			wire := &types.DynamicFeeTx{ChainID: id, To: &collector, Gas: 21000, GasFeeCap: big.NewInt(1000000000), GasTipCap: big.NewInt(1), Value: gross}
+			var logIndex *int
+			index := -1
+			if token {
+				index = 5
+				logIndex = &index
+				principal, gross = big.NewInt(100000), big.NewInt(1000000)
+				contract := common.HexToAddress(baseusdc.SepoliaContract)
+				wire.To, wire.Value, wire.Data = &contract, new(big.Int), baseusdc.TransferData(collector, gross)
+			}
+			incoming, e := types.SignNewTx(payer, types.NewLondonSigner(id), wire)
 			if e != nil {
 				t.Fatal(e)
 			}
 			h := incoming.Hash().Hex()
 			source := &historicalBaseDeposit{hash: h, e: returnEvidence(t, incoming, time.Now().Unix()-2, true)}
 			conn := sqlx.NewSqlConnFromDB(db)
-			entry, e := chainreceipt.NewBase(conn, transaction.New(db), source).Record(ctx, chainreceipt.BaseRequest{Network: chainassets.BaseSepolia, Hash: h, AssetID: chainassets.BaseSepoliaETH, Recipient: sender, Atoms: gross.String()})
+			entry, e := chainreceipt.NewBase(conn, transaction.New(db), source).Record(ctx, chainreceipt.BaseRequest{Network: chainassets.BaseSepolia, Hash: h, AssetID: asset, LogIndex: logIndex, Recipient: sender, Atoms: gross.String()})
 			if e != nil {
 				t.Fatal(e)
 			}
 			cmd := prepareSurplusReview(t, ctx, db, s, admin, entry.Receipt, principal.String())
 			var nonce atomic.Uint64
 			chain := baseReturnFeeRPC(t, sender, &nonce, nil)
-			actor, access := baseSurplusReader(t, s, payer)
+			actor, access := baseSurplusReader(t, s, payer, asset)
 			bad := access
 			bad.Until--
 			if _, _, e = s.ListBaseSurplus(ctx, actor, bad, 1); e == nil {
@@ -150,8 +177,28 @@ func TestBaseETHSurplusReturn(t *testing.T) {
 				if e != nil {
 					t.Fatal("quote", e)
 				}
-				if q.ExcessWei != "900000000000000" || q.Sponsor != sender || q.Incoming != h {
+				if q.ExcessAtoms != new(big.Int).Sub(gross, principal).String() || q.Asset != asset || q.Sponsor != sender || q.Incoming != h {
 					t.Fatal(q)
+				}
+				if token {
+					if q.ETHUSD != "2000" || q.USDCUSD != "0.98" || q.LogIndex != 5 || q.Contract != strings.ToLower(baseusdc.SepoliaContract) || q.BudgetAtoms != "47142" {
+						t.Fatal("USDC conversion", q)
+					}
+					_, ethProof := baseSurplusReader(t, s, payer, chainassets.BaseSepoliaETH)
+					if _, e = s.QuoteBaseSurplus(ctx, chain, actor, ethProof, cmd.EventIdx); e == nil {
+						t.Fatal("ETH consent accessed USDC")
+					}
+					if items, _, e := s.ListBaseSurplus(ctx, actor, ethProof, 1); e != nil || len(items) != 0 {
+						t.Fatal("wrong asset list", items, e)
+					}
+					if _, e = exec.Inspect(ctx, h, 0); e == nil {
+						t.Fatal("wrong log index")
+					}
+					tampered := q
+					tampered.LogIndex++
+					if _, e = s.AuthorizeBaseSurplus(ctx, actor, q.EventIdx, q.QuoteIdx, signSurplusETH(t, payer, tampered.Message())); e == nil {
+						t.Fatal("altered log accepted")
+					}
 				}
 				auth := signSurplusETH(t, payer, q.Message())
 				for _, wrong := range []string{access.Signature, signSurplusETH(t, sponsor, q.Message()), signSurplusETH(t, payer, strings.Replace(q.Message(), "84532", "8453", 1))} {
@@ -172,7 +219,7 @@ func TestBaseETHSurplusReturn(t *testing.T) {
 				if e != nil || len(rows) != 1 || rows[0].State != bo.SurplusAuthorized || rows[0].Message() != q.Message() {
 					t.Fatal("confirmed view", rows, e)
 				}
-				inspected, e := exec.Inspect(ctx, h)
+				inspected, e := exec.Inspect(ctx, h, index)
 				if e != nil || inspected.State != bo.SurplusAuthorized || inspected.Message() != q.Message() {
 					t.Fatal("operator quote", inspected, e)
 				}
@@ -189,7 +236,7 @@ func TestBaseETHSurplusReturn(t *testing.T) {
 				return q, v
 			}
 			q, v := sign()
-			observeSurplusETH(t, ctx, db, v, q, false)
+			observeBaseSurplus(t, ctx, db, v, q, false)
 			rows, _, _, e := s.AdminExceptions(ctx, admin, bo.ExceptionReceipts, 1, false)
 			if e != nil || len(rows) != 1 || !rows[0].CanReviewReturn || rows[0].ReturnState != bo.SurplusFeeReview || rows[0].ReturnFee != "0.0000042" {
 				t.Fatal("fee review", rows, e)
@@ -208,9 +255,9 @@ func TestBaseETHSurplusReturn(t *testing.T) {
 			if v.Outgoing == q.Outgoing || q.Outgoing == "" || q.QuoteIdx == old.QuoteIdx {
 				t.Fatal("retry reused authorization")
 			}
-			observeSurplusETH(t, ctx, db, v, q, true)
+			observeBaseSurplus(t, ctx, db, v, q, true)
 			final, _, e := s.ListBaseSurplus(ctx, actor, access, 1)
-			if e != nil || len(final) != 1 || final[0].SentWei != q.NetWei || final[0].LastFeeWei != "4200000000000" {
+			if e != nil || len(final) != 1 || final[0].SentAtoms != q.NetAtoms || final[0].LastFeeWei != "4200000000000" {
 				t.Fatal("final receipt", final, e)
 			}
 			got := final[0]
@@ -218,12 +265,17 @@ func TestBaseETHSurplusReturn(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if fault == bo.SurplusPayer {
-				cap, _ := new(big.Int).SetString(q.BudgetWei, 10)
-				if q.ChargedWei != "4200000000000" || q.TotalCapWei != new(big.Int).Add(cap, big.NewInt(4200000000000)).String() || got.State != bo.SurplusResidual || got.ChargedWei != "8400000000000" || got.PendingWei != new(big.Int).Sub(cap, big.NewInt(4200000000000)).String() || len(balances) != 1 {
+			if token && fault == bo.SurplusPayer {
+				// 4.2e12 wei at 2000/0.98 = 8571.428... USDC atoms per attempt.
+				if q.ChargedAtoms != "8571" || q.TotalCapAtoms != "55713" || got.State != bo.SurplusResidual || got.ChargedAtoms != "17142" || got.PendingAtoms != "38571" || got.SentAtoms != "844287" || len(balances) != 1 || balances[0].Quantity != "0.038571" {
 					t.Fatal(q, got, balances)
 				}
-			} else if got.SentWei != got.ExcessWei || got.State != bo.SurplusReturned || got.ChargedWei != "0" || got.PendingWei != "0" || len(balances) != 0 {
+			} else if fault == bo.SurplusPayer {
+				cap, _ := new(big.Int).SetString(q.BudgetWei, 10)
+				if q.ChargedAtoms != "4200000000000" || q.TotalCapAtoms != new(big.Int).Add(cap, big.NewInt(4200000000000)).String() || got.State != bo.SurplusResidual || got.ChargedAtoms != "8400000000000" || got.PendingAtoms != new(big.Int).Sub(cap, big.NewInt(4200000000000)).String() || len(balances) != 1 {
+					t.Fatal(q, got, balances)
+				}
+			} else if got.SentAtoms != got.ExcessAtoms || got.State != bo.SurplusReturned || got.ChargedAtoms != "0" || got.PendingAtoms != "0" || len(balances) != 0 {
 				t.Fatal(got, balances)
 			}
 			var payouts, usd int
@@ -234,8 +286,16 @@ func TestBaseETHSurplusReturn(t *testing.T) {
 	}
 }
 
-func TestBaseSurplusMigration(t *testing.T) {
-	name, dsn, db, e := testRun.NewDatabase(context.Background(), "surplus_base_migration")
+func TestBaseSurplusMigration(t *testing.T)     { checkBaseSurplusMigration(t, false) }
+func TestBaseUSDCSurplusMigration(t *testing.T) { checkBaseSurplusMigration(t, true) }
+
+func checkBaseSurplusMigration(t *testing.T, token bool) {
+	fixture := "base-eth"
+	versions := []uint{135, 136, 135, 136}
+	if token {
+		fixture, versions = "base-usdc", []uint{136, 137}
+	}
+	name, dsn, db, e := testRun.NewDatabase(context.Background(), "surplus_base_migration_"+strings.TrimPrefix(fixture, "base-"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -245,13 +305,13 @@ func TestBaseSurplusMigration(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer m.Close()
-	for _, version := range []uint{135, 136, 135, 136} {
+	for _, version := range versions {
 		if e = m.Migrate(version); e != nil {
 			t.Fatal(version, e)
 		}
 	}
 	ctx := context.Background()
-	receipt := recordCollectionFixture(t, db, "base-eth")
+	receipt := recordCollectionFixture(t, db, fixture)
 	store, terms, _ := collectionSetup(db, receipt)
 	terms.Purpose = chainreceipt.ReceiveMerchantPayment
 	if e = store.Register(ctx, terms.Network, terms.Recipient, chainreceipt.SingleUseAddress); e != nil {
@@ -262,7 +322,27 @@ func TestBaseSurplusMigration(t *testing.T) {
 	}
 	mustExec(t, db, "UPDATE chain_receive_request SET matched_event_id=(SELECT id FROM chain_transfer_event)")
 	mustExec(t, db, "INSERT INTO chain_receipt_surplus(event_id,excess_atoms) SELECT id,'1' FROM chain_transfer_event")
+	if token {
+		mustExec(t, db, "INSERT INTO chain_base_surplus_return(event_id,asset_id,responsibility,state,pending_atoms) SELECT id,asset_id,'payer','ready','1' FROM chain_transfer_event")
+		if e = m.Migrate(136); e == nil || !strings.Contains(e.Error(), "ck_no_usdc_surplus_136") {
+			t.Fatal("USDC downgrade guard", e)
+		}
+		return
+	}
 	mustExec(t, db, "INSERT INTO chain_base_surplus_return(event_id,responsibility,state,pending_wei) SELECT id,'payer','ready','1' FROM chain_transfer_event")
+	if e = m.Migrate(137); e != nil {
+		t.Fatal(e)
+	}
+	var asset, pending string
+	if e = db.QueryRow("SELECT asset_id,pending_atoms FROM chain_base_surplus_return").Scan(&asset, &pending); e != nil || asset != chainassets.BaseSepoliaETH || pending != "1" {
+		t.Fatal(asset, pending, e)
+	}
+	if e = m.Migrate(136); e != nil {
+		t.Fatal(e)
+	}
+	if e = db.QueryRow("SELECT pending_wei FROM chain_base_surplus_return").Scan(&pending); e != nil || pending != "1" {
+		t.Fatal(pending, e)
+	}
 	if e = m.Migrate(135); e == nil || !strings.Contains(e.Error(), "ck_no_base_surplus_135") {
 		t.Fatal("missing downgrade guard", e)
 	}

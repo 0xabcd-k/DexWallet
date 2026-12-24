@@ -122,8 +122,8 @@ func (s *Service) MerchantBaseChangeEnvelope(ctx context.Context, asset, from, t
 	return s.baseChangeEnvelope(ctx, asset, from, to, atoms, maxFee, false)
 }
 
-func (s *Service) BaseSurplusEnvelope(ctx context.Context, from, to string, atoms, maxFee *big.Int) (*types.DynamicFeeTx, time.Time, error) {
-	return s.baseChangeEnvelope(ctx, BaseSepoliaETH, from, to, atoms, maxFee, true)
+func (s *Service) BaseSurplusEnvelope(ctx context.Context, asset, from, to string, atoms, maxFee *big.Int) (*types.DynamicFeeTx, time.Time, error) {
+	return s.baseChangeEnvelope(ctx, asset, from, to, atoms, maxFee, true)
 }
 
 func (s *Service) baseChangeEnvelope(ctx context.Context, asset, from, to string, atoms, maxFee *big.Int, surplus bool) (*types.DynamicFeeTx, time.Time, error) {
@@ -137,7 +137,11 @@ func (s *Service) baseChangeEnvelope(ctx context.Context, asset, from, to string
 		return nil, time.Time{}, err
 	}
 	if surplus {
-		if err = n.checkWithdrawalWallets(from, to, new(big.Int).Add(atoms, maxFee)); err != nil {
+		required := maxFee
+		if asset == BaseSepoliaETH {
+			required = new(big.Int).Add(atoms, maxFee)
+		}
+		if err = n.checkWithdrawalWallets(from, to, required); err != nil {
 			return nil, time.Time{}, err
 		}
 	}
@@ -329,7 +333,15 @@ func (s *Service) checkBaseChangeBudget(ctx context.Context, tx *types.Transacti
 		return err
 	}
 	if surplus {
-		if err = n.checkWithdrawalWallets(from, strings.ToLower(tx.To().Hex()), new(big.Int).Add(tx.Value(), cap)); err != nil {
+		recipient := *tx.To()
+		if len(tx.Data()) > 0 {
+			wallet, _, ok := baseusdc.ParseTransfer(tx)
+			if !ok {
+				return ErrBaseWithdrawalTermsChanged
+			}
+			recipient = wallet
+		}
+		if err = n.checkWithdrawalWallets(from, strings.ToLower(recipient.Hex()), new(big.Int).Add(tx.Value(), cap)); err != nil {
 			return err
 		}
 	}

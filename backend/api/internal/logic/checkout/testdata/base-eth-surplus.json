@@ -16,7 +16,15 @@
     "budgetWei": "1000000000000",
     "totalCapWei": "1900000000000",
     "netWei": "90070092547409930",
-    "validUntil": 1800000000
+    "validUntil": 1800000000,
+    "assetId": "base-sepolia:eth",
+    "logIndex": 0,
+    "excessAtoms": "90071992547409930",
+    "pendingAtoms": "90071092547409930",
+    "chargedAtoms": "900000000000",
+    "budgetAtoms": "1000000000000",
+    "totalCapAtoms": "1900000000000",
+    "netAtoms": "90070092547409930"
   },
   "message": "DexWallet ETH surplus refund v1\nNetwork: base-sepolia (84532)\nQuote: cccccccccccccccccccccccccccccccc\nIncoming: 0x1111111111111111111111111111111111111111111111111111111111111111/0\nCollector: 0xa59c992aa84657df4ebff6f04e11a1632f6db1fa\nRefund wallet: 0xecd14f7586f5053cecae148ae26309c2277d86a8\nSponsor: 0xa59c992aa84657df4ebff6f04e11a1632f6db1fa\nPrevious refund: 0x2222222222222222222222222222222222222222222222222222222222222222\nResponsibility: payer\nAll amounts in wei\nOriginal excess: 90071992547409930\nPending: 90071092547409930\nAlready charged: 900000000000\nNetwork budget (L2, L1, operator): 1000000000000\nCumulative payer cap including failed attempts: 1900000000000\nNet refund: 90070092547409930\nUnused budget remains owed. No automatic second transfer.\nValid until (Unix): 1800000000",
   "digest": "f6425d144708e01b1562388b584210af2932eaa243fc87bff0d6535c14e90c1b"

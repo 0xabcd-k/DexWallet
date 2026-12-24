@@ -9,6 +9,7 @@ import * as signing from '../../apps/user/src/app/native/chain-transfer/sign-loc
 import { displaySOL, refundMessage } from '../../apps/user/src/app/native/chain-transfer/sol-surplus';
 import usdtFixture from '../../../backend/api/internal/logic/checkout/testdata/test-usdt-surplus.json';
 import usdcFixture from '../../../backend/api/internal/logic/checkout/testdata/usdc-surplus.json';
+import baseUsdcFixture from '../../../backend/api/internal/logic/checkout/testdata/base-usdc-surplus.json';
 import baseFixture from '../../../backend/api/internal/logic/checkout/testdata/base-eth-surplus.json';
 import { baseRefundMessage, baseSurplusDigest, displayETH } from '../../apps/user/src/app/native/chain-transfer/base-surplus';
 import * as eth from '../../apps/user/src/app/native/chain-transfer/base-deposit';
@@ -34,7 +35,8 @@ vi.mock('../../apps/user/src/app/native/chain-assets/api', () => ({
     assets: [{ id: usdtFixture.quote.assetId, origin: 'test_fixture', symbol: 'USDT', decimals: 6, contract: usdtFixture.quote.mint }],
   }, {
     id: 'base-sepolia', family: 'base', enabled: true, testnet: true,
-    assets: [{ id: 'base-sepolia:eth', origin: 'native', symbol: 'ETH', decimals: 18, contract: '' }],
+    assets: [{ id: 'base-sepolia:eth', origin: 'native', symbol: 'ETH', decimals: 18, contract: '' },
+      { id: 'base-sepolia:usdc', origin: 'issuer', symbol: 'USDC', decimals: 6, contract: baseUsdcFixture.quote.contract }],
   }],
 }));
 vi.mock('../../apps/user/src/app/native/local-wallet/repository', () => ({
@@ -189,7 +191,7 @@ it('separates Base wallet inquiry from the ETH fee approval and keeps unused gas
     expect(path.startsWith('/v1/user/base-surplus-returns/')).toBe(true);
     if (path.endsWith('/list')) {
       expect(options?.body).toMatchObject({ access: { wallet: q.wallet, readSignature: 'read' } });
-      const row = delivered ? { ...q, state: 'residual', pendingWei: '100000000000', chargedWei: '1800000000000', sentWei: q.netWei } : q;
+      const row = delivered ? { ...q, state: 'residual', pendingAtoms: '100000000000', chargedAtoms: '1800000000000', sentAtoms: q.netAtoms } : q;
       return decode({ data: { items: [row], hasMore: false } });
     }
     if (path.endsWith('/quote')) return decode({ data: q });
@@ -215,4 +217,47 @@ it('separates Base wallet inquiry from the ETH fee approval and keeps unused gas
   expect(await screen.findByText('Refund received · Difference pending')).toBeVisible();
   expect(screen.getByText('0.0000001 ETH')).toBeVisible();
   expect(sign).toHaveBeenCalledTimes(2);
+});
+
+it('binds the Base USDC contract, log, locked rates and the exact truncated cap to the wallet signature', () => {
+  const q = { ...baseUsdcFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 30 };
+  expect(baseRefundMessage(q, q, q.wallet)).toBe(baseUsdcFixture.message.replace('1800000000', String(q.validUntil)));
+  expect(Array.from(baseSurplusDigest(baseUsdcFixture.message), byte => byte.toString(16).padStart(2, '0')).join('')).toBe(baseUsdcFixture.digest);
+  for (const change of [{ assetId: 'base-sepolia:eth' }, { contract: q.wallet }, { logIndex: 4 }, { logIndex: -1 }, { ethUsd: '0' },
+    { usdcUsd: '1' }, { budgetAtoms: '2449', netAtoms: '95347', totalCapAtoms: '4653' }, { chargedAtoms: '0' }]) {
+    expect(() => baseRefundMessage({ ...q, ...change }, q, q.wallet)).toThrow();
+  }
+});
+
+it('quotes USDC separately on Base, signs only after showing fees and clears proof when switching to ETH', async () => {
+  const q = { ...baseUsdcFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 30 };
+  const sign = vi.spyOn(eth, 'signBaseDigest').mockResolvedValueOnce('read').mockResolvedValueOnce('consent');
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, options) => {
+    if (path.endsWith('/list')) {
+      expect(options?.body).toMatchObject({ access: { assetId: q.assetId, wallet: q.wallet, readSignature: 'read' } });
+      return decode({ data: { items: [q], hasMore: false } });
+    }
+    if (path.endsWith('/quote')) return decode({ data: q });
+    expect(options?.body).toEqual({ eventIdx: q.eventIdx, quoteIdx: q.quoteIdx, walletSignature: 'consent' });
+    return decode({ data: { ...q, state: 'authorized' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
+  await screen.findByRole('option', { name: 'Base Sepolia · USDC' });
+  const select = screen.getByLabelText('Overpaid asset');
+  fireEvent.change(select, { target: { value: q.assetId } });
+  fireEvent.click(await screen.findByText('Sign to view refunds'));
+  fireEvent.click(await screen.findByText('Get refund quote'));
+  const confirm = await screen.findByRole('button', { name: 'Sign refund authorization' });
+  expect(screen.getByText('ETH/USD 2400 · USDC/USD 0.98')).toBeVisible();
+  for (const amount of ['0.000001 ETH', '0.002448 USDC', '0.004652 USDC', '0.095348 USDC']) {
+    expect(screen.getByText(amount)).toBeVisible();
+  }
+  expect(sign).toHaveBeenCalledTimes(1);
+  fireEvent.click(confirm);
+  expect(await screen.findByText('Approved · Awaiting platform signature')).toBeVisible();
+  expect(sign.mock.calls[1]![3]).toEqual(baseSurplusDigest(baseUsdcFixture.message.replace('1800000000', String(q.validUntil))));
+  fireEvent.change(select, { target: { value: baseFixture.quote.assetId } });
+  expect(screen.queryByText('0.095348 USDC')).toBeNull();
+  expect(screen.getByText('Sign to view refunds')).toBeVisible();
 });

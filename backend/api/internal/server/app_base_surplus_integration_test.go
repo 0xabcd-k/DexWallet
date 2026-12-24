@@ -12,8 +12,10 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
@@ -112,7 +114,9 @@ func checkAppBaseSurplusHTTP(t *testing.T, svc *shared.ServiceContext, admin, to
 				return
 			}
 			out = "0x"
-			if strings.EqualFold(args["to"], chainassets.BaseGasPriceOracle) {
+			if strings.EqualFold(args["to"], baseusdc.SepoliaContract) {
+				out = common.HexToHash("0x1").Hex()
+			} else if strings.EqualFold(args["to"], chainassets.BaseGasPriceOracle) {
 				out = common.Hash{}.Hex()
 			}
 		default:
@@ -122,7 +126,14 @@ func checkAppBaseSurplusHTTP(t *testing.T, svc *shared.ServiceContext, admin, to
 	}))
 	defer rpc.Close()
 	now := time.Now().Unix()
-	chain, e := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: rpc.URL}}, DepositQuotes: &chainassets.DepositQuoteConfig{Version: "base-surplus-http", AsOf: now - 10, ValidUntil: now + 600, BaseETHExecutionWindow: time.Minute, BaseETH: &chainassets.BaseDepositFeeConfig{FeePayer: collector, Recipient: collector}, Assets: []chainassets.DepositQuoteRate{{AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"}}}}, solTestLimit{})
+	pool := &chainassets.BaseDepositFeeConfig{FeePayer: collector, Recipient: collector}
+	chain, e := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: rpc.URL}}, DepositQuotes: &chainassets.DepositQuoteConfig{
+		Version: "base-surplus-http", AsOf: now - 10, ValidUntil: now + 600, BaseETHExecutionWindow: time.Minute, BaseETH: pool,
+		BaseUSDCExecutionWindow: time.Minute, BaseUSDC: pool, Assets: []chainassets.DepositQuoteRate{
+			{AssetID: chainassets.BaseSepoliaETH, USDPerCoin: "2000", EstimatedGas: "0"},
+			{AssetID: baseusdc.AssetID, USDPerCoin: "0.98", EstimatedGas: "0"},
+		},
+	}}, solTestLimit{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -133,5 +144,70 @@ func checkAppBaseSurplusHTTP(t *testing.T, svc *shared.ServiceContext, admin, to
 	call("POST", path+"quote", token, types.BaseSurplusQuoteRequest{EventIdx: row.Idx, Access: req.Access}, 422, "INSUFFICIENT_BALANCE")
 	if fetch().LiabilityQuantity != "0.000000000000000001" {
 		t.Fatal("one wei was lost")
+	}
+
+	// Two logs in one transaction have distinct merchant requests. Reviewing
+	// one event cannot grant permission to refund the other one.
+	*origin = old
+	hash = common.HexToHash("0x995").Hex()
+	contract := strings.ToLower(baseusdc.SepoliaContract)
+	receivers := []string{common.HexToAddress("0x11").Hex(), common.HexToAddress("0x12").Hex()}
+	var logs []map[string]any
+	for i, receiver := range receivers {
+		logs = append(logs, map[string]any{
+			"address": contract, "logIndex": hexutil.EncodeUint64(uint64(2 + i)), "transactionHash": hash,
+			"topics": []string{chainreceipt.ERC20TransferTopic, common.HexToHash(wallet).Hex(), common.HexToHash(receiver).Hex()}, "data": common.HexToHash("0x249f0").Hex(),
+		})
+	}
+	evidence, e := json.Marshal(map[string]any{"Block": map[string]string{"timestamp": "0x90"}, "Receipt": map[string]any{"transactionHash": hash, "logs": logs}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	tx = exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+ VALUES('base-sepolia',?,9,?,'1500',REPEAT('f',64),?)`, hash, wallet, string(evidence))
+	for i, receiver := range receivers {
+		addr = exec("INSERT INTO chain_receive_address(network,owner,route) VALUES('base-sepolia',?,'single_use')", receiver)
+		exec(`INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at)
+ VALUES(?,?,'','merchant_payment',1,?,?,'100000',100,200)`, "usdc-surplus-"+receiver, addr, wallet, baseusdc.AssetID)
+		exec(`INSERT INTO chain_transfer_event(transaction_id,event_kind,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+ VALUES(?,'evm_log',?,?,?,?,6,?,?,?,?,'150000')`, tx, 2+i, baseusdc.AssetID, contract, contract, wallet, wallet, receiver, receiver)
+	}
+	for _, r := range read("?scope=receipt") {
+		if r.Signature != hash {
+			continue
+		}
+		url = "/v1/admin/exceptions/" + r.Idx
+		call("POST", url+"/allocate", admin, types.MatchReceiptRequest{RequestIdx: r.RequestIdx, Signature: hash, Reason: "checked USDC log"}, 200, "OK")
+		if r.Position == 2 {
+			call("POST", url+"/review-return", admin, types.ReviewSurplusRequest{RequestIdx: r.RequestIdx, Signature: hash, Responsibility: "payer", Reason: "original USDC sender"}, 200, "OK")
+		}
+	}
+	*origin = httpapi.TestAppOrigin
+	req.Access.AssetId = baseusdc.AssetID
+	call("POST", path+"list", token, req, 403, "PERMISSION_DENIED")
+	proof.Asset = baseusdc.AssetID
+	sig, e = crypto.Sign(accounts.TextHash([]byte(proof.Message(idx))), key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	sig[64] += 27
+	req.Access.ReadSignature = hexutil.Encode(sig)
+	_, data = call("POST", path+"list", token, req, 200, "OK")
+	list = types.BaseSurplusListData{}
+	if e = json.Unmarshal(data, &list); e != nil || len(list.Items) != 2 {
+		t.Fatal(list, e)
+	}
+	for _, item := range list.Items {
+		if item.LogIndex == 3 && item.State == "review" {
+			continue
+		}
+		if item.LogIndex != 2 || item.State != "ready" || item.ExcessAtoms != "50000" || item.ExcessWei != "" || item.Contract != contract {
+			t.Fatal("wrong USDC event", item)
+		}
+		_, data = call("POST", path+"quote", token, types.BaseSurplusQuoteRequest{EventIdx: item.EventIdx, Access: req.Access}, 200, "OK")
+		var q types.BaseSurplusItem
+		if e = json.Unmarshal(data, &q); e != nil || q.LogIndex != 2 || q.BudgetAtoms != "0" || q.NetAtoms != "50000" || q.EthUsd != "2000" || q.UsdcUsd != "0.98" {
+			t.Fatal("fractional fee rounded up", q, e)
+		}
 	}
 }

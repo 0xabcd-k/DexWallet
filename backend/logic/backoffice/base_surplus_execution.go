@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
@@ -44,10 +46,14 @@ func baseSurplusKey(a model.ChainBaseSurplusAttempt) string {
 
 // Inspect resolves an operator's public incoming hash to the accepted quote.
 // The application never accepts an operator-supplied refund amount or wallet.
-func (s *BaseSurplusReturns) Inspect(ctx context.Context, hash string) (BaseSurplus, error) {
+func (s *BaseSurplusReturns) Inspect(ctx context.Context, hash string, logIndex int) (BaseSurplus, error) {
+	kind := chainreceipt.EVMLog
+	if logIndex == -1 {
+		kind, logIndex = chainreceipt.EVMValue, 0
+	}
 	var event int64
 	err := s.conn.QueryRowCtx(ctx, &event, `SELECT e.id FROM chain_transfer_event e JOIN chain_observed_transaction x ON x.id=e.transaction_id
- WHERE x.network=? AND x.signature=? AND e.event_kind=? AND e.instruction_index=0`, chainassets.BaseSepolia, hash, chainreceipt.EVMValue)
+ WHERE x.network=? AND x.signature=? AND e.event_kind=? AND e.instruction_index=?`, chainassets.BaseSepolia, hash, kind, logIndex)
 	if err != nil {
 		return BaseSurplus{}, err
 	}
@@ -104,12 +110,12 @@ func (s *BaseSurplusReturns) Sign(ctx context.Context, chain *chainassets.Servic
 	if e != nil {
 		return v, e
 	}
-	budget, _ := surplusWei(v.BudgetWei)
+	budget, _ := baseSurplusAmount(v.BudgetWei)
 	if limit == nil || budget.Cmp(limit) > 0 {
 		return v, chainsend.ErrInvalidRequest
 	}
-	net, _ := surplusWei(v.NetWei)
-	env, until, e := chain.BaseSurplusEnvelope(ctx, v.Sponsor, v.Wallet, net, budget)
+	net, _ := baseSurplusAmount(v.NetAtoms)
+	env, until, e := chain.BaseSurplusEnvelope(ctx, v.Asset, v.Sponsor, v.Wallet, net, budget)
 	if e != nil {
 		return v, e
 	}
@@ -117,7 +123,11 @@ func (s *BaseSurplusReturns) Sign(ctx context.Context, chain *chainassets.Servic
 	if e != nil {
 		return v, e
 	}
-	intent := chainsend.BaseWithdrawalSigning{BaseTransfer: chainsend.BaseTransfer{AssetID: chainassets.BaseSepoliaETH, Recipient: v.Wallet, WeiAmount: v.NetWei}, Sender: v.Sponsor, Nonce: env.Nonce, GasLimit: env.Gas, MaxFeePerGas: decimal.NewFromBigInt(env.GasFeeCap, 0), PriorityFeePerGas: decimal.NewFromBigInt(env.GasTipCap, 0), ExpiresAt: until}
+	transfer := chainsend.BaseTransfer{AssetID: v.Asset, Recipient: v.Wallet, WeiAmount: v.NetAtoms}
+	if v.Asset == baseusdc.AssetID {
+		transfer.WeiAmount, transfer.TokenAtoms = "0", v.NetAtoms
+	}
+	intent := chainsend.BaseWithdrawalSigning{BaseTransfer: transfer, Sender: v.Sponsor, Nonce: env.Nonce, GasLimit: env.Gas, MaxFeePerGas: decimal.NewFromBigInt(env.GasFeeCap, 0), PriorityFeePerGas: decimal.NewFromBigInt(env.GasTipCap, 0), ExpiresAt: until}
 	e = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		current, err := readBaseSurplus(ctx, tx, v.Event, true)
 		if err != nil {
@@ -174,6 +184,13 @@ func (s *BaseSurplusReturns) Step(ctx context.Context, chain *chainassets.Servic
 	return s.Find(ctx, idx)
 }
 
+func basePayoutAtoms(p *pm.BasePayout) string {
+	if p.AssetId == baseusdc.AssetID {
+		return p.TokenAtoms
+	}
+	return p.WeiAmount
+}
+
 // The same original wallet signature must authorize both the first submission
 // and every recovery. Expiry constrains signing, not observation of an existing hash.
 func boundBaseSurplus(ctx context.Context, tx sqlx.Session, p *pm.BasePayout, lock bool) (v BaseSurplus, a model.ChainBaseSurplusAttempt, err error) {
@@ -185,7 +202,7 @@ func boundBaseSurplus(ctx context.Context, tx sqlx.Session, p *pm.BasePayout, lo
 	if err != nil {
 		return
 	}
-	if v.Previous != p.Id || v.Outgoing != p.TxHash || p.RequestKey != baseSurplusKey(a) || p.Sender != a.Sponsor || p.Recipient != v.Wallet || p.AssetId != chainassets.BaseSepoliaETH || p.TokenAtoms != "" {
+	if v.Previous != p.Id || v.Outgoing != p.TxHash || p.RequestKey != baseSurplusKey(a) || p.Sender != a.Sponsor || p.Recipient != v.Wallet || p.AssetId != v.Asset {
 		return v, a, chainsend.ErrConflict
 	}
 	if v.State != SurplusPaying {
@@ -200,7 +217,7 @@ func boundBaseSurplus(ctx context.Context, tx sqlx.Session, p *pm.BasePayout, lo
 			return
 		}
 	}
-	if a.ActualWei.Valid || original.applyAttempt(a) != nil || original.NetWei != p.WeiAmount || !verifyBaseSurplus(original.Wallet, original.Message(), a.WalletSignature) {
+	if a.ActualWei.Valid || original.applyAttempt(a) != nil || original.NetAtoms != basePayoutAtoms(p) || !verifyBaseSurplus(original.Wallet, original.Message(), a.WalletSignature) {
 		return v, a, chainsend.ErrConflict
 	}
 	return
@@ -225,7 +242,7 @@ func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePa
 	if facts.Network != chainassets.BaseSepolia || facts.Signature != p.TxHash || facts.FeePayer != p.Sender {
 		return chainsend.ErrConflict
 	}
-	if _, e := surplusWei(facts.FeeAtoms); e != nil {
+	if _, e := baseSurplusAmount(facts.FeeAtoms); e != nil {
 		return e
 	}
 	return s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -240,14 +257,22 @@ func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePa
 			return chainsend.ErrConflict
 		}
 		status, recovery, bearer, state := chainsend.BaseFailed, chainsend.RecoveryFailed, "", SurplusFeeReview
-		pending, charged := v.PendingWei, v.ChargedWei
-		var proof any
+		pending, charged := v.PendingAtoms, v.ChargedAtoms
+		var proof, logIndex any
 		if failure != nil {
 			proof = failure.EvidenceJSON()
 		} else {
+			kind, contract := chainreceipt.EVMValue, ""
+			ix := stored.Receipt.Event.Instruction
+			if p.AssetId == baseusdc.AssetID {
+				kind, contract = chainreceipt.EVMLog, strings.ToLower(baseusdc.SepoliaContract)
+				logIndex = ix
+			} else if ix != 0 {
+				return chainsend.ErrConflict
+			}
 			var delivered bool
 			e = tx.QueryRowCtx(ctx, &delivered, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction x JOIN chain_transfer_event e ON e.transaction_id=x.id
- WHERE x.network=? AND x.signature=? AND x.fee_payer=? AND x.fee_atoms=? AND e.event_kind=? AND e.instruction_index=0 AND e.asset_id=? AND e.source_owner=? AND e.recipient_owner=? AND e.amount_atoms=?)`, facts.Network, p.TxHash, p.Sender, facts.FeeAtoms, chainreceipt.EVMValue, p.AssetId, p.Sender, p.Recipient, p.WeiAmount)
+ WHERE x.network=? AND x.signature=? AND x.fee_payer=? AND x.fee_atoms=? AND e.event_kind=? AND e.instruction_index=? AND LOWER(e.mint)=? AND e.asset_id=? AND e.source_owner=? AND e.recipient_owner=? AND e.amount_atoms=?)`, facts.Network, p.TxHash, p.Sender, facts.FeeAtoms, kind, ix, contract, p.AssetId, p.Sender, p.Recipient, basePayoutAtoms(p))
 			if e != nil {
 				return e
 			}
@@ -255,7 +280,7 @@ func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePa
 				return chainsend.ErrConflict
 			}
 			status, recovery, bearer, state = chainsend.BaseConfirmed, chainsend.RecoveryConfirmed, v.Responsibility, SurplusReturned
-			pending, charged, e = baseSurplusBalance(a, bearer, facts.FeeAtoms, p.WeiAmount)
+			pending, charged, e = baseSurplusBalance(v.Asset, a, bearer, facts.FeeAtoms, basePayoutAtoms(p))
 			if e != nil {
 				return e
 			}
@@ -263,8 +288,8 @@ func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePa
 				state = SurplusResidual
 			}
 		}
-		res, e := tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6)
- WHERE id=? AND tx_hash=? AND state IN (?,?)`, status, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
+		res, e := tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6)
+ WHERE id=? AND tx_hash=? AND state IN (?,?)`, status, logIndex, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
 		if e != nil {
 			return e
 		}
@@ -276,7 +301,7 @@ func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePa
 		if _, e = tx.ExecCtx(ctx, "UPDATE chain_base_surplus_attempt SET actual_wei=?,failure_json=?,fee_bearer=? WHERE id=?", facts.FeeAtoms, proof, bearer, a.Id); e != nil {
 			return e
 		}
-		_, e = tx.ExecCtx(ctx, "UPDATE chain_base_surplus_return SET state=?,pending_wei=?,charged_wei=? WHERE event_id=?", state, pending, charged, v.Event)
+		_, e = tx.ExecCtx(ctx, "UPDATE chain_base_surplus_return SET state=?,pending_atoms=?,charged_atoms=? WHERE event_id=?", state, pending, charged, v.Event)
 		return e
 	})
 }

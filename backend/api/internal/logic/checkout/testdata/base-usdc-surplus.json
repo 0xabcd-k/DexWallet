@@ -1,0 +1,29 @@
+{
+  "quote": {
+    "eventIdx": "01234567890123457",
+    "incoming": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "wallet": "0xecd14f7586f5053cecae148ae26309c2277d86a8",
+    "collector": "0xa59c992aa84657df4ebff6f04e11a1632f6db1fa",
+    "state": "ready",
+    "responsibility": "payer",
+    "outgoing": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "lastFeeWei": "900000000000",
+    "quoteIdx": "cccccccccccccccccccccccccccccccc",
+    "sponsor": "0xa59c992aa84657df4ebff6f04e11a1632f6db1fa",
+    "budgetWei": "1000000000000",
+    "validUntil": 1800000000,
+    "assetId": "base-sepolia:usdc",
+    "logIndex": 5,
+    "excessAtoms": "100000",
+    "pendingAtoms": "97796",
+    "chargedAtoms": "2204",
+    "budgetAtoms": "2448",
+    "totalCapAtoms": "4652",
+    "netAtoms": "95348",
+    "contract": "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+    "ethUsd": "2400",
+    "usdcUsd": "0.98"
+  },
+  "message": "DexWallet USDC surplus refund v1\nNetwork: base-sepolia (84532)\nContract: 0x036cbd53842c5426634e7929541ec2318f3dcf7e\nQuote: cccccccccccccccccccccccccccccccc\nIncoming: 0x1111111111111111111111111111111111111111111111111111111111111111/5\nCollector: 0xa59c992aa84657df4ebff6f04e11a1632f6db1fa\nRefund wallet: 0xecd14f7586f5053cecae148ae26309c2277d86a8\nSponsor: 0xa59c992aa84657df4ebff6f04e11a1632f6db1fa\nPrevious refund: 0x2222222222222222222222222222222222222222222222222222222222222222\nResponsibility: payer\nETH/USD: 2400\nUSDC/USD: 0.98\nNetwork budget in wei (L2, L1, operator): 1000000000000\nUSDC amounts in millionths. Round fees down.\nOriginal excess: 100000\nPending: 97796\nAlready charged: 2204\nNetwork budget: 2448\nCumulative payer cap including failed attempts: 4652\nNet refund: 95348\nUnused budget remains owed. No automatic second transfer.\nValid until (Unix): 1800000000",
+  "digest": "4114d9f713dce267eb8f365a016a22353ede78365dc2d332da782b3ba84108c1"
+}

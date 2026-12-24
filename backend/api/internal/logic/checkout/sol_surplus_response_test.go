@@ -47,22 +47,26 @@ func testTokenRefundStatement(t *testing.T, name, asset, rate, net string, gas, 
 }
 
 func TestBaseSurplusStatement(t *testing.T) {
-	data, err := os.ReadFile("testdata/base-eth-surplus.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixture struct {
-		Quote           types.BaseSurplusItem
-		Message, Digest string
-	}
-	if err = json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-	r := fixture.Quote
-	v := bo.BaseSurplus{EventIdx: r.EventIdx, Incoming: r.Incoming, Collector: r.Collector, Wallet: r.Wallet, State: bo.SurplusReady, Responsibility: bo.SurplusPayer,
-		ExcessWei: r.ExcessWei, PendingWei: r.PendingWei, ChargedWei: r.ChargedWei, Outgoing: r.Outgoing, LastFeeWei: r.LastFeeWei, QuoteIdx: r.QuoteIdx,
-		Sponsor: r.Sponsor, BudgetWei: r.BudgetWei, TotalCapWei: r.TotalCapWei, NetWei: r.NetWei, ValidUntil: r.ValidUntil}
-	if baseSurplusItem(v) != r || v.Message() != fixture.Message || hex.EncodeToString(accounts.TextHash([]byte(v.Message()))) != fixture.Digest {
-		t.Fatal("Base statement differs from App", v.Message())
+	for _, asset := range []string{"eth", "usdc"} {
+		t.Run(asset, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/base-" + asset + "-surplus.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fixture struct {
+				Quote           types.BaseSurplusItem
+				Message, Digest string
+			}
+			if err = json.Unmarshal(data, &fixture); err != nil {
+				t.Fatal(err)
+			}
+			r := fixture.Quote
+			v := bo.BaseSurplus{Asset: r.AssetId, Contract: r.Contract, LogIndex: r.LogIndex, ETHUSD: r.EthUsd, USDCUSD: r.UsdcUsd, BudgetAtoms: r.BudgetAtoms, EventIdx: r.EventIdx, Incoming: r.Incoming, Collector: r.Collector, Wallet: r.Wallet, State: bo.SurplusReady, Responsibility: bo.SurplusPayer,
+				ExcessAtoms: r.ExcessAtoms, PendingAtoms: r.PendingAtoms, ChargedAtoms: r.ChargedAtoms, Outgoing: r.Outgoing, LastFeeWei: r.LastFeeWei, QuoteIdx: r.QuoteIdx,
+				Sponsor: r.Sponsor, BudgetWei: r.BudgetWei, TotalCapAtoms: r.TotalCapAtoms, NetAtoms: r.NetAtoms, ValidUntil: r.ValidUntil}
+			if baseSurplusItem(v) != r || v.Message() != fixture.Message || hex.EncodeToString(accounts.TextHash([]byte(v.Message()))) != fixture.Digest {
+				t.Fatal("Base statement differs from App", v.Message())
+			}
+		})
 	}
 }

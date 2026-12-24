@@ -943,6 +943,7 @@ export interface BaseRefundResponse {
 }
 
 export interface BaseSurplusAccess {
+	assetId?: string
 	wallet: string
 	readUntil: number
 	readSignature: string
@@ -955,15 +956,27 @@ export interface BaseSurplusAuthorizeRequest {
 }
 
 export interface BaseSurplusItem {
+	assetId: string
+	contract?: string
+	logIndex: number
+	ethUsd?: string
+	usdcUsd?: string
+	excessAtoms: string
+	pendingAtoms: string
+	chargedAtoms: string
+	sentAtoms?: string
+	budgetAtoms?: string
+	totalCapAtoms?: string
+	netAtoms?: string
 	eventIdx: string
 	incoming: string
 	wallet: string
 	collector: string
 	state: string
 	responsibility?: string
-	excessWei: string
-	pendingWei: string
-	chargedWei: string
+	excessWei?: string
+	pendingWei?: string
+	chargedWei?: string
 	outgoing?: string
 	sentWei?: string
 	lastFeeWei?: string

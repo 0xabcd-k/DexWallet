@@ -60,7 +60,7 @@ func (s *Base) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, re
 }
 
 func (s *Base) InsertSurplus(ctx context.Context, tx sqlx.Session, request string, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
-	if q.AssetID != chainassets.BaseSepoliaETH || !strings.HasPrefix(request, BaseSurplusPrefix) || !requestKey.MatchString(request) || s.surplus == nil {
+	if !chainassets.IsBaseWithdrawalAsset(q.AssetID) || !strings.HasPrefix(request, BaseSurplusPrefix) || !requestKey.MatchString(request) || s.surplus == nil {
 		return 0, "", ErrInvalidRequest
 	}
 	return s.insertMerchantTransfer(ctx, tx, request, q, key)

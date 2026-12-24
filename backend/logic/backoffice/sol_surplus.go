@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
@@ -84,7 +85,9 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 		return r, err
 	}
 	if r.Network == chainassets.BaseSepolia {
-		if r.Kind != chainreceipt.EVMValue || r.Position != 0 || r.Asset != chainassets.BaseSepoliaETH || r.Program != chainreceipt.EVMNativeProgram || r.Mint != "" || r.Decimals != 18 {
+		native := r.Kind == chainreceipt.EVMValue && r.Position == 0 && r.Asset == chainassets.BaseSepoliaETH && r.Program == chainreceipt.EVMNativeProgram && r.Mint == "" && r.Decimals == 18
+		token := r.Kind == chainreceipt.EVMLog && r.Position >= 0 && r.Asset == baseusdc.AssetID && strings.EqualFold(r.Mint, baseusdc.SepoliaContract) && r.Mint == r.Program && r.Decimals == 6
+		if !native && !token {
 			return r, chainreceipt.ErrReceiveMismatch
 		}
 		excess, err := chainreceipt.MerchantExcess(&model.ChainReceiveRequest{Purpose: chainreceipt.ReceiveMerchantPayment, AmountAtoms: r.Principal}, r.Received)

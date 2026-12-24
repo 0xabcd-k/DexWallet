@@ -68,11 +68,17 @@ func surplusItem(v bo.AppSurplus) types.SolSurplusItem {
 }
 
 func baseWalletProof(a types.BaseSurplusAccess) bo.BaseSurplusAccess {
-	return bo.BaseSurplusAccess{Wallet: a.Wallet, Signature: a.ReadSignature, Until: a.ReadUntil}
+	return bo.BaseSurplusAccess{Asset: a.AssetId, Wallet: a.Wallet, Signature: a.ReadSignature, Until: a.ReadUntil}
 }
 
 func baseSurplusItem(v bo.BaseSurplus) types.BaseSurplusItem {
-	return types.BaseSurplusItem{EventIdx: v.EventIdx, Incoming: v.Incoming, Wallet: v.Wallet, Collector: v.Collector, State: v.State, Responsibility: v.Responsibility,
-		ExcessWei: v.ExcessWei, PendingWei: v.PendingWei, ChargedWei: v.ChargedWei, Outgoing: v.Outgoing, SentWei: v.SentWei, LastFeeWei: v.LastFeeWei,
-		QuoteIdx: v.QuoteIdx, Sponsor: v.Sponsor, BudgetWei: v.BudgetWei, TotalCapWei: v.TotalCapWei, NetWei: v.NetWei, ValidUntil: v.ValidUntil}
+	item := types.BaseSurplusItem{EventIdx: v.EventIdx, AssetId: v.Asset, Contract: v.Contract, LogIndex: v.LogIndex, Incoming: v.Incoming, Wallet: v.Wallet, Collector: v.Collector, State: v.State, Responsibility: v.Responsibility,
+		ExcessAtoms: v.ExcessAtoms, PendingAtoms: v.PendingAtoms, ChargedAtoms: v.ChargedAtoms, Outgoing: v.Outgoing, SentAtoms: v.SentAtoms, LastFeeWei: v.LastFeeWei,
+		QuoteIdx: v.QuoteIdx, Sponsor: v.Sponsor, BudgetWei: v.BudgetWei, BudgetAtoms: v.BudgetAtoms, TotalCapAtoms: v.TotalCapAtoms, NetAtoms: v.NetAtoms, ValidUntil: v.ValidUntil, EthUsd: v.ETHUSD, UsdcUsd: v.USDCUSD}
+	// Native-only clients read the original wei fields.
+	if v.Asset == chainassets.BaseSepoliaETH {
+		item.ExcessWei, item.PendingWei, item.ChargedWei = v.ExcessAtoms, v.PendingAtoms, v.ChargedAtoms
+		item.SentWei, item.TotalCapWei, item.NetWei = v.SentAtoms, v.TotalCapAtoms, v.NetAtoms
+	}
+	return item
 }

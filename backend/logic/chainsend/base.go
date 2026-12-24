@@ -305,7 +305,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	surplus := strings.HasPrefix(key, BaseSurplusPrefix)
 	var boundBudget string
 	if surplus {
-		if s.surplus == nil || row.AssetId != chainassets.BaseSepoliaETH {
+		if s.surplus == nil || !chainassets.IsBaseWithdrawalAsset(row.AssetId) {
 			return row, ErrConflict
 		}
 		boundBudget, err = s.surplus.ValidateBaseSurplus(ctx, row)
@@ -350,7 +350,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	var logIndex sql.NullInt64
 	var stored chainreceipt.Stored
 	if row.AssetId == baseusdc.AssetID {
-		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || settlement || refund || strings.HasPrefix(key, MerchantChangePrefix))
+		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || settlement || refund || surplus || strings.HasPrefix(key, MerchantChangePrefix))
 		if err == nil {
 			logIndex = sql.NullInt64{Valid: true, Int64: int64(stored.Receipt.Event.Instruction)}
 		}

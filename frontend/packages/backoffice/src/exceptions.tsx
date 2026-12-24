@@ -59,9 +59,10 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
   const [error, setError] = useState<unknown>();
   const prefix = 'solana-devnet:usdt:';
   const mint = r.assetId?.startsWith(prefix) ? r.assetId.slice(prefix.length) : undefined;
-  const base = r.assetId === 'base-sepolia:eth';
+  const baseUsdc = r.assetId === 'base-sepolia:usdc';
+  const base = r.assetId === 'base-sepolia:eth' || baseUsdc;
   const gas = base ? 'ETH' : 'SOL';
-  const symbol = base ? 'ETH' : mint ? t('srTestUsdt') : r.assetId === 'solana-devnet:usdc' ? 'USDC' : 'SOL';
+  const symbol = baseUsdc || r.assetId === 'solana-devnet:usdc' ? 'USDC' : base ? 'ETH' : mint ? t('srTestUsdt') : 'SOL';
   const failed = r.returnState === 'fee_review';
   const ready = r.canReviewReturn && !!fault && !!reason.trim() && !busy && error === undefined;
   async function review() {

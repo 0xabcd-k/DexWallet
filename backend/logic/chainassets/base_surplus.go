@@ -7,39 +7,59 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
-// The excess and its fee are both in wei. No USD price is needed.
-func (s *Service) QuoteBaseSurplus(ctx context.Context, user int64, wallet string, gross *big.Int) (string, string, int64, error) {
-	if !s.SupportsMerchantBase(BaseSepoliaETH) || s.limiter == nil {
-		return "", "", 0, apperror.New(apperror.ServiceUnavailable, nil)
+type BaseSurplusQuote struct {
+	Sponsor, BudgetWei, ETHUSD, USDCUSD string
+	ValidUntil                          int64
+}
+
+func (s *Service) QuoteBaseSurplus(ctx context.Context, user int64, asset, wallet string, gross *big.Int) (BaseSurplusQuote, error) {
+	var q BaseSurplusQuote
+	if !IsBaseWithdrawalAsset(asset) || !s.SupportsMerchantBase(asset) || s.limiter == nil {
+		return q, apperror.New(apperror.ServiceUnavailable, nil)
 	}
 	if err := s.limiter.Allow(ctx, user); err != nil {
-		return "", "", 0, err
+		return q, err
 	}
-	sender := strings.ToLower(s.quotes.base[BaseSepoliaETH].FeePayer)
+	sender := strings.ToLower(s.quotes.base[asset].FeePayer)
 	if sender == wallet || gross.Sign() <= 0 || gross.BitLen() > 256 {
-		return "", "", 0, apperror.New(apperror.Conflict, nil)
+		return q, apperror.New(apperror.Conflict, nil)
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[BaseSepoliaETH].network)
+	n, err := s.currentBaseFeeBlock(ctx, s.quotes.assets[asset].network)
 	if err != nil {
-		return "", "", 0, err
+		return q, err
 	}
-	if err = n.checkWithdrawalWallets(sender, wallet, gross); err != nil {
-		return "", "", 0, err
+	until := n.block.expiresAt().Unix()
+	if asset == baseusdc.AssetID {
+		prices, err := s.depositPrices(ctx, asset, time.Now())
+		if err != nil {
+			return q, err
+		}
+		q.ETHUSD, q.USDCUSD = prices.native.String(), prices.pay.String()
+		until = min(until, prices.until.Unix())
 	}
-	sim, err := n.simulateChange(BaseSepoliaETH, sender, wallet, gross, false)
+	sim, err := n.simulateChange(asset, sender, wallet, gross, false)
 	if err != nil {
-		return "", "", 0, err
+		return q, err
 	}
 	cap := sim.budget()
-	if cap.Sign() <= 0 || cap.BitLen() > 256 || !time.Now().Before(n.block.expiresAt()) {
-		return "", "", 0, ErrBaseWithdrawalTermsChanged
+	if cap.Sign() <= 0 || cap.BitLen() > 256 || time.Now().Unix() >= until {
+		return q, ErrBaseWithdrawalTermsChanged
 	}
-	return sender, cap.String(), n.block.expiresAt().Unix(), nil
+	required := gross
+	if asset == baseusdc.AssetID {
+		required = cap
+	}
+	if err = n.checkWithdrawalWallets(sender, wallet, required); err != nil {
+		return q, err
+	}
+	q.Sponsor, q.BudgetWei, q.ValidUntil = sender, cap.String(), until
+	return q, nil
 }
 
 // Repeat the code and treasury checks for the exact signed amount. The network

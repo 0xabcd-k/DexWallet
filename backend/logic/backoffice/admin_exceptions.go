@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
@@ -186,10 +187,10 @@ func (s *Service) pendingPayouts(ctx context.Context, query string, args []any) 
 
 const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,
  e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms,
- COALESCE(sur.pending_atoms,bsur.pending_wei,z.excess_atoms,'') pending_atoms, COALESCE(sur.state,bsur.state,'') return_state,
+ COALESCE(sur.pending_atoms,bsur.pending_atoms,z.excess_atoms,'') pending_atoms, COALESCE(sur.state,bsur.state,'') return_state,
  COALESCE(sur.responsibility,bsur.responsibility,'') return_responsibility, COALESCE(sp.signature,bp.tx_hash,'') return_signature,
  COALESCE(CAST(sa.network_fee AS CHAR),ba.actual_wei) network_fee, sp.ata_funding_lamports,
- COALESCE(CAST(sur.charged_atoms AS CHAR),bsur.charged_wei) charged_atoms,COALESCE(sc.valid_until,bc.valid_until) consent_until
+ COALESCE(CAST(sur.charged_atoms AS CHAR),bsur.charged_atoms) charged_atoms,COALESCE(sc.valid_until,bc.valid_until) consent_until
  FROM visible v JOIN chain_transfer_event e ON e.id=v.source_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
@@ -365,7 +366,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 				r.ReturnState = SurplusAuthorized
 			}
 			sol := r.Chain == chainassets.SolanaDevnet && (s.surplusAssetEnabled(r.Asset) || r.ReturnState == SurplusFeeReview) && r.Event == chainreceipt.SolanaInstruction
-			base := r.Chain == chainassets.BaseSepolia && r.Asset == chainassets.BaseSepoliaETH && r.Event == chainreceipt.EVMValue && r.Index == 0
+			base := r.Chain == chainassets.BaseSepolia && ((r.Asset == chainassets.BaseSepoliaETH && r.Event == chainreceipt.EVMValue && r.Index == 0) || (r.Asset == baseusdc.AssetID && r.Event == chainreceipt.EVMLog))
 			r.CanReviewReturn = s.localPaymentsEnabled && (sol || base) && !r.Platform && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
 		case len(r.Atoms) < len(q.AmountAtoms) || len(r.Atoms) == len(q.AmountAtoms) && r.Atoms < q.AmountAtoms:
 			r.Issues = append(r.Issues, IssueUnder)

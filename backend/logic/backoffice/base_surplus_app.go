@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
@@ -26,27 +28,28 @@ func (s *Service) checkBaseSurplusAccess(actor user.Actor, a BaseSurplusAccess) 
 		return e
 	}
 	now := time.Now()
-	if actor.UserID <= 0 || a.Until <= now.Unix() || a.Until > now.Add(surplusReadWindow+30*time.Second).Unix() || !verifyBaseSurplus(a.Wallet, a.Message(idx), a.Signature) {
+	if !chainassets.IsBaseWithdrawalAsset(a.assetID()) || actor.UserID <= 0 || a.Until <= now.Unix() || a.Until > now.Add(surplusReadWindow+30*time.Second).Unix() || !verifyBaseSurplus(a.Wallet, a.Message(idx), a.Signature) {
 		return apperror.New(apperror.PermissionDenied, nil)
 	}
 	return nil
 }
 
-const baseSurplusSQL = `SELECT z.event_id,x.signature,e.source_owner,e.recipient_owner,z.excess_atoms,
- COALESCE(r.pending_wei,z.excess_atoms) pending,COALESCE(r.charged_wei,'0') charged,COALESCE(r.state,?) return_state,
+const baseSurplusSQL = `SELECT z.event_id,x.signature,e.asset_id,LOWER(e.mint) mint,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,
+ COALESCE(r.pending_atoms,z.excess_atoms) pending,COALESCE(r.charged_atoms,'0') charged,COALESCE(r.state,?) return_state,
  COALESCE(r.responsibility,'') fault,COALESCE(r.payout_id,0) previous_id,COALESCE(p.tx_hash,'') outgoing,
- IF(p.state=?,p.wei_amount,'') sent,COALESCE(a.actual_wei,'') last_fee,COALESCE(c.quote_idx,'') quote_idx,
- COALESCE(c.sponsor,'') sponsor,COALESCE(c.budget_wei,'') budget_wei,COALESCE(c.valid_until,0) valid_until
+ IF(p.state=?,COALESCE(NULLIF(p.token_atoms,''),p.wei_amount),'') sent,COALESCE(a.actual_wei,'') last_fee,COALESCE(c.quote_idx,'') quote_idx,
+ COALESCE(c.eth_usd,'') eth_usd,COALESCE(c.usdc_usd,'') usdc_usd,COALESCE(c.sponsor,'') sponsor,COALESCE(c.budget_wei,'') budget_wei,COALESCE(c.valid_until,0) valid_until
  FROM chain_receipt_surplus z JOIN chain_transfer_event e ON e.id=z.event_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
  LEFT JOIN chain_base_surplus_return r ON r.event_id=z.event_id
  LEFT JOIN base_payout p ON p.id=r.payout_id
  LEFT JOIN chain_base_surplus_attempt a ON a.payout_id=p.id
  LEFT JOIN chain_base_surplus_attempt c ON c.event_id=z.event_id AND c.previous_id=COALESCE(r.payout_id,0) AND c.payout_id IS NULL AND c.wallet_signature<>''
- WHERE x.network=? AND e.asset_id=? AND e.event_kind=? AND e.instruction_index=0`
+ WHERE x.network=? AND (r.event_id IS NULL OR r.asset_id=e.asset_id)
+ AND ((e.asset_id=? AND e.event_kind=? AND e.instruction_index=0) OR (e.asset_id=? AND e.event_kind=? AND LOWER(e.mint)=? AND e.program_id=e.mint AND e.decimals=6))`
 
 func baseSurplusArgs() []any {
-	return []any{SurplusReview, chainsend.BaseConfirmed, chainassets.BaseSepolia, chainassets.BaseSepoliaETH, chainreceipt.EVMValue}
+	return []any{SurplusReview, chainsend.BaseConfirmed, chainassets.BaseSepolia, chainassets.BaseSepoliaETH, chainreceipt.EVMValue, baseusdc.AssetID, chainreceipt.EVMLog, strings.ToLower(baseusdc.SepoliaContract)}
 }
 
 func (s *Service) ListBaseSurplus(ctx context.Context, actor user.Actor, access BaseSurplusAccess, page int64) ([]BaseSurplus, bool, error) {
@@ -57,7 +60,7 @@ func (s *Service) ListBaseSurplus(ctx context.Context, actor user.Actor, access 
 		return nil, false, apperror.New(apperror.InvalidArgument, nil)
 	}
 	var rows []BaseSurplus
-	err := s.store.conn.QueryRowsCtx(ctx, &rows, baseSurplusSQL+" AND e.source_owner=? ORDER BY z.event_id DESC LIMIT ? OFFSET ?", append(baseSurplusArgs(), access.Wallet, PageSize+1, (page-1)*PageSize)...)
+	err := s.store.conn.QueryRowsCtx(ctx, &rows, baseSurplusSQL+" AND e.asset_id=? AND e.source_owner=? ORDER BY z.event_id DESC LIMIT ? OFFSET ?", append(baseSurplusArgs(), access.assetID(), access.Wallet, PageSize+1, (page-1)*PageSize)...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -115,21 +118,23 @@ func (s *Service) QuoteBaseSurplus(ctx context.Context, chain *chainassets.Servi
 	if err != nil {
 		return empty, appSurplusError(err)
 	}
-	if access.Wallet != v.Wallet {
+	if access.assetID() != v.Asset || access.Wallet != v.Wallet {
 		return empty, apperror.New(apperror.NotFound, nil)
 	}
 	if v.State != SurplusReady || v.ValidUntil > time.Now().Unix() {
 		return empty, apperror.New(apperror.Conflict, nil)
 	}
-	gross, err := surplusWei(v.PendingWei)
+	gross, err := baseSurplusAmount(v.PendingAtoms)
 	if err != nil {
 		return empty, err
 	}
 	q := v
-	q.Sponsor, q.BudgetWei, q.ValidUntil, err = chain.QuoteBaseSurplus(ctx, actor.UserID, v.Wallet, gross)
+	cost, err := chain.QuoteBaseSurplus(ctx, actor.UserID, v.Asset, v.Wallet, gross)
 	if err != nil {
 		return empty, apperror.New(apperror.ServiceUnavailable, err)
 	}
+	q.Sponsor, q.BudgetWei, q.ValidUntil = cost.Sponsor, cost.BudgetWei, cost.ValidUntil
+	q.ETHUSD, q.USDCUSD = cost.ETHUSD, cost.USDCUSD
 	if err = q.terms(); err != nil {
 		return empty, err
 	}
@@ -152,8 +157,8 @@ func (s *Service) QuoteBaseSurplus(ctx context.Context, chain *chainassets.Servi
 		}
 		old, e := baseSurplusAttempt(ctx, tx, current, true)
 		if errors.Is(e, sql.ErrNoRows) {
-			_, e = tx.ExecCtx(ctx, `INSERT INTO chain_base_surplus_attempt(event_id,previous_id,user_id,quote_idx,sponsor,gross_wei,prior_wei,budget_wei,valid_until)
-    VALUES(?,?,?,?,?,?,?,?,?)`, event, v.Previous, actor.UserID, q.QuoteIdx, q.Sponsor, v.PendingWei, v.ChargedWei, q.BudgetWei, q.ValidUntil)
+			_, e = tx.ExecCtx(ctx, `INSERT INTO chain_base_surplus_attempt(event_id,previous_id,user_id,quote_idx,sponsor,gross_atoms,prior_atoms,eth_usd,usdc_usd,budget_wei,valid_until)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`, event, v.Previous, actor.UserID, q.QuoteIdx, q.Sponsor, v.PendingAtoms, v.ChargedAtoms, q.ETHUSD, q.USDCUSD, q.BudgetWei, q.ValidUntil)
 			return e
 		}
 		if e != nil {
@@ -162,7 +167,7 @@ func (s *Service) QuoteBaseSurplus(ctx context.Context, chain *chainassets.Servi
 		if old.PayoutId.Valid || (old.WalletSignature != "" && old.ValidUntil > now) {
 			return chainsend.ErrConflict
 		}
-		_, e = tx.ExecCtx(ctx, `UPDATE chain_base_surplus_attempt SET user_id=?,quote_idx=?,sponsor=?,gross_wei=?,prior_wei=?,budget_wei=?,valid_until=?,wallet_signature='' WHERE id=?`, actor.UserID, q.QuoteIdx, q.Sponsor, v.PendingWei, v.ChargedWei, q.BudgetWei, q.ValidUntil, old.Id)
+		_, e = tx.ExecCtx(ctx, `UPDATE chain_base_surplus_attempt SET user_id=?,quote_idx=?,sponsor=?,gross_atoms=?,prior_atoms=?,eth_usd=?,usdc_usd=?,budget_wei=?,valid_until=?,wallet_signature='' WHERE id=?`, actor.UserID, q.QuoteIdx, q.Sponsor, v.PendingAtoms, v.ChargedAtoms, q.ETHUSD, q.USDCUSD, q.BudgetWei, q.ValidUntil, old.Id)
 		return e
 	})
 	if err != nil {
@@ -172,9 +177,10 @@ func (s *Service) QuoteBaseSurplus(ctx context.Context, chain *chainassets.Servi
 }
 
 func (v *BaseSurplus) applyAttempt(a model.ChainBaseSurplusAttempt) error {
-	if v.Event != a.EventId || v.Previous != a.PreviousId || v.PendingWei != a.GrossWei || v.ChargedWei != a.PriorWei {
+	if v.Event != a.EventId || v.Previous != a.PreviousId || v.PendingAtoms != a.GrossAtoms || v.ChargedAtoms != a.PriorAtoms {
 		return chainsend.ErrConflict
 	}
+	v.ETHUSD, v.USDCUSD = a.EthUsd, a.UsdcUsd
 	v.QuoteIdx, v.Sponsor, v.BudgetWei, v.ValidUntil = a.QuoteIdx, a.Sponsor, a.BudgetWei, a.ValidUntil
 	return v.terms()
 }

@@ -39,10 +39,11 @@ type (
 
 	ChainBaseSurplusReturn struct {
 		EventId        int64         `db:"event_id"`
+		AssetId        string        `db:"asset_id"`
 		Responsibility string        `db:"responsibility"`
 		State          string        `db:"state"`
-		PendingWei     string        `db:"pending_wei"`
-		ChargedWei     string        `db:"charged_wei"`
+		PendingAtoms   string        `db:"pending_atoms"`
+		ChargedAtoms   string        `db:"charged_atoms"`
 		PayoutId       sql.NullInt64 `db:"payout_id"`
 		CreatedAt      time.Time     `db:"created_at"`
 	}
@@ -90,14 +91,14 @@ func (m *defaultChainBaseSurplusReturnModel) FindOneByPayoutId(ctx context.Conte
 }
 
 func (m *defaultChainBaseSurplusReturnModel) Insert(ctx context.Context, data *ChainBaseSurplusReturn) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?)", m.table, chainBaseSurplusReturnRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.Responsibility, data.State, data.PendingWei, data.ChargedWei, data.PayoutId)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?)", m.table, chainBaseSurplusReturnRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.AssetId, data.Responsibility, data.State, data.PendingAtoms, data.ChargedAtoms, data.PayoutId)
 	return ret, err
 }
 
 func (m *defaultChainBaseSurplusReturnModel) Update(ctx context.Context, newData *ChainBaseSurplusReturn) error {
 	query := fmt.Sprintf("update %s set %s where `event_id` = ?", m.table, chainBaseSurplusReturnRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.Responsibility, newData.State, newData.PendingWei, newData.ChargedWei, newData.PayoutId, newData.EventId)
+	_, err := m.conn.ExecCtx(ctx, query, newData.AssetId, newData.Responsibility, newData.State, newData.PendingAtoms, newData.ChargedAtoms, newData.PayoutId, newData.EventId)
 	return err
 }
 
