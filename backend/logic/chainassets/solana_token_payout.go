@@ -3,10 +3,16 @@ package chainassets
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
+)
+
+var (
+	errMissingTokenAccount = errors.New("required SPL account missing")
+	errInsufficientTokens  = errors.New("insufficient SPL source balance")
 )
 
 // Both associated accounts are observed in one RPC context. The signed on-chain
@@ -29,14 +35,14 @@ func (s *Service) CheckSolanaTokenAccounts(ctx context.Context, t solanaspl.Tran
 			if index == 1 && t.CreateATA {
 				continue
 			}
-			return fmt.Errorf("required SPL account missing for %s", owner)
+			return fmt.Errorf("%w for %s", errMissingTokenAccount, owner)
 		}
 		amount, err := solanaTokenBalance(raw, owner, t.Mint)
 		if err != nil {
 			return err
 		}
 		if index == 0 && amount < t.Amount {
-			return fmt.Errorf("insufficient platform token balance")
+			return fmt.Errorf("%w for %s", errInsufficientTokens, owner)
 		}
 	}
 	return nil

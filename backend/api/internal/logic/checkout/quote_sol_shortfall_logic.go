@@ -33,7 +33,7 @@ func (l *QuoteSolShortfallLogic) QuoteSolShortfall(req *types.SolShortfallQuoteR
 	if e != nil {
 		return nil, e
 	}
-	access := bo.ShortfallAccess{Wallet: req.Wallet, Until: req.ReadUntil, Signature: req.ReadSignature}
+	access := bo.ShortfallAccess{AssetID: req.AssetId, Wallet: req.Wallet, Until: req.ReadUntil, Signature: req.ReadSignature}
 	v, e := l.svcCtx.Backoffice.QuoteSolShortfall(l.ctx, l.svcCtx.ChainAssets, actor, access, req.AttemptIdx)
 	if e != nil {
 		return nil, e

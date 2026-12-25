@@ -13,11 +13,17 @@ import (
 
 const SolShortfallApplied = "applied"
 
+func DirectShortfallReceipt(q *model.ChainReceiveRequest, signature string, slot int64, evidence string, ev Event) bool {
+	when, ok := directSolTransferTime(q.PayerOwner, signature, slot, evidence, ev)
+	return ok && when >= q.OpensAt && when < q.ExpiresAt && atoms(q.AmountAtoms) && lessAtoms(ev.Atoms, q.AmountAtoms)
+}
+
 // The caller locks the original request first. Restrict new payments to a
-// dedicated SOL address and a single, direct, already finalized first payment.
+// dedicated Devnet address and a single, direct, already finalized first payment.
 func LockSolShortfall(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveRequest, first int64) (SupplementPart, error) {
 	var p SupplementPart
-	if q.MatchedEventId.Valid || q.Purpose != ReceiveMerchantPayment || q.AssetId != chainassets.SolanaDevnetSOL || q.PaymentReference != "" {
+	_, token := chainassets.SolanaTokenMint(q.AssetId)
+	if q.MatchedEventId.Valid || q.Purpose != ReceiveMerchantPayment || (!token && q.AssetId != chainassets.SolanaDevnetSOL) || q.PaymentReference != "" {
 		return p, ErrReceiveMismatch
 	}
 	err := tx.QueryRowCtx(ctx, &p, `SELECT e.*,x.signature,x.slot,x.evidence_json,x.fee_payer,a.route`+CollectionSources+`
@@ -26,8 +32,7 @@ func LockSolShortfall(ctx context.Context, tx sqlx.Session, q *model.ChainReceiv
 	if err != nil {
 		return p, err
 	}
-	when, ok := directSolTransferTime(q.PayerOwner, p.Signature, p.Slot, p.Evidence, eventFacts(&p.ChainTransferEvent))
-	if !ok || p.FeePayer != q.PayerOwner || when < q.OpensAt || when >= q.ExpiresAt || !atoms(q.AmountAtoms) || !lessAtoms(p.AmountAtoms, q.AmountAtoms) {
+	if p.FeePayer != q.PayerOwner || !DirectShortfallReceipt(q, p.Signature, p.Slot, p.Evidence, eventFacts(&p.ChainTransferEvent)) {
 		return p, ErrReceiveMismatch
 	}
 	return p, nil
@@ -77,14 +82,23 @@ func SolShortfallDelivery(ctx context.Context, tx sqlx.Session, q *model.ChainRe
 		return 0, false, ErrReceiveMismatch
 	}
 	proof, ref, err := combinedMemo([]byte(part.Evidence))
-	if err != nil || ref != nil || proof.BlockTime <= 0 || !proof.nativeCredit(eventFacts(&part.ChainTransferEvent)) {
+	if err != nil || ref != nil || proof.BlockTime <= 0 {
+		return 0, false, ErrReceiveMismatch
+	}
+	ev := eventFacts(&part.ChainTransferEvent)
+	if q.AssetId == chainassets.SolanaDevnetSOL {
+		if !proof.nativeCredit(ev) {
+			return 0, false, ErrReceiveMismatch
+		}
+	} else if part.Mint != p.Mint || part.SourceAccount != p.SourceAccount || part.RecipientAccount != p.RecipientAccount || !proof.verifiedTokenMovement(ev, false) {
 		return 0, false, ErrReceiveMismatch
 	}
 	return part.Id, slot > p.Slot && proof.BlockTime >= q.OpensAt && proof.BlockTime < q.ExpiresAt, nil
 }
 
 func (a *Attribution) confirmedSponsoredSOL(ctx context.Context, q *model.ChainReceiveRequest, first, ev *model.ChainTransferEvent, tx *model.ChainObservedTransaction) (bool, error) {
-	if tx.Network != chainassets.SolanaDevnet || q.AssetId != chainassets.SolanaDevnetSOL || ev.AssetId != q.AssetId || ev.SourceOwner != q.PayerOwner || ev.InstructionIndex != 0 || tx.FeePayer == ev.SourceOwner {
+	_, token := chainassets.SolanaTokenMint(q.AssetId)
+	if tx.Network != chainassets.SolanaDevnet || (q.AssetId != chainassets.SolanaDevnetSOL && !token) || ev.AssetId != q.AssetId || ev.SourceOwner != q.PayerOwner || ev.InstructionIndex != 0 || tx.FeePayer == ev.SourceOwner {
 		return false, nil
 	}
 	var ok bool

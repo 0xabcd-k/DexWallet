@@ -4178,9 +4178,16 @@ type SolShortfallItem struct {
 	Wallet           string `json:"wallet"`
 	Collector        string `json:"collector"`
 	FirstSignature   string `json:"firstSignature"`
-	TotalLamports    string `json:"totalLamports"`
-	FirstLamports    string `json:"firstLamports"`
-	DueLamports      string `json:"dueLamports"`
+	AssetId          string `json:"assetId,optional,omitempty"`
+	Mint             string `json:"mint,optional,omitempty"`
+	FirstInstruction int64  `json:"firstInstruction,optional,omitempty"`
+	TotalAtoms       string `json:"totalAtoms,optional,omitempty"`
+	FirstAtoms       string `json:"firstAtoms,optional,omitempty"`
+	DueAtoms         string `json:"dueAtoms,optional,omitempty"`
+	TokenUsd         string `json:"tokenUsd,optional,omitempty"`
+	TotalLamports    string `json:"totalLamports,optional,omitempty"`
+	FirstLamports    string `json:"firstLamports,optional,omitempty"`
+	DueLamports      string `json:"dueLamports,optional,omitempty"`
 	ExpiresAt        int64  `json:"expiresAt"`
 	Responsibility   string `json:"responsibility"`
 	State            string `json:"state"`
@@ -4202,6 +4209,7 @@ type SolShortfallListData struct {
 }
 
 type SolShortfallListRequest struct {
+	AssetId       string `json:"assetId,optional"`
 	Wallet        string `json:"wallet"`
 	ReadUntil     int64  `json:"readUntil"`
 	ReadSignature string `json:"readSignature"`
@@ -4216,6 +4224,7 @@ type SolShortfallListResponse struct {
 }
 
 type SolShortfallQuoteRequest struct {
+	AssetId       string `json:"assetId,optional"`
 	AttemptIdx    string `json:"attemptIdx"`
 	Wallet        string `json:"wallet"`
 	ReadUntil     int64  `json:"readUntil"`

@@ -3,10 +3,11 @@ import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { SolShortfallItem } from '@dexwallet/api-contract/platform';
 import { Failure } from '../../auth/context';
-import { displaySOL } from '../../app/native/chain-transfer/sol-surplus';
-import { approveShortfall, quoteShortfall, readShortfalls } from '../../app/native/chain-transfer/sol-shortfall';
+import { solanaAssetSymbol } from '../../api/solana-assets';
+import { displayQuantity, displaySOL } from '../../app/native/chain-transfer/sol-surplus';
+import { approveShortfall, quoteShortfall, readShortfalls, shortfallAmounts } from '../../app/native/chain-transfer/sol-shortfall';
 
-export function ActiveShortfalls({ userIdx, id, wallet }: { userIdx: string; id: string; wallet: string }) {
+export function ActiveShortfalls({ userIdx, id, wallet, asset }: { asset: string; userIdx: string; id: string; wallet: string }) {
   const { t } = useTranslation();
   const [result, setResult] = useState<Awaited<ReturnType<typeof readShortfalls>>>();
   const [page, setPage] = useState(1);
@@ -32,7 +33,7 @@ export function ActiveShortfalls({ userIdx, id, wallet }: { userIdx: string; id:
     setQuote(undefined);
     try {
       if (!item) {
-        setResult(await readShortfalls(userIdx, id, wallet, next, ctl.signal));
+        setResult(await readShortfalls(userIdx, id, wallet, asset, next, ctl.signal));
         setPage(next);
       } else if (consent) {
         // Require a fresh read after losing the response to a signature.
@@ -55,6 +56,7 @@ export function ActiveShortfalls({ userIdx, id, wallet }: { userIdx: string; id:
     {error !== undefined && <Failure error={error}/>}
     {result?.items.length === 0 && <p>{t('shortfallEmpty')}</p>}
     {result?.items.map(item => {
+      const amounts = shortfallAmounts(item, asset);
       const q = quote?.attemptIdx === item.attemptIdx ? quote : undefined;
       return <article key={item.attemptIdx}>
         <h3>{t('shortfall_' + item.state)}</h3>
@@ -62,9 +64,13 @@ export function ActiveShortfalls({ userIdx, id, wallet }: { userIdx: string; id:
           <dt>{t('supplementMerchant')}</dt><dd>{item.merchantIdx}</dd>
           <dt>{t('supplementRequest')}</dt><dd>{item.requestIdx}</dd>
           <dt>{t('surplusCollector')}</dt><dd>{item.collector}</dd>
-          <dt>{t('shortfallTotal')}</dt><dd>{displaySOL(item.totalLamports)}</dd>
-          <dt>{t('supplementFirst')}</dt><dd>{displaySOL(item.firstLamports)}<br/>{item.firstSignature}</dd>
-          <dt>{t('shortfallDue')}</dt><dd>{displaySOL(item.dueLamports)}</dd>
+          {item.mint && <>
+            <dt>{t('surplusMint')}</dt><dd className="chain-address">{item.mint}</dd>
+            <dt>{t('shortfallInstruction')}</dt><dd>{amounts.instruction}</dd>
+          </>}
+          <dt>{t('shortfallTotal')}</dt><dd>{displayQuantity(amounts.total, asset)}</dd>
+          <dt>{t('supplementFirst')}</dt><dd>{displayQuantity(amounts.first, asset)}<br/>{item.firstSignature}</dd>
+          <dt>{t('shortfallDue')}</dt><dd>{displayQuantity(amounts.due, asset)}</dd>
           <dt>{t('shortfallDeadline')}</dt><dd>{new Date(item.expiresAt * 1000).toLocaleString()}</dd>
           <dt>{t('shortfallPrior')}</dt><dd>{item.priorUsd} USD</dd>
           {item.txSignature && <><dt>{t('shortfallTx')}</dt><dd>{item.txSignature}</dd></>}
@@ -74,12 +80,13 @@ export function ActiveShortfalls({ userIdx, id, wallet }: { userIdx: string; id:
         {q && <div className="surplus-terms">
           <dl>
             <dt>{t('shortfallGas')}</dt><dd>{displaySOL(q.feeLamports!)}</dd>
+            {q.tokenUsd && <><dt>{solanaAssetSymbol(asset)}/USD</dt><dd>{q.tokenUsd}</dd></>}
             <dt>SOL/USD</dt><dd>{q.solUsd}</dd>
             <dt>{t('shortfallCap')}</dt><dd>{q.feeUsd} USD</dd>
           </dl>
           <p>{t('shortfall_' + q.responsibility)}</p>
           {expired ? <p role="alert">{t('surplusExpired')}</p> : q.executionEnabled === true ?
-            <Button block color="primary" disabled={busy} onClick={() => run(page, item, q)}>{t('shortfallSign', { amount: displaySOL(q.dueLamports) })}</Button>
+            <Button block color="primary" disabled={busy} onClick={() => run(page, item, q)}>{t('shortfallSign', { amount: displayQuantity(amounts.due, asset) })}</Button>
             : <p>{t('shortfallPreview')}</p>}
           <Button block fill="none" disabled={busy} onClick={() => setQuote(undefined)}>{t('surplusCancel')}</Button>
         </div>}

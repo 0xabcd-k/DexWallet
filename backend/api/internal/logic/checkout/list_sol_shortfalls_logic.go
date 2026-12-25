@@ -33,7 +33,7 @@ func (l *ListSolShortfallsLogic) ListSolShortfalls(req *types.SolShortfallListRe
 	if e != nil {
 		return nil, e
 	}
-	access := bo.ShortfallAccess{Wallet: req.Wallet, Until: req.ReadUntil, Signature: req.ReadSignature}
+	access := bo.ShortfallAccess{AssetID: req.AssetId, Wallet: req.Wallet, Until: req.ReadUntil, Signature: req.ReadSignature}
 	rows, more, e := l.svcCtx.Backoffice.ListSolShortfalls(l.ctx, actor, access, req.Page)
 	if e != nil {
 		return nil, e
@@ -47,7 +47,8 @@ func (l *ListSolShortfallsLogic) ListSolShortfalls(req *types.SolShortfallListRe
 
 func shortfallItem(v bo.SolShortfall) types.SolShortfallItem {
 	return types.SolShortfallItem{AttemptIdx: v.AttemptIdx, RequestIdx: v.RequestIdx, MerchantIdx: v.MerchantIdx, Wallet: v.Wallet, Collector: v.Collector,
-		FirstSignature: v.FirstSignature, TotalLamports: v.TotalLamports, FirstLamports: v.FirstLamports, DueLamports: v.DueLamports, ExpiresAt: v.ExpiresAt,
+		FirstSignature: v.FirstSignature, FirstInstruction: v.FirstInstruction,
+		AssetId: v.AssetID, Mint: v.Mint, TokenUsd: v.TokenUSD, TotalAtoms: v.TotalAtoms, FirstAtoms: v.FirstAtoms, DueAtoms: v.DueAtoms, TotalLamports: v.TotalLamports, FirstLamports: v.FirstLamports, DueLamports: v.DueLamports, ExpiresAt: v.ExpiresAt,
 		Responsibility: v.Responsibility, State: v.State, PriorUsd: v.PriorUSD, ChargedUsd: v.ChargedUSD, TxSignature: v.TxSignature,
 		Sponsor: v.Sponsor, Blockhash: v.Blockhash, FeeLamports: v.FeeLamports, FeeUsd: v.FeeUSD, SolUsd: v.SOLUSD, ValidUntil: v.ValidUntil, ExecutionEnabled: v.ExecutionEnabled}
 }

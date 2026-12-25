@@ -3404,12 +3404,16 @@ for (const jetton of [false, true]) {
   });
 }
 
-test('exception desk reviews who pays without choosing an amount or signing for the wallet', async ({ page }) => {
+for (const [assetId, symbol, receiptMint] of [
+  ['solana-devnet:sol', 'SOL', undefined],
+  ['solana-devnet:usdc', 'USDC', '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'],
+  ['solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5', 'test USDT', '2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5'],
+] as const) test('exception desk reviews who pays for ' + symbol + ' without choosing an amount or signing for the wallet', async ({ page }) => {
   await openAdminSession(page);
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'first-receipt',
-    network: 'solana-devnet', assetId: 'solana-devnet:sol', recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
-    expectedAssetId: 'solana-devnet:sol', quantity: '0.7', expectedQuantity: '1', shortQuantity: '0.3',
+    network: 'solana-devnet', assetId, ...(receiptMint ? { receiptMint } : {}), recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
+    expectedAssetId: assetId, quantity: '0.7', expectedQuantity: '1', shortQuantity: '0.3',
     liabilityQuantity: '0.7', canReviewReturn: false, canAllocate: false, canMatch: false, canReviewShortfall: true,
     revision: 2, position: 0, eventKind: 'solana_instruction', createdAt: emptyWorkbench.asOf, issues: ['underpaid'], merchantIdx: userIdx,
   };
@@ -3433,7 +3437,7 @@ test('exception desk reviews who pays without choosing an amount or signing for 
   await expect(submit).toBeDisabled();
   await drawer.getByLabel('Evidence for the shortfall decision').fill('verified the first payment');
   await submit.click();
-  await expect(page.getByText('Allow the original wallet to pay 0.3 SOL?', { exact: false })).toBeVisible();
+  await expect(page.getByText('Allow the original wallet to pay 0.3 ' + symbol + '?', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect.poll(() => reviewed).toBe(1);
 });

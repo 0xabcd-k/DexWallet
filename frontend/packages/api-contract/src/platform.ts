@@ -4276,9 +4276,16 @@ export interface SolShortfallItem {
 	wallet: string
 	collector: string
 	firstSignature: string
-	totalLamports: string
-	firstLamports: string
-	dueLamports: string
+	assetId?: string
+	mint?: string
+	firstInstruction?: number
+	totalAtoms?: string
+	firstAtoms?: string
+	dueAtoms?: string
+	tokenUsd?: string
+	totalLamports?: string
+	firstLamports?: string
+	dueLamports?: string
 	expiresAt: number
 	responsibility: string
 	state: string
@@ -4300,6 +4307,7 @@ export interface SolShortfallListData {
 }
 
 export interface SolShortfallListRequest {
+	assetId?: string
 	wallet: string
 	readUntil: number
 	readSignature: string
@@ -4314,6 +4322,7 @@ export interface SolShortfallListResponse {
 }
 
 export interface SolShortfallQuoteRequest {
+	assetId?: string
 	attemptIdx: string
 	wallet: string
 	readUntil: number

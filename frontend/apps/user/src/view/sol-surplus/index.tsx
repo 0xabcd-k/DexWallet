@@ -37,7 +37,6 @@ export function WalletPicker({ userIdx, supplement = false }: { userIdx: string;
   const [id, setId] = useState('');
   const [asset, setAsset] = useState(solanaDepositSOL);
   const [active, setActive] = useState(false);
-  const paying = supplement && asset === solanaDepositSOL && active;
   const catalog = useChainCatalog();
   const project = catalog.networks.find(n => n.enabled && n.testnet && n.id === 'solana-devnet' && n.family === 'solana')
     ?.assets.find(a => isSolanaBeneficiaryAsset(a) && isMerchantTestUsdt(a.id));
@@ -49,6 +48,9 @@ export function WalletPicker({ userIdx, supplement = false }: { userIdx: string;
     const address = w.accounts.find(a => a.network === (ton ? 'ton-testnet' : base ? 'base' : 'solana'))?.address;
     return w.source === 'local' && address ? [{ id: w.id, name: w.name, address: ton ? rawTonWithdrawalAddress(address) : base ? address.toLowerCase() : address }] : [];
   });
+  const canPay = supplement && (asset === solanaDepositSOL || asset === solanaDepositUSDC || asset === project?.id);
+  const paying = canPay && active;
+  const currency = asset === solanaDepositSOL ? 'SOL' : asset === solanaDepositUSDC ? 'USDC' : t('merchantTestUsdt');
   const selected = options.find(w => w.id === id) ?? options[0];
   return <section className="chain-assets surplus">
     <label htmlFor="refund-asset">{t(supplement ? 'supplementAsset' : 'surplusAsset')}</label>
@@ -63,11 +65,12 @@ export function WalletPicker({ userIdx, supplement = false }: { userIdx: string;
     </select>
     {!supplement && project && asset === project.id && <p className="chain-address">{t('surplusMint')} · {project.contract}</p>}
     {catalog.error !== undefined && <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>}
-    {supplement && asset === solanaDepositSOL && <div className="asset-actions">
+    {canPay && <div className="asset-actions">
       <Button color={active ? 'default' : 'primary'} aria-pressed={!active} onClick={() => setActive(false)}>{t('shortfallLink')}</Button>
-      <Button color={active ? 'primary' : 'default'} aria-pressed={active} onClick={() => setActive(true)}>{t('shortfallPay')}</Button>
+      <Button color={active ? 'primary' : 'default'} aria-pressed={active} onClick={() => setActive(true)}>{t('shortfallPay', { currency })}</Button>
     </div>}
-    <p className="chain-testnet">{supplement && t(ton ? 'chainNetwork_ton-testnet' : base ? 'chainNetwork_base-sepolia' : 'chainNetwork_solana-devnet') + ' · '}{t(paying ? 'shortfallIntro' : supplement ? 'supplementIntro' : asset === testJettonAsset ? 'surplusJettonIntro' : ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro')}</p>
+    <p className="chain-testnet">{supplement && t(ton ? 'chainNetwork_ton-testnet' : base ? 'chainNetwork_base-sepolia' : 'chainNetwork_solana-devnet') + ' · '}{t(paying ? 'shortfallIntro' : supplement ? 'supplementIntro' : asset === testJettonAsset ? 'surplusJettonIntro' : ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro', { currency })}</p>
+    {paying && asset !== solanaDepositSOL && <p>{t('shortfallAccounts')}</p>}
     {loading && <p role="status">{t('common:loading')}</p>}
     {error !== undefined && <><Failure error={error}/><Button onClick={refresh}>{t('common:retry')}</Button></>}
     {!loading && !selected && <><p>{t(ton ? 'surplusTonNoWallet' : base ? 'surplusBaseNoWallet' : 'surplusNoWallet')}</p><Link to="/local-wallets">{t('localWallets')}</Link></>}
@@ -77,7 +80,7 @@ export function WalletPicker({ userIdx, supplement = false }: { userIdx: string;
         {options.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address.slice(-6)}</option>)}
       </select>
       <p className="chain-address">{selected.address}</p>
-      {paying ? <ActiveShortfalls key={selected.id + selected.address} userIdx={userIdx} id={selected.id} wallet={selected.address}/> : supplement
+      {paying ? <ActiveShortfalls key={selected.id + selected.address + asset} asset={asset} userIdx={userIdx} id={selected.id} wallet={selected.address}/> : supplement
         ? <SupplementReceipts key={selected.id + selected.address + asset} asset={asset} userIdx={userIdx} id={selected.id} wallet={selected.address}/>
         : <Refunds key={selected.id + selected.address + asset} asset={asset} userIdx={userIdx} id={selected.id} wallet={selected.address}/>}
     </>}

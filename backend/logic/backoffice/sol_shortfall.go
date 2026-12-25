@@ -38,6 +38,8 @@ const (
 type SolShortfall struct {
 	AttemptIdx, RequestIdx, MerchantIdx, Wallet, Collector, FirstSignature string
 	TotalLamports, FirstLamports, DueLamports                              string
+	AssetID, Mint, TotalAtoms, FirstAtoms, DueAtoms, TokenUSD              string
+	FirstInstruction                                                       int64
 	ExpiresAt                                                              int64
 	Responsibility, State, PriorUSD, ChargedUSD, TxSignature               string
 	AccountIdx, Sponsor, Blockhash, FeeLamports, FeeUSD, SOLUSD            string
@@ -45,16 +47,69 @@ type SolShortfall struct {
 	ExecutionEnabled                                                       bool
 }
 
-func ShortfallInquiry(idx, wallet string, until int64) string {
-	return fmt.Sprintf("DexWallet SOL shortfall inquiry v1\nNetwork: solana-devnet\nAccount: %s\nWallet: %s\nRead shortfalls and get quotes only. No payment or fee authorization.\nValid until (Unix): %d", idx, wallet, until)
+func (s *Service) shortfallEnabled(asset string) bool {
+	switch asset {
+	case chainassets.SolanaDevnetSOL:
+		return s.solShortfalls
+	case chainassets.SolanaDevnetUSDC:
+		return s.usdcShortfalls
+	default:
+		return asset != "" && asset == s.surplusTestUSDTAsset && s.usdtShortfalls
+	}
 }
 
-func (v SolShortfall) amounts() (due, fee int64, usd decimal.Decimal, err error) {
-	due, e1 := strconv.ParseInt(v.DueLamports, 10, 64)
+// Existing native statements and persisted authorizations predate assetId.
+func shortfallAsset(asset string) string {
+	if asset == "" {
+		return chainassets.SolanaDevnetSOL
+	}
+	return asset
+}
+
+func ShortfallInquiry(idx, wallet, asset string, until int64) string {
+	return fmt.Sprintf("%s\nAccount: %s\nWallet: %s\nRead shortfalls and get quotes only. No payment or fee authorization.\nValid until (Unix): %d", supplementHeader(asset, "shortfall inquiry"), idx, wallet, until)
+}
+
+func (v SolShortfall) quantities() (total, paid, due string) {
+	if shortfallAsset(v.AssetID) == chainassets.SolanaDevnetSOL {
+		return v.TotalLamports, v.FirstLamports, v.DueLamports
+	}
+	return v.TotalAtoms, v.FirstAtoms, v.DueAtoms
+}
+
+func (v SolShortfall) transfer() (chainassets.SolShortfallTransfer, error) {
+	_, _, due := v.quantities()
+	atoms, e := strconv.ParseUint(due, 10, 64)
+	if e != nil || atoms == 0 || strconv.FormatUint(atoms, 10) != due {
+		return chainassets.SolShortfallTransfer{}, chainreceipt.ErrReceiveMismatch
+	}
+	return chainassets.SolShortfallTransfer{AssetID: shortfallAsset(v.AssetID), Wallet: v.Wallet, Collector: v.Collector, Atoms: atoms}, nil
+}
+
+func (v SolShortfall) amounts() (principal decimal.Decimal, fee int64, usd decimal.Decimal, err error) {
+	total, first, due := v.quantities()
+	amount, e1 := decimal.NewFromString(due)
 	fee, e2 := strconv.ParseInt(v.FeeLamports, 10, 64)
 	price, e3 := decimal.NewFromString(v.SOLUSD)
-	if e1 != nil || e2 != nil || e3 != nil || !price.IsPositive() || fee <= 0 || due <= 0 || v.ValidUntil > v.ExpiresAt {
-		return 0, 0, decimal.Zero, chainreceipt.ErrReceiveMismatch
+	if e1 != nil || e2 != nil || e3 != nil || !price.IsPositive() || fee <= 0 || !amount.IsPositive() || v.ValidUntil > v.ExpiresAt {
+		return decimal.Zero, 0, decimal.Zero, chainreceipt.ErrReceiveMismatch
+	}
+	if shortfallAsset(v.AssetID) == chainassets.SolanaDevnetSOL {
+		if v.Mint != "" || v.TokenUSD != "" || v.FirstInstruction != 0 || v.TotalAtoms != "" || v.FirstAtoms != "" || v.DueAtoms != "" {
+			return decimal.Zero, 0, decimal.Zero, chainreceipt.ErrReceiveMismatch
+		}
+		principal = amount.Shift(-9).Mul(price)
+	} else {
+		mint, ok := chainassets.SolanaTokenMint(v.AssetID)
+		rate, e := decimal.NewFromString(v.TokenUSD)
+		if !ok || mint != v.Mint || e != nil || !rate.IsPositive() || v.FirstInstruction < 0 || v.FirstInstruction > 1 || v.TotalLamports != "" || v.FirstLamports != "" || v.DueLamports != "" {
+			return decimal.Zero, 0, decimal.Zero, chainreceipt.ErrReceiveMismatch
+		}
+		principal = amount.Shift(-6).Mul(rate)
+	}
+	gap, e := chainreceipt.MerchantShortfall(&model.ChainReceiveRequest{Purpose: chainreceipt.ReceiveMerchantPayment, AmountAtoms: total}, first)
+	if e != nil || gap != due {
+		return decimal.Zero, 0, decimal.Zero, chainreceipt.ErrReceiveMismatch
 	}
 	switch v.Responsibility {
 	case SurplusPayer:
@@ -62,20 +117,28 @@ func (v SolShortfall) amounts() (due, fee int64, usd decimal.Decimal, err error)
 	case SurplusPlatform:
 		usd = decimal.Zero
 	default:
-		return 0, 0, decimal.Zero, chainreceipt.ErrReceiveMismatch
+		return decimal.Zero, 0, decimal.Zero, chainreceipt.ErrReceiveMismatch
 	}
 	return
 }
 
-// Bind the exact terms to the two-signer transfer. A read proof or a
-// confirmation for two already-delivered receipts cannot authorize it.
 func (v SolShortfall) Message() ([]byte, error) {
-	due, _, usd, err := v.amounts()
+	_, _, usd, err := v.amounts()
 	if err != nil || usd.StringFixed(2) != v.FeeUSD {
 		return nil, chainreceipt.ErrReceiveMismatch
 	}
-	digest := sha256.Sum256([]byte(strings.Join([]string{"DexWallet SOL shortfall v1", "solana-devnet", v.AccountIdx, v.AttemptIdx, v.RequestIdx, v.MerchantIdx, v.FirstSignature, v.FirstLamports, v.TotalLamports, v.DueLamports, v.Responsibility, v.PriorUSD, v.SOLUSD, v.FeeLamports, v.FeeUSD, strconv.FormatInt(v.ExpiresAt, 10), strconv.FormatInt(v.ValidUntil, 10)}, "\n")))
-	return chainassets.SolShortfallMessage(v.Sponsor, v.Wallet, v.Collector, v.Blockhash, due, "dw-short:"+hex.EncodeToString(digest[:]))
+	t, err := v.transfer()
+	if err != nil {
+		return nil, err
+	}
+	total, first, due := v.quantities()
+	header := []string{"DexWallet SOL shortfall v1", "solana-devnet"}
+	if t.AssetID != chainassets.SolanaDevnetSOL {
+		header = []string{"DexWallet SPL shortfall v1", "solana-devnet", t.AssetID, v.Mint, "6", strconv.FormatInt(v.FirstInstruction, 10), v.TokenUSD}
+	}
+	terms := append(header, v.AccountIdx, v.AttemptIdx, v.RequestIdx, v.MerchantIdx, v.FirstSignature, first, total, due, v.Responsibility, v.PriorUSD, v.SOLUSD, v.FeeLamports, v.FeeUSD, strconv.FormatInt(v.ExpiresAt, 10), strconv.FormatInt(v.ValidUntil, 10))
+	digest := sha256.Sum256([]byte(strings.Join(terms, "\n")))
+	return t.Message(v.Sponsor, v.Blockhash, "dw-short:"+hex.EncodeToString(digest[:]))
 }
 
 func (s *Service) ReviewSolShortfall(ctx context.Context, actor Actor, in ReceiptMatch, previous, signature, fault string) error {
@@ -125,7 +188,7 @@ func (s *Service) ReviewSolShortfall(ctx context.Context, actor Actor, in Receip
 			}
 			return s.audit(ctx, m, actor, actionReviewShortfall, TransferEventRealm, target, signature, ShortfallFailed+" "+fault, in.Reason, ResultSuccess)
 		}
-		if q.ExpiresAt <= time.Now().Unix() || old.Id != 0 && old.State != ShortfallExpired && old.State != ShortfallFailed && !(old.State == ShortfallReady && old.FirstRevision != in.Revision && old.FirstEventId == first) {
+		if !s.surplusAssetEnabled(q.AssetId) || q.ExpiresAt <= time.Now().Unix() || old.Id != 0 && old.State != ShortfallExpired && old.State != ShortfallFailed && !(old.State == ShortfallReady && old.FirstRevision != in.Revision && old.FirstEventId == first) {
 			return chainreceipt.ErrReceiveConflict
 		}
 		p, e := chainreceipt.LockSolShortfall(ctx, tx, q, first)
@@ -162,22 +225,24 @@ func (s *Service) ReviewSolShortfall(ctx context.Context, actor Actor, in Receip
 
 type shortfallRow struct {
 	model.ChainSolShortfall
-	Wallet    string `db:"payer_owner"`
-	Collector string `db:"collector"`
-	Total     string `db:"total"`
-	Paid      string `db:"paid"`
-	Incoming  string `db:"incoming"`
-	Merchant  int64  `db:"beneficiary_id"`
-	Deadline  int64  `db:"expires_at"`
+	Wallet      string `db:"payer_owner"`
+	Collector   string `db:"collector"`
+	Total       string `db:"total"`
+	Paid        string `db:"paid"`
+	Incoming    string `db:"incoming"`
+	Merchant    int64  `db:"beneficiary_id"`
+	Asset       string `db:"asset"`
+	Instruction int64  `db:"instruction"`
+	Deadline    int64  `db:"expires_at"`
 }
 
-const shortfallDetails = `SELECT h.*,q.payer_owner,a.owner collector,q.amount_atoms total,e.amount_atoms paid,x.signature incoming,q.beneficiary_id,q.expires_at
+const shortfallDetails = `SELECT h.*,q.asset_id asset,e.instruction_index instruction,q.payer_owner,a.owner collector,q.amount_atoms total,e.amount_atoms paid,x.signature incoming,q.beneficiary_id,q.expires_at
  FROM chain_sol_shortfall h JOIN chain_receive_request q ON h.request_id=q.id
  JOIN chain_receive_address a ON a.id=q.address_id JOIN chain_transfer_event e ON e.id=h.first_event_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id `
 
 func (s *Service) shortfallView(r shortfallRow) (SolShortfall, error) {
-	v := SolShortfall{AttemptIdx: r.AttemptIdx, Wallet: r.Wallet, Collector: r.Collector, FirstSignature: r.Incoming, TotalLamports: r.Total, FirstLamports: r.Paid, ExpiresAt: r.Deadline, Responsibility: r.Responsibility, State: r.State, PriorUSD: r.PriorUsd.StringFixed(2), ChargedUSD: r.ChargedUsd.StringFixed(2), TxSignature: r.TxSignature.String}
+	v := SolShortfall{AttemptIdx: r.AttemptIdx, Wallet: r.Wallet, Collector: r.Collector, FirstSignature: r.Incoming, FirstInstruction: r.Instruction, ExpiresAt: r.Deadline, Responsibility: r.Responsibility, State: r.State, PriorUSD: r.PriorUsd.StringFixed(2), ChargedUSD: r.ChargedUsd.StringFixed(2), TxSignature: r.TxSignature.String}
 	var err error
 	if v.RequestIdx, err = s.Idx(ReceiveRequestRealm, r.RequestId); err != nil {
 		return v, err
@@ -185,18 +250,25 @@ func (s *Service) shortfallView(r shortfallRow) (SolShortfall, error) {
 	if v.MerchantIdx, err = s.Idx(MerchantProfile, r.Merchant); err != nil {
 		return v, err
 	}
-	v.DueLamports, err = chainreceipt.MerchantShortfall(&model.ChainReceiveRequest{Purpose: chainreceipt.ReceiveMerchantPayment, AmountAtoms: r.Total}, r.Paid)
+	gap, err := chainreceipt.MerchantShortfall(&model.ChainReceiveRequest{Purpose: chainreceipt.ReceiveMerchantPayment, AmountAtoms: r.Total}, r.Paid)
+	if r.Asset == chainassets.SolanaDevnetSOL {
+		v.TotalLamports, v.FirstLamports, v.DueLamports = r.Total, r.Paid, gap
+	} else {
+		v.AssetID = r.Asset
+		v.Mint, _ = chainassets.SolanaTokenMint(r.Asset)
+		v.TotalAtoms, v.FirstAtoms, v.DueAtoms = r.Total, r.Paid, gap
+	}
 	return v, err
 }
 
 type ShortfallAccess struct {
-	Wallet, Signature string
-	Until             int64
+	AssetID, Wallet, Signature string
+	Until                      int64
 }
 
 func (s *Service) checkShortfallRead(actor user.Actor, a ShortfallAccess) (string, error) {
 	idx, e := s.Idx(Product, actor.UserID)
-	if e != nil || !s.localPaymentsEnabled || actor.UserID <= 0 || !validSupplementTime(a.Until) || !verifySurplusSignature(a.Wallet, ShortfallInquiry(idx, a.Wallet, a.Until), a.Signature) {
+	if e != nil || !s.localPaymentsEnabled || actor.UserID <= 0 || !s.surplusAssetEnabled(shortfallAsset(a.AssetID)) || !validSupplementTime(a.Until) || !verifySurplusSignature(a.Wallet, ShortfallInquiry(idx, a.Wallet, a.AssetID, a.Until), a.Signature) {
 		return "", apperror.New(apperror.PermissionDenied, nil)
 	}
 	return idx, nil
@@ -210,8 +282,8 @@ func (s *Service) ListSolShortfalls(ctx context.Context, actor user.Actor, a Sho
 		return nil, false, apperror.New(apperror.InvalidArgument, nil)
 	}
 	var rows []shortfallRow
-	err := s.store.conn.QueryRowsCtx(ctx, &rows, shortfallDetails+` WHERE q.payer_owner=? AND NOT EXISTS(SELECT 1 FROM chain_sol_shortfall n WHERE n.previous_id=h.id AND n.request_id=h.request_id)
- AND (h.state<>? OR (q.matched_event_id IS NULL AND q.expires_at>UNIX_TIMESTAMP())) ORDER BY h.id DESC LIMIT ? OFFSET ?`, a.Wallet, ShortfallReady, PageSize+1, (page-1)*PageSize)
+	err := s.store.conn.QueryRowsCtx(ctx, &rows, shortfallDetails+` WHERE q.payer_owner=? AND q.asset_id=? AND NOT EXISTS(SELECT 1 FROM chain_sol_shortfall n WHERE n.previous_id=h.id AND n.request_id=h.request_id)
+ AND (h.state<>? OR (q.matched_event_id IS NULL AND q.expires_at>UNIX_TIMESTAMP())) ORDER BY h.id DESC LIMIT ? OFFSET ?`, a.Wallet, shortfallAsset(a.AssetID), ShortfallReady, PageSize+1, (page-1)*PageSize)
 	if err != nil {
 		return nil, false, err
 	}
@@ -227,8 +299,8 @@ func (s *Service) ListSolShortfalls(ctx context.Context, actor user.Actor, a Sho
 }
 
 type ShortfallChain interface {
-	PriceSolShortfall(context.Context, int64, string, string, int64) (chainassets.SolShortfallPrice, error)
-	CheckSolShortfall(context.Context, []byte, string, string, int64, int64) error
+	PriceSolShortfall(context.Context, int64, chainassets.SolShortfallTransfer) (chainassets.SolShortfallPrice, error)
+	CheckSolShortfall(context.Context, []byte, chainassets.SolShortfallTransfer, string, int64) error
 }
 
 func lockShortfall(ctx context.Context, tx sqlx.Session, id int64, attempt string) (*model.ChainReceiveRequest, model.ChainSolShortfall, error) {
@@ -242,18 +314,19 @@ func lockShortfall(ctx context.Context, tx sqlx.Session, id int64, attempt strin
 }
 
 func validateShortfall(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveRequest, h model.ChainSolShortfall, v SolShortfall) error {
-	if time.Now().Unix() >= v.ValidUntil || q.ExpiresAt != v.ExpiresAt || h.AttemptIdx != v.AttemptIdx || q.AmountAtoms != v.TotalLamports || h.Responsibility != v.Responsibility || h.PriorUsd.StringFixed(2) != v.PriorUSD {
+	total, first, gap := v.quantities()
+	if q.AssetId != shortfallAsset(v.AssetID) || time.Now().Unix() >= v.ValidUntil || q.ExpiresAt != v.ExpiresAt || h.AttemptIdx != v.AttemptIdx || q.AmountAtoms != total || h.Responsibility != v.Responsibility || h.PriorUsd.StringFixed(2) != v.PriorUSD {
 		return chainreceipt.ErrReceiveConflict
 	}
 	p, e := chainreceipt.LockSolShortfall(ctx, tx, q, h.FirstEventId)
 	if e != nil {
 		return e
 	}
-	if p.Signature != v.FirstSignature || p.SourceOwner != v.Wallet || p.RecipientOwner != v.Collector || p.AmountAtoms != v.FirstLamports {
+	if p.Signature != v.FirstSignature || p.SourceOwner != v.Wallet || p.RecipientOwner != v.Collector || p.AmountAtoms != first || p.InstructionIndex != v.FirstInstruction {
 		return chainreceipt.ErrReceiveMismatch
 	}
 	due, e := chainreceipt.MerchantShortfall(q, p.AmountAtoms)
-	if e != nil || due != v.DueLamports {
+	if e != nil || due != gap {
 		return chainreceipt.ErrReceiveMismatch
 	}
 	if e = checkReceiptRevision(ctx, tx, p.Id, p.Signature, h.FirstRevision); e != nil {
@@ -269,7 +342,7 @@ func (s *Service) QuoteSolShortfall(ctx context.Context, chain ShortfallChain, a
 		return v, err
 	}
 	var r shortfallRow
-	err = s.store.conn.QueryRowCtx(ctx, &r, shortfallDetails+" WHERE h.attempt_idx=? AND q.payer_owner=? AND h.state=?", attempt, a.Wallet, ShortfallReady)
+	err = s.store.conn.QueryRowCtx(ctx, &r, shortfallDetails+" WHERE h.attempt_idx=? AND q.payer_owner=? AND q.asset_id=? AND h.state=?", attempt, a.Wallet, shortfallAsset(a.AssetID), ShortfallReady)
 	if err != nil {
 		return v, supplementError(err)
 	}
@@ -277,14 +350,15 @@ func (s *Service) QuoteSolShortfall(ctx context.Context, chain ShortfallChain, a
 	if err != nil {
 		return v, err
 	}
-	due, e := strconv.ParseInt(v.DueLamports, 10, 64)
+	t, e := v.transfer()
 	if e != nil || v.ExpiresAt <= time.Now().Unix() {
 		return v, apperror.New(apperror.Conflict, e)
 	}
-	price, e := chain.PriceSolShortfall(ctx, actor.UserID, v.Wallet, v.Collector, due)
+	price, e := chain.PriceSolShortfall(ctx, actor.UserID, t)
 	if e != nil {
 		return v, e
 	}
+	v.TokenUSD = price.TokenUSD
 	v.AccountIdx, v.Sponsor, v.Blockhash, v.FeeLamports, v.SOLUSD, v.ValidUntil = idx, price.Sponsor, price.Blockhash, strconv.FormatInt(price.Fee, 10), price.SOLUSD, min(price.ValidUntil, v.ExpiresAt)
 	_, _, fee, e := v.amounts()
 	if e != nil {
@@ -295,10 +369,10 @@ func (s *Service) QuoteSolShortfall(ctx context.Context, chain ShortfallChain, a
 	if e != nil {
 		return v, e
 	}
-	if e = chain.CheckSolShortfall(ctx, msg, v.Wallet, v.Sponsor, due, price.Fee); e != nil {
+	if e = chain.CheckSolShortfall(ctx, msg, t, v.Sponsor, price.Fee); e != nil {
 		return v, e
 	}
-	v.ExecutionEnabled = s.solShortfalls
+	v.ExecutionEnabled = s.shortfallEnabled(t.AssetID)
 	raw, e := json.Marshal(v)
 	if e != nil {
 		return v, e
@@ -337,7 +411,7 @@ func acceptedShortfall(h model.ChainSolShortfall) (SolShortfall, error) {
 
 func (s *Service) AuthorizeSolShortfall(ctx context.Context, actor user.Actor, attempt, sig string) (SolShortfall, error) {
 	var v SolShortfall
-	if !s.solShortfalls || !s.localPaymentsEnabled || len(attempt) != 32 || len(sig) > 88 || sig == "" {
+	if !s.localPaymentsEnabled || len(attempt) != 32 || len(sig) > 88 || sig == "" {
 		return v, apperror.New(apperror.PermissionDenied, nil)
 	}
 	idx, err := s.Idx(Product, actor.UserID)
@@ -364,7 +438,7 @@ func (s *Service) AuthorizeSolShortfall(ctx context.Context, actor user.Actor, a
 		if v, e = acceptedShortfall(h); e != nil {
 			return e
 		}
-		if v.AccountIdx != idx {
+		if v.AccountIdx != idx || !s.shortfallEnabled(q.AssetId) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
 		if h.State != ShortfallReady {
@@ -388,15 +462,12 @@ func (s *Service) AuthorizeSolShortfall(ctx context.Context, actor user.Actor, a
 		if e != nil {
 			return e
 		}
-		due, _, fee, e := v.amounts()
+		principal, _, fee, e := v.amounts()
 		if e != nil {
 			return e
 		}
-		price, _ := decimal.NewFromString(v.SOLUSD)
-		// Count only the new SOL principal against the daily budget. The
-		// existing receipt is already on chain. Never round a subminimum
-		// payment up to meet the policy minimum.
-		principal := decimal.New(due, -9).Mul(price)
+		// Count only the new principal. Apply the minimum to its exact
+		// value before reserving the daily budget in cents.
 		if e = policy.CheckMerchantPayment(principal); e != nil {
 			return e
 		}

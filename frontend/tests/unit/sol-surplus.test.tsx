@@ -18,6 +18,7 @@ import tonFixture from '../../../backend/api/internal/logic/checkout/testdata/to
 import * as tonRefund from '../../apps/user/src/app/native/chain-transfer/ton-surplus';
 import { confirmSupplement } from '../../apps/user/src/app/native/chain-transfer/receipt-supplement';
 import { shortfallMessage } from '../../apps/user/src/app/native/chain-transfer/sol-shortfall';
+import tokenShortfalls from '../../../backend/api/internal/logic/checkout/testdata/spl-shortfalls.json';
 import shortfall from '../../../backend/api/internal/logic/checkout/testdata/sol-shortfall.json';
 import { WalletPicker } from '../../apps/user/src/view/sol-surplus';
 
@@ -718,3 +719,51 @@ it.each([true, false])('separates active SOL payment from receipt linking, execu
   expect(await screen.findByText('Signed, awaiting platform submission')).toBeVisible();
   expect(Buffer.from(sign.mock.calls[1]![3]).toString('base64')).toBe(shortfall.message);
 });
+
+for (const sample of tokenShortfalls) {
+  const q = sample.quote;
+  const usdc = q.assetId === 'solana-devnet:usdc';
+  const unit = usdc ? 'USDC' : 'USDT';
+  it('binds the exact ' + unit + ' shortfall mint, amount, instruction and rate', () => {
+    vi.spyOn(Date, 'now').mockReturnValue((q.validUntil - 45) * 1000);
+    const build = (patch = {}) => shortfallMessage(idx, q.wallet, q, { ...q, ...patch });
+    expect(Buffer.from(build()).toString('base64')).toBe(sample.message);
+    for (const patch of [
+      { mint: q.wallet }, { assetId: ready.assetId }, { firstInstruction: usdc ? 1 : 0 },
+      { dueAtoms: '300000' }, { dueLamports: '299999' }, { tokenUsd: '0' }, { tokenUsd: undefined },
+    ]) expect(() => build(patch)).toThrow();
+    expect(Buffer.from(build({ tokenUsd: '1.05' })).toString('base64')).not.toBe(sample.message);
+  });
+
+  it('shows the ' + unit + ' gap separately from SOL fees, then signs the token transfer', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue((q.validUntil - 45) * 1000);
+    const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValueOnce('read').mockResolvedValueOnce('pay');
+    vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, opts) => {
+      if (path.endsWith('/authorize')) {
+        expect(opts?.body).toEqual({ attemptIdx: q.attemptIdx, walletSignature: 'pay' });
+        return decode({ data: { ...q, state: 'authorized' } });
+      }
+      expect(opts?.body).toMatchObject({ assetId: q.assetId, wallet: q.wallet, readSignature: 'read' });
+      if (path.endsWith('/list')) return decode({ data: { items: [q], hasMore: false } });
+      return decode({ data: q });
+    });
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx} supplement/></I18nextProvider>);
+    const label = usdc ? 'USDC' : 'Project test USDT';
+    await screen.findByRole('option', { name: label });
+    const select = screen.getByLabelText('Payment asset');
+    fireEvent.change(select, { target: { value: q.assetId } });
+    fireEvent.click(await screen.findByText('Pay missing ' + label));
+    fireEvent.click(await screen.findByText('Sign to view shortfalls'));
+    fireEvent.click(await screen.findByText('Get payment quote'));
+    expect(await screen.findByText('0.00001 SOL')).toBeVisible();
+    expect(screen.getByText('0.299999 ' + unit)).toBeVisible();
+    expect(screen.getByText(q.tokenUsd)).toBeVisible();
+    expect(new TextDecoder().decode(sign.mock.calls[0]![3])).toContain('Mint: ' + q.mint + '\nDecimals: 6');
+    fireEvent.click(screen.getByText('Sign and pay 0.299999 ' + unit));
+    expect(await screen.findByText('Signed, awaiting platform submission')).toBeVisible();
+    expect(Buffer.from(sign.mock.calls[1]![3]).toString('base64')).toBe(sample.message);
+    fireEvent.change(select, { target: { value: ready.assetId } });
+    expect(screen.queryByText('Signed, awaiting platform submission')).toBeNull();
+  });
+}

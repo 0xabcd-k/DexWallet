@@ -164,14 +164,14 @@ func TestSolShortfallSmallerThanGas(t *testing.T) {
 			t.Error(method)
 		}
 	})
-	obs, err := s.ObserveSolShortfall(t.Context(), wire, 1, 10000)
+	obs, err := s.ObserveSolShortfall(t.Context(), wire, SolShortfallTransfer{AssetID: SolanaDevnetSOL, Atoms: 1}, 10000)
 	if err != nil || !obs.Finalized || obs.Failed || obs.Fee != 10000 {
 		t.Fatal(obs, err)
 	}
-	if _, err := s.ObserveSolShortfall(t.Context(), wire, 2, 10000); err == nil {
+	if _, err := s.ObserveSolShortfall(t.Context(), wire, SolShortfallTransfer{AssetID: SolanaDevnetSOL, Atoms: 2}, 10000); err == nil {
 		t.Fatal("wrong amount accepted")
 	}
-	if _, err := s.ObserveSolShortfall(t.Context(), wire, 1, 9999); err == nil {
+	if _, err := s.ObserveSolShortfall(t.Context(), wire, SolShortfallTransfer{AssetID: SolanaDevnetSOL, Atoms: 1}, 9999); err == nil {
 		t.Fatal("unauthorized fee accepted")
 	}
 	if _, err := s.ObserveSolDeposit(t.Context(), wire, SolDepositTerms{Recipient: devnetDepositRecipient, GrossLamports: 1, FeeLamports: 10000}); err == nil {

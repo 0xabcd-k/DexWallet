@@ -66,15 +66,19 @@ function tokenDepositMessage(msg: Uint8Array, mint: Uint8Array, payer: Uint8Arra
   const cap = funding === undefined ? undefined : atomicAmount(funding, 9);
   if (cap === undefined) throw new TypeError('Missing token account storage funding');
   const create = cap > 0n;
+  const offset = 4 + (create ? 10 : 7) * 32;
+  return sponsoredTokenTransfer(msg.slice(offset, offset + 32), mint, payer, sender, recipient, quantity, memo, create);
+}
+
+export function sponsoredTokenTransfer(block: Uint8Array, mint: Uint8Array, payer: Uint8Array, sender: Uint8Array, recipient: Uint8Array, quantity: Uint8Array, memo: Uint8Array, create: boolean) {
   const source = associatedTokenAccount(sender, mint), destination = associatedTokenAccount(recipient, mint);
   const keys = create
     ? [payer, sender, destination, source, ataProgram, recipient, mint, new Uint8Array(32), tokenProgram, memoProgram]
     : [payer, sender, source, destination, tokenProgram, mint, memoProgram];
-  const offset = 4 + keys.length * 32;
   const instructions = create
     ? Uint8Array.of(3, 4, 6, 0, 2, 5, 6, 7, 8, 1, 1, 8, 4, 3, 6, 2, 1, 10, 12)
     : Uint8Array.of(2, 4, 4, 2, 5, 3, 1, 10, 12);
-  return concatBytes(Uint8Array.of(2, 1, keys.length - 4, keys.length), ...keys, msg.slice(offset, offset + 32),
+  return concatBytes(Uint8Array.of(2, 1, keys.length - 4, keys.length), ...keys, block,
     instructions, quantity, Uint8Array.of(6, keys.length - 1, 0, memo.length), memo);
 }
 

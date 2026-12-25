@@ -126,6 +126,12 @@ func checkAppSolSupplementHTTP(t *testing.T, db *sql.DB, admin, user, userIdx st
 	call("POST", short, user, access, 403, "PERMISSION_DENIED")
 	*origin = httpapi.TestAppOrigin
 	call("POST", short, user, access, 200, "OK")
+	access.AssetId = chainassets.SolanaDevnetUSDC
+	call("POST", short, user, access, 403, "PERMISSION_DENIED")
+	access.ReadSignature = sign(fmt.Sprintf("DexWallet USDC shortfall inquiry v1\nNetwork: solana-devnet\nMint: %s\nDecimals: 6\nAccount: %s\nWallet: %s\nRead shortfalls and get quotes only. No payment or fee authorization.\nValid until (Unix): %d", chainassets.DevnetUSDCMint, userIdx, wallet, until))
+	call("POST", short, user, access, 200, "OK")
+	access.AssetId = chainassets.SolanaDevnetTestUSDTPrefix + wallet
+	call("POST", short, user, access, 403, "PERMISSION_DENIED")
 	wrongAsset := req
 	wrongAsset.AssetId = chainassets.SolanaDevnetUSDC
 	call("POST", app+"list", user, wrongAsset, 403, "PERMISSION_DENIED")

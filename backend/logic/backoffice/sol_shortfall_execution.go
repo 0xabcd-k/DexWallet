@@ -32,9 +32,9 @@ func NewDevnetSolShortfalls(db *sql.DB) *SolShortfallExecutor {
 
 type SolShortfallNode interface {
 	chainreceipt.Source
-	CheckSolShortfall(context.Context, []byte, string, string, int64, int64) error
+	CheckSolShortfall(context.Context, []byte, chainassets.SolShortfallTransfer, string, int64) error
 	SubmitSolDeposit(context.Context, []byte) error
-	ObserveSolShortfall(context.Context, []byte, int64, int64) (chainassets.SolDepositObservation, error)
+	ObserveSolShortfall(context.Context, []byte, chainassets.SolShortfallTransfer, int64) (chainassets.SolDepositObservation, error)
 }
 
 func checkShortfallHold(ctx context.Context, tx sqlx.Session, h model.ChainSolShortfall, fee decimal.Decimal) error {
@@ -112,7 +112,11 @@ func (s *SolShortfallExecutor) Step(ctx context.Context, node SolShortfallNode, 
 	if e != nil {
 		return h.State, e
 	}
-	due, fee, usd, e := v.amounts()
+	t, e := v.transfer()
+	if e != nil {
+		return h.State, e
+	}
+	_, fee, usd, e := v.amounts()
 	if e != nil {
 		return h.State, e
 	}
@@ -126,7 +130,7 @@ func (s *SolShortfallExecutor) Step(ctx context.Context, node SolShortfallNode, 
 			if len(key) != ed25519.PrivateKeySize || base58.Encode(key.Public().(ed25519.PublicKey)) != v.Sponsor || fee > ceiling {
 				return h.State, chainreceipt.ErrReceiveMismatch
 			}
-			if e = node.CheckSolShortfall(ctx, msg, v.Wallet, v.Sponsor, due, fee); e != nil {
+			if e = node.CheckSolShortfall(ctx, msg, t, v.Sponsor, fee); e != nil {
 				return h.State, e
 			}
 		}
@@ -176,18 +180,19 @@ func (s *SolShortfallExecutor) Step(ctx context.Context, node SolShortfallNode, 
 	if e != nil {
 		return h.State, e
 	}
-	obs, e := node.ObserveSolShortfall(ctx, wire, due, fee)
+	obs, e := node.ObserveSolShortfall(ctx, wire, t, fee)
 	if e != nil {
 		return h.State, e
 	}
 	if !obs.Finalized {
 		return h.State, chainreceipt.ErrUnconfirmed
 	}
-	if obs.Fee != fee || obs.Slot <= 0 {
+	if obs.Fee != fee || obs.Slot <= 0 || obs.Funding != 0 {
 		return h.State, chainreceipt.ErrReceiveMismatch
 	}
+	_, first, due := v.quantities()
 	if !obs.Failed {
-		_, e = chainreceipt.New(s.conn, s.tx, node).Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: chainassets.SolanaDevnetSOL, Signature: h.TxSignature.String, Recipient: v.Collector, Atoms: v.DueLamports})
+		_, e = chainreceipt.New(s.conn, s.tx, node).Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: t.AssetID, Signature: h.TxSignature.String, Recipient: v.Collector, Atoms: due})
 		if e != nil {
 			return h.State, e
 		}
@@ -198,7 +203,7 @@ func (s *SolShortfallExecutor) Step(ctx context.Context, node SolShortfallNode, 
 		if e != nil {
 			return e
 		}
-		if current.TxSignature != h.TxSignature || current.QuoteJson != h.QuoteJson || current.WalletSignature != h.WalletSignature {
+		if q.AssetId != t.AssetID || current.TxSignature != h.TxSignature || current.QuoteJson != h.QuoteJson || current.WalletSignature != h.WalletSignature {
 			return chainreceipt.ErrReceiveConflict
 		}
 		if current.State != ShortfallSubmitted {
@@ -216,7 +221,7 @@ func (s *SolShortfallExecutor) Step(ctx context.Context, node SolShortfallNode, 
 			if e != nil {
 				return e
 			}
-			if p.Signature != v.FirstSignature || p.AmountAtoms != v.FirstLamports || p.RecipientOwner != v.Collector || p.SourceOwner != v.Wallet {
+			if p.Signature != v.FirstSignature || p.AmountAtoms != first || p.InstructionIndex != v.FirstInstruction || p.RecipientOwner != v.Collector || p.SourceOwner != v.Wallet {
 				return chainreceipt.ErrReceiveMismatch
 			}
 			id, onTime, e := chainreceipt.SolShortfallDelivery(ctx, tx, q, p, h.TxSignature.String, v.Sponsor, obs.Slot, obs.Fee)

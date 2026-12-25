@@ -129,6 +129,7 @@ function ShortfallReview({ row, refresh }: { row: Item; refresh: () => void }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const symbol = row.assetId === 'solana-devnet:usdc' ? 'USDC' : row.receiptMint ? t('srTestUsdt') : 'SOL';
   const failed = row.shortfallState === 'fee_review';
   const ready = !!fault && !!reason.trim() && !busy && !error && (!failed || !!row.shortfallSignature);
   async function review() {
@@ -145,10 +146,10 @@ function ShortfallReview({ row, refresh }: { row: Item; refresh: () => void }) {
     } catch (e) { setError(e); setBusy(false); }
   }
   return <article className="pr-wide">
-    <h2>{t('exShortfall')}</h2>
+    <h2>{t('exShortfall', { symbol })}</h2>
     <Facts rows={[
       [t('exStatus'), t('exShortfall_' + (row.shortfallState ?? 'new'))],
-      [t('exShortfallAmount'), row.shortQuantity], [t('exShortfallTx'), row.shortfallSignature],
+      [t('exShortfallAmount', { symbol }), row.shortQuantity], [t('exShortfallTx'), row.shortfallSignature],
     ]}/>
     {row.canReviewShortfall && <>
       <p>{t(failed ? 'exShortfallFailure' : 'exShortfallHelp')}</p>
@@ -163,7 +164,7 @@ function ShortfallReview({ row, refresh }: { row: Item; refresh: () => void }) {
         <textarea rows={3} maxLength={512} value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/>
       </label>
       <Popconfirm title={t(failed ? 'exShortfallFeeConfirm' : 'exShortfallConfirm', {
-        amount: row.shortQuantity, fault: fault && t('exSolFault_' + fault), signature: row.shortfallSignature,
+        amount: row.shortQuantity, symbol, fault: fault && t('exSolFault_' + fault), signature: row.shortfallSignature,
       })} okText={t('boConfirm')} cancelText={t('boCancel')} onConfirm={review} disabled={!ready}>
         <Button loading={busy} disabled={!ready}>{t(failed ? 'exSolSubmit' : 'exShortfallOffer')}</Button>
       </Popconfirm>

@@ -44,7 +44,21 @@ func run() error {
 	if !ready {
 		return errors.New("clean business schema >=144 required")
 	}
-	chain, err := chainassets.New(chainassets.Config{Timeout: 12 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: "https://api.devnet.solana.com"}}}, nil)
+	// Reconstruct the original test mint from the stored request, even
+	// when the current preview configuration has moved to another mint.
+	var asset string
+	if err = db.QueryRowContext(ctx, "SELECT q.asset_id FROM chain_sol_shortfall h JOIN chain_receive_request q ON q.id=h.request_id WHERE h.attempt_idx=?", *attempt).Scan(&asset); err != nil {
+		return err
+	}
+	var mint string
+	if asset != chainassets.SolanaDevnetSOL && asset != chainassets.SolanaDevnetUSDC {
+		var ok bool
+		mint, ok = chainassets.SolanaTokenMint(asset)
+		if !ok {
+			return errors.New("unknown Devnet shortfall token")
+		}
+	}
+	chain, err := chainassets.New(chainassets.Config{Timeout: 12 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, TestUSDTContract: mint, URL: "https://api.devnet.solana.com"}}}, nil)
 	if err != nil {
 		return err
 	}

@@ -444,11 +444,14 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			s.supplementEnabled(r.Chain, r.Asset) &&
 			chainreceipt.SupplementEligible(r.Chain, r.Route, r.FeePayer, q, r.Signature, r.Height, r.Evidence, r.eventFacts())
 	}
-	if r.Chain == chainassets.SolanaDevnet && r.Asset == chainassets.SolanaDevnetSOL && s.localPaymentsEnabled {
+	if r.Chain == chainassets.SolanaDevnet && s.localPaymentsEnabled {
 		if r.ShortfallState == ShortfallSubmitted || r.ShortfallState == ShortfallFeeReview {
 			r.CanPrepareSupplement = false
 		}
-		r.CanReviewShortfall = r.ShortfallState == ShortfallFeeReview || r.CanPrepareSupplement && r.Index == 0 && r.ExpiresAt > time.Now().UnixMilli() && (r.ShortfallIdx == "" || r.ShortfallState == ShortfallExpired || r.ShortfallState == ShortfallFailed || r.ShortfallState == ShortfallReady && r.ShortfallRevision != r.Revision)
+		r.CanReviewShortfall = r.ShortfallState == ShortfallFeeReview
+		if r.CanPrepareSupplement && r.ExpiresAt > time.Now().UnixMilli() && (r.ShortfallIdx == "" || r.ShortfallState == ShortfallExpired || r.ShortfallState == ShortfallFailed || r.ShortfallState == ShortfallReady && r.ShortfallRevision != r.Revision) {
+			r.CanReviewShortfall = chainreceipt.DirectShortfallReceipt(q, r.Signature, r.Height, r.Evidence, r.eventFacts())
+		}
 	}
 	if len(r.Issues) == 1 && r.Issues[0] == IssueOver && q.Purpose == chainreceipt.ReceiveMerchantPayment {
 		excess, err := chainreceipt.MerchantExcess(q, r.Atoms)
