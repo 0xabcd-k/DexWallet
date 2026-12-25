@@ -12,13 +12,14 @@ import (
 )
 
 type treasuryPayout struct {
-	ID      int64           `db:"id"`
-	AssetID string          `db:"asset_id"`
-	Sender  string          `db:"sender"`
-	State   string          `db:"state"`
-	Atoms   decimal.Decimal `db:"atoms"`
-	Changed bool            `db:"changed"`
-	Final   bool            `db:"terminal"`
+	ID         int64           `db:"id"`
+	AssetID    string          `db:"asset_id"`
+	Sender     string          `db:"sender"`
+	RequestKey string          `db:"request_key"`
+	State      string          `db:"state"`
+	Atoms      decimal.Decimal `db:"atoms"`
+	Changed    bool            `db:"changed"`
+	Final      bool            `db:"terminal"`
 }
 
 // TON submission state remains submitted even after verified delivery.
@@ -29,7 +30,7 @@ func payoutQuery(table, atoms, scope, confirmed, failed string) string {
 	if confirmed != "" {
 		final += ` OR state IN ('` + confirmed + `','` + failed + `')`
 	}
-	return `SELECT id,asset_id,sender,state,` + atoms + ` atoms, updated_at>=? changed, (` + final + `) terminal
+	return `SELECT id,asset_id,sender,request_key,state,` + atoms + ` atoms, updated_at>=? changed, (` + final + `) terminal
       FROM ` + table + ` WHERE ` + scope + `id<=? AND (NOT (` + final + `) OR updated_at>=?) ORDER BY id DESC LIMIT ?`
 }
 

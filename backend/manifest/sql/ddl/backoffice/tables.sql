@@ -908,9 +908,17 @@ CREATE TABLE `treasury_move` (
   `review_reason` varchar(512) NOT NULL DEFAULT '',
   `reviewed_at` timestamp(6) NULL,
   `cancel_reason` varchar(512) NOT NULL DEFAULT '',
+  `payout_id` bigint DEFAULT NULL,
+  `payout_signature` varchar(88) NOT NULL DEFAULT '',
+  `actual_fee_lamports` bigint NOT NULL DEFAULT 0,
+  `funded_lamports` bigint NOT NULL DEFAULT 0,
+  `failure_evidence` mediumtext DEFAULT NULL,
+  `finished_at` timestamp(6) NULL,
+
   `created_at` timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_move_payout` (`payout_id`),
   UNIQUE KEY `uk_move_request` (`applicant_id`,`request_key`),
   UNIQUE KEY `uk_move_active` (`network`,`active_sender`),
   KEY `idx_move_state` (`state`,`id`)

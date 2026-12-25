@@ -5309,15 +5309,16 @@ type TransferTargetResponse struct {
 }
 
 type TreasuryAsset struct {
-	AssetId       string   `json:"assetId"`
-	PayoutBalance string   `json:"payoutBalance"`
-	Pending       string   `json:"pending"`
-	PendingCount  int64    `json:"pendingCount"`
-	Reserved      string   `json:"reserved"`
-	InFlight      string   `json:"inFlight"`
-	RefundOverlap string   `json:"refundOverlap"`
-	Headroom      string   `json:"headroom"`
-	Issues        []string `json:"issues"`
+	AssetId          string   `json:"assetId"`
+	PayoutBalance    string   `json:"payoutBalance"`
+	Pending          string   `json:"pending"`
+	PendingCount     int64    `json:"pendingCount"`
+	Reserved         string   `json:"reserved"`
+	InFlight         string   `json:"inFlight"`
+	InternalInFlight string   `json:"internalInFlight"`
+	RefundOverlap    string   `json:"refundOverlap"`
+	Headroom         string   `json:"headroom"`
+	Issues           []string `json:"issues"`
 }
 
 type TreasuryBalance struct {
@@ -5329,7 +5330,11 @@ type TreasuryBalance struct {
 
 type TreasuryMove struct {
 	Idx          string `json:"idx"`
-	State        string `json:"state,options=pending|approved|rejected|cancelled"`
+	State        string `json:"state,options=pending|approved|rejected|cancelled|sending|delivered|failed"`
+	Signature    string `json:"signature"`
+	ActualFeeSol string `json:"actualFeeSol"`
+	FundedSol    string `json:"fundedSol"`
+	FinishedAt   int64  `json:"finishedAt"`
 	Purpose      string `json:"purpose,options=sweep|rebalance"`
 	Network      string `json:"network"`
 	Sender       string `json:"sender"`

@@ -36,7 +36,7 @@ func (l *ApplyTreasuryMoveLogic) ApplyTreasuryMove(req *types.ApplyTreasuryMoveR
 		return nil, err
 	}
 	s := l.svcCtx
-	row, err := s.Backoffice.ApplyTreasuryMove(l.ctx, a.Actor, domain.MoveRequest{RequestKey: req.RequestKey, Purpose: req.Purpose, Sender: req.Sender, Recipient: req.Recipient, AssetID: req.AssetId, Quantity: req.Quantity, Reason: req.Reason}, treasuryAddresses(s.Config, chainassets.SolanaDevnet), s.ChainAssets)
+	row, err := s.Backoffice.ApplyTreasuryMove(l.ctx, a.Actor, domain.MoveRequest{RequestKey: req.RequestKey, Purpose: req.Purpose, Sender: req.Sender, Recipient: req.Recipient, AssetID: req.AssetId, Quantity: req.Quantity, Reason: req.Reason}, s.Config.TreasuryAddresses(chainassets.SolanaDevnet), s.ChainAssets)
 	if err != nil {
 		return nil, err
 	}

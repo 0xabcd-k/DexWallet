@@ -61,6 +61,21 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	if err := json.Unmarshal(moveRaw, &rejected); err != nil || rejected.State != "rejected" || rejected.ReviewerIdx == "" || rejected.ReviewedAt <= 0 || rejected.CanReview {
 		t.Fatal("rejected transfer", string(moveRaw), err)
 	}
+	if _, err := db.Exec(`INSERT INTO treasury_move(applicant_id,request_key,network,purpose,sender,recipient,asset_id,amount_atoms,fee_lamports,funding_lamports,reason,state,active_sender,reviewer_id,review_reason,reviewed_at,payout_id,payout_signature)
+        VALUES(999,REPEAT('c',64),'solana-devnet','rebalance','source','target','solana-devnet:sol','100000',5000,0,'test','sending','source',998,'ok',UTC_TIMESTAMP(6),80,'signed-devnet')`); err != nil {
+		t.Fatal(err)
+	}
+	_, moveRaw = call("GET", moves, admin, nil, 200, "OK")
+	if err := json.Unmarshal(moveRaw, &list); err != nil || len(list.Items) != 1 || list.Items[0].Signature != "signed-devnet" || list.Items[0].ActualFeeSol != "" || list.Items[0].CanReview || list.Items[0].CanCancel {
+		t.Fatal("in-flight cost or actions", string(moveRaw), err)
+	}
+	if _, err := db.Exec(`UPDATE treasury_move SET state='failed',active_sender=NULL,finished_at=UTC_TIMESTAMP(6),actual_fee_lamports=5000,failure_evidence='internal-proof' WHERE payout_id=80`); err != nil {
+		t.Fatal(err)
+	}
+	_, moveRaw = call("GET", moves+"?scope=all", admin, nil, 200, "OK")
+	if err := json.Unmarshal(moveRaw, &list); err != nil || len(list.Items) != 2 || list.Items[0].State != "failed" || list.Items[0].ActualFeeSol != "0.000005" || list.Items[0].FundedSol != "0" || list.Items[0].FinishedAt <= 0 || strings.Contains(string(moveRaw), "internal-proof") {
+		t.Fatal("failed move", string(moveRaw), err)
+	}
 	const credits = "/v1/admin/reconciliation/chain-usd"
 	call("GET", credits, user, nil, 401, "UNAUTHENTICATED")
 	call("GET", credits+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")

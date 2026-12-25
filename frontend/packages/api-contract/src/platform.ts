@@ -5436,6 +5436,7 @@ export interface TreasuryAsset {
 	pendingCount: number
 	reserved: string
 	inFlight: string
+	internalInFlight: string
 	refundOverlap: string
 	headroom: string
 	issues: Array<string>
@@ -5450,7 +5451,11 @@ export interface TreasuryBalance {
 
 export interface TreasuryMove {
 	idx: string
-	state: 'pending' | 'approved' | 'rejected' | 'cancelled'
+	state: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'sending' | 'delivered' | 'failed'
+	signature: string
+	actualFeeSol: string
+	fundedSol: string
+	finishedAt: number
 	purpose: 'sweep' | 'rebalance'
 	network: string
 	sender: string

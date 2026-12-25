@@ -59,6 +59,12 @@ func moveData(s *domain.Service, a domain.Actor, r domain.TreasuryMove) (v types
 		CreatedAt: r.CreatedAt.UnixMilli(), UpdatedAt: r.UpdatedAt.UnixMilli(),
 		CanReview: a.ID != r.ApplicantId && r.State == domain.MovePending,
 		CanCancel: a.ID == r.ApplicantId && (r.State == domain.MovePending || r.State == domain.MoveApproved)}
+	v.Signature = r.PayoutSignature
+	if r.FinishedAt.Valid {
+		v.FinishedAt = r.FinishedAt.Time.UnixMilli()
+		v.ActualFeeSol = domain.MoveSOL(r.ActualFeeLamports)
+		v.FundedSol = domain.MoveSOL(r.FundedLamports)
+	}
 	if r.ReviewedAt.Valid {
 		v.ReviewedAt = r.ReviewedAt.Time.UnixMilli()
 	}

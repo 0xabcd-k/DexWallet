@@ -409,6 +409,7 @@ function TreasuryBook() {
             { title: t('trBalance'), align: 'right', render: (_, a) => a.payoutBalance || '—' },
             { title: t('trPending'), align: 'right', render: (_, a) => <>{a.pending}<small>{t('trEvents', { total: a.pendingCount })}</small></> },
             { title: t('trReserved'), align: 'right', render: (_, a) => <>{a.reserved}<small>{t('trFlight')} · {a.inFlight}</small></> },
+            ...(network === 'solana-devnet' ? [{ title: t('trInternal'), align: 'right' as const, dataIndex: 'internalInFlight' }] : []),
             { title: t('trOverlap'), align: 'right', dataIndex: 'refundOverlap' },
             { title: t('trHeadroom'), width: 220, align: 'right', render: (_, a) => <>
               <strong className={a.issues.length ? 'rc-delta' : ''}>{a.headroom || '—'}</strong>

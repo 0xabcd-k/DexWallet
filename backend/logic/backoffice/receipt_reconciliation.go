@@ -69,6 +69,7 @@ type receiptFacts struct {
 	EventKind      string          `db:"event_kind"`
 	Position       int64           `db:"instruction_index"`
 	Received       decimal.Decimal `db:"amount_atoms"`
+	InternalMove   bool            `db:"internal_move"`
 	InternalSender bool            `db:"internal_sender"`
 	Dedicated      bool            `db:"dedicated"`
 	PlatformPayout bool            `db:"platform_payout"`
@@ -105,6 +106,8 @@ func (r receiptFacts) reconcile() ReceiptLine {
 	surplus := r.Excess.IsPositive()
 	// A split retains its external liability if its payer is registered later.
 	switch {
+	case r.InternalMove:
+		line.Source = ReceiptInternal
 	case r.Dedicated || r.PlatformPayout:
 		line.Source = ReceiptManaged
 	case r.InternalSender && !surplus:

@@ -103,7 +103,7 @@ func (d *ServiceContext) startSolanaRecovery(ctx context.Context) error {
 		return err
 	}
 	if d.Backoffice != nil && d.Backoffice.RefundsEnabled() {
-		recovery.WithMerchantRefund(d.Backoffice.SolPayouts()).WithMerchantSettlement(d.Backoffice.SolSettlements()).WithSurplusReturn(d.Backoffice.SolSurplusReturns())
+		recovery.WithMerchantRefund(d.Backoffice.SolPayouts()).WithMerchantSettlement(d.Backoffice.SolSettlements()).WithSurplusReturn(d.Backoffice.SolSurplusReturns()).WithTreasuryMove(d.Backoffice.SolMoves())
 	}
 	d.SolanaRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleSolana, d.Withdrawals.FailSolana))
 	return d.SolanaRecovery.Start(ctx)

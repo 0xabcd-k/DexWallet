@@ -33,15 +33,15 @@ type SolanaNode interface {
 	SubmitSolana(context.Context, []byte) error
 }
 type Solana struct {
-	conn                                              sqlx.SqlConn
-	rows                                              model.SolanaPayoutModel
-	sender                                            string
-	node                                              SolanaNode
-	tokens                                            solanaTokens
-	receipts                                          *chainreceipt.Service
-	settleWithdrawal                                  SettleWithdrawal
-	failWithdrawal                                    FailWithdrawal
-	merchantRefund, merchantSettlement, surplusReturn MerchantPayoutSettlement
+	conn                                                            sqlx.SqlConn
+	rows                                                            model.SolanaPayoutModel
+	sender                                                          string
+	node                                                            SolanaNode
+	tokens                                                          solanaTokens
+	receipts                                                        *chainreceipt.Service
+	settleWithdrawal                                                SettleWithdrawal
+	failWithdrawal                                                  FailWithdrawal
+	merchantRefund, merchantSettlement, surplusReturn, treasuryMove MerchantPayoutSettlement
 }
 
 func solanaKey(s string) ([]byte, error) {
@@ -274,9 +274,12 @@ func (s *Solana) step(ctx context.Context, key string, claim *recoveryClaim) (*m
 	if strings.HasPrefix(key, surplusPrefix) {
 		handler, merchant = s.surplusReturn, true
 	}
+	if strings.HasPrefix(key, chainreceipt.TreasuryMovePrefix) {
+		handler, merchant = s.treasuryMove, true
+	}
 	if merchant {
 		if handler == nil {
-			return row, fmt.Errorf("%w: merchant SOL payout handler required", ErrSolanaIntent)
+			return row, fmt.Errorf("%w: bound SOL payout handler required", ErrSolanaIntent)
 		}
 		if err = handler.ValidatePayout(ctx, row); err != nil {
 			return row, err

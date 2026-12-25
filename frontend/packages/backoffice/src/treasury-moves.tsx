@@ -92,6 +92,12 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
     <p><code>{row.sender}</code> → <code>{row.recipient}</code></p>
     <div>{t('tmGas')} <b>{row.feeSol} SOL</b></div>
     {row.fundingSol !== '0' && <div>{t('tmFunding')} <b>{row.fundingSol} SOL</b></div>}
+    {row.signature && <p>{t('tmSignature')} · <code>{row.signature}</code></p>}
+    {row.finishedAt > 0 && <>
+      <div>{t('tmActual')} <b>{row.actualFeeSol} SOL</b></div>
+      {(row.fundingSol !== '0' || row.fundedSol !== '0') && <div>{t('tmFunded')} <b>{row.fundedSol} SOL</b></div>}
+      <small>{t('tmFinal')} · {utcTime(row.finishedAt)}</small>
+    </>}
     <p>{row.reason}</p>
     {row.reviewerIdx && <p>{t('tmReviewed')} {row.reviewerIdx} · {utcTime(row.reviewedAt)} · {row.reviewReason}</p>}
     {row.cancelReason && <p>{t('tmCancelled')} · {utcTime(row.updatedAt)} · {row.cancelReason}</p>}

@@ -38,6 +38,10 @@ var (
 	receiveKey                 = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 )
 
+// TreasuryMovePrefix marks Devnet transfers between platform wallets, including
+// addresses which have never been registered for customer collections.
+const TreasuryMovePrefix = "treasury-move:"
+
 type ReceiveTerms struct {
 	Key           string `json:"key"`
 	Network       string `json:"network"`
@@ -505,7 +509,12 @@ func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64
 			if version >= 89 {
 				query = "SELECT EXISTS(SELECT 1 FROM solana_payout p JOIN merchant_sol_return_attempt a ON a.payout_id=p.id WHERE p.signature=?)"
 			}
-			if err := a.conn.QueryRowCtx(ctx, &refund, query, k.Signature); err != nil {
+			args := []any{k.Signature}
+			if version >= 150 {
+				query += " OR EXISTS(SELECT 1 FROM solana_payout WHERE signature=? AND request_key LIKE ?)"
+				args = append(args, k.Signature, TreasuryMovePrefix+"%")
+			}
+			if err := a.conn.QueryRowCtx(ctx, &refund, query, args...); err != nil {
 				return empty, err
 			}
 			if refund {

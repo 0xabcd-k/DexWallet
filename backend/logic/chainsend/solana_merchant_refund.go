@@ -90,3 +90,28 @@ func (s *Solana) InsertSurplusReturn(ctx context.Context, tx sqlx.Session, event
 	}
 	return s.insertSignedTransfer(ctx, tx, fmt.Sprintf("%s%d:%d", surplusPrefix, event, previous), asset, recipient, atoms, plan.Block, signature, plan.CreateATA)
 }
+
+func (s *Solana) WithTreasuryMove(service MerchantPayoutSettlement) *Solana {
+	s.treasuryMove = service
+	return s
+}
+func (r *SolanaRecovery) WithTreasuryMove(service MerchantPayoutSettlement) *SolanaRecovery {
+	r.executor.WithTreasuryMove(service)
+	return r
+}
+
+func TreasuryMoveKey(id int64) string {
+	return fmt.Sprintf("%s%d", chainreceipt.TreasuryMovePrefix, id)
+}
+
+// One approved transfer owns one message. An unresolved signature may only
+// be followed under this key, never replaced by a second signed payout.
+func (s *Solana) InsertTreasuryMove(ctx context.Context, tx sqlx.Session, id int64, asset, recipient, atoms string, plan chainassets.SolReturnTransfer, signature string) (int64, error) {
+	if err := transaction.RequireSession(ctx, tx); err != nil {
+		return 0, err
+	}
+	if s.treasuryMove == nil || id <= 0 || plan.Block.LastValidBlockHeight <= 0 || plan.BlockhashSlot <= 0 {
+		return 0, ErrSolanaIntent
+	}
+	return s.insertSignedTransfer(ctx, tx, TreasuryMoveKey(id), asset, recipient, atoms, plan.Block, signature, plan.CreateATA)
+}

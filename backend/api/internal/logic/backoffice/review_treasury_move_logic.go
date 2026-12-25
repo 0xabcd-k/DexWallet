@@ -36,7 +36,7 @@ func (l *ReviewTreasuryMoveLogic) ReviewTreasuryMove(req *types.ReviewTreasuryMo
 		return nil, err
 	}
 	s := l.svcCtx
-	row, err := s.Backoffice.ReviewTreasuryMove(l.ctx, a.Actor, domain.MoveDecision{Idx: req.Idx, ExpectedState: req.ExpectedState, Decision: req.Decision, Reason: req.Reason}, treasuryAddresses(s.Config, chainassets.SolanaDevnet), s.ChainAssets)
+	row, err := s.Backoffice.ReviewTreasuryMove(l.ctx, a.Actor, domain.MoveDecision{Idx: req.Idx, ExpectedState: req.ExpectedState, Decision: req.Decision, Reason: req.Reason}, s.Config.TreasuryAddresses(chainassets.SolanaDevnet), s.ChainAssets)
 	if err != nil {
 		return nil, err
 	}

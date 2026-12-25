@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -49,13 +51,13 @@ func (w TreasuryWallet) payout() bool {
 }
 
 type TreasuryAsset struct {
-	AssetID                                    string
-	PayoutBalance, Headroom                    string
-	Pending, Reserved, InFlight, RefundOverlap decimal.Decimal
-	PendingCount                               int64
-	Issues                                     []string
-	decimals                                   int
-	balance                                    decimal.Decimal
+	AssetID                                                      string
+	PayoutBalance, Headroom                                      string
+	Pending, Reserved, InFlight, InternalInFlight, RefundOverlap decimal.Decimal
+	PendingCount                                                 int64
+	Issues                                                       []string
+	decimals                                                     int
+	balance                                                      decimal.Decimal
 }
 type TreasuryReport struct {
 	Network            string
@@ -133,11 +135,18 @@ func (b *treasuryBook) addPayout(p treasuryPayout) {
 	if p.Final {
 		return
 	}
+	qty := p.Atoms.Shift(-int32(a.decimals))
+	if b.network.ID == chainassets.SolanaDevnet && strings.HasPrefix(p.RequestKey, chainreceipt.TreasuryMovePrefix) {
+		// A sweep can start outside the payout pool. Neither endpoint can
+		// contribute a reliable net figure until settlement.
+		a.InternalInFlight = a.InternalInFlight.Add(qty)
+		a.issue(TreasuryUnresolved)
+		return
+	}
 	sender, err := b.network.NormalizeOwner(p.Sender)
 	if err != nil || !b.sources[sender] {
 		a.issue(TreasuryOutside)
 	}
-	qty := p.Atoms.Shift(-int32(a.decimals))
 	a.Reserved = a.Reserved.Add(qty)
 	if p.State != chainsend.Prepared {
 		a.InFlight = a.InFlight.Add(qty)

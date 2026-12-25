@@ -1066,10 +1066,12 @@ test('Treasury requests restrict routes, show separate costs and require a secon
   };
   const row: TreasuryMove = { idx: '1000000000000001', state: 'pending', purpose: 'sweep', network: report.network,
     sender: 'collection', recipient: 'payout', assetId, quantity: '10.000001', feeSol: '0.000005', fundingSol: '0.00203928',
+    signature: '', actualFeeSol: '', fundedSol: '', finishedAt: 0,
     reason: 'Pool proceeds', applicantIdx: userIdx, createdAt: reviewTime, reviewerIdx: '', reviewReason: '',
     reviewedAt: 0, updatedAt: reviewTime, cancelReason: '', canCancel: true, canReview: false };
   await page.route('**/api/v1/admin/reconciliation/treasury?*', route => route.fulfill({ json: envelope(report) }));
   let items: TreasuryMove[] = [];
+  const approved: TreasuryMove = { ...row, state: 'approved', canCancel: false, reviewerIdx: '1000000000000002', reviewedAt: reviewTime, reviewReason: 'Checked funds' };
   let reviews = 0;
   await page.route('**/api/v1/admin/reconciliation/treasury/moves**', route => {
     const req = route.request();
@@ -1083,7 +1085,7 @@ test('Treasury requests restrict routes, show separate costs and require a secon
       expect(req.url()).toContain('/moves/' + row.idx + '/review');
       expect(req.postDataJSON()).toEqual({ decision: 'approve', reason: 'Checked funds', expectedState: 'pending' });
       reviews++;
-      items = [{ ...row, state: 'approved', canCancel: false, reviewerIdx: '1000000000000002', reviewedAt: reviewTime, reviewReason: 'Checked funds' }];
+      items = [approved];
     }
     return route.fulfill({ json: envelope(items[0]) });
   });
@@ -1116,6 +1118,18 @@ test('Treasury requests restrict routes, show separate costs and require a secon
   await expect(page.getByText('Approved, awaiting execution')).toBeVisible();
   await expect(approve).toHaveCount(0);
   expect(reviews).toBe(1);
+  const sending: TreasuryMove = { ...approved, state: 'sending', signature: 'original-devnet-signature' };
+  items = [sending];
+  await page.getByRole('button', { name: 'Open requests' }).click();
+  await expect(page.getByText('Signed, awaiting confirmation')).toBeVisible();
+  await expect(page.getByText('original-devnet-signature')).toBeVisible();
+  await expect(page.getByText('Actual network fee', { exact: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Withdraw request' })).toHaveCount(0);
+  items = [{ ...sending, state: 'delivered', actualFeeSol: '0.000005', fundedSol: '0', finishedAt: reviewTime + 60000 }];
+  await page.getByRole('button', { name: 'All records' }).click();
+  await expect(page.getByText('Delivered', { exact: true })).toBeVisible();
+  await expect(page.getByText('Account reserve added 0 SOL')).toBeVisible();
+  await expect(page.getByText('Actual network fee 0.000005 SOL')).toBeVisible();
 });
 
 test('Treasury reconciliation separates payout coverage, missing balances and in-flight transfers', async ({ page }) => {
@@ -1123,9 +1137,9 @@ test('Treasury reconciliation separates payout coverage, missing balances and in
   const report: AdminTreasuryData = {
     network: 'base-sepolia', asOf: reviewTime, endpointConfigured: true, registeredCount: 6, hasMore: true,
     assets: [
-      { assetId: 'base-sepolia:eth', pending: '2', pendingCount: 1, reserved: '1', inFlight: '0', refundOverlap: '1',
+      { assetId: 'base-sepolia:eth', pending: '2', pendingCount: 1, reserved: '1', inFlight: '0', internalInFlight: '0', refundOverlap: '1',
         payoutBalance: '1.999999999999999999', headroom: '-0.000000000000000001', issues: ['deficit'] },
-      { assetId: 'base-sepolia:usdc', pending: '8', pendingCount: 3, reserved: '6', inFlight: '6', refundOverlap: '0',
+      { assetId: 'base-sepolia:usdc', pending: '8', pendingCount: 3, reserved: '6', inFlight: '6', internalInFlight: '0', refundOverlap: '0',
         payoutBalance: '', headroom: '', issues: ['no_balance', 'in_flight'] },
     ],
     wallets: [{ address: 'treasury-one', roles: ['withdrawal', 'settlement'], balances: [

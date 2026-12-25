@@ -1,12 +1,17 @@
 package backoffice
 
-import "github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+import (
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+)
 
 // Start at the transfer, before the pending queue's exclusions. Unique joins
 // preserve the event position even for multiple transfers in one transaction.
 // Only confirmed pairs move funds. A proposal can still expire or be replaced.
 const receiptReconciliationSelect = `SELECT e.id event_id,x.network,e.asset_id,e.mint,e.decimals,x.signature,
  e.event_kind,e.instruction_index,e.amount_atoms,
+ x.network='` + chainassets.SolanaDevnet + `' AND EXISTS(SELECT 1 FROM solana_payout mp
+   WHERE mp.signature=x.signature AND mp.sender=e.source_owner AND mp.request_key LIKE '` + chainreceipt.TreasuryMovePrefix + `%') internal_move,
  src.id IS NOT NULL internal_sender, NOT (` + chainreceipt.NoDedicatedCollection + `) dedicated,
  NOT (` + chainreceipt.NoCollectionPayout + `) platform_payout,
  (` + chainreceipt.CollectionOutstanding + `) outstanding,
