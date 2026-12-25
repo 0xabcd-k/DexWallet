@@ -43,6 +43,7 @@ func (l *AdminExceptionsLogic) AdminExceptions(req *types.AdminExceptionsRequest
 	}
 	for _, r := range rows {
 		item := types.AdminExceptionItem{
+			DepositOrderIdx: r.DepositOrderIdx, PayerIdx: r.PayerIdx, UsdPerCoin: r.USDPerCoin, GasUsdPerCoin: r.GasUSDPerCoin, GasUsd: r.GasUSD, FeeSol: r.FeeSol, CanCredit: r.CanCredit,
 			RequestIdx: r.RequestIdx, LiabilityQuantity: r.LiabilityQuantity, CanMatch: r.CanMatch,
 			ReturnKind: r.ReturnKind, CanReviewReturn: r.CanReviewReturn, ReturnState: r.ReturnState, ReturnSignature: r.ReturnSignature, ReturnFee: r.ReturnFee, ReturnCharged: r.ReturnCharged, ReturnFunding: r.ReturnFunding, ReturnResponsibility: r.ReturnResponsibility,
 			ShortfallIdx: r.ShortfallIdx, ShortfallState: r.ShortfallState, ShortfallSignature: r.ShortfallSignature, CanReviewShortfall: r.CanReviewShortfall,

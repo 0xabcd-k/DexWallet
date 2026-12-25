@@ -492,6 +492,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/admin/exceptions/:idx/credit-sol-deposit",
+					Handler: backoffice.CreditSolDepositHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/admin/exceptions/:idx/match",
 					Handler: backoffice.MatchReceiptHandler(serverCtx),
 				},

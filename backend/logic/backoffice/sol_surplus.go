@@ -333,8 +333,12 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 }
 
 func receiptRevision(ctx context.Context, tx sqlx.Session, event int64, signature string) (int64, error) {
+	return evidenceRevision(ctx, tx, paymentreview.Receipt, event, signature)
+}
+
+func evidenceRevision(ctx context.Context, tx sqlx.Session, kind string, id int64, signature string) (int64, error) {
 	var revision int64
-	err := tx.QueryRowCtx(ctx, &revision, `SELECT revision FROM merchant_sol_evidence_review WHERE attempt_kind=? AND source_id=? AND signature=? ORDER BY revision DESC LIMIT 1 FOR UPDATE`, paymentreview.Receipt, event, signature)
+	err := tx.QueryRowCtx(ctx, &revision, `SELECT revision FROM merchant_sol_evidence_review WHERE attempt_kind=? AND source_id=? AND signature=? ORDER BY revision DESC LIMIT 1 FOR UPDATE`, kind, id, signature)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}

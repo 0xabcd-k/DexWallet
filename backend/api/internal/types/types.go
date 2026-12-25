@@ -164,7 +164,14 @@ type AdminDeliveryResponse struct {
 }
 
 type AdminExceptionItem struct {
-	Kind                 string   `json:"kind,options=receipt|withdrawal|out_sol|out_base|out_ton|settlement"`
+	DepositOrderIdx      string   `json:"depositOrderIdx,optional,omitempty"`
+	PayerIdx             string   `json:"payerIdx,optional,omitempty"`
+	UsdPerCoin           string   `json:"usdPerCoin,optional,omitempty"`
+	GasUsdPerCoin        string   `json:"gasUsdPerCoin,optional,omitempty"`
+	GasUsd               string   `json:"gasUsd,optional,omitempty"`
+	FeeSol               string   `json:"feeSol,optional,omitempty"`
+	CanCredit            bool     `json:"canCredit,optional,omitempty"`
+	Kind                 string   `json:"kind,options=receipt|sol_credit|withdrawal|out_sol|out_base|out_ton|settlement"`
 	Idx                  string   `json:"idx"`
 	Signature            string   `json:"signature"`
 	AssetId              string   `json:"assetId"`
@@ -226,7 +233,7 @@ type AdminExceptionsData struct {
 }
 
 type AdminExceptionsRequest struct {
-	Scope   string `form:"scope,default=receipt,options=receipt|payout"`
+	Scope   string `form:"scope,default=receipt,options=receipt|credit|payout"`
 	Page    int64  `form:"page,default=1"`
 	DueOnly bool   `form:"dueOnly,optional"`
 }
@@ -561,7 +568,7 @@ type ApproveSolSettlementRequest struct {
 
 type AssignExceptionRequest struct {
 	Idx             string `path:"idx"`
-	Kind            string `json:"kind,options=receipt|withdrawal|out_sol|out_base|out_ton|settlement"`
+	Kind            string `json:"kind,options=receipt|sol_credit|withdrawal|out_sol|out_base|out_ton|settlement"`
 	Signature       string `json:"signature"`
 	Revision        int64  `json:"revision"`
 	Owner           string `json:"owner"`
@@ -1524,6 +1531,31 @@ type CreateMerchantOrderRequest struct {
 	AmountUsd    string   `json:"amountUsd"`
 	ValidMinutes int64    `json:"validMinutes,default=15"`
 	Methods      []string `json:"methods"`
+}
+
+type CreditSolDepositData struct {
+	OrderIdx   string `json:"orderIdx"`
+	UserIdx    string `json:"userIdx"`
+	AmountUsd  string `json:"amountUsd"`
+	VoucherIdx string `json:"voucherIdx"`
+	CreditedAt int64  `json:"creditedAt"`
+}
+
+type CreditSolDepositRequest struct {
+	Idx       string `path:"idx"`
+	OrderIdx  string `json:"orderIdx"`
+	Signature string `json:"signature"`
+	Revision  int64  `json:"revision"`
+	UserIdx   string `json:"userIdx"`
+	AmountUsd string `json:"amountUsd"`
+	Reason    string `json:"reason"`
+}
+
+type CreditSolDepositResponse struct {
+	Code    string               `json:"code,options=OK"`
+	Message string               `json:"message"`
+	TraceId string               `json:"traceId"`
+	Data    CreditSolDepositData `json:"data"`
 }
 
 type CurrentUserData struct {

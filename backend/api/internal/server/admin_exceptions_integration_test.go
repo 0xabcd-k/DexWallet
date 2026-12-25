@@ -8,12 +8,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 	"github.com/mr-tron/base58"
 	"github.com/xssnick/tonutils-go/tvm/cell"
@@ -295,4 +297,71 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	}
 	checkAppTONSurplusHTTP(t, admin, user, userIdx, origin, call, exec, read)
 	checkAppSolSupplementHTTP(t, db, admin, user, userIdx, origin, call, exec, read)
+	checkSolCreditReviewHTTP(t, db, admin, user, call, exec, read)
+}
+
+func checkSolCreditReviewHTTP(t *testing.T, db *sql.DB, admin, user string, call orderHTTPCall, exec func(string, ...any) int64, read func(string) []types.AdminExceptionItem) {
+	t.Helper()
+	var f struct {
+		Quote                      chainassets.DepositPreview
+		AcceptedAt                 time.Time
+		UserSignature, TxSignature string
+		Slot                       int64
+	}
+	raw, err := os.ReadFile("../../../tests/integration/testdata/sol-credit-devnet.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	q := f.Quote
+	id := exec("INSERT INTO user(nickname) VALUES('credit-recipient')")
+	snapshot, _ := json.Marshal(q)
+	exec("INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,?,?,?,?)", q.QuoteIdx, id, snapshot, time.UnixMilli(q.ExpiresAt).UTC(), f.AcceptedAt)
+	exec(`INSERT INTO sol_deposit_order(quote_idx,order_idx,message_base64,message_sha256,last_valid_height,review_after,user_signature,accepted_at,execution_state,sponsor_policy,tx_signature,actual_lamports_fee,finalized_slot)
+ VALUES(?,?,?,?,?,?,?,?,'finalized','devnet-sol-single-order-v1',?,10000,?)`, q.QuoteIdx, q.SolOrderIdx, q.SolMessage, q.MessageSHA256, q.SolLastValidHeight, time.UnixMilli(q.SolReviewAt).UTC(), f.UserSignature, f.AcceptedAt, f.TxSignature, f.Slot)
+	const scope = "?scope=credit"
+	items := read(scope)
+	if len(items) != 1 {
+		t.Fatal("pending credit", items)
+	}
+	r := items[0]
+	if !r.CanCredit || r.AmountUsd != q.NetUSD || r.FeeSol != q.MaxGas || r.GasUsd != q.GasUSD || r.PayerIdx != r.UserIdx || r.UserIdx == "" || r.DepositOrderIdx != q.SolOrderIdx || r.Slot != f.Slot || r.Signature != f.TxSignature || r.CanMatch || r.CanReviewReturn {
+		t.Fatal("incorrect credit evidence", r)
+	}
+	url := "/v1/admin/exceptions/" + r.Idx
+	req := types.CreditSolDepositRequest{OrderIdx: r.DepositOrderIdx, Signature: r.Signature, UserIdx: r.UserIdx, AmountUsd: r.AmountUsd, Reason: "checked finalized transfer"}
+	path := url + "/credit-sol-deposit"
+	call("POST", path, user, req, 401, "UNAUTHENTICATED")
+	handoff := types.AssignExceptionRequest{Kind: r.Kind, Signature: r.Signature, Owner: "reviewer", MissingEvidence: "review original transfer", NextCheckAt: time.Now().Add(time.Hour).UnixMilli()}
+	call("POST", url+"/assign", admin, handoff, 200, "OK")
+	if len(read(scope+"&dueOnly=true")) != 0 {
+		t.Fatal("scheduled credit included")
+	}
+	call("POST", path, admin, req, 409, "CONFLICT")
+	req.Revision = 1
+	wrong := req
+	wrong.AmountUsd = "99.00"
+	call("POST", path, admin, wrong, 409, "CONFLICT")
+	wrong = req
+	wrong.UserIdx = "01234567890123456"
+	call("POST", path, admin, wrong, 409, "CONFLICT")
+	wrong = req
+	wrong.Signature = base58.Encode(make([]byte, 64))
+	call("POST", path, admin, wrong, 409, "CONFLICT")
+	var first types.CreditSolDepositData
+	for i := range 2 {
+		_, result := call("POST", path, admin, req, 200, "OK")
+		var v types.CreditSolDepositData
+		if err = json.Unmarshal(result, &v); err != nil || v.AmountUsd != r.AmountUsd || v.CreditedAt <= 0 || v.VoucherIdx == "" || v.OrderIdx != r.DepositOrderIdx || v.UserIdx != r.UserIdx || i > 0 && first != v {
+			t.Fatal(v, err)
+		}
+		first = v
+	}
+	var n int
+	if err = db.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='credit_sol_deposit' AND result='success'").Scan(&n); err != nil || n != 1 || len(read(scope)) != 0 {
+		t.Fatal("duplicate audit or open credit", n, err)
+	}
+	call("POST", url+"/assign", admin, handoff, 409, "CONFLICT")
 }

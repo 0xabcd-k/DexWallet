@@ -321,3 +321,8 @@ ALTER TABLE merchant_sol_settlement_attempt
   ADD CONSTRAINT fk_sol_attempt_quote FOREIGN KEY (settlement_id,quote_id) REFERENCES merchant_sol_settlement_quote (settlement_id,id),
   ADD CONSTRAINT fk_sol_attempt_voucher FOREIGN KEY (voucher_id) REFERENCES ledger_voucher (id),
   ADD CONSTRAINT ck_sol_attempt_fee CHECK (network_fee>=merchant_fee AND merchant_fee>=0 AND blockhash_slot>0);
+
+ALTER TABLE merchant_sol_evidence_review
+  ADD CONSTRAINT ck_exception_evidence_review CHECK (
+    attempt_kind IN ('payment','refund','base_payment','base_refund','ton_payment','ton_refund','receipt','sol_credit','withdrawal','out_sol','out_base','out_ton','settlement') AND source_id>0 AND signature<>'' AND revision>0
+    AND operator_name<>'' AND owner_name<>'' AND missing_evidence<>'' AND next_check_at>created_at);

@@ -19,7 +19,8 @@ import (
 
 const (
 	ReceiveRequestRealm   Realm = "receive_request"
-	ExceptionReceipts           = "receipt"
+	ExceptionReceipts           = paymentreview.Receipt
+	ExceptionCredits            = paymentreview.CreditScope
 	ExceptionPayouts            = "payout"
 	actionAssignException       = "assign_exception"
 
@@ -39,7 +40,8 @@ const (
 )
 
 var exceptionRealms = map[string]Realm{
-	paymentreview.Receipt: TransferEventRealm, paymentreview.Withdrawal: Withdrawal,
+	paymentreview.SolCredit: SolCreditRealm,
+	paymentreview.Receipt:   TransferEventRealm, paymentreview.Withdrawal: Withdrawal,
 	paymentreview.SolPayout: SolRefundRealm, paymentreview.BasePayout: BaseRefundRealm,
 	paymentreview.TONPayout: TONRefundRealm, paymentreview.Settlement: SolSettlementRealm,
 }
@@ -58,6 +60,9 @@ type AdminException struct {
 	NextCheck       sql.NullTime `db:"next_check_at"`
 	Priority        time.Time    `db:"priority_at"`
 
+	DepositOrderIdx, PayerIdx                        string   `db:"-"`
+	USDPerCoin, GasUSDPerCoin, GasUSD, FeeSol        string   `db:"-"`
+	CanCredit                                        bool     `db:"-"`
 	RequestIdx, LiabilityQuantity                    string   `db:"-"`
 	AllocatedQuantity, ExcessQuantity                string   `db:"-"`
 	ReturnState                                      string   `db:"return_state"`
@@ -96,7 +101,7 @@ func (s *Service) AdminExceptions(ctx context.Context, actor Actor, scope string
 	if _, err := s.check(ctx, s.store, actor, true, false); err != nil {
 		return nil, false, snapshot, err
 	}
-	if page < 1 || page > 1000000 || (scope != ExceptionReceipts && scope != ExceptionPayouts) {
+	if page < 1 || page > 1000000 || (scope != ExceptionReceipts && scope != ExceptionPayouts && scope != ExceptionCredits) {
 		return nil, false, snapshot, apperror.New(apperror.InvalidArgument, nil)
 	}
 	var args []any
@@ -104,10 +109,12 @@ func (s *Service) AdminExceptions(ctx context.Context, actor Actor, scope string
 		args = append(args, snapshot.AsOf)
 	}
 	args = append(args, PageSize+1, (page-1)*PageSize)
-	query := "WITH visible AS (" + paymentreview.ExceptionPageSQL(scope == ExceptionReceipts, dueOnly) + ") "
+	query := "WITH visible AS (" + paymentreview.ExceptionPageSQL(scope, dueOnly) + ") "
 	var items []AdminException
 	var err error
-	if scope == ExceptionPayouts {
+	if scope == ExceptionCredits {
+		items, err = s.pendingCredits(ctx, query, args)
+	} else if scope == ExceptionPayouts {
 		items, err = s.pendingPayouts(ctx, query, args)
 	} else {
 		err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {

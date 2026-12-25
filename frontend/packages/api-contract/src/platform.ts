@@ -167,7 +167,14 @@ export interface AdminDeliveryResponse {
 }
 
 export interface AdminExceptionItem {
-	kind: 'receipt' | 'withdrawal' | 'out_sol' | 'out_base' | 'out_ton' | 'settlement'
+	depositOrderIdx?: string
+	payerIdx?: string
+	usdPerCoin?: string
+	gasUsdPerCoin?: string
+	gasUsd?: string
+	feeSol?: string
+	canCredit?: boolean
+	kind: 'receipt' | 'sol_credit' | 'withdrawal' | 'out_sol' | 'out_base' | 'out_ton' | 'settlement'
 	idx: string
 	signature: string
 	assetId: string
@@ -584,7 +591,7 @@ export interface ApproveSolSettlementRequestParams {
 }
 
 export interface AssignExceptionRequest {
-	kind: 'receipt' | 'withdrawal' | 'out_sol' | 'out_base' | 'out_ton' | 'settlement'
+	kind: 'receipt' | 'sol_credit' | 'withdrawal' | 'out_sol' | 'out_base' | 'out_ton' | 'settlement'
 	signature: string
 	revision: number
 	owner: string
@@ -1570,6 +1577,32 @@ export interface CreateMerchantOrderRequest {
 	amountUsd: string
 	validMinutes: number
 	methods: Array<string>
+}
+
+export interface CreditSolDepositData {
+	orderIdx: string
+	userIdx: string
+	amountUsd: string
+	voucherIdx: string
+	creditedAt: number
+}
+
+export interface CreditSolDepositRequest {
+	orderIdx: string
+	signature: string
+	revision: number
+	userIdx: string
+	amountUsd: string
+	reason: string
+}
+export interface CreditSolDepositRequestParams {
+}
+
+export interface CreditSolDepositResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: CreditSolDepositData
 }
 
 export interface CurrentUserData {

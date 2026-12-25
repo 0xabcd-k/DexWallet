@@ -469,6 +469,49 @@ async function openAdminSession(page: Page) {
     JSON.stringify({ generation: 'workbench', token: raw })), token('admin', 1));
 }
 
+test('exception desk posts the original USD credit and shows its voucher', async ({ page }) => {
+  await openAdminSession(page);
+  const item: AdminExceptionItem = {
+    kind: 'sol_credit', idx: '01234567890123457', depositOrderIdx: 'b'.repeat(32), signature: 'verified-signature',
+    network: 'solana-devnet', assetId: 'solana-devnet:sol', recipient: 'vault', sender: 'original-wallet',
+    payerIdx: '01234567890123458', userIdx: '01234567890123459', quantity: '0.000333333', amountUsd: '0.97',
+    gasUsd: '0.03', usdPerCoin: '3000', gasUsdPerCoin: '3000', feeSol: '0.00001', revision: 2,
+    createdAt: emptyWorkbench.asOf, slot: 991, position: 0, issues: ['pending_credit'],
+    canCredit: true, canReviewReturn: false, canAllocate: false, canMatch: false,
+  };
+  const blocked = { ...item, idx: '01234567890123460', canCredit: false, issues: ['assigned_credit'] };
+  let posted = 0;
+  await page.route('**/api/v1/admin/exceptions?*', route => {
+    expect(new URL(route.request().url()).searchParams.get('scope')).toBe('credit');
+    return route.fulfill({ json: envelope({ asOf: emptyWorkbench.asOf, items: posted ? [blocked] : [item, blocked], hasMore: false, liabilities: [] }) });
+  });
+  await page.route('**/api/v1/admin/exceptions/' + item.idx + '/credit-sol-deposit', route => {
+    expect(route.request().postDataJSON()).toEqual({ orderIdx: item.depositOrderIdx, userIdx: item.userIdx,
+      signature: item.signature, amountUsd: '0.97', revision: 2, reason: 'verified the original quote' });
+    posted++;
+    return route.fulfill({ json: envelope({ orderIdx: item.depositOrderIdx, userIdx: item.userIdx, amountUsd: '0.97',
+      creditedAt: emptyWorkbench.asOf, voucherIdx: '01234567890123461' }) });
+  });
+  await page.goto('http://127.0.0.1:5175/exceptions?scope=credit');
+  const review = page.getByRole('button', { name: 'Review evidence' });
+  await review.first().click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toContainText('0.00001');
+  await expect(drawer).toContainText('0.97');
+  const submit = drawer.getByRole('button', { name: 'Post USD credit' });
+  await expect(submit).toBeDisabled();
+  await drawer.getByLabel('Evidence for credit').fill('verified the original quote');
+  await submit.click();
+  await expect(page.getByText('Credit 0.97 USD to ' + item.userIdx, { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText('Voucher 01234567890123461', { exact: false })).toBeVisible();
+  await expect(review).toHaveCount(1);
+  await review.click();
+  await expect(drawer).toContainText('Credit unavailable');
+  await expect(submit).toHaveCount(0);
+  expect(posted).toBe(1);
+});
+
 test('exception desk compares exact transfers and assigns only the selected event', async ({ page }) => {
   await openAdminSession(page);
   const item: AdminExceptionItem = {

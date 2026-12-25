@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, Checkbox, Drawer, Popconfirm, Table, Tag } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, PrepareBaseSupplementRequest, PrepareSolSupplementRequest, PrepareTonSupplementRequest, ReviewSolShortfallRequest, ReviewBaseShortfallRequest, ReviewTonShortfallRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
+import type { AdminExceptionItem as Item, AdminExceptionsData, CreditSolDepositData, CreditSolDepositRequest, MatchReceiptData, MatchReceiptRequest, PrepareBaseSupplementRequest, PrepareSolSupplementRequest, PrepareTonSupplementRequest, ReviewSolShortfallRequest, ReviewBaseShortfallRequest, ReviewTonShortfallRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { EvidenceAssignment } from './evidence-assignment';
@@ -11,7 +11,7 @@ import { Paging } from './paging';
 import { Facts } from './review-facts';
 
 const labels: Record<Item['kind'], string> = {
-  receipt: 'exReceipt', withdrawal: 'workKind_withdrawal', settlement: 'workKind_settlement',
+  receipt: 'exReceipt', sol_credit: 'exCredit', withdrawal: 'workKind_withdrawal', settlement: 'workKind_settlement',
   out_sol: 'workKind_sol_refund', out_base: 'workKind_base_refund', out_ton: 'workKind_ton_refund',
 };
 
@@ -176,8 +176,48 @@ function ShortfallReview({ row, refresh }: { row: Item; refresh: () => void }) {
   </article>;
 }
 
-function CaseDetails({ row: r, asOf, refresh, onMatched }: {
+function DepositCredit({ row: r, onCredited }: { row: Item; onCredited: (data: CreditSolDepositData) => void }) {
+  const { t } = useTranslation();
+  const { client } = useAuth();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
+  const ready = r.canCredit && !!r.depositOrderIdx && !!r.userIdx && !!r.amountUsd && !!reason.trim() && !busy && error === undefined;
+  async function credit() {
+    if (!ready || !r.depositOrderIdx || !r.userIdx || !r.amountUsd) return;
+    const body: CreditSolDepositRequest = {
+      orderIdx: r.depositOrderIdx, signature: r.signature, revision: r.revision,
+      userIdx: r.userIdx, amountUsd: r.amountUsd, reason: reason.trim(),
+    };
+    setBusy(true);
+    try {
+      onCredited(await client.request('/exceptions/' + r.idx + '/credit-sol-deposit', decodeData<CreditSolDepositData>, { method: 'POST', body }));
+    } catch (e) { setError(e); setBusy(false); }
+  }
+  return <article className="pr-wide">
+    <h2>{t('exCreditTerms')}</h2>
+    <Facts rows={[
+      [t('exCreditOrder'), r.depositOrderIdx], [t('exCreditPayer'), r.payerIdx], [t('exCreditRecipient'), r.userIdx],
+      [t('exCreditRate'), r.usdPerCoin], [t('exCreditSolRate'), r.gasUsdPerCoin],
+      [t('exCreditFee'), r.feeSol], [t('exCreditFeeUsd'), r.gasUsd], [t('exCreditNet'), r.amountUsd],
+    ]}/>
+    {r.canCredit ? <>
+      <p>{t('exCreditHelp')}</p>
+      <label className="pr-wide">{t('exCreditReason')}
+        <textarea rows={3} maxLength={512} required value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/>
+      </label>
+      <Popconfirm title={t('exCreditConfirm', { order: r.depositOrderIdx, user: r.userIdx, amount: r.amountUsd })}
+        okText={t('boConfirm')} cancelText={t('boCancel')} onConfirm={credit} disabled={!ready}>
+        <Button type="primary" disabled={!ready} loading={busy}>{t('exCreditSubmit')}</Button>
+      </Popconfirm>
+      {error !== undefined && <><Failure error={error}/><p>{t('prRefresh')}</p></>}
+    </> : <p>{t('exCreditBlocked')}</p>}
+  </article>;
+}
+
+function CaseDetails({ row: r, asOf, refresh, onMatched, onCredited }: {
   row: Item; asOf: number; refresh: () => void; onMatched: (result: MatchReceiptData) => void;
+  onCredited: (data: CreditSolDepositData) => void;
 }) {
   const { t } = useTranslation();
   const receipt = r.kind === 'receipt';
@@ -191,14 +231,15 @@ function CaseDetails({ row: r, asOf, refresh, onMatched }: {
           [t('workReference'), r.signature], [t('prNetwork'), r.network], [t('prSlot'), r.slot?.toString()],
           [t('prLocation'), r.eventKind && r.eventKind + ' · ' + r.position],
           [t('prObserved'), utcTime(r.createdAt)], [t('exIncluded'), r.includedAt ? utcTime(r.includedAt) : undefined],
-          [t('prSender'), r.sender], [t(receipt ? 'prReceiver' : 'exTo'), r.recipient],
+          [t('prSender'), r.sender], [t(receipt || r.kind === 'sol_credit' ? 'prReceiver' : 'exTo'), r.recipient],
           [t('exPending'), r.liabilityQuantity], [t('exAllocated'), r.allocatedQuantity],
           [t('exReceiptMint'), r.receiptMint],
           [t('exShort'), r.shortQuantity], [t('exPartner'), r.supplementPartnerIdx],
           [t('exExcess'), r.canAllocate ? r.excessQuantity : undefined],
-          [t('workAsset'), r.assetId], [t(receipt ? 'exReceived' : 'workAmount'), r.quantity ?? (r.amountUsd && r.amountUsd + ' USD')],
+          [t('workAsset'), r.assetId], [t(receipt || r.kind === 'sol_credit' ? 'exReceived' : 'workAmount'), r.quantity ?? (r.amountUsd && r.amountUsd + ' USD')],
         ]}/>
       </article>
+      {r.kind === 'sol_credit' && <DepositCredit key={r.idx + r.revision} row={r} onCredited={onCredited}/>}
       {r.expectedAssetId && <article className="pr-wide">
         <h2>{t('exTerms')}</h2>
         <Facts rows={[
@@ -228,7 +269,9 @@ export function Exceptions() {
   const { t } = useTranslation();
   const { client, session } = useAuth();
   const [params, setParams] = useSearchParams();
-  const scope = params.get('scope') === 'payout' ? 'payout' : 'receipt';
+  const group = params.get('scope');
+  const scope = group === 'payout' || group === 'credit' ? group : 'receipt';
+  const [credited, setCredited] = useState<CreditSolDepositData>();
   const due = params.get('dueOnly') === 'true';
   const n = Number(params.get('page'));
   const page = Number.isInteger(n) && n > 0 && n <= 1000000 ? n : 1;
@@ -250,7 +293,7 @@ export function Exceptions() {
   }, [client, session.generation, scope, due, page, version]);
 
   const change = (group: string, dueOnly: boolean, p = 1) => setParams({ scope: group, page: String(p), dueOnly: String(dueOnly) });
-  const refresh = () => { setMatched(undefined); reload(v => v + 1); };
+  const refresh = () => { setCredited(undefined); setMatched(undefined); reload(v => v + 1); };
   function onMatched(result: MatchReceiptData) {
     setMatched({ ...result, split: row?.canAllocate === true, supplement: row?.canPrepareSupplement === true });
     setRow(undefined);
@@ -264,6 +307,9 @@ export function Exceptions() {
         <Button disabled={!data && error === undefined} onClick={refresh}>{t('opRefresh')}</Button>
       </div>
     </header>
+    {scope === 'credit' && credited && <div role="status" className="md-paused">
+      {t('exCreditResult', { order: credited.orderIdx, user: credited.userIdx, amount: credited.amountUsd, voucher: credited.voucherIdx, at: utcTime(credited.creditedAt) })}
+    </div>}
     {scope === 'receipt' && matched && <div role="status" className="md-paused">
       {t(matched.supplement ? 'exPairResult' : matched.split ? 'exAllocatedResult' : 'exMatchedResult', { event: matched.eventIdx, request: matched.requestIdx })}
     </div>}
@@ -283,21 +329,23 @@ export function Exceptions() {
       <div className="md-bar">
         <div className="md-tabs">
           <button aria-pressed={scope === 'receipt'} onClick={() => change('receipt', due)}>{t('exReceipt')}</button>
+          <button aria-pressed={scope === 'credit'} onClick={() => change('credit', due)}>{t('exCredit')}</button>
           <button aria-pressed={scope === 'payout'} onClick={() => change('payout', due)}>{t('exPayout')}</button>
         </div>
         <Checkbox checked={due} onChange={e => change(scope, e.target.checked)}>{t('exDue')}</Checkbox>
       </div>
-      <p>{t(scope === 'receipt' ? 'exReceiptHelp' : 'exPayoutHelp')}</p>
+      <p>{t(scope === 'receipt' ? 'exReceiptHelp' : scope === 'credit' ? 'exCreditListHelp' : 'exPayoutHelp')}</p>
       {error !== undefined ? <Failure error={error}/> : !data ? <p role="status">{t('common:loading')}</p> : <>
         <Table<Item> dataSource={data.items} rowKey={r => r.kind + ':' + r.idx + ':' + r.signature} pagination={false}
           scroll={{ x: 850 }} locale={{ emptyText: t(page > 1 ? 'workPastEnd' : 'exEmpty') }} columns={[
             { title: t('workTarget'), width: 220, render: (_, r) => <>
-              <strong>{t(labels[r.kind])}</strong><div>{r.orderNo ?? r.idx}</div>
+              <strong>{t(labels[r.kind])}</strong><div>{r.depositOrderIdx ?? r.orderNo ?? r.idx}</div>
               <div className="bo-order-sub">{utcTime(r.createdAt)}</div>
             </> },
             { title: t('workAmount'), width: 200, render: (_, r) => <>
               <strong>{r.liabilityQuantity ?? r.quantity ?? (r.amountUsd && r.amountUsd + ' USD')}</strong>
               <div className="bo-order-sub">{r.assetId}</div>
+              {r.kind === 'sol_credit' && r.amountUsd && <small>{t('exCreditNet')} · {r.amountUsd}</small>}
               {r.allocatedQuantity && <small>{t('exPending')}</small>}
             </> },
             { title: t('exStatus'), render: (_, r) => <>
@@ -310,11 +358,12 @@ export function Exceptions() {
               <div className="bo-order-sub">{utcTime(r.nextCheckAt)}</div>
             </> : t('prUnassigned') },
             { title: t('workView'), width: 110, render: (_, r) =>
-              <Button type="link" onClick={() => { setMatched(undefined); setRow(r); }}>{t('prOpen')}</Button> },
+              <Button type="link" onClick={() => { setMatched(undefined); setCredited(undefined); setRow(r); }}>{t('prOpen')}</Button> },
           ]}/>
         <Paging busy={false} count={data.items.length} page={page} hasMore={data.hasMore} onPage={p => change(scope, due, p)}/>
         <Drawer open={!!row} onClose={() => setRow(undefined)} title={t('prOpen')} size="large">
-          {row && <CaseDetails row={row} asOf={data.asOf} refresh={refresh} onMatched={onMatched}/>}
+          {row && <CaseDetails row={row} asOf={data.asOf} refresh={refresh} onMatched={onMatched}
+            onCredited={result => { setCredited(result); setRow(undefined); reload(v => v + 1); }}/>}
         </Drawer>
       </>}
     </section>

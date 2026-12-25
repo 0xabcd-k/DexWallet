@@ -4,11 +4,14 @@ import (
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
 )
 
 const (
 	Receipt        = "receipt"
+	SolCredit      = "sol_credit"
+	CreditScope    = "credit"
 	Withdrawal     = "withdrawal"
 	SolPayout      = "out_sol"
 	BasePayout     = "out_base"
@@ -29,7 +32,15 @@ func paying(table, ref string) exceptionSource {
 	return exceptionSource{"p.id", ref, "p.submitted_at", " FROM " + table + " p WHERE p.state='" + merchantPaying + "' AND " + ref + "<>''"}
 }
 
+// A merchant payment has its own settlement path, even if its chain leg
+// finalized before the merchant voucher was posted.
+const pendingCredits = deposit.SolCreditFrom + ` WHERE o.execution_state='` + deposit.SolFinalized + `'
+ AND o.credit_voucher_id IS NULL AND o.tx_signature IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM merchant_order m WHERE m.sol_quote_idx=o.quote_idx)
+ AND JSON_EXTRACT(IF(JSON_VALID(q.snapshot_json),q.snapshot_json,'{}'),'$.MerchantOrderIdx') IS NULL`
+
 var exceptionSources = map[string]exceptionSource{
+	SolCredit:  {"o.id", "o.tx_signature", "o.accepted_at", pendingCredits},
 	Receipt:    {"e.id", "x.signature", "e.created_at", unclaimed},
 	Withdrawal: {"p.id", "p.tx_signature", "p.created_at", ` FROM usd_withdrawal p WHERE p.status='` + withdrawal.Executing + `' AND p.tx_signature<>''`},
 	SolPayout:  paying("merchant_sol_refund", "p.payout_signature"),
@@ -44,10 +55,13 @@ func (s exceptionSource) lockSQL() string {
 
 // Select the page before fetching any transaction evidence. Unassigned items
 // are immediately due. A handoff changes priority but never resolves a case.
-func ExceptionPageSQL(receipts, dueOnly bool) string {
+func ExceptionPageSQL(scope string, dueOnly bool) string {
 	kinds := []string{Withdrawal, SolPayout, BasePayout, TONPayout, Settlement}
-	if receipts {
+	switch scope {
+	case Receipt:
 		kinds = []string{Receipt}
+	case CreditScope:
+		kinds = []string{SolCredit}
 	}
 	var queries []string
 	for _, kind := range kinds {
