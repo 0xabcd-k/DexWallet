@@ -76,6 +76,25 @@ func checkAppBaseSurplusHTTP(t *testing.T, svc *shared.ServiceContext, admin, to
 	call("POST", path+"list", token, req, 403, "PERMISSION_DENIED")
 	req.Access.ReadSignature = hexutil.Encode(sig)
 	_, data := call("POST", path+"list", token, req, 200, "OK")
+	const shortPath = "/v1/user/base-shortfalls/"
+	short := types.BaseShortfallListRequest{AssetId: chainassets.BaseSepoliaETH, Wallet: wallet, ReadUntil: until, ReadSignature: req.Access.ReadSignature, Page: 1}
+	for _, asset := range []string{chainassets.BaseSepoliaETH, baseusdc.AssetID} {
+		short.AssetId = asset
+		call("POST", shortPath+"list", token, short, 403, "PERMISSION_DENIED")
+		sig, e := crypto.Sign(accounts.TextHash([]byte(bo.ShortfallInquiry(idx, wallet, asset, until))), key)
+		if e != nil {
+			t.Fatal(e)
+		}
+		sig[64] += 27
+		short.ReadSignature = hexutil.Encode(sig)
+		*origin = ""
+		call("POST", shortPath+"list", token, short, 403, "PERMISSION_DENIED")
+		*origin = httpapi.TestAppOrigin
+		call("POST", shortPath+"list", token, short, 200, "OK")
+	}
+	review := types.ReviewBaseShortfallRequest{RequestIdx: row.RequestIdx, Signature: hash, Responsibility: "payer", Reason: "an overpayment cannot be topped up"}
+	call("POST", url+"/review-base-shortfall", token, review, 401, "UNAUTHENTICATED")
+	call("POST", url+"/review-base-shortfall", admin, review, 409, "CONFLICT")
 	// An existing refund proof does not grant access to a merchant payment pair.
 	const pairs = "/v1/user/base-supplements/"
 	query := types.BaseSupplementListRequest{AssetId: chainassets.BaseSepoliaETH, Wallet: wallet, ReadUntil: until, ReadSignature: req.Access.ReadSignature, Page: 1}

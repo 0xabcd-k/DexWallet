@@ -1,6 +1,7 @@
 package chainreceipt
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -92,4 +93,14 @@ func baseAuthorizationNonces(receipt baseReceipt, owner string) ([]common.Hash, 
 		nonces = append(nonces, common.HexToHash(l.Topics[2]))
 	}
 	return nonces, nil
+}
+
+// Record only a finalized collection verified against the saved sponsor wire
+// and the original wallet authorization. A revert has fees but no transfer.
+func (s *Service) RecordBaseCollection(ctx context.Context, e chainassets.BaseEvidence, tx *types.Transaction, q chainassets.DepositPreview, signature string) (Receipt, error) {
+	r, err := VerifyBaseDeposit(e, tx, q, signature)
+	if err == nil {
+		_, err = s.record(ctx, r)
+	}
+	return r, err
 }

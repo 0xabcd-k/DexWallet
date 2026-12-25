@@ -324,7 +324,7 @@ CREATE TABLE chain_receipt_supplement (
     KEY idx_sol_supplement_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
 
-CREATE TABLE chain_sol_shortfall (
+CREATE TABLE chain_receipt_shortfall (
     id BIGINT NOT NULL AUTO_INCREMENT,
     request_id BIGINT NOT NULL,
     first_event_id BIGINT NOT NULL,
@@ -338,9 +338,12 @@ CREATE TABLE chain_sol_shortfall (
     accepted_at DATETIME(6) NULL,
     quote_json TEXT NULL,
     user_id BIGINT NULL,
-    wallet_signature VARCHAR(88) NOT NULL DEFAULT '',
+    wallet_signature VARCHAR(132) NOT NULL DEFAULT '',
     hold_id BIGINT NULL,
     tx_signature VARCHAR(88) NULL,
+    network VARCHAR(32) NOT NULL DEFAULT 'solana-devnet',
+    base_wire TEXT NULL,
+    actual_fee_wei VARCHAR(78) NULL,
     final_slot BIGINT NULL,
     second_event_id BIGINT NULL,
     fee_bearer VARCHAR(16) NOT NULL DEFAULT '',

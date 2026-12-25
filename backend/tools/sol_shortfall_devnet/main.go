@@ -38,16 +38,16 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=144 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=145 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=144 required")
+		return errors.New("clean business schema >=145 required")
 	}
 	// Reconstruct the original test mint from the stored request, even
 	// when the current preview configuration has moved to another mint.
 	var asset string
-	if err = db.QueryRowContext(ctx, "SELECT q.asset_id FROM chain_sol_shortfall h JOIN chain_receive_request q ON q.id=h.request_id WHERE h.attempt_idx=?", *attempt).Scan(&asset); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT q.asset_id FROM chain_receipt_shortfall h JOIN chain_receive_request q ON q.id=h.request_id WHERE h.attempt_idx=?", *attempt).Scan(&asset); err != nil {
 		return err
 	}
 	var mint string

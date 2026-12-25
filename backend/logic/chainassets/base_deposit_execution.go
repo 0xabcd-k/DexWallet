@@ -50,7 +50,7 @@ const merchantETHUnsignedSize = 2426 // Includes exact payee and value in the si
 
 func (q DepositPreview) executionRoute() (baseExecutionRoute, error) {
 	r, err := baseExecutionTerms(q.AssetID)
-	if q.MerchantOrderIdx != "" && q.AssetID == BaseSepoliaETH {
+	if (q.MerchantOrderIdx != "" || q.baseShortfallNonce != [32]byte{}) && q.AssetID == BaseSepoliaETH {
 		r.unsignedSize = merchantETHUnsignedSize
 	}
 	return r, err
@@ -92,17 +92,24 @@ func (q DepositPreview) BaseAuthorization() (BaseDepositAuthorization, error) {
 		}
 		nonce = crypto.Keccak256Hash([]byte("dexwallet:merchant:" + q.AssetID + ":" + q.MerchantOrderIdx + ":" + q.QuoteIdx))
 	}
+	shortfall := q.baseShortfallNonce != [32]byte{}
+	if shortfall {
+		if q.Beneficiary != nil || q.MerchantOrderIdx != "" || q.FeePayer != q.Recipient {
+			return a, errors.New("invalid shortfall payee")
+		}
+		nonce = q.baseShortfallNonce
+	}
 	if q.AssetID == BaseSepoliaETH {
 		if a.To != common.HexToAddress(q.FeePayer) || q.QuotedAt <= 0 || q.QuotedAt >= q.ExpiresAt {
 			return a, errors.New("invalid native ETH grant terms")
 		}
 		newGrant := baseeth.NewGrant
-		if q.MerchantOrderIdx != "" {
+		if q.MerchantOrderIdx != "" || shortfall {
 			newGrant = baseeth.NewMerchantGrant
 		}
 		a.BaseProof = baseeth.Redemption{Grant: newGrant(a.From, a.To, a.Amount, q.QuotedAt/1000, q.BaseValidBefore, nonce), Amount: a.Amount}
 	} else {
-		a.BaseProof = baseusdc.Authorization{From: a.From, To: a.To, Amount: a.Amount, ValidBefore: q.BaseValidBefore, Nonce: nonce, Receive: q.MerchantOrderIdx != ""}
+		a.BaseProof = baseusdc.Authorization{From: a.From, To: a.To, Amount: a.Amount, ValidBefore: q.BaseValidBefore, Nonce: nonce, Receive: q.MerchantOrderIdx != "" || shortfall}
 	}
 	if a.From == a.To || a.From == common.HexToAddress(q.FeePayer) {
 		return a, errors.New("overlapping deposit accounts")

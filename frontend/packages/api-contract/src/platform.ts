@@ -951,6 +951,75 @@ export interface BaseRefundResponse {
 	data: BaseRefundData
 }
 
+export interface BaseShortfallAuthorizeRequest {
+	attemptIdx: string
+	walletSignature: string
+}
+
+export interface BaseShortfallItem {
+	attemptIdx: string
+	requestIdx: string
+	merchantIdx: string
+	wallet: string
+	collector: string
+	firstSignature: string
+	assetId: string
+	firstInstruction: number
+	totalAtoms: string
+	firstAtoms: string
+	dueAtoms: string
+	expiresAt: number
+	responsibility: string
+	state: string
+	priorUsd: string
+	chargedUsd: string
+	txSignature?: string
+	feeCapWei?: string
+	feeUsd?: string
+	ethUsd?: string
+	assetUsd?: string
+	digest?: string
+	quotedAt?: number
+	validBefore?: number
+	validUntil?: number
+	executionEnabled?: boolean
+}
+
+export interface BaseShortfallListData {
+	items: Array<BaseShortfallItem>
+	hasMore: boolean
+}
+
+export interface BaseShortfallListRequest {
+	assetId: string
+	wallet: string
+	readUntil: number
+	readSignature: string
+	page: number
+}
+
+export interface BaseShortfallListResponse {
+	code: string
+	message: string
+	traceId: string
+	data: BaseShortfallListData
+}
+
+export interface BaseShortfallQuoteRequest {
+	assetId: string
+	attemptIdx: string
+	wallet: string
+	readUntil: number
+	readSignature: string
+}
+
+export interface BaseShortfallResponse {
+	code: string
+	message: string
+	traceId: string
+	data: BaseShortfallItem
+}
+
 export interface BaseSupplementConfirmRequest {
 	requestIdx: string
 	proposalIdx: string
@@ -3806,6 +3875,18 @@ export interface ReviewBaseRefundRequest {
 	decision: 'approve' | 'reject'
 }
 export interface ReviewBaseRefundRequestParams {
+}
+
+export interface ReviewBaseShortfallRequest {
+	requestIdx: string
+	signature: string
+	revision: number
+	previousIdx?: string
+	txSignature?: string
+	responsibility: string
+	reason: string
+}
+export interface ReviewBaseShortfallRequestParams {
 }
 
 export interface ReviewMerchantApplicationRequest {

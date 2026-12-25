@@ -1,0 +1,62 @@
+[
+  {
+    "userIdx": "01234567890123456",
+    "quote": {
+      "assetId": "base-sepolia:eth",
+      "wallet": "0xecd14f7586f5053cecae148ae26309c2277d86a8",
+      "collector": "0xa59c992aa84657df4ebff6f04e11a1632f6db1fa",
+      "attemptIdx": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "merchantIdx": "01234567890123458",
+      "requestIdx": "01234567890123457",
+      "firstSignature": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "firstInstruction": 0,
+      "totalAtoms": "20000000000000000",
+      "firstAtoms": "19000000000000000",
+      "dueAtoms": "1000000000000000",
+      "expiresAt": 2000000300,
+      "quotedAt": 2000000000,
+      "validUntil": 2000000060,
+      "validBefore": 2000000150,
+      "state": "ready",
+      "responsibility": "payer",
+      "priorUsd": "0.01",
+      "chargedUsd": "0.00",
+      "feeCapWei": "100000000000099",
+      "ethUsd": "3000",
+      "assetUsd": "3000",
+      "feeUsd": "0.30",
+      "executionEnabled": true,
+      "digest": "0xc5b1374e773857086f90768f3f68bc66ddf946931a5540d5d975793b63e8f7bc"
+    }
+  },
+  {
+    "userIdx": "01234567890123456",
+    "quote": {
+      "assetId": "base-sepolia:usdc",
+      "wallet": "0xecd14f7586f5053cecae148ae26309c2277d86a8",
+      "collector": "0xa59c992aa84657df4ebff6f04e11a1632f6db1fa",
+      "attemptIdx": "cccccccccccccccccccccccccccccccc",
+      "merchantIdx": "01234567890123458",
+      "requestIdx": "01234567890123457",
+      "firstSignature": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "firstInstruction": 5,
+      "totalAtoms": "1700001",
+      "firstAtoms": "700001",
+      "dueAtoms": "1000000",
+      "expiresAt": 2000000300,
+      "quotedAt": 2000000000,
+      "validUntil": 2000000060,
+      "validBefore": 2000000150,
+      "state": "ready",
+      "responsibility": "payer",
+      "priorUsd": "0.01",
+      "chargedUsd": "0.00",
+      "feeCapWei": "100000000000099",
+      "ethUsd": "3000",
+      "assetUsd": "1.02",
+      "feeUsd": "0.30",
+      "executionEnabled": true,
+      "digest": "0x928199559dcd0913eab53d32e781b73b670b507c974bd2a9e11bba27828802c2"
+    }
+  }
+]

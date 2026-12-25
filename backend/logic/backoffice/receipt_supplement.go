@@ -152,11 +152,11 @@ func (s *Service) prepareSupplement(ctx context.Context, actor Actor, network st
 		if !s.supplementEnabled(network, q.AssetId) {
 			return chainreceipt.ErrReceiveMismatch
 		}
-		if network == chainassets.SolanaDevnet {
+		if network == chainassets.SolanaDevnet || network == chainassets.BaseSepolia {
 			// Keep the original receipt visible for recovery and failure
 			// review until the platform transaction has been resolved.
 			var pending bool
-			if err = tx.QueryRowCtx(ctx, &pending, "SELECT EXISTS(SELECT 1 FROM chain_sol_shortfall WHERE request_id=? AND state IN (?,?))", request, ShortfallSubmitted, ShortfallFeeReview); err != nil {
+			if err = tx.QueryRowCtx(ctx, &pending, "SELECT EXISTS(SELECT 1 FROM chain_receipt_shortfall WHERE request_id=? AND state IN (?,?))", request, ShortfallSubmitted, ShortfallFeeReview); err != nil {
 				return err
 			}
 			if pending {

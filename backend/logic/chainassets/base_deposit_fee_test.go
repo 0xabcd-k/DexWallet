@@ -129,6 +129,15 @@ func checkBaseDepositBudget(t *testing.T, assetID, fixture string) {
 					t.Error(err)
 					return
 				}
+				// The exact ETH payment has a longer delegation envelope than a
+				// deposit. Require the correct input to the oracle for this replay.
+				if tc.name == "authorization enabled" && assetID == BaseSepoliaETH && req.Method == "eth_call" {
+					call := req.Params[0].(map[string]any)
+					if call["data"] == baseOracleCall("getL1FeeUpperBound(uint256)", big.NewInt(merchantETHUnsignedSize)) {
+						rpcResult(w, fmt.Sprintf("0x%064x", 1234))
+						return
+					}
+				}
 				for _, observed := range evidence.Calls {
 					if observed.Method != req.Method || !reflect.DeepEqual(observed.Params, req.Params) {
 						continue
@@ -179,6 +188,17 @@ func checkBaseDepositBudget(t *testing.T, assetID, fixture string) {
 			}
 			var wantExpiry int64
 			if tc.name == "authorization enabled" {
+				deadline := time.Now().Unix() + 90
+				if _, err := s.PriceBaseShortfall(context.Background(), 7, assetID, q.WalletAddress, "0x0000000000000000000000000000000000000001", "1", deadline); err == nil {
+					t.Fatal("accepted a different collector")
+				}
+				short, e := s.PriceBaseShortfall(context.Background(), 7, assetID, q.WalletAddress, depositFeePayer, "1", deadline)
+				if e != nil || short.ETHUSD != "2000" || short.ValidBefore != deadline || short.ValidUntil >= deadline || short.FeeCapWei == "" {
+					t.Fatal(short, e)
+				}
+				if assetID == baseusdc.AssetID && short.AssetUSD != "0.98" || assetID == BaseSepoliaETH && short.AssetUSD != "2000" {
+					t.Fatal("wrong principal rate", short)
+				}
 				wantExpiry = time.UnixMilli(q.ExpiresAt).Add(5 * time.Minute).Unix()
 				gross, err := s.PreviewBeneficiaryDeposit(context.Background(), 7, DepositBeneficiary{UserID: 8, Idx: "01234567890123456"}, assetID, "0.02", evidence.Preview.WalletAddress)
 				if err != nil || gross.GrossUSD != "0.02" || gross.NetUSD != "0.01" {

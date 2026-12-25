@@ -17,6 +17,8 @@ import jettonFixture from '../../../backend/api/internal/logic/checkout/testdata
 import tonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-surplus.json';
 import * as tonRefund from '../../apps/user/src/app/native/chain-transfer/ton-surplus';
 import { confirmSupplement } from '../../apps/user/src/app/native/chain-transfer/receipt-supplement';
+import { baseShortfallDigest } from '../../apps/user/src/app/native/chain-transfer/base-shortfall';
+import baseShortfalls from '../../../backend/api/internal/logic/checkout/testdata/base-shortfalls.json';
 import { shortfallMessage } from '../../apps/user/src/app/native/chain-transfer/sol-shortfall';
 import tokenShortfalls from '../../../backend/api/internal/logic/checkout/testdata/spl-shortfalls.json';
 import shortfall from '../../../backend/api/internal/logic/checkout/testdata/sol-shortfall.json';
@@ -765,5 +767,43 @@ for (const sample of tokenShortfalls) {
     expect(Buffer.from(sign.mock.calls[1]![3]).toString('base64')).toBe(sample.message);
     fireEvent.change(select, { target: { value: ready.assetId } });
     expect(screen.queryByText('Signed, awaiting platform submission')).toBeNull();
+  });
+}
+
+for (const { quote: q } of baseShortfalls) {
+  const native = q.assetId === 'base-sepolia:eth';
+  const unit = native ? 'ETH' : 'USDC';
+  it('binds Base ' + unit + ' to the exact gap, fee and previous receipt', () => {
+    vi.spyOn(Date, 'now').mockReturnValue((q.validUntil - 20) * 1000);
+    const build = (patch = {}) => baseShortfallDigest(idx, q.wallet, q, { ...q, ...patch });
+    expect('0x' + Buffer.from(build()).toString('hex')).toBe(q.digest);
+    for (const patch of [{ firstInstruction: 8 }, { feeUsd: '0.31' }, { feeCapWei: '100000000000000' }, { priorUsd: '0.00' },
+      { assetUsd: '0.98' }, { validBefore: q.validBefore + 1 }, { firstSignature: '0x' + 'b'.repeat(64) }, { dueAtoms: '5' }]) {
+      expect(() => build(patch)).toThrow();
+    }
+  });
+  it('shows the Base ' + unit + ' gap and separate USD limit before wallet consent', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue((q.validUntil - 20) * 1000);
+    const sign = vi.spyOn(eth, 'signBaseDigest').mockResolvedValueOnce('read').mockResolvedValueOnce('pay');
+    vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, opts) => {
+      if (path === '/v1/user/base-shortfalls/list') return decode({ data: { items: [q], hasMore: false } });
+      if (path === '/v1/user/base-shortfalls/quote') return decode({ data: q });
+      expect(path).toBe('/v1/user/base-shortfalls/authorize');
+      expect(opts?.body).toEqual({ attemptIdx: q.attemptIdx, walletSignature: 'pay' });
+      return decode({ data: { ...q, state: 'authorized' } });
+    });
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx} supplement/></I18nextProvider>);
+    await screen.findByRole('option', { name: 'Base Sepolia · ' + unit });
+    fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: q.assetId } });
+    fireEvent.click(await screen.findByText('Pay missing ' + unit));
+    fireEvent.click(await screen.findByText('Sign to view shortfalls'));
+    fireEvent.click(await screen.findByText('Get payment quote'));
+    expect(await screen.findByText('0.30 USD')).toBeVisible();
+    expect(screen.getByText('0.01 USD')).toBeVisible();
+    expect(sign).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('Sign and pay ' + (native ? '0.001 ETH' : '1 USDC')));
+    expect(await screen.findByText('Signed, awaiting platform submission')).toBeVisible();
+    expect('0x' + Buffer.from(sign.mock.calls[1]![3]).toString('hex')).toBe(q.digest);
   });
 }

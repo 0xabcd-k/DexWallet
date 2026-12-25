@@ -203,7 +203,7 @@ const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.ev
  COALESCE(CAST(sa.network_fee AS CHAR),ba.actual_wei,CAST(ta.actual_nano AS CHAR)) network_fee, COALESCE(sp.ata_funding_lamports,ta.funding_nano) ata_funding_lamports,
  COALESCE(CAST(sur.charged_atoms AS CHAR),bsur.charged_atoms,CAST(tsur.charged_atoms AS CHAR)) charged_atoms,COALESCE(sc.valid_until,bc.valid_until,tc.valid_until) consent_until
  FROM visible v JOIN chain_transfer_event e ON e.id=v.source_id
- LEFT JOIN chain_sol_shortfall h ON h.id=(SELECT MAX(sh.id) FROM chain_sol_shortfall sh WHERE sh.first_event_id=e.id)
+ LEFT JOIN chain_receipt_shortfall h ON h.id=(SELECT MAX(sh.id) FROM chain_receipt_shortfall sh WHERE sh.first_event_id=e.id)
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
  LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
@@ -444,7 +444,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			s.supplementEnabled(r.Chain, r.Asset) &&
 			chainreceipt.SupplementEligible(r.Chain, r.Route, r.FeePayer, q, r.Signature, r.Height, r.Evidence, r.eventFacts())
 	}
-	if r.Chain == chainassets.SolanaDevnet && s.localPaymentsEnabled {
+	if (r.Chain == chainassets.SolanaDevnet || r.Chain == chainassets.BaseSepolia) && s.localPaymentsEnabled {
 		if r.ShortfallState == ShortfallSubmitted || r.ShortfallState == ShortfallFeeReview {
 			r.CanPrepareSupplement = false
 		}

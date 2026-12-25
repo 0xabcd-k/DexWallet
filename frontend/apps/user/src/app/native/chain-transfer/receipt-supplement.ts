@@ -35,7 +35,7 @@ function mintOf(asset: string) {
   return base58.encode(mint);
 }
 
-function statementHeader(asset: string, action: 'supplement' | 'supplement inquiry') {
+export function statementHeader(asset: string, action: 'supplement' | 'supplement inquiry' | 'shortfall inquiry') {
   if (isTon(asset)) {
     const token = asset === testJettonAsset;
     return [

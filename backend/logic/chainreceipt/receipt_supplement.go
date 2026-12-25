@@ -157,7 +157,7 @@ func (a *Attribution) confirmedSupplement(ctx context.Context, q *model.ChainRec
 		return nil, ErrReceiveMismatch
 	}
 	if !SupplementEligible(tx.Network, addr.Route, tx.FeePayer, q, tx.Signature, tx.Slot, tx.EvidenceJson, eventFacts(ev)) {
-		ok, err := a.confirmedSponsoredSOL(ctx, q, first, ev, tx)
+		ok, err := a.confirmedSponsoredShortfall(ctx, q, first, ev, tx)
 		if err != nil {
 			return nil, err
 		}

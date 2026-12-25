@@ -1,6 +1,7 @@
 package chainreceipt
 
 import (
+	"context"
 	"encoding/json"
 	"math/big"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 // Both shortfall matching and whole refunds require a direct transfer by the original payer.
@@ -59,4 +61,25 @@ func sameBlockOrder(first, second string) bool {
 	i, e1 := quantity(a.Transaction.TransactionIndex)
 	j, e2 := quantity(b.Transaction.TransactionIndex)
 	return e1 == nil && e2 == nil && i.Cmp(j) < 0
+}
+
+func BaseShortfallDelivery(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveRequest, p SupplementPart, verified Receipt) (int64, bool, error) {
+	var part SupplementPart
+	t, ev := verified.Transaction, verified.Event
+	err := tx.QueryRowCtx(ctx, &part, `SELECT e.*,x.signature,x.slot,x.evidence_json,x.fee_payer,a.route`+CollectionSources+`
+ AND a.id=? AND x.signature=? AND x.network=? AND x.slot=? AND x.fee_atoms=? AND x.fee_payer=?
+ AND e.instruction_index=? AND e.event_kind=? AND c.id IS NULL AND z.event_id IS NULL AND src.id IS NULL FOR UPDATE`,
+		q.AddressId, t.Signature, chainassets.BaseSepolia, t.Slot, t.FeeAtoms, t.FeePayer, ev.Instruction, ev.Kind)
+	if err != nil {
+		return 0, false, err
+	}
+	due, err := MerchantShortfall(q, p.AmountAtoms)
+	if err != nil || eventFacts(&part.ChainTransferEvent) != ev || ev.SourceOwner != q.PayerOwner || ev.RecipientOwner != p.RecipientOwner || ev.AssetID != q.AssetId || ev.Atoms != due {
+		return 0, false, ErrReceiveMismatch
+	}
+	when, _, err := ReceiveEvidence(EventKey{Network: t.Network, Signature: t.Signature, Kind: ev.Kind, Index: ev.Instruction}, part.Evidence, part.Route)
+	if err != nil {
+		return 0, false, err
+	}
+	return part.Id, orderedParts(t.Network, p, part) && when >= q.OpensAt && when < q.ExpiresAt, nil
 }

@@ -512,6 +512,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodPost,
+					Path:    "/v1/admin/exceptions/:idx/review-base-shortfall",
+					Handler: backoffice.ReviewBaseShortfallHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
 					Path:    "/v1/admin/exceptions/:idx/review-return",
 					Handler: backoffice.ReviewSurplusHandler(serverCtx),
 				},
@@ -1004,6 +1009,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 		rest.WithMiddlewares(
 			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth, serverCtx.AppChain},
 			[]rest.Route{
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/base-shortfalls/authorize",
+					Handler: checkout.AuthorizeBaseShortfallHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/base-shortfalls/list",
+					Handler: checkout.ListBaseShortfallsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/base-shortfalls/quote",
+					Handler: checkout.QuoteBaseShortfallHandler(serverCtx),
+				},
 				{
 					Method:  http.MethodPost,
 					Path:    "/v1/user/base-supplements/confirm",

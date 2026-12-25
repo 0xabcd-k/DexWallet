@@ -48,9 +48,9 @@ export function WalletPicker({ userIdx, supplement = false }: { userIdx: string;
     const address = w.accounts.find(a => a.network === (ton ? 'ton-testnet' : base ? 'base' : 'solana'))?.address;
     return w.source === 'local' && address ? [{ id: w.id, name: w.name, address: ton ? rawTonWithdrawalAddress(address) : base ? address.toLowerCase() : address }] : [];
   });
-  const canPay = supplement && (asset === solanaDepositSOL || asset === solanaDepositUSDC || asset === project?.id);
+  const canPay = supplement && (base || asset === solanaDepositSOL || asset === solanaDepositUSDC || asset === project?.id);
   const paying = canPay && active;
-  const currency = asset === solanaDepositSOL ? 'SOL' : asset === solanaDepositUSDC ? 'USDC' : t('merchantTestUsdt');
+  const currency = asset === baseDepositETH ? 'ETH' : asset === solanaDepositSOL ? 'SOL' : asset === baseDepositUSDC || asset === solanaDepositUSDC ? 'USDC' : t('merchantTestUsdt');
   const selected = options.find(w => w.id === id) ?? options[0];
   return <section className="chain-assets surplus">
     <label htmlFor="refund-asset">{t(supplement ? 'supplementAsset' : 'surplusAsset')}</label>
@@ -70,7 +70,7 @@ export function WalletPicker({ userIdx, supplement = false }: { userIdx: string;
       <Button color={active ? 'primary' : 'default'} aria-pressed={active} onClick={() => setActive(true)}>{t('shortfallPay', { currency })}</Button>
     </div>}
     <p className="chain-testnet">{supplement && t(ton ? 'chainNetwork_ton-testnet' : base ? 'chainNetwork_base-sepolia' : 'chainNetwork_solana-devnet') + ' · '}{t(paying ? 'shortfallIntro' : supplement ? 'supplementIntro' : asset === testJettonAsset ? 'surplusJettonIntro' : ton ? 'surplusTonIntro' : asset === baseDepositUSDC ? 'surplusUsdcIntro' : base ? 'surplusBaseIntro' : 'surplusIntro', { currency })}</p>
-    {paying && asset !== solanaDepositSOL && <p>{t('shortfallAccounts')}</p>}
+    {paying && !base && asset !== solanaDepositSOL && <p>{t('shortfallAccounts')}</p>}
     {loading && <p role="status">{t('common:loading')}</p>}
     {error !== undefined && <><Failure error={error}/><Button onClick={refresh}>{t('common:retry')}</Button></>}
     {!loading && !selected && <><p>{t(ton ? 'surplusTonNoWallet' : base ? 'surplusBaseNoWallet' : 'surplusNoWallet')}</p><Link to="/local-wallets">{t('localWallets')}</Link></>}

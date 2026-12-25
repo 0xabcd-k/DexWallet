@@ -22,7 +22,7 @@ func TestShortfallMessage(t *testing.T) {
 	if err = json.Unmarshal(raw, &sample); err != nil {
 		t.Fatal(err)
 	}
-	var v bo.SolShortfall
+	var v bo.Shortfall
 	q, err := json.Marshal(sample.Quote)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestTokenShortfallMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, sample := range cases {
-		var v bo.SolShortfall
+		var v bo.Shortfall
 		var item types.SolShortfallItem
 		if err = json.Unmarshal(sample.Quote, &v); err != nil {
 			t.Fatal(err)
@@ -74,6 +74,36 @@ func TestTokenShortfallMessages(t *testing.T) {
 		v.Mint = v.Collector
 		if _, e = v.Message(); e == nil {
 			t.Fatal("wrong mint accepted")
+		}
+	}
+}
+
+func TestBaseShortfallConsents(t *testing.T) {
+	raw, err := os.ReadFile("testdata/base-shortfalls.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var samples []struct {
+		UserIdx string
+		Quote   bo.Shortfall
+	}
+	if err = json.Unmarshal(raw, &samples); err != nil || len(samples) != 2 {
+		t.Fatal(err)
+	}
+	for _, sample := range samples {
+		v := sample.Quote
+		v.AccountIdx = sample.UserIdx
+		q, err := v.BasePreview()
+		if err != nil {
+			t.Fatal(err)
+		}
+		auth, err := q.BaseAuthorization()
+		if err != nil || auth.Digest().Hex() != v.Digest || auth.Amount.String() != v.DueAtoms {
+			t.Fatal(v.AssetID, err)
+		}
+		v.FeeUSD = "0.31"
+		if _, err = v.BasePreview(); err == nil {
+			t.Fatal("accepted a rounded-up USD cap")
 		}
 	}
 }

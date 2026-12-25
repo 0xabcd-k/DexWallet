@@ -187,6 +187,12 @@ export function checkCombinedBase(q: CombinedBaseQuote, order: MerchantCheckoutD
   }
 }
 
+export function baseCollectionDigest(native: boolean, wallet: string, recipient: string, total: bigint, start: number, validBefore: number, salt: Uint8Array) {
+  const message = native ? ethGrant(wallet, recipient, total, start, validBefore, salt, true) :
+    keccak_256(concatBytes(receiveType, word(wallet.slice(2)), word(recipient.slice(2)), word(total.toString(16)), word('0'), word(validBefore.toString(16)), salt));
+  return keccak_256(concatBytes(Uint8Array.of(25, 1), native ? ethDomain : usdcDomain, message));
+}
+
 export function merchantBaseDigest(q: MerchantBaseQuote, order: string, usd: string, wallet: string) {
   if (!/^0\d{16,19}$/.test(order) || q.orderIdx !== order || q.amountUsd !== usd || !idFormat.test(q.quoteIdx) ||
       !address(wallet) || !address(q.walletAddress) || !address(q.recipient) || wallet.toLowerCase() !== q.walletAddress.toLowerCase() ||
@@ -197,18 +203,17 @@ export function merchantBaseDigest(q: MerchantBaseQuote, order: string, usd: str
   if (!cents || !eth || !wei) throw new TypeError('Invalid Base price or budget');
   const native = 'totalEth' in q;
   const salt = hashText('dexwallet:merchant:' + (native ? ethAsset : baseDepositUSDC) + ':' + order + ':' + q.quoteIdx);
-  let message: Uint8Array;
+  let amount: bigint;
   if (native) {
     const principal = atomicAmount(q.principalEth, 18), total = atomicAmount(q.totalEth, 18);
     if (!principal || !total || total >= 1n << 256n || total !== principal + wei ||
         principal !== ceil(cents * 10n ** 34n, eth) || !Number.isSafeInteger(q.quotedAt) ||
         q.quotedAt <= 0 || q.quotedAt >= q.expiresAt) throw new TypeError('Invalid native ETH merchant grant');
-    message = ethGrant(wallet, q.recipient, total, Math.floor(q.quotedAt / 1000), q.validBefore, salt, true);
+    amount = total;
   } else {
-    const total = checkedUsdcTotal(q, cents, eth, wei);
-    message = keccak_256(concatBytes(receiveType, word(wallet.slice(2)), word(q.recipient.slice(2)), word(total.toString(16)), word('0'), word(q.validBefore.toString(16)), salt));
+    amount = checkedUsdcTotal(q, cents, eth, wei);
   }
-  const digest = keccak_256(concatBytes(Uint8Array.of(25, 1), native ? ethDomain : usdcDomain, message));
+  const digest = baseCollectionDigest(native, wallet, q.recipient, amount, native ? Math.floor(q.quotedAt / 1000) : 0, q.validBefore, salt);
   if ('0x' + bytesToHex(digest) !== q.digest) throw new TypeError('Base merchant signature digest mismatch');
   return digest;
 }

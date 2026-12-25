@@ -912,6 +912,75 @@ type BaseRefundResponse struct {
 	Data    BaseRefundData `json:"data"`
 }
 
+type BaseShortfallAuthorizeRequest struct {
+	AttemptIdx      string `json:"attemptIdx"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type BaseShortfallItem struct {
+	AttemptIdx       string `json:"attemptIdx"`
+	RequestIdx       string `json:"requestIdx"`
+	MerchantIdx      string `json:"merchantIdx"`
+	Wallet           string `json:"wallet"`
+	Collector        string `json:"collector"`
+	FirstSignature   string `json:"firstSignature"`
+	AssetId          string `json:"assetId"`
+	FirstInstruction int64  `json:"firstInstruction"`
+	TotalAtoms       string `json:"totalAtoms"`
+	FirstAtoms       string `json:"firstAtoms"`
+	DueAtoms         string `json:"dueAtoms"`
+	ExpiresAt        int64  `json:"expiresAt"`
+	Responsibility   string `json:"responsibility"`
+	State            string `json:"state"`
+	PriorUsd         string `json:"priorUsd"`
+	ChargedUsd       string `json:"chargedUsd"`
+	TxSignature      string `json:"txSignature,optional,omitempty"`
+	FeeCapWei        string `json:"feeCapWei,optional,omitempty"`
+	FeeUsd           string `json:"feeUsd,optional,omitempty"`
+	EthUsd           string `json:"ethUsd,optional,omitempty"`
+	AssetUsd         string `json:"assetUsd,optional,omitempty"`
+	Digest           string `json:"digest,optional,omitempty"`
+	QuotedAt         int64  `json:"quotedAt,optional,omitempty"`
+	ValidBefore      int64  `json:"validBefore,optional,omitempty"`
+	ValidUntil       int64  `json:"validUntil,optional,omitempty"`
+	ExecutionEnabled bool   `json:"executionEnabled,optional,omitempty"`
+}
+
+type BaseShortfallListData struct {
+	Items   []BaseShortfallItem `json:"items"`
+	HasMore bool                `json:"hasMore"`
+}
+
+type BaseShortfallListRequest struct {
+	AssetId       string `json:"assetId"`
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+	Page          int64  `json:"page,default=1"`
+}
+
+type BaseShortfallListResponse struct {
+	Code    string                `json:"code"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    BaseShortfallListData `json:"data"`
+}
+
+type BaseShortfallQuoteRequest struct {
+	AssetId       string `json:"assetId"`
+	AttemptIdx    string `json:"attemptIdx"`
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+}
+
+type BaseShortfallResponse struct {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    BaseShortfallItem `json:"data"`
+}
+
 type BaseSupplementConfirmRequest struct {
 	RequestIdx      string `json:"requestIdx"`
 	ProposalIdx     string `json:"proposalIdx"`
@@ -3717,6 +3786,17 @@ type ReviewBaseRefundRequest struct {
 	RefundIdx     string `path:"refundIdx"`
 	ExpectedState string `json:"expectedState,options=pending|approved"`
 	Decision      string `json:"decision,options=approve|reject"`
+}
+
+type ReviewBaseShortfallRequest struct {
+	Idx            string `path:"idx"`
+	RequestIdx     string `json:"requestIdx"`
+	Signature      string `json:"signature"`
+	Revision       int64  `json:"revision"`
+	PreviousIdx    string `json:"previousIdx,optional"`
+	TxSignature    string `json:"txSignature,optional"`
+	Responsibility string `json:"responsibility"`
+	Reason         string `json:"reason"`
 }
 
 type ReviewMerchantApplicationRequest struct {

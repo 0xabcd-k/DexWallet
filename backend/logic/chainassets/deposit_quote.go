@@ -316,10 +316,11 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
-	IndependentJettonReceipt  string `json:"-"`
-	IndependentJettonAtoms    int64  `json:"-"`
-	IndependentReserveCapNano int64  `json:"-"`
-	IndependentTONReturnNano  int64  `json:"-"` // set only from a verified refund event
+	baseShortfallNonce        [32]byte // reconstructed from the signed terms, never read from a deposit quote
+	IndependentJettonReceipt  string   `json:"-"`
+	IndependentJettonAtoms    int64    `json:"-"`
+	IndependentReserveCapNano int64    `json:"-"`
+	IndependentTONReturnNano  int64    `json:"-"` // set only from a verified refund event
 
 	TONChangeReserve                string              `json:",omitempty"`
 	TONChangeBudget                 string              `json:",omitempty"`

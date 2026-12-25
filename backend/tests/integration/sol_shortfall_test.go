@@ -196,7 +196,7 @@ func TestSolShortfall(t *testing.T) {
 					t.Fatal("token inquiry reused for SOL")
 				}
 			}
-			get := func() bo.SolShortfall {
+			get := func() bo.Shortfall {
 				t.Helper()
 				rows, more, e := s.ListSolShortfalls(ctx, actor, read, 1)
 				if e != nil || more || len(rows) != 1 || (!token && rows[0].DueLamports != "1000000") || token && (rows[0].Mint != mint || rows[0].DueAtoms != "1000000" || rows[0].FirstInstruction != 1 || rows[0].DueLamports != "") {
@@ -214,7 +214,7 @@ func TestSolShortfall(t *testing.T) {
 				t.Fatal("preview", e)
 			}
 			exec := bo.NewDevnetSolShortfalls(db)
-			approve := func() bo.SolShortfall {
+			approve := func() bo.Shortfall {
 				t.Helper()
 				v, e := s.QuoteSolShortfall(ctx, node, actor, read, attempt)
 				if e != nil || !v.ExecutionEnabled || v.FeeUSD != "0.01" && fault == bo.SurplusPayer || v.FeeUSD != "0.00" && fault == bo.SurplusPlatform {
@@ -305,7 +305,7 @@ func TestSolShortfall(t *testing.T) {
 				submit()
 			}
 			when := time.Now().Unix()
-			want := chainreceipt.SolShortfallApplied
+			want := chainreceipt.ShortfallApplied
 			if mode == "late" {
 				when = q.ExpiresAt
 				want = bo.ShortfallUnapplied

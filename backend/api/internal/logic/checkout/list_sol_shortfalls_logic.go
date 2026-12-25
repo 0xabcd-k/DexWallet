@@ -45,7 +45,7 @@ func (l *ListSolShortfallsLogic) ListSolShortfalls(req *types.SolShortfallListRe
 	return &types.SolShortfallListResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: d}, nil
 }
 
-func shortfallItem(v bo.SolShortfall) types.SolShortfallItem {
+func shortfallItem(v bo.Shortfall) types.SolShortfallItem {
 	return types.SolShortfallItem{AttemptIdx: v.AttemptIdx, RequestIdx: v.RequestIdx, MerchantIdx: v.MerchantIdx, Wallet: v.Wallet, Collector: v.Collector,
 		FirstSignature: v.FirstSignature, FirstInstruction: v.FirstInstruction,
 		AssetId: v.AssetID, Mint: v.Mint, TokenUsd: v.TokenUSD, TotalAtoms: v.TotalAtoms, FirstAtoms: v.FirstAtoms, DueAtoms: v.DueAtoms, TotalLamports: v.TotalLamports, FirstLamports: v.FirstLamports, DueLamports: v.DueLamports, ExpiresAt: v.ExpiresAt,
