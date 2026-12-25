@@ -25,6 +25,43 @@ const network = { networkGlobalId: -3, context: { walletVersion: 'v5r1' as const
 type SignableTON = Pick<DepositQuoteData, 'assetId' | 'beneficiaryIdx' | 'tonFailureFeeCapUsd' | 'relayAttached' | 'estimatedGas' | 'tonGasUsdPerTon' | 'emulatedMessageHash' | 'gasUsd' | 'payQuantity' | 'quoteIdx' | 'gasAssetId' | 'walletFeePreview' | 'walletAddress' | 'tonRecipient' | 'tonAuthorizationHash' | 'maxGas' | 'tonValidUntil' | 'tonUserSeqno' | 'expiresAt' | 'tonJettonWalletCode'>;
 export function tonDepositDigests(q: SignableTON) { return tonDigests(q); }
 type MerchantTONQuote = MerchantTonPreviewData | MerchantTonUsdtPreviewData | MerchantCombinedTonPreviewData | MerchantCombinedTonUsdtPreviewData;
+export function w5Address(key: string) {
+  return WalletContractV5R1.create({ publicKey: Buffer.from(key, 'hex'), walletId: network }).address.toRawString();
+}
+
+export function tonPaymentPayload(wallet: string, collector: string, token: boolean, atoms: bigint, deadlineAt: number,
+  seqno: number, codeHex?: string, memo?: string, forwardMemo = false) {
+  const sender = Address.parse(wallet), recipient = Address.parseRaw(collector);
+  if (sender.workChain !== 0 || sender.equals(recipient)) throw new TypeError('Invalid TON deposit addresses');
+  let msg;
+  if (token) {
+    if (!codeHex || !/^(?:[a-f0-9]{2}){1,4096}$/.test(codeHex)) throw new TypeError('Invalid Jetton wallet code');
+    const [code, ...others] = Cell.fromBoc(Buffer.from(codeHex, 'hex'));
+    if (!code || others.length || code.hash().toString('base64') !== 'j0Utek39dAZraCNlF3JZ7QVzRDW+drX9S9XYryt8PWg=') throw new TypeError('Unsupported test Jetton wallet code');
+    const data = beginCell().storeUint(0, 4).storeCoins(0).storeAddress(sender).storeAddress(Address.parseRaw(testJettonMaster)).endCell();
+    const to = contractAddress(0, { code, data });
+    let query = BigInt(deadlineAt);
+    const comment = memo && beginCell().storeUint(0, 32).storeStringTail(memo).endCell();
+    if (comment) {
+      const deadline = Buffer.alloc(4);
+      deadline.writeUInt32BE(deadlineAt);
+      query = Buffer.from(sha256(Uint8Array.from(Buffer.concat([comment.hash(), deadline])))).readBigUInt64BE();
+    }
+    const body = beginCell().storeUint(0x0f8a7ea5, 32).storeUint(query, 64).storeCoins(atoms)
+      .storeAddress(recipient).storeAddress(recipient).storeBit(false).storeCoins(1n);
+    if (forwardMemo && comment) body.storeBit(true).storeRef(comment);
+    else body.storeBit(false);
+    msg = internal({ to, value: tonJettonTransferNano, bounce: true, body: body.endCell() });
+  } else {
+    if (codeHex !== undefined) throw new TypeError('Unexpected Jetton code');
+    msg = internal({ to: recipient, value: atoms, bounce: false, body: memo });
+  }
+  const payload = beginCell().storeUint(WalletContractV5R1.OpCodes.auth_signed_internal, 32)
+    .store(storeWalletIdV5R1(network)).storeUint(deadlineAt, 32).storeUint(seqno, 32)
+    .store(storeOutListExtendedV5R1([{ type: 'sendMsg', mode: SendMode.PAY_GAS_SEPARATELY | SendMode.IGNORE_ERRORS, outMsg: msg }])).endCell();
+  return { payload, sender };
+}
+
 function tonDigests(q: SignableTON, merchant?: MerchantTONQuote) {
   const token = q.assetId === testJettonAsset;
   if (q.beneficiaryIdx !== undefined && !beneficiaryID.test(q.beneficiaryIdx)) throw new TypeError('Invalid TON beneficiary');
@@ -43,32 +80,8 @@ function tonDigests(q: SignableTON, merchant?: MerchantTONQuote) {
       (!funded && q.relayAttached !== (token ? '0.053' : '0.003')) || !q.maxGas || q.maxGas !== q.estimatedGas || !atomicAmount(q.maxGas, 9) ||
       !Number.isSafeInteger(q.tonValidUntil) || q.tonValidUntil! <= q.expiresAt / 1000 || q.tonValidUntil! > 0xffffffff ||
       !Number.isSafeInteger(q.tonUserSeqno) || q.tonUserSeqno! <= 0 || q.tonUserSeqno! > 0xffffffff) throw new TypeError('Invalid TON deposit terms');
-  const sender = Address.parse(q.walletAddress), recipient = Address.parseRaw(q.tonRecipient);
-  if (sender.workChain !== 0 || sender.equals(recipient)) throw new TypeError('Invalid TON deposit addresses');
-  let msg;
-  if (token) {
-    if (!q.tonJettonWalletCode || !/^(?:[a-f0-9]{2}){1,4096}$/.test(q.tonJettonWalletCode)) throw new TypeError('Invalid Jetton wallet code');
-    const [code, ...others] = Cell.fromBoc(Buffer.from(q.tonJettonWalletCode, 'hex'));
-    if (!code || others.length || code.hash().toString('base64') !== 'j0Utek39dAZraCNlF3JZ7QVzRDW+drX9S9XYryt8PWg=') throw new TypeError('Unsupported test Jetton wallet code');
-    const data = beginCell().storeUint(0, 4).storeCoins(0).storeAddress(sender).storeAddress(Address.parseRaw(testJettonMaster)).endCell();
-    const to = contractAddress(0, { code, data });
-    let query = BigInt(q.tonValidUntil!);
-    if (merchant) {
-      const comment = beginCell().storeUint(0, 32).storeStringTail('dexwallet:merchant:' + merchant.orderIdx).endCell();
-      const deadline = Buffer.alloc(4);
-      deadline.writeUInt32BE(q.tonValidUntil!);
-      query = Buffer.from(sha256(Buffer.concat([comment.hash(), deadline]))).readBigUInt64BE();
-    }
-    const body = beginCell().storeUint(0x0f8a7ea5, 32).storeUint(query, 64).storeCoins(atoms)
-      .storeAddress(recipient).storeAddress(recipient).storeBit(false).storeCoins(1n).storeBit(false).endCell();
-    msg = internal({ to, value: tonJettonTransferNano, bounce: true, body });
-  } else {
-    if (q.tonJettonWalletCode !== undefined) throw new TypeError('Unexpected Jetton code');
-    msg = internal({ to: recipient, value: atoms, bounce: false, body: merchant && ('dexwallet:merchant:' + merchant.orderIdx) });
-  }
-  const payload = beginCell().storeUint(WalletContractV5R1.OpCodes.auth_signed_internal, 32)
-    .store(storeWalletIdV5R1(network)).storeUint(q.tonValidUntil!, 32).storeUint(q.tonUserSeqno!, 32)
-    .store(storeOutListExtendedV5R1([{ type: 'sendMsg', mode: SendMode.PAY_GAS_SEPARATELY | SendMode.IGNORE_ERRORS, outMsg: msg }])).endCell();
+  const { sender, payload } = tonPaymentPayload(q.walletAddress, q.tonRecipient, token, atoms, q.tonValidUntil!, q.tonUserSeqno!,
+    q.tonJettonWalletCode, merchant && ('dexwallet:merchant:' + merchant.orderIdx));
   if (payload.hash().toString('hex') !== q.tonAuthorizationHash) throw new TypeError('TON payment differs from confirmed quote');
   if (merchant && 'master' in merchant) {
     const budget = fromNano(atomicAmount(merchant.changeNetworkTon!, 9)! + atomicAmount(merchant.changeReserveTon!, 9)!);

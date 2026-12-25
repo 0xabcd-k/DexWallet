@@ -25,6 +25,7 @@ type ShortfallExecutor struct {
 	ledger *account.Service
 }
 
+func NewTONTestnetShortfalls(db *sql.DB) *ShortfallExecutor  { return newShortfallExecutor(db) }
 func NewDevnetSolShortfalls(db *sql.DB) *ShortfallExecutor   { return newShortfallExecutor(db) }
 func NewBaseSepoliaShortfalls(db *sql.DB) *ShortfallExecutor { return newShortfallExecutor(db) }
 func newShortfallExecutor(db *sql.DB) *ShortfallExecutor {
@@ -40,6 +41,9 @@ type SolShortfallNode interface {
 }
 
 func shortfallBusiness(network string) account.BusinessType {
+	if network == chainassets.TONTestnet {
+		return account.BusinessTONShortfallFee
+	}
 	if network == chainassets.BaseSepolia {
 		return account.BusinessBaseShortfallFee
 	}
@@ -79,6 +83,15 @@ func resolveShortfall(ctx context.Context, tx sqlx.Session, ledger *account.Serv
 	if h.HoldId.Valid {
 		if bearer == SurplusPayer {
 			charged = fee
+			if h.Network == chainassets.TONTestnet {
+				if !h.TonStorageNano.Valid || !h.TonSenderPaidNano.Valid || !h.TonFeeNano.Valid {
+					return chainreceipt.ErrReceiveMismatch
+				}
+				charged, e = v.tonFee(h.TonFeeNano.Int64, h.TonStorageNano.Int64, h.TonSenderPaidNano.Int64)
+				if e != nil {
+					return e
+				}
+			}
 			if h.Network == chainassets.BaseSepolia {
 				charged, e = v.baseFee(h.ActualFeeWei.String)
 				if e != nil {
@@ -99,7 +112,7 @@ func resolveShortfall(ctx context.Context, tx sqlx.Session, ledger *account.Serv
 			return e
 		}
 	}
-	_, e = tx.ExecCtx(ctx, `UPDATE chain_receipt_shortfall SET state=?,fee_bearer=?,charged_usd=?,final_slot=NULLIF(?,0),second_event_id=?,actual_fee_wei=?,limit_usd=IF(?,0,limit_usd) WHERE id=?`, state, bearer, charged.StringFixed(2), slot, second, h.ActualFeeWei, state == ShortfallExpired, h.Id)
+	_, e = tx.ExecCtx(ctx, `UPDATE chain_receipt_shortfall SET state=?,fee_bearer=?,charged_usd=?,final_slot=NULLIF(?,0),second_event_id=?,actual_fee_wei=?,limit_usd=IF(?,0,limit_usd) WHERE id=?`, state, bearer, charged.StringFixed(2), slot, second, h.ActualFeeWei, state == ShortfallExpired || state == ShortfallFailed, h.Id)
 	return e
 }
 
@@ -230,7 +243,7 @@ func (s *ShortfallExecutor) finishShortfall(ctx context.Context, h model.ChainRe
 		if e != nil {
 			return e
 		}
-		if current.Network != h.Network || current.BaseWire != h.BaseWire || q.AssetId != shortfallAsset(v.AssetID) || current.TxSignature != h.TxSignature || current.QuoteJson != h.QuoteJson || current.WalletSignature != h.WalletSignature {
+		if current.Network != h.Network || current.TonAuthHash != h.TonAuthHash || current.TonOrderSignature != h.TonOrderSignature || current.TonPlatformSignature != h.TonPlatformSignature || current.BaseWire != h.BaseWire || q.AssetId != shortfallAsset(v.AssetID) || current.TxSignature != h.TxSignature || current.QuoteJson != h.QuoteJson || current.WalletSignature != h.WalletSignature {
 			return chainreceipt.ErrReceiveConflict
 		}
 		if current.State != ShortfallSubmitted {
@@ -238,7 +251,21 @@ func (s *ShortfallExecutor) finishShortfall(ctx context.Context, h model.ChainRe
 			return nil
 		}
 		current.ActualFeeWei = wei
+		receiptHash := h.TxSignature.String
+		var publicKey string
+		if h.Network == chainassets.TONTestnet {
+			current.TonFeeNano, current.TonStorageNano, current.TonSenderPaidNano = h.TonFeeNano, h.TonStorageNano, h.TonSenderPaidNano
+			if _, e = tx.ExecCtx(ctx, `UPDATE chain_receipt_shortfall SET ton_fee_nano=?,ton_storage_nano=?,ton_sender_paid_nano=?,ton_receive_hash=? WHERE id=?`, h.TonFeeNano, h.TonStorageNano, h.TonSenderPaidNano, h.TonReceiveHash, h.Id); e != nil {
+				return e
+			}
+			receiptHash = h.TonReceiveHash.String
+			publicKey = v.TON.Terms.UserKey
+		}
 		if failed {
+			if h.Network == chainassets.TONTestnet && h.FeeBearer == SurplusPlatform {
+				next = ShortfallFailed
+				return resolveShortfall(ctx, tx, s.ledger, current, v, next, SurplusPlatform, slot, sql.NullInt64{})
+			}
 			_, e = tx.ExecCtx(ctx, "UPDATE chain_receipt_shortfall SET state=?,final_slot=?,actual_fee_wei=?,limit_usd=0 WHERE id=?", next, slot, wei, h.Id)
 			return e
 		}
@@ -258,16 +285,16 @@ func (s *ShortfallExecutor) finishShortfall(ctx context.Context, h model.ChainRe
 			}
 			second = sql.NullInt64{Int64: id, Valid: true}
 			if onTime {
-				e = chainreceipt.CheckShortfallGap(ctx, tx, q, p, h.TxSignature.String)
+				e = chainreceipt.CheckShortfallGap(ctx, tx, q, p, receiptHash)
 				if e != nil && !errors.Is(e, chainreceipt.ErrReceiveConflict) {
 					return e
 				}
 				if e == nil {
-					revision, e := receiptRevision(ctx, tx, id, h.TxSignature.String)
+					revision, e := receiptRevision(ctx, tx, id, receiptHash)
 					if e != nil {
 						return e
 					}
-					_, e = tx.ExecCtx(ctx, `INSERT INTO chain_receipt_supplement(request_id,first_event_id,second_event_id,first_revision,second_revision,proposal_idx,user_id,wallet_signature,signed_until,confirmed_at,network) VALUES (?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),?)`, q.Id, p.Id, id, h.FirstRevision, revision, attempt, h.UserId, h.WalletSignature, v.ValidUntil, h.Network)
+					_, e = tx.ExecCtx(ctx, `INSERT INTO chain_receipt_supplement(request_id,first_event_id,second_event_id,first_revision,second_revision,proposal_idx,user_id,wallet_signature,signed_until,confirmed_at,network,wallet_public_key) VALUES (?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),?,?)`, q.Id, p.Id, id, h.FirstRevision, revision, attempt, h.UserId, h.WalletSignature, v.ValidUntil, h.Network, publicKey)
 					if e != nil {
 						return e
 					}

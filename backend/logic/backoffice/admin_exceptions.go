@@ -444,7 +444,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			s.supplementEnabled(r.Chain, r.Asset) &&
 			chainreceipt.SupplementEligible(r.Chain, r.Route, r.FeePayer, q, r.Signature, r.Height, r.Evidence, r.eventFacts())
 	}
-	if (r.Chain == chainassets.SolanaDevnet || r.Chain == chainassets.BaseSepolia) && s.localPaymentsEnabled {
+	if (r.Chain == chainassets.SolanaDevnet || r.Chain == chainassets.BaseSepolia || r.Chain == chainassets.TONTestnet) && s.localPaymentsEnabled {
 		if r.ShortfallState == ShortfallSubmitted || r.ShortfallState == ShortfallFeeReview {
 			r.CanPrepareSupplement = false
 		}

@@ -3405,6 +3405,8 @@ for (const jetton of [false, true]) {
 }
 
 for (const [assetId, symbol, receiptMint] of [
+  ['ton-testnet:ton', 'TON', undefined],
+  ['ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e', 'test USDT', '0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e'],
   ['base-sepolia:eth', 'ETH', undefined],
   ['base-sepolia:usdc', 'USDC', '0x036cbd53842c5426634e7929541ec2318f3dcf7e'],
   ['solana-devnet:sol', 'SOL', undefined],
@@ -3413,9 +3415,10 @@ for (const [assetId, symbol, receiptMint] of [
 ] as const) test('exception desk reviews who pays for ' + assetId + ' without choosing an amount or signing for the wallet', async ({ page }) => {
   await openAdminSession(page);
   const base = assetId.startsWith('base-sepolia:');
+  const ton = assetId.startsWith('ton-testnet:');
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'first-receipt',
-    network: base ? 'base-sepolia' : 'solana-devnet', assetId, ...(receiptMint ? { receiptMint } : {}), recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
+    network: ton ? 'ton-testnet' : base ? 'base-sepolia' : 'solana-devnet', assetId, ...(receiptMint ? { receiptMint } : {}), recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
     expectedAssetId: assetId, quantity: '0.7', expectedQuantity: '1', shortQuantity: '0.3',
     liabilityQuantity: '0.7', canReviewReturn: false, canAllocate: false, canMatch: false, canReviewShortfall: true,
     revision: 2, position: 0, eventKind: 'solana_instruction', createdAt: emptyWorkbench.asOf, issues: ['underpaid'], merchantIdx: userIdx,
@@ -3425,7 +3428,7 @@ for (const [assetId, symbol, receiptMint] of [
     asOf: emptyWorkbench.asOf, items: [reviewed ? { ...row, canReviewShortfall: false, shortfallState: 'ready' } : row],
     hasMore: false, liabilities: [{ network: row.network, assetId: row.assetId, quantity: row.quantity, eventCount: 1 }],
   }) }));
-  await page.route('**/api/v1/admin/exceptions/' + row.idx + (base ? '/review-base-shortfall' : '/review-sol-shortfall'), route => {
+  await page.route('**/api/v1/admin/exceptions/' + row.idx + (ton ? '/review-ton-shortfall' : base ? '/review-base-shortfall' : '/review-sol-shortfall'), route => {
     expect(route.request().postDataJSON()).toEqual({ requestIdx: row.requestIdx, signature: row.signature,
       reason: 'verified the first payment', responsibility: 'payer', revision: 2 });
     reviewed++;

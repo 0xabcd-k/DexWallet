@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	tonJettonTransferOp       = 0x0f8a7ea5
 	tonJettonInternalTransfer = 0x178d4519
 	tonJettonNotification     = 0x7362d09c
 	tonJettonExcess           = 0xd53276db
@@ -36,7 +37,7 @@ func (t *tonDepositJetton) budget(b tonDepositBudget, tr tonDepositTrace, w5 tlb
 		return b, invalid("Jetton receiver state changed during estimate")
 	}
 	atoms := pay.Shift(tonJettonDecimals).BigInt()
-	internal, notify, excess := TONJettonReceiptBodies(m.queryID, atoms, user.addr, platform.addr)
+	internal, notify, excess := tonRelayBodies(m.queryID, atoms, user.addr, platform.addr, m.forwardedMemo)
 	in, err := linkedTONMessage(sender, receiver, t.sender, t.receiver, true, internal)
 	if err != nil {
 		return b, err
@@ -108,8 +109,18 @@ func (t *tonDepositJetton) budget(b tonDepositBudget, tr tonDepositTrace, w5 tlb
 
 // TONJettonReceiptBodies builds the three TEP-74 message bodies expected for this transfer.
 func TONJettonReceiptBodies(query uint64, atoms *big.Int, from, refund *address.Address) (*cell.Cell, *cell.Cell, *cell.Cell) {
-	internal := cell.BeginCell().MustStoreUInt(tonJettonInternalTransfer, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(from).MustStoreAddr(refund).MustStoreCoins(tonJettonForwardNano).MustStoreBoolBit(false).EndCell()
-	notify := cell.BeginCell().MustStoreUInt(tonJettonNotification, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(from).MustStoreBoolBit(false).EndCell()
+	return tonRelayBodies(query, atoms, from, refund, nil)
+}
+
+func tonRelayBodies(query uint64, atoms *big.Int, from, refund *address.Address, memo *cell.Cell) (*cell.Cell, *cell.Cell, *cell.Cell) {
+	finish := func(b *cell.Builder) *cell.Cell {
+		if memo != nil {
+			return b.MustStoreBoolBit(true).MustStoreRef(memo).EndCell()
+		}
+		return b.MustStoreBoolBit(false).EndCell()
+	}
+	internal := finish(cell.BeginCell().MustStoreUInt(tonJettonInternalTransfer, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(from).MustStoreAddr(refund).MustStoreCoins(tonJettonForwardNano))
+	notify := finish(cell.BeginCell().MustStoreUInt(tonJettonNotification, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(from))
 	excess := cell.BeginCell().MustStoreUInt(tonJettonExcess, 32).MustStoreUInt(query, 64).EndCell()
 	return internal, notify, excess
 }

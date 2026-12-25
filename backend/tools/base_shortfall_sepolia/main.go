@@ -41,11 +41,11 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var ready bool
-	if err = db.QueryRowContext(ctx, "SELECT version>=145 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT version>=146 AND dirty=0 FROM schema_migrations_business").Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
-		return errors.New("clean business schema >=145 required")
+		return errors.New("clean business schema >=146 required")
 	}
 	chain, err := chainassets.New(chainassets.Config{Timeout: 25 * time.Second, Networks: []chainassets.Endpoint{{Network: chainassets.BaseSepolia, URL: *rpc}}}, nil)
 	if err != nil {

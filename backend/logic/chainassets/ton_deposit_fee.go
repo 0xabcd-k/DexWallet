@@ -61,7 +61,15 @@ func (s *Service) previewTONDepositWithChange(ctx context.Context, user int64, a
 	if err != nil {
 		return empty, err
 	}
-	q, err := s.depositQuote(assetID, amount, decimal.Zero, decimal.Zero, start, prices)
+	estimate := func(cost, paid decimal.Decimal) (DepositPreview, error) {
+		if gap := amount.tonGap; gap != nil {
+			// The principal is already denominated in the original asset. Never
+			// round-trip it through USD or deduct network cost from this amount.
+			return gap.preview(assetID, entry.asset.Decimals, cost, paid, start, prices)
+		}
+		return s.depositQuote(assetID, amount, cost, paid, start, prices)
+	}
+	q, err := estimate(decimal.Zero, decimal.Zero)
 	if err != nil {
 		return empty, err
 	}
@@ -109,6 +117,13 @@ func (s *Service) previewTONDepositWithChange(ctx context.Context, user int64, a
 	advance := uint32(TONDepositAttachmentNano)
 	deadline := uint32(at.Add(tonRelayValidity).Unix())
 	nativeBody := cell.BeginCell().EndCell()
+	if gap := amount.tonGap; gap != nil {
+		deadline = uint32(min(int64(deadline), gap.expires))
+		nativeBody, err = gap.body()
+		if err != nil {
+			return empty, err
+		}
+	}
 	if amount.merchantOrder != "" {
 		nativeBody, err = tonMerchantComment(amount.merchantOrder)
 		if err != nil {
@@ -132,7 +147,7 @@ func (s *Service) previewTONDepositWithChange(ctx context.Context, user int64, a
 			}
 			pay = balance
 		}
-		message, err := buildTONRelayWithBody(source, platform, token, pay.Shift(int32(entry.asset.Decimals)).BigInt(), deadline, advance, nativeBody, make([]byte, 64), make([]byte, 64))
+		message, err := buildScopedTONRelay(source, platform, token, pay.Shift(int32(entry.asset.Decimals)).BigInt(), deadline, advance, nativeBody, make([]byte, 64), make([]byte, 64), amount.tonGap)
 		if err != nil {
 			return empty, err
 		}
@@ -156,7 +171,7 @@ func (s *Service) previewTONDepositWithChange(ctx context.Context, user int64, a
 		}
 		billable := budget.network.Sub(budget.platformStorage)
 		estimated := billable.Add(rent.total)
-		next, err := s.depositQuote(assetID, amount, estimated, budget.senderPaid, start, prices)
+		next, err := estimate(estimated, budget.senderPaid)
 		if err != nil {
 			return empty, err
 		}

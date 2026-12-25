@@ -68,6 +68,10 @@ func tonStepCost(t tonTransaction) *big.Int {
 // The signed W5 dispatch, credited Jetton wallet and both platform messages
 // belong to one finalized trace. No order can settle from a notification alone.
 func VerifyTONJettonDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) (Receipt, *big.Int, *TONJettonCosts, error) {
+	return verifyTONJettonDeposit(e, r, nil)
+}
+
+func verifyTONJettonDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay, contributed *int64) (Receipt, *big.Int, *TONJettonCosts, error) {
 	var empty Receipt
 	root, err := tonOneTransaction(e.Dispatch)
 	if errors.Is(err, ErrUnconfirmed) {
@@ -256,7 +260,14 @@ func VerifyTONJettonDeposit(e chainassets.TONEvidence, r chainassets.TONDepositR
 		reserve.SetInt64(0)
 	}
 	surplus := new(big.Int).Sub(big.NewInt(int64(r.W5AdvanceNano)), tonStepCost(txs[payerAuthorization]))
-	if !reserve.IsInt64() || !surplus.IsInt64() || surplus.Sign() < 0 {
+	if !reserve.IsInt64() || !surplus.IsInt64() {
+		return empty, nil, nil, ErrExecutionFailed
+	}
+	if surplus.Sign() < 0 && contributed != nil {
+		*contributed = -surplus.Int64()
+		surplus.SetInt64(0)
+	}
+	if surplus.Sign() < 0 {
 		return empty, nil, nil, ErrExecutionFailed
 	}
 	return receipt, total, &TONJettonCosts{excess.Int64(), reserve.Int64(), surplus.Int64(), senderPaid.Int64()}, nil

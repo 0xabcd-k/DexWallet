@@ -84,6 +84,21 @@ func checkAppTONSurplusHTTP(t *testing.T, admin, token, idx string, origin *stri
 		t.Fatal("unexpected TON pair", err)
 	}
 	call("POST", pairs+"confirm", token, types.TonSupplementConfirmRequest{RequestIdx: row.RequestIdx, ProposalIdx: strings.Repeat("c", 32), PublicKey: proof.PublicKey, WalletSignature: query.ReadSignature, SignedUntil: until}, 409, "CONFLICT")
+	const shortPath = "/v1/user/ton-shortfalls/list"
+	short := types.TonShortfallListRequest{AssetId: chainassets.TONTestnetNative, Wallet: wallet, PublicKey: proof.PublicKey, ReadUntil: until, ReadSignature: query.ReadSignature, Page: 1}
+	*origin = ""
+	call("POST", shortPath, token, short, 403, "PERMISSION_DENIED")
+	*origin = httpapi.TestAppOrigin
+	for _, asset := range []string{chainassets.TONTestnetNative, chainassets.TONDepositTestUSDT} {
+		short.AssetId = asset
+		call("POST", shortPath, token, short, 403, "PERMISSION_DENIED")
+		short.ReadSignature = hex.EncodeToString(ed25519.Sign(key, []byte(bo.ShortfallInquiry(idx, wallet, asset, until))))
+		_, response := call("POST", shortPath, token, short, 200, "OK")
+		var gaps types.TonShortfallListData
+		if err = json.Unmarshal(response, &gaps); err != nil || gaps.Items == nil || len(gaps.Items) != 0 {
+			t.Fatal("unexpected TON shortfall", err)
+		}
+	}
 	var list types.TonSurplusListData
 	if e := json.Unmarshal(data, &list); e != nil || len(list.Items) != 1 || list.Items[0].EventIdx != row.Idx || list.Items[0].PendingNano != "5000000" || list.Items[0].State != "ready" || list.Items[0].AssetId != "ton-testnet:ton" {
 		t.Fatal(list, e)

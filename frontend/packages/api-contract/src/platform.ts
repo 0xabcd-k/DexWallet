@@ -3946,6 +3946,18 @@ export interface ReviewTonRefundRequest {
 export interface ReviewTonRefundRequestParams {
 }
 
+export interface ReviewTonShortfallRequest {
+	requestIdx: string
+	signature: string
+	revision: number
+	previousIdx?: string
+	txSignature?: string
+	responsibility: string
+	reason: string
+}
+export interface ReviewTonShortfallRequestParams {
+}
+
 export interface RewardGrantData {
 	idx: string
 	completionIdx: string
@@ -4828,6 +4840,90 @@ export interface TonRefundResponse {
 	message: string
 	traceId: string
 	data: TonRefundData
+}
+
+export interface TonShortfallAuthorizeRequest {
+	attemptIdx: string
+	orderSignature: string
+	walletSignature: string
+}
+
+export interface TonShortfallItem {
+	attemptIdx: string
+	requestIdx: string
+	merchantIdx: string
+	wallet: string
+	collector: string
+	firstSignature: string
+	assetId: string
+	firstInstruction: number
+	totalAtoms: string
+	firstAtoms: string
+	dueAtoms: string
+	expiresAt: number
+	responsibility: string
+	state: string
+	priorUsd: string
+	chargedUsd: string
+	txSignature?: string
+	memo?: string
+	receiveHash?: string
+	feeCapNano?: string
+	walletPaidNano?: string
+	feeUsd?: string
+	tonUsd?: string
+	assetUsd?: string
+	userKey?: string
+	platformKey?: string
+	userSeqno?: number
+	platformSeqno?: number
+	relayNano?: string
+	surplusNano?: string
+	jettonWalletCode?: string
+	authorizationHash?: string
+	emulatedHash?: string
+	digest?: string
+	quotedAt?: number
+	validBefore?: number
+	validUntil?: number
+	executionEnabled?: boolean
+}
+
+export interface TonShortfallListData {
+	items: Array<TonShortfallItem>
+	hasMore: boolean
+}
+
+export interface TonShortfallListRequest {
+	assetId: string
+	wallet: string
+	publicKey: string
+	readUntil: number
+	readSignature: string
+	page: number
+}
+
+export interface TonShortfallListResponse {
+	code: string
+	message: string
+	traceId: string
+	data: TonShortfallListData
+}
+
+export interface TonShortfallQuoteRequest {
+	assetId: string
+	attemptIdx: string
+	wallet: string
+	publicKey: string
+	readUntil: number
+	readSignature: string
+}
+
+export interface TonShortfallResponse {
+	code: string
+	message: string
+	traceId: string
+	data: TonShortfallItem
 }
 
 export interface TonSupplementConfirmRequest {

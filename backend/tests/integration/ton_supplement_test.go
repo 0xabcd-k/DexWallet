@@ -29,6 +29,10 @@ import (
 // Use the stored Testnet block and execution facts, substituting an isolated
 // wallet, amount and message for each simulated transfer in that block.
 func tonPairProof(t *testing.T, token bool, payer *address.Address, amount, pos uint64, memo string, relay bool) (chainreceipt.TONRequest, *tonReceiptSource) {
+	return tonPairTo(t, token, payer, amount, pos, memo, relay, "", "")
+}
+
+func tonPairTo(t *testing.T, token bool, payer *address.Address, amount, pos uint64, memo string, relay bool, owner, receiver string) (chainreceipt.TONRequest, *tonReceiptSource) {
 	t.Helper()
 	name := "ton-collection-native"
 	if token {
@@ -56,6 +60,13 @@ func tonPairProof(t *testing.T, token bool, payer *address.Address, amount, pos 
 	in, pin := recv["in_msg"].(map[string]any), parent["in_msg"].(map[string]any)
 	req.Hash, req.Atoms = fmt.Sprintf("%064x", pos), strconv.FormatUint(amount, 10)
 	recv["hash"], recv["lt"] = req.Hash, strconv.FormatUint(111185131000000+pos, 10)
+	if owner != "" {
+		req.Recipient = owner
+		recv["account"], in["destination"] = receiver, receiver
+		if token {
+			src.proof.Wallet = tonShortfallWallet(receiver)
+		}
+	}
 	parent["hash"] = fmt.Sprintf("%064x", pos+20)
 	in["hash"] = fmt.Sprintf("%064x", pos+40)
 	body := cell.BeginCell()

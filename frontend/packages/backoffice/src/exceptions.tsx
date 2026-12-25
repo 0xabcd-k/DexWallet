@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, Checkbox, Drawer, Popconfirm, Table, Tag } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, PrepareBaseSupplementRequest, PrepareSolSupplementRequest, PrepareTonSupplementRequest, ReviewSolShortfallRequest, ReviewBaseShortfallRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
+import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, PrepareBaseSupplementRequest, PrepareSolSupplementRequest, PrepareTonSupplementRequest, ReviewSolShortfallRequest, ReviewBaseShortfallRequest, ReviewTonShortfallRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { EvidenceAssignment } from './evidence-assignment';
@@ -130,19 +130,20 @@ function ShortfallReview({ row, refresh }: { row: Item; refresh: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const base = row.network === 'base-sepolia';
-  const symbol = row.assetId === 'base-sepolia:eth' ? 'ETH' : row.assetId === 'base-sepolia:usdc' || row.assetId === 'solana-devnet:usdc' ? 'USDC' : row.receiptMint ? t('srTestUsdt') : 'SOL';
+  const ton = row.network === 'ton-testnet';
+  const symbol = ton ? row.assetId === 'ton-testnet:ton' ? 'TON' : t('srTestUsdt') : row.assetId === 'base-sepolia:eth' ? 'ETH' : row.assetId === 'base-sepolia:usdc' || row.assetId === 'solana-devnet:usdc' ? 'USDC' : row.receiptMint ? t('srTestUsdt') : 'SOL';
   const failed = row.shortfallState === 'fee_review';
   const ready = !!fault && !!reason.trim() && !busy && !error && (!failed || !!row.shortfallSignature);
   async function review() {
     if (!ready || !row.requestIdx || !fault) return;
     setBusy(true);
-    const body: ReviewSolShortfallRequest | ReviewBaseShortfallRequest = {
+    const body: ReviewSolShortfallRequest | ReviewBaseShortfallRequest | ReviewTonShortfallRequest = {
       requestIdx: row.requestIdx, signature: row.signature, revision: row.revision, reason: reason.trim(), responsibility: fault,
       ...(row.shortfallIdx ? { previousIdx: row.shortfallIdx } : {}),
       ...(failed && row.shortfallSignature ? { txSignature: row.shortfallSignature } : {}),
     };
     try {
-      await client.request('/exceptions/' + row.idx + (base ? '/review-base-shortfall' : '/review-sol-shortfall'), decodeData<MatchReceiptData>, { method: 'POST', body });
+      await client.request('/exceptions/' + row.idx + (ton ? '/review-ton-shortfall' : base ? '/review-base-shortfall' : '/review-sol-shortfall'), decodeData<MatchReceiptData>, { method: 'POST', body });
       refresh();
     } catch (e) { setError(e); setBusy(false); }
   }

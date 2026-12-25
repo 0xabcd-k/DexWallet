@@ -37,6 +37,10 @@ func tonPlatformStorage(steps ...tonTransaction) (int64, error) {
 // TON Center indexes the signed external body. Follow both internal messages
 // to the platform's receive transaction, which is the unique credit event.
 func VerifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) (Receipt, *big.Int, error) {
+	return verifyTONDeposit(e, r, nil)
+}
+
+func verifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay, contributed *int64) (Receipt, *big.Int, error) {
 	var empty Receipt
 	dispatch, err := tonOneTransaction(e.Dispatch)
 	if errors.Is(err, ErrUnconfirmed) {
@@ -127,7 +131,11 @@ func VerifyTONDeposit(e chainassets.TONEvidence, r chainassets.TONDepositRelay) 
 	fwd, _ := tonNumber(payment.ForwardFee, 120, false)
 	surplus := new(big.Int).Sub(big.NewInt(int64(r.W5AdvanceNano)), exec.Add(exec, fwd))
 	if surplus.Sign() < 0 {
-		return receipt, total, ErrExecutionFailed
+		if contributed == nil || !surplus.IsInt64() {
+			return receipt, total, ErrExecutionFailed
+		}
+		*contributed = -surplus.Int64()
+		surplus.SetInt64(0)
 	}
 	nano := surplus.Int64() // Nonnegative and bounded by the quoted W5 advance.
 	receipt.NativeRelaySurplusNano = &nano

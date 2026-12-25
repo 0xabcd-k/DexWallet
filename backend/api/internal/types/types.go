@@ -3851,6 +3851,17 @@ type ReviewTonRefundRequest struct {
 	Decision      string `json:"decision,options=approve|reject"`
 }
 
+type ReviewTonShortfallRequest struct {
+	Idx            string `path:"idx"`
+	RequestIdx     string `json:"requestIdx"`
+	Signature      string `json:"signature"`
+	Revision       int64  `json:"revision"`
+	PreviousIdx    string `json:"previousIdx,optional"`
+	TxSignature    string `json:"txSignature,optional"`
+	Responsibility string `json:"responsibility"`
+	Reason         string `json:"reason"`
+}
+
 type RewardGrantData struct {
 	Idx           string `json:"idx"`
 	CompletionIdx string `json:"completionIdx"`
@@ -4721,6 +4732,90 @@ type TonRefundResponse struct {
 	Message string        `json:"message"`
 	TraceId string        `json:"traceId"`
 	Data    TonRefundData `json:"data"`
+}
+
+type TonShortfallAuthorizeRequest struct {
+	AttemptIdx      string `json:"attemptIdx"`
+	OrderSignature  string `json:"orderSignature"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type TonShortfallItem struct {
+	AttemptIdx        string `json:"attemptIdx"`
+	RequestIdx        string `json:"requestIdx"`
+	MerchantIdx       string `json:"merchantIdx"`
+	Wallet            string `json:"wallet"`
+	Collector         string `json:"collector"`
+	FirstSignature    string `json:"firstSignature"`
+	AssetId           string `json:"assetId"`
+	FirstInstruction  int64  `json:"firstInstruction"`
+	TotalAtoms        string `json:"totalAtoms"`
+	FirstAtoms        string `json:"firstAtoms"`
+	DueAtoms          string `json:"dueAtoms"`
+	ExpiresAt         int64  `json:"expiresAt"`
+	Responsibility    string `json:"responsibility"`
+	State             string `json:"state"`
+	PriorUsd          string `json:"priorUsd"`
+	ChargedUsd        string `json:"chargedUsd"`
+	TxSignature       string `json:"txSignature,optional,omitempty"`
+	Memo              string `json:"memo,optional,omitempty"`
+	ReceiveHash       string `json:"receiveHash,optional,omitempty"`
+	FeeCapNano        string `json:"feeCapNano,optional,omitempty"`
+	WalletPaidNano    string `json:"walletPaidNano,optional,omitempty"`
+	FeeUsd            string `json:"feeUsd,optional,omitempty"`
+	TonUsd            string `json:"tonUsd,optional,omitempty"`
+	AssetUsd          string `json:"assetUsd,optional,omitempty"`
+	UserKey           string `json:"userKey,optional,omitempty"`
+	PlatformKey       string `json:"platformKey,optional,omitempty"`
+	UserSeqno         int64  `json:"userSeqno,optional,omitempty"`
+	PlatformSeqno     int64  `json:"platformSeqno,optional,omitempty"`
+	RelayNano         string `json:"relayNano,optional,omitempty"`
+	SurplusNano       string `json:"surplusNano,optional,omitempty"`
+	JettonWalletCode  string `json:"jettonWalletCode,optional,omitempty"`
+	AuthorizationHash string `json:"authorizationHash,optional,omitempty"`
+	EmulatedHash      string `json:"emulatedHash,optional,omitempty"`
+	Digest            string `json:"digest,optional,omitempty"`
+	QuotedAt          int64  `json:"quotedAt,optional,omitempty"`
+	ValidBefore       int64  `json:"validBefore,optional,omitempty"`
+	ValidUntil        int64  `json:"validUntil,optional,omitempty"`
+	ExecutionEnabled  bool   `json:"executionEnabled,optional,omitempty"`
+}
+
+type TonShortfallListData struct {
+	Items   []TonShortfallItem `json:"items"`
+	HasMore bool               `json:"hasMore"`
+}
+
+type TonShortfallListRequest struct {
+	AssetId       string `json:"assetId"`
+	Wallet        string `json:"wallet"`
+	PublicKey     string `json:"publicKey"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+	Page          int64  `json:"page,default=1"`
+}
+
+type TonShortfallListResponse struct {
+	Code    string               `json:"code"`
+	Message string               `json:"message"`
+	TraceId string               `json:"traceId"`
+	Data    TonShortfallListData `json:"data"`
+}
+
+type TonShortfallQuoteRequest struct {
+	AssetId       string `json:"assetId"`
+	AttemptIdx    string `json:"attemptIdx"`
+	Wallet        string `json:"wallet"`
+	PublicKey     string `json:"publicKey"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+}
+
+type TonShortfallResponse struct {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	TraceId string           `json:"traceId"`
+	Data    TonShortfallItem `json:"data"`
 }
 
 type TonSupplementConfirmRequest struct {

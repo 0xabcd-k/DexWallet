@@ -122,5 +122,5 @@ func (s *Service) AuthorizeBaseShortfall(ctx context.Context, chain BaseShortfal
 	if chain == nil {
 		return Shortfall{}, apperror.New(apperror.ServiceUnavailable, nil)
 	}
-	return s.authorizeShortfall(ctx, chain, actor, attempt, sig)
+	return s.authorizeShortfall(ctx, shortfallAdmission{base: chain}, actor, attempt, sig)
 }

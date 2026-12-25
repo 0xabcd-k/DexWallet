@@ -198,7 +198,15 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 	blank := make([]byte, 64)
 	paymentBody := cell.BeginCell().EndCell()
 	var nativeHash string
-	if q.MerchantOrderIdx != "" {
+	if q.tonGap != nil {
+		paymentBody, err = q.tonGap.body()
+		if err != nil {
+			return r, err
+		}
+		if !isToken && q.tonGap.memo != "" {
+			nativeHash = hex.EncodeToString(paymentBody.Hash())
+		}
+	} else if q.MerchantOrderIdx != "" {
 		if q.Beneficiary != nil {
 			return r, errors.New("invalid TON merchant scope")
 		}
@@ -210,7 +218,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 			nativeHash = hex.EncodeToString(paymentBody.Hash())
 		}
 	}
-	unsigned, err := buildTONRelayWithBody(user, sponsor, token, nanos.BigInt(), t.ValidUntil, advance, paymentBody, blank, blank)
+	unsigned, err := buildScopedTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, advance, paymentBody, blank, blank, q.tonGap)
 	if err != nil {
 		return r, err
 	}
@@ -226,7 +234,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 	if len(ps) == 0 {
 		ps = blank
 	}
-	m, err := buildTONRelayWithBody(user, sponsor, token, nanos.BigInt(), t.ValidUntil, advance, paymentBody, us, ps)
+	m, err := buildScopedTONRelay(user, sponsor, token, nanos.BigInt(), t.ValidUntil, advance, paymentBody, us, ps, q.tonGap)
 	if err != nil {
 		return r, err
 	}
@@ -235,7 +243,7 @@ func (q DepositPreview) TONRelay(userSig, platformSig []byte) (TONDepositRelay, 
 	}
 	var jr *TONJettonRelay
 	if token != nil {
-		internal, notice, excess := TONJettonReceiptBodies(m.queryID, nanos.BigInt(), user.addr, sponsor.addr)
+		internal, notice, excess := tonRelayBodies(m.queryID, nanos.BigInt(), user.addr, sponsor.addr, m.forwardedMemo)
 		jr = &TONJettonRelay{token.sender.StringRaw(), token.receiver.StringRaw(), hex.EncodeToString(m.paymentBody.Hash()), hex.EncodeToString(internal.Hash()), hex.EncodeToString(notice.Hash()), hex.EncodeToString(excess.Hash())}
 	}
 	return TONDepositRelay{NativePaymentHash: nativeHash, W5AdvanceNano: advance, RelayAttachedNano: m.relayNano, SeparatePlatformStorage: t.SeparatePlatformStorage, Jetton: jr, Wire: m.external.ToBOC(), UserDigest: m.userPayload.Hash(), PlatformDigest: m.platformPayload.Hash(), AuthHash: hex.EncodeToString(m.authorization.Hash()), DispatchHash: hex.EncodeToString(m.dispatch.Hash()), Sender: user.addr.StringRaw(), Recipient: sponsor.addr.StringRaw(), Atoms: nanos.BigInt(), platform: sponsor, validUntil: t.ValidUntil}, nil
@@ -307,7 +315,7 @@ func (s *Service) checkTONRelay(ctx context.Context, q DepositPreview, userSig, 
 	if balance.LessThan(pay) {
 		return apperror.New(apperror.InsufficientBalance, nil)
 	}
-	if len(platformSig) == 0 {
+	if len(platformSig) == 0 && q.tonGap == nil {
 		return nil
 	}
 	at, err := s.tonDepositHead(ctx, n, route.emulator, time.Now)
@@ -315,7 +323,7 @@ func (s *Service) checkTONRelay(ctx context.Context, q DepositPreview, userSig, 
 		return err
 	}
 	// Signatures have been checked locally. An emulator must never receive a spendable authorization.
-	m, err := buildTONPreflightMessage(user, sponsor, token, r.Atoms, q.TON.ValidUntil, r.W5AdvanceNano, at, q.MerchantOrderIdx)
+	m, err := buildTONPreflight(user, sponsor, token, r.Atoms, q.TON.ValidUntil, r.W5AdvanceNano, at, q.MerchantOrderIdx, q.tonGap)
 	if err != nil {
 		return err
 	}
@@ -336,24 +344,33 @@ func (s *Service) checkTONRelay(ctx context.Context, q DepositPreview, userSig, 
 // Keep both transfer payloads identical to the quote. Different head times
 // give the emulator distinct unsigned envelopes, even on a retry of one order.
 func buildTONPreflightMessage(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, advanceNano uint32, head time.Time, order string) (tonDepositMessage, error) {
+	return buildTONPreflight(user, platform, token, atoms, deadline, advanceNano, head, order, nil)
+}
+func buildTONPreflight(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, advanceNano uint32, head time.Time, order string, gap *tonGap) (tonDepositMessage, error) {
 	var payerPlaceholder, platformPlaceholder [ed25519.SignatureSize]byte
 	binary.BigEndian.PutUint64(platformPlaceholder[:8], uint64(head.Unix()))
 	platformPlaceholder[len(platformPlaceholder)-1] = 0xff // Noncanonical Ed25519 scalar.
 	body := cell.BeginCell().EndCell()
-	if order != "" {
+	if gap != nil {
+		var err error
+		body, err = gap.body()
+		if err != nil {
+			return tonDepositMessage{}, err
+		}
+	} else if order != "" {
 		var err error
 		body, err = tonMerchantComment(order)
 		if err != nil {
 			return tonDepositMessage{}, err
 		}
 	}
-	return buildTONRelayWithBody(user, platform, token, atoms, deadline, advanceNano, body, payerPlaceholder[:], platformPlaceholder[:])
+	return buildScopedTONRelay(user, platform, token, atoms, deadline, advanceNano, body, payerPlaceholder[:], platformPlaceholder[:], gap)
 }
 
 // Gross Jetton orders split the payer's fixed total between USDT sent and TON
 // spent by the sending token wallet. The signed USDT amount cannot be adjusted.
 func (q DepositPreview) TONDepositSenderFeeChanged(senderPaid decimal.Decimal) bool {
-	return q.AssetID == TONDepositTestUSDT && q.GrossUSD != "" && senderPaid.String() != q.EstimatedSenderPaidGas
+	return q.AssetID == TONDepositTestUSDT && (q.GrossUSD != "" || q.tonGap != nil) && senderPaid.String() != q.EstimatedSenderPaidGas
 }
 
 func (b tonDepositBudget) checkBroadcastBudget(q DepositPreview, platformBalance decimal.Decimal) error {
@@ -372,7 +389,7 @@ func (b tonDepositBudget) checkBroadcastBudget(q DepositPreview, platformBalance
 	if err != nil {
 		return err
 	}
-	if q.TONFailureFeeCapUSD != "" {
+	if q.TONFailureFeeCapUSD != "" || q.tonGap != nil {
 		advance, err := q.tonW5Advance()
 		if err != nil {
 			return err

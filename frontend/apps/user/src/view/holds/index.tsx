@@ -13,7 +13,7 @@ const reasons: Record<string, string> = { completed: 'holdCompleted', cancelled:
 const holdTitles: Record<string,string> = {
   combined_ton_return: 'combinedReturnGas', combined_base_return: 'combinedReturnGas', combined_sol_return: 'combinedReturnGas', combined_return_ata: 'combinedReturnStorage', combined_ton_principal: 'combinedPrincipalHold', combined_base_principal: 'combinedPrincipalHold', combined_sol_principal: 'combinedPrincipalHold', combined_sol_failure: 'combinedFailureHoldTitle', ton_merchant_failure: 'tonMerchantFailureHold', ton_merchant_change: 'tonMerchantChangeHold',
   base_gas_fee: 'entryBaseGasFee', base_deposit_gas_fee: 'entryBaseGasFee', ton_deposit_gas_fee: 'entryTonGasFee',
-  sol_gas_fee: 'entrySolGasFee', sol_shortfall_fee: 'entrySolShortfallFee', base_shortfall_fee: 'entryBaseShortfallFee', withdrawal_fee: 'entryWithdrawalFee', withdrawal: 'entryWithdrawal',
+  sol_gas_fee: 'entrySolGasFee', sol_shortfall_fee: 'entrySolShortfallFee', base_shortfall_fee: 'entryBaseShortfallFee', ton_shortfall_fee: 'entryTonShortfallFee', withdrawal_fee: 'entryWithdrawalFee', withdrawal: 'entryWithdrawal',
 };
 
 export default function Holds() {

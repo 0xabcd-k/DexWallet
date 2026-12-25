@@ -152,7 +152,7 @@ func (s *Service) prepareSupplement(ctx context.Context, actor Actor, network st
 		if !s.supplementEnabled(network, q.AssetId) {
 			return chainreceipt.ErrReceiveMismatch
 		}
-		if network == chainassets.SolanaDevnet || network == chainassets.BaseSepolia {
+		if network == chainassets.SolanaDevnet || network == chainassets.BaseSepolia || network == chainassets.TONTestnet {
 			// Keep the original receipt visible for recovery and failure
 			// review until the platform transaction has been resolved.
 			var pending bool

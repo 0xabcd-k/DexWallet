@@ -45,6 +45,7 @@ const (
 	BusinessTONDepositGasFee       BusinessType = "ton_deposit_gas_fee"
 	BusinessBaseDepositGasFee      BusinessType = "base_deposit_gas_fee"
 	BusinessBaseGasFee             BusinessType = "base_gas_fee"
+	BusinessTONShortfallFee        BusinessType = "ton_shortfall_fee"
 	BusinessBaseShortfallFee       BusinessType = "base_shortfall_fee"
 	BusinessSolShortfallFee        BusinessType = "sol_shortfall_fee"
 	BusinessSolGasFee              BusinessType = "sol_gas_fee"
@@ -97,7 +98,7 @@ func (b BusinessType) IDKind() (idcodec.Kind, bool) {
 		return idcodec.RewardGrant, true
 	case BusinessWithdrawal, BusinessWithdrawalFee:
 		return idcodec.Withdrawal, true
-	case BusinessBaseShortfallFee, BusinessSolShortfallFee, BusinessCombinedTONReturn, BusinessCombinedTONPrincipal, BusinessCombinedBaseReturn, BusinessCombinedBasePrincipal, BusinessCombinedReturnATA, BusinessCombinedSolReturn, BusinessCombinedSolPrincipal, BusinessCombinedSolFailure, BusinessPayment, BusinessTONMerchantChange, BusinessTONMerchantFailure:
+	case BusinessTONShortfallFee, BusinessBaseShortfallFee, BusinessSolShortfallFee, BusinessCombinedTONReturn, BusinessCombinedTONPrincipal, BusinessCombinedBaseReturn, BusinessCombinedBasePrincipal, BusinessCombinedReturnATA, BusinessCombinedSolReturn, BusinessCombinedSolPrincipal, BusinessCombinedSolFailure, BusinessPayment, BusinessTONMerchantChange, BusinessTONMerchantFailure:
 		return idcodec.Payment, true
 	default:
 		return "", false

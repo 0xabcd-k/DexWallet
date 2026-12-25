@@ -88,7 +88,7 @@ func (s *ShortfallExecutor) StepBase(ctx context.Context, node BaseShortfallNode
 		return h.State, err
 	}
 	return s.finishShortfall(ctx, h, v, failed, receipt.Transaction.Slot, fee, func(tx sqlx.Session, request *model.ChainReceiveRequest, first chainreceipt.SupplementPart) (int64, bool, error) {
-		return chainreceipt.BaseShortfallDelivery(ctx, tx, request, first, receipt)
+		return chainreceipt.SponsoredShortfallDelivery(ctx, tx, request, first, receipt)
 	})
 }
 

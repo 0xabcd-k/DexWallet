@@ -17,6 +17,10 @@ import jettonFixture from '../../../backend/api/internal/logic/checkout/testdata
 import tonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-surplus.json';
 import * as tonRefund from '../../apps/user/src/app/native/chain-transfer/ton-surplus';
 import { confirmSupplement } from '../../apps/user/src/app/native/chain-transfer/receipt-supplement';
+import { ActiveShortfalls } from '../../apps/user/src/view/sol-surplus/shortfalls';
+import { tonShortfallDigests } from '../../apps/user/src/app/native/chain-transfer/ton-shortfall';
+import * as local from '../../apps/user/src/app/native/chain-transfer/sign-with-seed';
+import tonShortfalls from '../../../backend/api/internal/logic/checkout/testdata/ton-shortfalls.json';
 import { baseShortfallDigest } from '../../apps/user/src/app/native/chain-transfer/base-shortfall';
 import baseShortfalls from '../../../backend/api/internal/logic/checkout/testdata/base-shortfalls.json';
 import { shortfallMessage } from '../../apps/user/src/app/native/chain-transfer/sol-shortfall';
@@ -805,5 +809,46 @@ for (const { quote: q } of baseShortfalls) {
     fireEvent.click(screen.getByText('Sign and pay ' + (native ? '0.001 ETH' : '1 USDC')));
     expect(await screen.findByText('Signed, awaiting platform submission')).toBeVisible();
     expect('0x' + Buffer.from(sign.mock.calls[1]![3]).toString('hex')).toBe(q.digest);
+  });
+}
+
+for (const { quote: q } of tonShortfalls) {
+  const unit = q.assetId === 'ton-testnet:ton' ? 'TON' : 'test USDT';
+  it('reconstructs both W5 and USD consents for the exact ' + unit + ' memo and amount', () => {
+    vi.spyOn(Date, 'now').mockReturnValue((q.validUntil - 20) * 1000);
+    const build = (patch = {}) => tonShortfallDigests(idx, q.wallet, q, { ...q, ...patch });
+    expect(build().user.toString('hex')).toBe(q.authorizationHash);
+    expect(build().order.toString('hex')).toBe(q.digest);
+    for (const patch of [{ memo: 'dw:' + 'b'.repeat(32) }, { feeUsd: '0.11' }, { walletPaidNano: '11' }, { priorUsd: '0.00' },
+      { assetUsd: '0.98' }, { validBefore: q.validBefore + 1 }, { firstSignature: 'b'.repeat(64) }, { dueAtoms: '5' },
+      { userSeqno: 21 }, { emulatedHash: 'a'.repeat(64) }, { platformKey: q.userKey }]) {
+      expect(() => build(patch)).toThrow();
+    }
+  });
+  it('separates the read proof from the ' + unit + ' shortfall authorization', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue((q.validUntil - 20) * 1000);
+    vi.spyOn(tonRefund, 'signTonStatement').mockResolvedValue({ signature: 'read', publicKey: q.userKey });
+    const sign = vi.spyOn(local, 'signWithMaterial').mockResolvedValue({ walletSignature: 'pay', orderSignature: 'consent' });
+    vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, opts) => {
+      if (path === '/v1/user/ton-shortfalls/list') {
+        expect(opts?.body).toMatchObject({ readSignature: 'read', publicKey: q.userKey });
+        return decode({ data: { items: [q], hasMore: false } });
+      }
+      if (path === '/v1/user/ton-shortfalls/quote') return decode({ data: q });
+      expect(path).toBe('/v1/user/ton-shortfalls/authorize');
+      expect(opts?.body).toEqual({ attemptIdx: q.attemptIdx, walletSignature: 'pay', orderSignature: 'consent' });
+      return decode({ data: { ...q, state: 'authorized' } });
+    });
+    const i18n = await createAppI18n('user', appResources, 'en');
+    render(<I18nextProvider i18n={i18n}><ActiveShortfalls userIdx={idx} id="local" wallet={q.wallet} asset={q.assetId}/></I18nextProvider>);
+    fireEvent.click(await screen.findByText('Sign to view shortfalls'));
+    fireEvent.click(await screen.findByText('Get payment quote'));
+    expect(await screen.findByText(q.feeUsd + ' USD')).toBeVisible();
+    expect(screen.getByText(q.memo)).toBeVisible();
+    expect(screen.getByText('0.01 USD')).toBeVisible();
+    expect(sign).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(/^Sign and pay /));
+    expect(await screen.findByText('Signed, awaiting platform submission')).toBeVisible();
+    expect(sign).toHaveBeenCalledTimes(1);
   });
 }

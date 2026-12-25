@@ -107,6 +107,7 @@ const tonW5SignedInternal = 0x73696e74
 const tonW5SignedExternal = 0x7369676e
 
 type tonDepositMessage struct {
+	forwardedMemo                          *cell.Cell
 	external, authorization, paymentBody   *cell.Cell
 	queryID                                uint64
 	w5AdvanceNano                          uint32
@@ -136,7 +137,12 @@ func buildTONRelay(user, platform tonW5Account, token *tonDepositJetton, atoms *
 }
 
 func buildTONRelayWithBody(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, w5AdvanceNano uint32, orderBody *cell.Cell, userSig, platformSig []byte) (tonDepositMessage, error) {
+	return buildScopedTONRelay(user, platform, token, atoms, deadline, w5AdvanceNano, orderBody, userSig, platformSig, nil)
+}
+
+func buildScopedTONRelay(user, platform tonW5Account, token *tonDepositJetton, atoms *big.Int, deadline, w5AdvanceNano uint32, orderBody *cell.Cell, userSig, platformSig []byte, gap *tonGap) (tonDepositMessage, error) {
 	var m tonDepositMessage
+	var forwarded *cell.Cell
 	pay := &tlb.InternalMessage{IHRDisabled: true, DstAddr: platform.addr, Amount: tlb.FromNanoTON(atoms), Body: orderBody}
 	relayNano := uint64(w5AdvanceNano)
 	query := uint64(deadline)
@@ -153,6 +159,11 @@ func buildTONRelayWithBody(user, platform tonW5Account, token *tonDepositJetton,
 		if err != nil {
 			return m, err
 		}
+		if gap != nil && gap.memo != "" {
+			// Always use a reference. Even a full 120-bit amount must fit alongside both addresses.
+			forwarded = orderBody
+			body = cell.BeginCell().MustStoreUInt(tonJettonTransferOp, 32).MustStoreUInt(query, 64).MustStoreBigCoins(atoms).MustStoreAddr(platform.addr).MustStoreAddr(platform.addr).MustStoreBoolBit(false).MustStoreCoins(tonJettonForwardNano).MustStoreBoolBit(true).MustStoreRef(forwarded).EndCell()
+		}
 		pay = &tlb.InternalMessage{IHRDisabled: true, Bounce: true, DstAddr: token.sender, Amount: tlb.FromNanoTONU(tonJettonActionNano), Body: body}
 		relayNano += tonJettonActionNano
 	}
@@ -168,5 +179,5 @@ func buildTONRelayWithBody(user, platform tonW5Account, token *tonDepositJetton,
 	}
 	dispatch := tonSignedBody(platformPayload, platformSig)
 	ext, err := tlb.ToCell(&tlb.ExternalMessage{DstAddr: platform.addr, Body: dispatch})
-	return tonDepositMessage{w5AdvanceNano: w5AdvanceNano, relayNano: int64(relayNano), external: ext, authorization: auth, paymentBody: pay.Body, queryID: query, userPayload: userPayload, platformPayload: platformPayload, dispatch: dispatch}, err
+	return tonDepositMessage{forwardedMemo: forwarded, w5AdvanceNano: w5AdvanceNano, relayNano: int64(relayNano), external: ext, authorization: auth, paymentBody: pay.Body, queryID: query, userPayload: userPayload, platformPayload: platformPayload, dispatch: dispatch}, err
 }

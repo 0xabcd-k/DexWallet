@@ -316,6 +316,7 @@ func (b *DepositBeneficiary) PublicIdx() string {
 }
 
 type DepositPreview struct {
+	tonGap                    *tonGap
 	baseShortfallNonce        [32]byte // reconstructed from the signed terms, never read from a deposit quote
 	IndependentJettonReceipt  string   `json:"-"`
 	IndependentJettonAtoms    int64    `json:"-"`
@@ -429,6 +430,7 @@ func (s *Service) SupportsBeneficiaryDeposit(assetID string) bool {
 // A beneficiary order fixes the payer's gross budget. Self deposits and merchants
 // use a target credit. The beneficiary is resolved before quoting either step.
 type depositAmount struct {
+	tonGap        *tonGap
 	usd           string
 	beneficiary   *DepositBeneficiary
 	merchantOrder string

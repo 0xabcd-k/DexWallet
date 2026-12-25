@@ -27,6 +27,7 @@ import (
 
 const (
 	actionReviewShortfall     = "review_sol_shortfall"
+	actionReviewTONShortfall  = "review_ton_shortfall"
 	actionReviewBaseShortfall = "review_base_shortfall"
 	ShortfallReady            = "ready"
 	ShortfallAuthorized       = "authorized"
@@ -38,6 +39,8 @@ const (
 )
 
 type Shortfall struct {
+	Memo, ReceiveHash                                                      string
+	TON                                                                    *chainassets.TONShortfallPrice
 	FeeCapWei, ETHUSD, AssetUSD, Digest                                    string
 	QuotedAt, ValidBefore                                                  int64
 	AttemptIdx, RequestIdx, MerchantIdx, Wallet, Collector, FirstSignature string
@@ -53,6 +56,10 @@ type Shortfall struct {
 
 func (s *Service) shortfallEnabled(asset string) bool {
 	switch asset {
+	case chainassets.TONTestnetNative:
+		return s.tonShortfalls
+	case chainassets.TONDepositTestUSDT:
+		return s.tonUSDTShortfalls
 	case chainassets.BaseSepoliaETH:
 		return s.baseETHShortfalls
 	case baseusdc.AssetID:
@@ -95,6 +102,10 @@ func (v Shortfall) transfer() (chainassets.SolShortfallTransfer, error) {
 }
 
 func (v Shortfall) amounts() (principal decimal.Decimal, fee int64, usd decimal.Decimal, err error) {
+	if chainassets.IsTONWithdrawalAsset(v.AssetID) {
+		principal, usd, err = v.tonAmounts()
+		return
+	}
 	if chainassets.IsBaseWithdrawalAsset(v.AssetID) {
 		principal, usd, err = v.baseAmounts()
 		return
@@ -161,7 +172,9 @@ func (s *Service) ReviewBaseShortfall(ctx context.Context, actor Actor, in Recei
 }
 func (s *Service) reviewShortfall(ctx context.Context, actor Actor, in ReceiptMatch, previous, signature, fault, network string) error {
 	action := actionReviewShortfall
-	if network == chainassets.BaseSepolia {
+	if network == chainassets.TONTestnet {
+		action = actionReviewTONShortfall
+	} else if network == chainassets.BaseSepolia {
 		action = actionReviewBaseShortfall
 	}
 	if actor.Realm != Admin || !s.localPaymentsEnabled {
@@ -246,6 +259,7 @@ func (s *Service) reviewShortfall(ctx context.Context, actor Actor, in ReceiptMa
 }
 
 type shortfallRow struct {
+	Memo string `db:"payment_reference"`
 	model.ChainReceiptShortfall
 	Wallet      string `db:"payer_owner"`
 	Collector   string `db:"collector"`
@@ -258,13 +272,13 @@ type shortfallRow struct {
 	Deadline    int64  `db:"expires_at"`
 }
 
-const shortfallDetails = `SELECT h.*,q.asset_id asset,e.instruction_index instruction,q.payer_owner,a.owner collector,q.amount_atoms total,e.amount_atoms paid,x.signature incoming,q.beneficiary_id,q.expires_at
+const shortfallDetails = `SELECT h.*,q.payment_reference,q.asset_id asset,e.instruction_index instruction,q.payer_owner,a.owner collector,q.amount_atoms total,e.amount_atoms paid,x.signature incoming,q.beneficiary_id,q.expires_at
  FROM chain_receipt_shortfall h JOIN chain_receive_request q ON h.request_id=q.id
  JOIN chain_receive_address a ON a.id=q.address_id JOIN chain_transfer_event e ON e.id=h.first_event_id
  JOIN chain_observed_transaction x ON x.id=e.transaction_id `
 
 func (s *Service) shortfallView(r shortfallRow) (Shortfall, error) {
-	v := Shortfall{AttemptIdx: r.AttemptIdx, Wallet: r.Wallet, Collector: r.Collector, FirstSignature: r.Incoming, FirstInstruction: r.Instruction, ExpiresAt: r.Deadline, Responsibility: r.Responsibility, State: r.State, PriorUSD: r.PriorUsd.StringFixed(2), ChargedUSD: r.ChargedUsd.StringFixed(2), TxSignature: r.TxSignature.String}
+	v := Shortfall{Memo: r.Memo, ReceiveHash: r.TonReceiveHash.String, AttemptIdx: r.AttemptIdx, Wallet: r.Wallet, Collector: r.Collector, FirstSignature: r.Incoming, FirstInstruction: r.Instruction, ExpiresAt: r.Deadline, Responsibility: r.Responsibility, State: r.State, PriorUSD: r.PriorUsd.StringFixed(2), ChargedUSD: r.ChargedUsd.StringFixed(2), TxSignature: r.TxSignature.String}
 	var err error
 	if v.RequestIdx, err = s.Idx(ReceiveRequestRealm, r.RequestId); err != nil {
 		return v, err
@@ -284,6 +298,7 @@ func (s *Service) shortfallView(r shortfallRow) (Shortfall, error) {
 }
 
 type ShortfallAccess struct {
+	PublicKey                  string
 	network                    string
 	AssetID, Wallet, Signature string
 	Until                      int64
@@ -291,7 +306,7 @@ type ShortfallAccess struct {
 
 func (s *Service) checkShortfallRead(actor user.Actor, a ShortfallAccess) (string, error) {
 	idx, e := s.Idx(Product, actor.UserID)
-	if e != nil || !s.localPaymentsEnabled || actor.UserID <= 0 || !s.supplementEnabled(a.network, shortfallAsset(a.AssetID)) || !validSupplementTime(a.Until) || !verifySupplement(a.network, a.Wallet, "", ShortfallInquiry(idx, a.Wallet, a.AssetID, a.Until), a.Signature) {
+	if e != nil || !s.localPaymentsEnabled || actor.UserID <= 0 || !s.supplementEnabled(a.network, shortfallAsset(a.AssetID)) || !validSupplementTime(a.Until) || !verifySupplement(a.network, a.Wallet, a.PublicKey, ShortfallInquiry(idx, a.Wallet, a.AssetID, a.Until), a.Signature) {
 		return "", apperror.New(apperror.PermissionDenied, nil)
 	}
 	return idx, nil
@@ -346,7 +361,7 @@ func lockShortfall(ctx context.Context, tx sqlx.Session, id int64, attempt strin
 
 func validateShortfall(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveRequest, h model.ChainReceiptShortfall, v Shortfall) error {
 	total, first, gap := v.quantities()
-	if q.AssetId != shortfallAsset(v.AssetID) || time.Now().Unix() >= v.ValidUntil || q.ExpiresAt != v.ExpiresAt || h.AttemptIdx != v.AttemptIdx || q.AmountAtoms != total || h.Responsibility != v.Responsibility || h.PriorUsd.StringFixed(2) != v.PriorUSD {
+	if q.PaymentReference != v.Memo || q.AssetId != shortfallAsset(v.AssetID) || time.Now().Unix() >= v.ValidUntil || q.ExpiresAt != v.ExpiresAt || h.AttemptIdx != v.AttemptIdx || q.AmountAtoms != total || h.Responsibility != v.Responsibility || h.PriorUsd.StringFixed(2) != v.PriorUSD {
 		return chainreceipt.ErrReceiveConflict
 	}
 	p, e := chainreceipt.LockShortfall(ctx, tx, q, h.FirstEventId)
@@ -411,10 +426,10 @@ func (s *Service) quoteShortfall(ctx context.Context, actor user.Actor, a Shortf
 		return v, apperror.New(apperror.Conflict, nil)
 	}
 	v.AccountIdx = idx
+	v.ExecutionEnabled = s.shortfallEnabled(shortfallAsset(v.AssetID))
 	if e := price(&v); e != nil {
 		return v, e
 	}
-	v.ExecutionEnabled = s.shortfallEnabled(shortfallAsset(v.AssetID))
 	raw, e := json.Marshal(v)
 	if e != nil {
 		return v, e
@@ -444,6 +459,13 @@ func acceptedShortfall(h model.ChainReceiptShortfall) (Shortfall, error) {
 	if !h.QuoteJson.Valid || json.Unmarshal([]byte(h.QuoteJson.String), &v) != nil || v.AttemptIdx != h.AttemptIdx || v.Responsibility != h.Responsibility || v.PriorUSD != h.PriorUsd.StringFixed(2) || !v.ExecutionEnabled {
 		return v, chainreceipt.ErrReceiveMismatch
 	}
+	if h.Network == chainassets.TONTestnet {
+		_, r, e := v.tonCall(h.WalletSignature, h.TonOrderSignature.String)
+		if e == nil && h.State != ShortfallReady && h.TonAuthHash.String != r.AuthHash {
+			return v, chainreceipt.ErrReceiveMismatch
+		}
+		return v, e
+	}
 	if h.Network == chainassets.BaseSepolia {
 		_, _, err := v.baseCall(h.WalletSignature)
 		return v, err
@@ -456,12 +478,24 @@ func acceptedShortfall(h model.ChainReceiptShortfall) (Shortfall, error) {
 }
 
 func (s *Service) AuthorizeSolShortfall(ctx context.Context, actor user.Actor, attempt, sig string) (Shortfall, error) {
-	return s.authorizeShortfall(ctx, nil, actor, attempt, sig)
+	return s.authorizeShortfall(ctx, shortfallAdmission{}, actor, attempt, sig)
 }
-func (s *Service) authorizeShortfall(ctx context.Context, base BaseShortfallChain, actor user.Actor, attempt, sig string) (Shortfall, error) {
+
+type shortfallAdmission struct {
+	base     BaseShortfallChain
+	ton      TONShortfallChain
+	orderSig string
+}
+
+func (s *Service) authorizeShortfall(ctx context.Context, admission shortfallAdmission, actor user.Actor, attempt, sig string) (Shortfall, error) {
 	var v Shortfall
 	network, limit := chainassets.SolanaDevnet, 88
-	if base != nil {
+	if admission.ton != nil {
+		network, limit = chainassets.TONTestnet, 128
+		if len(admission.orderSig) != 128 {
+			return v, apperror.New(apperror.PermissionDenied, nil)
+		}
+	} else if admission.base != nil {
 		network, limit = chainassets.BaseSepolia, 132
 	}
 	if !s.localPaymentsEnabled || len(attempt) != 32 || len(sig) > limit || sig == "" {
@@ -476,7 +510,13 @@ func (s *Service) authorizeShortfall(ctx context.Context, base BaseShortfallChai
 		return v, supplementError(err)
 	}
 	request := existing.RequestId
-	if base != nil && existing.State == ShortfallReady {
+	if admission.ton != nil {
+		if existing.TonOrderSignature.Valid && existing.TonOrderSignature.String != admission.orderSig {
+			return v, chainreceipt.ErrReceiveConflict
+		}
+		existing.TonOrderSignature = sql.NullString{Valid: true, String: admission.orderSig}
+	}
+	if (admission.base != nil || admission.ton != nil) && existing.State == ShortfallReady {
 		existing.WalletSignature = sig
 		preview, e := acceptedShortfall(existing)
 		if e != nil {
@@ -485,12 +525,23 @@ func (s *Service) authorizeShortfall(ctx context.Context, base BaseShortfallChai
 		if preview.AccountIdx != idx || !s.shortfallEnabled(preview.AssetID) || preview.ValidUntil <= time.Now().Unix() {
 			return v, apperror.New(apperror.PermissionDenied, nil)
 		}
-		q, data, e := preview.baseCall(sig)
-		if e != nil {
-			return v, e
-		}
-		if e = base.AdmitBaseDeposit(ctx, actor.UserID, q, data); e != nil {
-			return v, e
+		if admission.ton != nil {
+			q, r, e := preview.tonCall(sig, admission.orderSig)
+			if e != nil {
+				return v, e
+			}
+			if e = admission.ton.AdmitTONDeposit(ctx, actor.UserID, q, sig); e != nil {
+				return v, e
+			}
+			existing.TonAuthHash = sql.NullString{String: r.AuthHash, Valid: true}
+		} else {
+			q, data, e := preview.baseCall(sig)
+			if e != nil {
+				return v, e
+			}
+			if e = admission.base.AdmitBaseDeposit(ctx, actor.UserID, q, data); e != nil {
+				return v, e
+			}
 		}
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -502,10 +553,13 @@ func (s *Service) authorizeShortfall(ctx context.Context, base BaseShortfallChai
 		if e != nil {
 			return e
 		}
-		if h.Network != network || h.QuoteJson != existing.QuoteJson || h.WalletSignature != "" && (h.WalletSignature != sig || h.UserId.Int64 != actor.UserID) {
+		if h.Network != network || h.QuoteJson != existing.QuoteJson || h.WalletSignature != "" && (h.WalletSignature != sig || h.TonOrderSignature != existing.TonOrderSignature || h.UserId.Int64 != actor.UserID) {
 			return chainreceipt.ErrReceiveConflict
 		}
 		h.WalletSignature = sig
+		if h.State == ShortfallReady {
+			h.TonOrderSignature, h.TonAuthHash = existing.TonOrderSignature, existing.TonAuthHash
+		}
 		if v, e = acceptedShortfall(h); e != nil {
 			return e
 		}
@@ -513,6 +567,7 @@ func (s *Service) authorizeShortfall(ctx context.Context, base BaseShortfallChai
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
 		if h.State != ShortfallReady {
+			v.ReceiveHash = h.TonReceiveHash.String
 			v.State, v.TxSignature, v.ChargedUSD = h.State, h.TxSignature.String, h.ChargedUsd.StringFixed(2)
 			return nil
 		}
@@ -550,7 +605,7 @@ func (s *Service) authorizeShortfall(ctx context.Context, base BaseShortfallChai
 			}
 			hold = sql.NullInt64{Int64: id, Valid: true}
 		}
-		_, e = tx.ExecCtx(ctx, "UPDATE chain_receipt_shortfall SET state=?,user_id=?,wallet_signature=?,hold_id=?,limit_usd=?,accepted_at=? WHERE id=?", ShortfallAuthorized, actor.UserID, sig, hold, principal.RoundCeil(2).StringFixed(2), acceptedAt, h.Id)
+		_, e = tx.ExecCtx(ctx, "UPDATE chain_receipt_shortfall SET state=?,user_id=?,wallet_signature=?,ton_order_signature=?,ton_auth_hash=?,hold_id=?,limit_usd=?,accepted_at=? WHERE id=?", ShortfallAuthorized, actor.UserID, sig, h.TonOrderSignature, h.TonAuthHash, hold, principal.RoundCeil(2).StringFixed(2), acceptedAt, h.Id)
 		v.State = ShortfallAuthorized
 		return e
 	})
