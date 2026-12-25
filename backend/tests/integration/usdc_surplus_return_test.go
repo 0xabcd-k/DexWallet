@@ -46,6 +46,8 @@ func testTokenSurplusReturn(t *testing.T, symbol, asset, rate string, gas, reser
 		{"platform error", bo.SurplusPlatform, "", true, false, false, "600000", "0", "0"},
 		{"duplicate reuse", bo.SurplusPayer, bo.IssueDuplicate, false, false, false, atoms(600000 - gas), atoms(gas), "0"},
 		{"late rebuild and retry", bo.SurplusPayer, bo.IssueLate, true, false, true, atoms(600000 - 2*gas - reserve), atoms(2*gas + reserve), "0"},
+		{"underpaid rebuild and retry", bo.SurplusPayer, bo.IssueUnder, true, false, true, atoms(600000 - 2*gas - reserve), atoms(2*gas + reserve), "0"},
+		{"underpaid platform error", bo.SurplusPlatform, bo.IssueUnder, true, false, false, "600000", "0", "0"},
 		{"duplicate opened after signing", bo.SurplusPayer, bo.IssueDuplicate, true, true, false, atoms(600000 - gas - reserve), atoms(gas), atoms(reserve)},
 		{"late platform error", bo.SurplusPlatform, bo.IssueLate, true, false, false, "600000", "0", "0"},
 	} {
@@ -68,7 +70,7 @@ func testTokenSurplusReturn(t *testing.T, symbol, asset, rate string, gas, reser
 				amount = "600000"
 			}
 			var funding int64
-			if tc.kind == bo.IssueLate && tc.retry {
+			if tc.kind != "" && tc.retry {
 				funding = 100000
 			}
 			transfer, e := solanaspl.New(wallet, collector, mint, amount, funding > 0)

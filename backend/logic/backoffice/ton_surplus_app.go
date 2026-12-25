@@ -35,7 +35,7 @@ func (s *Service) checkTONSurplusAccess(actor user.Actor, a TONSurplusAccess) er
 
 func (s *Service) tonRefundEnabled(v TONSurplus) bool {
 	if v.ReturnKind != "" {
-		return s.unappliedRefundEnabled(v.Asset)
+		return s.unappliedRefundEnabled(v.Asset, v.ReturnKind)
 	}
 	return v.Asset == chainassets.TONTestnetNative || (v.Asset == chainassets.TONDepositTestUSDT && s.tonUSDTSurplus)
 }

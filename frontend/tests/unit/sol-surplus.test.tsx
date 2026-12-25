@@ -87,7 +87,7 @@ async function requestQuote() {
   fireEvent.click(await screen.findByRole('button', { name: 'Get refund quote' }));
 }
 
-it.each(['duplicate', 'late'])('binds the full %s payment to a distinct refund statement', returnKind => {
+it.each(['duplicate', 'late', 'underpaid'])('binds the full %s payment to a distinct refund statement', returnKind => {
   const original = { ...ready, returnKind };
   const q = { ...quote, returnKind, executionEnabled: true };
   const message = refundMessage(q, original, ready.wallet);
@@ -179,6 +179,8 @@ it('requires a fresh status check after an ambiguous authorization response', as
 it.each([
   { token: usdcFixture, returnKind: 'duplicate', instruction: 0 },
   { token: usdtFixture, returnKind: 'late', instruction: 1 },
+  { token: usdcFixture, returnKind: 'underpaid', instruction: 0 },
+  { token: usdtFixture, returnKind: 'underpaid', instruction: 1 },
 ])('ties a $returnKind token refund to the full receipt, mint and transfer instruction', ({ token, returnKind, instruction }) => {
   const q = { ...token.quote, returnKind, instruction, executionEnabled: true, validUntil: Math.floor(Date.now() / 1000) + 30 };
   const expected = token.message.replace('surplus refund', returnKind + ' refund')
@@ -252,6 +254,8 @@ it('verifies the exact Base signature bytes, cumulative failure cost and net abo
 });
 
 it.each([
+  { fixture: baseFixture, returnKind: 'underpaid', symbol: 'ETH', reason: 'Underpayment' },
+  { fixture: baseUsdcFixture, returnKind: 'underpaid', symbol: 'USDC', reason: 'Underpayment' },
   { fixture: baseFixture, returnKind: 'duplicate', symbol: 'ETH', reason: 'Duplicate payment' },
   { fixture: baseUsdcFixture, returnKind: 'late', symbol: 'USDC', reason: 'Late payment' },
 ])('only signs the entire $returnKind Base $symbol receipt when enabled', async ({ fixture, returnKind, symbol, reason }) => {
@@ -377,7 +381,7 @@ it('binds the TON source, previous attempt and cumulative cap to a fixed transfe
   ]) expect(() => tonRefund.tonRefundMessage({ ...q, ...patch }, q, q.wallet)).toThrow();
 });
 
-it.each(['duplicate', 'late'])('requires the same %s reason on the TON or test USDT receipt and authorization', async returnKind => {
+it.each(['duplicate', 'late', 'underpaid'])('requires the same %s reason on the TON or test USDT receipt and authorization', async returnKind => {
   for (const fixture of [tonFixture, jettonFixture]) {
     const q = { ...fixture.quote, returnKind, validUntil: Math.floor(Date.now() / 1000) + 120 };
     const expected = fixture.message.replace('surplus refund', returnKind + ' refund')

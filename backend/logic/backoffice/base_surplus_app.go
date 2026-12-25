@@ -69,7 +69,7 @@ func (s *Service) ListBaseSurplus(ctx context.Context, actor user.Actor, access 
 		rows = rows[:PageSize]
 	}
 	for i := range rows {
-		rows[i].ExecutionEnabled = rows[i].ReturnKind != "" && s.unappliedRefundEnabled(rows[i].Asset)
+		rows[i].ExecutionEnabled = rows[i].ReturnKind != "" && s.unappliedRefundEnabled(rows[i].Asset, rows[i].ReturnKind)
 		rows[i].EventIdx, err = s.Idx(TransferEventRealm, rows[i].Event)
 		if err != nil {
 			return nil, false, err
@@ -145,7 +145,7 @@ func (s *Service) QuoteBaseSurplus(ctx context.Context, chain *chainassets.Servi
 	}
 	q.QuoteIdx, q.EventIdx = hex.EncodeToString(nonce[:]), eventIdx
 	if q.ReturnKind != "" {
-		q.ExecutionEnabled = s.unappliedRefundEnabled(q.Asset)
+		q.ExecutionEnabled = s.unappliedRefundEnabled(q.Asset, q.ReturnKind)
 		if !q.ExecutionEnabled {
 			return q, nil
 		}
@@ -210,7 +210,7 @@ func (s *Service) AuthorizeBaseSurplus(ctx context.Context, actor user.Actor, ev
 			return e
 		}
 		if current.ReturnKind != "" {
-			if !s.unappliedRefundEnabled(current.Asset) {
+			if !s.unappliedRefundEnabled(current.Asset, current.ReturnKind) {
 				return apperror.New(apperror.ServiceUnavailable, nil)
 			}
 			current.ExecutionEnabled = true

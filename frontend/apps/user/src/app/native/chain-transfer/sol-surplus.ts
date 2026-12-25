@@ -3,6 +3,7 @@ import type { SolSurplusAccess, SolSurplusItem, SolSurplusListData } from '@dexw
 import { base58 } from '@scure/base';
 import { solanaDepositSOL as sol, solanaDepositUSDC as usdc, depositTokenMint, solanaAssetSymbol } from '../../../api/solana-assets';
 import { userRequest } from '../../../api/account';
+import { isWholeReceiptRefund } from './refund-kind';
 import { signLocalSolMessage } from './sign-local-sol';
 
 const endpoint = '/v1/user/sol-surplus-returns/';
@@ -51,7 +52,7 @@ export async function proveWallet(userIdx: string, id: string, wallet: string, a
 function checkItem(item: SolSurplusItem, wallet: string) {
   const completed = item.state === 'returned' || item.state === 'residual';
   if ((item.returnKind !== undefined && (item.instruction > (item.assetId === sol ? 0 : 1) ||
-    (item.returnKind !== 'duplicate' && item.returnKind !== 'late'))) ||
+    !isWholeReceiptRefund(item.returnKind))) ||
     item.mint !== refundMint(item.assetId) ||
     (item.lastFundingLamports !== undefined && !atoms(item.lastFundingLamports)) ||
     !validIdx(item.eventIdx) || item.wallet !== wallet || !bytes(wallet, 32) || !bytes(item.collector, 32) ||

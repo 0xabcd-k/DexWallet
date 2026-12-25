@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,7 +50,15 @@ func (s *Service) surplusAssetEnabled(asset string) bool {
 		(asset != "" && asset == s.surplusTestUSDTAsset)
 }
 
-func (s *Service) unappliedRefundEnabled(asset string) bool {
+func (s *Service) unappliedRefundEnabled(asset, kind string) bool {
+	switch kind {
+	case chainreceipt.RefundUnderpaid:
+		return s.localPaymentsEnabled && slices.Contains(s.shortRefundAssets, asset) &&
+			(s.surplusAssetEnabled(asset) || chainassets.IsBaseWithdrawalAsset(asset) || chainassets.IsTONWithdrawalAsset(asset))
+	case chainreceipt.RefundDuplicate, chainreceipt.RefundLate:
+	default:
+		return false
+	}
 	switch asset {
 	case chainassets.SolanaDevnetSOL:
 		return s.solUnappliedRefunds
@@ -166,6 +175,41 @@ func readSurplusCase(ctx context.Context, tx sqlx.Session, event int64, lock boo
 	return
 }
 
+func shortfallPending(state string) bool {
+	return state == ShortfallAuthorized || state == ShortfallSubmitted || state == ShortfallFeeReview
+}
+
+// All three choices lock the receive request first. Only unsigned quotes
+// can be retired when the operator selects a whole-receipt refund.
+func excludeSupplement(ctx context.Context, tx sqlx.Session, request, event int64) error {
+	var paired bool
+	if err := tx.QueryRowCtx(ctx, &paired, `SELECT EXISTS(SELECT 1 FROM chain_receipt_supplement p
+ WHERE p.request_id=? AND (p.first_event_id=? OR p.second_event_id=?)
+ AND (p.confirmed_at IS NOT NULL OR `+supplementCurrent+`) FOR UPDATE)`, request, event, event); err != nil {
+		return err
+	}
+	if paired {
+		return chainreceipt.ErrReceiveConflict
+	}
+	var state string
+	err := tx.QueryRowCtx(ctx, &state, `SELECT state FROM chain_receipt_shortfall
+ WHERE request_id=? AND first_event_id=? ORDER BY id DESC LIMIT 1 FOR UPDATE`, request, event)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if shortfallPending(state) {
+		return chainreceipt.ErrReceiveConflict
+	}
+	if state == ShortfallReady {
+		_, err = tx.ExecCtx(ctx, `UPDATE chain_receipt_shortfall SET state=?,quote_json=NULL
+ WHERE request_id=? AND first_event_id=? AND state=?`, ShortfallExpired, request, event, ShortfallReady)
+	}
+	return err
+}
+
 func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatch, outgoing, fault string) error {
 	if actor.Realm != Admin || !s.localPaymentsEnabled {
 		return apperror.New(apperror.PermissionDenied, nil)
@@ -192,6 +236,11 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 			q, e := lockReceiveRequest(ctx, tx, request)
 			if e != nil {
 				return e
+			}
+			if in.ReturnKind == chainreceipt.RefundUnderpaid {
+				if e = excludeSupplement(ctx, tx, request, event); e != nil {
+					return e
+				}
 			}
 			if e = chainreceipt.ReserveUnappliedRefund(ctx, tx, q, event, in.ReturnKind); e != nil {
 				return e

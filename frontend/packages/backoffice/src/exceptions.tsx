@@ -100,6 +100,7 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
       [t(ton ? 'exTonBody' : base ? 'exBaseHash' : 'exSolSignature'), r.returnSignature], [t('exSolFee', { gas }), r.returnFee], [t(jetton ? 'exJettonFunding' : 'exSolFunding'), r.returnFunding], [t('exSolCharged', { symbol }), r.returnCharged],
     ]}/>
     {r.canReviewReturn && <>
+      {!failed && r.returnKind === 'underpaid' && <p>{t('exUnderRefundHelp')}</p>}
       <p>{t(failed ? 'exSolReviewFee' : r.returnKind ? 'exWholeHelp' : 'exSolHelp')}</p>
       <fieldset disabled={busy}>
         <legend>{t(failed ? 'exSolFailureFault' : r.returnKind ? 'exWholeFault' : 'exSolFault')}</legend>

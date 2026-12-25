@@ -119,6 +119,7 @@ func checkBaseSurplusReturn(t *testing.T, asset string) {
 		{"", bo.SurplusPayer}, {"", bo.SurplusPlatform},
 		{bo.IssueDuplicate, bo.SurplusPayer}, {bo.IssueDuplicate, bo.SurplusPlatform},
 		{bo.IssueLate, bo.SurplusPayer}, {bo.IssueLate, bo.SurplusPlatform},
+		{bo.IssueUnder, bo.SurplusPayer}, {bo.IssueUnder, bo.SurplusPlatform},
 	} {
 		kind, fault := tc.kind, tc.fault
 		t.Run(strings.TrimPrefix(kind+"_"+fault, "_"), func(t *testing.T) {
@@ -263,7 +264,7 @@ func checkBaseSurplusReturn(t *testing.T, asset string) {
 					if _, err = exec.Find(ctx, trial.QuoteIdx); err == nil {
 						t.Fatal("preview persisted as a signing request")
 					}
-					for _, reason := range []string{"", bo.IssueDuplicate, bo.IssueLate} {
+					for _, reason := range []string{"", bo.IssueDuplicate, bo.IssueLate, bo.IssueUnder} {
 						if reason == kind {
 							continue
 						}

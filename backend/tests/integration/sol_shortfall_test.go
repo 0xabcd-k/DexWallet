@@ -101,6 +101,7 @@ func (n *shortfallNode) delivery(t *testing.T, wallet, collector string, when in
 }
 func TestSolShortfall(t *testing.T) {
 	for _, tc := range []struct{ name, asset, mode string }{
+		{"refund", chainassets.SolanaDevnetSOL, "refund"},
 		{"retry", chainassets.SolanaDevnetSOL, "retry"}, {"late", chainassets.SolanaDevnetSOL, "late"}, {"platform", chainassets.SolanaDevnetSOL, "platform"}, {"competing", chainassets.SolanaDevnetSOL, "competing"},
 		{"usdc_retry", chainassets.SolanaDevnetUSDC, "retry"}, {"usdc_late", chainassets.SolanaDevnetUSDC, "late"},
 		{"usdt_retry", merchantTestUSDT, "retry"}, {"usdt_platform", merchantTestUSDT, "platform"},
@@ -174,6 +175,18 @@ func TestSolShortfall(t *testing.T) {
 				t.Fatal("eligibility", rows, e)
 			}
 			in := bo.ReceiptMatch{EventIdx: rows[0].Idx, RequestIdx: rows[0].RequestIdx, Signature: rows[0].Signature, Reason: "verified original payment"}
+			refund := in
+			refund.ReturnKind = bo.IssueUnder
+			assertRefundBlocked := func() {
+				t.Helper()
+				if s.ReviewSurplus(ctx, admin, refund, "", bo.SurplusPayer) == nil {
+					t.Fatal("pending shortfall permitted a refund")
+				}
+				items, _, _, err := s.AdminExceptions(ctx, admin, bo.ExceptionReceipts, 1, false)
+				if err != nil || len(items) != 1 || items[0].CanReviewReturn {
+					t.Fatal("pending shortfall offered a refund", err, items)
+				}
+			}
 			fault := bo.SurplusPayer
 			if mode == "platform" {
 				fault = bo.SurplusPlatform
@@ -238,6 +251,35 @@ func TestSolShortfall(t *testing.T) {
 						t.Fatal(e)
 					}
 				}
+				if mode == "refund" {
+					if e = s.ReviewSurplus(ctx, admin, refund, "", fault); e != nil {
+						t.Fatal("refund instead of unsigned shortfall", e)
+					}
+					if _, e = s.AuthorizeSolShortfall(ctx, actor, attempt, sign(msg)); e == nil || get().State != bo.ShortfallExpired {
+						t.Fatal("old shortfall signature accepted")
+					}
+					if s.ReviewSolShortfall(ctx, admin, in, attempt, "", fault) == nil {
+						t.Fatal("reopened shortfall on refund")
+					}
+					items, _, _, err := s.AdminExceptions(ctx, admin, bo.ExceptionReceipts, 1, false)
+					if err != nil || len(items) != 1 || items[0].CanPrepareSupplement || items[0].CanReviewShortfall || items[0].ReturnState != bo.SurplusReady {
+						t.Fatal("refunded receipt still eligible for supplement", err, items)
+					}
+					second := record(901, 1000000)
+					items, _, _, err = s.AdminExceptions(ctx, admin, bo.ExceptionReceipts, 1, false)
+					if err != nil || len(items) != 2 {
+						t.Fatal("second receipt", err, items)
+					}
+					for _, item := range items {
+						if item.Signature == second.Transaction.Signature &&
+							(s.PrepareSolSupplement(ctx, admin, in, item.Idx) == nil ||
+								s.PrepareSolSupplement(ctx, admin, bo.ReceiptMatch{RequestIdx: in.RequestIdx, EventIdx: item.Idx, Signature: item.Signature, Reason: in.Reason}, in.EventIdx) == nil) {
+							t.Fatal("refunded receipt paired with another payment")
+						}
+					}
+					checkUsed("0.00")
+					return v
+				}
 				for range 2 {
 					accepted, e := s.AuthorizeSolShortfall(ctx, actor, attempt, sign(msg))
 					if e != nil || accepted.State != bo.ShortfallAuthorized {
@@ -248,6 +290,10 @@ func TestSolShortfall(t *testing.T) {
 				return v
 			}
 			v := approve()
+			if mode == "refund" {
+				return
+			}
+			assertRefundBlocked()
 			if mode == "competing" {
 				record(901, 1000000)
 				state, err := exec.Step(ctx, node, attempt, sk, 10000)
@@ -276,12 +322,14 @@ func TestSolShortfall(t *testing.T) {
 				}
 			}
 			submit()
+			assertRefundBlocked()
 			if mode == "retry" {
 				node.result = chainassets.SolDepositObservation{Seen: true, Finalized: true, Failed: true, Slot: 902, Fee: 10000}
 				if state, e := exec.Step(ctx, node, attempt, nil, 0); e != nil || state != bo.ShortfallFeeReview {
 					t.Fatal(state, e)
 				}
 				checkUsed("0.00")
+				assertRefundBlocked()
 				tx := get().TxSignature
 				if e = s.ReviewSolShortfall(ctx, admin, in, attempt, "wrong", fault); e == nil {
 					t.Fatal("wrong failure signature")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,10 +51,11 @@ type Config struct {
 	NileSettlementUSDTEnergyLimitSun int64                            `json:",optional"`
 	NileTRXSettlements               bool                             `json:",optional"`
 
-	TONTestnetTONUnappliedRefunds   bool `json:",optional"`
-	TONTestnetUSDTUnappliedRefunds  bool `json:",optional"`
-	BaseSepoliaETHUnappliedRefunds  bool `json:",optional"`
-	BaseSepoliaUSDCUnappliedRefunds bool `json:",optional"`
+	UnderpaymentRefundAssets        []string `json:",optional"`
+	TONTestnetTONUnappliedRefunds   bool     `json:",optional"`
+	TONTestnetUSDTUnappliedRefunds  bool     `json:",optional"`
+	BaseSepoliaETHUnappliedRefunds  bool     `json:",optional"`
+	BaseSepoliaUSDCUnappliedRefunds bool     `json:",optional"`
 
 	BaseSepoliaSettlementTreasury  string `json:",optional"`
 	BaseSepoliaUSDCSettlements     bool   `json:",optional"`
@@ -159,6 +161,7 @@ type Service struct {
 	solShortfalls           bool
 	usdcShortfalls          bool
 	usdtShortfalls          bool
+	shortRefundAssets       []string
 	solUnappliedRefunds     bool
 	tonWholeRefunds         bool
 	tonUSDTWholeRefunds     bool
@@ -208,6 +211,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		usdcShortfalls:          localPaymentsEnabled && c.DevnetUSDCShortfalls,
 		usdtShortfalls:          localPaymentsEnabled && c.DevnetTestUSDTShortfalls,
 		solShortfalls:           localPaymentsEnabled && c.DevnetSOLShortfalls,
+		shortRefundAssets:       slices.Clone(c.UnderpaymentRefundAssets),
 		solUnappliedRefunds:     localPaymentsEnabled && c.DevnetSOLUnappliedRefunds,
 		tonWholeRefunds:         localPaymentsEnabled && c.TONTestnetTONUnappliedRefunds,
 		tonUSDTWholeRefunds:     localPaymentsEnabled && c.TONTestnetUSDTUnappliedRefunds,

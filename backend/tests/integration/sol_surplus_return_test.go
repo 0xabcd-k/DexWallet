@@ -75,7 +75,9 @@ func prepareWholeReceipt(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Se
 	}
 	mustExec(t, db, "UPDATE chain_receive_request SET opens_at=1,payment_reference=? WHERE request_key=?", memo, terms.Key)
 	var original string
-	if kind == bo.IssueLate {
+	if kind == bo.IssueUnder {
+		mustExec(t, db, "UPDATE chain_receive_request SET amount_atoms=? WHERE request_key=?", receipt.Event.Atoms+"0", terms.Key)
+	} else if kind == bo.IssueLate {
 		mustExec(t, db, "UPDATE chain_receive_request SET expires_at=?,amount_atoms='40000'", when)
 	} else {
 		rows, _, _, err := s.AdminExceptions(ctx, actor, bo.ExceptionReceipts, 1, false)
@@ -94,7 +96,7 @@ func prepareWholeReceipt(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Se
 	}
 	r := rows[0]
 	cmd := bo.ReceiptMatch{EventIdx: r.Idx, RequestIdx: r.RequestIdx, Signature: r.Signature, Reason: "original transfer verified", ReturnKind: r.ReturnKind}
-	for _, other := range []string{"", bo.IssueDuplicate, bo.IssueLate} {
+	for _, other := range []string{"", bo.IssueDuplicate, bo.IssueLate, bo.IssueUnder} {
 		if other != kind {
 			wrong := cmd
 			wrong.ReturnKind = other
@@ -133,9 +135,10 @@ func TestSolSurplusReturn(t *testing.T) {
 		failure, lowerFee bool
 	}{
 		{"", bo.SurplusPayer, true, false}, {"", bo.SurplusPlatform, false, false}, {"", bo.SurplusPayer, false, true},
+		{bo.IssueUnder, bo.SurplusPayer, true, false}, {bo.IssueUnder, bo.SurplusPlatform, false, false},
 		{bo.IssueDuplicate, bo.SurplusPayer, true, false}, {bo.IssueLate, bo.SurplusPlatform, false, false}, {bo.IssueLate, bo.SurplusPayer, false, true},
 	} {
-		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s-case-%d", tc.kind, i), func(t *testing.T) {
 			name := fmt.Sprintf("sol_return_%d", i)
 			ctx, db, _, s, preview := settlementFixture(t, name, false)
 			mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer'),(2,'second')")

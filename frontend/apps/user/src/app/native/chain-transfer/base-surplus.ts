@@ -3,6 +3,7 @@ import type { BaseSurplusAccess, BaseSurplusItem, BaseSurplusListData } from '@d
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { concatBytes } from '@noble/hashes/utils.js';
 import { userRequest } from '../../../api/account';
+import { isWholeReceiptRefund } from './refund-kind';
 import { baseDepositETH, baseDepositUSDC, baseUSDCContract } from './base-deposit-asset';
 import { atomicAmount } from './api';
 import { signBaseDigest } from './base-deposit';
@@ -56,7 +57,7 @@ export async function proveBaseWallet(userIdx: string, id: string, wallet: strin
 }
 
 function checkItem(v: BaseSurplusItem, wallet: string, assetId: string) {
-  if ((v.returnKind !== undefined && v.returnKind !== 'duplicate' && v.returnKind !== 'late') ||
+  if ((v.returnKind !== undefined && !isWholeReceiptRefund(v.returnKind)) ||
     v.assetId !== assetId || (assetId !== baseDepositETH && assetId !== baseDepositUSDC) ||
     !Number.isSafeInteger(v.logIndex) || v.logIndex < 0 || v.logIndex > 2147483647 ||
     (assetId === baseDepositUSDC ? v.contract !== baseUSDCContract.toLowerCase() : v.logIndex !== 0 || v.contract !== undefined)) {

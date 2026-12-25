@@ -46,7 +46,7 @@ func testTokenRefundStatement(t *testing.T, name, asset, rate, net string, gas, 
 	if item != row || q.Message() != fixture.Message {
 		t.Fatalf("token terms differ: %+v\n%s", item, q.Message())
 	}
-	for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate} {
+	for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate, chainreceipt.RefundUnderpaid} {
 		q.ReturnKind, row.ReturnKind, row.ExecutionEnabled = kind, kind, true
 		want := strings.NewReplacer("surplus refund", kind+" refund", "Original excess", "Original receipt").Replace(fixture.Message)
 		item = surplusItem(bo.AppSurplus{SurplusView: q.SurplusView, EventIdx: row.EventIdx, QuoteIdx: row.QuoteIdx, Quote: &q, ExecutionEnabled: true})
@@ -77,7 +77,7 @@ func TestBaseSurplusStatement(t *testing.T) {
 			if baseSurplusItem(v) != r || v.Message() != fixture.Message || hex.EncodeToString(accounts.TextHash([]byte(v.Message()))) != fixture.Digest {
 				t.Fatal("Base statement differs from App", v.Message())
 			}
-			for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate} {
+			for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate, chainreceipt.RefundUnderpaid} {
 				v.ReturnKind, r.ReturnKind = kind, kind
 				v.ExecutionEnabled, r.ExecutionEnabled = true, true
 				want := strings.NewReplacer("surplus refund", kind+" refund", "Original excess", "Original receipt").Replace(fixture.Message)

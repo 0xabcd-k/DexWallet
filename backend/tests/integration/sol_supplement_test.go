@@ -83,6 +83,15 @@ func TestSolSupplementVsSinglePayment(t *testing.T) {
 	if err = s.PrepareSolSupplement(ctx, admin, cmd, partner); err != nil {
 		t.Fatal(err)
 	}
+	for _, row := range rows {
+		if row.Idx != cmd.EventIdx && row.Idx != partner {
+			continue
+		}
+		refund := bo.ReceiptMatch{EventIdx: row.Idx, RequestIdx: row.RequestIdx, Signature: row.Signature, Reason: cmd.Reason, ReturnKind: bo.IssueUnder}
+		if !row.CanReviewReturn || s.ReviewSurplus(ctx, admin, refund, "", bo.SurplusPayer) == nil {
+			t.Fatal("paired receipt accepted for refund", row)
+		}
+	}
 	until := time.Now().Add(5 * time.Minute).Unix()
 	proof := sign(bo.SupplementInquiry(idx, wallet, chainassets.SolanaDevnetSOL, until))
 	list, _, err := s.ListSolSupplements(ctx, account, wallet, "", proof, until, 1)

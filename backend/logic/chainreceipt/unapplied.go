@@ -13,6 +13,7 @@ import (
 const (
 	RefundDuplicate = "duplicate"
 	RefundLate      = "late"
+	RefundUnderpaid = "underpaid"
 )
 
 // UnappliedKind classifies a separate merchant receipt, never the event
@@ -45,6 +46,11 @@ func UnappliedKind(network string, q *model.ChainReceiveRequest, eventID int64, 
 	}
 	if when >= q.ExpiresAt {
 		return RefundLate
+	}
+	// A different event may settle the order later. This independent
+	// receipt keeps its own refund reason and original wallet.
+	if _, err := MerchantShortfall(q, ev.Atoms); err == nil {
+		return RefundUnderpaid
 	}
 	if q.MatchedEventId.Valid && ev.Atoms == q.AmountAtoms {
 		return RefundDuplicate

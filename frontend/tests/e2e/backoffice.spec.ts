@@ -601,17 +601,19 @@ for (const { symbol, assetId, returnKind } of [
   { symbol: 'ETH', assetId: 'base-sepolia:eth', returnKind: 'duplicate' },
   { symbol: 'USDC', assetId: 'base-sepolia:usdc', returnKind: 'late' },
   { symbol: 'SOL', assetId: 'solana-devnet:sol', returnKind: 'duplicate' },
-  { symbol: 'SOL', assetId: 'solana-devnet:sol', returnKind: 'late' },
   { symbol: 'USDC', assetId: 'solana-devnet:usdc', returnKind: 'duplicate' },
   { symbol: 'test USDT', assetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5', returnKind: 'late' },
-]) test('exception desk reviews a full ' + returnKind + ' ' + assetId + ' payment', async ({ page }) => {
+].flatMap(row => [
+  row, { ...row, returnKind: 'underpaid' }, ...(row.symbol === 'SOL' ? [{ ...row, returnKind: 'late' }] : []),
+])) test('exception desk reviews a full ' + returnKind + ' ' + assetId + ' payment', async ({ page }) => {
   await openAdminSession(page);
   const base = assetId.startsWith('base-sepolia:');
   const ton = assetId.startsWith('ton-testnet:');
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'second-transfer',
     assetId, recipient: 'merchant-address', sender: 'payer', expectedSender: 'payer',
-    expectedAssetId: assetId, quantity: '0.7', expectedQuantity: returnKind === 'late' ? '0.4' : '0.7',
+    expectedAssetId: assetId, quantity: '0.7', expectedQuantity: returnKind === 'underpaid' ? '1' : returnKind === 'late' ? '0.4' : '0.7',
+    ...(returnKind === 'underpaid' ? { canPrepareSupplement: true, canReviewShortfall: true, shortQuantity: '0.3' } : {}),
     liabilityQuantity: '0.7', canReviewReturn: true, canAllocate: false, canMatch: false, returnKind,
     revision: 2, position: base && symbol === 'USDC' ? 5 : 0, createdAt: emptyWorkbench.asOf, issues: [returnKind],
   };
@@ -624,10 +626,13 @@ for (const { symbol, assetId, returnKind } of [
   await page.goto('http://127.0.0.1:5175/exceptions');
   await page.getByRole('button', { name: 'Review evidence' }).click();
   const drawer = page.getByRole('dialog');
-  await expect(drawer.getByText((ton ? 'TON Testnet ' : base ? 'Base Sepolia ' : 'Devnet ') + symbol + ' ' + returnKind + ' payment refund')).toBeVisible();
+  const title = returnKind === 'underpaid' ? 'underpayment refund' : returnKind + ' payment refund';
+  const refund = drawer.locator('article').filter({ has: page.getByRole('heading', { name: (ton ? 'TON Testnet ' : base ? 'Base Sepolia ' : 'Devnet ') + symbol + ' ' + title }) });
+  await expect(refund).toBeVisible();
+  if (returnKind === 'underpaid') await expect(refund).toContainText('Any unsigned shortfall quote will expire');
   await expect(drawer.getByRole('button', { name: 'Split overpayment' })).toHaveCount(0);
-  await drawer.getByLabel('Payer pays').check();
-  await drawer.getByLabel('Evidence for responsibility and wallet safety').fill('wallet checked');
+  await refund.getByLabel('Payer pays').check();
+  await refund.getByLabel('Evidence for responsibility and wallet safety').fill('wallet checked');
   await drawer.getByRole('button', { name: 'Record responsibility' }).click();
   await expect(page.getByText('Event ' + row.idx, { exact: false })).toContainText('0.7 ' + symbol + ' pending for payer');
   const request = page.waitForRequest('**' + path);

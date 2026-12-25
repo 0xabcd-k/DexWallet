@@ -305,8 +305,17 @@ func TestMerchantOverpaymentMigration(t *testing.T) {
 }
 
 func TestUnappliedRefundMigration(t *testing.T) {
+	checkWholeRefundMigration(t, 143, chainreceipt.RefundLate, "ck_only_split")
+}
+
+func TestUnderpaymentRefundMigration(t *testing.T) {
+	checkWholeRefundMigration(t, 147, chainreceipt.RefundUnderpaid, "ck_receipt_surplus_source")
+}
+
+func checkWholeRefundMigration(t *testing.T, version uint, reason, constraint string) {
+	t.Helper()
 	ctx := context.Background()
-	name, dsn, db, err := testRun.NewDatabase(ctx, "unapplied_guard")
+	name, dsn, db, err := testRun.NewDatabase(ctx, "guard_"+reason)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,8 +325,10 @@ func TestUnappliedRefundMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	if err = m.Migrate(143); err != nil {
-		t.Fatal(err)
+	for _, target := range []uint{version, version - 1, version} {
+		if err = m.Migrate(target); err != nil {
+			t.Fatal(target, err)
+		}
 	}
 	receipt := recordCollectionFixture(t, db, "sol")
 	a, q, _ := collectionSetup(db, receipt)
@@ -329,12 +340,12 @@ func TestUnappliedRefundMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustExec(t, db, `INSERT INTO chain_receipt_surplus(event_id,excess_atoms,refund_request_id,return_kind)
- SELECT e.id,e.amount_atoms,c.id,'late' FROM chain_transfer_event e CROSS JOIN chain_receive_request c`)
-	if err = m.Migrate(142); err == nil || !strings.Contains(err.Error(), "ck_only_split") {
+ SELECT e.id,e.amount_atoms,c.id,? FROM chain_transfer_event e CROSS JOIN chain_receive_request c`, reason)
+	if err = m.Migrate(version - 1); err == nil || !strings.Contains(err.Error(), constraint) {
 		t.Fatal("unsafe downgrade", err)
 	}
 	var kind string
-	if err = db.QueryRow("SELECT return_kind FROM chain_receipt_surplus").Scan(&kind); err != nil || kind != chainreceipt.RefundLate {
+	if err = db.QueryRow("SELECT return_kind FROM chain_receipt_surplus").Scan(&kind); err != nil || kind != reason {
 		t.Fatal("lost refund", kind, err)
 	}
 }

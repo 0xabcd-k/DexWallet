@@ -91,6 +91,9 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 		cfg.DevnetSOLShortfalls = enabled
 		cfg.DevnetUSDCShortfalls = token == chainassets.SolanaDevnetUSDC
 		cfg.DevnetTestUSDTShortfalls = token == merchantTestUSDT
+		if enabled {
+			cfg.UnderpaymentRefundAssets = []string{token}
+		}
 		cfg.DevnetSOLUnappliedRefunds = enabled
 		cfg.DevnetUSDCUnappliedRefunds = enabled && token == chainassets.SolanaDevnetUSDC
 		cfg.DevnetTestUSDTUnappliedRefunds = enabled && token == merchantTestUSDT

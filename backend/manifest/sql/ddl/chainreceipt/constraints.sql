@@ -49,7 +49,7 @@ ALTER TABLE `chain_receipt_surplus`
  ADD CONSTRAINT fk_receipt_surplus_request FOREIGN KEY (refund_request_id) REFERENCES chain_receive_request (id),
  ADD CONSTRAINT ck_receipt_surplus_source CHECK (
    (return_kind='' AND split_event_id IS NOT NULL AND split_event_id=event_id AND refund_request_id IS NULL)
-   OR (return_kind IN ('duplicate','late') AND split_event_id IS NULL AND refund_request_id IS NOT NULL)),
+   OR (return_kind IN ('duplicate','late','underpaid') AND split_event_id IS NULL AND refund_request_id IS NOT NULL)),
  ADD CONSTRAINT `ck_receipt_surplus_positive` CHECK (`excess_atoms` REGEXP _ascii'^[1-9][0-9]{0,77}$');
 
 ALTER TABLE chain_sol_surplus_return

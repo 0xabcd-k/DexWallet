@@ -3,6 +3,7 @@ import type { TonSurplusAccess, TonSurplusItem, TonSurplusListData } from '@dexw
 import { fromNano } from '@ton/ton';
 import { sign } from '@ton/crypto';
 import { userRequest } from '../../../api/account';
+import { isWholeReceiptRefund } from './refund-kind';
 import { Buffer } from '../local-wallet/buffer';
 import { WalletError } from '../local-wallet/crypto';
 import { signWithMaterial } from './sign-with-seed';
@@ -73,7 +74,7 @@ function verifyItem(v: TonSurplusItem, wallet: string, asset: string) {
     : v.sentAtoms !== undefined || v.excessAtoms !== undefined || v.pendingAtoms !== undefined || v.chargedAtoms !== undefined) {
     throw new TypeError('Mixed TON refund units');
   }
-  if ((v.returnKind !== undefined && v.returnKind !== 'duplicate' && v.returnKind !== 'late') ||
+  if ((v.returnKind !== undefined && !isWholeReceiptRefund(v.returnKind)) ||
     v.assetId !== asset || (!token && asset !== nativeTonAsset) || !idx(v.eventIdx) || v.wallet !== wallet || !address(wallet) || !address(v.collector) ||
     !hash(v.incoming) || !states.includes(v.state) || (v.state !== 'review' && v.responsibility !== 'payer' && v.responsibility !== 'platform') ||
     (v.outgoing !== undefined && !hash(v.outgoing)) || (v.lastFeeNano !== undefined && !v.outgoing) ||

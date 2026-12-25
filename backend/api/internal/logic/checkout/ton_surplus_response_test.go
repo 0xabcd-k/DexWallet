@@ -57,7 +57,7 @@ func TestTONUSDTSurplusStatement(t *testing.T) {
 
 func checkTONWholeStatement(t *testing.T, v bo.TONSurplus, q types.TonSurplusItem, legacy string) {
 	t.Helper()
-	for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate} {
+	for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate, chainreceipt.RefundUnderpaid} {
 		v.ReturnKind, q.ReturnKind = kind, kind
 		v.ExecutionEnabled, q.ExecutionEnabled = true, true
 		want := strings.NewReplacer("surplus refund", kind+" refund", "Original excess", "Original receipt").Replace(legacy)

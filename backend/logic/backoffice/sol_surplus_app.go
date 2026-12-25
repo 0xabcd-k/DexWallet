@@ -137,7 +137,7 @@ func (s *Service) ListSolSurplus(ctx context.Context, actor user.Actor, access S
 		}
 		v := SurplusView{ReturnKind: r.ReturnKind, Asset: access.assetID(), Incoming: SurplusKey{r.Incoming, r.Position}, Collector: r.Collector, Wallet: r.Wallet, Excess: r.Excess, Pending: r.Pending, Responsibility: r.Fault,
 			State: r.State, ChargedAtoms: r.Charged, Outgoing: r.Outgoing, event: r.Event, previous: r.Previous}
-		item := AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.unappliedRefundEnabled(v.Asset), SurplusView: v, EventIdx: idx, LastFee: r.Fee, LastFunding: r.LastFunding}
+		item := AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.unappliedRefundEnabled(v.Asset, v.ReturnKind), SurplusView: v, EventIdx: idx, LastFee: r.Fee, LastFunding: r.LastFunding}
 		if v.State == SurplusReady && r.Until > time.Now().Unix() {
 			q, err := surplusTerms(v, r.Sponsor, r.QuotedFee, r.Until, SurplusPricing{SOLUSD: r.SolUSD, TokenUSD: r.TokenUSD, Funding: r.Funding})
 			if err != nil {
@@ -211,7 +211,7 @@ func (s *Service) QuoteSolSurplus(ctx context.Context, chain *chainassets.Servic
 		return out, err
 	}
 	quoteIdx := hex.EncodeToString(nonce[:])
-	out = AppSurplus{SurplusView: q.SurplusView, EventIdx: eventIdx, QuoteIdx: quoteIdx, Quote: &q, ExecutionEnabled: q.ReturnKind != "" && s.unappliedRefundEnabled(q.Asset)}
+	out = AppSurplus{SurplusView: q.SurplusView, EventIdx: eventIdx, QuoteIdx: quoteIdx, Quote: &q, ExecutionEnabled: q.ReturnKind != "" && s.unappliedRefundEnabled(q.Asset, q.ReturnKind)}
 	if q.ReturnKind != "" && !out.ExecutionEnabled {
 		return out, nil
 	}
@@ -269,7 +269,7 @@ func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eve
 		if e != nil {
 			return e
 		}
-		if v.ReturnKind != "" && !s.unappliedRefundEnabled(v.Asset) {
+		if v.ReturnKind != "" && !s.unappliedRefundEnabled(v.Asset, v.ReturnKind) {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		c, e := surplusConsent(ctx, tx, id, true)
@@ -289,7 +289,7 @@ func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eve
 		if e != nil || acceptFunding != (v.Responsibility == SurplusPayer && q.Funding > 0) || !q.verify(signature) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
-		out = AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.unappliedRefundEnabled(v.Asset), SurplusView: v, EventIdx: eventIdx, Quote: &q}
+		out = AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.unappliedRefundEnabled(v.Asset, v.ReturnKind), SurplusView: v, EventIdx: eventIdx, Quote: &q}
 		out.State = SurplusAuthorized
 		if c.AcceptedAt.Valid {
 			return nil

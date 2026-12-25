@@ -30,7 +30,7 @@ const (
 	IssueDuplicate     = chainreceipt.RefundDuplicate
 	IssueSender        = "wrong_sender"
 	IssueAsset         = "wrong_asset"
-	IssueUnder         = "underpaid"
+	IssueUnder         = chainreceipt.RefundUnderpaid
 	IssueOver          = "overpaid"
 	IssueSurplus       = "excess_pending"
 	IssueEarly         = "early"
@@ -417,7 +417,8 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 	if r.IncludedAt >= r.ExpiresAt {
 		r.Issues = append(r.Issues, IssueLate)
 	}
-	if !r.Platform && (r.IncludedAt >= r.ExpiresAt || q.MatchedEventId.Valid) {
+	underpaid := len(r.Issues) == 1 && r.Issues[0] == IssueUnder && q.Purpose == chainreceipt.ReceiveMerchantPayment
+	if !r.Platform && !r.Partner.Valid && !shortfallPending(r.ShortfallState) && (underpaid || r.IncludedAt >= r.ExpiresAt || q.MatchedEventId.Valid) {
 		r.ReturnKind = chainreceipt.UnappliedKind(r.Chain, q, r.SourceID, r.Route, r.FeePayer, r.Signature, r.Height, r.Evidence, r.eventFacts())
 		if r.ReturnKind != "" && (r.ReservedKind == "" || (r.ReservedKind == r.ReturnKind && r.Surplus.String == r.Atoms)) {
 			if r.ReturnState == SurplusReady && r.ConsentUntil.Int64 > time.Now().Unix() {
@@ -427,7 +428,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			r.CanReviewReturn = s.localPaymentsEnabled && ((r.ReturnState == "" && supported) || r.ReturnState == SurplusFeeReview)
 		}
 	}
-	if len(r.Issues) == 1 && r.Issues[0] == IssueUnder && q.Purpose == chainreceipt.ReceiveMerchantPayment {
+	if underpaid {
 		short, err := chainreceipt.MerchantShortfall(q, r.Atoms)
 		if err != nil {
 			return err
@@ -440,7 +441,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 				return err
 			}
 		}
-		r.CanPrepareSupplement = s.localPaymentsEnabled && !r.Partner.Valid &&
+		r.CanPrepareSupplement = s.localPaymentsEnabled && !r.Surplus.Valid && !r.Partner.Valid &&
 			s.supplementEnabled(r.Chain, r.Asset) &&
 			chainreceipt.SupplementEligible(r.Chain, r.Route, r.FeePayer, q, r.Signature, r.Height, r.Evidence, r.eventFacts())
 	}

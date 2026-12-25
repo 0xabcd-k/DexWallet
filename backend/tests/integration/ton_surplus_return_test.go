@@ -119,7 +119,7 @@ func prepareTONRefund(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Servi
 		amount += principal
 	}
 	memo := ""
-	if kind == bo.IssueDuplicate {
+	if kind == bo.IssueDuplicate || kind == bo.IssueUnder {
 		memo = "dw:" + strings.Repeat("a", 32)
 	}
 	payer, err := address.ParseRawAddr(proof.Wallet)
@@ -165,6 +165,7 @@ var tonRefundCases = []struct{ kind, fault string }{
 	{"", bo.SurplusPayer}, {"", bo.SurplusPlatform},
 	{bo.IssueDuplicate, bo.SurplusPayer}, {bo.IssueDuplicate, bo.SurplusPlatform},
 	{bo.IssueLate, bo.SurplusPayer}, {bo.IssueLate, bo.SurplusPlatform},
+	{bo.IssueUnder, bo.SurplusPayer}, {bo.IssueUnder, bo.SurplusPlatform},
 }
 
 func TestTONSurplusReturn(t *testing.T) {
