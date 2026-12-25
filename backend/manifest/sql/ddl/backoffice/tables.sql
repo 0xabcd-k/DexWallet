@@ -888,3 +888,30 @@ CREATE TABLE `merchant_ton_refund_fee` (
   PRIMARY KEY (`id`),
   KEY `ix_ton_refund_fee` (`refund_id`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE `treasury_move` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `applicant_id` bigint NOT NULL,
+  `request_key` varchar(64) NOT NULL,
+  `network` varchar(32) NOT NULL,
+  `purpose` varchar(16) NOT NULL,
+  `sender` varchar(68) NOT NULL,
+  `recipient` varchar(68) NOT NULL,
+  `asset_id` varchar(128) NOT NULL,
+  `amount_atoms` varchar(20) NOT NULL,
+  `fee_lamports` bigint NOT NULL,
+  `funding_lamports` bigint NOT NULL,
+  `reason` varchar(512) NOT NULL,
+  `state` varchar(16) NOT NULL,
+  `active_sender` varchar(68) DEFAULT NULL,
+  `reviewer_id` bigint NOT NULL DEFAULT 0,
+  `review_reason` varchar(512) NOT NULL DEFAULT '',
+  `reviewed_at` timestamp(6) NULL,
+  `cancel_reason` varchar(512) NOT NULL DEFAULT '',
+  `created_at` timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_move_request` (`applicant_id`,`request_key`),
+  UNIQUE KEY `uk_move_active` (`network`,`active_sender`),
+  KEY `idx_move_state` (`state`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

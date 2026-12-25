@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { Button, Table } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminTreasuryData, TreasuryAsset, TreasuryWallet, AdminChainUsdData as ChainReport, ChainUsdItem, AdminReceiptReconciliationData as ReceiptReport, ReceiptAmounts, ReceiptReconciliationItem, ReceiptReconciliationTotal,
+import { TreasuryMovePanel, movePath } from './treasury-moves';
+import type { AdminTreasuryMovesData, AdminTreasuryData, TreasuryAsset, TreasuryWallet, AdminChainUsdData as ChainReport, ChainUsdItem, AdminReceiptReconciliationData as ReceiptReport, ReceiptAmounts, ReceiptReconciliationItem, ReceiptReconciliationTotal,
   AdminReconciliationData as Report, AdminReconciliationItem as Issue,
   AdminReconciliationEvidenceData as Evidence } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
@@ -14,7 +15,7 @@ import { QueueBack } from './queue-focus';
 const scopes = ['user', 'merchant', 'document', 'voucher'] as const;
 const count = (report: Report) => scopes.reduce((total, scope) => total + report[scope], 0);
 
-function useReconciliation<T extends Report | Evidence | ReceiptReport | ChainReport | AdminTreasuryData>(path: string, revision: number) {
+function useReconciliation<T extends Report | Evidence | ReceiptReport | ChainReport | AdminTreasuryData | AdminTreasuryMovesData>(path: string, revision: number) {
   const { client, session } = useAuth();
   const [data, setData] = useState<T>();
   const [error, setError] = useState<unknown>();
@@ -343,7 +344,30 @@ function ChainUSDBook() {
 
 const treasuryNetworks = ['solana-devnet', 'base-sepolia', 'tron-nile', 'ton-testnet'] as const;
 
+function MoveRequests({ report }: { report: AdminTreasuryData }) {
+  const { t } = useTranslation();
+  const [scope, setScope] = useState<'active' | 'all'>('active');
+  const [page, setPage] = useState(1);
+  const [revision, reload] = useState(0);
+  const { data, error } = useReconciliation<AdminTreasuryMovesData>(movePath + '?' + new URLSearchParams({ scope, page: String(page) }), revision);
+  const load = (next: typeof scope) => { setScope(next); setPage(1); reload(n => n + 1); };
+  return <section className="md-orders tr-moves">
+    <div className="md-bar">
+      <h2>{t('tmTitle')}</h2>
+      <div className="md-tabs">
+        {(['active', 'all'] as const).map(key => <button key={key} aria-pressed={scope === key} onClick={() => load(key)}>{t('tmScope_' + key)}</button>)}
+      </div>
+    </div>
+    <p>{t('tmBoundary')}</p>
+    {error !== undefined ? <Failure error={error}/> : !data ? <p role="status">{t('common:loading')}</p> : <>
+      <TreasuryMovePanel report={report} data={data} reload={() => load('all')}/>
+      <Paging page={page} count={data.items.length} hasMore={data.hasMore} busy={false} onPage={setPage}/>
+    </>}
+  </section>;
+}
+
 function TreasuryBook() {
+  const [moves, setMoves] = useState(false);
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const { state } = useLocation();
@@ -371,6 +395,10 @@ function TreasuryBook() {
     </div>
     {error !== undefined ? <><p>{t('rcFailed')}</p><Failure error={error}/></> :
       !data ? <p role="status">{t('common:loading')}</p> : <>
+      {network === 'solana-devnet' && <>
+        <Button aria-expanded={moves} onClick={() => setMoves(v => !v)}>{t(moves ? 'tmClose' : 'tmTitle')}</Button>
+        {moves && <MoveRequests report={data}/>}
+      </>}
       <section className="md-orders">
         <h2>{t('trCoverage')}</h2>
         {!data.endpointConfigured && <p role="alert" className="rc-delta">{t('trOffline')}</p>}

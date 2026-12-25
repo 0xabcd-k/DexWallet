@@ -40,6 +40,27 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 			}
 		}
 	}
+	const moves = "/v1/admin/reconciliation/treasury/moves"
+	call("GET", moves, user, nil, 401, "UNAUTHENTICATED")
+	call("GET", moves+"?scope=broken", admin, nil, 400, "INVALID_ARGUMENT")
+	call("POST", moves, admin, types.ApplyTreasuryMoveRequest{RequestKey: strings.Repeat("a", 64), Purpose: "sweep", Sender: "outside", Recipient: "unconfigured", AssetId: chainassets.SolanaDevnetSOL, Quantity: "1", Reason: "route"}, 400, "INVALID_ARGUMENT")
+	if _, err := db.Exec(`INSERT INTO treasury_move(applicant_id,request_key,network,purpose,sender,recipient,asset_id,amount_atoms,fee_lamports,funding_lamports,reason,state,active_sender)
+        VALUES(999,REPEAT('b',64),'solana-devnet','sweep','source','target','solana-devnet:sol','9007199254740993',5000,0,'test','pending','source')`); err != nil {
+		t.Fatal(err)
+	}
+	_, moveRaw := call("GET", moves, admin, nil, 200, "OK")
+	var list types.AdminTreasuryMovesData
+	if err := json.Unmarshal(moveRaw, &list); err != nil || !list.Enabled || len(list.Items) != 1 || !list.Items[0].CanReview || list.Items[0].CanCancel || list.Items[0].Quantity != "9007199.254740993" || list.Items[0].FeeSol != "0.000005" || list.Items[0].ApplicantIdx == "999" || strings.Contains(string(moveRaw), "requestKey") {
+		t.Fatal("internal transfer", string(moveRaw), err)
+	}
+	reviewMove := moves + "/" + list.Items[0].Idx + "/review"
+	decision := map[string]string{"decision": "reject", "expectedState": "pending", "reason": "incorrect route"}
+	call("POST", reviewMove, user, decision, 401, "UNAUTHENTICATED")
+	_, moveRaw = call("POST", reviewMove, admin, decision, 200, "OK")
+	var rejected types.TreasuryMove
+	if err := json.Unmarshal(moveRaw, &rejected); err != nil || rejected.State != "rejected" || rejected.ReviewerIdx == "" || rejected.ReviewedAt <= 0 || rejected.CanReview {
+		t.Fatal("rejected transfer", string(moveRaw), err)
+	}
 	const credits = "/v1/admin/reconciliation/chain-usd"
 	call("GET", credits, user, nil, 401, "UNAUTHENTICATED")
 	call("GET", credits+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")

@@ -473,6 +473,26 @@ export interface AdminTreasuryData {
 	hasMore: boolean
 }
 
+export interface AdminTreasuryMovesData {
+	enabled: boolean
+	hasMore: boolean
+	items: Array<TreasuryMove>
+}
+
+export interface AdminTreasuryMovesRequest {
+}
+export interface AdminTreasuryMovesRequestParams {
+	page: number
+	scope: string
+}
+
+export interface AdminTreasuryMovesResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminTreasuryMovesData
+}
+
 export interface AdminTreasuryRequest {
 }
 export interface AdminTreasuryRequestParams {
@@ -640,6 +660,16 @@ export interface ApplyTonUsdtRefundRequest {
 	reason: string
 }
 export interface ApplyTonUsdtRefundRequestParams {
+}
+
+export interface ApplyTreasuryMoveRequest {
+	requestKey: string
+	purpose: 'sweep' | 'rebalance'
+	sender: string
+	recipient: string
+	assetId: string
+	quantity: string
+	reason: string
 }
 
 export interface ApplyUsdcRefundRequest {
@@ -4156,6 +4186,14 @@ export interface ReviewTonShortfallRequest {
 export interface ReviewTonShortfallRequestParams {
 }
 
+export interface ReviewTreasuryMoveRequest {
+	expectedState: 'pending' | 'approved'
+	decision: 'approve' | 'reject' | 'cancel'
+	reason: string
+}
+export interface ReviewTreasuryMoveRequestParams {
+}
+
 export interface RewardGrantData {
 	idx: string
 	completionIdx: string
@@ -5408,6 +5446,36 @@ export interface TreasuryBalance {
 	quantity: string
 	queriedAt: number
 	errorCode: string
+}
+
+export interface TreasuryMove {
+	idx: string
+	state: 'pending' | 'approved' | 'rejected' | 'cancelled'
+	purpose: 'sweep' | 'rebalance'
+	network: string
+	sender: string
+	recipient: string
+	assetId: string
+	quantity: string
+	feeSol: string
+	fundingSol: string
+	applicantIdx: string
+	reason: string
+	createdAt: number
+	reviewerIdx: string
+	reviewReason: string
+	reviewedAt: number
+	cancelReason: string
+	updatedAt: number
+	canReview: boolean
+	canCancel: boolean
+}
+
+export interface TreasuryMoveResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: TreasuryMove
 }
 
 export interface TreasuryWallet {

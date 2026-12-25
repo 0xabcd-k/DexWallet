@@ -457,6 +457,24 @@ type AdminTreasuryData struct {
 	HasMore            bool             `json:"hasMore"`
 }
 
+type AdminTreasuryMovesData struct {
+	Enabled bool           `json:"enabled"`
+	HasMore bool           `json:"hasMore"`
+	Items   []TreasuryMove `json:"items"`
+}
+
+type AdminTreasuryMovesRequest struct {
+	Page  int64  `form:"page,default=1,range=[1:1000000]"`
+	Scope string `form:"scope,default=active,options=active|all"`
+}
+
+type AdminTreasuryMovesResponse struct {
+	Code    string                 `json:"code,options=OK"`
+	Message string                 `json:"message"`
+	TraceId string                 `json:"traceId"`
+	Data    AdminTreasuryMovesData `json:"data"`
+}
+
 type AdminTreasuryRequest struct {
 	Network string `form:"network,options=solana-devnet|base-sepolia|tron-nile|ton-testnet"`
 	Page    int64  `form:"page,default=1,range=[1:1000000]"`
@@ -612,6 +630,16 @@ type ApplyTonUsdtRefundRequest struct {
 	FeeBudgetUsd     string `json:"feeBudgetUsd"`
 	Reason           string `json:"reason"`
 	OrderNo          string `path:"orderNo"`
+}
+
+type ApplyTreasuryMoveRequest struct {
+	RequestKey string `json:"requestKey"`
+	Purpose    string `json:"purpose,options=sweep|rebalance"`
+	Sender     string `json:"sender"`
+	Recipient  string `json:"recipient"`
+	AssetId    string `json:"assetId"`
+	Quantity   string `json:"quantity"`
+	Reason     string `json:"reason"`
 }
 
 type ApplyUsdcRefundRequest struct {
@@ -4052,6 +4080,13 @@ type ReviewTonShortfallRequest struct {
 	Reason         string `json:"reason"`
 }
 
+type ReviewTreasuryMoveRequest struct {
+	Idx           string `path:"idx"`
+	ExpectedState string `json:"expectedState,options=pending|approved"`
+	Decision      string `json:"decision,options=approve|reject|cancel"`
+	Reason        string `json:"reason"`
+}
+
 type RewardGrantData struct {
 	Idx           string `json:"idx"`
 	CompletionIdx string `json:"completionIdx"`
@@ -5290,6 +5325,36 @@ type TreasuryBalance struct {
 	Quantity  string `json:"quantity"`
 	QueriedAt int64  `json:"queriedAt"`
 	ErrorCode string `json:"errorCode"`
+}
+
+type TreasuryMove struct {
+	Idx          string `json:"idx"`
+	State        string `json:"state,options=pending|approved|rejected|cancelled"`
+	Purpose      string `json:"purpose,options=sweep|rebalance"`
+	Network      string `json:"network"`
+	Sender       string `json:"sender"`
+	Recipient    string `json:"recipient"`
+	AssetId      string `json:"assetId"`
+	Quantity     string `json:"quantity"`
+	FeeSol       string `json:"feeSol"`
+	FundingSol   string `json:"fundingSol"`
+	ApplicantIdx string `json:"applicantIdx"`
+	Reason       string `json:"reason"`
+	CreatedAt    int64  `json:"createdAt"`
+	ReviewerIdx  string `json:"reviewerIdx"`
+	ReviewReason string `json:"reviewReason"`
+	ReviewedAt   int64  `json:"reviewedAt"`
+	CancelReason string `json:"cancelReason"`
+	UpdatedAt    int64  `json:"updatedAt"`
+	CanReview    bool   `json:"canReview"`
+	CanCancel    bool   `json:"canCancel"`
+}
+
+type TreasuryMoveResponse struct {
+	Code    string       `json:"code,options=OK"`
+	Message string       `json:"message"`
+	TraceId string       `json:"traceId"`
+	Data    TreasuryMove `json:"data"`
 }
 
 type TreasuryWallet struct {

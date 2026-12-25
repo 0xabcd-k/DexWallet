@@ -104,6 +104,15 @@ func checkWithdrawalATA(t *testing.T, assetID, mint string) {
 			if err != nil || fees != 2 || q.CreateATA == existing || !q.FirstReceiptFeeAtoms.Equal(decimal.NewFromUint64(tc.funding)) || !q.NetAtoms.Equal(decimal.NewFromUint64(tc.net)) || q.GasRate.String() != "100" || q.Rate.String() != "0.98" {
 				t.Fatal(q, fees, err)
 			}
+			// Internal moves transfer the requested amount intact and account for
+			// gas and the actual ATA shortfall separately, even for a single atom.
+			fee, funding, err := s.TreasuryMoveFees(context.Background(), assetID, devnetFeePayer, solOwner, "1")
+			if err != nil || fee != 5000 || funding != int64(tc.funding) {
+				t.Fatal("treasury costs", fee, funding, err)
+			}
+			if _, _, err = s.TreasuryMoveFees(context.Background(), assetID, devnetFeePayer, solOwner, "6000001"); err == nil {
+				t.Fatal("insufficient tokens accepted")
+			}
 			if tc.funding == 2000000 {
 				fees = 0
 				_, err = s.QuoteWithdrawal(context.Background(), 1, assetID, devnetFeePayer, solOwner, decimal.New(2, -1))

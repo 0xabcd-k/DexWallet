@@ -52,6 +52,7 @@ const (
 	Withdrawal            Kind = "WithdrawalId"
 	Payment               Kind = "PaymentId"
 )
+const TreasuryMove Kind = "TreasuryMoveId"
 const MerchantSolSettlementQuote Kind = "MerchantSolSettlementQuoteId"
 
 const minDigits = 16

@@ -22,6 +22,24 @@ type SolReturnTransfer struct {
 	CreateATA     bool
 }
 
+// TreasuryMoveFees checks the same on-chain funds and rent as an outgoing
+// transfer. Only estimates are returned. No message leaves this boundary.
+func (s *Service) TreasuryMoveFees(ctx context.Context, asset, sender, recipient, atoms string) (fee, funding int64, err error) {
+	if s.limiter == nil {
+		return 0, 0, apperror.New(apperror.ServiceUnavailable, nil)
+	}
+	if err = s.limiter.Allow(ctx, treasurySubject); err != nil {
+		return 0, 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	plan, err := s.SolReturnTransfer(ctx, asset, sender, recipient, atoms)
+	if err != nil {
+		return 0, 0, apperror.New(apperror.ServiceUnavailable, err)
+	}
+	return plan.Fee, plan.Funding, nil
+}
+
 // A return fixes the full incoming quantity. SOL fees and ATA funding are separate.
 func (s *Service) SolReturnTransfer(ctx context.Context, asset, sender, recipient, atoms string) (SolReturnTransfer, error) {
 	return s.solReturnTransfer(ctx, asset, sender, recipient, atoms, false)

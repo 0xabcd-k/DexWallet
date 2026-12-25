@@ -607,6 +607,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/admin/reconciliation/treasury/moves",
+					Handler: backoffice.AdminTreasuryMovesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/reconciliation/treasury/moves",
+					Handler: backoffice.ApplyTreasuryMoveHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/reconciliation/treasury/moves/:idx/review",
+					Handler: backoffice.ReviewTreasuryMoveHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/admin/reviews",
 					Handler: backoffice.AdminReviewsHandler(serverCtx),
 				},

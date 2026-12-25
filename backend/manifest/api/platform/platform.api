@@ -3170,6 +3170,64 @@ type (
         Limit int64 `form:"limit,default=20,range=[1:100]"`
         FocusIdx string `form:"focusIdx,optional"`
     }
+    AdminTreasuryMovesRequest {
+        Page int64 `form:"page,default=1,range=[1:1000000]"`
+        Scope string `form:"scope,default=active,options=active|all"`
+    }
+    ApplyTreasuryMoveRequest {
+        RequestKey string `json:"requestKey"`
+        Purpose string `json:"purpose,options=sweep|rebalance"`
+        Sender string `json:"sender"`
+        Recipient string `json:"recipient"`
+        AssetId string `json:"assetId"`
+        Quantity string `json:"quantity"`
+        Reason string `json:"reason"`
+    }
+    ReviewTreasuryMoveRequest {
+        Idx string `path:"idx"`
+        ExpectedState string `json:"expectedState,options=pending|approved"`
+        Decision string `json:"decision,options=approve|reject|cancel"`
+        Reason string `json:"reason"`
+    }
+    TreasuryMove {
+        Idx string `json:"idx"`
+        State string `json:"state,options=pending|approved|rejected|cancelled"`
+        Purpose string `json:"purpose,options=sweep|rebalance"`
+        Network string `json:"network"`
+        Sender string `json:"sender"`
+        Recipient string `json:"recipient"`
+        AssetId string `json:"assetId"`
+        Quantity string `json:"quantity"`
+        FeeSol string `json:"feeSol"`
+        FundingSol string `json:"fundingSol"`
+        ApplicantIdx string `json:"applicantIdx"`
+        Reason string `json:"reason"`
+        CreatedAt int64 `json:"createdAt"`
+        ReviewerIdx string `json:"reviewerIdx"`
+        ReviewReason string `json:"reviewReason"`
+        ReviewedAt int64 `json:"reviewedAt"`
+        CancelReason string `json:"cancelReason"`
+        UpdatedAt int64 `json:"updatedAt"`
+        CanReview bool `json:"canReview"`
+        CanCancel bool `json:"canCancel"`
+    }
+    TreasuryMoveResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data TreasuryMove `json:"data"`
+    }
+    AdminTreasuryMovesData {
+        Enabled bool `json:"enabled"`
+        HasMore bool `json:"hasMore"`
+        Items []TreasuryMove `json:"items"`
+    }
+    AdminTreasuryMovesResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data AdminTreasuryMovesData `json:"data"`
+    }
     AdminTreasuryRequest {
         Network string `form:"network,options=solana-devnet|base-sepolia|tron-nile|ton-testnet"`
         Page int64 `form:"page,default=1,range=[1:1000000]"`
@@ -3983,6 +4041,12 @@ service platform {
     post /v1/admin/payment-reviews/:orderIdx/assign (AssignPaymentReviewRequest) returns (AssignPaymentReviewResponse)
     @handler adminReconciliation
     get /v1/admin/reconciliation (AdminReconciliationRequest) returns (AdminReconciliationResponse)
+    @handler adminTreasuryMoves
+    get /v1/admin/reconciliation/treasury/moves (AdminTreasuryMovesRequest) returns (AdminTreasuryMovesResponse)
+    @handler applyTreasuryMove
+    post /v1/admin/reconciliation/treasury/moves (ApplyTreasuryMoveRequest) returns (TreasuryMoveResponse)
+    @handler reviewTreasuryMove
+    post /v1/admin/reconciliation/treasury/moves/:idx/review (ReviewTreasuryMoveRequest) returns (TreasuryMoveResponse)
     @handler adminTreasury
     get /v1/admin/reconciliation/treasury (AdminTreasuryRequest) returns (AdminTreasuryResponse)
     @handler adminChainUsd

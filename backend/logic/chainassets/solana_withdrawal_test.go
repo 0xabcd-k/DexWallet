@@ -70,3 +70,41 @@ func TestSolWithdrawalQuotesNetTransferAndChecksRent(t *testing.T) {
 		})
 	}
 }
+
+func TestTreasuryMoveKeepsSOLPrincipalAndRent(t *testing.T) {
+	const amount = 1000000
+	const fee = 5000
+	const rent = 890880
+	for _, available := range []int{amount + fee + rent, amount + fee + rent - 1} {
+		s := service(t, SolanaDevnet, func(w http.ResponseWriter, r *http.Request) {
+			method, params := rpcInput(t, r)
+			reply := func(value any) { rpcResult(w, map[string]any{"context": map[string]int{"slot": 10}, "value": value}) }
+			switch method {
+			case "getGenesisHash":
+				rpcResult(w, "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG")
+			case "getLatestBlockhash":
+				reply(SolanaBlock{depositBlockhash, 123456})
+			case "getFeeForMessage":
+				var msg []byte
+				if json.Unmarshal(params[0], &msg) != nil || len(msg) < 8 || binary.LittleEndian.Uint64(msg[len(msg)-8:]) != amount {
+					t.Error("changed internal principal")
+				}
+				reply(fee)
+			case "getMultipleAccounts":
+				reply([]any{map[string]any{"owner": solanaspl.SystemProgram, "executable": false, "space": 0, "lamports": available}, nil})
+			case "getMinimumBalanceForRentExemption":
+				rpcResult(w, rent)
+			default:
+				t.Error(method)
+			}
+		})
+		gas, reserve, err := s.TreasuryMoveFees(context.Background(), SolanaDevnetSOL, devnetFeePayer, solOwner, "1000000")
+		if available == amount+fee+rent {
+			if err != nil || gas != fee || reserve != 0 {
+				t.Fatal(gas, reserve, err)
+			}
+		} else if err == nil {
+			t.Fatal("account rent spent")
+		}
+	}
+}

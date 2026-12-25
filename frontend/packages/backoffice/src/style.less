@@ -373,6 +373,14 @@
 }
 
 .receipt-book {
+  .tr-moves {
+    fieldset, article { min-width: 0; margin: 18px 0; padding: 16px; border: 1px solid #dce6e2; border-radius: 10px; overflow-wrap: anywhere; }
+    legend { width: auto; padding: 0 6px; font-weight: 600; font-size: 15px; }
+    label { display: grid; gap: 6px; min-width: 0; margin: 12px 0; }
+    .tm-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); column-gap: 16px; }
+    select { width: 100%; min-width: 0; padding: 6px; background: white; border: 1px solid #c5d6cf; border-radius: 6px; }
+    article b { color: #166451; font-variant-numeric: tabular-nums; }
+  }
   .tr-sample {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr) auto; gap: 12px; align-items: baseline;
     + .tr-sample { margin-top: 8px; }

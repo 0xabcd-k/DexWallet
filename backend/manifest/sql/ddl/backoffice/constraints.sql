@@ -326,3 +326,14 @@ ALTER TABLE merchant_sol_evidence_review
   ADD CONSTRAINT ck_exception_evidence_review CHECK (
     attempt_kind IN ('payment','refund','base_payment','base_refund','ton_payment','ton_refund','receipt','sol_credit','withdrawal','out_sol','out_base','out_ton','settlement') AND source_id>0 AND signature<>'' AND revision>0
     AND operator_name<>'' AND owner_name<>'' AND missing_evidence<>'' AND next_check_at>created_at);
+
+ALTER TABLE `treasury_move`
+  ADD CONSTRAINT `ck_move_details` CHECK (
+    `network`='solana-devnet' AND `purpose` IN ('sweep','rebalance') AND `sender`<>`recipient`
+    AND `applicant_id`>0 AND `fee_lamports`>0 AND `funding_lamports`>=0 AND `reason`<>''),
+  ADD CONSTRAINT `ck_move_state` CHECK (
+    ((`state` IN ('pending','approved') AND `active_sender` IS NOT NULL AND `active_sender`=`sender`)
+      OR (`state` IN ('rejected','cancelled') AND `active_sender` IS NULL))
+    AND ((`state`='cancelled')=(`cancel_reason`<>''))
+    AND ((`state` IN ('pending','cancelled') AND `reviewer_id`=0 AND `reviewed_at` IS NULL AND `review_reason`='')
+      OR (`state` IN ('approved','rejected','cancelled') AND `reviewer_id`>0 AND `reviewer_id`<>`applicant_id` AND `reviewed_at` IS NOT NULL AND `review_reason`<>'')));

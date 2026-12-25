@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminTreasuryData, AdminChainUsdData, AdminReceiptReconciliationData, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminTreasuryData, TreasuryMove, AdminChainUsdData, AdminReceiptReconciliationData, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -1054,6 +1054,69 @@ const initialReview: AdminPaymentReviewData = {
   executionState: 'submitted', signature: 'signed-payment', checkedSlot: 90321, lastValidHeight: 90110,
   reviewAfter: reviewTime - 60000, canAssign: true, history: [],
 };
+
+test('Treasury requests restrict routes, show separate costs and require a second administrator', async ({ page }) => {
+  await openAdminSession(page);
+  const assetId = 'solana-devnet:usdc';
+  const balances = [{ assetId, quantity: '12.345678', queriedAt: reviewTime, errorCode: 'NONE' }];
+  const report: AdminTreasuryData = {
+    network: 'solana-devnet', asOf: reviewTime, endpointConfigured: true, registeredCount: 1, hasMore: false,
+    assets: [], wallets: [{ address: 'collection', roles: ['registered'], balances }, { address: 'payout', roles: ['withdrawal', 'registered'], balances },
+      { address: 'settlement', roles: ['settlement'], balances }, { address: 'sponsor', roles: ['sponsor'], balances }],
+  };
+  const row: TreasuryMove = { idx: '1000000000000001', state: 'pending', purpose: 'sweep', network: report.network,
+    sender: 'collection', recipient: 'payout', assetId, quantity: '10.000001', feeSol: '0.000005', fundingSol: '0.00203928',
+    reason: 'Pool proceeds', applicantIdx: userIdx, createdAt: reviewTime, reviewerIdx: '', reviewReason: '',
+    reviewedAt: 0, updatedAt: reviewTime, cancelReason: '', canCancel: true, canReview: false };
+  await page.route('**/api/v1/admin/reconciliation/treasury?*', route => route.fulfill({ json: envelope(report) }));
+  let items: TreasuryMove[] = [];
+  let reviews = 0;
+  await page.route('**/api/v1/admin/reconciliation/treasury/moves**', route => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: envelope({ items, enabled: true, hasMore: false }) });
+    expect(req.method()).toBe('POST');
+    if (req.url().endsWith('/moves')) {
+      expect(req.postDataJSON()).toEqual({ purpose: 'sweep', sender: 'collection', recipient: 'payout', assetId,
+        quantity: row.quantity, reason: row.reason, requestKey: expect.stringMatching(/^[a-f0-9]{64}$/) });
+      items = [row];
+    } else {
+      expect(req.url()).toContain('/moves/' + row.idx + '/review');
+      expect(req.postDataJSON()).toEqual({ decision: 'approve', reason: 'Checked funds', expectedState: 'pending' });
+      reviews++;
+      items = [{ ...row, state: 'approved', canCancel: false, reviewerIdx: '1000000000000002', reviewedAt: reviewTime, reviewReason: 'Checked funds' }];
+    }
+    return route.fulfill({ json: envelope(items[0]) });
+  });
+  await page.goto('http://127.0.0.1:5175/reconciliation?book=treasury');
+  await page.getByRole('button', { name: 'Sweeps and reserve transfers' }).click();
+  const source = page.getByLabel('Source wallet');
+  const target = page.getByLabel('Destination payout wallet');
+  await expect(source.locator('option')).toHaveText(['—', 'collection']);
+  await page.getByRole('button', { name: 'Reserve transfer', exact: true }).click();
+  await expect(source.locator('option')).toHaveText(['—', 'payout', 'settlement']);
+  await source.selectOption('payout');
+  await expect(target.locator('option')).toHaveText(['—', 'settlement']);
+  await page.getByRole('button', { name: 'Collection sweep' }).click();
+  await source.selectOption('collection');
+  await target.selectOption('payout');
+  await page.getByLabel('Asset and source balance').selectOption(assetId);
+  await page.getByLabel('Transfer quantity').fill(row.quantity);
+  await page.getByLabel('Request reason').fill(row.reason);
+  await page.getByRole('button', { name: 'Estimate costs and request review' }).click();
+  await expect(page.getByText('0.00203928 SOL')).toBeVisible();
+  await expect(page.getByText('0.000005 SOL')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Withdraw request' })).toBeDisabled();
+  const approve = page.getByRole('button', { name: 'Approve request' });
+  await expect(approve).toHaveCount(0);
+  items = [{ ...row, canCancel: false, canReview: true }];
+  await page.getByRole('button', { name: 'Open requests' }).click();
+  await expect(approve).toBeDisabled();
+  await page.getByLabel('Review notes').fill('Checked funds');
+  await approve.click();
+  await expect(page.getByText('Approved, awaiting execution')).toBeVisible();
+  await expect(approve).toHaveCount(0);
+  expect(reviews).toBe(1);
+});
 
 test('Treasury reconciliation separates payout coverage, missing balances and in-flight transfers', async ({ page }) => {
   await openAdminSession(page);

@@ -307,6 +307,7 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		return nil, err
 	}
 	for realm, kind := range map[Realm]idcodec.Kind{
+		TreasuryMoveRealm:  idcodec.TreasuryMove,
 		SolSettlementRealm: idcodec.MerchantSolSettlement, SolSettlementQuoteRealm: idcodec.MerchantSolSettlementQuote,
 		TONRefundRealm: idcodec.MerchantTONRefund, TONRefundFeeRealm: idcodec.MerchantTONRefundFee,
 		BaseRefundRealm: idcodec.MerchantBaseRefund, BaseRefundFeeRealm: idcodec.MerchantBaseRefundFee,
