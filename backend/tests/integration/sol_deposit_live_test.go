@@ -178,7 +178,7 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 	if forOther {
 		mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(2,'beneficiary')")
 		creditUser = 2
-		q, err = chain.PreviewBeneficiaryDeposit(ctx, actor.UserID, chainassets.DepositBeneficiary{UserID: creditUser, Idx: "01234567890123456"}, assetID, "0.02", wallet)
+		q, err = chain.PreviewBeneficiaryDeposit(ctx, actor.UserID, chainassets.DepositBeneficiary{UserID: creditUser, Idx: devnetBeneficiaryUserIdx}, assetID, "0.02", wallet)
 	} else {
 		q, err = chain.PreviewWalletDeposit(ctx, actor.UserID, assetID, "0.01", wallet)
 	}
@@ -280,7 +280,7 @@ func liveSolOrder(t *testing.T, execute bool, token *liveDepositToken, funding i
 		}
 		ledger := account.New(accounts.NewUserAccountModel(conn))
 		for range 2 {
-			credited, err := deposit.CreditSol(ctx, transaction.New(db), ledger, q.QuoteIdx)
+			credited, err := deposit.CreditSol(ctx, transaction.New(db), ledger, q.QuoteIdx, devnetBeneficiaryIdx)
 			if err != nil || !credited.CreditVoucherId.Valid || credited.CreditedUsd.Decimal.StringFixed(2) != "0.01" {
 				t.Fatal("USD settlement", err)
 			}

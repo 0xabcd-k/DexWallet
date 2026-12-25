@@ -74,7 +74,9 @@ func (o SolCreditSource) checkFinalized(q chainassets.DepositPreview) error {
 	return nil
 }
 
-func (o SolCreditSource) Verify() (SolCredit, error) {
+// Verify binds the signed recipient idx to the account used for posting.
+// Self deposits use the original payer and do not need an idx lookup.
+func (o SolCreditSource) Verify(encodeUser func(int64) (string, error)) (SolCredit, error) {
 	var q chainassets.DepositPreview
 	if err := json.Unmarshal([]byte(o.Snapshot), &q); err != nil {
 		return SolCredit{}, err
@@ -93,8 +95,18 @@ func (o SolCreditSource) Verify() (SolCredit, error) {
 		return SolCredit{}, errors.New("credited USD differs from finalized SOL deposit")
 	}
 	beneficiary := o.PayerID
-	if q.Beneficiary != nil {
-		beneficiary = q.Beneficiary.UserID
+	if b := q.Beneficiary; b != nil {
+		if encodeUser == nil {
+			return SolCredit{}, errors.New("user idx lookup required for beneficiary deposit")
+		}
+		idx, err := encodeUser(b.UserID)
+		if err != nil {
+			return SolCredit{}, err
+		}
+		if idx != b.Idx {
+			return SolCredit{}, chainreceipt.ErrReceiveMismatch
+		}
+		beneficiary = b.UserID
 	}
 	return SolCredit{o.SolDepositOrder, q, beneficiary, net}, nil
 }
@@ -136,7 +148,7 @@ func (c SolCredit) Post(ctx context.Context, session sqlx.Session, ledger *accou
 }
 
 // CreditSol uses only the persisted verifier result and the accepted price.
-func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Service, quoteIdx string) (*model.SolDepositOrder, error) {
+func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Service, quoteIdx string, encodeUser func(int64) (string, error)) (*model.SolDepositOrder, error) {
 	if !idxSyntax.MatchString(quoteIdx) {
 		return nil, errors.New("invalid SOL quote idx")
 	}
@@ -146,7 +158,7 @@ func CreditSol(ctx context.Context, tx *transaction.Runner, ledger *account.Serv
 		if err := session.QueryRowCtx(ctx, &source, "SELECT "+SolCreditColumns+SolCreditFrom+" WHERE o.quote_idx=? FOR UPDATE", quoteIdx); err != nil {
 			return err
 		}
-		terms, err := source.Verify()
+		terms, err := source.Verify(encodeUser)
 		if err != nil {
 			return err
 		}

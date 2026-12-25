@@ -23,6 +23,27 @@ func checkBalanced(t *testing.T, ctx context.Context, s *bo.Service, admin bo.Ac
 	return totals
 }
 
+func checkCreditTotals(t *testing.T, ctx context.Context, s *bo.Service, admin bo.Actor, available, held, payable string) {
+	t.Helper()
+	got := checkBalanced(t, ctx, s, admin)
+	if got.Available.StringFixed(2) != available || got.Held.StringFixed(2) != held || got.Payable.StringFixed(2) != payable {
+		t.Fatalf("unexpected reconciled USD totals %+v, want available %s held %s payable %s", got, available, held, payable)
+	}
+}
+
+func checkCreditEvidence(t *testing.T, ctx context.Context, s *bo.Service, admin bo.Actor, kind, owner, voucher, amount string) bo.ReconciliationLine {
+	t.Helper()
+	lines, more, err := s.AdminReconciliationEvidence(ctx, admin, kind, owner, 1)
+	if err != nil || more || len(lines) != 1 {
+		t.Fatal("expected one credit entry", kind, lines, more, err)
+	}
+	idx, err := s.Idx(bo.VoucherRealm, lines[0].VoucherID)
+	if err != nil || idx != voucher || lines[0].Amount.StringFixed(2) != amount {
+		t.Fatal("credit entry differs from receipt", kind, lines[0], idx, voucher, amount, err)
+	}
+	return lines[0]
+}
+
 func TestAdminReconciliation(t *testing.T) {
 	const name = "usd_check"
 	ctx, db, f, s, _ := settlementFixture(t, name, false)

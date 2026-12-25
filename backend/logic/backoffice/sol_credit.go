@@ -35,18 +35,6 @@ type SolCreditResult struct {
 	CreditedAt                               int64
 }
 
-func (s *Service) creditBeneficiary(c deposit.SolCredit) (string, error) {
-	idx, err := s.Idx(Product, c.Beneficiary())
-	if err != nil {
-		return "", err
-	}
-	// The signed memo binds the public idx. The ledger uses the internal ID.
-	if b := c.Quote().Beneficiary; b != nil && b.Idx != idx {
-		return "", chainreceipt.ErrReceiveMismatch
-	}
-	return idx, nil
-}
-
 func (s *Service) pendingCredits(ctx context.Context, query string, args []any) ([]AdminException, error) {
 	var rows []struct {
 		AdminException
@@ -68,10 +56,10 @@ func (s *Service) pendingCredits(ctx context.Context, query string, args []any) 
 		if err != nil {
 			return nil, err
 		}
-		c, e := row.Verify()
+		c, e := row.Verify(s.UserIdx.Encode)
 		if e == nil {
-			r.UserIdx, e = s.creditBeneficiary(c)
-			if e != nil && !errors.Is(e, chainreceipt.ErrReceiveMismatch) {
+			r.UserIdx, e = s.Idx(Product, c.Beneficiary())
+			if e != nil {
 				return nil, e
 			}
 		}
@@ -125,11 +113,11 @@ func (s *Service) CreditSolDeposit(ctx context.Context, actor Actor, in SolCredi
 		if src.OrderIdx != in.OrderIdx || src.TxSignature.String != in.Signature {
 			return apperror.New(apperror.Conflict, chainreceipt.ErrReceiveMismatch)
 		}
-		c, e := src.Verify()
+		c, e := src.Verify(s.UserIdx.Encode)
 		if e != nil {
 			return apperror.New(apperror.Conflict, e)
 		}
-		userIdx, e := s.creditBeneficiary(c)
+		userIdx, e := s.Idx(Product, c.Beneficiary())
 		if e != nil || userIdx != in.UserIdx || c.AmountUSD() != in.AmountUSD {
 			return apperror.New(apperror.Conflict, chainreceipt.ErrReceiveMismatch)
 		}

@@ -35,7 +35,7 @@ func (f merchantSolFixture) singleCreditOrder(t *testing.T, ctx context.Context)
 	token := strings.Repeat("1", 32)
 	mustExec(t, f.db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
  VALUES(1,'single','Shop','Book',0.03,15,'chain',?,'https://example.test','open',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, token)
-	mustExec(t, f.db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',1.00)")
+	f.fundPayer(t)
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	q, e := f.service.QuoteSol(ctx, f.chain, actor, token, base58.Encode(f.payer.Public().(ed25519.PublicKey)), f.asset, true)
 	if e != nil {
@@ -64,6 +64,15 @@ func (f merchantSolFixture) checkMerchantCredit(t *testing.T, ctx context.Contex
 	} else {
 		q = f.singleCreditOrder(t, ctx)
 	}
+	checkReserved := func() {
+		t.Helper()
+		if split {
+			checkCreditTotals(t, ctx, s, admin, "0.98", "0.02", "0.00")
+		} else {
+			checkCreditTotals(t, ctx, s, admin, "0.99", "0.01", "0.00")
+		}
+	}
+	checkReserved()
 	terms, e := q.MerchantSolPayment()
 	if e != nil {
 		t.Fatal(e)
@@ -156,6 +165,7 @@ func (f merchantSolFixture) checkMerchantCredit(t *testing.T, ctx context.Contex
 		AND (SELECT COUNT(*) FROM event_outbox WHERE kind='merchant.sol_paid')=0 AND NOT EXISTS(SELECT 1 FROM account_hold WHERE status<>'held')`).Scan(&ok); e != nil || !ok || load().SolCreditState != bo.MerchantCreditReady {
 		t.Fatal("partial posting", e)
 	}
+	checkReserved()
 	start := make(chan struct{})
 	done := make(chan error, 3)
 	for range 2 {
@@ -185,8 +195,16 @@ func (f merchantSolFixture) checkMerchantCredit(t *testing.T, ctx context.Contex
 	if _, err := s.AdminPaymentReview(ctx, admin, target); err == nil {
 		t.Fatal("paid order still in queue")
 	}
-	if _, err := deposit.CreditSol(ctx, f.tx, f.ledger, q.QuoteIdx); err == nil {
+	if _, err := deposit.CreditSol(ctx, f.tx, f.ledger, q.QuoteIdx, s.UserIdx.Encode); err == nil {
 		t.Fatal("credited a personal deposit")
+	}
+	if _, queue, err := s.AdminWorkbench(ctx, admin, bo.WorkPayment, bo.WorkOldest, 1); err != nil || len(queue) != 0 {
+		t.Fatal("settled payment remained in operations inbox", queue, err)
+	}
+	checkCreditTotals(t, ctx, s, admin, avail, "0.00", "0.03")
+	line := checkCreditEvidence(t, ctx, s, admin, bo.ReconcilePayable, req.MerchantIdx, first.VoucherIdx, first.AmountUSD)
+	if line.OrderNo != v.OrderNo {
+		t.Fatal("merchant credit not linked to original order", line.OrderNo, v.OrderNo)
 	}
 	var audits int
 	if e = db.QueryRow(`SELECT (SELECT count(*) FROM backoffice_audit WHERE action='credit_merchant_sol' AND result='success'),

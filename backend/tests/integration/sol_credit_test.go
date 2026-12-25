@@ -27,6 +27,14 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+func recoverSolDeposit(ctx context.Context, dsn, quoteIdx, userSecret string) (string, error) {
+	cmd := exec.CommandContext(ctx, "go", "run", "./tools/sol_deposit_devnet", "-settle-only", "-quote", quoteIdx)
+	cmd.Dir = "../.."
+	cmd.Env = append(os.Environ(), "DEXWALLET_MYSQL_DSN="+dsn, "DEXWALLET_ID_SECRET="+userSecret)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
 // Replay the public terms and signatures of the previously finalized Devnet order.
 // The optional RPC lookup is read-only. The isolated ledger starts at schema 39.
 func TestSolDepositCreditRecovery(t *testing.T) {
@@ -98,7 +106,10 @@ func TestSolDepositCreditRecovery(t *testing.T) {
 	}
 	conn := sqlx.NewSqlConnFromDB(db)
 	ledger := account.New(accounts.NewUserAccountModel(conn))
-	credit := func() error { _, err := deposit.CreditSol(ctx, transaction.New(db), ledger, q.QuoteIdx); return err }
+	credit := func() error {
+		_, err := deposit.CreditSol(ctx, transaction.New(db), ledger, q.QuoteIdx, nil)
+		return err
+	}
 	checkSolCreditAttribution(t, db, conn, q, fixture.TxSignature, terms, credit)
 
 	// An altered snapshot cannot credit a higher gross amount, even when its
@@ -113,11 +124,8 @@ func TestSolDepositCreditRecovery(t *testing.T) {
 	}
 	mustExec(t, db, "UPDATE deposit_quote_confirmation SET snapshot_json=? WHERE quote_idx=?", snapshot, q.QuoteIdx)
 	for range 2 {
-		cmd := exec.Command("go", "run", "./tools/sol_deposit_devnet", "-settle-only", "-quote", q.QuoteIdx)
-		cmd.Dir = "../.."
-		cmd.Env = append(os.Environ(), "DEXWALLET_MYSQL_DSN="+dsn)
-		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "credited_usd=0.01") {
+		out, err := recoverSolDeposit(ctx, dsn, q.QuoteIdx, "")
+		if err != nil || !strings.Contains(out, "credited_usd=0.01") {
 			t.Fatalf("keyless recovery: %v %s", err, out)
 		}
 	}

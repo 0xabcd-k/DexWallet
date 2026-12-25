@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -20,6 +21,16 @@ import (
 	"github.com/mr-tron/base58"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
+
+// Historical Devnet samples were signed with this test account's public idx.
+const devnetBeneficiaryUserIdx = "01234567890123456"
+
+func devnetBeneficiaryIdx(id int64) (string, error) {
+	if id != 2 {
+		return "", errors.New("unknown Devnet fixture beneficiary")
+	}
+	return devnetBeneficiaryUserIdx, nil
+}
 
 // Recover self and beneficiary orders together after a restart, without a signer.
 func TestSPLDepositCreditRecovery(t *testing.T) {
@@ -85,11 +96,11 @@ func TestSPLDepositCreditRecovery(t *testing.T) {
 		mustExec(t, db, `INSERT INTO deposit_quote_confirmation(quote_idx,user_id,snapshot_json,quote_expires_at,confirmed_at) VALUES(?,1,?,?,?)`, q.QuoteIdx, snapshot, time.UnixMilli(q.ExpiresAt).UTC(), at)
 		mustExec(t, db, `INSERT INTO sol_deposit_order(asset_id,quote_idx,order_idx,message_base64,message_sha256,last_valid_height,review_after,user_signature,accepted_at,execution_state,sponsor_policy,tx_signature,actual_lamports_fee,actual_funding_lamports,finalized_slot)
     VALUES(?,?,?,?,?,?,?,?,?,'finalized','devnet-sol-single-order-v1',?,10000,?,?)`, q.AssetID, q.QuoteIdx, q.SolOrderIdx, q.SolMessage, q.MessageSHA256, q.SolLastValidHeight, time.UnixMilli(q.SolReviewAt).UTC(), base58.Encode(wire[65:129]), at, f.Signature, tc.funding, f.Transaction.Slot)
-		order, err := deposit.CreditSol(ctx, tx, ledger, q.QuoteIdx)
+		order, err := deposit.CreditSol(ctx, tx, ledger, q.QuoteIdx, devnetBeneficiaryIdx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		replay, err := deposit.CreditSol(ctx, tx, ledger, q.QuoteIdx)
+		replay, err := deposit.CreditSol(ctx, tx, ledger, q.QuoteIdx, devnetBeneficiaryIdx)
 		if err != nil || !order.CreditVoucherId.Valid || replay.CreditVoucherId != order.CreditVoucherId {
 			t.Fatal("replayed token credit", err)
 		}

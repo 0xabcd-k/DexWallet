@@ -331,7 +331,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		t.Fatal("recovery lookup", result, err)
 	}
 	call("GET", path+q.QuoteIdx, other, nil, 404, "NOT_FOUND")
-	if _, err = deposit.CreditSol(ctx, s.Tx, s.Accounts, q.QuoteIdx); !errors.Is(err, deposit.ErrSolNotFinalized) {
+	if _, err = deposit.CreditSol(ctx, s.Tx, s.Accounts, q.QuoteIdx, s.UserIdx.Encode); !errors.Is(err, deposit.ErrSolNotFinalized) {
 		t.Fatal("failed order could credit", err)
 	}
 
@@ -416,7 +416,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		t.Fatal(err)
 	}
 	call("POST", path+"authorize", token, authorize, 200, "OK")
-	if _, err = deposit.CreditSol(ctx, s.Tx, s.Accounts, success.QuoteIdx); !errors.Is(err, deposit.ErrSolNotFinalized) {
+	if _, err = deposit.CreditSol(ctx, s.Tx, s.Accounts, success.QuoteIdx, s.UserIdx.Encode); !errors.Is(err, deposit.ErrSolNotFinalized) {
 		t.Fatal("accepted order credited", err)
 	}
 	net.success = true
@@ -486,7 +486,7 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		assertOwn(state)
 	}
 	for range 2 {
-		if _, err := deposit.CreditSol(ctx, s.Tx, s.Accounts, own.QuoteIdx); err != nil {
+		if _, err := deposit.CreditSol(ctx, s.Tx, s.Accounts, own.QuoteIdx, s.UserIdx.Encode); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -540,7 +540,7 @@ func checkSolCreditHTTP(t *testing.T, s *shared.ServiceContext, q types.DepositQ
 	if _, err := s.DB.Exec("ALTER TABLE sol_deposit_order ADD CONSTRAINT test_block_sol_credit CHECK (credited_at IS NULL)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := deposit.CreditSol(ctx, s.Tx, s.Accounts, q.QuoteIdx); err == nil || !strings.Contains(err.Error(), "test_block_sol_credit") {
+	if _, err := deposit.CreditSol(ctx, s.Tx, s.Accounts, q.QuoteIdx, s.UserIdx.Encode); err == nil || !strings.Contains(err.Error(), "test_block_sol_credit") {
 		t.Fatal("missing injected rollback", err)
 	}
 	if _, err := s.DB.Exec("ALTER TABLE sol_deposit_order DROP CHECK test_block_sol_credit"); err != nil {
@@ -561,7 +561,7 @@ func checkSolCreditHTTP(t *testing.T, s *shared.ServiceContext, q types.DepositQ
 	results := make(chan credit, 8)
 	for range cap(results) {
 		go func() {
-			o, err := deposit.CreditSol(ctx, s.Tx, s.Accounts, q.QuoteIdx)
+			o, err := deposit.CreditSol(ctx, s.Tx, s.Accounts, q.QuoteIdx, s.UserIdx.Encode)
 			if err != nil {
 				results <- credit{err: err}
 				return

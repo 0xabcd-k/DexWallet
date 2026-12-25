@@ -1,4 +1,4 @@
-// sol_deposit_devnet executes one accepted self-deposit against a trusted Devnet RPC.
+// sol_deposit_devnet executes one accepted payment against a trusted Devnet RPC.
 package main
 
 import (
@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/idcodec"
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -35,7 +36,7 @@ func run() error {
 	fee := flag.Int64("fee-lamports", 0, "authorized test sponsor fee, including on execution failure")
 	keyFile := flag.String("sponsor-key-file", "", "dedicated Devnet sponsor CLI key file")
 	rpc := flag.String("rpc", "https://api.devnet.solana.com", "trusted Devnet RPC")
-	settleOnly := flag.Bool("settle-only", false, "credit an already finalized local Solana deposit without keys or RPC")
+	settleOnly := flag.Bool("settle-only", false, "credit a finalized local Solana deposit without a signer or RPC")
 	resolveGas := flag.Bool("resolve-gas", false, "resolve only a finalized failure or an unsigned expiry on the original Devnet order")
 	decision := flag.String("gas-decision", "", "ordinary_failure or platform_fault after checking cause")
 	reason := flag.String("gas-reason", "", "evidence for the failure decision")
@@ -88,7 +89,13 @@ func run() error {
 		if *merchant != "" {
 			return deposit.SettleMerchantSol(ctx, runner, ledger, *idx, *merchant)
 		}
-		row, err := deposit.CreditSol(ctx, runner, ledger, *idx)
+		row, err := deposit.CreditSol(ctx, runner, ledger, *idx, func(id int64) (string, error) {
+			codec, err := idcodec.New(os.Getenv("DEXWALLET_ID_SECRET"), idcodec.User)
+			if err != nil {
+				return "", fmt.Errorf("beneficiary credit requires DEXWALLET_ID_SECRET: %w", err)
+			}
+			return codec.Encode(id)
+		})
 		if err != nil {
 			return err
 		}

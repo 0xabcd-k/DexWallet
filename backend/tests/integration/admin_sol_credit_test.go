@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/internal/migration"
+	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
@@ -87,6 +88,7 @@ func TestAdminSolCredit(t *testing.T) {
 	if !v.CanCredit || v.AmountUSD != "0.97" || v.UserIdx != userIdx || v.PayerIdx == v.UserIdx || v.GasUSD != "0.03" {
 		t.Fatal("wrong beneficiary terms", v)
 	}
+	checkCreditTotals(t, ctx, s, admin, "0.97", "0.03", "0.00")
 	req := bo.SolCreditRequest{Idx: v.Idx, OrderIdx: v.DepositOrderIdx, Signature: signature, UserIdx: userIdx, AmountUSD: v.AmountUSD, Reason: "reviewed original signature and beneficiary"}
 	if _, err = s.CreditSolDeposit(ctx, bo.Actor{Realm: bo.Merchant, ID: 1}, req); err == nil {
 		t.Fatal("merchant credited deposit")
@@ -115,7 +117,23 @@ func TestAdminSolCredit(t *testing.T) {
 	if _, err = s.CreditSolDeposit(ctx, admin, changed); err == nil {
 		t.Fatal("signed beneficiary replaced by payer")
 	}
+	if _, err = deposit.CreditSol(ctx, ledger.tx, ledger.accounts, q.QuoteIdx, s.UserIdx.Encode); err == nil {
+		t.Fatal("recovery credited a user other than the signed beneficiary")
+	}
 	mustExec(t, db, "UPDATE deposit_quote_confirmation SET snapshot_json=?", raw)
+	if _, err = deposit.CreditSol(ctx, ledger.tx, ledger.accounts, q.QuoteIdx, nil); err == nil {
+		t.Fatal("recovery credited a beneficiary without verifying their idx")
+	}
+	cfg, err := testenv.AdminConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow("SELECT DATABASE()").Scan(&cfg.DBName); err != nil {
+		t.Fatal(err)
+	}
+	if out, e := recoverSolDeposit(ctx, cfg.FormatDSN(), q.QuoteIdx, ""); e == nil || !strings.Contains(out, "DEXWALLET_ID_SECRET") {
+		t.Fatal("missing beneficiary idx configuration", e, out)
+	}
 	mustExec(t, db, "UPDATE sol_deposit_order SET tx_signature=user_signature")
 	changed = req
 	changed.Signature = get().Signature
@@ -135,12 +153,17 @@ func TestAdminSolCredit(t *testing.T) {
 	if !get().CanCredit {
 		t.Fatal("rollback lost pending credit")
 	}
+	checkCreditTotals(t, ctx, s, admin, "0.97", "0.03", "0.00")
 	start := make(chan struct{})
 	done := make(chan error, 3)
 	for range 2 {
 		go func() { <-start; _, e := s.CreditSolDeposit(ctx, admin, req); done <- e }()
 	}
-	go func() { <-start; _, e := deposit.CreditSol(ctx, ledger.tx, ledger.accounts, q.QuoteIdx); done <- e }()
+	go func() {
+		<-start
+		_, e := deposit.CreditSol(ctx, ledger.tx, ledger.accounts, q.QuoteIdx, s.UserIdx.Encode)
+		done <- e
+	}()
 	close(start)
 	for range 3 {
 		if e := <-done; e != nil {
@@ -151,8 +174,19 @@ func TestAdminSolCredit(t *testing.T) {
 	if err != nil || result.UserIdx != userIdx || result.VoucherIdx == "" || result.AmountUSD != "0.97" {
 		t.Fatal("credit replay", result, err)
 	}
+	if out, e := recoverSolDeposit(ctx, cfg.FormatDSN(), q.QuoteIdx, strings.Repeat("i", 32)); e != nil || !strings.Contains(out, "credited_usd=0.97") {
+		t.Fatal("beneficiary CLI replay", e, out)
+	}
 	ledgerBalance(t, ledger, 1, "1.00")
 	ledgerBalance(t, ledger, 2, "0.97")
+	if items, _, _, e := s.AdminExceptions(ctx, admin, bo.ExceptionCredits, 1, false); e != nil || len(items) != 0 {
+		t.Fatal("settled deposit remained in exception desk", items, e)
+	}
+	checkCreditTotals(t, ctx, s, admin, "1.97", "0.00", "0.00")
+	line := checkCreditEvidence(t, ctx, s, admin, bo.ReconcileAvailable, userIdx, result.VoucherIdx, result.AmountUSD)
+	if line.DepositOrderIdx != q.SolOrderIdx {
+		t.Fatal("beneficiary credit not linked to original deposit", line.DepositOrderIdx, q.SolOrderIdx)
+	}
 	var held, count int
 	if err = db.QueryRow("SELECT COUNT(*) FROM account_hold WHERE status='held'").Scan(&held); err != nil || held != 0 {
 		t.Fatal("fee hold remained", held, err)

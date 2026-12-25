@@ -147,6 +147,14 @@ func testCombinedTokenWindow(t *testing.T, asset string) {
 
 const combinedTestToken = "21f3bc708baf1291abff90346901d803"
 
+func (f merchantSolFixture) fundPayer(t *testing.T) {
+	t.Helper()
+	ledger := ledgerFixture{db: f.db, accounts: f.ledger, tx: f.tx}
+	if _, err := ledger.post(funding(900, 1, "1.00")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f merchantSolFixture) reserveCombined(t *testing.T, ctx context.Context) chainassets.DepositPreview {
 	t.Helper()
 	const token = combinedTestToken
@@ -154,7 +162,7 @@ func (f merchantSolFixture) reserveCombined(t *testing.T, ctx context.Context) c
 	db, s := f.db, f.service
 	mustExec(t, db, `INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
  VALUES(1,'combined','Shop','Book',0.03,15,'combined',?,'https://example.test','open',UTC_TIMESTAMP(3)+INTERVAL 15 MINUTE)`, token)
-	mustExec(t, db, "INSERT INTO user_account(user_id,kind,balance) VALUES(1,'usd_balance',1.00)")
+	f.fundPayer(t)
 	actor := user.Actor{UserID: 1, AuthVersion: 1}
 	wallet := base58.Encode(f.payer.Public().(ed25519.PublicKey))
 	offer, err := s.PreviewCombinedSol(ctx, f.chain, actor, token, principal, wallet, f.asset, true)
@@ -339,7 +347,7 @@ func (f merchantSolFixture) checkCombined(t *testing.T, ctx context.Context, dec
 			t.Fatal(err)
 		}
 	}
-	if _, err = deposit.CreditSol(ctx, f.tx, f.ledger, idx); err == nil {
+	if _, err = deposit.CreditSol(ctx, f.tx, f.ledger, idx, f.service.UserIdx.Encode); err == nil {
 		t.Fatal("merchant receipt also credited as deposit")
 	}
 	if f.failed {

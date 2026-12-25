@@ -440,7 +440,7 @@ func (f merchantSolFixture) checkOrderATA(t *testing.T, ctx context.Context, n i
 			t.Fatal(err)
 		}
 	}
-	if _, err = deposit.CreditSol(ctx, tx, ledger, q.QuoteIdx); err == nil {
+	if _, err = deposit.CreditSol(ctx, tx, ledger, q.QuoteIdx, f.service.UserIdx.Encode); err == nil {
 		t.Fatal("credited merchant funds to user")
 	}
 	row, err := service.Checkout(ctx, token)
