@@ -84,6 +84,8 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
   const base = row.network === 'base-sepolia';
+  const nile = row.network === 'tron-nile';
+  const sol = row.network === 'solana-devnet';
   return <article>
     <div className="md-bar">
       <strong>{t('tm_' + row.purpose)} · {row.quantity} {row.assetId}</strong>
@@ -91,12 +93,19 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
     </div>
     <small>{row.idx} · {utcTime(row.createdAt)} · {t('tmBy')} {row.applicantIdx}</small>
     <p><code>{row.sender}</code> → <code>{row.recipient}</code></p>
-    <div>{base ? <>{t('tmBaseBudget')} <b>{row.feeEth} ETH</b></> : <>{t('tmGas')} <b>{row.feeSol} SOL</b></>}</div>
-    {!base && row.fundingSol !== '0' && <div>{t('tmFunding')} <b>{row.fundingSol} SOL</b></div>}
-    {row.signature && <p>{t(base ? 'tmHash' : 'tmSignature')} · <code>{row.signature}</code></p>}
+    {nile && <>
+      <div>{t('tmNileBudget')} <b>{row.feeCapTrx} TRX</b></div>
+      {row.energyLimitTrx && <div>{t('tmNileEnergy')} <b>{row.energyLimitTrx} TRX</b></div>}
+      <div>{t('tmNileEstimate')} <b>{row.estimatedFeeTrx} TRX</b></div>
+      {row.firstReceiptFeeTrx && <div>{t('tmNileExtra')} <b>{row.firstReceiptFeeTrx} TRX</b></div>}
+    </>}
+    {base && <div>{t('tmBaseBudget')} <b>{row.feeEth} ETH</b></div>}
+    {sol && <div>{t('tmGas')} <b>{row.feeSol} SOL</b></div>}
+    {sol && row.fundingSol !== '0' && <div>{t('tmFunding')} <b>{row.fundingSol} SOL</b></div>}
+    {row.signature && <p>{t(nile ? 'tmNileTx' : base ? 'tmHash' : 'tmSignature')} · <code>{row.signature}</code></p>}
     {row.finishedAt > 0 && <>
-      <div>{t('tmActual')} <b>{base ? row.actualFeeEth + ' ETH' : row.actualFeeSol + ' SOL'}</b></div>
-      {!base && (row.fundingSol !== '0' || row.fundedSol !== '0') && <div>{t('tmFunded')} <b>{row.fundedSol} SOL</b></div>}
+      <div>{t('tmActual')} <b>{nile ? row.actualFeeTrx + ' TRX' : base ? row.actualFeeEth + ' ETH' : row.actualFeeSol + ' SOL'}</b></div>
+      {sol && (row.fundingSol !== '0' || row.fundedSol !== '0') && <div>{t('tmFunded')} <b>{row.fundedSol} SOL</b></div>}
       <small>{t('tmFinal')} · {utcTime(row.finishedAt)}</small>
     </>}
     <p>{row.reason}</p>
@@ -106,7 +115,7 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
       <label>{t(row.canReview ? 'tmReviewReason' : 'tmCancelReason')}
         <Input.TextArea disabled={busy} rows={2} maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/>
       </label>
-      {row.canReview && <small>{t(base ? 'tmBaseRecheck' : 'tmRecheck')}</small>}
+      {row.canReview && <small>{t(nile ? 'tmNileRecheck' : base ? 'tmBaseRecheck' : 'tmRecheck')}</small>}
       <div className="md-actions">
         {row.canReview && <>
           <Button type="primary" disabled={!reason.trim() || busy} onClick={() => void decide('approve')}>{t('tmApprove')}</Button>

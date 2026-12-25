@@ -76,7 +76,7 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 		if chainassets.IsTONWithdrawalAsset(asset) {
 			cfg = bo.Config{TONSettlementPreview: &chainassets.TONWithdrawalConfig{Treasury: treasury, TonAPIURL: "https://testnet.tonapi.io", FeeBudgetNano: 1000000, JettonFeeBudgetNano: 5000000}, TONSettlements: enabled && asset == chainassets.TONTestnetNative, TONUSDTSettlements: enabled && asset == chainassets.TONDepositTestUSDT}
 		} else if asset == chainassets.NileWithdrawalUSDT {
-			cfg = bo.Config{NileSettlementTreasury: treasury, NileTRXSettlements: !enabled, NileUSDTSettlements: enabled, NileSettlementUSDTEnergyLimitSun: 3000000}
+			cfg = bo.Config{NileSettlementTreasury: treasury, NileTRXSettlements: !enabled, NileUSDTSettlements: enabled, NileSettlementUSDTEnergyLimitSun: 3000000, NileTreasuryUSDTEnergyLimitSun: 3000000}
 		} else if asset == chainassets.TRONNileTRX {
 			cfg = bo.Config{NileSettlementTreasury: treasury, NileTRXSettlements: enabled}
 		} else if chainassets.IsBaseWithdrawalAsset(asset) {

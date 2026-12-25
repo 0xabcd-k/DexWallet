@@ -202,17 +202,16 @@ func (s *NileSettlements) Advance(ctx context.Context, chain *chainassets.Servic
 	return s.Find(ctx, idx)
 }
 
-// Settle accepts only the outcome of the exact signed, solidified Nile transfer.
-func (s *NileSettlements) Settle(ctx context.Context, p *pm.TronPayout, stored chainreceipt.Stored, failure *chainreceipt.TRONPayoutFailure) error {
+func verifyNilePayout(p *pm.TronPayout, stored chainreceipt.Stored, failure *chainreceipt.TRONPayoutFailure) (int64, sql.NullInt64, error) {
 	token := p.AssetId == chainassets.NileWithdrawalUSDT
 	atoms := strconv.FormatInt(p.Sun, 10)
 	if token {
 		if p.TokenContract != chainassets.NileDepositUSDTContract || p.Sun != 0 || p.FeeLimitSun <= 0 {
-			return chainsend.ErrConflict
+			return 0, sql.NullInt64{}, chainsend.ErrConflict
 		}
 		atoms = p.TokenAtoms
 	} else if p.AssetId != chainassets.TRONNileTRX || p.TokenContract != "" {
-		return chainsend.ErrConflict
+		return 0, sql.NullInt64{}, chainsend.ErrConflict
 	}
 	var logIndex sql.NullInt64
 	facts := stored.Receipt.Transaction
@@ -222,20 +221,44 @@ func (s *NileSettlements) Settle(ctx context.Context, p *pm.TronPayout, stored c
 		e := stored.Receipt.Event
 		if token {
 			if e.Kind != chainreceipt.TRONLog || e.Mint != p.TokenContract || e.ProgramID != p.TokenContract || e.Instruction < 0 {
-				return chainsend.ErrConflict
+				return 0, sql.NullInt64{}, chainsend.ErrConflict
 			}
 			logIndex = sql.NullInt64{Int64: int64(e.Instruction), Valid: true}
 		} else if e.Kind != chainreceipt.TRONTransfer || e.Instruction != 0 {
-			return chainsend.ErrConflict
+			return 0, sql.NullInt64{}, chainsend.ErrConflict
 		}
 		if e.AssetID != p.AssetId || e.SourceOwner != p.Sender || e.RecipientOwner != p.Recipient || e.Atoms != atoms {
-			return chainsend.ErrConflict
+			return 0, sql.NullInt64{}, chainsend.ErrConflict
 		}
 	}
 	fee, err := strconv.ParseInt(facts.FeeAtoms, 10, 64)
 	if err != nil || fee < 0 || facts.Network != chainassets.TRONNile || facts.FeePayer != p.Sender || facts.Signature != p.TxId || facts.Slot <= 0 {
+		return 0, sql.NullInt64{}, chainsend.ErrConflict
+	}
+	return fee, logIndex, nil
+}
+
+func finishNilePayout(ctx context.Context, tx sqlx.Session, p *pm.TronPayout, state, recovery string, logIndex sql.NullInt64) error {
+	res, err := tx.ExecCtx(ctx, `UPDATE tron_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
+ WHERE id=? AND tx_id=? AND state IN (?,?)`, state, logIndex, recovery, p.Id, p.TxId, chainsend.Signed, chainsend.Submitted)
+	if err != nil {
+		return err
+	}
+	if n, e := res.RowsAffected(); e != nil {
+		return e
+	} else if n != 1 {
 		return chainsend.ErrConflict
 	}
+	return nil
+}
+
+// Settle accepts only the outcome of the exact signed, solidified Nile transfer.
+func (s *NileSettlements) Settle(ctx context.Context, p *pm.TronPayout, stored chainreceipt.Stored, failure *chainreceipt.TRONPayoutFailure) error {
+	fee, logIndex, err := verifyNilePayout(p, stored, failure)
+	if err != nil {
+		return err
+	}
+	token := p.AssetId == chainassets.NileWithdrawalUSDT
 	var id int64
 	if err := s.svc.store.conn.QueryRowCtx(ctx, &id, "SELECT settlement_id FROM merchant_nile_settlement_attempt WHERE payout_id=?", p.Id); err != nil {
 		return err
@@ -265,15 +288,8 @@ func (s *NileSettlements) Settle(ctx context.Context, p *pm.TronPayout, stored c
 			state, recovery, bearer = chainsend.TRONFailed, chainsend.RecoveryFailed, ""
 			proof = failure.EvidenceJSON()
 		}
-		res, err := tx.ExecCtx(ctx, `UPDATE tron_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error=''
- WHERE id=? AND tx_id=? AND state IN (?,?)`, state, logIndex, recovery, p.Id, p.TxId, chainsend.Signed, chainsend.Submitted)
-		if err != nil {
+		if err := finishNilePayout(ctx, tx, p, state, recovery, logIndex); err != nil {
 			return err
-		}
-		if n, e := res.RowsAffected(); e != nil {
-			return e
-		} else if n != 1 {
-			return chainsend.ErrConflict
 		}
 		if _, err = tx.ExecCtx(ctx, "UPDATE merchant_nile_settlement_attempt SET actual_sun=?,failure_json=?,fee_bearer=? WHERE payout_id=?", fee, proof, bearer, p.Id); err != nil {
 			return err

@@ -19,6 +19,9 @@ type moveProbe struct {
 	beforeReturn func()
 }
 
+func (p moveProbe) NileTreasuryFees(context.Context, string, string, string, string, int64) (chainassets.NileTreasuryCost, error) {
+	panic("unexpected Nile estimate")
+}
 func (p moveProbe) BaseTreasuryBudget(context.Context, string, string, string, *big.Int, string) (string, error) {
 	panic("unexpected Base estimate")
 }

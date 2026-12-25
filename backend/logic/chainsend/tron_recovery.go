@@ -35,6 +35,11 @@ func (r *TRONRecovery) WithWithdrawalSettlement(f TRONWithdrawalSettlement) *TRO
 	return r
 }
 
+func (r *TRONRecovery) WithTreasuryMove(m TRONTreasurySettlement) *TRONRecovery {
+	r.executor.WithTreasuryMove(m)
+	return r
+}
+
 func (r *TRONRecovery) WithMerchantSettlement(f TRONWithdrawalSettlement) *TRONRecovery {
 	r.executor.WithMerchantSettlement(f)
 	return r

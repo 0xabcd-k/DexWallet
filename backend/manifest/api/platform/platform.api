@@ -3171,7 +3171,7 @@ type (
         FocusIdx string `form:"focusIdx,optional"`
     }
     AdminTreasuryMovesRequest {
-        Network string `form:"network,default=solana-devnet,options=solana-devnet|base-sepolia"`
+        Network string `form:"network,default=solana-devnet,options=solana-devnet|base-sepolia|tron-nile"`
         Page int64 `form:"page,default=1,range=[1:1000000]"`
         Scope string `form:"scope,default=active,options=active|all"`
     }
@@ -3194,6 +3194,11 @@ type (
         Idx string `json:"idx"`
         State string `json:"state,options=pending|approved|rejected|cancelled|sending|delivered|failed"`
         Signature string `json:"signature"`
+        FeeCapTrx string `json:"feeCapTrx,optional,omitempty"`
+        EstimatedFeeTrx string `json:"estimatedFeeTrx,optional,omitempty"`
+        EnergyLimitTrx string `json:"energyLimitTrx,optional,omitempty"`
+        FirstReceiptFeeTrx string `json:"firstReceiptFeeTrx,optional,omitempty"`
+        ActualFeeTrx string `json:"actualFeeTrx,optional,omitempty"`
         FeeEth string `json:"feeEth,optional,omitempty"`
         ActualFeeEth string `json:"actualFeeEth,optional,omitempty"`
         ActualFeeSol string `json:"actualFeeSol"`

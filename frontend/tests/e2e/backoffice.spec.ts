@@ -1158,6 +1158,36 @@ test('Treasury requests show Base fee budgets and actual ETH separately from USD
   await expect(page.getByRole('button', { name: 'Withdraw request' })).toHaveCount(0);
 });
 
+test('Treasury requests show Nile resource estimates and a solid zero burn', async ({ page }) => {
+  await openAdminSession(page);
+  const network = 'tron-nile';
+  const report: AdminTreasuryData = { network, asOf: reviewTime, endpointConfigured: true, registeredCount: 0, hasMore: false, assets: [], wallets: [] };
+  const row: TreasuryMove = { idx: '1000000000000001', state: 'delivered', purpose: 'rebalance', network,
+    sender: 'source', recipient: 'target', assetId: 'tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn', quantity: '1.000001', feeSol: '', fundingSol: '',
+    signature: 'original-nile-id', actualFeeSol: '', fundedSol: '', feeCapTrx: '3.345', energyLimitTrx: '3',
+    estimatedFeeTrx: '1.5', firstReceiptFeeTrx: '0.7', actualFeeTrx: '0',
+    finishedAt: reviewTime, reason: 'Fund payouts', applicantIdx: userIdx, createdAt: reviewTime, reviewerIdx: '1000000000000002',
+    reviewReason: 'Checked', reviewedAt: reviewTime, updatedAt: reviewTime, cancelReason: '', canReview: false, canCancel: false };
+  await page.route('**/api/v1/admin/reconciliation/treasury?*', route => route.fulfill({ json: envelope(report) }));
+  await page.route('**/api/v1/admin/reconciliation/treasury/moves?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('network')).toBe(network);
+    return route.fulfill({ json: envelope({ items: query.get('scope') === 'all' ? [row] : [], enabled: true, hasMore: false }) });
+  });
+  await page.goto('http://127.0.0.1:5175/reconciliation?book=treasury&network=tron-nile');
+  await page.getByRole('button', { name: 'Sweeps and reserve transfers' }).click();
+  await page.getByRole('button', { name: 'All records' }).click();
+  await expect(page.getByText('1.000001 tron-nile:usdt:TYGk3YPGFa7ZLhXfDBd5QzN9Ms9DmPC9tn', { exact: false })).toBeVisible();
+  await expect(page.getByText('original-nile-id')).toBeVisible();
+  await expect(page.getByText('Network budget without free resources 3.345 TRX')).toBeVisible();
+  await expect(page.getByText('Included Energy burn limit 3 TRX')).toBeVisible();
+  await expect(page.getByText('Estimated burn at current resources 1.5 TRX')).toBeVisible();
+  await expect(page.getByText('Included first receipt premium 0.7 TRX')).toBeVisible();
+  await expect(page.getByText('Actual network fee 0 TRX')).toBeVisible();
+  await expect(page.locator('.tr-moves')).not.toContainText('SOL');
+  await expect(page.getByRole('button', { name: 'Withdraw request' })).toHaveCount(0);
+});
+
 test('Treasury reconciliation separates payout coverage, missing balances and in-flight transfers', async ({ page }) => {
   await openAdminSession(page);
   const report: AdminTreasuryData = {

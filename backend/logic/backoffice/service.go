@@ -48,6 +48,7 @@ type Config struct {
 	TONSettlements                   bool                             `json:",optional"`
 	NileSettlementTreasury           string                           `json:",optional"`
 	NileUSDTSettlements              bool                             `json:",optional"`
+	NileTreasuryUSDTEnergyLimitSun   int64                            `json:",optional"`
 	NileSettlementUSDTEnergyLimitSun int64                            `json:",optional"`
 	NileTRXSettlements               bool                             `json:",optional"`
 
@@ -133,6 +134,7 @@ func Authorized(ctx context.Context) (Authorization, error) {
 
 type Service struct {
 	nileUSDTSettlements              bool
+	nileTreasuryUSDTEnergyLimitSun   int64
 	nileSettlementUSDTEnergyLimitSun int64
 	tonSettlementPreview             chainassets.TONWithdrawalConfig
 	tonUSDTSettlements               bool
@@ -257,6 +259,12 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 		}
 		s.nileSettlementTreasury, s.nileTRXSettlements = c.NileSettlementTreasury, c.NileTRXSettlements
 		s.nileUSDTSettlements, s.nileSettlementUSDTEnergyLimitSun = c.NileUSDTSettlements, c.NileSettlementUSDTEnergyLimitSun
+	}
+	if localPaymentsEnabled {
+		if c.NileTreasuryUSDTEnergyLimitSun < 0 {
+			return nil, errors.New("Nile treasury Energy limit cannot be negative")
+		}
+		s.nileTreasuryUSDTEnergyLimitSun = c.NileTreasuryUSDTEnergyLimitSun
 	}
 	if localPaymentsEnabled && c.BaseSepoliaSettlementTreasury != "" {
 		if err := chainassets.CheckBaseWithdrawalTreasury(c.BaseSepoliaSettlementTreasury); err != nil {

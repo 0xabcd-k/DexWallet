@@ -43,6 +43,13 @@ func (s *TRON) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, re
 	return s.insertSigned(ctx, tx, request, payment, until, key)
 }
 
+func (s *TRON) InsertTreasuryMove(ctx context.Context, tx sqlx.Session, id int64, payment tronnative.Transfer, until time.Time, key *ecdsa.PrivateKey) (int64, string, error) {
+	if id <= 0 || s.treasury == nil {
+		return 0, "", ErrInvalidRequest
+	}
+	return s.insertSigned(ctx, tx, TreasuryMoveKey(id), payment, until, key)
+}
+
 func (s *TRON) insertSigned(ctx context.Context, tx sqlx.Session, request string, payment tronnative.Transfer, until time.Time, key *ecdsa.PrivateKey) (int64, string, error) {
 	if err := transaction.RequireSession(ctx, tx); err != nil {
 		return 0, "", err

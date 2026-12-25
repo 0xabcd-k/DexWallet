@@ -464,7 +464,7 @@ type AdminTreasuryMovesData struct {
 }
 
 type AdminTreasuryMovesRequest struct {
-	Network string `form:"network,default=solana-devnet,options=solana-devnet|base-sepolia"`
+	Network string `form:"network,default=solana-devnet,options=solana-devnet|base-sepolia|tron-nile"`
 	Page    int64  `form:"page,default=1,range=[1:1000000]"`
 	Scope   string `form:"scope,default=active,options=active|all"`
 }
@@ -5330,32 +5330,37 @@ type TreasuryBalance struct {
 }
 
 type TreasuryMove struct {
-	Idx          string `json:"idx"`
-	State        string `json:"state,options=pending|approved|rejected|cancelled|sending|delivered|failed"`
-	Signature    string `json:"signature"`
-	FeeEth       string `json:"feeEth,optional,omitempty"`
-	ActualFeeEth string `json:"actualFeeEth,optional,omitempty"`
-	ActualFeeSol string `json:"actualFeeSol"`
-	FundedSol    string `json:"fundedSol"`
-	FinishedAt   int64  `json:"finishedAt"`
-	Purpose      string `json:"purpose,options=sweep|rebalance"`
-	Network      string `json:"network"`
-	Sender       string `json:"sender"`
-	Recipient    string `json:"recipient"`
-	AssetId      string `json:"assetId"`
-	Quantity     string `json:"quantity"`
-	FeeSol       string `json:"feeSol"`
-	FundingSol   string `json:"fundingSol"`
-	ApplicantIdx string `json:"applicantIdx"`
-	Reason       string `json:"reason"`
-	CreatedAt    int64  `json:"createdAt"`
-	ReviewerIdx  string `json:"reviewerIdx"`
-	ReviewReason string `json:"reviewReason"`
-	ReviewedAt   int64  `json:"reviewedAt"`
-	CancelReason string `json:"cancelReason"`
-	UpdatedAt    int64  `json:"updatedAt"`
-	CanReview    bool   `json:"canReview"`
-	CanCancel    bool   `json:"canCancel"`
+	Idx                string `json:"idx"`
+	State              string `json:"state,options=pending|approved|rejected|cancelled|sending|delivered|failed"`
+	Signature          string `json:"signature"`
+	FeeCapTrx          string `json:"feeCapTrx,optional,omitempty"`
+	EstimatedFeeTrx    string `json:"estimatedFeeTrx,optional,omitempty"`
+	EnergyLimitTrx     string `json:"energyLimitTrx,optional,omitempty"`
+	FirstReceiptFeeTrx string `json:"firstReceiptFeeTrx,optional,omitempty"`
+	ActualFeeTrx       string `json:"actualFeeTrx,optional,omitempty"`
+	FeeEth             string `json:"feeEth,optional,omitempty"`
+	ActualFeeEth       string `json:"actualFeeEth,optional,omitempty"`
+	ActualFeeSol       string `json:"actualFeeSol"`
+	FundedSol          string `json:"fundedSol"`
+	FinishedAt         int64  `json:"finishedAt"`
+	Purpose            string `json:"purpose,options=sweep|rebalance"`
+	Network            string `json:"network"`
+	Sender             string `json:"sender"`
+	Recipient          string `json:"recipient"`
+	AssetId            string `json:"assetId"`
+	Quantity           string `json:"quantity"`
+	FeeSol             string `json:"feeSol"`
+	FundingSol         string `json:"fundingSol"`
+	ApplicantIdx       string `json:"applicantIdx"`
+	Reason             string `json:"reason"`
+	CreatedAt          int64  `json:"createdAt"`
+	ReviewerIdx        string `json:"reviewerIdx"`
+	ReviewReason       string `json:"reviewReason"`
+	ReviewedAt         int64  `json:"reviewedAt"`
+	CancelReason       string `json:"cancelReason"`
+	UpdatedAt          int64  `json:"updatedAt"`
+	CanReview          bool   `json:"canReview"`
+	CanCancel          bool   `json:"canCancel"`
 }
 
 type TreasuryMoveResponse struct {

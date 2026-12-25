@@ -41,7 +41,18 @@ func (s *TRON) tokenNode(contract string) (tronTokenNode, error) {
 	return n, nil
 }
 
+type TRONTreasurySettlement interface {
+	ValidateTRONPayout(context.Context, *model.TronPayout) (chainassets.NileTreasuryCost, error)
+	SettleTRONPayout(context.Context, *model.TronPayout, chainreceipt.Stored, *chainreceipt.TRONPayoutFailure) error
+}
+
+func (s *TRON) WithTreasuryMove(m TRONTreasurySettlement) *TRON {
+	s.treasury = m
+	return s
+}
+
 type TRON struct {
+	treasury         TRONTreasurySettlement
 	settleWithdrawal TRONWithdrawalSettlement
 	settleMerchant   TRONWithdrawalSettlement
 	conn             sqlx.SqlConn
@@ -93,7 +104,7 @@ func (s *TRON) PrepareUSDT(ctx context.Context, key, recipient, contract, atoms 
 }
 
 func (s *TRON) prepare(ctx context.Context, key string, payment model.TronPayout) (*model.TronPayout, error) {
-	if _, err := tronnative.AddressBytes(payment.Recipient); err != nil || payment.Recipient == s.sender || strings.HasPrefix(key, MerchantSettlementPrefix) {
+	if _, err := tronnative.AddressBytes(payment.Recipient); err != nil || payment.Recipient == s.sender || strings.HasPrefix(key, MerchantSettlementPrefix) || strings.HasPrefix(key, chainreceipt.TreasuryMovePrefix) {
 		return nil, ErrInvalidRequest
 	}
 	existing := func() (*model.TronPayout, error) {
@@ -237,8 +248,19 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim, check
 		Extra       int64 `db:"first_receipt_fee_sun"`
 	}
 	merchant := strings.HasPrefix(key, MerchantSettlementPrefix)
+	internal := strings.HasPrefix(key, chainreceipt.TreasuryMovePrefix)
 	settle := s.settleWithdrawal
-	if merchant {
+	if internal {
+		if s.treasury == nil {
+			return row, ErrConflict
+		}
+		cost, e := s.treasury.ValidateTRONPayout(ctx, row)
+		if e != nil {
+			return row, e
+		}
+		terms.Budget, terms.Extra, terms.Activation = cost.BudgetSun, cost.ExtraSun, cost.ActivationSun
+		bound, activationFeeSun, settle = true, terms.Activation, s.treasury.SettleTRONPayout
+	} else if merchant {
 		if !chainassets.IsNileWithdrawalAsset(row.AssetId) || s.settleMerchant == nil {
 			return row, ErrConflict
 		}
@@ -309,6 +331,11 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim, check
 	if signed.Expired(time.Now()) {
 		return row, ErrTRONExpired
 	}
+	// An ambiguous treasury broadcast is observation-only, even when a node
+	// no longer reports the transaction in its pending set.
+	if internal && row.Attempts > 0 {
+		return row, ErrOutcomeUnknown
+	}
 	head, err := s.node.NileHead(ctx)
 	if err != nil {
 		return row, err
@@ -325,7 +352,7 @@ func (s *TRON) step(ctx context.Context, key string, claim *recoveryClaim, check
 	if row.State == Submitted {
 		return row, chainreceipt.ErrUnconfirmed
 	}
-	if merchant {
+	if merchant || internal {
 		guard, ok := s.node.(chainassets.NileTransferChecker)
 		if !ok {
 			return row, ErrConflict

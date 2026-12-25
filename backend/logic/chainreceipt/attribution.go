@@ -599,6 +599,15 @@ func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64
 		if err := a.conn.QueryRowCtx(ctx, &version, "SELECT version FROM schema_migrations_business WHERE dirty=0"); err != nil {
 			return empty, err
 		}
+		if version >= 152 {
+			var internal bool
+			if err := a.conn.QueryRowCtx(ctx, &internal, "SELECT EXISTS(SELECT 1 FROM tron_payout WHERE network=? AND tx_id=? AND request_key LIKE ?)", k.Network, k.Signature, TreasuryMovePrefix+"%"); err != nil {
+				return empty, err
+			}
+			if internal {
+				return empty, ErrReceiveConflict
+			}
+		}
 		nileReservation = (nativeNile && version >= 45) || (tokenNile && version >= 46)
 	}
 	if !row.MatchedEventId.Valid {

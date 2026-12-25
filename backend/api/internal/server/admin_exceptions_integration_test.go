@@ -86,6 +86,22 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	if err := json.Unmarshal(moveRaw, &baseList); err != nil || len(baseList.Items) != 1 || baseList.Items[0].Signature != "base-hash" || baseList.Items[0].Quantity != "100.000000000000000001" || baseList.Items[0].FeeEth != "0.000000123456789123" || baseList.Items[0].ActualFeeEth != "0.000000123456789012" || baseList.Items[0].ActualFeeSol != "" || baseList.Items[0].CanCancel {
 		t.Fatal("Base network filter or units", string(moveRaw), err)
 	}
+	if _, err := db.Exec(`INSERT INTO treasury_move(applicant_id,request_key,network,purpose,sender,recipient,asset_id,amount_atoms,fee_lamports,funding_lamports,reason,state,active_sender,reviewer_id,review_reason,reviewed_at,tron_payout_id,payout_signature,fee_cap_sun,estimated_fee_sun)
+ VALUES(999,REPEAT('e',64),'tron-nile','rebalance','source','target','tron-nile:trx','100001',0,0,'test','sending','source',998,'ok',UTC_TIMESTAMP(6),80,'nile-id',267000,0)`); err != nil {
+		t.Fatal(err)
+	}
+	_, moveRaw = call("GET", moves+"?network=tron-nile&scope=active", admin, nil, 200, "OK")
+	var nileList types.AdminTreasuryMovesData
+	if err := json.Unmarshal(moveRaw, &nileList); err != nil || len(nileList.Items) != 1 || nileList.Items[0].FeeCapTrx != "0.267" || nileList.Items[0].EstimatedFeeTrx != "0" || nileList.Items[0].ActualFeeTrx != "" || nileList.Items[0].Quantity != "0.100001" || nileList.Items[0].FeeSol != "" {
+		t.Fatal("pending Nile cost", string(moveRaw), err)
+	}
+	if _, err := db.Exec(`UPDATE treasury_move SET state='delivered',active_sender=NULL,finished_at=UTC_TIMESTAMP(6),actual_fee_sun=0 WHERE tron_payout_id=80`); err != nil {
+		t.Fatal(err)
+	}
+	_, moveRaw = call("GET", moves+"?network=tron-nile&scope=all", admin, nil, 200, "OK")
+	if err := json.Unmarshal(moveRaw, &nileList); err != nil || len(nileList.Items) != 1 || nileList.Items[0].ActualFeeTrx != "0" || nileList.Items[0].Signature != "nile-id" {
+		t.Fatal("solid zero burn", string(moveRaw), err)
+	}
 	const credits = "/v1/admin/reconciliation/chain-usd"
 	call("GET", credits, user, nil, 401, "UNAUTHENTICATED")
 	call("GET", credits+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/tronnative"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
@@ -47,6 +48,7 @@ type TreasuryMove = model.TreasuryMove
 
 type MoveEstimator interface {
 	Catalog() []chainassets.Network
+	NileTreasuryFees(ctx context.Context, asset, sender, recipient, atoms string, limit int64) (chainassets.NileTreasuryCost, error)
 	BaseTreasuryBudget(ctx context.Context, asset, from, to string, amount *big.Int, reviewedWei string) (string, error)
 	TreasuryMoveFees(ctx context.Context, asset, sender, recipient, atoms string) (fee, funding int64, err error)
 }
@@ -98,12 +100,19 @@ func (q MoveRequest) proposal(admin int64) (TreasuryMove, error) {
 		if q.Sender == q.Recipient {
 			return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
 		}
+	} else if chainassets.IsNileWithdrawalAsset(q.AssetID) {
+		network = chainassets.TRONNile
+		_, fromErr := tronnative.AddressBytes(q.Sender)
+		_, toErr := tronnative.AddressBytes(q.Recipient)
+		if fromErr != nil || toErr != nil {
+			return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
+		}
 	} else if _, fraction, _ := strings.Cut(q.Quantity, "."); len(fraction) > solScale {
 		return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
 	}
 	value, err := decimal.NewFromString(q.Quantity)
 	atoms := value.Shift(moveDecimals(q.AssetID))
-	if err != nil || !atoms.IsPositive() || !atoms.IsInteger() || (network == chainassets.SolanaDevnet && !atoms.BigInt().IsUint64()) {
+	if err != nil || !atoms.IsPositive() || !atoms.IsInteger() || (q.AssetID == chainassets.TRONNileTRX && !atoms.BigInt().IsInt64()) || (network == chainassets.SolanaDevnet && !atoms.BigInt().IsUint64()) {
 		return TreasuryMove{}, apperror.New(apperror.InvalidArgument, err)
 	}
 	return TreasuryMove{ApplicantId: admin, RequestKey: q.RequestKey, Network: network,
@@ -151,6 +160,8 @@ func (m *store) checkMoveRoute(ctx context.Context, r TreasuryMove, wallets []Tr
 	query, confirmed, failed := `SELECT EXISTS(SELECT 1 FROM solana_payout WHERE sender=? AND state NOT IN (?,?) AND recovery_state NOT IN (?,?))`, chainsend.SolanaConfirmed, chainsend.SolanaFailed
 	if r.Network == chainassets.BaseSepolia {
 		query, confirmed, failed = `SELECT EXISTS(SELECT 1 FROM base_payout WHERE sender=? AND state NOT IN (?,?) AND recovery_state NOT IN (?,?))`, chainsend.BaseConfirmed, chainsend.BaseFailed
+	} else if r.Network == chainassets.TRONNile {
+		query, confirmed, failed = `SELECT EXISTS(SELECT 1 FROM tron_payout WHERE network='`+chainassets.TRONNile+`' AND sender=? AND state NOT IN (?,?) AND recovery_state NOT IN (?,?))`, chainsend.TRONConfirmed, chainsend.TRONFailed
 	}
 	err := m.conn.QueryRowCtx(ctx, &busy, query, r.Sender, confirmed, failed, chainsend.RecoveryConfirmed, chainsend.RecoveryFailed)
 	if err != nil {
@@ -197,6 +208,9 @@ func (s *Service) estimateMove(ctx context.Context, r *TreasuryMove, wallets []T
 				r.FeeWei = budget
 				return nil
 			}
+			if r.Network == chainassets.TRONNile {
+				return s.estimateNileMove(ctx, r, node)
+			}
 			fee, funding, err := node.TreasuryMoveFees(ctx, r.AssetId, r.Sender, r.Recipient, r.AmountAtoms)
 			if err != nil {
 				return err
@@ -210,6 +224,37 @@ func (s *Service) estimateMove(ctx context.Context, r *TreasuryMove, wallets []T
 		return apperror.New(apperror.InvalidArgument, errors.New("unsupported transfer asset"))
 	}
 	return apperror.New(apperror.ServiceUnavailable, errors.New("transfer network disabled"))
+}
+
+func (s *Service) estimateNileMove(ctx context.Context, r *TreasuryMove, node MoveEstimator) error {
+	limit := s.nileTreasuryUSDTEnergyLimitSun
+	if r.AssetId == chainassets.NileWithdrawalUSDT {
+		if limit <= 0 {
+			return apperror.New(apperror.ServiceUnavailable, errors.New("Nile treasury Energy limit not configured"))
+		}
+		if r.EnergyLimitSun > limit {
+			return apperror.New(apperror.Conflict, chainassets.ErrNileWithdrawalTermsChanged)
+		}
+		if r.EnergyLimitSun > 0 {
+			limit = r.EnergyLimitSun
+		}
+	}
+	cost, e := node.NileTreasuryFees(ctx, r.AssetId, r.Sender, r.Recipient, r.AmountAtoms, limit)
+	if e != nil {
+		return e
+	}
+	// Recheck the approved ceiling without replacing the estimate seen by the reviewer.
+	if r.FeeCapSun > 0 {
+		activationChanged := cost.ActivationSun > 0 && cost.ActivationSun != r.ActivationFeeSun
+		newPremium := cost.ExtraSun > 0 && r.FirstReceiptFeeSun == 0
+		if cost.BudgetSun > r.FeeCapSun || activationChanged || newPremium {
+			return apperror.New(apperror.Conflict, chainassets.ErrNileWithdrawalTermsChanged)
+		}
+		return nil
+	}
+	r.FeeCapSun, r.EstimatedFeeSun, r.ActivationFeeSun = cost.BudgetSun, cost.EstimatedSun, cost.ActivationSun
+	r.EnergyLimitSun, r.FirstReceiptFeeSun = cost.EnergyLimitSun, cost.ExtraSun
+	return nil
 }
 
 func (s *Service) authorizeMove(ctx context.Context, a Actor) error {
@@ -261,7 +306,7 @@ func (s *Service) ApplyTreasuryMove(ctx context.Context, a Actor, q MoveRequest,
 		if e != nil {
 			return e
 		}
-		summary := fmt.Sprintf("%s %s %s -> %s %s atoms=%s lamports=%d funding=%d wei=%s", r.State, r.Purpose, r.Sender, r.Recipient, r.AssetId, r.AmountAtoms, r.FeeLamports, r.FundingLamports, r.FeeWei)
+		summary := fmt.Sprintf("%s %s %s -> %s %s atoms=%s lamports=%d funding=%d wei=%s cap_sun=%d energy_limit_sun=%d", r.State, r.Purpose, r.Sender, r.Recipient, r.AssetId, r.AmountAtoms, r.FeeLamports, r.FundingLamports, r.FeeWei, r.FeeCapSun, r.EnergyLimitSun)
 		return s.audit(ctx, m, a, actionApplyMove, TreasuryMoveRealm, &Account{Id: r.Id}, "", summary, r.Reason, ResultSuccess)
 	})
 	var dup *mysql.MySQLError
@@ -281,7 +326,7 @@ func (s *Service) AdminTreasuryMoves(ctx context.Context, a Actor, network, scop
 	if err = s.authorizeReconciliation(ctx, a, page); err != nil {
 		return
 	}
-	if network != chainassets.SolanaDevnet && network != chainassets.BaseSepolia {
+	if network != chainassets.SolanaDevnet && network != chainassets.BaseSepolia && network != chainassets.TRONNile {
 		return nil, false, false, apperror.New(apperror.InvalidArgument, nil)
 	}
 	query := "SELECT * FROM treasury_move WHERE network=?"

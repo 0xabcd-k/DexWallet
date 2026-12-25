@@ -74,7 +74,7 @@ func (d *ServiceContext) StartBackground(ctx context.Context) error {
 		return err
 	}
 	if d.Backoffice != nil && d.Backoffice.RefundsEnabled() {
-		recovery.WithMerchantSettlement(d.Backoffice.NileSettlements().Settle)
+		recovery.WithMerchantSettlement(d.Backoffice.NileSettlements().Settle).WithTreasuryMove(d.Backoffice.NileMoves())
 	}
 	d.TRONRecovery = chainsend.NewRecoveryRuntime(recovery.WithWithdrawalSettlement(d.Withdrawals.SettleNile))
 	return d.TRONRecovery.Start(ctx)

@@ -81,5 +81,6 @@ func (c Config) TreasuryAddresses(network string) []domain.TreasuryAddress {
 
 // Review resolves the network from the immutable request, never from the reviewer.
 func (c Config) TreasuryMoveAddresses() []domain.TreasuryAddress {
-	return append(c.TreasuryAddresses(chainassets.SolanaDevnet), c.TreasuryAddresses(chainassets.BaseSepolia)...)
+	addresses := append(c.TreasuryAddresses(chainassets.SolanaDevnet), c.TreasuryAddresses(chainassets.BaseSepolia)...)
+	return append(addresses, c.TreasuryAddresses(chainassets.TRONNile)...)
 }

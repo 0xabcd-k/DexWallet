@@ -358,7 +358,7 @@ function MoveRequests({ report }: { report: AdminTreasuryData }) {
         {(['active', 'all'] as const).map(key => <button key={key} aria-pressed={scope === key} onClick={() => load(key)}>{t('tmScope_' + key)}</button>)}
       </div>
     </div>
-    <p>{t(report.network === 'base-sepolia' ? 'tmBaseBoundary' : 'tmBoundary')}</p>
+    <p>{t(report.network === 'tron-nile' ? 'tmNileBoundary' : report.network === 'base-sepolia' ? 'tmBaseBoundary' : 'tmBoundary')}</p>
     {error !== undefined ? <Failure error={error}/> : !data ? <p role="status">{t('common:loading')}</p> : <>
       <TreasuryMovePanel report={report} data={data} reload={() => load('all')}/>
       <Paging page={page} count={data.items.length} hasMore={data.hasMore} busy={false} onPage={setPage}/>
@@ -375,7 +375,7 @@ function TreasuryBook() {
   const network = treasuryNetworks.find(key => params.get('network') === key) ?? treasuryNetworks[0];
   const n = Number(params.get('page'));
   const page = Number.isInteger(n) && n > 0 && n <= 1000000 ? n : 1;
-  const supportsMoves = network === 'solana-devnet' || network === 'base-sepolia';
+  const supportsMoves = network === 'solana-devnet' || network === 'base-sepolia' || network === 'tron-nile';
   const query = new URLSearchParams({ network, page: String(page) });
   const { data, error } = useReconciliation<AdminTreasuryData>('/reconciliation/treasury?' + query, revision);
   const change = (id: string, next = 1) => setParams({ book: 'treasury', network: id, page: String(next) }, { state });

@@ -8,6 +8,8 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/shopspring/decimal"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -65,7 +67,20 @@ func moveData(s *domain.Service, a domain.Actor, r domain.TreasuryMove) (v types
 		v.ActualFeeSol = domain.MoveSOL(r.ActualFeeLamports)
 		v.FundedSol = domain.MoveSOL(r.FundedLamports)
 	}
-	if r.FeeWei != "" {
+	if r.Network == chainassets.TRONNile {
+		trx := func(sun int64) string { return decimal.New(sun, -6).String() }
+		v.FeeSol, v.ActualFeeSol, v.FundingSol, v.FundedSol = "", "", "", ""
+		v.FeeCapTrx, v.EstimatedFeeTrx = trx(r.FeeCapSun), trx(r.EstimatedFeeSun)
+		if r.EnergyLimitSun > 0 {
+			v.EnergyLimitTrx = trx(r.EnergyLimitSun)
+		}
+		if r.FirstReceiptFeeSun > 0 {
+			v.FirstReceiptFeeTrx = trx(r.FirstReceiptFeeSun)
+		}
+		if r.ActualFeeSun.Valid {
+			v.ActualFeeTrx = trx(r.ActualFeeSun.Int64)
+		}
+	} else if r.FeeWei != "" {
 		v.FeeSol, v.ActualFeeSol, v.FundingSol, v.FundedSol = "", "", "", ""
 		if v.FeeEth, err = domain.MoveETH(r.FeeWei); err != nil {
 			return

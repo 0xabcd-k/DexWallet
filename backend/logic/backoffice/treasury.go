@@ -135,7 +135,7 @@ func (b *treasuryBook) addPayout(p treasuryPayout) {
 		return
 	}
 	qty := p.Atoms.Shift(-int32(a.decimals))
-	if (b.network.ID == chainassets.SolanaDevnet || b.network.ID == chainassets.BaseSepolia) && strings.HasPrefix(p.RequestKey, chainreceipt.TreasuryMovePrefix) {
+	if (b.network.ID == chainassets.SolanaDevnet || b.network.ID == chainassets.BaseSepolia || b.network.ID == chainassets.TRONNile) && strings.HasPrefix(p.RequestKey, chainreceipt.TreasuryMovePrefix) {
 		// A sweep can start outside the payout pool. Neither endpoint can
 		// contribute a reliable net figure until settlement.
 		a.InternalInFlight = a.InternalInFlight.Add(qty)
