@@ -170,6 +170,13 @@ type SolDepositObservation struct {
 // Read history first. Only finalized metadata for the exact signed wire can
 // close an order. Until then a missing result is an observation, not a failure.
 func (s *Service) ObserveSolDeposit(ctx context.Context, wire []byte, terms SolDepositTerms) (SolDepositObservation, error) {
+	if !terms.Valid() {
+		return SolDepositObservation{}, errors.New("invalid Solana deposit terms")
+	}
+	return s.observeSolTransfer(ctx, wire, terms)
+}
+
+func (s *Service) observeSolTransfer(ctx context.Context, wire []byte, terms SolDepositTerms) (SolDepositObservation, error) {
 	var obs SolDepositObservation
 	if len(wire) <= 129 || wire[0] != 2 {
 		return obs, errors.New("invalid deposit envelope")
@@ -238,7 +245,7 @@ func (s *Service) ObserveSolDeposit(ctx context.Context, wire []byte, terms SolD
 	if failed && m.Err[0] != '{' && m.Err[0] != '"' {
 		return obs, errors.New("invalid finalized transaction error")
 	}
-	if !terms.Valid() || m.Fee != terms.FeeLamports || len(m.PreBalances) != len(m.PostBalances) {
+	if m.Fee != terms.FeeLamports || len(m.PreBalances) != len(m.PostBalances) {
 		return obs, errors.New("unexpected finalized fee or balance count")
 	}
 	for i := range m.PreBalances {

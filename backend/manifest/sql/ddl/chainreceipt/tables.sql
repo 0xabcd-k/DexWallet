@@ -323,3 +323,36 @@ CREATE TABLE chain_receipt_supplement (
     UNIQUE KEY uk_sol_supplement_proposal (proposal_idx),
     KEY idx_sol_supplement_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE chain_sol_shortfall (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    request_id BIGINT NOT NULL,
+    first_event_id BIGINT NOT NULL,
+    first_revision BIGINT NOT NULL,
+    previous_id BIGINT NOT NULL DEFAULT 0,
+    attempt_idx CHAR(32) NOT NULL,
+    responsibility VARCHAR(16) NOT NULL,
+    state VARCHAR(20) NOT NULL,
+    prior_usd DECIMAL(20,2) NOT NULL DEFAULT 0,
+    limit_usd DECIMAL(20,2) NOT NULL DEFAULT 0,
+    accepted_at DATETIME(6) NULL,
+    quote_json TEXT NULL,
+    user_id BIGINT NULL,
+    wallet_signature VARCHAR(88) NOT NULL DEFAULT '',
+    hold_id BIGINT NULL,
+    tx_signature VARCHAR(88) NULL,
+    final_slot BIGINT NULL,
+    second_event_id BIGINT NULL,
+    fee_bearer VARCHAR(16) NOT NULL DEFAULT '',
+    charged_usd DECIMAL(20,2) NOT NULL DEFAULT 0,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_shortfall_sequence (request_id,previous_id),
+    UNIQUE KEY uk_shortfall_attempt (attempt_idx),
+    UNIQUE KEY uk_shortfall_tx (tx_signature),
+    UNIQUE KEY uk_shortfall_second (second_event_id),
+    KEY idx_shortfall_daily (user_id,accepted_at),
+    KEY idx_shortfall_latest (request_id,id),
+    KEY idx_shortfall_first (first_event_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

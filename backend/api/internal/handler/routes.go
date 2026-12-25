@@ -516,6 +516,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.ReviewSurplusHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/exceptions/:idx/review-sol-shortfall",
+					Handler: backoffice.ReviewSolShortfallHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodGet,
 					Path:    "/v1/admin/merchant-applications",
 					Handler: backoffice.MerchantApplicationsHandler(serverCtx),
@@ -1278,6 +1283,21 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPost,
 					Path:    "/v1/user/merchant-checkout/reserve-ton-fees",
 					Handler: checkout.ReserveMerchantTonFeesHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/sol-shortfalls/authorize",
+					Handler: checkout.AuthorizeSolShortfallHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/sol-shortfalls/list",
+					Handler: checkout.ListSolShortfallsHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/sol-shortfalls/quote",
+					Handler: checkout.QuoteSolShortfallHandler(serverCtx),
 				},
 				{
 					Method:  http.MethodPost,

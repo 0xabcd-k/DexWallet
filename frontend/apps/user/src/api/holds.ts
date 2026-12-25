@@ -7,7 +7,7 @@ export const HOLD_PAGE_SIZE = 20;
 const holdTypes = new Set([
   'combined_ton_return', 'combined_base_return', 'combined_base_principal', 'combined_ton_principal', 'combined_sol_principal', 'combined_sol_failure', 'combined_sol_return', 'combined_return_ata',
   'withdrawal', 'withdrawal_fee', 'ton_merchant_failure', 'ton_merchant_change', 'ton_deposit_gas_fee',
-  'base_deposit_gas_fee', 'base_gas_fee', 'sol_gas_fee', 'payment',
+  'base_deposit_gas_fee', 'base_gas_fee', 'sol_gas_fee', 'sol_shortfall_fee', 'payment',
 ]);
 const amountPattern = /^(0|[1-9]\d{0,17})\.\d{2}$/;
 export const decodeHolds: Decoder<AccountHoldsData> = value => {

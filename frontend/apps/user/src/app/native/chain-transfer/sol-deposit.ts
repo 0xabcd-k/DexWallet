@@ -108,9 +108,12 @@ export function checkedSolMessage(q: DepositQuoteData, o: SolDepositOrderData) {
 }
 
 function nativeSolMessage(msg: Uint8Array, keys: Uint8Array[], quantity: Uint8Array, memo: Uint8Array) {
-  const header = Uint8Array.of(2, 0, 2, 5);
-  const blockStart = header.length + 5 * 32;
-  return concatBytes(header, ...keys, new Uint8Array(32), memoProgram, msg.slice(blockStart, blockStart + 32),
+  const blockStart = 4 + 5 * 32;
+  return sponsoredSolTransfer(msg.slice(blockStart, blockStart + 32), keys, quantity, memo);
+}
+
+export function sponsoredSolTransfer(block: Uint8Array, keys: Uint8Array[], quantity: Uint8Array, memo: Uint8Array) {
+  return concatBytes(Uint8Array.of(2, 0, 2, 5), ...keys, new Uint8Array(32), memoProgram, block,
     Uint8Array.of(2, 3, 2, 1, 2, 12, 2, 0, 0, 0), quantity, Uint8Array.of(4, 0, memo.length), memo);
 }
 

@@ -1,0 +1,95 @@
+package chainreceipt
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+const SolShortfallApplied = "applied"
+
+// The caller locks the original request first. Restrict new payments to a
+// dedicated SOL address and a single, direct, already finalized first payment.
+func LockSolShortfall(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveRequest, first int64) (SupplementPart, error) {
+	var p SupplementPart
+	if q.MatchedEventId.Valid || q.Purpose != ReceiveMerchantPayment || q.AssetId != chainassets.SolanaDevnetSOL || q.PaymentReference != "" {
+		return p, ErrReceiveMismatch
+	}
+	err := tx.QueryRowCtx(ctx, &p, `SELECT e.*,x.signature,x.slot,x.evidence_json,x.fee_payer,a.route`+CollectionSources+`
+ AND e.id=? AND a.id=? AND a.route=? AND x.network=? AND c.id IS NULL AND z.event_id IS NULL AND src.id IS NULL
+ AND e.source_owner=? AND e.asset_id=? FOR UPDATE`, first, q.AddressId, SingleUseAddress, chainassets.SolanaDevnet, q.PayerOwner, q.AssetId)
+	if err != nil {
+		return p, err
+	}
+	when, ok := directSolTransferTime(q.PayerOwner, p.Signature, p.Slot, p.Evidence, eventFacts(&p.ChainTransferEvent))
+	if !ok || p.FeePayer != q.PayerOwner || when < q.OpensAt || when >= q.ExpiresAt || !atoms(q.AmountAtoms) || !lessAtoms(p.AmountAtoms, q.AmountAtoms) {
+		return p, ErrReceiveMismatch
+	}
+	return p, nil
+}
+
+// Never ask for new funds if an existing receipt can already close the gap.
+// Only the expected platform signature may be excluded during finalization.
+func CheckSolShortfallGap(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveRequest, p SupplementPart, exclude string) error {
+	due, err := MerchantShortfall(q, p.AmountAtoms)
+	if err != nil {
+		return err
+	}
+	var id int64
+	err = tx.QueryRowCtx(ctx, &id, `SELECT e.id`+CollectionSources+` AND a.id=? AND e.id<>? AND e.source_owner=? AND e.asset_id=?
+ AND e.amount_atoms IN (?,?) AND x.signature<>? AND c.id IS NULL AND z.event_id IS NULL LIMIT 1 FOR UPDATE`,
+		q.AddressId, p.Id, q.PayerOwner, q.AssetId, due, q.AmountAtoms, exclude)
+	if err == nil {
+		return ErrReceiveConflict
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	err = tx.QueryRowCtx(ctx, &id, "SELECT request_id FROM chain_receipt_supplement WHERE request_id=? FOR UPDATE", q.Id)
+	if err == nil {
+		return ErrReceiveConflict
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	return nil
+}
+
+// A sponsored second leg is never admitted to generic receipt matching.
+// The executor verified the finalized wire and both signatures. Bind only
+// that exact stored event and use its block time, even after a slow recovery.
+func SolShortfallDelivery(ctx context.Context, tx sqlx.Session, q *model.ChainReceiveRequest, p SupplementPart, signature, sponsor string, slot, fee int64) (int64, bool, error) {
+	var part SupplementPart
+	err := tx.QueryRowCtx(ctx, &part, `SELECT e.*,x.signature,x.slot,x.evidence_json,x.fee_payer,a.route`+CollectionSources+`
+ AND a.id=? AND x.signature=? AND x.network=? AND x.slot=? AND x.fee_atoms=? AND x.fee_payer=?
+ AND e.instruction_index=0 AND e.event_kind=? AND e.source_owner=? AND e.asset_id=? AND c.id IS NULL AND z.event_id IS NULL AND src.id IS NULL FOR UPDATE`,
+		q.AddressId, signature, chainassets.SolanaDevnet, slot, strconv.FormatInt(fee, 10), sponsor, SolanaInstruction, q.PayerOwner, q.AssetId)
+	if err != nil {
+		return 0, false, err
+	}
+	due, err := MerchantShortfall(q, p.AmountAtoms)
+	if err != nil || due != part.AmountAtoms {
+		return 0, false, ErrReceiveMismatch
+	}
+	proof, ref, err := combinedMemo([]byte(part.Evidence))
+	if err != nil || ref != nil || proof.BlockTime <= 0 || !proof.nativeCredit(eventFacts(&part.ChainTransferEvent)) {
+		return 0, false, ErrReceiveMismatch
+	}
+	return part.Id, slot > p.Slot && proof.BlockTime >= q.OpensAt && proof.BlockTime < q.ExpiresAt, nil
+}
+
+func (a *Attribution) confirmedSponsoredSOL(ctx context.Context, q *model.ChainReceiveRequest, first, ev *model.ChainTransferEvent, tx *model.ChainObservedTransaction) (bool, error) {
+	if tx.Network != chainassets.SolanaDevnet || q.AssetId != chainassets.SolanaDevnetSOL || ev.AssetId != q.AssetId || ev.SourceOwner != q.PayerOwner || ev.InstructionIndex != 0 || tx.FeePayer == ev.SourceOwner {
+		return false, nil
+	}
+	var ok bool
+	err := a.conn.QueryRowCtx(ctx, &ok, `SELECT EXISTS(SELECT 1 FROM chain_sol_shortfall h JOIN chain_receipt_supplement p
+ ON p.request_id=h.request_id AND p.proposal_idx=h.attempt_idx AND p.wallet_signature=h.wallet_signature
+ WHERE h.request_id=? AND h.first_event_id=? AND h.second_event_id=? AND h.tx_signature=? AND h.final_slot=? AND h.state=?)`, q.Id, first.Id, ev.Id, tx.Signature, tx.Slot, SolShortfallApplied)
+	return ok, err
+}

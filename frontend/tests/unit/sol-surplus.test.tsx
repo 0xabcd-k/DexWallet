@@ -17,6 +17,8 @@ import jettonFixture from '../../../backend/api/internal/logic/checkout/testdata
 import tonFixture from '../../../backend/api/internal/logic/checkout/testdata/ton-surplus.json';
 import * as tonRefund from '../../apps/user/src/app/native/chain-transfer/ton-surplus';
 import { confirmSupplement } from '../../apps/user/src/app/native/chain-transfer/receipt-supplement';
+import { shortfallMessage } from '../../apps/user/src/app/native/chain-transfer/sol-shortfall';
+import shortfall from '../../../backend/api/internal/logic/checkout/testdata/sol-shortfall.json';
 import { WalletPicker } from '../../apps/user/src/view/sol-surplus';
 
 const idx = '01234567890123456';
@@ -677,3 +679,42 @@ for (const token of [false, true]) {
     expect(screen.queryByText('Receipts linked')).toBeNull();
   });
 }
+
+it('rebuilds the two-signer shortfall transfer and rejects a changed gap, collector, or fee', () => {
+  const q = shortfall.quote;
+  vi.spyOn(Date, 'now').mockReturnValue((q.validUntil - 45) * 1000);
+  expect(Buffer.from(shortfallMessage(idx, q.wallet, q, q)).toString('base64')).toBe(shortfall.message);
+  for (const patch of [{ collector: q.wallet }, { dueLamports: '300000001' }, { responsibility: 'platform' },
+    { priorUsd: '0.00' }, { firstSignature: outgoing }, { feeUsd: '0.02' }, { validUntil: 1 }]) {
+    expect(() => shortfallMessage(idx, q.wallet, q, { ...q, ...patch })).toThrow();
+  }
+});
+
+it.each([true, false])('separates active SOL payment from receipt linking, execution %s', async enabled => {
+  const q = { ...shortfall.quote, executionEnabled: enabled };
+  vi.spyOn(Date, 'now').mockReturnValue((q.validUntil - 45) * 1000);
+  const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValueOnce('read').mockResolvedValueOnce('pay');
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode, opts) => {
+    if (path.endsWith('/list')) return decode({ data: { items: [q], hasMore: false } });
+    if (path.endsWith('/quote')) return decode({ data: q });
+    expect(path).toBe('/v1/user/sol-shortfalls/authorize');
+    expect(opts?.body).toEqual({ attemptIdx: q.attemptIdx, walletSignature: 'pay' });
+    return decode({ data: { ...q, state: 'authorized' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx} supplement/></I18nextProvider>);
+  fireEvent.click(await screen.findByText('Pay missing SOL'));
+  fireEvent.click(await screen.findByText('Sign to view shortfalls'));
+  fireEvent.click(await screen.findByText('Get payment quote'));
+  expect(await screen.findByText('0.00001 SOL')).toBeVisible();
+  expect(screen.getByText('0.3 SOL')).toBeVisible();
+  expect(sign).toHaveBeenCalledTimes(1);
+  if (!enabled) {
+    expect(screen.queryByText('Sign and pay 0.3 SOL')).toBeNull();
+    expect(screen.getByText(/Estimate only/)).toBeVisible();
+    return;
+  }
+  fireEvent.click(screen.getByText('Sign and pay 0.3 SOL'));
+  expect(await screen.findByText('Signed, awaiting platform submission')).toBeVisible();
+  expect(Buffer.from(sign.mock.calls[1]![3]).toString('base64')).toBe(shortfall.message);
+});

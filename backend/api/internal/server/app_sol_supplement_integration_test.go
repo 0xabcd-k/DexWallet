@@ -75,6 +75,9 @@ func checkAppSolSupplementHTTP(t *testing.T, db *sql.DB, admin, user, userIdx st
 		}
 		return n
 	}()
+	review := types.ReviewSolShortfallRequest{RequestIdx: a.RequestIdx, Signature: first, Reason: "verified shortfall", Responsibility: "payer"}
+	call("POST", desk+a.Idx+"/review-sol-shortfall", user, review, 401, "UNAUTHENTICATED")
+	call("POST", desk+a.Idx+"/review-sol-shortfall", admin, review, 409, "CONFLICT")
 	path := desk + a.Idx + "/prepare-sol-supplement"
 	in := types.PrepareSolSupplementRequest{RequestIdx: a.RequestIdx, Signature: first, SecondEventIdx: rows[wrong].Idx, Reason: "verified two receipts"}
 	call("POST", path, user, in, 401, "UNAUTHENTICATED")
@@ -115,6 +118,14 @@ func checkAppSolSupplementHTTP(t *testing.T, db *sql.DB, admin, user, userIdx st
 	*origin = ""
 	call("POST", app+"list", user, req, 403, "PERMISSION_DENIED")
 	*origin = httpapi.TestAppOrigin
+	const short = "/v1/user/sol-shortfalls/list"
+	access := types.SolShortfallListRequest{Page: 1, Wallet: wallet, ReadUntil: until, ReadSignature: req.ReadSignature}
+	call("POST", short, user, access, 403, "PERMISSION_DENIED")
+	access.ReadSignature = sign(fmt.Sprintf("DexWallet SOL shortfall inquiry v1\nNetwork: solana-devnet\nAccount: %s\nWallet: %s\nRead shortfalls and get quotes only. No payment or fee authorization.\nValid until (Unix): %d", userIdx, wallet, until))
+	*origin = ""
+	call("POST", short, user, access, 403, "PERMISSION_DENIED")
+	*origin = httpapi.TestAppOrigin
+	call("POST", short, user, access, 200, "OK")
 	wrongAsset := req
 	wrongAsset.AssetId = chainassets.SolanaDevnetUSDC
 	call("POST", app+"list", user, wrongAsset, 403, "PERMISSION_DENIED")

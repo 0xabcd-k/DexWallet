@@ -84,6 +84,7 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 			cfg = bo.Config{BaseSepoliaSettlementTreasury: treasury, BaseSepoliaETHSettlements: enabled == eth, BaseSepoliaUSDCSettlements: enabled != eth,
 				BaseSepoliaETHUnappliedRefunds: enabled == eth, BaseSepoliaUSDCUnappliedRefunds: enabled != eth}
 		}
+		cfg.DevnetSOLShortfalls = enabled
 		cfg.DevnetSOLUnappliedRefunds = enabled
 		cfg.DevnetUSDCUnappliedRefunds = enabled && token == chainassets.SolanaDevnetUSDC
 		cfg.DevnetTestUSDTUnappliedRefunds = enabled && token == merchantTestUSDT

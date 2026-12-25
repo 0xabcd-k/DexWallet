@@ -1775,6 +1775,62 @@ type (
         TraceId string `json:"traceId"`
         Data BaseSupplementItem `json:"data"`
     }
+    SolShortfallListRequest {
+        Wallet string `json:"wallet"`
+        ReadUntil int64 `json:"readUntil"`
+        ReadSignature string `json:"readSignature"`
+        Page int64 `json:"page,default=1"`
+    }
+    SolShortfallQuoteRequest {
+        AttemptIdx string `json:"attemptIdx"`
+        Wallet string `json:"wallet"`
+        ReadUntil int64 `json:"readUntil"`
+        ReadSignature string `json:"readSignature"`
+    }
+    SolShortfallAuthorizeRequest {
+        AttemptIdx string `json:"attemptIdx"`
+        WalletSignature string `json:"walletSignature"`
+    }
+    SolShortfallItem {
+        AttemptIdx string `json:"attemptIdx"`
+        RequestIdx string `json:"requestIdx"`
+        MerchantIdx string `json:"merchantIdx"`
+        Wallet string `json:"wallet"`
+        Collector string `json:"collector"`
+        FirstSignature string `json:"firstSignature"`
+        TotalLamports string `json:"totalLamports"`
+        FirstLamports string `json:"firstLamports"`
+        DueLamports string `json:"dueLamports"`
+        ExpiresAt int64 `json:"expiresAt"`
+        Responsibility string `json:"responsibility"`
+        State string `json:"state"`
+        PriorUsd string `json:"priorUsd"`
+        ChargedUsd string `json:"chargedUsd"`
+        TxSignature string `json:"txSignature,optional,omitempty"`
+        Sponsor string `json:"sponsor,optional,omitempty"`
+        Blockhash string `json:"blockhash,optional,omitempty"`
+        FeeLamports string `json:"feeLamports,optional,omitempty"`
+        FeeUsd string `json:"feeUsd,optional,omitempty"`
+        SolUsd string `json:"solUsd,optional,omitempty"`
+        ValidUntil int64 `json:"validUntil,optional,omitempty"`
+        ExecutionEnabled bool `json:"executionEnabled,optional,omitempty"`
+    }
+    SolShortfallListData {
+        Items []SolShortfallItem `json:"items"`
+        HasMore bool `json:"hasMore"`
+    }
+    SolShortfallListResponse {
+        Code string `json:"code"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data SolShortfallListData `json:"data"`
+    }
+    SolShortfallResponse {
+        Code string `json:"code"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data SolShortfallItem `json:"data"`
+    }
     SolSupplementListRequest {
         AssetId string `json:"assetId,optional"`
         Wallet string `json:"wallet"`
@@ -3205,6 +3261,10 @@ type (
         CanAllocate bool `json:"canAllocate"`
         ReceiptMint string `json:"receiptMint,optional,omitempty"`
         ShortQuantity string `json:"shortQuantity,optional,omitempty"`
+        ShortfallIdx string `json:"shortfallIdx,optional,omitempty"`
+        ShortfallState string `json:"shortfallState,optional,omitempty"`
+        ShortfallSignature string `json:"shortfallSignature,optional,omitempty"`
+        CanReviewShortfall bool `json:"canReviewShortfall,optional,omitempty"`
         CanPrepareSupplement bool `json:"canPrepareSupplement,optional,omitempty"`
         SupplementPartnerIdx string `json:"supplementPartnerIdx,optional,omitempty"`
         ReturnState string `json:"returnState,optional,omitempty"`
@@ -3270,6 +3330,16 @@ type (
         Signature string `json:"signature"`
         Revision int64 `json:"revision"`
         SecondEventIdx string `json:"secondEventIdx"`
+        Reason string `json:"reason"`
+    }
+    ReviewSolShortfallRequest {
+        Idx string `path:"idx"`
+        RequestIdx string `json:"requestIdx"`
+        Signature string `json:"signature"`
+        Revision int64 `json:"revision"`
+        PreviousIdx string `json:"previousIdx,optional"`
+        TxSignature string `json:"txSignature,optional"`
+        Responsibility string `json:"responsibility"`
         Reason string `json:"reason"`
     }
     PrepareSolSupplementRequest {
@@ -3563,6 +3633,8 @@ service platform {
     post /v1/admin/exceptions/:idx/prepare-ton-supplement (PrepareTonSupplementRequest) returns (MatchReceiptResponse)
     @handler prepareBaseSupplement
     post /v1/admin/exceptions/:idx/prepare-base-supplement (PrepareBaseSupplementRequest) returns (MatchReceiptResponse)
+    @handler reviewSolShortfall
+    post /v1/admin/exceptions/:idx/review-sol-shortfall (ReviewSolShortfallRequest) returns (MatchReceiptResponse)
     @handler prepareSolSupplement
     post /v1/admin/exceptions/:idx/prepare-sol-supplement (PrepareSolSupplementRequest) returns (MatchReceiptResponse)
     @handler allocateReceipt
@@ -5139,6 +5211,12 @@ service platform {
     post /v1/user/base-supplements/list (BaseSupplementListRequest) returns (BaseSupplementListResponse)
     @handler confirmBaseSupplement
     post /v1/user/base-supplements/confirm (BaseSupplementConfirmRequest) returns (BaseSupplementResponse)
+    @handler listSolShortfalls
+    post /v1/user/sol-shortfalls/list (SolShortfallListRequest) returns (SolShortfallListResponse)
+    @handler quoteSolShortfall
+    post /v1/user/sol-shortfalls/quote (SolShortfallQuoteRequest) returns (SolShortfallResponse)
+    @handler authorizeSolShortfall
+    post /v1/user/sol-shortfalls/authorize (SolShortfallAuthorizeRequest) returns (SolShortfallResponse)
     @handler listSolSupplements
     post /v1/user/sol-supplements/list (SolSupplementListRequest) returns (SolSupplementListResponse)
     @handler confirmSolSupplement

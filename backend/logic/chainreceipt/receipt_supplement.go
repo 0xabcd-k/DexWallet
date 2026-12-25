@@ -153,9 +153,17 @@ func (a *Attribution) confirmedSupplement(ctx context.Context, q *model.ChainRec
 	if err != nil || ev.AmountAtoms != short || tx.Network != addr.Network || original.Network != tx.Network ||
 		!orderedParts(tx.Network, SupplementPart{Signature: original.Signature, Slot: original.Slot, Evidence: original.EvidenceJson}, SupplementPart{Signature: tx.Signature, Slot: tx.Slot, Evidence: tx.EvidenceJson}) ||
 		first.RecipientOwner != addr.Owner || ev.RecipientOwner != addr.Owner ||
-		!SupplementEligible(tx.Network, addr.Route, original.FeePayer, q, original.Signature, original.Slot, original.EvidenceJson, eventFacts(first)) ||
-		!SupplementEligible(tx.Network, addr.Route, tx.FeePayer, q, tx.Signature, tx.Slot, tx.EvidenceJson, eventFacts(ev)) {
+		!SupplementEligible(tx.Network, addr.Route, original.FeePayer, q, original.Signature, original.Slot, original.EvidenceJson, eventFacts(first)) {
 		return nil, ErrReceiveMismatch
+	}
+	if !SupplementEligible(tx.Network, addr.Route, tx.FeePayer, q, tx.Signature, tx.Slot, tx.EvidenceJson, eventFacts(ev)) {
+		ok, err := a.confirmedSponsoredSOL(ctx, q, first, ev, tx)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrReceiveMismatch
+		}
 	}
 	return &EventKey{Network: tx.Network, Signature: tx.Signature, Kind: ev.EventKind, Index: int(ev.InstructionIndex)}, nil
 }

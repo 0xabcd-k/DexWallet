@@ -3403,3 +3403,37 @@ for (const jetton of [false, true]) {
     await expect(page.locator('details.bo-settlement')).not.toContainText('SOL');
   });
 }
+
+test('exception desk reviews who pays without choosing an amount or signing for the wallet', async ({ page }) => {
+  await openAdminSession(page);
+  const row: AdminExceptionItem = {
+    kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'first-receipt',
+    network: 'solana-devnet', assetId: 'solana-devnet:sol', recipient: 'registered-address', sender: 'payer', expectedSender: 'payer',
+    expectedAssetId: 'solana-devnet:sol', quantity: '0.7', expectedQuantity: '1', shortQuantity: '0.3',
+    liabilityQuantity: '0.7', canReviewReturn: false, canAllocate: false, canMatch: false, canReviewShortfall: true,
+    revision: 2, position: 0, eventKind: 'solana_instruction', createdAt: emptyWorkbench.asOf, issues: ['underpaid'], merchantIdx: userIdx,
+  };
+  let reviewed = 0;
+  await page.route('**/api/v1/admin/exceptions?*', route => route.fulfill({ json: envelope({
+    asOf: emptyWorkbench.asOf, items: [reviewed ? { ...row, canReviewShortfall: false, shortfallState: 'ready' } : row],
+    hasMore: false, liabilities: [{ network: row.network, assetId: row.assetId, quantity: row.quantity, eventCount: 1 }],
+  }) }));
+  await page.route('**/api/v1/admin/exceptions/' + row.idx + '/review-sol-shortfall', route => {
+    expect(route.request().postDataJSON()).toEqual({ requestIdx: row.requestIdx, signature: row.signature,
+      reason: 'verified the first payment', responsibility: 'payer', revision: 2 });
+    reviewed++;
+    return route.fulfill({ json: envelope({ eventIdx: row.idx, requestIdx: row.requestIdx }) });
+  });
+  await page.goto('http://127.0.0.1:5175/exceptions');
+  await page.getByRole('button', { name: 'Review evidence' }).click();
+  const drawer = page.getByRole('dialog');
+  const submit = drawer.getByRole('button', { name: 'Allow new payment' });
+  await expect(submit).toBeDisabled();
+  await drawer.getByLabel('Payer pays').check();
+  await expect(submit).toBeDisabled();
+  await drawer.getByLabel('Evidence for the shortfall decision').fill('verified the first payment');
+  await submit.click();
+  await expect(page.getByText('Allow the original wallet to pay 0.3 SOL?', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect.poll(() => reviewed).toBe(1);
+});

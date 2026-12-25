@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Button, Checkbox, Drawer, Popconfirm, Table, Tag } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, PrepareBaseSupplementRequest, PrepareSolSupplementRequest, PrepareTonSupplementRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
+import type { AdminExceptionItem as Item, AdminExceptionsData, MatchReceiptData, MatchReceiptRequest, PrepareBaseSupplementRequest, PrepareSolSupplementRequest, PrepareTonSupplementRequest, ReviewSolShortfallRequest, ReviewSurplusRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { EvidenceAssignment } from './evidence-assignment';
@@ -122,6 +122,56 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
   </article>;
 }
 
+function ShortfallReview({ row, refresh }: { row: Item; refresh: () => void }) {
+  const { t } = useTranslation();
+  const { client } = useAuth();
+  const [fault, setFault] = useState<'payer' | 'platform'>();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const failed = row.shortfallState === 'fee_review';
+  const ready = !!fault && !!reason.trim() && !busy && !error && (!failed || !!row.shortfallSignature);
+  async function review() {
+    if (!ready || !row.requestIdx || !fault) return;
+    setBusy(true);
+    const body: ReviewSolShortfallRequest = {
+      requestIdx: row.requestIdx, signature: row.signature, revision: row.revision, reason: reason.trim(), responsibility: fault,
+      ...(row.shortfallIdx ? { previousIdx: row.shortfallIdx } : {}),
+      ...(failed && row.shortfallSignature ? { txSignature: row.shortfallSignature } : {}),
+    };
+    try {
+      await client.request('/exceptions/' + row.idx + '/review-sol-shortfall', decodeData<MatchReceiptData>, { method: 'POST', body });
+      refresh();
+    } catch (e) { setError(e); setBusy(false); }
+  }
+  return <article className="pr-wide">
+    <h2>{t('exShortfall')}</h2>
+    <Facts rows={[
+      [t('exStatus'), t('exShortfall_' + (row.shortfallState ?? 'new'))],
+      [t('exShortfallAmount'), row.shortQuantity], [t('exShortfallTx'), row.shortfallSignature],
+    ]}/>
+    {row.canReviewShortfall && <>
+      <p>{t(failed ? 'exShortfallFailure' : 'exShortfallHelp')}</p>
+      <fieldset disabled={busy}>
+        <legend>{t('exShortfallFault')}</legend>
+        {(['payer', 'platform'] as const).map(f => <label key={f}>
+          <input type="radio" name="shortfallFault" checked={fault === f} onChange={() => setFault(f)}/>
+          {t('exSolFault_' + f)}
+        </label>)}
+      </fieldset>
+      <label className="pr-wide">{t('exShortfallReason')}
+        <textarea rows={3} maxLength={512} value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/>
+      </label>
+      <Popconfirm title={t(failed ? 'exShortfallFeeConfirm' : 'exShortfallConfirm', {
+        amount: row.shortQuantity, fault: fault && t('exSolFault_' + fault), signature: row.shortfallSignature,
+      })} okText={t('boConfirm')} cancelText={t('boCancel')} onConfirm={review} disabled={!ready}>
+        <Button loading={busy} disabled={!ready}>{t(failed ? 'exSolSubmit' : 'exShortfallOffer')}</Button>
+      </Popconfirm>
+      {error !== undefined && <><Failure error={error}/><p>{t('prRefresh')}</p></>}
+    </>}
+  </article>;
+}
+
 function CaseDetails({ row: r, asOf, refresh, onMatched }: {
   row: Item; asOf: number; refresh: () => void; onMatched: (result: MatchReceiptData) => void;
 }) {
@@ -155,6 +205,7 @@ function CaseDetails({ row: r, asOf, refresh, onMatched }: {
         ]}/>
         {receipt && (r.canMatch || r.canAllocate || r.canPrepareSupplement) && r.requestIdx && <MatchReceipt row={r} onMatched={onMatched}/>}
       </article>}
+      {receipt && (r.canReviewShortfall || r.shortfallState) && <ShortfallReview key={r.idx + r.revision} row={r} refresh={refresh}/>}
       {receipt && (r.canReviewReturn || r.returnState) && <SurplusReturn row={r} refresh={refresh}/>}
       <article className="pr-wide">
         <h2>{t('prFollow')}</h2>

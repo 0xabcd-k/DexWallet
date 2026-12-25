@@ -178,6 +178,10 @@ type AdminExceptionItem struct {
 	CanAllocate          bool     `json:"canAllocate"`
 	ReceiptMint          string   `json:"receiptMint,optional,omitempty"`
 	ShortQuantity        string   `json:"shortQuantity,optional,omitempty"`
+	ShortfallIdx         string   `json:"shortfallIdx,optional,omitempty"`
+	ShortfallState       string   `json:"shortfallState,optional,omitempty"`
+	ShortfallSignature   string   `json:"shortfallSignature,optional,omitempty"`
+	CanReviewShortfall   bool     `json:"canReviewShortfall,optional,omitempty"`
 	CanPrepareSupplement bool     `json:"canPrepareSupplement,optional,omitempty"`
 	SupplementPartnerIdx string   `json:"supplementPartnerIdx,optional,omitempty"`
 	ReturnState          string   `json:"returnState,optional,omitempty"`
@@ -3737,6 +3741,17 @@ type ReviewSolRefundRequest struct {
 	Reason        string `json:"reason"`
 }
 
+type ReviewSolShortfallRequest struct {
+	Idx            string `path:"idx"`
+	RequestIdx     string `json:"requestIdx"`
+	Signature      string `json:"signature"`
+	Revision       int64  `json:"revision"`
+	PreviousIdx    string `json:"previousIdx,optional"`
+	TxSignature    string `json:"txSignature,optional"`
+	Responsibility string `json:"responsibility"`
+	Reason         string `json:"reason"`
+}
+
 type ReviewSurplusRequest struct {
 	ReturnKind      string `json:"returnKind,optional,omitempty"`
 	Idx             string `path:"idx"`
@@ -4149,6 +4164,69 @@ type SolSettlementResponse struct {
 	Message string            `json:"message"`
 	TraceId string            `json:"traceId"`
 	Data    SolSettlementData `json:"data"`
+}
+
+type SolShortfallAuthorizeRequest struct {
+	AttemptIdx      string `json:"attemptIdx"`
+	WalletSignature string `json:"walletSignature"`
+}
+
+type SolShortfallItem struct {
+	AttemptIdx       string `json:"attemptIdx"`
+	RequestIdx       string `json:"requestIdx"`
+	MerchantIdx      string `json:"merchantIdx"`
+	Wallet           string `json:"wallet"`
+	Collector        string `json:"collector"`
+	FirstSignature   string `json:"firstSignature"`
+	TotalLamports    string `json:"totalLamports"`
+	FirstLamports    string `json:"firstLamports"`
+	DueLamports      string `json:"dueLamports"`
+	ExpiresAt        int64  `json:"expiresAt"`
+	Responsibility   string `json:"responsibility"`
+	State            string `json:"state"`
+	PriorUsd         string `json:"priorUsd"`
+	ChargedUsd       string `json:"chargedUsd"`
+	TxSignature      string `json:"txSignature,optional,omitempty"`
+	Sponsor          string `json:"sponsor,optional,omitempty"`
+	Blockhash        string `json:"blockhash,optional,omitempty"`
+	FeeLamports      string `json:"feeLamports,optional,omitempty"`
+	FeeUsd           string `json:"feeUsd,optional,omitempty"`
+	SolUsd           string `json:"solUsd,optional,omitempty"`
+	ValidUntil       int64  `json:"validUntil,optional,omitempty"`
+	ExecutionEnabled bool   `json:"executionEnabled,optional,omitempty"`
+}
+
+type SolShortfallListData struct {
+	Items   []SolShortfallItem `json:"items"`
+	HasMore bool               `json:"hasMore"`
+}
+
+type SolShortfallListRequest struct {
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+	Page          int64  `json:"page,default=1"`
+}
+
+type SolShortfallListResponse struct {
+	Code    string               `json:"code"`
+	Message string               `json:"message"`
+	TraceId string               `json:"traceId"`
+	Data    SolShortfallListData `json:"data"`
+}
+
+type SolShortfallQuoteRequest struct {
+	AttemptIdx    string `json:"attemptIdx"`
+	Wallet        string `json:"wallet"`
+	ReadUntil     int64  `json:"readUntil"`
+	ReadSignature string `json:"readSignature"`
+}
+
+type SolShortfallResponse struct {
+	Code    string           `json:"code"`
+	Message string           `json:"message"`
+	TraceId string           `json:"traceId"`
+	Data    SolShortfallItem `json:"data"`
 }
 
 type SolSupplementConfirmRequest struct {

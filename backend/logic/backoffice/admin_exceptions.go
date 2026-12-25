@@ -67,6 +67,11 @@ type AdminException struct {
 	ReturnKind                                       string   `db:"-"`
 	CanReviewReturn                                  bool     `db:"-"`
 	ReceiptMint, ShortQuantity, SupplementPartnerIdx string   `db:"-"`
+	ShortfallIdx                                     string   `db:"shortfall_idx"`
+	ShortfallState                                   string   `db:"shortfall_state"`
+	ShortfallSignature                               string   `db:"shortfall_signature"`
+	ShortfallRevision                                int64    `db:"shortfall_revision"`
+	CanReviewShortfall                               bool     `db:"-"`
 	CanPrepareSupplement                             bool     `db:"-"`
 	CanAllocate, CanMatch                            bool     `db:"-"`
 	Idx, UserIdx, MerchantIdx                        string   `db:"-"`
@@ -189,6 +194,7 @@ func (s *Service) pendingPayouts(ctx context.Context, query string, args []any) 
 }
 
 const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,x.fee_payer,
+ COALESCE(h.attempt_idx,'') shortfall_idx,COALESCE(h.state,'') shortfall_state,COALESCE(h.tx_signature,'') shortfall_signature,COALESCE(h.first_revision,0) shortfall_revision,
  e.program_id,e.mint,e.source_account,e.recipient_account,
  IF(p.first_event_id=e.id,p.second_event_id,p.first_event_id) partner_event_id,
  e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms, COALESCE(z.return_kind,'') reserved_kind,
@@ -197,6 +203,7 @@ const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.ev
  COALESCE(CAST(sa.network_fee AS CHAR),ba.actual_wei,CAST(ta.actual_nano AS CHAR)) network_fee, COALESCE(sp.ata_funding_lamports,ta.funding_nano) ata_funding_lamports,
  COALESCE(CAST(sur.charged_atoms AS CHAR),bsur.charged_atoms,CAST(tsur.charged_atoms AS CHAR)) charged_atoms,COALESCE(sc.valid_until,bc.valid_until,tc.valid_until) consent_until
  FROM visible v JOIN chain_transfer_event e ON e.id=v.source_id
+ LEFT JOIN chain_sol_shortfall h ON h.id=(SELECT MAX(sh.id) FROM chain_sol_shortfall sh WHERE sh.first_event_id=e.id)
  JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.network=x.network AND a.owner=e.recipient_owner
  LEFT JOIN chain_receive_address src ON src.network=x.network AND src.owner=e.source_owner
@@ -436,6 +443,12 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 		r.CanPrepareSupplement = s.localPaymentsEnabled && !r.Partner.Valid &&
 			s.supplementEnabled(r.Chain, r.Asset) &&
 			chainreceipt.SupplementEligible(r.Chain, r.Route, r.FeePayer, q, r.Signature, r.Height, r.Evidence, r.eventFacts())
+	}
+	if r.Chain == chainassets.SolanaDevnet && r.Asset == chainassets.SolanaDevnetSOL && s.localPaymentsEnabled {
+		if r.ShortfallState == ShortfallSubmitted || r.ShortfallState == ShortfallFeeReview {
+			r.CanPrepareSupplement = false
+		}
+		r.CanReviewShortfall = r.ShortfallState == ShortfallFeeReview || r.CanPrepareSupplement && r.Index == 0 && r.ExpiresAt > time.Now().UnixMilli() && (r.ShortfallIdx == "" || r.ShortfallState == ShortfallExpired || r.ShortfallState == ShortfallFailed || r.ShortfallState == ShortfallReady && r.ShortfallRevision != r.Revision)
 	}
 	if len(r.Issues) == 1 && r.Issues[0] == IssueOver && q.Purpose == chainreceipt.ReceiveMerchantPayment {
 		excess, err := chainreceipt.MerchantExcess(q, r.Atoms)

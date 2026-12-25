@@ -146,6 +146,39 @@ func TestSolDepositFinalizedEvidence(t *testing.T) {
 	}
 }
 
+func TestSolShortfallSmallerThanGas(t *testing.T) {
+	wire := make([]byte, 160)
+	wire[0] = 2
+	s := service(t, SolanaDevnet, func(w http.ResponseWriter, r *http.Request) {
+		method, _ := rpcInput(t, r)
+		switch method {
+		case "getGenesisHash":
+			rpcResult(w, "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG")
+		case "getSignatureStatuses":
+			rpcResult(w, map[string]any{"context": map[string]int{"slot": 8}, "value": []any{map[string]any{"slot": 7, "err": nil, "confirmationStatus": "finalized"}}})
+		case "getTransaction":
+			rpcResult(w, map[string]any{"slot": 7, "transaction": []string{base64.StdEncoding.EncodeToString(wire), "base64"},
+				"meta": map[string]any{"err": nil, "fee": 10000,
+					"preBalances": []uint64{20000, 120000, 1, 1, 1}, "postBalances": []uint64{10000, 119999, 2, 1, 1}}})
+		default:
+			t.Error(method)
+		}
+	})
+	obs, err := s.ObserveSolShortfall(t.Context(), wire, 1, 10000)
+	if err != nil || !obs.Finalized || obs.Failed || obs.Fee != 10000 {
+		t.Fatal(obs, err)
+	}
+	if _, err := s.ObserveSolShortfall(t.Context(), wire, 2, 10000); err == nil {
+		t.Fatal("wrong amount accepted")
+	}
+	if _, err := s.ObserveSolShortfall(t.Context(), wire, 1, 9999); err == nil {
+		t.Fatal("unauthorized fee accepted")
+	}
+	if _, err := s.ObserveSolDeposit(t.Context(), wire, SolDepositTerms{Recipient: devnetDepositRecipient, GrossLamports: 1, FeeLamports: 10000}); err == nil {
+		t.Fatal("deposit that cannot cover its own fee accepted")
+	}
+}
+
 func TestSolDepositReplayNeedsBothHistoriesAbsent(t *testing.T) {
 	for _, tc := range []struct {
 		name                string

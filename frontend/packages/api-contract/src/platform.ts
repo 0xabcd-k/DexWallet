@@ -181,6 +181,10 @@ export interface AdminExceptionItem {
 	canAllocate: boolean
 	receiptMint?: string
 	shortQuantity?: string
+	shortfallIdx?: string
+	shortfallState?: string
+	shortfallSignature?: string
+	canReviewShortfall?: boolean
 	canPrepareSupplement?: boolean
 	supplementPartnerIdx?: string
 	returnState?: string
@@ -3828,6 +3832,18 @@ export interface ReviewSolRefundRequest {
 export interface ReviewSolRefundRequestParams {
 }
 
+export interface ReviewSolShortfallRequest {
+	requestIdx: string
+	signature: string
+	revision: number
+	previousIdx?: string
+	txSignature?: string
+	responsibility: string
+	reason: string
+}
+export interface ReviewSolShortfallRequestParams {
+}
+
 export interface ReviewSurplusRequest {
 	returnKind?: string
 	requestIdx: string
@@ -4246,6 +4262,69 @@ export interface SolSettlementResponse {
 	message: string
 	traceId: string
 	data: SolSettlementData
+}
+
+export interface SolShortfallAuthorizeRequest {
+	attemptIdx: string
+	walletSignature: string
+}
+
+export interface SolShortfallItem {
+	attemptIdx: string
+	requestIdx: string
+	merchantIdx: string
+	wallet: string
+	collector: string
+	firstSignature: string
+	totalLamports: string
+	firstLamports: string
+	dueLamports: string
+	expiresAt: number
+	responsibility: string
+	state: string
+	priorUsd: string
+	chargedUsd: string
+	txSignature?: string
+	sponsor?: string
+	blockhash?: string
+	feeLamports?: string
+	feeUsd?: string
+	solUsd?: string
+	validUntil?: number
+	executionEnabled?: boolean
+}
+
+export interface SolShortfallListData {
+	items: Array<SolShortfallItem>
+	hasMore: boolean
+}
+
+export interface SolShortfallListRequest {
+	wallet: string
+	readUntil: number
+	readSignature: string
+	page: number
+}
+
+export interface SolShortfallListResponse {
+	code: string
+	message: string
+	traceId: string
+	data: SolShortfallListData
+}
+
+export interface SolShortfallQuoteRequest {
+	attemptIdx: string
+	wallet: string
+	readUntil: number
+	readSignature: string
+}
+
+export interface SolShortfallResponse {
+	code: string
+	message: string
+	traceId: string
+	data: SolShortfallItem
 }
 
 export interface SolSupplementConfirmRequest {

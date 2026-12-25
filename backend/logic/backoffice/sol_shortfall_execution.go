@@ -1,0 +1,254 @@
+package backoffice
+
+import (
+	"context"
+	"crypto/ed25519"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/0xabcd-k/DexWallet/backend/logic/account"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
+	"github.com/mr-tron/base58"
+	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+)
+
+type SolShortfallExecutor struct {
+	conn   sqlx.SqlConn
+	tx     *transaction.Runner
+	ledger *account.Service
+}
+
+func NewDevnetSolShortfalls(db *sql.DB) *SolShortfallExecutor {
+	conn := sqlx.NewSqlConnFromDB(db)
+	return &SolShortfallExecutor{conn, transaction.New(db), account.New(am.NewUserAccountModel(conn))}
+}
+
+type SolShortfallNode interface {
+	chainreceipt.Source
+	CheckSolShortfall(context.Context, []byte, string, string, int64, int64) error
+	SubmitSolDeposit(context.Context, []byte) error
+	ObserveSolShortfall(context.Context, []byte, int64, int64) (chainassets.SolDepositObservation, error)
+}
+
+func checkShortfallHold(ctx context.Context, tx sqlx.Session, h model.ChainSolShortfall, fee decimal.Decimal) error {
+	if h.HoldId.Valid != fee.IsPositive() {
+		return chainreceipt.ErrReceiveMismatch
+	}
+	if !h.HoldId.Valid {
+		return nil
+	}
+	r, err := am.NewAccountHoldModel(sqlx.NewSqlConnFromSession(tx)).FindForUpdate(ctx, h.HoldId.Int64)
+	if err != nil {
+		return err
+	}
+	var owner int64
+	if err = tx.QueryRowCtx(ctx, &owner, "SELECT user_id FROM user_account WHERE id=? AND kind=?", r.AccountId, am.KindUSD); err != nil {
+		return err
+	}
+	if r.Status != am.HoldHeld || owner != h.UserId.Int64 || r.BusinessId != h.Id || r.BusinessType != string(account.BusinessSolShortfallFee) || !r.Amount.Equal(fee) {
+		return chainreceipt.ErrReceiveMismatch
+	}
+	return nil
+}
+
+func resolveShortfall(ctx context.Context, tx sqlx.Session, ledger *account.Service, h model.ChainSolShortfall, v SolShortfall, state, bearer string, slot int64, second sql.NullInt64) error {
+	_, _, fee, e := v.amounts()
+	if e != nil {
+		return e
+	}
+	if e = checkShortfallHold(ctx, tx, h, fee); e != nil {
+		return e
+	}
+	charged := decimal.Zero
+	if h.HoldId.Valid {
+		if bearer == SurplusPayer {
+			charged = fee
+			_, e = ledger.Consume(ctx, tx, h.HoldId.Int64, []account.Entry{{System: account.SystemUSDClearing, Side: account.SideCredit, Amount: charged}})
+		} else {
+			reason := am.HoldCancelled
+			if state == ShortfallExpired {
+				reason = am.HoldNotExecuted
+			}
+			_, e = ledger.Release(ctx, tx, h.HoldId.Int64, reason)
+		}
+		if e != nil {
+			return e
+		}
+	}
+	_, e = tx.ExecCtx(ctx, `UPDATE chain_sol_shortfall SET state=?,fee_bearer=?,charged_usd=?,final_slot=NULLIF(?,0),second_event_id=?,limit_usd=IF(?,0,limit_usd) WHERE id=?`, state, bearer, charged.StringFixed(2), slot, second, state == ShortfallExpired, h.Id)
+	return e
+}
+
+func shortfallWire(h model.ChainSolShortfall, v SolShortfall) ([]byte, error) {
+	msg, e := v.Message()
+	if e != nil || !verifySurplusSignature(v.Sponsor, string(msg), h.TxSignature.String) || !verifySurplusSignature(v.Wallet, string(msg), h.WalletSignature) {
+		return nil, chainreceipt.ErrReceiveMismatch
+	}
+	sponsor, _ := base58.Decode(h.TxSignature.String)
+	payer, _ := base58.Decode(h.WalletSignature)
+	wire := append([]byte{2}, sponsor...)
+	wire = append(wire, payer...)
+	return append(wire, msg...), nil
+}
+
+// The only signing entrypoint is the isolated Devnet operator. Commit the
+// signature before sending. An uncertain send is observation-only from then on.
+func (s *SolShortfallExecutor) Step(ctx context.Context, node SolShortfallNode, attempt string, key ed25519.PrivateKey, ceiling int64) (string, error) {
+	var h model.ChainSolShortfall
+	if e := s.conn.QueryRowCtx(ctx, &h, "SELECT * FROM chain_sol_shortfall WHERE attempt_idx=?", attempt); e != nil {
+		return "", e
+	}
+	if h.State != ShortfallAuthorized && h.State != ShortfallSubmitted {
+		return h.State, nil
+	}
+	v, e := acceptedShortfall(h)
+	if e != nil {
+		return h.State, e
+	}
+	due, fee, usd, e := v.amounts()
+	if e != nil {
+		return h.State, e
+	}
+	if h.State == ShortfallAuthorized {
+		expired := time.Now().Unix() >= v.ValidUntil
+		msg, e := v.Message()
+		if e != nil {
+			return h.State, e
+		}
+		if !expired {
+			if len(key) != ed25519.PrivateKeySize || base58.Encode(key.Public().(ed25519.PublicKey)) != v.Sponsor || fee > ceiling {
+				return h.State, chainreceipt.ErrReceiveMismatch
+			}
+			if e = node.CheckSolShortfall(ctx, msg, v.Wallet, v.Sponsor, due, fee); e != nil {
+				return h.State, e
+			}
+		}
+		var wire []byte
+		next := ShortfallSubmitted
+		e = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+			q, current, e := lockShortfall(ctx, tx, h.RequestId, attempt)
+			if e != nil {
+				return e
+			}
+			if current.State != ShortfallAuthorized || current.WalletSignature != h.WalletSignature || current.QuoteJson != h.QuoteJson || current.TxSignature.Valid {
+				return chainreceipt.ErrReceiveConflict
+			}
+			// No platform signature exists. Expiry or a competing payment
+			// invalidates this attempt and releases its fee immediately.
+			if !expired && !q.MatchedEventId.Valid {
+				e = validateShortfall(ctx, tx, q, current, v)
+			}
+			if expired || q.MatchedEventId.Valid || errors.Is(e, chainreceipt.ErrReceiveConflict) {
+				next = ShortfallExpired
+				return resolveShortfall(ctx, tx, s.ledger, current, v, next, "", 0, sql.NullInt64{})
+			}
+			if e != nil {
+				return e
+			}
+			if e = checkShortfallHold(ctx, tx, current, usd); e != nil {
+				return e
+			}
+			current.TxSignature = sql.NullString{String: base58.Encode(ed25519.Sign(key, msg)), Valid: true}
+			if wire, e = shortfallWire(current, v); e != nil {
+				return e
+			}
+			_, e = tx.ExecCtx(ctx, "UPDATE chain_sol_shortfall SET state=?,tx_signature=? WHERE id=?", next, current.TxSignature, current.Id)
+			return e
+		})
+		if e != nil {
+			return h.State, e
+		}
+		if wire != nil {
+			if e = node.SubmitSolDeposit(ctx, wire); e != nil {
+				return next, errors.Join(chainsend.ErrOutcomeUnknown, e)
+			}
+		}
+		return next, nil
+	}
+	wire, e := shortfallWire(h, v)
+	if e != nil {
+		return h.State, e
+	}
+	obs, e := node.ObserveSolShortfall(ctx, wire, due, fee)
+	if e != nil {
+		return h.State, e
+	}
+	if !obs.Finalized {
+		return h.State, chainreceipt.ErrUnconfirmed
+	}
+	if obs.Fee != fee || obs.Slot <= 0 {
+		return h.State, chainreceipt.ErrReceiveMismatch
+	}
+	if !obs.Failed {
+		_, e = chainreceipt.New(s.conn, s.tx, node).Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, AssetID: chainassets.SolanaDevnetSOL, Signature: h.TxSignature.String, Recipient: v.Collector, Atoms: v.DueLamports})
+		if e != nil {
+			return h.State, e
+		}
+	}
+	next := ShortfallFeeReview
+	e = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
+		q, current, e := lockShortfall(ctx, tx, h.RequestId, attempt)
+		if e != nil {
+			return e
+		}
+		if current.TxSignature != h.TxSignature || current.QuoteJson != h.QuoteJson || current.WalletSignature != h.WalletSignature {
+			return chainreceipt.ErrReceiveConflict
+		}
+		if current.State != ShortfallSubmitted {
+			next = current.State
+			return nil
+		}
+		if obs.Failed {
+			_, e = tx.ExecCtx(ctx, "UPDATE chain_sol_shortfall SET state=?,final_slot=?,limit_usd=0 WHERE id=?", next, obs.Slot, h.Id)
+			return e
+		}
+		next = ShortfallUnapplied
+		var second sql.NullInt64
+		if !q.MatchedEventId.Valid {
+			p, e := chainreceipt.LockSolShortfall(ctx, tx, q, h.FirstEventId)
+			if e != nil {
+				return e
+			}
+			if p.Signature != v.FirstSignature || p.AmountAtoms != v.FirstLamports || p.RecipientOwner != v.Collector || p.SourceOwner != v.Wallet {
+				return chainreceipt.ErrReceiveMismatch
+			}
+			id, onTime, e := chainreceipt.SolShortfallDelivery(ctx, tx, q, p, h.TxSignature.String, v.Sponsor, obs.Slot, obs.Fee)
+			if e != nil {
+				return e
+			}
+			second = sql.NullInt64{Int64: id, Valid: true}
+			if onTime {
+				e = chainreceipt.CheckSolShortfallGap(ctx, tx, q, p, h.TxSignature.String)
+				if e != nil && !errors.Is(e, chainreceipt.ErrReceiveConflict) {
+					return e
+				}
+				if e == nil {
+					revision, e := receiptRevision(ctx, tx, id, h.TxSignature.String)
+					if e != nil {
+						return e
+					}
+					_, e = tx.ExecCtx(ctx, `INSERT INTO chain_receipt_supplement(request_id,first_event_id,second_event_id,first_revision,second_revision,proposal_idx,user_id,wallet_signature,signed_until,confirmed_at,network) VALUES (?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),?)`, q.Id, p.Id, id, h.FirstRevision, revision, attempt, h.UserId, h.WalletSignature, v.ValidUntil, chainassets.SolanaDevnet)
+					if e != nil {
+						return e
+					}
+					if _, e = tx.ExecCtx(ctx, "UPDATE chain_receive_request SET matched_event_id=? WHERE id=? AND matched_event_id IS NULL", p.Id, q.Id); e != nil {
+						return e
+					}
+					next = chainreceipt.SolShortfallApplied
+				}
+			}
+		}
+		return resolveShortfall(ctx, tx, s.ledger, current, v, next, h.Responsibility, obs.Slot, second)
+	})
+	if e != nil {
+		return h.State, e
+	}
+	return next, nil
+}

@@ -152,6 +152,17 @@ func (s *Service) prepareSupplement(ctx context.Context, actor Actor, network st
 		if !s.supplementEnabled(network, q.AssetId) {
 			return chainreceipt.ErrReceiveMismatch
 		}
+		if q.AssetId == chainassets.SolanaDevnetSOL {
+			// Keep the original receipt visible for recovery and failure
+			// review until the platform transaction has been resolved.
+			var pending bool
+			if err = tx.QueryRowCtx(ctx, &pending, "SELECT EXISTS(SELECT 1 FROM chain_sol_shortfall WHERE request_id=? AND state IN (?,?))", request, ShortfallSubmitted, ShortfallFeeReview); err != nil {
+				return err
+			}
+			if pending {
+				return chainreceipt.ErrReceiveConflict
+			}
+		}
 		parts, err := chainreceipt.LockSupplementParts(ctx, tx, network, q, first, second)
 		if err != nil {
 			return err
