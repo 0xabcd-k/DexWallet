@@ -53,11 +53,28 @@ func (c SolCredit) Beneficiary() int64                { return c.beneficiary }
 func (c SolCredit) Quote() chainassets.DepositPreview { return c.quote }
 func (c SolCredit) AmountUSD() string                 { return c.net.StringFixed(2) }
 
-func (o SolCreditSource) Verify() (SolCredit, error) {
+// The verifier recorded finality before either kind of USD posting. Bind its
+// transaction ID to the exact message accepted during the original quote.
+func (o SolCreditSource) checkFinalized(q chainassets.DepositPreview) error {
 	if o.ExecutionState != SolFinalized || o.SponsorPolicy != devnetSponsorPolicy ||
 		!o.AcceptedAt.Valid || !o.TxSignature.Valid || o.FinalizedSlot <= 0 {
-		return SolCredit{}, ErrSolNotFinalized
+		return ErrSolNotFinalized
 	}
+	if o.PayerID <= 0 || q.AssetID != o.AssetId || q.QuoteIdx != o.QuoteIdx || q.SolOrderIdx != o.OrderIdx || q.MessageSHA256 != o.MessageSha256 ||
+		q.SolMessage != o.MessageBase64 || q.SolLastValidHeight != o.LastValidHeight || q.SolReviewAt != o.ReviewAfter.UnixMilli() ||
+		q.ExpiresAt != o.QuoteExpiresAt.UnixMilli() || o.AcceptedAt.Time.Before(o.ConfirmedAt) || o.AcceptedAt.Time.UnixMilli() >= q.ExpiresAt {
+		return errors.New("finalized order differs from confirmed SOL quote")
+	}
+	pub, e1 := base58.Decode(q.FeePayer)
+	sig, e2 := base58.Decode(o.TxSignature.String)
+	msg, e3 := base64.StdEncoding.DecodeString(o.MessageBase64)
+	if e1 != nil || e2 != nil || e3 != nil || len(pub) != ed25519.PublicKeySize || !ed25519.Verify(pub, msg, sig) {
+		return errors.New("invalid finalized deposit sponsor signature")
+	}
+	return nil
+}
+
+func (o SolCreditSource) Verify() (SolCredit, error) {
 	var q chainassets.DepositPreview
 	if err := json.Unmarshal([]byte(o.Snapshot), &q); err != nil {
 		return SolCredit{}, err
@@ -65,22 +82,12 @@ func (o SolCreditSource) Verify() (SolCredit, error) {
 	if q.MerchantOrderIdx != "" || q.CombinedBalanceUSD != "" {
 		return SolCredit{}, errors.New("merchant payment is reserved for the merchant order")
 	}
-	if o.PayerID <= 0 || q.AssetID != o.AssetId || q.QuoteIdx != o.QuoteIdx || q.SolOrderIdx != o.OrderIdx || q.MessageSHA256 != o.MessageSha256 ||
-		q.SolMessage != o.MessageBase64 || q.SolLastValidHeight != o.LastValidHeight || q.SolReviewAt != o.ReviewAfter.UnixMilli() ||
-		q.ExpiresAt != o.QuoteExpiresAt.UnixMilli() || o.AcceptedAt.Time.Before(o.ConfirmedAt) || o.AcceptedAt.Time.UnixMilli() >= q.ExpiresAt {
-		return SolCredit{}, errors.New("finalized order differs from confirmed SOL quote")
+	if err := o.checkFinalized(q); err != nil {
+		return SolCredit{}, err
 	}
 	net, err := q.FinalizedSolUSD(o.ActualLamportsFee, o.ActualFundingLamports, o.UserSignature)
 	if err != nil {
 		return SolCredit{}, err
-	}
-	// FinalizedSolUSD checks the user's signed instructions. The transaction
-	// ID is the sponsor's signature over that very same message.
-	pub, e1 := base58.Decode(q.FeePayer)
-	sig, e2 := base58.Decode(o.TxSignature.String)
-	msg, e3 := base64.StdEncoding.DecodeString(o.MessageBase64)
-	if e1 != nil || e2 != nil || e3 != nil || len(pub) != ed25519.PublicKeySize || !ed25519.Verify(pub, msg, sig) {
-		return SolCredit{}, errors.New("invalid finalized deposit sponsor signature")
 	}
 	if o.CreditVoucherId.Valid && (!o.CreditedUsd.Valid || !o.CreditedUsd.Decimal.Equal(net) || !o.CreditedAt.Valid) {
 		return SolCredit{}, errors.New("credited USD differs from finalized SOL deposit")

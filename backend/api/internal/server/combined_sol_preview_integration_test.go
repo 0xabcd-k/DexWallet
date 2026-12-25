@@ -5,6 +5,7 @@ package server
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +23,7 @@ import (
 	"github.com/mr-tron/base58"
 )
 
-func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer string, payerID int64, origin *string, call orderHTTPCall) {
+func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, admin, payer string, payerID int64, origin *string, call orderHTTPCall) {
 	t.Helper()
 	const path = "/v1/user/merchant-checkout/preview-combined-sol"
 	pub, privateKey, err := ed25519.GenerateKey(rand.Reader)
@@ -113,7 +114,12 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	}))
 	defer rpc.Close()
 	now := time.Now().Unix()
-	route := &chainassets.SolanaDepositFeeConfig{FeePayer: "DcfKLiLsSsoJrrf3t6QXwkjfUarE4yW5sKjzF7xBQkPN", Recipient: recipient}
+	sponsor, sponsorKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(sponsorKey)
+	route := &chainassets.SolanaDepositFeeConfig{FeePayer: base58.Encode(sponsor), Recipient: recipient}
 	chain, err := chainassets.New(chainassets.Config{Networks: []chainassets.Endpoint{{Network: chainassets.SolanaDevnet, URL: rpc.URL, TestUSDTContract: testMint}}, DepositQuotes: &chainassets.DepositQuoteConfig{
 		Version: "combined-http", AsOf: now - 1, ValidUntil: now + 120, SolanaSOLReviewAfter: time.Minute,
 		SolanaSOL: route, SolanaTestUSDT: route, SolanaTestUSDTReviewAfter: time.Minute, SolanaUSDC: route, SolanaUSDCReviewAfter: time.Minute,
@@ -281,4 +287,48 @@ func checkCombinedSolPreviewHTTP(t *testing.T, s *shared.ServiceContext, payer s
 	tokenAtoms.Store(7237113)
 	missingSource.Store(false)
 	checkCombinedReservations(t, s, call, wallet, share, payer, payerID, &fee, privateKey)
+	*origin = oldOrigin
+	checkMerchantCreditHTTP(t, s, call, admin, order.Idx, share, sponsorKey)
+}
+
+// Complete the original App-authorized 3 + 7 checkout with a local sponsor
+// signature and an isolated finality record. No RPC send is involved.
+func checkMerchantCreditHTTP(t *testing.T, s *shared.ServiceContext, call orderHTTPCall, admin, idx, share string, sponsor ed25519.PrivateKey) {
+	t.Helper()
+	var quote, encoded string
+	if err := s.DB.QueryRow(`SELECT d.quote_idx,d.message_base64 FROM merchant_order m JOIN sol_deposit_order d ON d.quote_idx=m.sol_quote_idx
+	    WHERE m.share_token=? AND m.state='processing' AND d.execution_state='waiting'`, share).Scan(&quote, &encoded); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := base58.Encode(ed25519.Sign(sponsor, msg))
+	if _, err = s.DB.Exec(`UPDATE sol_deposit_order SET execution_state='finalized',sponsor_policy='devnet-sol-single-order-v1',
+		tx_signature=?,finalized_slot=102,actual_lamports_fee=10000 WHERE quote_idx=?`, sig, quote); err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/admin/payment-reviews/" + idx
+	_, raw := call("GET", path+"?quoteIdx="+quote, admin, nil, 200, "OK")
+	var detail types.AdminPaymentReviewData
+	if err = json.Unmarshal(raw, &detail); err != nil || detail.SolCreditState != "ready" || detail.AmountUsd != "10.00" || detail.ChainUsd != "7.00" ||
+		detail.BalanceUsd != "3.00" || detail.NetworkFeeSol != "0.00001" || detail.FinalizedSlot != 102 || detail.Signature != sig {
+		t.Fatal("missing final credit evidence", err, detail)
+	}
+	req := types.CreditMerchantSolRequest{QuoteIdx: quote, MerchantIdx: detail.MerchantIdx, UserIdx: detail.UserIdx,
+		AmountUsd: detail.AmountUsd, Signature: sig, Reason: "checked original signed split"}
+	call("POST", path+"/credit-sol", admin, req, 409, "CONFLICT")
+	req.BalanceUsd = detail.BalanceUsd
+	var original types.CreditMerchantSolData
+	for i := range 2 {
+		_, raw = call("POST", path+"/credit-sol", admin, req, 200, "OK")
+		var receipt types.CreditMerchantSolData
+		if err = json.Unmarshal(raw, &receipt); err != nil || receipt.VoucherIdx == "" || receipt.OrderIdx != idx || receipt.MerchantIdx != detail.MerchantIdx ||
+			receipt.AmountUsd != "10.00" || receipt.CreditedAt <= 0 || i > 0 && receipt != original {
+			t.Fatal("merchant credit receipt", err, receipt)
+		}
+		original = receipt
+	}
+	call("GET", path+"?quoteIdx="+quote, admin, nil, 404, "NOT_FOUND")
 }

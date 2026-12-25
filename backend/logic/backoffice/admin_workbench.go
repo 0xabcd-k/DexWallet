@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	"github.com/0xabcd-k/DexWallet/backend/logic/rewardtransfer"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
@@ -14,16 +15,17 @@ import (
 )
 
 const (
-	WorkAll        = "all"
-	WorkReview     = "review"
-	WorkPayment    = "payment"
-	WorkRefund     = "refund"
-	WorkSettlement = "settlement"
-	WorkDelivery   = "delivery"
-	WorkOldest     = "oldest"
-	WorkNewest     = "newest"
-	WorkOverdue    = "overdue"
-	WorkReturning  = "returning"
+	WorkAll          = "all"
+	WorkReview       = "review"
+	WorkPayment      = "payment"
+	WorkRefund       = "refund"
+	WorkSettlement   = "settlement"
+	WorkDelivery     = "delivery"
+	WorkOldest       = "oldest"
+	WorkNewest       = "newest"
+	WorkOverdue      = "overdue"
+	WorkCreditReview = "credit_review"
+	WorkReturning    = "returning"
 )
 
 var workRealms = map[string]Realm{
@@ -99,7 +101,9 @@ var workbenchSQL = `WITH receipts AS (` + pendingReceipts + `), work (scope,kind
     SELECT 'review','withdrawal',id,0,user_id,0,status,created_at,NULL,total_usd,asset_id,risk_reason,tx_signature,NULL
       FROM usd_withdrawal WHERE status IN (?,?)
     UNION ALL
-    SELECT 'payment','payment',o.id,o.merchant_id,COALESCE(o.sol_payer_id,b.payer_id,bq.payer_id,t.payer_id),0,IF(o.expires_at<=UTC_TIMESTAMP(3),?,o.state),
+    SELECT 'payment','payment',o.id,o.merchant_id,COALESCE(o.sol_payer_id,b.payer_id,bq.payer_id,t.payer_id),0,
+      CASE WHEN s.execution_state=? AND s.credit_voucher_id IS NULL THEN ?
+           WHEN o.expires_at<=UTC_TIMESTAMP(3) THEN ? ELSE o.state END,
       COALESCE(o.sol_accepted_at,b.accepted_at,bq.reserved_at,t.accepted_at,t.reserved_at,o.created_at),
       o.id,o.amount_usd,COALESCE(s.asset_id,bd.asset_id,
          JSON_UNQUOTE(JSON_EXTRACT(t.snapshot_json,'$.Execution.AssetID')),
@@ -180,7 +184,7 @@ func (s *Service) AdminWorkbench(ctx context.Context, actor Actor, scope, sort s
 	var rows []workRow
 	err = s.store.conn.QueryRowsCtx(ctx, &rows, fmt.Sprintf(workbenchSQL, order, order),
 		WorkReturning, Pending, MerchantProfile, actionSubmitAddress, ResultSuccess, Pending, rewardtransfer.PendingReview,
-		withdrawal.PendingReview, withdrawal.FailureReview, WorkOverdue, OrderProcessing, RefundPending, RefundAwaitingFunds,
+		withdrawal.PendingReview, withdrawal.FailureReview, deposit.SolFinalized, WorkCreditReview, WorkOverdue, OrderProcessing, RefundPending, RefundAwaitingFunds,
 		RefundPending, SolRefundApproved, SolRefundPaying, SolRefundFeeReview, SolRefundRetryReady, SolRefundExhausted,
 		RefundPending, BaseRefundApproved, BaseRefundPaying, BaseRefundFeeReview, BaseRefundRetryReady, BaseRefundExhausted,
 		RefundPending, TONRefundApproved, TONRefundPaying, TONRefundFeeReview, TONRefundRetryReady, TONRefundExhausted,

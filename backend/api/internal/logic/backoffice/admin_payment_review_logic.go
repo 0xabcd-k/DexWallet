@@ -46,6 +46,7 @@ func (l *AdminPaymentReviewLogic) AdminPaymentReview(req *types.AdminPaymentRevi
 		return ""
 	}
 	d := types.AdminPaymentReviewData{
+		SolCreditState: r.SolCreditState, NetworkFeeSol: r.NetworkFeeSol, FinalizedSlot: r.FinalizedSlot, ChainUsd: r.ChainUSD,
 		OrderIdx: req.OrderIdx, OrderNo: r.OrderNo, MerchantIdx: r.MerchantIdx, MerchantName: r.MerchantName, UserIdx: r.UserIdx, QuoteIdx: r.QuoteIdx, EventIdx: req.EventIdx,
 		AmountUsd: r.Amount.StringFixed(2), CreatedAt: r.CreatedAt.UnixMilli(), ExpiresAt: r.ExpiresAt.UnixMilli(), AsOf: r.AsOf.UnixMilli(),
 		AssetId: r.Asset, ExpectedAssetId: r.Terms.AssetID, ExpectedQuantity: r.Terms.PayQuantity, Wallet: r.Terms.WalletAddress, Recipient: r.Terms.Recipient,

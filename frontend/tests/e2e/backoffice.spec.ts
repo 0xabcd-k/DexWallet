@@ -1184,6 +1184,59 @@ test('channel health automatically discards stale results after an error and kee
   await expect(link).toBeVisible();
 });
 
+test('payment review credits the full merchant amount with the original split and shows the voucher', async ({ page }) => {
+  await openAdminSession(page);
+  const row: AdminPaymentReviewData = {
+    ...initialReview, userIdx, balanceUsd: '2.00', chainUsd: '8.00', finalizedSlot: 91234, networkFeeSol: '0.00001',
+    executionState: 'finalized', solCreditState: 'ready', canAssign: false,
+    history: [{ revision: 1, owner: 'Ops', operator: userIdx, nextCheckAt: reviewTime, missingEvidence: 'Awaiting confirmation', createdAt: reviewTime }],
+  };
+  await page.route(reviewPath + '?*', route => route.fulfill({ json: envelope(row) }));
+  let posts = 0;
+  await page.route(reviewPath + '/credit-sol', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({
+      quoteIdx: reviewQuote, merchantIdx: row.merchantIdx, userIdx, amountUsd: '10.00', balanceUsd: '2.00',
+      signature: row.signature, reason: 'Original payment verified', revision: 1,
+    });
+    posts++;
+    return route.fulfill({ json: envelope({
+      orderIdx: reviewOrder, merchantIdx: row.merchantIdx, amountUsd: '10.00', voucherIdx: '01234567891234567', creditedAt: reviewTime,
+    }) });
+  });
+  await page.route('**/api/v1/admin/workbench?*', route => route.fulfill({ json: envelope({
+    ...emptyWorkbench, payment: 1, items: [{
+      kind: 'payment', idx: reviewOrder, quoteIdx: reviewQuote, orderNo: row.orderNo, state: 'credit_review',
+    }],
+  }) }));
+  await page.goto('http://127.0.0.1:5175/overview?scope=payment');
+  await expect(page.getByText('Received, awaiting credit review')).toBeVisible();
+  await page.getByRole('link', { name: 'Review evidence' }).click();
+  await expect(page.getByText('8.00 USD', { exact: true })).toBeVisible();
+  await expect(page.getByText('0.00001 SOL')).toBeVisible();
+  await expect(page.getByText('91234')).toBeVisible();
+  const credit = page.getByRole('button', { name: 'Credit merchant payable' });
+  await expect(credit).toBeDisabled();
+  await page.getByLabel('Reason', { exact: true }).fill(' Original payment verified ');
+  await credit.click();
+  await expect(page.getByText(/Credit 10.00 USD for order book-91 to Paper Shop/)).toBeVisible();
+  expect(posts).toBe(0);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText(/credited 10.00 USD.*Voucher 01234567891234567/)).toBeVisible();
+  await expect(credit).toHaveCount(0);
+  expect(posts).toBe(1);
+});
+
+test('payment review with inconsistent merchant evidence does not offer a credit', async ({ page }) => {
+  await openAdminSession(page);
+  await page.route(reviewPath + '?*', route => route.fulfill({ json: envelope({
+    ...initialReview, userIdx, executionState: 'finalized', solCreditState: 'blocked', canAssign: false,
+  }) }));
+  await page.goto('http://127.0.0.1:5175/payment-review?orderIdx=' + reviewOrder + '&quoteIdx=' + reviewQuote);
+  await expect(page.getByText(/Check the original payment, receipt allocation/)).toBeVisible();
+  await expect(page.locator('main form')).toHaveCount(0);
+});
+
 test('payment review records the original signature, UTC schedule and revision and returns to the inbox', async ({ page }) => {
   await openAdminSession(page);
   const detail = { ...initialReview };

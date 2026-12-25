@@ -310,7 +310,7 @@ func TestBackofficeHTTP(t *testing.T) {
 	checkPayerOrder(t, s, productToken, call)
 	checkMerchantPreviewHTTP(t, s, productToken, product.User.Id, &origin, call)
 	checkCombinedBasePreviewHTTP(t, s, productToken, &origin, call)
-	checkCombinedSolPreviewHTTP(t, s, productToken, product.User.Id, &origin, call)
+	checkCombinedSolPreviewHTTP(t, s, token, productToken, product.User.Id, &origin, call)
 	checkTONMerchantFeeReservations(t, s, productToken, &origin, call)
 	call("GET", "/v1/admin/user?idx="+productIdx, token, nil, 200, "OK")
 	checkExceptionHTTP(t, db, token, productToken, product.User.Id, productIdx, s, &origin, call)

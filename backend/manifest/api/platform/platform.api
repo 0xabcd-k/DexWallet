@@ -3331,7 +3331,35 @@ type (
         NextCheckAt int64 `json:"nextCheckAt"`
         CreatedAt int64 `json:"createdAt"`
     }
+    CreditMerchantSolRequest {
+        OrderIdx string `path:"orderIdx"`
+        QuoteIdx string `json:"quoteIdx"`
+        MerchantIdx string `json:"merchantIdx"`
+        UserIdx string `json:"userIdx"`
+        AmountUsd string `json:"amountUsd"`
+        BalanceUsd string `json:"balanceUsd,optional"`
+        Signature string `json:"signature"`
+        Revision int64 `json:"revision"`
+        Reason string `json:"reason"`
+    }
+    CreditMerchantSolData {
+        OrderIdx string `json:"orderIdx"`
+        MerchantIdx string `json:"merchantIdx"`
+        AmountUsd string `json:"amountUsd"`
+        VoucherIdx string `json:"voucherIdx"`
+        CreditedAt int64 `json:"creditedAt"`
+    }
+    CreditMerchantSolResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data CreditMerchantSolData `json:"data"`
+    }
     AdminPaymentReviewData {
+        SolCreditState string `json:"solCreditState,optional,omitempty,options=ready|blocked|disabled"`
+        FinalizedSlot int64 `json:"finalizedSlot,optional,omitempty"`
+        NetworkFeeSol string `json:"networkFeeSol,optional,omitempty"`
+        ChainUsd string `json:"chainUsd,optional,omitempty"`
         OrderIdx string `json:"orderIdx"`
         OrderNo string `json:"orderNo"`
         MerchantIdx string `json:"merchantIdx"`
@@ -3813,6 +3841,8 @@ service platform {
     post /v1/admin/deliveries/:eventIdx/retry (RetryAdminDeliveryRequest) returns (RetryAdminDeliveryResponse)
     @handler adminPaymentReview
     get /v1/admin/payment-reviews/:orderIdx (AdminPaymentReviewRequest) returns (AdminPaymentReviewResponse)
+    @handler creditMerchantSol
+    post /v1/admin/payment-reviews/:orderIdx/credit-sol (CreditMerchantSolRequest) returns (CreditMerchantSolResponse)
     @handler assignPaymentReview
     post /v1/admin/payment-reviews/:orderIdx/assign (AssignPaymentReviewRequest) returns (AssignPaymentReviewResponse)
     @handler adminReconciliation

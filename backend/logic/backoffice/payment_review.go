@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/0xabcd-k/DexWallet/backend/logic/paymentreview"
 	account "github.com/0xabcd-k/DexWallet/backend/model/account"
 	bm "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
@@ -28,6 +29,9 @@ const (
 type ReviewTarget struct{ OrderIdx, QuoteIdx, EventIdx string }
 
 type PaymentReview struct {
+	SolCreditState, NetworkFeeSol, ChainUSD string `db:"-"`
+	FinalizedSlot                           int64  `db:"-"`
+
 	OrderNo                        string                         `db:"order_no"`
 	MerchantName                   string                         `db:"merchant_name"`
 	MerchantID                     int64                          `db:"merchant_id"`
@@ -166,7 +170,7 @@ func (s *Service) reviewSource(ctx context.Context, actor Actor, target ReviewTa
 }
 
 func (s *Service) AdminPaymentReview(ctx context.Context, actor Actor, target ReviewTarget) (PaymentReview, error) {
-	r, _, err := s.reviewSource(ctx, actor, target)
+	r, order, err := s.reviewSource(ctx, actor, target)
 	if err != nil {
 		return PaymentReview{}, err
 	}
@@ -193,6 +197,11 @@ func (s *Service) AdminPaymentReview(ctx context.Context, actor Actor, target Re
 	}
 	if target.EventIdx != "" {
 		if r.Quantity, err = receiptQuantity(r.Atoms, r.Places); err != nil {
+			return PaymentReview{}, err
+		}
+	}
+	if target.EventIdx == "" && r.ReviewKind == paymentreview.Payment && r.Execution == deposit.SolFinalized {
+		if err = s.inspectMerchantSolCredit(ctx, &r, order, target.OrderIdx); err != nil {
 			return PaymentReview{}, err
 		}
 	}

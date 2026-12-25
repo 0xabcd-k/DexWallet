@@ -28,12 +28,12 @@ function Stage({ row }: { row: Item }) {
   const { t } = useTranslation();
   const { kind, state } = row;
   const caption = kind === 'delivery' ? t('wh_' + (row.reason || 'unknown')) :
-    kind === 'payment' ? t(state === 'overdue' ? 'workOverdue' : 'md_processing') :
+    kind === 'payment' ? t(state === 'credit_review' ? 'workCreditReview' : state === 'overdue' ? 'workOverdue' : 'md_processing') :
     kind === 'receipt' ? t('workReceiptState', { context: state }) :
     kind === 'settlement' ? t(settlementLabels[state] ?? 'stQueue') :
     state === 'failure_review' ? t('boWdFailureReview') :
     state === 'pending_review' ? t('rf_pending') : t('rf_' + state);
-  const attention = kind === 'delivery' || kind === 'receipt' || ['overdue', 'fee_review', 'failure_review', 'exhausted', 'awaiting_funds'].includes(state);
+  const attention = kind === 'delivery' || kind === 'receipt' || ['overdue', 'credit_review', 'fee_review', 'failure_review', 'exhausted', 'awaiting_funds'].includes(state);
   return <Tag color={attention ? 'orange' : 'cyan'}>{caption}</Tag>;
 }
 
@@ -49,7 +49,7 @@ function Evidence({ row }: { row: Item }) {
         {' · '}{t('workAttempts', { total: row.attempts ?? 0 })}{row.httpStatus ? ' · HTTP ' + row.httpStatus : ''}</div>
       <p>{t('workDeliveryHelp')}</p>
     </> : row.reason && <div>{t('workReason')} · {row.reason}</div>}
-    {row.kind === 'payment' && <p>{t('workPaymentHelp')}</p>}
+    {row.kind === 'payment' && <p>{t(row.state === 'credit_review' ? 'workCreditHelp' : 'workPaymentHelp')}</p>}
     {row.kind === 'receipt' && <p>{t('workReceiptHelp')}</p>}
     {row.kind.endsWith('_refund') && <p>{t('workRefundHelp')}</p>}
   </div>;

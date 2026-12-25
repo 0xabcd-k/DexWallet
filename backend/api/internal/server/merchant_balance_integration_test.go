@@ -151,6 +151,10 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	cmd := types.AssignPaymentReviewRequest{QuoteIdx: quote, Revision: 0, Owner: "ops", NextCheckAt: evidenceData.AsOf + 60000, Signature: "not-signed", MissingEvidence: "receipt"}
 	call("POST", reviewPath+"/assign", merchant, cmd, 401, "UNAUTHENTICATED")
 	call("POST", reviewPath+"/assign", admin, cmd, 409, "CONFLICT")
+	credit := types.CreditMerchantSolRequest{QuoteIdx: quote, MerchantIdx: profile.MerchantIdx, UserIdx: evidenceData.UserIdx, AmountUsd: "1.00",
+		Signature: "not-signed", Reason: "verify pending payment"}
+	call("POST", reviewPath+"/credit-sol", merchant, credit, 401, "UNAUTHENTICATED")
+	call("POST", reviewPath+"/credit-sol", admin, credit, 409, "CONFLICT")
 	exec("UPDATE merchant_order SET state='open',sol_quote_idx=NULL,sol_payer_id=NULL,sol_accepted_at=NULL WHERE order_no='chain-only'")
 	call("GET", request, admin, nil, 404, "NOT_FOUND")
 	exec("UPDATE user SET payment_restricted_until=TIMESTAMPADD(HOUR,1,UTC_TIMESTAMP()) WHERE id=?", actors[0].UserID)

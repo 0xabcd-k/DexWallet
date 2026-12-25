@@ -246,6 +246,10 @@ type AdminExceptionsResponse struct {
 }
 
 type AdminPaymentReviewData struct {
+	SolCreditState   string              `json:"solCreditState,optional,omitempty,options=ready|blocked|disabled"`
+	FinalizedSlot    int64               `json:"finalizedSlot,optional,omitempty"`
+	NetworkFeeSol    string              `json:"networkFeeSol,optional,omitempty"`
+	ChainUsd         string              `json:"chainUsd,optional,omitempty"`
 	OrderIdx         string              `json:"orderIdx"`
 	OrderNo          string              `json:"orderNo"`
 	MerchantIdx      string              `json:"merchantIdx"`
@@ -1531,6 +1535,33 @@ type CreateMerchantOrderRequest struct {
 	AmountUsd    string   `json:"amountUsd"`
 	ValidMinutes int64    `json:"validMinutes,default=15"`
 	Methods      []string `json:"methods"`
+}
+
+type CreditMerchantSolData struct {
+	OrderIdx    string `json:"orderIdx"`
+	MerchantIdx string `json:"merchantIdx"`
+	AmountUsd   string `json:"amountUsd"`
+	VoucherIdx  string `json:"voucherIdx"`
+	CreditedAt  int64  `json:"creditedAt"`
+}
+
+type CreditMerchantSolRequest struct {
+	OrderIdx    string `path:"orderIdx"`
+	QuoteIdx    string `json:"quoteIdx"`
+	MerchantIdx string `json:"merchantIdx"`
+	UserIdx     string `json:"userIdx"`
+	AmountUsd   string `json:"amountUsd"`
+	BalanceUsd  string `json:"balanceUsd,optional"`
+	Signature   string `json:"signature"`
+	Revision    int64  `json:"revision"`
+	Reason      string `json:"reason"`
+}
+
+type CreditMerchantSolResponse struct {
+	Code    string                `json:"code,options=OK"`
+	Message string                `json:"message"`
+	TraceId string                `json:"traceId"`
+	Data    CreditMerchantSolData `json:"data"`
 }
 
 type CreditSolDepositData struct {

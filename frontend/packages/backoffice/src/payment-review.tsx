@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Button, Tag } from 'antd';
+import { Button, Popconfirm, Tag } from 'antd';
 import { ApiError, decodeData } from '@dexwallet/api-client';
-import type { AdminPaymentReviewData as Detail } from '@dexwallet/api-contract/platform';
+import type { AdminPaymentReviewData as Detail, CreditMerchantSolData, CreditMerchantSolRequest } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { Failure, useAuth } from './auth';
 import { utcTime } from './order-list';
@@ -34,7 +34,7 @@ function Evidence({ row }: { row: Detail }) {
     <article>
       <h2>{t('prFunds')}</h2>
       <Facts rows={[
-        [t('prTotal'), usd(row.amountUsd)], [t('prBalance'), usd(row.balanceUsd)],
+        [t('prTotal'), usd(row.amountUsd)], [t('prBalance'), usd(row.balanceUsd)], [t('prChain'), usd(row.chainUsd)],
         [t('prExpected'), row.expectedQuantity], [t('prAsset'), row.expectedAssetId ?? (receipt ? undefined : row.assetId)],
         [t('prHeld'), usd(row.principalHeldUsd)], [t('prFailure'), usd(row.failureHeldUsd)],
         [t('prChange'), usd(row.changeHeldUsd)], [t('prReturnFee'), usd(row.returnHeldUsd)],
@@ -60,12 +60,50 @@ function Evidence({ row }: { row: Detail }) {
       <Facts rows={[
         [t('prQuote'), row.quoteIdx], [t('prWallet'), row.wallet], [t('prRecipient'), row.recipient],
         [t('prState'), row.executionState], [reference, row.signature || t('prUnsigned')],
+        [t('prFinalSlot'), row.finalizedSlot?.toString()], [t('prFeeSol'), row.networkFeeSol && row.networkFeeSol + ' SOL'],
         [t('prHeight'), row.lastValidHeight?.toString()], [t('prChecked'), row.checkedSlot?.toString()],
         [t('prReviewAfter'), row.reviewAfter ? utcTime(row.reviewAfter) : undefined],
       ]}/>
-      <p>{t(receipt ? 'prReturnHelp' : 'workPaymentHelp')}</p>
+      {!row.solCreditState && <p>{t(receipt ? 'prReturnHelp' : 'workPaymentHelp')}</p>}
     </article>
   </>;
+}
+
+function MerchantCredit({ row, path, onCredit }: { row: Detail; path: string; onCredit: (data: CreditMerchantSolData) => void }) {
+  const { t } = useTranslation();
+  const { client } = useAuth();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const enabled = row.solCreditState === 'ready' && !!row.signature && !!row.userIdx && !row.eventIdx;
+  const ready = enabled && !!reason.trim() && !busy && error === undefined;
+  async function submit() {
+    if (!ready || !row.signature || !row.userIdx) return;
+    const body: CreditMerchantSolRequest = {
+      quoteIdx: row.quoteIdx, merchantIdx: row.merchantIdx, userIdx: row.userIdx, amountUsd: row.amountUsd,
+      ...(row.balanceUsd ? { balanceUsd: row.balanceUsd } : {}), signature: row.signature, revision: row.history.at(-1)?.revision ?? 0, reason: reason.trim(),
+    };
+    setBusy(true);
+    try {
+      onCredit(await client.request(path + '/credit-sol', decodeData<CreditMerchantSolData>, { method: 'POST', body }));
+    } catch (e) { setBusy(false); setError(e); }
+  }
+  return <article className="pr-wide">
+    <h2>{t('prCredit')}</h2>
+    {!enabled ? <p>{t(row.solCreditState === 'disabled' ? 'prCreditDisabled' : 'prCreditBlocked')}</p> : <>
+      <p>{t('prCreditHelp')}</p>
+      <form onSubmit={e => e.preventDefault()}>
+        <label className="pr-wide">{t('boReason')}
+          <textarea rows={2} maxLength={512} required value={reason} disabled={busy} onChange={e => setReason(e.target.value)}/>
+        </label>
+        <Popconfirm title={t('prCreditConfirm', { order: row.orderNo, name: row.merchantName, merchant: row.merchantIdx, amount: row.amountUsd })}
+          okText={t('boConfirm')} cancelText={t('boCancel')} onConfirm={submit} disabled={!ready}>
+          <Button type="primary" disabled={!ready} loading={busy}>{t('prCredit')}</Button>
+        </Popconfirm>
+      </form>
+      {error !== undefined && <><Failure error={error}/><p>{t('prRefresh')}</p></>}
+    </>}
+  </article>;
 }
 
 function Handoff({ row, path, refresh }: { row: Detail; path: string; refresh: () => void }) {
@@ -80,7 +118,7 @@ function Handoff({ row, path, refresh }: { row: Detail; path: string; refresh: (
       <EvidenceAssignment path={path} refresh={refresh} target={row.eventIdx ? { eventIdx: row.eventIdx } : { quoteIdx: row.quoteIdx }}
         asOf={row.asOf} signature={row.signature} revision={last?.revision ?? 0}
         ownerName={last?.owner} evidence={last?.missingEvidence}/>
-    </> : <p>{t('prReadOnly')}</p>}
+    </> : !row.solCreditState && <p>{t('prReadOnly')}</p>}
     {row.history.length > 0 && <>
       <h3>{t('prHistory')}</h3>
       <ol>{row.history.slice().reverse().map(note => <li key={note.revision}>
@@ -106,6 +144,7 @@ export function PaymentReview() {
 function ReviewPage({ path, query, valid }: { path: string; query: string; valid: boolean }) {
   const { client } = useAuth(), { t } = useTranslation();
   const [revision, setRevision] = useState(0);
+  const [credited, setCredited] = useState<CreditMerchantSolData>();
   const [row, setRow] = useState<Detail>(), [error, setError] = useState<unknown>();
   function refresh() {
     setRow(undefined); setError(undefined); setRevision(v => v + 1);
@@ -122,11 +161,17 @@ function ReviewPage({ path, query, valid }: { path: string; query: string; valid
       <div><QueueBack workOnly/><h1>{t('prTitle')}</h1>
         {row && <div className="md-meta">{t('mdUpdated', { time: utcTime(row.asOf) })}</div>}
       </div>
-      {valid && <Button disabled={!row && error === undefined} onClick={refresh}>{t('opRefresh')}</Button>}
+      {valid && !credited && <Button disabled={!row && error === undefined} onClick={refresh}>{t('opRefresh')}</Button>}
     </header>
-    {!valid ? <p role="alert">{t('workInvalid')}</p> :
+    {credited ? <p role="status">{t('prCreditResult', { order: credited.orderIdx, merchant: credited.merchantIdx, amount: credited.amountUsd,
+      voucher: credited.voucherIdx, time: utcTime(credited.creditedAt) })}</p> :
+      !valid ? <p role="alert">{t('workInvalid')}</p> :
       error instanceof ApiError && error.code === 'NOT_FOUND' ? <p role="status">{t('prInactive')}</p> :
       error !== undefined ? <Failure error={error}/> : !row ? <p role="status">{t('common:loading')}</p> :
-      <div className="pr-grid"><Evidence row={row}/><Handoff row={row} path={path} refresh={refresh}/></div>}
+      <div className="pr-grid">
+        <Evidence row={row}/>
+        {row.solCreditState && !row.eventIdx && <MerchantCredit row={row} path={path} onCredit={setCredited}/>}
+        {(!row.solCreditState || row.history.length > 0) && <Handoff row={row} path={path} refresh={refresh}/>}
+      </div>}
   </section>;
 }

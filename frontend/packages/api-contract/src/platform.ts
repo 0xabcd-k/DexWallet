@@ -251,6 +251,10 @@ export interface AdminExceptionsResponse {
 }
 
 export interface AdminPaymentReviewData {
+	solCreditState?: 'ready' | 'blocked' | 'disabled'
+	finalizedSlot?: number
+	networkFeeSol?: string
+	chainUsd?: string
 	orderIdx: string
 	orderNo: string
 	merchantIdx: string
@@ -1577,6 +1581,34 @@ export interface CreateMerchantOrderRequest {
 	amountUsd: string
 	validMinutes: number
 	methods: Array<string>
+}
+
+export interface CreditMerchantSolData {
+	orderIdx: string
+	merchantIdx: string
+	amountUsd: string
+	voucherIdx: string
+	creditedAt: number
+}
+
+export interface CreditMerchantSolRequest {
+	quoteIdx: string
+	merchantIdx: string
+	userIdx: string
+	amountUsd: string
+	balanceUsd?: string
+	signature: string
+	revision: number
+	reason: string
+}
+export interface CreditMerchantSolRequestParams {
+}
+
+export interface CreditMerchantSolResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: CreditMerchantSolData
 }
 
 export interface CreditSolDepositData {

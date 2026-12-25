@@ -576,6 +576,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.AssignPaymentReviewHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/payment-reviews/:orderIdx/credit-sol",
+					Handler: backoffice.CreditMerchantSolHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodGet,
 					Path:    "/v1/admin/reconciliation",
 					Handler: backoffice.AdminReconciliationHandler(serverCtx),
