@@ -2,6 +2,7 @@ package chainreceipt
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
 )
 
 type baseFixture struct {
@@ -177,5 +179,55 @@ func TestBaseNativeDoesNotInferInternalTransfers(t *testing.T) {
 	f.Request.Atoms = "1"
 	if _, err := NewBaseVerifier(s).Verify(context.Background(), f.Request); !errors.Is(err, ErrInvalidEvidence) {
 		t.Fatal(err)
+	}
+}
+
+func TestBaseUnappliedEvidence(t *testing.T) {
+	// Replay the transfer evidence alone. The collection query independently
+	// excludes outgoing platform transactions before presenting a review.
+	for _, name := range []string{"base-eth", "base-payout-usdc", "base-internal-eth", "base-usdc"} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := baseSample(t, name)
+			tx, ev := f.Receipt.Transaction, f.Receipt.Event
+			raw, err := json.Marshal(f.Evidence)
+			if err != nil {
+				t.Fatal(err)
+			}
+			when, _, err := ReceiveEvidence(EventKey{Network: tx.Network}, string(raw), SingleUseAddress)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := model.ChainReceiveRequest{Purpose: ReceiveMerchantPayment, AssetId: ev.AssetID, PayerOwner: ev.SourceOwner, AmountAtoms: ev.Atoms, OpensAt: when - 1, ExpiresAt: when, MatchedEventId: sql.NullInt64{Valid: true, Int64: 1}}
+			kind := func(event Event) string {
+				return UnappliedKind(tx.Network, &q, 2, SingleUseAddress, tx.FeePayer, tx.Signature, tx.Slot, string(raw), event)
+			}
+			if name == "base-internal-eth" || name == "base-usdc" {
+				if kind(ev) != "" {
+					t.Fatal("internal transfer or relayed token receipt accepted")
+				}
+				return
+			}
+			if kind(ev) != RefundLate {
+				t.Fatal("expiry must take precedence over duplicate")
+			}
+			q.ExpiresAt++
+			if kind(ev) != RefundDuplicate {
+				t.Fatal("verified direct transfer rejected")
+			}
+			changed := ev
+			changed.Instruction++
+			if kind(changed) != "" {
+				t.Fatal("wrong event position")
+			}
+			q.AmountAtoms = "1"
+			if kind(ev) != "" {
+				t.Fatal("different in-window amount")
+			}
+			q.AmountAtoms = ev.Atoms
+			q.MatchedEventId = sql.NullInt64{}
+			if kind(ev) != "" {
+				t.Fatal("first payment treated as duplicate")
+			}
+		})
 	}
 }

@@ -153,7 +153,7 @@ function Refunds({ userIdx, id, wallet, asset }: { userIdx: string; id: string; 
       return <article key={item.eventIdx}>
         <h2>{t('surplus_' + item.state)}</h2>
         <dl>
-          <dt>{t(!ton && !base && item.returnKind ? 'refund_' + item.returnKind : 'surplusOriginal')}</dt><dd>{quantity(ton && item.assetId === nativeTonAsset ? item.excessNano! : item.excessAtoms!, item.assetId)}</dd>
+          <dt>{t(!ton && item.returnKind ? 'refund_' + item.returnKind : 'surplusOriginal')}</dt><dd>{quantity(ton && item.assetId === nativeTonAsset ? item.excessNano! : item.excessAtoms!, item.assetId)}</dd>
           <dt>{t('surplusCharged')}</dt><dd>{quantity(ton && item.assetId === nativeTonAsset ? item.chargedNano! : item.chargedAtoms!, item.assetId)}</dd>
           <dt>{t('surplusPending')}</dt><dd>{quantity(ton && item.assetId === nativeTonAsset ? item.pendingNano! : item.pendingAtoms!, item.assetId)}</dd>
           {ton && item.sentNano && <>
@@ -251,7 +251,7 @@ function Terms({ quote, busy, cancel, confirm }: { quote: Item; busy?: boolean; 
     {jetton ? <p>{t('surplusJettonHelp')}</p> : ton && <p>{t('surplusTonReceive')}</p>}
     {(base || ton) && quote.responsibility === 'payer' && <p>{t('surplusBaseRemainder')}</p>}
     {expired && <p role="alert">{t('surplusExpired')}</p>}
-    {confirm && (jetton || (!ton && !base && quote.returnKind)) && quote.executionEnabled !== true ? <>
+    {confirm && (jetton || (!ton && quote.returnKind)) && quote.executionEnabled !== true ? <>
       <p>{t('surplusJettonPreview')}</p>
       <Button block fill="none" disabled={busy} onClick={cancel}>{t('surplusCancel')}</Button>
     </> : confirm && <>

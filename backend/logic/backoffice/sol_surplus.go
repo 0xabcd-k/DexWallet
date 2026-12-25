@@ -49,6 +49,28 @@ func (s *Service) surplusAssetEnabled(asset string) bool {
 		(asset != "" && asset == s.surplusTestUSDTAsset)
 }
 
+func (s *Service) unappliedRefundEnabled(asset string) bool {
+	switch asset {
+	case chainassets.SolanaDevnetSOL:
+		return s.solUnappliedRefunds
+	case chainassets.SolanaDevnetUSDC:
+		return s.usdcUnappliedRefunds
+	case chainassets.BaseSepoliaETH:
+		return s.baseETHWholeRefunds
+	case baseusdc.AssetID:
+		return s.baseUSDCWholeRefunds
+	default:
+		return asset != "" && asset == s.surplusTestUSDTAsset && s.usdtUnappliedRefunds
+	}
+}
+
+func refundStatementLabels(kind string) (string, string) {
+	if kind != "" {
+		return kind, "Original receipt"
+	}
+	return "surplus", "Original excess"
+}
+
 type surplusSource struct {
 	ReturnKind string `db:"return_kind"`
 	Network    string `db:"network"`
@@ -86,7 +108,7 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 	if err != nil {
 		return r, err
 	}
-	if r.ReturnKind != "" && (r.Network != chainassets.SolanaDevnet || r.Excess != r.Received || r.Position < 0 || r.Position > 1) {
+	if r.ReturnKind != "" && r.Excess != r.Received {
 		return r, chainreceipt.ErrReceiveMismatch
 	}
 	if r.Network == chainassets.BaseSepolia {
@@ -95,11 +117,17 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 		if !native && !token {
 			return r, chainreceipt.ErrReceiveMismatch
 		}
+		if r.ReturnKind != "" {
+			return r, nil
+		}
 		excess, err := chainreceipt.MerchantExcess(&model.ChainReceiveRequest{Purpose: chainreceipt.ReceiveMerchantPayment, AmountAtoms: r.Principal}, r.Received)
 		if err != nil || excess != r.Excess {
 			return r, chainreceipt.ErrReceiveMismatch
 		}
 		return r, nil
+	}
+	if r.ReturnKind != "" && (r.Network != chainassets.SolanaDevnet || r.Position < 0 || r.Position > 1) {
+		return r, chainreceipt.ErrReceiveMismatch
 	}
 	if r.Network == chainassets.TONTestnet {
 		native := r.Asset == chainassets.TONTestnetNative && r.Kind == chainreceipt.TONIncoming && r.Mint == "" && r.Program == chainreceipt.TONNativeProgram && r.Decimals == 9
@@ -163,7 +191,7 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 			if e != nil {
 				return e
 			}
-			if e = chainreceipt.ReserveSOLRefund(ctx, tx, q, event, in.ReturnKind); e != nil {
+			if e = chainreceipt.ReserveUnappliedRefund(ctx, tx, q, event, in.ReturnKind); e != nil {
 				return e
 			}
 		}

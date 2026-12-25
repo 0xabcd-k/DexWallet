@@ -1627,6 +1627,8 @@ type (
         WalletSignature string `json:"walletSignature"`
     }
     BaseSurplusItem {
+        ExecutionEnabled bool `json:"executionEnabled,optional,omitempty"`
+        ReturnKind string `json:"returnKind,optional,omitempty"`
         AssetId string `json:"assetId"`
         Contract string `json:"contract,optional,omitempty"`
         LogIndex int64 `json:"logIndex"`

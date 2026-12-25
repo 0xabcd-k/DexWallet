@@ -72,7 +72,7 @@ func baseWalletProof(a types.BaseSurplusAccess) bo.BaseSurplusAccess {
 }
 
 func baseSurplusItem(v bo.BaseSurplus) types.BaseSurplusItem {
-	item := types.BaseSurplusItem{EventIdx: v.EventIdx, AssetId: v.Asset, Contract: v.Contract, LogIndex: v.LogIndex, Incoming: v.Incoming, Wallet: v.Wallet, Collector: v.Collector, State: v.State, Responsibility: v.Responsibility,
+	item := types.BaseSurplusItem{ReturnKind: v.ReturnKind, ExecutionEnabled: v.ExecutionEnabled, EventIdx: v.EventIdx, AssetId: v.Asset, Contract: v.Contract, LogIndex: v.LogIndex, Incoming: v.Incoming, Wallet: v.Wallet, Collector: v.Collector, State: v.State, Responsibility: v.Responsibility,
 		ExcessAtoms: v.ExcessAtoms, PendingAtoms: v.PendingAtoms, ChargedAtoms: v.ChargedAtoms, Outgoing: v.Outgoing, SentAtoms: v.SentAtoms, LastFeeWei: v.LastFeeWei,
 		QuoteIdx: v.QuoteIdx, Sponsor: v.Sponsor, BudgetWei: v.BudgetWei, BudgetAtoms: v.BudgetAtoms, TotalCapAtoms: v.TotalCapAtoms, NetAtoms: v.NetAtoms, ValidUntil: v.ValidUntil, EthUsd: v.ETHUSD, UsdcUsd: v.USDCUSD}
 	// Native-only clients read the original wei fields.

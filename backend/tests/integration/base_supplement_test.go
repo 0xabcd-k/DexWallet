@@ -24,6 +24,28 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+func directBaseEvidenceInBlock(t *testing.T, tx *types.Transaction, now int64, hashes []string, i int) chainassets.BaseEvidence {
+	t.Helper()
+	e := returnEvidence(t, tx, now, true)
+	var block map[string]any
+	if err := json.Unmarshal(e.Block, &block); err != nil {
+		t.Fatal(err)
+	}
+	block["transactions"] = hashes
+	encoded, err := json.Marshal(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Block, e.Finalized = encoded, encoded
+	position := func(raw []byte) []byte {
+		return bytes.ReplaceAll(raw, []byte(`"transactionIndex":"0x0"`), []byte(`"transactionIndex":"`+hexutil.EncodeUint64(uint64(i))+`"`))
+	}
+	e.Transaction, e.Receipt = position(e.Transaction), position(e.Receipt)
+	logIndex := 5 + i
+	e.Receipt = bytes.Replace(e.Receipt, []byte(`"logIndex":"0x5"`), []byte(`"logIndex":"`+hexutil.EncodeUint64(uint64(logIndex))+`"`), 1)
+	return e
+}
+
 func TestBaseReceiptSupplement(t *testing.T) {
 	for _, token := range []bool{false, true} {
 		name := "pair_eth"
@@ -76,25 +98,10 @@ func TestBaseReceiptSupplement(t *testing.T) {
 			conn := sqlx.NewSqlConnFromDB(db)
 			record := func(i int) chainreceipt.Receipt {
 				t.Helper()
-				e := returnEvidence(t, txs[i], now, true)
-				var block map[string]any
-				if err := json.Unmarshal(e.Block, &block); err != nil {
-					t.Fatal(err)
-				}
-				block["transactions"] = hashes
-				e.Block, err = json.Marshal(block)
-				if err != nil {
-					t.Fatal(err)
-				}
-				e.Finalized = e.Block
-				position := func(raw []byte) []byte {
-					return bytes.ReplaceAll(raw, []byte(`"transactionIndex":"0x0"`), []byte(`"transactionIndex":"`+hexutil.EncodeUint64(uint64(i))+`"`))
-				}
-				e.Transaction, e.Receipt = position(e.Transaction), position(e.Receipt)
+				e := directBaseEvidenceInBlock(t, txs[i], now, hashes, i)
 				req := chainreceipt.BaseRequest{Network: chainassets.BaseSepolia, Hash: hashes[i], AssetID: assets[i], Recipient: strings.ToLower(to.Hex()), Atoms: amounts[i].String()}
 				if assets[i] == baseusdc.AssetID {
 					logIndex := 5 + i
-					e.Receipt = bytes.Replace(e.Receipt, []byte(`"logIndex":"0x5"`), []byte(`"logIndex":"`+hexutil.EncodeUint64(uint64(logIndex))+`"`), 1)
 					req.LogIndex = &logIndex
 				}
 				out, e1 := chainreceipt.NewBase(conn, transaction.New(db), &historicalBaseDeposit{hash: req.Hash, e: e}).Record(ctx, req)

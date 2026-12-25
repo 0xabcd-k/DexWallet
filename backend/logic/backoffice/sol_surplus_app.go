@@ -112,17 +112,6 @@ const walletSurplusSQL = `SELECT z.return_kind,z.event_id,x.signature,e.instruct
  LEFT JOIN chain_sol_surplus_consent c ON c.event_id=z.event_id AND c.previous_id=COALESCE(r.payout_id,0) AND c.accepted_at IS NOT NULL
  WHERE x.network=? AND e.asset_id=? AND e.mint=? AND e.event_kind=? AND e.source_owner=?`
 
-func (s *Service) unappliedRefundEnabled(asset string) bool {
-	switch asset {
-	case chainassets.SolanaDevnetSOL:
-		return s.solUnappliedRefunds
-	case chainassets.SolanaDevnetUSDC:
-		return s.usdcUnappliedRefunds
-	default:
-		return asset != "" && asset == s.surplusTestUSDTAsset && s.usdtUnappliedRefunds
-	}
-}
-
 func (s *Service) ListSolSurplus(ctx context.Context, actor user.Actor, access SurplusAccess, page int64) ([]AppSurplus, bool, error) {
 	if err := s.checkSurplusAccess(actor, access); err != nil {
 		return nil, false, err

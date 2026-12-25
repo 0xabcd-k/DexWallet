@@ -242,6 +242,43 @@ it('verifies the exact Base signature bytes, cumulative failure cost and net abo
   }
 });
 
+it.each([
+  { fixture: baseFixture, returnKind: 'duplicate', symbol: 'ETH', reason: 'Duplicate payment' },
+  { fixture: baseUsdcFixture, returnKind: 'late', symbol: 'USDC', reason: 'Late payment' },
+])('only signs the entire $returnKind Base $symbol receipt when enabled', async ({ fixture, returnKind, symbol, reason }) => {
+  const q = { ...fixture.quote, validUntil: Math.floor(Date.now() / 1000) + 30, returnKind };
+  const expected = fixture.message.replace('1800000000', String(q.validUntil))
+    .replace('surplus refund', returnKind + ' refund').replace('Original excess', 'Original receipt');
+  expect(baseRefundMessage(q, q, q.wallet)).toBe(expected);
+  expect(() => baseRefundMessage(q, fixture.quote, q.wallet)).toThrow();
+  expect(() => baseRefundMessage({ ...q, returnKind: returnKind === 'late' ? 'duplicate' : 'late' }, q, q.wallet)).toThrow();
+  const unknown = { ...q, returnKind: 'unknown' };
+  expect(() => baseRefundMessage(unknown, unknown, q.wallet)).toThrow();
+  const sign = vi.spyOn(eth, 'signBaseDigest').mockResolvedValueOnce('read').mockResolvedValueOnce('consent');
+  let executionEnabled = false;
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.endsWith('/list')) return decode({ data: { items: [q], hasMore: false } });
+    if (path.endsWith('/quote')) return decode({ data: { ...q, executionEnabled } });
+    return decode({ data: { ...q, executionEnabled, state: 'authorized' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
+  await screen.findByRole('option', { name: 'Base Sepolia · ' + symbol });
+  fireEvent.change(screen.getByLabelText('Original payment asset'), { target: { value: q.assetId } });
+  fireEvent.click(await screen.findByText('Sign to view refunds'));
+  fireEvent.click(await screen.findByText('Get refund quote'));
+  expect(await screen.findByText(/Estimate only/)).toBeVisible();
+  expect(screen.getByText(reason)).toBeVisible();
+  expect(screen.queryByText('Sign refund authorization')).toBeNull();
+  expect(sign).toHaveBeenCalledTimes(1);
+  executionEnabled = true;
+  fireEvent.click(screen.getByText('Close quote'));
+  fireEvent.click(await screen.findByText('Get refund quote'));
+  fireEvent.click(await screen.findByText('Sign refund authorization'));
+  expect(await screen.findByText('Approved · Awaiting platform signature')).toBeVisible();
+  expect(sign.mock.calls[1]![3]).toEqual(baseSurplusDigest(expected));
+});
+
 it('separates Base wallet inquiry from the ETH fee approval and keeps unused gas pending', async () => {
   const q = { ...baseFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 30 };
   const sign = vi.spyOn(eth, 'signBaseDigest').mockResolvedValueOnce('read').mockResolvedValueOnce('consent');

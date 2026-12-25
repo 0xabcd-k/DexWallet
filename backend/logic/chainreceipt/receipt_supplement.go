@@ -49,7 +49,8 @@ func SupplementEligible(network, route, feePayer string, q *model.ChainReceiveRe
 	}
 	switch network {
 	case chainassets.BaseSepolia:
-		return decimal256(q.AmountAtoms) && directBaseSupplement(q, signature, height, evidence, ev)
+		when, ok := directBaseTransferTime(q, signature, height, evidence, ev)
+		return ok && decimal256(q.AmountAtoms) && when >= q.OpensAt && when < q.ExpiresAt
 	case chainassets.SolanaDevnet:
 		return key(q.PayerOwner, 32) && atoms(q.AmountAtoms) && solSupplementEligible(q, signature, evidence, ev)
 	}

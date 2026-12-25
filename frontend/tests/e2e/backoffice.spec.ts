@@ -596,29 +596,32 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
 });
 
 for (const { symbol, assetId, returnKind } of [
+  { symbol: 'ETH', assetId: 'base-sepolia:eth', returnKind: 'duplicate' },
+  { symbol: 'USDC', assetId: 'base-sepolia:usdc', returnKind: 'late' },
   { symbol: 'SOL', assetId: 'solana-devnet:sol', returnKind: 'duplicate' },
   { symbol: 'SOL', assetId: 'solana-devnet:sol', returnKind: 'late' },
   { symbol: 'USDC', assetId: 'solana-devnet:usdc', returnKind: 'duplicate' },
   { symbol: 'test USDT', assetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5', returnKind: 'late' },
-]) test('exception desk reviews a full ' + returnKind + ' ' + symbol + ' payment', async ({ page }) => {
+]) test('exception desk reviews a full ' + returnKind + ' ' + assetId + ' payment', async ({ page }) => {
   await openAdminSession(page);
+  const base = assetId.startsWith('base-sepolia:');
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'second-transfer',
     assetId, recipient: 'merchant-address', sender: 'payer', expectedSender: 'payer',
     expectedAssetId: assetId, quantity: '0.7', expectedQuantity: returnKind === 'late' ? '0.4' : '0.7',
     liabilityQuantity: '0.7', canReviewReturn: true, canAllocate: false, canMatch: false, returnKind,
-    revision: 2, position: 0, createdAt: emptyWorkbench.asOf, issues: [returnKind],
+    revision: 2, position: base && symbol === 'USDC' ? 5 : 0, createdAt: emptyWorkbench.asOf, issues: [returnKind],
   };
   await page.route('**/api/v1/admin/exceptions?*', route => route.fulfill({ json: envelope({
     asOf: emptyWorkbench.asOf, items: [row], hasMore: false,
-    liabilities: [{ network: 'solana-devnet', assetId: row.assetId, quantity: row.liabilityQuantity, eventCount: 1 }],
+    liabilities: [{ network: base ? 'base-sepolia' : 'solana-devnet', assetId: row.assetId, quantity: row.liabilityQuantity, eventCount: 1 }],
   }) }));
   const path = '/api/v1/admin/exceptions/' + row.idx + '/review-return';
   await page.route('**' + path, route => route.fulfill({ json: envelope({ eventIdx: row.idx, requestIdx: row.requestIdx }) }));
   await page.goto('http://127.0.0.1:5175/exceptions');
   await page.getByRole('button', { name: 'Review evidence' }).click();
   const drawer = page.getByRole('dialog');
-  await expect(drawer.getByText('Devnet ' + symbol + ' ' + returnKind + ' payment refund')).toBeVisible();
+  await expect(drawer.getByText((base ? 'Base Sepolia ' : 'Devnet ') + symbol + ' ' + returnKind + ' payment refund')).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'Split overpayment' })).toHaveCount(0);
   await drawer.getByLabel('Payer pays').check();
   await drawer.getByLabel('Evidence for responsibility and wallet safety').fill('wallet checked');

@@ -77,6 +77,14 @@ func TestBaseSurplusStatement(t *testing.T) {
 			if baseSurplusItem(v) != r || v.Message() != fixture.Message || hex.EncodeToString(accounts.TextHash([]byte(v.Message()))) != fixture.Digest {
 				t.Fatal("Base statement differs from App", v.Message())
 			}
+			for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate} {
+				v.ReturnKind, r.ReturnKind = kind, kind
+				v.ExecutionEnabled, r.ExecutionEnabled = true, true
+				want := strings.NewReplacer("surplus refund", kind+" refund", "Original excess", "Original receipt").Replace(fixture.Message)
+				if baseSurplusItem(v) != r || v.Message() != want {
+					t.Fatalf("%s refund statement differs from App: %s", kind, v.Message())
+				}
+			}
 		})
 	}
 }

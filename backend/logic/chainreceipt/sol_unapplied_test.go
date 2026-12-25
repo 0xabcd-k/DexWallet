@@ -33,7 +33,7 @@ func TestSOLUnappliedEvidence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return SOLUnappliedKind(&q, id, SingleUseAddress, feePayer, req.Signature, receipt.Transaction.Slot, string(raw), receipt.Event)
+		return UnappliedKind(chainassets.SolanaDevnet, &q, id, SingleUseAddress, feePayer, req.Signature, receipt.Transaction.Slot, string(raw), receipt.Event)
 	}
 	if kind(q, 2, sender) != RefundDuplicate || kind(q, 1, sender) != "" || kind(q, 2, payer) != "" {
 		t.Fatal("duplicate eligibility")
@@ -83,7 +83,7 @@ func TestSPLUnappliedEvidence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return SOLUnappliedKind(&q, 2, SingleUseAddress, tx.FeePayer, tx.Signature, tx.Slot, string(proof), v)
+		return UnappliedKind(chainassets.SolanaDevnet, &q, 2, SingleUseAddress, tx.FeePayer, tx.Signature, tx.Slot, string(proof), v)
 	}
 	if kind(capture.Evidence, ev) != RefundLate {
 		t.Fatal("valid token receipt rejected")

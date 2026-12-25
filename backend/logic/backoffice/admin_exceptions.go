@@ -410,13 +410,14 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 	if r.IncludedAt >= r.ExpiresAt {
 		r.Issues = append(r.Issues, IssueLate)
 	}
-	if r.Chain == chainassets.SolanaDevnet && !r.Platform && (r.IncludedAt >= r.ExpiresAt || q.MatchedEventId.Valid) {
-		r.ReturnKind = chainreceipt.SOLUnappliedKind(q, r.SourceID, r.Route, r.FeePayer, r.Signature, r.Height, r.Evidence, r.eventFacts())
+	if !r.Platform && (r.IncludedAt >= r.ExpiresAt || q.MatchedEventId.Valid) {
+		r.ReturnKind = chainreceipt.UnappliedKind(r.Chain, q, r.SourceID, r.Route, r.FeePayer, r.Signature, r.Height, r.Evidence, r.eventFacts())
 		if r.ReturnKind != "" && (r.ReservedKind == "" || (r.ReservedKind == r.ReturnKind && r.Surplus.String == r.Atoms)) {
 			if r.ReturnState == SurplusReady && r.ConsentUntil.Int64 > time.Now().Unix() {
 				r.ReturnState = SurplusAuthorized
 			}
-			r.CanReviewReturn = s.localPaymentsEnabled && ((r.ReturnState == "" && s.surplusAssetEnabled(r.Asset)) || r.ReturnState == SurplusFeeReview)
+			supported := r.Chain == chainassets.BaseSepolia || s.surplusAssetEnabled(r.Asset)
+			r.CanReviewReturn = s.localPaymentsEnabled && ((r.ReturnState == "" && supported) || r.ReturnState == SurplusFeeReview)
 		}
 	}
 	if len(r.Issues) == 1 && r.Issues[0] == IssueUnder && q.Purpose == chainreceipt.ReceiveMerchantPayment {

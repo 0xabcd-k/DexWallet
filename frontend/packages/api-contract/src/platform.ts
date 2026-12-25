@@ -1016,6 +1016,8 @@ export interface BaseSurplusAuthorizeRequest {
 }
 
 export interface BaseSurplusItem {
+	executionEnabled?: boolean
+	returnKind?: string
 	assetId: string
 	contract?: string
 	logIndex: number

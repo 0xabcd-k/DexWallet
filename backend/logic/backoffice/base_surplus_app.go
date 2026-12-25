@@ -34,7 +34,7 @@ func (s *Service) checkBaseSurplusAccess(actor user.Actor, a BaseSurplusAccess) 
 	return nil
 }
 
-const baseSurplusSQL = `SELECT z.event_id,x.signature,e.asset_id,LOWER(e.mint) mint,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,
+const baseSurplusSQL = `SELECT z.return_kind,z.event_id,x.signature,e.asset_id,LOWER(e.mint) mint,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,
  COALESCE(r.pending_atoms,z.excess_atoms) pending,COALESCE(r.charged_atoms,'0') charged,COALESCE(r.state,?) return_state,
  COALESCE(r.responsibility,'') fault,COALESCE(r.payout_id,0) previous_id,COALESCE(p.tx_hash,'') outgoing,
  IF(p.state=?,COALESCE(NULLIF(p.token_atoms,''),p.wei_amount),'') sent,COALESCE(a.actual_wei,'') last_fee,COALESCE(c.quote_idx,'') quote_idx,
@@ -69,6 +69,7 @@ func (s *Service) ListBaseSurplus(ctx context.Context, actor user.Actor, access 
 		rows = rows[:PageSize]
 	}
 	for i := range rows {
+		rows[i].ExecutionEnabled = rows[i].ReturnKind != "" && s.unappliedRefundEnabled(rows[i].Asset)
 		rows[i].EventIdx, err = s.Idx(TransferEventRealm, rows[i].Event)
 		if err != nil {
 			return nil, false, err
@@ -143,6 +144,12 @@ func (s *Service) QuoteBaseSurplus(ctx context.Context, chain *chainassets.Servi
 		return empty, err
 	}
 	q.QuoteIdx, q.EventIdx = hex.EncodeToString(nonce[:]), eventIdx
+	if q.ReturnKind != "" {
+		q.ExecutionEnabled = s.unappliedRefundEnabled(q.Asset)
+		if !q.ExecutionEnabled {
+			return q, nil
+		}
+	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		if _, e := s.users.CheckActorInSession(ctx, tx, actor); e != nil {
 			return e
@@ -201,6 +208,12 @@ func (s *Service) AuthorizeBaseSurplus(ctx context.Context, actor user.Actor, ev
 		current, e := readBaseSurplus(ctx, tx, event, true)
 		if e != nil {
 			return e
+		}
+		if current.ReturnKind != "" {
+			if !s.unappliedRefundEnabled(current.Asset) {
+				return apperror.New(apperror.ServiceUnavailable, nil)
+			}
+			current.ExecutionEnabled = true
 		}
 		if current.State != SurplusReady {
 			return chainsend.ErrConflict

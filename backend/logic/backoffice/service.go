@@ -50,6 +50,9 @@ type Config struct {
 	NileSettlementUSDTEnergyLimitSun int64                            `json:",optional"`
 	NileTRXSettlements               bool                             `json:",optional"`
 
+	BaseSepoliaETHUnappliedRefunds  bool `json:",optional"`
+	BaseSepoliaUSDCUnappliedRefunds bool `json:",optional"`
+
 	BaseSepoliaSettlementTreasury  string `json:",optional"`
 	BaseSepoliaUSDCSettlements     bool   `json:",optional"`
 	BaseSepoliaETHSettlements      bool   `json:",optional"`
@@ -141,6 +144,8 @@ type Service struct {
 	settlementTestUSDTAsset string
 	localPaymentsEnabled    bool
 	solUnappliedRefunds     bool
+	baseETHWholeRefunds     bool
+	baseUSDCWholeRefunds    bool
 	usdcUnappliedRefunds    bool
 	usdtUnappliedRefunds    bool
 	tonUSDTSurplus          bool
@@ -179,6 +184,8 @@ func New(c Config, cfg auth.Config, conn sqlx.SqlConn, tx *transaction.Runner, u
 	s := &Service{accounts: accounts, localPaymentsEnabled: localPaymentsEnabled,
 		surplusTestUSDTAsset:    c.surplusTestUSDTAsset,
 		solUnappliedRefunds:     localPaymentsEnabled && c.DevnetSOLUnappliedRefunds,
+		baseETHWholeRefunds:     localPaymentsEnabled && c.BaseSepoliaETHUnappliedRefunds,
+		baseUSDCWholeRefunds:    localPaymentsEnabled && c.BaseSepoliaUSDCUnappliedRefunds,
 		usdcUnappliedRefunds:    localPaymentsEnabled && c.DevnetUSDCUnappliedRefunds,
 		usdtUnappliedRefunds:    localPaymentsEnabled && c.DevnetTestUSDTUnappliedRefunds,
 		tonUSDTSurplus:          localPaymentsEnabled && c.TONTestnetUSDTSurplus,

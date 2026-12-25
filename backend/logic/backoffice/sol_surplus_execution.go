@@ -79,10 +79,7 @@ type SurplusQuote struct {
 }
 
 func (q SurplusQuote) Message() string {
-	kind, amount := "surplus", "Original excess"
-	if q.ReturnKind != "" {
-		kind, amount = q.ReturnKind, "Original receipt"
-	}
+	kind, amount := refundStatementLabels(q.ReturnKind)
 	if mint, ok := chainassets.SolanaTokenMint(q.Asset); ok {
 		return q.tokenMessage(mint, kind, amount)
 	}

@@ -81,7 +81,8 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 			cfg = bo.Config{NileSettlementTreasury: treasury, NileTRXSettlements: enabled}
 		} else if chainassets.IsBaseWithdrawalAsset(asset) {
 			eth := asset == chainassets.BaseSepoliaETH
-			cfg = bo.Config{BaseSepoliaSettlementTreasury: treasury, BaseSepoliaETHSettlements: enabled == eth, BaseSepoliaUSDCSettlements: enabled != eth}
+			cfg = bo.Config{BaseSepoliaSettlementTreasury: treasury, BaseSepoliaETHSettlements: enabled == eth, BaseSepoliaUSDCSettlements: enabled != eth,
+				BaseSepoliaETHUnappliedRefunds: enabled == eth, BaseSepoliaUSDCUnappliedRefunds: enabled != eth}
 		}
 		cfg.DevnetSOLUnappliedRefunds = enabled
 		cfg.DevnetUSDCUnappliedRefunds = enabled && token == chainassets.SolanaDevnetUSDC

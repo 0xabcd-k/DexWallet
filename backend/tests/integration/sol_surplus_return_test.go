@@ -48,6 +48,19 @@ func prepareSurplusReview(t *testing.T, ctx context.Context, db *sql.DB, s *bo.S
 func prepareWholeReturn(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Service, actor bo.Actor, receipt chainreceipt.Receipt,
 	kind, quantity string, when int64, firstSignature string, firstProof solReturnProof) (bo.ReceiptMatch, func()) {
 	t.Helper()
+	return prepareWholeReceipt(t, ctx, db, s, actor, receipt, kind, quantity, when, func() chainreceipt.EventKey {
+		conn := sqlx.NewSqlConnFromDB(db)
+		tx, ev := receipt.Transaction, receipt.Event
+		if _, err := chainreceipt.New(conn, transaction.New(db), firstProof).Record(ctx, chainreceipt.Request{Network: tx.Network, Signature: firstSignature, Instruction: ev.Instruction, AssetID: ev.AssetID, Recipient: ev.RecipientOwner, Atoms: ev.Atoms}); err != nil {
+			t.Fatal(err)
+		}
+		return chainreceipt.EventKey{Network: tx.Network, Signature: firstSignature, Kind: ev.Kind, Index: ev.Instruction}
+	})
+}
+
+func prepareWholeReceipt(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Service, actor bo.Actor, receipt chainreceipt.Receipt,
+	kind, quantity string, when int64, recordFirst func() chainreceipt.EventKey) (bo.ReceiptMatch, func()) {
+	t.Helper()
 	a, terms, key := collectionSetup(db, receipt)
 	terms.Purpose = chainreceipt.ReceiveMerchantPayment
 	if err := a.Register(ctx, terms.Network, terms.Recipient, chainreceipt.SingleUseAddress); err != nil {
@@ -65,13 +78,8 @@ func prepareWholeReturn(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Ser
 		if err != nil || len(rows) != 1 || rows[0].CanReviewReturn || !rows[0].CanMatch {
 			t.Fatal("first receipt is not duplicate", rows, err)
 		}
-		original = firstSignature
-		conn := sqlx.NewSqlConnFromDB(db)
-		if _, err = chainreceipt.New(conn, transaction.New(db), firstProof).Record(ctx, chainreceipt.Request{Network: terms.Network, Signature: original, Instruction: receipt.Event.Instruction, AssetID: terms.AssetID, Recipient: terms.Recipient, Atoms: terms.Atoms}); err != nil {
-			t.Fatal(err)
-		}
-		first := key
-		first.Signature = original
+		first := recordFirst()
+		original = first.Signature
 		if _, err = a.Match(ctx, first); err != nil {
 			t.Fatal(err)
 		}

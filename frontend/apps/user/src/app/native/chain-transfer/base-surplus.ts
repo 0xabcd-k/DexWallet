@@ -56,7 +56,8 @@ export async function proveBaseWallet(userIdx: string, id: string, wallet: strin
 }
 
 function checkItem(v: BaseSurplusItem, wallet: string, assetId: string) {
-  if (v.assetId !== assetId || (assetId !== baseDepositETH && assetId !== baseDepositUSDC) ||
+  if ((v.returnKind !== undefined && v.returnKind !== 'duplicate' && v.returnKind !== 'late') ||
+    v.assetId !== assetId || (assetId !== baseDepositETH && assetId !== baseDepositUSDC) ||
     !Number.isSafeInteger(v.logIndex) || v.logIndex < 0 || v.logIndex > 2147483647 ||
     (assetId === baseDepositUSDC ? v.contract !== baseUSDCContract.toLowerCase() : v.logIndex !== 0 || v.contract !== undefined)) {
     throw new TypeError('Invalid Base refund source');
@@ -107,27 +108,29 @@ export function baseRefundMessage(q: BaseSurplusItem, original: BaseSurplusItem,
   checkItem(q, wallet, original.assetId);
   checkTerms(q);
   if (q.state !== 'ready' || original.state !== 'ready' || original.wallet !== wallet || q.eventIdx !== original.eventIdx ||
-    q.incoming !== original.incoming || q.logIndex !== original.logIndex || q.contract !== original.contract || q.collector !== original.collector || q.outgoing !== original.outgoing ||
+    q.returnKind !== original.returnKind || q.incoming !== original.incoming || q.logIndex !== original.logIndex || q.contract !== original.contract || q.collector !== original.collector || q.outgoing !== original.outgoing ||
     q.responsibility !== original.responsibility || q.excessAtoms !== original.excessAtoms || q.pendingAtoms !== original.pendingAtoms ||
     q.chargedAtoms !== original.chargedAtoms || q.validUntil! <= seconds() || q.validUntil! > seconds() + 60) {
     throw new TypeError('Stale Base refund');
   }
+  const kind = q.returnKind ?? 'surplus';
+  const amount = q.returnKind ? 'Original receipt: ' : 'Original excess: ';
   if (q.assetId === baseDepositUSDC) {
     return [
-      'DexWallet USDC surplus refund v1', 'Network: base-sepolia (84532)', 'Contract: ' + q.contract, 'Quote: ' + q.quoteIdx,
+      'DexWallet USDC ' + kind + ' refund v1', 'Network: base-sepolia (84532)', 'Contract: ' + q.contract, 'Quote: ' + q.quoteIdx,
       'Incoming: ' + q.incoming + '/' + q.logIndex, 'Collector: ' + q.collector, 'Refund wallet: ' + q.wallet,
       'Sponsor: ' + q.sponsor, 'Previous refund: ' + (q.outgoing ?? ''), 'Responsibility: ' + q.responsibility,
       'ETH/USD: ' + q.ethUsd, 'USDC/USD: ' + q.usdcUsd, 'Network budget in wei (L2, L1, operator): ' + q.budgetWei,
-      'USDC amounts in millionths. Round fees down.', 'Original excess: ' + q.excessAtoms, 'Pending: ' + q.pendingAtoms,
+      'USDC amounts in millionths. Round fees down.', amount + q.excessAtoms, 'Pending: ' + q.pendingAtoms,
       'Already charged: ' + q.chargedAtoms, 'Network budget: ' + q.budgetAtoms,
       'Cumulative payer cap including failed attempts: ' + q.totalCapAtoms, 'Net refund: ' + q.netAtoms,
       'Unused budget remains owed. No automatic second transfer.', 'Valid until (Unix): ' + q.validUntil,
     ].join('\n');
   }
   return [
-    'DexWallet ETH surplus refund v1', 'Network: base-sepolia (84532)', 'Quote: ' + q.quoteIdx, 'Incoming: ' + q.incoming + '/0',
+    'DexWallet ETH ' + kind + ' refund v1', 'Network: base-sepolia (84532)', 'Quote: ' + q.quoteIdx, 'Incoming: ' + q.incoming + '/0',
     'Collector: ' + q.collector, 'Refund wallet: ' + q.wallet, 'Sponsor: ' + q.sponsor, 'Previous refund: ' + (q.outgoing ?? ''),
-    'Responsibility: ' + q.responsibility, 'All amounts in wei', 'Original excess: ' + q.excessAtoms, 'Pending: ' + q.pendingAtoms,
+    'Responsibility: ' + q.responsibility, 'All amounts in wei', amount + q.excessAtoms, 'Pending: ' + q.pendingAtoms,
     'Already charged: ' + q.chargedAtoms, 'Network budget (L2, L1, operator): ' + q.budgetWei,
     'Cumulative payer cap including failed attempts: ' + q.totalCapAtoms, 'Net refund: ' + q.netAtoms,
     'Unused budget remains owed. No automatic second transfer.', 'Valid until (Unix): ' + q.validUntil,
@@ -143,6 +146,7 @@ export function quoteBaseRefund(access: BaseSurplusAccess, original: BaseSurplus
 }
 
 export async function approveBaseRefund(userIdx: string, id: string, wallet: string, original: BaseSurplusItem, quote: BaseSurplusItem, signal: AbortSignal) {
+  if (quote.returnKind && quote.executionEnabled !== true) throw new TypeError('Preview only');
   const message = baseRefundMessage(quote, original, wallet);
   const signature = await signBaseDigest(userIdx, id, wallet, baseSurplusDigest(message), signal, () => checkDeadline(quote.validUntil!, signal));
   checkDeadline(quote.validUntil!, signal);

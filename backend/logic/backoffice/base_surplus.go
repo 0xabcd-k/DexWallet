@@ -59,6 +59,8 @@ func verifyBaseSurplus(wallet, message, signature string) bool {
 }
 
 type BaseSurplus struct {
+	ReturnKind              string `db:"return_kind"`
+	ExecutionEnabled        bool   `db:"-"`
 	Asset                   string `db:"asset_id"`
 	Contract                string `db:"mint"`
 	LogIndex                int64  `db:"instruction_index"`
@@ -87,8 +89,9 @@ type BaseSurplus struct {
 }
 
 func (v BaseSurplus) Message() string {
+	kind, amount := refundStatementLabels(v.ReturnKind)
 	if v.Asset == baseusdc.AssetID {
-		return fmt.Sprintf(`DexWallet USDC surplus refund v1
+		return fmt.Sprintf(`DexWallet USDC %s refund v1
 Network: base-sepolia (%d)
 Contract: %s
 Quote: %s
@@ -102,16 +105,16 @@ ETH/USD: %s
 USDC/USD: %s
 Network budget in wei (L2, L1, operator): %s
 USDC amounts in millionths. Round fees down.
-Original excess: %s
+%s: %s
 Pending: %s
 Already charged: %s
 Network budget: %s
 Cumulative payer cap including failed attempts: %s
 Net refund: %s
 Unused budget remains owed. No automatic second transfer.
-Valid until (Unix): %d`, chainassets.BaseSepoliaChainID, v.Contract, v.QuoteIdx, v.Incoming, v.LogIndex, v.Collector, v.Wallet, v.Sponsor, v.Outgoing, v.Responsibility, v.ETHUSD, v.USDCUSD, v.BudgetWei, v.ExcessAtoms, v.PendingAtoms, v.ChargedAtoms, v.BudgetAtoms, v.TotalCapAtoms, v.NetAtoms, v.ValidUntil)
+Valid until (Unix): %d`, kind, chainassets.BaseSepoliaChainID, v.Contract, v.QuoteIdx, v.Incoming, v.LogIndex, v.Collector, v.Wallet, v.Sponsor, v.Outgoing, v.Responsibility, v.ETHUSD, v.USDCUSD, v.BudgetWei, amount, v.ExcessAtoms, v.PendingAtoms, v.ChargedAtoms, v.BudgetAtoms, v.TotalCapAtoms, v.NetAtoms, v.ValidUntil)
 	}
-	return fmt.Sprintf("DexWallet ETH surplus refund v1\nNetwork: base-sepolia (%d)\nQuote: %s\nIncoming: %s/0\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\nAll amounts in wei\nOriginal excess: %s\nPending: %s\nAlready charged: %s\nNetwork budget (L2, L1, operator): %s\nCumulative payer cap including failed attempts: %s\nNet refund: %s\nUnused budget remains owed. No automatic second transfer.\nValid until (Unix): %d", chainassets.BaseSepoliaChainID, v.QuoteIdx, v.Incoming, v.Collector, v.Wallet, v.Sponsor, v.Outgoing, v.Responsibility, v.ExcessAtoms, v.PendingAtoms, v.ChargedAtoms, v.BudgetWei, v.TotalCapAtoms, v.NetAtoms, v.ValidUntil)
+	return fmt.Sprintf("DexWallet ETH %s refund v1\nNetwork: base-sepolia (%d)\nQuote: %s\nIncoming: %s/0\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\nAll amounts in wei\n%s: %s\nPending: %s\nAlready charged: %s\nNetwork budget (L2, L1, operator): %s\nCumulative payer cap including failed attempts: %s\nNet refund: %s\nUnused budget remains owed. No automatic second transfer.\nValid until (Unix): %d", kind, chainassets.BaseSepoliaChainID, v.QuoteIdx, v.Incoming, v.Collector, v.Wallet, v.Sponsor, v.Outgoing, v.Responsibility, amount, v.ExcessAtoms, v.PendingAtoms, v.ChargedAtoms, v.BudgetWei, v.TotalCapAtoms, v.NetAtoms, v.ValidUntil)
 }
 
 func baseSurplusAmount(raw string) (*big.Int, error) {
@@ -178,6 +181,9 @@ func reviewBaseSurplus(ctx context.Context, tx sqlx.Session, src surplusSource, 
 	var r model.ChainBaseSurplusReturn
 	e := tx.QueryRowCtx(ctx, &r, "SELECT * FROM chain_base_surplus_return WHERE event_id=? FOR UPDATE", src.Event)
 	before := fmt.Sprintf("%s/%d excess %s %s atoms", src.Signature, src.Position, src.Excess, src.Asset)
+	if src.ReturnKind != "" {
+		before = fmt.Sprintf("%s/%d %s full %s %s atoms", src.Signature, src.Position, src.ReturnKind, src.Excess, src.Asset)
+	}
 	if e == nil && r.AssetId != src.Asset {
 		return "", "", chainreceipt.ErrReceiveConflict
 	}
