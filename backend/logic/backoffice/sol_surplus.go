@@ -86,12 +86,8 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 	if err != nil {
 		return r, err
 	}
-	if r.ReturnKind != "" {
-		if r.Network != chainassets.SolanaDevnet || r.Asset != chainassets.SolanaDevnetSOL || r.Kind != chainreceipt.SolanaInstruction || r.Position != 0 ||
-			r.Program != chainreceipt.SystemProgram || r.Mint != "" || r.Decimals != 9 || r.Excess != r.Received {
-			return r, chainreceipt.ErrReceiveMismatch
-		}
-		return r, nil
+	if r.ReturnKind != "" && (r.Network != chainassets.SolanaDevnet || r.Excess != r.Received || r.Position < 0 || r.Position > 1) {
+		return r, chainreceipt.ErrReceiveMismatch
 	}
 	if r.Network == chainassets.BaseSepolia {
 		native := r.Kind == chainreceipt.EVMValue && r.Position == 0 && r.Asset == chainassets.BaseSepoliaETH && r.Program == chainreceipt.EVMNativeProgram && r.Mint == "" && r.Decimals == 18
@@ -114,11 +110,14 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 	} else if r.Network != chainassets.SolanaDevnet || r.Kind != chainreceipt.SolanaInstruction {
 		return r, chainreceipt.ErrReceiveMismatch
 	} else if r.Asset == chainassets.SolanaDevnetSOL {
-		if r.Mint != "" || r.Decimals != 9 {
+		if r.Mint != "" || r.Decimals != 9 || (r.ReturnKind != "" && (r.Position != 0 || r.Program != chainreceipt.SystemProgram)) {
 			return r, chainreceipt.ErrReceiveMismatch
 		}
 	} else if mint, token := chainassets.SolanaTokenMint(r.Asset); !token || mint != r.Mint || r.Decimals != 6 || r.Program != chainreceipt.TokenProgram {
 		return r, chainreceipt.ErrReceiveMismatch
+	}
+	if r.ReturnKind != "" {
+		return r, nil
 	}
 	amount, e1 := strconv.ParseUint(r.Received, 10, 64)
 	principal, e2 := strconv.ParseUint(r.Principal, 10, 64)

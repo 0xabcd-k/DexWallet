@@ -595,12 +595,17 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
   expect(splits).toBe(1);
 });
 
-for (const returnKind of ['duplicate', 'late']) test('exception desk reviews a full ' + returnKind + ' SOL payment', async ({ page }) => {
+for (const { symbol, assetId, returnKind } of [
+  { symbol: 'SOL', assetId: 'solana-devnet:sol', returnKind: 'duplicate' },
+  { symbol: 'SOL', assetId: 'solana-devnet:sol', returnKind: 'late' },
+  { symbol: 'USDC', assetId: 'solana-devnet:usdc', returnKind: 'duplicate' },
+  { symbol: 'test USDT', assetId: 'solana-devnet:usdt:2ydN2Tr1FhRmJJcdqATsFCq5Q1t43bfRQD5tKfSxL7d5', returnKind: 'late' },
+]) test('exception desk reviews a full ' + returnKind + ' ' + symbol + ' payment', async ({ page }) => {
   await openAdminSession(page);
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'second-transfer',
-    assetId: 'solana-devnet:sol', recipient: 'merchant-address', sender: 'payer', expectedSender: 'payer',
-    expectedAssetId: 'solana-devnet:sol', quantity: '0.7', expectedQuantity: returnKind === 'late' ? '0.4' : '0.7',
+    assetId, recipient: 'merchant-address', sender: 'payer', expectedSender: 'payer',
+    expectedAssetId: assetId, quantity: '0.7', expectedQuantity: returnKind === 'late' ? '0.4' : '0.7',
     liabilityQuantity: '0.7', canReviewReturn: true, canAllocate: false, canMatch: false, returnKind,
     revision: 2, position: 0, createdAt: emptyWorkbench.asOf, issues: [returnKind],
   };
@@ -613,12 +618,12 @@ for (const returnKind of ['duplicate', 'late']) test('exception desk reviews a f
   await page.goto('http://127.0.0.1:5175/exceptions');
   await page.getByRole('button', { name: 'Review evidence' }).click();
   const drawer = page.getByRole('dialog');
-  await expect(drawer.getByText('Devnet SOL ' + returnKind + ' payment refund')).toBeVisible();
+  await expect(drawer.getByText('Devnet ' + symbol + ' ' + returnKind + ' payment refund')).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'Split overpayment' })).toHaveCount(0);
   await drawer.getByLabel('Payer pays').check();
   await drawer.getByLabel('Evidence for responsibility and wallet safety').fill('wallet checked');
   await drawer.getByRole('button', { name: 'Record responsibility' }).click();
-  await expect(page.getByText('Event ' + row.idx, { exact: false })).toContainText('0.7 SOL pending for payer');
+  await expect(page.getByText('Event ' + row.idx, { exact: false })).toContainText('0.7 ' + symbol + ' pending for payer');
   const request = page.waitForRequest('**' + path);
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   expect((await request).postDataJSON()).toEqual({ requestIdx: row.requestIdx, signature: row.signature,

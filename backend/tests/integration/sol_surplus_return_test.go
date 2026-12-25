@@ -45,6 +45,64 @@ func prepareSurplusReview(t *testing.T, ctx context.Context, db *sql.DB, s *bo.S
 	return cmd
 }
 
+func prepareWholeReturn(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Service, actor bo.Actor, receipt chainreceipt.Receipt,
+	kind, quantity string, when int64, firstSignature string, firstProof solReturnProof) (bo.ReceiptMatch, func()) {
+	t.Helper()
+	a, terms, key := collectionSetup(db, receipt)
+	terms.Purpose = chainreceipt.ReceiveMerchantPayment
+	if err := a.Register(ctx, terms.Network, terms.Recipient, chainreceipt.SingleUseAddress); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Open(ctx, terms); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, "UPDATE chain_receive_request SET opens_at=1")
+	var original string
+	if kind == bo.IssueLate {
+		mustExec(t, db, "UPDATE chain_receive_request SET expires_at=?,amount_atoms='40000'", when)
+	} else {
+		rows, _, _, err := s.AdminExceptions(ctx, actor, bo.ExceptionReceipts, 1, false)
+		if err != nil || len(rows) != 1 || rows[0].CanReviewReturn || !rows[0].CanMatch {
+			t.Fatal("first receipt is not duplicate", rows, err)
+		}
+		original = firstSignature
+		conn := sqlx.NewSqlConnFromDB(db)
+		if _, err = chainreceipt.New(conn, transaction.New(db), firstProof).Record(ctx, chainreceipt.Request{Network: terms.Network, Signature: original, Instruction: receipt.Event.Instruction, AssetID: terms.AssetID, Recipient: terms.Recipient, Atoms: terms.Atoms}); err != nil {
+			t.Fatal(err)
+		}
+		first := key
+		first.Signature = original
+		if _, err = a.Match(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, _, snap, err := s.AdminExceptions(ctx, actor, bo.ExceptionReceipts, 1, false)
+	if err != nil || len(rows) != 1 || !rows[0].CanReviewReturn || rows[0].ReturnKind != kind || rows[0].CanMatch || rows[0].CanAllocate || len(snap.Liabilities) != 1 || snap.Liabilities[0].Quantity != quantity || rows[0].ReceiptMint != receipt.Event.Mint {
+		t.Fatal("unexpected refund eligibility", rows, snap, err)
+	}
+	r := rows[0]
+	cmd := bo.ReceiptMatch{EventIdx: r.Idx, RequestIdx: r.RequestIdx, Signature: r.Signature, Reason: "original transfer verified", ReturnKind: r.ReturnKind}
+	for _, other := range []string{"", bo.IssueDuplicate, bo.IssueLate} {
+		if other != kind {
+			wrong := cmd
+			wrong.ReturnKind = other
+			if s.ReviewSurplus(ctx, actor, wrong, "", bo.SurplusPayer) == nil {
+				t.Fatal("wrong refund reason", other)
+			}
+		}
+	}
+	verify := func() {
+		got, e := a.Find(ctx, terms.Key)
+		if e != nil || (original == "" && got.Event != nil) || (original != "" && (got.Event == nil || got.Event.Signature != original)) {
+			t.Error("original request changed", got, e)
+		}
+		if _, e = a.Match(ctx, key); e == nil {
+			t.Error("refunded receipt attributed")
+		}
+	}
+	return cmd, verify
+}
+
 func surplusReader(t *testing.T, s *bo.Service, key ed25519.PrivateKey) (user.Actor, bo.SurplusAccess) {
 	t.Helper()
 	a := user.Actor{UserID: 1, AuthVersion: 1}
@@ -92,58 +150,11 @@ func TestSolSurplusReturn(t *testing.T) {
 			if tc.kind == "" {
 				cmd = prepareSurplusReview(t, ctx, db, s, actor, proof.Receipt, "40000")
 			} else {
-				a, terms, key := collectionSetup(db, proof.Receipt)
-				terms.Purpose = chainreceipt.ReceiveMerchantPayment
-				if err = a.Register(ctx, terms.Network, collector, chainreceipt.SingleUseAddress); err != nil {
-					t.Fatal(err)
-				}
-				if _, err = a.Open(ctx, terms); err != nil {
-					t.Fatal(err)
-				}
-				mustExec(t, db, "UPDATE chain_receive_request SET opens_at=1")
-				var original string
-				if tc.kind == bo.IssueLate {
-					mustExec(t, db, "UPDATE chain_receive_request SET expires_at=?,amount_atoms='40000'", when)
-				} else {
-					rows, _, _, err := s.AdminExceptions(ctx, actor, bo.ExceptionReceipts, 1, false)
-					if err != nil || len(rows) != 1 || rows[0].CanReviewReturn || !rows[0].CanMatch {
-						t.Fatal("first receipt is not duplicate", rows, err)
-					}
-					original = base58.Encode(ed25519.Sign(payer, []byte("first payment")))
-					source := solReturnProof{chain, solTransferEvidence(t, dst, collector, original, "", when-1, 899, amount)}
-					if _, err = chainreceipt.New(conn, transaction.New(db), source).Record(ctx, chainreceipt.Request{Network: terms.Network, Signature: original, AssetID: terms.AssetID, Recipient: collector, Atoms: terms.Atoms}); err != nil {
-						t.Fatal(err)
-					}
-					first := key
-					first.Signature = original
-					if _, err = a.Match(ctx, first); err != nil {
-						t.Fatal(err)
-					}
-				}
-				rows, _, snap, err := s.AdminExceptions(ctx, actor, bo.ExceptionReceipts, 1, false)
-				if err != nil || len(rows) != 1 || !rows[0].CanReviewReturn || rows[0].ReturnKind != tc.kind || rows[0].CanMatch || rows[0].CanAllocate || len(snap.Liabilities) != 1 || snap.Liabilities[0].Quantity != "0.00006" {
-					t.Fatal("unexpected refund eligibility", rows, snap, err)
-				}
-				r := rows[0]
-				cmd = bo.ReceiptMatch{EventIdx: r.Idx, RequestIdx: r.RequestIdx, Signature: r.Signature, Reason: "original transfer verified", ReturnKind: r.ReturnKind}
-				for _, kind := range []string{"", bo.IssueDuplicate, bo.IssueLate} {
-					if kind != tc.kind {
-						wrong := cmd
-						wrong.ReturnKind = kind
-						if s.ReviewSurplus(ctx, actor, wrong, "", tc.fault) == nil {
-							t.Fatal("wrong refund reason", kind)
-						}
-					}
-				}
-				defer func() {
-					got, e := a.Find(ctx, terms.Key)
-					if e != nil || (original == "" && got.Event != nil) || (original != "" && (got.Event == nil || got.Event.Signature != original)) {
-						t.Error("original request changed", got, e)
-					}
-					if _, e = a.Match(ctx, key); e == nil {
-						t.Error("refunded receipt attributed")
-					}
-				}()
+				first := base58.Encode(ed25519.Sign(payer, []byte("first payment")))
+				earlier := solReturnProof{chain, solTransferEvidence(t, dst, collector, first, "", when-1, 899, amount)}
+				var verify func()
+				cmd, verify = prepareWholeReturn(t, ctx, db, s, actor, proof.Receipt, tc.kind, "0.00006", when, first, earlier)
+				defer verify()
 			}
 			returns := s.SolSurplusReturns()
 			k := bo.SurplusKey{Signature: incoming}

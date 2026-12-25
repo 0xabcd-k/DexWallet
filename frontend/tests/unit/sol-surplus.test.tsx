@@ -168,11 +168,32 @@ it('requires a fresh status check after an ambiguous authorization response', as
 });
 
 it.each([
+  { token: usdcFixture, returnKind: 'duplicate', instruction: 0 },
+  { token: usdtFixture, returnKind: 'late', instruction: 1 },
+])('ties a $returnKind token refund to the full receipt, mint and transfer instruction', ({ token, returnKind, instruction }) => {
+  const q = { ...token.quote, returnKind, instruction, executionEnabled: true, validUntil: Math.floor(Date.now() / 1000) + 30 };
+  const expected = token.message.replace('surplus refund', returnKind + ' refund')
+    .replace('Original excess', 'Original receipt').replace(q.incoming + '/0', q.incoming + '/' + instruction)
+    .replace('1800000000', String(q.validUntil));
+  expect(refundMessage(q, q, q.wallet)).toBe(expected);
+  const legacy = { ...token.quote, instruction, validUntil: q.validUntil };
+  expect(() => refundMessage(legacy, q, q.wallet)).toThrow();
+  for (const change of [{ returnKind: returnKind === 'late' ? 'duplicate' : 'late' },
+    { mint: ready.wallet }, { instruction: 1 - instruction }]) {
+    expect(() => refundMessage({ ...q, ...change }, q, q.wallet)).toThrow();
+  }
+  const invalid = { ...q, instruction: 2 };
+  expect(() => refundMessage(invalid, invalid, q.wallet)).toThrow();
+});
+
+it.each([
   { name: 'USDC', tokenFixture: usdcFixture, net: '0.275259 USDC', funding: '0.309278 USDC' },
   { name: 'Project test USDT', tokenFixture: usdtFixture, net: '0.278572 USDT', funding: '0.306122 USDT' },
-])('shows the $name reserve separately and signs the same bytes as the refund service', async ({ name, tokenFixture, net, funding }) => {
-  const q = { ...tokenFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 30 };
-  const item = { ...ready, assetId: q.assetId, mint: q.mint, incoming: q.incoming, excessAtoms: q.excessAtoms, pendingAtoms: q.pendingAtoms };
+].flatMap(row => [ { ...row, kind: 'surplus' }, { ...row, kind: row.tokenFixture === usdcFixture ? 'duplicate' : 'late' } ]))(
+  'shows the $name reserve separately for $kind and signs the same bytes as the refund service', async ({ name, tokenFixture, net, funding, kind }) => {
+  const scope = kind === 'surplus' ? {} : { returnKind: kind, executionEnabled: true };
+  const q = { ...tokenFixture.quote, ...scope, validUntil: Math.floor(Date.now() / 1000) + 30 };
+  const item = { ...ready, ...scope, assetId: q.assetId, mint: q.mint, incoming: q.incoming, excessAtoms: q.excessAtoms, pendingAtoms: q.pendingAtoms };
   for (const change of [{ mint: ready.wallet }, { usdcUsd: '1' }, { tokenUsd: '1' },
     { assetId: 'solana-devnet:usdt:' + ready.wallet, mint: ready.wallet }, { fundingCapAtoms: '309279' }, { solUsd: '1e10' }, { netAtoms: '275260' }]) {
     expect(() => refundMessage({ ...q, ...change }, item, item.wallet)).toThrow();
@@ -197,13 +218,17 @@ it.each([
   expect(confirm).toBeDisabled();
   expect(screen.getByText(net)).toBeVisible();
   expect(screen.getByText(funding)).toBeVisible();
+  expect(screen.getByText('Your estimated network fee in ' + name)).toBeVisible();
+  if (kind !== 'surplus') expect(screen.getByText(kind === 'duplicate' ? 'Duplicate payment' : 'Late payment')).toBeVisible();
   const inquiry = new TextDecoder().decode(sign.mock.calls[0]![3]);
   expect(inquiry).toContain('Mint: ' + q.mint);
   expect(inquiry).toContain('DexWallet ' + (tokenFixture === usdtFixture ? 'Test USDT' : 'USDC') + ' surplus inquiry v1');
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(confirm);
   expect(await screen.findByText('Approved · Awaiting platform signature')).toBeVisible();
-  expect(new TextDecoder().decode(sign.mock.calls[1]![3])).toBe(tokenFixture.message.replace('1800000000', String(q.validUntil)));
+  const expected = tokenFixture.message.replace('1800000000', String(q.validUntil)).replace('surplus refund', kind + ' refund')
+    .replace('Original excess', kind === 'surplus' ? 'Original excess' : 'Original receipt');
+  expect(new TextDecoder().decode(sign.mock.calls[1]![3])).toBe(expected);
 });
 
 it('verifies the exact Base signature bytes, cumulative failure cost and net above the JS safe integer limit', () => {

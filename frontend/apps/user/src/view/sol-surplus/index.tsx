@@ -235,7 +235,7 @@ function Terms({ quote, busy, cancel, confirm }: { quote: Item; busy?: boolean; 
         <dt>{t('surplusFee')}</dt><dd>{displaySOL(quote.feeLamports!)}</dd>
         {quote.assetId !== solanaDepositSOL && <>
           <dt>{t('surplusRates')}</dt><dd>SOL/USD {quote.solUsd} · {symbol}/USD {quote.tokenUsd ?? quote.usdcUsd}</dd>
-          <dt>{t('surplusTokenFee')}</dt><dd>{displayQuantity(String(BigInt(quote.totalCapAtoms!) - BigInt(quote.chargedAtoms)), quote.assetId)}</dd>
+          <dt>{t('surplusTokenFee', { symbol })}</dt><dd>{displayQuantity(String(BigInt(quote.totalCapAtoms!) - BigInt(quote.chargedAtoms)), quote.assetId)}</dd>
           {quote.fundingLamports !== '0' && <>
             <dt>{t('surplusFunding', { symbol })}</dt><dd>{displaySOL(quote.fundingLamports!)}</dd>
             <dt>{t('surplusFundingCap')}</dt><dd>{displayQuantity(quote.fundingCapAtoms!, quote.assetId)}</dd>

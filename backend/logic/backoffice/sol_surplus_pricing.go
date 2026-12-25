@@ -101,12 +101,12 @@ func surplusTokenLabel(asset string) string {
 	return "Test USDT"
 }
 
-func (q SurplusQuote) tokenMessage(mint string) string {
+func (q SurplusQuote) tokenMessage(mint, kind, amount string) string {
 	label := surplusTokenLabel(q.Asset)
-	return fmt.Sprintf("DexWallet %s surplus refund v1\nNetwork: solana-devnet\nMint: %s\nIncoming: %s/%d\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\n"+
-		"SOL/USD: %s\n%s/USD: %s\nOriginal excess (%s atoms): %s\nPending (%s atoms): %s\nAlready charged (%s atoms): %d\n"+
+	return fmt.Sprintf("DexWallet %s %s refund v1\nNetwork: solana-devnet\nMint: %s\nIncoming: %s/%d\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\n"+
+		"SOL/USD: %s\n%s/USD: %s\n%s (%s atoms): %s\nPending (%s atoms): %s\nAlready charged (%s atoms): %d\n"+
 		"Network fee (lamports): %d\nCumulative payer gas cap including failed attempts (%s atoms): %d\nATA funding (lamports): %d\nSeparate payer ATA cap (%s atoms): %d\nNet refund (%s atoms): %s\nValid until (Unix): %d",
-		label, mint, q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility,
-		q.SOLUSD, label, q.TokenUSD, label, q.Excess, label, q.Pending, label, q.ChargedAtoms,
+		label, kind, mint, q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility,
+		q.SOLUSD, label, q.TokenUSD, amount, label, q.Excess, label, q.Pending, label, q.ChargedAtoms,
 		q.NetworkFee, label, q.TotalCap, q.Funding, label, q.FundingCap, label, q.Net, q.ValidUntil)
 }

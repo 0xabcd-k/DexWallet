@@ -36,14 +36,18 @@ func testTokenSurplusReturn(t *testing.T, symbol, asset, rate string, gas, reser
 	mint, _ := chainassets.SolanaTokenMint(asset)
 	atoms := func(n int64) string { return strconv.FormatInt(n, 10) }
 	for i, tc := range []struct {
-		name, fault             string
+		name, fault, kind       string
 		create, restored, retry bool
 		net, charged, remaining string
 	}{
-		{"reuse", bo.SurplusPayer, false, false, false, atoms(600000 - gas), atoms(gas), "0"},
-		{"rebuild and retry", bo.SurplusPayer, true, false, true, atoms(600000 - 2*gas - reserve), atoms(2*gas + reserve), "0"},
-		{"opened after signing", bo.SurplusPayer, true, true, false, atoms(600000 - gas - reserve), atoms(gas), atoms(reserve)},
-		{"platform error", bo.SurplusPlatform, true, false, false, "600000", "0", "0"},
+		{"reuse", bo.SurplusPayer, "", false, false, false, atoms(600000 - gas), atoms(gas), "0"},
+		{"rebuild and retry", bo.SurplusPayer, "", true, false, true, atoms(600000 - 2*gas - reserve), atoms(2*gas + reserve), "0"},
+		{"opened after signing", bo.SurplusPayer, "", true, true, false, atoms(600000 - gas - reserve), atoms(gas), atoms(reserve)},
+		{"platform error", bo.SurplusPlatform, "", true, false, false, "600000", "0", "0"},
+		{"duplicate reuse", bo.SurplusPayer, bo.IssueDuplicate, false, false, false, atoms(600000 - gas), atoms(gas), "0"},
+		{"late rebuild and retry", bo.SurplusPayer, bo.IssueLate, true, false, true, atoms(600000 - 2*gas - reserve), atoms(2*gas + reserve), "0"},
+		{"duplicate opened after signing", bo.SurplusPayer, bo.IssueDuplicate, true, true, false, atoms(600000 - gas - reserve), atoms(gas), atoms(reserve)},
+		{"late platform error", bo.SurplusPlatform, bo.IssueLate, true, false, false, "600000", "0", "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := fmt.Sprintf("%s_surplus_%d", symbol, i)
@@ -59,17 +63,35 @@ func testTokenSurplusReturn(t *testing.T, symbol, asset, rate string, gas, reser
 			node.fee.Store(5000)
 			node.missingATA.Store(tc.create)
 			incoming := base58.Encode(ed25519.Sign(payer, []byte("token overpayment")))
-			transfer, e := solanaspl.New(wallet, collector, mint, "700000", false)
+			amount, when := "700000", time.Now().Unix()-1
+			if tc.kind != "" {
+				amount = "600000"
+			}
+			var funding int64
+			if tc.kind == bo.IssueLate && tc.retry {
+				funding = 100000
+			}
+			transfer, e := solanaspl.New(wallet, collector, mint, amount, funding > 0)
 			if e != nil {
 				t.Fatal(e)
 			}
-			evidence := refundTokenEvidence(transfer, incoming, "", refundTestHash, time.Now().Unix()-1, 0, false)
+			evidence := refundTokenEvidence(transfer, incoming, "", refundTestHash, when, funding, false)
 			receipts := chainreceipt.New(sqlx.NewSqlConnFromDB(db), transaction.New(db), solReturnProof{chain, evidence})
-			recorded, e := receipts.Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, Signature: incoming, AssetID: asset, Recipient: collector, Atoms: "700000"})
+			recorded, e := receipts.Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, Signature: incoming,
+				Instruction: transfer.TransferIndex(), AssetID: asset, Recipient: collector, Atoms: amount})
 			if e != nil {
 				t.Fatal(e)
 			}
-			cmd := prepareSurplusReview(t, ctx, db, s, admin, recorded.Receipt, "100000")
+			var cmd bo.ReceiptMatch
+			if tc.kind == "" {
+				cmd = prepareSurplusReview(t, ctx, db, s, admin, recorded.Receipt, "100000")
+			} else {
+				first := base58.Encode(ed25519.Sign(payer, []byte("first payment")))
+				earlier := solReturnProof{chain, tokenTransferEvidence(transfer, first, "", refundTestHash, when-1, 0, false, 899)}
+				var verify func()
+				cmd, verify = prepareWholeReturn(t, ctx, db, s, admin, recorded.Receipt, tc.kind, "0.6", when, first, earlier)
+				defer verify()
+			}
 			if asset == merchantTestUSDT {
 				if e = retired.ReviewSurplus(ctx, admin, cmd, "", tc.fault); e == nil {
 					t.Fatal("retired mint review")
@@ -108,7 +130,7 @@ func testTokenSurplusReturn(t *testing.T, symbol, asset, rate string, gas, reser
 				}
 			}
 			returns := s.SolSurplusReturns()
-			k := bo.SurplusKey{Signature: incoming}
+			k := bo.SurplusKey{Signature: incoming, Instruction: transfer.TransferIndex()}
 			needsFunding := tc.create && tc.fault == bo.SurplusPayer
 			if needsFunding {
 				if _, e = s.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx); e == nil {
@@ -123,10 +145,30 @@ func testTokenSurplusReturn(t *testing.T, symbol, asset, rate string, gas, reser
 					t.Fatal(err)
 				}
 				q := request.Quote
+				if q.ReturnKind != tc.kind || request.ExecutionEnabled != (tc.kind != "") || q.Incoming != k {
+					t.Fatal("wrong token refund scope", request)
+				}
 				if q.Asset != asset || q.TokenUSD != rate || q.SOLUSD != "3000" || q.NetworkFee != 5000 || (q.FundingCap == reserve) != needsFunding {
 					t.Fatal(q)
 				}
 				auth := base58.Encode(ed25519.Sign(payer, []byte(q.Message())))
+				if tc.kind != "" {
+					other := *q
+					other.ReturnKind = ""
+					wrong := base58.Encode(ed25519.Sign(payer, []byte(other.Message())))
+					if _, err = s.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, request.QuoteIdx, wrong, needsFunding); err == nil {
+						t.Fatal("surplus authorization reused for entire receipt")
+					}
+					if asset == chainassets.SolanaDevnetUSDC {
+						preview, err := retired.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx)
+						if err != nil || preview.ExecutionEnabled || preview.Quote == nil {
+							t.Fatal("USDT switch enabled USDC", preview, err)
+						}
+						if _, err = retired.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, request.QuoteIdx, auth, needsFunding); err == nil {
+							t.Fatal("USDC authorization in preview")
+						}
+					}
+				}
 				if asset == merchantTestUSDT {
 					if _, err = retired.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, request.QuoteIdx, auth, needsFunding); err == nil {
 						t.Fatal("retired mint authorization")

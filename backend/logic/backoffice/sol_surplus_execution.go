@@ -79,12 +79,12 @@ type SurplusQuote struct {
 }
 
 func (q SurplusQuote) Message() string {
-	if mint, ok := chainassets.SolanaTokenMint(q.Asset); ok {
-		return q.tokenMessage(mint)
-	}
 	kind, amount := "surplus", "Original excess"
 	if q.ReturnKind != "" {
 		kind, amount = q.ReturnKind, "Original receipt"
+	}
+	if mint, ok := chainassets.SolanaTokenMint(q.Asset); ok {
+		return q.tokenMessage(mint, kind, amount)
 	}
 	return fmt.Sprintf("DexWallet SOL %s refund v1\nNetwork: solana-devnet\nIncoming: %s/%d\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\nAll amounts in lamports\n%s: %s\nPending: %s\nAlready charged: %d\nNetwork fee: %d\nCumulative payer cap including failed attempts: %d\nNet refund: %s\nValid until (Unix): %d",
 		kind, q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility, amount, q.Excess, q.Pending, q.ChargedAtoms, q.NetworkFee, q.TotalCap, q.Net, q.ValidUntil)

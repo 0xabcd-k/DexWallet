@@ -50,7 +50,7 @@ export async function proveWallet(userIdx: string, id: string, wallet: string, a
 
 function checkItem(item: SolSurplusItem, wallet: string) {
   const completed = item.state === 'returned' || item.state === 'residual';
-  if ((item.returnKind !== undefined && (item.assetId !== sol || item.instruction !== 0 ||
+  if ((item.returnKind !== undefined && (item.instruction > (item.assetId === sol ? 0 : 1) ||
     (item.returnKind !== 'duplicate' && item.returnKind !== 'late'))) ||
     item.mint !== refundMint(item.assetId) ||
     (item.lastFundingLamports !== undefined && !atoms(item.lastFundingLamports)) ||
@@ -127,21 +127,23 @@ function statement(q: SolSurplusItem, original: SolSurplusItem, wallet: string) 
     throw new TypeError('Stale SOL refund quote');
   }
   const label = statementLabel(q.assetId);
+  const kind = q.returnKind ?? 'surplus';
+  const amount = q.returnKind ? 'Original receipt' : 'Original excess';
   if (q.assetId !== sol) return [
-    'DexWallet ' + label + ' surplus refund v1', 'Network: solana-devnet', 'Mint: ' + q.mint,
+    'DexWallet ' + label + ' ' + kind + ' refund v1', 'Network: solana-devnet', 'Mint: ' + q.mint,
     'Incoming: ' + q.incoming + '/' + q.instruction, 'Collector: ' + q.collector, 'Refund wallet: ' + q.wallet,
     'Sponsor: ' + q.sponsor, 'Previous refund: ' + (q.outgoing ?? ''), 'Responsibility: ' + q.responsibility,
-    'SOL/USD: ' + q.solUsd, label + '/USD: ' + (q.tokenUsd ?? q.usdcUsd), 'Original excess (' + label + ' atoms): ' + q.excessAtoms,
+    'SOL/USD: ' + q.solUsd, label + '/USD: ' + (q.tokenUsd ?? q.usdcUsd), amount + ' (' + label + ' atoms): ' + q.excessAtoms,
     'Pending (' + label + ' atoms): ' + q.pendingAtoms, 'Already charged (' + label + ' atoms): ' + q.chargedAtoms,
     'Network fee (lamports): ' + q.feeLamports, 'Cumulative payer gas cap including failed attempts (' + label + ' atoms): ' + q.totalCapAtoms,
     'ATA funding (lamports): ' + q.fundingLamports, 'Separate payer ATA cap (' + label + ' atoms): ' + q.fundingCapAtoms,
     'Net refund (' + label + ' atoms): ' + q.netAtoms, 'Valid until (Unix): ' + q.validUntil,
   ].join('\n');
   return [
-    'DexWallet SOL ' + (q.returnKind ?? 'surplus') + ' refund v1', 'Network: solana-devnet', 'Incoming: ' + q.incoming + '/' + q.instruction,
+    'DexWallet SOL ' + kind + ' refund v1', 'Network: solana-devnet', 'Incoming: ' + q.incoming + '/' + q.instruction,
     'Collector: ' + q.collector, 'Refund wallet: ' + q.wallet, 'Sponsor: ' + q.sponsor,
     'Previous refund: ' + (q.outgoing ?? ''), 'Responsibility: ' + q.responsibility, 'All amounts in lamports',
-    (q.returnKind ? 'Original receipt: ' : 'Original excess: ') + q.excessAtoms, 'Pending: ' + q.pendingAtoms, 'Already charged: ' + q.chargedAtoms,
+    amount + ': ' + q.excessAtoms, 'Pending: ' + q.pendingAtoms, 'Already charged: ' + q.chargedAtoms,
     'Network fee: ' + q.feeLamports, 'Cumulative payer cap including failed attempts: ' + q.totalCapAtoms,
     'Net refund: ' + q.netAtoms, 'Valid until (Unix): ' + q.validUntil,
   ].join('\n');

@@ -4,11 +4,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/ethereum/go-ethereum/accounts"
 )
 
@@ -43,6 +45,14 @@ func testTokenRefundStatement(t *testing.T, name, asset, rate, net string, gas, 
 	item := surplusItem(bo.AppSurplus{SurplusView: v, EventIdx: row.EventIdx, QuoteIdx: row.QuoteIdx, Quote: &q})
 	if item != row || q.Message() != fixture.Message {
 		t.Fatalf("token terms differ: %+v\n%s", item, q.Message())
+	}
+	for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate} {
+		q.ReturnKind, row.ReturnKind, row.ExecutionEnabled = kind, kind, true
+		want := strings.NewReplacer("surplus refund", kind+" refund", "Original excess", "Original receipt").Replace(fixture.Message)
+		item = surplusItem(bo.AppSurplus{SurplusView: q.SurplusView, EventIdx: row.EventIdx, QuoteIdx: row.QuoteIdx, Quote: &q, ExecutionEnabled: true})
+		if item != row || q.Message() != want {
+			t.Fatalf("whole receipt terms differ: %+v\n%s", item, q.Message())
+		}
 	}
 }
 

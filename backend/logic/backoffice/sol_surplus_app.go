@@ -112,6 +112,17 @@ const walletSurplusSQL = `SELECT z.return_kind,z.event_id,x.signature,e.instruct
  LEFT JOIN chain_sol_surplus_consent c ON c.event_id=z.event_id AND c.previous_id=COALESCE(r.payout_id,0) AND c.accepted_at IS NOT NULL
  WHERE x.network=? AND e.asset_id=? AND e.mint=? AND e.event_kind=? AND e.source_owner=?`
 
+func (s *Service) unappliedRefundEnabled(asset string) bool {
+	switch asset {
+	case chainassets.SolanaDevnetSOL:
+		return s.solUnappliedRefunds
+	case chainassets.SolanaDevnetUSDC:
+		return s.usdcUnappliedRefunds
+	default:
+		return asset != "" && asset == s.surplusTestUSDTAsset && s.usdtUnappliedRefunds
+	}
+}
+
 func (s *Service) ListSolSurplus(ctx context.Context, actor user.Actor, access SurplusAccess, page int64) ([]AppSurplus, bool, error) {
 	if err := s.checkSurplusAccess(actor, access); err != nil {
 		return nil, false, err
@@ -137,7 +148,7 @@ func (s *Service) ListSolSurplus(ctx context.Context, actor user.Actor, access S
 		}
 		v := SurplusView{ReturnKind: r.ReturnKind, Asset: access.assetID(), Incoming: SurplusKey{r.Incoming, r.Position}, Collector: r.Collector, Wallet: r.Wallet, Excess: r.Excess, Pending: r.Pending, Responsibility: r.Fault,
 			State: r.State, ChargedAtoms: r.Charged, Outgoing: r.Outgoing, event: r.Event, previous: r.Previous}
-		item := AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.solUnappliedRefunds, SurplusView: v, EventIdx: idx, LastFee: r.Fee, LastFunding: r.LastFunding}
+		item := AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.unappliedRefundEnabled(v.Asset), SurplusView: v, EventIdx: idx, LastFee: r.Fee, LastFunding: r.LastFunding}
 		if v.State == SurplusReady && r.Until > time.Now().Unix() {
 			q, err := surplusTerms(v, r.Sponsor, r.QuotedFee, r.Until, SurplusPricing{SOLUSD: r.SolUSD, TokenUSD: r.TokenUSD, Funding: r.Funding})
 			if err != nil {
@@ -211,7 +222,7 @@ func (s *Service) QuoteSolSurplus(ctx context.Context, chain *chainassets.Servic
 		return out, err
 	}
 	quoteIdx := hex.EncodeToString(nonce[:])
-	out = AppSurplus{SurplusView: q.SurplusView, EventIdx: eventIdx, QuoteIdx: quoteIdx, Quote: &q, ExecutionEnabled: q.ReturnKind != "" && s.solUnappliedRefunds}
+	out = AppSurplus{SurplusView: q.SurplusView, EventIdx: eventIdx, QuoteIdx: quoteIdx, Quote: &q, ExecutionEnabled: q.ReturnKind != "" && s.unappliedRefundEnabled(q.Asset)}
 	if q.ReturnKind != "" && !out.ExecutionEnabled {
 		return out, nil
 	}
@@ -269,7 +280,7 @@ func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eve
 		if e != nil {
 			return e
 		}
-		if v.ReturnKind != "" && !s.solUnappliedRefunds {
+		if v.ReturnKind != "" && !s.unappliedRefundEnabled(v.Asset) {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		c, e := surplusConsent(ctx, tx, id, true)
@@ -289,7 +300,7 @@ func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eve
 		if e != nil || acceptFunding != (v.Responsibility == SurplusPayer && q.Funding > 0) || !q.verify(signature) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
-		out = AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.solUnappliedRefunds, SurplusView: v, EventIdx: eventIdx, Quote: &q}
+		out = AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.unappliedRefundEnabled(v.Asset), SurplusView: v, EventIdx: eventIdx, Quote: &q}
 		out.State = SurplusAuthorized
 		if c.AcceptedAt.Valid {
 			return nil

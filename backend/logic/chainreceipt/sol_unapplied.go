@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	model "github.com/0xabcd-k/DexWallet/backend/model/chainreceipt"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -19,8 +20,8 @@ const (
 // payment is indexed and assigned afterwards.
 func SOLUnappliedKind(q *model.ChainReceiveRequest, eventID int64, route, payer, signature string, slot int64, raw string, ev Event) string {
 	if q.Purpose != ReceiveMerchantPayment || route != SingleUseAddress || q.PaymentReference != "" ||
-		q.AssetId != chainassets.SolanaDevnetSOL || q.AssetId != ev.AssetID || q.PayerOwner != ev.SourceOwner ||
-		payer != ev.SourceOwner || q.MatchedEventId.Int64 == eventID || ev.Instruction != 0 || !atoms(ev.Atoms) {
+		q.AssetId != ev.AssetID || q.PayerOwner != ev.SourceOwner ||
+		payer != ev.SourceOwner || q.MatchedEventId.Int64 == eventID || ev.Instruction < 0 || ev.Instruction > 1 || !atoms(ev.Atoms) {
 		return ""
 	}
 	var stored chainassets.SolanaEvidence
@@ -29,8 +30,25 @@ func SOLUnappliedKind(q *model.ChainReceiveRequest, eventID int64, route, payer,
 	}
 	proof, ref, err := returnMemoFromTransaction(stored.Transaction)
 	if err != nil || ref != nil || proof.BlockTime <= 0 || proof.BlockTime < q.OpensAt ||
-		len(proof.Transaction.Message.Instructions) != 1 || !proof.nativeCredit(ev) {
+		len(proof.Transaction.Message.Instructions) != ev.Instruction+1 {
 		return ""
+	}
+	asset := chainassets.Asset{ID: ev.AssetID, Origin: chainassets.Native, Decimals: 9}
+	if ev.AssetID == chainassets.SolanaDevnetSOL {
+		if ev.Instruction != 0 || !proof.nativeCredit(ev) {
+			return ""
+		}
+	} else {
+		// A standalone transferChecked may only be preceded by idempotent
+		// creation of this collector's associated token account.
+		mint, ok := chainassets.SolanaTokenMint(ev.AssetID)
+		if !ok || ev.Mint != mint || !proof.verifiedTokenMovement(ev, ev.Instruction == 1) {
+			return ""
+		}
+		asset.Contract, asset.Decimals, asset.Origin = mint, solanaspl.Decimals, chainassets.TestFixture
+		if ev.AssetID == chainassets.SolanaDevnetUSDC {
+			asset.Origin = chainassets.Issuer
+		}
 	}
 	kind := RefundLate
 	if proof.BlockTime < q.ExpiresAt {
@@ -39,8 +57,8 @@ func SOLUnappliedKind(q *model.ChainReceiveRequest, eventID int64, route, payer,
 		}
 		kind = RefundDuplicate
 	}
-	req := Request{Network: chainassets.SolanaDevnet, Signature: signature, AssetID: ev.AssetID, Recipient: ev.RecipientOwner, Atoms: ev.Atoms}
-	receipt, err := verify(req, chainassets.Asset{ID: ev.AssetID, Origin: chainassets.Native, Decimals: 9}, stored)
+	req := Request{Network: chainassets.SolanaDevnet, Signature: signature, Instruction: ev.Instruction, AssetID: ev.AssetID, Recipient: ev.RecipientOwner, Atoms: ev.Atoms}
+	receipt, err := verify(req, asset, stored)
 	if err != nil || receipt.Transaction.Slot != slot || receipt.Transaction.FeePayer != payer || receipt.Event != ev {
 		return ""
 	}

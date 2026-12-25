@@ -416,7 +416,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			if r.ReturnState == SurplusReady && r.ConsentUntil.Int64 > time.Now().Unix() {
 				r.ReturnState = SurplusAuthorized
 			}
-			r.CanReviewReturn = s.localPaymentsEnabled && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
+			r.CanReviewReturn = s.localPaymentsEnabled && ((r.ReturnState == "" && s.surplusAssetEnabled(r.Asset)) || r.ReturnState == SurplusFeeReview)
 		}
 	}
 	if len(r.Issues) == 1 && r.Issues[0] == IssueUnder && q.Purpose == chainreceipt.ReceiveMerchantPayment {
