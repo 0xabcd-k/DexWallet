@@ -93,6 +93,30 @@ export interface AccountHoldsResponse {
 	traceId: string
 }
 
+export interface AdminChainUsdData {
+	asOf: number
+	deposits: number
+	payments: number
+	issueCount: number
+	count: number
+	hasMore: boolean
+	items: Array<ChainUsdItem>
+}
+
+export interface AdminChainUsdRequest {
+}
+export interface AdminChainUsdRequestParams {
+	scope: string
+	page: number
+}
+
+export interface AdminChainUsdResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminChainUsdData
+}
+
 export interface AdminChannel {
 	networkId: 'solana-devnet' | 'base-sepolia' | 'tron-nile' | 'ton-testnet'
 	endpointConfigured: boolean
@@ -1338,6 +1362,28 @@ export interface ChainTransferPreviewResponse {
 	message: string
 	traceId: string
 	data: ChainTransferPreviewData
+}
+
+export interface ChainUsdItem {
+	kind: 'deposit' | 'merchant'
+	network: string
+	assetId: string
+	quoteIdx: string
+	transaction: string
+	quantity: string
+	orderIdx: string
+	orderNo: string
+	userIdx: string
+	merchantIdx: string
+	chainUsd: string
+	balanceUsd: string
+	expectedUsd: string
+	recordedUsd: string
+	postedUsd: string
+	voucherIdx: string
+	linkedVoucherIdx: string
+	observed: boolean
+	issues: Array<string>
 }
 
 export interface ChallengeData {

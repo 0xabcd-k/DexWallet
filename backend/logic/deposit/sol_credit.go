@@ -65,9 +65,14 @@ func (o SolCreditSource) checkFinalized(q chainassets.DepositPreview) error {
 		q.ExpiresAt != o.QuoteExpiresAt.UnixMilli() || o.AcceptedAt.Time.Before(o.ConfirmedAt) || o.AcceptedAt.Time.UnixMilli() >= q.ExpiresAt {
 		return errors.New("finalized order differs from confirmed SOL quote")
 	}
+	return VerifySolSponsor(q, o.TxSignature.String)
+}
+
+// VerifySolSponsor binds the durable transaction ID to the original quote.
+func VerifySolSponsor(q chainassets.DepositPreview, signature string) error {
 	pub, e1 := base58.Decode(q.FeePayer)
-	sig, e2 := base58.Decode(o.TxSignature.String)
-	msg, e3 := base64.StdEncoding.DecodeString(o.MessageBase64)
+	sig, e2 := base58.Decode(signature)
+	msg, e3 := base64.StdEncoding.DecodeString(q.SolMessage)
 	if e1 != nil || e2 != nil || e3 != nil || len(pub) != ed25519.PublicKeySize || !ed25519.Verify(pub, msg, sig) {
 		return errors.New("invalid finalized deposit sponsor signature")
 	}

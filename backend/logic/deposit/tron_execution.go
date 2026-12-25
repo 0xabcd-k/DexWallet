@@ -138,22 +138,9 @@ func (s *TronExecution) settle(ctx context.Context, o *model.TronDepositOrder, u
 		if assigned {
 			return chainreceipt.ErrReceiveConflict
 		}
-		rate, err := decimal.NewFromString(q.USDPerCoin)
-		if err != nil || !rate.IsPositive() || (q.AssetID == chainassets.TRONNileTRX && q.GasUSDPerCoin != q.USDPerCoin) {
-			return errors.New("invalid locked Nile deposit rate")
-		}
-		atoms, err := decimal.NewFromString(r.Event.Atoms)
+		net, err := nileDepositProceeds(q, r.Event.Atoms)
 		if err != nil {
 			return err
-		}
-		usd, _ := accounts.Lookup(accounts.KindUSD)
-		principal, err := q.ReceivedDepositUSD(atoms.Shift(-6), rate)
-		if err != nil {
-			return err
-		}
-		net := principal.Truncate(usd.Scale)
-		if !net.IsPositive() || net.StringFixed(usd.Scale) != q.NetUSD {
-			return errors.New("Nile deposit proceeds differ from confirmed quote")
 		}
 		action := tronCreditAction
 		if q.AssetID != chainassets.TRONNileTRX {
@@ -166,4 +153,25 @@ func (s *TronExecution) settle(ctx context.Context, o *model.TronDepositOrder, u
 		_, err = session.ExecCtx(ctx, "UPDATE tron_deposit_order SET state=?,actual_fee_sun=0,actual_bandwidth=?,actual_energy=?,finalized_height=?,credit_voucher_id=?,credited_usd=? WHERE id=?", TronCredited, usage.Bandwidth, usage.Energy, r.Transaction.Slot, voucher, net, o.Id)
 		return err
 	})
+}
+
+func nileDepositProceeds(q chainassets.DepositPreview, received string) (decimal.Decimal, error) {
+	rate, err := decimal.NewFromString(q.USDPerCoin)
+	if err != nil || !rate.IsPositive() || (q.AssetID == chainassets.TRONNileTRX && q.GasUSDPerCoin != q.USDPerCoin) {
+		return decimal.Zero, errors.New("invalid locked Nile deposit rate")
+	}
+	atoms, err := decimal.NewFromString(received)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	usd, _ := accounts.Lookup(accounts.KindUSD)
+	principal, err := q.ReceivedDepositUSD(atoms.Shift(-6), rate)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	net := principal.Truncate(usd.Scale)
+	if !net.IsPositive() || net.StringFixed(usd.Scale) != q.NetUSD {
+		return decimal.Zero, errors.New("Nile deposit proceeds differ from confirmed quote")
+	}
+	return net, nil
 }

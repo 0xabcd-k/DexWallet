@@ -339,6 +339,7 @@ func checkMerchantBaseRecovery(t *testing.T, coin string) {
 						t.Fatal(e)
 					}
 					rejectMerchantAttribution(t, db, receipt.Event.Kind, "original", q.WalletAddress, q.Recipient, q.AssetID, receipt.Event.Atoms, originalHash, pos)
+					checkRecoveredUSD(t, db, ledger, q, total)
 				}
 				if q.AssetID == chainassets.BaseSepoliaETH {
 					// The wallet receives every unused wei; the merchant's dollar credit is fixed.

@@ -3170,6 +3170,46 @@ type (
         Limit int64 `form:"limit,default=20,range=[1:100]"`
         FocusIdx string `form:"focusIdx,optional"`
     }
+    AdminChainUsdRequest {
+        Scope string `form:"scope,default=issues,options=issues|all|deposit|merchant"`
+        Page int64 `form:"page,default=1,range=[1:1000000]"`
+    }
+    ChainUsdItem {
+        Kind string `json:"kind,options=deposit|merchant"`
+        Network string `json:"network"`
+        AssetId string `json:"assetId"`
+        QuoteIdx string `json:"quoteIdx"`
+        Transaction string `json:"transaction"`
+        Quantity string `json:"quantity"`
+        OrderIdx string `json:"orderIdx"`
+        OrderNo string `json:"orderNo"`
+        UserIdx string `json:"userIdx"`
+        MerchantIdx string `json:"merchantIdx"`
+        ChainUsd string `json:"chainUsd"`
+        BalanceUsd string `json:"balanceUsd"`
+        ExpectedUsd string `json:"expectedUsd"`
+        RecordedUsd string `json:"recordedUsd"`
+        PostedUsd string `json:"postedUsd"`
+        VoucherIdx string `json:"voucherIdx"`
+        LinkedVoucherIdx string `json:"linkedVoucherIdx"`
+        Observed bool `json:"observed"`
+        Issues []string `json:"issues"`
+    }
+    AdminChainUsdData {
+        AsOf int64 `json:"asOf"`
+        Deposits int64 `json:"deposits"`
+        Payments int64 `json:"payments"`
+        IssueCount int64 `json:"issueCount"`
+        Count int64 `json:"count"`
+        HasMore bool `json:"hasMore"`
+        Items []ChainUsdItem `json:"items"`
+    }
+    AdminChainUsdResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data AdminChainUsdData `json:"data"`
+    }
     AdminReceiptReconciliationRequest {
         Scope string `form:"scope,default=issues,options=issues|all|pending|internal|managed"`
         Page int64 `form:"page,default=1,range=[1:1000000]"`
@@ -3902,6 +3942,8 @@ service platform {
     post /v1/admin/payment-reviews/:orderIdx/assign (AssignPaymentReviewRequest) returns (AssignPaymentReviewResponse)
     @handler adminReconciliation
     get /v1/admin/reconciliation (AdminReconciliationRequest) returns (AdminReconciliationResponse)
+    @handler adminChainUsd
+    get /v1/admin/reconciliation/chain-usd (AdminChainUsdRequest) returns (AdminChainUsdResponse)
     @handler adminReceiptReconciliation
     get /v1/admin/reconciliation/receipts (AdminReceiptReconciliationRequest) returns (AdminReceiptReconciliationResponse)
     @handler adminReconciliationEvidence

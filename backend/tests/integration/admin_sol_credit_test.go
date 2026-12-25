@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/deposit"
 	"github.com/mr-tron/base58"
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
@@ -85,6 +87,17 @@ func TestAdminSolCredit(t *testing.T) {
 		return items[0]
 	}
 	v := get()
+	readCredit := func(scope string) bo.ChainUSDLine {
+		t.Helper()
+		report, e := s.AdminChainUSD(ctx, admin, scope, 1)
+		if e != nil || report.Count != 1 || report.Deposits != 1 || report.Payments != 0 || len(report.Items) != 1 {
+			t.Fatal("deposit report", e, report)
+		}
+		return report.Items[0]
+	}
+	if l := readCredit(bo.ReceiptIssues); !slices.Contains(l.Issues, bo.CreditMissing) || l.ExpectedUSD != "0.97" || l.PostedUSD != "" || l.UserIdx != userIdx {
+		t.Fatal("unposted beneficiary credit", l)
+	}
 	if !v.CanCredit || v.AmountUSD != "0.97" || v.UserIdx != userIdx || v.PayerIdx == v.UserIdx || v.GasUSD != "0.03" {
 		t.Fatal("wrong beneficiary terms", v)
 	}
@@ -195,6 +208,47 @@ func TestAdminSolCredit(t *testing.T) {
 		t.Fatal("duplicate receipt", count, err)
 	}
 	assertLedgerBalanced(t, db)
+	if l := readCredit(bo.ChainUSDDeposit); len(l.Issues) != 0 || l.Transaction != signature || l.VoucherIdx != result.VoucherIdx || l.LinkedVoucherIdx != l.VoucherIdx || l.PostedUSD != "0.97" || l.RecordedUSD != l.ExpectedUSD {
+		t.Fatal("settled beneficiary credit", l)
+	}
+	mustExec(t, db, `INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+     VALUES('solana-devnet',?,990,?,'10000',REPEAT('a',64),'{}')`, signature, q.FeePayer)
+	atoms := decimal.RequireFromString(q.PayQuantity).Shift(9).String()
+	mustExec(t, db, `INSERT INTO chain_transfer_event(transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+      SELECT id,0,?,'system','',9,?,?,?,?,? FROM chain_observed_transaction WHERE signature=?`, q.AssetID, wallet, wallet, collector, collector, atoms, signature)
+	if l := readCredit(bo.ReconcileAll); !l.Observed || len(l.Issues) != 0 {
+		t.Fatal("matching listener receipt", l)
+	}
+	mustExec(t, db, "UPDATE chain_transfer_event SET amount_atoms='1'")
+	if l := readCredit(bo.ReceiptIssues); !slices.Contains(l.Issues, bo.CreditReceiptMismatch) {
+		t.Fatal("wrong observed amount", l)
+	}
+	mustExec(t, db, "UPDATE chain_transfer_event SET amount_atoms=?", atoms)
+	mustExec(t, db, "UPDATE sol_deposit_order SET credited_usd=0.95")
+	if l := readCredit(bo.ReceiptIssues); !slices.Contains(l.Issues, bo.CreditWrongAmount) || l.ExpectedUSD != "0.97" || l.RecordedUSD != "0.95" || l.PostedUSD != "0.97" {
+		t.Fatal("independent amounts", l)
+	}
+	mustExec(t, db, "UPDATE sol_deposit_order SET credited_usd=0.97")
+	mustExec(t, db, `UPDATE ledger_entry e JOIN sol_deposit_order o ON o.credit_voucher_id=e.voucher_id
+      JOIN user_account a ON a.user_id=1 AND a.kind='usd_balance' SET e.account_id=a.id WHERE e.side='credit'`)
+	if l := readCredit(bo.ReceiptIssues); !slices.Contains(l.Issues, bo.CreditWrongEntries) {
+		t.Fatal("wrong payee", l)
+	}
+	mustExec(t, db, `UPDATE ledger_entry e JOIN sol_deposit_order o ON o.credit_voucher_id=e.voucher_id
+      JOIN user_account a ON a.user_id=2 AND a.kind='usd_balance' SET e.account_id=a.id,e.amount=0.47 WHERE e.side='credit'`)
+	mustExec(t, db, `INSERT INTO ledger_entry(voucher_id,line_no,account_id,unit,side,amount,balance_after,balance_part)
+      SELECT e.voucher_id,3,e.account_id,e.unit,e.side,0.50,e.balance_after,e.balance_part FROM ledger_entry e
+      JOIN sol_deposit_order o ON o.credit_voucher_id=e.voucher_id WHERE e.side='credit'`)
+	if l := readCredit(bo.ReceiptIssues); !slices.Contains(l.Issues, bo.CreditDuplicate) || l.PostedUSD != "0.97" {
+		t.Fatal("duplicate credit hidden by total", l)
+	}
+	mustExec(t, db, "UPDATE ledger_voucher SET business_id=2 WHERE action='credit_sol'")
+	report, e := s.AdminChainUSD(ctx, admin, bo.ReceiptIssues, 1)
+	if e != nil || report.Count != 2 || len(report.Items) != 2 || !slices.Contains(report.Items[0].Issues, bo.CreditWrongLink) ||
+		!slices.Contains(report.Items[1].Issues, bo.CreditOrphan) || report.Items[1].VoucherIdx != result.VoucherIdx {
+		t.Fatal("orphaned credit", report, e)
+	}
+	ledgerBalance(t, ledger, 2, "0.97")
 }
 
 func TestSolCreditReviewMigration(t *testing.T) {

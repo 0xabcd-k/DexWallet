@@ -91,6 +91,28 @@ type AccountHoldsResponse struct {
 	TraceId string           `json:"traceId"`
 }
 
+type AdminChainUsdData struct {
+	AsOf       int64          `json:"asOf"`
+	Deposits   int64          `json:"deposits"`
+	Payments   int64          `json:"payments"`
+	IssueCount int64          `json:"issueCount"`
+	Count      int64          `json:"count"`
+	HasMore    bool           `json:"hasMore"`
+	Items      []ChainUsdItem `json:"items"`
+}
+
+type AdminChainUsdRequest struct {
+	Scope string `form:"scope,default=issues,options=issues|all|deposit|merchant"`
+	Page  int64  `form:"page,default=1,range=[1:1000000]"`
+}
+
+type AdminChainUsdResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    AdminChainUsdData `json:"data"`
+}
+
 type AdminChannel struct {
 	NetworkId          string             `json:"networkId,options=solana-devnet|base-sepolia|tron-nile|ton-testnet"`
 	EndpointConfigured bool               `json:"endpointConfigured"`
@@ -1295,6 +1317,28 @@ type ChainTransferPreviewResponse struct {
 	Message string                   `json:"message"`
 	TraceId string                   `json:"traceId"`
 	Data    ChainTransferPreviewData `json:"data"`
+}
+
+type ChainUsdItem struct {
+	Kind             string   `json:"kind,options=deposit|merchant"`
+	Network          string   `json:"network"`
+	AssetId          string   `json:"assetId"`
+	QuoteIdx         string   `json:"quoteIdx"`
+	Transaction      string   `json:"transaction"`
+	Quantity         string   `json:"quantity"`
+	OrderIdx         string   `json:"orderIdx"`
+	OrderNo          string   `json:"orderNo"`
+	UserIdx          string   `json:"userIdx"`
+	MerchantIdx      string   `json:"merchantIdx"`
+	ChainUsd         string   `json:"chainUsd"`
+	BalanceUsd       string   `json:"balanceUsd"`
+	ExpectedUsd      string   `json:"expectedUsd"`
+	RecordedUsd      string   `json:"recordedUsd"`
+	PostedUsd        string   `json:"postedUsd"`
+	VoucherIdx       string   `json:"voucherIdx"`
+	LinkedVoucherIdx string   `json:"linkedVoucherIdx"`
+	Observed         bool     `json:"observed"`
+	Issues           []string `json:"issues"`
 }
 
 type ChallengeData struct {

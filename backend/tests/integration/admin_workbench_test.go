@@ -13,6 +13,8 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
 	"github.com/0xabcd-k/DexWallet/backend/logic/account"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
+	"github.com/0xabcd-k/DexWallet/backend/transaction"
 	"github.com/redis/go-redis/v9"
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -30,6 +32,30 @@ func reviewAdmin(t *testing.T, db *sql.DB, service *bo.Service, ns string) bo.Ac
 		t.Fatal(err)
 	}
 	return bo.Actor{Realm: bo.Admin, ID: 1, Version: 1}
+}
+
+// Replay tests already store verified historical orders and their actual costs.
+// Read them before the rollback checks, with no second execution or RPC.
+func checkRecoveredUSD(t *testing.T, db *sql.DB, ledger *account.Service, q chainassets.DepositPreview, amount string) {
+	t.Helper()
+	client := redis.NewClient(&redis.Options{Addr: testenv.RedisAddress, Password: os.Getenv("DEXWALLET_REDIS_PASSWORD")})
+	t.Cleanup(func() { client.Close() })
+	ns := testRun.Name("redis", "credit_"+q.QuoteIdx[:12])
+	svc, err := newMerchantFixtureService(sqlx.NewSqlConnFromDB(db), transaction.New(db), nil, client, ns, ledger, bo.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := reviewAdmin(t, db, svc, ns)
+	report, err := svc.AdminChainUSD(context.Background(), admin, bo.ReconcileAll, 1)
+	if err != nil || report.Count != 1 || report.IssueCount != 0 || len(report.Items) != 1 {
+		t.Fatal("recovered credit", err, report)
+	}
+	if (q.MerchantOrderIdx != "") != (report.Payments == 1) {
+		t.Fatal("wrong source", report)
+	}
+	if l := report.Items[0]; l.QuoteIdx != q.QuoteIdx || l.AssetID != q.AssetID || l.ExpectedUSD != amount || l.PostedUSD != amount || l.LinkedVoucherIdx != l.VoucherIdx {
+		t.Fatal("recovered credit source", l)
+	}
 }
 
 func independentReview(t *testing.T, f *ledgerFixture, name, hash string) (bo.PaymentReview, reviewProbe) {

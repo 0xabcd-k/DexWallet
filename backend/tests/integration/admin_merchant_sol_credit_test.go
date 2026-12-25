@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -202,6 +203,17 @@ func (f merchantSolFixture) checkMerchantCredit(t *testing.T, ctx context.Contex
 		t.Fatal("settled payment remained in operations inbox", queue, err)
 	}
 	checkCreditTotals(t, ctx, s, admin, avail, "0.00", "0.03")
+	report, err := s.AdminChainUSD(ctx, admin, bo.ChainUSDMerchant, 1)
+	if err != nil || report.Payments != 1 || report.Deposits != 0 || report.IssueCount != 0 || len(report.Items) != 1 {
+		t.Fatal("merchant reconciliation", err, report)
+	}
+	wantBalance := "0.00"
+	if split {
+		wantBalance = "0.01"
+	}
+	if l := report.Items[0]; l.ChainUSD != net || l.BalanceUSD != wantBalance || l.ExpectedUSD != "0.03" || l.PostedUSD != "0.03" || l.OrderIdx != q.MerchantOrderIdx || l.MerchantIdx != req.MerchantIdx || l.VoucherIdx != first.VoucherIdx {
+		t.Fatal("incorrect merchant credit", l, wantBalance)
+	}
 	line := checkCreditEvidence(t, ctx, s, admin, bo.ReconcilePayable, req.MerchantIdx, first.VoucherIdx, first.AmountUSD)
 	if line.OrderNo != v.OrderNo {
 		t.Fatal("merchant credit not linked to original order", line.OrderNo, v.OrderNo)
@@ -212,5 +224,12 @@ func (f merchantSolFixture) checkMerchantCredit(t *testing.T, ctx context.Contex
 		AND (SELECT COUNT(*) FROM merchant_delivery WHERE amount_usd=0.03)=1 AND (SELECT COUNT(*) FROM ledger_voucher WHERE business_type='payment' AND action='post')=1
 		AND (SELECT balance=? AND held_balance=0 FROM user_account WHERE kind='usd_balance' AND user_id=1)`, avail).Scan(&audits, &ok); e != nil || !ok || audits > 1 || !split && audits != 1 {
 		t.Fatal("wrong settlement, fee, delivery or audit count", audits, ok, e)
+	}
+	if split {
+		mustExec(t, db, "UPDATE merchant_combined_sol_quote SET principal_hold_id=failure_hold_id")
+		report, e = s.AdminChainUSD(ctx, admin, bo.ReceiptIssues, 1)
+		if e != nil || len(report.Items) != 1 || !slices.Contains(report.Items[0].Issues, bo.CreditBalanceMismatch) {
+			t.Fatal("missing combined principal", report, e)
+		}
 	}
 }

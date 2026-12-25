@@ -24,6 +24,15 @@ import (
 func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int64, userIdx string, svc *shared.ServiceContext, origin *string, call orderHTTPCall) {
 	t.Helper()
 	const path = "/v1/admin/exceptions"
+	const credits = "/v1/admin/reconciliation/chain-usd"
+	call("GET", credits, user, nil, 401, "UNAUTHENTICATED")
+	call("GET", credits+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")
+	call("GET", credits+"?page=0", admin, nil, 400, "INVALID_ARGUMENT")
+	_, body := call("GET", credits+"?page=9999", admin, nil, 200, "OK")
+	var creditReport types.AdminChainUsdData
+	if err := json.Unmarshal(body, &creditReport); err != nil || creditReport.AsOf <= 0 || creditReport.Items == nil || len(creditReport.Items) != 0 || creditReport.HasMore {
+		t.Fatal("invalid credit report", err, string(body))
+	}
 	const ledgerPath = "/v1/admin/reconciliation/receipts"
 	call("GET", ledgerPath, user, nil, 401, "UNAUTHENTICATED")
 	call("GET", ledgerPath+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")

@@ -587,6 +587,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/admin/reconciliation/chain-usd",
+					Handler: backoffice.AdminChainUsdHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/admin/reconciliation/evidence",
 					Handler: backoffice.AdminReconciliationEvidenceHandler(serverCtx),
 				},

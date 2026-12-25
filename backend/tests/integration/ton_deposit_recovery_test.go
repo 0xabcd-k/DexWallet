@@ -272,6 +272,9 @@ func TestTONNativeDepositRecovery(t *testing.T) {
 				if o.State != deposit.TonCredited || len(page.Entries) != 1 || page.Entries[0].Action != "credit_ton_native" || page.Entries[0].DepositOrderIdx != q.QuoteIdx || page.Entries[0].BalanceAfter.StringFixed(2) != "0.01" || (caseName == "credit" && fee.Int64() != 1163296) || (caseName == "beneficiary" && fee.Int64() != 1171554) {
 					t.Fatal("incorrect TON statement")
 				}
+				if q.Beneficiary == nil {
+					checkRecoveredUSD(t, db, ledger, q, "0.01")
+				}
 				if row := page.Entries[0]; row.DepositAssetID != q.AssetID || row.DepositSelfFunded != (q.Beneficiary == nil) {
 					t.Fatalf("wrong deposit asset or funding source: %+v", row)
 				}

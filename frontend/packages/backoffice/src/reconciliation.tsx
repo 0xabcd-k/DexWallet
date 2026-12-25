@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { Button, Table } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminReceiptReconciliationData as ReceiptReport, ReceiptAmounts, ReceiptReconciliationItem, ReceiptReconciliationTotal,
+import type { AdminChainUsdData as ChainReport, ChainUsdItem, AdminReceiptReconciliationData as ReceiptReport, ReceiptAmounts, ReceiptReconciliationItem, ReceiptReconciliationTotal,
   AdminReconciliationData as Report, AdminReconciliationItem as Issue,
   AdminReconciliationEvidenceData as Evidence } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
@@ -14,7 +14,7 @@ import { QueueBack } from './queue-focus';
 const scopes = ['user', 'merchant', 'document', 'voucher'] as const;
 const count = (report: Report) => scopes.reduce((total, scope) => total + report[scope], 0);
 
-function useReconciliation<T extends Report | Evidence | ReceiptReport>(path: string, revision: number) {
+function useReconciliation<T extends Report | Evidence | ReceiptReport | ChainReport>(path: string, revision: number) {
   const { client, session } = useAuth();
   const [data, setData] = useState<T>();
   const [error, setError] = useState<unknown>();
@@ -102,6 +102,7 @@ function basis(kind: Issue['kind']) {
 
 export function Reconciliation() {
   const [params] = useSearchParams();
+  if (params.get('book') === 'chain-usd') return <ChainUSDBook/>;
   return params.get('book') === 'receipts' ? <ReceiptBook/> : <DollarBook/>;
 }
 
@@ -123,7 +124,7 @@ function DollarBook() {
     <header className="md-bar">
       <div>
         <h1>{t('rcTitle')}</h1>
-        <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link>
+        <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link> · <Link to="/reconciliation?book=chain-usd" state={state}>{t('cuTitle')}</Link>
         {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
       </div>
       <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
@@ -210,7 +211,7 @@ function ReceiptBook() {
     <header className="md-bar">
       <div>
         <h1>{t('rrTitle')}</h1>
-        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link>
+        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link> · <Link to="/reconciliation?book=chain-usd" state={state}>{t('cuTitle')}</Link>
         {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
       </div>
       <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
@@ -257,6 +258,81 @@ function ReceiptBook() {
               {r.issues.map(key => <div className="rc-delta" key={key}>{t('rrIssue_' + key)}</div>)}
               {r.canReview && <Link to={'/exceptions?scope=receipt&eventIdx=' + encodeURIComponent(r.eventIdx)}>{t('rrOpen')}</Link>}
             </> },
+          ]}/>
+        <Paging page={page} count={data.items.length} hasMore={data.hasMore} busy={false} onPage={next => change(scope, next)}/>
+      </section>
+    </>}
+  </section>;
+}
+
+const creditScopes = ['issues', 'all', 'deposit', 'merchant'] as const;
+
+function ChainUSDBook() {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
+  const [revision, update] = useState(0);
+  const scope = creditScopes.find(key => params.get('scope') === key) ?? 'issues';
+  const n = Number(params.get('page'));
+  const page = Number.isInteger(n) && n > 0 && n <= 1000000 ? n : 1;
+  const query = new URLSearchParams({ scope, page: String(page) });
+  const { data, error } = useReconciliation<ChainReport>('/reconciliation/chain-usd?' + query, revision);
+  const change = (filter: string, next = 1) => setParams({ book: 'chain-usd', scope: filter, page: String(next) }, { state });
+  return <section className="merchant-dashboard reconciliation receipt-book">
+    <QueueBack workOnly/>
+    <header className="md-bar">
+      <div>
+        <h1>{t('cuTitle')}</h1>
+        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link> · <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link>
+        {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
+      </div>
+      <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
+    </header>
+    {error !== undefined ? <><p>{t('rcFailed')}</p><Failure error={error}/></> :
+      !data ? <p role="status">{t('common:loading')}</p> : <>
+      <section className="md-orders">
+        <dl>
+          <div><dt>{t('cu_deposit')}</dt><dd>{data.deposits}</dd></div>
+          <div><dt>{t('cu_merchant')}</dt><dd>{data.payments}</dd></div>
+          <div><dt>{t('cu_issues')}</dt><dd>{data.issueCount}</dd></div>
+        </dl>
+        <p>{t('cuHelp')}</p>
+        <h2>{t('cuDetail', { total: data.count })}</h2>
+        <div className="md-tabs">
+          {creditScopes.map(key => <button key={key} aria-pressed={scope === key} onClick={() => change(key)}>
+            {t('cu_' + key)}
+          </button>)}
+        </div>
+        <Table<ChainUsdItem> pagination={false} scroll={{ x: 1090 }} dataSource={data.items}
+          rowKey={r => [r.network, r.quoteIdx, r.voucherIdx].join('/')}
+          locale={{ emptyText: t(page > 1 ? 'workPastEnd' : scope === 'issues' && data.deposits + data.payments ? 'cuClear' : 'cuNone') }}
+          columns={[
+            { title: t('cuSource'), width: 230, render: (_, r) => <>
+              <strong>{t('cu_' + r.kind)}</strong>
+              {r.orderNo && <small>{r.orderNo}</small>}
+              {r.orderIdx && <code>{r.orderIdx}</code>}
+              {r.merchantIdx && <small>{t('cuMerchant')} · {r.merchantIdx}</small>}
+              {r.userIdx && <small>{t(r.kind === 'merchant' ? 'cuPayer' : 'cuBeneficiary')} · {r.userIdx}</small>}
+              {r.quoteIdx && <small>{t('cuQuote')} · {r.quoteIdx}</small>}
+            </> },
+            { title: t('cuReceipt'), width: 270, render: (_, r) => <>
+              <strong>{r.assetId || r.network}</strong>
+              <div>{r.quantity || '—'}</div>
+              <small>{r.transaction || '—'}</small>
+              {r.transaction && <small>{t(r.observed ? 'cuObserved' : 'cuOriginal')}</small>}
+            </> },
+            { title: t('cuUSD'), width: 186, render: (_, r) => <>
+              {r.kind === 'merchant' && r.chainUsd && <small>{t('cuSplit')} · {r.chainUsd} + {r.balanceUsd || '—'}</small>}
+              <div>{t('cuExpected')} · {r.expectedUsd || '—'}</div>
+              <div>{t('cuRecorded')} · {r.recordedUsd || '—'}</div>
+              <div>{t('cuPosted')} · {r.postedUsd || '—'}</div>
+            </> },
+            { title: t('cuVoucher'), width: 200, render: (_, r) => <>
+              <code>{r.voucherIdx || '—'}</code>
+              {r.voucherIdx !== r.linkedVoucherIdx && <small>{t('cuLinked')} · {r.linkedVoucherIdx || '—'}</small>}
+            </> },
+            { title: t('rrReview'), render: (_, r) => r.issues.length
+              ? r.issues.map(key => <div key={key} className="rc-delta">{t('cuIssue_' + key)}</div>) : t('cuOK') },
           ]}/>
         <Paging page={page} count={data.items.length} hasMore={data.hasMore} busy={false} onPage={next => change(scope, next)}/>
       </section>

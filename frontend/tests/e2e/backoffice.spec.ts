@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminReceiptReconciliationData, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminChainUsdData, AdminReceiptReconciliationData, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -1054,6 +1054,37 @@ const initialReview: AdminPaymentReviewData = {
   executionState: 'submitted', signature: 'signed-payment', checkedSlot: 90321, lastValidHeight: 90110,
   reviewAfter: reviewTime - 60000, canAssign: true, history: [],
 };
+
+test('Chain USD reconciliation shows split amounts and voucher conflicts without rounding', async ({ page }) => {
+  await openAdminSession(page);
+  const report: AdminChainUsdData = {
+    asOf: reviewTime, issueCount: 1, count: 1, deposits: 0, payments: 1, hasMore: false,
+    items: [{ kind: 'merchant', network: 'base-sepolia', assetId: 'base-sepolia:eth', quoteIdx: 'signed-quote',
+      transaction: 'receipt-hash', quantity: '0.001234567890123456', orderIdx: 'order-idx', orderNo: 'SHOP-01',
+      userIdx, merchantIdx: 'merchant-idx', chainUsd: '9.01', balanceUsd: '0.99', expectedUsd: '10.00',
+      recordedUsd: '10.00', postedUsd: '9.01', voucherIdx: 'source-voucher', linkedVoucherIdx: 'other-voucher',
+      observed: true, issues: ['link', 'amount'] }],
+  };
+  await page.route('**/api/v1/admin/reconciliation?*', route => route.fulfill({ json: envelope(balanced) }));
+  await page.route('**/api/v1/admin/reconciliation/chain-usd?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(route.request().method()).toBe('GET');
+    expect(query.get('page')).toBe('1');
+    expect(['issues', 'deposit']).toContain(query.get('scope'));
+    return route.fulfill({ json: envelope(query.get('scope') === 'deposit' ? { ...report, count: 0, items: [] } : report) });
+  });
+  await page.goto('http://127.0.0.1:5175/reconciliation');
+  await page.getByRole('link', { name: 'Chain receipts and USD credits' }).click();
+  await expect(page.getByRole('button', { name: 'Differences' })).toHaveAttribute('aria-pressed', 'true');
+  for (const value of ['0.001234567890123456', 'Chain + balance · 9.01 + 0.99', 'Expected · 10.00', 'Posted · 9.01',
+    'source-voucher', 'Linked by order · other-voucher', 'Voucher link mismatch', 'Credit amount mismatch']) {
+    await expect(page.getByText(value, { exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Deposits', exact: true }).click();
+  await expect(page).toHaveURL(/scope=deposit/);
+  await expect(page.getByText('No credits found')).toBeVisible();
+  await expect(page.getByText('source-voucher')).toHaveCount(0);
+});
 
 test('Receipt reconciliation preserves atoms and opens the selected pending event', async ({ page }) => {
   await openAdminSession(page);
