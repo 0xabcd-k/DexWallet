@@ -27,14 +27,14 @@ const (
 	IssueNoRequest     = "no_request"
 	IssueEvidence      = "invalid_evidence"
 	IssuePlatform      = "platform_source"
-	IssueDuplicate     = "duplicate"
+	IssueDuplicate     = chainreceipt.RefundDuplicate
 	IssueSender        = "wrong_sender"
 	IssueAsset         = "wrong_asset"
 	IssueUnder         = "underpaid"
 	IssueOver          = "overpaid"
 	IssueSurplus       = "excess_pending"
 	IssueEarly         = "early"
-	IssueLate          = "late"
+	IssueLate          = chainreceipt.RefundLate
 	IssueUnmatched     = "unmatched"
 )
 
@@ -64,6 +64,7 @@ type AdminException struct {
 	ReturnResponsibility                             string   `db:"return_responsibility"`
 	ReturnSignature                                  string   `db:"return_signature"`
 	ReturnFee, ReturnCharged, ReturnFunding          string   `db:"-"`
+	ReturnKind                                       string   `db:"-"`
 	CanReviewReturn                                  bool     `db:"-"`
 	ReceiptMint, ShortQuantity, SupplementPartnerIdx string   `db:"-"`
 	CanPrepareSupplement                             bool     `db:"-"`
@@ -190,7 +191,7 @@ func (s *Service) pendingPayouts(ctx context.Context, query string, args []any) 
 const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.evidence_json,e.event_kind,e.instruction_index,x.fee_payer,
  e.program_id,e.mint,e.source_account,e.recipient_account,
  IF(p.first_event_id=e.id,p.second_event_id,p.first_event_id) partner_event_id,
- e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms,
+ e.source_owner,e.recipient_owner recipient,e.asset_id asset,e.decimals,e.amount_atoms,src.id IS NOT NULL platform_source, z.excess_atoms, COALESCE(z.return_kind,'') reserved_kind,
  COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_atoms AS CHAR),z.excess_atoms,'') pending_atoms, COALESCE(sur.state,bsur.state,tsur.state,'') return_state,
  COALESCE(sur.responsibility,bsur.responsibility,tsur.responsibility,'') return_responsibility, COALESCE(sp.signature,bp.tx_hash,tp.body_hash,'') return_signature,
  COALESCE(CAST(sa.network_fee AS CHAR),ba.actual_wei,CAST(ta.actual_nano AS CHAR)) network_fee, COALESCE(sp.ata_funding_lamports,ta.funding_nano) ata_funding_lamports,
@@ -216,6 +217,7 @@ const receiptDetails = `SELECT v.*,a.id address_id,a.route,x.network,x.slot,x.ev
  ORDER BY v.priority_at,v.source_id`
 
 type receiptRow struct {
+	ReservedKind     string        `db:"reserved_kind"`
 	Program          string        `db:"program_id"`
 	Mint             string        `db:"mint"`
 	SourceAccount    string        `db:"source_account"`
@@ -294,7 +296,9 @@ func (s *Service) unmatchedReceipts(ctx context.Context, tx sqlx.Session, query 
 					return nil, err
 				}
 			}
-			r.Issues = append(r.Issues, IssueSurplus)
+			if r.ReservedKind == "" {
+				r.Issues = append(r.Issues, IssueSurplus)
+			}
 		} else if r.Platform {
 			r.Issues = append(r.Issues, IssuePlatform)
 		} else {
@@ -338,6 +342,13 @@ func (s *Service) unmatchedReceipts(ctx context.Context, tx sqlx.Session, query 
 	return out, nil
 }
 
+func (r *receiptRow) eventFacts() chainreceipt.Event {
+	return chainreceipt.Event{
+		Kind: r.Event, Instruction: int(r.Index), AssetID: r.Asset, ProgramID: r.Program, Mint: r.Mint, Decimals: int(r.Places),
+		SourceOwner: r.Source, SourceAccount: r.SourceAccount, RecipientOwner: r.Recipient, RecipientAccount: r.RecipientAccount, Atoms: r.Atoms,
+	}
+}
+
 func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) error {
 	if q == nil {
 		r.Issues = append(r.Issues, IssueNoRequest)
@@ -374,7 +385,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 		}
 		// Both values are canonical unsigned integers, including 256-bit amounts.
 		switch {
-		case r.Surplus.Valid:
+		case r.Surplus.Valid && r.ReservedKind == "":
 			excess, err := chainreceipt.MerchantExcess(q, r.Atoms)
 			if err != nil || excess != r.Surplus.String || !q.MatchedEventId.Valid || q.MatchedEventId.Int64 != r.SourceID {
 				return chainreceipt.ErrReceiveMismatch
@@ -399,6 +410,15 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 	if r.IncludedAt >= r.ExpiresAt {
 		r.Issues = append(r.Issues, IssueLate)
 	}
+	if r.Chain == chainassets.SolanaDevnet && !r.Platform && (r.IncludedAt >= r.ExpiresAt || q.MatchedEventId.Valid) {
+		r.ReturnKind = chainreceipt.SOLUnappliedKind(q, r.SourceID, r.Route, r.FeePayer, r.Signature, r.Height, r.Evidence, r.eventFacts())
+		if r.ReturnKind != "" && (r.ReservedKind == "" || (r.ReservedKind == r.ReturnKind && r.Surplus.String == r.Atoms)) {
+			if r.ReturnState == SurplusReady && r.ConsentUntil.Int64 > time.Now().Unix() {
+				r.ReturnState = SurplusAuthorized
+			}
+			r.CanReviewReturn = s.localPaymentsEnabled && (r.ReturnState == "" || r.ReturnState == SurplusFeeReview)
+		}
+	}
 	if len(r.Issues) == 1 && r.Issues[0] == IssueUnder && q.Purpose == chainreceipt.ReceiveMerchantPayment {
 		short, err := chainreceipt.MerchantShortfall(q, r.Atoms)
 		if err != nil {
@@ -414,10 +434,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 		}
 		r.CanPrepareSupplement = s.localPaymentsEnabled && !r.Partner.Valid &&
 			s.supplementEnabled(r.Chain, r.Asset) &&
-			chainreceipt.SupplementEligible(r.Chain, r.Route, r.FeePayer, q, r.Signature, r.Height, r.Evidence, chainreceipt.Event{
-				Kind: r.Event, Instruction: int(r.Index), AssetID: r.Asset, ProgramID: r.Program, Mint: r.Mint, Decimals: int(r.Places),
-				SourceOwner: r.Source, SourceAccount: r.SourceAccount, RecipientOwner: r.Recipient, RecipientAccount: r.RecipientAccount, Atoms: r.Atoms,
-			})
+			chainreceipt.SupplementEligible(r.Chain, r.Route, r.FeePayer, q, r.Signature, r.Height, r.Evidence, r.eventFacts())
 	}
 	if len(r.Issues) == 1 && r.Issues[0] == IssueOver && q.Purpose == chainreceipt.ReceiveMerchantPayment {
 		excess, err := chainreceipt.MerchantExcess(q, r.Atoms)

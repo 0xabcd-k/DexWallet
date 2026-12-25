@@ -173,4 +173,11 @@ func checkSolCreditAttribution(t *testing.T, db *sql.DB, conn sqlx.SqlConn, q ch
 		t.Fatal("legacy matched receipt credited", err)
 	}
 	mustExec(t, db, "UPDATE chain_receive_request SET matched_event_id=NULL WHERE id=1")
+	if q.AssetID == chainassets.SolanaDevnetSOL {
+		mustExec(t, db, "INSERT INTO chain_receipt_surplus(event_id,excess_atoms,refund_request_id,return_kind) SELECT id,amount_atoms,1,'late' FROM chain_transfer_event WHERE id=1")
+		if err := credit(); !errors.Is(err, chainreceipt.ErrReceiveConflict) {
+			t.Fatal("payment reserved for refund credited", err)
+		}
+		mustExec(t, db, "DELETE FROM chain_receipt_surplus WHERE event_id=1")
+	}
 }

@@ -190,6 +190,7 @@ export interface AdminExceptionItem {
 	returnCharged?: string
 	returnFunding?: string
 	canReviewReturn: boolean
+	returnKind?: string
 	canMatch: boolean
 	userIdx?: string
 	merchantIdx?: string
@@ -3826,6 +3827,7 @@ export interface ReviewSolRefundRequestParams {
 }
 
 export interface ReviewSurplusRequest {
+	returnKind?: string
 	requestIdx: string
 	signature: string
 	revision: number
@@ -4316,6 +4318,8 @@ export interface SolSurplusAuthorizeRequest {
 }
 
 export interface SolSurplusItem {
+	executionEnabled?: boolean
+	returnKind?: string
 	assetId: string
 	excessAtoms: string
 	pendingAtoms: string

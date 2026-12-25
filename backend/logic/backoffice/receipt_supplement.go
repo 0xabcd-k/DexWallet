@@ -100,7 +100,7 @@ func supplementError(err error) error {
 	return err
 }
 
-func lockSupplementRequest(ctx context.Context, tx sqlx.Session, id int64) (*model.ChainReceiveRequest, error) {
+func lockReceiveRequest(ctx context.Context, tx sqlx.Session, id int64) (*model.ChainReceiveRequest, error) {
 	var r model.ChainReceiveRequest
 	err := tx.QueryRowCtx(ctx, &r, "SELECT * FROM chain_receive_request WHERE id=? FOR UPDATE", id)
 	return &r, err
@@ -145,7 +145,7 @@ func (s *Service) prepareSupplement(ctx context.Context, actor Actor, network st
 		if _, err := s.check(ctx, m, actor, true, true); err != nil {
 			return err
 		}
-		q, err := lockSupplementRequest(ctx, tx, request)
+		q, err := lockReceiveRequest(ctx, tx, request)
 		if err != nil {
 			return err
 		}
@@ -344,7 +344,7 @@ func (s *Service) confirmSupplement(ctx context.Context, actor user.Actor, netwo
 		if _, e := s.users.CheckActorInSession(ctx, tx, actor); e != nil {
 			return e
 		}
-		q, e := lockSupplementRequest(ctx, tx, id)
+		q, e := lockReceiveRequest(ctx, tx, id)
 		if e != nil {
 			return e
 		}

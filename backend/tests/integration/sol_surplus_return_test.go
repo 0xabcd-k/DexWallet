@@ -59,16 +59,18 @@ func surplusReader(t *testing.T, s *bo.Service, key ed25519.PrivateKey) (user.Ac
 
 func TestSolSurplusReturn(t *testing.T) {
 	for i, tc := range []struct {
-		fault             string
+		kind, fault       string
 		failure, lowerFee bool
 	}{
-		{bo.SurplusPayer, true, false}, {bo.SurplusPlatform, false, false}, {bo.SurplusPayer, false, true},
+		{"", bo.SurplusPayer, true, false}, {"", bo.SurplusPlatform, false, false}, {"", bo.SurplusPayer, false, true},
+		{bo.IssueDuplicate, bo.SurplusPayer, true, false}, {bo.IssueLate, bo.SurplusPlatform, false, false}, {bo.IssueLate, bo.SurplusPayer, false, true},
 	} {
 		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
 			name := fmt.Sprintf("sol_return_%d", i)
-			ctx, db, _, s, _ := settlementFixture(t, name, false)
+			ctx, db, _, s, preview := settlementFixture(t, name, false)
 			mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer'),(2,'second')")
 			actor := reviewAdmin(t, db, s, testRun.Name("redis", name))
+			preview.UserIdx = s.UserIdx
 			wallet, payer, _ := ed25519.GenerateKey(nil)
 			treasury, platform, _ := ed25519.GenerateKey(nil)
 			target, _, _ := ed25519.GenerateKey(nil)
@@ -76,25 +78,87 @@ func TestSolSurplusReturn(t *testing.T) {
 			chain, node := refundRPC(t, chainassets.DepositPreview{AssetID: chainassets.SolanaDevnetSOL, WalletAddress: dst, FeePayer: sender, Recipient: collector})
 			node.fee.Store(5000)
 			incoming := base58.Encode(ed25519.Sign(payer, []byte("independent transfer")))
-			source := solReturnProof{chain, refundEvidence(t, dst, collector, incoming, "", time.Now().Unix()-1)}
+			when, amount := time.Now().Unix()-1, 100000
+			if tc.kind != "" {
+				amount = 60000
+			}
+			source := solReturnProof{chain, solTransferEvidence(t, dst, collector, incoming, "", when, 900, amount)}
 			conn := sqlx.NewSqlConnFromDB(db)
-			proof, err := chainreceipt.New(conn, transaction.New(db), source).Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, Signature: incoming, AssetID: chainassets.SolanaDevnetSOL, Recipient: collector, Atoms: "100000"})
+			proof, err := chainreceipt.New(conn, transaction.New(db), source).Record(ctx, chainreceipt.Request{Network: chainassets.SolanaDevnet, Signature: incoming, AssetID: chainassets.SolanaDevnetSOL, Recipient: collector, Atoms: strconv.Itoa(amount)})
 			if err != nil {
 				t.Fatal(err)
 			}
-			cmd := prepareSurplusReview(t, ctx, db, s, actor, proof.Receipt, "40000")
+			var cmd bo.ReceiptMatch
+			if tc.kind == "" {
+				cmd = prepareSurplusReview(t, ctx, db, s, actor, proof.Receipt, "40000")
+			} else {
+				a, terms, key := collectionSetup(db, proof.Receipt)
+				terms.Purpose = chainreceipt.ReceiveMerchantPayment
+				if err = a.Register(ctx, terms.Network, collector, chainreceipt.SingleUseAddress); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = a.Open(ctx, terms); err != nil {
+					t.Fatal(err)
+				}
+				mustExec(t, db, "UPDATE chain_receive_request SET opens_at=1")
+				var original string
+				if tc.kind == bo.IssueLate {
+					mustExec(t, db, "UPDATE chain_receive_request SET expires_at=?,amount_atoms='40000'", when)
+				} else {
+					rows, _, _, err := s.AdminExceptions(ctx, actor, bo.ExceptionReceipts, 1, false)
+					if err != nil || len(rows) != 1 || rows[0].CanReviewReturn || !rows[0].CanMatch {
+						t.Fatal("first receipt is not duplicate", rows, err)
+					}
+					original = base58.Encode(ed25519.Sign(payer, []byte("first payment")))
+					source := solReturnProof{chain, solTransferEvidence(t, dst, collector, original, "", when-1, 899, amount)}
+					if _, err = chainreceipt.New(conn, transaction.New(db), source).Record(ctx, chainreceipt.Request{Network: terms.Network, Signature: original, AssetID: terms.AssetID, Recipient: collector, Atoms: terms.Atoms}); err != nil {
+						t.Fatal(err)
+					}
+					first := key
+					first.Signature = original
+					if _, err = a.Match(ctx, first); err != nil {
+						t.Fatal(err)
+					}
+				}
+				rows, _, snap, err := s.AdminExceptions(ctx, actor, bo.ExceptionReceipts, 1, false)
+				if err != nil || len(rows) != 1 || !rows[0].CanReviewReturn || rows[0].ReturnKind != tc.kind || rows[0].CanMatch || rows[0].CanAllocate || len(snap.Liabilities) != 1 || snap.Liabilities[0].Quantity != "0.00006" {
+					t.Fatal("unexpected refund eligibility", rows, snap, err)
+				}
+				r := rows[0]
+				cmd = bo.ReceiptMatch{EventIdx: r.Idx, RequestIdx: r.RequestIdx, Signature: r.Signature, Reason: "original transfer verified", ReturnKind: r.ReturnKind}
+				for _, kind := range []string{"", bo.IssueDuplicate, bo.IssueLate} {
+					if kind != tc.kind {
+						wrong := cmd
+						wrong.ReturnKind = kind
+						if s.ReviewSurplus(ctx, actor, wrong, "", tc.fault) == nil {
+							t.Fatal("wrong refund reason", kind)
+						}
+					}
+				}
+				defer func() {
+					got, e := a.Find(ctx, terms.Key)
+					if e != nil || (original == "" && got.Event != nil) || (original != "" && (got.Event == nil || got.Event.Signature != original)) {
+						t.Error("original request changed", got, e)
+					}
+					if _, e = a.Match(ctx, key); e == nil {
+						t.Error("refunded receipt attributed")
+					}
+				}()
+			}
 			returns := s.SolSurplusReturns()
 			k := bo.SurplusKey{Signature: incoming}
 			account, access := surplusReader(t, s, payer)
 			list := func(state string) bo.AppSurplus {
 				t.Helper()
 				items, more, err := s.ListSolSurplus(ctx, account, access, 1)
-				if err != nil || more || len(items) != 1 || items[0].State != state || items[0].EventIdx != cmd.EventIdx || items[0].Wallet != dst {
+				if err != nil || more || len(items) != 1 || items[0].State != state || items[0].EventIdx != cmd.EventIdx || items[0].Wallet != dst || items[0].ReturnKind != tc.kind {
 					t.Fatal("wallet progress", state, items, err)
 				}
 				return items[0]
 			}
-			list(bo.SurplusReview)
+			if tc.kind == "" {
+				list(bo.SurplusReview)
+			}
 			_, other := surplusReader(t, s, platform)
 			if items, _, err := s.ListSolSurplus(ctx, account, other, 1); err != nil || len(items) != 0 {
 				t.Fatal("foreign wallet", items, err)
@@ -149,6 +213,22 @@ func TestSolSurplusReturn(t *testing.T) {
 				}
 			}
 			read("0.00006", bo.SurplusReady)
+			if tc.kind != "" {
+				if err = s.MatchReceipt(ctx, actor, cmd); err == nil {
+					t.Fatal("reserved receipt reused")
+				}
+				est, e := preview.QuoteSolSurplus(ctx, chain, account, access, cmd.EventIdx)
+				if e != nil || est.ExecutionEnabled || est.Quote == nil {
+					t.Fatal("preview", est, e)
+				}
+				sig := base58.Encode(ed25519.Sign(payer, []byte(est.Quote.Message())))
+				if _, e = preview.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, est.QuoteIdx, sig, false); e == nil {
+					t.Fatal("preview accepted")
+				}
+				if _, e = returns.Sign(ctx, chain, k, platform, est.Quote.ValidUntil, 10000, sig); e == nil {
+					t.Fatal("preview signed")
+				}
+			}
 			list(bo.SurplusReady)
 			if _, err = s.QuoteSolSurplus(ctx, chain, account, other, cmd.EventIdx); err == nil {
 				t.Fatal("foreign quote")
@@ -188,6 +268,16 @@ func TestSolSurplusReturn(t *testing.T) {
 				q := request.Quote
 				if err != nil || q == nil || q.Sponsor != sender || q.Net != want || q.TotalCap != cap {
 					t.Fatal("quote", q, err)
+				}
+				if tc.kind != "" {
+					if !request.ExecutionEnabled || q.ReturnKind != tc.kind {
+						t.Fatal("missing refund scope", q)
+					}
+					legacy := *q
+					legacy.ReturnKind = ""
+					if _, err = s.AuthorizeSolSurplus(ctx, account, cmd.EventIdx, request.QuoteIdx, base58.Encode(ed25519.Sign(payer, []byte(legacy.Message()))), false); err == nil {
+						t.Fatal("overpayment consent reused")
+					}
 				}
 				if previousConsent != "" {
 					if _, err = returns.Sign(ctx, chain, k, platform, previousDeadline, 10000, previousConsent); err == nil {

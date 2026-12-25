@@ -44,8 +44,13 @@ ALTER TABLE base_receive_candidate
  ADD CONSTRAINT ck_base_candidate_owner CHECK ((request_id IS NULL)<>(combined_quote_idx IS NULL) AND (combined_quote_idx IS NULL OR event_kind IN ('evm_value','evm_log')));
 
 ALTER TABLE `chain_receipt_surplus`
- ADD CONSTRAINT `fk_receipt_surplus_binding` FOREIGN KEY (`event_id`) REFERENCES `chain_receive_request` (`matched_event_id`),
- ADD CONSTRAINT `ck_receipt_surplus_positive` CHECK (`excess_atoms` REGEXP '^[1-9][0-9]{0,77}$');
+ ADD CONSTRAINT fk_receipt_surplus_event FOREIGN KEY (event_id) REFERENCES chain_transfer_event (id),
+ ADD CONSTRAINT fk_receipt_surplus_split FOREIGN KEY (split_event_id) REFERENCES chain_receive_request (matched_event_id),
+ ADD CONSTRAINT fk_receipt_surplus_request FOREIGN KEY (refund_request_id) REFERENCES chain_receive_request (id),
+ ADD CONSTRAINT ck_receipt_surplus_source CHECK (
+   (return_kind='' AND split_event_id IS NOT NULL AND split_event_id=event_id AND refund_request_id IS NULL)
+   OR (return_kind IN ('duplicate','late') AND split_event_id IS NULL AND refund_request_id IS NOT NULL)),
+ ADD CONSTRAINT `ck_receipt_surplus_positive` CHECK (`excess_atoms` REGEXP _ascii'^[1-9][0-9]{0,77}$');
 
 ALTER TABLE chain_sol_surplus_return
  ADD CONSTRAINT fk_sol_surplus_event FOREIGN KEY (event_id) REFERENCES chain_receipt_surplus (event_id),

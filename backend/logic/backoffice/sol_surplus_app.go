@@ -63,7 +63,8 @@ func (s *Service) checkSurplusAccess(actor user.Actor, a SurplusAccess) error {
 }
 
 type AppSurplus struct {
-	LastFunding int64
+	ExecutionEnabled bool
+	LastFunding      int64
 	SurplusView
 	EventIdx, QuoteIdx string
 	LastFee            sql.NullInt64
@@ -72,6 +73,7 @@ type AppSurplus struct {
 }
 
 type appSurplusRow struct {
+	ReturnKind  string        `db:"return_kind"`
 	LastFunding int64         `db:"actual_funding"`
 	Funding     int64         `db:"quoted_funding"`
 	SolUSD      string        `db:"sol_usd"`
@@ -95,7 +97,7 @@ type appSurplusRow struct {
 	Until       int64         `db:"valid_until"`
 }
 
-const walletSurplusSQL = `SELECT z.event_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,
+const walletSurplusSQL = `SELECT z.return_kind,z.event_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,
  COALESCE(r.pending_atoms,z.excess_atoms) pending,COALESCE(r.charged_atoms,0) charged,
  COALESCE(r.state,?) return_state,COALESCE(r.responsibility,'') fault,COALESCE(r.payout_id,0) previous_id,
  COALESCE(p.signature,'') outgoing,COALESCE(IF(p.mint='',p.lamports,p.token_atoms),'') sent_atoms,a.network_fee,
@@ -133,9 +135,9 @@ func (s *Service) ListSolSurplus(ctx context.Context, actor user.Actor, access S
 		if err != nil {
 			return nil, false, err
 		}
-		v := SurplusView{Asset: access.assetID(), Incoming: SurplusKey{r.Incoming, r.Position}, Collector: r.Collector, Wallet: r.Wallet, Excess: r.Excess, Pending: r.Pending, Responsibility: r.Fault,
+		v := SurplusView{ReturnKind: r.ReturnKind, Asset: access.assetID(), Incoming: SurplusKey{r.Incoming, r.Position}, Collector: r.Collector, Wallet: r.Wallet, Excess: r.Excess, Pending: r.Pending, Responsibility: r.Fault,
 			State: r.State, ChargedAtoms: r.Charged, Outgoing: r.Outgoing, event: r.Event, previous: r.Previous}
-		item := AppSurplus{SurplusView: v, EventIdx: idx, LastFee: r.Fee, LastFunding: r.LastFunding}
+		item := AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.solUnappliedRefunds, SurplusView: v, EventIdx: idx, LastFee: r.Fee, LastFunding: r.LastFunding}
 		if v.State == SurplusReady && r.Until > time.Now().Unix() {
 			q, err := surplusTerms(v, r.Sponsor, r.QuotedFee, r.Until, SurplusPricing{SOLUSD: r.SolUSD, TokenUSD: r.TokenUSD, Funding: r.Funding})
 			if err != nil {
@@ -209,6 +211,10 @@ func (s *Service) QuoteSolSurplus(ctx context.Context, chain *chainassets.Servic
 		return out, err
 	}
 	quoteIdx := hex.EncodeToString(nonce[:])
+	out = AppSurplus{SurplusView: q.SurplusView, EventIdx: eventIdx, QuoteIdx: quoteIdx, Quote: &q, ExecutionEnabled: q.ReturnKind != "" && s.solUnappliedRefunds}
+	if q.ReturnKind != "" && !out.ExecutionEnabled {
+		return out, nil
+	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		if _, e := s.users.CheckActorInSession(ctx, tx, actor); e != nil {
 			return e
@@ -239,7 +245,7 @@ func (s *Service) QuoteSolSurplus(ctx context.Context, chain *chainassets.Servic
 	if err != nil {
 		return out, appSurplusError(err)
 	}
-	return AppSurplus{SurplusView: q.SurplusView, EventIdx: eventIdx, QuoteIdx: quoteIdx, Quote: &q}, nil
+	return out, nil
 }
 
 func consentPricing(c model.ChainSolSurplusConsent) SurplusPricing {
@@ -263,6 +269,9 @@ func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eve
 		if e != nil {
 			return e
 		}
+		if v.ReturnKind != "" && !s.solUnappliedRefunds {
+			return apperror.New(apperror.ServiceUnavailable, nil)
+		}
 		c, e := surplusConsent(ctx, tx, id, true)
 		if e != nil {
 			return e
@@ -280,7 +289,7 @@ func (s *Service) AuthorizeSolSurplus(ctx context.Context, actor user.Actor, eve
 		if e != nil || acceptFunding != (v.Responsibility == SurplusPayer && q.Funding > 0) || !q.verify(signature) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
-		out = AppSurplus{SurplusView: v, EventIdx: eventIdx, Quote: &q}
+		out = AppSurplus{ExecutionEnabled: v.ReturnKind != "" && s.solUnappliedRefunds, SurplusView: v, EventIdx: eventIdx, Quote: &q}
 		out.State = SurplusAuthorized
 		if c.AcceptedAt.Valid {
 			return nil

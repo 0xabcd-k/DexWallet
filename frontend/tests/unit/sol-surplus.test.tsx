@@ -78,6 +78,31 @@ async function requestQuote() {
   fireEvent.click(await screen.findByRole('button', { name: 'Get refund quote' }));
 }
 
+it.each(['duplicate', 'late'])('binds the full %s payment to a distinct refund statement', returnKind => {
+  const original = { ...ready, returnKind };
+  const q = { ...quote, returnKind, executionEnabled: true };
+  const message = refundMessage(q, original, ready.wallet);
+  expect(message).toContain('DexWallet SOL ' + returnKind + ' refund v1');
+  expect(message).toContain('Original receipt: 50000');
+  expect(() => refundMessage(q, ready, ready.wallet)).toThrow();
+  expect(() => refundMessage(quote, original, ready.wallet)).toThrow();
+  expect(() => refundMessage({ ...q, returnKind: 'wrong' }, { ...original, returnKind: 'wrong' }, ready.wallet)).toThrow();
+});
+
+it('shows the entire late payment and withholds signing for an estimate', async () => {
+  const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValue('proof');
+  vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode) => {
+    const row = { ...ready, returnKind: 'late' };
+    if (path.endsWith('/list')) return decode({ data: { items: [row], hasMore: false } });
+    return decode({ data: { ...quote, returnKind: 'late' } });
+  });
+  await requestQuote();
+  expect(await screen.findByText(/Estimate only/)).toBeVisible();
+  expect(screen.getByText('Late payment')).toBeVisible();
+  expect(screen.queryByText('Sign refund authorization')).toBeNull();
+  expect(sign).toHaveBeenCalledTimes(1);
+});
+
 it('leaves small overpayments pending without a second signature or USD top-up', async () => {
   const sign = vi.spyOn(signing, 'signLocalSolMessage').mockResolvedValue('proof');
   vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode) => {
@@ -165,7 +190,7 @@ it.each([
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
   await screen.findByRole('option', { name });
-  fireEvent.change(await screen.findByLabelText('Overpaid asset'), { target: { value: q.assetId } });
+  fireEvent.change(await screen.findByLabelText('Original payment asset'), { target: { value: q.assetId } });
   fireEvent.click(screen.getByText('Sign to view refunds'));
   fireEvent.click(await screen.findByText('Get refund quote'));
   const confirm = await screen.findByRole('button', { name: 'Sign refund authorization' });
@@ -211,7 +236,7 @@ it('separates Base wallet inquiry from the ETH fee approval and keeps unused gas
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
   await screen.findByRole('option', { name: 'Base Sepolia · ETH' });
-  fireEvent.change(screen.getByLabelText('Overpaid asset'), { target: { value: 'base-sepolia:eth' } });
+  fireEvent.change(screen.getByLabelText('Original payment asset'), { target: { value: 'base-sepolia:eth' } });
   fireEvent.click(await screen.findByText('Sign to view refunds'));
   fireEvent.click(await screen.findByText('Get refund quote'));
   const confirm = await screen.findByRole('button', { name: 'Sign refund authorization' });
@@ -253,7 +278,7 @@ it('quotes USDC separately on Base, signs only after showing fees and clears pro
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
   await screen.findByRole('option', { name: 'Base Sepolia · USDC' });
-  const select = screen.getByLabelText('Overpaid asset');
+  const select = screen.getByLabelText('Original payment asset');
   fireEvent.change(select, { target: { value: q.assetId } });
   fireEvent.click(await screen.findByText('Sign to view refunds'));
   fireEvent.click(await screen.findByText('Get refund quote'));
@@ -294,7 +319,7 @@ it('shows TON sent and net wallet gain separately and keeps a residual read-only
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
   await screen.findByRole('option', { name: 'TON Testnet · TON' });
-  fireEvent.change(screen.getByLabelText('Overpaid asset'), { target: { value: q.assetId } });
+  fireEvent.change(screen.getByLabelText('Original payment asset'), { target: { value: q.assetId } });
   fireEvent.click(await screen.findByText('Sign to view refunds'));
   expect(await screen.findByText('0.003963572 TON')).toBeVisible();
   expect(screen.getByText('0.004 TON')).toBeVisible();
@@ -326,7 +351,7 @@ it('requires separate approval when TON test USDT needs an account reserve', asy
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
   await screen.findByRole('option', { name: /TON Testnet .*USDT/ });
-  fireEvent.change(screen.getByLabelText('Overpaid asset'), { target: { value: q.assetId } });
+  fireEvent.change(screen.getByLabelText('Original payment asset'), { target: { value: q.assetId } });
   fireEvent.click(await screen.findByText('Sign to view refunds'));
   fireEvent.click(await screen.findByText('Get refund quote'));
   const button = await screen.findByRole('button', { name: 'Sign refund authorization' });

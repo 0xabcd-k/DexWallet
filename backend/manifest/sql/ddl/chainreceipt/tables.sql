@@ -160,6 +160,9 @@ CREATE TABLE `tron_receive_cursor` (
 CREATE TABLE `chain_receipt_surplus` (
     `event_id` BIGINT NOT NULL,
     `excess_atoms` VARCHAR(78) NOT NULL,
+    split_event_id BIGINT NULL,
+    refund_request_id BIGINT NULL,
+    return_kind VARCHAR(12) NOT NULL DEFAULT '',
     `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (`event_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;

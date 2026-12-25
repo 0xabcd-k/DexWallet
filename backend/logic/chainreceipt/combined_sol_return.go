@@ -150,8 +150,6 @@ func (e solReturnEvidence) verifiedTokenMovement(ev Event, create bool) bool {
 // The incoming event has already passed the independent finalized receipt verifier.
 // Only a separate transfer whose full net value reached the collector is actionable.
 func (e solReturnEvidence) verifiedAmount(r Receipt) bool {
-	keys := e.Transaction.Message.AccountKeys
-	pre, post := e.Meta.PreBalances, e.Meta.PostBalances
 	if mint, token := chainassets.SolanaTokenMint(r.Event.AssetID); token {
 		ixs := e.Transaction.Message.Instructions
 		create := len(ixs) == 3
@@ -160,15 +158,21 @@ func (e solReturnEvidence) verifiedAmount(r Receipt) bool {
 		}
 		return e.verifiedTokenMovement(r.Event, create)
 	}
-	if len(e.Transaction.Message.Instructions) != 2 || len(pre) != len(keys) || len(post) != len(keys) {
+	return len(e.Transaction.Message.Instructions) == 2 && e.nativeCredit(r.Event)
+}
+
+func (e solReturnEvidence) nativeCredit(ev Event) bool {
+	keys := e.Transaction.Message.AccountKeys
+	pre, post := e.Meta.PreBalances, e.Meta.PostBalances
+	if len(pre) != len(keys) || len(post) != len(keys) {
 		return false
 	}
-	n, err := strconv.ParseUint(r.Event.Atoms, 10, 64)
+	n, err := strconv.ParseUint(ev.Atoms, 10, 64)
 	if err != nil {
 		return false
 	}
 	for i, k := range keys {
-		if k.Pubkey == r.Event.RecipientOwner {
+		if k.Pubkey == ev.RecipientOwner {
 			return post[i] >= pre[i] && post[i]-pre[i] == n
 		}
 	}

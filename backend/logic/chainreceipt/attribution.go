@@ -643,7 +643,7 @@ func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64
 		return empty, ErrReceiveConflict
 	}
 	if allocate {
-		if _, err = a.conn.ExecCtx(ctx, "INSERT INTO chain_receipt_surplus(event_id,excess_atoms) VALUES(?,?)", ev.Id, found.ExcessAtoms); err != nil {
+		if _, err = a.conn.ExecCtx(ctx, "INSERT INTO chain_receipt_surplus(event_id,excess_atoms,split_event_id) VALUES(?,?,?)", ev.Id, found.ExcessAtoms, ev.Id); err != nil {
 			return empty, err
 		}
 	}

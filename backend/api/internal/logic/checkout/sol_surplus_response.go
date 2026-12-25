@@ -30,7 +30,7 @@ func walletProof(a types.SolSurplusAccess) bo.SurplusAccess {
 
 func surplusItem(v bo.AppSurplus) types.SolSurplusItem {
 	d := types.SolSurplusItem{
-		EventIdx: v.EventIdx, Incoming: v.Incoming.Signature, Instruction: v.Incoming.Instruction, Wallet: v.Wallet, Collector: v.Collector,
+		ExecutionEnabled: v.ExecutionEnabled, ReturnKind: v.ReturnKind, EventIdx: v.EventIdx, Incoming: v.Incoming.Signature, Instruction: v.Incoming.Instruction, Wallet: v.Wallet, Collector: v.Collector,
 		State: v.State, Responsibility: v.Responsibility, AssetId: v.Asset, ExcessAtoms: v.Excess, PendingAtoms: v.Pending,
 		ChargedAtoms: strconv.FormatInt(v.ChargedAtoms, 10), Outgoing: v.Outgoing, SentAtoms: v.Sent,
 	}

@@ -187,6 +187,7 @@ type AdminExceptionItem struct {
 	ReturnCharged        string   `json:"returnCharged,optional,omitempty"`
 	ReturnFunding        string   `json:"returnFunding,optional,omitempty"`
 	CanReviewReturn      bool     `json:"canReviewReturn"`
+	ReturnKind           string   `json:"returnKind,optional,omitempty"`
 	CanMatch             bool     `json:"canMatch"`
 	UserIdx              string   `json:"userIdx,optional,omitempty"`
 	MerchantIdx          string   `json:"merchantIdx,optional,omitempty"`
@@ -3735,6 +3736,7 @@ type ReviewSolRefundRequest struct {
 }
 
 type ReviewSurplusRequest struct {
+	ReturnKind      string `json:"returnKind,optional,omitempty"`
 	Idx             string `path:"idx"`
 	RequestIdx      string `json:"requestIdx"`
 	Signature       string `json:"signature"`
@@ -4219,6 +4221,8 @@ type SolSurplusAuthorizeRequest struct {
 }
 
 type SolSurplusItem struct {
+	ExecutionEnabled    bool   `json:"executionEnabled,optional,omitempty"`
+	ReturnKind          string `json:"returnKind,optional,omitempty"`
 	AssetId             string `json:"assetId"`
 	ExcessAtoms         string `json:"excessAtoms"`
 	PendingAtoms        string `json:"pendingAtoms"`

@@ -81,6 +81,7 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
     if (!ready || !fault || !r.requestIdx || (failed && !r.returnSignature)) return;
     const body: ReviewSurplusRequest = {
       requestIdx: r.requestIdx, signature: r.signature, revision: r.revision,
+      ...(r.returnKind ? { returnKind: r.returnKind } : {}),
       ...(failed && r.returnSignature ? { returnSignature: r.returnSignature } : {}),
       responsibility: fault, reason: reason.trim(),
     };
@@ -91,7 +92,7 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
     } catch (e) { setError(e); setBusy(false); }
   }
   return <article className="pr-wide">
-    <h2>{t('exSolTitle', { symbol, network: ton ? 'TON Testnet' : base ? 'Base Sepolia' : 'Devnet' })}</h2>
+    <h2>{t(r.returnKind ? 'exReturn_' + r.returnKind : 'exSolTitle', { symbol, network: ton ? 'TON Testnet' : base ? 'Base Sepolia' : 'Devnet' })}</h2>
     <Facts rows={[
       [t('exStatus'), t('exSolState_' + (r.returnState ?? 'unreviewed'))],
       [t('exSolWallet'), r.sender], [t('exSolMint'), mint], [t('exJettonMaster'), jetton ? r.assetId?.slice('ton-testnet:usdt:'.length) : undefined], [t('exSolPending', { symbol }), r.liabilityQuantity],
@@ -99,9 +100,9 @@ function SurplusReturn({ row: r, refresh }: { row: Item; refresh: () => void }) 
       [t(ton ? 'exTonBody' : base ? 'exBaseHash' : 'exSolSignature'), r.returnSignature], [t('exSolFee', { gas }), r.returnFee], [t(jetton ? 'exJettonFunding' : 'exSolFunding'), r.returnFunding], [t('exSolCharged', { symbol }), r.returnCharged],
     ]}/>
     {r.canReviewReturn && <>
-      <p>{t(failed ? 'exSolReviewFee' : 'exSolHelp')}</p>
+      <p>{t(failed ? 'exSolReviewFee' : r.returnKind ? 'exWholeHelp' : 'exSolHelp')}</p>
       <fieldset disabled={busy}>
-        <legend>{t(failed ? 'exSolFailureFault' : 'exSolFault')}</legend>
+        <legend>{t(failed ? 'exSolFailureFault' : r.returnKind ? 'exWholeFault' : 'exSolFault')}</legend>
         {(['payer', 'platform'] as const).map(value => <label key={value}>
           <input type="radio" name="surplusFault" checked={fault === value}
             disabled={value === 'payer' && r.returnResponsibility === 'platform'} onChange={() => setFault(value)}/>

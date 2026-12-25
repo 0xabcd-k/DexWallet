@@ -287,12 +287,55 @@ func TestMerchantOverpaymentMigration(t *testing.T) {
 	}
 	mustExec(t, db, "UPDATE chain_receive_request SET matched_event_id=(SELECT id FROM chain_transfer_event)")
 	mustExec(t, db, "INSERT INTO chain_receipt_surplus (event_id,excess_atoms) SELECT id,'1' FROM chain_transfer_event")
+	for _, version := range []uint{143, 142} {
+		if err := m.Migrate(version); err != nil {
+			t.Fatal("upgrade or restore original split", version, err)
+		}
+		if _, err = db.Exec("UPDATE chain_receive_request SET matched_event_id=NULL"); err == nil {
+			t.Fatal("lost original split binding", version)
+		}
+	}
 	if err := m.Migrate(130); err == nil || !strings.Contains(err.Error(), "ck_no_receipt_surplus") {
 		t.Fatal("expected surplus downgrade guard", err)
 	}
 	var pending string
 	if err := db.QueryRow("SELECT excess_atoms FROM chain_receipt_surplus").Scan(&pending); err != nil || pending != "1" {
 		t.Fatal("lost remainder on downgrade", pending, err)
+	}
+}
+
+func TestUnappliedRefundMigration(t *testing.T) {
+	ctx := context.Background()
+	name, dsn, db, err := testRun.NewDatabase(ctx, "unapplied_guard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m, err := migration.Open(dsn, name, "../../manifest/sql/diff/business", "business")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if err = m.Migrate(143); err != nil {
+		t.Fatal(err)
+	}
+	receipt := recordCollectionFixture(t, db, "sol")
+	a, q, _ := collectionSetup(db, receipt)
+	q.Purpose = chainreceipt.ReceiveMerchantPayment
+	if err = a.Register(ctx, q.Network, q.Recipient, chainreceipt.SingleUseAddress); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.Open(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, db, `INSERT INTO chain_receipt_surplus(event_id,excess_atoms,refund_request_id,return_kind)
+ SELECT e.id,e.amount_atoms,c.id,'late' FROM chain_transfer_event e CROSS JOIN chain_receive_request c`)
+	if err = m.Migrate(142); err == nil || !strings.Contains(err.Error(), "ck_only_split") {
+		t.Fatal("unsafe downgrade", err)
+	}
+	var kind string
+	if err = db.QueryRow("SELECT return_kind FROM chain_receipt_surplus").Scan(&kind); err != nil || kind != chainreceipt.RefundLate {
+		t.Fatal("lost refund", kind, err)
 	}
 }
 

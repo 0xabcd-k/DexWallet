@@ -50,29 +50,31 @@ func (s *Service) surplusAssetEnabled(asset string) bool {
 }
 
 type surplusSource struct {
-	Network   string `db:"network"`
-	Kind      string `db:"event_kind"`
-	Mint      string `db:"mint"`
-	Program   string `db:"program_id"`
-	Decimals  int    `db:"decimals"`
-	Asset     string `db:"asset_id"`
-	Event     int64  `db:"event_id"`
-	Request   int64  `db:"request_id"`
-	Signature string `db:"signature"`
-	Position  int64  `db:"instruction_index"`
-	Wallet    string `db:"source_owner"`
-	Collector string `db:"recipient_owner"`
-	Excess    string `db:"excess_atoms"`
-	Principal string `db:"principal"`
-	Received  string `db:"amount_atoms"`
+	ReturnKind string `db:"return_kind"`
+	Network    string `db:"network"`
+	Kind       string `db:"event_kind"`
+	Mint       string `db:"mint"`
+	Program    string `db:"program_id"`
+	Decimals   int    `db:"decimals"`
+	Asset      string `db:"asset_id"`
+	Event      int64  `db:"event_id"`
+	Request    int64  `db:"request_id"`
+	Signature  string `db:"signature"`
+	Position   int64  `db:"instruction_index"`
+	Wallet     string `db:"source_owner"`
+	Collector  string `db:"recipient_owner"`
+	Excess     string `db:"excess_atoms"`
+	Principal  string `db:"principal"`
+	Received   string `db:"amount_atoms"`
 }
 
-// Only the immutable event-to-request split authorizes a refund. Never
+// Only a recorded split or a reserved whole receipt can be returned. Never
 // accept a replacement wallet, mint or refund amount from the operator.
 func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock bool) (surplusSource, error) {
 	var r surplusSource
-	q := `SELECT x.network,e.event_kind,e.asset_id,e.mint,e.program_id,e.decimals,z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
- FROM chain_receipt_surplus z JOIN chain_receive_request c ON c.matched_event_id=z.event_id
+	q := `SELECT z.return_kind,x.network,e.event_kind,e.asset_id,e.mint,e.program_id,e.decimals,z.event_id,c.id request_id,x.signature,e.instruction_index,e.source_owner,e.recipient_owner,z.excess_atoms,c.amount_atoms principal,e.amount_atoms
+ FROM chain_receipt_surplus z LEFT JOIN chain_receive_request original ON original.matched_event_id=z.split_event_id
+ JOIN chain_receive_request c ON c.id=COALESCE(z.refund_request_id,original.id)
  JOIN chain_transfer_event e ON e.id=z.event_id JOIN chain_observed_transaction x ON x.id=e.transaction_id
  JOIN chain_receive_address a ON a.id=c.address_id AND a.owner=e.recipient_owner AND a.network=x.network
  WHERE z.event_id=?
@@ -83,6 +85,13 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 	err := tx.QueryRowCtx(ctx, &r, q, event, chainreceipt.ReceiveMerchantPayment)
 	if err != nil {
 		return r, err
+	}
+	if r.ReturnKind != "" {
+		if r.Network != chainassets.SolanaDevnet || r.Asset != chainassets.SolanaDevnetSOL || r.Kind != chainreceipt.SolanaInstruction || r.Position != 0 ||
+			r.Program != chainreceipt.SystemProgram || r.Mint != "" || r.Decimals != 9 || r.Excess != r.Received {
+			return r, chainreceipt.ErrReceiveMismatch
+		}
+		return r, nil
 	}
 	if r.Network == chainassets.BaseSepolia {
 		native := r.Kind == chainreceipt.EVMValue && r.Position == 0 && r.Asset == chainassets.BaseSepoliaETH && r.Program == chainreceipt.EVMNativeProgram && r.Mint == "" && r.Decimals == 18
@@ -150,11 +159,20 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 		if _, e := s.check(ctx, m, actor, true, true); e != nil {
 			return e
 		}
+		if in.ReturnKind != "" {
+			q, e := lockReceiveRequest(ctx, tx, request)
+			if e != nil {
+				return e
+			}
+			if e = chainreceipt.ReserveSOLRefund(ctx, tx, q, event, in.ReturnKind); e != nil {
+				return e
+			}
+		}
 		origin, e := readSurplusSource(ctx, tx, event, true)
 		if e != nil {
 			return e
 		}
-		if origin.Request != request || origin.Signature != in.Signature {
+		if origin.Request != request || origin.Signature != in.Signature || origin.ReturnKind != in.ReturnKind {
 			return chainreceipt.ErrReceiveConflict
 		}
 		if e = checkReceiptRevision(ctx, tx, event, in.Signature, in.Revision); e != nil {
@@ -174,6 +192,9 @@ func (s *Service) ReviewSurplus(ctx context.Context, actor Actor, in ReceiptMatc
 		r, e := readSurplusCase(ctx, tx, event, true)
 		before := fmt.Sprintf("%s %d excess %s v%d", origin.Signature, origin.Position, origin.Excess, in.Revision)
 		after := fmt.Sprintf("%s %s", in.RequestIdx, fault)
+		if origin.ReturnKind != "" {
+			before = fmt.Sprintf("%s %d %s full %s v%d", origin.Signature, origin.Position, origin.ReturnKind, origin.Excess, in.Revision)
+		}
 		if outgoing == "" {
 			if e == nil {
 				if r.Responsibility == fault {

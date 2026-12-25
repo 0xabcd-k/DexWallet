@@ -14,6 +14,7 @@ import (
 // credits pending receipts until the unique request binding transfers it to
 // that request. A split only transfers principal. Its recorded remainder
 // stays pending even if the sender is subsequently registered internally.
+// A whole refund has no matched request. Count its remaining balance once.
 // Every join is to a unique key so one event contributes at most once.
 const CollectionSources = ` FROM chain_transfer_event e
   JOIN chain_observed_transaction x ON x.id=e.transaction_id
@@ -44,7 +45,7 @@ const CollectionSources = ` FROM chain_transfer_event e
        SELECT 1 FROM chain_send_intent p WHERE p.network=x.network AND p.sender=e.source_owner
          AND p.signed_boc IS NOT NULL))))`
 
-const PendingCollectionSources = CollectionSources + ` AND (c.id IS NULL OR (z.event_id IS NOT NULL AND COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_atoms AS CHAR),z.excess_atoms)<>'0'))`
+const PendingCollectionSources = CollectionSources + ` AND ((c.id IS NULL AND z.event_id IS NULL) OR (z.event_id IS NOT NULL AND COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_atoms AS CHAR),z.excess_atoms)<>'0'))`
 
 type ReceiptLiability struct {
 	Network, AssetID, Quantity string

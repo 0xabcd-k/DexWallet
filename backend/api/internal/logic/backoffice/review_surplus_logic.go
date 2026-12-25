@@ -35,7 +35,7 @@ func (l *ReviewSurplusLogic) ReviewSurplus(req *types.ReviewSurplusRequest) (res
 		return nil, err
 	}
 	err = l.svcCtx.Backoffice.ReviewSurplus(l.ctx, auth.Actor, domain.ReceiptMatch{
-		EventIdx: req.Idx, RequestIdx: req.RequestIdx, Signature: req.Signature, Revision: req.Revision, Reason: req.Reason,
+		ReturnKind: req.ReturnKind, EventIdx: req.Idx, RequestIdx: req.RequestIdx, Signature: req.Signature, Revision: req.Revision, Reason: req.Reason,
 	}, req.ReturnSignature, req.Responsibility)
 	if err != nil {
 		return nil, err

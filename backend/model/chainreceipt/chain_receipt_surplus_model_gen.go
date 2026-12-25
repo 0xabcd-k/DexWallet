@@ -37,9 +37,12 @@ type (
 	}
 
 	ChainReceiptSurplus struct {
-		EventId     int64     `db:"event_id"`
-		ExcessAtoms string    `db:"excess_atoms"`
-		CreatedAt   time.Time `db:"created_at"`
+		EventId         int64         `db:"event_id"`
+		ExcessAtoms     string        `db:"excess_atoms"`
+		SplitEventId    sql.NullInt64 `db:"split_event_id"`
+		RefundRequestId sql.NullInt64 `db:"refund_request_id"`
+		ReturnKind      string        `db:"return_kind"`
+		CreatedAt       time.Time     `db:"created_at"`
 	}
 )
 
@@ -71,14 +74,14 @@ func (m *defaultChainReceiptSurplusModel) FindOne(ctx context.Context, eventId i
 }
 
 func (m *defaultChainReceiptSurplusModel) Insert(ctx context.Context, data *ChainReceiptSurplus) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?)", m.table, chainReceiptSurplusRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.ExcessAtoms)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?)", m.table, chainReceiptSurplusRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.EventId, data.ExcessAtoms, data.SplitEventId, data.RefundRequestId, data.ReturnKind)
 	return ret, err
 }
 
 func (m *defaultChainReceiptSurplusModel) Update(ctx context.Context, data *ChainReceiptSurplus) error {
 	query := fmt.Sprintf("update %s set %s where `event_id` = ?", m.table, chainReceiptSurplusRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, data.ExcessAtoms, data.EventId)
+	_, err := m.conn.ExecCtx(ctx, query, data.ExcessAtoms, data.SplitEventId, data.RefundRequestId, data.ReturnKind, data.EventId)
 	return err
 }
 

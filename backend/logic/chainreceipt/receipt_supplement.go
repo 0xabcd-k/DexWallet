@@ -109,7 +109,7 @@ func LockSupplementParts(ctx context.Context, tx sqlx.Session, network string, q
 	}
 	var parts []SupplementPart
 	err := tx.QueryRowsCtx(ctx, &parts, `SELECT e.*,x.signature,x.slot,x.evidence_json,x.fee_payer,a.route`+CollectionSources+`
- AND e.id IN (?,?) AND c.id IS NULL AND src.id IS NULL AND a.id=? AND x.network=?
+ AND e.id IN (?,?) AND c.id IS NULL AND z.event_id IS NULL AND src.id IS NULL AND a.id=? AND x.network=?
  AND e.source_owner=? AND e.asset_id=?
  ORDER BY e.id=? DESC FOR UPDATE`, first, second, q.AddressId, network, q.PayerOwner, q.AssetId, first)
 	if err != nil {

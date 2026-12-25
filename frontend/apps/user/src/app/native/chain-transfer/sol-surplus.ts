@@ -50,7 +50,9 @@ export async function proveWallet(userIdx: string, id: string, wallet: string, a
 
 function checkItem(item: SolSurplusItem, wallet: string) {
   const completed = item.state === 'returned' || item.state === 'residual';
-  if (item.mint !== refundMint(item.assetId) ||
+  if ((item.returnKind !== undefined && (item.assetId !== sol || item.instruction !== 0 ||
+    (item.returnKind !== 'duplicate' && item.returnKind !== 'late'))) ||
+    item.mint !== refundMint(item.assetId) ||
     (item.lastFundingLamports !== undefined && !atoms(item.lastFundingLamports)) ||
     !validIdx(item.eventIdx) || item.wallet !== wallet || !bytes(wallet, 32) || !bytes(item.collector, 32) ||
     !bytes(item.incoming, 64) || !Number.isSafeInteger(item.instruction) || item.instruction < 0 ||
@@ -119,7 +121,7 @@ function statement(q: SolSurplusItem, original: SolSurplusItem, wallet: string) 
   checkItem(q, wallet);
   checkAmounts(q);
   if (original.state !== 'ready' || original.wallet !== wallet || q.validUntil! <= seconds() || q.validUntil! > seconds() + 630 ||
-    q.assetId !== original.assetId || q.eventIdx !== original.eventIdx || q.incoming !== original.incoming || q.instruction !== original.instruction ||
+    q.returnKind !== original.returnKind || q.assetId !== original.assetId || q.eventIdx !== original.eventIdx || q.incoming !== original.incoming || q.instruction !== original.instruction ||
     q.collector !== original.collector || q.outgoing !== original.outgoing || q.responsibility !== original.responsibility ||
     q.excessAtoms !== original.excessAtoms || q.chargedAtoms !== original.chargedAtoms) {
     throw new TypeError('Stale SOL refund quote');
@@ -136,10 +138,10 @@ function statement(q: SolSurplusItem, original: SolSurplusItem, wallet: string) 
     'Net refund (' + label + ' atoms): ' + q.netAtoms, 'Valid until (Unix): ' + q.validUntil,
   ].join('\n');
   return [
-    'DexWallet SOL surplus refund v1', 'Network: solana-devnet', 'Incoming: ' + q.incoming + '/' + q.instruction,
+    'DexWallet SOL ' + (q.returnKind ?? 'surplus') + ' refund v1', 'Network: solana-devnet', 'Incoming: ' + q.incoming + '/' + q.instruction,
     'Collector: ' + q.collector, 'Refund wallet: ' + q.wallet, 'Sponsor: ' + q.sponsor,
     'Previous refund: ' + (q.outgoing ?? ''), 'Responsibility: ' + q.responsibility, 'All amounts in lamports',
-    'Original excess: ' + q.excessAtoms, 'Pending: ' + q.pendingAtoms, 'Already charged: ' + q.chargedAtoms,
+    (q.returnKind ? 'Original receipt: ' : 'Original excess: ') + q.excessAtoms, 'Pending: ' + q.pendingAtoms, 'Already charged: ' + q.chargedAtoms,
     'Network fee: ' + q.feeLamports, 'Cumulative payer cap including failed attempts: ' + q.totalCapAtoms,
     'Net refund: ' + q.netAtoms, 'Valid until (Unix): ' + q.validUntil,
   ].join('\n');
@@ -154,6 +156,7 @@ export function quoteRefund(access: SolSurplusAccess, original: SolSurplusItem, 
 }
 
 export async function approveRefund(userIdx: string, id: string, wallet: string, original: SolSurplusItem, quote: SolSurplusItem, acceptFunding: boolean, signal: AbortSignal) {
+  if (quote.returnKind && quote.executionEnabled !== true) throw new TypeError('Preview only');
   if (needsFundingConsent(quote) !== acceptFunding) throw new TypeError('Missing ATA approval');
   const message = refundMessage(quote, original, wallet);
   const walletSignature = await signLocalSolMessage(userIdx, id, wallet, new TextEncoder().encode(message), signal);

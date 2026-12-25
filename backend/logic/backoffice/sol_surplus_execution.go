@@ -26,6 +26,7 @@ type SurplusKey struct {
 }
 
 type SurplusView struct {
+	ReturnKind                                                string
 	Asset                                                     string
 	Incoming                                                  SurplusKey
 	Collector, Wallet, Excess, Pending, Responsibility, State string
@@ -59,7 +60,7 @@ func surplusView(ctx context.Context, tx sqlx.Session, event int64, lock bool) (
 	if r.AssetId != origin.Asset {
 		return v, chainsend.ErrSolanaIntent
 	}
-	v = SurplusView{Asset: origin.Asset, Incoming: SurplusKey{origin.Signature, int(origin.Position)}, Collector: origin.Collector, Wallet: origin.Wallet, Excess: origin.Excess,
+	v = SurplusView{ReturnKind: origin.ReturnKind, Asset: origin.Asset, Incoming: SurplusKey{origin.Signature, int(origin.Position)}, Collector: origin.Collector, Wallet: origin.Wallet, Excess: origin.Excess,
 		Pending: r.PendingAtoms, Responsibility: r.Responsibility, State: r.State, ChargedAtoms: r.ChargedAtoms, event: event, previous: r.PayoutId.Int64}
 	if r.PayoutId.Valid {
 		err = tx.QueryRowCtx(ctx, &v.Outgoing, "SELECT signature FROM solana_payout WHERE id=?", r.PayoutId.Int64)
@@ -81,8 +82,12 @@ func (q SurplusQuote) Message() string {
 	if mint, ok := chainassets.SolanaTokenMint(q.Asset); ok {
 		return q.tokenMessage(mint)
 	}
-	return fmt.Sprintf("DexWallet SOL surplus refund v1\nNetwork: solana-devnet\nIncoming: %s/%d\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\nAll amounts in lamports\nOriginal excess: %s\nPending: %s\nAlready charged: %d\nNetwork fee: %d\nCumulative payer cap including failed attempts: %d\nNet refund: %s\nValid until (Unix): %d",
-		q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility, q.Excess, q.Pending, q.ChargedAtoms, q.NetworkFee, q.TotalCap, q.Net, q.ValidUntil)
+	kind, amount := "surplus", "Original excess"
+	if q.ReturnKind != "" {
+		kind, amount = q.ReturnKind, "Original receipt"
+	}
+	return fmt.Sprintf("DexWallet SOL %s refund v1\nNetwork: solana-devnet\nIncoming: %s/%d\nCollector: %s\nRefund wallet: %s\nSponsor: %s\nPrevious refund: %s\nResponsibility: %s\nAll amounts in lamports\n%s: %s\nPending: %s\nAlready charged: %d\nNetwork fee: %d\nCumulative payer cap including failed attempts: %d\nNet refund: %s\nValid until (Unix): %d",
+		kind, q.Incoming.Signature, q.Incoming.Instruction, q.Collector, q.Wallet, q.Sponsor, q.Outgoing, q.Responsibility, amount, q.Excess, q.Pending, q.ChargedAtoms, q.NetworkFee, q.TotalCap, q.Net, q.ValidUntil)
 }
 
 func (q SurplusQuote) verify(signature string) bool {
@@ -160,6 +165,10 @@ func (s *SolSurplusReturns) sign(ctx context.Context, chain *chainassets.Service
 		return v, chainsend.ErrSolanaIntent
 	}
 	sender := base58.Encode(key.Public().(ed25519.PublicKey))
+	// A standalone signature must not turn a preview into an executable return.
+	if v.ReturnKind != "" && (!c.AcceptedAt.Valid || c.PreviousId != v.previous || c.Sponsor != sender) {
+		return v, chainsend.ErrSolanaIntent
+	}
 	var q SurplusQuote
 	var plan chainassets.SolReturnTransfer
 	if _, token := chainassets.SolanaTokenMint(v.Asset); token {

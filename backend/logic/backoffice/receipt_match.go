@@ -18,6 +18,7 @@ const (
 )
 
 type ReceiptMatch struct {
+	ReturnKind                              string
 	EventIdx, RequestIdx, Signature, Reason string
 	Revision                                int64
 }
@@ -82,7 +83,7 @@ func (s *Service) applyReceipt(ctx context.Context, actor Actor, in ReceiptMatch
 			Split     bool          `db:"is_split"`
 		}
 		e = tx.QueryRowCtx(ctx, &row, `SELECT x.network,x.signature,e.event_kind,e.instruction_index,a.id address_id,c.id bound_id,z.event_id IS NOT NULL is_split`+
-			chainreceipt.CollectionSources+` AND e.id=? AND src.id IS NULL AND NOT EXISTS (
+			chainreceipt.CollectionSources+` AND e.id=? AND src.id IS NULL AND z.refund_request_id IS NULL AND NOT EXISTS (
 SELECT 1 FROM chain_receipt_supplement paired WHERE paired.first_event_id=e.id AND paired.confirmed_at IS NOT NULL) FOR UPDATE`, event)
 		if errors.Is(e, sql.ErrNoRows) {
 			return apperror.New(apperror.Conflict, chainreceipt.ErrReceiveConflict)
