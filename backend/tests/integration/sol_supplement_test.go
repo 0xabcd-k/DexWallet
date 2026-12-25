@@ -278,6 +278,14 @@ func TestTokenReceiptSupplement(t *testing.T) {
 			if rows = read(); len(rows) != 3 || rows[r.Signature].Idx != "" || rows[next.Signature].Idx != "" {
 				t.Fatal("wrong pending receipts")
 			}
+			line := reconciledReceipt(t, ctx, s, admin, cmd.EventIdx)
+			if line.PartnerIdx == "" || !line.Amounts.Allocated.Equal(line.Amounts.Received) || !line.Amounts.Pending.IsZero() {
+				t.Fatal("first receipt", line)
+			}
+			partner := reconciledReceipt(t, ctx, s, admin, line.PartnerIdx)
+			if partner.PartnerIdx != line.EventIdx || partner.RequestIdx != line.RequestIdx || line.Amounts.Allocated.Add(partner.Amounts.Allocated).String() != q.Atoms {
+				t.Fatal("supplement allocation", line, partner)
+			}
 			result, err := a.Find(ctx, q.Key)
 			if err != nil || result.AssetID != tc.asset || result.Event == nil || result.Event.Signature != r.Signature || result.Supplement == nil || result.Supplement.Signature != next.Signature {
 				t.Fatal(result, err)

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -310,6 +311,10 @@ func checkBaseSurplusReturn(t *testing.T, asset string) {
 				return q, v
 			}
 			q, v := sign()
+			locked := reconciledReceipt(t, ctx, s, admin, cmd.EventIdx)
+			if !locked.Amounts.Pending.IsPositive() || !locked.Amounts.Pending.Equal(locked.Amounts.Reserved) || !locked.Amounts.Refunded.IsZero() {
+				t.Fatal("unsettled refund", locked)
+			}
 			observeBaseSurplus(t, ctx, db, v, q, false)
 			rows, _, _, e := s.AdminExceptions(ctx, admin, bo.ExceptionReceipts, 1, false)
 			if e != nil || len(rows) != 1 || !rows[0].CanReviewReturn || rows[0].ReturnState != bo.SurplusFeeReview || rows[0].ReturnFee != "0.0000042" {
@@ -335,6 +340,10 @@ func checkBaseSurplusReturn(t *testing.T, asset string) {
 				t.Fatal("final receipt", final, e)
 			}
 			got := final[0]
+			line := reconciledReceipt(t, ctx, s, admin, cmd.EventIdx)
+			if line.Amounts.Refunded.String() != got.SentAtoms || line.Amounts.Pending.String() != got.PendingAtoms || line.Amounts.Charged.String() != got.ChargedAtoms || !line.Amounts.Reserved.IsZero() {
+				t.Fatal("refund reconciliation", line, got)
+			}
 			balances, e := chainreceipt.PendingLiabilities(ctx, conn)
 			if e != nil {
 				t.Fatal(e)
@@ -351,6 +360,21 @@ func checkBaseSurplusReturn(t *testing.T, asset string) {
 				}
 			} else if got.SentAtoms != got.ExcessAtoms || got.State != bo.SurplusReturned || got.ChargedAtoms != "0" || got.PendingAtoms != "0" || len(balances) != 0 {
 				t.Fatal(got, balances)
+			}
+			if token && kind == bo.IssueUnder && fault == bo.SurplusPayer {
+				// The original wallet is registered later. The refund transfer must
+				// not create a second external receipt or erase its old remainder.
+				mustExec(t, db, `INSERT INTO chain_receive_address(network,owner,route)
+				  SELECT 'base-sepolia',recipient,'single_use' FROM base_payout WHERE tx_hash=?`, v.Outgoing)
+				managed, err := s.AdminReceiptReconciliation(ctx, admin, bo.ReceiptManaged, 1)
+				if err != nil || managed.Count != 1 || managed.IssueCount != 0 || len(managed.Totals) != 1 || managed.Totals[0].Managed.String() != got.SentAtoms || managed.Totals[0].External.Pending.String() != got.PendingAtoms {
+					t.Fatal("payout counted as a new deposit", managed, err)
+				}
+				mustExec(t, db, "UPDATE chain_base_surplus_return SET pending_atoms='38572'")
+				report, err := s.AdminReceiptReconciliation(ctx, admin, bo.ReceiptIssues, 1)
+				if err != nil || len(report.Items) != 1 || !slices.Contains(report.Items[0].Issues, bo.ReceiptRefundMismatch) || report.Items[0].Amounts.Difference.String() != "-1" || report.Items[0].Amounts.Refunded.String() != got.SentAtoms {
+					t.Fatal("refund cannot be inferred from pending", report, err)
+				}
 			}
 			var payouts, usd int
 			if err := db.QueryRow("SELECT (SELECT COUNT(*) FROM base_payout),(SELECT COUNT(*) FROM ledger_voucher)").Scan(&payouts, &usd); err != nil || payouts != 2 || usd != 0 {

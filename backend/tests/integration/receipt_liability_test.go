@@ -119,6 +119,21 @@ func TestReceiptLiabilityAttribution(t *testing.T) {
 	}
 }
 
+func reconciledReceipt(t *testing.T, ctx context.Context, s *bo.Service, admin bo.Actor, eventIdx string) bo.ReceiptLine {
+	t.Helper()
+	report, err := s.AdminReceiptReconciliation(ctx, admin, bo.ReconcileAll, 1)
+	if err != nil || report.IssueCount != 0 {
+		t.Fatal("receipt differences", err, report)
+	}
+	for _, r := range report.Items {
+		if r.EventIdx == eventIdx {
+			return r
+		}
+	}
+	t.Fatal("missing receipt", eventIdx)
+	return bo.ReceiptLine{}
+}
+
 func TestReceiptLiabilityAmounts(t *testing.T) {
 	const name = "receipt_atoms"
 	ctx, db, _, s, _ := settlementFixture(t, name, false)
@@ -136,6 +151,20 @@ func TestReceiptLiabilityAmounts(t *testing.T) {
 	if err != nil || len(rows) != 3 || len(snapshot.Liabilities) != 1 {
 		t.Fatal(err, rows, snapshot)
 	}
+	report, err := s.AdminReceiptReconciliation(ctx, actor, bo.ReconcileAll, 1)
+	if err != nil || len(report.Totals) != 1 || report.Count != 3 || report.IssueCount != 0 || len(report.Items) != 3 {
+		t.Fatal("multi-event receipt reconciliation", err, report)
+	}
+	sum := report.Totals[0]
+	if sum.Internal.String() != "1" || !sum.External.Received.Equal(sum.External.Pending) || sum.External.Pending.Shift(-18).String() != snapshot.Liabilities[0].Quantity {
+		t.Fatal("wrong original units or internal transfer", sum)
+	}
+	for _, item := range report.Items {
+		filtered, more, _, err := s.AdminExceptionsByEvent(ctx, actor, bo.ExceptionReceipts, 1, false, item.EventIdx)
+		if err != nil || more || len(filtered) != 1 || filtered[0].Position != item.Position || filtered[0].Idx != item.EventIdx {
+			t.Fatal("wrong event in exception desk", err, filtered)
+		}
+	}
 	total := snapshot.Liabilities[0]
 	if total.Quantity != "1"+strings.Repeat("0", 37)+"1"+strings.Repeat("0", 21) || total.EventCount != 2 {
 		t.Fatal("integer precision or treasury exclusion", total)
@@ -144,6 +173,14 @@ func TestReceiptLiabilityAmounts(t *testing.T) {
 		if r.Sender == "treasury" && (r.LiabilityQuantity != "" || r.CanMatch) {
 			t.Fatal("internal movement", r)
 		}
+	}
+	// Cross a scan batch and a page boundary. Same symbol, different mint.
+	mustExec(t, db, `INSERT INTO chain_transfer_event(transaction_id,event_kind,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+	  WITH RECURSIVE positions AS (SELECT 3 n UNION ALL SELECT n+1 FROM positions WHERE n<502)
+	  SELECT 1,'evm_log',n,'base-sepolia:test-asset','','other',18,'from','outside','recipient','recipient','1' FROM positions`)
+	last, err := s.AdminReceiptReconciliation(ctx, actor, bo.ReceiptPending, 11)
+	if err != nil || last.Count != 502 || last.HasMore || len(last.Items) != 2 || len(last.Totals) != 2 || last.Totals[0].Mint != "other" || last.Totals[0].External.Received.String() != "500" || last.Items[1].Position != 0 {
+		t.Fatal("wrong totals or page", last, err)
 	}
 }
 
@@ -240,6 +277,10 @@ func TestMerchantOverpayment(t *testing.T) {
 			if err != nil || found.Event == nil || *found.Event != key || found.Atoms != "999" || found.ExcessAtoms != excess.String() {
 				t.Fatal("principal", found, err)
 			}
+			line := reconciledReceipt(t, ctx, s, actor, cmd.EventIdx)
+			if line.RequestIdx != cmd.RequestIdx || line.Amounts.Allocated.String() != "999" || !line.Amounts.Pending.Equal(excess) || !line.Amounts.Reserved.IsZero() {
+				t.Fatal("split reconciliation", line)
+			}
 			rest, pending := read()
 			if rest.CanAllocate || rest.CanMatch || rest.Quantity != unit(actual) || rest.AllocatedQuantity != unit(decimal.NewFromInt(999)) || rest.LiabilityQuantity != unit(excess) || pending != rest.LiabilityQuantity || len(rest.Issues) != 1 || rest.Issues[0] != bo.IssueSurplus {
 				t.Fatal("surplus", rest, pending)
@@ -252,6 +293,14 @@ func TestMerchantOverpayment(t *testing.T) {
 	}
 	if err := db.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='allocate_receipt' AND result='success'").Scan(&count); err != nil || count != 4 {
 		t.Fatal("duplicate allocation", count, err)
+	}
+	// Do not hide a missing unit or repair it while reading the report.
+	mustExec(t, db, "UPDATE chain_receive_request SET amount_atoms='998' WHERE request_key='split-0'")
+	for range 2 {
+		report, err := s.AdminReceiptReconciliation(ctx, actor, bo.ReceiptIssues, 1)
+		if err != nil || len(report.Totals) != 4 || report.IssueCount != 1 || len(report.Items) != 1 || report.Items[0].Amounts.Difference.String() != "1" || len(report.Items[0].Issues) != 1 || report.Items[0].Issues[0] != bo.ReceiptAmountMismatch {
+			t.Fatal("missing unit not reported", report, err)
+		}
 	}
 	if _, err := db.Exec("UPDATE chain_receive_request SET matched_event_id=NULL"); err == nil {
 		t.Fatal("orphaned surplus")

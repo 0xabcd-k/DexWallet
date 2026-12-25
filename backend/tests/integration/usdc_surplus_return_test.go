@@ -250,6 +250,10 @@ func testTokenSurplusReturn(t *testing.T, symbol, asset, rate string, gas, reser
 			if err != nil || len(items) != 1 || items[0].Sent != tc.net || items[0].LastFee.Int64 != 5000 || (items[0].LastFunding == 100000) != (tc.create && !tc.restored) {
 				t.Fatal(items, err)
 			}
+			line := reconciledReceipt(t, ctx, s, admin, cmd.EventIdx)
+			if line.Amounts.Refunded.String() != tc.net || line.Amounts.Charged.String() != tc.charged || line.Amounts.Pending.String() != tc.remaining {
+				t.Fatal("token refund", line)
+			}
 			var vouchers int
 			if err = db.QueryRow("SELECT COUNT(*) FROM ledger_voucher").Scan(&vouchers); err != nil || vouchers != 0 || node.submits.Load() != 1 {
 				t.Fatal("duplicate or USD debit", vouchers, node.submits.Load(), err)

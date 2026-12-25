@@ -233,9 +233,10 @@ type AdminExceptionsData struct {
 }
 
 type AdminExceptionsRequest struct {
-	Scope   string `form:"scope,default=receipt,options=receipt|credit|payout"`
-	Page    int64  `form:"page,default=1"`
-	DueOnly bool   `form:"dueOnly,optional"`
+	EventIdx string `form:"eventIdx,optional"`
+	Scope    string `form:"scope,default=receipt,options=receipt|credit|payout"`
+	Page     int64  `form:"page,default=1"`
+	DueOnly  bool   `form:"dueOnly,optional"`
 }
 
 type AdminExceptionsResponse struct {
@@ -304,6 +305,27 @@ type AdminPaymentReviewResponse struct {
 	Message string                 `json:"message"`
 	TraceId string                 `json:"traceId"`
 	Data    AdminPaymentReviewData `json:"data"`
+}
+
+type AdminReceiptReconciliationData struct {
+	AsOf       int64                        `json:"asOf"`
+	Totals     []ReceiptReconciliationTotal `json:"totals"`
+	Items      []ReceiptReconciliationItem  `json:"items"`
+	Count      int64                        `json:"count"`
+	IssueCount int64                        `json:"issueCount"`
+	HasMore    bool                         `json:"hasMore"`
+}
+
+type AdminReceiptReconciliationRequest struct {
+	Scope string `form:"scope,default=issues,options=issues|all|pending|internal|managed"`
+	Page  int64  `form:"page,default=1,range=[1:1000000]"`
+}
+
+type AdminReceiptReconciliationResponse struct {
+	Code    string                         `json:"code,options=OK"`
+	Message string                         `json:"message"`
+	TraceId string                         `json:"traceId"`
+	Data    AdminReceiptReconciliationData `json:"data"`
 }
 
 type AdminReconciliationData struct {
@@ -3748,11 +3770,50 @@ type QuoteSolSettlementRequest struct {
 	AmountUsd      string `json:"amountUsd"`
 }
 
+type ReceiptAmounts struct {
+	ReceivedAtoms   string `json:"receivedAtoms"`
+	AllocatedAtoms  string `json:"allocatedAtoms"`
+	RefundedAtoms   string `json:"refundedAtoms"`
+	ChargedAtoms    string `json:"chargedAtoms"`
+	PendingAtoms    string `json:"pendingAtoms"`
+	ReservedAtoms   string `json:"reservedAtoms"`
+	DifferenceAtoms string `json:"differenceAtoms"`
+}
+
 type ReceiptLiability struct {
 	Network    string `json:"network"`
 	AssetId    string `json:"assetId"`
 	Quantity   string `json:"quantity"`
 	EventCount int64  `json:"eventCount"`
+}
+
+type ReceiptReconciliationItem struct {
+	EventIdx   string         `json:"eventIdx"`
+	RequestIdx string         `json:"requestIdx,optional,omitempty"`
+	PartnerIdx string         `json:"partnerIdx,optional,omitempty"`
+	Network    string         `json:"network"`
+	AssetId    string         `json:"assetId"`
+	Mint       string         `json:"mint"`
+	Decimals   int64          `json:"decimals"`
+	Signature  string         `json:"signature"`
+	EventKind  string         `json:"eventKind"`
+	Position   int64          `json:"position"`
+	Source     string         `json:"source,options=external|internal|managed"`
+	Amounts    ReceiptAmounts `json:"amounts"`
+	Issues     []string       `json:"issues"`
+	CanReview  bool           `json:"canReview"`
+}
+
+type ReceiptReconciliationTotal struct {
+	Network       string         `json:"network"`
+	AssetId       string         `json:"assetId"`
+	Mint          string         `json:"mint"`
+	Decimals      int64          `json:"decimals"`
+	External      ReceiptAmounts `json:"external"`
+	InternalAtoms string         `json:"internalAtoms"`
+	ManagedAtoms  string         `json:"managedAtoms"`
+	EventCount    int64          `json:"eventCount"`
+	IssueCount    int64          `json:"issueCount"`
 }
 
 type ReceiveCodeData struct {

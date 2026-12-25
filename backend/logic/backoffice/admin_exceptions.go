@@ -94,6 +94,10 @@ type ExceptionSnapshot struct {
 }
 
 func (s *Service) AdminExceptions(ctx context.Context, actor Actor, scope string, page int64, dueOnly bool) ([]AdminException, bool, ExceptionSnapshot, error) {
+	return s.AdminExceptionsByEvent(ctx, actor, scope, page, dueOnly, "")
+}
+
+func (s *Service) AdminExceptionsByEvent(ctx context.Context, actor Actor, scope string, page int64, dueOnly bool, eventIdx string) ([]AdminException, bool, ExceptionSnapshot, error) {
 	snapshot := ExceptionSnapshot{AsOf: time.Now().UTC().Truncate(time.Millisecond)}
 	if actor.Realm != Admin {
 		return nil, false, snapshot, apperror.New(apperror.PermissionDenied, nil)
@@ -108,8 +112,15 @@ func (s *Service) AdminExceptions(ctx context.Context, actor Actor, scope string
 	if dueOnly {
 		args = append(args, snapshot.AsOf)
 	}
+	if eventIdx != "" {
+		id, err := s.Decode(TransferEventRealm, eventIdx)
+		if err != nil || id <= 0 || scope != ExceptionReceipts {
+			return nil, false, snapshot, apperror.New(apperror.InvalidArgument, err)
+		}
+		args = append(args, id)
+	}
 	args = append(args, PageSize+1, (page-1)*PageSize)
-	query := "WITH visible AS (" + paymentreview.ExceptionPageSQL(scope, dueOnly) + ") "
+	query := "WITH visible AS (" + paymentreview.ExceptionPageSQL(scope, dueOnly, eventIdx != "") + ") "
 	var items []AdminException
 	var err error
 	if scope == ExceptionCredits {

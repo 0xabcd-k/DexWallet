@@ -238,6 +238,7 @@ export interface AdminExceptionsData {
 export interface AdminExceptionsRequest {
 }
 export interface AdminExceptionsRequestParams {
+	eventIdx?: string
 	scope: string
 	page: number
 	dueOnly?: boolean
@@ -310,6 +311,29 @@ export interface AdminPaymentReviewResponse {
 	message: string
 	traceId: string
 	data: AdminPaymentReviewData
+}
+
+export interface AdminReceiptReconciliationData {
+	asOf: number
+	totals: Array<ReceiptReconciliationTotal>
+	items: Array<ReceiptReconciliationItem>
+	count: number
+	issueCount: number
+	hasMore: boolean
+}
+
+export interface AdminReceiptReconciliationRequest {
+}
+export interface AdminReceiptReconciliationRequestParams {
+	scope: string
+	page: number
+}
+
+export interface AdminReceiptReconciliationResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminReceiptReconciliationData
 }
 
 export interface AdminReconciliationData {
@@ -3833,11 +3857,50 @@ export interface QuoteSolSettlementRequest {
 	amountUsd: string
 }
 
+export interface ReceiptAmounts {
+	receivedAtoms: string
+	allocatedAtoms: string
+	refundedAtoms: string
+	chargedAtoms: string
+	pendingAtoms: string
+	reservedAtoms: string
+	differenceAtoms: string
+}
+
 export interface ReceiptLiability {
 	network: string
 	assetId: string
 	quantity: string
 	eventCount: number
+}
+
+export interface ReceiptReconciliationItem {
+	eventIdx: string
+	requestIdx?: string
+	partnerIdx?: string
+	network: string
+	assetId: string
+	mint: string
+	decimals: number
+	signature: string
+	eventKind: string
+	position: number
+	source: 'external' | 'internal' | 'managed'
+	amounts: ReceiptAmounts
+	issues: Array<string>
+	canReview: boolean
+}
+
+export interface ReceiptReconciliationTotal {
+	network: string
+	assetId: string
+	mint: string
+	decimals: number
+	external: ReceiptAmounts
+	internalAtoms: string
+	managedAtoms: string
+	eventCount: number
+	issueCount: number
 }
 
 export interface ReceiveCodeData {

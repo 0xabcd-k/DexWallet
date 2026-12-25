@@ -342,6 +342,10 @@ func TestTONSurplusReturn(t *testing.T) {
 				state = bo.SurplusResidual
 			}
 			final := list(state)
+			line := reconciledReceipt(t, ctx, s, admin, cmd.EventIdx)
+			if line.Amounts.Refunded.String() != final.Sent || line.Amounts.Pending.String() != final.Pending {
+				t.Fatal("TON refund", line)
+			}
 			if final.Gain != sent-15000 || final.Sent != p.AmountAtoms {
 				t.Fatal("recipient cost", final)
 			}
@@ -538,6 +542,10 @@ func checkTONUSDTSurplusReturn(t *testing.T, kind, fault string) {
 	v2, err := submit(retry)
 	if err != nil || v2.Outgoing == v.Outgoing {
 		t.Fatal("retry", err)
+	}
+	line := reconciledReceipt(t, ctx, svc, admin, cmd.EventIdx)
+	if !line.Amounts.Refunded.IsZero() || line.Amounts.Pending.String() != "47525" || !line.Amounts.Pending.Equal(line.Amounts.Reserved) {
+		t.Fatal("Jetton retry", line)
 	}
 	bal, err := chainreceipt.PendingLiabilities(ctx, sqlx.NewSqlConnFromDB(db))
 	if err != nil || len(bal) != 1 || bal[0].Quantity != "0.047525" {

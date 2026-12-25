@@ -435,6 +435,10 @@ func TestSolSurplusReturn(t *testing.T) {
 					t.Fatal("final receipt", err)
 				}
 				item := list(final.State)
+				line := reconciledReceipt(t, ctx, s, actor, cmd.EventIdx)
+				if line.Amounts.Refunded.String() != item.Sent || line.Amounts.Pending.String() != final.Pending {
+					t.Fatal("SOL refund", line)
+				}
 				if item.Pending != final.Pending || item.Sent != strconv.FormatInt(60000-cap, 10) || item.LastFee.Int64 != 5000 || item.ChargedAtoms != final.ChargedAtoms {
 					t.Fatal("settled view", item)
 				}

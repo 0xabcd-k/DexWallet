@@ -24,6 +24,11 @@ import (
 func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int64, userIdx string, svc *shared.ServiceContext, origin *string, call orderHTTPCall) {
 	t.Helper()
 	const path = "/v1/admin/exceptions"
+	const ledgerPath = "/v1/admin/reconciliation/receipts"
+	call("GET", ledgerPath, user, nil, 401, "UNAUTHENTICATED")
+	call("GET", ledgerPath+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")
+	call("GET", ledgerPath+"?page=0", admin, nil, 400, "INVALID_ARGUMENT")
+	call("GET", path+"?eventIdx=bad", admin, nil, 400, "INVALID_ARGUMENT")
 	call("GET", path, user, nil, 401, "UNAUTHENTICATED")
 	page := func(query string) types.AdminExceptionsData {
 		t.Helper()
@@ -219,6 +224,24 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	call("POST", path+"/"+rows[2].Idx+"/allocate", admin, cmd, 409, "CONFLICT")
 	rows = get("")
 	rest := rows[1]
+	_, rawReceipts := call("GET", ledgerPath+"?scope=pending&page=1", admin, nil, 200, "OK")
+	var book types.AdminReceiptReconciliationData
+	if err := json.Unmarshal(rawReceipts, &book); err != nil || book.AsOf <= 0 || len(book.Totals) == 0 || strings.Contains(string(rawReceipts), "internal-only") {
+		t.Fatal("receipt report", err, string(rawReceipts))
+	}
+	foundSplit := false
+	for _, ev := range book.Items {
+		if ev.EventIdx == rest.Idx {
+			foundSplit = ev.RequestIdx == rest.RequestIdx && ev.Amounts.ReceivedAtoms == "12000000000" && ev.Amounts.AllocatedAtoms == "10000000000" && ev.Amounts.PendingAtoms == "2000000000" && ev.CanReview && len(ev.Issues) == 0
+		}
+	}
+	if !foundSplit {
+		t.Fatal("missing split receipt", book)
+	}
+	if focus := read("?scope=receipt&eventIdx=" + rest.Idx); len(focus) != 1 || focus[0].Idx != rest.Idx {
+		t.Fatal("exception drill-down", focus)
+	}
+	call("GET", path+"?scope=credit&eventIdx="+rest.Idx, admin, nil, 400, "INVALID_ARGUMENT")
 	if rest.Idx != over.Idx || rest.CanAllocate || rest.CanMatch || rest.Quantity != "12" || rest.LiabilityQuantity != "2" || rest.AllocatedQuantity != "10" || rest.ExcessQuantity != "2" ||
 		!slices.Equal(rest.Issues, []string{"excess_pending"}) || rest.Owner != in.Owner || rest.Revision != 1 ||
 		rows[2].CanAllocate || rows[2].LiabilityQuantity != "11" || rows[2].MatchedEventIdx != over.Idx || !slices.Contains(rows[2].Issues, "duplicate") {

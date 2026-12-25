@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminReceiptReconciliationData, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -1054,6 +1054,54 @@ const initialReview: AdminPaymentReviewData = {
   executionState: 'submitted', signature: 'signed-payment', checkedSlot: 90321, lastValidHeight: 90110,
   reviewAfter: reviewTime - 60000, canAssign: true, history: [],
 };
+
+test('Receipt reconciliation preserves atoms and opens the selected pending event', async ({ page }) => {
+  await openAdminSession(page);
+  const eventIdx = '01234567890123457';
+  const asset = { network: 'base-sepolia', assetId: 'base-sepolia:usdc', mint: 'test-token', decimals: 6 };
+  const amounts = { receivedAtoms: '9007199254740993000001', allocatedAtoms: '9007199254740992000000',
+    refundedAtoms: '880000', chargedAtoms: '20000', pendingAtoms: '100002', reservedAtoms: '0', differenceAtoms: '-1' };
+  const report: AdminReceiptReconciliationData = {
+    asOf: reviewTime, issueCount: 1, count: 1, hasMore: false,
+    totals: [{ ...asset, external: amounts, internalAtoms: '5000000', managedAtoms: '0', eventCount: 2, issueCount: 1 }],
+    items: [{ ...asset, eventIdx, requestIdx: userIdx, signature: 'original-hash', eventKind: 'evm_log',
+      position: 4, source: 'external', amounts, issues: ['amount'], canReview: true }],
+  };
+  await page.route('**/api/v1/admin/reconciliation?*', route => route.fulfill({ json: envelope(balanced) }));
+  await page.route('**/api/v1/admin/reconciliation/receipts?*', route => {
+    expect(route.request().method()).toBe('GET');
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('page')).toBe('1');
+    expect(['issues', 'pending']).toContain(query.get('scope'));
+    return route.fulfill({ json: envelope(report) });
+  });
+  await page.route('**/api/v1/admin/exceptions?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('eventIdx')).toBe(eventIdx);
+    expect(params.get('scope')).toBe('receipt');
+    return route.fulfill({ json: envelope({ items: [], liabilities: [], hasMore: false, asOf: reviewTime }) });
+  });
+  await page.goto('http://127.0.0.1:5175/reconciliation');
+  await page.getByRole('link', { name: 'Receipt reconciliation' }).click();
+  await expect(page.getByRole('button', { name: 'Differences' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('9007199254740993.000001', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('-0.000001', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('Unbalanced receipt')).toBeVisible();
+  await page.getByRole('button', { name: 'Pending', exact: true }).click();
+  await expect(page).toHaveURL(/scope=pending/);
+  await expect(page.getByText('evm_log #4')).toBeVisible();
+  await page.getByRole('link', { name: 'Inspect receipt' }).click();
+  await expect(page.getByText(eventIdx, { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Show all pending receipts' })).toBeVisible();
+});
+
+test('Receipt reconciliation does not report a clean balance on a failed read', async ({ page }) => {
+  await openAdminSession(page);
+  await page.route('**/api/v1/admin/reconciliation/receipts?*', route => route.fulfill({ status: 503 }));
+  await page.goto('http://127.0.0.1:5175/reconciliation?book=receipts');
+  await expect(page.getByText('Reconciliation unavailable. Run the check again.')).toBeVisible();
+  await expect(page.getByText('No receipt allocation differences')).toHaveCount(0);
+});
 
 test('USD reconciliation keeps amounts exact, filters differences and traces the original voucher', async ({ page }) => {
   await openAdminSession(page);

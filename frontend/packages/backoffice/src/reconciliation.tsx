@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { Button, Table } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminReconciliationData as Report, AdminReconciliationItem as Issue,
+import type { AdminReceiptReconciliationData as ReceiptReport, ReceiptAmounts, ReceiptReconciliationItem, ReceiptReconciliationTotal,
+  AdminReconciliationData as Report, AdminReconciliationItem as Issue,
   AdminReconciliationEvidenceData as Evidence } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { useAuth, Failure } from './auth';
@@ -13,7 +14,7 @@ import { QueueBack } from './queue-focus';
 const scopes = ['user', 'merchant', 'document', 'voucher'] as const;
 const count = (report: Report) => scopes.reduce((total, scope) => total + report[scope], 0);
 
-function useReconciliation<T extends Report | Evidence>(path: string, revision: number) {
+function useReconciliation<T extends Report | Evidence | ReceiptReport>(path: string, revision: number) {
   const { client, session } = useAuth();
   const [data, setData] = useState<T>();
   const [error, setError] = useState<unknown>();
@@ -100,6 +101,11 @@ function basis(kind: Issue['kind']) {
 }
 
 export function Reconciliation() {
+  const [params] = useSearchParams();
+  return params.get('book') === 'receipts' ? <ReceiptBook/> : <DollarBook/>;
+}
+
+function DollarBook() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const { state } = useLocation();
@@ -117,6 +123,7 @@ export function Reconciliation() {
     <header className="md-bar">
       <div>
         <h1>{t('rcTitle')}</h1>
+        <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link>
         {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
       </div>
       <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
@@ -154,6 +161,104 @@ export function Reconciliation() {
         <Paging page={page} busy={false} count={data.items.length}
           hasMore={page * BACKOFFICE_PAGE_SIZE < (scope === 'all' ? count(data) : data[scope])}
           onPage={next => change(scope, next)}/>
+      </section>
+    </>}
+  </section>;
+}
+
+const receiptScopes = ['issues', 'all', 'pending', 'internal', 'managed'] as const;
+
+// Keep every digit, including negative one-atom differences beyond Number's precision.
+function coin(atoms: string, places: number) {
+  if (!places || atoms === '0') return atoms;
+  const sign = atoms.startsWith('-') ? '-' : '';
+  const digits = atoms.slice(sign.length).padStart(places + 1, '0');
+  const fraction = digits.slice(-places).replace(/0+$/, '');
+  return sign + digits.slice(0, -places) + (fraction ? '.' + fraction : '');
+}
+
+function ReceiptAsset({ row }: { row: ReceiptReconciliationItem | ReceiptReconciliationTotal }) {
+  return <><strong>{row.assetId}</strong><small>{row.network}</small>{row.mint && <small>{row.mint}</small>}</>;
+}
+
+function Breakdown({ amounts, decimals }: { amounts: ReceiptAmounts; decimals: number }) {
+  const { t } = useTranslation();
+  return <dl className="rr-breakdown">
+    {(['allocatedAtoms', 'refundedAtoms', 'chargedAtoms', 'pendingAtoms', 'reservedAtoms', 'differenceAtoms'] as const)
+      .map(field => <div key={field}>
+        <dt>{t('rr_' + field)}</dt>
+        <dd className={field === 'differenceAtoms' && amounts[field] !== '0' ? 'rc-delta' : undefined}>
+          {coin(amounts[field], decimals)}
+        </dd>
+      </div>)}
+  </dl>;
+}
+
+function ReceiptBook() {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
+  const [revision, update] = useState(0);
+  const scope = receiptScopes.find(key => key === params.get('scope')) ?? 'issues';
+  const n = Number(params.get('page'));
+  const page = Number.isInteger(n) && n > 0 && n <= 1000000 ? n : 1;
+  const query = new URLSearchParams({ scope, page: String(page) });
+  const { data, error } = useReconciliation<ReceiptReport>('/reconciliation/receipts?' + query, revision);
+  const change = (filter: string, next = 1) => setParams({ book: 'receipts', scope: filter, page: String(next) }, { state });
+  return <section className="merchant-dashboard reconciliation receipt-book">
+    <QueueBack workOnly/>
+    <header className="md-bar">
+      <div>
+        <h1>{t('rrTitle')}</h1>
+        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link>
+        {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
+      </div>
+      <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
+    </header>
+    {error !== undefined ? <><p>{t('rcFailed')}</p><Failure error={error}/></> :
+      !data ? <p role="status">{t('common:loading')}</p> : <>
+      <section className="md-orders">
+        <h2>{t('rrTotals')}</h2>
+        <p>{t('rrBasis')}</p>
+        {data.issueCount > 0 && <strong className="rc-delta" role="alert">{t('rrCount', { total: data.issueCount })}</strong>}
+        <Table<ReceiptReconciliationTotal> pagination={false} scroll={{ x: 920 }} dataSource={data.totals}
+          rowKey={r => [r.network, r.assetId, r.mint, r.decimals].join('/')} locale={{ emptyText: t('rrNone') }}
+          columns={[
+            { title: t('rrAsset'), width: 200, render: (_, r) => <><ReceiptAsset row={r}/>
+              <small>{t('rrEvents', { total: r.eventCount, issues: r.issueCount })}</small></> },
+            { title: t('rr_external'), width: 160, render: (_, r) => <strong>{coin(r.external.receivedAtoms, r.decimals)}</strong> },
+            { title: t('rrFlow'), render: (_, r) => <Breakdown amounts={r.external} decimals={r.decimals}/> },
+            { title: t('rrSeparate'), width: 155, render: (_, r) => <>
+              <small>{t('rr_internal')}</small>{coin(r.internalAtoms, r.decimals)}
+              <small>{t('rr_managed')}</small>{coin(r.managedAtoms, r.decimals)}</> },
+          ]}/>
+      </section>
+      <section className="md-orders">
+        <h2>{t('rrDetail', { total: data.count })}</h2>
+        <div className="md-tabs">
+          {receiptScopes.map(key => <button key={key} aria-pressed={scope === key} onClick={() => change(key)}>
+            {t('rr_' + key)}
+          </button>)}
+        </div>
+        <Table<ReceiptReconciliationItem> pagination={false} scroll={{ x: 960 }} dataSource={data.items} rowKey="eventIdx"
+          locale={{ emptyText: t(page > 1 ? 'workPastEnd' : scope === 'issues' && data.totals.length ? 'rrClear' : 'rrNone') }}
+          columns={[
+            { title: t('rrEvent'), width: 255, render: (_, r) => <>
+              <strong>{r.eventKind} #{r.position}</strong><small>{r.signature}</small><code>{r.eventIdx}</code>
+              {r.requestIdx && <small>{t('rrRequest')} · {r.requestIdx}</small>}
+              {r.partnerIdx && <small>{t('rrPartner')} · {r.partnerIdx}</small>}
+            </> },
+            { title: t('rrReceived'), width: 166, render: (_, r) => <>
+              <ReceiptAsset row={r}/><small>{t('rr_' + r.source)}</small>{coin(r.amounts.receivedAtoms, r.decimals)}
+            </> },
+            { title: t('rrFlow'), render: (_, r) => r.source === 'external'
+              ? <Breakdown amounts={r.amounts} decimals={r.decimals}/> : t('rrSeparate') },
+            { title: t('rrReview'), width: 152, render: (_, r) => <>
+              {r.issues.map(key => <div className="rc-delta" key={key}>{t('rrIssue_' + key)}</div>)}
+              {r.canReview && <Link to={'/exceptions?scope=receipt&eventIdx=' + encodeURIComponent(r.eventIdx)}>{t('rrOpen')}</Link>}
+            </> },
+          ]}/>
+        <Paging page={page} count={data.items.length} hasMore={data.hasMore} busy={false} onPage={next => change(scope, next)}/>
       </section>
     </>}
   </section>;

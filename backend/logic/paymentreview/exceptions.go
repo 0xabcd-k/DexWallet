@@ -55,7 +55,7 @@ func (s exceptionSource) lockSQL() string {
 
 // Select the page before fetching any transaction evidence. Unassigned items
 // are immediately due. A handoff changes priority but never resolves a case.
-func ExceptionPageSQL(scope string, dueOnly bool) string {
+func ExceptionPageSQL(scope string, dueOnly, byEvent bool) string {
 	kinds := []string{Withdrawal, SolPayout, BasePayout, TONPayout, Settlement}
 	switch scope {
 	case Receipt:
@@ -68,9 +68,16 @@ func ExceptionPageSQL(scope string, dueOnly bool) string {
 		s := exceptionSources[kind]
 		queries = append(queries, "SELECT '"+kind+"' kind,"+s.id+" source_id,"+s.signature+" signature,"+s.created+" created_at"+s.live)
 	}
-	filter := ""
+	var conditions []string
 	if dueOnly {
-		filter = " WHERE n.id IS NULL OR n.next_check_at<=?"
+		conditions = append(conditions, "(n.id IS NULL OR n.next_check_at<=?)")
+	}
+	if byEvent {
+		conditions = append(conditions, "k.source_id=?")
+	}
+	filter := ""
+	if len(conditions) > 0 {
+		filter = " WHERE " + strings.Join(conditions, " AND ")
 	}
 	return `SELECT k.*,COALESCE(n.revision,0) revision,COALESCE(n.operator_name,'') operator_name,
        COALESCE(n.owner_name,'') owner_name,COALESCE(n.missing_evidence,'') missing_evidence,n.next_check_at,

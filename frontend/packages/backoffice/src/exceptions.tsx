@@ -272,6 +272,7 @@ export function Exceptions() {
   const group = params.get('scope');
   const scope = group === 'payout' || group === 'credit' ? group : 'receipt';
   const [credited, setCredited] = useState<CreditSolDepositData>();
+  const eventIdx = scope === 'receipt' ? params.get('eventIdx') : null;
   const due = params.get('dueOnly') === 'true';
   const n = Number(params.get('page'));
   const page = Number.isInteger(n) && n > 0 && n <= 1000000 ? n : 1;
@@ -285,12 +286,13 @@ export function Exceptions() {
     const { signal } = controller;
     setData(undefined); setError(undefined); setRow(undefined);
     const query = new URLSearchParams({ scope, dueOnly: String(due), page: String(page) });
+    if (eventIdx) query.set('eventIdx', eventIdx);
     void client.request('/exceptions?' + query, decodeData<AdminExceptionsData>, { signal }).then(
       d => { if (!signal.aborted) setData(d); },
       e => { if (!signal.aborted) setError(e); },
     );
     return () => controller.abort();
-  }, [client, session.generation, scope, due, page, version]);
+  }, [client, session.generation, scope, due, page, eventIdx, version]);
 
   const change = (group: string, dueOnly: boolean, p = 1) => setParams({ scope: group, page: String(p), dueOnly: String(dueOnly) });
   const refresh = () => { setCredited(undefined); setMatched(undefined); reload(v => v + 1); };
@@ -303,6 +305,7 @@ export function Exceptions() {
     <header className="md-bar">
       <h1>{t('exTitle')}</h1>
       <div className="md-actions">
+        <Link to="/reconciliation?book=receipts">{t('rrTitle')}</Link>
         <Link to="/overview?scope=payment">{t('exPayments')}</Link>
         <Button disabled={!data && error === undefined} onClick={refresh}>{t('opRefresh')}</Button>
       </div>
@@ -334,6 +337,7 @@ export function Exceptions() {
         </div>
         <Checkbox checked={due} onChange={e => change(scope, e.target.checked)}>{t('exDue')}</Checkbox>
       </div>
+      {eventIdx && <p>{t('rrEvent')} <code>{eventIdx}</code> · <Link to="/exceptions?scope=receipt">{t('rrClearEvent')}</Link></p>}
       <p>{t(scope === 'receipt' ? 'exReceiptHelp' : scope === 'credit' ? 'exCreditListHelp' : 'exPayoutHelp')}</p>
       {error !== undefined ? <Failure error={error}/> : !data ? <p role="status">{t('common:loading')}</p> : <>
         <Table<Item> dataSource={data.items} rowKey={r => r.kind + ':' + r.idx + ':' + r.signature} pagination={false}

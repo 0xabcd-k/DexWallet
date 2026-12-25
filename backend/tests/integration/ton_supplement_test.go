@@ -249,6 +249,14 @@ func TestTONReceiptSupplement(t *testing.T) {
 			if rows = read(); len(rows) != 2 || rows[r.Signature].Idx != "" || rows[b.Signature].Idx != "" {
 				t.Fatal("wrong pending receipts")
 			}
+			line := reconciledReceipt(t, ctx, svc, admin, cmd.EventIdx)
+			if line.PartnerIdx == "" || !line.Amounts.Allocated.Equal(line.Amounts.Received) || !line.Amounts.Pending.IsZero() {
+				t.Fatal("first receipt", line)
+			}
+			partner := reconciledReceipt(t, ctx, svc, admin, line.PartnerIdx)
+			if partner.PartnerIdx != line.EventIdx || partner.RequestIdx != line.RequestIdx || line.Amounts.Allocated.Add(partner.Amounts.Allocated).String() != q.Atoms {
+				t.Fatal("supplement allocation", line, partner)
+			}
 			result, err := a.Find(ctx, q.Key)
 			if err != nil || result.Event == nil || result.Event.Signature != r.Signature || result.Supplement == nil || result.Supplement.Signature != b.Signature || result.Reference != memo {
 				t.Fatal(result, err)

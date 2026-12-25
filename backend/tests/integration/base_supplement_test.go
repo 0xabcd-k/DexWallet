@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -194,9 +195,26 @@ func TestBaseReceiptSupplement(t *testing.T) {
 			if rows = read(); len(rows) != 3 || rows[r.Signature].Idx != "" || rows[next.Signature].Idx != "" {
 				t.Fatal("incorrect pending receipts")
 			}
+			line := reconciledReceipt(t, ctx, s, admin, cmd.EventIdx)
+			if line.PartnerIdx == "" || !line.Amounts.Allocated.Equal(line.Amounts.Received) || !line.Amounts.Pending.IsZero() {
+				t.Fatal("first receipt", line)
+			}
+			partner := reconciledReceipt(t, ctx, s, admin, line.PartnerIdx)
+			if partner.PartnerIdx != line.EventIdx || partner.RequestIdx != line.RequestIdx || line.Amounts.Allocated.Add(partner.Amounts.Allocated).String() != q.Atoms {
+				t.Fatal("supplement allocation", line, partner)
+			}
 			result, err := a.Find(ctx, q.Key)
 			if err != nil || result.Event == nil || result.Event.Signature != r.Signature || result.Supplement == nil || result.Supplement.Signature != next.Signature || result.Supplement.Index != second.Event.Instruction {
 				t.Fatal(result, err)
+			}
+			// Simulate a second request claiming the already paired second leg.
+			// The original pair still sums exactly, so a net-difference check alone misses it.
+			mustExec(t, db, `INSERT INTO chain_receive_request(request_key,address_id,payment_reference,purpose,beneficiary_id,payer_owner,asset_id,amount_atoms,opens_at,expires_at,matched_event_id)
+			 SELECT 'double-allocation',q.address_id,'other',q.purpose,q.beneficiary_id,q.payer_owner,q.asset_id,e.amount_atoms,q.opens_at,q.expires_at,e.id
+			 FROM chain_receipt_supplement p JOIN chain_receive_request q ON q.id=p.request_id JOIN chain_transfer_event e ON e.id=p.second_event_id`)
+			issues, err := s.AdminReceiptReconciliation(ctx, admin, bo.ReceiptIssues, 1)
+			if err != nil || issues.IssueCount != 1 || len(issues.Items) != 1 || issues.Items[0].EventIdx != partner.EventIdx || !slices.Contains(issues.Items[0].Issues, bo.ReceiptDuplicate) {
+				t.Fatal("duplicate second leg", issues, err)
 			}
 			var vouchers int
 			if err = db.QueryRow("SELECT COUNT(*) FROM ledger_voucher").Scan(&vouchers); err != nil || vouchers != 0 {

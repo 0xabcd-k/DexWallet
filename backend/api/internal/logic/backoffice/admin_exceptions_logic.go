@@ -33,7 +33,7 @@ func (l *AdminExceptionsLogic) AdminExceptions(req *types.AdminExceptionsRequest
 	if err != nil {
 		return nil, err
 	}
-	rows, more, snapshot, err := l.svcCtx.Backoffice.AdminExceptions(l.ctx, a.Actor, req.Scope, req.Page, req.DueOnly)
+	rows, more, snapshot, err := l.svcCtx.Backoffice.AdminExceptionsByEvent(l.ctx, a.Actor, req.Scope, req.Page, req.DueOnly, req.EventIdx)
 	if err != nil {
 		return nil, err
 	}
