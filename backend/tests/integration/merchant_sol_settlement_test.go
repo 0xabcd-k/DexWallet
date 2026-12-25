@@ -88,6 +88,10 @@ func settlementTreasuryFixture(t *testing.T, name string, review bool, treasury,
 		cfg.DevnetUSDCUnappliedRefunds = enabled && token == chainassets.SolanaDevnetUSDC
 		cfg.DevnetTestUSDTUnappliedRefunds = enabled && token == merchantTestUSDT
 		cfg.TONTestnetUSDTSurplus = enabled
+		if chainassets.IsTONWithdrawalAsset(asset) {
+			cfg.TONTestnetTONUnappliedRefunds = enabled == (asset == chainassets.TONTestnetNative)
+			cfg.TONTestnetUSDTUnappliedRefunds = !cfg.TONTestnetTONUnappliedRefunds
+		}
 		s, e := newMerchantFixtureService(conn, tx, users, client, ns, ledger.accounts, cfg)
 		if e != nil {
 			t.Fatal(e)

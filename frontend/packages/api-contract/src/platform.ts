@@ -4734,6 +4734,7 @@ export interface TonSurplusAuthorizeRequest {
 }
 
 export interface TonSurplusItem {
+	returnKind?: string
 	executionEnabled?: boolean
 	assetId: string
 	publicKey?: string

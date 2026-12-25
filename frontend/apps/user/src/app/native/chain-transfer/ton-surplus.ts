@@ -73,7 +73,8 @@ function verifyItem(v: TonSurplusItem, wallet: string, asset: string) {
     : v.sentAtoms !== undefined || v.excessAtoms !== undefined || v.pendingAtoms !== undefined || v.chargedAtoms !== undefined) {
     throw new TypeError('Mixed TON refund units');
   }
-  if (v.assetId !== asset || (!token && asset !== nativeTonAsset) || !idx(v.eventIdx) || v.wallet !== wallet || !address(wallet) || !address(v.collector) ||
+  if ((v.returnKind !== undefined && v.returnKind !== 'duplicate' && v.returnKind !== 'late') ||
+    v.assetId !== asset || (!token && asset !== nativeTonAsset) || !idx(v.eventIdx) || v.wallet !== wallet || !address(wallet) || !address(v.collector) ||
     !hash(v.incoming) || !states.includes(v.state) || (v.state !== 'review' && v.responsibility !== 'payer' && v.responsibility !== 'platform') ||
     (v.outgoing !== undefined && !hash(v.outgoing)) || (v.lastFeeNano !== undefined && !v.outgoing) ||
     (delivered ? !v.outgoing || !nano(sent) : sent !== undefined) ||
@@ -94,11 +95,11 @@ function jettonMessage(q: TonSurplusItem) {
   if ((q.responsibility === 'platform' && nano(q.chargedAtoms) !== 0n) || send + debit !== nano(q.pendingAtoms) ||
     nano(q.chargedAtoms) + debit !== nano(q.totalCapAtoms)) throw new TypeError('Inconsistent TON test USDT refund');
   return [
-    'DexWallet TON test USDT surplus refund v1', 'Network: ton-testnet (-3)', 'Master: ' + testJettonMaster,
+    'DexWallet TON test USDT ' + (q.returnKind ?? 'surplus') + ' refund v1', 'Network: ton-testnet (-3)', 'Master: ' + testJettonMaster,
     'Quote: ' + q.quoteIdx, 'Incoming: ' + q.incoming, 'Collector: ' + q.collector, 'Refund wallet: ' + q.wallet,
     'Sponsor: ' + q.sponsor, 'Previous refund: ' + (q.outgoing ?? ''), 'Responsibility: ' + q.responsibility,
     'TON/USD: ' + q.tonUsd, 'USDT/USD: ' + q.usdtUsd,
-    'Original excess (micro USDT): ' + q.excessAtoms, 'Pending (micro USDT): ' + q.pendingAtoms,
+    (q.returnKind ? 'Original receipt' : 'Original excess') + ' (micro USDT): ' + q.excessAtoms, 'Pending (micro USDT): ' + q.pendingAtoms,
     'Already charged (micro USDT): ' + q.chargedAtoms, 'Estimated network fee (nanoton): ' + q.estimatedFeeNano,
     'Estimated account funding (nanoton): ' + q.estimatedFundingNano,
     'Payer accepts actual account funding within combined cap: ' + needsTonFunding(q),
@@ -113,7 +114,7 @@ function jettonMessage(q: TonSurplusItem) {
 // or a quoted recipient cannot redirect a refund or change the payer cap.
 export function tonRefundMessage(q: TonSurplusItem, original: TonSurplusItem, wallet: string) {
   verifyItem(q, wallet, original.assetId);
-  if (q.state !== 'ready' || original.state !== 'ready' || q.eventIdx !== original.eventIdx || q.incoming !== original.incoming ||
+  if (q.state !== 'ready' || original.state !== 'ready' || q.returnKind !== original.returnKind || q.eventIdx !== original.eventIdx || q.incoming !== original.incoming ||
     q.wallet !== original.wallet || q.collector !== original.collector || q.outgoing !== original.outgoing || q.responsibility !== original.responsibility ||
     q.pendingAtoms !== original.pendingAtoms || q.chargedAtoms !== original.chargedAtoms || q.excessAtoms !== original.excessAtoms ||
     q.pendingNano !== original.pendingNano || q.chargedNano !== original.chargedNano || q.excessNano !== original.excessNano ||
@@ -126,9 +127,9 @@ export function tonRefundMessage(q: TonSurplusItem, original: TonSurplusItem, wa
     (q.responsibility === 'platform' && charged !== 0n) || send + debit !== nano(q.pendingNano) ||
     charged + debit !== nano(q.totalCapNano)) throw new TypeError('Inconsistent TON refund fees');
   return [
-    'DexWallet TON surplus refund v1', 'Network: ton-testnet (-3)', 'Quote: ' + q.quoteIdx, 'Incoming: ' + q.incoming,
+    'DexWallet TON ' + (q.returnKind ?? 'surplus') + ' refund v1', 'Network: ton-testnet (-3)', 'Quote: ' + q.quoteIdx, 'Incoming: ' + q.incoming,
     'Collector: ' + q.collector, 'Refund wallet: ' + q.wallet, 'Sponsor: ' + q.sponsor, 'Previous refund: ' + (q.outgoing ?? ''),
-    'Responsibility: ' + q.responsibility, 'All amounts in nanoton', 'Original excess: ' + q.excessNano, 'Pending: ' + q.pendingNano,
+    'Responsibility: ' + q.responsibility, 'All amounts in nanoton', (q.returnKind ? 'Original receipt: ' : 'Original excess: ') + q.excessNano, 'Pending: ' + q.pendingNano,
     'Already charged: ' + q.chargedNano, 'Sending fee budget: ' + q.budgetNano,
     'Cumulative payer cap including failed attempts: ' + q.totalCapNano, 'Fixed send: ' + q.sendNano,
     'Estimated wallet gain after recipient fees: ' + q.estimatedGainNano,
@@ -161,7 +162,7 @@ export function quoteTonRefund(access: TonSurplusAccess, item: TonSurplusItem, s
 
 export async function approveTonRefund(userIdx: string, id: string, wallet: string, item: TonSurplusItem, q: TonSurplusItem, signal: AbortSignal, acceptFunding: boolean) {
   const message = tonRefundMessage(q, item, wallet);
-  if (q.assetId === testJettonAsset && q.executionEnabled !== true) throw new TypeError('TON test USDT refund is estimate only');
+  if ((q.assetId === testJettonAsset || q.returnKind) && q.executionEnabled !== true) throw new TypeError('TON refund is estimate only');
   if (needsTonFunding(q) !== acceptFunding) throw new TypeError('TON funding approval required');
   const signed = await signTonStatement(userIdx, id, wallet, message, q.validUntil!, signal);
   if (signed.publicKey !== q.publicKey) throw new WalletError('LOCAL_INVALID_SECRET');

@@ -416,7 +416,7 @@ func (s *Service) compareReceipt(r *receiptRow, q *model.ChainReceiveRequest) er
 			if r.ReturnState == SurplusReady && r.ConsentUntil.Int64 > time.Now().Unix() {
 				r.ReturnState = SurplusAuthorized
 			}
-			supported := r.Chain == chainassets.BaseSepolia || s.surplusAssetEnabled(r.Asset)
+			supported := r.Chain == chainassets.BaseSepolia || r.Chain == chainassets.TONTestnet || s.surplusAssetEnabled(r.Asset)
 			r.CanReviewReturn = s.localPaymentsEnabled && ((r.ReturnState == "" && supported) || r.ReturnState == SurplusFeeReview)
 		}
 	}

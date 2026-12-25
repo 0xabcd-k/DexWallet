@@ -55,6 +55,10 @@ func (s *Service) unappliedRefundEnabled(asset string) bool {
 		return s.solUnappliedRefunds
 	case chainassets.SolanaDevnetUSDC:
 		return s.usdcUnappliedRefunds
+	case chainassets.TONTestnetNative:
+		return s.tonWholeRefunds
+	case chainassets.TONDepositTestUSDT:
+		return s.tonUSDTWholeRefunds
 	case chainassets.BaseSepoliaETH:
 		return s.baseETHWholeRefunds
 	case baseusdc.AssetID:
@@ -126,16 +130,14 @@ func readSurplusSource(ctx context.Context, tx sqlx.Session, event int64, lock b
 		}
 		return r, nil
 	}
-	if r.ReturnKind != "" && (r.Network != chainassets.SolanaDevnet || r.Position < 0 || r.Position > 1) {
-		return r, chainreceipt.ErrReceiveMismatch
-	}
 	if r.Network == chainassets.TONTestnet {
 		native := r.Asset == chainassets.TONTestnetNative && r.Kind == chainreceipt.TONIncoming && r.Mint == "" && r.Program == chainreceipt.TONNativeProgram && r.Decimals == 9
 		usdt := r.Asset == chainassets.TONDepositTestUSDT && r.Kind == chainreceipt.TONJetton && r.Mint == chainassets.TONDepositTestMaster && r.Program == r.Mint && r.Decimals == 6
 		if r.Position != 0 || (!native && !usdt) {
 			return r, chainreceipt.ErrReceiveMismatch
 		}
-	} else if r.Network != chainassets.SolanaDevnet || r.Kind != chainreceipt.SolanaInstruction {
+	} else if r.Network != chainassets.SolanaDevnet || r.Kind != chainreceipt.SolanaInstruction ||
+		(r.ReturnKind != "" && (r.Position < 0 || r.Position > 1)) {
 		return r, chainreceipt.ErrReceiveMismatch
 	} else if r.Asset == chainassets.SolanaDevnetSOL {
 		if r.Mint != "" || r.Decimals != 9 || (r.ReturnKind != "" && (r.Position != 0 || r.Program != chainreceipt.SystemProgram)) {

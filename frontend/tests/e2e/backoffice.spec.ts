@@ -596,6 +596,8 @@ test('exception desk assigns only merchant principal and keeps excess pending', 
 });
 
 for (const { symbol, assetId, returnKind } of [
+  { symbol: 'TON', assetId: 'ton-testnet:ton', returnKind: 'duplicate' },
+  { symbol: 'test USDT', assetId: 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e', returnKind: 'late' },
   { symbol: 'ETH', assetId: 'base-sepolia:eth', returnKind: 'duplicate' },
   { symbol: 'USDC', assetId: 'base-sepolia:usdc', returnKind: 'late' },
   { symbol: 'SOL', assetId: 'solana-devnet:sol', returnKind: 'duplicate' },
@@ -605,6 +607,7 @@ for (const { symbol, assetId, returnKind } of [
 ]) test('exception desk reviews a full ' + returnKind + ' ' + assetId + ' payment', async ({ page }) => {
   await openAdminSession(page);
   const base = assetId.startsWith('base-sepolia:');
+  const ton = assetId.startsWith('ton-testnet:');
   const row: AdminExceptionItem = {
     kind: 'receipt', idx: '01234567890123457', requestIdx: '01234567890123458', signature: 'second-transfer',
     assetId, recipient: 'merchant-address', sender: 'payer', expectedSender: 'payer',
@@ -614,14 +617,14 @@ for (const { symbol, assetId, returnKind } of [
   };
   await page.route('**/api/v1/admin/exceptions?*', route => route.fulfill({ json: envelope({
     asOf: emptyWorkbench.asOf, items: [row], hasMore: false,
-    liabilities: [{ network: base ? 'base-sepolia' : 'solana-devnet', assetId: row.assetId, quantity: row.liabilityQuantity, eventCount: 1 }],
+    liabilities: [{ network: ton ? 'ton-testnet' : base ? 'base-sepolia' : 'solana-devnet', assetId: row.assetId, quantity: row.liabilityQuantity, eventCount: 1 }],
   }) }));
   const path = '/api/v1/admin/exceptions/' + row.idx + '/review-return';
   await page.route('**' + path, route => route.fulfill({ json: envelope({ eventIdx: row.idx, requestIdx: row.requestIdx }) }));
   await page.goto('http://127.0.0.1:5175/exceptions');
   await page.getByRole('button', { name: 'Review evidence' }).click();
   const drawer = page.getByRole('dialog');
-  await expect(drawer.getByText((base ? 'Base Sepolia ' : 'Devnet ') + symbol + ' ' + returnKind + ' payment refund')).toBeVisible();
+  await expect(drawer.getByText((ton ? 'TON Testnet ' : base ? 'Base Sepolia ' : 'Devnet ') + symbol + ' ' + returnKind + ' payment refund')).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'Split overpayment' })).toHaveCount(0);
   await drawer.getByLabel('Payer pays').check();
   await drawer.getByLabel('Evidence for responsibility and wallet safety').fill('wallet checked');

@@ -33,7 +33,14 @@ func (s *Service) checkTONSurplusAccess(actor user.Actor, a TONSurplusAccess) er
 	return nil
 }
 
-const tonSurplusSQL = `SELECT e.asset_id, COALESCE(c.ton_usd,'') ton_usd,COALESCE(c.usdt_usd,'') usdt_usd,
+func (s *Service) tonRefundEnabled(v TONSurplus) bool {
+	if v.ReturnKind != "" {
+		return s.unappliedRefundEnabled(v.Asset)
+	}
+	return v.Asset == chainassets.TONTestnetNative || (v.Asset == chainassets.TONDepositTestUSDT && s.tonUSDTSurplus)
+}
+
+const tonSurplusSQL = `SELECT z.return_kind, e.asset_id, COALESCE(c.ton_usd,'') ton_usd,COALESCE(c.usdt_usd,'') usdt_usd,
  COALESCE(c.estimated_fee_nano,0) estimated_fee_nano,COALESCE(c.estimated_funding_nano,0) estimated_funding_nano,COALESCE(a.funding_nano,0) last_funding,
  z.event_id,x.signature,e.source_owner,e.recipient_owner,z.excess_atoms,
  COALESCE(CAST(r.pending_atoms AS CHAR),z.excess_atoms) pending,COALESCE(r.charged_atoms,0) charged,COALESCE(r.state,?) return_state,
@@ -74,6 +81,7 @@ func (s *Service) ListTONSurplus(ctx context.Context, actor user.Actor, access T
 		rows = rows[:PageSize]
 	}
 	for i := range rows {
+		rows[i].ExecutionEnabled = s.tonRefundEnabled(rows[i])
 		rows[i].EventIdx, err = s.Idx(TransferEventRealm, rows[i].Event)
 		if err != nil {
 			return nil, false, err
@@ -152,7 +160,6 @@ func (s *Service) QuoteTONSurplus(ctx context.Context, chain TONSurplusSimulator
 		return empty, apperror.New(apperror.ServiceUnavailable, err)
 	}
 	if v.Asset == chainassets.TONDepositTestUSDT {
-		q.ExecutionEnabled = s.tonUSDTSurplus
 		q.TONUSD, q.USDTUSD, q.ValidUntil, err = chain.TONSurplusRates(ctx, actor.UserID)
 		if err != nil {
 			return empty, err
@@ -193,7 +200,8 @@ func (s *Service) QuoteTONSurplus(ctx context.Context, chain TONSurplusSimulator
 		return empty, err
 	}
 	q.QuoteIdx, q.EventIdx = hex.EncodeToString(nonce[:]), eventIdx
-	if q.Asset == chainassets.TONDepositTestUSDT && !q.ExecutionEnabled {
+	q.ExecutionEnabled = s.tonRefundEnabled(q)
+	if !q.ExecutionEnabled {
 		return q, nil
 	}
 	err = s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
@@ -258,7 +266,8 @@ func (s *Service) AuthorizeTONSurplus(ctx context.Context, actor user.Actor, eve
 		if e != nil {
 			return e
 		}
-		if current.Asset == chainassets.TONDepositTestUSDT && !s.tonUSDTSurplus {
+		current.ExecutionEnabled = s.tonRefundEnabled(current)
+		if !current.ExecutionEnabled {
 			return apperror.New(apperror.ServiceUnavailable, nil)
 		}
 		if current.State != SurplusReady {
@@ -280,7 +289,6 @@ func (s *Service) AuthorizeTONSurplus(ctx context.Context, actor user.Actor, eve
 		if current.NeedsFundingConsent() != acceptFunding || !verifyTONSurplus(current.Wallet, current.PublicKey, current.Message(), signature) {
 			return apperror.New(apperror.PermissionDenied, nil)
 		}
-		current.ExecutionEnabled = current.Asset == chainassets.TONDepositTestUSDT && s.tonUSDTSurplus
 		current.EventIdx, current.State = eventIdx, SurplusAuthorized
 		v = current
 		if a.WalletSignature != "" {

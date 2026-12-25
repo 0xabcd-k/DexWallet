@@ -10,14 +10,15 @@ import (
 
 // Recheck the final recipient transaction and its parent. For Jettons the
 // amount belongs to the token transfer, never to its attached TON message.
-func directTONSupplement(q *model.ChainReceiveRequest, route, hash string, height int64, raw string, event Event) bool {
+func directTONTransferTime(q *model.ChainReceiveRequest, route, feePayer, hash string, height int64, raw string, event Event) (int64, bool) {
 	const network = chainassets.TONTestnet
-	if !validReceiveAtoms(network, q.AssetId, q.AmountAtoms) || !chainassets.IsTONWithdrawalAsset(event.AssetID) {
-		return false
+	// TON records the recipient transaction cost against the receiving account.
+	if feePayer != event.RecipientAccount || !validReceiveAtoms(network, q.AssetId, q.AmountAtoms) || !chainassets.IsTONWithdrawalAsset(event.AssetID) {
+		return 0, false
 	}
 	var proof chainassets.TONEvidence
 	if json.Unmarshal([]byte(raw), &proof) != nil {
-		return false
+		return 0, false
 	}
 	asset := chainassets.Asset{ID: event.AssetID, Origin: chainassets.Native, Decimals: 9}
 	if event.AssetID == chainassets.TONDepositTestUSDT {
@@ -26,20 +27,20 @@ func directTONSupplement(q *model.ChainReceiveRequest, route, hash string, heigh
 	r := TONRequest{Network: network, Hash: hash, AssetID: event.AssetID, Recipient: event.RecipientOwner, Atoms: event.Atoms}
 	receipt, err := verifyTON(r, asset, proof)
 	if err != nil || receipt.Transaction.Slot != height || receipt.Event != event {
-		return false
+		return 0, false
 	}
 	recv, err := tonOneTransaction(proof.Transaction)
-	if err != nil || recv.Now < q.OpensAt || recv.Now >= q.ExpiresAt {
-		return false
+	if err != nil || recv.Now <= 0 {
+		return 0, false
 	}
 	parent, err := tonOneTransaction(proof.Parent)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	if event.Kind == TONIncoming {
 		// A wallet executing a relayed authorization has an internal input.
 		if parent.In.Source != "" {
-			return false
+			return 0, false
 		}
 	} else {
 		// Direct Jetton payments return excess TON to the payer. Sponsored
@@ -47,22 +48,22 @@ func directTONSupplement(q *model.ChainReceiveRequest, route, hash string, heigh
 		body, err := tonBody(parent.In)
 		var sent jetton.TransferPayload
 		if err != nil || tonPayload(body, &sent) != nil || sent.CustomPayload != nil {
-			return false
+			return 0, false
 		}
 		response, err := tonParsedAddress(network, sent.ResponseDestination)
 		if err != nil || response != q.PayerOwner {
-			return false
+			return 0, false
 		}
 	}
 	payload, err := tonForwardedBody(event.Kind, recv, proof.Parent)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	if route == TONMemo {
 		memo, err := tonPaymentComment(payload)
-		return err == nil && memo == q.PaymentReference
+		return recv.Now, err == nil && memo == q.PaymentReference
 	}
-	return route == SingleUseAddress && q.PaymentReference == "" && payload.BitsSize() == 0 && payload.RefsNum() == 0
+	return recv.Now, route == SingleUseAddress && q.PaymentReference == "" && payload.BitsSize() == 0 && payload.RefsNum() == 0
 }
 
 // MC seqno alone cannot order two payments to one wallet in the same block.

@@ -198,7 +198,7 @@ func checkBaseSurplusReturn(t *testing.T, asset string) {
 					quantity = "0.9"
 				}
 				var verify func()
-				cmd, verify = prepareWholeReceipt(t, ctx, db, s, admin, receipt, kind, quantity, when, func() chainreceipt.EventKey {
+				cmd, verify = prepareWholeReceipt(t, ctx, db, s, admin, receipt, kind, quantity, when, "", func() chainreceipt.EventKey {
 					_, _, key := collectionSetup(db, record(0))
 					return key
 				})

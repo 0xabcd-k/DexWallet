@@ -41,8 +41,8 @@ func SupplementEligible(network, route, feePayer string, q *model.ChainReceiveRe
 		return false
 	}
 	if network == chainassets.TONTestnet {
-		// The fee stored on TON is the recipient transaction's cost.
-		return feePayer == ev.RecipientAccount && directTONSupplement(q, route, signature, height, evidence, ev)
+		when, ok := directTONTransferTime(q, route, feePayer, signature, height, evidence, ev)
+		return ok && when >= q.OpensAt && when < q.ExpiresAt
 	}
 	if route != SingleUseAddress || q.PaymentReference != "" || feePayer != ev.SourceOwner {
 		return false

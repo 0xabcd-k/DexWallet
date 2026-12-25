@@ -368,9 +368,23 @@ it('binds the TON source, previous attempt and cumulative cap to a fixed transfe
   ]) expect(() => tonRefund.tonRefundMessage({ ...q, ...patch }, q, q.wallet)).toThrow();
 });
 
+it.each(['duplicate', 'late'])('requires the same %s reason on the TON or test USDT receipt and authorization', async returnKind => {
+  for (const fixture of [tonFixture, jettonFixture]) {
+    const q = { ...fixture.quote, returnKind, validUntil: Math.floor(Date.now() / 1000) + 120 };
+    const expected = fixture.message.replace('surplus refund', returnKind + ' refund')
+      .replace('Original excess', 'Original receipt').replace('1900000000', String(q.validUntil));
+    expect(tonRefund.tonRefundMessage(q, q, q.wallet)).toBe(expected);
+    expect(() => tonRefund.tonRefundMessage(q, fixture.quote, q.wallet)).toThrow();
+    const unknown = { ...q, returnKind: 'wrong' };
+    expect(() => tonRefund.tonRefundMessage(unknown, unknown, q.wallet)).toThrow();
+    await expect(tonRefund.approveTonRefund(idx, 'local0', q.wallet, q, { ...q, executionEnabled: false },
+      new AbortController().signal, true)).rejects.toThrow(/estimate only/);
+  }
+});
+
 it('shows TON sent and net wallet gain separately and keeps a residual read-only', async () => {
   const q = tonFixture.quote;
-  const original = { ...q, sentNano: q.sendNano, gainNano: q.estimatedGainNano, lastFeeNano: '387735',
+  const original = { ...q, returnKind: 'duplicate', sentNano: q.sendNano, gainNano: q.estimatedGainNano, lastFeeNano: '387735',
     pendingNano: '512265', chargedNano: '487735', state: 'residual' };
   vi.spyOn(tonRefund, 'proveTonWallet').mockResolvedValue({ wallet: q.wallet, publicKey: q.publicKey,
     readSignature: 'query', readUntil: Math.floor(Date.now() / 1000) + 240 });
@@ -384,6 +398,7 @@ it('shows TON sent and net wallet gain separately and keeps a residual read-only
   fireEvent.change(screen.getByLabelText('Original payment asset'), { target: { value: q.assetId } });
   fireEvent.click(await screen.findByText('Sign to view refunds'));
   expect(await screen.findByText('0.003963572 TON')).toBeVisible();
+  expect(screen.getByText('Duplicate payment')).toBeVisible();
   expect(screen.getByText('0.004 TON')).toBeVisible();
   expect(screen.getByText('0.000512265 TON')).toBeVisible();
   expect(screen.queryByText('Get refund quote')).toBeNull();
@@ -401,8 +416,12 @@ it('checks test USDT, the combined TON budget, both rates and the original walle
   await expect(tonRefund.approveTonRefund(idx, 'local0', q.wallet, q, q, new AbortController().signal, false)).rejects.toThrow(/funding/);
 });
 
-it('requires separate approval when TON test USDT needs an account reserve', async () => {
-  const q = { ...jettonFixture.quote, validUntil: Math.floor(Date.now() / 1000) + 120 };
+it.each([
+  { fixture: tonFixture, returnKind: 'duplicate', enabled: false },
+  { fixture: jettonFixture, returnKind: 'late', enabled: false },
+  { fixture: jettonFixture, returnKind: 'late', enabled: true },
+])('gates TON $returnKind refund and reserve consent for $fixture.quote.assetId with execution $enabled', async ({ fixture, returnKind, enabled }) => {
+  const q = { ...fixture.quote, returnKind, executionEnabled: enabled || undefined, validUntil: Math.floor(Date.now() / 1000) + 120 };
   vi.spyOn(tonRefund, 'proveTonWallet').mockResolvedValue({ assetId: q.assetId, wallet: q.wallet, publicKey: q.publicKey,
     readSignature: 'query', readUntil: Math.floor(Date.now() / 1000) + 240 });
   vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode) => {
@@ -412,10 +431,16 @@ it('requires separate approval when TON test USDT needs an account reserve', asy
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><WalletPicker userIdx={idx}/></I18nextProvider>);
-  await screen.findByRole('option', { name: /TON Testnet .*USDT/ });
+  await screen.findByRole('option', { name: fixture === tonFixture ? 'TON Testnet · TON' : /TON Testnet .*USDT/ });
   fireEvent.change(screen.getByLabelText('Original payment asset'), { target: { value: q.assetId } });
   fireEvent.click(await screen.findByText('Sign to view refunds'));
   fireEvent.click(await screen.findByText('Get refund quote'));
+  if (!enabled) {
+    expect(await screen.findByText(/Estimate only/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Sign refund authorization' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    return;
+  }
   const button = await screen.findByRole('button', { name: 'Sign refund authorization' });
   expect(button).toBeDisabled();
   expect(screen.getByText('0.025248 USDT')).toBeVisible();

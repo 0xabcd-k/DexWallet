@@ -108,11 +108,71 @@ func checkPendingTONSurplus(t *testing.T, db *sql.DB, node *tonSurplusNode, publ
 	}
 }
 
+func prepareTONRefund(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Service, admin bo.Actor, proof bo.TONSurplusAccess, kind string) (bo.ReceiptMatch, func()) {
+	t.Helper()
+	token := proof.Asset == chainassets.TONDepositTestUSDT
+	amount, principal, quantity := uint64(800000), uint64(200000), "0.0008"
+	if token {
+		amount, principal, quantity = 50000, 10000, "0.05"
+	}
+	if kind == "" {
+		amount += principal
+	}
+	memo := ""
+	if kind == bo.IssueDuplicate {
+		memo = "dw:" + strings.Repeat("a", 32)
+	}
+	payer, err := address.ParseRawAddr(proof.Wallet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(pos uint64) chainreceipt.Receipt {
+		t.Helper()
+		req, src := tonPairProof(t, token, payer, amount, pos, memo, false)
+		entry, e := chainreceipt.NewTON(sqlx.NewSqlConnFromDB(db), transaction.New(db), src).Record(ctx, req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return entry.Receipt
+	}
+	receipt := record(7)
+	if kind == "" {
+		return prepareSurplusReview(t, ctx, db, s, admin, receipt, strconv.FormatUint(principal, 10)), func() {}
+	}
+	// The recipient transaction in the Testnet fixture was executed at this second.
+	const receivedAt = 1795257327
+	cmd, verify := prepareWholeReceipt(t, ctx, db, s, admin, receipt, kind, quantity, receivedAt, memo, func() chainreceipt.EventKey {
+		_, _, key := collectionSetup(db, record(6))
+		return key
+	})
+	if memo != "" {
+		mustExec(t, db, "UPDATE chain_receive_request SET payment_reference=?", "dw:"+strings.Repeat("b", 32))
+		if s.ReviewSurplus(ctx, admin, cmd, "", bo.SurplusPayer) == nil {
+			t.Fatal("wrong memo accepted")
+		}
+		mustExec(t, db, "UPDATE chain_receive_request SET payment_reference=?", memo)
+	}
+	return cmd, func() {
+		verify()
+		var n int
+		if e := db.QueryRow("SELECT COUNT(*) FROM ledger_voucher").Scan(&n); e != nil || n != 0 {
+			t.Error("unexpected ledger write", e, n)
+		}
+	}
+}
+
+var tonRefundCases = []struct{ kind, fault string }{
+	{"", bo.SurplusPayer}, {"", bo.SurplusPlatform},
+	{bo.IssueDuplicate, bo.SurplusPayer}, {bo.IssueDuplicate, bo.SurplusPlatform},
+	{bo.IssueLate, bo.SurplusPayer}, {bo.IssueLate, bo.SurplusPlatform},
+}
+
 func TestTONSurplusReturn(t *testing.T) {
-	for _, fault := range []string{bo.SurplusPayer, bo.SurplusPlatform} {
-		t.Run(fault, func(t *testing.T) {
-			name := "ton_surplus_" + fault
-			ctx, db, _, s, _ := settlementFixture(t, name, false)
+	for _, tc := range tonRefundCases {
+		kind, fault := tc.kind, tc.fault
+		t.Run(kind+"_"+fault, func(t *testing.T) {
+			name := "ton_sr_" + kind + "_" + fault
+			ctx, db, _, s, preview := settlementTreasuryFixture(t, name, false, "0:"+strings.Repeat("a", 64), chainassets.TONTestnetNative)
 			mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 			admin := reviewAdmin(t, db, s, testRun.Name("redis", name))
 			actor := user.Actor{UserID: 1, AuthVersion: 1}
@@ -132,11 +192,9 @@ func TestTONSurplusReturn(t *testing.T) {
 			sign := func(message string) string { return hex.EncodeToString(ed25519.Sign(payer, []byte(message))) }
 			proof := bo.TONSurplusAccess{Wallet: walletAddr(payer), PublicKey: hex.EncodeToString(payer.Public().(ed25519.PublicKey)), Until: time.Now().Unix() + 120}
 			proof.Signature = sign(proof.Message(userIdx))
-			receipt := recordCollectionFixture(t, db, "ton-collection-native")
-			// Model the isolated test payer at the verified receipt boundary.
-			receipt.Event.SourceOwner, receipt.Event.SourceAccount = proof.Wallet, proof.Wallet
-			mustExec(t, db, "UPDATE chain_transfer_event SET source_owner=?,source_account=?", proof.Wallet, proof.Wallet)
-			cmd := prepareSurplusReview(t, ctx, db, s, admin, receipt, "200000")
+			preview.UserIdx = s.UserIdx
+			cmd, verify := prepareTONRefund(t, ctx, db, s, admin, proof, kind)
+			defer verify()
 			incoming := cmd.Signature
 			node := &tonSurplusNode{recoverySource: &recoverySource{tonReceiptSource: &tonReceiptSource{proof: emptyRecoveryProof()}}, seq: 10}
 			cfg := chainassets.TONWithdrawalConfig{Treasury: walletAddr(sponsor), TonAPIURL: "https://testnet.tonapi.io", FeeBudgetNano: 500000}
@@ -144,12 +202,14 @@ func TestTONSurplusReturn(t *testing.T) {
 			list := func(state string) bo.TONSurplus {
 				t.Helper()
 				rows, more, e := s.ListTONSurplus(ctx, actor, proof, 1)
-				if e != nil || more || len(rows) != 1 || rows[0].State != state || rows[0].Wallet != proof.Wallet {
+				if e != nil || more || len(rows) != 1 || rows[0].State != state || rows[0].Wallet != proof.Wallet || rows[0].ReturnKind != kind {
 					t.Fatal("unexpected refund list", e, rows)
 				}
 				return rows[0]
 			}
-			list(bo.SurplusReview)
+			if kind == "" {
+				list(bo.SurplusReview)
+			}
 			if _, err = quote(); err == nil {
 				t.Fatal("unreviewed quote")
 			}
@@ -162,13 +222,29 @@ func TestTONSurplusReturn(t *testing.T) {
 				t.Fatal(err)
 			}
 			list(bo.SurplusReady)
+			if kind != "" {
+				estimate, e := preview.QuoteTONSurplus(ctx, node, cfg, actor, proof, cmd.EventIdx)
+				if e != nil || estimate.ReturnKind != kind || estimate.ExecutionEnabled {
+					t.Fatal("preview", e, estimate)
+				}
+			}
 			conn := sqlx.NewSqlConnFromDB(db)
 			exec := s.TONSurplusReturns()
 			authorize := func() bo.TONSurplus {
 				t.Helper()
 				q, e := quote()
-				if e != nil {
+				if e != nil || q.ReturnKind != kind || !q.ExecutionEnabled {
 					t.Fatal("quote", e)
+				}
+				if kind != "" {
+					if _, e = preview.AuthorizeTONSurplus(ctx, actor, cmd.EventIdx, q.QuoteIdx, sign(q.Message()), false); e == nil {
+						t.Fatal("disabled approval")
+					}
+					excess := q
+					excess.ReturnKind = ""
+					if _, e = s.AuthorizeTONSurplus(ctx, actor, cmd.EventIdx, q.QuoteIdx, sign(excess.Message()), false); e == nil {
+						t.Fatal("wrong refund kind")
+					}
 				}
 				changed := q
 				changed.Send++
@@ -290,8 +366,16 @@ func TestTONSurplusReturn(t *testing.T) {
 }
 
 func TestTONUSDTSurplusReturn(t *testing.T) {
-	const name = "jetton_surplus"
-	ctx, db, _, svc, preview := settlementFixture(t, name, false)
+	for _, tc := range tonRefundCases {
+		t.Run(tc.kind+"_"+tc.fault, func(t *testing.T) {
+			checkTONUSDTSurplusReturn(t, tc.kind, tc.fault)
+		})
+	}
+}
+
+func checkTONUSDTSurplusReturn(t *testing.T, kind, fault string) {
+	name := "jet_sr_" + kind + "_" + fault
+	ctx, db, _, svc, preview := settlementTreasuryFixture(t, name, false, "0:"+strings.Repeat("a", 64), chainassets.TONDepositTestUSDT)
 	mustExec(t, db, "INSERT INTO user(id,nickname) VALUES(1,'payer')")
 	admin := reviewAdmin(t, db, svc, testRun.Name("redis", name))
 	preview.UserIdx = svc.UserIdx
@@ -311,13 +395,9 @@ func TestTONUSDTSurplusReturn(t *testing.T) {
 	sign := func(v string) string { return hex.EncodeToString(ed25519.Sign(payer, []byte(v))) }
 	proof := bo.TONSurplusAccess{Asset: chainassets.TONDepositTestUSDT, Wallet: owner.StringRaw(), PublicKey: hex.EncodeToString(pub), Until: time.Now().Unix() + 240}
 	proof.Signature = sign(proof.Message(idx))
-	receipt := recordCollectionFixture(t, db, "ton-collection-jetton")
-	// The older fixture catalog used a friendly master. Bind this test to
-	// the current raw ID and a wallet whose key belongs to this test.
-	receipt.Event.AssetID, receipt.Event.SourceOwner, receipt.Event.Atoms = proof.Asset, proof.Wallet, "60000"
-	mustExec(t, db, "UPDATE chain_transfer_event SET asset_id=?,source_owner=?,amount_atoms=?", proof.Asset, proof.Wallet, receipt.Event.Atoms)
-	cmd := prepareSurplusReview(t, ctx, db, svc, admin, receipt, "10000")
-	if err = svc.ReviewSurplus(ctx, admin, cmd, "", bo.SurplusPayer); err != nil {
+	cmd, verify := prepareTONRefund(t, ctx, db, svc, admin, proof, kind)
+	defer verify()
+	if err = svc.ReviewSurplus(ctx, admin, cmd, "", fault); err != nil {
 		t.Fatal(err)
 	}
 	other := proof
@@ -331,7 +411,7 @@ func TestTONUSDTSurplusReturn(t *testing.T) {
 		t.Fatal("token visible under native asset", e)
 	}
 	rows, _, e = svc.ListTONSurplus(ctx, actor, proof, 1)
-	if e != nil || len(rows) != 1 || rows[0].Pending != "50000" {
+	if e != nil || len(rows) != 1 || rows[0].Pending != "50000" || rows[0].ReturnKind != kind {
 		t.Fatal("token missing", e)
 	}
 	sponsorPub, sponsor, err := ed25519.GenerateKey(nil)
@@ -350,20 +430,35 @@ func TestTONUSDTSurplusReturn(t *testing.T) {
 		t.Fatal("wrong master")
 	}
 	mustExec(t, db, "UPDATE chain_transfer_event SET mint=?", chainassets.TONDepositTestMaster)
+	send, cap := int64(25248), int64(24752)
+	if fault == bo.SurplusPlatform {
+		node.funding = 14129
+		send, cap = 50000, 0
+	}
 	est, err := preview.QuoteTONSurplus(ctx, node, cfg, actor, proof, cmd.EventIdx)
-	if err != nil || est.Send != 25248 || est.ExecutionEnabled {
+	if err != nil || est.Send != send || est.ExecutionEnabled || est.ReturnKind != kind {
 		t.Fatal("disabled estimate", err)
 	}
 	if _, e := preview.AuthorizeTONSurplus(ctx, actor, cmd.EventIdx, est.QuoteIdx, sign(est.Message()), false); e == nil {
 		t.Fatal("disabled estimate authorized")
 	}
 	q, err := quote()
-	if err != nil || !q.ExecutionEnabled || q.Send != 25248 || q.TotalCap != 24752 || q.NeedsFundingConsent() {
+	if err != nil || !q.ExecutionEnabled || q.Send != send || q.TotalCap != cap || q.ReturnKind != kind || q.NeedsFundingConsent() {
 		t.Fatal("net USDT", err, q)
 	}
 	authorize := func(q bo.TONSurplus, consent bool) error {
 		_, e := svc.AuthorizeTONSurplus(ctx, actor, cmd.EventIdx, q.QuoteIdx, sign(q.Message()), consent)
 		return e
+	}
+	if _, err = preview.AuthorizeTONSurplus(ctx, actor, cmd.EventIdx, q.QuoteIdx, sign(q.Message()), false); err == nil {
+		t.Fatal("disabled approval")
+	}
+	if kind != "" {
+		excess := q
+		excess.ReturnKind = ""
+		if authorize(excess, false) == nil {
+			t.Fatal("wrong refund kind")
+		}
 	}
 	if err = authorize(q, false); err != nil {
 		t.Fatal(err)
@@ -371,6 +466,17 @@ func TestTONUSDTSurplusReturn(t *testing.T) {
 	exec := svc.TONSurplusReturns()
 	submit := func(q bo.TONSurplus) (bo.TONSurplus, error) {
 		return exec.Sign(ctx, node, cmd.Signature, q.QuoteIdx, sponsor, cfg.JettonFeeBudgetNano, cfg.TonAPIURL)
+	}
+	if fault == bo.SurplusPlatform {
+		v, e := submit(q)
+		if e != nil {
+			t.Fatal(e)
+		}
+		intent, e := pm.NewChainSendIntentModel(sqlx.NewSqlConnFromDB(db)).FindOne(ctx, v.Previous)
+		if e != nil || intent.AmountAtoms != "50000" || intent.Recipient != proof.Wallet {
+			t.Fatal("full refund", e)
+		}
+		return
 	}
 	node.funding = 14129
 	if _, err = submit(q); err == nil {

@@ -3,10 +3,12 @@ package checkout
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	bo "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
+	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 )
 
 func TestTONSurplusStatement(t *testing.T) {
@@ -28,6 +30,7 @@ func TestTONSurplusStatement(t *testing.T) {
 	if tonSurplusItem(v) != q || v.Message() != fixture.Message {
 		t.Fatal("TON statement differs from App", v.Message())
 	}
+	checkTONWholeStatement(t, v, q, fixture.Message)
 }
 
 func TestTONUSDTSurplusStatement(t *testing.T) {
@@ -48,5 +51,18 @@ func TestTONUSDTSurplusStatement(t *testing.T) {
 		Budget: 9000000, TotalCap: 24752, Send: 25248, EstimatedGain: 25248, EstimatedFee: 2771941, EstimatedFunding: 14129, TONUSD: "2.5", USDTUSD: "1.01", ValidUntil: q.ValidUntil}
 	if tonSurplusItem(v) != q || v.Message() != fixture.Message {
 		t.Fatal("TON USDT statement differs from App", v.Message())
+	}
+	checkTONWholeStatement(t, v, q, fixture.Message)
+}
+
+func checkTONWholeStatement(t *testing.T, v bo.TONSurplus, q types.TonSurplusItem, legacy string) {
+	t.Helper()
+	for _, kind := range []string{chainreceipt.RefundDuplicate, chainreceipt.RefundLate} {
+		v.ReturnKind, q.ReturnKind = kind, kind
+		v.ExecutionEnabled, q.ExecutionEnabled = true, true
+		want := strings.NewReplacer("surplus refund", kind+" refund", "Original excess", "Original receipt").Replace(legacy)
+		if tonSurplusItem(v) != q || v.Message() != want {
+			t.Fatal("unexpected TON refund details", v.Message())
+		}
 	}
 }

@@ -4629,6 +4629,7 @@ type TonSurplusAuthorizeRequest struct {
 }
 
 type TonSurplusItem struct {
+	ReturnKind           string `json:"returnKind,optional,omitempty"`
 	ExecutionEnabled     bool   `json:"executionEnabled,optional,omitempty"`
 	AssetId              string `json:"assetId"`
 	PublicKey            string `json:"publicKey,optional,omitempty"`

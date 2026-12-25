@@ -13,8 +13,11 @@ func tonWalletProof(a types.TonSurplusAccess) bo.TONSurplusAccess {
 }
 func tonSurplusItem(v bo.TONSurplus) types.TonSurplusItem {
 	nano := func(n int64) string { return strconv.FormatInt(n, 10) }
-	d := types.TonSurplusItem{AssetId: v.Asset, EventIdx: v.EventIdx, Incoming: v.Incoming, Wallet: v.Wallet, Collector: v.Collector, Outgoing: v.Outgoing, Responsibility: v.Responsibility, State: v.State}
+	d := types.TonSurplusItem{ReturnKind: v.ReturnKind, AssetId: v.Asset, EventIdx: v.EventIdx, Incoming: v.Incoming, Wallet: v.Wallet, Collector: v.Collector, Outgoing: v.Outgoing, Responsibility: v.Responsibility, State: v.State}
 	token := v.Asset == chainassets.TONDepositTestUSDT
+	if v.ReturnKind != "" || (token && v.QuoteIdx != "") {
+		d.ExecutionEnabled = v.ExecutionEnabled
+	}
 	if token {
 		d.ExcessAtoms, d.PendingAtoms, d.ChargedAtoms, d.SentAtoms = v.Excess, v.Pending, nano(v.Charged), v.Sent
 		if v.LastFee.Valid {
@@ -34,7 +37,6 @@ func tonSurplusItem(v bo.TONSurplus) types.TonSurplusItem {
 	}
 	d.QuoteIdx, d.Sponsor, d.PublicKey, d.ValidUntil, d.BudgetNano = v.QuoteIdx, v.Sponsor, v.PublicKey, v.ValidUntil, nano(v.Budget)
 	if token {
-		d.ExecutionEnabled = v.ExecutionEnabled
 		d.TonUsd, d.UsdtUsd = v.TONUSD, v.USDTUSD
 		d.EstimatedFeeNano, d.EstimatedFundingNano = nano(v.EstimatedFee), nano(v.EstimatedFunding)
 		d.TotalCapAtoms, d.SendAtoms = nano(v.TotalCap), nano(v.Send)

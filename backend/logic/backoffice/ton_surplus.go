@@ -60,6 +60,7 @@ func verifyTONSurplus(owner, publicKey, message, signature string) bool {
 }
 
 type TONSurplus struct {
+	ReturnKind       string        `db:"return_kind"`
 	ExecutionEnabled bool          `db:"-" json:"-"`
 	Asset            string        `db:"asset_id"`
 	TONUSD           string        `db:"ton_usd"`
@@ -96,8 +97,9 @@ func (v TONSurplus) NeedsFundingConsent() bool {
 }
 
 func (v TONSurplus) Message() string {
+	kind, amount := refundStatementLabels(v.ReturnKind)
 	if v.Asset == chainassets.TONDepositTestUSDT {
-		return fmt.Sprintf(`DexWallet TON test USDT surplus refund v1
+		return fmt.Sprintf(`DexWallet TON test USDT %s refund v1
 Network: ton-testnet (-3)
 Master: %s
 Quote: %s
@@ -109,7 +111,7 @@ Previous refund: %s
 Responsibility: %s
 TON/USD: %s
 USDT/USD: %s
-Original excess (micro USDT): %s
+%s (micro USDT): %s
 Pending (micro USDT): %s
 Already charged (micro USDT): %d
 Estimated network fee (nanoton): %d
@@ -119,9 +121,9 @@ Combined budget (nanoton): %d
 Cumulative payer cap including failed attempts (micro USDT): %d
 Fixed refund (micro USDT): %d
 Unused budget remains owed. No automatic second transfer.
-Valid until (Unix): %d`, chainassets.TONDepositTestMaster, v.QuoteIdx, v.Incoming, v.Collector, v.Wallet, v.Sponsor, v.Outgoing, v.Responsibility, v.TONUSD, v.USDTUSD, v.Excess, v.Pending, v.Charged, v.EstimatedFee, v.EstimatedFunding, v.NeedsFundingConsent(), v.Budget, v.TotalCap, v.Send, v.ValidUntil)
+Valid until (Unix): %d`, kind, chainassets.TONDepositTestMaster, v.QuoteIdx, v.Incoming, v.Collector, v.Wallet, v.Sponsor, v.Outgoing, v.Responsibility, v.TONUSD, v.USDTUSD, amount, v.Excess, v.Pending, v.Charged, v.EstimatedFee, v.EstimatedFunding, v.NeedsFundingConsent(), v.Budget, v.TotalCap, v.Send, v.ValidUntil)
 	}
-	return fmt.Sprintf(`DexWallet TON surplus refund v1
+	return fmt.Sprintf(`DexWallet TON %s refund v1
 Network: ton-testnet (-3)
 Quote: %s
 Incoming: %s
@@ -131,7 +133,7 @@ Sponsor: %s
 Previous refund: %s
 Responsibility: %s
 All amounts in nanoton
-Original excess: %s
+%s: %s
 Pending: %s
 Already charged: %d
 Sending fee budget: %d
@@ -139,8 +141,8 @@ Cumulative payer cap including failed attempts: %d
 Fixed send: %d
 Estimated wallet gain after recipient fees: %d
 Unused budget remains owed. No automatic second transfer.
-Valid until (Unix): %d`, v.QuoteIdx, v.Incoming, v.Collector, v.Wallet, v.Sponsor, v.Outgoing, v.Responsibility,
-		v.Excess, v.Pending, v.Charged, v.Budget, v.TotalCap, v.Send, v.EstimatedGain, v.ValidUntil)
+Valid until (Unix): %d`, kind, v.QuoteIdx, v.Incoming, v.Collector, v.Wallet, v.Sponsor, v.Outgoing, v.Responsibility,
+		amount, v.Excess, v.Pending, v.Charged, v.Budget, v.TotalCap, v.Send, v.EstimatedGain, v.ValidUntil)
 }
 
 // Convert the combined TON expense once, rounding down to the asset atom.
@@ -224,6 +226,9 @@ func reviewTONSurplus(ctx context.Context, tx sqlx.Session, src surplusSource, h
 		return "", "", chainsend.ErrConflict
 	}
 	before := fmt.Sprintf("%s excess %s atoms %s", src.Signature, src.Excess, src.Asset)
+	if src.ReturnKind != "" {
+		before = fmt.Sprintf("%s %s full %s atoms %s", src.Signature, src.ReturnKind, src.Excess, src.Asset)
+	}
 	if hash == "" {
 		if err == nil {
 			if r.Responsibility == fault {

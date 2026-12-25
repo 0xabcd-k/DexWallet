@@ -19,14 +19,22 @@ const (
 // already assigned to the order. A late receipt stays late even if an earlier
 // payment is indexed and assigned afterwards.
 func UnappliedKind(network string, q *model.ChainReceiveRequest, eventID int64, route, payer, signature string, slot int64, raw string, ev Event) string {
-	if q.Purpose != ReceiveMerchantPayment || route != SingleUseAddress || q.PaymentReference != "" ||
-		q.AssetId != ev.AssetID || q.PayerOwner != ev.SourceOwner ||
-		payer != ev.SourceOwner || q.MatchedEventId.Int64 == eventID {
+	if q.Purpose != ReceiveMerchantPayment || q.AssetId != ev.AssetID ||
+		q.PayerOwner != ev.SourceOwner || q.MatchedEventId.Int64 == eventID {
+		return ""
+	}
+	if network != chainassets.TONTestnet && (route != SingleUseAddress || q.PaymentReference != "" || payer != ev.SourceOwner) {
 		return ""
 	}
 	var when int64
 	var ok bool
 	switch network {
+	case chainassets.TONTestnet:
+		// TON receipts may exceed the signed BIGINT used for a refund.
+		if _, err := tonNumber(ev.Atoms, 63, true); err != nil {
+			return ""
+		}
+		when, ok = directTONTransferTime(q, route, payer, signature, slot, raw, ev)
 	case chainassets.SolanaDevnet:
 		when, ok = directSolTransferTime(payer, signature, slot, raw, ev)
 	case chainassets.BaseSepolia:

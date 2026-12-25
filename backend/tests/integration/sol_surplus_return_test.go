@@ -48,7 +48,7 @@ func prepareSurplusReview(t *testing.T, ctx context.Context, db *sql.DB, s *bo.S
 func prepareWholeReturn(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Service, actor bo.Actor, receipt chainreceipt.Receipt,
 	kind, quantity string, when int64, firstSignature string, firstProof solReturnProof) (bo.ReceiptMatch, func()) {
 	t.Helper()
-	return prepareWholeReceipt(t, ctx, db, s, actor, receipt, kind, quantity, when, func() chainreceipt.EventKey {
+	return prepareWholeReceipt(t, ctx, db, s, actor, receipt, kind, quantity, when, "", func() chainreceipt.EventKey {
 		conn := sqlx.NewSqlConnFromDB(db)
 		tx, ev := receipt.Transaction, receipt.Event
 		if _, err := chainreceipt.New(conn, transaction.New(db), firstProof).Record(ctx, chainreceipt.Request{Network: tx.Network, Signature: firstSignature, Instruction: ev.Instruction, AssetID: ev.AssetID, Recipient: ev.RecipientOwner, Atoms: ev.Atoms}); err != nil {
@@ -59,17 +59,21 @@ func prepareWholeReturn(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Ser
 }
 
 func prepareWholeReceipt(t *testing.T, ctx context.Context, db *sql.DB, s *bo.Service, actor bo.Actor, receipt chainreceipt.Receipt,
-	kind, quantity string, when int64, recordFirst func() chainreceipt.EventKey) (bo.ReceiptMatch, func()) {
+	kind, quantity string, when int64, memo string, recordFirst func() chainreceipt.EventKey) (bo.ReceiptMatch, func()) {
 	t.Helper()
 	a, terms, key := collectionSetup(db, receipt)
 	terms.Purpose = chainreceipt.ReceiveMerchantPayment
-	if err := a.Register(ctx, terms.Network, terms.Recipient, chainreceipt.SingleUseAddress); err != nil {
+	route := chainreceipt.SingleUseAddress
+	if memo != "" {
+		route = chainreceipt.TONMemo
+	}
+	if err := a.Register(ctx, terms.Network, terms.Recipient, route); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Open(ctx, terms); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, db, "UPDATE chain_receive_request SET opens_at=1")
+	mustExec(t, db, "UPDATE chain_receive_request SET opens_at=1,payment_reference=? WHERE request_key=?", memo, terms.Key)
 	var original string
 	if kind == bo.IssueLate {
 		mustExec(t, db, "UPDATE chain_receive_request SET expires_at=?,amount_atoms='40000'", when)
