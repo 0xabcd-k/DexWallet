@@ -58,7 +58,7 @@ function MoveForm({ report, reload }: Pick<MovePanelProps, 'report' | 'reload'>)
         <label>{t('tmAsset')}<select disabled={!available.length} value={draft.assetId} onChange={e => change({ assetId: e.target.value, quantity: '' })}>
           <option value="">—</option>{available.map(b => <option value={b.assetId} key={b.assetId}>{b.assetId} · {b.quantity}</option>)}
         </select></label>
-        <label>{t('tmQuantity')}<Input inputMode="decimal" maxLength={30} value={draft.quantity} onChange={e => change({ quantity: e.target.value })}/></label>
+        <label>{t('tmQuantity')}<Input inputMode="decimal" maxLength={39} value={draft.quantity} onChange={e => change({ quantity: e.target.value })}/></label>
       </div>
       <label>{t('tmReason')}<Input.TextArea maxLength={512} rows={2} value={draft.reason} onChange={e => change({ reason: e.target.value })}/></label>
       <Button type="primary" loading={busy} disabled={!canApply} onClick={() => void apply()}>{t('tmApply')}</Button>
@@ -83,6 +83,7 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
       reload();
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
+  const base = row.network === 'base-sepolia';
   return <article>
     <div className="md-bar">
       <strong>{t('tm_' + row.purpose)} · {row.quantity} {row.assetId}</strong>
@@ -90,12 +91,12 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
     </div>
     <small>{row.idx} · {utcTime(row.createdAt)} · {t('tmBy')} {row.applicantIdx}</small>
     <p><code>{row.sender}</code> → <code>{row.recipient}</code></p>
-    <div>{t('tmGas')} <b>{row.feeSol} SOL</b></div>
-    {row.fundingSol !== '0' && <div>{t('tmFunding')} <b>{row.fundingSol} SOL</b></div>}
-    {row.signature && <p>{t('tmSignature')} · <code>{row.signature}</code></p>}
+    <div>{base ? <>{t('tmBaseBudget')} <b>{row.feeEth} ETH</b></> : <>{t('tmGas')} <b>{row.feeSol} SOL</b></>}</div>
+    {!base && row.fundingSol !== '0' && <div>{t('tmFunding')} <b>{row.fundingSol} SOL</b></div>}
+    {row.signature && <p>{t(base ? 'tmHash' : 'tmSignature')} · <code>{row.signature}</code></p>}
     {row.finishedAt > 0 && <>
-      <div>{t('tmActual')} <b>{row.actualFeeSol} SOL</b></div>
-      {(row.fundingSol !== '0' || row.fundedSol !== '0') && <div>{t('tmFunded')} <b>{row.fundedSol} SOL</b></div>}
+      <div>{t('tmActual')} <b>{base ? row.actualFeeEth + ' ETH' : row.actualFeeSol + ' SOL'}</b></div>
+      {!base && (row.fundingSol !== '0' || row.fundedSol !== '0') && <div>{t('tmFunded')} <b>{row.fundedSol} SOL</b></div>}
       <small>{t('tmFinal')} · {utcTime(row.finishedAt)}</small>
     </>}
     <p>{row.reason}</p>
@@ -105,7 +106,7 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
       <label>{t(row.canReview ? 'tmReviewReason' : 'tmCancelReason')}
         <Input.TextArea disabled={busy} rows={2} maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/>
       </label>
-      {row.canReview && <small>{t('tmRecheck')}</small>}
+      {row.canReview && <small>{t(base ? 'tmBaseRecheck' : 'tmRecheck')}</small>}
       <div className="md-actions">
         {row.canReview && <>
           <Button type="primary" disabled={!reason.trim() || busy} onClick={() => void decide('approve')}>{t('tmApprove')}</Button>

@@ -22,16 +22,20 @@ type SolMoves struct{ s *Service }
 func (s *Service) SolMoves() *SolMoves { return &SolMoves{s} }
 
 func (m *SolMoves) Find(ctx context.Context, idx string) (TreasuryMove, error) {
-	id, err := m.s.Decode(TreasuryMoveRealm, idx)
+	return m.s.findMove(ctx, idx, chainassets.SolanaDevnet)
+}
+
+func (s *Service) findMove(ctx context.Context, idx, network string) (TreasuryMove, error) {
+	id, err := s.Decode(TreasuryMoveRealm, idx)
 	if err != nil {
 		return TreasuryMove{}, err
 	}
-	r, err := bm.NewTreasuryMoveModel(m.s.store.conn).FindOne(ctx, id)
+	r, err := bm.NewTreasuryMoveModel(s.store.conn).FindOne(ctx, id)
 	if err != nil {
 		return TreasuryMove{}, err
 	}
-	if r.Network != chainassets.SolanaDevnet {
-		return TreasuryMove{}, chainsend.ErrSolanaIntent
+	if r.Network != network {
+		return TreasuryMove{}, chainsend.ErrInvalidRequest
 	}
 	return *r, nil
 }

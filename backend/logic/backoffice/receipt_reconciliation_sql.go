@@ -10,8 +10,10 @@ import (
 // Only confirmed pairs move funds. A proposal can still expire or be replaced.
 const receiptReconciliationSelect = `SELECT e.id event_id,x.network,e.asset_id,e.mint,e.decimals,x.signature,
  e.event_kind,e.instruction_index,e.amount_atoms,
- x.network='` + chainassets.SolanaDevnet + `' AND EXISTS(SELECT 1 FROM solana_payout mp
-   WHERE mp.signature=x.signature AND mp.sender=e.source_owner AND mp.request_key LIKE '` + chainreceipt.TreasuryMovePrefix + `%') internal_move,
+ (x.network='` + chainassets.SolanaDevnet + `' AND EXISTS(SELECT 1 FROM solana_payout mp
+   WHERE mp.signature=x.signature AND mp.sender=e.source_owner AND mp.request_key LIKE '` + chainreceipt.TreasuryMovePrefix + `%'))
+ OR (x.network='` + chainassets.BaseSepolia + `' AND EXISTS(SELECT 1 FROM base_payout mp
+   WHERE mp.tx_hash=x.signature AND mp.sender=e.source_owner AND mp.request_key LIKE '` + chainreceipt.TreasuryMovePrefix + `%')) internal_move,
  src.id IS NOT NULL internal_sender, NOT (` + chainreceipt.NoDedicatedCollection + `) dedicated,
  NOT (` + chainreceipt.NoCollectionPayout + `) platform_payout,
  (` + chainreceipt.CollectionOutstanding + `) outstanding,

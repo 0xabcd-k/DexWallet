@@ -223,7 +223,7 @@ func boundBaseSurplus(ctx context.Context, tx sqlx.Session, p *pm.BasePayout, lo
 	return
 }
 
-func (s *BaseSurplusReturns) ValidateBaseSurplus(ctx context.Context, p *pm.BasePayout) (string, error) {
+func (s *BaseSurplusReturns) ValidateBasePayout(ctx context.Context, p *pm.BasePayout) (string, error) {
 	v, a, e := boundBaseSurplus(ctx, s.conn, p, false)
 	if e != nil {
 		return "", e
@@ -234,7 +234,7 @@ func (s *BaseSurplusReturns) ValidateBaseSurplus(ctx context.Context, p *pm.Base
 	return a.BudgetWei, nil
 }
 
-func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePayout, stored chainreceipt.Stored, failure *chainreceipt.BasePayoutFailure) error {
+func (s *BaseSurplusReturns) SettleBasePayout(ctx context.Context, p *pm.BasePayout, stored chainreceipt.Stored, failure *chainreceipt.BasePayoutFailure) error {
 	facts := stored.Receipt.Transaction
 	if failure != nil {
 		facts = failure.Transaction()
@@ -262,22 +262,9 @@ func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePa
 		if failure != nil {
 			proof = failure.EvidenceJSON()
 		} else {
-			kind, contract := chainreceipt.EVMValue, ""
-			ix := stored.Receipt.Event.Instruction
-			if p.AssetId == baseusdc.AssetID {
-				kind, contract = chainreceipt.EVMLog, strings.ToLower(baseusdc.SepoliaContract)
-				logIndex = ix
-			} else if ix != 0 {
-				return chainsend.ErrConflict
-			}
-			var delivered bool
-			e = tx.QueryRowCtx(ctx, &delivered, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction x JOIN chain_transfer_event e ON e.transaction_id=x.id
- WHERE x.network=? AND x.signature=? AND x.fee_payer=? AND x.fee_atoms=? AND e.event_kind=? AND e.instruction_index=? AND LOWER(e.mint)=? AND e.asset_id=? AND e.source_owner=? AND e.recipient_owner=? AND e.amount_atoms=?)`, facts.Network, p.TxHash, p.Sender, facts.FeeAtoms, kind, ix, contract, p.AssetId, p.Sender, p.Recipient, basePayoutAtoms(p))
+			logIndex, e = verifiedBaseDelivery(ctx, tx, p, facts, stored.Receipt.Event.Instruction)
 			if e != nil {
 				return e
-			}
-			if !delivered {
-				return chainsend.ErrConflict
 			}
 			status, recovery, bearer, state = chainsend.BaseConfirmed, chainsend.RecoveryConfirmed, v.Responsibility, SurplusReturned
 			pending, charged, e = baseSurplusBalance(v.Asset, a, bearer, facts.FeeAtoms, basePayoutAtoms(p))
@@ -288,15 +275,8 @@ func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePa
 				state = SurplusResidual
 			}
 		}
-		res, e := tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6)
- WHERE id=? AND tx_hash=? AND state IN (?,?)`, status, logIndex, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
-		if e != nil {
+		if e = finishBasePayout(ctx, tx, p, status, recovery, logIndex); e != nil {
 			return e
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return err
-		} else if n != 1 {
-			return chainsend.ErrConflict
 		}
 		if _, e = tx.ExecCtx(ctx, "UPDATE chain_base_surplus_attempt SET actual_wei=?,failure_json=?,fee_bearer=? WHERE id=?", facts.FeeAtoms, proof, bearer, a.Id); e != nil {
 			return e
@@ -304,4 +284,41 @@ func (s *BaseSurplusReturns) SettleBaseSurplus(ctx context.Context, p *pm.BasePa
 		_, e = tx.ExecCtx(ctx, "UPDATE chain_base_surplus_return SET state=?,pending_atoms=?,charged_atoms=? WHERE event_id=?", state, pending, charged, v.Event)
 		return e
 	})
+}
+
+// Check the persisted original event, including the USDC contract and log
+// position. A node acknowledgement alone is not evidence of delivery.
+func verifiedBaseDelivery(ctx context.Context, tx sqlx.Session, p *pm.BasePayout, facts chainreceipt.Transaction, ix int) (any, error) {
+	kind, contract := chainreceipt.EVMValue, ""
+	var logIndex any
+	if p.AssetId == baseusdc.AssetID {
+		kind, contract = chainreceipt.EVMLog, strings.ToLower(baseusdc.SepoliaContract)
+		logIndex = ix
+	} else if ix != 0 {
+		return nil, chainsend.ErrConflict
+	}
+	var delivered bool
+	e := tx.QueryRowCtx(ctx, &delivered, `SELECT EXISTS(SELECT 1 FROM chain_observed_transaction x JOIN chain_transfer_event e ON e.transaction_id=x.id
+ WHERE x.network=? AND x.signature=? AND x.fee_payer=? AND x.fee_atoms=? AND e.event_kind=? AND e.instruction_index=? AND LOWER(e.mint)=? AND e.asset_id=? AND e.source_owner=? AND e.recipient_owner=? AND e.amount_atoms=?)`, facts.Network, p.TxHash, p.Sender, facts.FeeAtoms, kind, ix, contract, p.AssetId, p.Sender, p.Recipient, basePayoutAtoms(p))
+	if e != nil {
+		return nil, e
+	}
+	if !delivered {
+		return nil, chainsend.ErrConflict
+	}
+	return logIndex, nil
+}
+
+func finishBasePayout(ctx context.Context, tx sqlx.Session, p *pm.BasePayout, status, recovery string, logIndex any) error {
+	res, e := tx.ExecCtx(ctx, `UPDATE base_payout SET state=?,transfer_log_index=?,recovery_state=?,recovery_lease_until=NULL,recovery_checked_at=UTC_TIMESTAMP(6),recovery_error='',updated_at=UTC_TIMESTAMP(6)
+ WHERE id=? AND tx_hash=? AND state IN (?,?)`, status, logIndex, recovery, p.Id, p.TxHash, chainsend.Signed, chainsend.Submitted)
+	if e != nil {
+		return e
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return chainsend.ErrConflict
+	}
+	return nil
 }

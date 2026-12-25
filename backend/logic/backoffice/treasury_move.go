@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/big"
 	"regexp"
 	"strings"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
-	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
@@ -19,22 +19,24 @@ import (
 )
 
 const (
-	TreasuryMoveRealm Realm = "treasury_move"
-	MoveSweep               = "sweep"
-	MoveRebalance           = "rebalance"
-	MoveActive              = "active"
-	MovePending             = "pending"
-	MoveApproved            = "approved"
-	MoveRejected            = "rejected"
-	MoveSending             = "sending"
-	MoveDelivered           = "delivered"
-	MoveFailed              = "failed"
-	MoveCancelled           = "cancelled"
-	MoveApprove             = "approve"
-	MoveReject              = "reject"
-	MoveCancel              = "cancel"
-	actionApplyMove         = "treasury_move_apply"
-	solScale                = 9
+	TreasuryMoveRealm     Realm = "treasury_move"
+	MoveSweep                   = "sweep"
+	MoveRebalance               = "rebalance"
+	MoveActive                  = "active"
+	MovePending                 = "pending"
+	MoveApproved                = "approved"
+	MoveRejected                = "rejected"
+	MoveSending                 = "sending"
+	MoveDelivered               = "delivered"
+	MoveFailed                  = "failed"
+	MoveCancelled               = "cancelled"
+	MoveApprove                 = "approve"
+	MoveReject                  = "reject"
+	MoveCancel                  = "cancel"
+	actionApplyMove             = "treasury_move_apply"
+	solScale                    = 9
+	ethScale                    = 18
+	treasuryTokenDecimals       = 6
 )
 
 type MoveRequest struct {
@@ -45,17 +47,21 @@ type TreasuryMove = model.TreasuryMove
 
 type MoveEstimator interface {
 	Catalog() []chainassets.Network
+	BaseTreasuryBudget(ctx context.Context, asset, from, to string, amount *big.Int, reviewedWei string) (string, error)
 	TreasuryMoveFees(ctx context.Context, asset, sender, recipient, atoms string) (fee, funding int64, err error)
 }
 
 var moveRequestKey = regexp.MustCompile("^[0-9a-f]{64}$")
-var moveAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,19})(\.[0-9]{1,9})?$`)
+var moveAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,19})(\.[0-9]{1,18})?$`)
 
 func moveDecimals(asset string) int32 {
+	if asset == chainassets.BaseSepoliaETH {
+		return ethScale
+	}
 	if asset == chainassets.SolanaDevnetSOL {
 		return solScale
 	}
-	return solanaspl.Decimals
+	return treasuryTokenDecimals
 }
 
 func MoveQuantity(r TreasuryMove) (string, error) {
@@ -68,18 +74,39 @@ func MoveQuantity(r TreasuryMove) (string, error) {
 
 func MoveSOL(lamports int64) string { return decimal.New(lamports, -solScale).String() }
 
+func MoveETH(wei string) (string, error) {
+	v, err := baseSurplusAmount(wei)
+	if err != nil {
+		return "", err
+	}
+	return decimal.NewFromBigInt(v, -ethScale).String(), nil
+}
+
 func (q MoveRequest) proposal(admin int64) (TreasuryMove, error) {
 	q.Reason = strings.TrimSpace(q.Reason)
 	if !moveRequestKey.MatchString(q.RequestKey) || !reasonOK(q.Reason) || !moveAmount.MatchString(q.Quantity) ||
 		(q.Purpose != MoveSweep && q.Purpose != MoveRebalance) || q.Sender == q.Recipient {
 		return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
 	}
+	network := chainassets.SolanaDevnet
+	if chainassets.IsBaseWithdrawalAsset(q.AssetID) {
+		network = chainassets.BaseSepolia
+		if chainassets.CheckBaseWithdrawalTreasury(q.Sender) != nil || chainassets.CheckBaseWithdrawalTreasury(q.Recipient) != nil {
+			return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
+		}
+		q.Sender, q.Recipient = strings.ToLower(q.Sender), strings.ToLower(q.Recipient)
+		if q.Sender == q.Recipient {
+			return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
+		}
+	} else if _, fraction, _ := strings.Cut(q.Quantity, "."); len(fraction) > solScale {
+		return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
+	}
 	value, err := decimal.NewFromString(q.Quantity)
 	atoms := value.Shift(moveDecimals(q.AssetID))
-	if err != nil || !atoms.IsPositive() || !atoms.IsInteger() || !atoms.BigInt().IsUint64() {
+	if err != nil || !atoms.IsPositive() || !atoms.IsInteger() || (network == chainassets.SolanaDevnet && !atoms.BigInt().IsUint64()) {
 		return TreasuryMove{}, apperror.New(apperror.InvalidArgument, err)
 	}
-	return TreasuryMove{ApplicantId: admin, RequestKey: q.RequestKey, Network: chainassets.SolanaDevnet,
+	return TreasuryMove{ApplicantId: admin, RequestKey: q.RequestKey, Network: network,
 		Sender: q.Sender, ActiveSender: sql.NullString{String: q.Sender, Valid: true}, Recipient: q.Recipient,
 		AssetId: q.AssetID, AmountAtoms: atoms.String(), Purpose: q.Purpose, Reason: q.Reason, State: MovePending}, nil
 }
@@ -89,8 +116,15 @@ func (q MoveRequest) proposal(admin int64) (TreasuryMove, error) {
 func (m *store) checkMoveRoute(ctx context.Context, r TreasuryMove, wallets []TreasuryAddress) error {
 	var payoutSource, payoutTarget, collection bool
 	for _, w := range wallets {
-		if w.Address == "" {
+		if w.Address == "" || (w.Network != "" && w.Network != r.Network) {
 			continue
+		}
+		if r.Network == chainassets.BaseSepolia {
+			addr, e := chainassets.NormalizeBaseAddress(w.Address)
+			if e != nil {
+				continue
+			}
+			w.Address = addr
 		}
 		switch w.Role {
 		case WalletWithdrawal, WalletSettlement:
@@ -112,10 +146,13 @@ func (m *store) checkMoveRoute(ctx context.Context, r TreasuryMove, wallets []Tr
 			return apperror.New(apperror.InvalidArgument, errors.New("unknown collection address"))
 		}
 	}
-	// A token payout also consumes SOL. Any unclosed payout blocks this source.
+	// Token payouts consume native gas too. An open payout blocks the entire source.
 	var busy bool
-	err := m.conn.QueryRowCtx(ctx, &busy, `SELECT EXISTS(SELECT 1 FROM solana_payout WHERE sender=? AND state NOT IN (?,?) AND recovery_state NOT IN (?,?))`,
-		r.Sender, chainsend.SolanaConfirmed, chainsend.SolanaFailed, chainsend.RecoveryConfirmed, chainsend.RecoveryFailed)
+	query, confirmed, failed := `SELECT EXISTS(SELECT 1 FROM solana_payout WHERE sender=? AND state NOT IN (?,?) AND recovery_state NOT IN (?,?))`, chainsend.SolanaConfirmed, chainsend.SolanaFailed
+	if r.Network == chainassets.BaseSepolia {
+		query, confirmed, failed = `SELECT EXISTS(SELECT 1 FROM base_payout WHERE sender=? AND state NOT IN (?,?) AND recovery_state NOT IN (?,?))`, chainsend.BaseConfirmed, chainsend.BaseFailed
+	}
+	err := m.conn.QueryRowCtx(ctx, &busy, query, r.Sender, confirmed, failed, chainsend.RecoveryConfirmed, chainsend.RecoveryFailed)
 	if err != nil {
 		return err
 	}
@@ -125,30 +162,54 @@ func (m *store) checkMoveRoute(ctx context.Context, r TreasuryMove, wallets []Tr
 	return nil
 }
 
-func (s *Service) estimateMove(ctx context.Context, r TreasuryMove, wallets []TreasuryAddress, node MoveEstimator) (int64, int64, error) {
-	if err := s.store.checkMoveRoute(ctx, r, wallets); err != nil {
-		return 0, 0, err
+func (s *Service) estimateMove(ctx context.Context, r *TreasuryMove, wallets []TreasuryAddress, node MoveEstimator) error {
+	if err := s.store.checkMoveRoute(ctx, *r, wallets); err != nil {
+		return err
 	}
 	for _, network := range node.Catalog() {
-		if network.ID != chainassets.SolanaDevnet || !network.Testnet || !network.Enabled {
+		if network.ID != r.Network || !network.Testnet || !network.Enabled {
 			continue
 		}
 		for _, asset := range network.Assets {
 			if asset.ID != r.AssetId {
 				continue
 			}
+			if r.Network == chainassets.BaseSepolia {
+				n, e := baseSurplusAmount(r.AmountAtoms)
+				if e != nil {
+					return e
+				}
+				budget, e := node.BaseTreasuryBudget(ctx, r.AssetId, r.Sender, r.Recipient, n, r.FeeWei)
+				if errors.Is(e, chainassets.ErrBaseWithdrawalTermsChanged) {
+					return apperror.New(apperror.Conflict, e)
+				}
+				if e != nil {
+					var business *apperror.Error
+					if errors.As(e, &business) {
+						return e
+					}
+					return apperror.New(apperror.ServiceUnavailable, e)
+				}
+				v, e := baseSurplusAmount(budget)
+				if e != nil || v.Sign() <= 0 {
+					return apperror.New(apperror.ServiceUnavailable, errors.New("invalid Base fee budget"))
+				}
+				r.FeeWei = budget
+				return nil
+			}
 			fee, funding, err := node.TreasuryMoveFees(ctx, r.AssetId, r.Sender, r.Recipient, r.AmountAtoms)
 			if err != nil {
-				return 0, 0, err
+				return err
 			}
 			if fee <= 0 || funding < 0 || (r.AssetId == chainassets.SolanaDevnetSOL && funding != 0) {
-				return 0, 0, apperror.New(apperror.ServiceUnavailable, errors.New("invalid Devnet network costs"))
+				return apperror.New(apperror.ServiceUnavailable, errors.New("invalid Devnet network costs"))
 			}
-			return fee, funding, nil
+			r.FeeLamports, r.FundingLamports = fee, funding
+			return nil
 		}
-		return 0, 0, apperror.New(apperror.InvalidArgument, errors.New("unsupported Devnet asset"))
+		return apperror.New(apperror.InvalidArgument, errors.New("unsupported transfer asset"))
 	}
-	return 0, 0, apperror.New(apperror.ServiceUnavailable, errors.New("Devnet disabled"))
+	return apperror.New(apperror.ServiceUnavailable, errors.New("transfer network disabled"))
 }
 
 func (s *Service) authorizeMove(ctx context.Context, a Actor) error {
@@ -180,7 +241,7 @@ func (s *Service) ApplyTreasuryMove(ctx context.Context, a Actor, q MoveRequest,
 	if prev, e := find(); !errors.Is(e, model.ErrNotFound) {
 		return prev, e
 	}
-	r.FeeLamports, r.FundingLamports, err = s.estimateMove(ctx, r, wallets, node)
+	err = s.estimateMove(ctx, &r, wallets, node)
 	if err != nil {
 		return TreasuryMove{}, err
 	}
@@ -200,7 +261,7 @@ func (s *Service) ApplyTreasuryMove(ctx context.Context, a Actor, q MoveRequest,
 		if e != nil {
 			return e
 		}
-		summary := fmt.Sprintf("%s %s %s -> %s %s atoms=%s gas=%d funding=%d", r.State, r.Purpose, r.Sender, r.Recipient, r.AssetId, r.AmountAtoms, r.FeeLamports, r.FundingLamports)
+		summary := fmt.Sprintf("%s %s %s -> %s %s atoms=%s lamports=%d funding=%d wei=%s", r.State, r.Purpose, r.Sender, r.Recipient, r.AssetId, r.AmountAtoms, r.FeeLamports, r.FundingLamports, r.FeeWei)
 		return s.audit(ctx, m, a, actionApplyMove, TreasuryMoveRealm, &Account{Id: r.Id}, "", summary, r.Reason, ResultSuccess)
 	})
 	var dup *mysql.MySQLError
@@ -216,20 +277,23 @@ func (s *Service) ApplyTreasuryMove(ctx context.Context, a Actor, q MoveRequest,
 	return find()
 }
 
-func (s *Service) AdminTreasuryMoves(ctx context.Context, a Actor, scope string, page int64) (items []TreasuryMove, more, enabled bool, err error) {
+func (s *Service) AdminTreasuryMoves(ctx context.Context, a Actor, network, scope string, page int64) (items []TreasuryMove, more, enabled bool, err error) {
 	if err = s.authorizeReconciliation(ctx, a, page); err != nil {
 		return
 	}
-	query := "SELECT * FROM treasury_move"
+	if network != chainassets.SolanaDevnet && network != chainassets.BaseSepolia {
+		return nil, false, false, apperror.New(apperror.InvalidArgument, nil)
+	}
+	query := "SELECT * FROM treasury_move WHERE network=?"
 	switch scope {
 	case MoveActive:
-		query += " WHERE active_sender IS NOT NULL"
+		query += " AND active_sender IS NOT NULL"
 	case ReconcileAll:
 	default:
 		err = apperror.New(apperror.InvalidArgument, nil)
 		return
 	}
-	err = s.store.conn.QueryRowsCtx(ctx, &items, query+" ORDER BY id DESC LIMIT ? OFFSET ?", PageSize+1, (page-1)*PageSize)
+	err = s.store.conn.QueryRowsCtx(ctx, &items, query+" ORDER BY id DESC LIMIT ? OFFSET ?", network, PageSize+1, (page-1)*PageSize)
 	if len(items) > PageSize {
 		items = items[:PageSize]
 		more = true

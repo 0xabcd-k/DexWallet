@@ -38,7 +38,7 @@ var (
 	receiveKey                 = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 )
 
-// TreasuryMovePrefix marks Devnet transfers between platform wallets, including
+// TreasuryMovePrefix marks internal transfers between platform wallets, including
 // addresses which have never been registered for customer collections.
 const TreasuryMovePrefix = "treasury-move:"
 
@@ -560,7 +560,7 @@ func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64
 		}
 		if version >= 72 {
 			var change bool
-			if err := a.conn.QueryRowCtx(ctx, &change, "SELECT EXISTS(SELECT 1 FROM base_payout WHERE tx_hash=? AND request_key LIKE 'merchant-change:%')", k.Signature); err != nil {
+			if err := a.conn.QueryRowCtx(ctx, &change, "SELECT EXISTS(SELECT 1 FROM base_payout WHERE tx_hash=? AND (request_key LIKE 'merchant-change:%' OR request_key LIKE ?))", k.Signature, TreasuryMovePrefix+"%"); err != nil {
 				return empty, err
 			}
 			if change {
@@ -678,7 +678,7 @@ func (a *Attribution) checkBaseDepositReservation(ctx context.Context, raw, sour
 	}
 	if version >= 71 {
 		var reserved bool
-		err := a.conn.QueryRowCtx(ctx, &reserved, `SELECT EXISTS(SELECT 1 FROM base_deposit_order WHERE tx_hash=?) OR EXISTS(SELECT 1 FROM base_payout WHERE tx_hash=? AND request_key LIKE 'merchant-change:%')`, evidence.Receipt.TransactionHash, evidence.Receipt.TransactionHash)
+		err := a.conn.QueryRowCtx(ctx, &reserved, `SELECT EXISTS(SELECT 1 FROM base_deposit_order WHERE tx_hash=?) OR EXISTS(SELECT 1 FROM base_payout WHERE tx_hash=? AND (request_key LIKE 'merchant-change:%' OR request_key LIKE ?))`, evidence.Receipt.TransactionHash, evidence.Receipt.TransactionHash, TreasuryMovePrefix+"%")
 		if err != nil {
 			return err
 		}

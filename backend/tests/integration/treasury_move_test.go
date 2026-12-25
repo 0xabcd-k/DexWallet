@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -16,6 +17,10 @@ import (
 type moveProbe struct {
 	fee, funding int64
 	beforeReturn func()
+}
+
+func (p moveProbe) BaseTreasuryBudget(context.Context, string, string, string, *big.Int, string) (string, error) {
+	panic("unexpected Base estimate")
 }
 
 func (p moveProbe) Catalog() []chainassets.Network {
@@ -147,11 +152,11 @@ func TestTreasuryMoves(t *testing.T) {
 	if r, e = s.ApplyTreasuryMove(ctx, owner, q, wallets, node); e != nil || r.AmountAtoms != "1000000" {
 		t.Fatal("USDT", r, e)
 	}
-	rows, more, enabled, e := s.AdminTreasuryMoves(ctx, reviewer, bo.MoveActive, 1)
+	rows, more, enabled, e := s.AdminTreasuryMoves(ctx, reviewer, chainassets.SolanaDevnet, bo.MoveActive, 1)
 	if e != nil || more || !enabled || len(rows) != 1 || rows[0].Id != r.Id {
 		t.Fatal("active", rows, e)
 	}
-	rows, _, _, e = s.AdminTreasuryMoves(ctx, owner, bo.ReconcileAll, 1)
+	rows, _, _, e = s.AdminTreasuryMoves(ctx, owner, chainassets.SolanaDevnet, bo.ReconcileAll, 1)
 	if e != nil || len(rows) != 3 || rows[1].State != bo.MoveRejected || rows[2].State != bo.MoveCancelled {
 		t.Fatal("history", rows, e)
 	}

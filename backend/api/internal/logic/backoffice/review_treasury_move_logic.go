@@ -8,7 +8,6 @@ import (
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/httpapi"
 	domain "github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
-	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/svc"
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
@@ -36,7 +35,7 @@ func (l *ReviewTreasuryMoveLogic) ReviewTreasuryMove(req *types.ReviewTreasuryMo
 		return nil, err
 	}
 	s := l.svcCtx
-	row, err := s.Backoffice.ReviewTreasuryMove(l.ctx, a.Actor, domain.MoveDecision{Idx: req.Idx, ExpectedState: req.ExpectedState, Decision: req.Decision, Reason: req.Reason}, s.Config.TreasuryAddresses(chainassets.SolanaDevnet), s.ChainAssets)
+	row, err := s.Backoffice.ReviewTreasuryMove(l.ctx, a.Actor, domain.MoveDecision{Idx: req.Idx, ExpectedState: req.ExpectedState, Decision: req.Decision, Reason: req.Reason}, s.Config.TreasuryMoveAddresses(), s.ChainAssets)
 	if err != nil {
 		return nil, err
 	}

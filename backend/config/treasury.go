@@ -11,7 +11,7 @@ func (c Config) TreasuryAddresses(network string) []domain.TreasuryAddress {
 	var out []domain.TreasuryAddress
 	add := func(role, addr string) {
 		if addr != "" {
-			out = append(out, domain.TreasuryAddress{Address: addr, Role: role})
+			out = append(out, domain.TreasuryAddress{Address: addr, Role: role, Network: network})
 		}
 	}
 	if w := c.Withdrawal; w != nil {
@@ -77,4 +77,9 @@ func (c Config) TreasuryAddresses(network string) []domain.TreasuryAddress {
 		}
 	}
 	return out
+}
+
+// Review resolves the network from the immutable request, never from the reviewer.
+func (c Config) TreasuryMoveAddresses() []domain.TreasuryAddress {
+	return append(c.TreasuryAddresses(chainassets.SolanaDevnet), c.TreasuryAddresses(chainassets.BaseSepolia)...)
 }

@@ -1,7 +1,7 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "dc4fe9cb76640bf26f655ef918cd7e88701e3258ccc738b7aac42723b271505b",
-    "backend/api/internal/types/types.go": "5c6733add80b97f3f4752d4cfecd5995b530327987879577d9cf144e270dd86e",
+    "backend/api/internal/types/types.go": "7014a3fea3cade26d8267475e4940a66449da829eb85cb9645c40a4727cb8933",
     "backend/apperror/codes_gen.go": "ccfdbdf6590de007c090f3bac270aaa84a1af360da8f60a70ab1bb62d8261458",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -53,7 +53,7 @@
     "backend/model/backoffice/merchant_ton_settlement_attempt_model_gen.go": "aba0f806173015acbdb3fb1ec99644321edef828dc4ff44daa193fd50b4f87e0",
     "backend/model/backoffice/merchant_user_model_gen.go": "cae3d2365267248dff497a58a2d71cb2fe116b221510426073f4f59e1be82e84",
     "backend/model/backoffice/merchant_webhook_model_gen.go": "48a5355d6cad9d35987097d577f2abf55935b97b16a1ceda7fd8aaf99643db64",
-    "backend/model/backoffice/treasury_move_model_gen.go": "8f5d4226704dedae42444f02184a6691b2fabfca0fd6a6ca8ae1265ee3faa64a",
+    "backend/model/backoffice/treasury_move_model_gen.go": "1b1840d2934194facf8ba93a3c3e1fec0375156b3ae950ab0e906cbecb161d2f",
     "backend/model/chainreceipt/base_receive_candidate_model_gen.go": "9d7150db56c5bac4c09379f8739834360ab334f532db84a9e8f057fee61ca266",
     "backend/model/chainreceipt/base_receive_cursor_model_gen.go": "426ab5f92c78542e7315f43a9cabf17a0bf9e30eeb588ef1348fe81c138fbe5e",
     "backend/model/chainreceipt/chain_base_surplus_attempt_model_gen.go": "d12fb6c9f33536c770cbaefe190553d97415f25c3601cf672e2beeab9164b0b3",
@@ -104,7 +104,7 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "107d065be6d337d70798b450af2c545e5b50eaac9e3b9c08b7cb0dc878a62a35"
+    "frontend/packages/api-contract/src/platform.ts": "6b0d2cdb1b587da1906dc827deea5e922a272312c2fb18a31441a7f5bd519169"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",

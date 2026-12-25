@@ -329,8 +329,12 @@ ALTER TABLE merchant_sol_evidence_review
 
 ALTER TABLE `treasury_move`
   ADD CONSTRAINT `ck_move_details` CHECK (
-    `network`='solana-devnet' AND `purpose` IN ('sweep','rebalance') AND `sender`<>`recipient`
-    AND `applicant_id`>0 AND `fee_lamports`>0 AND `funding_lamports`>=0 AND `reason`<>''),
+    `purpose` IN ('sweep','rebalance') AND `sender`<>`recipient` AND `applicant_id`>0 AND `reason`<>''
+    AND ((`network`='solana-devnet' AND `fee_lamports`>0 AND `funding_lamports`>=0 AND `base_payout_id` IS NULL
+          AND `fee_wei`='' AND `actual_fee_wei`='' AND CHAR_LENGTH(`amount_atoms`)<=20)
+      OR (`network`='base-sepolia' AND `asset_id` IN ('base-sepolia:eth','base-sepolia:usdc') AND `payout_id` IS NULL
+          AND `fee_lamports`=0 AND `funding_lamports`=0 AND `actual_fee_lamports`=0 AND `funded_lamports`=0
+          AND REGEXP_LIKE(`fee_wei`,'^[1-9][0-9]{0,77}$')))),
   ADD CONSTRAINT `ck_move_state` CHECK (
     ((`state` IN ('pending','approved','sending') AND `active_sender` IS NOT NULL AND `active_sender`=`sender`)
       OR (`state` IN ('rejected','cancelled','delivered','failed') AND `active_sender` IS NULL))
@@ -338,9 +342,10 @@ ALTER TABLE `treasury_move`
     AND ((`state` IN ('pending','cancelled') AND `reviewer_id`=0 AND `reviewed_at` IS NULL AND `review_reason`='')
       OR (`state` IN ('approved','rejected','cancelled','sending','delivered','failed') AND `reviewer_id`>0 AND `reviewer_id`<>`applicant_id` AND `reviewed_at` IS NOT NULL AND `review_reason`<>''))),
   ADD CONSTRAINT `ck_move_execution` CHECK (
-    ((`state` IN ('sending','delivered','failed') AND `payout_id` IS NOT NULL AND `payout_signature`<>'')
-      OR (`state` NOT IN ('sending','delivered','failed') AND `payout_id` IS NULL AND `payout_signature`=''))
-    AND ((`state` IN ('delivered','failed') AND `finished_at` IS NOT NULL AND `actual_fee_lamports`>0)
-      OR (`state` NOT IN ('delivered','failed') AND `finished_at` IS NULL AND `actual_fee_lamports`=0))
+    ((`state` IN ('sending','delivered','failed') AND COALESCE(`payout_id`,`base_payout_id`) IS NOT NULL AND `payout_signature`<>'')
+      OR (`state` NOT IN ('sending','delivered','failed') AND `payout_id` IS NULL AND `base_payout_id` IS NULL AND `payout_signature`=''))
+    AND ((`state` IN ('delivered','failed') AND `finished_at` IS NOT NULL
+          AND (`actual_fee_lamports`>0 OR REGEXP_LIKE(`actual_fee_wei`,'^[1-9][0-9]{0,77}$')))
+      OR (`state` NOT IN ('delivered','failed') AND `finished_at` IS NULL AND `actual_fee_lamports`=0 AND `actual_fee_wei`=''))
     AND ((`state`='failed')=(`failure_evidence` IS NOT NULL))
     AND `funded_lamports`>=0 AND (`state`='delivered' OR `funded_lamports`=0));

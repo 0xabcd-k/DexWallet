@@ -464,8 +464,9 @@ type AdminTreasuryMovesData struct {
 }
 
 type AdminTreasuryMovesRequest struct {
-	Page  int64  `form:"page,default=1,range=[1:1000000]"`
-	Scope string `form:"scope,default=active,options=active|all"`
+	Network string `form:"network,default=solana-devnet,options=solana-devnet|base-sepolia"`
+	Page    int64  `form:"page,default=1,range=[1:1000000]"`
+	Scope   string `form:"scope,default=active,options=active|all"`
 }
 
 type AdminTreasuryMovesResponse struct {
@@ -5332,6 +5333,8 @@ type TreasuryMove struct {
 	Idx          string `json:"idx"`
 	State        string `json:"state,options=pending|approved|rejected|cancelled|sending|delivered|failed"`
 	Signature    string `json:"signature"`
+	FeeEth       string `json:"feeEth,optional,omitempty"`
+	ActualFeeEth string `json:"actualFeeEth,optional,omitempty"`
 	ActualFeeSol string `json:"actualFeeSol"`
 	FundedSol    string `json:"fundedSol"`
 	FinishedAt   int64  `json:"finishedAt"`

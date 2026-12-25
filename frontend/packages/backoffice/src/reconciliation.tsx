@@ -349,7 +349,7 @@ function MoveRequests({ report }: { report: AdminTreasuryData }) {
   const [scope, setScope] = useState<'active' | 'all'>('active');
   const [page, setPage] = useState(1);
   const [revision, reload] = useState(0);
-  const { data, error } = useReconciliation<AdminTreasuryMovesData>(movePath + '?' + new URLSearchParams({ scope, page: String(page) }), revision);
+  const { data, error } = useReconciliation<AdminTreasuryMovesData>(movePath + '?' + new URLSearchParams({ network: report.network, scope, page: String(page) }), revision);
   const load = (next: typeof scope) => { setScope(next); setPage(1); reload(n => n + 1); };
   return <section className="md-orders tr-moves">
     <div className="md-bar">
@@ -358,7 +358,7 @@ function MoveRequests({ report }: { report: AdminTreasuryData }) {
         {(['active', 'all'] as const).map(key => <button key={key} aria-pressed={scope === key} onClick={() => load(key)}>{t('tmScope_' + key)}</button>)}
       </div>
     </div>
-    <p>{t('tmBoundary')}</p>
+    <p>{t(report.network === 'base-sepolia' ? 'tmBaseBoundary' : 'tmBoundary')}</p>
     {error !== undefined ? <Failure error={error}/> : !data ? <p role="status">{t('common:loading')}</p> : <>
       <TreasuryMovePanel report={report} data={data} reload={() => load('all')}/>
       <Paging page={page} count={data.items.length} hasMore={data.hasMore} busy={false} onPage={setPage}/>
@@ -375,6 +375,7 @@ function TreasuryBook() {
   const network = treasuryNetworks.find(key => params.get('network') === key) ?? treasuryNetworks[0];
   const n = Number(params.get('page'));
   const page = Number.isInteger(n) && n > 0 && n <= 1000000 ? n : 1;
+  const supportsMoves = network === 'solana-devnet' || network === 'base-sepolia';
   const query = new URLSearchParams({ network, page: String(page) });
   const { data, error } = useReconciliation<AdminTreasuryData>('/reconciliation/treasury?' + query, revision);
   const change = (id: string, next = 1) => setParams({ book: 'treasury', network: id, page: String(next) }, { state });
@@ -395,9 +396,9 @@ function TreasuryBook() {
     </div>
     {error !== undefined ? <><p>{t('rcFailed')}</p><Failure error={error}/></> :
       !data ? <p role="status">{t('common:loading')}</p> : <>
-      {network === 'solana-devnet' && <>
+      {supportsMoves && <>
         <Button aria-expanded={moves} onClick={() => setMoves(v => !v)}>{t(moves ? 'tmClose' : 'tmTitle')}</Button>
-        {moves && <MoveRequests report={data}/>}
+        {moves && <MoveRequests key={network} report={data}/>}
       </>}
       <section className="md-orders">
         <h2>{t('trCoverage')}</h2>
@@ -409,7 +410,7 @@ function TreasuryBook() {
             { title: t('trBalance'), align: 'right', render: (_, a) => a.payoutBalance || '—' },
             { title: t('trPending'), align: 'right', render: (_, a) => <>{a.pending}<small>{t('trEvents', { total: a.pendingCount })}</small></> },
             { title: t('trReserved'), align: 'right', render: (_, a) => <>{a.reserved}<small>{t('trFlight')} · {a.inFlight}</small></> },
-            ...(network === 'solana-devnet' ? [{ title: t('trInternal'), align: 'right' as const, dataIndex: 'internalInFlight' }] : []),
+            ...(supportsMoves ? [{ title: t('trInternal'), align: 'right' as const, dataIndex: 'internalInFlight' }] : []),
             { title: t('trOverlap'), align: 'right', dataIndex: 'refundOverlap' },
             { title: t('trHeadroom'), width: 220, align: 'right', render: (_, a) => <>
               <strong className={a.issues.length ? 'rc-delta' : ''}>{a.headroom || '—'}</strong>

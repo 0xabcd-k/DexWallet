@@ -38,7 +38,7 @@ func approvedMove(t *testing.T, ctx context.Context, name string, db *sql.DB, s 
 	if e != nil {
 		t.Fatal(e)
 	}
-	d := bo.MoveDecision{Idx: idx, ExpectedState: bo.MovePending, Decision: bo.MoveApprove, Reason: "verified Devnet routes and caps"}
+	d := bo.MoveDecision{Idx: idx, ExpectedState: bo.MovePending, Decision: bo.MoveApprove, Reason: "verified testnet routes and caps"}
 	r, e = s.ReviewTreasuryMove(ctx, reviewer, d, wallets, chain)
 	if e != nil || r.State != bo.MoveApproved {
 		t.Fatal("review", e)

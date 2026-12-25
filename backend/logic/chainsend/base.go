@@ -38,22 +38,25 @@ type BaseNode interface {
 	PendingBaseNonce(context.Context, string) (uint64, error)
 	SubmitBaseETH(context.Context, *types.Transaction) error
 }
-type BaseSurplusSettlement interface {
-	ValidateBaseSurplus(context.Context, *model.BasePayout) (string, error)
-	SettleBaseSurplus(context.Context, *model.BasePayout, chainreceipt.Stored, *chainreceipt.BasePayoutFailure) error
+
+// A bound payout requires the specific business record to authorize the
+// original hash and its budget, including during background recovery.
+type BaseBoundSettlement interface {
+	ValidateBasePayout(context.Context, *model.BasePayout) (string, error)
+	SettleBasePayout(context.Context, *model.BasePayout, chainreceipt.Stored, *chainreceipt.BasePayoutFailure) error
 }
 
 type Base struct {
-	surplus          BaseSurplusSettlement
-	conn             sqlx.SqlConn
-	rows             model.BasePayoutModel
-	sender           string
-	node             BaseNode
-	receipts         *chainreceipt.BaseService
-	settleWithdrawal BaseWithdrawalSettlement
-	settleChange     BaseWithdrawalSettlement
-	settleRefund     BaseWithdrawalSettlement
-	settleMerchant   BaseWithdrawalSettlement
+	surplus, treasury BaseBoundSettlement
+	conn              sqlx.SqlConn
+	rows              model.BasePayoutModel
+	sender            string
+	node              BaseNode
+	receipts          *chainreceipt.BaseService
+	settleWithdrawal  BaseWithdrawalSettlement
+	settleChange      BaseWithdrawalSettlement
+	settleRefund      BaseWithdrawalSettlement
+	settleMerchant    BaseWithdrawalSettlement
 }
 
 func baseAddress(address string) (string, error) {
@@ -162,7 +165,7 @@ type BaseTransfer struct {
 // The caller explicitly approves the gas limit and both EIP-1559 caps. A new
 // business key may reserve only the current pending nonce on this test wallet.
 func (s *Base) Prepare(ctx context.Context, key string, payment BaseTransfer) (*model.BasePayout, error) {
-	if strings.HasPrefix(key, MerchantSettlementPrefix) || strings.HasPrefix(key, MerchantChangePrefix) || strings.HasPrefix(key, MerchantRefundPrefix) || strings.HasPrefix(key, BaseSurplusPrefix) {
+	if strings.HasPrefix(key, MerchantSettlementPrefix) || strings.HasPrefix(key, MerchantChangePrefix) || strings.HasPrefix(key, MerchantRefundPrefix) || strings.HasPrefix(key, BaseSurplusPrefix) || strings.HasPrefix(key, chainreceipt.TreasuryMovePrefix) {
 		return nil, ErrInvalidRequest
 	}
 	if payment.AssetID == "" {
@@ -302,13 +305,20 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	}
 	settlement := strings.HasPrefix(key, MerchantSettlementPrefix)
 	refund := strings.HasPrefix(key, MerchantRefundPrefix)
-	surplus := strings.HasPrefix(key, BaseSurplusPrefix)
+	var handler BaseBoundSettlement
+	restricted := false
+	switch {
+	case strings.HasPrefix(key, BaseSurplusPrefix):
+		handler, restricted = s.surplus, true
+	case strings.HasPrefix(key, chainreceipt.TreasuryMovePrefix):
+		handler, restricted = s.treasury, true
+	}
 	var boundBudget string
-	if surplus {
-		if s.surplus == nil || !chainassets.IsBaseWithdrawalAsset(row.AssetId) {
+	if restricted {
+		if handler == nil || !chainassets.IsBaseWithdrawalAsset(row.AssetId) {
 			return row, ErrConflict
 		}
-		boundBudget, err = s.surplus.ValidateBaseSurplus(ctx, row)
+		boundBudget, err = handler.ValidateBasePayout(ctx, row)
 		if err != nil {
 			return row, err
 		}
@@ -350,17 +360,17 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	var logIndex sql.NullInt64
 	var stored chainreceipt.Stored
 	if row.AssetId == baseusdc.AssetID {
-		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || settlement || refund || surplus || strings.HasPrefix(key, MerchantChangePrefix))
+		stored, err = s.receipts.RecordUSDCPayoutOutcome(ctx, row.TxHash, s.sender, row.Recipient, row.TokenAtoms, bound || settlement || refund || restricted || strings.HasPrefix(key, MerchantChangePrefix))
 		if err == nil {
 			logIndex = sql.NullInt64{Valid: true, Int64: int64(stored.Receipt.Event.Instruction)}
 		}
 	} else {
 		stored, err = s.receipts.RecordNativePayout(ctx, row.TxHash, s.sender, row.Recipient, row.WeiAmount)
 	}
-	if settlement || refund || surplus || row.MerchantBudgetWei.Valid {
+	if settlement || refund || restricted || row.MerchantBudgetWei.Valid {
 		settle := s.settleChange
-		if surplus {
-			settle = s.surplus.SettleBaseSurplus
+		if restricted {
+			settle = handler.SettleBasePayout
 		} else if settlement {
 			settle = s.settleMerchant
 		} else if refund {
@@ -409,7 +419,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	}
 	// After the first broadcast attempt a missing hash is inconclusive.
 	// Keep observing the original hash even when the pending nonce is unchanged.
-	if surplus && row.Attempts > 0 && errors.Is(err, chainreceipt.ErrBaseHashAbsent) {
+	if restricted && row.Attempts > 0 && errors.Is(err, chainreceipt.ErrBaseHashAbsent) {
 		return row, ErrOutcomeUnknown
 	}
 	if checkOnly || !errors.Is(err, chainreceipt.ErrBaseHashAbsent) {
@@ -426,15 +436,15 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 	if err != nil {
 		return row, err
 	}
-	if settlement || refund || surplus || row.MerchantBudgetWei.Valid {
-		if !refund && !settlement && !surplus {
+	if settlement || refund || restricted || row.MerchantBudgetWei.Valid {
+		if !refund && !settlement && !restricted {
 			boundBudget = row.MerchantBudgetWei.String
 		}
 		cap, e := baseUint(boundBudget)
 		if e != nil || cap.Sign() == 0 {
-			return row, errors.New("Base refund budget guard unavailable")
+			return row, errors.New("Base payout budget guard unavailable")
 		}
-		if surplus {
+		if restricted {
 			checker, ok := s.node.(interface {
 				CheckBaseSurplusBudget(context.Context, *types.Transaction, string, *big.Int) error
 			})
@@ -447,7 +457,7 @@ func (s *Base) step(ctx context.Context, key string, claim *recoveryClaim, check
 				CheckBaseChangeBudget(context.Context, *types.Transaction, string, *big.Int) error
 			})
 			if !ok {
-				return row, errors.New("Base refund budget guard unavailable")
+				return row, errors.New("Base payout budget guard unavailable")
 			}
 			err = guard.CheckBaseChangeBudget(ctx, tx, s.sender, cap)
 		}
@@ -513,8 +523,14 @@ func (r *BaseRecovery) WithMerchantRefund(f BaseWithdrawalSettlement) *BaseRecov
 	return r
 }
 
-func (s *Base) WithSurplus(f BaseSurplusSettlement) *Base { s.surplus = f; return s }
-func (r *BaseRecovery) WithSurplus(f BaseSurplusSettlement) *BaseRecovery {
+func (s *Base) WithSurplus(f BaseBoundSettlement) *Base { s.surplus = f; return s }
+func (r *BaseRecovery) WithSurplus(f BaseBoundSettlement) *BaseRecovery {
 	r.executor.WithSurplus(f)
+	return r
+}
+
+func (s *Base) WithTreasuryMove(f BaseBoundSettlement) *Base { s.treasury = f; return s }
+func (r *BaseRecovery) WithTreasuryMove(f BaseBoundSettlement) *BaseRecovery {
+	r.executor.WithTreasuryMove(f)
 	return r
 }

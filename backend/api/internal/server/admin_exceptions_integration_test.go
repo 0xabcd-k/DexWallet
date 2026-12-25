@@ -76,6 +76,16 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	if err := json.Unmarshal(moveRaw, &list); err != nil || len(list.Items) != 2 || list.Items[0].State != "failed" || list.Items[0].ActualFeeSol != "0.000005" || list.Items[0].FundedSol != "0" || list.Items[0].FinishedAt <= 0 || strings.Contains(string(moveRaw), "internal-proof") {
 		t.Fatal("failed move", string(moveRaw), err)
 	}
+	call("GET", moves+"?network=base-mainnet", admin, nil, 400, "INVALID_ARGUMENT")
+	if _, err := db.Exec(`INSERT INTO treasury_move(applicant_id,request_key,network,purpose,sender,recipient,asset_id,amount_atoms,fee_lamports,funding_lamports,reason,state,reviewer_id,review_reason,reviewed_at,base_payout_id,payout_signature,fee_wei,actual_fee_wei,finished_at)
+        VALUES(999,REPEAT('d',64),'base-sepolia','sweep','source','target','base-sepolia:eth','100000000000000000001',0,0,'test','delivered',998,'ok',UTC_TIMESTAMP(6),80,'base-hash','123456789123','123456789012',UTC_TIMESTAMP(6))`); err != nil {
+		t.Fatal(err)
+	}
+	_, moveRaw = call("GET", moves+"?network=base-sepolia&scope=all", admin, nil, 200, "OK")
+	var baseList types.AdminTreasuryMovesData
+	if err := json.Unmarshal(moveRaw, &baseList); err != nil || len(baseList.Items) != 1 || baseList.Items[0].Signature != "base-hash" || baseList.Items[0].Quantity != "100.000000000000000001" || baseList.Items[0].FeeEth != "0.000000123456789123" || baseList.Items[0].ActualFeeEth != "0.000000123456789012" || baseList.Items[0].ActualFeeSol != "" || baseList.Items[0].CanCancel {
+		t.Fatal("Base network filter or units", string(moveRaw), err)
+	}
 	const credits = "/v1/admin/reconciliation/chain-usd"
 	call("GET", credits, user, nil, 401, "UNAUTHENTICATED")
 	call("GET", credits+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")

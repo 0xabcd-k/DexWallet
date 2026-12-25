@@ -35,7 +35,7 @@ func (l *AdminTreasuryMovesLogic) AdminTreasuryMoves(req *types.AdminTreasuryMov
 		return nil, err
 	}
 	s := l.svcCtx
-	items, more, enabled, err := s.Backoffice.AdminTreasuryMoves(l.ctx, a.Actor, req.Scope, req.Page)
+	items, more, enabled, err := s.Backoffice.AdminTreasuryMoves(l.ctx, a.Actor, req.Network, req.Scope, req.Page)
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +64,17 @@ func moveData(s *domain.Service, a domain.Actor, r domain.TreasuryMove) (v types
 		v.FinishedAt = r.FinishedAt.Time.UnixMilli()
 		v.ActualFeeSol = domain.MoveSOL(r.ActualFeeLamports)
 		v.FundedSol = domain.MoveSOL(r.FundedLamports)
+	}
+	if r.FeeWei != "" {
+		v.FeeSol, v.ActualFeeSol, v.FundingSol, v.FundedSol = "", "", "", ""
+		if v.FeeEth, err = domain.MoveETH(r.FeeWei); err != nil {
+			return
+		}
+		if r.FinishedAt.Valid {
+			if v.ActualFeeEth, err = domain.MoveETH(r.ActualFeeWei); err != nil {
+				return
+			}
+		}
 	}
 	if r.ReviewedAt.Valid {
 		v.ReviewedAt = r.ReviewedAt.Time.UnixMilli()

@@ -482,6 +482,7 @@ export interface AdminTreasuryMovesData {
 export interface AdminTreasuryMovesRequest {
 }
 export interface AdminTreasuryMovesRequestParams {
+	network: string
 	page: number
 	scope: string
 }
@@ -5453,6 +5454,8 @@ export interface TreasuryMove {
 	idx: string
 	state: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'sending' | 'delivered' | 'failed'
 	signature: string
+	feeEth?: string
+	actualFeeEth?: string
 	actualFeeSol: string
 	fundedSol: string
 	finishedAt: number

@@ -77,11 +77,12 @@ func (s *Service) ReviewTreasuryMove(ctx context.Context, a Actor, d MoveDecisio
 		return *original, nil
 	}
 	if next == MoveApproved {
-		fee, funding, e := s.estimateMove(ctx, *original, wallets, node)
+		checked := *original
+		e := s.estimateMove(ctx, &checked, wallets, node)
 		if e != nil {
 			return TreasuryMove{}, e
 		}
-		if fee != original.FeeLamports || funding != original.FundingLamports {
+		if checked.FeeLamports != original.FeeLamports || checked.FundingLamports != original.FundingLamports || checked.FeeWei != original.FeeWei {
 			return TreasuryMove{}, apperror.New(apperror.Conflict, errors.New("network fee or associated account funding changed"))
 		}
 	}

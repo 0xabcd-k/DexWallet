@@ -28,6 +28,7 @@ type (
 		Insert(ctx context.Context, data *TreasuryMove) (sql.Result, error)
 		FindOne(ctx context.Context, id int64) (*TreasuryMove, error)
 		FindOneByApplicantIdRequestKey(ctx context.Context, applicantId int64, requestKey string) (*TreasuryMove, error)
+		FindOneByBasePayoutId(ctx context.Context, basePayoutId sql.NullInt64) (*TreasuryMove, error)
 		FindOneByNetworkActiveSender(ctx context.Context, network string, activeSender sql.NullString) (*TreasuryMove, error)
 		FindOneByPayoutId(ctx context.Context, payoutId sql.NullInt64) (*TreasuryMove, error)
 		Update(ctx context.Context, data *TreasuryMove) error
@@ -59,6 +60,9 @@ type (
 		ReviewedAt        sql.NullTime   `db:"reviewed_at"`
 		CancelReason      string         `db:"cancel_reason"`
 		PayoutId          sql.NullInt64  `db:"payout_id"`
+		BasePayoutId      sql.NullInt64  `db:"base_payout_id"`
+		FeeWei            string         `db:"fee_wei"`
+		ActualFeeWei      string         `db:"actual_fee_wei"`
 		PayoutSignature   string         `db:"payout_signature"`
 		ActualFeeLamports int64          `db:"actual_fee_lamports"`
 		FundedLamports    int64          `db:"funded_lamports"`
@@ -110,6 +114,20 @@ func (m *defaultTreasuryMoveModel) FindOneByApplicantIdRequestKey(ctx context.Co
 	}
 }
 
+func (m *defaultTreasuryMoveModel) FindOneByBasePayoutId(ctx context.Context, basePayoutId sql.NullInt64) (*TreasuryMove, error) {
+	var resp TreasuryMove
+	query := fmt.Sprintf("select %s from %s where `base_payout_id` = ? limit 1", treasuryMoveRows, m.table)
+	err := m.conn.QueryRowCtx(ctx, &resp, query, basePayoutId)
+	switch err {
+	case nil:
+		return &resp, nil
+	case sqlx.ErrNotFound:
+		return nil, ErrNotFound
+	default:
+		return nil, err
+	}
+}
+
 func (m *defaultTreasuryMoveModel) FindOneByNetworkActiveSender(ctx context.Context, network string, activeSender sql.NullString) (*TreasuryMove, error) {
 	var resp TreasuryMove
 	query := fmt.Sprintf("select %s from %s where `network` = ? and `active_sender` = ? limit 1", treasuryMoveRows, m.table)
@@ -139,14 +157,14 @@ func (m *defaultTreasuryMoveModel) FindOneByPayoutId(ctx context.Context, payout
 }
 
 func (m *defaultTreasuryMoveModel) Insert(ctx context.Context, data *TreasuryMove) (sql.Result, error) {
-	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, treasuryMoveRowsExpectAutoSet)
-	ret, err := m.conn.ExecCtx(ctx, query, data.ApplicantId, data.RequestKey, data.Network, data.Purpose, data.Sender, data.Recipient, data.AssetId, data.AmountAtoms, data.FeeLamports, data.FundingLamports, data.Reason, data.State, data.ActiveSender, data.ReviewerId, data.ReviewReason, data.ReviewedAt, data.CancelReason, data.PayoutId, data.PayoutSignature, data.ActualFeeLamports, data.FundedLamports, data.FailureEvidence, data.FinishedAt)
+	query := fmt.Sprintf("insert into %s (%s) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.table, treasuryMoveRowsExpectAutoSet)
+	ret, err := m.conn.ExecCtx(ctx, query, data.ApplicantId, data.RequestKey, data.Network, data.Purpose, data.Sender, data.Recipient, data.AssetId, data.AmountAtoms, data.FeeLamports, data.FundingLamports, data.Reason, data.State, data.ActiveSender, data.ReviewerId, data.ReviewReason, data.ReviewedAt, data.CancelReason, data.PayoutId, data.BasePayoutId, data.FeeWei, data.ActualFeeWei, data.PayoutSignature, data.ActualFeeLamports, data.FundedLamports, data.FailureEvidence, data.FinishedAt)
 	return ret, err
 }
 
 func (m *defaultTreasuryMoveModel) Update(ctx context.Context, newData *TreasuryMove) error {
 	query := fmt.Sprintf("update %s set %s where `id` = ?", m.table, treasuryMoveRowsWithPlaceHolder)
-	_, err := m.conn.ExecCtx(ctx, query, newData.ApplicantId, newData.RequestKey, newData.Network, newData.Purpose, newData.Sender, newData.Recipient, newData.AssetId, newData.AmountAtoms, newData.FeeLamports, newData.FundingLamports, newData.Reason, newData.State, newData.ActiveSender, newData.ReviewerId, newData.ReviewReason, newData.ReviewedAt, newData.CancelReason, newData.PayoutId, newData.PayoutSignature, newData.ActualFeeLamports, newData.FundedLamports, newData.FailureEvidence, newData.FinishedAt, newData.Id)
+	_, err := m.conn.ExecCtx(ctx, query, newData.ApplicantId, newData.RequestKey, newData.Network, newData.Purpose, newData.Sender, newData.Recipient, newData.AssetId, newData.AmountAtoms, newData.FeeLamports, newData.FundingLamports, newData.Reason, newData.State, newData.ActiveSender, newData.ReviewerId, newData.ReviewReason, newData.ReviewedAt, newData.CancelReason, newData.PayoutId, newData.BasePayoutId, newData.FeeWei, newData.ActualFeeWei, newData.PayoutSignature, newData.ActualFeeLamports, newData.FundedLamports, newData.FailureEvidence, newData.FinishedAt, newData.Id)
 	return err
 }
 

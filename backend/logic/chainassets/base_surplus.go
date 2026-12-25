@@ -67,3 +67,47 @@ func (s *Service) QuoteBaseSurplus(ctx context.Context, user int64, asset, walle
 func (s *Service) CheckBaseSurplusBudget(ctx context.Context, tx *types.Transaction, from string, cap *big.Int) error {
 	return s.checkBaseChangeBudget(ctx, tx, from, cap, true)
 }
+
+// BaseTreasuryBudget uses the exact internal transfer, without deposit quotes,
+// exchange rates or customer fees. Review must fit the original ceiling.
+func (s *Service) BaseTreasuryBudget(ctx context.Context, asset, from, to string, amount *big.Int, reviewedWei string) (string, error) {
+	if !IsBaseWithdrawalAsset(asset) || s.limiter == nil || amount == nil || amount.Sign() <= 0 || amount.BitLen() > 256 {
+		return "", apperror.New(apperror.InvalidArgument, nil)
+	}
+	if err := s.limiter.Allow(ctx, treasurySubject); err != nil {
+		return "", err
+	}
+	if reviewedWei != "" {
+		budget, ok := new(big.Int).SetString(reviewedWei, 10)
+		if !ok || budget.Sign() <= 0 {
+			return "", ErrBaseWithdrawalTermsChanged
+		}
+		_, _, err := s.BaseSurplusEnvelope(ctx, asset, from, to, amount, budget)
+		if err != nil {
+			return "", err
+		}
+		return reviewedWei, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	n, err := s.currentBaseFeeBlock(ctx, Network{ID: BaseSepolia, Family: Base, Testnet: true})
+	if err != nil {
+		return "", err
+	}
+	sim, err := n.simulateChange(asset, from, to, amount, false)
+	if err != nil {
+		return "", err
+	}
+	cap := sim.budget()
+	required := new(big.Int).Set(cap)
+	if asset == BaseSepoliaETH {
+		required.Add(required, amount)
+	}
+	if err = n.checkWithdrawalWallets(from, to, required); err != nil {
+		return "", err
+	}
+	if time.Now().After(n.block.expiresAt()) {
+		return "", ErrBaseWithdrawalTermsChanged
+	}
+	return cap.String(), nil
+}

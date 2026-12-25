@@ -39,7 +39,7 @@ type TreasuryReader interface {
 	TreasuryBalances(context.Context, string, []string) ([]chainassets.Result, error)
 }
 
-type TreasuryAddress struct{ Address, Role string }
+type TreasuryAddress struct{ Address, Role, Network string }
 type TreasuryWallet struct {
 	Address  string
 	Roles    []string
@@ -127,8 +127,7 @@ func (b *treasuryBook) addWallet(w TreasuryWallet) {
 func (b *treasuryBook) addPayout(p treasuryPayout) {
 	// The only historical assets outside the active catalog are six-place
 	// test stablecoins. Other assets always have a fixed catalog identity.
-	const tokenDecimals = 6
-	a := b.asset(p.AssetID, tokenDecimals)
+	a := b.asset(p.AssetID, treasuryTokenDecimals)
 	if p.Changed {
 		a.issue(TreasuryChanged)
 	}
@@ -136,7 +135,7 @@ func (b *treasuryBook) addPayout(p treasuryPayout) {
 		return
 	}
 	qty := p.Atoms.Shift(-int32(a.decimals))
-	if b.network.ID == chainassets.SolanaDevnet && strings.HasPrefix(p.RequestKey, chainreceipt.TreasuryMovePrefix) {
+	if (b.network.ID == chainassets.SolanaDevnet || b.network.ID == chainassets.BaseSepolia) && strings.HasPrefix(p.RequestKey, chainreceipt.TreasuryMovePrefix) {
 		// A sweep can start outside the payout pool. Neither endpoint can
 		// contribute a reliable net figure until settlement.
 		a.InternalInFlight = a.InternalInFlight.Add(qty)

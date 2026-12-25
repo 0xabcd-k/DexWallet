@@ -59,6 +59,13 @@ func (s *Base) InsertMerchantSettlement(ctx context.Context, tx sqlx.Session, re
 	return s.insertMerchantTransfer(ctx, tx, request, q, key)
 }
 
+func (s *Base) InsertTreasuryMove(ctx context.Context, tx sqlx.Session, id int64, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
+	if id <= 0 || !chainassets.IsBaseWithdrawalAsset(q.AssetID) || s.treasury == nil {
+		return 0, "", ErrInvalidRequest
+	}
+	return s.insertMerchantTransfer(ctx, tx, TreasuryMoveKey(id), q, key)
+}
+
 func (s *Base) InsertSurplus(ctx context.Context, tx sqlx.Session, request string, q BaseWithdrawalSigning, key *ecdsa.PrivateKey) (int64, string, error) {
 	if !chainassets.IsBaseWithdrawalAsset(q.AssetID) || !strings.HasPrefix(request, BaseSurplusPrefix) || !requestKey.MatchString(request) || s.surplus == nil {
 		return 0, "", ErrInvalidRequest
