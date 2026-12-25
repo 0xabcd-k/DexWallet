@@ -38,7 +38,7 @@ func publicKey(s string) ([]byte, error) {
 	}
 	return b, nil
 }
-func associatedAddress(owner, mint string) (string, error) {
+func AssociatedAddress(owner, mint string) (string, error) {
 	o, err := publicKey(owner)
 	if err != nil {
 		return "", err
@@ -66,11 +66,11 @@ func New(sender, recipient, mint, atoms string, create bool) (Transfer, error) {
 	if err != nil || n == 0 || strconv.FormatUint(n, 10) != atoms {
 		return Transfer{}, errors.New("positive canonical SPL amount required")
 	}
-	source, err := associatedAddress(sender, mint)
+	source, err := AssociatedAddress(sender, mint)
 	if err != nil {
 		return Transfer{}, err
 	}
-	dest, err := associatedAddress(recipient, mint)
+	dest, err := AssociatedAddress(recipient, mint)
 	if err != nil {
 		return Transfer{}, err
 	}

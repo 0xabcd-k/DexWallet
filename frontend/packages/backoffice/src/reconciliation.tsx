@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { Button, Table } from 'antd';
 import { decodeData } from '@dexwallet/api-client';
-import type { AdminChainUsdData as ChainReport, ChainUsdItem, AdminReceiptReconciliationData as ReceiptReport, ReceiptAmounts, ReceiptReconciliationItem, ReceiptReconciliationTotal,
+import type { AdminTreasuryData, TreasuryAsset, TreasuryWallet, AdminChainUsdData as ChainReport, ChainUsdItem, AdminReceiptReconciliationData as ReceiptReport, ReceiptAmounts, ReceiptReconciliationItem, ReceiptReconciliationTotal,
   AdminReconciliationData as Report, AdminReconciliationItem as Issue,
   AdminReconciliationEvidenceData as Evidence } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
@@ -14,7 +14,7 @@ import { QueueBack } from './queue-focus';
 const scopes = ['user', 'merchant', 'document', 'voucher'] as const;
 const count = (report: Report) => scopes.reduce((total, scope) => total + report[scope], 0);
 
-function useReconciliation<T extends Report | Evidence | ReceiptReport | ChainReport>(path: string, revision: number) {
+function useReconciliation<T extends Report | Evidence | ReceiptReport | ChainReport | AdminTreasuryData>(path: string, revision: number) {
   const { client, session } = useAuth();
   const [data, setData] = useState<T>();
   const [error, setError] = useState<unknown>();
@@ -102,6 +102,7 @@ function basis(kind: Issue['kind']) {
 
 export function Reconciliation() {
   const [params] = useSearchParams();
+  if (params.get('book') === 'treasury') return <TreasuryBook key={params.toString()}/>;
   if (params.get('book') === 'chain-usd') return <ChainUSDBook/>;
   return params.get('book') === 'receipts' ? <ReceiptBook/> : <DollarBook/>;
 }
@@ -124,7 +125,7 @@ function DollarBook() {
     <header className="md-bar">
       <div>
         <h1>{t('rcTitle')}</h1>
-        <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link> · <Link to="/reconciliation?book=chain-usd" state={state}>{t('cuTitle')}</Link>
+        <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link> · <Link to="/reconciliation?book=chain-usd" state={state}>{t('cuTitle')}</Link> · <Link to="/reconciliation?book=treasury" state={state}>{t('trTitle')}</Link>
         {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
       </div>
       <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
@@ -211,7 +212,7 @@ function ReceiptBook() {
     <header className="md-bar">
       <div>
         <h1>{t('rrTitle')}</h1>
-        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link> · <Link to="/reconciliation?book=chain-usd" state={state}>{t('cuTitle')}</Link>
+        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link> · <Link to="/reconciliation?book=chain-usd" state={state}>{t('cuTitle')}</Link> · <Link to="/reconciliation?book=treasury" state={state}>{t('trTitle')}</Link>
         {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
       </div>
       <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
@@ -283,7 +284,7 @@ function ChainUSDBook() {
     <header className="md-bar">
       <div>
         <h1>{t('cuTitle')}</h1>
-        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link> · <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link>
+        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link> · <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link> · <Link to="/reconciliation?book=treasury" state={state}>{t('trTitle')}</Link>
         {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
       </div>
       <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
@@ -335,6 +336,76 @@ function ChainUSDBook() {
               ? r.issues.map(key => <div key={key} className="rc-delta">{t('cuIssue_' + key)}</div>) : t('cuOK') },
           ]}/>
         <Paging page={page} count={data.items.length} hasMore={data.hasMore} busy={false} onPage={next => change(scope, next)}/>
+      </section>
+    </>}
+  </section>;
+}
+
+const treasuryNetworks = ['solana-devnet', 'base-sepolia', 'tron-nile', 'ton-testnet'] as const;
+
+function TreasuryBook() {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
+  const [revision, update] = useState(0);
+  const network = treasuryNetworks.find(key => params.get('network') === key) ?? treasuryNetworks[0];
+  const n = Number(params.get('page'));
+  const page = Number.isInteger(n) && n > 0 && n <= 1000000 ? n : 1;
+  const query = new URLSearchParams({ network, page: String(page) });
+  const { data, error } = useReconciliation<AdminTreasuryData>('/reconciliation/treasury?' + query, revision);
+  const change = (id: string, next = 1) => setParams({ book: 'treasury', network: id, page: String(next) }, { state });
+  return <section className="merchant-dashboard reconciliation receipt-book">
+    <QueueBack workOnly/>
+    <header className="md-bar">
+      <div>
+        <h1>{t('trTitle')}</h1>
+        <Link to="/reconciliation" state={state}>{t('rcTitle')}</Link> · <Link to="/reconciliation?book=receipts" state={state}>{t('rrTitle')}</Link> · <Link to="/reconciliation?book=chain-usd" state={state}>{t('cuTitle')}</Link>
+        {data && <div className="md-meta">{t('mdUpdated', { time: utcTime(data.asOf) })}</div>}
+      </div>
+      <Button disabled={!data && error === undefined} onClick={() => update(v => v + 1)}>{t('rcRun')}</Button>
+    </header>
+    <div className="md-tabs">
+      {treasuryNetworks.map(id => <button key={id} aria-pressed={network === id} onClick={() => change(id)}>
+        {t('trNetwork_' + id)}
+      </button>)}
+    </div>
+    {error !== undefined ? <><p>{t('rcFailed')}</p><Failure error={error}/></> :
+      !data ? <p role="status">{t('common:loading')}</p> : <>
+      <section className="md-orders">
+        <h2>{t('trCoverage')}</h2>
+        {!data.endpointConfigured && <p role="alert" className="rc-delta">{t('trOffline')}</p>}
+        <p>{t('trFormula')}</p>
+        <Table<TreasuryAsset> pagination={false} dataSource={data.assets} rowKey="assetId" scroll={{ x: 1030 }}
+          columns={[
+            { title: t('rrAsset'), width: 186, render: (_, a) => <code>{a.assetId}</code> },
+            { title: t('trBalance'), align: 'right', render: (_, a) => a.payoutBalance || '—' },
+            { title: t('trPending'), align: 'right', render: (_, a) => <>{a.pending}<small>{t('trEvents', { total: a.pendingCount })}</small></> },
+            { title: t('trReserved'), align: 'right', render: (_, a) => <>{a.reserved}<small>{t('trFlight')} · {a.inFlight}</small></> },
+            { title: t('trOverlap'), align: 'right', dataIndex: 'refundOverlap' },
+            { title: t('trHeadroom'), width: 220, align: 'right', render: (_, a) => <>
+              <strong className={a.issues.length ? 'rc-delta' : ''}>{a.headroom || '—'}</strong>
+              {a.issues.map(issue => <small className="rc-delta" key={issue}>{t('trIssue_' + issue)}</small>)}
+            </> },
+          ]}/>
+        <small>{t('trBoundary')}</small>
+      </section>
+      <section className="md-orders">
+        <h2>{t('trList', { total: data.registeredCount })}</h2>
+        <p>{t('trWalletHelp')}</p>
+        <Table<TreasuryWallet> pagination={false} dataSource={data.wallets} rowKey="address" scroll={{ x: 820 }}
+          locale={{ emptyText: t(page > 1 ? 'workPastEnd' : 'trEmpty') }}
+          columns={[
+            { title: t('trWallet'), width: 265, render: (_, w) => <>
+              <strong>{w.roles.map(role => t('trRole_' + role)).join(' · ')}</strong>
+              <small>{w.address}</small>
+            </> },
+            { title: t('trSample'), render: (_, w) => w.balances.length ? w.balances.map(b => <div className="tr-sample" key={b.assetId}>
+              <code>{b.assetId}</code>
+              {b.quantity ? <strong>{b.quantity}</strong> : <span className="rc-delta">{t('trUnavailable')} · {b.errorCode}</span>}
+              <small>{utcTime(b.queriedAt)}</small>
+            </div>) : '—' },
+          ]}/>
+        <Paging page={page} count={data.wallets.length} hasMore={data.hasMore} busy={false} onPage={next => change(network, next)}/>
       </section>
     </>}
   </section>;

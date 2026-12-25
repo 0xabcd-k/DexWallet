@@ -24,6 +24,22 @@ import (
 func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int64, userIdx string, svc *shared.ServiceContext, origin *string, call orderHTTPCall) {
 	t.Helper()
 	const path = "/v1/admin/exceptions"
+	const treasury = "/v1/admin/reconciliation/treasury?network="
+	call("GET", treasury+"solana-devnet", user, nil, 401, "UNAUTHENTICATED")
+	call("GET", treasury+"solana-mainnet", admin, nil, 400, "INVALID_ARGUMENT")
+	call("GET", treasury+"base-sepolia&page=0", admin, nil, 400, "INVALID_ARGUMENT")
+	for _, network := range []string{"solana-devnet", "base-sepolia", "tron-nile", "ton-testnet"} {
+		_, raw := call("GET", treasury+network, admin, nil, 200, "OK")
+		var r types.AdminTreasuryData
+		if err := json.Unmarshal(raw, &r); err != nil || r.Network != network || r.AsOf <= 0 || r.EndpointConfigured || len(r.Assets) == 0 || r.Wallets == nil {
+			t.Fatal("treasury report", err, string(raw))
+		}
+		for _, a := range r.Assets {
+			if a.PayoutBalance != "" || a.Headroom != "" || len(a.Issues) == 0 {
+				t.Fatal("unknown treasury reported as funded", a)
+			}
+		}
+	}
 	const credits = "/v1/admin/reconciliation/chain-usd"
 	call("GET", credits, user, nil, 401, "UNAUTHENTICATED")
 	call("GET", credits+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")

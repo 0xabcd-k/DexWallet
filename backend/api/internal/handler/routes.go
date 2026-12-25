@@ -602,6 +602,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 				{
 					Method:  http.MethodGet,
+					Path:    "/v1/admin/reconciliation/treasury",
+					Handler: backoffice.AdminTreasuryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
 					Path:    "/v1/admin/reviews",
 					Handler: backoffice.AdminReviewsHandler(serverCtx),
 				},

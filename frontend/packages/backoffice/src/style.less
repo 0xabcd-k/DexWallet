@@ -373,6 +373,11 @@
 }
 
 .receipt-book {
+  .tr-sample {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr) auto; gap: 12px; align-items: baseline;
+    + .tr-sample { margin-top: 8px; }
+    strong, span { text-align: right; }
+  }
   .ant-table-cell { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   .rr-breakdown { gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .rr-breakdown dd { margin-top: 2px; font-size: 14px; }

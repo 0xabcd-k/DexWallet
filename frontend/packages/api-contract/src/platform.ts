@@ -463,6 +463,30 @@ export interface AdminReviewsResponse {
 	data: AdminReviewsData
 }
 
+export interface AdminTreasuryData {
+	network: string
+	asOf: number
+	endpointConfigured: boolean
+	assets: Array<TreasuryAsset>
+	wallets: Array<TreasuryWallet>
+	registeredCount: number
+	hasMore: boolean
+}
+
+export interface AdminTreasuryRequest {
+}
+export interface AdminTreasuryRequestParams {
+	network: string
+	page: number
+}
+
+export interface AdminTreasuryResponse {
+	code: 'OK'
+	message: string
+	traceId: string
+	data: AdminTreasuryData
+}
+
 export interface AdminWorkbenchData {
 	asOf: number
 	review: number
@@ -5365,6 +5389,31 @@ export interface TransferTargetResponse {
 	message: string
 	data: CurrentUserData
 	traceId: string
+}
+
+export interface TreasuryAsset {
+	assetId: string
+	payoutBalance: string
+	pending: string
+	pendingCount: number
+	reserved: string
+	inFlight: string
+	refundOverlap: string
+	headroom: string
+	issues: Array<string>
+}
+
+export interface TreasuryBalance {
+	assetId: string
+	quantity: string
+	queriedAt: number
+	errorCode: string
+}
+
+export interface TreasuryWallet {
+	address: string
+	roles: Array<string>
+	balances: Array<TreasuryBalance>
 }
 
 export interface TronBeneficiaryPaymentsRequest {

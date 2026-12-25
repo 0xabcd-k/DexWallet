@@ -8,18 +8,19 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 	"github.com/mr-tron/base58"
 )
 
 const splTokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
 const balanceOfSelector = "70a08231"
 
-func (s *Service) balance(ctx context.Context, n Network, e Endpoint, owner string, a Asset) (string, error) {
+func (s *Service) balance(ctx context.Context, n Network, e Endpoint, owner string, a Asset, treasury bool) (string, error) {
 	switch n.Family {
 	case Base:
 		return s.evm(ctx, n, e, owner, a)
 	case Solana:
-		return s.solana(ctx, n, e, owner, a)
+		return s.solanaBalance(ctx, n, e, owner, a, treasury)
 	case TON:
 		return s.ton(ctx, n, e, owner, a)
 	case TRON:
@@ -45,6 +46,10 @@ func (s *Service) evm(ctx context.Context, n Network, e Endpoint, owner string, 
 	return amount(number, a.Decimals), nil
 }
 func (s *Service) solana(ctx context.Context, n Network, e Endpoint, owner string, a Asset) (string, error) {
+	return s.solanaBalance(ctx, n, e, owner, a, false)
+}
+
+func (s *Service) solanaBalance(ctx context.Context, n Network, e Endpoint, owner string, a Asset, treasury bool) (string, error) {
 	if a.Origin == Native {
 		var data struct {
 			Value *json.Number `json:"value"`
@@ -90,6 +95,16 @@ func (s *Service) solana(ctx context.Context, n Network, e Endpoint, owner strin
 	if response.Value == nil {
 		return "", invalid("missing token accounts")
 	}
+	// The platform sends SPL only from its associated account. User portfolios
+	// still include all token accounts, including frozen holdings.
+	var source string
+	if treasury {
+		var err error
+		source, err = solanaspl.AssociatedAddress(owner, a.Contract)
+		if err != nil {
+			return "", invalid("invalid treasury token account")
+		}
+	}
 	total := new(big.Int)
 	seen := map[string]bool{}
 	for _, v := range *response.Value {
@@ -103,7 +118,9 @@ func (s *Service) solana(ctx context.Context, n Network, e Endpoint, owner strin
 		if err != nil {
 			return "", err
 		}
-		total.Add(total, value)
+		if !treasury || (v.Pubkey == source && info.State == "initialized") {
+			total.Add(total, value)
+		}
 	}
 	if total.BitLen() > 256 {
 		return "", invalid("token balance overflow")

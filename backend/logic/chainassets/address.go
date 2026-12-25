@@ -11,6 +11,10 @@ import (
 	tonaddress "github.com/xssnick/tonutils-go/address"
 )
 
+func (n Network) NormalizeOwner(value string) (string, error) {
+	return normalizeAddress(n, value)
+}
+
 func normalizeAddress(network Network, value string) (string, error) {
 	if len(value) == 0 || len(value) > 128 || strings.TrimSpace(value) != value {
 		return "", fmt.Errorf("invalid address length or whitespace")

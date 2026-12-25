@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/internal/solanaspl"
 )
 
 type limitFunc func(context.Context, int64) error
@@ -194,7 +195,11 @@ func TestBaseExactQuantitiesPartialFailureAndNetwork(t *testing.T) {
 	}
 }
 func TestSolanaAggregatesAccountsAndRejectsWrongIdentity(t *testing.T) {
-	var bad atomic.Bool
+	var bad, frozen atomic.Bool
+	ata, err := solanaspl.AssociatedAddress(solOwner, DevnetUSDCMint)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := service(t, SolanaDevnet, func(w http.ResponseWriter, r *http.Request) {
 		m, p := rpcInput(t, r)
 		switch m {
@@ -211,7 +216,14 @@ func TestSolanaAggregatesAccountsAndRejectsWrongIdentity(t *testing.T) {
 			}
 			items := []any{}
 			for i, state := range []string{"initialized", "frozen"} {
-				items = append(items, map[string]any{"pubkey": fmt.Sprint("account", i), "account": map[string]any{"owner": splTokenProgram, "data": map[string]any{"program": "spl-token", "parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": filter["mint"], "state": state, "tokenAmount": map[string]any{"amount": "1000001", "decimals": 6}}}}}})
+				key := fmt.Sprint("account", i)
+				if i == 0 {
+					key = ata
+					if frozen.Load() {
+						state = "frozen"
+					}
+				}
+				items = append(items, map[string]any{"pubkey": key, "account": map[string]any{"owner": splTokenProgram, "data": map[string]any{"program": "spl-token", "parsed": map[string]any{"type": "account", "info": map[string]any{"owner": owner, "mint": filter["mint"], "state": state, "tokenAmount": map[string]any{"amount": "1000001", "decimals": 6}}}}}})
 			}
 			rpcResult(w, map[string]any{"value": items})
 		default:
@@ -221,6 +233,16 @@ func TestSolanaAggregatesAccountsAndRejectsWrongIdentity(t *testing.T) {
 	r := query(t, s, SolanaDevnet, solOwner)
 	if r.Items[0].Quantity != "9007199.254740993" || r.Items[1].Quantity != "2.000002" {
 		t.Fatal(r)
+	}
+	for _, tc := range []struct {
+		frozen   bool
+		expected string
+	}{{false, "1.000001"}, {true, "0"}} {
+		frozen.Store(tc.frozen)
+		rows, err := s.TreasuryBalances(context.Background(), SolanaDevnet, []string{solOwner})
+		if err != nil || len(rows) != 1 || rows[0].Items[1].Quantity != tc.expected || rows[0].Items[0].Quantity != "9007199.254740993" {
+			t.Fatal("payout inventory", rows, err)
+		}
 	}
 	bad.Store(true)
 	r = query(t, s, SolanaDevnet, solOwner)

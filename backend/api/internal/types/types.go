@@ -447,6 +447,28 @@ type AdminReviewsResponse struct {
 	Data    AdminReviewsData `json:"data"`
 }
 
+type AdminTreasuryData struct {
+	Network            string           `json:"network"`
+	AsOf               int64            `json:"asOf"`
+	EndpointConfigured bool             `json:"endpointConfigured"`
+	Assets             []TreasuryAsset  `json:"assets"`
+	Wallets            []TreasuryWallet `json:"wallets"`
+	RegisteredCount    int64            `json:"registeredCount"`
+	HasMore            bool             `json:"hasMore"`
+}
+
+type AdminTreasuryRequest struct {
+	Network string `form:"network,options=solana-devnet|base-sepolia|tron-nile|ton-testnet"`
+	Page    int64  `form:"page,default=1,range=[1:1000000]"`
+}
+
+type AdminTreasuryResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	TraceId string            `json:"traceId"`
+	Data    AdminTreasuryData `json:"data"`
+}
+
 type AdminWorkbenchData struct {
 	AsOf       int64                `json:"asOf"`
 	Review     int64                `json:"review"`
@@ -5249,6 +5271,31 @@ type TransferTargetResponse struct {
 	Message string          `json:"message"`
 	Data    CurrentUserData `json:"data"`
 	TraceId string          `json:"traceId"`
+}
+
+type TreasuryAsset struct {
+	AssetId       string   `json:"assetId"`
+	PayoutBalance string   `json:"payoutBalance"`
+	Pending       string   `json:"pending"`
+	PendingCount  int64    `json:"pendingCount"`
+	Reserved      string   `json:"reserved"`
+	InFlight      string   `json:"inFlight"`
+	RefundOverlap string   `json:"refundOverlap"`
+	Headroom      string   `json:"headroom"`
+	Issues        []string `json:"issues"`
+}
+
+type TreasuryBalance struct {
+	AssetId   string `json:"assetId"`
+	Quantity  string `json:"quantity"`
+	QueriedAt int64  `json:"queriedAt"`
+	ErrorCode string `json:"errorCode"`
+}
+
+type TreasuryWallet struct {
+	Address  string            `json:"address"`
+	Roles    []string          `json:"roles"`
+	Balances []TreasuryBalance `json:"balances"`
 }
 
 type TronBeneficiaryPaymentsRequest struct {

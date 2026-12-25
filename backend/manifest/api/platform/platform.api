@@ -3170,6 +3170,47 @@ type (
         Limit int64 `form:"limit,default=20,range=[1:100]"`
         FocusIdx string `form:"focusIdx,optional"`
     }
+    AdminTreasuryRequest {
+        Network string `form:"network,options=solana-devnet|base-sepolia|tron-nile|ton-testnet"`
+        Page int64 `form:"page,default=1,range=[1:1000000]"`
+    }
+    TreasuryAsset {
+        AssetId string `json:"assetId"`
+        PayoutBalance string `json:"payoutBalance"`
+        Pending string `json:"pending"`
+        PendingCount int64 `json:"pendingCount"`
+        Reserved string `json:"reserved"`
+        InFlight string `json:"inFlight"`
+        RefundOverlap string `json:"refundOverlap"`
+        Headroom string `json:"headroom"`
+        Issues []string `json:"issues"`
+    }
+    TreasuryBalance {
+        AssetId string `json:"assetId"`
+        Quantity string `json:"quantity"`
+        QueriedAt int64 `json:"queriedAt"`
+        ErrorCode string `json:"errorCode"`
+    }
+    TreasuryWallet {
+        Address string `json:"address"`
+        Roles []string `json:"roles"`
+        Balances []TreasuryBalance `json:"balances"`
+    }
+    AdminTreasuryData {
+        Network string `json:"network"`
+        AsOf int64 `json:"asOf"`
+        EndpointConfigured bool `json:"endpointConfigured"`
+        Assets []TreasuryAsset `json:"assets"`
+        Wallets []TreasuryWallet `json:"wallets"`
+        RegisteredCount int64 `json:"registeredCount"`
+        HasMore bool `json:"hasMore"`
+    }
+    AdminTreasuryResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        TraceId string `json:"traceId"`
+        Data AdminTreasuryData `json:"data"`
+    }
     AdminChainUsdRequest {
         Scope string `form:"scope,default=issues,options=issues|all|deposit|merchant"`
         Page int64 `form:"page,default=1,range=[1:1000000]"`
@@ -3942,6 +3983,8 @@ service platform {
     post /v1/admin/payment-reviews/:orderIdx/assign (AssignPaymentReviewRequest) returns (AssignPaymentReviewResponse)
     @handler adminReconciliation
     get /v1/admin/reconciliation (AdminReconciliationRequest) returns (AdminReconciliationResponse)
+    @handler adminTreasury
+    get /v1/admin/reconciliation/treasury (AdminTreasuryRequest) returns (AdminTreasuryResponse)
     @handler adminChainUsd
     get /v1/admin/reconciliation/chain-usd (AdminChainUsdRequest) returns (AdminChainUsdResponse)
     @handler adminReceiptReconciliation

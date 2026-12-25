@@ -19,6 +19,8 @@ import (
 	"golang.org/x/time/rate"
 )
 
+const treasuryRateKey = "chain_assets:query:treasury"
+const treasurySubject int64 = 0 // user IDs are positive, merchant IDs use the negative range.
 const merchantQueryRateKey = "chain_assets:query:merchant:"
 const queryRateKey = "chain_assets:query:user:"
 const defaultTimeout = 3 * time.Second
@@ -99,7 +101,9 @@ func NewRedisLimiter(client *redis.Client, namespace string, rate int) *RedisLim
 }
 func (l *RedisLimiter) Allow(ctx context.Context, user int64) error {
 	key := queryRateKey + strconv.FormatInt(user, 10)
-	if user < 0 {
+	if user == treasurySubject {
+		key = treasuryRateKey
+	} else if user < 0 {
 		key = merchantQueryRateKey + strconv.FormatInt(-user, 10)
 	}
 	r, err := l.client.Allow(ctx, l.namespace+":"+key, redis_rate.Limit{Rate: l.perMinute, Burst: queryBurst, Period: time.Minute})
@@ -196,11 +200,14 @@ func (s *Service) Query(ctx context.Context, user int64, networkID, address stri
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	result := Result{Network: network.ID, Address: owner, Items: make([]Balance, len(network.Assets))}
 	endpoint := s.endpoints[networkID]
+	return s.queryBalances(ctx, network, endpoint, owner, false, s.checkNetwork(ctx, network, endpoint)), nil
+}
+
+func (s *Service) queryBalances(ctx context.Context, network Network, endpoint Endpoint, owner string, treasury bool, networkErr error) Result {
+	result := Result{Network: network.ID, Address: owner, Items: make([]Balance, len(network.Assets))}
 	// Verify networks where the public RPC exposes a stable identifier. TON/TRON
 	// endpoints must be mapped by the operator to the documented network host.
-	networkErr := s.checkNetwork(ctx, network, endpoint)
 	var wait sync.WaitGroup
 	for i, a := range network.Assets {
 		wait.Add(1)
@@ -209,7 +216,7 @@ func (s *Service) Query(ctx context.Context, user int64, networkID, address stri
 			var quantity string
 			err := networkErr
 			if err == nil {
-				quantity, err = s.balance(ctx, network, endpoint, owner, a)
+				quantity, err = s.balance(ctx, network, endpoint, owner, a, treasury)
 			}
 			b := Balance{AssetID: a.ID, Quantity: quantity, Status: StatusOK, ErrorCode: ErrorNone, QueriedAt: time.Now().UnixMilli()}
 			if err != nil {
@@ -226,7 +233,48 @@ func (s *Service) Query(ctx context.Context, user int64, networkID, address stri
 		}()
 	}
 	wait.Wait()
-	return result, nil
+	return result
+}
+
+// TreasuryBalances reads only the bounded server-side wallet list for one
+// network. Network identity and the rate limit are checked once per report.
+func (s *Service) TreasuryBalances(ctx context.Context, networkID string, owners []string) ([]Result, error) {
+	var n Network
+	for _, candidate := range s.networks {
+		if candidate.ID == networkID && candidate.Testnet && candidate.Enabled {
+			n = candidate
+			break
+		}
+	}
+	if n.ID == "" || s.limiter == nil {
+		return nil, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("treasury balance reader unavailable"))
+	}
+	for _, owner := range owners {
+		if normalized, err := normalizeAddress(n, owner); err != nil || normalized != owner {
+			return nil, apperror.New(apperror.InvalidArgument, fmt.Errorf("invalid treasury owner for %s", networkID))
+		}
+	}
+	if err := s.limiter.Allow(ctx, treasurySubject); err != nil {
+		return nil, err
+	}
+	readCtx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	endpoint := s.endpoints[n.ID]
+	networkErr := s.checkNetwork(readCtx, n, endpoint)
+	results := make([]Result, len(owners))
+	const parallelWallets = 2
+	var wait sync.WaitGroup
+	for start := 0; start < min(parallelWallets, len(owners)); start++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for i := start; i < len(owners); i += parallelWallets {
+				results[i] = s.queryBalances(readCtx, n, endpoint, owners[i], true, networkErr)
+			}
+		}()
+	}
+	wait.Wait()
+	return results, ctx.Err()
 }
 func endpointURL(e Endpoint, path string, query url.Values) string {
 	if path == "" {

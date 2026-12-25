@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect, type Page } from '@playwright/test';
-import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminChainUsdData, AdminReceiptReconciliationData, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
+import type { AdminExceptionItem, AdminReviewItem, ManagedMerchantData, MerchantOrderExportRow, AccountEntry, ManagedUserDetails, AdminTreasuryData, AdminChainUsdData, AdminReceiptReconciliationData, AdminReconciliationData, AdminChannelHealthData, AdminDeliveryData, AdminPaymentReviewData, AdminWorkbenchData, AdminWorkbenchItem, MerchantDashboardData, MerchantIntegrationData, MerchantFundsData, MerchantStatementItem, SolSettlementData, MerchantOnboardingData, SettlementAddressVersion, MerchantAPICredentialData, MerchantOrderData } from '../../packages/api-contract/src/platform';
 import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 
 function token(realm: string, version: number) {
@@ -1054,6 +1054,48 @@ const initialReview: AdminPaymentReviewData = {
   executionState: 'submitted', signature: 'signed-payment', checkedSlot: 90321, lastValidHeight: 90110,
   reviewAfter: reviewTime - 60000, canAssign: true, history: [],
 };
+
+test('Treasury reconciliation separates payout coverage, missing balances and in-flight transfers', async ({ page }) => {
+  await openAdminSession(page);
+  const report: AdminTreasuryData = {
+    network: 'base-sepolia', asOf: reviewTime, endpointConfigured: true, registeredCount: 6, hasMore: true,
+    assets: [
+      { assetId: 'base-sepolia:eth', pending: '2', pendingCount: 1, reserved: '1', inFlight: '0', refundOverlap: '1',
+        payoutBalance: '1.999999999999999999', headroom: '-0.000000000000000001', issues: ['deficit'] },
+      { assetId: 'base-sepolia:usdc', pending: '8', pendingCount: 3, reserved: '6', inFlight: '6', refundOverlap: '0',
+        payoutBalance: '', headroom: '', issues: ['no_balance', 'in_flight'] },
+    ],
+    wallets: [{ address: 'treasury-one', roles: ['withdrawal', 'settlement'], balances: [
+      { assetId: 'base-sepolia:eth', quantity: '1.999999999999999999', queriedAt: reviewTime, errorCode: 'NONE' },
+      { assetId: 'base-sepolia:usdc', quantity: '', queriedAt: reviewTime, errorCode: 'UPSTREAM_UNAVAILABLE' },
+    ] }],
+  };
+  await page.route('**/api/v1/admin/reconciliation?*', route => route.fulfill({ json: envelope(balanced) }));
+  await page.route('**/api/v1/admin/reconciliation/treasury?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(route.request().method()).toBe('GET');
+    if (query.get('network') === 'solana-devnet') {
+      return route.fulfill({ json: envelope({ ...report, network: 'solana-devnet', assets: [], wallets: [], endpointConfigured: false }) });
+    }
+    if (query.get('network') !== 'base-sepolia') return route.fulfill({ status: 503 });
+    return route.fulfill({ json: envelope({ ...report, hasMore: query.get('page') === '1' }) });
+  });
+  await page.goto('http://127.0.0.1:5175/reconciliation');
+  await page.getByRole('link', { name: 'Platform wallets and reserves' }).click();
+  await expect(page.getByText('No node configured for this network. Only local records are available.')).toBeVisible();
+  await page.getByRole('button', { name: 'Base Sepolia' }).click();
+  for (const text of ['-0.000000000000000001', 'Principal shortfall', 'In flight · 6', 'Signature or delivery unresolved',
+    'Incomplete payout balance', 'Withdrawals · Merchant settlements', 'Balance unavailable · UPSTREAM_UNAVAILABLE']) {
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page).toHaveURL(/network=base-sepolia&page=2/);
+  await expect(page.getByText('treasury-one')).toBeVisible();
+  await page.getByRole('button', { name: 'TON Testnet' }).click();
+  await expect(page).toHaveURL(/network=ton-testnet&page=1/);
+  await expect(page.getByText('Reconciliation unavailable. Run the check again.')).toBeVisible();
+  await expect(page.getByText('treasury-one')).toHaveCount(0);
+});
 
 test('Chain USD reconciliation shows split amounts and voucher conflicts without rounding', async ({ page }) => {
   await openAdminSession(page);

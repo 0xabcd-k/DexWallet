@@ -91,6 +91,7 @@ type receiptFacts struct {
 	Remaining      decimal.Decimal `db:"remaining"`
 	Charged        decimal.Decimal `db:"charged"`
 	Recovery       string          `db:"recovery"`
+	PayoutID       int64           `db:"payout_id"`
 	PayoutOK       bool            `db:"payout_ok"`
 	Sent           decimal.Decimal `db:"sent"`
 }

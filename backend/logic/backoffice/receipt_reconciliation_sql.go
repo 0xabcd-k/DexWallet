@@ -5,7 +5,7 @@ import "github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 // Start at the transfer, before the pending queue's exclusions. Unique joins
 // preserve the event position even for multiple transfers in one transaction.
 // Only confirmed pairs move funds. A proposal can still expire or be replaced.
-const receiptReconciliationSQL = `SELECT e.id event_id,x.network,e.asset_id,e.mint,e.decimals,x.signature,
+const receiptReconciliationSelect = `SELECT e.id event_id,x.network,e.asset_id,e.mint,e.decimals,x.signature,
  e.event_kind,e.instruction_index,e.amount_atoms,
  src.id IS NOT NULL internal_sender, NOT (` + chainreceipt.NoDedicatedCollection + `) dedicated,
  NOT (` + chainreceipt.NoCollectionPayout + `) platform_payout,
@@ -30,6 +30,7 @@ const receiptReconciliationSQL = `SELECT e.id event_id,x.network,e.asset_id,e.mi
  COALESCE(sur.pending_atoms,bsur.pending_atoms,CAST(tsur.pending_atoms AS CHAR),z.excess_atoms,'0') remaining,
  COALESCE(CAST(sur.charged_atoms AS CHAR),bsur.charged_atoms,CAST(tsur.charged_atoms AS CHAR),'0') charged,
  COALESCE(sp.recovery_state,bp.recovery_state,tp.recovery_state,'') recovery,
+ COALESCE(sp.id,bp.id,tp.id,0) payout_id,
  COALESCE(sp.recipient,bp.recipient,tp.recipient,'')=e.source_owner AND
  COALESCE(sp.asset_id,bp.asset_id,tp.asset_id,'')=e.asset_id AND
  COALESCE(sa.event_id,ba.event_id,ta.event_id,0)=e.id payout_ok,
@@ -46,4 +47,6 @@ const receiptReconciliationSQL = `SELECT e.id event_id,x.network,e.asset_id,e.mi
  LEFT JOIN chain_sol_surplus_attempt sa ON sa.payout_id=sp.id
  LEFT JOIN chain_base_surplus_attempt ba ON ba.payout_id=bp.id
  LEFT JOIN chain_ton_surplus_attempt ta ON ta.intent_id=tp.id
- WHERE e.id<=? ORDER BY e.id DESC LIMIT ?`
+`
+
+const receiptReconciliationSQL = receiptReconciliationSelect + ` WHERE e.id<=? ORDER BY e.id DESC LIMIT ?`
