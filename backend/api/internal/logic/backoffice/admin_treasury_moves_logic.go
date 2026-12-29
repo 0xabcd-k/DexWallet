@@ -67,7 +67,24 @@ func moveData(s *domain.Service, a domain.Actor, r domain.TreasuryMove) (v types
 		v.ActualFeeSol = domain.MoveSOL(r.ActualFeeLamports)
 		v.FundedSol = domain.MoveSOL(r.FundedLamports)
 	}
-	if r.Network == chainassets.TRONNile {
+	if r.Network == chainassets.TONTestnet {
+		ton := func(nano int64) string { return decimal.New(nano, -9).String() }
+		v.FeeSol, v.ActualFeeSol, v.FundingSol, v.FundedSol = "", "", "", ""
+		v.FeeCapTon, v.EstimatedFeeTon = ton(r.FeeCapNano), ton(r.EstimatedFeeNano)
+		if r.AssetId == chainassets.TONTestnetNative {
+			v.EstimatedGainTon = ton(r.EstimatedGainNano)
+		} else if r.EstimatedFundingNano > 0 {
+			v.EstimatedFundingTon = ton(r.EstimatedFundingNano)
+		}
+		if r.ActualFeeNano.Valid {
+			v.ActualFeeTon, v.StorageTon = ton(r.ActualFeeNano.Int64), ton(r.StorageNano)
+			if r.AssetId == chainassets.TONTestnetNative {
+				v.ActualGainTon = ton(r.ActualGainNano)
+			} else if r.EstimatedFundingNano > 0 || r.FundedNano > 0 {
+				v.FundedTon = ton(r.FundedNano)
+			}
+		}
+	} else if r.Network == chainassets.TRONNile {
 		trx := func(sun int64) string { return decimal.New(sun, -6).String() }
 		v.FeeSol, v.ActualFeeSol, v.FundingSol, v.FundedSol = "", "", "", ""
 		v.FeeCapTrx, v.EstimatedFeeTrx = trx(r.FeeCapSun), trx(r.EstimatedFeeSun)

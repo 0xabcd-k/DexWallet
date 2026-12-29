@@ -21,7 +21,7 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-func approvedMove(t *testing.T, ctx context.Context, name string, db *sql.DB, s *bo.Service, chain *chainassets.Service, req bo.MoveRequest, wallets []bo.TreasuryAddress) (bo.Actor, string, bo.TreasuryMove) {
+func approvedMove(t *testing.T, ctx context.Context, name string, db *sql.DB, s *bo.Service, chain bo.MoveEstimator, req bo.MoveRequest, wallets []bo.TreasuryAddress) (bo.Actor, string, bo.TreasuryMove) {
 	t.Helper()
 	ns := testRun.Name("redis", name)
 	owner := reviewAdmin(t, db, s, ns)

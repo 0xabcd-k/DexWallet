@@ -575,12 +575,24 @@ func (a *Attribution) match(ctx context.Context, hint EventKey, expectedID int64
 	}
 	var tonAuth string
 	tonColumn := "auth_hash"
-	if k.Network == chainassets.TONTestnet && (k.Kind == TONIncoming || (k.Kind == TONJetton && ev.AssetId == chainassets.TONDepositTestUSDT)) && addr.Route != TONMemo {
+	if k.Network == chainassets.TONTestnet && (k.Kind == TONIncoming || (k.Kind == TONJetton && ev.AssetId == chainassets.TONDepositTestUSDT)) {
 		var version int
 		if err := a.conn.QueryRowCtx(ctx, &version, "SELECT version FROM schema_migrations_business WHERE dirty=0"); err != nil {
 			return empty, err
 		}
-		if (version >= 47 && k.Kind == TONIncoming) || (version >= 48 && k.Kind == TONJetton) {
+		// A listener may store the delivery before the sending worker finishes
+		// settlement. Keep the signed platform transfer out of customer matching.
+		if version >= 153 {
+			var internal bool
+			if err := a.conn.QueryRowCtx(ctx, &internal, `SELECT EXISTS(SELECT 1 FROM chain_send_intent WHERE network=? AND sender=? AND recipient=? AND asset_id=? AND amount_atoms=?
+ AND signed_boc IS NOT NULL AND request_key LIKE ? AND (recovery_receipt_hash=? OR recovery_receipt_hash=''))`, k.Network, ev.SourceOwner, ev.RecipientOwner, ev.AssetId, ev.AmountAtoms, TreasuryMovePrefix+"%", k.Signature); err != nil {
+				return empty, err
+			}
+			if internal {
+				return empty, ErrReceiveConflict
+			}
+		}
+		if addr.Route != TONMemo && ((version >= 47 && k.Kind == TONIncoming) || (version >= 48 && k.Kind == TONJetton)) {
 			tonAuth, err = tonDepositParentHash(tx.EvidenceJson)
 			if k.Kind == TONJetton && tonAuth != "" {
 				tonColumn = "jetton_payment_key"

@@ -30,7 +30,13 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 	settle, settleJetton, fail := s.settleWithdrawal, s.settleJetton, s.failWithdrawal
 	merchant := strings.HasPrefix(key, MerchantSettlementPrefix)
 	surplus := strings.HasPrefix(key, TONSurplusPrefix)
-	if surplus {
+	move := isTONMove(key)
+	if move {
+		if err = s.checkMove(ctx, r, false); err != nil {
+			return result, err
+		}
+		bound, settle, settleJetton, fail = true, s.treasury.SettleTONMove, s.treasury.SettleTONUSDTMove, s.treasury.FailTONMove
+	} else if surplus {
 		if err = s.checkSurplus(ctx, r); err != nil {
 			return result, err
 		}
@@ -52,7 +58,7 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		}
 	}
 	wallet := chainreceipt.TONWithdrawalWallet{PublicKey: s.wallet.PublicKey, Subwallet: s.wallet.SubwalletID, Seqno: uint32(r.Seqno), ValidUntil: uint32(r.ValidUntil)}
-	if surplus && j.Master == "" {
+	if (surplus || move) && j.Master == "" {
 		result, _, err = receipts.RecordSurplus(ctx, chainreceipt.TONJettonSentRequest{TONSentRequest: request, AssetID: r.AssetId}, wallet)
 	} else if bound && j.Master == "" {
 		result, err = receipts.RecordNativeWithdrawal(ctx, request, wallet)
@@ -63,7 +69,9 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 		if bound {
 			var archive string
 			query := "SELECT ton_jetton_evidence FROM usd_withdrawal WHERE ton_intent_id=? AND status='completed'"
-			if surplus {
+			if move {
+				query = "SELECT jetton_evidence FROM treasury_move WHERE ton_intent_id=? AND jetton_evidence IS NOT NULL"
+			} else if surplus {
 				query = "SELECT jetton_evidence FROM chain_ton_surplus_attempt WHERE intent_id=? AND jetton_evidence IS NOT NULL"
 			} else if merchant {
 				query = "SELECT jetton_evidence FROM merchant_ton_settlement_attempt WHERE intent_id=? AND jetton_evidence IS NOT NULL"
@@ -72,7 +80,7 @@ func (s *TON) Reconcile(ctx context.Context, key string, receipts *chainreceipt.
 			switch {
 			case err == nil:
 				result, jettonCost, err = receipts.StoredJettonWithdrawal(ctx, jettonRequest, archive)
-			case surplus && errors.Is(err, sql.ErrNoRows):
+			case (surplus || move) && errors.Is(err, sql.ErrNoRows):
 				result, jettonCost, err = receipts.RecordSurplus(ctx, jettonRequest, wallet)
 			case errors.Is(err, sql.ErrNoRows):
 				result, jettonCost, err = receipts.RecordJettonWithdrawal(ctx, jettonRequest, wallet)

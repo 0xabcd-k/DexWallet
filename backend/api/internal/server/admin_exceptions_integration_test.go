@@ -102,6 +102,19 @@ func checkExceptionHTTP(t *testing.T, db *sql.DB, admin, user string, userID int
 	if err := json.Unmarshal(moveRaw, &nileList); err != nil || len(nileList.Items) != 1 || nileList.Items[0].ActualFeeTrx != "0" || nileList.Items[0].Signature != "nile-id" {
 		t.Fatal("solid zero burn", string(moveRaw), err)
 	}
+	if _, err := db.Exec(`INSERT INTO treasury_move(applicant_id,request_key,network,purpose,sender,recipient,asset_id,amount_atoms,fee_lamports,funding_lamports,reason,state,reviewer_id,review_reason,reviewed_at,ton_intent_id,payout_signature,fee_cap_nano,estimated_fee_nano,estimated_gain_nano,actual_gain_nano,actual_fee_nano,storage_nano,finished_at)
+ VALUES(999,REPEAT('f',64),'ton-testnet','rebalance','source','target','ton-testnet:ton','10000000',0,0,'test','delivered',998,'ok',UTC_TIMESTAMP(6),80,'ton-body',1000000,387834,9963000,9963591,387735,8,UTC_TIMESTAMP(6))`); err != nil {
+		t.Fatal(err)
+	}
+	_, moveRaw = call("GET", moves+"?network=ton-testnet&scope=all", admin, nil, 200, "OK")
+	var tonList types.AdminTreasuryMovesData
+	if err := json.Unmarshal(moveRaw, &tonList); err != nil || len(tonList.Items) != 1 {
+		t.Fatal("TON filter", string(moveRaw), err)
+	}
+	item := tonList.Items[0]
+	if item.Quantity != "0.01" || item.EstimatedGainTon != "0.009963" || item.ActualGainTon != "0.009963591" || item.FeeCapTon != "0.001" || item.ActualFeeTon != "0.000387735" || item.StorageTon != "0.000000008" || item.FundedTon != "" || item.FeeSol != "" || item.Signature != "ton-body" {
+		t.Fatal("TON amounts", string(moveRaw))
+	}
 	const credits = "/v1/admin/reconciliation/chain-usd"
 	call("GET", credits, user, nil, 401, "UNAUTHENTICATED")
 	call("GET", credits+"?scope=apply", admin, nil, 400, "INVALID_ARGUMENT")

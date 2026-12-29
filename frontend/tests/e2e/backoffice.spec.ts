@@ -1188,6 +1188,43 @@ test('Treasury requests show Nile resource estimates and a solid zero burn', asy
   await expect(page.getByRole('button', { name: 'Withdraw request' })).toHaveCount(0);
 });
 
+test('Treasury requests separate TON wallet gain from Jetton funding and prior storage', async ({ page }) => {
+  await openAdminSession(page);
+  const network = 'ton-testnet';
+  const report: AdminTreasuryData = { network, asOf: reviewTime, endpointConfigured: true, registeredCount: 0, hasMore: false, assets: [], wallets: [] };
+  const row: TreasuryMove = { idx: '1000000000000001', state: 'delivered', purpose: 'rebalance', network,
+    sender: 'source', recipient: 'target', assetId: 'ton-testnet:ton', quantity: '1.000001', feeSol: '', fundingSol: '',
+    signature: 'signed-ton-body', actualFeeSol: '', fundedSol: '', feeCapTon: '0.001', estimatedFeeTon: '0.00038',
+    estimatedGainTon: '0.99996', actualGainTon: '0.99995', actualFeeTon: '0.000387735', storageTon: '0.000000008',
+    finishedAt: reviewTime, reason: 'Fund payouts', applicantIdx: userIdx, createdAt: reviewTime, reviewerIdx: '1000000000000002',
+    reviewReason: 'Checked', reviewedAt: reviewTime, updatedAt: reviewTime, cancelReason: '', canReview: false, canCancel: false };
+  const { estimatedGainTon, actualGainTon, ...common } = row;
+  const token: TreasuryMove = { ...common, idx: '1000000000000003', assetId: 'ton-testnet:usdt:0:f418a04cf196ebc959366844a6cdf53a6fd6fff1eadafc892f05210bba31593e',
+    signature: 'signed-token-body', estimatedFundingTon: '0.000974433', fundedTon: '0' };
+  await page.route('**/api/v1/admin/reconciliation/treasury?*', route => route.fulfill({ json: envelope(report) }));
+  await page.route('**/api/v1/admin/reconciliation/treasury/moves?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('network')).toBe(network);
+    return route.fulfill({ json: envelope({ items: query.get('scope') === 'all' ? [row, token] : [], enabled: true, hasMore: false }) });
+  });
+  await page.goto('http://127.0.0.1:5175/reconciliation?book=treasury&network=ton-testnet');
+  await page.getByRole('button', { name: 'Sweeps and reserve transfers' }).click();
+  await page.getByRole('button', { name: 'All records' }).click();
+  await expect(page.getByText('1.000001 ton-testnet:ton', { exact: false })).toBeVisible();
+  await expect(page.getByText('signed-ton-body')).toBeVisible();
+  const native = page.locator('.tr-moves article').filter({ hasText: 'signed-ton-body' });
+  await expect(native).toContainText('Estimated gain after recipient fees 0.99996 TON');
+  await expect(native).toContainText('Actual recipient gain 0.99995 TON');
+  await expect(native).toContainText('Actual sending fee 0.000387735 TON');
+  await expect(native).toContainText('Prior sender storage fees 0.000000008 TON');
+  await expect(native).not.toContainText('Estimated token account funding');
+  const jetton = page.locator('.tr-moves article').filter({ hasText: 'signed-token-body' });
+  await expect(jetton).toContainText('Estimated token account funding 0.000974433 TON');
+  await expect(jetton).toContainText('Actual token account funding 0 TON');
+  await expect(jetton).not.toContainText('recipient gain');
+  await expect(page.locator('.tr-moves')).not.toContainText('SOL');
+});
+
 test('Treasury reconciliation separates payout coverage, missing balances and in-flight transfers', async ({ page }) => {
   await openAdminSession(page);
   const report: AdminTreasuryData = {

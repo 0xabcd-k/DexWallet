@@ -83,6 +83,7 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
       reload();
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
+  const ton = row.network === 'ton-testnet';
   const base = row.network === 'base-sepolia';
   const nile = row.network === 'tron-nile';
   const sol = row.network === 'solana-devnet';
@@ -93,6 +94,12 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
     </div>
     <small>{row.idx} · {utcTime(row.createdAt)} · {t('tmBy')} {row.applicantIdx}</small>
     <p><code>{row.sender}</code> → <code>{row.recipient}</code></p>
+    {ton && <>
+      <div>{t('tmTonBudget')} <b>{row.feeCapTon} TON</b></div>
+      <div>{t('tmTonEstimate')} <b>{row.estimatedFeeTon} TON</b></div>
+      {row.estimatedGainTon && <div>{t('tmTonEstimateGain')} <b>{row.estimatedGainTon} TON</b></div>}
+      {row.estimatedFundingTon && <div>{t('tmTonEstimateFunding')} <b>{row.estimatedFundingTon} TON</b></div>}
+    </>}
     {nile && <>
       <div>{t('tmNileBudget')} <b>{row.feeCapTrx} TRX</b></div>
       {row.energyLimitTrx && <div>{t('tmNileEnergy')} <b>{row.energyLimitTrx} TRX</b></div>}
@@ -102,9 +109,15 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
     {base && <div>{t('tmBaseBudget')} <b>{row.feeEth} ETH</b></div>}
     {sol && <div>{t('tmGas')} <b>{row.feeSol} SOL</b></div>}
     {sol && row.fundingSol !== '0' && <div>{t('tmFunding')} <b>{row.fundingSol} SOL</b></div>}
-    {row.signature && <p>{t(nile ? 'tmNileTx' : base ? 'tmHash' : 'tmSignature')} · <code>{row.signature}</code></p>}
+    {row.signature && <p>{t(ton ? 'tmTonBody' : nile ? 'tmNileTx' : base ? 'tmHash' : 'tmSignature')} · <code>{row.signature}</code></p>}
     {row.finishedAt > 0 && <>
-      <div>{t('tmActual')} <b>{nile ? row.actualFeeTrx + ' TRX' : base ? row.actualFeeEth + ' ETH' : row.actualFeeSol + ' SOL'}</b></div>
+      {ton && <>
+        <div>{t('tmTonActual')} <b>{row.actualFeeTon} TON</b></div>
+        {row.actualGainTon && <div>{t('tmTonGain')} <b>{row.actualGainTon} TON</b></div>}
+        {row.fundedTon && <div>{t('tmTonFunded')} <b>{row.fundedTon} TON</b></div>}
+        <div>{t('tmTonStorage')} <b>{row.storageTon} TON</b></div>
+      </>}
+      {!ton && <div>{t('tmActual')} <b>{nile ? row.actualFeeTrx + ' TRX' : base ? row.actualFeeEth + ' ETH' : row.actualFeeSol + ' SOL'}</b></div>}
       {sol && (row.fundingSol !== '0' || row.fundedSol !== '0') && <div>{t('tmFunded')} <b>{row.fundedSol} SOL</b></div>}
       <small>{t('tmFinal')} · {utcTime(row.finishedAt)}</small>
     </>}
@@ -115,7 +128,7 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
       <label>{t(row.canReview ? 'tmReviewReason' : 'tmCancelReason')}
         <Input.TextArea disabled={busy} rows={2} maxLength={512} value={reason} onChange={e => setReason(e.target.value)}/>
       </label>
-      {row.canReview && <small>{t(nile ? 'tmNileRecheck' : base ? 'tmBaseRecheck' : 'tmRecheck')}</small>}
+      {row.canReview && <small>{t(ton ? 'tmTonRecheck' : nile ? 'tmNileRecheck' : base ? 'tmBaseRecheck' : 'tmRecheck')}</small>}
       <div className="md-actions">
         {row.canReview && <>
           <Button type="primary" disabled={!reason.trim() || busy} onClick={() => void decide('approve')}>{t('tmApprove')}</Button>

@@ -96,6 +96,7 @@ type TON struct {
 	broadcaster          Broadcaster
 	now                  func() time.Time
 	surplus              TONSurplusSettlement
+	treasury             TONTreasurySettlement
 	settleMerchant       TONWithdrawalSettlement
 	settleMerchantJetton TONJettonSettlement
 	failMerchant         TONFailureSettlement
@@ -182,7 +183,7 @@ func (s *TON) candidate(p Proposal) (*model.ChainSendIntent, *cell.Cell, error) 
 	return row, body, nil
 }
 func (s *TON) Prepare(ctx context.Context, p Proposal) (View, error) {
-	if strings.HasPrefix(p.Key, tonWithdrawalPrefix) || strings.HasPrefix(p.Key, MerchantSettlementPrefix) || strings.HasPrefix(p.Key, TONSurplusPrefix) {
+	if strings.HasPrefix(p.Key, tonWithdrawalPrefix) || strings.HasPrefix(p.Key, MerchantSettlementPrefix) || strings.HasPrefix(p.Key, TONSurplusPrefix) || isTONMove(p.Key) {
 		return View{}, ErrInvalidRequest
 	}
 	row, _, err := s.candidate(p)
@@ -272,6 +273,11 @@ func (s *TON) Execute(ctx context.Context, key string) (View, error) {
 	r, err := s.store.load(ctx, key)
 	if err != nil {
 		return View{}, err
+	}
+	if isTONMove(r.RequestKey) {
+		if err = s.checkMove(ctx, r, true); err != nil {
+			return view(r), err
+		}
 	}
 	if strings.HasPrefix(r.RequestKey, TONSurplusPrefix) {
 		if err = s.checkSurplus(ctx, r); err != nil {

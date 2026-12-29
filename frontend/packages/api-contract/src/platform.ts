@@ -5454,6 +5454,14 @@ export interface TreasuryMove {
 	idx: string
 	state: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'sending' | 'delivered' | 'failed'
 	signature: string
+	feeCapTon?: string
+	estimatedFeeTon?: string
+	estimatedGainTon?: string
+	estimatedFundingTon?: string
+	actualFeeTon?: string
+	actualGainTon?: string
+	fundedTon?: string
+	storageTon?: string
 	feeCapTrx?: string
 	estimatedFeeTrx?: string
 	energyLimitTrx?: string

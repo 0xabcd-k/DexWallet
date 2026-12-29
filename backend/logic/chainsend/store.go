@@ -163,9 +163,9 @@ func (s *Store) beginBroadcast(ctx context.Context, original *model.ChainSendInt
 		if saved.State != Signed && saved.State != BroadcastUnknown {
 			return ErrConflict
 		}
-		// A TON surplus return permits one submission per signed attempt.
+		// A TON surplus return or treasury move permits one submission per signed attempt.
 		// Check under the intent lock so racing workers also observe the marker.
-		if strings.HasPrefix(saved.RequestKey, TONSurplusPrefix) && (saved.State == BroadcastUnknown || saved.Attempts != 0) {
+		if (isTONMove(saved.RequestKey) || strings.HasPrefix(saved.RequestKey, TONSurplusPrefix)) && (saved.State == BroadcastUnknown || saved.Attempts != 0) {
 			return ErrOutcomeUnknown
 		}
 		now, err := model.Now(ctx, conn)

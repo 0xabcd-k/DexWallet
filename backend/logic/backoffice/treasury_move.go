@@ -35,6 +35,7 @@ const (
 	MoveReject                  = "reject"
 	MoveCancel                  = "cancel"
 	actionApplyMove             = "treasury_move_apply"
+	tonScale                    = 9
 	solScale                    = 9
 	ethScale                    = 18
 	treasuryTokenDecimals       = 6
@@ -47,6 +48,7 @@ type MoveRequest struct {
 type TreasuryMove = model.TreasuryMove
 
 type MoveEstimator interface {
+	chainassets.TONMoveEstimator
 	Catalog() []chainassets.Network
 	NileTreasuryFees(ctx context.Context, asset, sender, recipient, atoms string, limit int64) (chainassets.NileTreasuryCost, error)
 	BaseTreasuryBudget(ctx context.Context, asset, from, to string, amount *big.Int, reviewedWei string) (string, error)
@@ -59,6 +61,9 @@ var moveAmount = regexp.MustCompile(`^(0|[1-9][0-9]{0,19})(\.[0-9]{1,18})?$`)
 func moveDecimals(asset string) int32 {
 	if asset == chainassets.BaseSepoliaETH {
 		return ethScale
+	}
+	if asset == chainassets.TONTestnetNative {
+		return tonScale
 	}
 	if asset == chainassets.SolanaDevnetSOL {
 		return solScale
@@ -100,6 +105,15 @@ func (q MoveRequest) proposal(admin int64) (TreasuryMove, error) {
 		if q.Sender == q.Recipient {
 			return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
 		}
+	} else if chainassets.IsTONWithdrawalAsset(q.AssetID) {
+		network = chainassets.TONTestnet
+		n := chainassets.Network{ID: network, Family: chainassets.TON, Testnet: true}
+		from, e := n.NormalizeOwner(q.Sender)
+		to, err := n.NormalizeOwner(q.Recipient)
+		if e != nil || err != nil || from == to {
+			return TreasuryMove{}, apperror.New(apperror.InvalidArgument, nil)
+		}
+		q.Sender, q.Recipient = from, to
 	} else if chainassets.IsNileWithdrawalAsset(q.AssetID) {
 		network = chainassets.TRONNile
 		_, fromErr := tronnative.AddressBytes(q.Sender)
@@ -112,7 +126,7 @@ func (q MoveRequest) proposal(admin int64) (TreasuryMove, error) {
 	}
 	value, err := decimal.NewFromString(q.Quantity)
 	atoms := value.Shift(moveDecimals(q.AssetID))
-	if err != nil || !atoms.IsPositive() || !atoms.IsInteger() || (q.AssetID == chainassets.TRONNileTRX && !atoms.BigInt().IsInt64()) || (network == chainassets.SolanaDevnet && !atoms.BigInt().IsUint64()) {
+	if err != nil || !atoms.IsPositive() || !atoms.IsInteger() || ((network == chainassets.TONTestnet || q.AssetID == chainassets.TRONNileTRX) && !atoms.BigInt().IsInt64()) || (network == chainassets.SolanaDevnet && !atoms.BigInt().IsUint64()) {
 		return TreasuryMove{}, apperror.New(apperror.InvalidArgument, err)
 	}
 	return TreasuryMove{ApplicantId: admin, RequestKey: q.RequestKey, Network: network,
@@ -128,7 +142,14 @@ func (m *store) checkMoveRoute(ctx context.Context, r TreasuryMove, wallets []Tr
 		if w.Address == "" || (w.Network != "" && w.Network != r.Network) {
 			continue
 		}
-		if r.Network == chainassets.BaseSepolia {
+		if r.Network == chainassets.TONTestnet {
+			n := chainassets.Network{ID: r.Network, Family: chainassets.TON, Testnet: true}
+			addr, e := n.NormalizeOwner(w.Address)
+			if e != nil {
+				continue
+			}
+			w.Address = addr
+		} else if r.Network == chainassets.BaseSepolia {
 			addr, e := chainassets.NormalizeBaseAddress(w.Address)
 			if e != nil {
 				continue
@@ -163,7 +184,12 @@ func (m *store) checkMoveRoute(ctx context.Context, r TreasuryMove, wallets []Tr
 	} else if r.Network == chainassets.TRONNile {
 		query, confirmed, failed = `SELECT EXISTS(SELECT 1 FROM tron_payout WHERE network='`+chainassets.TRONNile+`' AND sender=? AND state NOT IN (?,?) AND recovery_state NOT IN (?,?))`, chainsend.TRONConfirmed, chainsend.TRONFailed
 	}
-	err := m.conn.QueryRowCtx(ctx, &busy, query, r.Sender, confirmed, failed, chainsend.RecoveryConfirmed, chainsend.RecoveryFailed)
+	var err error
+	if r.Network == chainassets.TONTestnet {
+		err = m.conn.QueryRowCtx(ctx, &busy, "SELECT EXISTS(SELECT 1 FROM chain_send_intent WHERE network=? AND sender=? AND recovery_state NOT IN (?,?))", r.Network, r.Sender, chainsend.RecoveryConfirmed, chainsend.RecoveryFailed)
+	} else {
+		err = m.conn.QueryRowCtx(ctx, &busy, query, r.Sender, confirmed, failed, chainsend.RecoveryConfirmed, chainsend.RecoveryFailed)
+	}
 	if err != nil {
 		return err
 	}
@@ -207,6 +233,10 @@ func (s *Service) estimateMove(ctx context.Context, r *TreasuryMove, wallets []T
 				}
 				r.FeeWei = budget
 				return nil
+			}
+			if r.Network == chainassets.TONTestnet {
+				_, err := s.tonMovePlan(ctx, r, node)
+				return err
 			}
 			if r.Network == chainassets.TRONNile {
 				return s.estimateNileMove(ctx, r, node)
@@ -306,7 +336,7 @@ func (s *Service) ApplyTreasuryMove(ctx context.Context, a Actor, q MoveRequest,
 		if e != nil {
 			return e
 		}
-		summary := fmt.Sprintf("%s %s %s -> %s %s atoms=%s lamports=%d funding=%d wei=%s cap_sun=%d energy_limit_sun=%d", r.State, r.Purpose, r.Sender, r.Recipient, r.AssetId, r.AmountAtoms, r.FeeLamports, r.FundingLamports, r.FeeWei, r.FeeCapSun, r.EnergyLimitSun)
+		summary := fmt.Sprintf("%s %s %s -> %s %s atoms=%s lamports=%d funding=%d wei=%s cap_sun=%d energy_limit_sun=%d cap_nano=%d funding_nano=%d", r.State, r.Purpose, r.Sender, r.Recipient, r.AssetId, r.AmountAtoms, r.FeeLamports, r.FundingLamports, r.FeeWei, r.FeeCapSun, r.EnergyLimitSun, r.FeeCapNano, r.EstimatedFundingNano)
 		return s.audit(ctx, m, a, actionApplyMove, TreasuryMoveRealm, &Account{Id: r.Id}, "", summary, r.Reason, ResultSuccess)
 	})
 	var dup *mysql.MySQLError
@@ -326,7 +356,7 @@ func (s *Service) AdminTreasuryMoves(ctx context.Context, a Actor, network, scop
 	if err = s.authorizeReconciliation(ctx, a, page); err != nil {
 		return
 	}
-	if network != chainassets.SolanaDevnet && network != chainassets.BaseSepolia && network != chainassets.TRONNile {
+	if network != chainassets.SolanaDevnet && network != chainassets.BaseSepolia && network != chainassets.TRONNile && network != chainassets.TONTestnet {
 		return nil, false, false, apperror.New(apperror.InvalidArgument, nil)
 	}
 	query := "SELECT * FROM treasury_move WHERE network=?"
