@@ -147,10 +147,7 @@ func TestTONTreasuryExecution(t *testing.T) {
 				if _, e = attrib.Match(ctx, k); !errors.Is(e, chainreceipt.ErrReceiveConflict) {
 					t.Fatal("internal attribution", e)
 				}
-				book, e := s.AdminReceiptReconciliation(ctx, actor, bo.ReconcileAll, 1)
-				if e != nil || book.IssueCount != 0 || book.Count != 1 || book.Totals[0].Internal.String() != f.Intent.Atoms || !book.Totals[0].External.Received.IsZero() {
-					t.Fatal("customer receipt", book, e)
-				}
+				checkInternalReceipt(t, ctx, s, actor, f.Intent.Atoms)
 				if token {
 					node.lookup = func(context.Context) (chainassets.TONEvidence, error) {
 						return chainassets.TONEvidence{}, errors.New("RPC offline")

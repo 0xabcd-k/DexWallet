@@ -222,10 +222,7 @@ func TestNileTreasuryExecution(t *testing.T) {
 				if _, err = attrib.Match(ctx, k); !errors.Is(err, chainreceipt.ErrReceiveConflict) {
 					t.Fatal("attribution", err)
 				}
-				book, e := s.AdminReceiptReconciliation(ctx, actor, bo.ReconcileAll, 1)
-				if e != nil || book.IssueCount != 0 || book.Count != 1 || book.Totals[0].Internal.String() != approved.AmountAtoms || !book.Totals[0].External.Received.IsZero() {
-					t.Fatal("customer receipt", book, e)
-				}
+				checkInternalReceipt(t, ctx, s, actor, approved.AmountAtoms)
 			}
 			replay, e := exec.Advance(ctx, chain, idx, r.PayoutSignature)
 			if e != nil || replay != done || broadcasts != 1 || ledgerCount(t, db, "tron_payout") != 1 || ledgerCount(t, db, "ledger_voucher") != vouchers {

@@ -161,7 +161,7 @@ func TestReceiptLiabilityAmounts(t *testing.T) {
 	}
 	for _, item := range report.Items {
 		filtered, more, _, err := s.AdminExceptionsByEvent(ctx, actor, bo.ExceptionReceipts, 1, false, item.EventIdx)
-		if err != nil || more || len(filtered) != 1 || filtered[0].Position != item.Position || filtered[0].Idx != item.EventIdx {
+		if err != nil || !item.CanReview || more || len(filtered) != 1 || filtered[0].Position != item.Position || filtered[0].Idx != item.EventIdx {
 			t.Fatal("wrong event in exception desk", err, filtered)
 		}
 	}

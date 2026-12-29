@@ -104,11 +104,12 @@ func (r receiptFacts) reconcile() ReceiptLine {
 	a.Received = r.Received
 	paired := r.FirstPart || r.SecondPart
 	surplus := r.Excess.IsPositive()
+	managed := r.Dedicated || r.PlatformPayout
 	// A split retains its external liability if its payer is registered later.
 	switch {
 	case r.InternalMove:
 		line.Source = ReceiptInternal
-	case r.Dedicated || r.PlatformPayout:
+	case managed:
 		line.Source = ReceiptManaged
 	case r.InternalSender && !surplus:
 		line.Source = ReceiptInternal
@@ -159,7 +160,9 @@ func (r receiptFacts) reconcile() ReceiptLine {
 			line.Issues = append(line.Issues, ReceiptAmountMismatch)
 		}
 	}
-	line.CanReview = !r.SecondPart && r.Outstanding && (surplus || line.Source != ReceiptManaged)
+	// Follow the P06 pending queue. A treasury move is displayed as internal
+	// but still excluded from the queue as a platform payout.
+	line.CanReview = !r.SecondPart && r.Outstanding && (surplus || !managed)
 	return line
 }
 

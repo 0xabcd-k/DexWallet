@@ -46,6 +46,20 @@ func approvedMove(t *testing.T, ctx context.Context, name string, db *sql.DB, s 
 	return owner, idx, r
 }
 
+func checkInternalReceipt(t *testing.T, ctx context.Context, s *bo.Service, actor bo.Actor, atoms string) {
+	t.Helper()
+	report, err := s.AdminReceiptReconciliation(ctx, actor, bo.ReconcileAll, 1)
+	if err != nil || report.IssueCount != 0 || report.Count != 1 || len(report.Items) != 1 || len(report.Totals) != 1 ||
+		report.Totals[0].Internal.String() != atoms || !report.Totals[0].External.Received.IsZero() {
+		t.Fatal("internal receipt classification", report, err)
+	}
+	line := report.Items[0]
+	rows, _, snapshot, err := s.AdminExceptionsByEvent(ctx, actor, bo.ExceptionReceipts, 1, false, line.EventIdx)
+	if err != nil || len(rows) != 0 || len(snapshot.Liabilities) != 0 || line.CanReview {
+		t.Fatal("platform transfer exposed as pending receipt", line.Source, line.CanReview, len(rows), snapshot.Liabilities, err)
+	}
+}
+
 func TestTreasuryExecution(t *testing.T) {
 	for _, tc := range []struct {
 		name, asset    string
@@ -199,10 +213,7 @@ func TestTreasuryExecution(t *testing.T) {
 				if _, e = attrib.Match(ctx, chainreceipt.EventKey{Network: chainassets.SolanaDevnet, Kind: chainreceipt.SolanaInstruction, Signature: sig, Index: index}); !errors.Is(e, chainreceipt.ErrReceiveConflict) {
 					t.Fatal("attribution", e)
 				}
-				report, e := s.AdminReceiptReconciliation(ctx, actor, bo.ReconcileAll, 1)
-				if e != nil || report.IssueCount != 0 || report.Count != 1 || report.Totals[0].Internal.String() != "100000" || !report.Totals[0].External.Received.IsZero() {
-					t.Fatal("receipt classified as external", report, e)
-				}
+				checkInternalReceipt(t, ctx, s, actor, "100000")
 			}
 			if replay, e := exec.Advance(ctx, chain, idx, sig); e != nil || replay.State != r.State || node.submits.Load() != 1 || ledgerCount(t, db, "solana_payout") != 1 {
 				t.Fatal("duplicate execution", e)
