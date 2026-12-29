@@ -9,6 +9,9 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
+// DefaultLimitPlanID is the plan applied when this service creates a user.
+func (s *Service) DefaultLimitPlanID() int64 { return s.defaultPlanID }
+
 // Caller is an authorized administrator in the same transaction.
 func (s *Service) AssignLimitPlanInSession(ctx context.Context, tx sqlx.Session, id, planID, expectedID int64) (*model.User, int64, error) {
 	m := s.users.WithSession(tx)

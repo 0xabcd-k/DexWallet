@@ -733,6 +733,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Handler: backoffice.CreateLimitPlanHandler(serverCtx),
 				},
 				{
+					Method:  http.MethodPost,
+					Path:    "/v1/admin/transfer-limit-plans/preview",
+					Handler: backoffice.PreviewLimitPlanHandler(serverCtx),
+				},
+				{
 					Method:  http.MethodGet,
 					Path:    "/v1/admin/users/:idx/transfer-limit-plan",
 					Handler: backoffice.UserLimitPlanHandler(serverCtx),
@@ -741,6 +746,11 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 					Method:  http.MethodPut,
 					Path:    "/v1/admin/users/:idx/transfer-limit-plan",
 					Handler: backoffice.AssignLimitPlanHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/admin/users/:idx/transfer-limit-plan/preview",
+					Handler: backoffice.PreviewUserLimitPlanHandler(serverCtx),
 				},
 			}...,
 		),

@@ -676,10 +676,12 @@ type AssignExceptionRequest struct {
 }
 
 type AssignLimitPlanRequest struct {
-	Idx             string `path:"idx"`
-	PlanIdx         string `json:"planIdx"`
-	ExpectedPlanIdx string `json:"expectedPlanIdx"`
-	Reason          string `json:"reason"`
+	Idx               string `path:"idx"`
+	PlanIdx           string `json:"planIdx"`
+	ExpectedPlanIdx   string `json:"expectedPlanIdx"`
+	ExpectedUsedToday string `json:"expectedUsedToday,optional"`
+	ExpectedResetAt   string `json:"expectedResetAt,optional"`
+	Reason            string `json:"reason"`
 }
 
 type AssignPaymentReviewData struct {
@@ -1995,6 +1997,26 @@ type InvitationEarningsResponse struct {
 	TraceId string                 `json:"traceId"`
 }
 
+type LimitPlanDraft struct {
+	Name               string `json:"name"`
+	MinAmount          string `json:"minAmount"`
+	MaxAmount          string `json:"maxAmount"`
+	DailyOutgoingLimit string `json:"dailyOutgoingLimit"`
+}
+
+type LimitPlanPreviewData struct {
+	BasePlan      TransferLimitPlan `json:"basePlan"`
+	BaseUserCount int64             `json:"baseUserCount"`
+	Candidate     LimitPlanDraft    `json:"candidate"`
+}
+
+type LimitPlanPreviewResponse struct {
+	Code    string               `json:"code,options=OK"`
+	Message string               `json:"message"`
+	Data    LimitPlanPreviewData `json:"data"`
+	TraceId string               `json:"traceId"`
+}
+
 type LimitPlanResponse struct {
 	Code    string            `json:"code,options=OK"`
 	Message string            `json:"message"`
@@ -2003,7 +2025,9 @@ type LimitPlanResponse struct {
 }
 
 type LimitPlansData struct {
-	Plans []TransferLimitPlan `json:"plans"`
+	Plans       []TransferLimitPlan `json:"plans"`
+	DefaultPlan TransferLimitPlan   `json:"defaultPlan"`
+	HasMore     bool                `json:"hasMore"`
 }
 
 type LimitPlansRequest struct {
@@ -3873,6 +3897,16 @@ type PrepareTonSupplementRequest struct {
 	Reason         string `json:"reason"`
 }
 
+type PreviewLimitPlanRequest struct {
+	BasePlanIdx string         `json:"basePlanIdx"`
+	Candidate   LimitPlanDraft `json:"candidate"`
+}
+
+type PreviewUserLimitPlanRequest struct {
+	Idx     string `path:"idx"`
+	PlanIdx string `form:"planIdx"`
+}
+
 type QuoteSolSettlementRequest struct {
 	TonPublicKey   string `json:"tonPublicKey,optional"`
 	AddressVersion int64  `json:"addressVersion"`
@@ -5434,6 +5468,21 @@ type UnbindRequest struct {
 
 type UpdateProfileRequest struct {
 	Nickname string `json:"nickname"`
+}
+
+type UserLimitPlanPreviewData struct {
+	Current        TransferPolicyData `json:"current"`
+	Proposed       TransferLimitPlan  `json:"proposed"`
+	RemainingAfter string             `json:"remainingAfter"`
+	MaxBefore      string             `json:"maxBefore"`
+	MaxAfter       string             `json:"maxAfter"`
+}
+
+type UserLimitPlanPreviewResponse struct {
+	Code    string                   `json:"code,options=OK"`
+	Message string                   `json:"message"`
+	Data    UserLimitPlanPreviewData `json:"data"`
+	TraceId string                   `json:"traceId"`
 }
 
 type UserLimitPlanRequest struct {

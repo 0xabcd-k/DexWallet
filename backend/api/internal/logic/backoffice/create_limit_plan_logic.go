@@ -25,19 +25,14 @@ func (l *CreateLimitPlanLogic) CreateLimitPlan(req *types.CreateLimitPlanRequest
 		return nil, err
 	}
 
-	min, err := transfer.ParseAmount(req.MinAmount)
+	draft, err := parseLimitDraft(types.LimitPlanDraft{
+		Name: req.Name, MinAmount: req.MinAmount, MaxAmount: req.MaxAmount, DailyOutgoingLimit: req.DailyOutgoingLimit,
+	})
 	if err != nil {
 		return nil, err
 	}
-	max, err := transfer.ParseAmount(req.MaxAmount)
-	if err != nil {
-		return nil, err
-	}
-	daily, err := transfer.ParseAmount(req.DailyOutgoingLimit)
-	if err != nil {
-		return nil, err
-	}
-	p, err := l.svcCtx.Backoffice.CreateLimitPlan(l.ctx, a.Actor, model.TransferLimitPlan{Name: req.Name, RequestKey: req.RequestKey, MinAmount: min, MaxAmount: max, DailyOutgoingLimit: daily})
+	draft.RequestKey = req.RequestKey
+	p, err := l.svcCtx.Backoffice.CreateLimitPlan(l.ctx, a.Actor, draft)
 	if err != nil {
 		return nil, err
 	}
@@ -47,4 +42,19 @@ func (l *CreateLimitPlanLogic) CreateLimitPlan(req *types.CreateLimitPlanRequest
 	}
 	return &types.LimitPlanResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: data}, nil
 
+}
+
+func parseLimitDraft(draft types.LimitPlanDraft) (model.TransferLimitPlan, error) {
+	p := model.TransferLimitPlan{Name: draft.Name}
+	var err error
+	p.MinAmount, err = transfer.ParseAmount(draft.MinAmount)
+	if err != nil {
+		return p, err
+	}
+	p.MaxAmount, err = transfer.ParseAmount(draft.MaxAmount)
+	if err != nil {
+		return p, err
+	}
+	p.DailyOutgoingLimit, err = transfer.ParseAmount(draft.DailyOutgoingLimit)
+	return p, err
 }

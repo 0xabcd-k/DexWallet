@@ -300,6 +300,18 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	// $12.50 merchant + $7.50 personal consumes the entire $20 UTC budget.
 	exec("INSERT INTO transfer_limit_plan(name,min_amount,max_amount,daily_outgoing_limit,creator_id,request_key) VALUES('Order test',0.01,20,20,0,'merchant-balance-test')")
 	exec("UPDATE user SET transfer_limit_plan_id=(SELECT id FROM transfer_limit_plan WHERE request_key='merchant-balance-test') WHERE id=?", actors[0].UserID)
+	// The completed refund does not restore today's gross spending limit.
+	_, raw = call("GET", "/v1/admin/transfer-limit-plans", admin, nil, 200, "OK")
+	var catalog types.LimitPlansData
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	_, raw = call("GET", "/v1/admin/users/"+payerIdx+"/transfer-limit-plan/preview?planIdx="+catalog.DefaultPlan.Idx, admin, nil, 200, "OK")
+	var impact types.UserLimitPlanPreviewData
+	if err := json.Unmarshal(raw, &impact); err != nil || impact.Current.UsedToday != "12.50" || impact.MaxBefore != "7.50" ||
+		impact.RemainingAfter != "487.50" || impact.MaxAfter != "100.00" {
+		t.Fatal("shared merchant payment usage after refund", impact, err)
+	}
 	recipient, _ := s.UserIdx.Encode(actors[1].UserID)
 	person := map[string]string{"recipientIdx": recipient, "amount": "8.00", "requestKey": "merchant_daily_test_01"}
 	call("POST", "/v1/user/transfers", tokens[0], person, 422, "TRANSFER_DAILY_LIMIT")

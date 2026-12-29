@@ -107,6 +107,8 @@ func checkPublicTransferHTTP(t *testing.T, s *shared.ServiceContext, call func(s
 func checkTransferPlanHTTP(t *testing.T, s *shared.ServiceContext, admin, product, merchant, idx string, call func(string, string, string, any, int, string) (http.Header, json.RawMessage)) {
 	t.Helper()
 	call("GET", "/v1/admin/transfer-limit-plans", product, nil, 401, "UNAUTHENTICATED")
+	call("POST", "/v1/admin/transfer-limit-plans/preview", product, map[string]any{}, 401, "UNAUTHENTICATED")
+	call("GET", "/v1/admin/users/"+idx+"/transfer-limit-plan/preview?planIdx=bad", product, nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/admin/transfer-limit-plans", merchant, nil, 401, "UNAUTHENTICATED")
 	input := types.CreateLimitPlanRequest{Name: "Reviewed plan", RequestKey: "admin_plan_request_00", MinAmount: "0.01", MaxAmount: "200.00", DailyOutgoingLimit: "800.00"}
 	_, raw := call("POST", "/v1/admin/transfer-limit-plans", admin, input, 200, "OK")

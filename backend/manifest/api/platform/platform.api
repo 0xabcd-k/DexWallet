@@ -4283,7 +4283,49 @@ type (
         TraceId string `json:"traceId"`
     }
     LimitPlansRequest { Page int64 `form:"page,default=1,range=[1:1000000]"` }
-    LimitPlansData { Plans []TransferLimitPlan `json:"plans"` }
+    LimitPlansData {
+        Plans []TransferLimitPlan `json:"plans"`
+        DefaultPlan TransferLimitPlan `json:"defaultPlan"`
+        HasMore bool `json:"hasMore"`
+    }
+    LimitPlanDraft {
+        Name string `json:"name"`
+        MinAmount string `json:"minAmount"`
+        MaxAmount string `json:"maxAmount"`
+        DailyOutgoingLimit string `json:"dailyOutgoingLimit"`
+    }
+    PreviewLimitPlanRequest {
+        BasePlanIdx string `json:"basePlanIdx"`
+        Candidate LimitPlanDraft `json:"candidate"`
+    }
+    LimitPlanPreviewData {
+        BasePlan TransferLimitPlan `json:"basePlan"`
+        BaseUserCount int64 `json:"baseUserCount"`
+        Candidate LimitPlanDraft `json:"candidate"`
+    }
+    LimitPlanPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        Data LimitPlanPreviewData `json:"data"`
+        TraceId string `json:"traceId"`
+    }
+    PreviewUserLimitPlanRequest {
+        Idx string `path:"idx"`
+        PlanIdx string `form:"planIdx"`
+    }
+    UserLimitPlanPreviewData {
+        Current TransferPolicyData `json:"current"`
+        Proposed TransferLimitPlan `json:"proposed"`
+        RemainingAfter string `json:"remainingAfter"`
+        MaxBefore string `json:"maxBefore"`
+        MaxAfter string `json:"maxAfter"`
+    }
+    UserLimitPlanPreviewResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        Data UserLimitPlanPreviewData `json:"data"`
+        TraceId string `json:"traceId"`
+    }
     LimitPlansResponse {
         Code string `json:"code,options=OK"`
         Message string `json:"message"`
@@ -4308,6 +4350,8 @@ type (
         Idx string `path:"idx"`
         PlanIdx string `json:"planIdx"`
         ExpectedPlanIdx string `json:"expectedPlanIdx"`
+        ExpectedUsedToday string `json:"expectedUsedToday,optional"`
+        ExpectedResetAt string `json:"expectedResetAt,optional"`
         Reason string `json:"reason"`
     }
 )
@@ -4335,6 +4379,10 @@ service platform {
 service platform {
     @handler limitPlans
     get /v1/admin/transfer-limit-plans (LimitPlansRequest) returns (LimitPlansResponse)
+    @handler previewLimitPlan
+    post /v1/admin/transfer-limit-plans/preview (PreviewLimitPlanRequest) returns (LimitPlanPreviewResponse)
+    @handler previewUserLimitPlan
+    get /v1/admin/users/:idx/transfer-limit-plan/preview (PreviewUserLimitPlanRequest) returns (UserLimitPlanPreviewResponse)
     @handler createLimitPlan
     post /v1/admin/transfer-limit-plans (CreateLimitPlanRequest) returns (LimitPlanResponse)
     @handler userLimitPlan

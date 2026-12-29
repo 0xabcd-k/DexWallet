@@ -52,6 +52,19 @@ type Policy struct {
 	RestrictedUntil                               time.Time
 }
 
+// RemainingFor preserves the same UTC day's usage when assigning another plan.
+func RemainingFor(plan *model.TransferLimitPlan, used decimal.Decimal) decimal.Decimal {
+	return decimal.Max(decimal.Zero, plan.DailyOutgoingLimit.Sub(used))
+}
+
+// MaxWithinLimits is an amount ceiling only. Balance and restrictions still apply.
+func MaxWithinLimits(plan *model.TransferLimitPlan, remaining decimal.Decimal) decimal.Decimal {
+	if remaining.LessThan(plan.MinAmount) {
+		return decimal.Zero
+	}
+	return decimal.Min(plan.MaxAmount, remaining)
+}
+
 // ReadPolicy must use the transaction connection after the user lock for writes.
 // One database instant defines both the budget day and order creation time.
 func ReadPolicy(ctx context.Context, conn sqlx.SqlConn, u *usermodel.User) (*Policy, time.Time, error) {
@@ -88,7 +101,7 @@ func ReadPolicy(ctx context.Context, conn sqlx.SqlConn, u *usermodel.User) (*Pol
 	policy := &Policy{
 		TransferRestricted:        userlogic.PersonalTransfer.Blocked(u.TransactionRestrictions),
 		MerchantPaymentRestricted: userlogic.MerchantPayment.Blocked(u.TransactionRestrictions),
-		Plan:                      p, Used: used, Remaining: decimal.Max(decimal.Zero, p.DailyOutgoingLimit.Sub(used)), ResetAt: end}
+		Plan:                      p, Used: used, Remaining: RemainingFor(p, used), ResetAt: end}
 	if u.PaymentRestrictedUntil.Valid && now.Before(u.PaymentRestrictedUntil.Time) {
 		policy.RestrictedUntil = u.PaymentRestrictedUntil.Time.UTC()
 	}

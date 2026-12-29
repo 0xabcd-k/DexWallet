@@ -321,6 +321,37 @@
   @media (max-width: 620px) { dl div { grid-template-columns: minmax(0,1fr); gap: 4px; } }
 }
 
+.limit-catalog {
+  .lp-editor { display: grid; grid-template-columns: minmax(280px, 2fr) minmax(0, 3fr); gap: 24px; margin: 24px 0; }
+  .lp-editor form, .lp-review { padding: 20px; border-radius: 12px; border: 1px solid #dce6e2; overflow-wrap: anywhere; }
+  .lp-editor form { display: grid; gap: 12px; }
+  .lp-editor h2, form p { margin: 0; }
+  label { display: grid; gap: 6px; font-weight: 600; }
+  p { line-height: 1.6; color: #52645e; }
+  .lp-review { background: #f3f7f5; }
+  .lp-list { margin: 0; padding: 0; list-style: none; }
+  .lp-list li { padding: 16px 0; border-bottom: 1px solid #dce6e2; }
+  .lp-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+  .lp-row > div { min-width: 0; }
+  .lp-summary p { margin: 4px 0 0; }
+  .ant-alert { margin-top: 12px; }
+  @media (max-width: 1040px) { .lp-editor { grid-template-columns: minmax(0, 1fr); } }
+}
+.lp-assign {
+  label { display: grid; gap: 6px; }
+  .bo-paging { margin-top: 0; }
+}
+.lp-summary { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.limit-catalog, .lp-assign {
+  .lp-diff {
+    width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 12px;
+    th, td { border-bottom: 1px solid #dce6e2; padding: 9px 6px; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    th:first-child { text-align: left; width: 38%; }
+    th { font-weight: 500; color: #52645e; }
+    strong { color: #096b50; }
+  }
+}
+
 .managed-users, .managed-merchants {
   .mu-search { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(220px, 3fr) auto; gap: 16px; align-items: end; }
   .mu-search label { display: grid; gap: 6px; }

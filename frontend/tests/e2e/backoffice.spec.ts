@@ -361,9 +361,20 @@ test('administrator creates an immutable plan and assigns it with previous plan 
   await page.addInitScript(({ token, idx }) => { localStorage.setItem('dexwallet:admin:session', JSON.stringify({ generation: 'plan-test', token })); }, { token: token('admin', 1), idx: userIdx });
   const initial = { idx: '01111111111111111', name: 'Default', minAmount: '0.01', maxAmount: '100.00', dailyOutgoingLimit: '500.00' };
   const plans = [initial]; let current = initial; let assignment: unknown;
-  const policy = () => ({ plan: current, usedToday: '400.00', remainingToday: current.idx === initial.idx ? '100.00' : '200.00', resetAt: new Date(Date.now() + 86400000).toISOString(), restrictedUntil: '' });
+  const resetAt = '2027-01-01T00:00:00Z';
+  const policy = () => ({ plan: current, usedToday: '400.00', remainingToday: current.idx === initial.idx ? '100.00' : '200.00', resetAt, restrictedUntil: '' });
+  await page.route('**/api/v1/admin/transfer-limit-plans/preview', route => {
+    const input = route.request().postDataJSON();
+    expect(input.basePlanIdx).toBe(initial.idx);
+    expect(input.candidate).toEqual({ name: 'Reviewed', minAmount: '0.01', maxAmount: '100.00', dailyOutgoingLimit: '600.00' });
+    return route.fulfill({ json: envelope({ basePlan: initial, baseUserCount: 27, candidate: input.candidate }) });
+  });
+  await page.route('**/api/v1/admin/users/*/transfer-limit-plan/preview?*', route => {
+    expect(new URL(route.request().url()).searchParams.get('planIdx')).toBe(plans[1]!.idx);
+    return route.fulfill({ json: envelope({ current: policy(), proposed: plans[1], remainingAfter: '200.00', maxBefore: '100.00', maxAfter: '100.00' }) });
+  });
   await page.route('**/api/v1/admin/transfer-limit-plans*', route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: envelope({ plans }) });
+    if (route.request().method() === 'GET') return route.fulfill({ json: envelope({ plans, defaultPlan: initial, hasMore: false }) });
     const input = route.request().postDataJSON(); expect(input.requestKey.length).toBeGreaterThanOrEqual(16);
     const plan = { idx: '02222222222222222', name: input.name, minAmount: input.minAmount, maxAmount: input.maxAmount, dailyOutgoingLimit: input.dailyOutgoingLimit }; plans.push(plan);
     return route.fulfill({ json: envelope(plan) });
@@ -379,16 +390,124 @@ test('administrator creates an immutable plan and assigns it with previous plan 
   });
   await page.goto('http://127.0.0.1:5175/limits');
   await page.getByLabel('Plan name', { exact: true }).fill('Reviewed'); await page.getByLabel('Daily outgoing limit (USD)').fill('600.00');
-  await page.getByRole('button', { name: 'Create plan', exact: true }).click(); await expect(page.getByText('Reviewed ·', { exact: false })).toBeVisible();
+  const publish = page.getByRole('button', { name: 'Confirm creation' });
+  await expect(publish).toHaveCount(0);
+  await page.getByRole('button', { name: 'Validate and preview' }).click();
+  await expect(page.getByText('27 users currently have the baseline plan.', { exact: false })).toBeVisible();
+  expect(plans).toHaveLength(1);
+  await publish.click();
+  await expect(page.getByText('Created Reviewed ·', { exact: false })).toBeVisible();
+  expect(current).toEqual(initial);
+  await page.getByRole('button', { name: 'Compare limits' }).click();
+  await expect(page.getByRole('row', { name: /Daily outgoing limit/ })).toContainText('600.00');
   await expect(page.getByRole('listitem').filter({ hasText: 'Reviewed ·' }).getByRole('link', { name: 'View activity' }))
     .toHaveAttribute('href', '/audits?targetRealm=limit_plan&targetIdx=' + plans[1]!.idx);
   await page.getByRole('link', { name: 'Product users', exact: true }).click(); await page.getByLabel('Account ID', { exact: true }).fill(userIdx); await page.getByRole('button', { name: 'Search', exact: true }).click();
   const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'User transfer limits', exact: true }) }).last();
   await panel.getByRole('combobox').selectOption(plans[1]!.idx); await panel.getByLabel('Reason', { exact: true }).fill('Reviewed user activity');
-  await expect(panel.getByText('Used today 400.00', { exact: false })).toBeVisible(); await panel.getByRole('button', { name: 'Confirm assignment', exact: true }).click();
+  await expect(panel.getByText('Used today 400.00', { exact: false })).toBeVisible();
+  await expect(panel.getByRole('row', { name: /Remaining today/ })).toContainText('200.00');
+  expect(assignment).toBeUndefined();
+  await panel.getByRole('button', { name: 'Confirm assignment', exact: true }).click();
   await expect(panel.getByRole('link', { name: 'View assignment history' }))
     .toHaveAttribute('href', '/audits?targetRealm=user&targetIdx=' + userIdx + '&action=assign_limit_plan');
-  await expect(panel.getByText('remaining 200.00 USD', { exact: false })).toBeVisible(); expect(assignment).toEqual({ planIdx: plans[1]!.idx, expectedPlanIdx: initial.idx, reason: 'Reviewed user activity' });
+  await expect(panel.getByText('remaining 200.00 USD', { exact: false })).toBeVisible(); expect(assignment).toEqual({ planIdx: plans[1]!.idx, expectedPlanIdx: initial.idx, expectedUsedToday: '400.00', expectedResetAt: resetAt, reason: 'Reviewed user activity' });
+});
+
+test('limit plan validation, baseline changes and unknown creation reuse the exact reviewed amounts', async ({ page }) => {
+  await openAdminSession(page);
+  const initial = { idx: '01234567890123450', name: 'Standard', minAmount: '0.10', maxAmount: '85.00', dailyOutgoingLimit: '420.00' };
+  const other = { ...initial, idx: '01234567890123451', name: 'Higher', dailyOutgoingLimit: '9007199254740993.01' };
+  const requests: Record<string, string>[] = [];
+  await page.route('**/api/v1/admin/transfer-limit-plans*', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: envelope({ plans: [other, initial], defaultPlan: initial, hasMore: false }) });
+    const input = route.request().postDataJSON();
+    requests.push(input);
+    if (requests.length === 1) return route.abort();
+    return route.fulfill({ json: envelope({ ...input, idx: '01234567890123452' }) });
+  });
+  await page.route('**/api/v1/admin/transfer-limit-plans/preview', route => {
+    const body = route.request().postDataJSON();
+    if (body.candidate.maxAmount === '0.01') {
+      return route.fulfill({ status: 400, json: { code: 'INVALID_ARGUMENT', message: 'bad', traceId: 'preview' } });
+    }
+    return route.fulfill({ json: envelope({ basePlan: body.basePlanIdx === initial.idx ? initial : other, baseUserCount: 4,
+      candidate: { ...body.candidate, name: body.candidate.name.trim() } }) });
+  });
+  await page.goto('http://127.0.0.1:5175/limits');
+  const max = page.getByLabel('Per-transfer maximum (USD)', { exact: true });
+  const validate = page.getByRole('button', { name: 'Validate and preview' });
+  const publish = page.getByRole('button', { name: 'Confirm creation' });
+  await expect(max).toHaveValue('85.00');
+  await page.getByLabel('Plan name', { exact: true }).fill('  Exact  ');
+  await max.fill('0.01');
+  await validate.click();
+  await expect(page.getByRole('alert')).toContainText('Check the name');
+  await expect(publish).toHaveCount(0);
+  await max.fill('10.00');
+  await validate.click();
+  await expect(publish).toBeEnabled();
+  await max.fill('11.00');
+  await expect(publish).toHaveCount(0);
+  await validate.click();
+  await expect(publish).toBeEnabled();
+  await page.getByRole('button', { name: 'Use as baseline and copy amounts' }).click();
+  await expect(publish).toHaveCount(0);
+  await expect(page.getByLabel('Daily outgoing limit (USD)', { exact: true })).toHaveValue(other.dailyOutgoingLimit);
+  await validate.click();
+  await publish.click();
+  await expect(max).toBeDisabled();
+  await page.getByRole('button', { name: 'Retry original creation' }).click();
+  await expect(page.getByText('Created Exact ·', { exact: false })).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toEqual(requests[1]);
+  expect(requests[0]).toMatchObject({ name: 'Exact', dailyOutgoingLimit: other.dailyOutgoingLimit, maxAmount: '85.00' });
+});
+
+test('limit plan impact distinguishes a small remainder, exhausted quota and stale usage', async ({ page }) => {
+  await openAdminSession(page);
+  const standard = { idx: '01234567890123450', name: 'Standard', minAmount: '0.01', maxAmount: '80.00', dailyOutgoingLimit: '100.00' };
+  const small = { ...standard, name: 'Small', idx: '01234567890123451', minAmount: '10.00', dailyOutgoingLimit: '85.00' };
+  const exhausted = { ...small, name: 'Tight', idx: '01234567890123452', dailyOutgoingLimit: '80.00' };
+  const current = { plan: standard, usedToday: '80.00', remainingToday: '20.00', resetAt: '2027-01-01T00:00:00Z',
+    restrictedUntil: '', merchantPaymentRestricted: true };
+  let writes = 0;
+  await page.route('**/api/v1/admin/users/lookup', r => r.fulfill({ json: envelope(managedPayer) }));
+  await page.route('**/api/v1/admin/users/*/account-entries*', r => r.fulfill({ json: envelope({ entries: [], nextCursor: '' }) }));
+  await page.route('**/api/v1/admin/transfer-limit-plans*', r => r.fulfill({ json: envelope({ plans: [standard, small, exhausted], defaultPlan: standard, hasMore: false }) }));
+  await page.route('**/api/v1/admin/users/*/transfer-limit-plan', r => {
+    if (r.request().method() === 'GET') return r.fulfill({ json: envelope(current) });
+    writes++;
+    current.usedToday = '81.00'; current.remainingToday = '19.00';
+    return r.fulfill({ status: 409, json: { code: 'CONFLICT', message: 'usage', traceId: 'plan' } });
+  });
+  await page.route('**/api/v1/admin/users/*/transfer-limit-plan/preview?*', r => {
+    const partial = new URL(r.request().url()).searchParams.get('planIdx') === small.idx;
+    return r.fulfill({ json: envelope({ current, proposed: partial ? small : exhausted,
+      remainingAfter: partial ? '5.00' : '0.00', maxBefore: '20.00', maxAfter: '0.00' }) });
+  });
+  await page.goto('http://127.0.0.1:5175/users');
+  await page.getByLabel('Account ID', { exact: true }).fill(userIdx);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'User transfer limits', exact: true }) }).last();
+  const pick = panel.getByRole('combobox');
+  const confirm = panel.getByRole('button', { name: 'Confirm assignment' });
+  await pick.selectOption(small.idx);
+  await expect(panel.getByRole('alert')).toContainText('below the new minimum');
+  await expect(panel.getByText('Merchant payments remain restricted.')).toBeVisible();
+  await expect(panel.getByRole('row', { name: /Maximum now/ })).toContainText('0.00');
+  await pick.selectOption(exhausted.idx);
+  await expect(panel.getByRole('alert')).toContainText('meets or exceeds');
+  await expect(confirm).toBeDisabled();
+  await panel.getByLabel('Reason', { exact: true }).fill('Smaller plan');
+  await confirm.click();
+  await expect(panel.getByRole('alert')).toContainText('Refresh and review');
+  await expect(confirm).toBeDisabled();
+  await panel.getByRole('button', { name: 'Refresh plan and usage' }).click();
+  await expect(panel.getByText('Used today 81.00', { exact: false })).toBeVisible();
+  await expect(pick).toHaveValue('');
+  await expect(confirm).toBeDisabled();
+  expect(writes).toBe(1);
 });
 
 const managedPayer: ManagedUserDetails = {

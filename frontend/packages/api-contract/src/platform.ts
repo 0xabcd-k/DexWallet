@@ -711,6 +711,8 @@ export interface AssignExceptionRequestParams {
 export interface AssignLimitPlanRequest {
 	planIdx: string
 	expectedPlanIdx: string
+	expectedUsedToday?: string
+	expectedResetAt?: string
 	reason: string
 }
 export interface AssignLimitPlanRequestParams {
@@ -2061,6 +2063,26 @@ export interface InvitationEarningsResponse {
 	traceId: string
 }
 
+export interface LimitPlanDraft {
+	name: string
+	minAmount: string
+	maxAmount: string
+	dailyOutgoingLimit: string
+}
+
+export interface LimitPlanPreviewData {
+	basePlan: TransferLimitPlan
+	baseUserCount: number
+	candidate: LimitPlanDraft
+}
+
+export interface LimitPlanPreviewResponse {
+	code: 'OK'
+	message: string
+	data: LimitPlanPreviewData
+	traceId: string
+}
+
 export interface LimitPlanResponse {
 	code: 'OK'
 	message: string
@@ -2070,6 +2092,8 @@ export interface LimitPlanResponse {
 
 export interface LimitPlansData {
 	plans: Array<TransferLimitPlan>
+	defaultPlan: TransferLimitPlan
+	hasMore: boolean
 }
 
 export interface LimitPlansRequest {
@@ -3966,6 +3990,17 @@ export interface PrepareTonSupplementRequest {
 export interface PrepareTonSupplementRequestParams {
 }
 
+export interface PreviewLimitPlanRequest {
+	basePlanIdx: string
+	candidate: LimitPlanDraft
+}
+
+export interface PreviewUserLimitPlanRequest {
+}
+export interface PreviewUserLimitPlanRequestParams {
+	planIdx: string
+}
+
 export interface QuoteSolSettlementRequest {
 	tonPublicKey?: string
 	addressVersion: number
@@ -5557,6 +5592,21 @@ export interface UnbindRequest {
 
 export interface UpdateProfileRequest {
 	nickname: string
+}
+
+export interface UserLimitPlanPreviewData {
+	current: TransferPolicyData
+	proposed: TransferLimitPlan
+	remainingAfter: string
+	maxBefore: string
+	maxAfter: string
+}
+
+export interface UserLimitPlanPreviewResponse {
+	code: 'OK'
+	message: string
+	data: UserLimitPlanPreviewData
+	traceId: string
 }
 
 export interface UserLimitPlanRequest {

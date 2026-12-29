@@ -23,18 +23,24 @@ func (l *LimitPlansLogic) LimitPlans(req *types.LimitPlansRequest) (*types.Limit
 		return nil, err
 	}
 
-	rows, err := l.svcCtx.Backoffice.LimitPlans(l.ctx, a.Actor, req.Page)
+	catalog, err := l.svcCtx.Backoffice.LimitPlans(l.ctx, a.Actor, req.Page)
 	if err != nil {
 		return nil, err
 	}
-	plans := make([]types.TransferLimitPlan, 0, len(rows))
-	for _, p := range rows {
+	defaultPlan, err := httpapi.LimitPlanData(l.svcCtx.Config.IDSecret, catalog.DefaultPlan)
+	if err != nil {
+		return nil, err
+	}
+	plans := make([]types.TransferLimitPlan, 0, len(catalog.Plans))
+	for _, p := range catalog.Plans {
 		v, err := httpapi.LimitPlanData(l.svcCtx.Config.IDSecret, &p)
 		if err != nil {
 			return nil, err
 		}
 		plans = append(plans, v)
 	}
-	return &types.LimitPlansResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.LimitPlansData{Plans: plans}}, nil
+	return &types.LimitPlansResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.LimitPlansData{
+		Plans: plans, DefaultPlan: defaultPlan, HasMore: catalog.HasMore,
+	}}, nil
 
 }
