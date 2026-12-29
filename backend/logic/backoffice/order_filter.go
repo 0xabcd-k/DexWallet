@@ -55,7 +55,7 @@ func (s *Service) orderPredicate(f OrderFilter) (string, []any, error) {
 		}
 		add("id=?", id)
 	}
-	if !validMerchantDates(f.CreatedFrom, f.CreatedTo) {
+	if !validDateRange(f.CreatedFrom, f.CreatedTo) {
 		return "", nil, invalid
 	}
 	if f.CreatedFrom != "" {
@@ -144,7 +144,7 @@ func (s *Service) merchantOrders(ctx context.Context, merchantID int64, f OrderF
 	return rows, err
 }
 
-func validMerchantDates(from, to string) bool {
+func validDateRange(from, to string) bool {
 	if from != "" && to != "" && from > to {
 		return false
 	}

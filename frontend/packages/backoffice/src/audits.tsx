@@ -1,44 +1,42 @@
 import { useEffect, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
-import { Button } from 'antd';
+import { Button, Table } from 'antd';
+import { decodeData } from '@dexwallet/api-client';
+import type { BackofficeAuditData, BackofficeAuditItem } from '@dexwallet/api-contract/platform';
 import { useAuth, Failure } from './auth';
-import { Table } from 'antd';
-import type { BackofficeAuditItem, BackofficeAuditRequestParams } from '@dexwallet/api-contract/platform';
-import { decodeAudits } from './client';
+import { auditFields, AuditFilters, AuditLink, auditPath } from './audit-filters';
+import { utcTime } from './order-list';
 import { Paging } from './paging';
+
 export function Audits() {
+  const { session } = useAuth();
+  const location = useLocation();
+  return <AuditHistory key={session.generation + location.key}/>;
+}
+
+function AuditHistory() {
   const { client } = useAuth();
-  const { t, i18n } = useTranslation();
-  const [page, setPage] = useState(1),
-    [revision, setRevision] = useState(0),
-    [rows, setRows] = useState<BackofficeAuditItem[]>([]),
-    [busy, setBusy] = useState(true),
-    [error, setError] = useState<unknown>();
+  const { t } = useTranslation();
+  const [params] = useSearchParams();
+  const fields = auditFields(params);
+  const [{ page, throughId }, setPage] = useState({ page: 1, throughId: 0 });
+  const [revision, setRevision] = useState(0);
+  const [data, setData] = useState<BackofficeAuditData>();
+  const [error, setError] = useState<unknown>();
+  const path = auditPath(fields, page, throughId, 'page');
   useEffect(() => {
     const c = new AbortController();
-    let active = true;
-    setBusy(true);
+    setData(undefined);
     setError(undefined);
-    setRows([]);
-    const params = { page } satisfies BackofficeAuditRequestParams;
-    void client
-      .request(`/audits?page=${params.page}`, decodeAudits, { signal: c.signal })
-      .then(
-        (v) => {
-          if (active) setRows(v);
-        },
-        (e) => {
-          if (active) setError(e);
-        },
-      )
-      .finally(() => {
-        if (active) setBusy(false);
-      });
-    return () => {
-      active = false;
-      c.abort();
-    };
-  }, [client, page, revision]);
+    void client.request(path, decodeData<BackofficeAuditData>, { signal: c.signal }).then(
+      v => { if (!c.signal.aborted) setData(v); },
+      e => { if (!c.signal.aborted) setError(e); },
+    );
+    return () => c.abort();
+  }, [client, path, revision]);
+  const busy = !data && error === undefined;
+  const ceiling = throughId || data?.items[0]?.id || 0;
   const displayValue = (row: BackofficeAuditItem, value: string) => {
     if (row.action === 'transaction_restriction' && value) {
       const [scope, status, revision] = value.split(' ');
@@ -53,59 +51,42 @@ export function Audits() {
   return (
     <section className="desktop-page">
       <h1>{t('boAudits')}</h1>
-      <Button onClick={() => setRevision((n) => n + 1)} disabled={busy}>
-        {t('common:retry')}
-      </Button>
-      <Table
+      <AuditFilters fields={fields} throughId={data ? ceiling : 0}/>
+      {error !== undefined && <>
+        <Failure error={error}/>
+        <Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button>
+      </>}
+      <Table<BackofficeAuditItem>
         rowKey="id"
-        dataSource={rows}
+        dataSource={data?.items ?? []}
         loading={busy}
         pagination={false}
+        locale={{ emptyText: data ? t('auEmpty') : '—' }}
         scroll={{ x: 1000 }}
         columns={[
-          {
-            title: t('common:time'),
-            render: (_, r) =>
-              new Date(r.createdAt * 1000).toLocaleString(
-                i18n.resolvedLanguage,
-              ),
-          },
-          {
-            title: t('boActor'),
-            render: (_, r) => `${t('boRealm_' + r.actorRealm)} ${r.actorIdx}`,
-          },
-          { title: t('boAction'), render: (_, r) => t('boAction_' + r.action) },
-          {
-            title: t('boTarget'),
-            render: (_, r) =>
-              `${t('boRealm_' + r.targetRealm)} ${r.targetEmail || r.targetIdx}`,
-          },
-          { title: t('boResult'), render: (_, r) => t('boResult_' + r.result) },
+          { title: t('auTime'), render: (_, r) => utcTime(r.createdAt * 1000) },
+          { title: t('boActor'), render: (_, r) => <>{t('boRealm_' + r.actorRealm, r.actorRealm)} {r.actorIdx}</> },
+          { title: t('boAction'), render: (_, r) => t('boAction_' + r.action, r.action) },
+          { title: t('boTarget'), render: (_, r) => <>{t('boRealm_' + r.targetRealm, r.targetRealm)} {r.targetEmail || r.targetIdx}</> },
+          { title: t('boResult'), render: (_, r) => t('boResult_' + r.result, r.result) },
         ]}
         expandable={{
-          expandedRowRender: (r) => (
+          expandedRowRender: r => (
             <div>
-              <p>
-                {t('boBefore')}: {displayValue(r, r.beforeValue)}
-              </p>
-              <p>
-                {t('boAfter')}: {displayValue(r, r.afterValue)}
-              </p>
-              <p>
-                {t('boReason')}: {r.reason || '—'}
-              </p>
-              <p>
-                {t('boTrace')}: {r.traceId}
-              </p>
-              <p>
-                {t('boIdx')}: {r.targetIdx || '—'}
-              </p>
+              <p>{t('auID')}: {r.id} · {t('auCode')}: {r.action}</p>
+              <p>{t('boBefore')}: {displayValue(r, r.beforeValue)}</p>
+              <p>{t('boAfter')}: {displayValue(r, r.afterValue)}</p>
+              <p>{t('boReason')}: {r.reason || '—'}</p>
+              <p>{t('auTargetIdx')}: {r.targetIdx || '—'} {r.targetIdx &&
+                <AuditLink fields={{ targetRealm: r.targetRealm, targetIdx: r.targetIdx }}/>}</p>
+              <p>{t('boTrace')}: {r.traceId || '—'} {r.traceId &&
+                <AuditLink fields={{ traceId: r.traceId }} label="auTrace"/>}</p>
             </div>
           ),
         }}
       />
-      <Paging page={page} count={rows.length} busy={busy} onPage={setPage} />
-      {error !== undefined && <Failure error={error} />}
+      <Paging page={page} count={data?.items.length ?? 0} hasMore={data?.hasMore ?? false} busy={busy}
+        onPage={next => setPage({ page: next, throughId: ceiling })}/>
     </section>
   );
 }

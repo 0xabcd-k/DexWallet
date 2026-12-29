@@ -44,6 +44,7 @@ func (s *Service) CreateLimitPlan(ctx context.Context, a Actor, p model.Transfer
 	}
 	p.CreatorId = a.ID
 	var result *model.TransferLimitPlan
+	var target Account
 	err := s.tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		m := s.store.session(tx)
 		if _, err := s.check(ctx, m, a, true, true); err != nil {
@@ -52,6 +53,7 @@ func (s *Service) CreateLimitPlan(ctx context.Context, a Actor, p model.Transfer
 		plans := model.NewTransferLimitPlanModel(m.conn)
 		original, err := plans.FindOneByCreatorIdRequestKey(ctx, a.ID, p.RequestKey)
 		if err == nil {
+			target.Id = original.Id
 			if original.Name != p.Name || !original.MinAmount.Equal(p.MinAmount) || !original.MaxAmount.Equal(p.MaxAmount) || !original.DailyOutgoingLimit.Equal(p.DailyOutgoingLimit) {
 				return apperror.New(apperror.Conflict, nil)
 			}
@@ -69,10 +71,14 @@ func (s *Service) CreateLimitPlan(ctx context.Context, a Actor, p model.Transfer
 		if err != nil {
 			return err
 		}
+		target.Id = p.Id
 		result = &p
 		return s.audit(ctx, m, a, ActionCreateLimitPlan, LimitPlan, &Account{Id: p.Id}, "", planSnapshot(&p), "", ResultSuccess)
 	})
-	return result, err
+	if err != nil {
+		return nil, s.failure(ctx, a, ActionCreateLimitPlan, LimitPlan, &target, "", err)
+	}
+	return result, nil
 }
 func (s *Service) UserLimitPolicy(ctx context.Context, a Actor, id int64) (*transfer.Policy, error) {
 	var p *transfer.Policy
@@ -123,5 +129,8 @@ func (s *Service) AssignLimitPlan(ctx context.Context, a Actor, id, planID, expe
 		}
 		return s.audit(ctx, m, a, ActionAssignLimitPlan, Product, &Account{Id: id}, planSnapshot(before), planSnapshot(p.Plan), reason, ResultSuccess)
 	})
-	return p, err
+	if err != nil {
+		return nil, s.failure(ctx, a, ActionAssignLimitPlan, Product, &Account{Id: id}, reason, err)
+	}
+	return p, nil
 }

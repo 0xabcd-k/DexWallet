@@ -1,3 +1,4 @@
+import { AuditLink } from './audit-filters';
 import { useEffect, useState } from 'react';
 import { Button, Input } from 'antd';
 import { ApiError, decodeData } from '@dexwallet/api-client';
@@ -39,10 +40,10 @@ function Versions() {
     finally {
         setBusy(false);
     } }
-    return <section className="desktop-page"><h1>{t('boDrawVersions')}</h1><p>{t('opDrawBoundary')}</p>{data && !data.writable && <p>{t('opReadOnly')}</p>}<p>{t('opCurrent')}: {data?.currentVersionIdx || t('opStopped')} · {t('opRevision')} {data?.revision}</p>
+    return <section className="desktop-page"><h1>{t('boDrawVersions')}</h1><AuditLink fields={{ action: 'set_draw_control' }} label="auControls"/><p>{t('opDrawBoundary')}</p>{data && !data.writable && <p>{t('opReadOnly')}</p>}<p>{t('opCurrent')}: {data?.currentVersionIdx || t('opStopped')} · {t('opRevision')} {data?.revision}</p>
     <Button disabled={!data?.writable || busy} onClick={() => setCreating(true)}>{t('opNewVersion')}</Button><Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('opRefresh')}</Button>
     <label>{t('boReason')}<Input value={reason} onChange={e => setReason(e.target.value)} maxLength={512}/></label><p>{t('opReasonRequired')}</p><Button disabled={!data?.currentVersionIdx || busy || !reason.trim()} onClick={() => { void control(''); }}>{t('opPause')}</Button>
-    <ul>{data?.items.map(v => <li key={v.idx}><strong>{v.name}</strong> · {v.rtp} · {v.idx}<Button onClick={() => setSelected(v)}>{t('opPreview')}</Button><Button disabled={!data.writable || busy || !reason.trim() || data.currentVersionIdx === v.idx} onClick={() => { void control(v.idx); }}>{t('opActivate')}</Button></li>)}</ul>
+    <ul>{data?.items.map(v => <li key={v.idx}><strong>{v.name}</strong> · {v.rtp} · {v.idx}<Button onClick={() => setSelected(v)}>{t('opPreview')}</Button><Button disabled={!data.writable || busy || !reason.trim() || data.currentVersionIdx === v.idx} onClick={() => { void control(v.idx); }}>{t('opActivate')}</Button> <AuditLink fields={{ targetRealm: 'draw_version', targetIdx: v.idx }}/></li>)}</ul>
     {data?.items.length === 0 && <p>{t('opEmpty')}</p>}{error !== undefined && <Failure error={error}/>}{data?.nextCursor && <Button onClick={() => setBefore(data.nextCursor!)}>{t('boNext')}</Button>}{before && <Button onClick={() => setBefore('')}>{t('boRewardFirst')}</Button>}
     {selected && <section><h2>{selected.name}</h2><PrizeTable prizes={selected.prizes}/></section>}
     {creating && <NewVersion onSaved={v => { setSelected(v); setCreating(false); setRevision(n => n + 1); }} onClose={() => setCreating(false)}/>}

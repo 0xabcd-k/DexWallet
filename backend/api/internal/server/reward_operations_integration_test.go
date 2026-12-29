@@ -11,6 +11,7 @@ import (
 	shared "github.com/0xabcd-k/DexWallet/backend/svc"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,6 +49,7 @@ func checkRewardOperationsHTTP(t *testing.T, s *shared.ServiceContext, admin, us
 	call("POST", "/v1/admin/task-drafts", admin, original, 200, "OK") // original creation remains recoverable after edit
 	call("POST", "/v1/admin/task-drafts", admin, req, 200, "OK")
 	req.Title = "stale edit"
+	req.Reason = "stale revision"
 	call("POST", "/v1/admin/task-drafts", admin, req, 409, "CONFLICT")
 	statusPath := "/v1/admin/tasks/" + row.Idx + "/status"
 	status := map[string]any{"expectedRevision": 2, "status": "active", "reason": "publish mock"}
@@ -65,6 +67,7 @@ func checkRewardOperationsHTTP(t *testing.T, s *shared.ServiceContext, admin, us
 	}
 	call("POST", statusPath, admin, status, 200, "OK")
 	req.ExpectedRevision = 3
+	req.Reason = "edit after publication"
 	call("POST", "/v1/admin/task-drafts", admin, req, 409, "CONFLICT")
 	call("POST", statusPath, admin, map[string]any{"expectedRevision": 2, "status": "paused", "reason": "stale"}, 409, "CONFLICT")
 	call("POST", statusPath, admin, map[string]any{"expectedRevision": 3, "status": "paused", "reason": "pause"}, 200, "OK")
@@ -102,9 +105,17 @@ func checkRewardOperationsHTTP(t *testing.T, s *shared.ServiceContext, admin, us
 	versionReq.Rtp = "0.95"
 	versionReq.Name = "disabled"
 	call("POST", "/v1/admin/draw-versions", admin, versionReq, 409, "DRAW_UNAVAILABLE")
-	call("GET", "/v1/admin/audits", admin, nil, 200, "OK")
+	_, raw = call("GET", "/v1/admin/audits?targetRealm=draw_version&targetIdx="+v.Idx+"&action=set_draw_control", admin, nil, 200, "OK")
+	var history types.BackofficeAuditData
+	if err := json.Unmarshal(raw, &history); err != nil || len(history.Items) != 2 || history.Items[0].Result != "failure" || history.Items[1].Result != "success" || !strings.HasSuffix(history.Items[1].AfterValue, ",versionIdx="+v.Idx) {
+		t.Fatal("activation and stale attempt", history, err)
+	}
+	_, raw = call("GET", "/v1/admin/audits?targetRealm=task&targetIdx="+row.Idx+"&action=save_task_draft&result=failure", admin, nil, 200, "OK")
+	if err := json.Unmarshal(raw, &history); err != nil || len(history.Items) != 2 || history.Items[0].Reason != "edit after publication" || history.Items[1].Reason != "stale revision" {
+		t.Fatal("stale task edit", history, err)
+	}
 	var count int
-	if err := s.DB.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM backoffice_audit WHERE action IN ('save_task_draft','set_task_status','save_draw_version','set_draw_control')").Scan(&count); err != nil || count != 7 {
+	if err := s.DB.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM backoffice_audit WHERE result='success' AND action IN ('save_task_draft','set_task_status','save_draw_version','set_draw_control')").Scan(&count); err != nil || count != 7 {
 		t.Fatal(count, err)
 	}
 }

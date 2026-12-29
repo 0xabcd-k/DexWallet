@@ -476,14 +476,3 @@ func (s *Service) List(ctx context.Context, a Actor, r Realm, page int64) ([]Lis
 	}
 	return s.store.list(ctx, r, page)
 }
-func (s *Service) Audits(ctx context.Context, a Actor, page int64) ([]model.BackofficeAudit, error) {
-	if page < 1 || page > 1000000 {
-		return nil, apperror.New(apperror.InvalidArgument, nil)
-	}
-	if _, err := s.check(ctx, s.store, a, true, false); err != nil {
-		return nil, err
-	}
-	rows := []model.BackofficeAudit{}
-	err := s.store.conn.QueryRowsCtx(ctx, &rows, "SELECT * FROM backoffice_audit ORDER BY id DESC LIMIT ? OFFSET ?", PageSize, (page-1)*PageSize)
-	return rows, err
-}

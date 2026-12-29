@@ -41,25 +41,29 @@ func (s *Service) ManagedDraw(ctx context.Context, a Actor, d *draw.Service, bef
 
 // Lock the administrator before mutation. The configuration and its audit share
 // the same transaction, including retries that observe an already applied write.
-func (s *Service) rewardOperation(ctx context.Context, a Actor, reason string, work func(context.Context, sqlx.Session, *store) error) error {
+func (s *Service) rewardOperation(ctx context.Context, a Actor, action string, realm Realm, targetID int64, reason string, work func(context.Context, sqlx.Session, *store) error) error {
 	if a.Realm != Admin {
 		return apperror.New(apperror.PermissionDenied, nil)
 	}
 	if !reasonOK(reason) {
 		return apperror.New(apperror.InvalidArgument, nil)
 	}
-	return s.tx.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+	err := s.tx.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		m := s.store.session(session)
 		if _, err := s.check(ctx, m, a, true, true); err != nil {
 			return err
 		}
 		return work(ctx, session, m)
 	})
+	if err != nil {
+		return s.failure(ctx, a, action, realm, &Account{Id: targetID}, reason, err)
+	}
+	return nil
 }
 func (s *Service) SaveTask(ctx context.Context, a Actor, t *task.Service, d task.Draft, reason string) (*taskmodel.TaskDefinition, error) {
 	var row *taskmodel.TaskDefinition
 	d.CreatorID = a.ID
-	err := s.rewardOperation(ctx, a, reason, func(ctx context.Context, tx sqlx.Session, m *store) error {
+	err := s.rewardOperation(ctx, a, ActionSaveTask, Task, d.ID, reason, func(ctx context.Context, tx sqlx.Session, m *store) error {
 		var changed bool
 		var err error
 		row, changed, err = t.SaveDraftInSession(ctx, tx, d)
@@ -72,7 +76,7 @@ func (s *Service) SaveTask(ctx context.Context, a Actor, t *task.Service, d task
 }
 func (s *Service) SetTaskStatus(ctx context.Context, a Actor, t *task.Service, id, expected int64, status, reason string) (*taskmodel.TaskDefinition, error) {
 	var row *taskmodel.TaskDefinition
-	err := s.rewardOperation(ctx, a, reason, func(ctx context.Context, tx sqlx.Session, m *store) error {
+	err := s.rewardOperation(ctx, a, ActionTaskStatus, Task, id, reason, func(ctx context.Context, tx sqlx.Session, m *store) error {
 		var changed bool
 		var err error
 		row, changed, err = t.SetStatusInSession(ctx, tx, id, expected, status)
@@ -85,7 +89,7 @@ func (s *Service) SetTaskStatus(ctx context.Context, a Actor, t *task.Service, i
 }
 func (s *Service) SaveDrawVersion(ctx context.Context, a Actor, d *draw.Service, name string, r draw.Rules, reason string) (*draw.Version, error) {
 	var row *draw.Version
-	err := s.rewardOperation(ctx, a, reason, func(ctx context.Context, tx sqlx.Session, m *store) error {
+	err := s.rewardOperation(ctx, a, ActionSaveDraw, DrawVersion, 0, reason, func(ctx context.Context, tx sqlx.Session, m *store) error {
 		var changed bool
 		var err error
 		row, changed, err = d.SaveVersionInSession(ctx, tx, name, r)
@@ -98,7 +102,7 @@ func (s *Service) SaveDrawVersion(ctx context.Context, a Actor, d *draw.Service,
 }
 func (s *Service) SetDrawControl(ctx context.Context, a Actor, d *draw.Service, id, expected int64, reason string) (*drawmodel.DrawControl, error) {
 	var row *drawmodel.DrawControl
-	err := s.rewardOperation(ctx, a, reason, func(ctx context.Context, tx sqlx.Session, m *store) error {
+	err := s.rewardOperation(ctx, a, ActionDrawControl, DrawVersion, id, reason, func(ctx context.Context, tx sqlx.Session, m *store) error {
 		var changed bool
 		var err error
 		row, changed, err = d.SetControlInSession(ctx, tx, id, expected)

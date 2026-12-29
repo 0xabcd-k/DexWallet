@@ -281,6 +281,7 @@ func TestBackofficeHTTP(t *testing.T) {
 	h, b = call("POST", "/v1/merchant/password", mt, map[string]string{"oldPassword": initial, "password": changed}, 200, "OK")
 	mt = decodeToken(h, b)
 	call("GET", "/v1/admin/accounts", mt, nil, 401, "UNAUTHENTICATED")
+	call("GET", "/v1/admin/audits?mode=export", mt, nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/merchant/current", mt, nil, 200, "OK")
 	checkMerchantOnboarding(t, s, token, mt, merchant, call, ts.Config.Handler)
 	checkMerchantBalance(t, s, token, mt, call, testSink)
@@ -384,6 +385,7 @@ func TestBackofficeHTTP(t *testing.T) {
 	if len(audits.Items) < 10 {
 		t.Fatal("missing mutation/login audits", len(audits.Items))
 	}
+	checkAuditHistory(t, db, call, token, adminIdx, productIdx)
 	// Concurrent server operations cannot disable both remaining administrators.
 	second, err := s.Backoffice.Create(ctx, super, backoffice.Admin, "second@example.com", initial, "second")
 	if err != nil {

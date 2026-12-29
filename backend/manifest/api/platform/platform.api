@@ -360,6 +360,17 @@ type (
     }
     BackofficeAuditRequest {
         Page int64 `form:"page,default=1,range=[1:1000000]"`
+        Mode string `form:"mode,default=page,options=page|export"`
+        ThroughId int64 `form:"throughId,default=0"`
+        FromDate string `form:"fromDate,optional"`
+        ToDate string `form:"toDate,optional"`
+        ActorRealm string `form:"actorRealm,optional"`
+        ActorIdx string `form:"actorIdx,optional"`
+        TargetRealm string `form:"targetRealm,optional"`
+        TargetIdx string `form:"targetIdx,optional"`
+        Action string `form:"action,optional"`
+        Result string `form:"result,optional"`
+        TraceId string `form:"traceId,optional"`
     }
     BackofficeAuditItem {
         Id int64 `json:"id"`
@@ -377,6 +388,9 @@ type (
         CreatedAt int64 `json:"createdAt"`
     }
     BackofficeAuditData {
+        State string `json:"state,options=ready|too_many"`
+        Limit int64 `json:"limit"`
+        HasMore bool `json:"hasMore"`
         Items []BackofficeAuditItem `json:"items"`
     }
     BackofficeAuditResponse {

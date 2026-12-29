@@ -123,7 +123,7 @@ func (s *Service) OwnMerchantStatement(ctx context.Context, actor Actor, f State
 		return result, apperror.New(apperror.PermissionDenied, nil)
 	}
 	invalid := apperror.New(apperror.InvalidArgument, nil)
-	if !validMerchantDates(f.FromDate, f.ToDate) || f.OrderNo != "" && !orderNumber.MatchString(f.OrderNo) || f.Page < 1 || f.Page > 1000000 {
+	if !validDateRange(f.FromDate, f.ToDate) || f.OrderNo != "" && !orderNumber.MatchString(f.OrderNo) || f.Page < 1 || f.Page > 1000000 {
 		return result, invalid
 	}
 	var settlementID int64

@@ -6,6 +6,7 @@ import { useTranslation } from '@dexwallet/i18n';
 import { randomToken } from '@dexwallet/session';
 import { Failure, useAuth } from './auth';
 import { utcTime } from './order-list';
+import { AuditLink } from './audit-filters';
 
 export const movePath = '/reconciliation/treasury/moves';
 
@@ -92,7 +93,7 @@ function MoveCard({ row, reload }: { row: TreasuryMove; reload: () => void }) {
       <strong>{t('tm_' + row.purpose)} · {row.quantity} {row.assetId}</strong>
       <b>{t('tmState_' + row.state)}</b>
     </div>
-    <small>{row.idx} · {utcTime(row.createdAt)} · {t('tmBy')} {row.applicantIdx}</small>
+    <small>{row.idx} · {utcTime(row.createdAt)} · {t('tmBy')} {row.applicantIdx}</small> <AuditLink fields={{ targetRealm: 'treasury_move', targetIdx: row.idx }}/>
     <p><code>{row.sender}</code> → <code>{row.recipient}</code></p>
     {ton && <>
       <div>{t('tmTonBudget')} <b>{row.feeCapTon} TON</b></div>

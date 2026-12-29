@@ -825,6 +825,9 @@ export interface BackofficeAccountsResponse {
 }
 
 export interface BackofficeAuditData {
+	state: 'ready' | 'too_many'
+	limit: number
+	hasMore: boolean
 	items: Array<BackofficeAuditItem>
 }
 
@@ -848,6 +851,17 @@ export interface BackofficeAuditRequest {
 }
 export interface BackofficeAuditRequestParams {
 	page: number
+	mode: string
+	throughId: number
+	fromDate?: string
+	toDate?: string
+	actorRealm?: string
+	actorIdx?: string
+	targetRealm?: string
+	targetIdx?: string
+	action?: string
+	result?: string
+	traceId?: string
 }
 
 export interface BackofficeAuditResponse {

@@ -136,10 +136,15 @@ func checkTransferPlanHTTP(t *testing.T, s *shared.ServiceContext, admin, produc
 	assignment["expectedPlanIdx"] = plan.Idx
 	call("PUT", path, admin, assignment, 200, "OK")
 	var count int
-	if err := s.DB.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='assign_limit_plan'").Scan(&count); err != nil || count != 2 {
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM backoffice_audit WHERE action='assign_limit_plan' AND result='success'").Scan(&count); err != nil || count != 2 {
 		t.Fatal("duplicate or missing audit", count, err)
 	}
-	call("GET", "/v1/admin/audits", admin, nil, 200, "OK")
+	call("GET", "/v1/admin/audits?mode=export", product, nil, 401, "UNAUTHENTICATED")
+	_, raw = call("GET", "/v1/admin/audits?targetRealm=limit_plan&targetIdx="+plan.Idx, admin, nil, 200, "OK")
+	var history types.BackofficeAuditData
+	if err := json.Unmarshal(raw, &history); err != nil || len(history.Items) != 2 || history.Items[0].Result != "failure" || history.Items[1].Result != "success" {
+		t.Fatal("plan creation, replay and conflicting request", history, err)
+	}
 	codec, _ := idcodec.New(s.Config.IDSecret, idcodec.TransferLimitPlan)
 	if _, err := codec.Decode(plan.Idx); err != nil {
 		t.Fatal(err)

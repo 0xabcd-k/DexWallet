@@ -79,6 +79,7 @@ test('task draft recovers the same request after lost response and reload, publi
     await page.getByRole('button', { name: 'Publish / resume' }).click();
     await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
     expect(statuses).toBe(1);
+    await expect(page.getByRole('link', { name: 'View activity' })).toHaveAttribute('href', '/audits?targetRealm=task&targetIdx=' + taskIdx);
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.getByLabel('Title', { exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
@@ -132,6 +133,8 @@ test('draw version save stays paused until activation and stale control never re
     await page.getByRole('button', { name: 'Activate version' }).click();
     await expect(page.getByRole('button', { name: 'Activate version' })).toBeDisabled();
     expect(active).toBe(versionIdx);
+    await expect(page.getByRole('link', { name: 'View activity' })).toHaveAttribute('href', '/audits?targetRealm=draw_version&targetIdx=' + versionIdx);
+    await expect(page.getByRole('link', { name: 'View activation and pause history' })).toHaveAttribute('href', '/audits?action=set_draw_control');
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeDisabled();
     expect(active).toBe('');

@@ -787,7 +787,10 @@ type BackofficeAccountsResponse struct {
 }
 
 type BackofficeAuditData struct {
-	Items []BackofficeAuditItem `json:"items"`
+	State   string                `json:"state,options=ready|too_many"`
+	Limit   int64                 `json:"limit"`
+	HasMore bool                  `json:"hasMore"`
+	Items   []BackofficeAuditItem `json:"items"`
 }
 
 type BackofficeAuditItem struct {
@@ -807,7 +810,18 @@ type BackofficeAuditItem struct {
 }
 
 type BackofficeAuditRequest struct {
-	Page int64 `form:"page,default=1,range=[1:1000000]"`
+	Page        int64  `form:"page,default=1,range=[1:1000000]"`
+	Mode        string `form:"mode,default=page,options=page|export"`
+	ThroughId   int64  `form:"throughId,default=0"`
+	FromDate    string `form:"fromDate,optional"`
+	ToDate      string `form:"toDate,optional"`
+	ActorRealm  string `form:"actorRealm,optional"`
+	ActorIdx    string `form:"actorIdx,optional"`
+	TargetRealm string `form:"targetRealm,optional"`
+	TargetIdx   string `form:"targetIdx,optional"`
+	Action      string `form:"action,optional"`
+	Result      string `form:"result,optional"`
+	TraceId     string `form:"traceId,optional"`
 }
 
 type BackofficeAuditResponse struct {

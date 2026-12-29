@@ -8,6 +8,7 @@ import { Failure, useAuth } from './auth';
 import { Paging } from './paging';
 import { focusedQueuePath } from './queue-focus';
 import { utcTime } from './order-list';
+import { AuditLink } from './audit-filters';
 
 const categories = {
   all: 'reviewsAll', reward: 'workKind_reward', withdrawal: 'workKind_withdrawal',
@@ -45,7 +46,7 @@ function ReviewDetails({ row }: { row: Review }) {
     {row.reason && <div><dt>{t(row.userIdx ? 'reviewsRisk' : 'rfReason')}</dt><dd>{row.reason}</dd></div>}
     {row.before && <div><dt>{t('boBefore')}</dt><dd><Status row={row} value={row.before}/></dd></div>}
     {row.reviewReason && <div><dt>{t('moReviewReason')}</dt><dd>{row.reviewReason}</dd></div>}
-    {row.traceId && <div><dt>{t('boTrace')}</dt><dd>{row.traceId}</dd></div>}
+    {row.traceId && <div><dt>{t('boTrace')}</dt><dd>{row.traceId} <AuditLink fields={{ traceId: row.traceId }} label="auTrace"/></dd></div>}
     {!row.action && row.state === 'fee_review' && <div><dt>{t('workView')}</dt><dd>{t('reviewsFeeHelp')}</dd></div>}
   </dl>;
 }

@@ -136,7 +136,7 @@ async function mockBackoffice(page: Page, realm: string) {
       if (state.loseCreateReply) return fail(500, 'INTERNAL_ERROR');
       return ok(row);
     }
-    if (path === '/audits') return ok({ items: [{
+    if (path === '/audits') return ok({ state: 'ready', hasMore: false, limit: 50, items: [{
       id: 1, actorRealm: 'admin', actorIdx: userIdx, action: 'change_status',
       targetRealm: 'merchant', targetIdx: userIdx, targetEmail: 'shop@example.com',
       beforeValue: 'active', afterValue: 'disabled', reason: 'manual reason',
@@ -279,10 +279,81 @@ test('admin: uncertain create result guides verification and audit states follow
   await page.getByRole('button', { name: 'Expand row' }).click();
   await expect(page.getByText('Before: Active', { exact: true })).toBeVisible();
   await expect(page.getByText('After: Disabled', { exact: true })).toBeVisible();
-  await page.getByRole('combobox').selectOption('zh-CN');
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('zh-CN');
   await expect(page.getByText('变更前: 正常', { exact: true })).toBeVisible();
   await expect(page.getByText('变更后: 已禁用', { exact: true })).toBeVisible();
   await expect(page.getByText('操作原因: manual reason', { exact: true })).toBeVisible();
+});
+
+test('admin audit filters keep the first record boundary and export only the applied scope', async ({ page }) => {
+  await openAdminSession(page);
+  const queries: URLSearchParams[] = [];
+  const row = {
+    id: 87, actorRealm: 'admin', actorIdx: userIdx, action: 'assign_limit_plan', targetRealm: 'user',
+    targetIdx: userIdx, targetEmail: '', beforeValue: 'Default', afterValue: '', reason: '  =SUM(2,3) "review"',
+    result: 'unknown', traceId: 'audit-x', createdAt: 1700000000,
+  };
+  let tooMany = false;
+  await page.route('**/api/v1/admin/audits?*', route => {
+    const p = new URL(route.request().url()).searchParams;
+    queries.push(p);
+    if (p.get('mode') === 'export') return route.fulfill({ json: envelope({
+      state: tooMany ? 'too_many' : 'ready', hasMore: false, limit: 1000, items: tooMany ? [] : [row],
+    }) });
+    if (p.get('traceId') === 'broken') return route.fulfill({ status: 500, json: { ...envelope(null), code: 'INTERNAL_ERROR' } });
+    const second = p.get('page') === '2';
+    return route.fulfill({ json: envelope({ state: 'ready', limit: 50, hasMore: !second, items: [
+      second ? { ...row, id: 37, traceId: 'audit-y', reason: 'second page' } : row,
+    ] }) });
+  });
+  const scope = { targetRealm: 'user', targetIdx: userIdx, action: 'assign_limit_plan' };
+  await page.goto('http://127.0.0.1:5175/audits?' + new URLSearchParams(scope));
+  await expect(page.getByRole('cell', { name: 'Outcome unknown' })).toBeVisible();
+  await expect(page.getByLabel('Target idx', { exact: true })).toHaveValue(userIdx);
+  await expect(page.getByRole('combobox', { name: 'Action', exact: true })).toHaveValue('assign_limit_plan');
+  await page.getByLabel('Actor type').selectOption('admin');
+  await page.getByLabel('Actor idx').fill(userIdx);
+  await page.getByRole('combobox', { name: 'Result', exact: true }).selectOption('unknown');
+  await page.getByLabel('Activity from (UTC)').fill('2023-11-14');
+  await page.getByLabel('Activity through (UTC)').fill('2023-11-14');
+  const generate = page.getByRole('button', { name: 'Export results (CSV)' });
+  await expect(generate).toHaveCount(0);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(generate).toBeEnabled();
+  const filters = { ...scope, actorRealm: 'admin', actorIdx: userIdx, result: 'unknown', fromDate: '2023-11-14', toDate: '2023-11-14' };
+  expect(Object.fromEntries(queries.at(-1)!)).toEqual({ ...filters, page: '1' });
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await next.click();
+  await expect(page.getByRole('button', { name: 'Previous', exact: true })).toBeEnabled();
+  await expect(next).toBeDisabled();
+  await page.getByRole('button', { name: 'Expand row' }).click();
+  await expect(page.getByText('Reason: second page')).toBeVisible();
+  expect(Object.fromEntries(queries.at(-1)!)).toEqual({ ...filters, page: '2', throughId: '87' });
+  await generate.click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download CSV (1)' }).click();
+  const csv = await readFile((await (await download).path())!, 'utf8');
+  expect(Object.fromEntries(queries.at(-1)!)).toEqual({ ...filters, page: '1', throughId: '87', mode: 'export' });
+  expect(csv).toContain("\"'  =SUM(2,3) \"\"review\"\"\"");
+  expect(csv).toContain('2023-11-14 22:13:20 UTC');
+  expect(csv).toContain('audit-x');
+  expect(csv).toContain('Outcome unknown');
+  tooMany = true;
+  await generate.click();
+  await expect(page.getByText('More than 1000 records match.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Download CSV/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'View activity for this request' }).click();
+  await expect(page.getByLabel('Trace ID', { exact: true })).toHaveValue('audit-y');
+  await expect(generate).toBeEnabled();
+  expect(Object.fromEntries(queries.at(-1)!)).toEqual({ traceId: 'audit-y', page: '1' });
+  await page.getByLabel('Trace ID', { exact: true }).fill('broken');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(generate).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'Outcome unknown' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reset filters' }).click();
+  await expect(generate).toBeEnabled();
+  expect(Object.fromEntries(queries.at(-1)!)).toEqual({ page: '1' });
 });
 
 test('administrator creates an immutable plan and assigns it with previous plan and reason', async ({ page }) => {
@@ -309,10 +380,14 @@ test('administrator creates an immutable plan and assigns it with previous plan 
   await page.goto('http://127.0.0.1:5175/limits');
   await page.getByLabel('Plan name', { exact: true }).fill('Reviewed'); await page.getByLabel('Daily outgoing limit (USD)').fill('600.00');
   await page.getByRole('button', { name: 'Create plan', exact: true }).click(); await expect(page.getByText('Reviewed ·', { exact: false })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Reviewed ·' }).getByRole('link', { name: 'View activity' }))
+    .toHaveAttribute('href', '/audits?targetRealm=limit_plan&targetIdx=' + plans[1]!.idx);
   await page.getByRole('link', { name: 'Product users', exact: true }).click(); await page.getByLabel('Account ID', { exact: true }).fill(userIdx); await page.getByRole('button', { name: 'Search', exact: true }).click();
   const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'User transfer limits', exact: true }) }).last();
   await panel.getByRole('combobox').selectOption(plans[1]!.idx); await panel.getByLabel('Reason', { exact: true }).fill('Reviewed user activity');
   await expect(panel.getByText('Used today 400.00', { exact: false })).toBeVisible(); await panel.getByRole('button', { name: 'Confirm assignment', exact: true }).click();
+  await expect(panel.getByRole('link', { name: 'View assignment history' }))
+    .toHaveAttribute('href', '/audits?targetRealm=user&targetIdx=' + userIdx + '&action=assign_limit_plan');
   await expect(panel.getByText('remaining 200.00 USD', { exact: false })).toBeVisible(); expect(assignment).toEqual({ planIdx: plans[1]!.idx, expectedPlanIdx: initial.idx, reason: 'Reviewed user activity' });
 });
 
@@ -888,6 +963,7 @@ test('review desk history preserves each decision, shows current state separatel
   await page.getByRole('row').filter({ hasText: 'first-quote' }).getByRole('button', { name: 'Details' }).click();
   await expect(page.getByText('Verified address')).toBeVisible();
   await expect(page.getByText('first-approval')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View activity for this request' })).toHaveAttribute('href', '/audits?traceId=first-approval');
   await expect(page.getByText('Original evidence')).toHaveCount(0);
   await page.getByRole('row').filter({ hasText: 'Platform bears the fee' }).getByRole('button', { name: 'Details' }).click();
   await expect(page.getByText('original-attempt')).toBeVisible();
@@ -1118,6 +1194,7 @@ test('Treasury requests restrict routes, show separate costs and require a secon
   await expect(page.getByText('Approved, awaiting execution')).toBeVisible();
   await expect(approve).toHaveCount(0);
   expect(reviews).toBe(1);
+  await expect(page.getByRole('link', { name: 'View activity', exact: true })).toHaveAttribute('href', '/audits?targetRealm=treasury_move&targetIdx=' + row.idx);
   const sending: TreasuryMove = { ...approved, state: 'sending', signature: 'original-devnet-signature' };
   items = [sending];
   await page.getByRole('button', { name: 'Open requests' }).click();

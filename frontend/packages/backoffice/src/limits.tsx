@@ -1,3 +1,4 @@
+import { AuditLink } from './audit-filters';
 import { useEffect, useState } from 'react';
 import { Button, Input } from 'antd';
 import { ApiError, decodeData } from '@dexwallet/api-client';
@@ -29,7 +30,7 @@ export function Limits() {
       <Button htmlType="submit" disabled={busy || !form.name.trim()}>{t(submitted ? 'boRetryPlan' : 'boCreatePlan')}</Button>
       {submitted && <p>{t('boPlanUnknown')}</p>}
     </form>
-    <ul>{plans.map(plan => <li key={plan.idx}><PlanSummary plan={plan} /></li>)}</ul>
+    <ul>{plans.map(plan => <li key={plan.idx}><PlanSummary plan={plan} /><AuditLink fields={{ targetRealm: 'limit_plan', targetIdx: plan.idx }}/></li>)}</ul>
     <Button disabled={busy || page === 1} onClick={() => setPage(p => p - 1)}>{t('boPrevious')}</Button><Button disabled={busy || plans.length < 50} onClick={() => setPage(p => p + 1)}>{t('boNext')}</Button>
     {error !== undefined && <><Failure error={error} /><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></>}
   </section>;
@@ -49,7 +50,7 @@ export function UserLimitPlan({ idx }: { idx: string }) {
     try { const p = await client.request(`/users/${idx}/transfer-limit-plan`, decodeData<TransferPolicyData>, { method: 'PUT', body: { planIdx: next.idx, expectedPlanIdx: policy.plan.idx, reason } }); setPolicy(p); setReason(''); setSelected(''); }
     catch (e) { setError(e); } finally { setBusy(false); }
   }
-  return <section className="bo-form"><h2>{t('boUserLimit')}</h2>{policy && <><h3>{t('boBefore')}</h3><PlanSummary plan={policy.plan} /><p>{t('boPlanUsage', { used: policy.usedToday, remaining: policy.remainingToday, reset: new Date(policy.resetAt).toLocaleString(i18n.resolvedLanguage) })}</p></>}
+  return <section className="bo-form"><h2>{t('boUserLimit')}</h2><AuditLink fields={{ targetRealm: 'user', targetIdx: idx, action: 'assign_limit_plan' }} label="auAssignments"/>{policy && <><h3>{t('boBefore')}</h3><PlanSummary plan={policy.plan} /><p>{t('boPlanUsage', { used: policy.usedToday, remaining: policy.remainingToday, reset: new Date(policy.resetAt).toLocaleString(i18n.resolvedLanguage) })}</p></>}
     <label>{t('boChoosePlan')}<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}><option value="">{t('boChoosePlan')}</option>{plans.map(p => <option key={p.idx} value={p.idx}>{p.name} · {p.idx}</option>)}</select></label>
     <div><Button disabled={busy || page === 1} onClick={() => setPage(p => p - 1)}>{t('boPrevious')}</Button><Button disabled={busy || plans.length < 50} onClick={() => setPage(p => p + 1)}>{t('boNext')}</Button></div>
     {next && <><h3>{t('boAfter')}</h3><PlanSummary plan={next} /></>}

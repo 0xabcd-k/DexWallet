@@ -15,7 +15,6 @@ import {
 import type {
   BackofficeCodeRequest, BackofficeLoginRequest, BackofficeChangePasswordRequest,
   BackofficeAccount,
-  BackofficeAuditItem,
   ManagedUserData,
   ChallengeData,
   TokenData,
@@ -40,7 +39,6 @@ function number(row: Record<string, unknown>, key: string): number {
 export const decodeAccount: Decoder<BackofficeAccount> = decodeData;
 export const decodeAccounts = decodeItems<BackofficeAccount>();
 export const decodeUser: Decoder<ManagedUserData> = decodeData;
-export const decodeAudits = decodeItems<BackofficeAuditItem>();
 export function createBackofficeClient(realm: Realm, baseUrl: string) {
   const audience = `${realm}-user`;
   const session = createBrowserSession(`dexwallet:${realm}:session`, audience);

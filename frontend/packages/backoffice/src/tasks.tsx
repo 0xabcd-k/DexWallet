@@ -1,3 +1,4 @@
+import { AuditLink } from './audit-filters';
 import { useEffect, useState } from 'react';
 import { Button, Input } from 'antd';
 import { ApiError, decodeData } from '@dexwallet/api-client';
@@ -45,7 +46,7 @@ function Tasks() {
     <ul>{list?.items.map(row => <li key={row.idx}><strong>{row.title}</strong> · {t(`opTask_${row.status}`)} · {t('opRevision')} {row.revision} · {row.basePoints}
       <Button disabled={!!pending} onClick={() => setSelected(row)}>{t(row.status === DraftStatus ? 'opEdit' : 'opPreview')}</Button>
       <Button disabled={busy || !reason.trim() || (row.status !== ActiveStatus && !list.writable)} onClick={() => { void status(row); }}>{t(row.status === ActiveStatus ? 'opPause' : 'opPublish')}</Button>
-      <Button onClick={() => setCompletionIdx(row.idx)}>{t('opCompletions')}</Button></li>)}</ul>
+      <Button onClick={() => setCompletionIdx(row.idx)}>{t('opCompletions')}</Button> <AuditLink fields={{ targetRealm: 'task', targetIdx: row.idx }}/></li>)}</ul>
     {list?.items.length === 0 && <p>{t('opEmpty')}</p>}{error !== undefined && <Failure error={error}/>}
     {list?.nextCursor && <Button onClick={() => setBefore(list.nextCursor!)}>{t('boNext')}</Button>}{before && <Button onClick={() => setBefore('')}>{t('boRewardFirst')}</Button>}
     {(pending || selected !== undefined) && <DraftEditor key={`draft:${pending?.idx || selected?.idx || 'new'}`} row={selected ?? undefined} pending={pending} remember={remember} writable={!!list?.writable} onSaved={() => { setSelected(undefined); setRevision(n => n + 1); }} onClose={() => setSelected(undefined)}/>}
