@@ -82,6 +82,7 @@ function SignIn() {
 
 export default function Settings() {
   const { t } = useTranslation(); const auth = useAuth();
+  const location = useLocation();
   const accountReady = auth.session.credential && auth.user && !auth.error;
   return <section className="settings-page">
     <h1>{t('common:settings')}</h1>
@@ -93,6 +94,15 @@ export default function Settings() {
     {accountReady && <>
       <IdentitySettings key={auth.session.credential?.idx}/>
       {(import.meta.env.NATIVE_APP || auth.launch.mode === 'telegram') && <WalletSettings/>}
+    </>}
+    <section className="settings-section">
+      <Link className="settings-item settings-help" to="/settings/help"
+        state={{ from: location.pathname + location.search, settingsSource: location.state }}>
+        <strong>{t('helpTitle')}</strong>
+        <small>{t(import.meta.env.APP_SUPPORT_EMAIL || import.meta.env.APP_SUPPORT_TELEGRAM ? 'helpEntry' : 'helpEntryOffline')}</small>
+      </Link>
+    </section>
+    {accountReady && <>
       <section className="settings-section"><h2>{t('accountActions')}</h2>
         <p className="muted">{t(auth.launch.mode === 'telegram' ? 'settingsMiniActions' : 'settingsSessionOnly')}</p>
         <AccountActions />

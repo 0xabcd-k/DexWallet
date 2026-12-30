@@ -1,0 +1,44 @@
+.help-page {
+  font-size: 15px; line-height: 1.5;
+  .settings-section { padding-bottom: 12px; }
+  h2 { margin-bottom: 10px; }
+  button {
+    color: #145a49; background: #e5f3eb; border-radius: 12px; border: 0;
+    font: inherit; font-size: 14px; padding: 10px 14px; min-height: 44px;
+    &:disabled { background: #eff2ed; color: #68786f; }
+  }
+}
+.help-questions {
+  summary { list-style: none; cursor: pointer; font-weight: 600; }
+  summary::-webkit-details-marker { display: none; }
+  details[open] {
+    padding-bottom: 14px;
+    summary::after { transform: rotate(135deg); }
+  }
+  details p { margin-top: 0; color: #41594d; }
+  details div { display: flex; flex-wrap: wrap; gap: 0 20px; }
+  a { line-height: 44px; text-decoration: underline; text-underline-offset: 4px; }
+}
+.help-feedback {
+  .settings-warning { margin: 16px 0 20px; padding: 12px; }
+  label { display: block; font-weight: 600; }
+  textarea {
+    display: block; margin-top: 8px; padding: 12px; width: 100%; color: inherit;
+    border: 1px solid #b5c9be; border-radius: 12px; resize: vertical; font: inherit; font-size: 16px;
+    &:focus { outline: 2px solid #52a98d; }
+  }
+  #draft-note, small { color: #52675c; font-size: 13px; }
+  small { flex-basis: 100%; }
+  .help-contact, .help-copy { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+  .help-contact {
+    margin-top: 12px; padding-top: 12px; border-top: 1px solid #e1e8de;
+    a { flex: 1 1 145px; }
+    span { display: block; text-decoration: underline; text-underline-offset: 3px; }
+  }
+  .help-copy {
+    margin: 14px 0 6px;
+    button { width: 100%; }
+    button:enabled { background: #155b49; color: #fff; }
+    small { text-align: center; }
+  }
+}
