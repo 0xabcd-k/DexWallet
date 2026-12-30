@@ -41,7 +41,7 @@ function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
   const fallback = location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/chain-assets' : location.pathname.startsWith('/withdrawals/') ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' ? '/settings' : '/wallet';
   const backState = location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
-  return <><header className="mobile-header"><Link to={safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{t(location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname === '/invitations' ? 'inviteResults' : location.pathname.startsWith('/reward-transfer') ? 'rtTitle' : location.pathname.startsWith('/draw') ? 'drawTitle' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance' ? 'usdBalance' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
+  return <><header className="mobile-header"><Link to={safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{t(location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname.startsWith('/reward-transfer') ? 'rtTitle' : location.pathname.startsWith('/draw') ? 'drawTitle' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance' ? 'usdBalance' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
 }
 function IdentityRedirect() {
   const location = useLocation();
@@ -56,6 +56,8 @@ export function createUserRouter(launch: LaunchContext) {
       ...['wallet', 'rewards', 'records'].map(name => ({ path: `/${name}`, element: <Home section={name} /> })),
     ] },
     { path: '/tasks/:idx', element: <RequireAuth><TaskDetail /></RequireAuth> },
+    { path: '/invitations', element: <RequireAuth><InvitationResults /></RequireAuth> },
+    { path: '/reward-grants/:idx', element: <RequireAuth><RewardGrantDetail /></RequireAuth> },
     { element: <ChildLayout />, children: [
       ...(import.meta.env.NATIVE_APP ? [{ path: '/sol-supplements', lazy: async () => ({ Component: (await import('../view/sol-surplus')).SolSupplements }) }, { path: '/sol-surplus', lazy: async () => ({ Component: (await import('../view/sol-surplus')).default }) }, { path: '/chain-transfer', lazy: async () => ({ Component: (await import('../view/chain-transfer')).default }) }, { path: '/chain-assets', lazy: async () => ({ Component: (await import('../view/chain-assets')).default }) }, { path: '/local-wallets', lazy: async () => ({ Component: (await import('../view/local-wallets')).default }) }, { path: '/wallet-connections', lazy: async () => ({ Component: (await import('../view/wallet-connections')).default }) }] : []),
       { path: '/settings', element: <Settings /> },
@@ -65,11 +67,9 @@ export function createUserRouter(launch: LaunchContext) {
  { path: '/draws', element: <RequireAuth><Draws /></RequireAuth> },
       { path: '/draws/:idx', element: <RequireAuth><DrawDetail /></RequireAuth> },
       { path: '/draw-history', element: <RequireAuth><DrawHistory /></RequireAuth> },
-      { path: '/invitations', element: <RequireAuth><InvitationResults /></RequireAuth> },
       { path: '/tasks', element: <RequireAuth><Tasks /></RequireAuth> },
       { path: '/task-completions', element: <RequireAuth><CompletionHistory /></RequireAuth> },
       { path: '/task-completions/:idx', element: <RequireAuth><CompletionDetail /></RequireAuth> },
-      { path: '/reward-grants/:idx', element: <RequireAuth><RewardGrantDetail /></RequireAuth> },
       { path: '/task-invitations/:idx', element: <RequireAuth><InvitationLanding /></RequireAuth> },
       ...(!import.meta.env.NATIVE_APP && launch.mode === 'telegram' ? [
         { path: appDownloadPath, element: <AppDownload /> },

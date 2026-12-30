@@ -10,27 +10,92 @@ const current = { idx: userIdx, email: 'admin@example.com', status: 'active', mu
 test('invitation results filter, paginate, and link only to own grant', async ({ page }) => {
     await mockAccount(page);
     await seedSession(page);
+    await page.route('**/api/v1/user/reward-summary', route => route.fulfill({ json: envelope({
+        firstCompleted: true, proProgress: '1000', pro: false, proUnlockedAt: '',
+        friendCount: 32, assistanceCount: 41, assistancePoints: '9007199254740993', commissionPoints: '287',
+    }) }));
+    await page.route(`**/api/v1/user/reward-grants/${versionIdx}`, route => route.fulfill({ json: envelope({
+        idx: versionIdx, taskIdx, completionIdx: '04567890123456789', taskTitle: 'Older task', reason: 'commission', points: '20',
+        proDelta: '0', proBefore: '1000', proAfter: '1000', wasPro: false, unlockedPro: false, rewardUsd: '0.00',
+        voucherIdx: '06567890123456789', createdAt: '2026-11-15T00:00:00Z',
+    }) }));
     const queries: URLSearchParams[] = [];
     await page.route('**/api/v1/user/invitation-earnings?*', route => { const p = new URL(route.request().url()).searchParams; queries.push(p); return route.fulfill({ json: envelope({ items: [{ grantIdx: versionIdx, peerIdx: userIdx, peerNickname: 'Invited friend', reason: 'commission', points: '20', taskTitle: p.get('before') ? 'Older task' : 'New task', createdAt: '2026-11-15T00:00:00Z' }], nextCursor: p.get('before') ? '' : versionIdx }) }); });
     await page.route('**/api/v1/user/referral-friends?*', route => route.fulfill({ json: envelope({ items: [{ userIdx, nickname: 'Invited friend', boundAt: '2026-11-14T00:00:00Z' }], nextCursor: '' }) }));
     await page.goto(`${user}/#/invitations`);
+    const totals = page.getByRole('region', { name: 'Lifetime totals' }).getByRole('definition');
+    const expectedTotals = ['32', '41', '☆9007199254740993', '☆287'];
+    await expect(totals).toHaveText(expectedTotals);
     await expect(page.getByText('New task', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page.getByText('Older task', { exact: true })).toBeVisible();
+    await expect(totals).toHaveText(expectedTotals);
     await page.getByRole('tab', { name: 'Friends', exact: true }).click();
     await page.getByRole('button', { name: 'View earnings from friend' }).click();
     await expect(page.getByLabel('Friend idx (optional)')).toHaveValue(userIdx);
     await page.getByLabel('Reward type').selectOption('commission');
     await page.getByLabel('From date (UTC)').fill('2026-11-01');
+    await page.getByLabel('Through date (UTC)').fill('2026-10-31');
+    await expect(page.getByRole('alert')).toContainText('The end date must be on or after the start date.');
+    await expect(page.getByRole('button', { name: 'Apply filters' })).toBeDisabled();
     await page.getByLabel('Through date (UTC)').fill('2026-11-15');
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect.poll(() => queries.at(-1)?.get('from')).toBe('2026-11-01');
     expect(queries.at(-1)?.get('before')).toBe('');
     expect(queries.at(-1)?.get('friendIdx')).toBe(userIdx);
+    expect(queries.at(-1)?.get('to')).toBe('2026-11-15');
+    expect(queries.at(-1)?.get('reason')).toBe('commission');
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText('Older task', { exact: true })).toBeVisible();
+    await expect(totals).toHaveText(expectedTotals);
     await expect(page.getByRole('link', { name: 'View completion record' })).toHaveAttribute('href', `#/reward-grants/${versionIdx}`);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `test-results/invitation-results-${test.info().project.name}.png`, fullPage: true });
+    const original = page.url();
+    await page.getByRole('link', { name: 'View completion record' }).click();
+    await expect(page.getByText(/Source friend.*Invited friend/)).toBeVisible();
+    await expect(page.getByText(/Credited at/)).toBeVisible();
+    await page.getByRole('link', { name: 'Back', exact: true }).click();
+    await expect(page).toHaveURL(original);
+    await expect(page.getByText('Older task', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Through date (UTC)')).toHaveValue('2026-11-15');
+    expect(queries.at(-1)?.get('before')).toBe(versionIdx);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page.getByText('New task', { exact: true })).toBeVisible();
+    expect(queries.at(-1)?.get('friendIdx')).toBe('');
+    expect(queries.at(-1)?.get('reason')).toBe('all');
+    expect(queries.at(-1)?.get('before')).toBe('');
+    await expect(totals).toHaveText(expectedTotals);
+});
+test('invitation counters open independent earnings filters and keep all-time amounts on an empty result', async ({ page }) => {
+    await mockAccount(page);
+    await seedSession(page);
+    let summaries = 0;
+    await page.addInitScript(() => localStorage.setItem('dexwallet:user:language', 'zh-CN'));
+    await page.route('**/api/v1/user/reward-summary', route => {
+        summaries++;
+        return route.fulfill({ json: envelope({ firstCompleted: true, friendCount: 10, assistanceCount: 6, assistancePoints: '1250', commissionPoints: '96' }) });
+    });
+    await page.route('**/api/v1/user/invitation-earnings?*', route => {
+        const reason = new URL(route.request().url()).searchParams.get('reason');
+        const item = { grantIdx: versionIdx, peerIdx: userIdx, peerNickname: '小明', reason: 'assistance', points: '150', taskTitle: '关注项目频道', createdAt: '2026-11-15T00:00:00Z' };
+        return route.fulfill({ json: envelope({ items: reason === 'commission' ? [] : [item] }) });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${user}/#/invitations`);
+    await expect(page.getByText('关注项目频道')).toBeVisible();
+    const totals = page.getByRole('region', { name: '累计成果' }).getByRole('definition');
+    await expect(totals).toHaveText(['10', '6', '☆1250', '☆96']);
+    await page.screenshot({ path: `test-results/invitation-summary-zh-${test.info().project.name}.png` });
+    const initialRequests = summaries;
+    await page.getByRole('button', { name: '累计分成积分' }).click();
+    await expect(page.getByText('当前筛选暂无记录。')).toBeVisible();
+    await page.getByRole('button', { name: '有效助力次数' }).click();
+    await expect(page.getByLabel('收益类型')).toHaveValue('assistance');
+    await expect(page.getByText('关注项目频道')).toBeVisible();
+    await expect(totals).toHaveText(['10', '6', '☆1250', '☆96']);
+    expect(summaries).toBe(initialRequests);
 });
 test('task draft recovers the same request after lost response and reload, publishes with revision', async ({ page }) => {
     await adminSession(page);

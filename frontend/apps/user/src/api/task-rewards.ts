@@ -1,5 +1,5 @@
 import { decodeData, isRecord, type Decoder } from '@dexwallet/api-client';
-import type { ClaimPreviewData, TaskClaimRequest, TaskCompletionData, TaskCompletionListData, TaskInvitationData, RewardSummaryData, RewardGrantData } from '@dexwallet/api-contract/platform';
+import type { ClaimPreviewData, TaskClaimRequest, TaskCompletionData, TaskCompletionListData, TaskInvitationData, RewardSummaryData, RewardGrantData, InvitationEarningsData, ReferralFriendsData } from '@dexwallet/api-contract/platform';
 import { userRequest } from './account';
 
 const validIdx = (v: unknown): v is string => typeof v === 'string' && /^0\d{16,19}$/.test(v);
@@ -30,3 +30,20 @@ export const createInvitation = (idx: string, signal: AbortSignal) => userReques
 export const getInvitation = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/task-invitations/${encodeURIComponent(idx)}`, decodeData<TaskInvitationData>, { signal });
 export const getRewardSummary = (signal: AbortSignal) => userRequest('/v1/user/reward-summary', decodeData<RewardSummaryData>, { signal });
 export const getRewardGrant = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/reward-grants/${encodeURIComponent(idx)}`, decodeData<RewardGrantData>, { signal });
+
+export interface EarningsFilter {
+  friendIdx: string;
+  reason: 'all' | 'assistance' | 'commission';
+  from: string;
+  to: string;
+}
+
+export function getInvitationEarnings(filter: EarningsFilter, before: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ ...filter, before, limit: '20' });
+  return userRequest(`/v1/user/invitation-earnings?${params}`, decodeData<InvitationEarningsData>, { signal });
+}
+
+export function getReferralFriends(before: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ before, limit: '20' });
+  return userRequest(`/v1/user/referral-friends?${params}`, decodeData<ReferralFriendsData>, { signal });
+}

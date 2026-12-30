@@ -297,6 +297,10 @@ test('task invitations are only created on demand and the copied link opens the 
   } finally { await guest.close(); }
   await modal.getByRole('link', { name: 'Invitation results' }).click();
   await expect(page).toHaveURL(`${base}/#/invitations`);
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/#/tasks?before=02222222222222222`);
+  await expect(invite).toBeVisible();
+  expect(state.invitations).toBe(1);
 });
 
 test('copy failure in task details keeps a selectable invitation link and does not create a second invitation', async ({ page }) => {

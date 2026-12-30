@@ -6,10 +6,10 @@ import type { TaskData, TaskListData } from '@dexwallet/api-contract/platform';
 import { getTasks, getTask } from '../../api/tasks';
 import { Failure, useAuth } from '../../auth/context';
 import { taskSource } from './visit';
+import { TaskScreen } from './screen';
 import { TaskRow } from './row';
 import { TaskFlow } from './poster';
 import './style.less';
-import './poster.less';
 import { ClaimPanel } from './claim';
 
 const REWARD_PAGE_TASKS = 3;
@@ -49,20 +49,13 @@ function TaskList({ embedded, before, page }: { embedded: boolean; before: strin
 export function TaskDetail() {
   const { idx = '' } = useParams();
   const { session } = useAuth();
-  const { t } = useTranslation();
   const from = taskSource(useLocation().state);
   const [params] = useSearchParams();
   const invitationIdx = params.get('invitationIdx') ?? '';
   const [revision, setRevision] = useState(0);
-  return <main className="task-detail">
-    {from && <Link to={from} replace className="task-back" aria-label={t('back')}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
-    </Link>}
+  return <TaskScreen from={from}>
     <Detail key={`${session.generation}:${idx}:${invitationIdx}:${revision}`} idx={idx} invitationIdx={invitationIdx} refresh={() => setRevision(n => n + 1)} />
-    <nav className="task-home"><Link to="/wallet" aria-label={t('common:home')}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z" /></svg>
-    </Link></nav>
-  </main>;
+  </TaskScreen>;
 }
 
 function Detail({ idx, invitationIdx, refresh }: { idx: string; invitationIdx: string; refresh: () => void }) {

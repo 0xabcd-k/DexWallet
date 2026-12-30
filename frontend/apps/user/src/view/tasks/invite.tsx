@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import type { TaskInvitationData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { createInvitation } from '../../api/task-rewards';
@@ -21,6 +21,7 @@ export function TaskInvite({ idx, title, compact = false, disabled = false }: {
 }) {
   const { t } = useTranslation();
   const { launch, session } = useAuth();
+  const location = useLocation();
   const modal = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController>();
@@ -77,7 +78,7 @@ export function TaskInvite({ idx, title, compact = false, disabled = false }: {
         <button className="share-copy" onClick={() => void copyLink()}>{t(copy === 'copied' ? 'copied' : 'copyLink')}</button>
         {copy === 'manual' && <p role="status">{t('taskCopyManual')}</p>}
       </> : <p role="status">{t('taskShareUnavailable')}</p>}
-      <Link to="/invitations">{t('inviteResults')}</Link>
+      <Link to="/invitations" state={{ from: location.pathname + location.search }}>{t('inviteResults')}</Link>
     </dialog>
   </>;
 }

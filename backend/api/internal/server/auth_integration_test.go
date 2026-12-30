@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -409,6 +410,9 @@ func TestProductSessionHTTP(t *testing.T) {
 	checkPublicTransferHTTP(t, s, call)
 	checkTaskHTTP(t, s, call)
 	checkDrawHTTP(t, s, call)
+	if os.Getenv("DEXWALLET_TASK_BROWSER") == "1" {
+		t.Run("TaskInvitationBrowser", func(t *testing.T) { checkTaskBrowser(t, s, ts.Config.Handler) })
+	}
 	// Critical writes still reject the stale actor against the locked database row.
 	if _, err = s.DB.ExecContext(ctx, "UPDATE `user` SET auth_version=auth_version+1 WHERE id=?", tgID); err != nil {
 		t.Fatal(err)
