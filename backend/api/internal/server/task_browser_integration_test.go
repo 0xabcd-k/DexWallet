@@ -64,17 +64,23 @@ func checkTaskBrowser(t *testing.T, s *shared.ServiceContext, api http.Handler) 
 			t.Fatal(err)
 		}
 	}
+	runUserBrowser(t, ctx, api, "task-invitation.mjs", map[string]string{"inviter": inviter, "friend": friend})
+}
+
+func runUserBrowser(t *testing.T, ctx context.Context, api http.Handler, script string, input map[string]string) {
+	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle("/api/", http.StripPrefix("/api", api))
 	mux.Handle("/", http.FileServer(http.Dir("../../../../frontend/apps/user/dist")))
 	site := httptest.NewServer(mux)
 	defer site.Close()
 
-	payload, err := json.Marshal(map[string]string{"origin": site.URL, "inviter": inviter, "friend": friend})
+	input["origin"] = site.URL
+	payload, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(ctx, "node", "tests/integration/task-invitation.mjs")
+	cmd := exec.CommandContext(ctx, "node", "tests/integration/"+script)
 	cmd.Dir = "../../../../frontend"
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
 	if path := os.Getenv("PLAYWRIGHT_BROWSERS_PATH"); path != "" {
@@ -83,7 +89,7 @@ func checkTaskBrowser(t *testing.T, s *shared.ServiceContext, api http.Handler) 
 	cmd.Stdin = bytes.NewReader(payload)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("task browser: %v\n%s", err, out)
+		t.Fatalf("%s: %v\n%s", script, err, out)
 	}
 	t.Logf("%s", out)
 }

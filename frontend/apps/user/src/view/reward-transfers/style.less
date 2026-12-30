@@ -1,5 +1,117 @@
-.reward-transfer-page { padding: 20px; display: grid; gap: 12px; overflow-wrap: anywhere;
-  dl { display: grid; grid-template-columns: 1fr auto; gap: 8px; } dd { margin: 0; }
-  input { border-bottom: 1px solid #b9c3ce; padding: 12px 0; }
+.balance-card.reward-cash-card {
+  padding: 20px;
+  background: radial-gradient(ellipse at top right, #24533d, transparent 85%), #10231d;
+  color: #f1fff8;
+  border: 1px solid #315345;
+  border-radius: 20px;
+  > h2 { color: #c3dece; font-size: 15px; margin: 0 0 4px; }
+  .balance-value { margin-bottom: 16px; font-weight: 700; }
 }
-.reward-transfer-result { border: 1px solid #c8d2dc; border-radius: 12px; padding: 16px; margin: 12px 0; }
+.reward-ledger { display: inline-flex; align-items: center; min-height: 44px; margin-left: 16px; }
+.rt-withdraw {
+  width: 100%;
+  min-height: 48px;
+  background: #37e29f;
+  color: #062418;
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 14px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  &:disabled { opacity: .6; }
+}
+
+dialog.rt-dialog {
+  max-height: calc(100dvh - 56px);
+  width: min(372px, calc(100% - 36px));
+  padding: 0;
+  border-radius: 20px;
+  color: #f2fff7;
+  background: #13271f;
+  border: 1px solid #3a5b4e;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  text-align: left;
+  line-height: 1.5;
+  &::backdrop { background: #000b; }
+  > div { padding: 22px; }
+  h2 { color: inherit; font-size: 20px; font-weight: 650; margin: 0 0 12px; }
+  p { color: #bdcfc5; margin: 12px 0; font-size: 14px; }
+  .rt-blockers { margin-bottom: 16px; }
+  .rt-blockers p { color: #ffda8b; margin: 6px 0; }
+  a { color: #84edbd; display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+}
+
+.mobile-shell main.task-detail .rt-page {
+  padding: 20px 24px 0;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  h1 { display: grid; place-items: center; min-height: 44px; margin: 0 32px 20px; font-size: 20px; text-align: center; letter-spacing: normal; }
+  h2 { margin: 0; font-size: 18px; }
+  p { font-size: 14px; color: #c0d1ca; margin: 10px 0; }
+  p[role=alert] { color: #ffb6a2; }
+  button:where(:not(.task-primary)) { border: 0; background: none; font: inherit; color: #83edbc; padding: 0; }
+  .rt-balance {
+    background: radial-gradient(ellipse at 60% 0%, #24513c, transparent 85%), #12241e;
+    border: 1px solid #315345;
+    border-radius: 20px;
+    padding: 20px 16px;
+    text-align: center;
+    margin-bottom: 22px;
+    > span { color: #c5d9cf; font-size: 14px; }
+    p { margin: 6px 0 0; }
+  }
+  .rt-balance strong, .rt-amount { display: block; text-align: center; font-size: 32px; font-weight: 700; margin: 6px 0; }
+  .pending_review, .rt-blockers p { color: #f6ce7e; }
+  .completed { color: #80edbc; }
+  .rejected { color: #ffc7ac; }
+  label { font-weight: 600; }
+  .rt-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: #12241e;
+    border-radius: 14px;
+    margin-top: 8px;
+    border: 1px solid #3a5549;
+    &:focus-within { border-color: #72e8b3; }
+    &:has(input[aria-invalid=true]) { border-color: #ffad96; }
+    input, span { font-size: 23px; font-weight: 650; color: #f5fcf8; }
+    input { background: none; flex: 1; min-width: 0; outline: 0; border: 0; min-height: 44px; }
+    button { max-width: 42%; font-size: 14px; }
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px;
+    padding: 18px 0;
+    border-block: 1px solid #2b4238;
+    margin: 18px 0;
+    font-size: 14px;
+    dt { color: #afc4ba; }
+  }
+  nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 16px; font-size: 14px; }
+  dialog button, .rt-recover button, article > a { width: 100%; }
+  dialog > div { padding-bottom: 10px; }
+  .rt-recover { padding: 16px; border: 1px solid #655230; border-radius: 16px; background: #241f14; }
+  .rt-recover h2 { color: #f6ce7e; }
+  .rt-list > a {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 8px;
+    padding: 16px 0;
+    color: #edf7f0;
+    border-bottom: 1px solid #294238;
+    strong { font-size: 18px; }
+    span { text-align: right; font-size: 14px; }
+    time, small { grid-column: 1 / -1; font-size: 13px; color: #b2c9be; }
+  }
+  @media (max-width: 365px) {
+    padding-inline: 16px;
+    .rt-input { padding-inline: 10px; }
+    .rt-amount, .rt-balance strong { font-size: 26px; }
+  }
+}

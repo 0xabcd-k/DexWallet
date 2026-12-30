@@ -103,7 +103,7 @@ function Summary() {
   const { data, error } = useRewardSummary(revision);
   return <section className="task-card"><h2>{t('claimRewardOverview')}</h2><Link to="/invitations">{t('inviteResults')}</Link>{data && <>
     <p>{t(data.pro ? 'claimProUnlocked' : 'claimProProgress', { progress: data.proProgress })}</p>
-    <p>{t('claimProRules')}</p><p>{t('claimInviteTotals', { friends: data.friendCount, helps: data.assistanceCount })}</p>
+    <p>{t(data.pro ? 'claimProBenefit' : 'claimProRules')}</p><p>{t('claimInviteTotals', { friends: data.friendCount, helps: data.assistanceCount })}</p>
     <p>{t('claimEarnedTotals', { assistance: data.assistancePoints, commission: data.commissionPoints })}</p>
     {!data.firstCompleted && <Link to="/tasks">{t('claimFirstGuide')}</Link>}</>}
     {error !== undefined && <Failure error={error} />}

@@ -5,6 +5,7 @@ import { formatAmount, useTranslation } from '@dexwallet/i18n';
 import type { AccountBalance } from '@dexwallet/api-contract/platform';
 import { AccountKind, getBalances } from '../../api/balances';
 import { Failure, useAuth } from '../../auth/context';
+import { RewardWithdrawalButton } from '../reward-transfers/entry';
 import './style.less';
 
 export default function Balances({ section }: { section: 'wallet' | 'rewards' }) {
@@ -39,17 +40,19 @@ function AccountBalances({ section }: { section: 'wallet' | 'rewards' }) {
     {state.accounts.filter(account => kinds.includes(account.kind)).map(account => {
       const isUSD = account.kind === AccountKind.usd;
       const unit = account.kind === AccountKind.points ? t('pointsUnit') : account.unit;
-      return <section className="balance-card" key={account.kind} aria-labelledby={`balance-${account.kind}`}>
+      return <section className={account.kind === AccountKind.reward ? 'balance-card reward-cash-card' : 'balance-card'} key={account.kind} aria-labelledby={`balance-${account.kind}`}>
         <h2 id={`balance-${account.kind}`}>{t(names[account.kind]!)}</h2>
         {isUSD && <p className="balance-label">{t('availableBalance')}</p>}
         <p className="balance-value">{formatAmount(account.balance, unit)}</p>
         {isUSD && <dl><dt>{t('heldBalance')}</dt><dd>{formatAmount(account.heldBalance, unit)}</dd>
           <dt>{t('totalBalance')}</dt><dd>{formatAmount(account.totalBalance, unit)}</dd></dl>}
         {isUSD && <p><Link to="/holds?status=held">{t('viewHolds')}</Link></p>}
-        <Link to={`/records?kind=${encodeURIComponent(account.kind)}`}>{t('viewAccountEntries')}</Link>
+        {account.kind === AccountKind.reward ? <RewardWithdrawalButton /> :
+          <Link to={`/records?kind=${encodeURIComponent(account.kind)}`}>{t('viewAccountEntries')}</Link>}
       </section>;
     })}
     <Button className="balance-refresh" size="small" onClick={refresh}>{t('refreshBalances')}</Button>
-    <p className="balance-note">{t(section === 'wallet' ? 'walletActionsPending' : 'rewardActionsPending')}</p>
+    {section === 'wallet' ? <p className="balance-note">{t('walletActionsPending')}</p> :
+      <Link className="reward-ledger" to="/records?kind=reward_usd">{t('rtLedger')}</Link>}
   </div>;
 }

@@ -319,6 +319,19 @@ func TestBackofficeHTTP(t *testing.T) {
 	checkExceptionHTTP(t, db, token, productToken, product.User.Id, productIdx, s, &origin, call)
 	checkTransferPlanHTTP(t, s, token, productToken, mt, productIdx, call)
 	checkRewardTransferHTTP(t, s, token, productToken, mt, productIdx, call)
+	if os.Getenv("DEXWALLET_REWARD_BROWSER") == "1" {
+		t.Run("RewardWithdrawalBrowser", func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+			defer cancel()
+			userToken, _, err := s.Tokens.Issue(product.User.Id, product.User.AuthVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runUserBrowser(t, ctx, ts.Config.Handler, "reward-withdrawal.mjs", map[string]string{
+				"product": userToken, "reviewer": token,
+			})
+		})
+	}
 	checkWithdrawalHTTP(t, s, token, productToken, mt, productIdx, &origin, call)
 	checkRewardOperationsHTTP(t, s, token, productToken, mt, call)
 	// An account status change must not end the separate identity-change restriction.
