@@ -1389,6 +1389,7 @@ export interface ChainAsset {
 export interface ChainAssetBalance {
 	assetId: string
 	quantity: string
+	referenceUsd?: string
 	status: 'ok' | 'unavailable'
 	errorCode: 'NONE' | 'UPSTREAM_UNAVAILABLE' | 'UPSTREAM_INVALID' | 'NETWORK_MISMATCH'
 	queriedAt: number

@@ -36,10 +36,20 @@ export function decodeQuantities(network: ChainNetwork, address: string): Decode
       if (!isRecord(b) || typeof b.assetId !== 'string' || seen.has(b.assetId)) throw new TypeError('Duplicate/missing asset');
       const asset = network.assets.find(a => a.id === b.assetId);
       if (!asset || typeof b.quantity !== 'string' || typeof b.queriedAt !== 'number' || !Number.isSafeInteger(b.queriedAt) || b.queriedAt <= 0) throw new TypeError('Invalid balance');
-      if (b.status === 'ok') {
-        if (b.errorCode !== 'NONE' || b.quantity.length > 100 || !/^(0|[1-9]\d*)(\.\d+)?$/.test(b.quantity) || (b.quantity.split('.')[1]?.length ?? 0) > asset.decimals) throw new TypeError('Invalid quantity');
-      } else if (b.status !== 'unavailable' || b.quantity !== '' || !['UPSTREAM_UNAVAILABLE', 'UPSTREAM_INVALID', 'NETWORK_MISMATCH'].includes(String(b.errorCode))) throw new TypeError('Invalid failure');
-      seen.add(b.assetId); return b as unknown as ChainAssetBalance;
+      seen.add(b.assetId);
+      const { assetId, quantity, status, errorCode, queriedAt, referenceUsd } = b;
+      if (status === 'ok') {
+        if (errorCode !== 'NONE' || quantity.length > 100 || !/^(0|[1-9]\d*)(\.\d+)?$/.test(quantity) || (quantity.split('.')[1]?.length ?? 0) > asset.decimals) throw new TypeError('Invalid quantity');
+        const item: ChainAssetBalance = { assetId, quantity, status, errorCode, queriedAt };
+        // Ignore malformed optional values without discarding a valid holding.
+        if (typeof referenceUsd === 'string' && referenceUsd.length <= 150 && /^(0|[1-9]\d*)(\.\d+)?$/.test(referenceUsd)) {
+          item.referenceUsd = referenceUsd;
+        }
+        return item;
+      }
+      if (status !== 'unavailable' || quantity !== '' ||
+        (errorCode !== 'UPSTREAM_UNAVAILABLE' && errorCode !== 'UPSTREAM_INVALID' && errorCode !== 'NETWORK_MISMATCH')) throw new TypeError('Invalid failure');
+      return { assetId, quantity, status, errorCode, queriedAt };
     });
   };
 }

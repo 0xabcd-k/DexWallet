@@ -77,8 +77,8 @@ func (c Config) Check() error {
 }
 
 type Balance struct {
-	AssetID, Quantity, Status, ErrorCode string
-	QueriedAt                            int64
+	AssetID, Quantity, ReferenceUSD, Status, ErrorCode string
+	QueriedAt                                          int64
 }
 type Result struct {
 	Network, Address string
@@ -201,7 +201,9 @@ func (s *Service) Query(ctx context.Context, user int64, networkID, address stri
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	endpoint := s.endpoints[networkID]
-	return s.queryBalances(ctx, network, endpoint, owner, false, s.checkNetwork(ctx, network, endpoint)), nil
+	result := s.queryBalances(ctx, network, endpoint, owner, false, s.checkNetwork(ctx, network, endpoint))
+	s.addReferenceValues(ctx, network, result.Items)
+	return result, nil
 }
 
 func (s *Service) queryBalances(ctx context.Context, network Network, endpoint Endpoint, owner string, treasury bool, networkErr error) Result {

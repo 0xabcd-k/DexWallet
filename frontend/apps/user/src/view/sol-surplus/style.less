@@ -1,3 +1,17 @@
+.chain-assets {
+  display: grid; gap: 12px;
+  label { font-weight: 600; }
+  select { width: 100%; min-height: 44px; padding: 8px; border: 1px solid #9faab9; border-radius: 8px; background: #fff; color: #172033; font: inherit; }
+  .chain-address, dd { overflow-wrap: anywhere; }
+  .chain-testnet { background: #fff4ce; color: #664b00; border-radius: 8px; padding: 10px; }
+  .chain-quantity { font-size: 1.3rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  summary { cursor: pointer; min-height: 32px; }
+  dd { margin: 4px 0 12px; }
+}
+
+.asset-actions { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.asset-actions a { padding-block: 8px; }
+
 .surplus {
   grid-template-columns: minmax(0, 1fr);
   article { padding: 16px; border: 1px solid #dce3ec; border-radius: 12px; }

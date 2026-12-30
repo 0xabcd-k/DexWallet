@@ -9,6 +9,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
 	"github.com/0xabcd-k/DexWallet/backend/logic/marketdata"
 	"github.com/shopspring/decimal"
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 type DepositMarketConfig struct {
@@ -35,6 +36,46 @@ func (s *Service) currentRates(ctx context.Context) (marketdata.Table, error) {
 		return nil, apperror.New(apperror.ServiceUnavailable, fmt.Errorf("read USD exchange rates: %w", err))
 	}
 	return rates, nil
+}
+
+// A holding needs only its own price, never a gas quote. A missing observation
+// must not hide an independently verified quantity or another token's value.
+func (s *Service) addReferenceValues(ctx context.Context, network Network, items []Balance) {
+	if s.quotes.market == nil && (!network.Testnet || len(s.quotes.assets) == 0) {
+		return
+	}
+	rates, err := s.currentRates(ctx)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("chain asset reference prices unavailable: %v", err)
+		return
+	}
+	now := time.Now()
+	for i, item := range items {
+		if item.Status != StatusOK {
+			continue
+		}
+		asset := network.Assets[i] // queryBalances preserves catalog order.
+		var price decimal.Decimal
+		if s.quotes.market == nil {
+			// Static sheets are restricted to exact configured testnet IDs.
+			p, ok := s.quotes.prices(asset.ID, nil, now)
+			if !ok {
+				continue
+			}
+			price = p.pay
+		} else {
+			if _, configured := s.quotes.assets[asset.ID]; network.Testnet && !configured {
+				continue
+			}
+			rate, ok := rates[asset.Symbol]
+			if !ok || !rate.USDPerCoin.IsPositive() || rate.ObservedAt().After(now) ||
+				!now.Before(rate.ObservedAt().Add(s.quotes.market.MaxAge)) {
+				continue
+			}
+			price = rate.USDPerCoin
+		}
+		items[i].ReferenceUSD = decimal.RequireFromString(item.Quantity).Mul(price).String()
+	}
 }
 
 func (b *depositBook) prices(id string, table marketdata.Table, now time.Time) (depositPrices, bool) {

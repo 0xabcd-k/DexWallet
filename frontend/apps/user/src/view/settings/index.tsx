@@ -17,6 +17,10 @@ function WalletSettings() {
     ['/local-wallets', 'localWallets', 'settingsLocalBody'],
     ['/wallet-connections', 'nativeWallets', 'settingsConnectedBody'],
     ['/chain-assets', 'chainAssets', 'settingsAssetsBody'],
+    ...(import.meta.env.NATIVE_APP ? [
+      ['/sol-supplements', 'supplementTitle', 'settingsSupplementBody'],
+      ['/sol-surplus', 'surplusTitle', 'settingsSurplusBody'],
+    ] as const : []),
   ] as const;
   return <section className="settings-section"><h2>{t('settingsWallets')}</h2>
     {links.map(([path, title, description]) => {

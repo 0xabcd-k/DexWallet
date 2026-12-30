@@ -145,11 +145,12 @@ describe('asset detail actions', () => {
       <ChainReceiveForm wallets={wallets} networks={networks} tabs={null} initial={initial} resolve={resolve}/>
     </AssetActionBoundary>;
     const i18n = await createAppI18n('user', appResources, 'en');
-    const wrapped = (loading: boolean) => <I18nextProvider i18n={i18n}><MemoryRouter>{view(loading)}</MemoryRouter></I18nextProvider>;
+    const wrapped = (loading: boolean) => <I18nextProvider i18n={i18n}><MemoryRouter initialEntries={['/receive?tab=chain&wallet=removed']}>{view(loading)}</MemoryRouter></I18nextProvider>;
     const rendered = render(wrapped(true));
     expect(screen.queryByRole('alert')).toBeNull();
     rendered.rerender(wrapped(false));
     expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
+    expect(screen.getByRole('link', { name: 'Choose again' })).toHaveAttribute('href', '/receive?tab=chain');
     expect(screen.queryByRole('img')).toBeNull();
     expect(resolve).not.toHaveBeenCalled();
   });

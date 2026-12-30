@@ -42,7 +42,10 @@ func (l *ChainBalancesLogic) ChainBalances(req *types.ChainBalancesRequest) (res
 	}
 	items := make([]types.ChainAssetBalance, 0, len(result.Items))
 	for _, b := range result.Items {
-		items = append(items, types.ChainAssetBalance{AssetId: b.AssetID, Quantity: b.Quantity, Status: b.Status, ErrorCode: b.ErrorCode, QueriedAt: b.QueriedAt})
+		items = append(items, types.ChainAssetBalance{
+			AssetId: b.AssetID, Quantity: b.Quantity, ReferenceUsd: b.ReferenceUSD,
+			Status: b.Status, ErrorCode: b.ErrorCode, QueriedAt: b.QueriedAt,
+		})
 	}
 	return &types.ChainBalancesResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.ChainBalancesData{Network: result.Network, Address: result.Address, Items: items}}, nil
 }

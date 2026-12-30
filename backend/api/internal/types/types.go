@@ -1336,11 +1336,12 @@ type ChainAsset struct {
 }
 
 type ChainAssetBalance struct {
-	AssetId   string `json:"assetId"`
-	Quantity  string `json:"quantity"`
-	Status    string `json:"status,options=ok|unavailable"`
-	ErrorCode string `json:"errorCode,options=NONE|UPSTREAM_UNAVAILABLE|UPSTREAM_INVALID|NETWORK_MISMATCH"`
-	QueriedAt int64  `json:"queriedAt"`
+	AssetId      string `json:"assetId"`
+	Quantity     string `json:"quantity"`
+	ReferenceUsd string `json:"referenceUsd,optional,omitempty"`
+	Status       string `json:"status,options=ok|unavailable"`
+	ErrorCode    string `json:"errorCode,options=NONE|UPSTREAM_UNAVAILABLE|UPSTREAM_INVALID|NETWORK_MISMATCH"`
+	QueriedAt    int64  `json:"queriedAt"`
 }
 
 type ChainAssetCatalogData struct {

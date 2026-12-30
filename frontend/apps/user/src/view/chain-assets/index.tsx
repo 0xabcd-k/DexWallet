@@ -1,129 +1,130 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { Button, Input } from 'antd-mobile';
+import { Link } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
-import type { ChainNetwork, ChainAssetBalance } from '@dexwallet/api-contract/platform';
+import type { ChainNetwork } from '@dexwallet/api-contract/platform';
 import { Failure, RequireAuth, useAuth } from '../../auth/context';
 import { getCatalog, getQuantities } from '../../app/native/chain-assets/api';
-import { addressFor, favoritesStore, type ViewingWallet } from '../../app/native/chain-assets/wallets';
-import { assetRoute } from '../../app/native/chain-assets/selection';
+import { favoritesStore, type ViewingWallet } from '../../app/native/chain-assets/wallets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { useViewingWallets } from '../../app/native/chain-assets/use-wallets';
+import { useChainCatalog } from '../chain-transfer/sources';
+import { AssetIcon, AssetPicker } from './picker';
+import { useHoldings, type Holding, type Selection } from './holdings';
 import './style.less';
 
 export default function ChainAssets() {
-  const auth = useAuth();
-  return <RequireAuth><WalletAssets key={auth.session.credential?.idx} userIdx={auth.session.credential?.idx ?? ''}/></RequireAuth>;
+  const { session } = useAuth();
+  return <RequireAuth>{session.credential && <WalletAssets key={session.generation} userIdx={session.credential.idx}/>}</RequireAuth>;
 }
 function WalletAssets({ userIdx }: { userIdx: string }) {
   const { t } = useTranslation();
   const { wallets, loading, error, connectionError, refresh } = useViewingWallets(userIdx);
   const favorites = useMemo(() => favoritesStore(userIdx, nativeCatalog), [userIdx]);
-  return <section className="chain-assets"><h1>{t('chainAssets')}</h1>
-    <p>{t('chainReadOnly')}</p>
-    {loading && <p role="status">{t('common:loading')}</p>}
-    {error !== undefined && <Failure error={error}/>}{connectionError && <p role="alert">{t('nativeConnectionFailed')}</p>}
-    <AssetBrowser wallets={wallets} favorites={favorites}/>
-    {!loading && !wallets.length && <p>{t('chainNoWallet')}</p>}
-    <p><Link to="/receive?tab=chain">{t('receiveChain')}</Link>{' · '}<Link to="/chain-transfer">{t('transferChain')}</Link></p>
-    <p><Link to="/local-wallets">{t('localWallets')}</Link>{' · '}<Link to="/wallet-connections">{t('nativeWallets')}</Link></p>
-    <p><Link to="/sol-supplements">{t('supplementTitle')}</Link></p>
-    <p><Link to="/sol-surplus">{t('surplusTitle')}</Link></p>
-    <Button onClick={refresh}>{t('localRefresh')}</Button>
-  </section>;
+  // Never silently show an external balance if local metadata could not be read.
+  const wallet = wallets.find(w => w.source === 'local') ?? wallets[0];
+  if (loading) return <p role="status">{t('common:loading')}</p>;
+  if (error !== undefined || !wallet) return <div className="asset-page">
+    {error !== undefined ? <Failure error={error}/> : connectionError
+      ? <p role="alert">{t('nativeConnectionFailed')}</p> : <p>{t('chainNoWallet')}</p>}
+    <Link to="/settings" state={{ from: '/chain-assets' }}>{t('settingsWallets')}</Link>
+    <button type="button" onClick={refresh}>{t('common:retry')}</button>
+  </div>;
+  return <AssetBrowser key={wallet.id} wallet={wallet} favorites={favorites}/>;
 }
+
 interface BrowserProps {
-  wallets: ViewingWallet[];
+  wallet: ViewingWallet;
   favorites: ReturnType<typeof favoritesStore>;
   catalog?: typeof getCatalog;
   quantities?: typeof getQuantities;
 }
-export function AssetBrowser({ wallets, favorites, catalog = getCatalog, quantities = getQuantities }: BrowserProps) {
+export function AssetBrowser({ wallet, favorites, catalog = getCatalog, quantities = getQuantities }: BrowserProps) {
   const { t } = useTranslation();
-  const [networks, setNetworks] = useState<ChainNetwork[]>([]), [catalogError, setCatalogError] = useState<unknown>();
-  const [catalogRevision, setCatalogRevision] = useState(0), [catalogLoading, setCatalogLoading] = useState(true);
-  const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState('');
-  const walletID = params.get('wallet'), networkID = params.get('network');
-  const [stars, setStars] = useState<string[]>([]), [favoritesReady, setFavoritesReady] = useState(false), [saving, setSaving] = useState(false), [favoriteError, setFavoriteError] = useState(false);
-  const wallet = walletID ? wallets.find(w => w.id === walletID) : wallets[0];
-  const compatible = wallet ? networks.filter(n => addressFor(wallet, n)) : [];
-  const network = networkID ? compatible.find(n => n.id === networkID) : compatible[0];
-  const address = wallet && network ? addressFor(wallet, network) : undefined;
+  const { networks, error, loading, retry } = useChainCatalog(catalog);
+  const [initial, setInitial] = useState<string[] | null>();
   useEffect(() => {
-    const controller = new AbortController(); let active = true; setCatalogError(undefined); setCatalogLoading(true);
-    void catalog(controller.signal).then(n => { if (active) setNetworks(n); }, e => { if (active) setCatalogError(e); }).finally(() => { if (active) setCatalogLoading(false); });
-    return () => { active = false; controller.abort(); };
-  }, [catalog, catalogRevision]);
-  useEffect(() => {
-    let active = true; setFavoritesReady(false); setStars([]); setFavoriteError(false);
-    void favorites.read().then(ids => { if (active) { setStars(ids); setFavoritesReady(true); } }, () => { if (active) setFavoriteError(true); });
+    let active = true;
+    void favorites.read().then(ids => { if (active) setInitial(ids); }, () => { if (active) setInitial(null); });
     return () => { active = false; };
   }, [favorites]);
-  async function toggle(id: string) {
-    setSaving(true); setFavoriteError(false); const next = stars.includes(id) ? stars.filter(a => a !== id) : [...stars, id];
-    try { await favorites.write(next); setStars(next); } catch { setFavoriteError(true); } finally { setSaving(false); }
+  if (loading || initial === undefined) return <p role="status">{t('common:loading')}</p>;
+  if (!networks.length) return <div className="asset-page">
+    <Failure error={error}/><button type="button" onClick={retry}>{t('common:retry')}</button>
+  </div>;
+  return <AssetQuery wallet={wallet} favorites={favorites} networks={networks} initial={initial} quantities={quantities}/>;
+}
+
+const noFavorites: string[] = [];
+function AssetQuery({ wallet, favorites, networks, initial, quantities }: Required<Omit<BrowserProps, 'catalog'>> & {
+  networks: ChainNetwork[]; initial: string[] | null;
+}) {
+  const { t } = useTranslation();
+  const [stars, setStars] = useState(initial ?? noFavorites);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const { selected, select, refresh, holding } = useHoldings(wallet, networks, initial ?? noFavorites, quantities);
+  const { network, asset } = selected;
+  const current = holding(selected);
+  const starred = stars.includes(asset.id);
+  const needsNetwork = saving || network.assets.some(coin => stars.includes(coin.id));
+  const entries = networks.flatMap(n => n.assets.map(a => ({ network: n, asset: a })));
+  const saved = stars.map(id => entries.find(item => item.asset.id === id)).filter(item => item !== undefined);
+  async function toggle() {
+    const next = starred ? stars.filter(id => id !== asset.id) : [...stars, asset.id];
+    setSaving(true);
+    setSaveError(false);
+    try { await favorites.write(next); setStars(next); }
+    catch { setSaveError(true); }
+    finally { setSaving(false); }
   }
-  function selectWallet(id: string) {
-    const next = wallets.find(w => w.id === id);
-    const sameNetwork = next && network && addressFor(next, network);
-    setParams({ wallet: id, ...(sameNetwork ? { network: network.id } : {}) }, { replace: true });
-    setSearch('');
+  return <section className="asset-page">
+    <AssetPicker networks={networks} current={selected} onChange={next => select(next, needsNetwork)}/>
+    <div className="asset-card">
+      <div className="asset-top">
+        <span>{t('assetHolding')}</span>
+        <button type="button" aria-pressed={starred} disabled={!initial || saving} onClick={() => void toggle()}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.3 7 1-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-1z"/></svg>
+          {t(starred ? 'assetSaved' : 'assetSave')}
+        </button>
+      </div>
+      <div aria-live="polite"><Amount item={selected} value={current} primary/></div>
+      {current !== undefined && current !== 'disabled' && current !== 'noAddress' &&
+        <button type="button" className="asset-refresh" onClick={refresh}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>
+          {t(current === 'failed' || current.status !== 'ok' ? 'assetRetry' : 'chainRefresh')}
+        </button>}
+    </div>
+    {network.testnet && <p className="asset-notice">{t('chainTestnet')} {asset.origin === 'test_fixture' && t('chainFixture')}</p>}
+    {(initial === null || saveError) && <p role="alert">{t('chainFavoriteFailed')}</p>}
+    <h2>{t('assetFavorites')}</h2>
+    {saved.length ? <ul className="asset-favorites">{saved.map(item =>
+      <li key={item.asset.id}>
+        <AssetIcon symbol={item.asset.symbol}/>
+        <div><strong>{item.asset.symbol}</strong><small>{t('chainNetwork_' + item.network.id)}</small></div>
+        <div><Amount item={item} value={holding(item)}/></div>
+      </li>)}</ul> : initial && <p className="asset-empty">{t('assetFavoritesEmpty')}</p>}
+  </section>;
+}
+
+function Amount({ item, value, primary }: { item: Selection; value: Holding; primary?: boolean }) {
+  const { t } = useTranslation();
+  if (value === undefined) return <><strong>…</strong><small role="status">{t('chainLoading')}</small></>;
+  if (typeof value === 'string' || value.status !== 'ok') {
+    const reason = value === 'disabled' ? 'chainDisabled' : value === 'noAddress' ? 'chainNoCompatibleWallet'
+      : value !== 'failed' && value.errorCode === 'NETWORK_MISMATCH' ? 'chainNetworkMismatch' : 'assetQueryFailed';
+    return <><strong>—</strong><small role={primary ? 'alert' : undefined}>{t(reason)}</small></>;
   }
-  const openAsset = params.get('asset');
-  const missingSelection = (walletID && !wallet) || (networkID && !network) || (openAsset && !network?.assets.some(a => a.id === openAsset));
   return <>
-    {catalogLoading && <p role="status">{t('common:loading')}</p>}
-    {catalogError !== undefined && <><Failure error={catalogError}/><Button onClick={() => setCatalogRevision(n => n + 1)}>{t('common:retry')}</Button></>}
-    {!!wallets.length && <><label htmlFor="asset-wallet">{t('chainWallet')}</label><select id="asset-wallet" value={wallet?.id ?? ''} onChange={e => selectWallet(e.target.value)}>
-      {!wallet && <option value="">{t('chainChooseWallet')}</option>}{wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {t(w.source === 'local' ? 'chainLocal' : 'chainExternal')}</option>)}
-    </select></>}
-    {!catalogLoading && !!wallets.length && missingSelection &&
-      <><p role="alert">{t('chainSelectionUnavailable')}</p><Button onClick={() => setParams({}, { replace: true })}>{t('chainChooseAgain')}</Button></>}
-    {wallet && network && address && <>
-      <label htmlFor="asset-network">{t('nativeNetwork')}</label><select id="asset-network" value={network.id} onChange={e => { setParams({ wallet: wallet.id, network: e.target.value }, { replace: true }); setSearch(''); }}>{compatible.map(n => <option key={n.id} value={n.id}>{t(`chainNetwork_${n.id}`)}</option>)}</select>
-      {network.testnet && <p className="chain-testnet" role="status">{t('chainTestnet')}</p>}
-      <p className="chain-address"><strong>{t('nativeAddress')}</strong><br/>{address}</p>
-      <label htmlFor="asset-search">{t('chainSearch')}</label><Input id="asset-search" value={search} onChange={setSearch}/>
-      {favoriteError && <p role="alert">{t('chainFavoriteFailed')}</p>}
-      <NetworkAssets key={`${wallet.id}:${network.id}:${address}:${network.enabled}`} network={network} walletID={wallet.id} openAsset={openAsset} onDetail={asset => setParams({ wallet: wallet.id, network: network.id, ...(asset ? { asset } : {}) }, { replace: true })} address={address} quantities={quantities} search={search} stars={stars} favoriteDisabled={!favoritesReady || saving} toggle={toggle}/>
-    </>}
+    <strong style={primary ? { fontSize: `clamp(16px, ${160 / (value.quantity.length + item.asset.symbol.length + 1)}cqi, 40px)` } : undefined}>
+      {value.quantity}{primary && <span> {item.asset.symbol}</span>}
+    </strong>
+    <small>{value.referenceUsd === undefined ? t('assetPriceMissing') : displayUSD(value.referenceUsd)}</small>
   </>;
 }
-function NetworkAssets({ network, walletID, openAsset, onDetail, address, quantities, search, stars, favoriteDisabled, toggle }: {
-  walletID: string; openAsset: string | null; onDetail: (asset: string | null) => void;
-  network: ChainNetwork; address: string; quantities: typeof getQuantities; search: string; stars: string[]; favoriteDisabled: boolean; toggle: (id: string) => Promise<void>;
-}) {
-  const { t, i18n } = useTranslation();
-  const [balances, setBalances] = useState<ChainAssetBalance[]>([]), [error, setError] = useState<unknown>(), [busy, setBusy] = useState(network.enabled), [revision, setRevision] = useState(0);
-  useEffect(() => {
-    if (!network.enabled) return;
-    let active = true; const controller = new AbortController(); setBusy(true); setBalances([]); setError(undefined);
-    void quantities(network, address, controller.signal).then(b => { if (active) setBalances(b); }, e => { if (active) setError(e); }).finally(() => { if (active) setBusy(false); });
-    return () => { active = false; controller.abort(); };
-  }, [network, address, quantities, revision]);
-  const needle = search.trim().toLowerCase();
-  const assets = network.assets.filter(a => `${a.symbol} ${a.contract} ${network.id} ${t(`chainNetwork_${network.id}`)}`.toLowerCase().includes(needle)).sort((a, b) => Number(stars.includes(b.id)) - Number(stars.includes(a.id)));
-  return <>
-    {!network.enabled && <p role="status">{t('chainDisabled')}</p>}
-    {error !== undefined && <Failure error={error}/>}
-    {busy && <p role="status">{t('chainLoading')}</p>}
-    <Button disabled={busy || !network.enabled} onClick={() => setRevision(n => n + 1)}>{t('chainRefresh')}</Button>
-    <p>{t('chainQuantityHint')}</p>
-    {!assets.length && <p>{t('chainNoAssets')}</p>}
-    <ul className="chain-list">{assets.map(a => {
-      const balance = balances.find(b => b.assetId === a.id);
-      const selection = { wallet: walletID, network: network.id, asset: a.id };
-      return <li key={a.id} className="task-card" data-testid={`asset-${a.id}`}><div className="chain-row"><h2>{a.symbol}</h2><Button size="small" aria-pressed={stars.includes(a.id)} disabled={favoriteDisabled} onClick={() => { void toggle(a.id); }}>{t(stars.includes(a.id) ? 'chainUnfavorite' : 'chainFavorite', { symbol: a.symbol })}</Button></div>
-        <p className="chain-quantity">{balance?.status === 'ok' ? balance.quantity : busy ? '…' : t('chainUnavailable')}</p>
-        {balance?.errorCode === 'NETWORK_MISMATCH' && <p role="alert">{t('chainNetworkMismatch')}</p>}
-        {a.origin === 'test_fixture' && <p>{t('chainFixture')}</p>}
-        <details open={openAsset === a.id}><summary onClick={event => { event.preventDefault(); onDetail(openAsset === a.id ? null : a.id); }}>{t('chainDetails')}</summary><dl><dt>{t('nativeNetwork')}</dt><dd>{t(`chainNetwork_${network.id}`)}</dd><dt>{t('chainIdentity')}</dt><dd>{a.contract || t('chainNative')}</dd><dt>{t('chainDecimals')}</dt><dd>{a.decimals}</dd><dt>{t('chainUpdated')}</dt><dd>{balance ? new Date(balance.queriedAt).toLocaleString(i18n.resolvedLanguage) : '—'}</dd></dl>
-          <div className="asset-actions">
-            <Link to={assetRoute('/receive', selection)} state={{ from: assetRoute('/chain-assets', selection) }}>{t('receiveChain')}</Link>
-            <Link to={assetRoute('/chain-transfer', selection)} state={{ from: assetRoute('/chain-assets', selection) }}>{t('transferChain')}</Link>
-          </div></details>
-      </li>;
-    })}</ul>
-  </>;
+
+// Show cents without converting arbitrary-precision strings to JS numbers.
+function displayUSD(value: string) {
+  const [whole = '', fraction = ''] = value.split('.');
+  if (whole === '0' && fraction.startsWith('00') && /[1-9]/.test(fraction)) return '< $0.01';
+  return '≈ $' + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + fraction.padEnd(2, '0').slice(0, 2);
 }

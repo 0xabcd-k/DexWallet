@@ -58,18 +58,19 @@ function SectionLayout() {
 }
 function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
-  const fallback = location.pathname.startsWith('/chain-deposits/') ? '/records?view=chain' : location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/chain-assets' : location.pathname.startsWith('/withdrawals/') || location.pathname === '/balance/withdraw' || location.pathname === '/holds' ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' || location.pathname === '/settings/help' ? '/settings' : '/wallet';
+  const fallback = location.pathname.startsWith('/chain-deposits/') ? '/records?view=chain' : location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/settings' : location.pathname.startsWith('/withdrawals/') || location.pathname === '/balance/withdraw' || location.pathname === '/holds' ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' || location.pathname === '/settings/help' ? '/settings' : '/wallet';
   const fromSettings = (location.pathname === '/settings/help' ||
-    (import.meta.env.NATIVE_APP && ['/local-wallets', '/wallet-connections', '/chain-assets'].includes(location.pathname)))
+    (import.meta.env.NATIVE_APP && ['/local-wallets', '/wallet-connections', '/chain-assets', '/sol-supplements', '/sol-surplus'].includes(location.pathname)))
     && typeof location.state?.from === 'string' && location.state.from.split('?')[0] === '/settings';
   const backState = fromSettings ? location.state.settingsSource :
     location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
-  if (location.pathname === '/balance') return <>
-    <header className="usd-header">
-      <Link to={safeReturn(location.state)} replace aria-label={t('back')}>
+  const assetPage = import.meta.env.NATIVE_APP && location.pathname === '/chain-assets';
+  if (location.pathname === '/balance' || assetPage) return <>
+    <header className="wallet-subheader">
+      <Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state)} state={backState} replace aria-label={t('back')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </Link>
-      <h1>{t('usdBalance')}</h1>
+      <h1>{t(assetPage ? 'chainAssets' : 'usdBalance')}</h1>
     </header>
     <main><Outlet/></main>
   </>;

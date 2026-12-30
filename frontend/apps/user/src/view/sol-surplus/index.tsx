@@ -16,7 +16,6 @@ import { rawTonWithdrawalAddress } from '../../app/native/chain-transfer/ton-wit
 import { approveTonRefund, displayTonRefund, listTonRefunds, needsTonFunding, proveTonWallet, quoteTonRefund } from '../../app/native/chain-transfer/ton-surplus';
 import { ActiveShortfalls } from './shortfalls';
 import { SupplementReceipts } from './supplements';
-import '../chain-assets/style.less';
 import './style.less';
 
 export default function SolSurplus() {

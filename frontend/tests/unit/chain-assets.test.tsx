@@ -19,13 +19,20 @@ const wallets: ViewingWallet[] = [
   { id: 'b', name: 'Second', source: 'local', accounts: [{ network: 'base', address: '0x0000000000000000000000000000000000000002' }] },
 ];
 function balances(network: ChainNetwork, quantity = '0'): ChainAssetBalance[] { return network.assets.map(a => ({ assetId: a.id, quantity, status: 'ok', errorCode: 'NONE', queriedAt: 1794800000000 })); }
-async function setup(quantities: (n: ChainNetwork, address: string, signal: AbortSignal) => Promise<ChainAssetBalance[]> = vi.fn(async (n: ChainNetwork) => balances(n))) {
+type Reader = (n: ChainNetwork, address: string, signal: AbortSignal) => Promise<ChainAssetBalance[]>;
+async function setup(quantities: Reader = vi.fn(async (n: ChainNetwork) => balances(n)), stars: string[] = []) {
   const f = boundaries(), favorites = favoritesStore('user-a', f.catalog);
+  await favorites.write(stars);
   const i18n = await createAppI18n('user', appResources, 'en');
   const catalog = vi.fn(async () => [base, testnet]);
-  render(<I18nextProvider i18n={i18n}><MemoryRouter><AssetBrowser wallets={wallets} favorites={favorites} quantities={quantities} catalog={catalog}/></MemoryRouter></I18nextProvider>);
-  await screen.findByRole('combobox', { name: 'Network' });
+  render(<I18nextProvider i18n={i18n}><MemoryRouter><AssetBrowser wallet={wallets[0]!} favorites={favorites} quantities={quantities} catalog={catalog}/></MemoryRouter></I18nextProvider>);
+  await screen.findByRole('button', { name: 'Chain Base Mainnet' });
   return { ...f, quantities, favorites };
+}
+async function choose(button: RegExp, label: string) {
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  const sheet = await screen.findByRole('dialog');
+  fireEvent.click(within(sheet).getByRole('button', { name: label }));
 }
 describe('read-only asset boundary', () => {
   it('keeps exact decimal strings and rejects wrong address, precision and zero-on-error', () => {
@@ -34,6 +41,10 @@ describe('read-only asset boundary', () => {
     const payload = { data: { network: base.id, address, items: balances(base) } };
     payload.data.items[0]!.quantity = '9007199254740993.000000000000000001';
     expect(decode(payload)[0]!.quantity).toBe(payload.data.items[0]!.quantity);
+    const optionalPrice = { ...payload.data.items[0], referenceUsd: 'invalid' };
+    const withoutPrice = decode({ data: { ...payload.data, items: [optionalPrice, payload.data.items[1]] } });
+    expect(withoutPrice[0]?.quantity).toBe(payload.data.items[0]!.quantity);
+    expect(withoutPrice[0]?.referenceUsd).toBeUndefined();
     expect(() => decode({ data: { ...payload.data, address: wallets[1]!.accounts[0]!.address } })).toThrow();
     payload.data.items[1]!.quantity = '1.0000001'; expect(() => decode(payload)).toThrow();
     payload.data.items[1] = { ...payload.data.items[1]!, quantity: '0', status: 'unavailable', errorCode: 'UPSTREAM_INVALID' }; expect(() => decode(payload)).toThrow();
@@ -50,52 +61,85 @@ describe('read-only asset boundary', () => {
     expect(addressFor(wallet, { ...base, id: 'ton-testnet', family: 'ton', testnet: true })).toBe('test-address');
   });
 });
-describe('asset browsing', () => {
-  it('shows zero and unavailable distinctly, searches full contracts and persists favorites', async () => {
-    const f = await setup(vi.fn(async (n: ChainNetwork): Promise<ChainAssetBalance[]> => [balances(n)[0]!, { ...balances(n)[1]!, quantity: '', status: 'unavailable', errorCode: 'UPSTREAM_UNAVAILABLE' }]));
-    await screen.findByText('Temporarily unavailable');
-    expect(within(screen.getByTestId('asset-base-mainnet:eth')).getByText('0')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Search asset, network or token address'), { target: { value: base.assets[1]!.contract } });
-    expect(screen.queryByTestId('asset-base-mainnet:eth')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Favorite USDC' }));
-    await screen.findByRole('button', { name: 'Unfavorite USDC' }); expect(await f.favorites.read()).toEqual(['base-mainnet:usdc']);
-    fireEvent.change(screen.getByLabelText('Search asset, network or token address'), { target: { value: '' } });
-    expect(screen.getAllByRole('listitem')[0]).toHaveAttribute('data-testid', 'asset-base-mainnet:usdc');
+describe('asset query and favorites', () => {
+  it('shows one selected coin, separates identical symbols across networks and saves only after a successful write', async () => {
+    const f = await setup(async n => balances(n, n.testnet ? '3' : '0').map(b => ({ ...b, referenceUsd: n.testnet ? '2.94' : '0' })));
+    expect(await screen.findByText('≈ $0.00')).toBeInTheDocument();
+    expect(screen.getByText('Favorite an asset to see it here.')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    await choose(/^Asset /, 'USDC');
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }));
+    await screen.findByRole('button', { name: 'Favorited' });
+    expect(await f.favorites.read()).toEqual(['base-mainnet:usdc']);
+    await choose(/^Chain /, 'Base Sepolia');
+    expect(screen.getByRole('button', { name: 'Asset ETH' })).toBeInTheDocument();
+    await choose(/^Asset /, 'USDC');
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite' }));
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+    expect(await f.favorites.read()).toEqual(['base-mainnet:usdc', 'base-sepolia:usdc']);
+    expect(screen.getAllByText('≈ $2.94')).toHaveLength(2);
+    const list = within(screen.getByRole('list'));
+    expect(list.getByText('0')).toBeInTheDocument();
+    expect(list.getByText('3')).toBeInTheDocument();
+    expect(list.queryByRole('button')).toBeNull();
+    f.control.failCatalog = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Favorited' }));
+    await screen.findByRole('alert');
+    expect(list.getAllByRole('listitem')).toHaveLength(2);
+    f.control.failCatalog = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Favorited' }));
+    await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(1));
+    expect(await f.favorites.read()).toEqual(['base-mainnet:usdc']);
   });
-  it('links from the expanded asset using the selected wallet, network and complete asset ID', async () => {
-    await setup();
-    fireEvent.change(screen.getByLabelText('Viewing wallet'), { target: { value: 'b' } });
-    fireEvent.change(screen.getByLabelText('Network'), { target: { value: testnet.id } });
-    const token = testnet.assets[1]!;
-    const card = within(screen.getByTestId('asset-' + token.id));
-    fireEvent.click(card.getByText('Asset details'));
-    for (const link of card.getAllByRole('link')) {
-      const url = new URL(link.getAttribute('href')!, 'https://localhost');
-      expect(url.searchParams.get('wallet')).toBe('b');
-      expect(url.searchParams.get('network')).toBe(testnet.id);
-      expect(url.searchParams.get('asset')).toBe(token.id);
-      expect(url.searchParams.has('address')).toBe(false);
-    }
-    expect(card.getAllByRole('link').map(link => new URL(link.getAttribute('href')!, 'https://localhost').pathname)).toEqual(['/receive', '/chain-transfer']);
+
+  it('batches favorite networks, shares current results and preserves other coins when refreshing fails', async () => {
+    let offline = false;
+    const read = vi.fn(async (n: ChainNetwork) => {
+      if (offline) throw new Error('offline');
+      return balances(n, n.testnet ? '8' : '0').map((b, i) => i === 0 ? { ...b, referenceUsd: '0' } : { ...b, quantity: '2.01' });
+    });
+    await setup(read, ['base-mainnet:eth', 'base-mainnet:usdc', 'base-sepolia:usdc']);
+    await waitFor(() => expect(screen.getAllByText('≈ $0.00')).toHaveLength(2));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText('USD estimate unavailable')).toHaveLength(2);
+    offline = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByRole('alert');
+    expect(screen.getAllByText('—')).toHaveLength(2);
+    expect(screen.queryByText('0')).toBeNull();
+    expect(screen.getAllByText('2.01')).toHaveLength(2);
+    offline = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getAllByText('≈ $0.00')).toHaveLength(2));
   });
-  it('clears previous holdings immediately and discards late results when switching wallet and network', async () => {
-    const pending: { network: ChainNetwork; address: string; signal: AbortSignal; resolve: (items: ChainAssetBalance[]) => void }[] = [];
-    const quantities = vi.fn((network: ChainNetwork, address: string, signal: AbortSignal) => new Promise<ChainAssetBalance[]>(resolve => pending.push({ network, address, signal, resolve })));
-    await setup(quantities);
-    await waitFor(() => expect(pending).toHaveLength(1));
-    fireEvent.change(screen.getByLabelText('Viewing wallet'), { target: { value: 'b' } });
-    await waitFor(() => expect(pending).toHaveLength(2)); expect(pending[0]!.signal.aborted).toBe(true);
-    await act(async () => pending[0]!.resolve(balances(base, '99'))); expect(screen.queryByText('99')).toBeNull();
-    await act(async () => pending[1]!.resolve(balances(base, '12'))); expect(screen.getAllByText('12')).toHaveLength(2);
-    fireEvent.change(screen.getByLabelText('Network'), { target: { value: 'base-sepolia' } });
-    expect(screen.queryByText('12')).toBeNull(); expect(screen.getByText('Test network · test assets have no monetary value.')).toBeInTheDocument();
-    await waitFor(() => expect(pending).toHaveLength(3));
-    await act(async () => pending[2]!.resolve(balances(testnet, '3'))); expect(screen.getAllByText('3')).toHaveLength(2);
+
+  it('clears the current result, ignores late responses across coin and chain switches and never rounds small holdings to zero', async () => {
+    const pending: { signal: AbortSignal; resolve: (items: ChainAssetBalance[]) => void }[] = [];
+    await setup((_network, _address, signal) => new Promise(resolve => pending.push({ signal, resolve })));
+    await act(async () => pending[0]!.resolve(balances(base, '22')));
+    expect(screen.getByText('22')).toBeInTheDocument();
+    await choose(/^Asset /, 'USDC');
+    expect(screen.queryByText('22')).toBeNull();
+    await choose(/^Asset /, 'ETH');
+    expect(pending[1]?.signal.aborted).toBe(true);
+    await choose(/^Chain /, 'Base Sepolia');
+    expect(pending[2]?.signal.aborted).toBe(true);
+    expect(screen.getByRole('status')).toHaveTextContent('Reading on-chain quantities');
+    await act(async () => pending[3]!.resolve(balances(testnet, '0.000000000000000001').map(b => ({ ...b, referenceUsd: '0.000000000000002' }))));
+    await act(async () => { pending[1]!.resolve(balances(base, '77')); pending[2]!.resolve(balances(base, '99')); });
+    expect(screen.getByText('< $0.01')).toBeInTheDocument();
+    expect(screen.getByText('0.000000000000000001')).toBeInTheDocument();
+    expect(screen.queryByText('99')).toBeNull();
   });
-  it('keeps a failed query unavailable and supports an explicit refresh', async () => {
-    const quantities = vi.fn(async (n: ChainNetwork) => balances(n)).mockRejectedValueOnce(new Error('offline'));
-    await setup(quantities); await screen.findByRole('alert'); expect(screen.queryByText('0')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh balances' }));
-    await waitFor(() => expect(screen.getAllByText('0')).toHaveLength(2));
+
+  it('keeps a single failed holding separate from a zero balance on the same network', async () => {
+    await setup(async n => [balances(n)[0]!, { ...balances(n)[1]!, quantity: '', status: 'unavailable', errorCode: 'UPSTREAM_UNAVAILABLE' }], ['base-mainnet:eth','base-mainnet:usdc']);
+    await choose(/^Asset /, 'USDC');
+    await screen.findByRole('alert');
+    expect(screen.getAllByText('Could not load balance')).toHaveLength(2);
+    expect(screen.getAllByText('0')).toHaveLength(1);
+    expect(screen.getByText('USD estimate unavailable')).toBeInTheDocument();
   });
 });
