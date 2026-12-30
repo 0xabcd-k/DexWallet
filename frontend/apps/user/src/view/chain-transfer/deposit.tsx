@@ -19,13 +19,12 @@ import { isBaseDepositETH, isBaseDepositUSDC } from '../../app/native/chain-tran
 import { isSolanaBeneficiaryAsset, solanaDepositSOL } from '../../api/solana-assets';
 import { useChainCatalog } from './sources';
 
-export default function DepositButton({ userIdx }: { userIdx: string }) {
+export default function AppDeposits({ userIdx, open, onClose }: { userIdx: string; open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false), [assetID, setAssetID] = useState(''), [target, setTarget] = useState('');
+  const [assetID, setAssetID] = useState(''), [target, setTarget] = useState('');
   return <>
-    <Button block onClick={() => setOpen(true)}>{t('deposit')}</Button>
     <BeneficiaryPaymentHistory userIdx={userIdx}/>
-    <Popup visible={open} onMaskClick={() => setOpen(false)} onClose={() => setOpen(false)} showCloseButton>
+    <Popup visible={open} onMaskClick={onClose} onClose={onClose} showCloseButton>
       {open && <section className="payment-review transfer-result deposit-quote" role="dialog" aria-label={t('depositQuoteTitle')}>
         <h2>{t('depositQuoteTitle')}</h2><p>{t('depositBeneficiary', { idx: userIdx })}</p>
         <p>{t('depositTestNote')}</p>

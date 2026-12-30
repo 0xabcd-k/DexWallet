@@ -1,0 +1,95 @@
+html:has(.usd-header), .mobile-shell:has(.usd-header) { background: #090b0d; color: #f4f6f5; }
+.usd-header {
+  display: grid; grid-template-columns: 44px 1fr 44px;
+  align-items: center; padding: 12px 14px 0;
+  a { display: grid; place-items: center; width: 44px; height: 44px; color: inherit; }
+  h1 { font-size: 19px; text-align: center; margin: 0; letter-spacing: -.02em; }
+}
+.usd-header svg, .usd-detail svg {
+  flex-shrink: 0; width: 22px; height: 22px; fill: none;
+  stroke: currentColor; stroke-linejoin: round; stroke-linecap: round; stroke-width: 1.8;
+}
+.usd-detail {
+  --card: #15181c;
+  --green: #49f0a2;
+  --secondary: #a3a9ae;
+  overflow-wrap: anywhere; font-size: 15px;
+  h2 { margin: 0; font-size: 18px; }
+  a { color: var(--green); }
+  button:not(.adm-button) { cursor: pointer; color: inherit; background: transparent; border: 0; font: inherit; padding: 0; }
+  .auth-error { color: #ffb1a8; background: none; }
+  .adm-button { min-height: 44px; --background-color: #22272a; --text-color: #f4f6f5; --border-width: 0; --border-radius: 12px; }
+  .usd-available {
+    position: relative; isolation: isolate; overflow: hidden;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+    padding: 20px 14px 20px 20px; border-radius: 20px;
+    background: linear-gradient(115deg, #19362b, #13231f 69%, #162c24);
+    &::before {
+      content: ''; position: absolute; z-index: -1; top: -48px; right: -124px; width: 196px; height: 196px;
+      border-radius: 50%; border: 1px solid #64df9940;
+      box-shadow: 0 0 0 15px #162c24, 0 0 0 16px #64df9928, 0 0 0 30px #162c24, 0 0 0 31px #64df991f;
+    }
+    > div { flex: 1; min-width: 0; container-type: inline-size; }
+    span { color: #c3d7cd; font-size: 14px; }
+    strong { display: block; margin-top: 6px; line-height: 1.2; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+    > p { width: 100%; margin: 0; }
+  }
+  .usd-available button:not(.adm-button), .usd-heading button {
+    display: grid; place-items: center; width: 44px; min-height: 44px; color: #d8e3dc;
+    svg { width: 19px; height: 19px; }
+  }
+  .usd-actions {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0 18px;
+    button, a {
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      border-radius: 16px; background: var(--card); min-height: 80px; gap: 8px;
+      font-size: 14px; font-weight: 600; color: #f4f6f5; padding: 8px 3px;
+      svg { color: var(--green); }
+    }
+    button:first-child { background: var(--green); color: #092115; svg { color: inherit; } }
+  }
+  .usd-heading {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    h2 { margin-right: auto; }
+    a { display: flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; }
+    button { margin-right: -10px; }
+  }
+  .usd-holds { margin-bottom: 14px; }
+  .usd-hold {
+    margin-top: 4px; padding-inline: 14px; background: #221f18; border-radius: 14px;
+    button {
+      display: flex; gap: 8px; width: 100%; min-height: 72px; align-items: center; text-align: left;
+      font-size: 14px; font-weight: 600;
+      small { display: block; margin-top: 4px; color: #e8c782; font-size: 12px; }
+      strong { margin-left: auto; text-align: right; color: #ffdc91; max-width: 48%; }
+      svg { width: 18px; color: #d1ae68; }
+      &[aria-expanded=true] svg { transform: rotate(180deg); }
+    }
+    > div { border-top: 1px solid #453c2c; padding-bottom: 12px; font-size: 13px; }
+    p { margin: 0; color: #d2cabb; line-height: 1.55; }
+  }
+  .usd-hold dl, .usd-history dl {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr); gap: 8px;
+    dt { color: #c6cacc; }
+    dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+  }
+  .record-tabs {
+    margin: 4px 0 6px;
+    [role=group] { background: var(--card); }
+    [role=group] button { color: #c6cacc; min-height: 44px; font-size: 14px; }
+    [role=group] button[aria-pressed=true] { background: #223d33; color: var(--green); }
+  }
+  .record-applied span { color: #183b31; }
+  .record-filters, .record-pending { color: #183b31; a { color: #206657; } }
+  .account-records .deposit-credit-receipt {
+    grid-column: 2 / -1;
+    summary { color: var(--green); }
+    dt { color: var(--secondary); }
+  }
+  .usd-history {
+    display: grid; margin-top: 16px; gap: 12px; font-size: 14px;
+    .records-controls { align-items: center; }
+    .records-list li, .records-empty, article { background: var(--card); border: 0; border-radius: 14px; padding: 16px; color: inherit; }
+    article { margin-bottom: 10px; }
+  }
+}

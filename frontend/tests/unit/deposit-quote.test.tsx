@@ -8,7 +8,7 @@ import * as client from '../../apps/user/src/api/account';
 import * as catalog from '../../apps/user/src/app/native/chain-assets/api';
 import * as walletSource from '../../apps/user/src/app/native/chain-assets/use-wallets';
 import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/deposit';
-import DepositButton, { BeneficiaryDeposit, DepositEstimate } from '../../apps/user/src/view/chain-transfer/deposit';
+import AppDeposits, { BeneficiaryDeposit, DepositEstimate } from '../../apps/user/src/view/chain-transfer/deposit';
 import { LastBaseDeposit } from '../../apps/user/src/view/chain-transfer/base-deposit';
 import { BeneficiaryPaymentHistory } from '../../apps/user/src/view/chain-transfer/beneficiary-payments';
 import { TonDepositOrder } from '../../apps/user/src/view/chain-transfer/ton-deposit';
@@ -31,8 +31,7 @@ const quote = (now = Date.now()): DepositQuoteData => ({ assetId: 'base-sepolia:
 afterEach(() => vi.restoreAllMocks());
 async function open() {
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><DepositButton userIdx="uid123"/></I18nextProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Deposit' }));
+  render(<I18nextProvider i18n={i18n}><AppDeposits userIdx="uid123" open onClose={() => {}}/></I18nextProvider>);
 }
 it('shows only quoted test assets, ties results to the current input and expires a displayed estimate', async () => {
   vi.spyOn(catalog, 'getCatalog').mockResolvedValue([network]);

@@ -28,9 +28,8 @@ function canConfirm(asset: string, channel?: WithdrawalChannelData) {
   }
 }
 
-export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string; onChanged: () => void }) {
+export default function AppWithdrawal({ userIdx }: { userIdx: string }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   const [row, setRow] = useState<WithdrawalData>();
   const [asset, setAsset] = useState(withdrawalSOL);
   type Preview = Awaited<ReturnType<typeof previewBaseWithdrawal>> & Partial<Pick<Awaited<ReturnType<typeof previewTonWithdrawal>>, 'ton'>> & Partial<Pick<Awaited<ReturnType<typeof previewTonUsdtWithdrawal>>, 'jetton'>>;
@@ -51,7 +50,6 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
 
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     const { signal } = controller;
     setError(undefined);
@@ -83,7 +81,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       }
     }, e => { if (!signal.aborted) setError(e); });
     return () => controller.abort();
-  }, [key, open]);
+  }, [key]);
   useEffect(() => {
     const expiry = row?.status === 'quoted' ? row.expiresAt : preview?.expiresAt;
     if (!expiry) return;
@@ -145,7 +143,6 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
       if (signal.aborted) return;
       setRow(result);
       if (result.status !== 'quoted') {
-        onChanged();
         setRevision(v => v + 1);
       }
     } catch (e) { if (!signal.aborted) setError(e); }
@@ -164,8 +161,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
   }
 
   return <>
-    <Button block onClick={() => setOpen(!open)}>{t('wdTitle')}</Button>
-    {open && <section>
+    <section>
       {error !== undefined && <Failure error={error}/>}
       {channel && !channel.available && !previewChannel && <p role="status">{t('wdUnavailable')}</p>}
       {!row && !saved && channel && (channel.available || previewChannel) && <>
@@ -220,7 +216,7 @@ export default function AppWithdrawal({ userIdx, onChanged }: { userIdx: string;
         {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}
       </>}
       {(saved || row) && <Button disabled={busy} onClick={() => void run('lookup')}>{t('wdOpen')}</Button>}
-    </section>}
-    <WithdrawalHistory revision={revision} onOpen={r => { if (!busy) { setOpen(true); void run('lookup', r.idx); } }}/>
+    </section>
+    <WithdrawalHistory revision={revision} onOpen={r => { if (!busy) { void run('lookup', r.idx); } }}/>
   </>;
 }

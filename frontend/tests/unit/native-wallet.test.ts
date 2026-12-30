@@ -42,10 +42,13 @@ describe('native return intents', () => {
     expect(safeDestination(receipt.replace('base-sepolia', 'other'))).toBe('/wallet');
     expect(safeDestination('/wallet-connections')).toBe('/wallet-connections');
     expect(safeDestination('/local-wallets')).toBe('/local-wallets');
+    expect(safeDestination('/balance/withdraw')).toBe('/balance/withdraw');
+    expect(safeDestination('/balance/withdraw?amount=12')).toBe('/wallet');
     vi.stubEnv('NATIVE_APP', '');
     expect(safeDestination(receipt)).toBe('/wallet');
     expect(safeDestination('/wallet-connections')).toBe('/wallet');
     expect(safeDestination('/local-wallets')).toBe('/wallet');
+    expect(safeDestination('/balance/withdraw')).toBe('/wallet');
     vi.unstubAllEnvs();
   });
   it('only navigates the declared callback, rejecting supplied credentials and payment parameters', () => {

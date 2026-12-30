@@ -31,6 +31,7 @@ export function PendingDeposits({ onRefresh }: { onRefresh: () => void }) {
     onRefresh();
   }
 
+  if (page && !page.items.length && !before) return null;
   return <section aria-labelledby="pending-deposits-title">
     <div className="records-controls">
       <h2 id="pending-deposits-title">{t('pendingDeposits')}</h2>

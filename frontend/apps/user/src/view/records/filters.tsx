@@ -27,6 +27,14 @@ export function matchesLocal(entry: AccountEntry, { direction, start, end }: Fil
   return (!start || day >= start) && (!end || day <= end);
 }
 
+export function DirectionTabs({ direction, select }: { direction: string; select: (value: string) => void }) {
+  const { t } = useTranslation();
+  return <div role="group" aria-label={t('recordsDirection')}>
+    {Object.entries(directions).map(([value, label]) => <button key={value} type="button"
+      aria-pressed={direction === value} onClick={() => select(value)}>{t(label)}</button>)}
+  </div>;
+}
+
 export function RecordFilters({ filters, change, clear }: {
   filters: Filters; change: (values: Partial<Filters>) => void; clear: () => void;
 }) {
@@ -38,10 +46,7 @@ export function RecordFilters({ filters, change, clear }: {
   const invalidId = !!draft?.businessIdx.trim() && !businessIdPattern.test(draft.businessIdx.trim());
   return <>
     <div className="record-tabs">
-      <div role="group" aria-label={t('recordsDirection')}>
-        {Object.entries(directions).map(([value, label]) => <button key={value} type="button"
-          aria-pressed={filters.direction === value} onClick={() => change({ direction: value })}>{t(label)}</button>)}
-      </div>
+      <DirectionTabs direction={filters.direction} select={direction => change({ direction })}/>
       <button type="button" className="record-open" aria-expanded={!!draft}
         onClick={() => edit(draft ? undefined : filters)}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h5m4 0h7M2 14h9m4 0h3"/><circle cx="9" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>

@@ -108,3 +108,22 @@
   dd, p:first-child { margin: 0 0 12px; }
   dd { font-family: ui-monospace, monospace; font-size: 14px; }
 }
+
+.mobile-shell .wallet-overview .recent-records, .mobile-shell .usd-detail .account-records {
+  .records-empty { background: var(--card); color: var(--secondary); p { margin: 0; } }
+  .records-list { margin: 0; }
+  .records-list li { background: none; border: none; border-radius: 0; border-bottom: 1px solid #24282c; padding: 12px 0; margin: 0; }
+  article { display: grid; gap: 4px 10px; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  article svg { grid-row: 1 / 4; width: 34px; height: 34px; padding: 7px; border-radius: 50%; background: var(--card); }
+  article > div { grid-column: 2 / -1; font-size: 12px; color: var(--secondary); }
+  .wallet-reference {
+    font-variant-numeric: tabular-nums;
+    a { color: #b4c5bd; text-decoration: underline; text-underline-offset: 2px; }
+    a::after { content: ''; position: absolute; inset: -10px 0; }
+  }
+  .record-amount { font-size: 15px; margin: 0; max-width: min(46vw, 228px); text-align: right; }
+  .record-amount span { font-size: 12px; }
+  .record-in { color: var(--green); }
+  .record-out { color: inherit; }
+  .record-hold { color: #e8c782; }
+}

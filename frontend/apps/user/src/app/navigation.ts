@@ -3,6 +3,7 @@ export function safeDestination(value: unknown, fallback = '/wallet'): string {
   if (typeof value !== 'string' || !/^\/(?!\/)/.test(value) || /[\\\r\n#]/.test(value)) return fallback;
   const path = value.split('?')[0];
   if (import.meta.env.NATIVE_APP) {
+    if (value === '/balance/withdraw') return value;
     if (['/wallet-connections', '/local-wallets', '/chain-assets', '/chain-transfer', '/sol-surplus', '/sol-supplements'].includes(path ?? '')) return value;
     if (/^\/chain-deposits\/(solana-devnet|base-sepolia|tron-nile|ton-testnet)\/[a-f0-9]{32}\/[a-f0-9]{32}$/.test(value)) return value;
   }

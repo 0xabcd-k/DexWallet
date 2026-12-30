@@ -31,5 +31,9 @@ export function getHolds(status: string, before: string, signal: AbortSignal) {
   const query = new URLSearchParams({ limit: String(request.limit) });
   if (request.status) query.set('status', request.status);
   if (request.before) query.set('before', request.before);
-  return userRequest(`/v1/user/account-holds?${query}`, decodeHolds, { signal });
+  return userRequest(`/v1/user/account-holds?${query}`, value => {
+    const page = decodeHolds(value);
+    if (status && page.holds.some(row => row.status !== status)) throw new TypeError('Mismatched hold status');
+    return page;
+  }, { signal });
 }

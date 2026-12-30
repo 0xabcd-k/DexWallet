@@ -190,13 +190,15 @@ test('Mini App download and return preserve USD receive and only open the config
     await expect(page.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '#/wallet');
   }
   await page.evaluate(() => { location.hash = '/balance'; });
-  for (const name of ['Deposit', 'Withdraw to blockchain']) {
-    await page.getByRole('link', { name, exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'On-chain payments in the App' })).toBeVisible();
-    await page.getByRole('link', { name: 'Back' }).click();
+  const modal = page.getByRole('dialog');
+  for (const [name, text] of [['Top up', 'top up your USD balance'], ['Withdraw', 'withdraw USD to a crypto wallet']] as const) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(modal).toContainText(text);
+    await modal.getByRole('button', { name: 'Got it' }).click();
+    await expect(modal).toHaveCount(0);
     await expect(page).toHaveURL(base + '/#/balance');
   }
-  await page.getByRole('link', { name: 'Deposit', exact: true }).click();
+  await page.getByRole('button', { name: 'Top up', exact: true }).click();
   const download = page.getByRole('link', { name: 'Download the DexWallet App' });
   const url = process.env.DEXWALLET_APP_DOWNLOAD_URL;
   expect(events).toEqual([]);
@@ -204,13 +206,13 @@ test('Mini App download and return preserve USD receive and only open the config
     await expect(download).toHaveAttribute('href', new URL(url).href);
     await download.click();
     await expect.poll(() => events).toEqual([['web_app_open_link', { url: new URL(url).href }]]);
-    await expect(page).toHaveURL(base + '/#/download-app');
+    await expect(page).toHaveURL(base + '/#/balance');
   } else {
-    await expect(page.getByRole('status')).toHaveText('The official App download is not available yet.');
+    await expect(modal.getByRole('status')).toHaveText('The official App download is not available yet.');
     await expect(download).toHaveCount(0);
   }
-  await page.getByRole('link', { name: 'Back' }).click();
-  await page.getByRole('link', { name: 'Receive to balance' }).click();
+  await modal.getByRole('button', { name: 'Got it' }).click();
+  await page.getByRole('link', { name: 'Receive', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Personal receive QR code' })).toBeVisible();
   expect(requests).toEqual([]);
 });
@@ -235,8 +237,9 @@ test('Mini App switching away after a lost payment response recovers the origina
   await page.getByRole('button', { name: 'Confirm payment', exact: true }).click();
   await expect(page.getByText('Payment awaiting confirmation')).toBeVisible();
   await page.evaluate(() => { location.hash = '/balance'; });
-  await page.getByRole('link', { name: 'Withdraw to blockchain' }).click();
-  await expect(page).toHaveURL(base + '/#/download-app');
+  await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('withdraw USD');
+  await expect(page).toHaveURL(base + '/#/balance');
 
   const other = await browser.newPage();
   try {
@@ -248,7 +251,7 @@ test('Mini App switching away after a lost payment response recovers the origina
     expect(requests).toEqual([]);
   } finally { await other.close(); }
 
-  await page.getByRole('link', { name: 'Back' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Got it' }).click();
   await page.evaluate(code => { location.hash = '/pay?code=' + encodeURIComponent(code); }, chainCode);
   await expect(page.getByText('Transfer completed')).toBeVisible();
   await expect(page.getByText(result.idx)).toBeVisible();

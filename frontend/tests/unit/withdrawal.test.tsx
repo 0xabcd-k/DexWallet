@@ -15,8 +15,7 @@ const recipient = '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf';
 const idx = '01234567890123456';
 async function open() {
   const i18n = await createAppI18n('user', appResources, 'en');
-  const view = render(<I18nextProvider i18n={i18n}><AppWithdrawal userIdx="user-1" onChanged={() => {}}/></I18nextProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Withdraw to blockchain' }));
+  const view = render(<I18nextProvider i18n={i18n}><AppWithdrawal userIdx="user-1"/></I18nextProvider>);
   return view;
 }
 it('shows a disabled channel without offering to reserve funds', async () => {

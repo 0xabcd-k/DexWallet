@@ -37,8 +37,11 @@ test('wallet and rewards show exact independent balances and translate without r
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/balances-wallet-${test.info().project.name}.png`, fullPage: true });
   await wallet.getByRole('link', { name: 'USD balance' }).click();
-  await expect(wallet).toContainText('2.09 USD');
-  await expect(wallet).toContainText('9,007,199,254,740,995.10 USD');
+  await expect(wallet).toContainText('9,007,199,254,740,993.01 USD');
+  await expect(wallet).not.toContainText('2.09 USD');
+  await expect(wallet).not.toContainText('9,007,199,254,740,995.10 USD');
+  await expect(wallet.getByRole('link', { name: 'View reserved funds' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('link', { name: 'Go to home' }).click();
   await page.getByRole('link', { name: 'Tasks', exact: true }).click();
   await page.getByRole('link', { name: 'Rewards', exact: true }).click();

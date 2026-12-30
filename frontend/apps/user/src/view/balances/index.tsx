@@ -10,6 +10,7 @@ import './style.less';
 
 interface BalanceProps {
   section: 'wallet' | 'rewards';
+  onRefreshUsd?: () => void;
   overview?: { masked: boolean; toggle: () => void };
 }
 
@@ -23,7 +24,7 @@ export default function Balances(props: BalanceProps) {
   return <AccountBalances key={`${auth.session.generation}:${section}`} {...props} />;
 }
 
-function AccountBalances({ section, overview }: BalanceProps) {
+function AccountBalances({ section, overview, onRefreshUsd }: BalanceProps) {
   const location = useLocation();
   const source = { from: location.pathname + location.search };
   const { t } = useTranslation();
@@ -40,10 +41,24 @@ function AccountBalances({ section, overview }: BalanceProps) {
     return () => { active = false; controller.abort(); };
   }, [revision]);
   const refresh = () => setRevision(value => value + 1);
+  const usd = state.accounts?.find(account => account.kind === AccountKind.usd);
+  if (section === 'wallet' && !overview) {
+    const amount = usd ? formatAmount(usd.balance, usd.unit)! : '—';
+    return <div className="usd-available">
+      <div>
+        <span>{t('availableBalance')}</span>
+        <strong style={{ fontSize: `clamp(16px, ${165 / amount.length}cqi, 36px)` }}>{amount}</strong>
+      </div>
+      {usd && <button type="button" onClick={onRefreshUsd ?? refresh} aria-label={t('refreshBalances')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8.5 8.5 0 1 0 .1 6M20 4v5h-5"/></svg>
+      </button>}
+      {state.error ? <><Failure error={state.error}/><Button onClick={refresh}>{t('common:retry')}</Button></> :
+        !usd && <span role="status">{t('common:loading')}</span>}
+    </div>;
+  }
   if (state.error) return <><Failure error={state.error} /><Button onClick={refresh}>{t('common:retry')}</Button></>;
   if (!state.accounts) return <p role="status">{t('common:loading')}</p>;
-  if (overview) {
-    const usd = state.accounts.find(account => account.kind === AccountKind.usd)!;
+  if (overview && usd) {
     const amount = overview.masked ? '••••••' : formatAmount(usd.balance, usd.unit)!;
     return <section className="wallet-available" aria-label={t('usdBalance')}>
       <Link to="/balance?kind=usd_balance" aria-label={t('usdBalance')} aria-describedby="available-usd">
@@ -58,25 +73,19 @@ function AccountBalances({ section, overview }: BalanceProps) {
       </button>
     </section>;
   }
-  const kinds: string[] = section === 'wallet' ? [AccountKind.usd] : [AccountKind.reward, AccountKind.points];
-  const names: Record<string, string> = { [AccountKind.usd]: 'usdBalance', [AccountKind.reward]: 'rewardCash', [AccountKind.points]: 'taskPoints' };
+  const kinds: string[] = [AccountKind.reward, AccountKind.points];
+  const names: Record<string, string> = { [AccountKind.reward]: 'rewardCash', [AccountKind.points]: 'taskPoints' };
   return <div className="balance-summary">
     {state.accounts.filter(account => kinds.includes(account.kind)).map(account => {
-      const isUSD = account.kind === AccountKind.usd;
       const unit = account.kind === AccountKind.points ? t('pointsUnit') : account.unit;
       return <section className={account.kind === AccountKind.reward ? 'balance-card reward-cash-card' : 'balance-card'} key={account.kind} aria-labelledby={`balance-${account.kind}`}>
         <h2 id={`balance-${account.kind}`}>{t(names[account.kind]!)}</h2>
-        {isUSD && <p className="balance-label">{t('availableBalance')}</p>}
         <p className="balance-value">{formatAmount(account.balance, unit)}</p>
-        {isUSD && <dl><dt>{t('heldBalance')}</dt><dd>{formatAmount(account.heldBalance, unit)}</dd>
-          <dt>{t('totalBalance')}</dt><dd>{formatAmount(account.totalBalance, unit)}</dd></dl>}
-        {isUSD && <p><Link to="/holds?status=held" state={source}>{t('viewHolds')}</Link></p>}
         {account.kind === AccountKind.reward ? <RewardWithdrawalButton /> :
           <Link to={`/records?kind=${encodeURIComponent(account.kind)}`} state={source}>{t('viewAccountEntries')}</Link>}
       </section>;
     })}
     <Button className="balance-refresh" size="small" onClick={refresh}>{t('refreshBalances')}</Button>
-    {section === 'wallet' ? <p className="balance-note">{t('walletActionsPending')}</p> :
-      <Link className="reward-ledger" to="/records?kind=reward_usd" state={source}>{t('rtLedger')}</Link>}
+    <Link className="reward-ledger" to="/records?kind=reward_usd" state={source}>{t('rtLedger')}</Link>
   </div>;
 }

@@ -29,7 +29,7 @@ test('records paginate, filter, refresh and translate while keeping exact amount
   });
   await page.goto(`${base}/#/wallet`);
   await page.getByRole('link', { name: 'USD balance', exact: true }).click();
-  await page.getByRole('link', { name: 'View records', exact: true }).click();
+  await page.getByRole('link', { name: 'View all', exact: true }).click();
   await expect(page).toHaveURL(`${base}/#/records?kind=usd_balance`);
   await expect(page.getByRole('article')).toContainText('+9,007,199,254,740,993.01 USD');
   await page.getByRole('button', { name: 'Load more', exact: true }).click();

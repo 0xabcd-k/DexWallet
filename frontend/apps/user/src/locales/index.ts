@@ -1,5 +1,16 @@
 export const appResources = {
   "en": {
+    "usdWithdraw": "Withdraw",
+    "usdTopUp": "Top up",
+    "settingsGuide_topUp": "Sign in to the DexWallet App with this account to top up your USD balance from a crypto wallet.",
+    "settingsGuide_withdraw": "Sign in to the DexWallet App with this account to withdraw USD to a crypto wallet. No funds have been reserved.",
+    "usdStatement": "USD activity",
+    "usdNoMatch": "No matching entries on this page. Check all USD activity for earlier entries.",
+    "usdViewAll": "View all",
+    "usdHoldInfo": "This amount is excluded from your available balance. It will be charged or released when the original request is resolved.",
+    "usdHoldError": "Could not load reserved funds.",
+    "usdHoldSection": "Reserved funds",
+    "usdHoldReference": "Original request ID",
     "goHome": "Go to home",
     "overviewAvailable": "Available balance",
     "hideAmounts": "Hide amounts",
@@ -954,7 +965,6 @@ export const appResources = {
     "usdBalance": "USD balance", "rewardCash": "Withdrawable rewards", "taskPoints": "Task points", "pointsUnit": "points",
     "availableBalance": "Available", "heldBalance": "Held", "totalBalance": "Total", "refreshBalances": "Refresh balances",
     "signInBalances": "Sign in to view your balances.",
-    "walletActionsPending": "On-chain deposits and payments will be available in a later release.",
 
     "signInRecords": "Sign in to view your account records.",
     "recordAccount": "Account",
@@ -1220,6 +1230,17 @@ export const appResources = {
 
   },
   "zh-CN": {
+    "usdWithdraw": "提现",
+    "usdTopUp": "充值",
+    "settingsGuide_topUp": "请使用同一账户登录 DexWallet App，从链上钱包充值到本人的美元余额。",
+    "settingsGuide_withdraw": "请使用同一账户登录 DexWallet App，将美元余额提现到链上钱包。本次操作未占用余额。",
+    "usdStatement": "美元账单",
+    "usdNoMatch": "本页暂无匹配记录，查看全部美元账单可查询更早记录。",
+    "usdViewAll": "查看全部",
+    "usdHoldInfo": "该金额暂不计入可用余额，尚未扣款。最终扣款或释放以原业务结果为准。",
+    "usdHoldError": "暂时无法读取占用明细。",
+    "usdHoldSection": "资金占用",
+    "usdHoldReference": "原申请编号",
     "goHome": "返回首页",
     "overviewAvailable": "可用美元余额",
     "hideAmounts": "隐藏金额",
@@ -2174,7 +2195,6 @@ export const appResources = {
     "usdBalance": "美元余额", "rewardCash": "待提现奖励", "taskPoints": "任务积分", "pointsUnit": "积分",
     "availableBalance": "可用余额", "heldBalance": "占用金额", "totalBalance": "总额", "refreshBalances": "刷新余额",
     "signInBalances": "登录后查看账户余额。",
-    "walletActionsPending": "链上充值与支付将在后续阶段开放。",
 
     "signInRecords": "登录后查看账户记录。",
     "recordAccount": "账户",

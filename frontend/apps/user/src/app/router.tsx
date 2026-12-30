@@ -24,7 +24,7 @@ import Pay from '../view/transfers/pay';
 import MerchantCheckout from '../view/merchant-checkout';
 import TransferDetail from '../view/transfers/detail';
 import WithdrawalDetail from '../view/withdrawals/detail';
-import BalanceDetail from '../view/transfers/balance';
+import BalanceDetail, { WithdrawalPage } from '../view/transfers/balance';
 import { AuthProvider, RequireAuth } from '../auth/context';
 import type { LaunchContext } from './telegram/bootstrap';
 import '../view/home/style.less';
@@ -58,13 +58,22 @@ function SectionLayout() {
 }
 function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
-  const fallback = location.pathname.startsWith('/chain-deposits/') ? '/records?view=chain' : location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/chain-assets' : location.pathname.startsWith('/withdrawals/') || location.pathname === '/holds' ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' || location.pathname === '/settings/help' ? '/settings' : '/wallet';
+  const fallback = location.pathname.startsWith('/chain-deposits/') ? '/records?view=chain' : location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/chain-assets' : location.pathname.startsWith('/withdrawals/') || location.pathname === '/balance/withdraw' || location.pathname === '/holds' ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' || location.pathname === '/settings/help' ? '/settings' : '/wallet';
   const fromSettings = (location.pathname === '/settings/help' ||
     (import.meta.env.NATIVE_APP && ['/local-wallets', '/wallet-connections', '/chain-assets'].includes(location.pathname)))
     && typeof location.state?.from === 'string' && location.state.from.split('?')[0] === '/settings';
   const backState = fromSettings ? location.state.settingsSource :
     location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
-  return <><header className="mobile-header"><Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{location.pathname.startsWith('/settings') ? 'DexWallet' : t(location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' : location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance' ? 'usdBalance' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
+  if (location.pathname === '/balance') return <>
+    <header className="usd-header">
+      <Link to={safeReturn(location.state)} replace aria-label={t('back')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+      </Link>
+      <h1>{t('usdBalance')}</h1>
+    </header>
+    <main><Outlet/></main>
+  </>;
+  return <><header className="mobile-header"><Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{location.pathname.startsWith('/settings') ? 'DexWallet' : t(location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' : location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance/withdraw' ? 'usdWithdraw' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
 }
 function IdentityRedirect() {
   const location = useLocation();
@@ -111,13 +120,14 @@ export function createUserRouter(launch: LaunchContext) {
       { path: '/task-invitations/:idx', element: <RequireAuth><InvitationLanding /></RequireAuth> },
       ...(!import.meta.env.NATIVE_APP && launch.mode === 'telegram' ? [
         { path: appDownloadPath, element: <AppDownload /> },
-        ...['/chain-deposits/:network/:quoteIdx/:orderIdx', '/sol-supplements', '/sol-surplus', '/chain-transfer', '/chain-assets', '/local-wallets', '/wallet-connections'].map(path => ({
+        ...['/balance/withdraw', '/chain-deposits/:network/:quoteIdx/:orderIdx', '/sol-supplements', '/sol-surplus', '/chain-transfer', '/chain-assets', '/local-wallets', '/wallet-connections'].map(path => ({
           path, element: <Navigate replace to={appDownloadPath} state={{ from: '/wallet' }}/>,
         })),
       ] : []),
       { path: '/receive', element: <RequireAuth><Receive /></RequireAuth> },
       { path: '/checkout/:token', element: <RequireAuth><MerchantCheckout /></RequireAuth> },
       { path: '/pay', element: <RequireAuth><Pay /></RequireAuth> },
+      ...(import.meta.env.NATIVE_APP ? [{ path: '/balance/withdraw', element: <WithdrawalPage /> }] : []),
       { path: '/balance', element: <RequireAuth><BalanceDetail /></RequireAuth> },
       { path: '/withdrawals/:idx', element: <RequireAuth><WithdrawalDetail /></RequireAuth> },
       { path: '/transfers/:idx', element: <RequireAuth><TransferDetail /></RequireAuth> },
