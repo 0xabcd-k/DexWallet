@@ -10,7 +10,7 @@ export function telegramLaunch() {
 }
 export function envelope(data: unknown) { return { code: 'OK', message: 'OK', traceId: 'browser-auth-trace', data }; }
 export async function mockAccount(page: Page) {
-  const state = { version: 1, nickname: '', email: 'Alice@example.com', telegram: false, unavailable: false, occupied: false, tokenRequests: [] as string[] };
+  const state = { version: 1, restrictedUntil: '', nickname: '', email: 'Alice@example.com', telegram: false, unavailable: false, occupied: false, tokenRequests: [] as string[] };
   await page.route('**/api/v1/user/**', async route => {
     const req = route.request(); const path = new URL(req.url()).pathname.replace('/api', '');
     const input: Record<string, string> = req.postDataJSON() ?? {};
@@ -31,6 +31,8 @@ export async function mockAccount(page: Page) {
     let version: number | undefined;
     try { const raw = req.headers().authorization?.split(' ')[1]?.split('.')[1]; if (raw) version = JSON.parse(Buffer.from(raw, 'base64url').toString()).auth_version; } catch { /* invalid header */ }
     if (version !== state.version) return fail(401, 'UNAUTHENTICATED');
+    if (path === '/v1/user/transfer-policy') return ok({ restrictedUntil: state.restrictedUntil, resetAt: new Date(Date.now() + 3600000).toISOString(),
+      plan: { minAmount: '0.01', maxAmount: '100.00', dailyOutgoingLimit: '300.00' }, usedToday: '0.00', remainingToday: '300.00' });
     if (path === '/v1/user/current') return ok({ idx: userIdx, nickname: state.nickname, avatarUrl: '' });
     if (path === '/v1/user/tasks') return ok({ items: [], nextCursor: '' });
     if (path === '/v1/user/reward-summary') return ok({ firstCompleted: false, proProgress: '0', pro: false, proUnlockedAt: '', friendCount: 0, assistanceCount: 0, assistancePoints: '0', commissionPoints: '0' });

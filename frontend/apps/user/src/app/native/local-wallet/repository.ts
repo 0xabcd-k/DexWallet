@@ -77,10 +77,10 @@ export function createWalletRepository(userIdx: string, viewToken: string, catal
       const record: WalletRecord = { walletId, name, createdAt: new Date().toISOString(), state: 'pending', backedUp: false,
         scheme: material.scheme, tonVersion: material.tonVersion, accounts };
       await edit(items => {
-        if (items.some(r => r.scheme === material.scheme && r.tonVersion === material.tonVersion &&
-          r.accounts.length === accounts.length && r.accounts.every((a, i) =>
-            a.network === accounts[i]?.network && a.address === accounts[i]?.address && a.path === accounts[i]?.path))) throw new WalletError('LOCAL_DUPLICATE');
-        return [...items, record];
+        // Ready, pending and missing-key records all require explicit resolution.
+        // Recheck under the catalog write lock in case another page saved first.
+        if (items.length) throw new WalletError('LOCAL_DUPLICATE');
+        return [record];
       });
       try { await vault.put({ ...identity(walletId), secret: JSON.stringify(material) }); }
       catch (error) {

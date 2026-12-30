@@ -3,7 +3,7 @@ import { ConfigProvider, TabBar, Empty, Button } from 'antd-mobile';
 import en from 'antd-mobile/es/locales/en-US';
 import zh from 'antd-mobile/es/locales/zh-CN';
 import { useTranslation } from '@dexwallet/i18n';
-import { safeReturn } from './navigation';
+import { safeDestination, safeReturn } from './navigation';
 import Home from '../view/home';
 import RewardTransfers, { RewardTransferHistory, RewardTransferDetail } from '../view/reward-transfers';
 import Draws, { DrawHistory, DrawDetail } from '../view/draws';
@@ -41,8 +41,11 @@ function MainLayout() {
 function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
   const fallback = location.pathname.startsWith('/chain-deposits/') ? '/records?view=chain' : location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/chain-assets' : location.pathname.startsWith('/withdrawals/') ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' ? '/settings' : '/wallet';
-  const backState = location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
-  return <><header className="mobile-header"><Link to={safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{t(location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' : location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance' ? 'usdBalance' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
+  const fromWalletSettings = import.meta.env.NATIVE_APP && ['/local-wallets', '/wallet-connections', '/chain-assets'].includes(location.pathname)
+    && typeof location.state?.from === 'string' && location.state.from.split('?')[0] === '/settings';
+  const backState = fromWalletSettings ? location.state.settingsSource :
+    location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
+  return <><header className="mobile-header"><Link to={fromWalletSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{location.pathname === '/settings' ? 'DexWallet' : t(location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' : location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance' ? 'usdBalance' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
 }
 function IdentityRedirect() {
   const location = useLocation();

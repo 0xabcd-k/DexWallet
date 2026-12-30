@@ -28,7 +28,7 @@ if (context.mode === 'error') {
     const route = order ? '/checkout/' + order : invitation ? `/task-invitations/${invitation}` : context.targetStatus === 'pending' && isReceiveTarget(context.target) ? `/pay?code=${encodeURIComponent(context.target!)}` : '/wallet';
     history.replaceState(null, '', `${location.pathname}${location.search}#${route}`);
   }
-  if (context.mode === 'telegram' && !session.capture().credential) {
+  if (context.mode === 'telegram' && !session.capture().credential && !/^#\/login(?:\?|$)/.test(location.hash)) {
     const source = location.hash.slice(1);
     history.replaceState(null, '', `${location.pathname}${location.search}#/login?returnTo=${encodeURIComponent(source)}`);
   }

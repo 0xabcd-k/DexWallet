@@ -9,7 +9,7 @@ import { session } from '../../auth/session';
 
 const CODE_RESEND_MS = 60_000;
 
-export default function EmailForm({ purpose, onSuccess }: { purpose?: 'bind' | 'replace'; onSuccess: () => void }) {
+export default function EmailForm({ purpose, onSuccess, onPending }: { onPending?: (pending: boolean) => void; purpose?: 'bind' | 'replace'; onSuccess: () => void }) {
   const { t, i18n } = useTranslation();
   const [email, setEmail] = useState(''); const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<(ChallengeData & { email: string; sentAt: number }) | undefined>();
@@ -28,18 +28,18 @@ export default function EmailForm({ purpose, onSuccess }: { purpose?: 'bind' | '
     } catch (failure) { if (active.current) setError(failure); } finally { if (active.current) setBusy(false); }
   }
   async function verify() {
-    if (!challenge) return;
-    setBusy(true); setError(undefined);
+    if (busy || !challenge) return;
+    onPending?.(true); setBusy(true); setError(undefined);
     try {
       const input: EmailLoginRequest = { email: challenge.email, challenge: challenge.challenge, code };
       const ticket = purpose ? session.capture() : await session.begin(session.capture());
       if (!ticket) return;
       const approval = purpose ? await approveIdentity({ identity: 'email', purpose, email: input.email }, ticket, t) : undefined;
-      if (purpose && !approval) return;
+      if (!active.current || (purpose && !approval)) return;
       await authenticate('email', purpose ? { ...input, purpose, ...approval! } : input, ticket);
       if (active.current) onSuccess();
     }
-    catch (failure) { if (active.current) setError(failure); } finally { if (active.current) setBusy(false); }
+    catch (failure) { if (active.current) setError(failure); } finally { if (active.current) { onPending?.(false); setBusy(false); } }
   }
   return <form className="auth-form" onSubmit={event => { event.preventDefault(); void (challenge ? verify() : send()); }}>
     <label htmlFor="email-address">{t('email')}</label>

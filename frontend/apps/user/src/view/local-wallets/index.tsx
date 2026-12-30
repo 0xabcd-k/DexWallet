@@ -19,7 +19,7 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
   const [token] = useState(() => crypto.randomUUID());
   const repository = useMemo(() => createWalletRepository(userIdx, token, catalog, vault), [userIdx, token, catalog, vault]);
   const [privacy, setPrivacy] = useState<PrivacyState>();
-  const [wallets, setWallets] = useState<ListedWallet[]>([]);
+  const [wallets, setWallets] = useState<ListedWallet[]>();
   const [mode, setMode] = useState<'list' | 'create' | 'import'>('list');
   const [name, setName] = useState('');
   const [words, setWords] = useState('');
@@ -38,9 +38,16 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
     lifetime.current.epoch++; setWords(''); setPreview(undefined); setBackup(undefined); setAnswers([]);
   }, []);
   const refresh = useCallback(async () => {
-    const items = await repository.list();
-    if (lifetime.current.mounted) setWallets(items);
-  }, [repository]);
+    try {
+      const items = await repository.list();
+      if (lifetime.current.mounted) setWallets(items);
+    } catch (failure) {
+      if (lifetime.current.mounted) {
+        hideSecrets(); setMode('list'); setWallets(undefined);
+      }
+      throw failure;
+    }
+  }, [repository, hideSecrets]);
   useEffect(() => {
     const life = lifetime.current; life.mounted = true;
     let active = true;
@@ -69,10 +76,10 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
   useLayoutEffect(() => {
     if (privacy?.active) void vault.acknowledge({ token, revision: privacy.revision }).catch(e => setError(walletErrorCode(e)));
   }, [privacy, token, vault]);
-  async function run(action: () => Promise<void>) {
+  async function run(action?: () => Promise<void>) {
     if (lifetime.current.busy) return;
     lifetime.current.busy = true; setBusy(true); setError(undefined); setNotice(undefined);
-    try { await action(); }
+    try { await action?.(); }
     catch (e) { if (lifetime.current.mounted) setError(walletErrorCode(e)); }
     finally {
       if (lifetime.current.mounted) {
@@ -86,7 +93,15 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
     return lifetime.current.mounted && lifetime.current.active && lifetime.current.epoch === epoch && document.visibilityState !== 'hidden';
   }
   async function save(material: WalletMaterial, accounts: WalletAccount[]) {
-    await repository.save(name, material, accounts);
+    try {
+      await repository.save(name, material, accounts);
+    } catch (failure) {
+      // A missing native reply may still have left a recoverable wallet.
+      if (lifetime.current.mounted && walletErrorCode(failure) !== 'VAULT_CANCELLED') {
+        hideSecrets(); setMode('list');
+      }
+      throw failure;
+    }
     if (lifetime.current.mounted) { hideSecrets(); setMode('list'); setName(''); setNotice('localSaved'); }
   }
   async function create() {
@@ -129,8 +144,11 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
   const errorKey = error && localErrorKey(error);
   return <section className="local-wallets"><h1>{t('localWallets')}</h1><p className="muted">{t('localScope')}</p>
     {errorKey && <p role="alert">{t(errorKey)}</p>}{notice && <p role="status">{t(notice)}</p>}
-    {!privacy && <p role="status">{t('localProtecting')}</p>}
-    {protectedView && <>
+    {!privacy && !error && <p role="status">{t('localProtecting')}</p>}
+    {protectedView && !wallets && (error
+      ? <Button disabled={busy} onClick={() => void run()}>{t('localRefresh')}</Button>
+      : <p role="status">{t('common:loading')}</p>)}
+    {protectedView && wallets && <>
       {backup ? <section className="wallet-panel" aria-label={t('localBackup')}>
         <h2>{backup.record.name} · {t('localBackup')}</h2><p>{t('localBackupWarning')}</p>
         <p>{t(backup.material.scheme === 'bip39' ? 'localBip39' : 'localTonNative')} · TON {backup.material.tonVersion.toUpperCase()}</p>
@@ -152,7 +170,7 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
         </form>}
         <Button disabled={busy} onClick={() => { hideSecrets(); setMode('list'); }}>{t('localCancel')}</Button>
       </section> : <>
-        <div className="local-actions"><Button disabled={busy} onClick={() => { setMode('create'); setName(''); setNotice(undefined); }}>{t('localCreate')}</Button><Button disabled={busy} onClick={() => { setMode('import'); setName(''); setNotice(undefined); }}>{t('localImport')}</Button></div>
+        {!wallets.length && <div className="local-actions"><Button disabled={busy} onClick={() => { setMode('create'); setName(''); setNotice(undefined); }}>{t('localCreate')}</Button><Button disabled={busy} onClick={() => { setMode('import'); setName(''); setNotice(undefined); }}>{t('localImport')}</Button></div>}
         {!wallets.length && <p>{t('localEmpty')}</p>}
         {wallets.map(record => <article className="wallet-panel" key={record.walletId}><h2>{record.name}</h2>
           <p>{t(!record.available ? 'localMissing' : record.state === 'pending' ? 'localPending' : record.backedUp ? 'localBackedUp' : 'localNeedsBackup')}</p>
@@ -164,7 +182,7 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
           {removal?.walletId === record.walletId && <div className="remove-wallet"><p>{t('localRemoveWarning')}</p><label><input type="checkbox" checked={removeAccepted} onChange={e => setRemoveAccepted(e.target.checked)}/>{t('localRemoveAccept')}</label>
             <Button disabled={busy || !removeAccepted} onClick={() => { void run(async () => { await repository.remove(record); if (lifetime.current.mounted) { setRemoval(undefined); setNotice('localRemoved'); } }); }}>{t('localConfirmRemove')}</Button><Button disabled={busy} onClick={() => setRemoval(undefined)}>{t('localCancel')}</Button></div>}
         </article>)}
-        <Button disabled={busy} onClick={() => { void run(refresh); }}>{t('localRefresh')}</Button>
+        <Button disabled={busy} onClick={() => { void run(); }}>{t('localRefresh')}</Button>
       </>}
     </>}
   </section>;

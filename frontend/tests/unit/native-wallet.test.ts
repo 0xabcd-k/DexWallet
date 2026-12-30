@@ -35,10 +35,15 @@ beforeEach(() => { localStorage.clear(); sdk.instances.length = 0; sdk.restore =
 
 describe('native return intents', () => {
   it('restores the wallet screen after authentication only in the native build', () => {
+    const receipt = `/chain-deposits/base-sepolia/${'a'.repeat(32)}/${'a'.repeat(32)}`;
     vi.stubEnv('NATIVE_APP', 'true');
+    expect(safeDestination(receipt)).toBe(receipt);
+    expect(safeDestination(receipt + '?next=pay')).toBe('/wallet');
+    expect(safeDestination(receipt.replace('base-sepolia', 'other'))).toBe('/wallet');
     expect(safeDestination('/wallet-connections')).toBe('/wallet-connections');
     expect(safeDestination('/local-wallets')).toBe('/local-wallets');
     vi.stubEnv('NATIVE_APP', '');
+    expect(safeDestination(receipt)).toBe('/wallet');
     expect(safeDestination('/wallet-connections')).toBe('/wallet');
     expect(safeDestination('/local-wallets')).toBe('/wallet');
     vi.unstubAllEnvs();

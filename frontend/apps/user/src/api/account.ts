@@ -2,6 +2,7 @@ import { createSessionRequest } from '@dexwallet/session';
 import { ApiError, isRecord, decodeData, decodeItems, type Decoder, type RequestOptions } from '@dexwallet/api-client';
 import type { ChallengeData, CurrentUserData, IdentitySummary, TokenData, EmailLoginRequest, IdentityEmailRequest,
   IdentityTelegramRequest, TelegramLoginRequest, UpdateProfileRequest, SendEmailRequest, IdentityEmailCodeRequest, UnbindRequest } from '@dexwallet/api-contract/platform';
+import { setIdentityResultUnknown } from '../auth/identity-recovery';
 import { api } from './request';
 import { readCredential, session, type Session } from '../auth/session';
 
@@ -35,27 +36,33 @@ export async function authenticate(kind: 'email' | 'telegram', input: EmailLogin
   const binding = 'purpose' in input;
   const path = binding ? `/v1/user/identities/${kind}/verify` : `/v1/user/auth/${kind}/login`;
   const options: RequestOptions = { method: 'POST', body: input };
-  // Explicit identity results are adopted as a new generation, never ordinary renewal.
-  const result = await api.request(path, decodeToken, binding && ticket.credential
-    ? { ...options, headers: { Authorization: `Bearer ${ticket.credential.raw}` } } : options).catch(async error => {
-    if (binding && needsLogin(error)) await session.clear(ticket, true);
-    throw error;
-  });
-  if (binding) checkIdentityToken(ticket, result);
+  if (binding) return changeIdentity(path, options, ticket);
+  const result = await api.request(path, decodeToken, options);
   if (!await session.establish(ticket, result.accessToken)) throw new ApiError('cancelled');
+  setIdentityResultUnknown(false);
 }
 function checkIdentityToken(ticket: Session, result: TokenData) {
   const next = readCredential(result.accessToken), previous = ticket.credential;
   if (!previous || next.idx !== previous.idx || next.issuer !== previous.issuer || next.version < previous.version || next.version > previous.version + 1) throw new ApiError('protocol');
 }
-export async function unbind(input: UnbindRequest, ticket: Session) {
-  if (!ticket.credential) throw new ApiError('business', 401, 'UNAUTHENTICATED');
-  const result = await api.request('/v1/user/identities/unbind', decodeToken, { method: 'POST', body: input, headers: { Authorization: `Bearer ${ticket.credential.raw}` } }).catch(async error => {
-    if (needsLogin(error)) await session.clear(ticket, true);
+export function unbind(input: UnbindRequest, ticket: Session) {
+  return changeIdentity('/v1/user/identities/unbind', { method: 'POST', body: input }, ticket);
+}
+
+async function changeIdentity(path: string, options: RequestOptions, ticket: Session) {
+  if (!ticket.credential || !session.matches(ticket)) throw new ApiError('cancelled');
+  try {
+    const result = await api.request(path, decodeToken, { ...options, headers: { Authorization: `Bearer ${ticket.credential.raw}` } });
+    checkIdentityToken(ticket, result);
+    if (!await session.establish(ticket, result.accessToken)) throw new ApiError('cancelled');
+  } catch (error) {
+    if (needsLogin(error) && session.matches(ticket)) {
+      const unknown = !(error instanceof ApiError && error.status === 401);
+      if (unknown) setIdentityResultUnknown(true);
+      await session.clear(ticket, !unknown);
+    }
     throw error;
-  });
-  checkIdentityToken(ticket, result);
-  if (!await session.establish(ticket, result.accessToken)) throw new ApiError('cancelled');
+  }
 }
 
 // A lost mutation response may have advanced auth_version. Reauthenticate to

@@ -53,6 +53,19 @@ describe('local wallet persistence and recovery', () => {
     expect([...f.metadata.values()].join()).not.toContain(mnemonic);
     await expect(a.save('Duplicate', material, accounts)).rejects.toMatchObject({ code: 'LOCAL_DUPLICATE' });
   });
+  it('allows only one wallet per product account even when two views submit different imports', async () => {
+    const f = boundaries(), first = await fixture();
+    const other = await importMaterial(mnemonic, 'bip39', 'v4r2');
+    const second = await deriveAccounts(other);
+    const one = createWalletRepository('a', 'first', f.catalog, f.vault);
+    const two = createWalletRepository('a', 'second', f.catalog, f.vault);
+    const attempts = await Promise.allSettled([one.save('First', first.material, first.accounts), two.save('Other', other, second)]);
+    expect(attempts.filter(v => v.status === 'fulfilled')).toHaveLength(1);
+    expect(await one.list()).toHaveLength(1);
+    expect(f.control.puts).toBe(1);
+    await createWalletRepository('b', 'first', f.catalog, f.vault).save('Other account', other, second);
+    expect(f.secrets.size).toBe(2);
+  });
   it('recovers a legacy wallet’s TON public key without allowing a duplicate import', async () => {
     const f = boundaries(), { material, accounts } = await fixture();
     const repo = createWalletRepository('owner', 'view', f.catalog, f.vault);
