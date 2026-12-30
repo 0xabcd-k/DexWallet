@@ -98,28 +98,41 @@ describe('chain receive and review', () => {
   it('requires explicit network and asset for a bare address, filters wallets and keeps send disabled', async () => {
     const preview = vi.fn(async () => result());
     await setup(<PreparationForm request={address} networks={networks} wallets={wallets} preview={preview}/>);
-    expect(screen.getByLabelText('Network')).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Review payment' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Network'), { target: { value: network.id } });
-    fireEvent.change(screen.getByLabelText('Asset'), { target: { value: network.assets[0]!.id } });
+    expect(screen.getByRole('button', { name: 'Choose an asset' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a network' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Base Sepolia' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose an asset' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'ETH' }));
     fireEvent.change(screen.getByLabelText('Amount to send (ETH)'), { target: { value: result().amount } });
-    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
     fireEvent.click(screen.getByRole('button', { name: 'Primary · Built-in' }));
     expect(screen.queryByRole('button', { name: /TON external/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Confirm payment' })).toBeDisabled();
     expect(screen.queryByText(/Available balance/)).toBeNull();
-    expect(screen.getByText('Network fee, total cost and USD valuation are not quoted yet.')).toBeInTheDocument();
+    expect(screen.getByText('The USD estimate excludes fees. Network fee and total cost are unavailable.')).toBeInTheDocument();
     expect(preview).toHaveBeenCalledOnce();
+  });
+  it('values the entered quantity at the current unit price and never uses wallet holdings', async () => {
+    const referenceValidUntil = new Date(Date.now() + 60000).toISOString();
+    const priced = { ...network, assets: [{ ...network.assets[0]!, referenceUnitUsd: '2000.01', referenceValidUntil }] };
+    await setup(<PreparationForm request="" initial={{ wallet: 'local', network: network.id, asset: priced.assets[0]!.id }} networks={[priced]} wallets={wallets}/>);
+    const amount = screen.getByLabelText('Amount to send (ETH)');
+    fireEvent.change(amount, { target: { value: '1.999999999999999999' } });
+    expect(screen.getByText('≈ $4,000.01')).toBeVisible();
+    fireEvent.change(amount, { target: { value: '0.000000000000000001' } });
+    expect(screen.getByText('< $0.01')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
   });
   it('rejects a late preview after the amount changes and fixes scanned destinations', async () => {
     let complete!: (result: ChainTransferPreviewData) => void;
     const resolve = vi.fn(async () => target()), preview = vi.fn(() => new Promise<ChainTransferPreviewData>(r => { complete = r; }));
     await setup(<PreparationForm request={target().receiveCode} networks={networks} wallets={wallets} resolve={resolve} preview={preview}/>);
-    await waitFor(() => expect(screen.getByLabelText('Network')).toHaveValue(network.id));
-    expect(screen.getByLabelText('Network')).toBeDisabled(); expect(screen.getByLabelText('Recipient address')).toHaveAttribute('readonly');
+    expect(await screen.findByRole('button', { name: 'Chain Base Sepolia' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Asset ETH' })).toBeDisabled(); expect(screen.getByLabelText('Recipient address')).toHaveAttribute('readonly');
     fireEvent.change(screen.getByLabelText('Amount to send (ETH)'), { target: { value: '1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.change(screen.getByLabelText('Amount to send (ETH)'), { target: { value: '2' } });
     await act(async () => complete(result('1')));
     expect(screen.queryByRole('button', { name: 'Choose payment wallet' })).toBeNull();
@@ -168,11 +181,11 @@ describe('asset detail actions', () => {
   it('prepares the chosen token without using the source wallet as the recipient and allows an explicit wallet change', async () => {
     const preview = vi.fn(async () => ({ ...result('1.25'), target: target(token) }));
     await setup(<PreparationForm wallets={[wallets[0]!, second]} initial={initial} networks={networks} request="" preview={preview}/>);
-    expect(screen.getByLabelText('Asset')).toHaveValue(token);
+    expect(screen.getByRole('button', { name: 'Asset USDC' })).toBeEnabled();
     expect(screen.getByLabelText('Recipient address')).toHaveValue('');
     fireEvent.change(screen.getByLabelText('Recipient address'), { target: { value: address } });
     fireEvent.change(screen.getByLabelText('Amount to send (USDC)'), { target: { value: '1.25' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
     expect(screen.getByRole('button', { name: 'Second · Built-in' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Primary · Built-in' }));

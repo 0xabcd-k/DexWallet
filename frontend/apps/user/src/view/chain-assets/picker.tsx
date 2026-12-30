@@ -16,8 +16,8 @@ export function AssetIcon({ symbol }: { symbol: string }) {
   return <svg className="coin-icon" data-symbol={symbol} viewBox="0 0 32 32" aria-hidden="true">{shapes[symbol]}</svg>;
 }
 
-export function AssetPicker({ networks, current, onChange }: {
-  networks: ChainNetwork[]; current: Selection; onChange: (next: Selection) => void;
+export function AssetPicker({ networks, current, onChange, disabled }: {
+  networks: ChainNetwork[]; current: { network: ChainNetwork | undefined; asset: Selection['asset'] | undefined }; disabled?: boolean; onChange: (next: Selection) => void;
 }) {
   const { t } = useTranslation();
   const [panel, setPanel] = useState<'network' | 'asset'>();
@@ -25,14 +25,14 @@ export function AssetPicker({ networks, current, onChange }: {
   const chain = (n: ChainNetwork) => t('chainNetwork_' + n.id);
   const close = () => setPanel(undefined);
   const choices = panel === 'network' ? networks.map(n => ({ network: n, asset: n.assets[0]! })) :
-    network.assets.map(a => ({ network, asset: a }));
+    network ? network.assets.map(a => ({ network, asset: a })) : [];
   const title = t(panel === 'network' ? 'chainChooseNetwork' : 'chainChooseAsset');
   return <div className="asset-pickers">
-    <button type="button" aria-haspopup="dialog" aria-label={t('assetChain') + ' ' + chain(network)} onClick={() => setPanel('network')}>
-      <small>{t('assetChain')}</small><strong>{chain(network)}</strong>
+    <button type="button" aria-haspopup="dialog" disabled={disabled} aria-label={network ? t('assetChain') + ' ' + chain(network) : t('chainChooseNetwork')} onClick={() => setPanel('network')}>
+      <small>{t('assetChain')}</small><strong>{network ? chain(network) : t('paySelect')}</strong>
     </button>
-    <button type="button" aria-haspopup="dialog" aria-label={t('chainToken') + ' ' + asset.symbol} onClick={() => setPanel('asset')}>
-      <small>{t('chainToken')}</small><strong><AssetIcon symbol={asset.symbol}/>{asset.symbol}</strong>
+    <button type="button" aria-haspopup="dialog" disabled={disabled || !network} aria-label={asset ? t('chainToken') + ' ' + asset.symbol : t('chainChooseAsset')} onClick={() => setPanel('asset')}>
+      <small>{t('chainToken')}</small><strong>{asset ? <><AssetIcon symbol={asset.symbol}/>{asset.symbol}</> : t('paySelect')}</strong>
     </button>
     <Popup visible={!!panel} onMaskClick={close} onClose={close} showCloseButton bodyClassName="asset-options">
       {panel && <div role="dialog" aria-label={title}>

@@ -54,28 +54,53 @@ func (s *Service) addReferenceValues(ctx context.Context, network Network, items
 		if item.Status != StatusOK {
 			continue
 		}
-		asset := network.Assets[i] // queryBalances preserves catalog order.
-		var price decimal.Decimal
-		if s.quotes.market == nil {
-			// Static sheets are restricted to exact configured testnet IDs.
-			p, ok := s.quotes.prices(asset.ID, nil, now)
-			if !ok {
-				continue
-			}
-			price = p.pay
-		} else {
-			if _, configured := s.quotes.assets[asset.ID]; network.Testnet && !configured {
-				continue
-			}
-			rate, ok := rates[asset.Symbol]
-			if !ok || !rate.USDPerCoin.IsPositive() || rate.ObservedAt().After(now) ||
-				!now.Before(rate.ObservedAt().Add(s.quotes.market.MaxAge)) {
-				continue
-			}
-			price = rate.USDPerCoin
+		price, _, ok := s.referencePrice(network, network.Assets[i], rates, now)
+		if ok {
+			items[i].ReferenceUSD = decimal.RequireFromString(item.Quantity).Mul(price).String()
 		}
-		items[i].ReferenceUSD = decimal.RequireFromString(item.Quantity).Mul(price).String()
 	}
+}
+
+// An indicative value needs the asset price only. A deposit preview also
+// requires a current price for the asset that pays the network fee.
+func (s *Service) referencePrice(network Network, asset Asset, rates marketdata.Table, now time.Time) (decimal.Decimal, time.Time, bool) {
+	if s.quotes.market == nil {
+		p, ok := s.quotes.prices(asset.ID, nil, now)
+		return p.pay, p.until, network.Testnet && ok
+	}
+	if _, configured := s.quotes.assets[asset.ID]; network.Testnet && !configured {
+		return decimal.Zero, time.Time{}, false
+	}
+	rate, ok := rates[asset.Symbol]
+	until := rate.ObservedAt().Add(s.quotes.market.MaxAge)
+	return rate.USDPerCoin, until, ok && rate.USDPerCoin.IsPositive() && !rate.ObservedAt().After(now) && now.Before(until)
+}
+
+type CatalogPrice struct {
+	ReferenceUnitUSD, ReferenceValidUntil string
+	DepositPreview                        bool
+}
+
+// CatalogPrices reads the observation table once, including for mainnet assets
+// which have no deposit channel. An unavailable feed must not hide the catalog.
+func (s *Service) CatalogPrices(ctx context.Context, now time.Time) (map[string]CatalogPrice, error) {
+	rates, err := s.currentRates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	prices := make(map[string]CatalogPrice)
+	for _, n := range s.networks {
+		for _, a := range n.Assets {
+			_, active := s.quotes.prices(a.ID, rates, now)
+			item := CatalogPrice{DepositPreview: active}
+			if price, until, ok := s.referencePrice(n, a, rates, now); ok {
+				item.ReferenceUnitUSD = price.String()
+				item.ReferenceValidUntil = until.UTC().Format(time.RFC3339Nano)
+			}
+			prices[a.ID] = item
+		}
+	}
+	return prices, nil
 }
 
 func (b *depositBook) prices(id string, table marketdata.Table, now time.Time) (depositPrices, bool) {
@@ -139,8 +164,7 @@ func (s *Service) QuoteHealth(ctx context.Context, now time.Time) (string, map[s
 	return source, status, err
 }
 
-// HasDepositPreview is the single-asset availability check. The HTTP catalog
-// uses DepositAvailability to read all assets from a single observation table.
+// HasDepositPreview is the single-asset availability check.
 func (s *Service) HasDepositPreview(assetID string, now time.Time) bool {
 	_, err := s.depositPrices(context.Background(), assetID, now)
 	return err == nil

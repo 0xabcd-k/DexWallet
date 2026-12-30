@@ -1,3 +1,4 @@
+import { displayUSD } from './reference';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
@@ -120,11 +121,4 @@ function Amount({ item, value, primary }: { item: Selection; value: Holding; pri
     </strong>
     <small>{value.referenceUsd === undefined ? t('assetPriceMissing') : displayUSD(value.referenceUsd)}</small>
   </>;
-}
-
-// Show cents without converting arbitrary-precision strings to JS numbers.
-function displayUSD(value: string) {
-  const [whole = '', fraction = ''] = value.split('.');
-  if (whole === '0' && fraction.startsWith('00') && /[1-9]/.test(fraction)) return '< $0.01';
-  return '≈ $' + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + fraction.padEnd(2, '0').slice(0, 2);
 }

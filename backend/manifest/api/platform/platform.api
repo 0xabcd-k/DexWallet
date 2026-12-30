@@ -4991,6 +4991,8 @@ type (
         Contract string `json:"contract"`
         Decimals int `json:"decimals"`
         Origin string `json:"origin,options=native|issuer|test_fixture"`
+        ReferenceUnitUsd string `json:"referenceUnitUsd,optional,omitempty"`
+        ReferenceValidUntil string `json:"referenceValidUntil,optional,omitempty"`
         DepositPreview bool `json:"depositPreview,optional"`
         BeneficiaryDeposit bool `json:"beneficiaryDeposit,optional,omitempty"`
     }

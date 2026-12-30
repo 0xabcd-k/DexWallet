@@ -2383,11 +2383,11 @@ test('merchant shares a fixed order and the payer can inspect it and see its clo
   }, 'data:image/png;base64,' + image.toString('base64'));
   expect(scanned).toBe(order.payUrl);
 
-  await page.goto(origin + '/#/pay?manual=1');
-  await page.getByRole('button', { name: 'Enter receive link or code' }).click();
+  await page.goto(origin + '/#/pay');
+  await page.getByRole('button', { name: 'Paste payment details' }).click();
   await page.getByLabel('Receive link or code').fill(scanned);
   await expect(page.getByLabel('Transfer amount (USD)')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Merchant checkout' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
   await expect(page).toHaveURL(order.payUrl);
   await expect(page.getByText('12.50 USD')).toBeVisible();
   await expect(page.getByText('Merchant · Paper Shop')).toBeVisible();

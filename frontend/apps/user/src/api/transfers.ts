@@ -39,13 +39,13 @@ export function getReceiveCode(userIdx: string, signal: AbortSignal) {
     return data;
   }, { signal });
 }
-export const resolveTarget = (body: TransferTargetRequest, ticket: Session) => userRequest('/v1/user/transfer-targets/resolve', value => {
+export const resolveTarget = (body: TransferTargetRequest, ticket: Session, signal?: AbortSignal) => userRequest('/v1/user/transfer-targets/resolve', value => {
   const target = decodeData<CurrentUserData>(value);
-  if (typeof target.idx !== 'string' || !/^0\d{16,19}$/.test(target.idx) || (body.recipientIdx !== undefined && target.idx !== body.recipientIdx)) {
+  if (typeof target.nickname !== 'string' || typeof target.idx !== 'string' || !/^0\d{16,19}$/.test(target.idx) || (body.recipientIdx !== undefined && target.idx !== body.recipientIdx)) {
     throw new TypeError('Invalid transfer recipient');
   }
   return target;
-}, { method: 'POST', body }, ticket);
+}, { method: 'POST', body, ...(signal ? { signal } : {}) }, ticket);
 export const getTransferPolicy = (ticket: Session, signal?: AbortSignal) => userRequest('/v1/user/transfer-policy', decodeData<TransferPolicyData>, signal ? { signal } : {}, ticket);
 export const submitTransfer = (body: SubmitTransferRequest, ticket: Session) => userRequest('/v1/user/transfers', decodeTransfer, { method: 'POST', body }, ticket);
 export const findTransfer = (key: string, ticket: Session) => userRequest(`/v1/user/transfers/by-request/${encodeURIComponent(key)}`, decodeTransfer, {}, ticket);

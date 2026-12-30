@@ -1382,6 +1382,8 @@ export interface ChainAsset {
 	contract: string
 	decimals: number
 	origin: 'native' | 'issuer' | 'test_fixture'
+	referenceUnitUsd?: string
+	referenceValidUntil?: string
 	depositPreview?: boolean
 	beneficiaryDeposit?: boolean
 }

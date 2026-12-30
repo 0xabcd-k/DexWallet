@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { envelope, mockAccount, seedSession, telegramLaunch, userIdx } from './auth-fixture';
 const base = 'http://127.0.0.1:5173';
+const personalCode = (idx: string) => Buffer.from(JSON.stringify([1, 'account', idx, 'fake-signature-for-routing-only'])).toString('base64url');
 const recipientIdx = '09876543210987654';
 const result = { idx: '01111111111111111', counterparty: { idx: recipientIdx, nickname: 'Recipient', avatarUrl: '' }, amount: '10.00', fee: '0.00', direction: 'out', unit: 'USD', status: 'completed', createdAt: '2026-11-13T00:00:00Z' };
 const policy = { plan: { idx: '02222222222222222', name: 'Default', minAmount: '0.01', maxAmount: '100.00', dailyOutgoingLimit: '500.00' }, usedToday: '0.00', remainingToday: '500.00', resetAt: new Date(Date.now() + 86400000).toISOString(), restrictedUntil: '' };
@@ -18,7 +19,7 @@ async function review(page: Page, amount = '10') {
   await page.goto(`${base}/#/pay?manual=1`);
   await page.getByLabel('Recipient ID', { exact: true }).fill(recipientIdx);
   await page.getByLabel('Transfer amount (USD)').fill(amount);
-  await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Review payment' })).toBeVisible();
 }
 test.use({ viewport: { width: 390, height: 844 } });
@@ -56,7 +57,7 @@ test('insufficient balance and binding restriction keep confirmation disabled', 
   await expect(page.getByText('Insufficient balance', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: 'Confirm payment', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.route('**/api/v1/user/transfer-policy', route => route.fulfill({ json: envelope({ ...policy, restrictedUntil: new Date(Date.now() + 86400000).toISOString() }) }));
-  await page.getByLabel('Transfer amount (USD)').fill('10'); await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+  await page.getByLabel('Transfer amount (USD)').fill('10'); await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Confirm payment', exact: true })).toBeDisabled();
   await expect(page.getByText('Payments are restricted after identity replacement until the time below.')).toBeVisible();
 });
@@ -111,17 +112,19 @@ test('Mini App routes pasted chain codes and raw address links to the guide befo
   await openMiniApp(page);
   const requests = financialRequests(page);
   await page.evaluate(() => { location.hash = '/pay?manual=1'; });
-  await expect(page.getByRole('tab')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Enter receive link or code' }).click();
+  await page.getByLabel('Transfer amount (USD)').fill('12.34');
+  await page.getByRole('tab', { name: 'Transfer on chain' }).click();
+  await page.getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByRole('tab', { name: 'Transfer to balance' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Paste', exact: true }).click();
   await page.getByLabel('Receive link or code').fill(chainCode);
-  await expect(page.getByLabel('Transfer amount (USD)')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Send crypto in the App' }).click();
-  await expect(page).toHaveURL(base + '/#/download-app');
-  await page.getByRole('link', { name: 'Back' }).click();
-  await expect(page.getByLabel('Recipient ID', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('Transfer amount (USD)')).toHaveValue('');
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByLabel('Receive link or code')).toHaveValue(chainCode);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel('Transfer amount (USD)')).toHaveValue('12.34');
   await page.evaluate(() => { location.hash = '/pay?code=0x0000000000000000000000000000000000000001'; });
-  await expect(page.getByRole('heading', { name: 'On-chain payments in the App' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('Use the DexWallet App for on-chain payments');
   expect(requests).toEqual([]);
 });
 test('replacement warning can be cancelled without sending identity mutation', async ({ page }) => {
@@ -135,33 +138,49 @@ test('replacement warning can be cancelled without sending identity mutation', a
 });
 
 test('email login returns to scanned target and never submits automatically', async ({ page }) => {
-  await mockAccount(page); let submissions = 0;
+  await mockAccount(page);
+  await page.route('**/user/transfer-targets/resolve', route => {
+    expect(route.request().postDataJSON()).toEqual({ receiveCode: personalCode(recipientIdx) });
+    return route.fulfill({ json: envelope(result.counterparty) });
+  }); let submissions = 0;
   page.on('request', r => { if (r.url().endsWith('/user/transfers') && r.method() === 'POST') submissions++; });
-  await page.goto(`${base}/#/pay?code=signed-code`);
+  await page.goto(`${base}/#/pay?code=${personalCode(recipientIdx)}`);
   await page.getByLabel('Email', { exact: true }).fill('Alice@example.com'); await page.getByRole('button', { name: 'Send code', exact: true }).click();
   await page.getByLabel('Verification code', { exact: true }).fill('123456'); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).toHaveURL(`${base}/#/pay?code=signed-code`); await expect(page.getByLabel('Receive link or code')).toHaveValue('signed-code'); expect(submissions).toBe(0);
+  await expect(page).toHaveURL(`${base}/#/pay?code=${personalCode(recipientIdx)}`); await expect(page.getByLabel('Recipient ID')).toHaveValue(recipientIdx); expect(submissions).toBe(0);
 });
 
 test('Telegram payment launch preserves the code through silent login without sending funds', async ({ page }) => {
-  await mockAccount(page); let writes = 0;
+  await mockAccount(page);
+  await page.route('**/user/transfer-targets/resolve', route => {
+    expect(route.request().postDataJSON()).toEqual({ receiveCode: personalCode(recipientIdx) });
+    return route.fulfill({ json: envelope(result.counterparty) });
+  }); let writes = 0;
   page.on('request', r => { if (r.url().endsWith('/user/transfers') && r.method() === 'POST') writes++; });
   const code = Buffer.from(JSON.stringify([1, 'account', recipientIdx, 'fake-signature-for-routing-only'])).toString('base64url');
   const init = new URLSearchParams({ user: JSON.stringify({ id: 7, first_name: 'Test' }), start_param: code, auth_date: `${Math.floor(Date.now() / 1000)}`, hash: 'b'.repeat(64), signature: 'unverified-fixture' });
   const launch = new URLSearchParams({ tgWebAppData: init.toString(), tgWebAppVersion: '8.0', tgWebAppPlatform: 'web', tgWebAppThemeParams: '{}' });
   await page.goto(`${base}/#${launch}`); await expect(page).toHaveURL(`${base}/#/pay?code=${code}`);
-  await expect(page.getByLabel('Receive link or code')).toHaveValue(code); expect(writes).toBe(0);
+  await expect(page.getByLabel('Recipient ID')).toHaveValue(recipientIdx); expect(writes).toBe(0);
 });
 
 test('changing the scanned target discards an in-flight payment review', async ({ page }) => {
   await fixture(page); let release: () => void = () => {}; let started: () => void = () => {};
   const blocked = new Promise<void>(resolve => { release = resolve; }); const reading = new Promise<void>(resolve => { started = resolve; });
-  await page.route('**/api/v1/user/transfer-targets/resolve', async route => { started(); await blocked; await route.fulfill({ json: envelope(result.counterparty) }).catch(() => {}); });
+  const other = '01111111111111111';
+  await page.route('**/api/v1/user/transfer-policy', async route => {
+    started(); await blocked; await route.fulfill({ json: envelope(policy) });
+  });
+  await page.route('**/api/v1/user/transfer-targets/resolve', route => route.fulfill({ json: envelope(
+    route.request().postDataJSON().receiveCode ? { ...result.counterparty, idx: other } : result.counterparty,
+  ) }));
   try {
     await page.goto(`${base}/#/pay?manual=1`); await page.getByLabel('Recipient ID', { exact: true }).fill(recipientIdx); await page.getByLabel('Transfer amount (USD)').fill('10');
-    await page.getByRole('button', { name: 'Review payment', exact: true }).click(); await reading;
-    await page.evaluate(() => { location.hash = '/pay?code=new-receive-code'; }); await expect(page.getByLabel('Receive link or code')).toHaveValue('new-receive-code');
-    release(); await expect(page.getByRole('button', { name: 'Review payment', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click(); await reading;
+    await page.evaluate(target => { location.hash = '/pay?code=' + target; }, personalCode(other));
+    await expect(page.getByLabel('Recipient ID')).toHaveValue(other);
+    release(); await expect(page.getByLabel('Transfer amount (USD)')).toBeEnabled();
+    await expect(page.getByLabel('Transfer amount (USD)')).toHaveValue('');
     await expect(page.getByRole('button', { name: 'Confirm payment', exact: true })).toHaveCount(0);
   } finally { release(); }
 });
@@ -240,7 +259,7 @@ test('Mini App switching away after a lost payment response recovers the origina
   await page.evaluate(() => { location.hash = '/pay?manual=1'; });
   await page.getByLabel('Recipient ID', { exact: true }).fill(recipientIdx);
   await page.getByLabel('Transfer amount (USD)').fill('10');
-  await page.getByRole('button', { name: 'Review payment', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm payment', exact: true }).click();
   await expect(page.getByText('Payment awaiting confirmation')).toBeVisible();
   await page.evaluate(() => { location.hash = '/balance'; });

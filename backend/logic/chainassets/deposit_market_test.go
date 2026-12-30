@@ -52,6 +52,16 @@ func TestMarketDepositFreshnessAndRecovery(t *testing.T) {
 		t.Fatal("configured rates and missing trade", source, health, e)
 	}
 	later := now.Add(5 * time.Second)
+	prices, err := s.CatalogPrices(context.Background(), later)
+	if err != nil || prices[usdc].DepositPreview || prices[usdc].ReferenceUnitUSD != "0.98" ||
+		prices[usdc].ReferenceValidUntil != now.Add(time.Minute).UTC().Format(time.RFC3339Nano) ||
+		prices[BaseSepoliaETH].ReferenceUnitUSD != "" || prices[BaseMainnet+":usdc"].ReferenceUnitUSD != "0.98" {
+		t.Fatal("a stale gas rate must only block the deposit quote", prices, err)
+	}
+	prices, err = s.CatalogPrices(context.Background(), now.Add(time.Minute))
+	if err != nil || prices[usdc].ReferenceUnitUSD != "" || prices[usdc].ReferenceValidUntil != "" {
+		t.Fatal("expired reference price", prices, err)
+	}
 	if _, health, e := s.QuoteHealth(context.Background(), later); e != nil || health[usdc] != RateUnavailable {
 		t.Fatal("expired gas price marked available", health, e)
 	}

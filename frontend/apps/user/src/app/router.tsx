@@ -65,12 +65,13 @@ function ChildLayout() {
   const backState = fromSettings ? location.state.settingsSource :
     location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
   const assetPage = import.meta.env.NATIVE_APP && location.pathname === '/chain-assets';
-  if (location.pathname === '/balance' || location.pathname === '/receive' || assetPage) return <>
+  const payPage = location.pathname === '/pay' || (import.meta.env.NATIVE_APP && location.pathname === '/chain-transfer');
+  if (location.pathname === '/balance' || location.pathname === '/receive' || assetPage || payPage) return <>
     <header className="wallet-subheader">
       <Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state)} state={backState} replace aria-label={t('back')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </Link>
-      <h1>{t(assetPage ? 'chainAssets' : location.pathname === '/receive' ? 'receive' : 'usdBalance')}</h1>
+      <h1>{t(payPage ? 'pay' : assetPage ? 'chainAssets' : location.pathname === '/receive' ? 'receive' : 'usdBalance')}</h1>
     </header>
     <main><Outlet/></main>
   </>;

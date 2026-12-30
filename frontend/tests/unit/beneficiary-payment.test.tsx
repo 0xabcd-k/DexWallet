@@ -7,14 +7,14 @@ import * as client from '../../apps/user/src/api/account';
 import * as wallets from '../../apps/user/src/app/native/chain-assets/use-wallets';
 import * as catalog from '../../apps/user/src/app/native/chain-assets/api';
 
-const recipient = '09876543210987654', receiveCode = 'https://app.test/pay?code=personal-fixture';
+const recipient = '09876543210987654', receiveCode = 'https://app.test/#/pay?code=personal-fixture';
 vi.mock('../../apps/user/src/auth/context', () => ({
   useAuth: () => ({ session: { generation: 1, credential: { issuer: 'test', idx: '01234567890123456' } }, launch: { mode: 'app' } }),
   Failure: () => <p role="alert">Request failed</p>,
 }));
 vi.mock('../../apps/user/src/auth/session', () => ({ session: { capture: () => ({}), matches: () => true } }));
 vi.mock('../../apps/user/src/view/transfers/scanner', () => ({
-  Scanner: ({ onScan }: { onScan: (s: string) => void }) => <button onClick={() => onScan(receiveCode)}>Scan fixture</button>,
+  Scanner: ({ onScan }: { onScan: (s: string[]) => void }) => <button onClick={() => onScan([receiveCode])}>Scan fixture</button>,
 }));
 let Pay: typeof import('../../apps/user/src/view/transfers/pay').default;
 beforeAll(async () => {
@@ -61,9 +61,10 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
       { id: 'remote', name: 'External wallet', source: 'external', accounts },
     ], loading: false, error: undefined, connectionError: false, refresh: vi.fn() });
   }
+  const lookups: unknown[] = [];
   const requests = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode, options) => {
     if (path.endsWith('/resolve')) {
-      expect(options?.body).toEqual(target);
+      lookups.push(options?.body);
       return decode({ data: { idx: recipient, nickname: 'Receiver B', avatarUrl: '' } });
     }
     if (path.endsWith('/accounts')) return decode({ data: { accounts: [
@@ -83,9 +84,11 @@ it.each([['idx', 'SOL', 'solana-devnet'], ['scan', 'USDC', 'solana-devnet'], ['i
   render(<MemoryRouter initialEntries={[mode === 'idx' ? '/pay?manual=1' : '/pay']}><I18nextProvider i18n={i18n}><Pay/></I18nextProvider></MemoryRouter>);
   if (mode === 'idx') fireEvent.change(screen.getByLabelText('Recipient ID'), { target: { value: recipient } });
   else fireEvent.click(screen.getByText('Scan fixture'));
+  await screen.findByText('Recipient: Receiver B');
   fireEvent.change(screen.getByLabelText('Transfer amount (USD)'), { target: { value: '10' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   expect(await screen.findByText('Receiver B')).toBeInTheDocument();
+  expect(lookups).toEqual([target, { recipientIdx: recipient }]);
   expect(screen.getByRole('button', { name: 'Confirm payment' })).toBeDisabled();
   fireEvent.click(await screen.findByRole('button', { name: 'Pay from a blockchain wallet' }));
   expect(screen.getByText(recipient)).toBeInTheDocument();
