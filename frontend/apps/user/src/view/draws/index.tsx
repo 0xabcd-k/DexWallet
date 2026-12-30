@@ -1,39 +1,55 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { Button } from 'antd-mobile';
+import { Link } from 'react-router';
 import { ApiError } from '@dexwallet/api-client';
-import { formatTime, useTranslation } from '@dexwallet/i18n';
-import type { DrawStateData, DrawRequest, DrawResultData, DrawListData } from '@dexwallet/api-contract/platform';
-import { getDrawState, createDraw, drawByRequest, getDraw, getDraws } from '../../api/draws';
+import { useTranslation } from '@dexwallet/i18n';
+import type { DrawStateData, DrawRequest, DrawResultData } from '@dexwallet/api-contract/platform';
+import { getDrawState, createDraw, drawByRequest, drawCost, drawTotalWeight } from '../../api/draws';
 import { Failure, useAuth } from '../../auth/context';
 import { readDraw, prepareDraw, clearDraw } from './pending';
+import { TaskScreen } from '../tasks/screen';
+import { DrawRows } from './history';
+import { Reels, revealDuration } from './reels';
 import './style.less';
 
-const symbols = ['','🍒','🍋','🍇','🍉','🍊','🍎','⭐'];
+export { DrawDetail, DrawHistory } from './history';
 const reviewCodes = new Set(['DRAW_VERSION_CHANGED', 'INSUFFICIENT_BALANCE']);
-function Symbols({ values, animate = false }: { values: number[]; animate?: boolean }) {
-  return <div className={`draw-symbols${animate ? ' draw-reveal' : ''}`} aria-hidden="true">{values.map((value, i) => <span key={i}>{symbols[value]}</span>)}</div>;
+
+function prizeRange(state: DrawStateData) {
+  const amounts = state.prizes.filter(p => p.weight > 0).map(p => p.rewardUsd)
+    .sort((a, b) => a.length - b.length || a.localeCompare(b));
+  const first = amounts[0], last = amounts.at(-1);
+  if (!first || !last) return;
+  return first === last ? `$${first}` : `$${first} – $${last}`;
 }
-function DrawResult({ data, animate = false }: { data: DrawResultData; animate?: boolean }) {
-  const { t, i18n } = useTranslation();
-  return <article className="draw-result" aria-live="polite"><h2>{t('drawSettled')}</h2>
-    <Symbols key={data.idx} values={data.symbols} animate={animate} />
-    <p><strong>{t(`drawPrize_${data.prizeCode}`)} · ${data.rewardUsd}</strong></p>
-    <p>{t('drawCredited', { points: data.costPoints })}</p>
-    <p>{formatTime(Date.parse(data.createdAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')} · {data.versionName}</p>
-    <Link to={`/draws/${data.idx}`}>{t('drawRecord')}</Link> · <Link to="/records?kind=reward_usd">{t('records')}</Link>
-  </article>;
-}
+
 export default function Draws() { const auth = useAuth(); return <DrawPage key={auth.session.generation} />; }
 function DrawPage() {
   const { t } = useTranslation(); const auth = useAuth(); const userIdx = auth.session.credential!.idx;
   const [state, setState] = useState<DrawStateData>(); const [revision, setRevision] = useState(0); const [loadError, setLoadError] = useState<unknown>();
   const [error, setError] = useState<unknown>(); const [pending, setPending] = useState<DrawRequest>();
   const [result, setResult] = useState<DrawResultData>(); const [animate, setAnimate] = useState(false); const [busy, setBusy] = useState(false);
+  const confirm = useRef<HTMLDialogElement>(null);
+  const rules = useRef<HTMLDialogElement>(null);
+  const [refreshing, setRefreshing] = useState(true);
+  function refresh() {
+    setRefreshing(true);
+    setRevision(n => n + 1);
+  }
+  useEffect(() => {
+    if (!animate) return;
+    const timer = window.setTimeout(() => {
+      setAnimate(false);
+      refresh();
+    }, revealDuration);
+    return () => window.clearTimeout(timer);
+  }, [animate]);
   const operation = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     const controller = new AbortController(); setLoadError(undefined);
-    void getDrawState(controller.signal).then(data => { if (!controller.signal.aborted) setState(data); }, e => { if (!controller.signal.aborted) setLoadError(e); });
+    void getDrawState(controller.signal).then(
+      data => { if (!controller.signal.aborted) setState(data); },
+      error => { if (!controller.signal.aborted) { setState(undefined); setLoadError(error); } },
+    ).finally(() => { if (!controller.signal.aborted) setRefreshing(false); });
     return () => controller.abort();
   }, [revision]);
   useEffect(() => {
@@ -44,21 +60,28 @@ function DrawPage() {
     if (data.versionIdx !== request.versionIdx) throw new Error('Mismatched draw result');
     if (controller.signal.aborted) return;
     await clearDraw(userIdx, request.requestKey);
-    if (!controller.signal.aborted) { setPending(undefined); setResult(data); setAnimate(reveal); setError(undefined); setRevision(n => n + 1); }
+    if (controller.signal.aborted) return;
+    setPending(undefined);
+    setResult(data);
+    setError(undefined);
+    if (reveal && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setAnimate(true);
+    else refresh();
   }
-  async function execute(request: DrawRequest, lookup: boolean, controller: AbortController) {
-    try { await accept(await (lookup ? drawByRequest(request.requestKey, controller.signal) : createDraw(request, controller.signal)), request, controller, !lookup); }
-    catch (e) {
+  async function execute(request: DrawRequest, action: 'new' | 'retry' | 'lookup', controller: AbortController) {
+    try {
+      const result = action === 'lookup' ? await drawByRequest(request.requestKey, controller.signal) : await createDraw(request, controller.signal);
+      await accept(result, request, controller, action === 'new');
+    } catch (e) {
       if (controller.signal.aborted) return; setError(e);
       // These refusals are definitive under the backend's user lock. Query the
       // original key before allowing the user to review and confirm a new version.
-      if (!lookup && e instanceof ApiError && reviewCodes.has(e.code ?? '')) {
+      if (action !== 'lookup' && e instanceof ApiError && reviewCodes.has(e.code ?? '')) {
         try { await accept(await drawByRequest(request.requestKey, controller.signal), request, controller, false); }
         catch (lookupError) {
           if (controller.signal.aborted) return;
           if (lookupError instanceof ApiError && lookupError.code === 'NOT_FOUND') {
             await clearDraw(userIdx, request.requestKey);
-            if (!controller.signal.aborted) { setPending(undefined); setState(undefined); setRevision(n => n + 1); }
+            if (!controller.signal.aborted) { setPending(undefined); setState(undefined); refresh(); }
           }
         }
       }
@@ -70,48 +93,91 @@ function DrawPage() {
     try { await work(controller); } catch (e) { if (!controller.signal.aborted) setError(e); }
     finally { if (!controller.signal.aborted) setBusy(false); controller.abort(); }
   }
-  const points = state && /^(0|[1-9]\d*)$/.test(state.points) ? BigInt(state.points) : undefined;
-  const enough = points !== undefined && points >= 100n;
-  return <section className="draw-page"><Link to="/rewards">{t('rewards')}</Link><h1>{t('drawTitle')}</h1>
-    {state && <><dl><dt>{t('taskPoints')}</dt><dd>{state.points}</dd><dt>{t('rewardCash')}</dt><dd>${state.rewardUsd}</dd></dl>
-      {!state.available && <p>{t('drawUnavailable')}</p>}</>}
-    {pending ? <div role="status"><p>{t('drawPending')}</p><Button disabled={busy} onClick={() => { void run(c => execute(pending, true, c)); }}>{t('drawLookup')}</Button><Button disabled={busy} onClick={() => { void run(c => execute(pending, false, c)); }}>{t('drawRetry')}</Button></div> : <>
-      <Button color="primary" disabled={busy || !state?.available || !enough || loadError !== undefined} loading={busy} onClick={() => { void run(async controller => {
-        if (!state?.available || !enough) return;
-        const saved = await prepareDraw(userIdx, state.versionIdx); if (controller.signal.aborted) return;
-        setPending(saved.request);
-        if (!saved.existing) { setResult(undefined); await execute(saved.request, false, controller); }
-      }); }}>{t('drawOnce')}</Button>
-      {state?.available && points !== undefined && !enough && <p>{t('drawShortfall', { points: String(100n - points) })} <Link to="/tasks">{t('tasks')}</Link></p>}
-    </>}
-    {error !== undefined && <Failure error={error} />}{loadError !== undefined && <Failure error={loadError} />}
+
+  const cost = BigInt(drawCost);
+  const points = state ? BigInt(state.points) : undefined;
+  const locked = busy || animate;
+  const canDraw = state?.available && !locked && !pending && !refreshing && points !== undefined && points >= cost;
+  const settled = result && !animate ? result : undefined;
+  const phase = animate ? 'drawSpinning' : busy ? 'drawSending' : pending ? 'drawCheckNeeded' : settled ? 'drawSettled'
+    : !state ? undefined : state.available ? 'drawReady' : 'drawOff';
+
+  function submit() {
+    confirm.current?.close();
+    if (!canDraw || !state) return;
+    void run(async controller => {
+      const saved = await prepareDraw(userIdx, state.versionIdx);
+      if (controller.signal.aborted) return;
+      setResult(undefined);
+      setPending(saved.request);
+      if (!saved.existing) await execute(saved.request, 'new', controller);
+    });
+  }
+
+  return <TaskScreen from="/rewards"><section className="draw-page">
+    <h1>{t('drawTitle')}</h1>
+    <div className="draw-balances">
+      <div><span>{t('taskPoints')}</span><strong><b aria-hidden="true">☆</b> {state?.points ?? '—'}</strong></div>
+      <div><span>{t('rewardCash')}</span><strong>{state ? `$${state.rewardUsd}` : '—'}</strong></div>
+    </div>
+    <section className="draw-cabinet" aria-label={t('drawMachine')}>
+      <header><h2>{t('drawMachine')}</h2><span role="status">{phase && t(phase)}</span></header>
+      <Reels values={result?.symbols} spinning={animate} />
+      <div className="draw-readout" aria-live="polite">
+        {settled ? <>
+          <strong className="draw-amount">+${settled.rewardUsd}</strong>
+          <Link to={`/draws/${settled.idx}`} state={{ from: '/draws' }} aria-label={t('drawRecord')}>
+            {t(`drawPrize_${settled.prizeCode}`)} · {t('drawCreditedTo')} ›
+          </Link>
+        </> : locked || pending ? <strong>···</strong> : state?.available ? <>
+          <strong>{prizeRange(state)}</strong><small>{t('drawRange')}</small>
+        </> : state && <p>{t('drawUnavailable')}</p>}
+      </div>
+    </section>
+    {pending && !busy ? <div className="draw-pending">
+      <p>{t('drawPending')}</p>
+      <button className="task-primary" onClick={() => void run(c => execute(pending, 'lookup', c))}>{t('drawLookup')}</button>
+      <button onClick={() => void run(c => execute(pending, 'retry', c))}>{t('drawRetry')}</button>
+    </div> :
+      <button type="button" className="task-primary" disabled={!canDraw} aria-haspopup="dialog"
+        aria-label={locked ? t(animate ? 'drawSpinning' : 'drawSending') : t('drawOnce', { points: drawCost })}
+        onClick={() => confirm.current?.showModal()}>
+        {locked ? t(animate ? 'drawSpinning' : 'drawSending') : <>{t('drawStart')} · {drawCost} ☆</>}
+      </button>}
+    {state?.available && !pending && !locked && points !== undefined && points < cost &&
+      <p>{t('drawShortfall', { points: String(cost - points) })} <Link to="/tasks">{t('tasks')}</Link></p>}
+    {error !== undefined && <Failure error={error} />}
+    {loadError !== undefined && <Failure error={loadError} />}
     {!state && loadError === undefined && <p role="status">{t('common:loading')}</p>}
-    {result && <DrawResult data={result} animate={animate} />}
-    <p><Link to="/draw-history">{t('drawHistory')}</Link> · <Button size="small" disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('refreshBalances')}</Button></p>
-    <p>{t('drawNotice')}</p>
-    {state?.available && <details><summary>{t('drawRules')}</summary><p>{t('drawRuleVersion', { version: state.versionName, rtp: state.rtp })}</p>
-      <table><thead><tr><th>{t('drawPrize')}</th><th>{t('rewardCash')}</th><th>{t('drawProbability')}</th></tr></thead><tbody>{state.prizes.map(prize => <tr key={prize.code}><td>{t(`drawPrize_${prize.code}`)}</td><td>${prize.rewardUsd}</td><td>{prize.weight / 100}%</td></tr>)}</tbody></table>
-    </details>}
-  </section>;
-}
-export function DrawHistory() { const auth = useAuth(); return <History key={auth.session.generation} />; }
-function History() {
-  const { t } = useTranslation(); const [before, setBefore] = useState(''); const [revision, setRevision] = useState(0);
-  const [state, setState] = useState<{ data?: DrawListData; error?: unknown }>({});
-  useEffect(() => { const c = new AbortController(); setState({}); void getDraws(before, c.signal).then(data => { if (!c.signal.aborted) setState({ data }); }, error => { if (!c.signal.aborted) setState({ error }); }); return () => c.abort(); }, [before, revision]);
-  return <section className="draw-page"><Link to="/draws">{t('drawTitle')}</Link><h1>{t('drawHistory')}</h1>
-    {state.data?.items.map(data => <DrawResult key={data.idx} data={data} />)}{state.data?.items.length === 0 && <p>{t('drawNoHistory')}</p>}
-    {state.error !== undefined && <><Failure error={state.error} /><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></>}
-    {!state.data && state.error === undefined && <p role="status">{t('common:loading')}</p>}
-    {state.data?.nextCursor && <Button onClick={() => setBefore(state.data!.nextCursor)}>{t('taskNext')}</Button>}{before && <Button onClick={() => setBefore('')}>{t('taskFirst')}</Button>}
-  </section>;
-}
-export function DrawDetail() { const { idx = '' } = useParams(); const auth = useAuth(); return <Detail key={`${auth.session.generation}:${idx}`} idx={idx} />; }
-function Detail({ idx }: { idx: string }) {
-  const { t } = useTranslation(); const [data, setData] = useState<DrawResultData>(); const [error, setError] = useState<unknown>(); const [revision, setRevision] = useState(0);
-  useEffect(() => { const c = new AbortController(); setError(undefined); void getDraw(idx, c.signal).then(d => { if (!c.signal.aborted) setData(d); }, e => { if (!c.signal.aborted) setError(e); }); return () => c.abort(); }, [idx, revision]);
-  return <section className="draw-page"><Link to="/draw-history">{t('drawHistory')}</Link>{data && <DrawResult data={data} />}
-    {error !== undefined && <><Failure error={error} /><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></>}
-    {!data && error === undefined && <p role="status">{t('common:loading')}</p>}
-  </section>;
+    <div className="draw-actions">
+      {state?.available && <button aria-haspopup="dialog" onClick={() => rules.current?.showModal()}>{t('drawRules')}</button>}
+      <button disabled={locked || refreshing} onClick={refresh}>{t('refreshBalances')}</button>
+    </div>
+    <header><h2>{t('drawRecent')}</h2><Link to="/draw-history">{t('drawAll')} ›</Link></header>
+    <DrawRows key={revision} recent />
+    {state?.available && <>
+      <dialog ref={confirm} aria-labelledby="draw-confirm">
+        <h2 id="draw-confirm">{t('drawSpend', { points: drawCost })}</h2>
+        <dl className="draw-fields">
+          <dt>{t('drawAfter')}</dt><dd>☆ {points !== undefined && points >= cost && String(points - cost)}</dd>
+          <dt>{t('drawInto')}</dt><dd>{t('rewardCash')}</dd>
+          <dt>{t('drawVersion')}</dt><dd>{state.versionName}</dd>
+        </dl>
+        <button className="task-primary" disabled={!canDraw} onClick={submit}>{t('drawConfirm')}</button>
+        <button onClick={() => confirm.current?.close()}>{t('cancel')}</button>
+      </dialog>
+      <dialog ref={rules} aria-labelledby="draw-rules">
+        <header><h2 id="draw-rules">{t('drawRules')}</h2>
+          <button aria-label={t('taskClose')} onClick={() => rules.current?.close()}>×</button>
+        </header>
+        <table><thead><tr><th>{t('drawPrize')}</th><th>{t('rewardCash')}</th><th>{t('drawProbability')}</th></tr></thead>
+          <tbody>{state.prizes.map(prize => <tr key={prize.code}><td><Reels values={prize.symbols} compact />
+            {t(`drawPrize_${prize.code}`)}</td><td>${prize.rewardUsd}</td><td>{prize.weight * 100 / drawTotalWeight}%</td></tr>)}</tbody>
+        </table>
+        <p>{t('drawRuleVersion', { version: state.versionName, rtp: state.rtp })}</p>
+        <p>{t('drawNotice')}</p>
+        <p>{t('drawCredited', { points: drawCost })}</p>
+      </dialog>
+    </>}
+  </section></TaskScreen>;
 }

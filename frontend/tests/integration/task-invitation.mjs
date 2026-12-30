@@ -52,6 +52,44 @@ async function invite(alice, bob, title) {
   await expect(bob.getByText('Helping Alice')).toBeVisible();
 }
 
+async function drawWithEarnedPoints(page) {
+  const requests = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && req.url().endsWith('/v1/user/draws')) requests.push(req);
+  });
+  const balances = () => page.waitForResponse(res => res.url().endsWith('/v1/user/draw-state')).then(async res => (await res.json()).data);
+  const initial = balances();
+  await page.goto(`${origin}/#/rewards`);
+  await page.getByRole('link', { name: 'Points draw' }).click();
+  const before = await initial;
+  expect(before.points).toBe('300');
+  await button(page, 'Draw once for 100 points').click();
+  expect(requests).toHaveLength(0);
+  const settled = page.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/v1/user/draws'));
+  const refreshed = balances();
+  await button(page, 'Confirm draw').click();
+  const result = (await (await settled).json()).data;
+  const after = await refreshed;
+  const cents = usd => BigInt(usd.replace('.', ''));
+  expect(after.points).toBe('200');
+  expect(cents(after.rewardUsd) - cents(before.rewardUsd)).toBe(cents(result.rewardUsd));
+  const fruits = ['', 'Cherries', 'Lemon', 'Grapes', 'Watermelon', 'Orange', 'Apple', 'Star'];
+  const name = result.symbols.map(n => fruits[n]).join(' · ');
+  const machine = page.getByRole('region', { name: 'Fruit reels' });
+  await expect(machine.getByRole('img', { name })).toBeVisible();
+  await expect(machine).toContainText(`+$${result.rewardUsd}`);
+  await page.getByRole('link', { name: /All draws/ }).click();
+  await page.getByRole('link').filter({ has: page.getByRole('img', { name }) }).click();
+  await expect(page).toHaveURL(`${origin}/#/draws/${result.idx}`);
+  await page.reload();
+  await expect(page.getByRole('img', { name })).toBeVisible();
+  await expect(page.getByText(`+$${result.rewardUsd}`)).toBeVisible();
+  await expect(page.getByText('☆ 100')).toBeVisible();
+  await expect(page.getByText(result.versionName, { exact: true })).toBeVisible();
+  expect(requests).toHaveLength(1);
+  console.log(`One draw from earned points: 300 → 200, +$${result.rewardUsd}, ${name}. History matches.`);
+}
+
 try {
   const alice = await account(inviter);
   const bob = await account(friend);
@@ -97,4 +135,5 @@ try {
   await expect(bob.getByRole('region', { name: 'Lifetime totals' }).getByRole('definition')).toHaveText(['0', '0', '☆0', '☆0']);
   await expect(bob.getByText('No invitation earnings yet.')).toBeVisible();
   console.log('Two product accounts: 1 direct friend, 2 assists, 250 assistance points, 50 commission points.');
+  await drawWithEarnedPoints(alice);
 } finally { await browser.close(); }

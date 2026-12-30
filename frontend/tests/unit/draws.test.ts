@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeDraw } from '../../apps/user/src/api/draws';
+import { decodeDraw, decodeDrawList, decodeDrawState } from '../../apps/user/src/api/draws';
 import { readDraw, drawStoragePrefix } from '../../apps/user/src/view/draws/pending';
 const result = { idx: '03333333333333333', versionIdx: '04444444444444444', versionName: 'candidate_v1', costPoints: '100', prizeCode: 'ordinary_one', rewardUsd: '0.08', symbols: [1,5,6], voucherIdx: '05555555555555555', createdAt: '2026-11-15T00:00:00Z' };
 describe('draw settlement boundary', () => {
@@ -8,6 +8,13 @@ describe('draw settlement boundary', () => {
     for (const patch of [{ rewardUsd: '-1.00' }, { costPoints: '99' }, { symbols: [1,1,1] }, { symbols: [1,8,1] }, { prizeCode: 'unknown' }, { createdAt: 'unknown' }, { voucherIdx: '' }]) {
       expect(() => decodeDraw({ data: { ...result, ...patch } })).toThrow();
     }
+  });
+  it('keeps malformed rows out of history and rejects a draw cost different from the confirmation', () => {
+    const bad = { ...result, symbols: [7, 7, 7] };
+    expect(() => decodeDrawList({ data: { items: [result, bad], nextCursor: '' } })).toThrow();
+    const state = { available: false, points: '120', rewardUsd: '0.08', costPoints: '100', prizes: [] };
+    expect(decodeDrawState({ data: state })).toEqual(state);
+    expect(() => decodeDrawState({ data: { ...state, costPoints: '200' } })).toThrow();
   });
   it('restores the original version and key, scoped to the product user', () => {
     const request = { requestKey: 'draw_original_request', versionIdx: result.versionIdx }; const store = new Map([[drawStoragePrefix + 'a', JSON.stringify(request)]]);

@@ -1,15 +1,142 @@
-.draw-page { padding: 20px; max-width: 600px; margin: auto; }
-.draw-page dl { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-.draw-page dd { margin: 0; font-weight: 600; }
-.draw-page table { width: 100%; text-align: left; border-collapse: collapse; }
-.draw-page th, .draw-page td { padding: 8px 4px; border-bottom: 1px solid #d8ddda; }
-.draw-page details { border-top: 1px solid #d8ddda; padding-top: 16px; }
-.draw-page summary { cursor: pointer; font-weight: 600; }
-.draw-result { margin: 20px 0; padding: 16px; border: 1px solid #d8ddda; border-radius: 16px; overflow-wrap: anywhere; }
-.draw-symbols { display: flex; justify-content: center; gap: 12px; padding: 20px 0; }
-.draw-symbols span { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 72px; background: #eef2e9; border-radius: 12px; font-size: 36px; }
-.draw-reveal span { animation: draw-reveal 650ms ease-out both; }
-.draw-reveal span:nth-child(2) { animation-delay: 100ms; }
-.draw-reveal span:nth-child(3) { animation-delay: 200ms; }
-@keyframes draw-reveal { from { opacity: .2; transform: translateY(-12px) rotateX(80deg); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .draw-reveal span { animation: none; } }
+.mobile-shell main.task-detail .draw-page {
+  padding: 20px 24px 0;
+  --draw-muted: #afc4bb;
+  --draw-gold: #f5cf79;
+  --draw-line: #293e36;
+  color-scheme: dark;
+  font-variant-numeric: tabular-nums;
+  h1 { display: grid; place-items: center; min-height: 44px; margin: 0 32px 18px; font-size: 20px; }
+  h2 { font-size: 17px; line-height: 1.4; margin: 0; }
+  header, .draw-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  button:where(:not(.task-primary)) { border: 0; background: none; font: inherit; padding: 0; color: #80edbf; }
+  p { margin: 10px 0; color: var(--draw-muted); font-size: 14px; }
+  > .task-primary { font-size: 18px; min-height: 54px; }
+  .draw-balances {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    text-align: left;
+    margin-bottom: 18px;
+    span { display: block; font-size: 13px; color: var(--draw-muted); }
+    strong { display: block; font-size: 22px; margin-top: 4px; }
+    b { color: var(--draw-gold); }
+    div + div { border-left: 1px solid var(--draw-line); padding-left: 20px; }
+  }
+  .draw-cabinet {
+    background: radial-gradient(ellipse at 50% 0%, #315848, transparent 82%), #132720;
+    border: 1px solid #567361;
+    box-shadow: inset 0 2px #ffffff12, inset 0 -4px #0b2018;
+    border-radius: 22px;
+    padding: 16px;
+    margin-bottom: 18px;
+    header { margin-inline: 2px; }
+    [role=status] { font-size: 13px; color: #bee6d4; }
+    small { color: #cce0d7; }
+  }
+  .draw-reels, .draw-mini {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    i {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+      background: url('./fruits.svg') 0 center / 700% auto no-repeat;
+    }
+  }
+  .draw-reels {
+    gap: 4px;
+    border-radius: 14px;
+    margin: 14px 0 12px;
+    padding: 6px;
+    border: 1px solid #968757;
+    box-shadow: 0 2px 0 #fff4bd22;
+    background: #141711;
+    overflow: hidden;
+    > div {
+      min-width: 0;
+      height: clamp(90px, 29vw, 125px);
+      border-radius: 8px;
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(#95886a, #e3dac0 14%, #fff5df 44%, #f4e9cf 69%, #b1a07e 99%);
+      box-shadow: inset 0 1px 5px #33291690;
+    }
+    i {
+      width: 84%;
+      height: 100%;
+      margin: auto;
+      background-size: 700% auto;
+      filter: drop-shadow(0 3px 0 #53412030);
+    }
+    .draw-strip { height: 100%; animation: draw-stop cubic-bezier(.22,.5,.27,1) both; }
+  }
+  .draw-mini { width: 78px; }
+  .draw-readout { display: grid; justify-items: center; align-content: center; min-height: 89px; }
+  .draw-readout strong, .draw-amount { display: block; font-size: 24px; font-weight: 750; letter-spacing: -.02em; }
+  .draw-amount, .draw-readout .draw-amount { font-size: 30px; color: var(--draw-gold); }
+  .draw-readout a { font-size: 13px; color: #cce0d7; }
+  .draw-actions { font-size: 14px; margin: 6px 0 14px; }
+  .draw-pending { padding: 0 8px; }
+  .draw-rows {
+    border-top: 1px solid var(--draw-line);
+    margin-bottom: 12px;
+    > a {
+      width: 100%;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 12px;
+      padding: 13px 0;
+      text-align: left;
+      color: #e9f2ee;
+      border-bottom: 1px solid var(--draw-line);
+    }
+    strong { color: #5ce5a4; max-width: 8em; font-size: 16px; text-align: right; }
+    time { display: block; color: var(--draw-muted); font-size: 12px; margin-top: 4px; }
+    button { margin-inline: 12px; }
+  }
+  .draw-fields {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 8px;
+    font-size: 14px;
+    border-block: 1px solid var(--draw-line);
+    padding-block: 16px;
+    margin: 18px 0;
+  }
+  dialog {
+    width: min(380px, calc(100% - 32px));
+    max-height: calc(100dvh - 56px);
+    background: #12241d;
+    color: #ebfff6;
+    border: 1px solid #385046;
+    border-radius: 20px;
+    padding: 20px 18px 10px;
+    overscroll-behavior: contain;
+    &::backdrop { background: #000b; }
+    header { text-align: left; }
+    header button { font-size: 26px; min-width: 44px; }
+    > button { width: 100%; }
+    p { text-align: left; font-size: 13px; }
+  }
+  table { width: 100%; text-align: right; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 2px; border-bottom: 1px solid #314139; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--draw-muted); }
+  td .draw-mini { width: 60px; }
+  @media (max-width: 370px) {
+    padding-inline: 16px;
+    .draw-cabinet { padding: 12px; }
+    .draw-rows > a { gap: 6px; }
+    .draw-mini { width: 63px; }
+    .draw-actions, header a { font-size: 13px; }
+    dialog { padding-inline: 12px; }
+    table { font-size: 12px; }
+  }
+}
+
+@keyframes draw-stop {
+  0% { transform: translateY(-700%); }
+  88% { transform: translateY(5%); }
+  100% { transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .draw-strip { animation: none !important; }
+}
