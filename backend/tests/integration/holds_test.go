@@ -64,7 +64,7 @@ func TestHoldsLifecycleAndStatement(t *testing.T) {
 	heldBalance(t, f, "70.00", "30.00")
 	assertHoldsConsistent(t, f)
 	page, err := f.accounts.Entries(context.Background(), 1, model.KindUSD, 0, 20)
-	if err != nil || len(page.Entries) != 2 || account.EntryActivity(page.Entries[0]) != model.HoldHeld || page.Entries[0].BalanceAfter.StringFixed(2) != "70.00" {
+	if err != nil || len(page.Entries) != 2 || page.Entries[0].Activity != model.HoldHeld || page.Entries[0].BalanceAfter.StringFixed(2) != "70.00" {
 		t.Fatal(page, err)
 	}
 	if err = resolve(f, id, true, "29.00"); !errors.Is(err, account.ErrInvalidHold) {
@@ -81,7 +81,7 @@ func TestHoldsLifecycleAndStatement(t *testing.T) {
 		}
 	}
 	page, err = f.accounts.Entries(context.Background(), 1, "", 0, 20)
-	if err != nil || len(page.Entries) != 3 || account.EntryActivity(page.Entries[0]) != model.HoldConsumed || page.Entries[0].BalancePart != model.BalanceHeld || !page.Entries[0].BalanceAfter.IsZero() {
+	if err != nil || len(page.Entries) != 3 || page.Entries[0].Activity != model.HoldConsumed || page.Entries[0].BalancePart != model.BalanceHeld || !page.Entries[0].BalanceAfter.IsZero() {
 		t.Fatal(page, err)
 	}
 	second, err := reserve(f, 2, 1, "10.00")
@@ -93,8 +93,14 @@ func TestHoldsLifecycleAndStatement(t *testing.T) {
 	}
 	heldBalance(t, f, "70.00", "0.00")
 	page, err = f.accounts.Entries(context.Background(), 1, "", 0, 20)
-	if err != nil || len(page.Entries) != 5 || account.EntryActivity(page.Entries[0]) != model.HoldReleased {
+	if err != nil || len(page.Entries) != 5 || page.Entries[0].Activity != model.HoldReleased {
 		t.Fatal(page, err)
+	}
+	for activity, count := range map[string]int{model.HoldReleased: 1, model.HoldHeld: 2, model.HoldConsumed: 1, account.ActivityPosted: 1} {
+		filtered, err := f.accounts.FilteredEntries(context.Background(), 1, model.StatementFilter{Activity: activity}, 0, 20)
+		if err != nil || len(filtered.Entries) != count || filtered.Entries[0].Activity != activity {
+			t.Fatal("statement activity", activity, filtered, err)
+		}
 	}
 	// Ordinary debits only see the remaining available portion.
 	third, err := reserve(f, 3, 1, "60.00")
@@ -485,7 +491,7 @@ func TestHoldsPaymentCounterparts(t *testing.T) {
 	}
 	ledgerBalance(t, f, 2, "1.25")
 	page, err := f.accounts.Entries(context.Background(), 2, "", 0, 20)
-	if err != nil || len(page.Entries) != 1 || account.EntryActivity(page.Entries[0]) != account.ActivityPosted || page.Entries[0].BalancePart != model.BalanceAvailable {
+	if err != nil || len(page.Entries) != 1 || page.Entries[0].Activity != account.ActivityPosted || page.Entries[0].BalancePart != model.BalanceAvailable {
 		t.Fatal("recipient mislabelled as held", page, err)
 	}
 	assertHoldsConsistent(t, f)

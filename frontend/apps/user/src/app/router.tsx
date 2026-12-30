@@ -9,6 +9,7 @@ import RewardTransfers, { RewardTransferHistory, RewardTransferDetail } from '..
 import Draws, { DrawHistory, DrawDetail } from '../view/draws';
 import InvitationResults from '../view/tasks/invitation-results';
 import Tasks, { TaskDetail } from '../view/tasks';
+import { RecordVisits } from '../view/records/visit';
 import { TaskVisits } from '../view/tasks/visit';
 import { CompletionHistory, CompletionDetail, RewardGrantDetail, InvitationLanding } from '../view/tasks/results';
 import Login from '../view/login';
@@ -28,7 +29,7 @@ import '../view/home/style.less';
 function Loading() { const { t } = useTranslation('common'); return <p role="status">{t('loading')}</p>; }
 function Theme() {
   const { i18n } = useTranslation();
-  return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}><div className="mobile-shell"><TaskVisits><Outlet /></TaskVisits></div></ConfigProvider>;
+  return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}><div className="mobile-shell"><TaskVisits><RecordVisits><Outlet /></RecordVisits></TaskVisits></div></ConfigProvider>;
 }
 function MainLayout() {
   const { t } = useTranslation(); const location = useLocation();

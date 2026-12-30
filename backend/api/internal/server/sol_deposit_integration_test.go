@@ -499,6 +499,15 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		bills.Entries[0].DepositSource != "self" || bills.Entries[0].Amount != own.NetUsd {
 		t.Fatal("self deposit missing from shared USD statement", bills, err)
 	}
+	for _, check := range []struct {
+		credential, idx string
+		want            int
+	}{{mini, own.SolOrderIdx, 1}, {mini, own.QuoteIdx, 0}, {viewer, own.SolOrderIdx, 0}} {
+		_, raw = call("GET", "/v1/user/account-entries?businessIdx="+check.idx, check.credential, nil, 200, "OK")
+		if err := json.Unmarshal(raw, &bills); err != nil || len(bills.Entries) != check.want {
+			t.Fatal("lookup by visible deposit order only", bills, err)
+		}
+	}
 }
 
 var errDroppedSolResponse = errors.New("test node dropped response")

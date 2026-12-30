@@ -28,9 +28,11 @@ type AccountEntriesData struct {
 }
 
 type AccountEntriesRequest struct {
-	Kind   string `form:"kind,optional,options=usd_balance|reward_usd|task_points"`
-	Before string `form:"before,optional"`
-	Limit  int    `form:"limit,default=20,range=[1:100]"`
+	BusinessIdx string `form:"businessIdx,optional"`
+	Activity    string `form:"activity,optional,options=posted|held|consumed|released"`
+	Kind        string `form:"kind,optional,options=usd_balance|reward_usd|task_points"`
+	Before      string `form:"before,optional"`
+	Limit       int    `form:"limit,default=20,range=[1:100]"`
 }
 
 type AccountEntriesResponse struct {

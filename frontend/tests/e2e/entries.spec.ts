@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { envelope, mockAccount, seedSession, telegramLaunch } from './auth-fixture';
+import { envelope, mockAccount, seedSession, telegramLaunch, userIdx } from './auth-fixture';
 const base = 'http://127.0.0.1:5173';
 const deposit = { idx: 'entry-2', voucherIdx: 'voucher-2', businessIdx: '01234567890123456', businessType: 'deposit', action: 'post', balancePart: 'available', activity: 'posted', kind: 'usd_balance', unit: 'USD', direction: 'in', amount: '9007199254740993.01', balanceAfter: '9007199254740993.01', createdAt: '2026-10-30T08:00:00Z' };
 const debit = { ...deposit, idx: 'entry-1', voucherIdx: 'voucher-1', businessType: 'transfer', direction: 'out', amount: '5.00', balanceAfter: '9007199254740988.01' };
@@ -183,4 +183,206 @@ test('Telegram finds uncredited App deposits and refreshes a settled order into 
   await expect(receipt.locator('details')).toContainText('12.50 USD');
   expect(requests).toContain('GET /api/v1/user/pending-deposits');
   expect(requests.every(req => req.startsWith('GET ') && !/deposit-quotes|deposit-orders/.test(req))).toBe(true);
+});
+
+const recipientIdx = '09876543210987654';
+const transfer = { idx: debit.businessIdx, counterparty: { idx: recipientIdx, nickname: 'Mia', avatarUrl: '' },
+  amount: '5.00', fee: '0.00', direction: 'out', unit: 'USD', status: 'completed', createdAt: debit.createdAt };
+
+test.describe('Local calendar days', () => {
+  test.use({ timezoneId: 'Asia/Shanghai' });
+  test('date, direction and draft filters keep pagination and separate reservations from spending', async ({ page }) => {
+    await mockAccount(page); await seedSession(page);
+    const calls: string[] = [];
+    const held = { ...debit, idx: 'held', activity: 'held' };
+    const released = { ...debit, idx: 'released', activity: 'released', direction: 'in' };
+    const afterMidnight = { ...debit, createdAt: '2026-10-30T16:00:00Z', activity: 'consumed', balancePart: 'held' };
+    await page.route('**/api/v1/user/account-entries?*', route => {
+      const query = new URL(route.request().url()).searchParams;
+      calls.push(query.toString());
+      return route.fulfill({ json: envelope(query.has('before') ? { entries: [afterMidnight], nextCursor: '' } :
+        { entries: [deposit, held, released], nextCursor: 'entry-next' }) });
+    });
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await page.goto(`${base}/#/records`);
+    await expect(page.getByRole('article')).toHaveCount(3);
+    calls.length = 0;
+    await button('Income').click();
+    await expect(page.getByRole('article')).toHaveCount(1);
+    await button('Expenses').click();
+    await expect(page.getByText(/No matches in loaded records/)).toBeVisible();
+    await button('Filter').click();
+    await page.getByLabel('From date').fill('2026-10-31');
+    await page.getByLabel('To date').fill('2026-10-30');
+    await expect(button('Apply')).toBeDisabled();
+    await page.getByLabel('To date').fill('2026-10-31');
+    await button('Apply').click();
+    await button('Load more').click();
+    await expect(page.getByRole('article')).toContainText('Charged −5.00 USD');
+    await button('Filter').click();
+    await button('Reset').click();
+    await button('Cancel').click();
+    await expect(page.getByText('2026-10-31 – 2026-10-31')).toBeVisible();
+    await button('All').click();
+    await expect(page.getByRole('article')).toHaveCount(1);
+    await button('Clear filters').click();
+    await expect(page.getByRole('article')).toHaveCount(4);
+    expect(calls).toEqual(['limit=20&before=entry-next']);
+  });
+});
+
+test('record history searches by exact ID and activity, distinct from local filters and empty history', async ({ page }) => {
+  await mockAccount(page); await seedSession(page);
+  const empty = 'f'.repeat(32);
+  await page.route('**/api/v1/user/account-entries?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    const matched = q.get('businessIdx') === debit.businessIdx && q.get('activity') === 'posted' && q.get('kind') === 'usd_balance';
+    return route.fulfill({ json: envelope({ entries: matched ? [debit] : q.has('businessIdx') ? [] : [deposit], nextCursor: '' }) });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto(`${base}/#/records?kind=usd_balance`);
+  await button('Filter').click();
+  const input = page.getByLabel('Business ID', { exact: true });
+  await input.fill('123');
+  await expect(button('Apply')).toBeDisabled();
+  await input.fill(' ' + debit.businessIdx + ' ');
+  await page.getByLabel('Ledger activity').selectOption('posted');
+  await button('Apply').click();
+  await expect(page.getByRole('article')).toContainText('Out −5.00 USD');
+  await button('Filter').click();
+  await input.fill(empty);
+  await button('Apply').click();
+  await expect(page.getByText(/No matching records/)).toBeVisible();
+  await expect(page.getByText('No account changes yet.')).toHaveCount(0);
+  await button('Clear filters').first().click();
+  await expect(page.getByRole('article')).toContainText('+9,007,199,254,740,993.01 USD');
+});
+
+test('original payment lookup keeps an unknown result separate and never submits a payment', async ({ page }) => {
+  await mockAccount(page); await seedSession(page);
+  const requestKey = 'payment_lookup_0123456';
+  const storage = 'dexwallet:user:pending-transfer:dexwallet_test:' + userIdx;
+  await page.addInitScript(({ storage, requestKey, recipientIdx }) => {
+    localStorage.setItem(storage, JSON.stringify({ requestKey, recipientIdx, amount: '5' }));
+    localStorage.setItem(storage + '-other', JSON.stringify({ requestKey: 'another_request_001', recipientIdx, amount: '9' }));
+  }, { storage, requestKey, recipientIdx });
+  const calls: string[] = [];
+  await page.route('**/api/v1/user/transfers/**', route => {
+    calls.push(route.request().method() + ' ' + new URL(route.request().url()).pathname);
+    if (calls.length === 1) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'missing', traceId: 'test' } });
+    if (calls.length === 2) return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'unavailable', traceId: 'test' } });
+    return route.fulfill({ json: envelope(calls.length === 3 ? { ...transfer, amount: '55.00' } : transfer) });
+  });
+  await page.route('**/api/v1/user/account-entries?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: envelope({ entries: q.get('businessIdx') === transfer.idx ? [debit] : [], nextCursor: '' }) });
+  });
+  const writes: string[] = [];
+  page.on('request', req => { if (req.method() === 'POST') writes.push(req.url()); });
+  await page.goto(`${base}/#/records`);
+  const pending = page.getByRole('region', { name: 'Payment awaiting confirmation' });
+  await expect(pending).toContainText('5 USD');
+  await expect(pending).toContainText(recipientIdx);
+  await expect(pending.getByRole('button')).toHaveCount(1);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await pending.getByRole('button', { name: 'Check original payment' }).click();
+    await expect(pending.getByRole('status')).toContainText('Still unconfirmed');
+    await expect(pending.getByRole('button', { name: 'Check original payment' })).toBeEnabled();
+    await expect(pending).toContainText(requestKey);
+    await expect(page.getByRole('article')).toHaveCount(0);
+    expect(await page.evaluate(key => localStorage.getItem(key), storage)).toContain(requestKey);
+  }
+  await pending.getByRole('button').click();
+  await expect(page.getByRole('article')).toContainText('Out −5.00 USD');
+  await expect(pending).toHaveCount(0);
+  expect(calls).toEqual(Array(4).fill('GET /api/v1/user/transfers/by-request/' + requestKey));
+  expect(writes).toEqual([]);
+  expect(await page.evaluate(key => localStorage.getItem(key), storage)).toBeNull();
+  expect(await page.evaluate(key => localStorage.getItem(key + '-other'), storage)).toContain('another_request_001');
+});
+
+test('recent and paged entries open the original detail and restore the filtered list and scroll', async ({ page }) => {
+  await mockAccount(page); await seedSession(page);
+  let reads = 0;
+  await page.route('**/api/v1/user/account-entries?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get('limit') === '3') return route.fulfill({ json: envelope({ entries: [debit], nextCursor: 'more' }) });
+    reads++;
+    return route.fulfill({ json: envelope(query.has('before') ? { entries: [debit], nextCursor: '' } :
+      { entries: Array.from({ length: 6 }, (_, i) => ({ ...debit, idx: 'earlier-' + i, businessIdx: '0111111111111111' + i })), nextCursor: 'more' }) });
+  });
+  await page.route('**/api/v1/user/transfers/' + transfer.idx, route => route.fulfill({ json: envelope(transfer) }));
+  const link = (name: string) => page.getByRole('link', { name, exact: true });
+  await page.goto(`${base}/#/wallet`);
+  await link(transfer.idx).click();
+  await expect(page).toHaveURL(`${base}/#/transfers/${transfer.idx}`);
+  await expect(page.getByRole('article')).toContainText('Mia');
+  await link('Back').click();
+  await link('View all records').click();
+  await page.getByRole('button', { name: 'Expenses' }).click();
+  await page.getByRole('button', { name: 'Load more' }).click();
+  // Center the row above the fixed tab bar so the click itself doesn't auto-scroll.
+  await link(transfer.idx).evaluate(element => element.scrollIntoView({ block: 'center' }));
+  const beforeDetail = reads;
+  const scroll = await page.evaluate(() => window.scrollY);
+  expect(scroll).toBeGreaterThan(400);
+  await link(transfer.idx).click();
+  await expect(page).toHaveURL(`${base}/#/transfers/${transfer.idx}`);
+  await expect(page.getByRole('article')).toContainText('Mia');
+  await link('Back').click();
+  await expect(page.getByRole('article')).toHaveCount(7);
+  await expect(page.getByRole('button', { name: 'Expenses' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(scroll, 0);
+  expect(reads).toBe(beforeDetail);
+});
+
+test('receive opens USD income only, return and reset work, and Chinese filters fit on a phone', async ({ page }) => {
+  await mockAccount(page); await seedSession(page);
+  await page.addInitScript(() => localStorage.setItem('dexwallet:user:language', 'zh-CN'));
+  await page.route('**/api/v1/user/receive-code', route => route.fulfill({ json: envelope({ url: 'https://example.test', user: transfer.counterparty }) }));
+  await page.route('**/api/v1/user/account-entries?*', route => {
+    const q = new URL(route.request().url()).searchParams;
+    const incoming = { ...debit, idx: 'in', amount: '25.00', balanceAfter: '78.90', businessIdx: recipientIdx, direction: 'in' };
+    return route.fulfill({ json: envelope({ entries: q.get('kind') === 'usd_balance' ? [incoming, { ...debit, balanceAfter: '53.90' }] : [points], nextCursor: '' }) });
+  });
+  await page.goto(`${base}/#/receive`);
+  await page.getByRole('link', { name: '查看收款记录' }).click();
+  await expect(page.getByRole('article')).toContainText('+25.00 USD');
+  await page.getByRole('link', { name: '返回', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/#/receive`);
+  await page.getByRole('link', { name: '查看收款记录' }).click();
+  await page.getByRole('button', { name: '全部', exact: true }).click();
+  await expect(page.getByRole('article')).toHaveCount(2);
+  await page.screenshot({ path: `test-results/records-zh-${test.info().project.name}.png` });
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await page.setViewportSize({ width: 350, height: 780 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: '应用', exact: true }).evaluate(button => button.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: `test-results/filters-zh-${test.info().project.name}.png` });
+});
+
+test('a mismatched transfer detail never substitutes another receipt for the selected row', async ({ page }) => {
+  await mockAccount(page); await seedSession(page);
+  await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({ entries: [debit], nextCursor: '' }) }));
+  let mismatch = true;
+  await page.route('**/api/v1/user/transfers/' + transfer.idx, route => route.fulfill({
+    json: envelope(mismatch ? { ...transfer, idx: '01111111111111111' } : transfer),
+  }));
+  await page.route('**/api/v1/user/withdrawals*', route => route.fulfill({ json: envelope({ items: [], nextCursor: '' }) }));
+  await page.goto(`${base}/#/balance?kind=usd_balance`);
+  await expect(page.getByRole('link', { name: transfer.idx })).toBeVisible();
+  const before = await page.evaluate(() => history.length);
+  await page.getByRole('button', { name: 'Expenses', exact: true }).click();
+  await expect(page).toHaveURL(/direction=out/);
+  expect(await page.evaluate(() => history.length)).toBe(before);
+  await page.getByRole('link', { name: transfer.idx }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('Transfer completed')).toHaveCount(0);
+  mismatch = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('article')).toContainText(transfer.idx);
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/#/balance?kind=usd_balance&direction=out`);
+  await expect(page.getByRole('region', { name: 'USD balance' })).toContainText('Available');
+  await expect(page.getByRole('button', { name: 'Expenses' })).toHaveAttribute('aria-pressed', 'true');
 });

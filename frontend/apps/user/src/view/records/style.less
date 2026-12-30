@@ -16,3 +16,64 @@
 
 .record-hold { color: #52675c; }
 .deposit-credit-receipt summary { cursor: pointer; color: #186644; padding-block: 6px; }
+
+.account-records, .recent-records {
+  font-size: 14px;
+  .records-controls { align-items: center; flex-wrap: wrap; gap: 8px; }
+  .records-controls label { margin: 0; flex: 1; color: #52675c; font-size: 12px; }
+  .records-controls select { display: block; width: 100%; margin-top: 4px; font-size: 14px; color: #183b31; }
+  .records-controls .adm-button { min-height: 42px; margin: auto 0 0; font-size: 13px; }
+  .records-note, .record-count { color: #52675c; font-size: 13px; margin: 10px 0; }
+  .records-note a, .records-controls a { font-weight: 600; white-space: nowrap; }
+  .records-list { margin: 12px 0; }
+  .records-list li { padding: 16px; border-radius: 16px; }
+  .records-list article { position: relative; }
+  .records-list dd a { font-family: ui-monospace, monospace; text-decoration: underline; text-underline-offset: 3px; }
+  .records-list dd a::after { content: ''; position: absolute; inset: -12px; }
+  .record-title { align-items: center; gap: 6px; }
+  .record-title span { border-radius: 6px; font-size: 12px; padding: 4px 6px; background: #f2f6f1; }
+  .record-amount { margin: 10px 0; font-variant-numeric: tabular-nums; }
+  .records-list dl { margin: 0; gap: 6px; font-variant-numeric: tabular-nums; }
+  .records-empty { padding: 22px; text-align: center; border-radius: 14px; background: #eef4ef; }
+  .records-empty p { margin: 0 0 12px; }
+  button:not(.adm-button) { color: #206657; cursor: pointer; border: 0; background: transparent; font: inherit; font-weight: 600; min-height: 42px; }
+  button:disabled { opacity: .5; cursor: default; }
+}
+.recent-records {
+  margin-top: 30px;
+  h2 { margin: 0; font-size: 18px; }
+  .record-amount { font-size: 18px; margin: 6px 0; }
+  .records-list article > dl > :nth-child(-n+2) { display: none; }
+}
+.record-tabs {
+  display: flex; align-items: center; justify-content: space-between; margin-top: 14px; gap: 6px;
+  [role=group] { display: flex; flex: 1; gap: 2px; background: #eaf0ea; border-radius: 13px; padding: 3px; }
+  [role=group] button { flex: 1 0 auto; padding: 0 6px; min-height: 36px; border-radius: 10px; font-size: 13px; font-weight: 500; }
+  [role=group] button[aria-pressed=true] { color: white; background: #206657; font-weight: 600; }
+  .record-open { display: flex; align-items: center; gap: 5px; padding: 0 6px; }
+  svg { stroke: currentColor; stroke-width: 1.65; width: 19px; fill: none; }
+}
+.record-filters, .record-pending {
+  display: grid; gap: 12px; background: white; border: 1px solid #d5e3d9; border-radius: 16px; padding: 16px; margin: 14px 0; overflow-wrap: anywhere;
+  [role=alert] { color: #a13424; }
+  label { display: grid; gap: 6px; min-width: 0; margin: 0; font-size: 13px; color: #52675c; }
+  input, select { min-width: 0; width: 100%; max-width: 100%; min-height: 42px; padding: 8px; border: 1px solid #beccc2; border-radius: 8px; color: #183b31; font-size: 14px; background: white; }
+  input[type=date] { appearance: none; font-size: 13px; padding-inline: 4px; }
+  .record-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 10px; }
+  .record-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .record-actions button:first-child { margin-right: auto; }
+  .record-actions button[type=submit] { padding-inline: 20px; background: #206657; color: white; border-radius: 10px; }
+}
+.record-pending {
+  background: #fff7e0; border-color: #ebd591; color: #624500; margin-top: 0;
+  p { margin: 0; font-size: 13px; line-height: 1.5; }
+  button[type=button] { background: white; border-radius: 10px; }
+}
+.record-applied {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; align-items: center; font-size: 13px;
+  span { background: #eaf0ea; padding: 6px 10px; border-radius: 8px; overflow-wrap: anywhere; }
+}
+@media (max-width: 375px) {
+  .record-tabs { flex-wrap: wrap; }
+  .transfer-page .account-records { margin-inline: -18px; }
+}

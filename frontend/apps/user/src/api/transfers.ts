@@ -28,4 +28,8 @@ export const resolveTarget = (body: TransferTargetRequest, ticket: Session) => u
 export const getTransferPolicy = (ticket: Session) => userRequest('/v1/user/transfer-policy', decodeData<TransferPolicyData>, {}, ticket);
 export const submitTransfer = (body: SubmitTransferRequest, ticket: Session) => userRequest('/v1/user/transfers', decodeTransfer, { method: 'POST', body }, ticket);
 export const findTransfer = (key: string, ticket: Session) => userRequest(`/v1/user/transfers/by-request/${encodeURIComponent(key)}`, decodeTransfer, {}, ticket);
-export const getTransfer = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/transfers/${encodeURIComponent(idx)}`, decodeTransfer, { signal });
+export const getTransfer = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/transfers/${encodeURIComponent(idx)}`, value => {
+  const data = decodeTransfer(value);
+  if (data.idx !== idx) throw new TypeError('Mismatched transfer');
+  return data;
+}, { signal });

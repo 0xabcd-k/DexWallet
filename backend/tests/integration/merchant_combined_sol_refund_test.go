@@ -48,7 +48,7 @@ func (f merchantSolFixture) checkSplitRefund(t *testing.T, payer, merchant, held
 	if completed == 0 {
 		return
 	}
-	entries, err := am.NewUserAccountModel(sqlx.NewSqlConnFromDB(f.db)).ListEntries(context.Background(), 1, am.KindUSD, 0, 1)
+	entries, err := am.NewUserAccountModel(sqlx.NewSqlConnFromDB(f.db)).ListEntries(context.Background(), 1, am.StatementFilter{Kind: am.KindUSD}, 0, 1)
 	if err != nil || len(entries) != 1 || entries[0].MerchantOrderToken != combinedTestToken || entries[0].BusinessType != "merchant_sol_refund" || entries[0].Amount.String() != "0.01" {
 		t.Fatal("original payer statement", entries, err)
 	}

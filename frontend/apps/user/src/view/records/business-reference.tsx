@@ -9,10 +9,13 @@ const detailPaths = new Map([
   ['reward', '/reward-grants'],
 ]);
 
-export function BusinessReference({ type, idx }: { type: string; idx: string }) {
+export function BusinessReference({ type, idx, token, onFollow }: { type: string; idx: string; token?: string | undefined; onFollow?: (to: string) => void }) {
   const location = useLocation();
   const path = detailPaths.get(type);
-  return path
-    ? <Link to={`${path}/${encodeURIComponent(idx)}`} state={{ from: location.pathname + location.search }}>{idx}</Link>
+  const to = token ? `/checkout/${token}` : path && `${path}/${encodeURIComponent(idx)}`;
+  return to
+    ? <Link to={to} state={{ from: location.pathname + location.search }} onClick={event => {
+      if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onFollow?.(to);
+    }}>{idx}</Link>
     : <>{idx}</>;
 }

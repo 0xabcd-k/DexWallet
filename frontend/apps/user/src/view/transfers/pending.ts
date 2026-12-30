@@ -1,5 +1,5 @@
-import { isRecord } from '@dexwallet/api-client';
-import type { SubmitTransferRequest } from '@dexwallet/api-contract/platform';
+import { ApiError, isRecord } from '@dexwallet/api-client';
+import type { SubmitTransferRequest, TransferData } from '@dexwallet/api-contract/platform';
 import { randomToken } from '../../app/random';
 import { cents } from '../../api/transfers';
 export const pendingPrefix = 'dexwallet:user:pending-transfer:';
@@ -20,6 +20,12 @@ export function savePending(storage: Pick<Storage, 'getItem' | 'setItem'>, idx: 
   storage.setItem(pendingPrefix + idx, serialized);
   if (storage.getItem(pendingPrefix + idx) !== serialized) throw new Error('Transfer persistence failed');
   return next;
+}
+export function confirmPending(storage: Storage, owner: string, saved: PendingTransfer, data: TransferData) {
+  if (data.direction !== 'out' || data.counterparty.idx !== saved.recipientIdx || cents(data.amount) !== cents(saved.amount)) {
+    throw new ApiError('protocol');
+  }
+  clearPending(storage, owner, saved.requestKey);
 }
 export function clearPending(storage: Storage, idx: string, key: string) {
   if (readPending(storage, idx)?.requestKey === key) storage.removeItem(pendingPrefix + idx);

@@ -66,43 +66,50 @@ const (
 	BusinessPayment                BusinessType = "payment"
 )
 
+// Both rendering and exact statement lookup use the same business ID namespaces.
+var businessIDKinds = map[BusinessType]idcodec.Kind{
+	BusinessMerchantTONRefund:      idcodec.MerchantTONRefund,
+	BusinessMerchantBaseRefund:     idcodec.MerchantBaseRefund,
+	BusinessMerchantTONFee:         idcodec.TONSettlementAttempt,
+	BusinessMerchantNileFee:        idcodec.NileSettlementAttempt,
+	BusinessMerchantBaseFee:        idcodec.BaseSettlementAttempt,
+	BusinessMerchantSolSettlement:  idcodec.MerchantSolSettlement,
+	BusinessMerchantBaseSettlement: idcodec.MerchantSolSettlement,
+	BusinessMerchantNileSettlement: idcodec.MerchantSolSettlement,
+	BusinessMerchantTONSettlement:  idcodec.MerchantSolSettlement,
+	BusinessMerchantSolFee:         idcodec.SolSettlementAttempt,
+	BusinessMerchantSolRefund:      idcodec.MerchantSolRefund,
+	BusinessMerchantRefund:         idcodec.MerchantRefund,
+	BusinessRewardTransfer:         idcodec.RewardTransfer,
+	BusinessDraw:                   idcodec.PointDraw,
+	BusinessTransfer:               idcodec.Transfer,
+	BusinessDeposit:                idcodec.Deposit,
+	BusinessSolGasFee:              idcodec.Deposit,
+	BusinessBaseGasFee:             idcodec.Deposit,
+	BusinessBaseDepositGasFee:      idcodec.Deposit,
+	BusinessTONDepositGasFee:       idcodec.Deposit,
+	BusinessReward:                 idcodec.RewardGrant,
+	BusinessWithdrawal:             idcodec.Withdrawal,
+	BusinessWithdrawalFee:          idcodec.Withdrawal,
+	BusinessTONShortfallFee:        idcodec.Payment,
+	BusinessBaseShortfallFee:       idcodec.Payment,
+	BusinessSolShortfallFee:        idcodec.Payment,
+	BusinessCombinedTONReturn:      idcodec.Payment,
+	BusinessCombinedTONPrincipal:   idcodec.Payment,
+	BusinessCombinedBaseReturn:     idcodec.Payment,
+	BusinessCombinedBasePrincipal:  idcodec.Payment,
+	BusinessCombinedReturnATA:      idcodec.Payment,
+	BusinessCombinedSolReturn:      idcodec.Payment,
+	BusinessCombinedSolPrincipal:   idcodec.Payment,
+	BusinessCombinedSolFailure:     idcodec.Payment,
+	BusinessPayment:                idcodec.Payment,
+	BusinessTONMerchantChange:      idcodec.Payment,
+	BusinessTONMerchantFailure:     idcodec.Payment,
+}
+
 func (b BusinessType) IDKind() (idcodec.Kind, bool) {
-	switch b {
-	case BusinessMerchantTONRefund:
-		return idcodec.MerchantTONRefund, true
-	case BusinessMerchantBaseRefund:
-		return idcodec.MerchantBaseRefund, true
-	case BusinessMerchantTONFee:
-		return idcodec.TONSettlementAttempt, true
-	case BusinessMerchantNileFee:
-		return idcodec.NileSettlementAttempt, true
-	case BusinessMerchantBaseFee:
-		return idcodec.BaseSettlementAttempt, true
-	case BusinessMerchantSolSettlement, BusinessMerchantBaseSettlement, BusinessMerchantNileSettlement, BusinessMerchantTONSettlement:
-		return idcodec.MerchantSolSettlement, true
-	case BusinessMerchantSolFee:
-		return idcodec.SolSettlementAttempt, true
-	case BusinessMerchantSolRefund:
-		return idcodec.MerchantSolRefund, true
-	case BusinessMerchantRefund:
-		return idcodec.MerchantRefund, true
-	case BusinessRewardTransfer:
-		return idcodec.RewardTransfer, true
-	case BusinessDraw:
-		return idcodec.PointDraw, true
-	case BusinessTransfer:
-		return idcodec.Transfer, true
-	case BusinessDeposit, BusinessSolGasFee, BusinessBaseGasFee, BusinessBaseDepositGasFee, BusinessTONDepositGasFee:
-		return idcodec.Deposit, true
-	case BusinessReward:
-		return idcodec.RewardGrant, true
-	case BusinessWithdrawal, BusinessWithdrawalFee:
-		return idcodec.Withdrawal, true
-	case BusinessTONShortfallFee, BusinessBaseShortfallFee, BusinessSolShortfallFee, BusinessCombinedTONReturn, BusinessCombinedTONPrincipal, BusinessCombinedBaseReturn, BusinessCombinedBasePrincipal, BusinessCombinedReturnATA, BusinessCombinedSolReturn, BusinessCombinedSolPrincipal, BusinessCombinedSolFailure, BusinessPayment, BusinessTONMerchantChange, BusinessTONMerchantFailure:
-		return idcodec.Payment, true
-	default:
-		return "", false
-	}
+	kind, ok := businessIDKinds[b]
+	return kind, ok
 }
 
 type Action string

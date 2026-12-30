@@ -39,7 +39,7 @@ func checkLedgerHTTP(t *testing.T, s *shared.ServiceContext, userID, otherID int
 	if data := read("/v1/user/account-entries"); len(data.Entries) != 0 || data.NextCursor != "" {
 		t.Fatal("initial statement", data)
 	}
-	for _, query := range []string{"kind=bad", "before=1", "limit=0", "limit=101", "limit=bad"} {
+	for _, query := range []string{"kind=bad", "businessIdx=1", "activity=paid", "before=1", "limit=0", "limit=101", "limit=bad"} {
 		call("GET", "/v1/user/account-entries?"+query, token, nil, 400, "INVALID_ARGUMENT")
 	}
 	posts := []account.Posting{
@@ -88,6 +88,17 @@ func checkLedgerHTTP(t *testing.T, s *shared.ServiceContext, userID, otherID int
 		codec, _ := idcodec.New(s.Config.IDSecret, kind)
 		if id, err := codec.Decode(entry.BusinessIdx); err != nil || id != 1 {
 			t.Fatal("source idx", id, err)
+		}
+	}
+	// All fixture businesses use internal ID 1. The reference must select the
+	// exact namespace before pagination, and only this user's side.
+	exact := "/v1/user/account-entries?kind=usd_balance&activity=posted&businessIdx=" + second.Entries[0].BusinessIdx
+	if got := read(exact + "&limit=1"); len(got.Entries) != 1 || got.Entries[0].Idx != second.Entries[0].Idx || got.NextCursor != "" {
+		t.Fatal("exact transfer", got)
+	}
+	for _, path := range []string{exact + "&before=" + second.Entries[0].Idx, "/v1/user/account-entries?kind=reward_usd&businessIdx=" + second.Entries[0].BusinessIdx, "/v1/user/account-entries?activity=held", "/v1/user/account-entries?businessIdx=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} {
+		if got := read(path); len(got.Entries) != 0 || got.NextCursor != "" {
+			t.Fatal("unexpected match", path, got)
 		}
 	}
 	// A cursor is only a position, never an account selector.

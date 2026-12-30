@@ -67,8 +67,8 @@ type statementStore struct {
 	limit   int
 }
 
-func (s *statementStore) ListEntries(_ context.Context, id int64, kind string, before int64, limit int) ([]model.StatementEntry, error) {
-	s.owner, s.kind, s.before, s.limit = id, kind, before, limit
+func (s *statementStore) ListEntries(_ context.Context, id int64, filter model.StatementFilter, before int64, limit int) ([]model.StatementEntry, error) {
+	s.owner, s.kind, s.before, s.limit = id, filter.Kind, before, limit
 	return s.entries, s.err
 }
 func TestStatementValidatesFinancialDataAndPreservesErrors(t *testing.T) {

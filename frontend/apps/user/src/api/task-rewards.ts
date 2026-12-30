@@ -29,7 +29,11 @@ export const getCompletions = (taskIdx: string, before: string, signal: AbortSig
 export const createInvitation = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/tasks/${encodeURIComponent(idx)}/invitation`, decodeData<TaskInvitationData>, { method: 'POST', signal });
 export const getInvitation = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/task-invitations/${encodeURIComponent(idx)}`, decodeData<TaskInvitationData>, { signal });
 export const getRewardSummary = (signal: AbortSignal) => userRequest('/v1/user/reward-summary', decodeData<RewardSummaryData>, { signal });
-export const getRewardGrant = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/reward-grants/${encodeURIComponent(idx)}`, decodeData<RewardGrantData>, { signal });
+export const getRewardGrant = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/reward-grants/${encodeURIComponent(idx)}`, value => {
+  const data = decodeData<RewardGrantData>(value);
+  if (!validGrant(data) || data.idx !== idx) throw new TypeError('Invalid reward grant');
+  return data;
+}, { signal });
 
 export interface EarningsFilter {
   friendIdx: string;

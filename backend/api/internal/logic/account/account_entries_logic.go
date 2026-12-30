@@ -60,7 +60,11 @@ func ReadEntries(ctx context.Context, services *svc.ServiceContext, userID int64
 			return nil, apperror.New(apperror.InvalidArgument, err)
 		}
 	}
-	page, err := services.Accounts.Entries(ctx, userID, req.Kind, before, req.Limit)
+	filter, err := accountlogic.StatementFilter(services.Config.IDSecret, req.Kind, req.Activity, req.BusinessIdx)
+	if err != nil {
+		return nil, err
+	}
+	page, err := services.Accounts.FilteredEntries(ctx, userID, filter, before, req.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +77,7 @@ func ReadEntries(ctx context.Context, services *svc.ServiceContext, userID int64
 	}
 	data := types.AccountEntriesData{Entries: make([]types.AccountEntry, 0, len(page.Entries))}
 	for _, row := range page.Entries {
-		entry := types.AccountEntry{BalancePart: row.BalancePart, Activity: accountlogic.EntryActivity(row), BusinessType: row.BusinessType, Action: row.Action, Kind: row.Kind, Unit: row.Unit, Direction: accountlogic.DirectionIn, CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339Nano)}
+		entry := types.AccountEntry{BalancePart: row.BalancePart, Activity: row.Activity, BusinessType: row.BusinessType, Action: row.Action, Kind: row.Kind, Unit: row.Unit, Direction: accountlogic.DirectionIn, CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339Nano)}
 		if includeCheckout {
 			entry.MerchantOrderToken = row.MerchantOrderToken
 		}

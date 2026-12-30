@@ -30,7 +30,9 @@ test('Telegram opens the same read-only withdrawal from a USD entry and its sepa
     }
   });
   await page.route('**/api/v1/user/account-entries?*', route => {
-    expect(new URL(route.request().url()).searchParams.get('kind')).toBe('usd_balance');
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get('limit') === '3') return route.fulfill({ json: envelope({ entries: [], nextCursor: '' }) });
+    expect(query.get('kind')).toBe('usd_balance');
     return route.fulfill({ json: envelope({ entries: [entry], nextCursor: '' }) });
   });
   await page.route('**/api/v1/user/account-holds?*', route => route.fulfill({ json: envelope({ holds: [feeHold], nextCursor: '' }) }));

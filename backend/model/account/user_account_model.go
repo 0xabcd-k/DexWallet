@@ -20,7 +20,7 @@ type (
 		FindForUpdate(context.Context, int64, string) (*UserAccount, error)
 		SetBalances(context.Context, int64, decimal.Decimal, decimal.Decimal) error
 		ListHolds(context.Context, int64, string, int64, int) ([]AccountHold, error)
-		ListEntries(context.Context, int64, string, int64, int) ([]StatementEntry, error)
+		ListEntries(context.Context, int64, StatementFilter, int64, int) ([]StatementEntry, error)
 	}
 
 	customUserAccountModel struct {

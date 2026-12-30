@@ -56,7 +56,8 @@ export function RewardGrantDetail() {
   const source = isRecord(state) && state.owner === auth.session.credential?.idx && state.grantIdx === idx &&
     typeof state.peerIdx === 'string' && typeof state.peerNickname === 'string'
     ? { from: state.from, peerIdx: state.peerIdx, peerNickname: state.peerNickname } : undefined;
-  const from = safeReturn(source, '/invitations');
+  const origin = safeReturn(state, '');
+  const from = /^\/(records|balance|wallet)(\?|$)/.test(origin) ? origin : safeReturn(source, '/invitations');
   return <TaskScreen from={from}>
     <div className="task-summary"><StoredResult key={`${auth.session.generation}:${idx}`} idx={idx} grant peer={source} /></div>
   </TaskScreen>;

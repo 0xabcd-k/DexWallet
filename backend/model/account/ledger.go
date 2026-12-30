@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -27,6 +28,7 @@ func (m *customUserAccountModel) SetBalances(ctx context.Context, id int64, bala
 
 // StatementEntry deliberately omits counterpart accounts and system entries.
 type StatementEntry struct {
+	Activity           string          `db:"activity"`
 	MerchantOrderToken string          `db:"merchant_order_token"`
 	ID                 int64           `db:"id"`
 	VoucherID          int64           `db:"voucher_id"`
@@ -45,10 +47,24 @@ type StatementEntry struct {
 	CreatedAt          time.Time       `db:"created_at"`
 }
 
+type StatementFilter struct {
+	Kind, Activity  string
+	DepositOrderIdx string
+	// A non-nil map restricts the query even if no namespace could decode the idx.
+	BusinessIDs map[string]int64
+}
+
+// A consume voucher can also credit the recipient's available balance.
+// Classify the individual leg identically for filtering and display.
+const statementActivity = `CASE WHEN v.action='hold' THEN 'held' WHEN v.action='release' THEN 'released'
+    WHEN v.action='consume' AND e.balance_part='held' THEN 'consumed' ELSE 'posted' END`
+const statementDeposit = `COALESCE(d.order_idx,b.quote_idx,t.quote_idx,w.quote_idx,'')`
+
 // Only a committed credit voucher links a statement to the original deposit.
 // Compare the quote owner with the credited account without returning the payer ID.
-func (m *customUserAccountModel) ListEntries(ctx context.Context, userID int64, kind string, before int64, limit int) ([]StatementEntry, error) {
-	query := `SELECT e.id,e.voucher_id,v.business_type,v.business_id,COALESCE(d.order_idx,b.quote_idx,t.quote_idx,w.quote_idx,'') AS deposit_order_idx,
+func (m *customUserAccountModel) ListEntries(ctx context.Context, userID int64, filter StatementFilter, before int64, limit int) ([]StatementEntry, error) {
+	query := `SELECT e.id,e.voucher_id,v.business_type,v.business_id,` + statementDeposit + ` AS deposit_order_idx,
+        ` + statementActivity + ` AS activity,
 		COALESCE(q.snapshot_json->>'$.AssetID','') AS deposit_asset_id, COALESCE(q.user_id=a.user_id,0) AS deposit_self_funded,
 		COALESCE(o.share_token,'') AS merchant_order_token, v.action,a.kind,e.unit,e.side,e.amount,e.balance_after,e.balance_part,v.created_at
 		FROM user_account a JOIN ledger_entry e ON e.account_id=a.id JOIN ledger_voucher v ON v.id=e.voucher_id
@@ -66,9 +82,27 @@ func (m *customUserAccountModel) ListEntries(ctx context.Context, userID int64, 
 		LEFT JOIN deposit_quote_confirmation q ON q.quote_idx=COALESCE(d.quote_idx,b.quote_idx,t.quote_idx,w.quote_idx)
 		WHERE a.user_id=? AND NOT(e.balance_part='held' AND v.action IN ('hold','release'))`
 	args := []any{userID}
-	if kind != "" {
+	if filter.Kind != "" {
 		query += " AND a.kind=?"
-		args = append(args, kind)
+		args = append(args, filter.Kind)
+	}
+	if filter.Activity != "" {
+		query += " AND " + statementActivity + "=?"
+		args = append(args, filter.Activity)
+	}
+	if filter.DepositOrderIdx != "" {
+		query += " AND " + statementDeposit + "=?"
+		args = append(args, filter.DepositOrderIdx)
+	} else if filter.BusinessIDs != nil {
+		if len(filter.BusinessIDs) == 0 {
+			return []StatementEntry{}, nil
+		}
+		// Never match a hidden internal ID in place of a public deposit order number.
+		query += " AND " + statementDeposit + "='' AND (v.business_type,v.business_id) IN (" +
+			strings.TrimSuffix(strings.Repeat("(?,?),", len(filter.BusinessIDs)), ",") + ")"
+		for business, id := range filter.BusinessIDs {
+			args = append(args, business, id)
+		}
 	}
 	if before > 0 {
 		query += " AND e.id<?"

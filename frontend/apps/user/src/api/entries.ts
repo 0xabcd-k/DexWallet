@@ -39,10 +39,19 @@ export const decodeEntries: Decoder<AccountEntriesData> = value => {
   return { entries, nextCursor: value.data.nextCursor };
 };
 
-export function getEntries(kind: string, before: string, signal: AbortSignal) {
-  const request: AccountEntriesRequestParams = { kind, before, limit: ENTRY_PAGE_SIZE };
-  const query = new URLSearchParams({ limit: String(request.limit) });
-  if (request.kind) query.set('kind', request.kind);
-  if (request.before) query.set('before', request.before);
-  return userRequest(`/v1/user/account-entries?${query}`, decodeEntries, { signal });
+export type StatementQuery = Pick<AccountEntriesRequestParams, 'kind' | 'businessIdx' | 'activity'>;
+
+export function getEntries(filters: StatementQuery, before: string, signal: AbortSignal, limit = ENTRY_PAGE_SIZE) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (filters.kind) query.set('kind', filters.kind);
+  if (filters.businessIdx) query.set('businessIdx', filters.businessIdx);
+  if (filters.activity) query.set('activity', filters.activity);
+  if (before) query.set('before', before);
+  return userRequest(`/v1/user/account-entries?${query}`, value => {
+    const page = decodeEntries(value);
+    if (page.entries.some(entry => (filters.kind && filters.kind !== entry.kind) ||
+        (filters.businessIdx && filters.businessIdx !== entry.businessIdx) ||
+        (filters.activity && filters.activity !== entry.activity))) throw new TypeError('Mismatched statement filter');
+    return page;
+  }, { signal });
 }

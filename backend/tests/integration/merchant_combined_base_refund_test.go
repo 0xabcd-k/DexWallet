@@ -36,7 +36,7 @@ func checkCombinedBaseRefund(t *testing.T, db *sql.DB, payer, merchant, held str
 	if completed == 0 {
 		return
 	}
-	rows, err := am.NewUserAccountModel(sqlx.NewSqlConnFromDB(db)).ListEntries(context.Background(), 1, am.KindUSD, 0, 1)
+	rows, err := am.NewUserAccountModel(sqlx.NewSqlConnFromDB(db)).ListEntries(context.Background(), 1, am.StatementFilter{Kind: am.KindUSD}, 0, 1)
 	if err != nil || len(rows) != 1 || rows[0].MerchantOrderToken != strings.Repeat("a", 32) || rows[0].BusinessType != "merchant_base_refund" || rows[0].Amount.String() != "0.01" {
 		t.Fatal("original payer's statement", rows, err)
 	}

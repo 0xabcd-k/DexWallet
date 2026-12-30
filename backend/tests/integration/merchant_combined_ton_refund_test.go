@@ -35,7 +35,7 @@ func (f tonPaidFixture) checkCombinedTONCredit(t *testing.T, settled bool) {
 	if !settled {
 		return
 	}
-	rows, err := am.NewUserAccountModel(sqlx.NewSqlConnFromDB(f.db)).ListEntries(f.ctx, 1, am.KindUSD, 0, 1)
+	rows, err := am.NewUserAccountModel(sqlx.NewSqlConnFromDB(f.db)).ListEntries(f.ctx, 1, am.StatementFilter{Kind: am.KindUSD}, 0, 1)
 	if err != nil || len(rows) != 1 || rows[0].MerchantOrderToken != strings.Repeat("b", 32) || rows[0].BusinessType != "merchant_ton_refund" || rows[0].Amount.String() != "3" {
 		t.Fatal("missing combined TON statement", rows, err)
 	}
@@ -108,7 +108,8 @@ func TestMerchantCombinedTONRefundSource(t *testing.T) {
 	if err = m.Migrate(113); err == nil || !strings.Contains(err.Error(), "ck_ton_combined_refund_rollback") {
 		t.Fatal("downgraded across combined TON refund", err)
 	}
-	f.check(t, "12.50", "11.17", 0)
+	// Later settlement tables are gone after downgrade. Verify the preserved ledger directly.
+	f.checkTONAccounting(t, "12.50", "11.17", 0)
 }
 
 func TestMerchantCombinedTONUSDTRefundAuthorization(t *testing.T) {
@@ -191,5 +192,6 @@ func TestMerchantCombinedTONUSDTRefundAuthorization(t *testing.T) {
 	if err = m.Migrate(114); err == nil || !strings.Contains(err.Error(), "ck_ton_refund_combined") {
 		t.Fatal("lost combined token refund", err)
 	}
-	f.check(t, "12.50", "6.21", 0)
+	// Later settlement tables are gone after downgrade. Verify the preserved ledger directly.
+	f.checkTONAccounting(t, "12.50", "6.21", 0)
 }

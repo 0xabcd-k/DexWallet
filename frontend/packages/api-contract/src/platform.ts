@@ -28,6 +28,8 @@ export interface AccountEntriesData {
 export interface AccountEntriesRequest {
 }
 export interface AccountEntriesRequestParams {
+	businessIdx?: string
+	activity?: string
 	kind?: string
 	before?: string
 	limit: number

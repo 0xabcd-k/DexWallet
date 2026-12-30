@@ -49,6 +49,7 @@ function BalanceReceive({ tabs }: { tabs?: ReactNode }) {
     {tabs}<p>{t('personalCodeNote')}</p>
       {link && <><label>{t('receiveLink')}<input readOnly value={link} onFocus={e => e.target.select()} /></label><Button onClick={() => { void navigator.clipboard.writeText(link).then(() => setCopied(true), setError); }}>{t(copied ? 'copied' : 'copyLink')}</Button></>}
 
+    <p><Link to="/records?kind=usd_balance&direction=in&source=receive">{t('recordsReceived')}</Link></p>
     {error ? <><Failure error={error} /><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></> : !data && <p role="status">{t('common:loading')}</p>}
   </>;
 }

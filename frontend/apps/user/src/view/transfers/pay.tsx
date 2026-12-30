@@ -8,7 +8,7 @@ import { AccountKind, getBalances } from '../../api/balances';
 import { cents, findTransfer, getTransferPolicy, resolveTarget, submitTransfer } from '../../api/transfers';
 import { Failure, useAuth } from '../../auth/context';
 import { session, type Session } from '../../auth/session';
-import { clearPending, preparePending, readPending, type PendingTransfer } from './pending';
+import { clearPending, confirmPending, preparePending, readPending, type PendingTransfer } from './pending';
 import { Scanner } from './scanner';
 import { TransferResult } from './detail';
 import { appDownloadPath } from './app-download';
@@ -47,8 +47,7 @@ function Payment() {
   }, []);
   useEffect(() => { targetVersion.current++; setReview(undefined); if (code) { setRaw(code); setManual(false); setScanning(false); setReview(undefined); } }, [code]);
   async function complete(data: TransferData, saved: PendingTransfer) {
-    if (data.direction !== 'out' || data.counterparty.idx !== saved.recipientIdx || cents(data.amount) !== cents(saved.amount)) throw new ApiError('protocol');
-    clearPending(localStorage, owner, saved.requestKey);
+    confirmPending(localStorage, owner, saved, data);
     if (active.current) { setPending(undefined); setResult(data); setReview(undefined); setUnknown(false); }
   }
   async function recover(saved: PendingTransfer) {

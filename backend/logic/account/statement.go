@@ -2,9 +2,12 @@ package account
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/0xabcd-k/DexWallet/backend/apperror"
+	"github.com/0xabcd-k/DexWallet/backend/idcodec"
 	model "github.com/0xabcd-k/DexWallet/backend/model/account"
 	"github.com/shopspring/decimal"
 )
@@ -25,11 +28,54 @@ type EntryPage struct {
 }
 
 func (s *Service) Entries(ctx context.Context, userID int64, kind string, before int64, limit int) (EntryPage, error) {
+	return s.FilteredEntries(ctx, userID, model.StatementFilter{Kind: kind}, before, limit)
+}
+
+var statementIdx = regexp.MustCompile(`^0[0-9]{16,19}$`)
+var depositOrderIdx = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// A public idx is scoped to its business type. Resolve each namespace once.
+// IDs constrain an already owner-scoped statement, never select its owner.
+func StatementFilter(secret, kind, activity, idx string) (model.StatementFilter, error) {
+	f := model.StatementFilter{Kind: kind, Activity: activity}
+	switch {
+	case idx == "":
+		return f, nil
+	case depositOrderIdx.MatchString(idx):
+		f.DepositOrderIdx = idx
+		return f, nil
+	case !statementIdx.MatchString(idx):
+		return f, apperror.New(apperror.InvalidArgument, fmt.Errorf("invalid business idx"))
+	}
+	f.BusinessIDs = make(map[string]int64)
+	decoded := make(map[idcodec.Kind]int64)
+	for business, namespace := range businessIDKinds {
+		id, seen := decoded[namespace]
+		if !seen {
+			codec, err := idcodec.New(secret, namespace)
+			if err != nil {
+				return f, err
+			}
+			id, err = codec.Decode(idx)
+			if err != nil && !errors.Is(err, idcodec.ErrInvalid) {
+				return f, err
+			}
+			decoded[namespace] = id
+		}
+		if id > 0 {
+			f.BusinessIDs[string(business)] = id
+		}
+	}
+	return f, nil
+}
+
+func (s *Service) FilteredEntries(ctx context.Context, userID int64, filter model.StatementFilter, before int64, limit int) (EntryPage, error) {
+	kind := filter.Kind
 	_, known := model.Lookup(kind)
 	if userID <= 0 || (kind != "" && !known) || before < 0 || limit < 1 || limit > MaxEntryPageSize {
 		return EntryPage{}, apperror.New(apperror.InvalidArgument, fmt.Errorf("invalid statement owner, filter or page"))
 	}
-	rows, err := s.accounts.ListEntries(ctx, userID, kind, before, limit+1)
+	rows, err := s.accounts.ListEntries(ctx, userID, filter, before, limit+1)
 	if err != nil {
 		return EntryPage{}, fmt.Errorf("list entries for user %d: %w", userID, err)
 	}
@@ -51,19 +97,4 @@ func (s *Service) Entries(ctx context.Context, userID int64, kind string, before
 		}
 	}
 	return page, nil
-}
-
-// A reservation/release is shown once, on its available leg. The model query
-// omits the paired held leg; consumption remains visible on the held leg.
-func EntryActivity(row model.StatementEntry) string {
-	switch {
-	case row.Action == string(ActionHold):
-		return model.HoldHeld
-	case row.Action == string(ActionRelease):
-		return model.HoldReleased
-	case row.Action == string(ActionConsume) && row.BalancePart == model.BalanceHeld:
-		return model.HoldConsumed
-	default:
-		return ActivityPosted
-	}
 }
