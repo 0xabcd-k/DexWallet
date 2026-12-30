@@ -440,6 +440,9 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 		t.Fatal("cancelled quote admitted", err)
 	}
 
+	if len(checkout().CombinedReturns) != 0 {
+		t.Fatal("release without an incoming transfer created a refund")
+	}
 	// Seed a verified post-release event. Chain proof and ownership are tested
 	// separately with signed ETH evidence in TestCombinedBaseReturn.
 	incoming := "0x" + strings.Repeat("8", 64)
@@ -451,6 +454,7 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 	exec(`INSERT INTO merchant_combined_base_return(event_id,attempt_id,eligibility)
 	SELECT e.id,c.id,'verified' FROM chain_transfer_event e JOIN chain_observed_transaction t ON t.id=e.transaction_id
 	JOIN merchant_combined_base_quote c ON c.quote_idx=? WHERE t.signature=?`, cancelled.QuoteIdx, incoming)
+	checkReturnHistory(t, call, payer, other, share, "3.00", 1, 0)
 	returns := s.Backoffice.CombinedBaseReturns()
 	if err = returns.Review(context.Background(), incoming, "payer", "test", "independent transfer"); err != nil {
 		t.Fatal(err)
@@ -498,6 +502,8 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 	exec("INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at) SELECT merchant_id,'combined-usdc-base',merchant_name,title,10.00,15,'combined',?,pay_url,'open',UTC_TIMESTAMP(3)+INTERVAL 20 SECOND FROM merchant_order WHERE share_token=?", tokenShare, share)
 	funds.Store(0)
 	req["shareToken"] = tokenShare
+	// The order now has a new payment attempt. An old return still has its own state.
+	checkReturnHistory(t, call, payer, other, share, "3.00", 1, 0)
 	tokenOffer := func() types.MerchantCombinedBaseUsdcPreviewData {
 		t.Helper()
 		_, raw := call("POST", prefix+"offer-combined-base-usdc", payer, req, 200, "OK")
@@ -559,6 +565,15 @@ func checkCombinedBasePreviewHTTP(t *testing.T, s *shared.ServiceContext, other 
 	exec(`INSERT INTO merchant_combined_base_return(event_id,attempt_id,eligibility)
  SELECT e.id,c.id,'verified' FROM chain_transfer_event e JOIN chain_observed_transaction t ON t.id=e.transaction_id
  JOIN merchant_combined_base_quote c ON c.quote_idx=? WHERE t.signature=?`, tokenAttempt.QuoteIdx, incoming)
+	checkReturnHistory(t, call, payer, other, tokenShare, "3.00", 1, 0)
+	first := businessHistory(t, call, payer, "account&status=processing&limit=1")
+	if len(first.Items) != 1 || first.Items[0].MerchantOrderToken != tokenShare || first.NextCursor == "" {
+		t.Fatal("newest independent return", first)
+	}
+	second := businessHistory(t, call, payer, "account&status=processing&limit=1&before="+first.NextCursor)
+	if len(second.Items) != 1 || second.Items[0].MerchantOrderToken != share || second.NextCursor != "" {
+		t.Fatal("earlier return lost or repeated", second)
+	}
 	if err = returns.Review(context.Background(), incoming, "payer", "test", "independent USDC transfer"); err != nil {
 		t.Fatal(err)
 	}

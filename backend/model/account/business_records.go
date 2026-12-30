@@ -112,6 +112,8 @@ func (m *customUserAccountModel) ListBusinessRecords(ctx context.Context, owner 
 	} else {
 		sources = accountSources(owner)
 	}
+	// An independent return is also visible from the payer's USD history.
+	sources = append(sources, combinedReturnSource(owner))
 	// Confirmed USD withdrawals already have a shared read-only receipt.
 	sources = append(sources, recordSource{"withdrawal", `SELECT id,created_at,
         CASE WHEN status='completed' THEN 'completed' WHEN status IN ('failed','failure_review','rejected') THEN 'failed'
@@ -121,7 +123,7 @@ func (m *customUserAccountModel) ListBusinessRecords(ctx context.Context, owner 
 	var parts []string
 	var args []any
 	for _, source := range sources {
-		id := q.Filter.BusinessIDs[source.name]
+		id := q.Filter.BusinessIDs[RecordReference(source.name)]
 		if q.Filter.BusinessIDs != nil && (source.name == "deposit" || id == 0) || q.Filter.DepositOrderIdx != "" && source.name != "deposit" {
 			continue
 		}

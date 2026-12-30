@@ -33,9 +33,9 @@ const (
 	BusinessDeposit                BusinessType = "deposit"
 	BusinessReward                 BusinessType = "reward"
 	BusinessCombinedTONReturn      BusinessType = "combined_ton_return"
-	BusinessCombinedTONPrincipal   BusinessType = "combined_ton_principal"
-	BusinessCombinedBasePrincipal  BusinessType = "combined_base_principal"
-	BusinessCombinedSolPrincipal   BusinessType = "combined_sol_principal"
+	BusinessCombinedTONPrincipal   BusinessType = model.CombinedTONPrincipal
+	BusinessCombinedBasePrincipal  BusinessType = model.CombinedBasePrincipal
+	BusinessCombinedSolPrincipal   BusinessType = model.CombinedSolPrincipal
 	BusinessCombinedReturnATA      BusinessType = "combined_return_ata"
 	BusinessCombinedBaseReturn     BusinessType = "combined_base_return"
 	BusinessCombinedSolReturn      BusinessType = "combined_sol_return"

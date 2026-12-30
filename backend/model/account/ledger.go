@@ -111,6 +111,11 @@ func (m *customUserAccountModel) ListEntries(ctx context.Context, userID int64, 
 	query += " ORDER BY e.id DESC LIMIT ?"
 	args = append(args, limit)
 	rows := make([]StatementEntry, 0)
-	err := m.conn.QueryRowsCtx(ctx, &rows, query, args...)
-	return rows, err
+	if err := m.conn.QueryRowsCtx(ctx, &rows, query, args...); err != nil {
+		return nil, err
+	}
+	if err := m.linkCombinedReturns(ctx, userID, rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }

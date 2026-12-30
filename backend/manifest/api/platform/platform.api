@@ -106,7 +106,7 @@ type (
         Limit int `form:"limit,default=20,range=[1:100]"`
     }
     BusinessRecord {
-        BusinessType string `json:"businessType,options=transfer|reward_transfer|reward|point_draw|payment|withdrawal|deposit"`
+        BusinessType string `json:"businessType,options=transfer|reward_transfer|reward|point_draw|payment|withdrawal|deposit|combined_return"`
         BusinessIdx string `json:"businessIdx"`
         Status string `json:"status,options=processing|completed|failed|cancelled"`
         CreatedAt string `json:"createdAt"`
@@ -2621,7 +2621,14 @@ type (
         Hash string `json:"hash"`
         FeeWei string `json:"feeWei,optional,omitempty"`
     }
+    CombinedReturnProgress {
+        ReleasedUsd string `json:"releasedUsd"`
+        ReleasedAt string `json:"releasedAt"`
+        PendingCount int `json:"pendingCount"`
+        ReturnedCount int `json:"returnedCount"`
+    }
     MerchantCheckoutData {
+        CombinedReturns []CombinedReturnProgress `json:"combinedReturns,optional,omitempty"`
         ReturnUrl string `json:"returnUrl,optional"`
         RefundBalanceUsd string `json:"refundBalanceUsd,optional,omitempty"`
         RefundSolSignature string `json:"refundSolSignature,optional,omitempty"`

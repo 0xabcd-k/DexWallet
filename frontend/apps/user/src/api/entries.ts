@@ -8,6 +8,8 @@ export const ENTRY_PAGE_SIZE = 20;
 const usdAmount = /^(0|[1-9]\d{0,17})\.\d{2}$/;
 const pointsAmount = /^(0|[1-9]\d{0,17})$/;
 
+export const combinedPrincipals = new Set(['combined_sol_principal', 'combined_base_principal', 'combined_ton_principal']);
+
 export const decodeEntries: Decoder<AccountEntriesData> = value => {
   if (!isRecord(value) || !isRecord(value.data) || !Array.isArray(value.data.entries) || typeof value.data.nextCursor !== 'string') throw new TypeError('Missing statement page');
   const entries = value.data.entries.map((item: unknown): AccountEntry => {
@@ -24,7 +26,8 @@ export const decodeEntries: Decoder<AccountEntriesData> = value => {
     if ((balancePart === 'held' && (kind !== AccountKind.usd || activity !== 'consumed')) || (activity === 'consumed' && (balancePart !== 'held' || direction !== 'out')) || (activity === 'held' && direction !== 'out') || (activity === 'released' && direction !== 'in') || (activity !== 'posted' && kind !== AccountKind.usd)) throw new TypeError('Invalid hold activity');
     const entry: AccountEntry = { idx, voucherIdx, businessType, businessIdx, action, kind, unit, direction, amount, balanceAfter, balancePart, activity, createdAt };
     if (item.merchantOrderToken !== undefined) {
-      if (!(businessType === 'payment' && direction === 'out' || (businessType === 'merchant_refund' || businessType === 'merchant_sol_refund' || businessType === 'merchant_base_refund' || businessType === 'merchant_ton_refund') && direction === 'in') || typeof item.merchantOrderToken !== 'string' || !/^[0-9a-f]{32}$/.test(item.merchantOrderToken)) throw new TypeError('Invalid merchant receipt');
+      const releasedPrincipal = activity === 'released' && combinedPrincipals.has(businessType);
+      if (!(releasedPrincipal || businessType === 'payment' && direction === 'out' || (businessType === 'merchant_refund' || businessType === 'merchant_sol_refund' || businessType === 'merchant_base_refund' || businessType === 'merchant_ton_refund') && direction === 'in') || typeof item.merchantOrderToken !== 'string' || !/^[0-9a-f]{32}$/.test(item.merchantOrderToken)) throw new TypeError('Invalid merchant receipt');
       entry.merchantOrderToken = item.merchantOrderToken;
     }
     const { depositSource, depositAssetId } = item;

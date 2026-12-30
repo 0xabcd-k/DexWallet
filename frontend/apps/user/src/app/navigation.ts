@@ -6,7 +6,7 @@ export function safeDestination(value: unknown, fallback = '/wallet'): string {
     if (['/wallet-connections', '/local-wallets', '/chain-assets', '/chain-transfer', '/sol-surplus', '/sol-supplements'].includes(path ?? '')) return value;
     if (/^\/chain-deposits\/(solana-devnet|base-sepolia|tron-nile|ton-testnet)\/[a-f0-9]{32}\/[a-f0-9]{32}$/.test(value)) return value;
   }
-  if (/^\/checkout\/[a-f0-9]{32}$/.test(value)) return value;
+  if (/^\/checkout\/[a-f0-9]{32}(?:\?view=returns)?$/.test(value)) return value;
   if (/^\/(transfers|tasks|task-invitations|task-completions|withdrawals|reward-transfers|reward-grants|draws)\/0\d{16,19}$/.test(path ?? '')) return value;
   return ['/tasks', '/task-completions', '/draws', '/draw-history', '/reward-transfers', '/reward-transfer-history', '/invitations', '/pay', '/receive', '/balance', '/wallet', '/rewards', '/records', '/holds', '/account', '/identities', '/settings', '/__dev'].includes(path ?? '') ? value : fallback;
 }

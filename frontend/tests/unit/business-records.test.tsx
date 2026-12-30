@@ -60,3 +60,44 @@ it('opens a submitted Base deposit from App history, rejects another quote and o
     expect(options?.body).toBeUndefined();
   }
 });
+
+it('finds the original split payment from App history and keeps a returned transfer separate from an outstanding one', async () => {
+  const MerchantCheckout = (await import('../../apps/user/src/view/merchant-checkout')).default;
+  const idx = '01111111111111111', token = 'a'.repeat(32), createdAt = '2026-12-30T07:00:00Z';
+  const checkout = '/v1/user/merchant-checkout';
+  const requests = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.startsWith('/v1/user/business-records?scope=chain')) return decode({ data: { items: [{
+      businessType: 'combined_return', businessIdx: idx, status: 'processing', amountUsd: '10.00',
+      createdAt, merchantOrderToken: token,
+    }], nextCursor: '' } });
+    if (path === checkout) return decode({ data: {
+      idx, shareToken: token, merchantName: 'Shop', title: 'Prior order', state: 'open', methods: ['combined', 'balance'],
+      amountUsd: '10.00', balancePaymentAvailable: true, combinedReturns: [{
+        releasedUsd: '3.00', releasedAt: createdAt, pendingCount: 1, returnedCount: 1,
+      }],
+    } });
+    if (path === checkout + '/combined-sol-returns') return decode({ data: { items: [
+      { signature: 'first', instruction: 0, amountSol: '0.0005', state: 'returned', returnSignature: 'confirmed' },
+      { signature: 'second', instruction: 1, amountSol: '0.0008', state: 'signed' },
+    ] } });
+    if (path === checkout + '/combined-base-returns' || path === checkout + '/combined-ton-returns') return decode({ data: { items: [] } });
+    throw new Error('Unexpected request ' + path);
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<MemoryRouter initialEntries={['/records?view=chain']}><I18nextProvider i18n={i18n}>
+    <Routes>
+      <Route path="/records" element={<Records/>}/>
+      <Route path="/checkout/:token" element={<MerchantCheckout/>}/>
+    </Routes>
+  </I18nextProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('link', { name: idx }));
+  expect(await screen.findByText('Partially returned')).toBeVisible();
+  expect(await screen.findByText('Refund confirmed')).toBeVisible();
+  expect(screen.getByText('Tracking the signed return')).toBeVisible();
+  expect(screen.getByText(/0\.0008 SOL/)).toBeVisible();
+  expect(screen.queryByText('Order paid')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(requests.mock.calls.map(([path]) => path).slice(1).sort()).toEqual([
+    checkout, checkout + '/combined-base-returns', checkout + '/combined-sol-returns', checkout + '/combined-ton-returns',
+  ]);
+});

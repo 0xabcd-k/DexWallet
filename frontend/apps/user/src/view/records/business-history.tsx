@@ -13,7 +13,7 @@ import { useRecordReturn } from './visit';
 
 const titles: Record<BusinessRecord['businessType'], string> = {
   transfer: 'entryTransfer', reward_transfer: 'rtTitle', reward: 'entryReward', point_draw: 'drawTitle',
-  payment: 'entryPayment', withdrawal: 'entryWithdrawal', deposit: 'entryDeposit',
+  payment: 'entryPayment', combined_return: 'returnProgressTitle', withdrawal: 'entryWithdrawal', deposit: 'entryDeposit',
 };
 
 export function RecordNavigation({ view }: { view: 'entries' | RecordScope }) {
@@ -107,8 +107,9 @@ function Orders({ scope, status, businessIdx }: { scope: RecordScope; status: st
           row.forOther ? 'historyForOther' : titles[kind];
         const path = kind === 'deposit' ? `/chain-deposits/${row.assetId!.split(':')[0]}/${row.quoteIdx}/${row.businessIdx}` : '';
         const label = kind === 'deposit' ? (row.status === 'completed' ? 'historyCredited' : 'historyTarget') :
-          kind === 'withdrawal' || kind === 'reward_transfer' ? 'historyRequested' : kind === 'payment' ? 'historyOrderAmount' : '';
-        const state = kind === 'payment' && row.status === 'completed' ? 'historyPaid' :
+          kind === 'withdrawal' || kind === 'reward_transfer' ? 'historyRequested' : kind === 'payment' || kind === 'combined_return' ? 'historyOrderAmount' : '';
+        const state = kind === 'combined_return' ? (row.status === 'completed' ? 'returnAllDone' : 'returnTracking') :
+          kind === 'payment' && row.status === 'completed' ? 'historyPaid' :
           kind === 'reward_transfer' && row.status === 'failed' ? 'rt_rejected' : 'history_' + row.status;
         return <li key={kind + ':' + row.businessIdx}><article>
           <div className="record-title"><strong>{t(title)}</strong><span data-status={row.status}>{t(state)}</span></div>

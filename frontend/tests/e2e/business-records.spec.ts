@@ -115,3 +115,64 @@ test('order filters reject stale or mismatched receipts and display Chinese orde
   await button(page, '刷新记录').click();
   await expect(page.getByRole('article')).toContainText(pending.businessIdx);
 });
+
+test('a released balance and order history both open the same private return without offering another payment', async ({ page }) => {
+  await mockAccount(page);
+  await page.addInitScript(() => localStorage.setItem('dexwallet:user:language', 'zh-CN'));
+  const shareToken = 'c'.repeat(32), releasedAt = '2026-12-30T07:00:00Z';
+  const businessIdx = '02222222222222222', principalIdx = '03333333333333333';
+  const record = { businessType: 'combined_return', businessIdx, merchantOrderToken: shareToken,
+    amountUsd: '10.00', status: 'processing', createdAt: releasedAt };
+  const entry = { businessType: 'combined_base_principal', action: 'release', kind: 'usd_balance', activity: 'released',
+    idx: 'entry', voucherIdx: 'voucher', businessIdx: principalIdx, amount: '3.00', balanceAfter: '7.80',
+    balancePart: 'available', direction: 'in', unit: 'USD', merchantOrderToken: shareToken, createdAt: releasedAt };
+  await page.route('**/api/v1/user/account-entries*', route => route.fulfill({ json: envelope({ entries: [entry], nextCursor: '' }) }));
+  await page.route(routePattern, route => route.fulfill({ json: envelope({ items: [record], nextCursor: '' }) }));
+  let state: 'partial' | 'unavailable' | 'completed' = 'partial';
+  await page.route('**/api/v1/user/merchant-checkout', route => {
+    expect(route.request().postDataJSON()).toEqual({ code: shareToken });
+    const progress = { releasedUsd: '3.00', releasedAt, pendingCount: 1, returnedCount: 1 };
+    if (state === 'unavailable') return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'unavailable', traceId: 'error' } });
+    if (state === 'completed') Object.assign(progress, { pendingCount: 0, returnedCount: 2 });
+    return route.fulfill({ json: envelope({ shareToken, idx: '04444444444444444', amountUsd: '10.00', methods: ['balance', 'combined'],
+      title: '咖啡豆订单', merchantName: '示例商店', state: 'open', balancePaymentAvailable: true,
+      combinedReturns: [progress] }) });
+  });
+  await page.goto(`${base}/#${telegramLaunch()}`);
+  await page.waitForURL('**/#/wallet');
+  await page.getByRole('link', { name: '记录', exact: true }).click();
+  await page.getByRole('link', { name: '业务订单', exact: true }).click();
+  const detail = `${base}/#/checkout/${shareToken}?view=returns`;
+  const unintended: string[] = [];
+  page.on('request', r => {
+    if (r.url().includes('/v1/user/merchant-checkout/') || r.url().includes('/business-records?scope=chain') ||
+        r.url().includes('/transfer-policy') || (r.method() === 'POST' && !r.url().endsWith('/merchant-checkout'))) unintended.push(r.url());
+  });
+  await page.getByRole('link', { name: businessIdx }).click();
+  await expect(page).toHaveURL(detail);
+  await expect(page.getByText('部分已退，其余处理中')).toBeVisible();
+  await expect(page.getByText('已释放美元本金')).toHaveCount(1);
+  await expect(page.getByText('3.00 USD', { exact: true })).toBeVisible();
+  await expect(page.getByText('原订单状态 · 待付款')).toBeVisible();
+  await expect(page.getByRole('button')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: `test-results/return-progress-${test.info().project.name}.png`, fullPage: true });
+  state = 'unavailable';
+  await button(page, '查询订单状态').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('链上款项已全部退回')).toHaveCount(0);
+  state = 'completed';
+  await button(page, '查询订单状态').click();
+  await expect(page.getByText('链上款项已全部退回')).toBeVisible();
+  await page.getByRole('link', { name: '返回', exact: true }).click();
+  await expect(page).toHaveURL(base + '/#/records?view=orders');
+  await page.getByRole('link', { name: '账户流水', exact: true }).click();
+  await page.getByRole('link', { name: principalIdx }).click();
+  await expect(page).toHaveURL(detail);
+  await page.getByRole('link', { name: '在 App 查看逐笔退款详情' }).click();
+  await expect(page).toHaveURL(base + '/#/download-app');
+  await page.getByRole('link', { name: '返回', exact: true }).click();
+  await expect(page).toHaveURL(detail);
+  await expect(page.getByText('链上款项已全部退回')).toBeVisible();
+  expect(unintended).toEqual([]);
+});

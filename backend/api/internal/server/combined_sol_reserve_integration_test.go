@@ -269,6 +269,37 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	call("POST", prefix+"release-combined-sol", a.token, types.MerchantCombinedSolReleaseRequest{ShareToken: share, QuoteIdx: req.QuoteIdx}, 409, "CONFLICT")
 	funds(a.actor.UserID, "0", "3.02")
 	previous := share
+	// One release, two late transfers. This is a read fixture, not a
+	// payout simulation. The current attempt on the order must be unaffected.
+	const incoming = "late-sol-history"
+	exec(`INSERT INTO chain_observed_transaction(network,signature,slot,fee_payer,fee_atoms,fingerprint,evidence_json)
+        VALUES(?,?,1,?,'10',REPEAT('a',64),'{}')`, chainassets.SolanaDevnet, incoming, wallet)
+	for ix := range 2 {
+		exec(`INSERT INTO chain_transfer_event(transaction_id,instruction_index,asset_id,program_id,mint,decimals,source_account,source_owner,recipient_account,recipient_owner,amount_atoms)
+            SELECT id,?,?,'system','',9,fee_payer,fee_payer,'collector','collector','500000'
+            FROM chain_observed_transaction WHERE signature=?`, ix, chainassets.SolanaDevnetSOL, incoming)
+	}
+	exec(`INSERT INTO merchant_combined_sol_return(event_id,attempt_id,eligibility)
+        SELECT e.id,q.id,'verified'
+        FROM chain_transfer_event e JOIN chain_observed_transaction tx ON tx.id=e.transaction_id
+        JOIN merchant_combined_sol_quote q ON q.quote_idx=? WHERE tx.signature=?`, winner.q.QuoteIdx, incoming)
+	settle := func(instruction int) {
+		exec(`INSERT INTO solana_payout(request_key,sender,recipient,lamports,blockhash,last_valid_height,message_hash,signature,state,recovery_state)
+            VALUES(?,'collector',?,500000,'test',500,SHA2(?,256),REPEAT(?,64),'confirmed','confirmed')`,
+			fmt.Sprintf("sol-history-%d", instruction), wallet, fmt.Sprintf("history-message-%d", instruction), instruction+1)
+		exec(`UPDATE merchant_combined_sol_return r JOIN merchant_combined_sol_quote q ON q.id=r.attempt_id
+            JOIN chain_transfer_event e ON e.id=r.event_id JOIN solana_payout p ON p.request_key=?
+            SET r.responsibility='platform',r.reviewed_by='test',r.review_reason='fixture',r.reviewed_at=UTC_TIMESTAMP(3),
+                r.payout_id=p.id,r.returned_at=UTC_TIMESTAMP(3),r.paid_fee_lamports=5000,r.charged_usd=0
+            WHERE q.quote_idx=? AND e.instruction_index=?`, fmt.Sprintf("sol-history-%d", instruction), winner.q.QuoteIdx, instruction)
+	}
+	settle(0)
+	checkReturnHistory(t, call, winner.payer.token, otherToken, previous, "3.00", 1, 1)
+	settle(1)
+	checkReturnHistory(t, call, winner.payer.token, otherToken, previous, "3.00", 0, 2)
+	if row := checkout(a.token); row.State != "processing" || row.SolAttemptStatus != "waiting" {
+		t.Fatal("independent return changed the new attempt")
+	}
 	share = "11777777777777777777777777777777"
 	exec(`INSERT INTO merchant_order(merchant_id,order_no,merchant_name,title,amount_usd,valid_minutes,methods,share_token,pay_url,state,expires_at)
     SELECT merchant_id,'combined-sol-race',merchant_name,title,amount_usd,valid_minutes,methods,?,pay_url,'open',UTC_TIMESTAMP(3)+INTERVAL 2 MINUTE FROM merchant_order WHERE share_token=?`, share, previous)

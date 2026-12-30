@@ -162,6 +162,7 @@ func checkCombinedTONRefund(t *testing.T, s *shared.ServiceContext, share, ticke
 	if rows := list(ticket); len(rows) != 2 || !rows[0].Authorized || !rows[1].Authorized || rows[0].FeeCapUsd != "0.00" {
 		t.Fatal(rows)
 	}
+	checkReturnHistory(t, call, ticket, other, share, q.CombinedBalanceUSD, 2, 0)
 	req.Hash = strings.Repeat("4", 64)
 	req.Responsibility = bm.CombinedReturnPayer
 	req.FeeCapNano = 8000000

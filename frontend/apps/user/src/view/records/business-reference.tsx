@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'react-router';
+import { combinedPrincipals } from '../../api/entries';
 
 const detailPaths = new Map([
   ['withdrawal', '/withdrawals'],
@@ -13,8 +14,9 @@ export function BusinessReference({ type, idx, token, onFollow }: { type: string
   const location = useLocation();
   const path = detailPaths.get(type);
   const to = token ? `/checkout/${token}` : path && `${path}/${encodeURIComponent(idx)}`;
+  const returns = type === 'combined_return' || combinedPrincipals.has(type);
   return to
-    ? <Link to={to} state={{ from: location.pathname + location.search }} onClick={event => {
+    ? <Link to={returns ? to + '?view=returns' : to} state={{ from: location.pathname + location.search }} onClick={event => {
       if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onFollow?.(to);
     }}>{idx}</Link>
     : <>{idx}</>;

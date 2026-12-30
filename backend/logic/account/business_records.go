@@ -48,7 +48,7 @@ func recordCursor(secret, before string) (model.RecordCursor, error) {
 		return c, invalid
 	}
 	c.Source = parts[1]
-	switch b := BusinessType(c.Source); b {
+	switch b := BusinessType(model.RecordReference(c.Source)); b {
 	case BusinessDeposit:
 		if !depositOrderIdx.MatchString(parts[2]) {
 			return c, invalid
@@ -95,7 +95,7 @@ func (s *Service) BusinessRecords(ctx context.Context, owner int64, secret strin
 	}
 	for i := range rows {
 		r := &rows[i]
-		b := BusinessType(r.Source)
+		b := BusinessType(model.RecordReference(r.Source))
 		if r.CreatedAt.IsZero() || r.Status == "" || r.AmountUSD.IsNegative() || !r.AmountUSD.Equal(r.AmountUSD.Truncate(2)) || r.Points.IsNegative() || !r.Points.IsInteger() {
 			return page, fmt.Errorf("invalid %s business record for user %d", b, owner)
 		}

@@ -9,7 +9,7 @@ const orderId = /^[0-9a-f]{32}$/;
 const publicId = /^0\d{16,19}$/;
 const assetId = /^(solana-devnet|base-sepolia|tron-nile|ton-testnet):[a-zA-Z0-9:_-]+$/;
 const types: ReadonlySet<BusinessRecord['businessType']> = new Set([
-  'transfer', 'reward_transfer', 'payment', 'reward', 'point_draw', 'withdrawal', 'deposit',
+  'transfer', 'reward_transfer', 'payment', 'combined_return', 'reward', 'point_draw', 'withdrawal', 'deposit',
 ]);
 
 export function businessRecords(scope: RecordScope, status: string, businessIdx: string, before: string, signal: AbortSignal) {
@@ -31,10 +31,13 @@ export function businessRecords(scope: RecordScope, status: string, businessIdx:
           (businessIdx && row.businessIdx !== businessIdx)) throw new TypeError('Invalid business record');
       const deposit = row.businessType === 'deposit';
       const payment = row.businessType === 'payment';
+      const returned = row.businessType === 'combined_return';
       const chain = deposit || row.businessType === 'withdrawal' || (scope === 'chain' && payment);
-      if ((scope === 'chain' && !chain) || (chain ? typeof row.assetId !== 'string' || !assetId.test(row.assetId) : row.assetId !== undefined) ||
+      if ((scope === 'chain' && !chain && !returned) ||
+          (returned && row.status !== 'processing' && row.status !== 'completed') ||
+          (chain ? typeof row.assetId !== 'string' || !assetId.test(row.assetId) : row.assetId !== undefined) ||
           (deposit ? scope !== 'chain' || !orderId.test(row.businessIdx) || typeof row.quoteIdx !== 'string' || !orderId.test(row.quoteIdx) : !publicId.test(row.businessIdx)) ||
-          (payment ? typeof row.merchantOrderToken !== 'string' || !orderId.test(row.merchantOrderToken) : row.merchantOrderToken !== undefined) ||
+          (payment || returned ? typeof row.merchantOrderToken !== 'string' || !orderId.test(row.merchantOrderToken) : row.merchantOrderToken !== undefined) ||
           (row.incoming !== undefined && (row.businessType !== 'transfer' || typeof row.incoming !== 'boolean')) ||
           (row.forOther !== undefined && (!deposit || typeof row.forOther !== 'boolean'))) throw new TypeError('Invalid record destination');
     }

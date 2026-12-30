@@ -1341,7 +1341,7 @@ export interface BindEnterpriseRequest {
 }
 
 export interface BusinessRecord {
-	businessType: 'transfer' | 'reward_transfer' | 'reward' | 'point_draw' | 'payment' | 'withdrawal' | 'deposit'
+	businessType: 'transfer' | 'reward_transfer' | 'reward' | 'point_draw' | 'payment' | 'withdrawal' | 'deposit' | 'combined_return'
 	businessIdx: string
 	status: 'processing' | 'completed' | 'failed' | 'cancelled'
 	createdAt: string
@@ -1609,6 +1609,13 @@ export interface CombinedBaseReturnsResponse {
 	message: string
 	traceId: string
 	data: CombinedBaseReturnsData
+}
+
+export interface CombinedReturnProgress {
+	releasedUsd: string
+	releasedAt: string
+	pendingCount: number
+	returnedCount: number
 }
 
 export interface CombinedSolReturnData {
@@ -2554,6 +2561,7 @@ export interface MerchantBaseUsdcRefundPreviewResponse {
 }
 
 export interface MerchantCheckoutData {
+	combinedReturns?: Array<CombinedReturnProgress>
 	returnUrl?: string
 	refundBalanceUsd?: string
 	refundSolSignature?: string

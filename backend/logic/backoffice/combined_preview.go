@@ -11,9 +11,18 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
 	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
 	"github.com/0xabcd-k/DexWallet/backend/logic/user"
+	am "github.com/0xabcd-k/DexWallet/backend/model/account"
 	model "github.com/0xabcd-k/DexWallet/backend/model/backoffice"
 	"github.com/shopspring/decimal"
 )
+
+// Keep past releases visible when the order closes or new payments are disabled.
+func (s *Service) CombinedReturnProgress(ctx context.Context, row model.MerchantOrder, payer int64) ([]am.ReturnProgress, error) {
+	if !slices.Contains(strings.Split(row.Methods, ","), OrderCombined) {
+		return nil, nil
+	}
+	return am.CombinedReturnProgress(ctx, s.store.conn, payer, row.Id)
+}
 
 func (s *Service) canSplitOrder(row model.MerchantOrder) bool {
 	return s.localPaymentsEnabled && row.State == OrderOpen && row.AmountUsd.GreaterThan(decimal.New(1, -2)) &&

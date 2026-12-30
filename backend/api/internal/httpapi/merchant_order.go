@@ -5,6 +5,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/event"
 	"github.com/shopspring/decimal"
 	"strings"
+	"time"
 
 	"github.com/0xabcd-k/DexWallet/backend/api/internal/types"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
@@ -217,6 +218,16 @@ func CheckoutReply(ctx context.Context, s *backoffice.Service, chain *chainasset
 		SolPaymentAvailable:     a.CanUseAppChain(ctx) && status.ActiveMerchant && s.CanQuoteSol(row, chain, chainassets.SolanaDevnetSOL),
 		SolUsdcPaymentAvailable: a.CanUseAppChain(ctx) && status.ActiveMerchant && s.CanQuoteSol(row, chain, chainassets.SolanaDevnetUSDC),
 		BalancePaymentAvailable: status.Available, PaymentIdx: status.PaymentIdx, PaidAt: status.PaidAt,
+	}
+	progress, err := s.CombinedReturnProgress(ctx, row, a.Actor.UserID)
+	if err != nil {
+		return nil, err
+	}
+	for _, release := range progress {
+		data.CombinedReturns = append(data.CombinedReturns, types.CombinedReturnProgress{
+			ReleasedUsd: release.ReleasedUSD.StringFixed(2), ReleasedAt: release.ReleasedAt.UTC().Format(time.RFC3339Nano),
+			PendingCount: release.Pending, ReturnedCount: release.Returned,
+		})
 	}
 	if a.CanUseAppChain(ctx) {
 		r, err := s.CurrentCombinedSol(ctx, row, a.Actor.UserID)
