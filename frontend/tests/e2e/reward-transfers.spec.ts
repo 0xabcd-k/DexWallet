@@ -29,7 +29,8 @@ test('risk review is shown independently from eligibility, then rejection return
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await expect(page.getByRole('dialog')).toBeHidden();
  await page.screenshot({path:`test-results/reward-review-${test.info().project.name}.png`,fullPage:true});
- await page.getByRole('link', { name: 'Home', exact: true }).click();
+ await page.getByRole('link', { name: 'Go to home', exact: true }).click();
+ await page.getByRole('link', { name: 'Tasks', exact: true }).click();
  await page.getByRole('link', { name: 'Rewards', exact: true }).click();
  s.available = false;
  const reads = s.reads;

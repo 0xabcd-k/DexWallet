@@ -15,9 +15,15 @@ test('wallet reservations show status, pagination, failures and translated resol
     return route.fulfill({ json: envelope(q.has('before') ? { holds: [released], nextCursor: '' } : { holds: [held], nextCursor: 'hold-2' }) });
   });
   await page.goto(`${base}/#/wallet`);
-  await page.getByRole('link', { name: 'View reserved funds' }).click();
+  await page.getByRole('link', { name: 'USD balance', exact: true }).click();
+  const activeHolds = page.getByRole('region', { name: 'USD balance' }).getByRole('link', { name: 'View reserved funds' });
+  await activeHolds.click();
+  await expect(page).toHaveURL(`${base}/#/holds?status=held`);
   await expect(page.getByRole('article')).toContainText('Reserved');
   await expect(page.getByRole('article')).toContainText('30.00 USD');
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/#/balance?kind=usd_balance`);
+  await activeHolds.click();
   await page.getByRole('combobox').selectOption('');
   await page.getByRole('button', { name: 'Load more' }).click();
   await expect(page.getByRole('alert')).toBeVisible();

@@ -62,17 +62,17 @@ export default function Records({ usdOnly = false }: { usdOnly?: boolean }) {
   </div>;
 }
 
-export function RecentRecords() {
+export function RecentRecords({ masked }: { masked: boolean }) {
   const { session, loading, error } = useAuth();
   const { t } = useTranslation();
-  if (!session.credential || loading || error) return null;
   return <section className="recent-records">
     <div className="records-controls"><h2>{t('recordsRecent')}</h2><Link to="/records">{t('recordsViewAll')}</Link></div>
-    <Statement key={session.generation} query={{}} recent/>
+    {session.credential && !loading && !error &&
+      <Statement key={session.generation} query={{}} recent masked={masked}/>}
   </section>;
 }
 
-function Statement({ query, recent = false, clear }: { query: StatementQuery; recent?: boolean; clear?: () => void }) {
+function Statement({ query, recent = false, masked = false, clear }: { query: StatementQuery; recent?: boolean; masked?: boolean; clear?: () => void }) {
   const { t } = useTranslation();
   const [search] = useSearchParams();
   const { restored: previous, remember } = useRecordReturn();
@@ -106,7 +106,7 @@ function Statement({ query, recent = false, clear }: { query: StatementQuery; re
         <Button size="small" onClick={clear}>{t('recordsClear')}</Button> :
         !recent && <Link to={kind && kind !== AccountKind.usd ? '/rewards' : '/wallet'}>{t(kind && kind !== AccountKind.usd ? 'rewards' : 'wallet')}</Link>}
     </div>}
-    <StatementRows entries={rows} onFollow={detail => remember(detail, page)}/>
+    <StatementRows entries={rows} recent={recent} masked={masked} onFollow={detail => remember(detail, page)}/>
     {error ? <><Failure error={error}/><Button onClick={() => { setError(undefined); load({ before: page.nextCursor }); }}>{t('common:retry')}</Button></> :
       request ? <p role="status">{t('common:loading')}</p> :
         !recent && page.nextCursor && <Button onClick={() => load({ before: page.nextCursor })}>{t('loadMoreRecords')}</Button>}

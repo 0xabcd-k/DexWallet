@@ -17,20 +17,8 @@
   button:disabled { opacity: .55; cursor: default; }
   > [role=status], > section > p[role=status] { margin-top: 0; padding-top: 60px; }
   .task-text { background: transparent; border: 0; font: inherit; padding: 0 12px; }
-  .task-back, .task-home a { width: 44px; height: 44px; border-radius: 50%; }
+  .task-back { width: 44px; height: 44px; border-radius: 50%; }
   .task-back { position: absolute; top: 20px; left: 16px; z-index: 1; color: #eefbf5; background: #ffffff0c; }
-  .task-home {
-    position: fixed;
-    z-index: 2;
-    bottom: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(100%, 540px);
-    padding-bottom: env(safe-area-inset-bottom);
-    background: #101d19;
-    border-top: 1px solid #25362e;
-    a { position: relative; top: -14px; width: 54px; height: 54px; background: #f4c95d; color: #16231c; box-shadow: 0 0 0 6px #091310; }
-  }
   svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-linejoin: round; stroke-linecap: round; stroke-width: 2; }
   .task-primary {
     width: 100%;

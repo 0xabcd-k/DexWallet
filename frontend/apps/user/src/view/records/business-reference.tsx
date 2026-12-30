@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router';
 import { combinedPrincipals } from '../../api/entries';
+import { businessIdPattern } from './filters';
 
 const detailPaths = new Map([
   ['withdrawal', '/withdrawals'],
@@ -19,5 +20,7 @@ export function BusinessReference({ type, idx, token, onFollow }: { type: string
     ? <Link to={returns ? to + '?view=returns' : to} state={{ from: location.pathname + location.search }} onClick={event => {
       if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onFollow?.(to);
     }}>{idx}</Link>
-    : <>{idx}</>;
+    : location.pathname === '/wallet' && businessIdPattern.test(idx)
+      ? <Link to={`/records?businessIdx=${encodeURIComponent(idx)}`}>{idx}</Link>
+      : <>{idx}</>;
 }

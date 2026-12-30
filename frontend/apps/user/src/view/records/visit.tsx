@@ -33,6 +33,8 @@ export function useRecordReturn() {
   const location = useLocation();
   const list = location.pathname + location.search;
   const [restored] = useState(() => {
+    // The home button starts a fresh overview. Only Back restores the previous statement.
+    if (location.state?.home) return undefined;
     const saved = visit?.current;
     return saved?.generation === generation && saved.list === list ? saved : undefined;
   });

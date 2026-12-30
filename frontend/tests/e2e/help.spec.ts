@@ -82,9 +82,9 @@ test('Mini App shows only configured contacts and copies a private draft without
     await link.click();
     await expect.poll(() => events).toEqual([['web_app_open_tg_link', { path_full: '/' + contacts.telegram }]]);
   }
-  await page.getByRole('link', { name: '返回' }).click();
+  await page.getByRole('link', { name: '返回', exact: true }).click();
   await expect(page).toHaveURL(base + '/#/settings');
-  await page.getByRole('link', { name: '返回' }).click();
+  await page.getByRole('link', { name: '返回', exact: true }).click();
   await expect(page).toHaveURL(base + '/#/wallet');
   expect(writes).toEqual([]);
 });

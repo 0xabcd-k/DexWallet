@@ -40,7 +40,7 @@ test('first claim settles reward cash and Pro without spendable points, then his
   await expect(rewards).toContainText('Pro +1,000');
   await expect(rewards).not.toContainText('Task points');
   await expect(page.getByRole('link', { name: 'Back', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Go to home', exact: true })).toBeVisible();
   await page.screenshot({ path: `test-results/task-poster-${test.info().project.name}.png` });
   await verify(page);
   await expect(page.getByText('Your first completed task awards $1', { exact: false })).toBeVisible();

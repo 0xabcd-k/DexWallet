@@ -37,7 +37,8 @@ function TaskList({ embedded, before, page }: { embedded: boolean; before: strin
   const from = embedded ? '/rewards' : before ? `/tasks?before=${before}` : '/tasks';
   return <section className="task-list" aria-label={t('tasks')}>
     {embedded ? <header><h2>{t('tasks')}</h2><Link to="/tasks" state={{ from }}>{t('taskAll')}</Link></header>
-      : <><h1>{t('tasks')}</h1><p>{t('taskIntro')}</p></>}
+      : <><div className="home-heading"><h1>{t('tasks')}</h1>
+        <Link to="/rewards" state={{ from }}>{t('rewards')}</Link></div><p>{t('taskIntro')}</p></>}
     {state.error ? <><Failure error={state.error} /><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></> : !state.data ? <p role="status">{t('common:loading')}</p> : <>
       {state.data.items.length === 0 && <p>{t('taskEmpty')}</p>}
       {state.data.items.map(item => <TaskRow key={item.idx} task={item} from={from} />)}

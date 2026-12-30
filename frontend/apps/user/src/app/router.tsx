@@ -1,10 +1,13 @@
+import { useRef } from 'react';
 import { createHashRouter, Navigate, Link, Outlet, useLocation } from 'react-router';
-import { ConfigProvider, TabBar, Empty, Button } from 'antd-mobile';
+import { ConfigProvider, Empty } from 'antd-mobile';
 import en from 'antd-mobile/es/locales/en-US';
 import zh from 'antd-mobile/es/locales/zh-CN';
 import { useTranslation } from '@dexwallet/i18n';
 import { safeDestination, safeReturn } from './navigation';
-import Home from '../view/home';
+import { HomeBar, WalletOverview, type WalletVisit } from '../view/home';
+import Rewards from '../view/home/rewards';
+import Records from '../view/records';
 import RewardTransfers, { RewardTransferHistory, RewardTransferDetail } from '../view/reward-transfers';
 import Draws, { DrawHistory, DrawDetail } from '../view/draws';
 import InvitationResults from '../view/tasks/invitation-results';
@@ -29,18 +32,33 @@ import '../view/home/style.less';
 function Loading() { const { t } = useTranslation('common'); return <p role="status">{t('loading')}</p>; }
 function Theme() {
   const { i18n } = useTranslation();
-  return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}><div className="mobile-shell"><TaskVisits><RecordVisits><Outlet /></RecordVisits></TaskVisits></div></ConfigProvider>;
+  const wallet = useRef<WalletVisit>(undefined);
+  const { pathname } = useLocation();
+  return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}>
+    <div className="mobile-shell">
+      <TaskVisits><RecordVisits><Outlet context={wallet} /></RecordVisits></TaskVisits>
+      <HomeBar onOverview={pathname === '/wallet'} />
+    </div>
+  </ConfigProvider>;
 }
-function MainLayout() {
-  const { t } = useTranslation(); const location = useLocation();
-  return <><header className="mobile-header"><strong>DexWallet</strong><Link to="/settings" state={{ from: location.pathname + location.search }}>{t('common:settings')}</Link></header>
-    <main><Outlet /></main><nav className="bottom-nav" aria-label={t('navigation')}><TabBar activeKey={location.pathname}>
-      {['wallet', 'rewards', 'records'].map(name => <TabBar.Item key={`/${name}`} title={<Link to={`/${name}`}>{t(name)}</Link>} />)}
-    </TabBar></nav></>;
+function RecordPage() {
+  const { t } = useTranslation();
+  return <><h1>{t('records')}</h1><Records /></>;
+}
+function SectionLayout() {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const records = location.pathname === '/records';
+  const fromReceive = records && new URLSearchParams(location.search).get('source') === 'receive';
+  const back = fromReceive ? '/receive' : safeReturn(location.state, records ? '/wallet' : '/tasks');
+  return <><header className="mobile-header">
+    <Link to={back} replace aria-label={t('back')}>‹ {t(fromReceive ? 'receive' : 'back')}</Link>
+    <Link to="/settings" state={{ from: location.pathname + location.search }}>{t('common:settings')}</Link>
+  </header><main><section className="home-page"><Outlet /></section></main></>;
 }
 function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
-  const fallback = location.pathname.startsWith('/chain-deposits/') ? '/records?view=chain' : location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/chain-assets' : location.pathname.startsWith('/withdrawals/') ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' || location.pathname === '/settings/help' ? '/settings' : '/wallet';
+  const fallback = location.pathname.startsWith('/chain-deposits/') ? '/records?view=chain' : location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/chain-assets' : location.pathname.startsWith('/withdrawals/') || location.pathname === '/holds' ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' || location.pathname === '/settings/help' ? '/settings' : '/wallet';
   const fromSettings = (location.pathname === '/settings/help' ||
     (import.meta.env.NATIVE_APP && ['/local-wallets', '/wallet-connections', '/chain-assets'].includes(location.pathname)))
     && typeof location.state?.from === 'string' && location.state.from.split('?')[0] === '/settings';
@@ -52,13 +70,23 @@ function IdentityRedirect() {
   const location = useLocation();
   return <Navigate to={`/settings${location.search}`} replace />;
 }
-function NotFound() { const { t } = useTranslation('common'); return <main><Empty description={t('notFound')} /><Link to="/wallet"><Button>{t('home')}</Button></Link></main>; }
-function RouteError() { const { t } = useTranslation('common'); return <main><h1>{t('pageError')}</h1><a href="/#/wallet">{t('home')}</a></main>; }
+function NotFound() {
+  const { t } = useTranslation();
+  return <main><Link className="fallback-back" to="/wallet" replace>{t('back')}</Link><Empty description={t('common:notFound')} /></main>;
+}
+function RouteError() {
+  const { t } = useTranslation();
+  return <div className="mobile-shell"><main>
+    <Link className="fallback-back" to="/wallet" replace>{t('back')}</Link><h1>{t('common:pageError')}</h1>
+  </main><HomeBar /></div>;
+}
 export function createUserRouter(launch: LaunchContext) {
   return createHashRouter([{ element: <AuthProvider launch={launch}><Theme /></AuthProvider>, hydrateFallbackElement: <Loading />, errorElement: <RouteError />, children: [
-    { element: <MainLayout />, children: [
-      { index: true, element: <Navigate to="/wallet" replace /> },
-      ...['wallet', 'rewards', 'records'].map(name => ({ path: `/${name}`, element: <Home section={name} /> })),
+    { index: true, element: <Navigate to="/wallet" replace /> },
+    { path: '/wallet', element: <WalletOverview /> },
+    { element: <SectionLayout />, children: [
+      { path: '/rewards', element: <Rewards /> },
+      { path: '/records', element: <RecordPage /> },
     ] },
     { path: '/tasks/:idx', element: <RequireAuth><TaskDetail /></RequireAuth> },
     { path: '/reward-transfers', element: <RequireAuth><RewardTransfers /></RequireAuth> },

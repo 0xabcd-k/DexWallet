@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { Button } from 'antd-mobile';
 import { formatAmount, useTranslation } from '@dexwallet/i18n';
 import type { AccountBalance } from '@dexwallet/api-contract/platform';
@@ -8,16 +8,24 @@ import { Failure, useAuth } from '../../auth/context';
 import { RewardWithdrawalButton } from '../reward-transfers/entry';
 import './style.less';
 
-export default function Balances({ section }: { section: 'wallet' | 'rewards' }) {
+interface BalanceProps {
+  section: 'wallet' | 'rewards';
+  overview?: { masked: boolean; toggle: () => void };
+}
+
+export default function Balances(props: BalanceProps) {
+  const { section } = props;
   const auth = useAuth(); const { t } = useTranslation();
   if (!auth.session.credential) return <div className="balance-sign-in"><p>{t('signInBalances')}</p>
     <Link to={`/login?returnTo=${encodeURIComponent(`/${section}`)}`}>{t('signIn')}</Link></div>;
   if (auth.loading) return <p role="status">{t('common:loading')}</p>;
   if (auth.error) return <><Failure error={auth.error} /><Button onClick={auth.refresh}>{t('common:retry')}</Button></>;
-  return <AccountBalances key={`${auth.session.generation}:${section}`} section={section} />;
+  return <AccountBalances key={`${auth.session.generation}:${section}`} {...props} />;
 }
 
-function AccountBalances({ section }: { section: 'wallet' | 'rewards' }) {
+function AccountBalances({ section, overview }: BalanceProps) {
+  const location = useLocation();
+  const source = { from: location.pathname + location.search };
   const { t } = useTranslation();
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ accounts?: AccountBalance[]; error?: unknown }>({});
@@ -34,6 +42,22 @@ function AccountBalances({ section }: { section: 'wallet' | 'rewards' }) {
   const refresh = () => setRevision(value => value + 1);
   if (state.error) return <><Failure error={state.error} /><Button onClick={refresh}>{t('common:retry')}</Button></>;
   if (!state.accounts) return <p role="status">{t('common:loading')}</p>;
+  if (overview) {
+    const usd = state.accounts.find(account => account.kind === AccountKind.usd)!;
+    const amount = overview.masked ? '••••••' : formatAmount(usd.balance, usd.unit)!;
+    return <section className="wallet-available" aria-label={t('usdBalance')}>
+      <Link to="/balance?kind=usd_balance" aria-label={t('usdBalance')} aria-describedby="available-usd">
+        <span>{t('overviewAvailable')} ›</span>
+        <strong id="available-usd" style={{ fontSize: `clamp(16px, ${165 / amount.length}cqi, 36px)` }}>{amount}</strong>
+      </Link>
+      <button type="button" onClick={overview.toggle} aria-label={t(overview.masked ? 'showAmounts' : 'hideAmounts')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+          {overview.masked && <path d="m3 3 18 18"/>}
+        </svg>
+      </button>
+    </section>;
+  }
   const kinds: string[] = section === 'wallet' ? [AccountKind.usd] : [AccountKind.reward, AccountKind.points];
   const names: Record<string, string> = { [AccountKind.usd]: 'usdBalance', [AccountKind.reward]: 'rewardCash', [AccountKind.points]: 'taskPoints' };
   return <div className="balance-summary">
@@ -46,13 +70,13 @@ function AccountBalances({ section }: { section: 'wallet' | 'rewards' }) {
         <p className="balance-value">{formatAmount(account.balance, unit)}</p>
         {isUSD && <dl><dt>{t('heldBalance')}</dt><dd>{formatAmount(account.heldBalance, unit)}</dd>
           <dt>{t('totalBalance')}</dt><dd>{formatAmount(account.totalBalance, unit)}</dd></dl>}
-        {isUSD && <p><Link to="/holds?status=held">{t('viewHolds')}</Link></p>}
+        {isUSD && <p><Link to="/holds?status=held" state={source}>{t('viewHolds')}</Link></p>}
         {account.kind === AccountKind.reward ? <RewardWithdrawalButton /> :
-          <Link to={`/records?kind=${encodeURIComponent(account.kind)}`}>{t('viewAccountEntries')}</Link>}
+          <Link to={`/records?kind=${encodeURIComponent(account.kind)}`} state={source}>{t('viewAccountEntries')}</Link>}
       </section>;
     })}
     <Button className="balance-refresh" size="small" onClick={refresh}>{t('refreshBalances')}</Button>
     {section === 'wallet' ? <p className="balance-note">{t('walletActionsPending')}</p> :
-      <Link className="reward-ledger" to="/records?kind=reward_usd">{t('rtLedger')}</Link>}
+      <Link className="reward-ledger" to="/records?kind=reward_usd" state={source}>{t('rtLedger')}</Link>}
   </div>;
 }

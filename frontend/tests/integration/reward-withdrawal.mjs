@@ -37,8 +37,10 @@ try {
   const detail = `${origin}/#/reward-transfers/${data.idx}`;
   await expect(page).toHaveURL(detail);
 
-  await link('Home').click();
+  await link('Go to home').click();
+  await expect(page).toHaveURL(`${origin}/#/wallet`);
   await page.reload();
+  await link('Tasks').click();
   await link('Rewards').click();
   await expect(rewards).toContainText('0.00 USD');
   await button('Withdraw').click();

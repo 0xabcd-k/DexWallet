@@ -32,10 +32,15 @@ test('wallet and rewards show exact independent balances and translate without r
   await page.goto(`${base}/#/wallet`);
   const wallet = page.getByRole('region', { name: 'USD balance' });
   await expect(wallet).toContainText('9,007,199,254,740,993.01 USD');
-  await expect(wallet).toContainText('2.09 USD');
-  await expect(wallet).toContainText('9,007,199,254,740,995.10 USD');
+  await expect(wallet).not.toContainText('2.09 USD');
+  await expect(wallet).not.toContainText('9,007,199,254,740,995.10 USD');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/balances-wallet-${test.info().project.name}.png`, fullPage: true });
+  await wallet.getByRole('link', { name: 'USD balance' }).click();
+  await expect(wallet).toContainText('2.09 USD');
+  await expect(wallet).toContainText('9,007,199,254,740,995.10 USD');
+  await page.getByRole('link', { name: 'Go to home' }).click();
+  await page.getByRole('link', { name: 'Tasks', exact: true }).click();
   await page.getByRole('link', { name: 'Rewards', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Withdrawable rewards' })).toContainText('2.35 USD');
   await expect(page.getByRole('region', { name: 'Task points' })).toContainText('9,007,199,254,740,993 points');

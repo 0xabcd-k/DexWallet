@@ -83,7 +83,7 @@ test('Mini App offers guidance for chain history and never reads the App-only en
   });
   await page.goto(`${base}/#${telegramLaunch()}`);
   await page.waitForURL('**/#/wallet');
-  await page.getByRole('link', { name: 'Records', exact: true }).click();
+  await page.getByRole('link', { name: 'View all records', exact: true }).click();
   await page.getByRole('link', { name: 'On-chain in App' }).click();
   await expect(page).toHaveURL(base + '/#/download-app');
   await page.getByRole('link', { name: 'Back', exact: true }).click();
@@ -140,7 +140,7 @@ test('a released balance and order history both open the same private return wit
   });
   await page.goto(`${base}/#${telegramLaunch()}`);
   await page.waitForURL('**/#/wallet');
-  await page.getByRole('link', { name: '记录', exact: true }).click();
+  await page.getByRole('link', { name: '查看全部记录', exact: true }).click();
   await page.getByRole('link', { name: '业务订单', exact: true }).click();
   const detail = `${base}/#/checkout/${shareToken}?view=returns`;
   const unintended: string[] = [];

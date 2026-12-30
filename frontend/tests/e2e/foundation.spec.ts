@@ -24,7 +24,7 @@ for (const [index, app] of ['user', 'merchant', 'admin'].entries()) {
     await expect(page.getByText('Amount: 12,345,678,901,234,567,890.12345678 USDT')).toBeVisible();
     if (app === 'user') {
       await page.getByRole('link', { name: 'Interaction sample' }).click();
-      await expect(page.getByRole('navigation')).toHaveCount(0);
+      await expect(page.getByRole('navigation').getByRole('link', { name: 'Go to home' })).toBeVisible();
       await page.getByRole('link', { name: 'Back', exact: true }).click();
       await expect(page).toHaveURL(`${base}/#/__dev?filter=initial&page=2`);
     }
@@ -33,7 +33,7 @@ for (const [index, app] of ['user', 'merchant', 'admin'].entries()) {
     await expect(page.getByLabel('Sample input', { exact: true })).toHaveValue('');
     await page.goto(`${base}${prefix}/missing`);
     await expect(page.getByText('Page not found', { exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Home', exact: true }).click();
+    await page.getByRole('link', { name: app === 'user' ? 'Go to home' : 'Home', exact: true }).click();
     if (app === 'user') await expect(page.getByRole('navigation')).toBeVisible();
     else await expect(page.getByRole('heading', { name: app === 'admin' ? 'Platform sign in' : 'Merchant sign in' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -44,7 +44,7 @@ for (const [index, app] of ['user', 'merchant', 'admin'].entries()) {
     await page.goto(`${production}${prefix}/__dev`);
     await expect(page.getByText('Page not found', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Development checks' })).toHaveCount(0);
-    await page.getByRole('link', { name: 'Home', exact: true }).click();
+    await page.getByRole('link', { name: app === 'user' ? 'Go to home' : 'Home', exact: true }).click();
     if (app === 'user') await expect(page.getByRole('navigation')).toBeVisible();
     else await expect(page.getByRole('heading', { name: app === 'admin' ? 'Platform sign in' : 'Merchant sign in' })).toBeVisible();
   });
@@ -103,8 +103,8 @@ test('user: route load failure displays a recoverable localized boundary', async
   await page.route('**/src/view/dev/index.tsx', route => route.abort());
   await page.goto('http://127.0.0.1:5173/#/__dev');
   await expect(page.getByRole('heading', { name: 'Unable to display this page' })).toBeVisible();
-  await page.getByRole('link', { name: 'Home', exact: true }).click();
-  await expect(page.getByRole('navigation')).toBeVisible();
+  await page.getByRole('link', { name: 'Go to home', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
 });
 function launch(target?: string) {
   const init = new URLSearchParams({ user: JSON.stringify({ id: 1, first_name: 'Synthetic', language_code: 'en' }), auth_date: '1700000000', signature: 'synthetic-unverified', hash: 'a'.repeat(64) });
@@ -118,7 +118,7 @@ test('user: real SDK captures synthetic launch before Hash Router and restores r
   const original = await page.evaluate(() => JSON.parse(sessionStorage.getItem('dexwallet:user:launch') ?? 'null'));
   expect(original.target).toBe('invite_test');
   expect(original.targetStatus).toBe('pending');
-  await page.getByRole('link', { name: 'Records', exact: true }).click();
+  await page.getByRole('link', { name: 'View all records', exact: true }).click();
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('combobox').selectOption('zh-CN');
   await page.getByRole('link', { name: '返回', exact: true }).click();
@@ -151,7 +151,7 @@ test.describe('touch navigation', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
   test('user: narrow touch navigation remains usable', async ({ page }) => {
     await page.goto('http://127.0.0.1:5173/#/wallet');
-    await page.getByRole('link', { name: 'Records', exact: true }).tap();
+    await page.getByRole('link', { name: 'View all records', exact: true }).tap();
     await expect(page).toHaveURL('http://127.0.0.1:5173/#/records');
     await page.getByRole('link', { name: 'Settings', exact: true }).tap();
     await page.getByRole('link', { name: 'Back', exact: true }).tap();
