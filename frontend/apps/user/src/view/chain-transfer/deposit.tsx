@@ -1,8 +1,9 @@
 import './deposit.less';
+import { useSecondsLeft } from '../payment/use-seconds-left';
 import { AssetIcon } from '../chain-assets/picker';
 import { ReviewAmount, ReviewPage } from '../payment/review';
 import { usePaymentSources, WalletSelection } from '../payment/wallet';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { fromNano } from '@ton/ton';
 import { useTranslation } from '@dexwallet/i18n';
@@ -204,18 +205,6 @@ function DepositWallet({ userIdx, network, initial, cancel, onClose, beneficiary
     <DepositEstimate key={wallet.address} {...input} walletAddress={wallet.address} autoEstimate onLock={() => setLocked(true)}
       {...(local ? { local: { userIdx, walletId: wallet.id } } : {})}/>
   </ReviewPage>;
-}
-
-function useSecondsLeft(deadline?: number) {
-  const [, tick] = useReducer((n: number) => n + 1, 0);
-  const remaining = deadline ? Math.max(0, deadline - Date.now()) : 0;
-  useEffect(() => {
-    if (!remaining) return;
-    const timer = window.setTimeout(tick, Math.min(remaining, 1000));
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
-  }, [remaining]);
-  return Math.ceil(remaining / 1000);
 }
 
 export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletAddress, local, onChooseWallet, onLock, autoEstimate, preview = previewDeposit }: EstimateInput & {

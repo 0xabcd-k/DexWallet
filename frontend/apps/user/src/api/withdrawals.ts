@@ -126,6 +126,11 @@ export function readWithdrawalChannel(signal:AbortSignal) {
     if (c.baseUsdcEnabled !== undefined && (typeof c.baseUsdcEnabled !== 'boolean' || c.baseUsdcEnabled && !c.baseUsdcPreviewEnabled)) throw new TypeError('Invalid Base USDC channel');
     if (c.baseUsdcPreviewEnabled !== undefined && typeof c.baseUsdcPreviewEnabled !== 'boolean') throw new TypeError('Invalid Base USDC channel');
     if(typeof c.available!=='boolean' || (c.baseEthEnabled !== undefined && (typeof c.baseEthEnabled !== 'boolean' || c.baseEthEnabled && !c.baseEthPreviewEnabled)) || (c.baseEthPreviewEnabled !== undefined && typeof c.baseEthPreviewEnabled !== 'boolean') || ((c.available || c.tonPreviewEnabled || c.baseEthPreviewEnabled || c.baseUsdcPreviewEnabled || c.nileTrxPreviewEnabled) && (!c.minUsd || !c.maxUsd || !amount.test(c.minUsd) || !amount.test(c.maxUsd)))) throw new TypeError('Invalid withdrawal limits');
+    if (c.minUsd !== undefined && c.maxUsd !== undefined) {
+      const min = cents(c.minUsd), max = cents(c.maxUsd);
+      if (min === undefined || max === undefined || min > max || max === 0n) throw new TypeError('Invalid USD withdrawal range');
+    }
+    if (c.usdcEnabled !== undefined && typeof c.usdcEnabled !== 'boolean') throw new TypeError('Invalid USDC withdrawal channel');
     if (c.testUsdtAssetId !== undefined && solanaAssetSymbol(c.testUsdtAssetId) !== 'USDT') throw new TypeError('Invalid test USDT mint');
     return c;
   },{signal});

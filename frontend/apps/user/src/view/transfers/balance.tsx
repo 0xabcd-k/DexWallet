@@ -1,5 +1,5 @@
 import { lazy, Suspense, useReducer, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
 import { showAppGuide } from './app-download';
 import Balances from '../balances';
@@ -16,10 +16,10 @@ const NativeDeposits = import.meta.env.NATIVE_APP ? lazy(() => import('../chain-
 export function WithdrawalPage() {
   const { t } = useTranslation();
   const { session } = useAuth();
-  return <RequireAuth><section className="transfer-page">
-    <h1>{t('wdTitle')}</h1>
+  const navigate = useNavigate();
+  return <RequireAuth><section className="withdrawal-page" aria-label={t('wdTitle')}>
     <Suspense fallback={<p role="status">{t('common:loading')}</p>}>
-      {NativeWithdrawal && session.credential && <NativeWithdrawal key={session.generation} userIdx={session.credential.idx}/>}
+      {NativeWithdrawal && session.credential && <NativeWithdrawal key={session.generation} userIdx={session.credential.idx} onExit={() => navigate('/balance', { replace: true })}/>}
     </Suspense>
   </section></RequireAuth>;
 }

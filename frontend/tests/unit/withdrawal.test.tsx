@@ -1,22 +1,36 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { ApiError } from '@dexwallet/api-client';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import * as balances from '../../apps/user/src/api/balances';
 import * as client from '../../apps/user/src/api/account';
 import { nativeCatalog } from '../../apps/user/src/app/native/local-wallet/bridge';
 import { appResources } from '../../apps/user/src/locales';
 import AppWithdrawal from '../../apps/user/src/view/withdrawals/app';
 
 vi.mock('../../apps/user/src/app/native/local-wallet/bridge', () => ({
-  nativeCatalog: { get: vi.fn(), set: vi.fn() },
+  nativeCatalog: { get: vi.fn(), set: vi.fn() }, nativeVault: { inspect: vi.fn().mockResolvedValue({ exists: true }) },
 }));
 
+const usd = (balance: string) => [{ kind: 'usd_balance', unit: 'USD', balance, heldBalance: '0.00', totalBalance: balance }];
+beforeEach(() => { vi.spyOn(balances, 'getBalances').mockResolvedValue(usd('25.00')); });
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
 const recipient = '9ucco3Ath4uS71gyfHggdo9jXzUnhkRr5oPHp8qVUVGf';
 const idx = '01234567890123456';
 async function open() {
   const i18n = await createAppI18n('user', appResources, 'en');
-  const view = render(<I18nextProvider i18n={i18n}><AppWithdrawal userIdx="user-1"/></I18nextProvider>);
+  const view = render(<I18nextProvider i18n={i18n}><AppWithdrawal userIdx="user-1" onExit={vi.fn()}/></I18nextProvider>);
   return view;
+}
+async function openExternal() {
+  const view = await open();
+  fireEvent.click(await screen.findByRole('radio', { name: 'External address' }));
+  return view;
+}
+async function selectAsset(symbol: string) {
+  fireEvent.click(screen.getByRole('button', { name: /^Asset / }));
+  const picker = await screen.findByRole('dialog', { name: 'Choose an asset' });
+  fireEvent.click(within(picker).getByRole('button', { name: new RegExp('^' + symbol) }));
 }
 it('shows a disabled channel without offering to reserve funds', async () => {
   vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
@@ -41,15 +55,18 @@ it('recovers the original held order after losing the confirmation response and 
     }
     return decode({ data: { ...order, status: confirmed ? 'pending_review' : 'quoted' } });
   });
-  const view = await open();
-  fireEvent.change(await screen.findByLabelText('My receiving wallet address'), { target: { value: recipient } });
-  fireEvent.change(screen.getByLabelText('Total USD to hold'), { target: { value: '5' } });
+  const view = await openExternal();
+  fireEvent.change(await screen.findByLabelText('External receiving address'), { target: { value: recipient } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   expect(await screen.findByText('0.049995 SOL')).toBeVisible();
   expect(screen.getByText('0.000005 SOL · $0.0005')).toBeVisible();
   expect(screen.getByText(/ordinary failure is charged from this USD hold, up to 0.000005 SOL/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Confirm and hold USD' }));
   await screen.findByRole('alert');
+  expect(screen.getByRole('heading', { name: 'Withdrawal result pending' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Start a new quote' })).toBeNull();
   expect(request.mock.calls.find(x => x[0].endsWith('/confirm'))?.[2]?.body).toEqual({ failureFeeRule: 'a05_sol_failure_v1' });
   view.unmount();
   await open();
@@ -105,11 +122,11 @@ it.each([
       firstReceiptFeeUsd: symbol === 'USDC' ? '0.2' : '0.00', feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '0.98', gasUsdPerCoin: '100', rateSource: 'test_sheet',
       status: url.endsWith('/confirm') ? 'ready' : 'quoted', expiresAt: Date.now() + 30_000,
     } }));
-  await open();
-  fireEvent.change(await screen.findByLabelText('Withdrawal asset'), { target: { value: assetId } });
+  await openExternal();
+  await selectAsset(symbol);
   expect(screen.queryByText(/Funding to open the receiving token account/)).toBeNull();
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: recipient } });
-  fireEvent.change(screen.getByLabelText('Total USD to hold'), { target: { value: '5' } });
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: recipient } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   expect(await screen.findByText((symbol === 'USDC' ? '4.897448 ' : '5.10153 ') + symbol)).toBeVisible();
   expect(!!screen.queryByText(/Funding to open the receiving token account/)).toBe(symbol === 'USDC');
@@ -132,10 +149,10 @@ it('rejects a quote for a different test USDT mint before allowing confirmation'
       netQuantity: '5.10153', totalUsd: '5.00', feeQuantity: '0.000005', feeUsd: '0.0005', usdPerCoin: '0.98',
       gasUsdPerCoin: '100', rateSource: 'test_sheet', status: 'quoted', expiresAt: Date.now() + 30_000,
     } }));
-  await open();
-  fireEvent.change(await screen.findByLabelText('Withdrawal asset'), { target: { value: assetId } });
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: recipient } });
-  fireEvent.change(screen.getByLabelText('Total USD to hold'), { target: { value: '5' } });
+  await openExternal();
+  await selectAsset('USDT');
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: recipient } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   expect(await screen.findByRole('alert')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
@@ -150,10 +167,10 @@ it('previews Base ETH independently of Solana, without confirming or saving a wi
       recipient: wallet, totalUsd: '5.00', netEth: '0.000499735020113648', estimatedFeeEth: '0.000000158879886352',
       feeBudgetEth: '0.000000264979886352', estimatedDebitUsd: '4.99', usdPerEth: '10000', rateSource: 'test_sheet', expiresAt: Date.now() + 15000,
     } }));
-  await open();
-  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('base-sepolia:eth');
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '5' } });
+  await openExternal();
+  expect(screen.getByRole('button', { name: 'Asset ETH' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview ETH withdrawal' }));
   expect(await screen.findByText('0.000499735020113648 ETH')).toBeVisible();
   expect(screen.getByText('Estimated total debit').nextElementSibling).toHaveTextContent('$4.99');
@@ -161,7 +178,7 @@ it('previews Base ETH independently of Solana, without confirming or saving a wi
   expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
   expect(nativeCatalog.set).not.toHaveBeenCalled();
   expect(request.mock.calls.filter(call => call[2]?.method === 'POST').map(call => call[0])).toEqual(['/v1/user/withdrawals/base-eth-preview']);
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '6' } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '6' } });
   expect(screen.queryByText('Estimated total debit')).toBeNull();
 });
 
@@ -179,9 +196,9 @@ it.each(['ETH', 'USDC'])('confirms Base %s terms and reopens the original transa
     if (url.endsWith('/confirm')) return decode({ data: { ...quote, status: 'ready' } });
     return decode({ data: { ...quote, status: 'completed', txSignature: hash, actualFeeQuantity: '0.00000015', chargedUsd: '4.99', returnedUsd: '0.01' } });
   });
-  await open();
-  fireEvent.change(await screen.findByLabelText('My receiving wallet address'), { target: { value: wallet } });
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '5' } });
+  await openExternal();
+  fireEvent.change(await screen.findByLabelText('External receiving address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   expect(await screen.findByText(/ordinary failure costs only the actual fee/)).toBeVisible();
   if (token) {
@@ -214,9 +231,9 @@ it.each([false, true])('confirms Nile terms and reopens the original settlement 
     if (url.endsWith('/confirm')) return decode({ data: { ...quote, status: 'ready' } });
     return decode({ data: { ...quote, status: 'completed', txSignature: hash, actualFeeQuantity: token ? '1.81' : '0', chargedUsd: token ? '0.54' : '0.21', returnedUsd: token ? '0.47' : '0.09' } });
   });
-  await open();
-  fireEvent.change(await screen.findByLabelText('My receiving wallet address'), { target: { value: wallet } });
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: totalUsd } });
+  await openExternal();
+  fireEvent.change(await screen.findByLabelText('External receiving address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: totalUsd } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   expect(await screen.findByText(/ordinary failure costs only the actual fee/)).toBeVisible();
   expect(screen.getByText('Network fee budget').nextElementSibling).toHaveTextContent(token ? '3.345 TRX' : '0.267 TRX');
@@ -245,10 +262,10 @@ it('previews Base USDC to a zero-balance wallet with independent token and ETH r
       recipient: wallet, totalUsd: '0.05', netUsdc: '0.049669', estimatedFeeEth: '0.000000341884533031',
       feeBudgetEth: '0.000000662179775055', estimatedDebitUsd: '0.04', usdPerEth: '2000', usdPerUsdc: '0.98', rateSource: 'test_sheet', expiresAt: Date.now() + 15000,
     } }));
-  await open();
-  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('base-sepolia:usdc');
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '0.05' } });
+  await openExternal();
+  expect(screen.getByRole('button', { name: 'Asset USDC' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '0.05' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview USDC withdrawal' }));
   expect(await screen.findByText('0.049669 USDC')).toBeVisible();
   expect(screen.getByText('1 USDC = $0.98')).toBeVisible();
@@ -267,10 +284,10 @@ it('shows a zero estimated TRX fee and the full burn budget without starting a w
       recipient: wallet, totalUsd: '5.00', netTrx: '16.398666', estimatedFeeTrx: '0', feeBudgetTrx: '0.268',
       estimatedDebitUsd: '4.91', usdPerTrx: '0.3', rateSource: 'test_sheet', expiresAt: Date.now() + 15000,
     } }));
-  await open();
-  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('tron-nile:trx');
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '5' } });
+  await openExternal();
+  expect(screen.getByRole('button', { name: 'Asset TRX' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview TRX withdrawal' }));
   expect(await screen.findByText('16.398666 TRX')).toBeVisible();
   expect(screen.getByText('Estimated network fee').nextElementSibling).toHaveTextContent('0 TRX');
@@ -278,7 +295,7 @@ it('shows a zero estimated TRX fee and the full burn budget without starting a w
   expect(screen.queryByRole('button', { name: 'Confirm and hold USD' })).toBeNull();
   expect(nativeCatalog.set).not.toHaveBeenCalled();
   expect(request.mock.calls.filter(call => call[2]?.method === 'POST').map(call => call[0])).toEqual(['/v1/user/withdrawals/nile-trx-preview']);
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: '' } });
   expect(screen.queryByText('16.398666 TRX')).toBeNull();
 });
 
@@ -292,10 +309,10 @@ it('verifies an undeployed TON address before requesting a read-only preview and
       recipientFeeTon: '0.000000003', platformFeeTon: '0.000387735', feeBudgetTon: '0.001', estimatedDebitUsd: '0.10', usdPerTon: '10',
       rateSource: 'test_sheet', expiresAt: Date.now() + 15000,
     } }));
-  await open();
-  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('ton-testnet:ton');
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '0.11' } });
+  await openExternal();
+  expect(screen.getByRole('button', { name: 'Asset TON' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '0.11' } });
   const key = screen.getByLabelText(/Wallet public key/);
   fireEvent.change(key, { target: { value: '00'.repeat(32) } });
   const submit = screen.getByRole('button', { name: 'Preview TON withdrawal' });
@@ -329,11 +346,11 @@ it('confirms a TON quote for the same friendly address and can release the USD h
       rateSource: 'test_sheet', failureFeeRule: rule, expiresAt: Date.now() + 30_000,
       status: url.endsWith('/confirm') ? 'ready' : url.endsWith('/cancel') ? 'cancelled' : 'quoted'}});
   });
-  await open();
-  expect(await screen.findByLabelText('Withdrawal asset')).toHaveValue('ton-testnet:ton');
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), {target:{value: friendly}});
+  await openExternal();
+  expect(screen.getByRole('button', { name: 'Asset TON' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('External receiving address'), {target:{value: friendly}});
   fireEvent.change(screen.getByLabelText(/Wallet public key/), {target:{value: publicKey}});
-  fireEvent.change(screen.getByLabelText('USD spending limit'), {target:{value: '0.11'}});
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), {target:{value: '0.11'}});
   fireEvent.click(screen.getByRole('button', {name:'Get withdrawal quote'}));
   const confirm = await screen.findByRole('button', {name:'Confirm and hold USD'});
   expect(confirm).toBeEnabled();
@@ -400,10 +417,10 @@ it.each([[true, true], [true, false], [false, false]])('shows actual Jetton stor
       recipient:wallet,totalUsd:'0.15',netUsdt:'0.1',networkFeeTon:'0.002771942',accountFundingTon:funded ? '0.000974433' : '0.000',
       accountFundingUsd:funded ? '0.00974433' : '0',firstReceipt:first,feeBudgetTon:'0.005',estimatedDebitUsd:funded?'0.13':'0.12',usdPerTon:'10',usdPerUsdt:'1',rateSource:'test_sheet',expiresAt:Date.now()+30000,
     }}));
-  await open();
-  fireEvent.change(await screen.findByLabelText('Withdrawal asset'), {target:{value:'ton-testnet:usdt:'+master}});
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), {target:{value:wallet}});
-  fireEvent.change(screen.getByLabelText('USD spending limit'), {target:{value:'0.15'}});
+  await openExternal();
+  await selectAsset('USDT');
+  fireEvent.change(screen.getByLabelText('External receiving address'), {target:{value:wallet}});
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), {target:{value:'0.15'}});
   fireEvent.click(screen.getByRole('button',{name:'Preview USDT withdrawal'}));
   expect(await screen.findByText('0.1 USDT')).toBeVisible();
   expect(screen.getByText('Estimated network fee').nextElementSibling).toHaveTextContent('0.002771942 TON');
@@ -435,10 +452,10 @@ it.each([
       status: url.endsWith('/confirm') ? 'ready' : url.endsWith('/cancel') ? 'cancelled' : 'quoted',
     } });
   });
-  await open();
-  fireEvent.change(await screen.findByLabelText('Withdrawal asset'), { target: { value: assetId } });
-  fireEvent.change(screen.getByLabelText('My receiving wallet address'), { target: { value: wallet } });
-  fireEvent.change(screen.getByLabelText('USD spending limit'), { target: { value: '0.15' } });
+  await openExternal();
+  expect(screen.getByRole('button', { name: 'Asset USDT' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: wallet } });
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '0.15' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
   const confirm = await screen.findByRole('button', { name: 'Confirm and hold USD' });
   expect(screen.getByText('0.1 USDT')).toBeVisible();
@@ -499,4 +516,144 @@ it('restores a legacy failed Jetton withdrawal with its full USD refund', async 
   expect(screen.getByText('Fee charged to you').nextElementSibling).toHaveTextContent('$0.00');
   expect(screen.getByRole('link', {name: hash})).toHaveAttribute('href', 'https://testnet.tonviewer.com/transaction/' + hash);
   expect(screen.queryByText(/Additional TON stored/)).toBeNull();
+});
+
+const withdrawalLimits = { available: true, minUsd: '0.10', maxUsd: '25.01', baseEthPreviewEnabled: true, baseEthEnabled: true };
+const solQuote = () => ({
+  idx, assetId: 'solana-devnet:sol', recipient, totalUsd: '5.00', feeQuantity: '0.000005', feeUsd: '0.0005',
+  netQuantity: '0.049995', usdPerCoin: '100', rateSource: 'test_sheet', expiresAt: Date.now() + 30_000,
+  status: 'quoted', failureFeeRule: 'a05_sol_failure_v1',
+});
+function localCatalog() {
+  const wallet = { walletId: 'local', name: 'Wallet A', state: 'ready', backedUp: true, scheme: 'bip39', tonVersion: 'v5r1',
+    createdAt: '2026-10-10T00:00:00Z', accounts: [{ network: 'solana', path: 'test', address: recipient }] };
+  vi.mocked(nativeCatalog.get).mockImplementation(async ({ key }) => ({
+    value: key.includes('wallet-catalog') ? JSON.stringify({ version: 1, items: [wallet] }) : null,
+  }));
+}
+it('uses available USD, not held USD, caps Max at the channel limit and never inserts zero while loading', async () => {
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: null });
+  let finish!: (rows: ReturnType<typeof usd>) => void;
+  vi.mocked(balances.getBalances).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (_, decode) => decode({ data: withdrawalLimits }));
+  await openExternal();
+  const input = screen.getByLabelText('Withdrawal amount');
+  const max = screen.getByRole('button', { name: 'Max' });
+  expect(max).toBeDisabled();
+  expect(input).toHaveValue('');
+  await act(async () => finish([{ ...usd('5.17')[0]!, heldBalance: '60.00', totalBalance: '65.17' }]));
+  fireEvent.click(max);
+  expect(input).toHaveValue('5.17');
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: recipient } });
+  fireEvent.change(input, { target: { value: '5.18' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('Insufficient balance');
+  expect(screen.getByRole('button', { name: 'Get withdrawal quote' })).toBeDisabled();
+  vi.mocked(balances.getBalances).mockResolvedValue(usd('200.30'));
+  fireEvent.click(screen.getByRole('button', { name: appResources.en.refreshBalances }));
+  await screen.findByText('200.30 USD');
+  fireEvent.click(max);
+  expect(input).toHaveValue('25.01');
+  expect(request).toHaveBeenCalledOnce();
+});
+it('keeps the external draft when the local address changes by network and never substitutes an external recipient', async () => {
+  localCatalog();
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) =>
+    decode({ data: path.endsWith('/withdrawal-channel') ? withdrawalLimits : solQuote() }));
+  await open();
+  expect(await screen.findByText(recipient)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
+  const method = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+  method('External address');
+  const external = '0x' + 'b'.repeat(40);
+  fireEvent.change(screen.getByLabelText('External receiving address'), { target: { value: external } });
+  method('Managed wallet');
+  async function network(name: RegExp) {
+    fireEvent.click(screen.getByRole('button', { name: /^Chain / }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name }));
+  }
+  await network(/Base Sepolia/);
+  expect(await screen.findByText(/No receiving address/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Get withdrawal quote' })).toBeDisabled();
+  method('External address');
+  expect(screen.getByLabelText('External receiving address')).toHaveValue(external);
+  expect(screen.getByLabelText('Withdrawal amount')).toHaveValue('5');
+  method('Managed wallet');
+  await network(/Solana Devnet/);
+  await screen.findByText(recipient);
+  fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
+  await screen.findByRole('heading', { name: 'Confirm withdrawal' });
+  expect(request.mock.calls.at(-1)?.[2]?.body).toEqual({ assetId: 'solana-devnet:sol', recipient, totalUsd: '5' });
+  expect(screen.queryByRole('button', { name: 'Choose payment wallet' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(await screen.findByLabelText('Withdrawal amount')).toHaveValue('5');
+  method('External address');
+  expect(screen.getByLabelText('External receiving address')).toHaveValue(external);
+});
+it('shows both sets of terms after a released requote and never confirms the replacement automatically', async () => {
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: idx });
+  const prior = { ...solQuote(), status: 'requote' };
+  const next = { ...solQuote(), idx: '09876543210987654', feeQuantity: '0.00001', feeUsd: '0.001', netQuantity: '0.04999' };
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) =>
+    decode({ data: path.endsWith('/withdrawal-channel') ? withdrawalLimits : path.endsWith('/quote') ? next : prior }));
+  await open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Check original withdrawal' }));
+  expect(await screen.findByText('5.00 USD is available again')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Start a new quote' }));
+  expect(await screen.findByLabelText('External receiving address')).toHaveValue(recipient);
+  fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
+  const table = await screen.findByRole('table');
+  expect(table).toHaveTextContent('0.049995 SOL');
+  expect(table).toHaveTextContent('0.04999 SOL');
+  expect(table).toHaveTextContent('$0.0005');
+  expect(table).toHaveTextContent('$0.001');
+  expect(screen.getByRole('button', { name: 'Confirm and hold USD' })).toBeEnabled();
+  expect(request.mock.calls.filter(r => r[2]?.method === 'POST').map(r => r[0])).toEqual(['/v1/user/withdrawals/quote']);
+});
+it('does not prefill a recovered address on another network when the original channel is gone', async () => {
+  vi.mocked(nativeCatalog.get).mockResolvedValue({ value: idx });
+  const prior = { ...solQuote(), status: 'requote' };
+  vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) =>
+    decode({ data: path.endsWith('/withdrawal-channel') ? { ...withdrawalLimits, available: false } : prior }));
+  await open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Check original withdrawal' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Start a new quote' }));
+  expect(await screen.findByLabelText('External receiving address')).toHaveValue('');
+  expect(screen.getByLabelText('Withdrawal amount')).toHaveValue('5.00');
+  expect(screen.getByRole('button', { name: 'Get withdrawal quote' })).toBeDisabled();
+});
+it('expires an unsubmitted quote on return to the app without making a second order', async () => {
+  localCatalog();
+  const quote = solQuote();
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) =>
+    decode({ data: path.endsWith('/withdrawal-channel') ? withdrawalLimits : quote }));
+  await open();
+  await screen.findByText(recipient);
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm and hold USD' });
+  vi.spyOn(Date, 'now').mockReturnValue(quote.expiresAt + 1);
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(confirm).toBeDisabled();
+  expect(screen.getByText(/Quote expired/)).toBeVisible();
+  expect(request.mock.calls.filter(r => r[2]?.method === 'POST')).toHaveLength(1);
+});
+
+it('refreshes available USD after a definite hold rejection and prevents another over-budget confirmation', async () => {
+  localCatalog();
+  vi.mocked(balances.getBalances).mockResolvedValueOnce(usd('10.00')).mockResolvedValue(usd('4.99'));
+  const request = vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode) => {
+    if (path.endsWith('/confirm')) throw new ApiError('business', 422, 'INSUFFICIENT_BALANCE');
+    return decode({ data: path.endsWith('/withdrawal-channel') ? withdrawalLimits : solQuote() });
+  });
+  await open();
+  await screen.findByText(recipient);
+  fireEvent.change(screen.getByLabelText('Withdrawal amount'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Get withdrawal quote' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm and hold USD' });
+  fireEvent.click(confirm);
+  expect(await screen.findByText('4.99 USD')).toBeVisible();
+  expect(confirm).toBeDisabled();
+  expect(screen.queryByText('Withdrawal result pending')).toBeNull();
+  expect(request.mock.calls.filter(r => r[0].endsWith('/confirm'))).toHaveLength(1);
 });

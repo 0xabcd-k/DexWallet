@@ -227,7 +227,7 @@ test('Mini App download and return preserve USD receive and only open the config
   await expect(page).toHaveURL(base + '/#/receive');
   expect(await qr.getAttribute('src')).toBe(original);
   expect(codes).toBe(before);
-  for (const path of ['/chain-assets', '/sol-surplus', '/sol-supplements', '/chain-transfer?request=old-order', '/local-wallets', '/wallet-connections']) {
+  for (const path of ['/balance/withdraw', '/chain-assets', '/sol-surplus', '/sol-supplements', '/chain-transfer?request=old-order', '/local-wallets', '/wallet-connections']) {
     await page.evaluate(value => { location.hash = value; }, path);
     await expect(page).toHaveURL(base + '/#/download-app');
     await expect(page.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '#/wallet');

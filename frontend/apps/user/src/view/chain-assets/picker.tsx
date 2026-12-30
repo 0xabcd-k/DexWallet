@@ -2,8 +2,7 @@ import './coin-icon.less';
 import { useState } from 'react';
 import { Popup } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
-import type { ChainNetwork } from '@dexwallet/api-contract/platform';
-import type { Selection } from './holdings';
+import type { ChainAsset } from '@dexwallet/api-contract/platform';
 
 export function AssetIcon({ symbol }: { symbol: string }) {
   const shapes: Record<string, React.ReactNode> = {
@@ -17,13 +16,17 @@ export function AssetIcon({ symbol }: { symbol: string }) {
   return <svg className="coin-icon" data-symbol={symbol} viewBox="0 0 32 32" aria-hidden="true">{shapes[symbol]}</svg>;
 }
 
-export function AssetPicker({ networks, current, onChange, disabled }: {
-  networks: ChainNetwork[]; current: { network: ChainNetwork | undefined; asset: Selection['asset'] | undefined }; disabled?: boolean; onChange: (next: Selection) => void;
+type PickerAsset = Pick<ChainAsset, 'id' | 'symbol' | 'origin'>;
+type PickerNetwork = { id: string; assets: PickerAsset[] };
+
+export function AssetPicker<N extends PickerNetwork>({ networks, current, onChange, disabled }: {
+  networks: N[]; current: { network: N | undefined; asset: N['assets'][number] | undefined };
+  disabled?: boolean; onChange: (next: { network: N; asset: N['assets'][number] }) => void;
 }) {
   const { t } = useTranslation();
   const [panel, setPanel] = useState<'network' | 'asset'>();
   const { network, asset } = current;
-  const chain = (n: ChainNetwork) => t('chainNetwork_' + n.id);
+  const chain = (n: N) => t('chainNetwork_' + n.id);
   const close = () => setPanel(undefined);
   const choices = panel === 'network' ? networks.map(n => ({ network: n, asset: n.assets[0]! })) :
     network ? network.assets.map(a => ({ network, asset: a })) : [];

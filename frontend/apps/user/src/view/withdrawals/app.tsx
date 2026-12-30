@@ -1,222 +1,246 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button } from 'antd-mobile';
+import { ApiError } from '@dexwallet/api-client';
 import { useTranslation } from '@dexwallet/i18n';
 import type { WithdrawalChannelData, WithdrawalData } from '@dexwallet/api-contract/platform';
 import { solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
-import { nativeTonAsset, testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
+import { testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { nileDepositUSDTContract } from '../../api/tron-assets';
-import { jettonSuccessRule, getWithdrawal, withdrawalOrder, readWithdrawalChannel, previewTonWithdrawal, previewTonUsdtWithdrawal, previewBaseWithdrawal, previewNileWithdrawal, withdrawalNileTRX, withdrawalNileUSDT, withdrawalBaseUSDC, withdrawalBaseETH, withdrawalSOL, withdrawalUSDC } from '../../api/withdrawals';
+import { getWithdrawal, withdrawalOrder, readWithdrawalChannel, withdrawalNileUSDT } from '../../api/withdrawals';
+import { cents } from '../../api/transfers';
 import { Failure } from '../../auth/context';
-import { WithdrawalReceipt, WithdrawalHistory } from './history';
+import { AssetPicker } from '../chain-assets/picker';
+import { WithdrawalHistory } from './history';
+import { withdrawalChoice, withdrawalNetworks } from './channels';
+import { AvailableUSD, useManagedWallet, useWithdrawalFunds } from './funding';
+import { previewWithdrawal, WithdrawalPreview, type Preview } from './preview';
+import { WithdrawalReview, canReplace, sameWithdrawal } from './review';
+import '../chain-assets/style.less';
+import './style.less';
 
 type Action = 'quote' | 'confirm' | 'cancel' | 'lookup';
-const validTotal = /^(0|[1-9]\d{0,17})(\.\d{1,2})?$/;
+type Destination = 'managed' | 'external';
+const recoveryKey = (userIdx: string) => 'dexwallet:withdrawal:last:' + userIdx;
 
-function canConfirm(asset: string, channel?: WithdrawalChannelData) {
-  if (!channel) return false;
-  switch (asset) {
-    case nativeTonAsset: return channel.tonEnabled;
-    case testJettonAsset: return channel.tonUsdtEnabled;
-    case withdrawalNileUSDT: return channel.nileUsdtEnabled;
-    case withdrawalNileTRX: return channel.nileTrxEnabled;
-    case withdrawalBaseUSDC: return channel.baseUsdcEnabled;
-    case withdrawalBaseETH: return channel.baseEthEnabled;
-    case withdrawalSOL: return channel.available;
-    case withdrawalUSDC: return channel.available && channel.usdcEnabled;
-    default: return channel.available && asset === channel.testUsdtAssetId;
-  }
-}
-
-export default function AppWithdrawal({ userIdx }: { userIdx: string }) {
+export default function AppWithdrawal({ userIdx, onExit }: { userIdx: string; onExit: () => void }) {
   const { t } = useTranslation();
   const [row, setRow] = useState<WithdrawalData>();
-  const [asset, setAsset] = useState(withdrawalSOL);
-  type Preview = Awaited<ReturnType<typeof previewBaseWithdrawal>> & Partial<Pick<Awaited<ReturnType<typeof previewTonWithdrawal>>, 'ton'>> & Partial<Pick<Awaited<ReturnType<typeof previewTonUsdtWithdrawal>>, 'jetton'>>;
+  const [previous, setPrevious] = useState<WithdrawalData>();
+  const [fromHistory, setFromHistory] = useState(false);
+  const [assetId, setAssetId] = useState('');
   const [preview, setPreview] = useState<Preview>();
-  const [publicKey, setPublicKey] = useState('');
+  const [destination, setDestination] = useState<Destination>('managed');
+  const [externalKey, setExternalKey] = useState('');
   const [keyMismatch, setKeyMismatch] = useState(false);
-  const [address, setAddress] = useState('');
+  const [externalAddress, setExternalAddress] = useState('');
   const [total, setTotal] = useState('');
   const [busy, setBusy] = useState(false);
-  const [known, setKnown] = useState(false);
-  const [saved, setSaved] = useState('');
+  const [uncertain, setUncertain] = useState(false);
+  const [saved, setSaved] = useState<string>();
   const [error, setError] = useState<unknown>();
+  const [startupError, setStartupError] = useState<unknown>();
   const [channel, setChannel] = useState<WithdrawalChannelData>();
-  const [now, setNow] = useState(Date.now);
+  const [refresh, setRefresh] = useState(0);
   const [revision, setRevision] = useState(0);
   const active = useRef<AbortController>();
-  const key = 'dexwallet:withdrawal:last:' + userIdx;
+  const key = recoveryKey(userIdx);
 
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setError(undefined);
-    // Load recovery information even when the channel is currently disabled.
-    nativeCatalog.get({ key }).then(({ value }) => {
-      if (!signal.aborted) { setSaved(value ?? ''); setKnown(true); }
-    }, e => { if (!signal.aborted) setError(e); });
-    readWithdrawalChannel(signal).then(c => {
-      if (!signal.aborted) {
-        setChannel(c);
-        setPreview(undefined);
-        setAsset(prior => {
-          if (prior === nativeTonAsset && c.tonPreviewEnabled || prior === testJettonAsset && c.tonUsdtPreviewEnabled) return prior;
-          if (prior === withdrawalNileUSDT && c.nileUsdtEnabled) return prior;
-          if (prior === withdrawalNileTRX && c.nileTrxPreviewEnabled) return prior;
-          if (prior === withdrawalBaseUSDC && c.baseUsdcPreviewEnabled) return prior;
-          if (!c.available) {
-            if (c.baseUsdcEnabled && !c.baseEthEnabled) return withdrawalBaseUSDC;
-            if (c.nileUsdtEnabled && !c.baseEthEnabled && !c.nileTrxEnabled) return withdrawalNileUSDT;
-            if (c.baseEthPreviewEnabled) return withdrawalBaseETH;
-            if (c.baseUsdcPreviewEnabled) return withdrawalBaseUSDC;
-            if (c.nileTrxPreviewEnabled) return withdrawalNileTRX;
-            return c.tonPreviewEnabled ? nativeTonAsset : withdrawalSOL;
-          }
-          if (prior === nativeTonAsset || prior === testJettonAsset || prior === withdrawalNileUSDT || prior === withdrawalNileTRX || prior === withdrawalBaseUSDC || prior === withdrawalBaseETH && !c.baseEthPreviewEnabled || prior === withdrawalUSDC && !c.usdcEnabled ||
-              prior.startsWith(solanaTestUSDTPrefix) && prior !== c.testUsdtAssetId) return withdrawalSOL;
-          return prior;
-        });
-      }
-    }, e => { if (!signal.aborted) setError(e); });
+    setStartupError(undefined);
+    // Recovery remains available even when prices or new withdrawals are disabled.
+    function failed(e: unknown) { if (!signal.aborted) setStartupError(e); }
+    void nativeCatalog.get({ key }).then(({ value }) => {
+      if (!signal.aborted) setSaved(value ?? '');
+    }, failed);
+    void readWithdrawalChannel(signal).then(c => {
+      if (!signal.aborted) setChannel(c);
+    }, failed);
     return () => controller.abort();
-  }, [key]);
-  useEffect(() => {
-    const expiry = row?.status === 'quoted' ? row.expiresAt : preview?.expiresAt;
-    if (!expiry) return;
-    const update = () => setNow(Date.now());
-    update();
-    const timer = setTimeout(update, Math.max(0, expiry - Date.now()));
-    document.addEventListener('visibilitychange', update);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', update); };
-  }, [row, preview]);
+  }, [key, refresh]);
 
-  const base = asset === withdrawalBaseETH || asset === withdrawalBaseUSDC;
-  const nileToken = asset === withdrawalNileUSDT;
-  const nile = nileToken || asset === withdrawalNileTRX;
-  const jetton = asset === testJettonAsset;
-  const ton = asset === nativeTonAsset || jetton;
-  const previewChannel = channel?.tonPreviewEnabled || channel?.baseEthPreviewEnabled || channel?.baseUsdcPreviewEnabled || channel?.nileTrxPreviewEnabled;
-  const previewOnly = (jetton ? !channel?.tonUsdtEnabled : ton && !channel?.tonEnabled) || asset === withdrawalNileTRX && !channel?.nileTrxEnabled || asset === withdrawalBaseUSDC && !channel?.baseUsdcEnabled || asset === withdrawalBaseETH && !channel?.baseEthEnabled;
-  const payoutSymbol = jetton ? 'USDT' : ton ? 'TON' : nileToken ? 'USDT' : nile ? 'TRX' : asset === withdrawalBaseUSDC ? 'USDC' : 'ETH';
-  const feeSymbol = ton ? 'TON' : nile ? 'TRX' : 'ETH';
+  const networks = withdrawalNetworks(channel);
+  const choice = withdrawalChoice(networks, assetId);
+  const managed = destination === 'managed';
+  const source = useManagedWallet(userIdx, !!choice && managed && saved === '');
+  const account = source.wallet?.accounts.find(a => a.network === choice?.network.account);
+  const address = managed ? account?.address ?? '' : externalAddress;
+  const ton = choice?.network.account === 'ton-testnet';
+  const publicKey = ton ? (managed ? account?.tonPublicKey ?? '' : externalKey) : '';
+  const funds = useWithdrawalFunds(networks.length ? channel : undefined, revision);
+  const amountProblem = funds.problem(total);
+  const canQuote = !!choice && !!address && !amountProblem && saved === '' && !busy && !keyMismatch;
+
+  function changed() {
+    setPreview(undefined);
+    setError(undefined);
+    setKeyMismatch(false);
+  }
 
   async function run(action: Action, idx = row?.idx ?? saved) {
-    if (active.current) return;
+    if (active.current || (uncertain && action !== 'lookup')) return;
+    if (action === 'quote' && !canQuote) return;
     const controller = new AbortController();
     const { signal } = controller;
     active.current = controller;
     setBusy(true);
     setError(undefined);
     try {
-      let expectedRecipient = base ? address.toLowerCase() : address;
-      if (action === 'quote' && ton) {
-        const { matchesTonWithdrawalKey, rawTonWithdrawalAddress } = await import('../../app/native/chain-transfer/ton-withdrawal-address');
-        if (publicKey && !matchesTonWithdrawalKey(address, publicKey)) { if (!signal.aborted) setKeyMismatch(true); return; }
-        if (!previewOnly) expectedRecipient = rawTonWithdrawalAddress(address);
-      }
-      if (action === 'quote' && previewOnly) {
-        setPreview(undefined);
-        const estimate = base ? await previewBaseWithdrawal(asset, address, total, signal)
-          : jetton ? await previewTonUsdtWithdrawal(address, total, publicKey, signal)
-          : ton ? await previewTonWithdrawal(address, total, publicKey, signal)
-          : await previewNileWithdrawal(address, total, signal);
-        if (!signal.aborted) setPreview(estimate);
-        return;
-      }
       let result: WithdrawalData;
       if (action === 'quote') {
-        result = await withdrawalOrder('/quote', signal, { assetId: asset, recipient: address, totalUsd: total, ...(ton && publicKey ? {publicKey} : {}) });
-        const [dollars, cents = ''] = total.split('.');
-        if (result.status !== 'quoted' || result.assetId !== asset || result.recipient !== expectedRecipient || result.totalUsd !== dollars + '.' + cents.padEnd(2, '0')) {
-          throw new TypeError('Unexpected withdrawal quote');
+        if (!choice) return;
+        setPreview(undefined);
+        const { asset, network } = choice;
+        let expectedRecipient = network.account === 'base' ? address.toLowerCase() : address;
+        if (ton) {
+          const { matchesTonWithdrawalKey, rawTonWithdrawalAddress } = await import('../../app/native/chain-transfer/ton-withdrawal-address');
+          if (signal.aborted) return;
+          if (publicKey && !matchesTonWithdrawalKey(address, publicKey)) { setKeyMismatch(true); return; }
+          expectedRecipient = rawTonWithdrawalAddress(address);
         }
+        if (!asset.payable) {
+          const estimate = await previewWithdrawal(asset.id, address, total, publicKey, signal);
+          if (!signal.aborted) setPreview(estimate);
+          return;
+        }
+        result = await withdrawalOrder('/quote', signal, {
+          assetId: asset.id, recipient: address, totalUsd: total, ...(publicKey ? { publicKey } : {}),
+        });
+        if (result.status !== 'quoted' || result.assetId !== asset.id || result.recipient !== expectedRecipient ||
+            cents(result.totalUsd) !== cents(total)) throw new TypeError('Unexpected withdrawal quote');
         if (signal.aborted) return;
         await nativeCatalog.set({ key, value: result.idx });
-        if (!signal.aborted) setSaved(result.idx);
+        if (signal.aborted) return;
+        setSaved(result.idx);
+        setFromHistory(false);
+        if (previous && (previous.recipient !== result.recipient || previous.totalUsd !== result.totalUsd || previous.assetId !== result.assetId)) {
+          setPrevious(undefined);
+        }
       } else {
-        const path = '/' + encodeURIComponent(idx);
-        result = action === 'lookup' ? await getWithdrawal(idx, signal)
-          : await withdrawalOrder(path + '/' + action, signal, action === 'confirm' ? { failureFeeRule: row?.failureFeeRule, storageFundingRule: row?.storageFundingRule } : {}, idx);
+        if (!idx) return;
+        if (action === 'lookup') {
+          result = await getWithdrawal(idx, signal);
+        } else {
+          if (!row || idx !== row.idx || idx !== saved) return;
+          if (action === 'confirm' && (row.status !== 'quoted' || Date.now() >= row.expiresAt || funds.problem(row.totalUsd))) return;
+          const body = action === 'confirm' ? { failureFeeRule: row.failureFeeRule, storageFundingRule: row.storageFundingRule } : {};
+          result = await withdrawalOrder('/' + encodeURIComponent(idx) + '/' + action, signal, body, idx);
+        }
+        if (row && !sameWithdrawal(row, result)) throw new TypeError('Withdrawal terms changed');
+        if (signal.aborted) return;
+        if (!row) { setFromHistory(true); setPrevious(undefined); }
+        if (idx !== saved && !canReplace(result.status)) {
+          await nativeCatalog.set({ key, value: idx });
+          if (signal.aborted) return;
+          setSaved(idx);
+        }
       }
-      if (signal.aborted) return;
+      setUncertain(false);
       setRow(result);
-      if (result.status !== 'quoted') {
-        setRevision(v => v + 1);
-      }
-    } catch (e) { if (!signal.aborted) setError(e); }
-    finally { if (!signal.aborted) setBusy(false); active.current = undefined; }
+      if (result.status !== 'quoted') setRevision(v => v + 1);
+    } catch (e) {
+      if (signal.aborted) return;
+      if (action === 'confirm' && e instanceof ApiError && e.code === 'INSUFFICIENT_BALANCE') {
+        // The hold was rejected. Reload available USD before another confirmation.
+        funds.retry();
+      } else if (action === 'confirm' || action === 'cancel') setUncertain(true);
+      setError(e);
+    } finally {
+      if (!signal.aborted) setBusy(false);
+      active.current = undefined;
+    }
   }
 
-  async function reset() {
+  async function edit() {
+    if (busy || uncertain || !row || (row.status !== 'quoted' && !canReplace(row.status))) return;
     setBusy(true);
     try {
-      await nativeCatalog.set({ key, value: '' });
-      setRow(undefined);
-      setSaved('');
-      setError(undefined);
+      if (saved) await nativeCatalog.set({ key, value: '' });
+      const replace = row.status === 'requote' || row.status === 'expired' || row.status === 'quoted' && Date.now() >= row.expiresAt;
+      setPrevious(replace ? row : undefined);
+      // A recovered address has no proof of local ownership. Never label it as managed.
+      if (fromHistory && (replace || row.status === 'quoted')) {
+        const original = withdrawalChoice(networks, row.assetId);
+        setDestination('external'); setExternalAddress(original ? row.recipient : ''); setExternalKey('');
+        setAssetId(original?.asset.id ?? ''); setTotal(row.totalUsd);
+      }
+      if (row.status !== 'quoted' && !replace) {
+        setTotal(''); setExternalAddress(''); setExternalKey(''); setDestination('managed'); setAssetId('');
+      }
+      setRow(undefined); setSaved(''); changed();
     } catch (e) { setError(e); }
     finally { setBusy(false); }
   }
 
+  if (row) return <WithdrawalReview row={row} previous={previous} funds={funds} channel={channel} busy={busy} uncertain={uncertain}
+    error={error} edit={() => void edit()} exit={onExit} run={action => void run(action)}/>;
+
   return <>
-    <section>
-      {error !== undefined && <Failure error={error}/>}
-      {channel && !channel.available && !previewChannel && <p role="status">{t('wdUnavailable')}</p>}
-      {!row && !saved && channel && (channel.available || previewChannel) && <>
-        <p>{t('wdLimits', { min: channel.minUsd, max: channel.maxUsd })}</p>
-        {channel.usdcEnabled || channel.testUsdtAssetId || previewChannel ? <label>{t('wdAsset')}<select value={asset} disabled={busy} onChange={e => { setPreview(undefined); setAsset(e.target.value); setPublicKey(''); setKeyMismatch(false); setError(undefined); }}>
-          {channel.available && <option value={withdrawalSOL}>{t('wdNetwork', {symbol:'SOL'})}</option>}
-          {channel.tonUsdtPreviewEnabled && <option value={testJettonAsset}>{t('wdTonUSDTNetwork')}</option>}
-          {channel.tonPreviewEnabled && <option value={nativeTonAsset}>{t('wdTonNetwork')}</option>}
-          {channel.nileUsdtEnabled && <option value={withdrawalNileUSDT}>{t('wdNileUsdtNetwork')}</option>}
-          {channel.nileTrxPreviewEnabled && <option value={withdrawalNileTRX}>{t('wdNileNetwork')}</option>}
-          {channel.baseEthPreviewEnabled && <option value={withdrawalBaseETH}>{t('wdBaseNetwork')}</option>}
-          {channel.baseUsdcPreviewEnabled && <option value={withdrawalBaseUSDC}>{t('wdBaseUsdcNetwork')}</option>}
-          {channel.usdcEnabled && <option value={withdrawalUSDC}>{t('wdNetwork', {symbol:'USDC'})}</option>}
-          {channel.testUsdtAssetId && <option value={channel.testUsdtAssetId}>{t('wdNetwork', {symbol:'USDT'})}</option>}
-        </select></label> : <p>{t('wdNetwork', {symbol:'SOL'})}</p>}
-        {jetton && <p>{t('wdTokenContract')} · {testJettonMaster}</p>}
-        {nileToken && <p>{t('wdTokenContract')} · {nileDepositUSDTContract}</p>}
-        {asset === channel.testUsdtAssetId && <p>{t('solTokenMint')} · {asset.slice(solanaTestUSDTPrefix.length)}</p>}
-        <label>{t('wdRecipient')}<input value={address} disabled={busy} onChange={e => { setPreview(undefined); setAddress(e.target.value.trim()); setKeyMismatch(false); }}/></label>
-        {ton && <>
-          <label>{t('wdTonPublicKey')}<input value={publicKey} disabled={busy} maxLength={64} onChange={e => { setPublicKey(e.target.value.trim()); setPreview(undefined); setKeyMismatch(false); }}/></label>
-          {keyMismatch && <p role="alert">{t('wdTonKeyMismatch')}</p>}
+    {startupError !== undefined && <><Failure error={startupError}/>
+      <button className="wd-link" disabled={busy} onClick={() => setRefresh(n => n + 1)}>{t('common:retry')}</button></>}
+    {(!channel || saved === undefined) && startupError === undefined && <p role="status">{t('common:loading')}</p>}
+    {saved && <div className="wd-pending">
+      <small>{t('wdOrder')}</small><bdi>{saved}</bdi>
+      <button className="wd-primary" disabled={busy} onClick={() => void run('lookup')}>{t(busy ? 'common:loading' : 'wdOpen')}</button>
+    </div>}
+    {channel && !networks.length && <p className="wd-notice" role="status">{t('wdUnavailable')}</p>}
+    {saved === '' && channel && choice && <>
+      <AvailableUSD funds={funds} busy={busy}/>
+      <div className="wd-amount">
+        <label htmlFor="withdraw-amount">{t('wdAmount')}</label>
+        <input id="withdraw-amount" inputMode="decimal" autoComplete="off" maxLength={21} disabled={busy}
+          placeholder="0.00" value={total} onChange={e => { changed(); setTotal(e.target.value); }}/>
+        <b>USD</b>
+        <button type="button" disabled={busy || !funds.maximum} onClick={() => {
+          if (funds.maximum) { changed(); setTotal(funds.maximum); }
+        }}>{t('wdMax')}</button>
+      </div>
+      <small>{t('wdLimits', { min: channel.minUsd, max: channel.maxUsd })} {t('wdIncludesFees')}</small>
+      {total && amountProblem && amountProblem !== 'wdBalanceMissing' && <p role="alert">{t(amountProblem)}</p>}
+      <div className="asset-page">
+        <AssetPicker networks={networks} current={choice} disabled={busy} onChange={next => {
+          changed(); setAssetId(next.asset.id); setExternalKey('');
+        }}/>
+      </div>
+      {choice.asset.origin === 'test_fixture' && <small className="wd-token">
+        {t(choice.network.account === 'solana' ? 'solTokenMint' : 'wdTokenContract')} · {choice.asset.id === testJettonAsset
+          ? testJettonMaster : choice.asset.id === withdrawalNileUSDT ? nileDepositUSDTContract : choice.asset.id.slice(solanaTestUSDTPrefix.length)}
+      </small>}
+      <fieldset className="wd-method" disabled={busy}>
+        <legend>{t('wdDestination')}</legend>
+        {(['managed', 'external'] as const).map(value => <label key={value}>
+          <input type="radio" name="withdraw-destination" checked={destination === value} onChange={() => {
+            changed(); setDestination(value);
+          }}/>
+          {t(value === 'managed' ? 'wdManaged' : 'wdExternal')}
+        </label>)}
+      </fieldset>
+      {managed ? <div className="wd-target">
+        {source.loading ? <p role="status">{t('common:loading')}</p> : address ? <>
+          <small>{source.wallet?.name}</small><bdi>{address}</bdi>
+        </> : <>
+          <p role="status">{t('wdNoAddress')}</p>
+          {source.error !== undefined && <Failure error={source.error}/>}
+          <button type="button" onClick={source.retry}>{t('common:retry')}</button>
         </>}
-        <label>{t(base || nile || ton ? 'wdBaseTotal' : 'wdTotal')}<input inputMode="decimal" value={total} disabled={busy} onChange={e => { setPreview(undefined); setTotal(e.target.value); }}/></label>
-        <Button disabled={busy || (!previewOnly && !known) || !address || !validTotal.test(total)} onClick={() => void run('quote')}>{t(previewOnly ? 'wdBasePreview' : 'wdQuote', {symbol: payoutSymbol})}</Button>
-        {(base || nile || ton) && preview && (now >= preview.expiresAt ? <p role="status">{t('wdBaseExpired')}</p> :
-          <dl>
-            {preview.firstReceiptFeeUsd && <><dt>{t('wdFirstReceiptGas')}</dt><dd>${preview.firstReceiptFeeUsd}</dd></>}
-            {preview.ton && <>
-              <dt>{t('wdTonSent')}</dt><dd>{preview.ton.sent} TON</dd>
-              <dt>{t('wdTonRecipientFee')}</dt><dd>{preview.ton.recipientFee} TON</dd>
-            </>}
-            <dt>{t(ton && !jetton ? 'wdTonGain' : 'wdNet', {symbol:payoutSymbol})}</dt><dd>{preview.net} {payoutSymbol}</dd>
-            <dt>{t(ton && !jetton ? 'wdTonPlatformFee' : 'wdBaseEstimate')}</dt><dd>{preview.fee} {feeSymbol}</dd>
-            {preview.jetton?.funding && <><dt>{t(preview.jetton.first ? 'wdJettonFirstFunding' : 'wdJettonFunding')}</dt><dd>{preview.jetton.funding} TON · ${preview.jetton.fundingUsd}</dd></>}
-            <dt>{t(jetton ? 'wdJettonBudget' : 'wdBaseFeeCap')}</dt><dd>{preview.budget} {feeSymbol}</dd>
-            <dt>{t('wdBaseDebit')}</dt><dd>${preview.estimatedDebitUsd}</dd>
-            {preview.jetton && <><dt>{t('wdAssetRate')}</dt><dd>1 USDT = ${preview.jetton.usdRate}</dd></>}
-            {preview.usdPerUsdc && <><dt>{t('wdAssetRate')}</dt><dd>1 USDC = ${preview.usdPerUsdc}</dd></>}
-            <dt>{t('depositRate')}</dt><dd>1 {feeSymbol} = ${preview.nativeRate} · {t(preview.rateSource === 'kraken' ? 'depositSourceKraken' : 'depositSourceTest')}</dd>
-          </dl>)}
-        {preview?.ton && preview.ton.state !== 'active' && now < preview.expiresAt && <p>{t('wdTonDeploy')}</p>}
-        {previewOnly && <p>{t(jetton ? 'wdJettonPreviewTerms' : ton ? 'wdTonTerms' : nile ? 'wdNileTerms' : 'wdBaseTerms', {symbol:payoutSymbol})}</p>}
+      </div> : <>
+        <label className="wd-field">{t('wdExternalAddress')}
+          <textarea rows={2} value={externalAddress} disabled={busy} autoCapitalize="none" autoComplete="off" spellCheck={false}
+            onChange={e => { changed(); setExternalAddress(e.target.value.trim()); setExternalKey(''); }}/>
+        </label>
+        {ton && <label className="wd-field">{t('wdTonPublicKey')}
+          <input value={externalKey} disabled={busy} maxLength={64} onChange={e => { changed(); setExternalKey(e.target.value.trim()); }}/>
+        </label>}
       </>}
-      {row && <>
-        <WithdrawalReceipt row={row}/>
-        {row.status === 'quoted' && <>
-          <p>{t('wdExpiry')} · {new Date(row.expiresAt).toLocaleTimeString()}</p>
-          <Button color="primary" disabled={busy || !canConfirm(row.assetId, channel) || (row.assetId === testJettonAsset && row.storageFundingRule !== jettonSuccessRule) || now >= row.expiresAt} onClick={() => void run('confirm')}>{t('wdConfirm')}</Button>
-        </>}
-        {['ready', 'pending_review'].includes(row.status) && <Button disabled={busy} onClick={() => void run('cancel')}>{t('wdCancel')}</Button>}
-        {!error && <Button disabled={busy} onClick={() => void reset()}>{t('wdNew')}</Button>}
-      </>}
-      {(saved || row) && <Button disabled={busy} onClick={() => void run('lookup')}>{t('wdOpen')}</Button>}
-    </section>
-    <WithdrawalHistory revision={revision} onOpen={r => { if (!busy) { void run('lookup', r.idx); } }}/>
+      {keyMismatch && <p role="alert">{t('wdTonKeyMismatch')}</p>}
+      <button className="wd-primary" disabled={!canQuote} onClick={() => void run('quote')}>
+        {t(busy ? 'common:loading' : choice.asset.payable ? 'wdQuote' : 'wdBasePreview', { symbol: choice.asset.symbol })}
+      </button>
+      {!choice.asset.payable && <WithdrawalPreview asset={choice.asset} preview={preview}/>}
+    </>}
+    {error !== undefined && <Failure error={error}/>}
+    <WithdrawalHistory revision={revision} {...(saved === '' && !busy ? { onOpen: (r: WithdrawalData) => void run('lookup', r.idx) } : {})}/>
   </>;
 }

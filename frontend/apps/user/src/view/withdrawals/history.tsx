@@ -8,8 +8,7 @@ import { jettonSuccessRule, withdrawalNileUSDT, withdrawalNileTRX, withdrawalBas
 import { solanaAssetSymbol, solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { Failure } from '../../auth/context';
 
-export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
-  const {t}=useTranslation();
+export function withdrawalSymbols(row: WithdrawalData) {
   const jetton = row.assetId === testJettonAsset;
   const ton = row.assetId === nativeTonAsset;
   const nileToken = row.assetId === withdrawalNileUSDT;
@@ -18,20 +17,27 @@ export function WithdrawalReceipt({row}:{row:WithdrawalData}) {
   const base = token || row.assetId === withdrawalBaseETH;
   const symbol = jetton ? 'USDT' : ton ? 'TON' : nileToken ? 'USDT' : nile ? 'TRX' : token ? 'USDC' : base ? 'ETH' : solanaAssetSymbol(row.assetId);
   const gas = ton || jetton ? 'TON' : nile ? 'TRX' : base ? 'ETH' : 'SOL';
+  return { symbol, gas, jetton, ton, nileToken, nile, token, base };
+}
+
+export function WithdrawalReceipt({ row, showTotal = true }: { row: WithdrawalData; showTotal?: boolean }) {
+  const {t}=useTranslation();
+  const { symbol, gas, jetton, ton, nileToken, nile, token, base } = withdrawalSymbols(row);
+  const released = ['requote', 'cancelled', 'expired', 'rejected'].includes(row.status);
   const storageTon = row.status === 'completed' ? row.actualStorageTon : row.estimatedStorageTon;
   const storageUsd = row.status === 'completed' ? row.actualStorageUsd : row.estimatedStorageUsd;
   const failed = row.status === 'failure_review' || row.status === 'failed';
   return <article><p>{t(jetton ? 'wdTonUSDTNetwork' : ton ? 'wdTonNetwork' : nileToken ? 'wdNileUsdtNetwork' : nile ? 'wdNileNetwork' : token ? 'wdBaseUsdcNetwork' : base ? 'wdBaseNetwork' : 'wdNetwork', {symbol})} · {t('wd_' + row.status, {symbol})}</p>
-    <dl><dt>{t('wdRecipient')}</dt><dd className="chain-address">{row.recipient}</dd>
-      {row.firstReceiptFeeUsd && row.status === 'quoted' && <><dt>{t(!base && !nile && !ton ? 'wdFirstReceiptRent' : 'wdFirstReceiptGas')}</dt><dd>${row.firstReceiptFeeUsd}</dd></>}
+    <dl><dt className="wd-address-label">{t('wdRecipient')}</dt><dd className="chain-address">{row.recipient}</dd>
+      {row.firstReceiptFeeUsd && row.status === 'quoted' && <><dt>{t(!base && !nile && !ton && !jetton ? 'wdFirstReceiptRent' : 'wdFirstReceiptGas')}</dt><dd>${row.firstReceiptFeeUsd}</dd></>}
       {row.actualAtaFundingUsd !== undefined && <>{/[1-9]/.test(row.actualAtaFundingUsd) && <><dt>{t('wdActualRent')}</dt><dd>${row.actualAtaFundingUsd}</dd></>}
         <dt>{t('wdCharged')}</dt><dd>${row.chargedUsd}</dd><dt>{t('wdReturned')}</dt><dd>${row.returnedUsd}</dd></>}
       {row.outsideAccountFundingSol && row.outsideAccountFundingSol !== '0' && <><dt>{t('wdOutsideAccountFunding')}</dt><dd>{row.outsideAccountFundingSol} SOL</dd></>}
       {row.outsideFeeBudgetQuantity && row.outsideFeeBudgetQuantity !== '0' && <><dt>{t('wdOutsideBudget')}</dt><dd>{row.outsideFeeBudgetQuantity} {gas}</dd></>}
       {row.orderRoundingUsd && row.orderRoundingUsd !== '0' && <><dt>{t('wdOrderRounding')}</dt><dd>${row.orderRoundingUsd}</dd></>}
-      <dt>{t('wdTotal')}</dt><dd>${row.totalUsd}</dd>
+      {showTotal && <><dt>{t('wdTotal')}</dt><dd>${row.totalUsd}</dd></>}
       <dt>{t(jetton ? 'wdJettonBudget' : base || nile || ton ? 'wdBaseFeeCap' : 'wdFee')}</dt><dd>{row.feeQuantity} {gas} · ${row.feeUsd}</dd>
-      <dt>{t(ton ? 'wdTonSent' : failed || row.status === 'completed' ? 'wdActualNet' : 'wdNet', {symbol})}</dt><dd>{failed ? '0' : row.netQuantity} {symbol}</dd>
+      <dt>{t(released ? 'wdQuotedNet' : ton ? 'wdTonSent' : failed || row.status === 'completed' ? 'wdActualNet' : 'wdNet', {symbol})}</dt><dd className="wd-net">{failed ? '0' : row.netQuantity} {symbol}</dd>
       {ton && !failed && <><dt>{t(row.status === 'completed' ? 'wdTonActualGain' : 'wdTonGain')}</dt><dd>{row.actualGainTon ?? row.estimatedGainTon} TON</dd>
         <dt>{t(row.status === 'completed' ? 'wdTonActualRecipientFee' : 'wdTonRecipientFee')}</dt><dd>{row.actualRecipientFeeTon ?? row.estimatedRecipientFeeTon} TON</dd></>}
       {jetton && !failed && /[1-9]/.test(storageTon ?? '') && <><dt>{t(row.status === 'completed' ? 'wdJettonActualStorage' : row.jettonReceipt === 'first' ? 'wdJettonFirstFunding' : 'wdJettonFunding')}</dt>
