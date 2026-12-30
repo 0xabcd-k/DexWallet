@@ -84,8 +84,9 @@ test('receive page renders a reusable QR without amount and personal links rejec
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/receive-code-${test.info().project.name}.png`, fullPage: true });
   await page.getByRole('tab', { name: 'Receive on chain' }).click();
-  await expect(page.getByRole('img', { name: 'Personal receive QR code' })).toHaveCount(0);
-  await expect(page.getByLabel('Receive link or code')).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByRole('tab', { name: 'Receive to balance' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('img', { name: 'Personal receive QR code' })).toBeVisible();
   await page.goto(`${base}/#/pay?code=sample-code&amount=10`); await expect(page.getByRole('alert')).toContainText('Personal codes do not support fixed amounts');
 });
 
@@ -174,16 +175,22 @@ test('Mini App download and return preserve USD receive and only open the config
   let codes = 0;
   await page.route('**/user/receive-code', route => {
     codes++;
-    return route.fulfill({ json: envelope({ user: result.counterparty, code: 'sample-code', url: 'https://wallet.example/#/pay?code=sample-code', telegramUrl: '' }) });
+    return route.fulfill({ json: envelope({ user: { ...result.counterparty, idx: userIdx }, code: 'sample-code', url: 'https://wallet.example/#/pay?code=sample-code', telegramUrl: '' }) });
   });
   await page.evaluate(() => { location.hash = '/receive?tab=chain'; });
   await expect(page).toHaveURL(base + '/#/download-app');
   expect(codes).toBe(0);
   await page.getByRole('link', { name: 'Back' }).click();
   await expect(page.getByRole('img', { name: 'Personal receive QR code' })).toBeVisible();
-  await expect(page.getByRole('tab')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Receive crypto in the App' }).click();
-  await expect(page).toHaveURL(base + '/#/download-app');
+  const before = codes;
+  const qr = page.getByRole('img', { name: 'Personal receive QR code' });
+  const original = await qr.getAttribute('src');
+  await page.getByRole('tab', { name: 'Receive on chain' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByRole('tab', { name: 'Receive to balance' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(base + '/#/receive');
+  expect(await qr.getAttribute('src')).toBe(original);
+  expect(codes).toBe(before);
   for (const path of ['/chain-assets', '/sol-surplus', '/sol-supplements', '/chain-transfer?request=old-order', '/local-wallets', '/wallet-connections']) {
     await page.evaluate(value => { location.hash = value; }, path);
     await expect(page).toHaveURL(base + '/#/download-app');

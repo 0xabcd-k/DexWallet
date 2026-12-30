@@ -52,7 +52,7 @@ function SectionLayout() {
   const fromReceive = records && new URLSearchParams(location.search).get('source') === 'receive';
   const back = fromReceive ? '/receive' : safeReturn(location.state, records ? '/wallet' : '/tasks');
   return <><header className="mobile-header">
-    <Link to={back} replace aria-label={t('back')}>‹ {t(fromReceive ? 'receive' : 'back')}</Link>
+    <Link to={back} state={fromReceive ? location.state?.receiveSource : undefined} replace aria-label={t('back')}>‹ {t(fromReceive ? 'receive' : 'back')}</Link>
     <Link to="/settings" state={{ from: location.pathname + location.search }}>{t('common:settings')}</Link>
   </header><main><section className="home-page"><Outlet /></section></main></>;
 }
@@ -65,12 +65,12 @@ function ChildLayout() {
   const backState = fromSettings ? location.state.settingsSource :
     location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
   const assetPage = import.meta.env.NATIVE_APP && location.pathname === '/chain-assets';
-  if (location.pathname === '/balance' || assetPage) return <>
+  if (location.pathname === '/balance' || location.pathname === '/receive' || assetPage) return <>
     <header className="wallet-subheader">
       <Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state)} state={backState} replace aria-label={t('back')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </Link>
-      <h1>{t(assetPage ? 'chainAssets' : 'usdBalance')}</h1>
+      <h1>{t(assetPage ? 'chainAssets' : location.pathname === '/receive' ? 'receive' : 'usdBalance')}</h1>
     </header>
     <main><Outlet/></main>
   </>;

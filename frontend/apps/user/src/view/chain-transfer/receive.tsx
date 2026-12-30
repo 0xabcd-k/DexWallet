@@ -1,79 +1,96 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
-import { Button } from 'antd-mobile';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
-import type { ChainNetwork, ChainTargetData } from '@dexwallet/api-contract/platform';
-import { Failure, useAuth } from '../../auth/context';
+import type { ChainAsset, ChainNetwork, ChainTargetData } from '@dexwallet/api-contract/platform';
+import { useAuth } from '../../auth/context';
 import { useViewingWallets } from '../../app/native/chain-assets/use-wallets';
 import { addressFor, type ViewingWallet } from '../../app/native/chain-assets/wallets';
-import { assetSelection, type AssetSelection } from '../../app/native/chain-assets/selection';
+import { assetSelection, selectionAvailable, type AssetSelection } from '../../app/native/chain-assets/selection';
 import { resolveChainTarget } from '../../app/native/chain-transfer/api';
-import { AssetActionBoundary, useChainCatalog, WalletSourceStatus } from './sources';
-import './style.less';
+import { AssetPicker } from '../chain-assets/picker';
+import { ReceiveCard } from '../transfers/receive-card';
+import { qrImage } from '../transfers/receive-image';
+import { useChainCatalog } from './sources';
+import '../chain-assets/style.less';
 
 export default function ChainReceive({ tabs }: { tabs: ReactNode }) {
-  const auth = useAuth(), source = useViewingWallets(auth.session.credential!.idx), catalog = useChainCatalog();
+  const { session } = useAuth();
+  const source = useViewingWallets(session.credential!.idx);
+  const catalog = useChainCatalog();
   const { t } = useTranslation();
   const [params] = useSearchParams();
+  const location = useLocation();
   const selection = assetSelection(params, 'receive');
-  return <div className="chain-prepare">
-    {catalog.loading && <p role="status">{t('common:loading')}</p>}
-    {catalog.error !== undefined && <><Failure error={catalog.error}/><Button onClick={catalog.retry}>{t('common:retry')}</Button></>}
-    <AssetActionBoundary selection={selection} source={source} catalog={catalog} fallback={tabs}>
-      <ChainReceiveForm key={params.toString()} initial={selection ?? undefined} wallets={source.wallets} networks={catalog.networks} tabs={tabs}/>
-    </AssetActionBoundary>
-    <WalletSourceStatus source={source} returnTo={'/receive?' + params}/>
-  </div>;
+
+  if (source.loading || catalog.loading) return <ReceiveCard tabs={tabs}/>;
+  if (catalog.error !== undefined || !catalog.networks.length) {
+    return <ReceiveCard tabs={tabs} failure={t('receiveAddressUnavailable')} retry={catalog.retry}/>;
+  }
+  if (source.error !== undefined || (source.connectionError && (!source.wallets.length || selection?.wallet.startsWith('external:')))) {
+    return <ReceiveCard tabs={tabs} failure={t('receiveAddressUnavailable')} retry={source.refresh}/>;
+  }
+  if (selection === null || (selection && !selectionAvailable(selection, source.wallets, catalog.networks))) {
+    return <ReceiveCard tabs={tabs} failure={<>
+      <p>{t(selection === null ? 'invalidReceiveLink' : 'chainSelectionUnavailable')}</p>
+      <Link to="/receive?tab=chain" state={location.state} replace>{t('chainChooseAgain')}</Link>
+    </>}/>;
+  }
+  if (!source.wallets.length) return <ReceiveCard tabs={tabs} failure={<>
+    <p>{t('chainNoWallet')}</p>
+    <Link to="/settings" state={{ from: '/receive?tab=chain' }}>{t('settingsWallets')}</Link>
+  </>}/>;
+  return <ChainReceiveForm key={params.toString()} initial={selection} wallets={source.wallets} networks={catalog.networks} tabs={tabs}/>;
 }
-export function ChainReceiveForm({ wallets, networks, tabs, initial, resolve = resolveChainTarget, makeQR = qrImage }: {
-  wallets: ViewingWallet[]; networks: ChainNetwork[]; tabs: ReactNode; initial?: AssetSelection | undefined; resolve?: typeof resolveChainTarget; makeQR?: (code: string) => Promise<string>;
+
+interface ReceiveProps {
+  wallets: ViewingWallet[]; networks: ChainNetwork[]; tabs: ReactNode; initial?: AssetSelection | undefined;
+  resolve?: typeof resolveChainTarget; makeQR?: typeof qrImage;
+}
+
+export function ChainReceiveForm({ wallets, networks, tabs, initial, resolve = resolveChainTarget, makeQR = qrImage }: ReceiveProps) {
+  const { t } = useTranslation();
+  const [chosen, setChosen] = useState(initial);
+  const wallet = chosen ? wallets.find(w => w.id === chosen.wallet) : wallets.find(w => w.source === 'local') ?? wallets[0];
+  const compatible = wallet ? networks.filter(n => addressFor(wallet, n)) : [];
+  const network = chosen ? compatible.find(n => n.id === chosen.network) : compatible.find(n => n.enabled) ?? compatible[0];
+  const asset = chosen ? network?.assets.find(a => a.id === chosen.asset) : network?.assets[0];
+  const address = wallet && network && addressFor(wallet, network);
+  if (!wallet || !network || !asset || !address) return <ReceiveCard tabs={tabs} failure={t('chainNoCompatibleWallet')}/>;
+
+  const picker = <div className="asset-page">
+    <AssetPicker networks={compatible} current={{ network, asset }}
+      onChange={next => setChosen({ wallet: wallet.id, network: next.network.id, asset: next.asset.id })}/>
+  </div>;
+  return <ChainCode key={JSON.stringify([wallet.id, network.id, asset.id, address])}
+    network={network} asset={asset} address={address} networks={networks} resolve={resolve} makeQR={makeQR} tabs={tabs} picker={picker}/>;
+}
+
+function ChainCode({ network, asset, address, networks, resolve, makeQR, tabs, picker }: {
+  network: ChainNetwork; asset: ChainAsset; address: string; networks: ChainNetwork[];
+  resolve: typeof resolveChainTarget; makeQR: typeof qrImage; tabs: ReactNode; picker: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [walletID, setWalletID] = useState(initial?.wallet ?? ''), [networkID, setNetworkID] = useState(initial?.network ?? ''), [assetID, setAssetID] = useState(initial?.asset ?? '');
-  const [result, setResult] = useState<{ key: string; target: ChainTargetData; image: string }>();
-  const [failure, setFailure] = useState<{ key: string; error: unknown }>(), [copyError, setCopyError] = useState<unknown>(), [copied, setCopied] = useState('');
+  const [result, setResult] = useState<{ target: ChainTargetData; qr: string }>();
+  const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
-  const wallet = walletID ? wallets.find(w => w.id === walletID) : wallets[0];
-  const compatible = wallet ? networks.filter(n => addressFor(wallet, n)) : [];
-  const network = networkID ? compatible.find(n => n.id === networkID) : compatible[0];
-  const asset = assetID ? network?.assets.find(a => a.id === assetID) : network?.assets[0];
-  const address = wallet && network ? addressFor(wallet, network) : undefined;
-  const key = `${wallet?.id}:${network?.id}:${asset?.id}:${address}:${revision}`;
-  const current = result?.key === key ? result : undefined;
   useEffect(() => {
-    setCopied(''); setCopyError(undefined);
-    if (!network || !asset || !address) return;
-    let active = true; const controller = new AbortController();
+    const controller = new AbortController();
     void resolve({ network: network.id, assetId: asset.id, address }, networks, controller.signal).then(async target => {
-      const image = await makeQR(target.receiveCode); if (active) setResult({ key, target, image });
-    }).catch(error => { if (active) setFailure({ key, error }); });
-    return () => { active = false; controller.abort(); };
-  }, [key, network, asset, address, networks, resolve, makeQR]);
-  async function copy(value: string, kind: string) { try { await navigator.clipboard.writeText(value); setCopied(kind); setCopyError(undefined); } catch (e) { setCopyError(e); } }
+      const qr = await makeQR(target.receiveCode);
+      if (!controller.signal.aborted) setResult({ target, qr });
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [network.id, asset.id, address, networks, makeQR, resolve, revision]);
+  const name = t('chainNetwork_' + network.id) + ' · ' + asset.symbol;
+  const label = asset.origin === 'test_fixture' ? name + ' · ' + t('chainFixture') : name;
   return <>
-    {current ? <img className="receive-qr" src={current.image} alt={t('chainReceiveQR')}/> : asset && failure?.key !== key && <p role="status">{t('common:loading')}</p>}
-    {tabs}
-    <p>{t('chainReceiveNote')}</p>
-    {!!wallets.length && <><label htmlFor="chain-receive-wallet">{t('chainReceiveWallet')}</label><select id="chain-receive-wallet" value={wallet?.id ?? ''} onChange={e => {
-      const next = wallets.find(w => w.id === e.target.value);
-      setWalletID(e.target.value);
-      if (!next || !network || !addressFor(next, network)) { setNetworkID(''); setAssetID(''); }
-    }}>{!wallet && <option value="">{t('chainChooseWallet')}</option>}{wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {t(w.source === 'local' ? 'chainLocal' : 'chainExternal')}</option>)}</select></>}
-    {compatible.length > 0 && <><label htmlFor="chain-receive-network">{t('nativeNetwork')}</label><select id="chain-receive-network" value={network?.id ?? ''} onChange={e => { setNetworkID(e.target.value); setAssetID(''); }}>{!network && <option value="">{t('chainChooseNetwork')}</option>}{compatible.map(n => <option key={n.id} value={n.id}>{t(`chainNetwork_${n.id}`)}</option>)}</select>
-      {network?.testnet && <p className="chain-testnet">{t('chainTestnet')}</p>}
-      <label htmlFor="chain-receive-asset">{t('chainToken')}</label><select id="chain-receive-asset" value={asset?.id ?? ''} onChange={e => setAssetID(e.target.value)}>{!asset && <option value="">{t('chainChooseAsset')}</option>}{network?.assets.map(a => <option key={a.id} value={a.id}>{a.symbol}{a.origin === 'test_fixture' ? ` · ${t('chainFixture')}` : ''}</option>)}</select>
-    </>}
-    {current && <>
-      <p className="chain-address"><strong>{t('nativeAddress')}</strong><br/>{current.target.address}</p>
-      {asset?.contract && <p className="chain-address">{t('chainIdentity')}: {asset.contract}</p>}
-      <Button onClick={() => { void copy(current.target.address, 'address'); }}>{t(copied === 'address' ? 'copied' : 'chainCopyAddress')}</Button>
-      <label htmlFor="chain-receive-code">{t('chainAppCode')}</label><textarea id="chain-receive-code" readOnly value={current.target.receiveCode}/>
-      <Button onClick={() => { void copy(current.target.receiveCode, 'code'); }}>{t(copied === 'code' ? 'copied' : 'copyLink')}</Button>
-      <p>{t('chainCodeCompatibility')}</p>
-    </>}
-    {failure?.key === key && <><Failure error={failure.error}/><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></>}
-    {copyError !== undefined && <Failure error={copyError}/>}
+    <ReceiveCard tabs={tabs} failure={failed && t('receiveAddressUnavailable')} retry={() => { setFailed(false); setRevision(n => n + 1); }}
+      code={result && { qr: result.qr, title: t('receiveChain'), name: label, detail: result.target.address,
+        address: result.target.address, alt: t('chainReceiveQR', { name: label, address: result.target.address }) }}>
+      {picker}
+      {result && <div className="receive-address"><span>{t('receiveAddress')}</span><bdi>{result.target.address}</bdi></div>}
+    </ReceiveCard>
+    {network.testnet && <p className="receive-notice">{t('chainTestnet')} {asset.origin === 'test_fixture' && t('chainFixture')}</p>}
+    <p className="receive-note">{t('chainReceiveNote')} {t('chainCodeCompatibility')}</p>
   </>;
 }
-// Dense multi-chain links need enough pixels for high-DPI screens and scanners.
-async function qrImage(code: string) { return (await import('qrcode')).toDataURL(code, { errorCorrectionLevel: 'M', width: 960, margin: 4 }); }

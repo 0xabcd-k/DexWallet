@@ -17,7 +17,28 @@ export const decodeTransfer: Decoder<TransferData> = value => {
       (d.direction !== 'in' && d.direction !== 'out') || typeof d.createdAt !== 'string' || !Number.isFinite(Date.parse(d.createdAt))) throw new TypeError('Invalid transfer');
   return { idx: d.idx, counterparty: { idx: d.counterparty.idx, nickname: d.counterparty.nickname, avatarUrl: d.counterparty.avatarUrl }, amount: d.amount, fee: d.fee, unit: d.unit, status: d.status, direction: d.direction, createdAt: d.createdAt };
 };
-export const getReceiveCode = (signal: AbortSignal) => userRequest('/v1/user/receive-code', decodeData<ReceiveCodeData>, { signal });
+// The authenticated server supplies the configured host. Never build a receive
+// URL from the WebView origin or accept a different account, code or amount.
+export function getReceiveCode(userIdx: string, signal: AbortSignal) {
+  return userRequest('/v1/user/receive-code', value => {
+    const data = decodeData<ReceiveCodeData>(value);
+    const { user, url, code, telegramUrl } = data;
+    if (user?.idx !== userIdx || typeof user.nickname !== 'string' || typeof code !== 'string' ||
+        !/^[A-Za-z0-9_-]+$/.test(code) || typeof url !== 'string' || typeof telegramUrl !== 'string') {
+      throw new TypeError('Mismatched personal receive code');
+    }
+    const web = new URL(url);
+    const development = web.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(web.hostname);
+    if ((!development && web.protocol !== 'https:') || web.username || web.password || web.search ||
+        web.hash !== '#/pay?code=' + code) throw new TypeError('Invalid web receive link');
+    if (telegramUrl) {
+      const bot = new URL(telegramUrl);
+      if (bot.origin !== 'https://t.me' || bot.username || bot.password || !bot.pathname.replaceAll('/', '') ||
+          bot.hash || bot.search !== '?startapp=' + code) throw new TypeError('Invalid Telegram receive link');
+    }
+    return data;
+  }, { signal });
+}
 export const resolveTarget = (body: TransferTargetRequest, ticket: Session) => userRequest('/v1/user/transfer-targets/resolve', value => {
   const target = decodeData<CurrentUserData>(value);
   if (typeof target.idx !== 'string' || !/^0\d{16,19}$/.test(target.idx) || (body.recipientIdx !== undefined && target.idx !== body.recipientIdx)) {

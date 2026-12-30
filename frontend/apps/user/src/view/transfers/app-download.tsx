@@ -24,7 +24,7 @@ function downloadLink(t: Translate) {
     : <p role="status">{t('appDownloadUnavailable')}</p>;
 }
 
-export function showAppGuide(t: Translate, reason: 'topUp' | 'withdraw' | 'wallet' | 'account' | 'identity' | 'email' | 'recovery') {
+export function showAppGuide(t: Translate, reason: 'topUp' | 'receive' | 'withdraw' | 'wallet' | 'account' | 'identity' | 'email' | 'recovery') {
   return Dialog.alert({
     title: t('settingsUseApp'), confirmText: t('settingsDismiss'),
     content: <><p>{t('settingsGuide_' + reason)}</p>{downloadLink(t)}</>,

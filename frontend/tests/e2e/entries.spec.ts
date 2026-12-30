@@ -340,7 +340,7 @@ test('recent and paged entries open the original detail and restore the filtered
 test('receive opens USD income only, return and reset work, and Chinese filters fit on a phone', async ({ page }) => {
   await mockAccount(page); await seedSession(page);
   await page.addInitScript(() => localStorage.setItem('dexwallet:user:language', 'zh-CN'));
-  await page.route('**/api/v1/user/receive-code', route => route.fulfill({ json: envelope({ url: 'https://example.test', user: transfer.counterparty }) }));
+  await page.route('**/api/v1/user/receive-code', route => route.fulfill({ json: envelope({ url: 'https://wallet.example/#/pay?code=sample-code', code: 'sample-code', telegramUrl: '', user: { ...transfer.counterparty, idx: userIdx } }) }));
   await page.route('**/api/v1/user/account-entries?*', route => {
     const q = new URL(route.request().url()).searchParams;
     const incoming = { ...debit, idx: 'in', amount: '25.00', balanceAfter: '78.90', businessIdx: recipientIdx, direction: 'in' };

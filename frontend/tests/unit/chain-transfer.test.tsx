@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
@@ -66,17 +66,27 @@ describe('chain receive and review', () => {
     await setup(<ChainReceiveForm networks={networks} wallets={wallets} tabs={<p>Receive tabs</p>} resolve={resolve} makeQR={makeQR}/>);
     await waitFor(() => expect(deferred).toHaveLength(1));
     await act(async () => deferred[0]!.resolve(target()));
-    expect(screen.getByRole('img')).toHaveAttribute('alt', 'DexWallet on-chain receive code');
+    expect(screen.getByRole('img').getAttribute('alt')).toContain(address);
+    expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByLabelText(/Amount to send/)).toBeNull();
-    fireEvent.change(screen.getByLabelText('Asset'), { target: { value: network.assets[1]!.id } });
-    expect(screen.queryByRole('img')).toBeNull(); expect(screen.queryByLabelText('DexWallet App receive link')).toBeNull();
+    async function changeToken(from: string, to: string) {
+      fireEvent.click(screen.getByRole('button', { name: 'Asset ' + from }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: to }));
+    }
+    await changeToken('ETH', 'USDC');
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByText(address)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled();
     await waitFor(() => expect(deferred).toHaveLength(2)); expect(deferred[0]!.signal.aborted).toBe(true);
-    fireEvent.change(screen.getByLabelText('Asset'), { target: { value: network.assets[0]!.id } });
+    await changeToken('USDC', 'ETH');
     await waitFor(() => expect(deferred).toHaveLength(3));
     await act(async () => deferred[1]!.resolve(target(network.assets[1]!.id)));
-    expect(screen.queryByDisplayValue(target(network.assets[1]!.id).receiveCode)).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByText(address)).toBeNull();
     await act(async () => deferred[2]!.resolve(target()));
-    expect(screen.getByLabelText('DexWallet App receive link')).toHaveValue(target().receiveCode);
+    expect(screen.getByText(address)).toBeVisible();
+    expect(screen.getByRole('img').getAttribute('alt')).toContain('ETH');
+    expect(screen.getByRole('button', { name: 'Copy address' })).toBeEnabled();
   });
   it('keeps a failed QR unavailable and allows retry without keeping a stale address', async () => {
     const resolve = vi.fn(async () => target()).mockRejectedValueOnce(new Error('offline'));
