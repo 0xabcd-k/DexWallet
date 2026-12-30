@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Button, Popup } from 'antd-mobile';
+import { BalanceSummary, ReviewAmount, ReviewPage } from '../payment/review';
+import { Button } from 'antd-mobile';
 import { ApiError } from '@dexwallet/api-client';
 import { formatAmount, useTranslation } from '@dexwallet/i18n';
 import type { CurrentUserData, TransferData, TransferPolicyData } from '@dexwallet/api-contract/platform';
@@ -69,7 +70,7 @@ function Payment() {
     : value > (cents(review.policy.remainingToday) ?? 0n) ? 'transferDailyLimit'
     : value > (cents(review.balance) ?? 0n) ? 'transferInsufficient' : '';
   async function confirm() {
-    if (!review || problem || running.current || !session.matches(review.ticket)) return;
+    if (!review || problem || Date.now() >= Date.parse(review.policy.resetAt) || running.current || !session.matches(review.ticket)) return;
     running.current = true; setBusy(true); setError(undefined);
     let saved = pending; const recovering = !!pending;
     try {
@@ -102,22 +103,29 @@ function Payment() {
         review={(user, amount) => void preview(user.idx, amount)}/>}
     {storageError && <p role="alert">{t('paymentStorageUnavailable')}</p>}
     {error !== undefined && <Failure error={error} />}{busy && <p role="status">{t('common:loading')}</p>}
-    <Popup visible={!!review} onMaskClick={() => { if (!busy) setReview(undefined); }} bodyStyle={{ borderTopLeftRadius: 16, borderTopRightRadius: 16 }}>
-      {review && <div className={chainFunding ? "payment-review transfer-result deposit-quote" : "payment-review"}><h2>{t('reviewPayment')}</h2><p>{review.target.nickname || t('defaultNickname')}</p><p className="transfer-idx">{review.target.idx}</p>
-        {chainFunding && <span>{t('beneficiaryGross')} </span>}<strong>{formatAmount(review.amount, 'USD')}</strong>
-        {!chainFunding && <><p>{t('payAsset')}: {t('usdBalance')}</p><p>{t('transferFee')}: 0.00 USD</p>
-        <p>{t('availableBalance')}: <span className={problem === 'transferInsufficient' ? 'auth-error' : ''}>{formatAmount(review.balance, 'USD')}</span></p>
-        <p>{t('limitSummary', { min: review.policy.plan.minAmount, max: review.policy.plan.maxAmount, remaining: review.policy.remainingToday })}</p>
-        <p>{t('limitReset', { time: new Date(review.policy.resetAt).toLocaleString(i18n.resolvedLanguage) })}</p>
-        {problem && <p role="alert">{t(problem)}</p>}{problem === 'transferRestricted' && <p>{new Date(review.policy.restrictedUntil).toLocaleString(i18n.resolvedLanguage)}</p>}
-        <Button block color="primary" loading={busy} disabled={busy || !!problem || storageError} onClick={() => { void confirm(); }}>{t('confirmPayment')}</Button>
-        </>}
-        {BeneficiaryDeposit && !pending && <Suspense fallback={null}><BeneficiaryDeposit
-          userIdx={auth.session.credential!.idx} beneficiaryIdx={review.target.idx} target={review.amount}
-          selected={chainFunding} disabled={busy || !!restriction || !value || value <= 0n} onSelect={() => setChainFunding(true)}/>
-        </Suspense>}
-        <Button block disabled={busy} onClick={() => setReview(undefined)}>{t('cancel')}</Button>
-      </div>}
-    </Popup>
+    {review && <ReviewPage title={t('reviewPayment')} busy={busy} back={() => setReview(undefined)}>
+      <ReviewAmount amount={review.amount} unit="USD">{chainFunding && <p>{t('beneficiaryGross')}</p>}</ReviewAmount>
+      <div className="review-target">
+        <span aria-hidden="true">{Array.from(review.target.nickname || t('defaultNickname'))[0]}</span>
+        <div><small>{t('recipient')}</small><bdi>{review.target.nickname || t('defaultNickname')}</bdi>
+          <small>idx · <bdi>{review.target.idx}</bdi></small></div>
+      </div>
+      {storageError && <p role="alert">{t('paymentStorageUnavailable')}</p>}
+      {!chainFunding && <>
+        <BalanceSummary amount={review.amount} available={review.balance} problem={problem}/>
+        {problem === 'transferRestricted' && <p>{new Date(review.policy.restrictedUntil).toLocaleString(i18n.resolvedLanguage)}</p>}
+        <details className="review-limits" open={problem === 'transferAmountLimit' || problem === 'transferDailyLimit'}>
+          <summary>{t('reviewLimits')}</summary>
+          <p>{t('limitSummary', { min: review.policy.plan.minAmount, max: review.policy.plan.maxAmount, remaining: review.policy.remainingToday })}</p>
+          <p>{t('limitReset', { time: new Date(review.policy.resetAt).toLocaleString(i18n.resolvedLanguage) })}</p>
+        </details>
+        <button className="review-primary" disabled={busy || !!problem || storageError} onClick={() => void confirm()}>{t(busy ? 'common:loading' : 'confirmPayment')}</button>
+      </>}
+      {BeneficiaryDeposit && !pending && <div className="transfer-result deposit-quote"><Suspense fallback={null}><BeneficiaryDeposit
+        userIdx={auth.session.credential!.idx} beneficiaryIdx={review.target.idx} target={review.amount}
+        selected={chainFunding} disabled={busy || !!restriction || !value || value <= 0n} onSelect={() => setChainFunding(true)}/>
+      </Suspense></div>}
+      <button className="review-link" disabled={busy} onClick={() => setReview(undefined)}>{t(pending ? 'cancel' : 'reviewEdit')}</button>
+    </ReviewPage>}
   </section>;
 }

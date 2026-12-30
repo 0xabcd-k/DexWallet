@@ -1,5 +1,6 @@
-import { useRef } from 'react';
-import { createHashRouter, Navigate, Link, Outlet, useLocation } from 'react-router';
+import { PaymentDepth, paymentBackButton } from './payment-navigation';
+import { useEffect, useRef, useState } from 'react';
+import { useBlocker, createHashRouter, Navigate, Link, Outlet, useLocation } from 'react-router';
 import { ConfigProvider, Empty } from 'antd-mobile';
 import en from 'antd-mobile/es/locales/en-US';
 import zh from 'antd-mobile/es/locales/zh-CN';
@@ -30,13 +31,24 @@ import type { LaunchContext } from './telegram/bootstrap';
 import '../view/home/style.less';
 
 function Loading() { const { t } = useTranslation('common'); return <p role="status">{t('loading')}</p>; }
+function PaymentBack() {
+  const blocker = useBlocker(({ historyAction }) => historyAction === 'POP' && !!paymentBackButton());
+  useEffect(() => {
+    if (blocker.state === 'blocked') { blocker.reset(); paymentBackButton()?.click(); }
+  }, [blocker]);
+  return null;
+}
 function Theme() {
   const { i18n } = useTranslation();
+  const [paymentDepth, setPaymentDepth] = useState(0);
   const wallet = useRef<WalletVisit>(undefined);
   const { pathname } = useLocation();
   return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}>
     <div className="mobile-shell">
-      <TaskVisits><RecordVisits><Outlet context={wallet} /></RecordVisits></TaskVisits>
+      {paymentDepth > 0 && <PaymentBack/>}
+      <PaymentDepth.Provider value={setPaymentDepth}>
+        <TaskVisits><RecordVisits><Outlet context={wallet} /></RecordVisits></TaskVisits>
+      </PaymentDepth.Provider>
       <HomeBar onOverview={pathname === '/wallet'} />
     </div>
   </ConfigProvider>;

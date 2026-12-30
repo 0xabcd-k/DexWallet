@@ -115,6 +115,10 @@ test('editing the account rejects stale lookups and unavailable accounts, then r
   await next.click();
   await expect(page.locator('.payment-review')).toContainText(bob);
   await expect(page.locator('.payment-review')).not.toContainText(alice);
+  await page.goBack();
+  await expect(page.locator('.payment-review')).toHaveCount(0);
+  await expect(field).toHaveValue(bob);
+  await expect(page.getByLabel('Transfer amount (USD)')).toHaveValue('2.01');
 });
 
 test('Chinese clipboard preview is explicit and a rejected payment code never enables review', async ({ page }) => {

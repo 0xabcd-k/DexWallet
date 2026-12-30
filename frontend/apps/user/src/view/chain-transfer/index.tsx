@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Button, Input, Popup } from 'antd-mobile';
+import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { ChainAsset, ChainNetwork, ChainTransferPreviewData } from '@dexwallet/api-contract/platform';
 import { Failure, RequireAuth, useAuth } from '../../auth/context';
-import { CHAIN_RECEIVE_PREFIX, chainPreparationRoute, receiveFields } from '../../app/chain-intent';
+import { CHAIN_RECEIVE_PREFIX, receiveFields } from '../../app/chain-intent';
 import { useViewingWallets } from '../../app/native/chain-assets/use-wallets';
 import { addressFor, type ViewingWallet } from '../../app/native/chain-assets/wallets';
 import { assetSelection, type AssetSelection } from '../../app/native/chain-assets/selection';
@@ -12,7 +12,7 @@ import { atomicAmount, previewChainTransfer, resolveChainTarget } from '../../ap
 import { AssetActionBoundary, useChainCatalog } from './sources';
 import { readPending } from '../transfers/pending';
 import { AssetPicker } from '../chain-assets/picker';
-import { displayUSD } from '../chain-assets/reference';
+import { ChainReview, ReferenceAmount } from './review';
 import { TransferTabs } from '../transfers/payment-entry';
 import '../chain-assets/style.less';
 import './style.less';
@@ -50,15 +50,12 @@ export function PreparationForm({ networks, wallets, request, initial, resolve =
   const { t } = useTranslation();
   const isCode = request.startsWith(CHAIN_RECEIVE_PREFIX), code = receiveFields(request);
   const [networkID, setNetworkID] = useState(initial?.network ?? ''), [assetID, setAssetID] = useState(initial?.asset ?? ''), [address, setAddress] = useState(isCode ? '' : request);
-  const [amount, setAmount] = useState(''), [review, setReview] = useState<ChainTransferPreviewData>(), [walletStep, setWalletStep] = useState(false);
-  const [walletID, setWalletID] = useState(''), [search, setSearch] = useState(''), [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
+  const [amount, setAmount] = useState(''), [review, setReview] = useState<ChainTransferPreviewData>();
+  const [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
   const [resolved, setResolved] = useState(!isCode), [revision, setRevision] = useState(0);
   const attempt = useRef<{ version: number; controller?: AbortController }>({ version: 0 });
   const network = networks.find(n => n.id === networkID), asset = network?.assets.find(a => a.id === assetID);
-  const compatible = review && network ? wallets.filter(w => addressFor(w, network)) : [];
-  const selectedWallet = walletID || (initial?.network === networkID && initial.asset === assetID ? initial.wallet : '');
-  const wallet = compatible.find(w => w.id === selectedWallet);
-  function invalidate() { attempt.current.version++; attempt.current.controller?.abort(); setBusy(false); setReview(undefined); setWalletStep(false); setWalletID(''); setError(undefined); }
+  function invalidate() { attempt.current.version++; attempt.current.controller?.abort(); setBusy(false); setReview(undefined); setError(undefined); }
   useEffect(() => {
     if (!isCode || !networks.length || !code) return;
     let active = true; const controller = new AbortController(); setBusy(true); setResolved(false); setError(undefined);
@@ -107,40 +104,13 @@ export function PreparationForm({ networks, wallets, request, initial, resolve =
       </form>
     </>}
     {busy && <p role="status">{t('common:loading')}</p>}{error !== undefined && <Failure error={error}/>}
-    <Popup visible={!!review} onMaskClick={invalidate} bodyStyle={{ borderTopLeftRadius: 16, borderTopRightRadius: 16 }}>
-      {review && network && asset && <div className="payment-review chain-prepare"><h2>{t(walletStep ? 'chainChooseWallet' : 'reviewPayment')}</h2>
-        <p>{t(`chainNetwork_${network.id}`)} · {asset.symbol}</p><p className="chain-address">{t('chainRecipientAddress')}: {review.target.address}</p>
-        <strong>{review.amount} {asset.symbol}</strong><p>{t('chainSameAsset')}</p><p>{t('chainNoQuote')}</p>
-        {!walletStep ? <Button block color="primary" onClick={() => setWalletStep(true)}>{t('chainChooseWallet')}</Button> : <>
-          <label htmlFor="chain-wallet-search">{t('nativeSearch')}</label><Input id="chain-wallet-search" value={search} onChange={setSearch}/>
-          {compatible.filter(w => `${w.name} ${addressFor(w, network)}`.toLowerCase().includes(search.toLowerCase())).map(w => <Button key={w.id} block aria-pressed={w.id === selectedWallet} onClick={() => setWalletID(w.id)}>{w.name} · {t(w.source === 'local' ? 'chainLocal' : 'chainExternal')}</Button>)}
-          {!compatible.length && <p>{t('chainNoCompatibleWallet')}</p>}
-          {wallet && <p className="chain-address">{t('chainFromAddress')}: {addressFor(wallet, network)}</p>}
-          <p><Link to="/wallet-connections" state={{ from: chainPreparationRoute(review.target.receiveCode) }}>{t('nativeWallets')}</Link></p>
-          <p role="status">{t('chainNotOpen')}</p><Button block color="primary" disabled>{t('confirmPayment')}</Button>
-        </>}
-        <Button block onClick={invalidate}>{t('cancel')}</Button>
-      </div>}
-    </Popup>
+    {review && network && asset && <ChainReview review={review} network={network} asset={asset}
+      wallets={wallets.flatMap(w => {
+        const address = addressFor(w, network);
+        return address ? [{ id: w.id, name: w.name, source: w.source, address }] : [];
+      })}
+      suggested={initial?.network === network.id && initial.asset === asset.id ? initial.wallet : ''}
+      back={invalidate} refresh={signal => preview({ network: network.id, assetId: asset.id,
+        address: review.target.address, amount: review.amount }, networks, signal)}/>}
   </>;
-}
-
-function ReferenceAmount({ amount, asset }: { amount: string; asset: ChainAsset }) {
-  const { t } = useTranslation();
-  const rate = asset.referenceUnitUsd;
-  const until = Date.parse(asset.referenceValidUntil ?? '');
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!Number.isFinite(until) || now >= until) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(until - Date.now(), 2147483647));
-    return () => clearTimeout(timer);
-  }, [now, until]);
-  const quantity = atomicAmount(amount, asset.decimals);
-  if (!quantity || !(until > now) || typeof rate !== 'string' || rate.length > 150 || !/^(0|[1-9]\d*)(\.\d+)?$/.test(rate) || !/[1-9]/.test(rate)) {
-    return <p className="pay-estimate">{t('assetPriceMissing')}</p>;
-  }
-  const scale = asset.decimals + (rate.split('.')[1]?.length ?? 0);
-  const total = (quantity * BigInt(rate.replace('.', ''))).toString().padStart(scale + 1, '0');
-  const usd = scale ? total.slice(0, -scale) + '.' + total.slice(-scale) : total;
-  return <p className="pay-estimate">{displayUSD(usd)}</p>;
 }

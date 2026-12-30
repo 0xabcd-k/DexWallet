@@ -1,3 +1,4 @@
+import { chooseWallet } from './choose-wallet';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { expect, it, vi } from 'vitest';
@@ -32,6 +33,7 @@ it('shows the selected project mint, principal and fee before authorizing the or
   const refresh = vi.fn();
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><SolCheckout row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  await chooseWallet();
   const asset = await screen.findByLabelText('Payment asset');
   fireEvent.change(asset, { target: { value: q.assetId } });
   expect(screen.getByText(q.mint, { exact: false })).toBeVisible();
@@ -65,6 +67,7 @@ it('updates the combined estimate after changing the USD share and never offers 
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><SolCheckout combined="SOL" row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  await chooseWallet();
   const share = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
   const preview = screen.getByRole('button', { name: 'Preview USD balance + SOL' });
   expect(preview).toBeDisabled();
@@ -100,6 +103,7 @@ it('quotes the USDC share and distinguishes platform funding from wallet costs',
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><SolCheckout combined="USDC" row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   const preview = screen.getByRole('button', { name: 'Preview USD balance + USDC' });
   fireEvent.click(preview);
@@ -133,6 +137,7 @@ it('binds the combined test USDT estimate to its mint and never signs during pre
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><SolCheckout combined={assetId} row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   expect(screen.getByText(mint, { exact: false })).toBeVisible();
   const preview = screen.getByRole('button', { name: 'Preview USD balance + Project test USDT' });
@@ -142,7 +147,8 @@ it('binds the combined test USDT estimate to its mint and never signs during pre
   expect(screen.getByText('0.020408 Project test USDT')).toBeVisible();
   expect(screen.getByText('3.02 USD')).toBeVisible();
   expect(screen.getByText(/0.000754475 SOL.*Your cost is zero/)).toBeVisible();
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Change wallet' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /confirm|sign|reserve|authorize/i })).toBeNull();
   fireEvent.click(preview);
   expect(await screen.findByText(/insufficient Project test USDT/)).toBeVisible();
   expect(screen.queryByText(/Your cost is zero/)).not.toBeInTheDocument();
@@ -186,6 +192,7 @@ it('recovers a test USDT reservation and refuses a different mint before unlocki
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
   const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined={assetId} row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm USD reservation' }));
@@ -226,6 +233,7 @@ it.each(['SOL', 'USDC'] as const)('reserves and releases the original %s combina
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined={asset} row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview USD balance + ' + asset }));
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm USD reservation' }));

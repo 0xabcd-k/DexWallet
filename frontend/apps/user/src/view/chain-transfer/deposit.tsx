@@ -1,3 +1,4 @@
+import { WalletSelection } from '../payment/wallet';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Popup } from 'antd-mobile';
 import { fromNano } from '@ton/ton';
@@ -103,20 +104,51 @@ type EstimateInput = { asset: ChainAsset; native: ChainAsset; target: string; be
 
 function DepositSteps({ userIdx, network, children, ...input }: EstimateInput & { userIdx: string; network: ChainNetwork; children?: ReactNode }) {
   const { t } = useTranslation();
-  const [chooseWallet, setChooseWallet] = useState(false);
-  if (!chooseWallet) return <>{children}<DepositEstimate {...input} onChooseWallet={() => setChooseWallet(true)}/></>;
+  const [quantity, setQuantity] = useState('');
+  if (!quantity) return <>{children}<DepositEstimate {...input} onChooseWallet={setQuantity}/></>;
   return <>
-    {input.beneficiaryIdx && <p>{t('payAsset')} · {input.asset.symbol}{input.asset.origin === 'test_fixture' && ` · ${t('chainFixture')}`}</p>}
-    <WalletEstimate {...input} userIdx={userIdx} network={network}/>
-    <Button block onClick={() => setChooseWallet(false)}>{t('cancel')}</Button>
+    {input.beneficiaryIdx ? <>
+      <p>{t('payAsset')} · {input.asset.symbol}{input.asset.origin === 'test_fixture' && ` · ${t('chainFixture')}`}</p>
+      {input.native.id === 'ton-testnet:ton' && <p>{t('depositTONRelay')}</p>}
+      {input.asset.id === 'base-sepolia:eth' && <p>{t('depositETHDelegation')}</p>}
+      <BeneficiaryWallet {...input} userIdx={userIdx} network={network} quantity={quantity} cancel={() => setQuantity('')}/>
+    </> : <WalletEstimate {...input} userIdx={userIdx} network={network}/>}
+    <Button block onClick={() => setQuantity('')}>{t('cancel')}</Button>
+  </>;
+}
+
+function BeneficiaryWallet({ userIdx, network, quantity, cancel, ...input }: EstimateInput & {
+  userIdx: string; network: ChainNetwork; quantity: string; cancel: () => void;
+}) {
+  const { t } = useTranslation(), source = useViewingWallets(userIdx);
+  const [id, setId] = useState(''), [editing, setEditing] = useState(true);
+  const wallets = source.wallets.flatMap(w => {
+    const address = addressFor(w, network);
+    return address && w.source === 'local' && (network.id !== 'ton-testnet' || w.tonVersion === 'v5r1')
+      ? [{ id: w.id, name: w.name, address }] : [];
+  });
+  const selected = wallets.find(w => w.id === id);
+  return <>
+    {editing && <WalletSelection network={t('chainNetwork_' + network.id)} wallets={wallets} selected={id}
+      cancel={selected ? () => setEditing(false) : cancel} useWallet={w => { setId(w.id); setEditing(false); }}>
+      <b>{quantity} {input.asset.symbol}</b>
+      <small>{t('beneficiaryGross')} · {input.target} USD</small>
+      <bdi>{t('recipient')} · {input.beneficiaryIdx}</bdi>
+      {source.loading && <p role="status">{t('common:loading')}</p>}
+      {source.error !== undefined && <><Failure error={source.error}/><Button onClick={source.refresh}>{t('common:retry')}</Button></>}
+    </WalletSelection>}
+    {selected && <>
+      <p>{t('chainFromAddress')} · <bdi>{selected.address}</bdi></p>
+      <Button block onClick={() => setEditing(true)}>{t('reviewChangeWallet')}</Button>
+      <DepositEstimate key={selected.id} {...input} walletAddress={selected.address} local={{ userIdx, walletId: selected.id }}/>
+    </>}
   </>;
 }
 
 function WalletEstimate({ userIdx, network, ...input }: EstimateInput & { userIdx: string; network: ChainNetwork }) {
   const { t } = useTranslation(), source = useViewingWallets(userIdx);
   const [walletID, setWalletID] = useState(''), [search, setSearch] = useState('');
-  const compatible = source.wallets.filter(w => addressFor(w, network) && (!input.beneficiaryIdx ||
-    (w.source === 'local' && (network.id !== 'ton-testnet' || w.tonVersion === 'v5r1'))));
+  const compatible = source.wallets.filter(w => addressFor(w, network));
   const wallet = compatible.find(w => w.id === walletID);
   const address = wallet && addressFor(wallet, network);
   return <>
@@ -134,7 +166,7 @@ function WalletEstimate({ userIdx, network, ...input }: EstimateInput & { userId
 }
 
 export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletAddress, local, onChooseWallet, preview = previewDeposit }: EstimateInput & {
-  walletAddress?: string; local?: { userIdx: string; walletId: string }; onChooseWallet?: () => void; preview?: typeof previewDeposit;
+  walletAddress?: string; local?: { userIdx: string; walletId: string }; onChooseWallet?: (quantity: string) => void; preview?: typeof previewDeposit;
 }) {
   const { t } = useTranslation();
   const [quote, setQuote] = useState<DepositQuoteData & { deadline: number }>(), [busy, setBusy] = useState(false);
@@ -217,6 +249,6 @@ export function DepositEstimate({ asset, native, target, beneficiaryIdx, walletA
       <BaseDepositOrder key={quote.quoteIdx} idx={quote.quoteIdx} quote={quote} local={local} expired={expired}/>}
     {quote?.solOrderIdx && confirmedAt !== undefined && local &&
       <SolDepositAuthorization key={quote.solOrderIdx} local={local} quote={quote} expired={expired}/>}
-    {quote?.walletFeePreview === true && !expired && onChooseWallet && <Button block onClick={onChooseWallet}>{t('chainChooseWallet')}</Button>}
+    {quote?.walletFeePreview === true && !expired && onChooseWallet && <Button block onClick={() => onChooseWallet(quote.payQuantity)}>{t('chainChooseWallet')}</Button>}
   </>;
 }

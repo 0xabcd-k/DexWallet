@@ -1,3 +1,5 @@
+import { useCheckoutWrite } from './write';
+import { useCheckoutQuote } from './wallet';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
@@ -21,7 +23,7 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: Mer
   const testToken = isMerchantTestUsdt(asset);
   const label = testToken ? t('merchantTestUsdt') : asset;
   const [balance, setBalance] = useState('');
-  const [quote, setQuote] = useState<MerchantCombinedSolPreviewData | MerchantCombinedUsdcPreviewData | MerchantCombinedSolTokenPreviewData>();
+  const { quote, setQuote, clock } = useCheckoutQuote<MerchantCombinedSolPreviewData | MerchantCombinedUsdcPreviewData | MerchantCombinedSolTokenPreviewData>(row.expiresAt);
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const active = useRef<AbortController>();
   const sol = asset === 'SOL' && quote && 'totalSol' in quote ? quote : undefined;
@@ -31,11 +33,6 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: Mer
   const share = cents(balance), total = cents(row.amountUsd);
   const valid = share !== undefined && total !== undefined && share > 0n && share < total;
   useEffect(() => () => active.current?.abort(), []);
-  useEffect(() => {
-    if (!quote) return;
-    const timer = setTimeout(() => setQuote(undefined), Math.max(0, quote.expiresAt - Date.now()));
-    return () => clearTimeout(timer);
-  }, [quote]);
 
   async function preview() {
     if (!valid || active.current || Date.now() >= row.expiresAt) return;
@@ -72,6 +69,7 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: Mer
 
   const offer = token ?? usdc ?? sol;
   const canReserve = offer?.quoteIdx && !offer.insufficientUsd && !(token?.insufficientToken ?? usdc?.insufficientUsdc ?? sol?.insufficientSol);
+  const write = useCheckoutWrite();
   async function reserve() {
     if (!canReserve || !offer || active.current || Date.now() >= offer.expiresAt) return;
     const controller = new AbortController();
@@ -80,20 +78,23 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: Mer
     try {
       const options = { method: 'POST' as const, body: { shareToken: row.shareToken, quoteIdx: offer.quoteIdx,
         balanceUsd: offer.balanceUsd, failureFeeCapUsd: offer.failureFeeCapUsd }, signal: controller.signal };
-      const result = await userRequest('/v1/user/merchant-checkout/reserve-combined-' + routeFor(asset), decodeData<Reservation>, options);
-      controller.signal.throwIfAborted();
-      const sameTotal = token ? 'totalToken' in result && result.assetId === token.assetId && result.totalToken === token.totalToken :
-        usdc ? 'totalUsdc' in result && result.totalUsdc === usdc.totalUsdc : 'totalSol' in result && result.totalSol === sol?.totalSol;
-      if (!sameTotal || result.quoteIdx !== offer.quoteIdx || result.balanceUsd !== offer.balanceUsd || result.failureFeeCapUsd !== offer.failureFeeCapUsd ||
-        result.walletAddress !== wallet || result.expiresAt !== offer.expiresAt || !['reserved_unsigned', 'released', 'accepted', 'settled', 'failed'].includes(result.state)) {
-        throw new Error('Unexpected combined reservation receipt');
-      }
-      refresh();
+      await write(async () => {
+        const result = await userRequest('/v1/user/merchant-checkout/reserve-combined-' + routeFor(asset), decodeData<Reservation>, options);
+        controller.signal.throwIfAborted();
+        const sameTotal = token ? 'totalToken' in result && result.assetId === token.assetId && result.totalToken === token.totalToken :
+          usdc ? 'totalUsdc' in result && result.totalUsdc === usdc.totalUsdc : 'totalSol' in result && result.totalSol === sol?.totalSol;
+        if (!sameTotal || result.quoteIdx !== offer.quoteIdx || result.balanceUsd !== offer.balanceUsd || result.failureFeeCapUsd !== offer.failureFeeCapUsd ||
+          result.walletAddress !== wallet || result.expiresAt !== offer.expiresAt || !['reserved_unsigned', 'released', 'accepted', 'settled', 'failed'].includes(result.state)) {
+          throw new Error('Unexpected combined reservation receipt');
+        }
+        refresh();
+      });
     } catch (e) { if (!controller.signal.aborted) setError(e); }
     finally { if (!controller.signal.aborted) { active.current = undefined; setBusy(false); } }
   }
 
   return <section>
+    {clock}
     <label>{t('combinedBalanceShare')} <input inputMode="decimal" value={balance} disabled={busy}
       onChange={e => { setBalance(e.target.value); setQuote(undefined); setError(undefined); }}/></label>
     {balance && !valid && <p role="alert">{t('combinedInvalidShare', { total: row.amountUsd })}</p>}

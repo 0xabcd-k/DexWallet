@@ -1,3 +1,4 @@
+import { paymentBackButton } from '../payment-navigation';
 import { receiveFields, chainPreparationRoute } from '../chain-intent';
 import { App } from '@capacitor/app';
 import type { createUserRouter } from '../router';
@@ -13,10 +14,20 @@ export function nativeDestination(value: string): string | undefined {
   if (value === APP_RETURN_URL || value === `${APP_RETURN_URL}/`) return '/wallet-connections';
 }
 export async function installNativeLifecycle(router: ReturnType<typeof createUserRouter>, app = App) {
-  const open = (url: string) => { const target = nativeDestination(url); if (target) return router.navigate(target); };
+  const open = (url: string) => {
+    const target = nativeDestination(url);
+    // A warm wallet return must not discard an in-progress payment or imply approval.
+    if (target === '/wallet-connections' && ['/pay', '/chain-transfer'].includes(router.state.location.pathname)) return;
+    if (target) return router.navigate(target);
+  };
   await app.addListener('appUrlOpen', event => { void open(event.url); });
   await app.addListener('appStateChange', ({ isActive }) => { if (isActive) session.sync(); });
-  await app.addListener('backButton', ({ canGoBack }) => { if (canGoBack && router.state.location.pathname !== '/wallet') void router.navigate(-1); else void app.minimizeApp(); });
+  await app.addListener('backButton', ({ canGoBack }) => {
+    const back = paymentBackButton();
+    if (back) back.click();
+    else if (canGoBack && router.state.location.pathname !== '/wallet') void router.navigate(-1);
+    else void app.minimizeApp();
+  });
   const launch = await app.getLaunchUrl();
   // Resolve the lazy route before the initial index redirect can be rendered.
   if (launch?.url) await open(launch.url);

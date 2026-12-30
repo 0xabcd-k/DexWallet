@@ -1,3 +1,5 @@
+import { useCheckoutWrite } from './write';
+import { MerchantWallet, useCheckoutQuote } from './wallet';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
@@ -23,7 +25,8 @@ export default function SolCheckout({ row, userIdx, refresh, combined }: { combi
   const label = (id: MerchantSolanaCurrency) => isMerchantTestUsdt(id) ? t('merchantTestUsdt') : id;
   const currencyLabel = label(currency);
   const selectedAsset = combined ?? currency;
-  const [quote, setQuote] = useState<MerchantSolanaQuote>(), [error, setError] = useState<unknown>();
+  const { quote, setQuote, clock, expired } = useCheckoutQuote<MerchantSolanaQuote>(row.expiresAt);
+  const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false), [lookup, setLookup] = useState(false);
   const amounts = quote && merchantSolanaAmounts(quote);
   const active = useRef<AbortController>();
@@ -34,19 +37,15 @@ export default function SolCheckout({ row, userIdx, refresh, combined }: { combi
         const addr = r.accounts.find(a => a.network === 'solana');
         return addr && r.available && r.state === 'ready' ? [{ id: r.walletId, name: r.name, address: addr.address }] : [];
       });
-      if (mounted) { setWallets(items); setSelected(items[0]?.id ?? ''); }
+      if (mounted) setWallets(items);
     }).catch(e => { if (mounted) setError(e); });
     return () => { mounted = false; active.current?.abort(); };
   }, [userIdx]);
-  useEffect(() => {
-    if (!quote) return;
-    const timeout = setTimeout(() => setQuote(undefined), Math.max(0, quote.expiresAt - Date.now()));
-    return () => clearTimeout(timeout);
-  }, [quote]);
 
+  const write = useCheckoutWrite();
   async function act() {
     const wallet = wallets?.find(w => w.id === selected);
-    if (!wallet || active.current || lookup) return;
+    if (!wallet || active.current || lookup || Date.now() >= row.expiresAt || (quote && Date.now() >= quote.expiresAt)) return;
     const ctrl = new AbortController(), { signal } = ctrl;
     active.current = ctrl; setBusy(true); setError(undefined);
     try {
@@ -63,10 +62,12 @@ export default function SolCheckout({ row, userIdx, refresh, combined }: { combi
         if (quote.feeFundingPending) return;
         const userSignature = await signLocalMerchantSol(userIdx, wallet.id, quote, row.idx, row.amountUsd, wallet.address, signal, currency);
         signal.throwIfAborted();
-        if (Date.now() >= quote.expiresAt) { setQuote(undefined); return; }
-        setLookup(true);
-        await userRequest('/v1/user/merchant-checkout/authorize-sol', decodeData<MerchantCheckoutData>, { method: 'POST', body: { shareToken: row.shareToken, quoteIdx: quote.quoteIdx, userSignature, solFailureFeeCapUsd: quote.solFailureFeeCapUsd }, signal });
-        if (!signal.aborted) refresh();
+        if (Date.now() >= Math.min(row.expiresAt, quote.expiresAt)) return;
+        await write(async () => {
+          setLookup(true);
+          await userRequest('/v1/user/merchant-checkout/authorize-sol', decodeData<MerchantCheckoutData>, { method: 'POST', body: { shareToken: row.shareToken, quoteIdx: quote.quoteIdx, userSignature, solFailureFeeCapUsd: quote.solFailureFeeCapUsd }, signal });
+          if (!signal.aborted) refresh();
+        });
       }
     } catch (e) { if (!signal.aborted) setError(e); }
     finally { active.current = undefined; if (!signal.aborted) setBusy(false); }
@@ -79,9 +80,9 @@ export default function SolCheckout({ row, userIdx, refresh, combined }: { combi
         {currencies.map(id => <option key={id} value={id}>{label(id)}</option>)}
       </select></label>}
       {isMerchantTestUsdt(selectedAsset) && <p className="chain-address">{t('merchantTestUsdt')} · {selectedAsset.slice(solanaTestUSDTPrefix.length)}</p>}
-      <label>{t('merchantSolWallet')} <select value={selected} disabled={busy || lookup} onChange={e => { setSelected(e.target.value); setQuote(undefined); }}>
-        {wallets.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
-      </select></label>
+      <MerchantWallet row={row} wallets={wallets} selected={selected} network="solana-devnet" asset={label(selectedAsset)}
+        disabled={busy || lookup} choose={id => { setSelected(id); setQuote(undefined); setError(undefined); }}/>
+      {clock}
       {combined ? wallet && <CombinedSolPreview key={combined + wallet.address} asset={combined} row={row} wallet={wallet.address} refresh={refresh}/> : <>
         {quote && amounts && <dl><dt>1 SOL</dt><dd>{quote.usdPerSol} USD</dd>
           {currency !== 'SOL' && <><dt>1 {currencyLabel}</dt><dd>{amounts.price} USD</dd></>}
@@ -90,7 +91,7 @@ export default function SolCheckout({ row, userIdx, refresh, combined }: { combi
           <dt>{t('merchantSolTotal')}</dt><dd>{amounts.total} {currencyLabel}</dd>
           <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>}
         {quote?.solFailureFeeCapUsd !== undefined && !quote.feeFundingPending && <p>{t('solReserveConsent', {cap:quote.solFailureFeeCapUsd})}</p>}
-        {quote?.feeFundingPending ? <p role="status">{quote.solFailureFeeCapUsd === undefined ? t('sponsoredFeePreview') : t('solReserveInsufficient', {cap:quote.solFailureFeeCapUsd})}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy} onClick={() => void act()}>{quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
+        {quote?.feeFundingPending ? <p role="status">{quote.solFailureFeeCapUsd === undefined ? t('sponsoredFeePreview') : t('solReserveInsufficient', {cap:quote.solFailureFeeCapUsd})}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy || !wallet || Date.now() >= row.expiresAt} onClick={() => void act()}>{expired ? t('reviewRefresh') : quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
       </>}
     </> : wallets && <p>{t('merchantSolEmpty')}</p>}
   </section>;

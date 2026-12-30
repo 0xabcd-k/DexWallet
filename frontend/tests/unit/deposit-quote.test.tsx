@@ -514,6 +514,8 @@ it('keeps the recipient fixed between the SOL estimate and wallet quote and reje
   fireEvent.click(await screen.findByRole('button', { name: 'Get estimate' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
   fireEvent.click(await screen.findByRole('button', { name: /Pay wallet/ }));
+  expect(screen.queryByRole('button', { name: 'Get network fee for this wallet' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Use built-in wallet' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Get network fee for this wallet' }));
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(preview).toHaveBeenCalledTimes(2);

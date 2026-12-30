@@ -1,3 +1,4 @@
+import { chooseWallet } from './choose-wallet';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { expect, it, vi } from 'vitest';
@@ -64,6 +65,7 @@ it.each([
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
   fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: symbol } });
+  await chooseWallet();
   fireEvent.click(await screen.findByRole('button', { name: 'Get Base Sepolia ' + symbol + ' quote' }));
   expect(await screen.findByText(total)).toBeVisible();
   expect(screen.getByText(cap)).toBeVisible();
@@ -95,6 +97,7 @@ it('shows the pricing without requesting a signature when failure costs have no 
   vi.spyOn(api, 'userRequest').mockImplementation(async (_url, decode) => decode({data: {...q, expiresAt, quoteIdx: '', digest: '', feeFundingPending: true}}));
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.click(await screen.findByRole('button', {name: 'Get Base Sepolia USDC quote'}));
   expect(await screen.findByText(/Available USD cannot cover both fee reserves/)).toBeVisible();
   expect(screen.getByText('0.012533 USDC')).toBeVisible();
@@ -162,6 +165,7 @@ it('previews Base USDC without reserving or signing, and clears the estimate on 
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout combined="USDC" row={{ ...splitRow, combinedBaseUsdcPreviewAvailable: true }}
     userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  await chooseWallet();
   const input = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
   const button = screen.getByRole('button', { name: 'Preview USD balance + Base Sepolia USDC' });
   fireEvent.change(input, { target: { value: '3' } });
@@ -176,7 +180,7 @@ it('previews Base USDC without reserving or signing, and clears the estimate on 
   expect(await screen.findByText(/insufficient USDC/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Confirm USD reservation' })).toBeNull();
   expect(screen.getByText(/Insufficient available USD/)).toBeVisible();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'second' } });
+  await chooseWallet('second');
   expect(screen.queryByText('7.194215 USDC')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
   expect(sign).not.toHaveBeenCalled();
@@ -195,6 +199,7 @@ it('previews only the ETH remainder and clears the result after changing the spl
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout combined="ETH" row={splitRow} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  await chooseWallet();
   const input = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
   const preview = screen.getByRole('button', { name: 'Preview USD balance + Base Sepolia ETH' });
   fireEvent.change(input, { target: { value: '10.00' } });
@@ -211,7 +216,7 @@ it('previews only the ETH remainder and clears the result after changing the spl
   expect(await screen.findByText('3.15 USD')).toBeVisible();
   expect(screen.getByText(/insufficient ETH/)).toBeVisible();
   expect(screen.queryByRole('button', { name: /confirm payment/i })).toBeNull();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'second' } });
+  await chooseWallet('second');
   expect(screen.queryByText('3.15 USD')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
   expect(sign).not.toHaveBeenCalled();
@@ -235,6 +240,7 @@ it('requires explicit consent to hold the USD share and both fee budgets without
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout combined="ETH" row={splitRow} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
   expect(await screen.findByText(/Reserve 3.16 USD in total/)).toBeVisible();
@@ -304,6 +310,7 @@ it('reserves the USD share and two independent fee limits before requesting a US
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><BaseCheckout combined="USDC" row={splitRow} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
   expect(await screen.findByText(/Reserve 3.09 USD in total.*actual Gas in USDC/)).toBeVisible();
@@ -422,4 +429,34 @@ it.each([independent, { ...independentUSDC, usdcAtoms: '10000' }])('blocks a cha
   expect(screen.queryByText(/Authorize up to/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
   request.mockRestore();
+});
+
+it('removes the expired amount and only requotes when the payer refreshes', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(q.expiresAt - 30_000);
+  const row = { idx: q.orderIdx, amountUsd: q.amountUsd, merchantName: 'Shop', title: 'Book',
+    state: 'open' as const, expiresAt: q.expiresAt, methods: ['chain'], baseUsdcAvailable: true, shareToken: '1'.repeat(32) };
+  const sign = vi.spyOn(signing, 'signMerchantBase');
+  const read = vi.spyOn(api, 'userRequest').mockImplementation(async (path, decode) => {
+    expect(path).toMatch(/quote-base-usdc$/);
+    return decode({ data: { ...q, expiresAt: Date.now() + 10000 } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  const renderCheckout = () => <I18nextProvider i18n={i18n}><BaseCheckout row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>;
+  const page = render(renderCheckout());
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
+  expect(screen.getByText(/Shop · Book/)).toBeVisible();
+  expect(screen.getByText(new RegExp(row.idx))).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Base test wallet · Built-in/ }));
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Use built-in wallet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Get Base Sepolia USDC quote' }));
+  expect(await screen.findByText('Quote valid for 10s')).toBeVisible();
+  clock.mockReturnValue(q.expiresAt - 20000);
+  page.rerender(renderCheckout());
+  expect(screen.queryByText('0.012533 USDC')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Confirm payment' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh quote' }));
+  expect(await screen.findByRole('button', { name: 'Confirm payment' })).toBeEnabled();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(sign).not.toHaveBeenCalled();
 });

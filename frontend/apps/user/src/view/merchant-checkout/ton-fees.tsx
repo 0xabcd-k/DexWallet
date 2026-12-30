@@ -1,3 +1,4 @@
+import { useCheckoutWrite } from './write';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
@@ -16,8 +17,9 @@ export function TonFeeConsent({ quote, token, userIdx, walletId, refresh, reserv
   const running = useRef(false);
   const active = useRef<AbortController>();
   useEffect(() => () => active.current?.abort(), []);
+  const write = useCheckoutWrite();
   async function pay() {
-    if (running.current || state !== 'reserved' || !quote.tonRecipient || !quote.quoteIdx) return;
+    if (running.current || Date.now() >= quote.expiresAt || state !== 'reserved' || !quote.tonRecipient || !quote.quoteIdx) return;
     running.current = true;
     const controller = new AbortController();
     active.current = controller;
@@ -25,24 +27,30 @@ export function TonFeeConsent({ quote, token, userIdx, walletId, refresh, reserv
     try {
       const { signMerchantTon } = await import('../../app/native/chain-transfer/ton-deposit');
       const proof = await signMerchantTon(userIdx, walletId, quote, controller.signal);
-      const result = await userRequest('/v1/user/merchant-checkout/authorize-ton', decodeData<MerchantTonFeeStateData>, { method: 'POST',
-        body: { shareToken: token, quoteIdx: quote.quoteIdx, ...('master' in quote && {assetId: testJettonAsset}), ...proof }, signal: controller.signal, timeoutMs: 30_000 });
-      if (result.quoteIdx !== quote.quoteIdx || result.state !== 'accepted') throw new Error('Unexpected TON payment receipt');
-      setState('accepted'); refresh?.();
+      controller.signal.throwIfAborted();
+      if (Date.now() >= quote.expiresAt) return;
+      await write(async () => {
+        const result = await userRequest('/v1/user/merchant-checkout/authorize-ton', decodeData<MerchantTonFeeStateData>, { method: 'POST',
+          body: { shareToken: token, quoteIdx: quote.quoteIdx, ...('master' in quote && {assetId: testJettonAsset}), ...proof }, signal: controller.signal, timeoutMs: 30_000 });
+        if (result.quoteIdx !== quote.quoteIdx || result.state !== 'accepted') throw new Error('Unexpected TON payment receipt');
+        setState('accepted'); refresh?.();
+      });
     } catch (e) { if (!controller.signal.aborted) setError(e); }
     finally { running.current = false; if (!controller.signal.aborted) setBusy(false); }
   }
   async function submit() {
-    if (!quote.quoteIdx || !quote.failureBudgetUsd || !quote.changeBudgetUsd || running.current || state === 'released' || (!failure || !change)) return;
+    if ((state === 'offered' && Date.now() >= quote.expiresAt) || !quote.quoteIdx || !quote.failureBudgetUsd || !quote.changeBudgetUsd || running.current || state === 'released' || (!failure || !change)) return;
     running.current = true;
     setBusy(true); setError(undefined);
     try {
-      const id = { shareToken: token, quoteIdx: quote.quoteIdx };
-      const result = state === 'reserved'
-        ? await userRequest('/v1/user/merchant-checkout/release-ton-fees', decodeData<MerchantTonFeeStateData>, { method: 'POST', body: id })
-        : await userRequest('/v1/user/merchant-checkout/reserve-ton-fees', decodeData<MerchantTonFeeStateData>, { method: 'POST', body: { ...id, ...(combined && { balanceUsd: quote.balanceUsd }), ...('master' in quote && { assetId: testJettonAsset }), failureBudgetUsd: quote.failureBudgetUsd, changeBudgetUsd: quote.changeBudgetUsd } });
-      if (result.quoteIdx !== quote.quoteIdx || result.expiresAt !== quote.expiresAt || !['reserved','released','accepted'].includes(result.state)) throw new Error('Unexpected TON fee reservation');
-      setState(result.state); if (combined || result.state === 'accepted') refresh?.();
+      await write(async () => {
+        const id = { shareToken: token, quoteIdx: quote.quoteIdx };
+        const result = state === 'reserved'
+          ? await userRequest('/v1/user/merchant-checkout/release-ton-fees', decodeData<MerchantTonFeeStateData>, { method: 'POST', body: id })
+          : await userRequest('/v1/user/merchant-checkout/reserve-ton-fees', decodeData<MerchantTonFeeStateData>, { method: 'POST', body: { ...id, ...(combined && { balanceUsd: quote.balanceUsd }), ...('master' in quote && { assetId: testJettonAsset }), failureBudgetUsd: quote.failureBudgetUsd, changeBudgetUsd: quote.changeBudgetUsd } });
+        if (result.quoteIdx !== quote.quoteIdx || result.expiresAt !== quote.expiresAt || !['reserved','released','accepted'].includes(result.state)) throw new Error('Unexpected TON fee reservation');
+        setState(result.state); if (combined || result.state === 'accepted') refresh?.();
+      });
     } catch (e) { setError(e); }
     finally { running.current = false; setBusy(false); }
   }

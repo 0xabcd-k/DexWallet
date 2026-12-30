@@ -1,3 +1,4 @@
+import { chooseWallet } from './choose-wallet';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { expect, it, vi } from 'vitest';
@@ -36,17 +37,19 @@ it('shows a wallet-specific estimate and can only request another preview', asyn
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><NetworkPreview network="nile" row={row} userIdx="payer"/></I18nextProvider>);
+  await chooseWallet();
   const button = await screen.findByRole('button', { name: 'Estimate Nile TRX' });
   fireEvent.click(button);
   expect(await screen.findByText('0 TRX')).toBeVisible();
   expect(screen.getByText('0.267 TRX')).toBeVisible();
   expect(screen.getByText(/estimates only/i)).toBeVisible();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'payer2' } });
+  await chooseWallet('payer2');
   expect(screen.queryByText('0 TRX')).toBeNull();
   fireEvent.click(button);
   expect(await screen.findByText('0.300334 TRX')).toBeVisible();
   expect(screen.getByRole('alert')).toHaveTextContent('Insufficient balance');
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Change wallet' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /confirm|sign|reserve|authorize/i })).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
 });
 
@@ -63,6 +66,7 @@ it('keeps Nile test USDT principal separate from both TRX fees and clears stale 
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><NetworkPreview network="nile" row={row} userIdx="payer"/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.change(screen.getByLabelText('Payment asset'), {target:{value:'USDT'}});
   const button = await screen.findByRole('button',{name:'Estimate Nile test USDT'});
   fireEvent.click(button);
@@ -89,13 +93,16 @@ it('quotes the original TON order from a local testnet W5 and discards a quote f
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><NetworkPreview network="ton" row={row} userIdx="payer"/></I18nextProvider>);
+  await chooseWallet();
   const button = await screen.findByRole('button', { name: 'Estimate TON payment' });
-  expect(screen.getAllByRole('option')).toHaveLength(1);
+  expect(screen.getByText('payer1-test')).toBeVisible();
+  expect(screen.queryByText('payer2-test')).toBeNull();
   fireEvent.click(button);
   expect(await screen.findByText('0.011224184 TON')).toBeVisible();
   expect(screen.getByText('0.00122417 TON')).toBeVisible();
   expect(screen.getByText('0.00 USD')).toBeVisible();
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Change wallet' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /confirm|sign|reserve|authorize/i })).toBeNull();
   orderIdx = 'another-order';
   fireEvent.click(button);
   expect(await screen.findByRole('alert')).toBeVisible();
@@ -122,6 +129,7 @@ it('requires separate consent for both TON fee reserves and releases the origina
   });
   const i18n=await createAppI18n('user',appResources,'en');
   render(<I18nextProvider i18n={i18n}><NetworkPreview network="ton" row={row} userIdx="payer"/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.click(await screen.findByRole('button',{name:'Estimate TON payment'}));
   const reserve=await screen.findByRole('button',{name:'Reserve USD for both fees'});
   expect(reserve).toBeDisabled();
@@ -164,6 +172,7 @@ it('shows the TON test USDT order estimate with wallet-paid gas and rejects a di
   });
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><NetworkPreview network="ton" row={row} userIdx="payer"/></I18nextProvider>);
+  await chooseWallet();
   fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: 'USDT' } });
   const button = await screen.findByRole('button', { name: 'Estimate TON test USDT' });
   fireEvent.click(button);
@@ -229,6 +238,7 @@ const splitOrder = {
 async function renderNileSplit() {
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-nile" row={{ ...splitOrder, expiresAt: Date.now() + 60000 }} userIdx="payer"/></I18nextProvider>);
+  await chooseWallet();
   return screen.findByLabelText('Order amount paid from USD balance');
 }
 
@@ -275,8 +285,9 @@ it('estimates the shortfall only, keeps Nile USDT and TRX fees distinct, and nev
   expect(await screen.findByText('0.010205 USDT')).toBeVisible();
   expect(screen.getByText('0.81 TRX')).toBeVisible();
   expect(screen.getByRole('alert')).toHaveTextContent('Insufficient TRX');
-  expect(screen.getAllByRole('button')).toHaveLength(1);
-  fireEvent.change(screen.getByLabelText('TRON payment wallet'), { target: { value: 'payer2' } });
+  expect(screen.getByRole('button', { name: 'Change wallet' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /confirm|sign|reserve|authorize/i })).toBeNull();
+  await chooseWallet('payer2');
   expect(screen.queryByText('0.010205 USDT')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
 });
@@ -309,6 +320,7 @@ const tonSplitOrder = {
 async function renderTonSplit() {
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={{ ...tonSplitOrder, expiresAt: Date.now() + 60000 }} userIdx="payer"/></I18nextProvider>);
+  await chooseWallet();
   return screen.findByRole('button', { name: 'Estimate TON payment' });
 }
 
@@ -330,7 +342,8 @@ it('previews only the TON shortfall from W5 and includes both independently roun
   const button = await renderTonSplit();
   const balance = screen.getByLabelText('Order amount paid from USD balance');
   expect(button).toBeDisabled();
-  expect(screen.getAllByRole('option')).toHaveLength(1);
+  expect(screen.getByText('payer1-test')).toBeVisible();
+  expect(screen.queryByText('payer2-test')).toBeNull();
   fireEvent.change(balance, { target: { value: '12.5' } });
   fireEvent.click(button);
   expect(await screen.findByText('0.000008334 TON')).toBeVisible();
@@ -338,7 +351,8 @@ it('previews only the TON shortfall from W5 and includes both independently roun
     expect(screen.getByText(text)).toBeVisible();
   }
   expect(screen.getByRole('alert')).toHaveTextContent('Insufficient available USD');
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Change wallet' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /confirm|sign|reserve|authorize/i })).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.change(balance, { target: { value: '12.51' } });
   expect(button).toBeDisabled();
@@ -397,6 +411,7 @@ it.each(['TON', 'USDT'])('requires the split and both fee grants, then restores 
     return decode({ data: { ...id, expiresAt: quote.expiresAt, state: 'accepted' } });
   });
   const first = render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  await chooseWallet();
   const estimate = await screen.findByRole('button', { name: jetton ? 'Estimate TON test USDT' : 'Estimate TON payment' });
   fireEvent.change(screen.getByLabelText('Order amount paid from USD balance'), { target: { value: '3' } });
   fireEvent.click(estimate);
@@ -436,6 +451,7 @@ async function renderTonUsdtSplit(native: boolean) {
     combinedTonUsdtPreviewAvailable: true, expiresAt: Date.now() + 60000 };
   const i18n = await createAppI18n('user', appResources, 'en');
   render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={row} userIdx="payer"/></I18nextProvider>);
+  await chooseWallet();
   if (native) fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: 'USDT' } });
   const button = await screen.findByRole('button', { name: 'Estimate TON test USDT' });
   fireEvent.change(screen.getByLabelText('Order amount paid from USD balance'), { target: { value: '3' } });
@@ -455,7 +471,8 @@ it('estimates the USDT shortfall without enabling native TON signing or charging
   for (const value of ['9.51 USD', '0.015591 USDT', '0.003634 USDT', '0.000021185 TON', '0.000000002 TON', '2.21 USD', '1.81 USD', '7.02 USD']) {
     expect(screen.getByText(value)).toBeVisible();
   }
-  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Change wallet' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /confirm|sign|reserve|authorize/i })).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();
   request.mockResolvedValueOnce({ ...tonUsdtSplitEstimate(), changeReserveTon: '0.000012', changeBudgetUsd: '1.82', requiredUsd: '7.03' });
   fireEvent.click(button);

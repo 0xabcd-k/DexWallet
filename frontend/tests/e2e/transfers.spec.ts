@@ -55,7 +55,9 @@ test('unknown query is not proof of failure and retry keeps the original key', a
 test('insufficient balance and binding restriction keep confirmation disabled', async ({ page }) => {
   await fixture(page); await review(page, '21');
   await expect(page.getByText('Insufficient balance', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: 'Confirm payment', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Short by 1.00 USD');
+  await page.getByRole('button', { name: 'Edit amount' }).click();
+  await expect(page.getByLabel('Transfer amount (USD)')).toHaveValue('21');
   await page.route('**/api/v1/user/transfer-policy', route => route.fulfill({ json: envelope({ ...policy, restrictedUntil: new Date(Date.now() + 86400000).toISOString() }) }));
   await page.getByLabel('Transfer amount (USD)').fill('10'); await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Confirm payment', exact: true })).toBeDisabled();
@@ -311,9 +313,13 @@ test('a merchant link resumes its fixed order after sign-in and respects Telegra
   await page.goto(base + '/#' + launch.toString());
   await expect(page).toHaveURL(url);
   await expect(page.getByText('USD balance', { exact: true })).toBeVisible();
-  await expect(page.getByText('On-chain payment', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Balance and on-chain payment', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Send crypto in the App' })).toBeVisible();
+  for (const name of ['On-chain payment', 'Balance and on-chain payment']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByText('Continue in the App')).toBeVisible();
+    await page.getByRole('button', { name: 'Got it' }).click();
+    await expect(page.getByRole('button', { name: 'USD balance' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(url);
+  }
 });
 
 test('Mini App checkout opens only the verified merchant page on explicit confirmation', async ({ page }) => {
@@ -351,7 +357,9 @@ test('merchant balance checkout shows zero fee, requires available USD and recov
   });
   await page.goto(base + '/#/checkout/' + shareToken);
   const confirm = page.getByRole('button', { name: 'Confirm payment', exact: true });
-  await expect(page.getByText('Fee · 0.00 USD')).toBeVisible();
+  await expect(page.locator('.review-facts').getByText('0.00 USD', { exact: true })).toBeVisible();
+  await page.screenshot({ path: `test-results/review-shop-${test.info().project.name}.png`, fullPage: true });
+  await expect(page.locator('.checkout-summary')).toContainText(order.idx);
   await expect(page.getByRole('alert')).toContainText('Insufficient balance');
   await expect(confirm).toBeDisabled();
   await page.route('**/api/v1/user/accounts', route => route.fulfill({ json: envelope({ accounts: [

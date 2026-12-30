@@ -4,9 +4,24 @@ import { APP_RETURN_URL } from './lifecycle';
 export const SUPPORTED_TON_WALLETS = ['tonkeeper', 'mytonwallet'] as const;
 export interface ConnectionState { wallet: Wallet | null; restoring: boolean; connecting: boolean; error?: unknown }
 export function createTonConnection(userIdx: string, manifestUrl: string) {
+  return createConnection(tonStorage(userIdx), manifestUrl);
+}
+
+// A read-only payment preview must not replace the saved connection, even if
+// the wallet is switched, cancelled or returns an account on the wrong network.
+export function createPreviewConnection(manifestUrl: string) {
+  const items = new Map<string, string>();
+  return createConnection({
+    getItem: async key => items.get(key) ?? null,
+    setItem: async (key, value) => { items.set(key, value); },
+    removeItem: async key => { items.delete(key); },
+    clear: async () => items.clear(), close: () => items.clear(),
+  }, manifestUrl);
+}
+
+function createConnection(storage: ReturnType<typeof tonStorage>, manifestUrl: string) {
   const manifest = new URL(manifestUrl);
   if (manifest.protocol !== 'https:' || manifest.username || manifest.password) throw new Error('TON manifest requires public HTTPS');
-  const storage = tonStorage(userIdx);
   const connector = new TonConnect({ manifestUrl: manifest.href, storage, analytics: { mode: 'off' } });
   let attempt = new AbortController();
   let state: ConnectionState = { wallet: null, restoring: true, connecting: false };

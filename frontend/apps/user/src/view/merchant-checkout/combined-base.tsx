@@ -1,3 +1,5 @@
+import { useCheckoutWrite } from './write';
+import { useCheckoutQuote } from './wallet';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
 import { decodeData } from '@dexwallet/api-client';
@@ -34,7 +36,7 @@ function reservation(row: MerchantCheckoutData) {
 export function CombinedBasePreview({ row, wallet, refresh, asset }: Props & { wallet: string; asset: 'ETH' | 'USDC' }) {
   const { t } = useTranslation();
   const [balance, setBalance] = useState('');
-  const [quote, setQuote] = useState<CombinedBaseQuote>();
+  const { quote, setQuote, clock } = useCheckoutQuote<CombinedBaseQuote>(row.expiresAt);
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const [checkOrder, setCheckOrder] = useState(false);
   const active = useRef<AbortController>();
@@ -43,11 +45,6 @@ export function CombinedBasePreview({ row, wallet, refresh, asset }: Props & { w
   const valid = share !== undefined && total !== undefined && share > 0n && share < total;
 
   useEffect(() => () => active.current?.abort(), []);
-  useEffect(() => {
-    if (!quote) return;
-    const timer = setTimeout(() => setQuote(undefined), Math.max(0, quote.expiresAt - Date.now()));
-    return () => clearTimeout(timer);
-  }, [quote]);
 
   async function preview() {
     if (!valid || active.current || Date.now() >= row.expiresAt) return;
@@ -69,26 +66,29 @@ export function CombinedBasePreview({ row, wallet, refresh, asset }: Props & { w
     }
   }
 
+  const write = useCheckoutWrite();
   async function reserve() {
     if (!quote?.quoteIdx || active.current || quote.insufficientUsd || shortAsset || Date.now() >= quote.expiresAt) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy(true); setError(undefined); setCheckOrder(true);
     try {
-      const result = await userRequest(prefix + 'reserve-combined-base-' + asset.toLowerCase(), decodeData<MerchantCheckoutData>, {
-        method: 'POST', signal: controller.signal, body: {
-          shareToken: row.shareToken, quoteIdx: quote.quoteIdx, balanceUsd: quote.balanceUsd,
-          basePaymentCapUsd: quote.basePaymentCapUsd, baseChangeCapUsd: quote.baseChangeCapUsd,
-        },
+      await write(async () => {
+        const result = await userRequest(prefix + 'reserve-combined-base-' + asset.toLowerCase(), decodeData<MerchantCheckoutData>, {
+          method: 'POST', signal: controller.signal, body: {
+            shareToken: row.shareToken, quoteIdx: quote.quoteIdx, balanceUsd: quote.balanceUsd,
+            basePaymentCapUsd: quote.basePaymentCapUsd, baseChangeCapUsd: quote.baseChangeCapUsd,
+          },
+        });
+        const held = reservation(result);
+        if (result.idx !== row.idx || result.shareToken !== row.shareToken || held?.asset !== asset ||
+            held.quoteIdx !== quote.quoteIdx || held.wallet !== wallet || held.principal !== quote.balanceUsd ||
+            held.total !== ('totalUsdc' in quote ? quote.totalUsdc : quote.totalEth) || held.expiry !== quote.expiresAt ||
+            result.basePaymentCapUsd !== quote.basePaymentCapUsd || result.baseChangeCapUsd !== quote.baseChangeCapUsd) {
+          throw new Error('Unexpected Base reservation');
+        }
+        if (!controller.signal.aborted) refresh();
       });
-      const held = reservation(result);
-      if (result.idx !== row.idx || result.shareToken !== row.shareToken || held?.asset !== asset ||
-          held.quoteIdx !== quote.quoteIdx || held.wallet !== wallet || held.principal !== quote.balanceUsd ||
-          held.total !== ('totalUsdc' in quote ? quote.totalUsdc : quote.totalEth) || held.expiry !== quote.expiresAt ||
-          result.basePaymentCapUsd !== quote.basePaymentCapUsd || result.baseChangeCapUsd !== quote.baseChangeCapUsd) {
-        throw new Error('Unexpected Base reservation');
-      }
-      if (!controller.signal.aborted) refresh();
     } catch (e) {
       if (!controller.signal.aborted) setError(e);
     } finally {
@@ -100,6 +100,7 @@ export function CombinedBasePreview({ row, wallet, refresh, asset }: Props & { w
   const shortAsset = quote && ('totalUsdc' in quote ? quote.insufficientUsdc : quote.insufficientEth);
   if (checkOrder) return <>{error !== undefined && <Failure error={error}/>}<p role="status">{t('orderCheckResult')}</p></>;
   return <section>
+    {clock}
     <p>{t(usdc ? 'combinedBaseUsdcNotice' : 'combinedBaseEthNotice')}</p>
     <label>{t('combinedBalanceShare')} <input inputMode="decimal" value={balance} disabled={busy}
       onChange={e => { setBalance(e.target.value); setQuote(undefined); setError(undefined); }}/></label>

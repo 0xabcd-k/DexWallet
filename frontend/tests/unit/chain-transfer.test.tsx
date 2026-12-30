@@ -7,6 +7,7 @@ import type { ChainNetwork, ChainTargetData, ChainTransferPreviewData } from '..
 import { appResources } from '../../apps/user/src/locales';
 import { receiveFields, isChainInput, chainPreparationRoute } from '../../apps/user/src/app/chain-intent';
 import { installNativeLifecycle, nativeDestination } from '../../apps/user/src/app/native/lifecycle';
+import * as assets from '../../apps/user/src/app/native/chain-assets/api';
 import { decodePreview } from '../../apps/user/src/app/native/chain-transfer/api';
 import { assetRoute, assetSelection, selectionAvailable } from '../../apps/user/src/app/native/chain-assets/selection';
 import { AssetActionBoundary } from '../../apps/user/src/view/chain-transfer/sources';
@@ -107,12 +108,44 @@ describe('chain receive and review', () => {
     fireEvent.change(screen.getByLabelText('Amount to send (ETH)'), { target: { value: result().amount } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
+    expect(screen.getByRole('button', { name: 'Use selected wallet' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Primary · Built-in' }));
+    expect(screen.queryByRole('button', { name: 'Confirm payment' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Use built-in wallet' }));
     expect(screen.queryByRole('button', { name: /TON external/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Confirm payment' })).toBeDisabled();
     expect(screen.queryByText(/Available balance/)).toBeNull();
     expect(screen.getByText('The USD estimate excludes fees. Network fee and total cost are unavailable.')).toBeInTheDocument();
     expect(preview).toHaveBeenCalledOnce();
+  });
+  it('checks funds only after applying the selected wallet, distinguishes failed queries and refreshes without sending', async () => {
+    const live = { ...network, enabled: true };
+    const usdc = live.assets[1]!;
+    const preview = vi.fn(async () => ({ ...result('1.25'), target: target(usdc.id) }));
+    const balances = vi.spyOn(assets, 'getQuantities').mockResolvedValue([
+      { assetId: usdc.id, quantity: '1.249999', status: 'ok', errorCode: 'NONE', queriedAt: Date.now() },
+      { assetId: live.assets[0]!.id, quantity: '', status: 'unavailable', errorCode: 'UPSTREAM_UNAVAILABLE', queriedAt: Date.now() },
+    ]);
+    await setup(<PreparationForm request={address} networks={[live]} wallets={wallets} preview={preview}
+      initial={{ wallet: 'local', network: network.id, asset: usdc.id }}/>);
+    fireEvent.change(screen.getByLabelText('Amount to send (USDC)'), { target: { value: '1.25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
+    expect(balances).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use built-in wallet' }));
+    expect(await screen.findByText('1.249999 USDC')).toHaveTextContent('Insufficient balance');
+    expect(screen.getByText('Balance unavailable')).toBeVisible();
+    expect(balances).toHaveBeenCalledWith(live, address, expect.any(AbortSignal));
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck amount and fees' }));
+    await waitFor(() => expect(balances).toHaveBeenCalledTimes(2));
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Confirm payment' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Change wallet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByText('Primary · Built-in')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Amount to send (USDC)')).toHaveValue('1.25');
+    expect(screen.getByLabelText('Recipient address')).toHaveValue(address);
   });
   it('values the entered quantity at the current unit price and never uses wallet holdings', async () => {
     const referenceValidUntil = new Date(Date.now() + 60000).toISOString();
@@ -188,8 +221,14 @@ describe('asset detail actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
     expect(screen.getByRole('button', { name: 'Second · Built-in' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Primary · Built-in' }));
-    expect(screen.getByRole('button', { name: 'Second · Built-in' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.change(screen.getByLabelText('Built-in wallet account'), { target: { value: 'local' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Choose payment wallet' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose payment wallet' }));
+    expect(screen.getByRole('button', { name: 'Second · Built-in' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(screen.getByLabelText('Built-in wallet account'), { target: { value: 'local' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use built-in wallet' }));
+    expect(screen.getByText('Primary · Built-in')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Confirm payment' })).toBeDisabled();
     expect(preview.mock.calls[0]).toEqual([{network: network.id, assetId: token, amount: '1.25', address}, networks, expect.any(AbortSignal)]);
   });
