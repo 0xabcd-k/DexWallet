@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { Button } from 'antd-mobile';
-import { formatTime, useTranslation } from '@dexwallet/i18n';
-import type { TaskData, TaskListData, TaskCheckData } from '@dexwallet/api-contract/platform';
-import { getTasks, getTask, checkTask } from '../../api/tasks';
+import { useTranslation } from '@dexwallet/i18n';
+import type { TaskData, TaskListData } from '@dexwallet/api-contract/platform';
+import { getTasks, getTask } from '../../api/tasks';
 import { Failure, useAuth } from '../../auth/context';
+import { safeReturn } from '../../app/navigation';
+import { TaskFlow } from './poster';
 import './style.less';
+import './poster.less';
 import { ClaimPanel } from './claim';
 
 export default function Tasks() {
@@ -25,9 +28,10 @@ function TaskList() {
     <p>{t('taskIntro')}</p>
     {state.error ? <><Failure error={state.error} /><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></> : !state.data ? <p role="status">{t('common:loading')}</p> : <>
       {state.data.items.length === 0 && <p>{t('taskEmpty')}</p>}
-      {state.data.items.map(item => <article className="task-card" key={item.idx}><h2><Link to={`/tasks/${item.idx}`}>{item.title}</Link></h2>
+      {state.data.items.map(item => <article className="task-card" key={item.idx}><h2><Link to={`/tasks/${item.idx}`} state={{ from: '/tasks' }}>{item.title}</Link></h2>
         <p>{item.description}</p><p>{t(`taskEligibility_${item.eligibility}`)}</p>
         {item.sample && <span className="task-sample">{t('taskSample')}</span>}
+        {item.eligibility === 'eligible' && <Link className="task-start" to={`/tasks/${item.idx}`} state={{ from: '/tasks' }}>{t('taskStart')}</Link>}
       </article>)}
       {state.data.nextCursor && <Button onClick={() => setBefore(state.data!.nextCursor)}>{t('taskNext')}</Button>}
       {before && <Button onClick={() => setBefore('')}>{t('taskFirst')}</Button>}
@@ -35,42 +39,37 @@ function TaskList() {
   </section>;
 }
 export function TaskDetail() {
-  const { idx = '' } = useParams(); const auth = useAuth(); const [params] = useSearchParams(); const invitationIdx = params.get('invitationIdx') ?? '';
-  return <Detail key={`${auth.session.generation}:${idx}:${invitationIdx}`} idx={idx} invitationIdx={invitationIdx} />;
-}
-function Detail({ idx, invitationIdx }: { idx: string; invitationIdx: string }) {
-  const { t, i18n } = useTranslation(); const checkController = useRef<AbortController | undefined>(undefined);
+  const { idx = '' } = useParams();
+  const { session } = useAuth();
+  const { t } = useTranslation();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const invitationIdx = params.get('invitationIdx') ?? '';
   const [revision, setRevision] = useState(0);
+  return <main className="task-detail">
+    {safeReturn(location.state) === '/tasks' && <Link to="/tasks" replace className="task-back" aria-label={t('back')}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+    </Link>}
+    <Detail key={`${session.generation}:${idx}:${invitationIdx}:${revision}`} idx={idx} invitationIdx={invitationIdx} refresh={() => setRevision(n => n + 1)} />
+    <nav className="task-home"><Link to="/wallet" aria-label={t('common:home')}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z" /></svg>
+    </Link></nav>
+  </main>;
+}
+
+function Detail({ idx, invitationIdx, refresh }: { idx: string; invitationIdx: string; refresh: () => void }) {
+  const { t } = useTranslation();
   const [state, setState] = useState<{ data?: TaskData; error?: unknown }>({});
-  const [result, setResult] = useState<TaskCheckData>(); const [error, setError] = useState<unknown>(); const [checking, setChecking] = useState(false);
   useEffect(() => {
-    const controller = new AbortController(); setResult(undefined); setError(undefined);
-    void getTask(idx, controller.signal).then(data => { if (!controller.signal.aborted) setState({ data }); }, failure => { if (!controller.signal.aborted) setState({ error: failure }); });
-    return () => { controller.abort(); checkController.current?.abort(); };
-  }, [idx, revision]);
-  async function check() {
-    if (checkController.current && !checkController.current.signal.aborted) return;
-    const controller = new AbortController(); checkController.current = controller;
-    setChecking(true); setError(undefined); setResult(undefined);
-    try {
-      const next = await checkTask(idx, controller.signal);
-      if (!controller.signal.aborted) { setResult(next); setState({ data: next.task }); }
-    } catch (failure) { if (!controller.signal.aborted) setError(failure); }
-    finally { if (!controller.signal.aborted) setChecking(false); controller.abort(); }
-  }
-  const item = state.data;
-  return <section className="task-page"><Link to="/tasks">{t('taskAll')}</Link>
-    {state.error ? <><Failure error={state.error} /><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></> : !item ? <p role="status">{t('common:loading')}</p> : <>
-      <h1>{item.title}</h1><p>{item.description}</p>
-      {item.sample && <p className="task-sample">{t('taskSampleNotice')}</p>}
-      <dl><dt>{t('taskIdentity')}</dt><dd>Telegram</dd><dt>{t('taskStarts')}</dt><dd>{formatTime(Date.parse(item.startsAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')}</dd><dt>{t('taskEnds')}</dt><dd>{formatTime(Date.parse(item.endsAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')}</dd></dl>
-      <p>{t(`taskEligibility_${item.eligibility}`)}</p>
-      {item.eligibility === 'telegram_required' && <Link to="/settings" state={{ from: `/tasks/${idx}${invitationIdx ? `?invitationIdx=${invitationIdx}` : ''}` }}>{t('taskBindTelegram')}</Link>}
-      <Button color="primary" disabled={checking || item.eligibility !== 'eligible'} loading={checking} onClick={() => { void check(); }}>{t('taskCheck')}</Button>
-      {error !== undefined && <Failure error={error} />}
-      {result && <div role="status" className="task-result"><strong>{t(result.outcome === 'member' ? 'taskMember' : 'taskNotMember')}</strong><p>{t('taskCheckedAt', { time: formatTime(Date.parse(result.checkedAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en') })}</p></div>}
-      {item.rewardsAvailable ? <><p>{t('taskReadOnlyNotice')}</p><ClaimPanel idx={idx} invitationIdx={invitationIdx} refresh={() => setRevision(n => n + 1)} /></> : <p>{t('taskPreviewNotice')}</p>}
-      <Button disabled={checking} onClick={() => setRevision(n => n + 1)}>{t('taskRefresh')}</Button>
-    </>}
-  </section>;
+    const controller = new AbortController();
+    void getTask(idx, controller.signal).then(data => { if (!controller.signal.aborted) setState({ data }); },
+      error => { if (!controller.signal.aborted) setState({ error }); });
+    return () => controller.abort();
+  }, [idx]);
+
+  if (state.error) return <section className="task-summary"><Failure error={state.error} />
+    <Button onClick={refresh}>{t('common:retry')}</Button><Link to="/tasks">{t('taskAll')}</Link></section>;
+  if (!state.data) return <p role="status">{t('common:loading')}</p>;
+  if (state.data.rewardsAvailable) return <ClaimPanel idx={idx} invitationIdx={invitationIdx} refresh={refresh} />;
+  return <TaskFlow task={state.data} refresh={refresh} />;
 }

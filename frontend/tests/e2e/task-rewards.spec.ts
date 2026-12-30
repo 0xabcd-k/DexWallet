@@ -5,20 +5,38 @@ const taskIdx = '03333333333333333'; const invitationIdx = '04444444444444444'; 
 const task = { idx: taskIdx, kind: 'telegram_channel_follow', title: 'Reward sample', description: 'No real channel subscription needed.', requiredIdentity: 'telegram', startsAt: '2026-01-01T00:00:00Z', endsAt: '2027-01-01T00:00:00Z', eligibility: 'eligible', sample: true, claimAvailable: true, rewardsAvailable: true };
 const firstGrant = { idx: '06666666666666666', taskIdx, completionIdx, taskTitle: task.title, reason: 'first_task', rewardUsd: '1.00', points: '0', proDelta: '1000', proBefore: '0', proAfter: '1000', wasPro: false, unlockedPro: false, voucherIdx: '07777777777777777', createdAt: '2026-11-14T00:00:00Z' };
 const completed = { idx: completionIdx, taskIdx, taskTitle: task.title, mode: 'self', participantStage: 'first', completedAt: '2026-11-14T00:00:00Z', grants: [firstGrant] };
-async function fixture(page: Page, help = false) {
-  await mockAccount(page); await seedSession(page);
-  const state = { completed: false, stage: 'first', posts: 0 };
-  const item = () => ({ ...task, eligibility: state.completed ? 'completed' : 'eligible', claimAvailable: !state.completed });
+async function fixture(page: Page, help = false, loggedIn = true) {
+  const account = await mockAccount(page); account.nickname = 'Alex Chen'; account.telegram = true;
+  if (loggedIn) await seedSession(page);
+  const state = { completed: false, stage: 'first', posts: 0, checks: 0, commission: '0', title: task.title, description: task.description };
+  const item = () => ({ ...task, title: state.title, description: state.description, eligibility: state.completed ? 'completed' : 'eligible', claimAvailable: !state.completed });
   await page.route(`**/api/v1/user/tasks/${taskIdx}`, route => route.fulfill({ json: envelope(item()) }));
-  await page.route(`**/api/v1/user/tasks/${taskIdx}/claim-preview?*`, route => route.fulfill({ json: envelope({ task: item(), mode: help ? 'help' : 'self', participantStage: state.stage, taskRevision: 1, identityRevision: 1, invitationIdx: help ? invitationIdx : '', inviterIdx: help ? '08888888888888888' : '', inviterNickname: help ? 'Inviter Jane' : '', rewardUsd: state.stage === 'first' ? '1.00' : '0.00', taskPoints: help || state.stage === 'first' ? '0' : '100', commissionPoints: '0', proDelta: state.stage === 'first' ? '1000' : '0', proProgress: state.stage === 'first' ? '0' : '1000', pro: false, canInvite: state.stage === 'returning' }) }));
+  await page.route(`**/api/v1/user/task-invitations/${invitationIdx}`, route => route.fulfill({ json: envelope({ idx: invitationIdx, taskIdx, inviterIdx: '08888888888888888', inviterNickname: 'Inviter Jane', inviterAvatarUrl: '', path: 'https://untrusted.example/', startParam: `task_${invitationIdx}`, url: '', telegramUrl: '' }) }));
+  await page.route(`**/api/v1/user/tasks/${taskIdx}/check`, route => { state.checks++; return route.fulfill({ json: envelope({ task: item(), outcome: 'member', checkedAt: '2026-11-14T00:00:00Z' }) }); });
+  await page.route(`**/api/v1/user/tasks/${taskIdx}/claim-preview?*`, route => route.fulfill({ json: envelope({ task: item(), mode: help ? 'help' : 'self', participantStage: state.stage, taskRevision: 1, identityRevision: 1, invitationIdx: help ? invitationIdx : '', inviterIdx: help ? '08888888888888888' : '', inviterNickname: help ? 'Inviter Jane' : '', rewardUsd: state.stage === 'first' ? '1.00' : '0.00', taskPoints: help || state.stage === 'first' ? '0' : '100', commissionPoints: state.commission, proDelta: state.stage === 'first' ? '1000' : '0', proProgress: state.stage === 'first' ? '0' : '1000', pro: false, canInvite: state.stage === 'returning' }) }));
   await page.route(`**/api/v1/user/tasks/${taskIdx}/claim`, route => { state.posts++; state.completed = true; state.stage = 'returning'; return route.fulfill({ json: envelope({ ...completed, mode: help ? 'help' : 'self' }) }); });
   await page.route('**/api/v1/user/task-completions?*', route => route.fulfill({ json: envelope({ items: state.completed ? [completed] : [], nextCursor: '' }) }));
   await page.route(`**/api/v1/user/task-completions/${completionIdx}`, route => route.fulfill({ json: envelope(completed) }));
   return state;
 }
+async function verify(page: Page) {
+  await page.getByRole('button', { name: 'Go', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Open Telegram to start' }).click();
+  await expect(page.getByRole('button', { name: /Check and claim|Confirm help/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check membership', exact: true }).click();
+  await expect(page.getByText('Follow condition met', { exact: true })).toBeVisible();
+}
 test.use({ viewport: { width: 390, height: 844 } });
 test('first claim settles reward cash and Pro without spendable points, then history survives reload', async ({ page }) => {
   const state = await fixture(page); await page.goto(`${base}/#/tasks/${taskIdx}`);
+  const rewards = page.getByRole('group', { name: 'Estimated rewards for you' });
+  await expect(rewards).toContainText('$1 Withdrawable rewards');
+  await expect(rewards).toContainText('Pro +1,000');
+  await expect(rewards).not.toContainText('Task points');
+  await expect(page.getByRole('link', { name: 'Back', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
+  await page.screenshot({ path: `test-results/task-poster-${test.info().project.name}.png` });
+  await verify(page);
   await expect(page.getByText('Your first completed task awards $1', { exact: false })).toBeVisible();
   expect(state.posts).toBe(0);
   await page.getByRole('button', { name: 'Check and claim rewards', exact: true }).click();
@@ -37,7 +55,16 @@ test('old help requires explicit consent and never claims on opening an invitati
   const state = await fixture(page, true); state.stage = 'returning';
   await page.route(`**/api/v1/user/tasks/${taskIdx}/claim`, route => { state.posts++; return route.fulfill({ json: envelope({ ...completed, mode: 'help', participantStage: 'returning', grants: [] }) }); });
   await page.goto(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
-  const button = page.getByRole('button', { name: 'Confirm help and claim' });
+  await expect(page.getByText('Helping Inviter Jane')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toHaveCount(0);
+  await page.screenshot({ path: `test-results/task-help-${test.info().project.name}.png` });
+  await page.getByRole('button', { name: 'Go', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Your friend gets the task reward');
+  await page.getByRole('button', { name: 'Close' }).click();
+  expect(state.checks).toBe(0);
+  await verify(page);
+  await expect(page.getByText('Referral commission points', { exact: false })).toHaveCount(0);
+  const button = page.getByRole('button', { name: 'Confirm help', exact: true });
   await expect(button).toBeDisabled(); expect(state.posts).toBe(0);
   await expect(page.getByText('Helping Inviter Jane')).toBeVisible();
   await page.getByRole('checkbox').check(); await button.click();
@@ -49,10 +76,13 @@ test('first-task context changes require a fresh help confirmation', async ({ pa
   await page.route(`**/api/v1/user/tasks/${taskIdx}/claim`, route => { state.posts++; state.stage = 'returning'; return route.fulfill({ status: 409, json: { code: 'TASK_CONTEXT_CHANGED', message: 'Changed', traceId: 'test' } }); });
   await page.route('**/api/v1/user/task-completions/by-request/*', route => route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', traceId: 'test' } }));
   await page.goto(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+  await verify(page);
   await page.getByRole('checkbox').check(); await page.getByRole('button', { name: 'Confirm help and claim' }).click();
+  await expect(page.getByRole('button', { name: 'Go', exact: true })).toBeVisible();
+  await verify(page);
   await expect(page.getByRole('checkbox')).not.toBeChecked();
-  await expect(page.getByRole('button', { name: 'Confirm help and claim' })).toBeDisabled();
-  await expect(page.getByText('The task reward goes to the inviter;', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirm help', exact: true })).toBeDisabled();
+  await expect(page.getByText('The task reward goes to the inviter.', { exact: false })).toBeVisible();
   expect(state.posts).toBe(1);
 });
 test('lost response keeps the same request through reload and lookup misses', async ({ page }) => {
@@ -62,7 +92,7 @@ test('lost response keeps the same request through reload and lookup misses', as
     expect(route.request().url()).toContain(requestKey);
     return route.fulfill(visible ? { json: envelope(completed) } : { status: 404, json: { code: 'NOT_FOUND', message: 'Not found', traceId: 'test' } });
   });
-  await page.goto(`${base}/#/tasks/${taskIdx}`); await page.getByRole('button', { name: 'Check and claim rewards' }).click();
+  await page.goto(`${base}/#/tasks/${taskIdx}`); await verify(page); await page.getByRole('button', { name: 'Check and claim rewards' }).click();
   await expect(page.getByRole('button', { name: 'Check original result' })).toBeVisible();
   await page.reload(); await page.getByRole('button', { name: 'Check original result' }).click();
   await expect(page.getByText('A previous claim needs checking.', { exact: false })).toBeVisible();
@@ -74,9 +104,85 @@ test('lost response keeps the same request through reload and lookup misses', as
 });
 test('task invitation landing resolves a specific task without automatically claiming', async ({ page }) => {
   const state = await fixture(page, true);
-  await page.route(`**/api/v1/user/task-invitations/${invitationIdx}`, route => route.fulfill({ json: envelope({ idx: invitationIdx, taskIdx, inviterIdx: '08888888888888888', inviterNickname: 'Inviter Jane', inviterAvatarUrl: '', path: 'https://untrusted.example/', startParam: `task_${invitationIdx}`, url: '', telegramUrl: '' }) }));
   await page.goto(`${base}/#/task-invitations/${invitationIdx}`);
   await expect(page).toHaveURL(new RegExp(`/tasks/${taskIdx}\\?invitationIdx=${invitationIdx}$`));
-  await expect(page.getByRole('button', { name: 'Confirm help and claim' })).toBeDisabled();
+  await expect(page.getByText('Helping Inviter Jane')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toContainText('Pro +1,000');
+  await page.getByRole('button', { name: 'Go', exact: true }).click();
+  const modal = page.getByRole('dialog');
+  await expect(modal).toContainText('direct referrer');
+  const box = await modal.boundingBox();
+  expect(box?.width).toBeCloseTo(342, 0);
+  expect(box?.x).toBeCloseTo(24, 0);
+  await expect(modal.getByRole('button', { name: 'Open Telegram to start' })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: `test-results/task-requirements-${test.info().project.name}.png` });
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm help and claim' })).toHaveCount(0);
   expect(state.posts).toBe(0);
+  expect(state.checks).toBe(0);
+});
+
+test('a self invitation drops the invitation context and uses ordinary task points', async ({ page }) => {
+  const state = await fixture(page); state.stage = 'returning';
+  await page.goto(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+  await expect(page).toHaveURL(new RegExp(`/tasks/${taskIdx}$`));
+  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toContainText('★ 100 Task points');
+  await expect(page.getByText('Helping Inviter Jane')).toHaveCount(0);
+  expect(state.posts).toBe(0);
+});
+
+test('a helper commission is separate and only shown at confirmation', async ({ page }) => {
+  const state = await fixture(page, true); state.stage = 'returning'; state.commission = '12';
+  await page.goto(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+  await expect(page.getByText('Helping Inviter Jane')).toBeVisible();
+  await expect(page.getByText(/commission/i)).toHaveCount(0);
+  await verify(page);
+  await expect(page.getByText('Referral commission points +12')).toBeVisible();
+  expect(state.posts).toBe(0);
+});
+
+test('a shared task survives sign-in without starting or claiming it', async ({ page }) => {
+  const state = await fixture(page, true, false);
+  await page.goto(`${base}/#/task-invitations/${invitationIdx}`);
+  await page.getByLabel('Email', { exact: true }).fill('Alice@example.com');
+  await page.getByRole('button', { name: 'Send code', exact: true }).click();
+  await page.getByLabel('Verification code', { exact: true }).fill('123456');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Helping Inviter Jane')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back', exact: true })).toHaveCount(0);
+  expect(state.checks).toBe(0);
+  expect(state.posts).toBe(0);
+});
+
+test('an invalid invitation offers a deliberate switch to the ordinary task', async ({ page }) => {
+  const state = await fixture(page);
+  await page.route(`**/api/v1/user/tasks/${taskIdx}/claim-preview?invitationIdx=${invitationIdx}`, route => route.fulfill({
+    status: 409, json: { code: 'TASK_INVITATION_INVALID', message: 'Invalid invitation', traceId: 'test' },
+  }));
+  await page.goto(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Go', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Open this task for myself' }).click();
+  await expect(page.getByRole('button', { name: 'Go', exact: true })).toBeVisible();
+  expect(state.posts).toBe(0);
+});
+
+test.describe('Chinese tasks', () => {
+  test.use({ locale: 'zh-CN' });
+  test('the poster and requirements use the actual task and a simulated Telegram return', async ({ page }) => {
+    const state = await fixture(page, true);
+    state.title = '关注 Telegram 频道';
+    state.description = '加入项目频道，了解最新活动和任务。';
+    await page.goto(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+    await expect(page.getByText('正在帮助 Inviter Jane')).toBeVisible();
+    await expect(page.getByText('$1 待提现奖励')).toBeVisible();
+    await page.screenshot({ path: `test-results/task-poster-zh-${test.info().project.name}.png` });
+    await page.getByRole('button', { name: 'Go', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: state.title })).toContainText(state.description);
+    await page.screenshot({ path: `test-results/task-requirements-zh-${test.info().project.name}.png` });
+    await page.getByRole('button', { name: '打开 Telegram 去完成' }).click();
+    await expect(page.getByRole('button', { name: '检查关注状态' })).toBeVisible();
+    expect(state.checks).toBe(0);
+    expect(state.posts).toBe(0);
+  });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
 import { Button } from 'antd-mobile';
 import { ApiError } from '@dexwallet/api-client';
 import { useTranslation } from '@dexwallet/i18n';
@@ -8,6 +8,7 @@ import { claimByRequest, createInvitation, getClaimPreview, submitClaim, type Cl
 import { Failure, useAuth } from '../../auth/context';
 import { clearClaim, prepareClaim, readClaim } from './pending';
 import { CompletionResult } from './results';
+import { PersonalRewards, TaskFlow } from './poster';
 
 // These responses require a fresh context. Busy/network/verification failures
 // retain the original request; they must never silently create a second claim.
@@ -19,7 +20,7 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
   const [pending, setPending] = useState<ClaimSubmission>(); const [result, setResult] = useState<TaskCompletionData>();
   const [confirmed, setConfirmed] = useState(false); const [busy, setBusy] = useState(false); const [link, setLink] = useState('');
   const operation = useRef<AbortController | undefined>(undefined);
-  const refreshRef = useRef(refresh); refreshRef.current = refresh;
+  const location = useLocation();
   useEffect(() => {
     const controller = new AbortController(); setPreview(undefined); setPreviewError(undefined); setConfirmed(false); setLink('');
     void getClaimPreview(idx, invitationIdx, controller.signal).then(p => { if (!controller.signal.aborted) setPreview(p); }, e => { if (!controller.signal.aborted) setPreviewError(e); });
@@ -33,7 +34,7 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
     if (data.taskIdx !== request.idx || data.mode !== request.mode || data.participantStage !== request.expectedParticipantStage) throw new Error('Mismatched claim result');
     if (controller.signal.aborted) return;
     await clearClaim(userIdx, request.requestKey);
-    if (!controller.signal.aborted) { setPending(undefined); setResult(data); setRevision(n => n + 1); refreshRef.current(); }
+    if (!controller.signal.aborted) { setPending(undefined); setResult(data); setError(undefined); setRevision(n => n + 1); }
   }
   async function execute(request: ClaimSubmission, lookup: boolean, controller: AbortController) {
     try { await accept(await (lookup ? claimByRequest(request.requestKey, controller.signal) : submitClaim(request, controller.signal)), request, controller); }
@@ -47,7 +48,7 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
           if (controller.signal.aborted) return;
           if (lookupError instanceof ApiError && lookupError.code === 'NOT_FOUND') {
             await clearClaim(userIdx, request.requestKey);
-            if (!controller.signal.aborted) { setPending(undefined); setRevision(n => n + 1); refreshRef.current(); }
+            if (!controller.signal.aborted) { setPending(undefined); setRevision(n => n + 1); }
           }
         }
       }
@@ -66,31 +67,39 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
     setPending(saved.request);
     if (!saved.existing) await execute(saved.request, false, controller);
   }
-  return <section className="claim-panel" aria-label={t('claimPanel')}>
-    {result && <CompletionResult data={result} />}
-    {pending ? <div role="status"><p>{t('claimPending')}</p>
+  if (!pending && !result && invitationIdx && preview?.mode === 'self') {
+    return <Navigate to={`/tasks/${idx}`} replace state={location.state} />;
+  }
+  const onlyHelping = preview?.mode === 'help' && preview.participantStage === 'returning';
+  const claimLabel = onlyHelping ? 'claimHelpOnly' : preview?.mode === 'help' ? 'claimHelp' : 'claimSubmit';
+  return <section aria-label={t('claimPanel')}>
+    {result && <div className="task-summary"><CompletionResult data={result} /></div>}
+    {pending ? <div className="task-summary" role="status"><p>{t('claimPending')}</p>
       <Link to={`/tasks/${pending.idx}${pending.invitationIdx ? `?invitationIdx=${pending.invitationIdx}` : ''}`}>{t('claimOriginal')}</Link>
       <Button disabled={busy} onClick={() => { void run(c => execute(pending, true, c)); }}>{t('claimLookup')}</Button>
       <Button disabled={busy} onClick={() => { void run(c => execute(pending, false, c)); }}>{t('claimRetry')}</Button>
-    </div> : !result && preview && preview.task.eligibility !== 'completed' && <>
-      <h2>{t('claimEstimate')}</h2>
-      {preview.mode === 'help' && <p>{t('claimInviter', { name: preview.inviterNickname || preview.inviterIdx })}</p>}
-      <dl><dt>{t('rewardCash')}</dt><dd>${preview.rewardUsd}</dd><dt>{t('taskPoints')}</dt><dd>{preview.taskPoints}</dd>
-        <dt>{t('claimCommission')}</dt><dd>{preview.commissionPoints}</dd><dt>{t('claimProDelta')}</dt><dd>{preview.proDelta}</dd></dl>
-      {preview.participantStage === 'first' && <p>{t('claimFirstNotice')}</p>}
-      {preview.mode === 'help' && <label className="claim-confirm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />{t(preview.participantStage === 'first' ? 'claimFirstHelpConfirm' : 'claimOldHelpConfirm')}</label>}
-      <Button color="primary" disabled={busy || !preview.task.claimAvailable || (preview.mode === 'help' && !confirmed)} loading={busy} onClick={() => { void run(claim); }}>{t(preview.mode === 'help' ? 'claimHelp' : 'claimSubmit')}</Button>
-      <p>{t('claimEstimateNotice')}</p>
-    </>}
-    {previewError !== undefined && <><Failure error={previewError} /><Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></>}
+    </div> : !result && preview && <TaskFlow task={preview.task} preview={preview} refresh={refresh}>
+      <div className="claim-panel">
+        {!onlyHelping && <><h2>{t('claimEstimate')}</h2><PersonalRewards preview={preview} /></>}
+        {preview.participantStage === 'first' && <p>{t('claimFirstNotice')}</p>}
+        {onlyHelping && <p>{t('taskOnlyHelp')}</p>}
+        {preview.commissionPoints !== '0' && <p>{t('claimCommission')} +{preview.commissionPoints}</p>}
+        {preview.mode === 'help' && <label className="claim-confirm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />{t(preview.participantStage === 'first' ? 'claimFirstHelpConfirm' : 'claimOldHelpConfirm')}</label>}
+        <button className="task-primary" disabled={busy || !preview.task.claimAvailable || (preview.mode === 'help' && !confirmed)} onClick={() => { void run(claim); }}>{t(claimLabel)}</button>
+        {!onlyHelping && <p>{t('claimEstimateNotice')}</p>}
+      </div>
+    </TaskFlow>}
+    {previewError !== undefined && !pending && <div className="task-summary"><Failure error={previewError} /><Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button><Link to="/tasks">{t('taskAll')}</Link></div>}
     {error !== undefined && <Failure error={error} />}
-    {!preview && previewError === undefined && <p role="status">{t('common:loading')}</p>}
-    {invitationIdx && !pending && <Link to={`/tasks/${idx}`}>{t('claimSelfInstead')}</Link>}
-    {preview?.canInvite && <Button disabled={busy} onClick={() => { void run(async controller => {
-      const invitation = await createInvitation(idx, controller.signal);
-      if (!controller.signal.aborted) { const target = new URL(location.href); target.search = ''; target.hash = invitation.path; setLink(auth.launch.mode === 'telegram' && invitation.telegramUrl ? invitation.telegramUrl : invitation.url || target.toString()); }
-    }); }}>{t('claimCreateInvite')}</Button>}
-    {link && <label>{t('claimInviteLink')}<input readOnly value={link} onFocus={e => e.currentTarget.select()} /></label>}
-    <p><Link to={`/task-completions?taskIdx=${idx}`}>{t('claimHistory')}</Link></p>
+    {!preview && !pending && !result && previewError === undefined && <p role="status">{t('common:loading')}</p>}
+    <div className="task-links">
+      {invitationIdx && !pending && !result && <Link to={`/tasks/${idx}`} state={location.state} replace>{t('claimSelfInstead')}</Link>}
+      {preview?.canInvite && !pending && <Button disabled={busy} onClick={() => { void run(async controller => {
+        const invitation = await createInvitation(idx, controller.signal);
+        if (!controller.signal.aborted) { const target = new URL(window.location.href); target.search = ''; target.hash = invitation.path; setLink(auth.launch.mode === 'telegram' && invitation.telegramUrl ? invitation.telegramUrl : invitation.url || target.toString()); }
+      }); }}>{t('claimCreateInvite')}</Button>}
+      {link && <label>{t('claimInviteLink')}<input readOnly value={link} onFocus={e => e.currentTarget.select()} /></label>}
+      <Link to={`/task-completions?taskIdx=${idx}`}>{t('claimHistory')}</Link>
+    </div>
   </section>;
 }

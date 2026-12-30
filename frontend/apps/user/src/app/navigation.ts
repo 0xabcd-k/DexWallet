@@ -4,7 +4,7 @@ export function safeDestination(value: unknown, fallback = '/wallet'): string {
   const path = value.split('?')[0];
   if (import.meta.env.NATIVE_APP && ['/wallet-connections', '/local-wallets', '/chain-assets', '/chain-transfer', '/sol-surplus'].includes(path ?? '')) return value;
   if (/^\/checkout\/[a-f0-9]{32}$/.test(value)) return value;
-  if (/^\/(transfers|tasks|withdrawals)\/0\d{16,19}$/.test(path ?? '')) return value;
+  if (/^\/(transfers|tasks|task-invitations|withdrawals)\/0\d{16,19}$/.test(path ?? '')) return value;
   return ['/tasks', '/pay', '/receive', '/balance', '/wallet', '/rewards', '/records', '/holds', '/account', '/identities', '/settings', '/__dev'].includes(path ?? '') ? value : fallback;
 }
 export function safeReturn(state: unknown, fallback = '/wallet'): string {
