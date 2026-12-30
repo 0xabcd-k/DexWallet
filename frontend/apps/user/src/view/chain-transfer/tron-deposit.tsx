@@ -44,13 +44,23 @@ export function TronDepositOrder({ idx, local, quote, expired }: {
     {local && (!order || order.state === 'awaiting_signature') && <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote?.beneficiaryIdx ? 'tronSignBeneficiary' : 'tronSign', { asset, beneficiary: quote?.beneficiaryIdx })}</Button>}
     <Button disabled={busy} onClick={() => void run(false)}>{t(quote || order ? 'tronLookupAsset' : 'tronLookup', { asset })}</Button>
     {error !== undefined && <Failure error={error}/>}
-    {order?.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
-    {order && <p role="status">{t(order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : labels[order.state as keyof typeof labels], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
-    {order?.txId && <dl><dt>{t('tronDepositAsset')}</dt><dd>{asset}</dd><dt>{t('tronTx')}</dt><dd className="chain-address">{order.txId}</dd>
+    {order && <TronReceipt order={order}/>}
+  </>;
+}
+
+export function TronReceipt({ order }: { order: TronDepositOrderData }) {
+  const { t } = useTranslation();
+  const idx = order.quoteIdx;
+  const token = order.assetId === nileDepositUSDT;
+  const asset = token ? t('tronFixtureUSDT') : 'TRX';
+  return <>
+    {order.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
+    <p role="status">{t(order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : labels[order.state as keyof typeof labels], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>
+    {order.txId && <dl><dt>{t('tronDepositAsset')}</dt><dd>{asset}</dd><dt>{t('tronTx')}</dt><dd className="chain-address">{order.txId}</dd>
       {order.actualBandwidth !== undefined && <><dt>{t('tronActualBandwidth')}</dt><dd>{order.actualBandwidth}</dd></>}
       {token && order.actualFeeSun !== undefined && <><dt>{t('tronActualEnergy')}</dt><dd>{order.actualEnergy ?? 0}</dd></>}
       {order.actualFeeSun !== undefined && <><dt>{t('tronActualFee')}</dt><dd>{order.actualFeeSun} sun</dd></>}</dl>}
-    {order?.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
+    {order.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
   </>;
 }
 export function LastTronDeposit({ userIdx, payments }: { userIdx: string; payments?: BeneficiaryPaymentsData['items'] }) {

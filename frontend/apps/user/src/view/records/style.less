@@ -77,3 +77,35 @@
   .record-tabs { flex-wrap: wrap; }
   .transfer-page .account-records { margin-inline: -18px; }
 }
+
+.record-navigation {
+  display: flex; align-items: stretch; gap: 12px; margin: -6px 0 18px; border-bottom: 1px solid #dbe5dc;
+  a { display: flex; align-items: center; padding: 10px 2px; min-height: 44px; color: #557166; text-align: center; }
+  a[aria-current=page] { box-shadow: inset 0 -3px #206657; color: #154b3a; font-weight: 700; }
+}
+.account-records {
+  .history-status {
+    display: flex; gap: 6px; flex-wrap: wrap; margin: 16px 0;
+    button { font-size: 13px; background: #edf3ec; border-radius: 12px; padding: 0 10px; min-height: 38px; }
+    button[aria-pressed=true] { background: #206657; color: white; }
+  }
+  .history-search {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px;
+    input { min-width: 0; padding: 10px; background: white; border: 1px solid #bdcdc3; border-radius: 10px; font-size: 14px; color: inherit; }
+    button { border: 1px solid #206657; border-radius: 10px; padding-inline: 14px; }
+    [role=alert] { grid-column: 1 / -1; margin: 0; color: #a13424; }
+  }
+  .history-list {
+    margin-top: 4px;
+    .record-title span[data-status=completed] { background: #e5f3e9; color: #186644; }
+    .record-title span[data-status=processing] { background: #fff3ce; color: #77520a; }
+    .record-title span[data-status=failed] { background: #ffebe6; color: #973c26; }
+  }
+}
+.history-receipt {
+  background: #fff; border: 1px solid #dbe5dc; border-radius: 18px; padding: 18px;
+  overflow-wrap: anywhere; font-size: 15px; line-height: 1.55;
+  dt { color: #52675c; margin-top: 10px; }
+  dd, p:first-child { margin: 0 0 12px; }
+  dd { font-family: ui-monospace, monospace; font-size: 14px; }
+}

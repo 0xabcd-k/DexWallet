@@ -38,23 +38,31 @@ export function TonDepositOrder({ idx, local, quote, expired, payment }: {
       <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote.beneficiaryIdx ? (jetton ? 'tonSignJettonBeneficiary' : 'tonSignBeneficiary') : quote.tonJettonWalletCode ? 'tonSignJettonDeposit' : 'tonSignDeposit', { beneficiary: quote.beneficiaryIdx })}</Button>}
     <Button disabled={busy} onClick={() => void run(false)}>{t('tonOrderLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
-    {order?.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
-    {order && <p role="status">{t(order.tonFailureFeeOutcome === 'not_executed' ? 'tonDepositRequote' : order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : states[order.state as keyof typeof states], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
-    {order?.tonFailureFeeCapUsd !== undefined && <p>{t('solReserveReceipt', {cap:order.tonFailureFeeCapUsd, charged:order.tonFailureFeeChargedUsd ?? '—'})} · {t('solGas_' + (order.tonFailureFeeOutcome || 'pending'))}</p>}
-    {order?.dispatchBodyHash && <dl><dt>{t('tonDispatchBody')}</dt><dd className="chain-address">{order.dispatchBodyHash}</dd>
+    {order && <TonReceipt order={order}/>}
+  </>;
+}
+
+export function TonReceipt({ order }: { order: TonDepositOrderData }) {
+  const { t } = useTranslation();
+  const idx = order.quoteIdx;
+  return <>
+    {order.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
+    <p role="status">{t(order.tonFailureFeeOutcome === 'not_executed' ? 'tonDepositRequote' : order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : states[order.state as keyof typeof states], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>
+    {order.tonFailureFeeCapUsd !== undefined && <p>{t('solReserveReceipt', {cap:order.tonFailureFeeCapUsd, charged:order.tonFailureFeeChargedUsd ?? '—'})} · {t('solGas_' + (order.tonFailureFeeOutcome || 'pending'))}</p>}
+    {order.dispatchBodyHash && <dl><dt>{t('tonDispatchBody')}</dt><dd className="chain-address">{order.dispatchBodyHash}</dd>
       {order.receiveTxHash && <><dt>{t('tonReceiveHash')}</dt><dd className="chain-address">{order.receiveTxHash}</dd></>}
       {order.actualFeeNano && <><dt>{t('tonActualTraceFee')}</dt><dd>{order.actualFeeNano} nanoTON</dd></>}
       {order.nativeRelaySurplusNano !== undefined && <><dt>{t('tonActualSurplus')}</dt><dd>{order.nativeRelaySurplusNano} nanoTON</dd></>}
       {order.platformStorageNano !== undefined && <><dt>{t('tonPlatformDepositStorage')}</dt><dd>{order.platformStorageNano} nanoTON</dd></>}
       {order.recoverableFeeNano !== undefined && <><dt>{t('tonRecoverableCost')}</dt><dd>{order.recoverableFeeNano} nanoTON</dd></>}</dl>}
-    {order?.jettonExcessNano && <dl>
+    {order.jettonExcessNano && <dl>
       <dt>{t('tonActualSenderCost')}</dt><dd>{order.jettonSenderFeeNano} nanoTON</dd>
 
       <dt>{t('tonActualExcess')}</dt><dd>{order.jettonExcessNano} nanoTON</dd>
       <dt>{t('tonActualReserve')}</dt><dd>{order.jettonReserveNano} nanoTON</dd>
       <dt>{t('tonActualSurplus')}</dt><dd>{order.relaySurplusNano} nanoTON</dd>
     </dl>}
-    {order?.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
+    {order.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
   </>;
 }
 export function LastTonDeposit({ userIdx, payments }: { userIdx: string; payments?: BeneficiaryPaymentsData['items'] }) {

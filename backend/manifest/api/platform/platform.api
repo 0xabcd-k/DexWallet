@@ -98,6 +98,36 @@ type (
     AccountBalancesData {
         Accounts []AccountBalance `json:"accounts"`
     }
+    BusinessRecordsRequest {
+        Scope string `form:"scope,options=account|chain"`
+        Status string `form:"status,optional,options=processing|completed|failed|cancelled"`
+        BusinessIdx string `form:"businessIdx,optional"`
+        Before string `form:"before,optional"`
+        Limit int `form:"limit,default=20,range=[1:100]"`
+    }
+    BusinessRecord {
+        BusinessType string `json:"businessType,options=transfer|reward_transfer|reward|point_draw|payment|withdrawal|deposit"`
+        BusinessIdx string `json:"businessIdx"`
+        Status string `json:"status,options=processing|completed|failed|cancelled"`
+        CreatedAt string `json:"createdAt"`
+        AmountUsd string `json:"amountUsd"`
+        Points string `json:"points,optional,omitempty"`
+        Incoming bool `json:"incoming,optional,omitempty"`
+        AssetId string `json:"assetId,optional,omitempty"`
+        QuoteIdx string `json:"quoteIdx,optional,omitempty"`
+        ForOther bool `json:"forOther,optional,omitempty"`
+        MerchantOrderToken string `json:"merchantOrderToken,optional,omitempty"`
+    }
+    BusinessRecordsData {
+        Items []BusinessRecord `json:"items"`
+        NextCursor string `json:"nextCursor"`
+    }
+    BusinessRecordsResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        Data BusinessRecordsData `json:"data"`
+        TraceId string `json:"traceId"`
+    }
     AccountEntriesRequest {
         BusinessIdx string `form:"businessIdx,optional"`
         Activity string `form:"activity,optional,options=posted|held|consumed|released"`
@@ -186,6 +216,8 @@ service platform {
     get /v1/user/current returns (CurrentUserResponse)
     @handler accountHolds
     get /v1/user/account-holds (AccountHoldsRequest) returns (AccountHoldsResponse)
+    @handler businessRecords
+    get /v1/user/business-records (BusinessRecordsRequest) returns (BusinessRecordsResponse)
     @handler accountEntries
     get /v1/user/account-entries (AccountEntriesRequest) returns (AccountEntriesResponse)
     @handler accountBalances

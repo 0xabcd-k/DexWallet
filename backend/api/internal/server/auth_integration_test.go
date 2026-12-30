@@ -396,10 +396,16 @@ func TestProductSessionHTTP(t *testing.T) {
 		t.Fatal("TG user saw another user's funds", balances, err)
 	}
 	checkMiniChainAccessHTTP(t, tgToken, call)
+	call("GET", historyPath+"chain", tgToken, nil, 403, "PERMISSION_DENIED")
+	call("GET", historyPath+"account", "", nil, 401, "UNAUTHENTICATED")
+	for _, q := range []string{"account&before=bad", "account&status=held", "account&businessIdx=13", "other"} {
+		call("GET", historyPath+q, tgToken, nil, 400, "INVALID_ARGUMENT")
+	}
 	origin = "https://mini.example.test"
 	checkPendingDepositsHTTP(t, s, firstID, tgID, firstTelegram, tgToken, call)
 	checkMiniChainAccessHTTP(t, tgToken, call)
 	call("GET", "/v1/user/chain-assets", appToken, nil, 403, "PERMISSION_DENIED")
+	call("GET", historyPath+"chain", appToken, nil, 403, "PERMISSION_DENIED")
 	origin = httpapi.TestAppOrigin
 	checkChainAssetsHTTP(t, s, appToken, tgToken, call)
 	checkBaseDepositStatusHTTP(t, s, tgToken, firstTelegram, call)

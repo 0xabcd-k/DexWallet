@@ -80,6 +80,16 @@ func checkPublicTransferHTTP(t *testing.T, s *shared.ServiceContext, call func(s
 	call("GET", "/v1/user/transfers/by-request/public_http_request_00", tokens[1], nil, 404, "NOT_FOUND")
 	call("GET", "/v1/user/transfers/"+first.Idx, tokens[1], nil, 200, "OK")
 	call("GET", "/v1/user/transfers/"+first.Idx, tokens[2], nil, 404, "NOT_FOUND")
+	for i, token := range tokens {
+		page := businessHistory(t, call, token, "account&status=completed&businessIdx="+first.Idx)
+		if i == 2 {
+			if len(page.Items) != 0 {
+				t.Fatal("foreign transfer", page)
+			}
+		} else if len(page.Items) != 1 || page.Items[0].AmountUsd != first.Amount || page.Items[0].Incoming != (i == 1) || page.Items[0].BusinessType != "transfer" {
+			t.Fatal("wrong transfer direction", page)
+		}
+	}
 	input["requestKey"] = "public_http_request_01"
 	input["amount"] = "100.01"
 	call("POST", "/v1/user/transfers", tokens[0], input, 422, "TRANSFER_AMOUNT_LIMIT")

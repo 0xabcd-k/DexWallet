@@ -7,6 +7,7 @@ import { AccountKind } from '../../api/balances';
 import { getEntries, ENTRY_PAGE_SIZE, type StatementQuery } from '../../api/entries';
 import { Failure, useAuth } from '../../auth/context';
 import { matchesLocal, readFilters, RecordFilters } from './filters';
+import { BusinessHistory, RecordNavigation } from './business-history';
 import { PendingPayment } from './pending-transfer';
 import { kindNames, StatementRows } from './rows';
 import { useRecordReturn } from './visit';
@@ -37,7 +38,12 @@ export default function Records({ usdOnly = false }: { usdOnly?: boolean }) {
     <Link to={`/login?returnTo=${encodeURIComponent(`/records${search.size ? `?${search}` : ''}`)}`}>{t('signIn')}</Link></div>;
   if (auth.loading) return <p role="status">{t('common:loading')}</p>;
   if (auth.error) return <><Failure error={auth.error} /><Button onClick={auth.refresh}>{t('common:retry')}</Button></>;
+  const view = usdOnly ? null : search.get('view');
+  if (view === 'orders' || view === 'chain') {
+    return <BusinessHistory key={`${auth.session.generation}:${view}`} scope={view === 'orders' ? 'account' : 'chain'} />;
+  }
   return <div className="account-records">
+    {!usdOnly && <RecordNavigation view="entries" />}
     {(!kind || kind === AccountKind.usd) && <PendingPayment key={`pending-${auth.session.generation}`} onConfirmed={businessIdx => {
       setSearch({ kind: AccountKind.usd, businessIdx }, { replace: true });
       setRevision(value => value + 1);
@@ -69,7 +75,8 @@ export function RecentRecords() {
 function Statement({ query, recent = false, clear }: { query: StatementQuery; recent?: boolean; clear?: () => void }) {
   const { t } = useTranslation();
   const [search] = useSearchParams();
-  const { restored, remember } = useRecordReturn();
+  const { restored: previous, remember } = useRecordReturn();
+  const restored = previous && 'entries' in previous ? previous : undefined;
   const { kind = '', businessIdx = '', activity = '' } = query;
   const [page, setPage] = useState<AccountEntriesData>(restored ?? { entries: [], nextCursor: '' });
   const [request, load] = useState(restored ? undefined : { before: '' });

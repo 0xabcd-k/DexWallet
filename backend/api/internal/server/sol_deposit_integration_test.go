@@ -349,6 +349,9 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		t.Fatal("failed authorized order missing from uncredited history")
 	}
 
+	if page := businessHistory(t, call, token, "chain&status=failed&businessIdx="+q.SolOrderIdx); len(page.Items) != 1 || page.Items[0].QuoteIdx != q.QuoteIdx {
+		t.Fatal("authorized failure absent from chain history", page)
+	}
 	// A separate owner begins with no balance or statement entries.
 	res, err := s.DB.Exec("INSERT INTO user(nickname) VALUES('sol-credit-owner')")
 	if err != nil {
@@ -432,7 +435,21 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	if row, err := run.Step(ctx); err != nil || row.ExecutionState != deposit.SolFinalized {
 		t.Fatal("finalize", err)
 	}
+	processing := "chain&status=processing&businessIdx=" + success.SolOrderIdx
+	if page := businessHistory(t, call, token, processing); len(page.Items) != 1 || page.Items[0].QuoteIdx != success.QuoteIdx || !page.Items[0].ForOther {
+		t.Fatal("finality alone did not credit USD", page)
+	}
 	checkSolCreditHTTP(t, s, success, token, receiver, viewer, call)
+	credited := "chain&status=completed&businessIdx=" + success.SolOrderIdx
+	if page := businessHistory(t, call, token, credited); len(page.Items) != 1 || page.Items[0].AmountUsd != success.NetUsd || page.Items[0].BusinessType != "deposit" {
+		t.Fatal("credited beneficiary receipt", page)
+	}
+	if page := businessHistory(t, call, receiver, credited); len(page.Items) != 0 {
+		t.Fatal("revealed payer order to recipient", page)
+	}
+	if page := businessHistory(t, call, token, processing); len(page.Items) != 0 {
+		t.Fatal("stale deposit", page)
+	}
 	const history = "/v1/user/sol-beneficiary-payments"
 	for _, who := range []string{token, receiver, viewer} {
 		_, raw = call("GET", history, who, nil, 200, "OK")
@@ -465,6 +482,9 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 		}
 	}
 	assertOwn(deposit.AwaitingSignature)
+	if page := businessHistory(t, call, token, "chain&businessIdx="+own.SolOrderIdx); len(page.Items) != 0 {
+		t.Fatal("unsigned quote appeared as payment", page)
+	}
 	_, raw = call("POST", path+"prepare", token, types.DepositQuoteConfirmRequest{QuoteIdx: own.QuoteIdx}, 200, "OK")
 	if err := json.Unmarshal(raw, &order); err != nil {
 		t.Fatal(err)
@@ -498,6 +518,14 @@ func checkSolOrderHTTP(t *testing.T, s *shared.ServiceContext, token, central st
 	if err := json.Unmarshal(raw, &bills); err != nil || len(bills.Entries) != 1 || bills.Entries[0].BusinessIdx != own.SolOrderIdx ||
 		bills.Entries[0].DepositSource != "self" || bills.Entries[0].Amount != own.NetUsd {
 		t.Fatal("self deposit missing from shared USD statement", bills, err)
+	}
+	firstPage := businessHistory(t, call, token, "chain&status=completed&limit=1")
+	if len(firstPage.Items) != 1 || firstPage.Items[0].BusinessIdx != own.SolOrderIdx || firstPage.NextCursor == "" {
+		t.Fatal("newest deposit", firstPage)
+	}
+	older := businessHistory(t, call, token, "chain&status=completed&limit=1&before="+firstPage.NextCursor)
+	if len(older.Items) != 1 || older.Items[0].BusinessIdx != success.SolOrderIdx || older.NextCursor != "" {
+		t.Fatal("earlier deposit", older)
 	}
 	for _, check := range []struct {
 		credential, idx string

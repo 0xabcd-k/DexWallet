@@ -140,3 +140,15 @@ func checkLedgerHTTP(t *testing.T, s *shared.ServiceContext, userID, otherID int
 		t.Fatal("recovery", data)
 	}
 }
+
+const historyPath = "/v1/user/business-records?scope="
+
+func businessHistory(t *testing.T, call pendingHTTPCall, token, filters string) types.BusinessRecordsData {
+	t.Helper()
+	_, raw := call("GET", historyPath+filters, token, nil, 200, "OK")
+	var page types.BusinessRecordsData
+	if err := json.Unmarshal(raw, &page); err != nil || page.Items == nil {
+		t.Fatal("business history", err, string(raw))
+	}
+	return page
+}

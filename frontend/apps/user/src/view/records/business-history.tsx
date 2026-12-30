@@ -1,0 +1,136 @@
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
+import { Button } from 'antd-mobile';
+import { formatAmount, formatTime, useTranslation } from '@dexwallet/i18n';
+import type { BusinessRecord, BusinessRecordsData } from '@dexwallet/api-contract/platform';
+import { businessRecords, businessStatuses, type RecordScope } from '../../api/business-records';
+import { Failure, useAuth } from '../../auth/context';
+import { appDownloadPath } from '../transfers/app-download';
+import { businessIdPattern } from './filters';
+import { BusinessReference } from './business-reference';
+import { DepositAsset } from './deposit-credit-receipt';
+import { useRecordReturn } from './visit';
+
+const titles: Record<BusinessRecord['businessType'], string> = {
+  transfer: 'entryTransfer', reward_transfer: 'rtTitle', reward: 'entryReward', point_draw: 'drawTitle',
+  payment: 'entryPayment', withdrawal: 'entryWithdrawal', deposit: 'entryDeposit',
+};
+
+export function RecordNavigation({ view }: { view: 'entries' | RecordScope }) {
+  const { launch } = useAuth();
+  const { t } = useTranslation();
+  const location = useLocation();
+  const guide = !import.meta.env.NATIVE_APP && launch.mode === 'telegram';
+  return <nav className="record-navigation" aria-label={t('historyViews')}>
+    <Link to="/records" aria-current={view === 'entries' ? 'page' : undefined}>{t('historyEntries')}</Link>
+    <Link to="/records?view=orders" aria-current={view === 'account' ? 'page' : undefined}>{t('historyOrders')}</Link>
+    {(import.meta.env.NATIVE_APP || guide) && <Link to={guide ? appDownloadPath : '/records?view=chain'}
+      state={{ from: location.pathname + location.search }} aria-current={view === 'chain' ? 'page' : undefined}>
+      {t(guide ? 'historyApp' : 'historyChain')}
+    </Link>}
+  </nav>;
+}
+
+export function BusinessHistory({ scope }: { scope: RecordScope }) {
+  const { launch } = useAuth();
+  const { t } = useTranslation();
+  const [search, setSearch] = useSearchParams();
+  const [revision, refresh] = useState(0);
+  if (scope === 'chain' && !import.meta.env.NATIVE_APP) {
+    return <Navigate replace to={launch.mode === 'telegram' ? appDownloadPath : '/records'} state={{ from: '/records' }}/>;
+  }
+  const businessIdx = search.get('businessIdx') ?? '';
+  const status = businessStatuses.find(s => s === search.get('status')) ?? '';
+  function change(nextStatus: string, nextIdx: string) {
+    const next = new URLSearchParams({ view: scope === 'chain' ? 'chain' : 'orders' });
+    if (nextStatus) next.set('status', nextStatus);
+    if (nextIdx) next.set('businessIdx', nextIdx);
+    setSearch(next, { replace: true });
+  }
+  return <div className="account-records">
+    <RecordNavigation view={scope}/>
+    <p className="records-note">{t(scope === 'chain' ? 'historyChainScope' : 'historyOrderScope')}</p>
+    <div className="history-status" role="group" aria-label={t('historyStatus')}>
+      {['', ...businessStatuses].map(value => <button key={value} type="button" aria-pressed={value === status}
+        onClick={() => change(value, businessIdx)}>{t(value ? 'history_' + value : 'recordsAll')}</button>)}
+    </div>
+    <ReferenceSearch key={businessIdx} value={businessIdx} submit={value => change(status, value)}/>
+    <div className="records-controls">
+      <button type="button" onClick={() => refresh(n => n + 1)}>{t('refreshRecords')}</button>
+      {(businessIdx || status) && <button type="button" onClick={() => change('', '')}>{t('recordsClear')}</button>}
+    </div>
+    <Orders key={JSON.stringify([businessIdx, status, revision])} scope={scope} status={status} businessIdx={businessIdx}/>
+  </div>;
+}
+
+function ReferenceSearch({ value, submit }: { value: string; submit: (value: string) => void }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(value);
+  const input = draft.trim();
+  const invalid = !!input && !businessIdPattern.test(input);
+  return <form className="history-search" onSubmit={e => { e.preventDefault(); if (!invalid) submit(input); }}>
+    <input aria-label={t('entryBusinessId')} value={draft} placeholder={t('recordsExact')} autoComplete="off"
+      onChange={e => setDraft(e.target.value)} />
+    <button type="submit" disabled={invalid}>{t('historyFind')}</button>
+    {invalid && <p role="alert">{t('recordsBadId')}</p>}
+  </form>;
+}
+
+function Orders({ scope, status, businessIdx }: { scope: RecordScope; status: string; businessIdx: string }) {
+  const { t, i18n } = useTranslation();
+  const { restored, remember } = useRecordReturn();
+  const saved = restored && 'items' in restored ? restored : undefined;
+  const [page, setPage] = useState<BusinessRecordsData>(saved ?? { items: [], nextCursor: '' });
+  const [request, load] = useState(saved ? undefined : { before: '' });
+  const [error, setError] = useState<unknown>();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    void businessRecords(scope, status, businessIdx, request.before, controller.signal).then(data => {
+      if (controller.signal.aborted) return;
+      setPage(previous => request.before ? { items: [...previous.items, ...data.items], nextCursor: data.nextCursor } : data);
+      load(undefined);
+    }, cause => {
+      if (!controller.signal.aborted) setError(cause);
+    });
+    return () => controller.abort();
+  }, [scope, status, businessIdx, request]);
+
+  return <>
+    {!request && !page.items.length && <p className="records-empty">{t(status || businessIdx ? 'historyNoMatch' : 'historyEmpty')}</p>}
+    <ol className="records-list history-list" aria-label={t(scope === 'chain' ? 'historyChain' : 'historyOrders')}>
+      {page.items.map(row => {
+        const kind = row.businessType;
+        const title = kind === 'transfer' ? (row.incoming ? 'historyReceived' : 'historySent') :
+          row.forOther ? 'historyForOther' : titles[kind];
+        const path = kind === 'deposit' ? `/chain-deposits/${row.assetId!.split(':')[0]}/${row.quoteIdx}/${row.businessIdx}` : '';
+        const label = kind === 'deposit' ? (row.status === 'completed' ? 'historyCredited' : 'historyTarget') :
+          kind === 'withdrawal' || kind === 'reward_transfer' ? 'historyRequested' : kind === 'payment' ? 'historyOrderAmount' : '';
+        const state = kind === 'payment' && row.status === 'completed' ? 'historyPaid' :
+          kind === 'reward_transfer' && row.status === 'failed' ? 'rt_rejected' : 'history_' + row.status;
+        return <li key={kind + ':' + row.businessIdx}><article>
+          <div className="record-title"><strong>{t(title)}</strong><span data-status={row.status}>{t(state)}</span></div>
+          <p className="record-amount">{label && <span>{t(label)} </span>}
+            {(row.amountUsd !== '0.00' || !row.points) && formatAmount(row.amountUsd, 'USD')}
+            {row.points && <span> {kind === 'point_draw' && t('historyCost')} {formatAmount(row.points, t('pointsUnit'))}</span>}
+          </p>
+          <dl>
+            {row.assetId && <><dt>{t('historyAsset')}</dt><dd><DepositAsset assetId={row.assetId}/></dd></>}
+            <dt>{t('entryBusinessId')}</dt>
+            <dd>{path ? <Link to={path} state={{ from: location.pathname + location.search }}
+              onClick={() => remember(path, page)}>{row.businessIdx}</Link> :
+              <BusinessReference type={kind} idx={row.businessIdx} token={row.merchantOrderToken} onFollow={to => remember(to, page)}/>}</dd>
+            <dt>{t('common:time')}</dt><dd><time dateTime={row.createdAt}>
+              {formatTime(Date.parse(row.createdAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')}
+            </time></dd>
+          </dl>
+        </article></li>;
+      })}
+    </ol>
+    {error ? <><Failure error={error}/><Button onClick={() => { setError(undefined); load({ before: page.nextCursor }); }}>{t('common:retry')}</Button></> :
+      request ? <p role="status">{t('common:loading')}</p> :
+        page.nextCursor && <Button onClick={() => load({ before: page.nextCursor })}>{t('loadMoreRecords')}</Button>}
+  </>;
+}

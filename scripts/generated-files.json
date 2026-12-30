@@ -1,7 +1,7 @@
 {
   "generated": {
-    "backend/api/internal/handler/routes.go": "5220487ce7db674bddde6cfd227d3202561a9c05110aebcae881398c5a50d2b7",
-    "backend/api/internal/types/types.go": "900c6383a53234241dc686a8c258543ad772bc0f750c659d737ef9930d23659d",
+    "backend/api/internal/handler/routes.go": "a333e8369de34c9a284367a9e99c0b349f3f6b174bca6f39ceebb15baf87fbc5",
+    "backend/api/internal/types/types.go": "67fb564ef34e4de047136faf3cf0d160c06d35982c9f01db5777e0d00fe1d1b0",
     "backend/apperror/codes_gen.go": "ccfdbdf6590de007c090f3bac270aaa84a1af360da8f60a70ab1bb62d8261458",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",
@@ -104,13 +104,14 @@
     "backend/tests/codegen/example/internal/handler/routes.go": "61eb17ac3d83aa66d4135889ac4f2261396278e1d0429628fa597aa9a3f6971c",
     "backend/tests/codegen/example/internal/types/types.go": "7295e916b9d2fb70ad61c4111119d3312d621aef347de5ae57c30c5d55f2fd31",
     "frontend/packages/api-contract/src/example.ts": "873eef596ace3def729161e00d56f9d1cb3f908093f969caaa87fa4f8f4de29c",
-    "frontend/packages/api-contract/src/platform.ts": "ebc85db3efc4078ef257e38d675f8809969fab9f8a75e6c7b617e5464d964b3c"
+    "frontend/packages/api-contract/src/platform.ts": "b2f338a25a2b66628cd01217acae2d4f58d4a55e2fdd14ef7b343596fb19b2a0"
   },
   "scaffold": [
     "backend/api/etc/platform.yaml",
     "backend/api/internal/handler/account/account_balances_handler.go",
     "backend/api/internal/handler/account/account_entries_handler.go",
     "backend/api/internal/handler/account/account_holds_handler.go",
+    "backend/api/internal/handler/account/business_records_handler.go",
     "backend/api/internal/handler/account/current_identities_handler.go",
     "backend/api/internal/handler/account/current_user_handler.go",
     "backend/api/internal/handler/account/identity_email_code_handler.go",
@@ -409,6 +410,7 @@
     "backend/api/internal/logic/account/account_balances_logic.go",
     "backend/api/internal/logic/account/account_entries_logic.go",
     "backend/api/internal/logic/account/account_holds_logic.go",
+    "backend/api/internal/logic/account/business_records_logic.go",
     "backend/api/internal/logic/account/current_identities_logic.go",
     "backend/api/internal/logic/account/current_user_logic.go",
     "backend/api/internal/logic/account/identity_email_code_logic.go",

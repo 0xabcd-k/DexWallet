@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from '@dexwallet/i18n';
 import type { AccountEntry } from '@dexwallet/api-contract/platform';
 
+export const businessIdPattern = /^(0\d{16,19}|[0-9a-f]{32})$/;
 const directions = { '': 'recordsAll', in: 'recordsIncome', out: 'recordsExpense' };
 const activities = { '': 'recordsAny', posted: 'recordsPosted', held: 'entryHeld', released: 'entryReleased', consumed: 'entryConsumed' };
 
@@ -34,7 +35,7 @@ export function RecordFilters({ filters, change, clear }: {
   const { start, end, activity, businessIdx } = filters;
   const active = !!(start || end || activity || businessIdx);
   const invalidDate = !!draft?.start && !!draft.end && draft.end < draft.start;
-  const invalidId = !!draft?.businessIdx.trim() && !/^(0\d{16,19}|[0-9a-f]{32})$/.test(draft.businessIdx.trim());
+  const invalidId = !!draft?.businessIdx.trim() && !businessIdPattern.test(draft.businessIdx.trim());
   return <>
     <div className="record-tabs">
       <div role="group" aria-label={t('recordsDirection')}>

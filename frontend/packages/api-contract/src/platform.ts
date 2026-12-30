@@ -1340,6 +1340,42 @@ export interface BindEnterpriseRequest {
 	reason: string
 }
 
+export interface BusinessRecord {
+	businessType: 'transfer' | 'reward_transfer' | 'reward' | 'point_draw' | 'payment' | 'withdrawal' | 'deposit'
+	businessIdx: string
+	status: 'processing' | 'completed' | 'failed' | 'cancelled'
+	createdAt: string
+	amountUsd: string
+	points?: string
+	incoming?: boolean
+	assetId?: string
+	quoteIdx?: string
+	forOther?: boolean
+	merchantOrderToken?: string
+}
+
+export interface BusinessRecordsData {
+	items: Array<BusinessRecord>
+	nextCursor: string
+}
+
+export interface BusinessRecordsRequest {
+}
+export interface BusinessRecordsRequestParams {
+	scope: string
+	status?: string
+	businessIdx?: string
+	before?: string
+	limit: number
+}
+
+export interface BusinessRecordsResponse {
+	code: 'OK'
+	message: string
+	data: BusinessRecordsData
+	traceId: string
+}
+
 export interface ChainAsset {
 	id: string
 	symbol: string

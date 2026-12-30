@@ -1291,6 +1291,40 @@ type BindEnterpriseRequest struct {
 	Reason     string `json:"reason"`
 }
 
+type BusinessRecord struct {
+	BusinessType       string `json:"businessType,options=transfer|reward_transfer|reward|point_draw|payment|withdrawal|deposit"`
+	BusinessIdx        string `json:"businessIdx"`
+	Status             string `json:"status,options=processing|completed|failed|cancelled"`
+	CreatedAt          string `json:"createdAt"`
+	AmountUsd          string `json:"amountUsd"`
+	Points             string `json:"points,optional,omitempty"`
+	Incoming           bool   `json:"incoming,optional,omitempty"`
+	AssetId            string `json:"assetId,optional,omitempty"`
+	QuoteIdx           string `json:"quoteIdx,optional,omitempty"`
+	ForOther           bool   `json:"forOther,optional,omitempty"`
+	MerchantOrderToken string `json:"merchantOrderToken,optional,omitempty"`
+}
+
+type BusinessRecordsData struct {
+	Items      []BusinessRecord `json:"items"`
+	NextCursor string           `json:"nextCursor"`
+}
+
+type BusinessRecordsRequest struct {
+	Scope       string `form:"scope,options=account|chain"`
+	Status      string `form:"status,optional,options=processing|completed|failed|cancelled"`
+	BusinessIdx string `form:"businessIdx,optional"`
+	Before      string `form:"before,optional"`
+	Limit       int    `form:"limit,default=20,range=[1:100]"`
+}
+
+type BusinessRecordsResponse struct {
+	Code    string              `json:"code,options=OK"`
+	Message string              `json:"message"`
+	Data    BusinessRecordsData `json:"data"`
+	TraceId string              `json:"traceId"`
+}
+
 type ChainAsset struct {
 	Id                 string `json:"id"`
 	Symbol             string `json:"symbol"`

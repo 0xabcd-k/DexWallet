@@ -51,6 +51,13 @@ try {
   await expect(page).toHaveURL(detail);
   await expect(page.getByText('$8.00', { exact: true })).toBeVisible();
 
+  const history = `${origin}/#/records?view=orders&status=processing&businessIdx=${data.idx}`;
+  await page.goto(history);
+  await expect(link(data.idx)).toHaveCount(1);
+  await expect(page.getByRole('article')).toContainText('In progress');
+  await link(data.idx).click();
+  await expect(page).toHaveURL(detail);
+
   // Only the test runner has the reviewer session. The browser stays signed in as the product user.
   const response = await fetch(`${origin}/api/v1/admin/reward-transfers/${data.idx}/review`, {
     method: 'POST', headers: { Authorization: `Bearer ${reviewer}`, 'Content-Type': 'application/json' },
@@ -60,6 +67,14 @@ try {
   await button('Refresh records').click();
   await expect(page.getByRole('heading', { name: 'Rejected · Rewards returned' })).toBeVisible();
   await expect(page.getByText('Browser review returned rewards')).toBeVisible();
+  await link('Back').click();
+  await expect(page).toHaveURL(history);
+  await button('Refresh records').click();
+  await expect(page.getByText('No matching orders in this history.')).toBeVisible();
+  await button('Unsuccessful').click();
+  await expect(link(data.idx)).toHaveCount(1);
+  await expect(page.getByRole('article')).toContainText('Rejected · Rewards returned');
+  await link(data.idx).click();
   await link('Reward records').click();
   await expect(page).toHaveURL(`${origin}/#/records?kind=reward_usd`);
   const entries = link(data.idx);

@@ -1,13 +1,13 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import { useLocation } from 'react-router';
-import type { AccountEntriesData } from '@dexwallet/api-contract/platform';
+import type { AccountEntriesData, BusinessRecordsData } from '@dexwallet/api-contract/platform';
 import { useAuth } from '../../auth/context';
 
 interface Visit {
   generation: string;
   list: string;
   detail: string;
-  page: AccountEntriesData;
+  page: AccountEntriesData | BusinessRecordsData;
   top: number;
 }
 
@@ -41,7 +41,7 @@ export function useRecordReturn() {
   }, [restored]);
   return {
     restored: restored?.page,
-    remember(detail: string, page: AccountEntriesData) {
+    remember(detail: string, page: AccountEntriesData | BusinessRecordsData) {
       if (visit) visit.current = { generation, list, detail, page, top: window.scrollY };
     },
   };

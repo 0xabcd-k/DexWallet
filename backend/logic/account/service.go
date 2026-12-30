@@ -12,6 +12,7 @@ import (
 type Store interface {
 	ListHolds(context.Context, int64, string, int64, int) ([]model.AccountHold, error)
 	ListByUserID(context.Context, int64) ([]*model.UserAccount, error)
+	ListBusinessRecords(context.Context, int64, model.RecordQuery) ([]model.BusinessRecord, error)
 	ListEntries(context.Context, int64, model.StatementFilter, int64, int) ([]model.StatementEntry, error)
 }
 

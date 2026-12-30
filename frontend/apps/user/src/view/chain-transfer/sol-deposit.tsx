@@ -7,7 +7,7 @@ import { Failure } from '../../auth/context';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { authorizeSolDeposit, getSolOrder, lastSolQuoteKey } from '../../app/native/chain-transfer/sol-deposit';
 
-function OrderStatus({ order }: { order: SolDepositOrderData }) {
+export function SolReceipt({ order }: { order: SolDepositOrderData }) {
   const { t } = useTranslation();
   const statuses = { waiting: 'solDepositAccepted', signed: 'solDepositSigned', submitted: 'solDepositSubmitted',
     review: 'solDepositReview', finalized: 'solDepositFinalized', failed: 'solDepositFailed' } as const;
@@ -38,7 +38,7 @@ export function SolDepositLookup({ idx, initial }: { idx: string; initial?: SolD
   }
   return <><Button disabled={busy} onClick={() => void lookup()}>{t('solDepositLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
-    {order && <OrderStatus order={order}/>}</>;
+    {order && <SolReceipt order={order}/>}</>;
 }
 
 export function LastSolDeposit({ userIdx, payments }: { userIdx: string; payments?: BeneficiaryPaymentsData['items'] }) {

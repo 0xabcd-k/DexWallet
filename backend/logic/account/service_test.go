@@ -27,6 +27,10 @@ func (s *accountStore) ListHolds(context.Context, int64, string, int64, int) ([]
 	return nil, s.err
 }
 
+func (s *accountStore) ListBusinessRecords(context.Context, int64, model.RecordQuery) ([]model.BusinessRecord, error) {
+	return nil, s.err
+}
+
 func (s *accountStore) ListEntries(context.Context, int64, model.StatementFilter, int64, int) ([]model.StatementEntry, error) {
 	return nil, s.err
 }

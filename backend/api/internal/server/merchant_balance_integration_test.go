@@ -219,6 +219,13 @@ func checkMerchantBalance(t *testing.T, s *shared.ServiceContext, admin, merchan
 	if err := json.Unmarshal(raw, &paid); err != nil || paid.PaymentIdx == "" || paid.PaidAt == 0 || paid.FeeUsd != "0.00" || paid.PaidMethod != bo.OrderBalance || paid.State != bo.OrderPaid || paid.BalancePaymentAvailable {
 		t.Fatal("receipt", paid, err)
 	}
+	paidHistory := "account&status=completed&businessIdx=" + paid.PaymentIdx
+	if page := businessHistory(t, call, tokens[0], paidHistory); len(page.Items) != 1 || page.Items[0].MerchantOrderToken != in.ShareToken || page.Items[0].BusinessType != "payment" {
+		t.Fatal("payer missing order receipt", page)
+	}
+	if page := businessHistory(t, call, tokens[1], paidHistory); len(page.Items) != 0 {
+		t.Fatal("visitor gained checkout token", page)
+	}
 	// A discrepancy must link back to the original public ids without exposing a checkout token.
 	exec("UPDATE merchant_order SET amount_usd=amount_usd+0.01 WHERE order_no='paid-book'")
 	_, reportBody := call("GET", "/v1/admin/reconciliation?scope=document", admin, nil, 200, "OK")

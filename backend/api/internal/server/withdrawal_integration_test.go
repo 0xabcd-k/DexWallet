@@ -86,7 +86,17 @@ func checkWithdrawalHTTP(t *testing.T, s *shared.ServiceContext, admin, payer, m
 	basePath := "/v1/user/withdrawals/" + baseOrder.Idx
 	call("POST", basePath+"/confirm", payer, nil, 409, "CONFLICT")
 	call("POST", basePath+"/confirm", payer, map[string]any{"failureFeeRule": withdrawal.BaseETHFeeRule}, 200, "OK")
+	lookup := "chain&businessIdx=" + baseOrder.Idx
+	if page := businessHistory(t, call, payer, lookup+"&status=processing"); len(page.Items) != 1 || page.Items[0].AmountUsd != "5.00" {
+		t.Fatal("withdrawal processing", page)
+	}
 	call("POST", basePath+"/cancel", payer, nil, 200, "OK")
+	if page := businessHistory(t, call, payer, lookup+"&status=cancelled"); len(page.Items) != 1 || page.Items[0].AssetId != baseOrder.AssetId {
+		t.Fatal("cancelled withdrawal", page)
+	}
+	if page := businessHistory(t, call, payer, lookup+"&status=processing"); len(page.Items) != 0 {
+		t.Fatal("stale reservation status", page)
+	}
 	cfg.EnableBaseETH = false
 	cfg.EnableBaseUSDC = true
 	baseReq["assetId"] = baseusdc.AssetID

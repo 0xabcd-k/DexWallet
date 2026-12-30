@@ -39,12 +39,21 @@ export function BaseDepositOrder({ idx, local, quote, expired }: {
     {local && (!order || order.state === 'awaiting_signature') && <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t('baseSign', { asset })}</Button>}
     <Button disabled={busy} onClick={() => void run(false)}>{t('baseLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
-    {order?.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
-    {order && <p role="status">{t(order.baseFailureFeeOutcome === 'not_executed' ? 'solGas_not_executed' : order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : labels[order.state as keyof typeof labels], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>}
-    {order?.baseFailureFeeCapUsd !== undefined && <p>{t('solReserveReceipt', { cap: order.baseFailureFeeCapUsd, charged: order.baseFailureFeeChargedUsd ?? '—' })} · {t('solGas_' + (order.baseFailureFeeOutcome || 'pending'))}</p>}
-    {order?.txHash && <dl><dt>{t('chainToken')}</dt><dd>{asset}</dd><dt>{t('baseTx')}</dt><dd className="chain-address">{order.txHash}</dd>
+    {order && <BaseReceipt order={order}/>}
+  </>;
+}
+
+export function BaseReceipt({ order }: { order: BaseDepositOrderData }) {
+  const { t } = useTranslation();
+  const idx = order.quoteIdx;
+  const asset = order.assetId === 'base-sepolia:eth' ? 'ETH' : 'USDC';
+  return <>
+    {order.beneficiaryIdx && order.state !== 'credited' && <p>{t('recipientIdx')} · {order.beneficiaryIdx}</p>}
+    <p role="status">{t(order.baseFailureFeeOutcome === 'not_executed' ? 'solGas_not_executed' : order.state === 'credited' && order.beneficiaryIdx ? 'beneficiaryCredited' : labels[order.state as keyof typeof labels], { idx, amount: order.creditedUsd, beneficiary: order.beneficiaryIdx })}</p>
+    {order.baseFailureFeeCapUsd !== undefined && <p>{t('solReserveReceipt', { cap: order.baseFailureFeeCapUsd, charged: order.baseFailureFeeChargedUsd ?? '—' })} · {t('solGas_' + (order.baseFailureFeeOutcome || 'pending'))}</p>}
+    {order.txHash && <dl><dt>{t('chainToken')}</dt><dd>{asset}</dd><dt>{t('baseTx')}</dt><dd className="chain-address">{order.txHash}</dd>
       {order.actualFeeWei !== undefined && <><dt>{t('solDepositActualFee')}</dt><dd>{order.actualFeeWei} wei</dd></>}</dl>}
-    {order?.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
+    {order.state === 'credited' && !order.beneficiaryIdx && <Link to="/records?kind=usd_balance">{t('viewAccountEntries')}</Link>}
   </>;
 }
 export function LastBaseDeposit({ userIdx, payments }: { userIdx: string; payments?: BeneficiaryPaymentsData['items'] }) {

@@ -258,6 +258,14 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	if signed.CombinedSolState != "accepted" || signed.SolAttemptStatus != "waiting" || signed.State != "processing" {
 		t.Fatal("missing accepted original", signed)
 	}
+	page := businessHistory(t, call, a.token, "chain&status=processing")
+	if len(page.Items) != 1 || page.Items[0].BusinessType != "payment" || page.Items[0].MerchantOrderToken != share ||
+		page.Items[0].AmountUsd != signed.AmountUsd || page.Items[0].AssetId != "solana-devnet:sol" {
+		t.Fatal("expected one full merchant order, not a separate deposit", page)
+	}
+	if other := businessHistory(t, call, b.token, "chain&businessIdx="+page.Items[0].BusinessIdx); len(other.Items) != 0 {
+		t.Fatal("another wallet gained the signed checkout", other)
+	}
 	call("POST", prefix+"release-combined-sol", a.token, types.MerchantCombinedSolReleaseRequest{ShareToken: share, QuoteIdx: req.QuoteIdx}, 409, "CONFLICT")
 	funds(a.actor.UserID, "0", "3.02")
 	previous := share

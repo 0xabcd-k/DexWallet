@@ -78,6 +78,9 @@ func checkDrawHTTP(t *testing.T, s *shared.ServiceContext, call func(string, str
 	}
 	call("POST", "/v1/user/draws", token, request, 200, "OK")
 	call("GET", "/v1/user/draws/"+settled.Idx, token, nil, 200, "OK")
+	if page := businessHistory(t, call, token, "account&status=completed&businessIdx="+settled.Idx); len(page.Items) != 1 || page.Items[0].BusinessType != "point_draw" || page.Items[0].Points != settled.CostPoints || page.Items[0].AmountUsd != settled.RewardUsd {
+		t.Fatal("draw cost and reward", page)
+	}
 	call("GET", "/v1/user/draws/"+settled.Idx, otherToken, nil, 404, "NOT_FOUND")
 	call("GET", "/v1/user/draws/by-request/"+request.RequestKey, otherToken, nil, 404, "NOT_FOUND")
 	call("GET", "/v1/user/draws?before=bad", token, nil, 400, "INVALID_ARGUMENT")

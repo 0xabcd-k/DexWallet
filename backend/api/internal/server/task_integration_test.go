@@ -105,6 +105,9 @@ func checkTaskHTTP(t *testing.T, s *shared.ServiceContext, call func(string, str
 	call("GET", "/v1/user/task-completions/"+completed.Idx, unbound, nil, 404, "NOT_FOUND")
 	call("GET", "/v1/user/reward-grants/"+completed.Grants[0].Idx, unbound, nil, 404, "NOT_FOUND")
 	call("GET", "/v1/user/reward-grants/"+completed.Grants[0].Idx, token, nil, 200, "OK")
+	if page := businessHistory(t, call, token, "account&status=completed&businessIdx="+completed.Grants[0].Idx); len(page.Items) != 1 || page.Items[0].BusinessType != "reward" || page.Items[0].AmountUsd != completed.Grants[0].RewardUsd || page.Items[0].Points != "" {
+		t.Fatal("grant counted once", page)
+	}
 	call("GET", "/v1/user/task-completions?taskIdx="+idx, token, nil, 200, "OK")
 	call("GET", "/v1/user/reward-summary", token, nil, 200, "OK")
 	_, raw = call("POST", "/v1/user/tasks/"+idx+"/invitation", token, nil, 200, "OK")
