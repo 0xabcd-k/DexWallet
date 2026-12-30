@@ -15,17 +15,21 @@ export function BaseDepositOrder({ idx, local, quote, expired }: {
 }) {
   const { t } = useTranslation();
   const [order, setOrder] = useState<BaseDepositOrderData>(), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const [submitted, setSubmitted] = useState(false);
   const active = useRef<AbortController>();
   const asset = (quote?.assetId ?? order?.assetId) === 'base-sepolia:eth' ? 'ETH' : 'USDC';
   useEffect(() => () => active.current?.abort(), []);
   async function run(sign: boolean) {
+    if (busy || sign && (submitted || expired)) return;
     const request = new AbortController();
     active.current = request; setBusy(true); setError(undefined);
     try {
       let result;
       if (sign && quote && local) {
         await nativeCatalog.set({ key: lastBaseQuoteKey(local.userIdx, !!quote.beneficiaryIdx), value: idx });
-        result = await authorizeBaseDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal);
+        result = await authorizeBaseDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal, () => {
+          setSubmitted(true); setOrder(undefined);
+        });
       } else result = await getBaseOrder(idx, request.signal);
       if (quote && (result.baseFailureFeeCapUsd !== quote.baseFailureFeeCapUsd || result.assetId !== quote.assetId || result.beneficiaryIdx !== quote.beneficiaryIdx)) throw new TypeError('Base order differs from quote');
       if (!request.signal.aborted) setOrder(result);
@@ -36,7 +40,8 @@ export function BaseDepositOrder({ idx, local, quote, expired }: {
     {quote && <dl><dt>{t('baseRecipient', { asset })}</dt><dd className="chain-address">{quote.baseRecipient}</dd>
       <dt>{t('baseSponsor')}</dt><dd className="chain-address">{quote.baseFeePayer}</dd>
       <dt>{t('baseValidBefore', { asset })}</dt><dd>{new Date(quote.baseValidBefore! * 1000).toLocaleString()}</dd></dl>}
-    {local && (!order || order.state === 'awaiting_signature') && <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t('baseSign', { asset })}</Button>}
+    {!submitted && local && (!order || order.state === 'awaiting_signature') && <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t('baseSign', { asset })}</Button>}
+    {submitted && !order && <p role="status">{t(busy ? 'common:loading' : 'topUpUncertain')}</p>}
     <Button disabled={busy} onClick={() => void run(false)}>{t('baseLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {order && <BaseReceipt order={order}/>}

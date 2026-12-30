@@ -14,16 +14,20 @@ export function TonDepositOrder({ idx, local, quote, expired, payment }: {
 }) {
   const { t } = useTranslation();
   const [order, setOrder] = useState<TonDepositOrderData>(), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const [submitted, setSubmitted] = useState(false);
   const active = useRef<AbortController>();
   useEffect(() => () => active.current?.abort(), []);
   async function run(sign: boolean) {
+    if (busy || sign && (submitted || expired)) return;
     const request = new AbortController();
     active.current = request; setBusy(true); setError(undefined);
     try {
       let result;
       if (sign && quote && local) {
         await nativeCatalog.set({ key: lastTonQuoteKey(local.userIdx, !!quote.beneficiaryIdx), value: idx });
-        result = await authorizeTonDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal);
+        result = await authorizeTonDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal, () => {
+          setSubmitted(true); setOrder(undefined);
+        });
       } else result = await getTonOrder(idx, request.signal, quote ?? payment);
       if (!request.signal.aborted) setOrder(result);
     } catch (e) { if (!request.signal.aborted) setError(e); }
@@ -34,8 +38,9 @@ export function TonDepositOrder({ idx, local, quote, expired, payment }: {
     {!quote && !payment && jetton && <p className="chain-address">USDT · {t('chainFixture')} · {t('tonJettonMaster')} · {testJettonMaster}</p>}
     {quote && <dl><dt>{t('tonRelayRecipient')}</dt><dd className="chain-address">{quote.tonRecipient}</dd>
       <dt>{t('tonSigningUntil')}</dt><dd>{new Date(quote.tonValidUntil! * 1000).toLocaleString()}</dd></dl>}
-    {quote && local && (!order || order.state === 'awaiting_signature') &&
+    {quote && !submitted && local && (!order || order.state === 'awaiting_signature') &&
       <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote.beneficiaryIdx ? (jetton ? 'tonSignJettonBeneficiary' : 'tonSignBeneficiary') : quote.tonJettonWalletCode ? 'tonSignJettonDeposit' : 'tonSignDeposit', { beneficiary: quote.beneficiaryIdx })}</Button>}
+    {submitted && !order && <p role="status">{t(busy ? 'common:loading' : 'topUpUncertain')}</p>}
     <Button disabled={busy} onClick={() => void run(false)}>{t('tonOrderLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {order && <TonReceipt order={order}/>}

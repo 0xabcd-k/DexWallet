@@ -1,3 +1,4 @@
+import { showAppGuide } from './app-download';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { BalanceSummary, ReviewAmount, ReviewPage } from '../payment/review';
@@ -121,9 +122,11 @@ function Payment() {
         </details>
         <button className="review-primary" disabled={busy || !!problem || storageError} onClick={() => void confirm()}>{t(busy ? 'common:loading' : 'confirmPayment')}</button>
       </>}
-      {BeneficiaryDeposit && !pending && <div className="transfer-result deposit-quote"><Suspense fallback={null}><BeneficiaryDeposit
-        userIdx={auth.session.credential!.idx} beneficiaryIdx={review.target.idx} target={review.amount}
-        selected={chainFunding} disabled={busy || !!restriction || !value || value <= 0n} onSelect={() => setChainFunding(true)}/>
+      {!BeneficiaryDeposit && !pending && auth.launch.mode === 'telegram' &&
+        <button className="review-link" disabled={busy} onClick={() => void showAppGuide(t, 'beneficiary')}>{t('beneficiaryPayWallet')}</button>}
+      {BeneficiaryDeposit && !pending && <div><Suspense fallback={null}><BeneficiaryDeposit
+        userIdx={auth.session.credential!.idx} beneficiaryIdx={review.target.idx} beneficiaryName={review.target.nickname} target={review.amount}
+        selected={chainFunding} disabled={busy || !!restriction || !value || value <= 0n} onSelect={() => setChainFunding(true)} onClose={() => setReview(undefined)}/>
       </Suspense></div>}
       <button className="review-link" disabled={busy} onClick={() => setReview(undefined)}>{t(pending ? 'cancel' : 'reviewEdit')}</button>
     </ReviewPage>}

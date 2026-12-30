@@ -6,7 +6,7 @@ import { atomicAmount } from '../../app/native/chain-transfer/api';
 import { Failure } from '../../auth/context';
 import { displayUSD } from '../chain-assets/reference';
 import { ReviewAmount, ReviewPage } from '../payment/review';
-import { WalletSelection, type PaymentWallet } from '../payment/wallet';
+import { usePaymentSources, WalletSelection, type PaymentWallet } from '../payment/wallet';
 
 export function ReferenceAmount({ amount, asset }: { amount: string; asset: ChainAsset }) {
   const { t } = useTranslation();
@@ -67,23 +67,11 @@ export function ChainReview({ review, network, asset, wallets, suggested, back, 
   refresh: (signal: AbortSignal) => Promise<ChainTransferPreviewData>;
 }) {
   const { t } = useTranslation();
-  const [choosing, setChoosing] = useState(false), [selected, setSelected] = useState('');
-  const [temporary, setTemporary] = useState<PaymentWallet>();
+  const [choosing, setChoosing] = useState(false);
+  const { sources, selected, setSelected, setTemporary } = usePaymentSources(wallets);
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const running = useRef<AbortController>();
   useEffect(() => () => running.current?.abort(), []);
-  useEffect(() => {
-    const connection = temporary?.connection;
-    if (!connection) return;
-    const stop = connection.subscribe(() => {
-      if (connection.getSnapshot().wallet?.account.address !== temporary.address) {
-        setTemporary(undefined);
-        setSelected(id => id === temporary.id ? '' : id);
-      }
-    });
-    return () => { stop(); connection.dispose(); };
-  }, [temporary]);
-  const sources = temporary ? [...wallets.filter(w => w.source !== 'external'), temporary] : wallets;
   const wallet = sources.find(w => w.id === selected);
   const networkName = t(`chainNetwork_${network.id}`);
   async function recheck() {

@@ -104,7 +104,7 @@ export function getBaseOrder(idx: string, signal: AbortSignal) {
   if (!idFormat.test(idx)) throw new TypeError('Invalid Base order ID');
   return userRequest(orders + idx, v => orderData(v, idx), { signal });
 }
-export async function authorizeBaseDeposit(userIdx: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
+export async function authorizeBaseDeposit(userIdx: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal, onSubmit?: () => void) {
   const digest = baseDepositDigest(q), idx = q.quoteIdx!;
   const original = await getBaseOrder(idx, signal);
   if (original.baseFailureFeeCapUsd !== q.baseFailureFeeCapUsd || original.assetId !== q.assetId || original.beneficiaryIdx !== q.beneficiaryIdx) throw new TypeError('Deposit order differs from quote');
@@ -114,6 +114,7 @@ export async function authorizeBaseDeposit(userIdx: string, walletId: string, q:
   check();
   const signature = await signBaseDigest(userIdx, walletId, q.walletAddress!, digest, signal, check);
   check();
+  onSubmit?.();
   const accepted = await userRequest(orders + 'authorize', v => orderData(v, idx), { method: 'POST', body: { quoteIdx: idx, userSignature: signature, baseFailureFeeCapUsd: q.baseFailureFeeCapUsd }, signal });
   if (accepted.baseFailureFeeCapUsd !== q.baseFailureFeeCapUsd || accepted.assetId !== q.assetId || accepted.beneficiaryIdx !== q.beneficiaryIdx || ['awaiting_signature','expired'].includes(accepted.state)) throw new TypeError('Missing Base deposit authorization');
   return accepted;

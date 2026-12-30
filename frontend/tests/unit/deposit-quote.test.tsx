@@ -9,7 +9,8 @@ import * as catalog from '../../apps/user/src/app/native/chain-assets/api';
 import * as walletSource from '../../apps/user/src/app/native/chain-assets/use-wallets';
 import { previewDeposit } from '../../apps/user/src/app/native/chain-transfer/deposit';
 import AppDeposits, { BeneficiaryDeposit, DepositEstimate } from '../../apps/user/src/view/chain-transfer/deposit';
-import { LastBaseDeposit } from '../../apps/user/src/view/chain-transfer/base-deposit';
+import * as baseOrders from '../../apps/user/src/app/native/chain-transfer/base-deposit';
+import { BaseDepositOrder, LastBaseDeposit } from '../../apps/user/src/view/chain-transfer/base-deposit';
 import { BeneficiaryPaymentHistory } from '../../apps/user/src/view/chain-transfer/beneficiary-payments';
 import { TonDepositOrder } from '../../apps/user/src/view/chain-transfer/ton-deposit';
 import { LastSolDeposit } from '../../apps/user/src/view/chain-transfer/sol-deposit';
@@ -18,7 +19,7 @@ import { appResources } from '../../apps/user/src/locales';
 
 vi.mock('../../apps/user/src/app/native/local-wallet/bridge', async (load) => ({
   ...await load<typeof import('../../apps/user/src/app/native/local-wallet/bridge')>(),
-  nativeCatalog: { get: vi.fn().mockResolvedValue({ value: null }) },
+  nativeCatalog: { get: vi.fn().mockResolvedValue({ value: null }), set: vi.fn().mockResolvedValue(undefined) },
 }));
 
 const network: ChainNetwork = { id: 'base-sepolia', family: 'base', enabled: false, testnet: true, assets: [
@@ -34,7 +35,8 @@ async function open() {
   render(<I18nextProvider i18n={i18n}><AppDeposits userIdx="uid123" open onClose={() => {}}/></I18nextProvider>);
 }
 it('shows only quoted test assets, ties results to the current input and expires a displayed estimate', async () => {
-  vi.spyOn(catalog, 'getCatalog').mockResolvedValue([network]);
+  const unavailable = { ...network.assets[1]!, id: 'base-sepolia:usdt', symbol: 'USDT', depositPreview: false };
+  vi.spyOn(catalog, 'getCatalog').mockResolvedValue([{ ...network, assets: [...network.assets, unavailable] }]);
   let finish!: () => void;
   const request = vi.spyOn(client, 'userRequest').mockImplementation(async (_path, decode) => {
     await new Promise<void>(done => { finish = done; });
@@ -42,10 +44,16 @@ it('shows only quoted test assets, ties results to the current input and expires
   });
   await open();
   const asset = await screen.findByLabelText('Asset');
+  expect(screen.getByRole('heading', { name: 'Top up USD' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /USDT/ })).toBeDisabled();
   fireEvent.change(asset, { target: { value: 'base-sepolia:usdc' } });
   const amount = screen.getByLabelText('Target USD credit ($)');
   const submit = () => screen.getByRole('button', { name: 'Get estimate' });
   expect(submit()).toBeDisabled();
+  fireEvent.change(amount, { target: { value: '0.001' } });
+  expect(submit()).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('up to two decimals');
+  expect(request).not.toHaveBeenCalled();
   fireEvent.change(amount, { target: { value: '10' } });
   fireEvent.click(submit());
   expect(request.mock.calls[0]?.[2]).toMatchObject({ body: { assetId: 'base-sepolia:usdc', targetUsd: '10' } });
@@ -108,15 +116,24 @@ it('prices only the selected Solana wallet and discards the result on wallet cha
   fireEvent.change(await screen.findByLabelText('Target USD credit ($)'), { target: { value: '10' } });
   fireEvent.click(screen.getByRole('button', { name: 'Get estimate' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
-  expect(screen.queryByText('0.101 SOL')).toBeNull();
+  expect(screen.getByText(/Estimated 0.101 SOL/)).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Choose payment wallet' })).getByText(/To your USD balance · uid123/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Wallet 1/ }));
-  const getFee = () => screen.getByRole('button', { name: 'Get network fee for this wallet' });
-  fireEvent.click(getFee());
+  const apply = () => screen.getByRole('button', { name: 'Use built-in wallet' });
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.click(apply());
   expect(await screen.findByText('0.100012345 SOL')).toBeInTheDocument();
   expect(request.mock.calls[1]?.[2]).toMatchObject({ body: { walletAddress: a } });
+  fireEvent.click(screen.getByRole('button', { name: 'Change wallet' }));
+  const search = screen.getByRole('searchbox', { name: 'Search wallets' });
+  fireEvent.change(search, { target: { value: 'unknown' } });
+  expect(screen.getByText('No matching wallet')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Use built-in/ })).toBeNull();
+  fireEvent.change(search, { target: { value: b.slice(-7) } });
   fireEvent.click(screen.getByRole('button', { name: /Wallet 2/ }));
   expect(screen.queryByText('0.100012345 SOL')).toBeNull();
-  fireEvent.click(getFee());
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.click(apply());
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(request.mock.calls[2]?.[2]).toMatchObject({ body: { walletAddress: b } });
   expect(screen.queryByText('0.100012345 SOL')).toBeNull();
@@ -175,7 +192,7 @@ it.each([
   fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
   expect(!!screen.queryByText(/account already upgraded/)).toBe(asset.symbol === 'ETH');
   fireEvent.click(screen.getByRole('button', { name: /Base wallet/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use built-in wallet' }));
   expect(await screen.findByText('Estimated network fee before signing (included in total)')).toBeInTheDocument();
   expect(screen.getByText(`${pay} ${asset.symbol}`)).toBeInTheDocument();
   expect(request.mock.calls[1]?.[2]).toMatchObject({ body: { assetId: asset.id, walletAddress: wallet } });
@@ -211,7 +228,7 @@ it.each(['TRX', 'USDT'])('validates delegated Nile resources in the %s wallet es
   fireEvent.click(screen.getByRole('button', { name: 'Get estimate' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
   fireEvent.click(screen.getByRole('button', { name: /Nile wallet/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use built-in wallet' }));
   expect(await screen.findByText('Estimated platform-delegated bandwidth (points)')).toBeInTheDocument();
   expect(screen.getByText(String(evidence.delegatedBandwidth))).toBeInTheDocument();
   expect(screen.getByText('0 TRX · $0')).toBeInTheDocument();
@@ -243,7 +260,7 @@ it('shows the W5 relay advance and remainder separately from the fee included in
   fireEvent.click(screen.getByRole('button', { name: 'Get estimate' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
   fireEvent.click(screen.getByRole('button', { name: /Tonkeeper testnet/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use external wallet' }));
   expect(await screen.findByText('0.011246787 TON')).toBeInTheDocument();
   expect(screen.getByText('0.001246787 TON · $0.001246787')).toBeInTheDocument();
   expect(screen.getByText('0.003 TON')).toBeInTheDocument();
@@ -283,24 +300,29 @@ it('quotes TON test USDT in token units and keeps refund and wallet reserve outs
   }
 });
 
-it('recovers a saved wallet quote by its original idx when the response is lost and the offer expires', async () => {
+it.each([false, true])('only looks up the original quote after a lost confirmation (expired: %s)', async expired => {
   const wallet = '0xecd14F7586f5053CECae148Ae26309C2277D86A8';
+  const asset = { ...network.assets[1]!, contract: '0x036CbD53842c5426634e7929541eC2318f3dCF7e' };
   const terms = { ...quote(), walletAddress: wallet, walletFeePreview: true, feeBlockHash: '0x' + 'a'.repeat(64),
-    quoteIdx: '1'.repeat(32), maxGas: '0.0001' };
+    quoteIdx: '1'.repeat(32), maxGas: '0.0001', baseGasUsdPerEth: '2000', baseFailureFeeCapUsd: '0.20',
+    baseFeePayer: '0x' + '3'.repeat(40), baseRecipient: '0x' + '2'.repeat(40), baseValidBefore: Math.floor(Date.now() / 1000) + 330 };
   const request = vi.spyOn(client, 'userRequest')
     .mockImplementationOnce(async (_path, decode) => decode({ data: terms }))
     .mockRejectedValueOnce(new Error('connection lost after confirmation'))
     .mockImplementationOnce(async (_path, decode) => decode({ data: { quote: terms, confirmedAt: terms.quotedAt + 1 } }));
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><DepositEstimate asset={network.assets[1]!} native={network.assets[0]!} target="10" walletAddress={wallet}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><DepositEstimate asset={asset} native={network.assets[0]!} target="10" walletAddress={wallet} local={{ userIdx: "payer", walletId: "base" }}/></I18nextProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Get network fee for this wallet' }));
   expect(await screen.findByText('Maximum network fee included in this quote')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Confirm quote' }));
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(request.mock.calls[1]?.[0]).toBe('/v1/user/deposit-quotes/confirm');
   expect(request.mock.calls[1]?.[2]?.body).toEqual({ quoteIdx: terms.quoteIdx });
-  vi.spyOn(Date, 'now').mockReturnValue(terms.expiresAt + 1000);
-  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(screen.queryByRole('button', { name: 'Get network fee for this wallet' })).toBeNull();
+  if (expired) {
+    vi.spyOn(Date, 'now').mockReturnValue(terms.expiresAt + 1000);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  }
   fireEvent.click(await screen.findByRole('button', { name: 'Check confirmation' }));
   expect(await screen.findByText(new RegExp(terms.quoteIdx))).toBeInTheDocument();
   expect(request.mock.calls[2]?.[0]).toBe('/v1/user/deposit-quotes/' + terms.quoteIdx);
@@ -510,13 +532,12 @@ it('keeps the recipient fixed between the SOL estimate and wallet quote and reje
     return decode({ data: walletAddress ? { ...terms, walletAddress, messageSha256: 'a'.repeat(64) } : { ...terms, beneficiaryIdx } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><BeneficiaryDeposit userIdx="payer" beneficiaryIdx={beneficiaryIdx} target="10" selected disabled={false} onSelect={vi.fn()}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><BeneficiaryDeposit userIdx="payer" beneficiaryIdx={beneficiaryIdx} target="10" selected disabled={false} onSelect={vi.fn()} onClose={vi.fn()}/></I18nextProvider>);
   fireEvent.click(await screen.findByRole('button', { name: 'Get estimate' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Choose payment wallet' }));
   fireEvent.click(await screen.findByRole('button', { name: /Pay wallet/ }));
   expect(screen.queryByRole('button', { name: 'Get network fee for this wallet' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Use built-in wallet' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Get network fee for this wallet' }));
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(preview).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('button', { name: 'Confirm quote' })).toBeNull();
@@ -626,4 +647,38 @@ it('shows the Base payer reserve when funds are insufficient and keeps the walle
   expect(await screen.findByText(/requires \$0\.20 of available USD/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Confirm quote' })).toBeNull();
   expect(api).toHaveBeenCalledOnce();
+});
+
+it('allows a cancelled unlock to retry, but only queries the original after sending a signature', async () => {
+  const idx = '6'.repeat(32), assetId = 'base-sepolia:usdc';
+  const terms = { ...quote(), quoteIdx: idx, deadline: Date.now() + 30000, baseValidBefore: Math.floor(Date.now() / 1000) + 300 };
+  const submit = vi.spyOn(baseOrders, 'authorizeBaseDeposit')
+    .mockRejectedValueOnce(new Error('unlock cancelled'))
+    .mockImplementationOnce(async (_user, _wallet, _quote, _deadline, _signal, sending) => {
+      sending!();
+      throw new Error('response lost');
+    });
+  const lookup = vi.spyOn(baseOrders, 'getBaseOrder')
+    .mockResolvedValueOnce({ assetId, quoteIdx: idx, state: 'awaiting_signature' })
+    .mockResolvedValueOnce({ assetId, quoteIdx: idx, state: 'credited', creditedUsd: '10.00', txHash: '0x' + '9'.repeat(64) });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<MemoryRouter><I18nextProvider i18n={i18n}>
+    <BaseDepositOrder idx={idx} quote={terms} local={{ userIdx: 'payer', walletId: 'base' }}/>
+  </I18nextProvider></MemoryRouter>);
+  const sign = () => screen.queryByRole('button', { name: 'Authorize Base USDC deposit' });
+  const check = () => screen.getByRole('button', { name: 'Check Base deposit status' });
+  fireEvent.click(sign()!);
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(sign()).toBeEnabled();
+  fireEvent.click(sign()!);
+  expect(await screen.findByText(/Submission status unknown/)).toBeInTheDocument();
+  expect(sign()).toBeNull();
+  fireEvent.click(check());
+  await waitFor(() => expect(check()).toBeEnabled());
+  expect(sign()).toBeNull();
+  expect(screen.queryByRole('link')).toBeNull();
+  fireEvent.click(check());
+  expect(await screen.findByRole('link')).toHaveAttribute('href', '/records?kind=usd_balance');
+  expect(lookup.mock.calls.map(([id]) => id)).toEqual([idx, idx]);
+  expect(submit).toHaveBeenCalledTimes(2);
 });

@@ -229,7 +229,7 @@ export function getTonOrder(idx: string, signal: AbortSignal, quote?: Pick<Depos
   if (!idxPattern.test(idx)) throw new TypeError('Invalid TON quote ID');
   return userRequest(path + idx, v => orderData(v, idx, quote), { signal });
 }
-export async function authorizeTonDeposit(user: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
+export async function authorizeTonDeposit(user: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal, onSubmit?: () => void) {
   const d = tonDepositDigests(q), idx = q.quoteIdx!;
   const original = await getTonOrder(idx, signal, q);
   if (original.tonFailureFeeCapUsd !== q.tonFailureFeeCapUsd) throw new TypeError('TON order reserve differs from quote');
@@ -248,6 +248,7 @@ export async function authorizeTonDeposit(user: string, walletId: string, q: Dep
     } finally { key.secretKey.fill(0); }
   });
   check();
+  onSubmit?.();
   const o = await userRequest(path + 'authorize', v => orderData(v, idx, q), { method: 'POST', body, signal });
   if (o.tonFailureFeeCapUsd !== q.tonFailureFeeCapUsd || o.state === 'awaiting_signature' || o.state === 'expired') throw new TypeError('Missing TON authorization');
   return o;

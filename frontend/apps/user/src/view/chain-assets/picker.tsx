@@ -1,3 +1,4 @@
+import './coin-icon.less';
 import { useState } from 'react';
 import { Popup } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';

@@ -110,6 +110,21 @@ function financialRequests(page: Page) {
   });
   return paths;
 }
+test('Mini App keeps the recipient and opens only the guide for a wallet-funded top-up', async ({ page }) => {
+  await openMiniApp(page);
+  await page.evaluate(() => { location.hash = '/pay?manual=1'; });
+  await page.getByLabel('Recipient ID', { exact: true }).fill(recipientIdx);
+  await page.getByLabel('Transfer amount (USD)').fill('10');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Review payment' })).toBeVisible();
+  const requests = financialRequests(page);
+  await page.getByRole('button', { name: 'Pay from a blockchain wallet' }).click();
+  await expect(page.getByRole('dialog')).toContainText('verify the recipient again');
+  await page.getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByText(recipientIdx, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirm payment', exact: true })).toBeEnabled();
+  expect(requests).toEqual([]);
+});
 test('Mini App routes pasted chain codes and raw address links to the guide before any payment', async ({ page }) => {
   await openMiniApp(page);
   const requests = financialRequests(page);

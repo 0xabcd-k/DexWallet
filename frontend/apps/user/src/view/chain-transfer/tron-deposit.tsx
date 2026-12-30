@@ -16,16 +16,20 @@ export function TronDepositOrder({ idx, local, quote, expired }: {
 }) {
   const { t } = useTranslation();
   const [order, setOrder] = useState<TronDepositOrderData>(), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
+  const [submitted, setSubmitted] = useState(false);
   const active = useRef<AbortController>();
   useEffect(() => () => active.current?.abort(), []);
   async function run(sign: boolean) {
+    if (busy || sign && (submitted || expired)) return;
     const request = new AbortController();
     active.current = request; setBusy(true); setError(undefined);
     try {
       let result;
       if (sign && quote && local) {
         await nativeCatalog.set({ key: lastTronQuoteKey(local.userIdx, !!quote.beneficiaryIdx), value: idx });
-        result = await authorizeTronDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal);
+        result = await authorizeTronDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal, () => {
+          setSubmitted(true); setOrder(undefined);
+        });
       } else result = await getTronOrder(idx, request.signal);
       if (quote && (result.assetId !== quote.assetId || result.beneficiaryIdx !== quote.beneficiaryIdx || (result.txId && result.txId !== quote.messageSha256))) throw new TypeError('Unexpected Nile order transaction');
       if (!request.signal.aborted) setOrder(result);
@@ -41,7 +45,8 @@ export function TronDepositOrder({ idx, local, quote, expired }: {
     {quote && token && <dl><dt>{t('tronTokenContract')}</dt><dd className="chain-address">{nileDepositUSDTContract}</dd>
       <dt>{t('tronEnergyLimit')}</dt><dd>{nileDepositEnergyLimitSun / 1_000_000} TRX</dd></dl>}
     {quote && <p>{t(token ? 'tronTokenResourceNotice' : 'tronResourceNotice')}</p>}
-    {local && (!order || order.state === 'awaiting_signature') && <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote?.beneficiaryIdx ? 'tronSignBeneficiary' : 'tronSign', { asset, beneficiary: quote?.beneficiaryIdx })}</Button>}
+    {!submitted && local && (!order || order.state === 'awaiting_signature') && <Button color="primary" block disabled={busy || expired} onClick={() => void run(true)}>{t(quote?.beneficiaryIdx ? 'tronSignBeneficiary' : 'tronSign', { asset, beneficiary: quote?.beneficiaryIdx })}</Button>}
+    {submitted && !order && <p role="status">{t(busy ? 'common:loading' : 'topUpUncertain')}</p>}
     <Button disabled={busy} onClick={() => void run(false)}>{t(quote || order ? 'tronLookupAsset' : 'tronLookup', { asset })}</Button>
     {error !== undefined && <Failure error={error}/>}
     {order && <TronReceipt order={order}/>}

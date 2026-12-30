@@ -89,7 +89,7 @@ export function getTronOrder(idx: string, signal: AbortSignal) {
   if (!id.test(idx)) throw new TypeError('Invalid Nile order ID');
   return userRequest(orders + idx, v => orderData(v, idx), { signal });
 }
-export async function authorizeTronDeposit(userIdx: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal) {
+export async function authorizeTronDeposit(userIdx: string, walletId: string, q: DepositQuoteData, deadline: number, signal: AbortSignal, onSubmit?: () => void) {
   const { tx, order } = nileDepositDigests(q), idx = q.quoteIdx!;
   const original = await getTronOrder(idx, signal);
   if (original.assetId !== q.assetId || original.beneficiaryIdx !== q.beneficiaryIdx || (original.txId && original.txId !== q.messageSha256)) throw new TypeError('Unexpected Nile order transaction');
@@ -111,6 +111,7 @@ export async function authorizeTronDeposit(userIdx: string, walletId: string, q:
     } finally { key.wipePrivateData(); root.wipePrivateData(); }
   });
   check();
+  onSubmit?.();
   const accepted = await userRequest(orders + 'authorize', v => orderData(v, idx), { method: 'POST', body, signal });
   if (accepted.assetId !== q.assetId || accepted.beneficiaryIdx !== q.beneficiaryIdx || accepted.txId !== q.messageSha256) throw new TypeError('Missing Nile deposit authorization');
   return accepted;

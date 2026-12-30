@@ -62,7 +62,7 @@ function DollarAccount({ userIdx }: { userIdx: string }) {
     <Records key={statementRevision} usdOnly/>
     <div className="usd-history">
       {NativeDeposits && <Suspense fallback={<p role="status">{t('common:loading')}</p>}>
-        <NativeDeposits userIdx={userIdx} open={depositOpen} onClose={() => setDepositOpen(false)}/>
+        <NativeDeposits userIdx={userIdx} open={depositOpen} onClose={() => { setDepositOpen(false); refreshBalance(); refreshStatement(); }}/>
       </Suspense>}
       {launch.mode === 'telegram' && <PendingDeposits onRefresh={() => { refreshBalance(); refreshStatement(); }}/>}
       <WithdrawalHistory/>

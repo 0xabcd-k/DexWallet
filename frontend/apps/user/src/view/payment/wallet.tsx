@@ -6,10 +6,28 @@ import { TonBrands } from './ton-brands';
 
 export type PaymentWallet = { id: string; name: string; address: string; source?: 'local' | 'external'; connection?: TonConnection };
 
-export function WalletSelection({ wallets, selected, network, children, cancel, useWallet, tonNetwork, externalDetails }: {
+export function usePaymentSources(wallets: PaymentWallet[]) {
+  const [selected, setSelected] = useState('');
+  const [temporary, setTemporary] = useState<PaymentWallet>();
+  useEffect(() => {
+    const connection = temporary?.connection;
+    if (!connection) return;
+    const stop = connection.subscribe(() => {
+      if (connection.getSnapshot().wallet?.account.address !== temporary.address) {
+        setTemporary(undefined);
+        setSelected(id => id === temporary.id ? '' : id);
+      }
+    });
+    return () => { stop(); connection.dispose(); };
+  }, [temporary]);
+  const sources = temporary ? [...wallets.filter(w => w.source !== 'external'), temporary] : wallets;
+  return { sources, selected, setSelected, setTemporary };
+}
+
+export function WalletSelection({ wallets, selected, network, children, cancel, useWallet, tonNetwork, externalDetails, searchable }: {
   wallets: PaymentWallet[]; selected: string; network: string; children: ReactNode;
   cancel: () => void; useWallet: (wallet: PaymentWallet, connected?: PaymentWallet) => void;
-  tonNetwork?: string | undefined; externalDetails?: (wallet: PaymentWallet) => ReactNode;
+  searchable?: boolean; tonNetwork?: string | undefined; externalDetails?: (wallet: PaymentWallet) => ReactNode;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(selected);
@@ -22,9 +40,13 @@ export function WalletSelection({ wallets, selected, network, children, cancel, 
       setConnected(undefined); setDraft(''); candidate.current?.dispose();
     }
   }), [connected]);
-  const internal = wallets.filter(w => w.source !== 'external');
+  const [search, setSearch] = useState('');
+  const matches = (w: PaymentWallet) => [w.name, w.address, t(w.source === 'external' ? 'chainExternal' : 'chainLocal')]
+    .some(value => value.toLowerCase().includes(search.trim().toLowerCase()));
+  const internal = wallets.filter(w => w.source !== 'external' && matches(w));
   const local = internal.find(w => w.id === draft) ?? internal[0];
-  const external = connected ?? wallets.find(w => w.source === 'external');
+  const remoteWallet = connected ?? wallets.find(w => w.source === 'external');
+  const external = remoteWallet && matches(remoteWallet) ? remoteWallet : undefined;
   const chosen = external?.id === draft ? external : internal.find(w => w.id === draft);
   function card(wallet: PaymentWallet | undefined, remote: boolean) {
     const label = t(remote ? 'chainExternal' : 'chainLocal');
@@ -44,18 +66,20 @@ export function WalletSelection({ wallets, selected, network, children, cancel, 
     <div className="source-context"><small>{network}</small>{children}</div>
     {brands && tonNetwork ? <TonBrands network={tonNetwork} connected={wallet => {
       candidate.current?.dispose(); candidate.current = wallet.connection;
-      setConnected(wallet); setDraft(wallet.id); setBrands(false);
+      setSearch(''); setConnected(wallet); setDraft(wallet.id); setBrands(false);
     }}/> : <>
-      {card(local, false)}
+      {searchable && <input type="search" value={search} aria-label={t('nativeSearch')} placeholder={t('nativeSearch')}
+        onChange={e => setSearch(e.target.value)}/>}
+      {(!search.trim() || local) && card(local, false)}
       {internal.length > 1 && <label>{t('reviewAccount')}
         <select value={local?.id} onChange={e => setDraft(e.target.value)}>
           {internal.map(w => <option key={w.id} value={w.id}>{w.name} · {w.address}</option>)}
         </select>
       </label>}
-      {card(external, true)}
+      {(!search.trim() || external) && card(external, true)}
       {external && chosen === external && externalDetails?.(external)}
       {external && tonNetwork && <button type="button" className="review-link" onClick={() => setBrands(true)}>{t('reviewSwitchExternal')}</button>}
-      {!local && !external && !tonNetwork && <p role="status">{t('chainNoCompatibleWallet')}</p>}
+      {!local && !external && (search.trim() || !tonNetwork) && <p role="status">{t(search.trim() ? 'topUpNoMatch' : 'chainNoCompatibleWallet')}</p>}
       <button type="button" className="review-primary" disabled={!chosen} onClick={() => {
         if (chosen) {
           // Hand off a newly connected source even when the payer uses the local account.

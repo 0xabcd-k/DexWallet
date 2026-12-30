@@ -22,7 +22,9 @@ export function SolReceipt({ order }: { order: SolDepositOrderData }) {
       {order.actualFundingLamports !== undefined && <><dt>{t('solDepositFunding')}</dt><dd>{order.actualFundingLamports} lamports</dd></>}</dl>}</>;
 }
 
-export function SolDepositLookup({ idx, initial }: { idx: string; initial?: SolDepositOrderData }) {
+export function SolDepositLookup({ idx, initial, quote, submissionError }: {
+  idx: string; initial?: SolDepositOrderData; quote?: DepositQuoteData; submissionError?: unknown;
+}) {
   const { t } = useTranslation();
   const [order, setOrder] = useState(initial), [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
   const active = useRef<AbortController>();
@@ -32,11 +34,15 @@ export function SolDepositLookup({ idx, initial }: { idx: string; initial?: SolD
     active.current = request; setBusy(true); setError(undefined);
     try {
       const o = await getSolOrder(idx, request.signal);
+      if (quote && (o.beneficiaryIdx !== quote.beneficiaryIdx || o.assetId !== quote.assetId || o.orderIdx !== quote.solOrderIdx ||
+        o.messageSha256 !== quote.messageSha256)) throw new TypeError('Solana order differs from quote');
       if (!request.signal.aborted) setOrder(o);
     } catch (e) { if (!request.signal.aborted) setError(e); }
     finally { if (!request.signal.aborted) setBusy(false); }
   }
-  return <><Button disabled={busy} onClick={() => void lookup()}>{t('solDepositLookup')}</Button>
+  return <>
+    {submissionError !== undefined && !order && <><Failure error={submissionError}/><p role="status">{t('topUpUncertain')}</p></>}
+    <Button disabled={busy} onClick={() => void lookup()}>{t('solDepositLookup')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {order && <SolReceipt order={order}/>}</>;
 }
@@ -59,23 +65,26 @@ export function SolDepositAuthorization({ local, quote, expired }: {
 }) {
   const { t } = useTranslation();
   const [order, setOrder] = useState<SolDepositOrderData>(), [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const active = useRef<AbortController>();
   useEffect(() => () => active.current?.abort(), []);
   async function sign() {
-    if (busy || expired || !quote.quoteIdx) return;
+    if (submitted || busy || expired || !quote.quoteIdx) return;
     const request = new AbortController();
     active.current = request; setBusy(true); setError(undefined);
     try {
       await nativeCatalog.set({ key: lastSolQuoteKey(local.userIdx, !!quote.beneficiaryIdx), value: quote.quoteIdx });
       request.signal.throwIfAborted();
-      const accepted = await authorizeSolDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal);
+      const accepted = await authorizeSolDeposit(local.userIdx, local.walletId, quote, quote.deadline, request.signal, () => setSubmitted(true));
       if (!request.signal.aborted) setOrder(accepted);
     } catch (e) { if (!request.signal.aborted) setError(e); }
     finally { if (!request.signal.aborted) setBusy(false); }
   }
-  if (order) return <SolDepositLookup idx={order.quoteIdx} initial={order}/>;
+  if (order) return <SolDepositLookup idx={order.quoteIdx} initial={order} quote={quote}/>;
+  if (submitted) return busy ? <p role="status">{t('common:loading')}</p> :
+    <SolDepositLookup idx={quote.quoteIdx!} quote={quote} submissionError={error}/>;
   return <><dl><dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.solRecipient}</dd>
     <dt>{t('solDepositSponsor')}</dt><dd className="chain-address">{quote.solFeePayer}</dd></dl>
     <Button color="primary" block disabled={busy || expired} onClick={() => void sign()}>{t('solDepositSign')}</Button>
-    {error !== undefined && <><Failure error={error}/><SolDepositLookup idx={quote.quoteIdx!}/></>}</>;
+    {error !== undefined && <><Failure error={error}/><SolDepositLookup idx={quote.quoteIdx!} quote={quote}/></>}</>;
 }

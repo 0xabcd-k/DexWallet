@@ -173,7 +173,7 @@ export async function signLocalSolDeposit(userIdx: string, walletId: string, q: 
   return signLocalSolMessage(userIdx, walletId, q.walletAddress!, checkedSolMessage(q, o), signal);
 }
 
-export async function authorizeSolDeposit(userIdx: string, walletId: string, quote: DepositQuoteData, deadline: number, signal: AbortSignal) {
+export async function authorizeSolDeposit(userIdx: string, walletId: string, quote: DepositQuoteData, deadline: number, signal: AbortSignal, onSubmit?: () => void) {
   const idx = quote.quoteIdx!;
   const read = (value: unknown) => orderData(value, idx);
   const order = await userRequest(orders + 'prepare', read, { method: 'POST', body: { quoteIdx: idx }, signal });
@@ -186,6 +186,7 @@ export async function authorizeSolDeposit(userIdx: string, walletId: string, quo
   checkTime();
   const userSignature = await signLocalSolDeposit(userIdx, walletId, quote, order, signal);
   checkTime();
+  onSubmit?.();
   const accepted = await userRequest(orders + 'authorize', read, { method: 'POST', body: { quoteIdx: idx, userSignature, solFailureFeeCapUsd: quote.solFailureFeeCapUsd }, signal });
   if (accepted.solFailureFeeCapUsd !== quote.solFailureFeeCapUsd || accepted.beneficiaryIdx !== quote.beneficiaryIdx || accepted.state !== 'accepted' || accepted.assetId !== quote.assetId || accepted.orderIdx !== order.orderIdx || accepted.messageSha256 !== order.messageSha256) throw new TypeError('Invalid SOL acceptance');
   return accepted;

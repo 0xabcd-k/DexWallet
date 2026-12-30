@@ -17,7 +17,8 @@ export async function installNativeLifecycle(router: ReturnType<typeof createUse
   const open = (url: string) => {
     const target = nativeDestination(url);
     // A warm wallet return must not discard an in-progress payment or imply approval.
-    if (target === '/wallet-connections' && ['/pay', '/chain-transfer'].includes(router.state.location.pathname)) return;
+    if (target === '/wallet-connections' && (['/pay', '/chain-transfer'].includes(router.state.location.pathname) ||
+      (router.state.location.pathname === '/balance' && paymentBackButton()))) return;
     if (target) return router.navigate(target);
   };
   await app.addListener('appUrlOpen', event => { void open(event.url); });
