@@ -5,36 +5,44 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { TaskData, TaskListData } from '@dexwallet/api-contract/platform';
 import { getTasks, getTask } from '../../api/tasks';
 import { Failure, useAuth } from '../../auth/context';
-import { safeReturn } from '../../app/navigation';
+import { taskSource } from './visit';
+import { TaskRow } from './row';
 import { TaskFlow } from './poster';
 import './style.less';
 import './poster.less';
 import { ClaimPanel } from './claim';
 
-export default function Tasks() {
-  const auth = useAuth();
-  return <TaskList key={auth.session.generation} />;
+const REWARD_PAGE_TASKS = 3;
+
+export default function Tasks({ embedded = false }: { embedded?: boolean }) {
+  const { session } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const before = embedded ? '' : params.get('before') ?? '';
+  if (!session.credential) return null;
+  return <TaskList key={`${session.generation}:${before}`} embedded={embedded} before={before}
+    page={cursor => setParams(cursor ? { before: cursor } : {}, { replace: true })} />;
 }
-function TaskList() {
+
+function TaskList({ embedded, before, page }: { embedded: boolean; before: string; page: (cursor: string) => void }) {
   const { t } = useTranslation();
-  const [before, setBefore] = useState(''); const [revision, setRevision] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ data?: TaskListData; error?: unknown }>({});
   useEffect(() => {
     const controller = new AbortController(); setState({});
-    void getTasks(before, controller.signal).then(data => { if (!controller.signal.aborted) setState({ data }); }, error => { if (!controller.signal.aborted) setState({ error }); });
+    void getTasks(before, controller.signal, embedded ? REWARD_PAGE_TASKS : undefined).then(
+      data => { if (!controller.signal.aborted) setState({ data }); },
+      error => { if (!controller.signal.aborted) setState({ error }); });
     return () => controller.abort();
-  }, [before, revision]);
-  return <section className="task-page"><h1>{t('tasks')}</h1>
-    <p>{t('taskIntro')}</p>
+  }, [before, embedded, revision]);
+  const from = embedded ? '/rewards' : before ? `/tasks?before=${before}` : '/tasks';
+  return <section className="task-list" aria-label={t('tasks')}>
+    {embedded ? <header><h2>{t('tasks')}</h2><Link to="/tasks" state={{ from }}>{t('taskAll')}</Link></header>
+      : <><h1>{t('tasks')}</h1><p>{t('taskIntro')}</p></>}
     {state.error ? <><Failure error={state.error} /><Button onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button></> : !state.data ? <p role="status">{t('common:loading')}</p> : <>
       {state.data.items.length === 0 && <p>{t('taskEmpty')}</p>}
-      {state.data.items.map(item => <article className="task-card" key={item.idx}><h2><Link to={`/tasks/${item.idx}`} state={{ from: '/tasks' }}>{item.title}</Link></h2>
-        <p>{item.description}</p><p>{t(`taskEligibility_${item.eligibility}`)}</p>
-        {item.sample && <span className="task-sample">{t('taskSample')}</span>}
-        {item.eligibility === 'eligible' && <Link className="task-start" to={`/tasks/${item.idx}`} state={{ from: '/tasks' }}>{t('taskStart')}</Link>}
-      </article>)}
-      {state.data.nextCursor && <Button onClick={() => setBefore(state.data!.nextCursor)}>{t('taskNext')}</Button>}
-      {before && <Button onClick={() => setBefore('')}>{t('taskFirst')}</Button>}
+      {state.data.items.map(item => <TaskRow key={item.idx} task={item} from={from} />)}
+      {!embedded && state.data.nextCursor && <Button onClick={() => page(state.data!.nextCursor)}>{t('taskNext')}</Button>}
+      {before && <Button onClick={() => page('')}>{t('taskFirst')}</Button>}
     </>}
   </section>;
 }
@@ -42,12 +50,12 @@ export function TaskDetail() {
   const { idx = '' } = useParams();
   const { session } = useAuth();
   const { t } = useTranslation();
-  const location = useLocation();
+  const from = taskSource(useLocation().state);
   const [params] = useSearchParams();
   const invitationIdx = params.get('invitationIdx') ?? '';
   const [revision, setRevision] = useState(0);
   return <main className="task-detail">
-    {safeReturn(location.state) === '/tasks' && <Link to="/tasks" replace className="task-back" aria-label={t('back')}>
+    {from && <Link to={from} replace className="task-back" aria-label={t('back')}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
     </Link>}
     <Detail key={`${session.generation}:${idx}:${invitationIdx}:${revision}`} idx={idx} invitationIdx={invitationIdx} refresh={() => setRevision(n => n + 1)} />

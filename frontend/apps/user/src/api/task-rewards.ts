@@ -25,7 +25,7 @@ export type ClaimSubmission = TaskClaimRequest & { idx: string };
 export const submitClaim = (r: ClaimSubmission, signal: AbortSignal) => userRequest(`/v1/user/tasks/${encodeURIComponent(r.idx)}/claim`, decodeCompletion, { method: 'POST', body: r, signal });
 export const claimByRequest = (key: string, signal: AbortSignal) => userRequest(`/v1/user/task-completions/by-request/${encodeURIComponent(key)}`, decodeCompletion, { signal });
 export const getCompletion = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/task-completions/${encodeURIComponent(idx)}`, decodeCompletion, { signal });
-export const getCompletions = (taskIdx: string, before: string, signal: AbortSignal) => userRequest(`/v1/user/task-completions?${new URLSearchParams({ taskIdx, before, limit: '20' })}`, decodeData<TaskCompletionListData>, { signal });
+export const getCompletions = (taskIdx: string, before: string, signal: AbortSignal, limit = 20) => userRequest(`/v1/user/task-completions?${new URLSearchParams({ taskIdx, before, limit: String(limit) })}`, decodeData<TaskCompletionListData>, { signal });
 export const createInvitation = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/tasks/${encodeURIComponent(idx)}/invitation`, decodeData<TaskInvitationData>, { method: 'POST', signal });
 export const getInvitation = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/task-invitations/${encodeURIComponent(idx)}`, decodeData<TaskInvitationData>, { signal });
 export const getRewardSummary = (signal: AbortSignal) => userRequest('/v1/user/reward-summary', decodeData<RewardSummaryData>, { signal });

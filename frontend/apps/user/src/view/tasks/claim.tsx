@@ -4,10 +4,12 @@ import { Button } from 'antd-mobile';
 import { ApiError } from '@dexwallet/api-client';
 import { useTranslation } from '@dexwallet/i18n';
 import type { ClaimPreviewData, TaskCompletionData } from '@dexwallet/api-contract/platform';
-import { claimByRequest, createInvitation, getClaimPreview, submitClaim, type ClaimSubmission } from '../../api/task-rewards';
+import { claimByRequest, getClaimPreview, submitClaim, type ClaimSubmission } from '../../api/task-rewards';
 import { Failure, useAuth } from '../../auth/context';
 import { clearClaim, prepareClaim, readClaim } from './pending';
 import { CompletionResult } from './results';
+import { TaskInvite } from './invite';
+import { useTaskVisit } from './visit';
 import { PersonalRewards, TaskFlow } from './poster';
 
 // These responses require a fresh context. Busy/network/verification failures
@@ -18,11 +20,12 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
   const [preview, setPreview] = useState<ClaimPreviewData>(); const [revision, setRevision] = useState(0);
   const [previewError, setPreviewError] = useState<unknown>(); const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState<ClaimSubmission>(); const [result, setResult] = useState<TaskCompletionData>();
-  const [confirmed, setConfirmed] = useState(false); const [busy, setBusy] = useState(false); const [link, setLink] = useState('');
+  const [confirmed, setConfirmed] = useState(false); const [busy, setBusy] = useState(false);
+  const visit = useTaskVisit(preview);
   const operation = useRef<AbortController | undefined>(undefined);
   const location = useLocation();
   useEffect(() => {
-    const controller = new AbortController(); setPreview(undefined); setPreviewError(undefined); setConfirmed(false); setLink('');
+    const controller = new AbortController(); setPreview(undefined); setPreviewError(undefined); setConfirmed(false);
     void getClaimPreview(idx, invitationIdx, controller.signal).then(p => { if (!controller.signal.aborted) setPreview(p); }, e => { if (!controller.signal.aborted) setPreviewError(e); });
     return () => controller.abort();
   }, [idx, invitationIdx, revision]);
@@ -64,6 +67,7 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
     if (!preview || !preview.task.claimAvailable || (preview.mode === 'help' && !confirmed)) return;
     const saved = await prepareClaim(userIdx, { idx, mode: preview.mode, invitationIdx: preview.invitationIdx, expectedTaskRevision: preview.taskRevision, expectedIdentityRevision: preview.identityRevision, expectedParticipantStage: preview.participantStage });
     if (controller.signal.aborted) return;
+    visit.forget();
     setPending(saved.request);
     if (!saved.existing) await execute(saved.request, false, controller);
   }
@@ -94,11 +98,7 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
     {!preview && !pending && !result && previewError === undefined && <p role="status">{t('common:loading')}</p>}
     <div className="task-links">
       {invitationIdx && !pending && !result && <Link to={`/tasks/${idx}`} state={location.state} replace>{t('claimSelfInstead')}</Link>}
-      {preview?.canInvite && !pending && <Button disabled={busy} onClick={() => { void run(async controller => {
-        const invitation = await createInvitation(idx, controller.signal);
-        if (!controller.signal.aborted) { const target = new URL(window.location.href); target.search = ''; target.hash = invitation.path; setLink(auth.launch.mode === 'telegram' && invitation.telegramUrl ? invitation.telegramUrl : invitation.url || target.toString()); }
-      }); }}>{t('claimCreateInvite')}</Button>}
-      {link && <label>{t('claimInviteLink')}<input readOnly value={link} onFocus={e => e.currentTarget.select()} /></label>}
+      {preview?.canInvite && !pending && <TaskInvite idx={idx} title={preview.task.title} disabled={busy} />}
       <Link to={`/task-completions?taskIdx=${idx}`}>{t('claimHistory')}</Link>
     </div>
   </section>;

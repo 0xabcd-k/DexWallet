@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { envelope, mockAccount, seedSession } from './auth-fixture';
+import { envelope, mockAccount, seedSession, userIdx } from './auth-fixture';
 const base = 'http://127.0.0.1:5173';
 const taskIdx = '03333333333333333'; const invitationIdx = '04444444444444444'; const completionIdx = '05555555555555555';
 const task = { idx: taskIdx, kind: 'telegram_channel_follow', title: 'Reward sample', description: 'No real channel subscription needed.', requiredIdentity: 'telegram', startsAt: '2026-01-01T00:00:00Z', endsAt: '2027-01-01T00:00:00Z', eligibility: 'eligible', sample: true, claimAvailable: true, rewardsAvailable: true };
@@ -8,12 +8,18 @@ const completed = { idx: completionIdx, taskIdx, taskTitle: task.title, mode: 's
 async function fixture(page: Page, help = false, loggedIn = true) {
   const account = await mockAccount(page); account.nickname = 'Alex Chen'; account.telegram = true;
   if (loggedIn) await seedSession(page);
-  const state = { completed: false, stage: 'first', posts: 0, checks: 0, commission: '0', title: task.title, description: task.description };
+  const state = { completed: false, stage: 'first', posts: 0, checks: 0, invitations: 0, identityRevision: 1, commission: '0', title: task.title, description: task.description, pro: false };
   const item = () => ({ ...task, title: state.title, description: state.description, eligibility: state.completed ? 'completed' : 'eligible', claimAvailable: !state.completed });
+  await page.route('**/api/v1/user/tasks?*', route => route.fulfill({ json: envelope({ items: [item()], nextCursor: '' }) }));
+  await page.route(`**/api/v1/user/tasks/${taskIdx}/invitation`, route => {
+    state.invitations++;
+    return route.fulfill({ json: envelope({ idx: invitationIdx, taskIdx, inviterIdx: userIdx, inviterNickname: account.nickname,
+      inviterAvatarUrl: '', path: `/tasks/${taskIdx}?invitationIdx=${invitationIdx}`, startParam: `task_${invitationIdx}`, url: '', telegramUrl: '' }) });
+  });
   await page.route(`**/api/v1/user/tasks/${taskIdx}`, route => route.fulfill({ json: envelope(item()) }));
   await page.route(`**/api/v1/user/task-invitations/${invitationIdx}`, route => route.fulfill({ json: envelope({ idx: invitationIdx, taskIdx, inviterIdx: '08888888888888888', inviterNickname: 'Inviter Jane', inviterAvatarUrl: '', path: 'https://untrusted.example/', startParam: `task_${invitationIdx}`, url: '', telegramUrl: '' }) }));
   await page.route(`**/api/v1/user/tasks/${taskIdx}/check`, route => { state.checks++; return route.fulfill({ json: envelope({ task: item(), outcome: 'member', checkedAt: '2026-11-14T00:00:00Z' }) }); });
-  await page.route(`**/api/v1/user/tasks/${taskIdx}/claim-preview?*`, route => route.fulfill({ json: envelope({ task: item(), mode: help ? 'help' : 'self', participantStage: state.stage, taskRevision: 1, identityRevision: 1, invitationIdx: help ? invitationIdx : '', inviterIdx: help ? '08888888888888888' : '', inviterNickname: help ? 'Inviter Jane' : '', rewardUsd: state.stage === 'first' ? '1.00' : '0.00', taskPoints: help || state.stage === 'first' ? '0' : '100', commissionPoints: state.commission, proDelta: state.stage === 'first' ? '1000' : '0', proProgress: state.stage === 'first' ? '0' : '1000', pro: false, canInvite: state.stage === 'returning' }) }));
+  await page.route(`**/api/v1/user/tasks/${taskIdx}/claim-preview?*`, route => route.fulfill({ json: envelope({ task: item(), mode: help ? 'help' : 'self', participantStage: state.stage, taskRevision: 1, identityRevision: state.identityRevision, invitationIdx: help ? invitationIdx : '', inviterIdx: help ? '08888888888888888' : '', inviterNickname: help ? 'Inviter Jane' : '', rewardUsd: state.stage === 'first' ? '1.00' : '0.00', taskPoints: help || state.stage === 'first' ? '0' : state.pro ? '350' : '100', commissionPoints: state.commission, proDelta: state.stage === 'first' ? '1000' : '0', proProgress: state.stage === 'first' ? '0' : '1000', pro: state.pro, canInvite: state.stage === 'returning' }) }));
   await page.route(`**/api/v1/user/tasks/${taskIdx}/claim`, route => { state.posts++; state.completed = true; state.stage = 'returning'; return route.fulfill({ json: envelope({ ...completed, mode: help ? 'help' : 'self' }) }); });
   await page.route('**/api/v1/user/task-completions?*', route => route.fulfill({ json: envelope({ items: state.completed ? [completed] : [], nextCursor: '' }) }));
   await page.route(`**/api/v1/user/task-completions/${completionIdx}`, route => route.fulfill({ json: envelope(completed) }));
@@ -169,6 +175,24 @@ test('an invalid invitation offers a deliberate switch to the ordinary task', as
 
 test.describe('Chinese tasks', () => {
   test.use({ locale: 'zh-CN' });
+  test('a Pro task uses the quoted points once and the invitation is scoped to the selected task', async ({ page }) => {
+    const state = await fixture(page);
+    state.stage = 'returning';
+    state.pro = true;
+    state.title = '关注 Telegram 频道';
+    state.description = '加入项目频道，了解最新活动和任务。';
+    await page.goto(`${base}/#/tasks`);
+    const row = page.getByRole('article').filter({ hasText: state.title });
+    await expect(row).toContainText('★ 350');
+    await expect(row).toContainText('Pro ×2');
+    await row.screenshot({ path: `test-results/task-row-zh-${test.info().project.name}.png` });
+    await row.getByRole('button', { name: '去邀请' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(state.title);
+    await expect(dialog.getByRole('textbox')).toHaveValue(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+    await page.screenshot({ path: `test-results/task-share-zh-${test.info().project.name}.png` });
+    expect(state.posts).toBe(0);
+  });
   test('the poster and requirements use the actual task and a simulated Telegram return', async ({ page }) => {
     const state = await fixture(page, true);
     state.title = '关注 Telegram 频道';
@@ -185,4 +209,108 @@ test.describe('Chinese tasks', () => {
     expect(state.checks).toBe(0);
     expect(state.posts).toBe(0);
   });
+});
+
+test('rewards links to the poster, keeps an unchecked return and shows only the settled amount on completion', async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto(`${base}/#/rewards`);
+  const row = page.getByRole('article').filter({ hasText: task.title });
+  await expect(row.getByRole('group', { name: 'Estimated rewards for you' })).toContainText('Pro +1,000');
+  await expect(row.getByRole('button', { name: 'Invite' })).toHaveCount(0);
+  await row.getByRole('link', { name: 'Start task' }).click();
+  await page.getByRole('button', { name: 'Go', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Telegram to start' }).click();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/#/rewards`);
+  await row.getByRole('link', { name: 'Check and claim' }).click();
+  const check = page.getByRole('button', { name: 'Check membership', exact: true });
+  await expect(check).toBeVisible();
+  expect(state.checks).toBe(0);
+  expect(state.posts).toBe(0);
+  await check.click();
+  await page.getByRole('button', { name: 'Check and claim rewards' }).click();
+  await expect(page.getByRole('heading', { name: 'First task reward' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(row.getByRole('button', { name: 'Completed' })).toBeDisabled();
+  const earned = row.getByRole('group', { name: 'Earned' });
+  await expect(earned).toContainText('$1');
+  await expect(earned).toContainText('Pro +1,000');
+  await expect(row).not.toContainText('★ 100');
+  await expect(row.getByRole('button', { name: 'Invite' })).toBeVisible();
+  expect(state.invitations).toBe(0);
+  expect(state.checks).toBe(1);
+  expect(state.posts).toBe(1);
+  await row.screenshot({ path: `test-results/task-row-completed-${test.info().project.name}.png` });
+});
+
+test('a binding change invalidates a return and a completed identity with no personal receipt has no estimated award', async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto(`${base}/#/tasks`);
+  await page.getByRole('link', { name: 'Start task' }).click();
+  await page.getByRole('button', { name: 'Go', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Telegram to start' }).click();
+  state.identityRevision++;
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start task' })).toBeVisible();
+  state.completed = true;
+  await page.route('**/api/v1/user/task-completions?*', route => route.fulfill({ json: envelope({ items: [], nextCursor: '' }) }));
+  const loaded = page.waitForResponse(response => response.url().includes('/task-completions?'));
+  await page.reload();
+  await loaded;
+  await expect(page.getByRole('button', { name: 'Completed' })).toBeDisabled();
+  await expect(page.getByRole('group')).toHaveCount(0);
+  expect(state.posts).toBe(0);
+});
+
+test('task invitations are only created on demand and the copied link opens the same task for the invitee', async ({ page, browser }) => {
+  const state = await fixture(page);
+  state.stage = 'returning';
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
+  }));
+  await page.goto(`${base}/#/tasks?before=02222222222222222`);
+  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toContainText('★ 100');
+  await page.getByRole('link', { name: 'Start task' }).click();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/#/tasks?before=02222222222222222`);
+  const invite = page.getByRole('button', { name: 'Invite', exact: true });
+  await expect(invite).toBeVisible();
+  expect(state.invitations).toBe(0);
+  await invite.click();
+  const modal = page.getByRole('dialog', { name: 'Task invitation link' });
+  await expect(modal).toContainText(task.title);
+  await modal.getByRole('button', { name: 'Copy link' }).click();
+  await expect(modal.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const shared = await page.locator('body').getAttribute('data-copied');
+  expect(shared).toBe(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+  expect(state.invitations).toBe(1);
+  expect(state.posts).toBe(0);
+  const guest = await browser.newPage({ locale: 'en-US' });
+  try {
+    const recipient = await fixture(guest, true);
+    await guest.goto(shared!);
+    await expect(guest.getByText('Helping Inviter Jane')).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Go', exact: true })).toBeVisible();
+    expect(recipient.checks).toBe(0);
+    expect(recipient.posts).toBe(0);
+  } finally { await guest.close(); }
+  await modal.getByRole('link', { name: 'Invitation results' }).click();
+  await expect(page).toHaveURL(`${base}/#/invitations`);
+});
+
+test('copy failure in task details keeps a selectable invitation link and does not create a second invitation', async ({ page }) => {
+  const state = await fixture(page);
+  state.stage = 'returning';
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.goto(`${base}/#/tasks/${taskIdx}`);
+  await page.getByRole('button', { name: 'Invite a friend to this task' }).click();
+  const modal = page.getByRole('dialog', { name: 'Task invitation link' });
+  await modal.getByRole('button', { name: 'Copy link' }).click();
+  await expect(modal.getByRole('status')).toContainText('manually');
+  await expect(modal.getByRole('textbox')).toHaveValue(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+  await modal.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: 'Go', exact: true })).toBeVisible();
+  expect(state.invitations).toBe(1);
+  expect(state.checks).toBe(0);
 });

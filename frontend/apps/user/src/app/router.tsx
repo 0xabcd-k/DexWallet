@@ -9,6 +9,7 @@ import RewardTransfers, { RewardTransferHistory, RewardTransferDetail } from '..
 import Draws, { DrawHistory, DrawDetail } from '../view/draws';
 import InvitationResults from '../view/tasks/invitation-results';
 import Tasks, { TaskDetail } from '../view/tasks';
+import { TaskVisits } from '../view/tasks/visit';
 import { CompletionHistory, CompletionDetail, RewardGrantDetail, InvitationLanding } from '../view/tasks/results';
 import Login from '../view/login';
 import Settings from '../view/settings';
@@ -27,7 +28,7 @@ import '../view/home/style.less';
 function Loading() { const { t } = useTranslation('common'); return <p role="status">{t('loading')}</p>; }
 function Theme() {
   const { i18n } = useTranslation();
-  return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}><div className="mobile-shell"><Outlet /></div></ConfigProvider>;
+  return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}><div className="mobile-shell"><TaskVisits><Outlet /></TaskVisits></div></ConfigProvider>;
 }
 function MainLayout() {
   const { t } = useTranslation(); const location = useLocation();
@@ -39,7 +40,7 @@ function MainLayout() {
 function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
   const fallback = location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/chain-assets' : location.pathname.startsWith('/withdrawals/') ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' ? '/settings' : '/wallet';
-  const backState = location.pathname === '/settings' && location.state?.fromTaskList ? { from: '/tasks' } : undefined;
+  const backState = location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
   return <><header className="mobile-header"><Link to={safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{t(location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/local-wallets' ? 'localWallets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname === '/invitations' ? 'inviteResults' : location.pathname.startsWith('/reward-transfer') ? 'rtTitle' : location.pathname.startsWith('/draw') ? 'drawTitle' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance' ? 'usdBalance' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/login' ? 'signIn' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
 }
 function IdentityRedirect() {

@@ -4,7 +4,7 @@ import { formatTime, useTranslation } from '@dexwallet/i18n';
 import type { ClaimPreviewData, TaskCheckData, TaskData } from '@dexwallet/api-contract/platform';
 import { checkTask } from '../../api/tasks';
 import { getInvitation } from '../../api/task-rewards';
-import { safeReturn } from '../../app/navigation';
+import { taskSource, useTaskVisit } from './visit';
 import { Failure, useAuth } from '../../auth/context';
 import artwork from './task-flight.svg';
 
@@ -91,7 +91,9 @@ export function TaskFlow({ task, preview, refresh, children }: TaskFlowProps) {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const location = useLocation();
-  const [returned, setReturned] = useState(false);
+  const from = taskSource(location.state);
+  const visit = useTaskVisit(preview);
+  const [returned, setReturned] = useState(() => Boolean(from && location.state?.resume && visit.canResume));
   const [result, setResult] = useState<TaskCheckData>();
   const [error, setError] = useState<unknown>();
   const [checking, setChecking] = useState(false);
@@ -133,7 +135,7 @@ export function TaskFlow({ task, preview, refresh, children }: TaskFlowProps) {
         <h1>{t(helping ? 'taskHelpHeadline' : 'taskHeadline')}</h1>
         {preview && <PersonalRewards preview={preview} />}
       </div>
-      <Requirements task={task} preview={preview} onExecute={() => setReturned(true)} />
+      <Requirements task={task} preview={preview} onExecute={() => { if (from) visit.remember(); setReturned(true); }} />
       <small>{task.sample ? t('taskSample') : task.title}</small>
     </section> : <section className="task-summary">
       <h1>{current.title}</h1>
@@ -142,7 +144,7 @@ export function TaskFlow({ task, preview, refresh, children }: TaskFlowProps) {
       {!active ? <>
         <p role="status">{t(`taskEligibility_${current.eligibility}`)}</p>
         <TaskDates task={current} />
-        {current.eligibility === 'telegram_required' && <Link className="task-primary" to="/settings" state={{ from: location.pathname + location.search, fromTaskList: safeReturn(location.state) === '/tasks' }}>{t('taskBindTelegram')}</Link>}
+        {current.eligibility === 'telegram_required' && <Link className="task-primary" to="/settings" state={{ from: location.pathname + location.search, taskSource: from }}>{t('taskBindTelegram')}</Link>}
         <Link to="/tasks">{t('taskAll')}</Link>
       </> : <>
         {current.sample && <p className="task-sample-note">{t('taskSampleNotice')}</p>}
@@ -155,7 +157,7 @@ export function TaskFlow({ task, preview, refresh, children }: TaskFlowProps) {
         {!verified && <>
           <p>{t(current.rewardsAvailable ? 'taskReadOnlyNotice' : 'taskPreviewNotice')}</p>
           <button className="task-primary" disabled={checking} onClick={() => void check()}>{t('taskCheck')}</button>
-          <button className="task-text" disabled={checking} onClick={() => { setReturned(false); setError(undefined); setResult(undefined); }}>{t('taskReview')}</button>
+          <button className="task-text" disabled={checking} onClick={() => { visit.forget(); setReturned(false); setError(undefined); setResult(undefined); }}>{t('taskReview')}</button>
         </>}
         {verified && children}
       </>}
