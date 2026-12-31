@@ -1,3 +1,4 @@
+import { CheckoutSplit } from '../../apps/user/src/view/merchant-checkout/split';
 import { chooseWallet } from './choose-wallet';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
@@ -66,11 +67,16 @@ it('updates the combined estimate after changing the USD share and never offers 
       insufficientUsd: first, insufficientSol: !first, expiresAt: Date.now() + 30_000 } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><SolCheckout combined="SOL" row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={row.amountUsd} available="9.99">
+      <SolCheckout combined="SOL" row={row} userIdx="payer" refresh={vi.fn()}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   const share = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
   const preview = screen.getByRole('button', { name: 'Preview USD balance + SOL' });
-  expect(preview).toBeDisabled();
+  expect(preview).toBeEnabled();
   fireEvent.change(share, { target: { value: '10.00' } });
   expect(preview).toBeDisabled();
   fireEvent.change(share, { target: { value: '3.00' } });
@@ -102,7 +108,12 @@ it('quotes the USDC share and distinguishes platform funding from wallet costs',
       failureFeeCapUsd: '0.02', requiredUsd: '3.02', insufficientUsd: false, insufficientUsdc: !first, expiresAt: row.expiresAt } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><SolCheckout combined="USDC" row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={row.amountUsd} available="9.99">
+      <SolCheckout combined="USDC" row={row} userIdx="payer" refresh={vi.fn()}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   const preview = screen.getByRole('button', { name: 'Preview USD balance + USDC' });
@@ -136,7 +147,12 @@ it('binds the combined test USDT estimate to its mint and never signs during pre
       insufficientUsd: false, insufficientToken: attempt === 2, expiresAt: row.expiresAt } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><SolCheckout combined={assetId} row={row} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={row.amountUsd} available="9.99">
+      <SolCheckout combined={assetId} row={row} userIdx="payer" refresh={vi.fn()}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   expect(screen.getByText(mint, { exact: false })).toBeVisible();
@@ -191,7 +207,12 @@ it('recovers a test USDT reservation and refuses a different mint before unlocki
     return decode({ data: { ...reserved, combinedTokenState: 'accepted' } });
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
-  const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined={assetId} row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  const ui = render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={row.amountUsd} available="9.99">
+      <SolCheckout combined={assetId} row={row} userIdx="payer" refresh={refresh}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
@@ -232,7 +253,12 @@ it.each(['SOL', 'USDC'] as const)('reserves and releases the original %s combina
     return decode({ data: { ...q, state: 'released' } });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  const ui = render(<I18nextProvider i18n={i18n}><SolCheckout combined={asset} row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  const ui = render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={row.amountUsd} available="9.99">
+      <SolCheckout combined={asset} row={row} userIdx="payer" refresh={refresh}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3.00' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview USD balance + ' + asset }));

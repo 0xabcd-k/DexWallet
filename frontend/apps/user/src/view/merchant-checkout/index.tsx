@@ -1,3 +1,6 @@
+import { CheckoutSplit } from './split';
+import { hasOriginalPayment, OrderSummary } from './summary';
+import './checkout.less';
 import { CheckoutWrite } from './write';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
@@ -58,19 +61,17 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
   const [row, setRow] = useState<MerchantCheckoutData>(), [budget, setBudget] = useState<Budget>();
   const [error, setError] = useState<unknown>(), [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false);
   const [checkResult, setCheckResult] = useState(false);
-  const [method, setMethod] = useState('balance');
+  const [method, setMethod] = useState('');
+  const [available, setAvailable] = useState<string>();
   const [network, setNetwork] = useState('solana');
   const solAvailable = !!(row?.solPaymentAvailable || row?.solUsdcPaymentAvailable || row?.solTestUsdtAssetId);
-  const trackOriginal = row && (!row.methods.includes('combined') || row.solAttemptStatus || row.baseState || row.tonPaymentState);
   const baseAvailable = row?.baseUsdcAvailable || row?.baseEthAvailable;
   const combinedBaseIdx = row?.combinedBaseUsdcQuoteIdx ?? row?.combinedBaseEthQuoteIdx;
   const baseSymbol = row?.baseAssetId === baseDepositETH ? 'ETH' : 'USDC';
   const combinedTestAsset = isMerchantTestUsdt(row?.combinedTestUsdtAssetId) ? row.combinedTestUsdtAssetId : undefined;
   const combinedNile = row?.combinedNileTrxPreviewAvailable || row?.combinedNileUsdtPreviewAvailable;
   const mini = !import.meta.env.NATIVE_APP && launch.mode === 'telegram';
-  const selectedMethod = mini ? row?.methods.find(v => v === 'balance')
-    : row?.methods.includes(method) ? method : row?.methods[0];
-  const networks = [
+  const channels = import.meta.env.NATIVE_APP ? [
     ...(row?.combinedSolPreviewAvailable ? [{ id: 'combined-sol', name: t('combinedSolMode') }] : []),
     ...(row?.combinedUsdcPreviewAvailable ? [{ id: 'combined-usdc', name: t('combinedUsdcMode') }] : []),
     ...(combinedTestAsset ? [{ id: 'combined-test-usdt', name: t('combinedTestUsdtMode') }] : []),
@@ -82,7 +83,17 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
     ...(baseAvailable ? [{ id: 'base', name: 'Base Sepolia' }] : []),
     ...(row?.nileTrxPreviewAvailable || row?.nileUsdtPreviewAvailable ? [{ id: 'nile', name: 'TRON Nile' }] : []),
     ...(row?.tonPreviewAvailable || row?.tonUsdtPreviewAvailable ? [{ id: 'ton', name: 'TON Testnet' }] : []),
-  ].filter(n => selectedMethod === (n.id.startsWith('combined-') ? 'combined' : 'chain'));
+  ] : [];
+  const canSplit = row?.methods.includes('combined') && channels.some(n => n.id.startsWith('combined-'));
+  const canChain = row?.methods.includes('chain') && channels.some(n => !n.id.startsWith('combined-'));
+  const canBalance = row?.methods.includes('balance') && row.balancePaymentAvailable;
+  const funds = available ? cents(available)! : 0n;
+  const partial = row && funds > 0n && funds < cents(row.amountUsd)!;
+  const defaultMethod = canSplit && partial ? 'combined' : canBalance ? 'balance' :
+    canSplit && funds > 0n ? 'combined' : canChain ? 'chain' : row?.methods[0];
+  const selectedMethod = mini ? row?.methods.find(v => v === 'balance')
+    : row?.methods.includes(method) ? method : defaultMethod;
+  const networks = channels.filter(n => selectedMethod === (n.id.startsWith('combined-') ? 'combined' : 'chain'));
   const selectedNetwork = networks.find(n => n.id === network)?.id ?? networks[0]?.id;
   const previewNetwork = selectedNetwork === 'ton' || selectedNetwork === 'nile' || selectedNetwork === 'combined-nile' || selectedNetwork === 'combined-ton'
     ? selectedNetwork : undefined;
@@ -93,34 +104,43 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
   useEffect(() => {
     const controller = new AbortController(), ticket = session.capture();
     const { signal } = controller;
-    setRow(undefined); setBudget(undefined); setError(undefined);
+    setRow(undefined); setBudget(undefined); setAvailable(undefined); setError(undefined);
     async function read() {
       const v = await userRequest('/v1/user/merchant-checkout', decodeData<MerchantCheckoutData>, { method: 'POST', body: { code }, signal }, ticket);
       if (signal.aborted) return;
-      if (v.shareToken !== token) throw new Error('Order link mismatch');
+      if (v.shareToken !== token || !cents(v.amountUsd)) throw new Error('Order link mismatch');
+      if (!returnsOnly && v.state === 'open' && !hasOriginalPayment(v) && !Number.isSafeInteger(v.expiresAt)) {
+        throw new Error('Missing payment deadline');
+      }
       if (!validReturns(v.combinedReturns)) throw new Error('Invalid combined return progress');
       setRow(v); setCheckResult(false);
-      if (!returnsOnly && v.state === 'open' && v.balancePaymentAvailable) {
-        const [accounts, policy] = await Promise.all([getBalances(signal), getTransferPolicy(ticket)]);
-        if (!signal.aborted) setBudget({ balance: accounts.find(a => a.kind === AccountKind.usd)!.balance, policy });
-      }
+      if (returnsOnly || v.state !== 'open' || hasOriginalPayment(v) || v.expiresAt <= Date.now()) return;
+      const balanceMethod = v.balancePaymentAvailable && v.methods.includes('balance');
+      if (!balanceMethod && !(import.meta.env.NATIVE_APP && v.methods.includes('combined'))) return;
+      const [accounts, policy] = await Promise.all([getBalances(signal), balanceMethod ? getTransferPolicy(ticket, signal) : undefined]);
+      if (signal.aborted) return;
+      const balance = accounts.find(a => a.kind === AccountKind.usd)?.balance;
+      if (!balance || cents(balance) === undefined) throw new Error('Missing available USD');
+      setAvailable(balance);
+      if (policy) setBudget({ balance, policy });
     }
     void read().catch(e => { if (!signal.aborted) setError(e); });
     return () => controller.abort();
   }, [code, token, refresh, returnsOnly]);
 
   useEffect(() => {
-    if (returnsOnly || row?.state !== 'open' || busy || checkResult) return;
+    if (returnsOnly || row?.state !== 'open' || hasOriginalPayment(row) || busy || checkResult) return;
     const resets = [row.expiresAt, Date.parse(budget?.policy.resetAt ?? ''), Date.parse(budget?.policy.restrictedUntil ?? '')];
-    const next = Math.min(row.expiresAt, ...resets.filter(at => at > Date.now()));
-    const id = setTimeout(() => setRefresh(n => n + 1), Math.max(1000, next - Date.now() + 1));
+    const next = Math.min(...resets.filter(at => at > Date.now()));
+    if (!Number.isFinite(next)) return;
+    const id = setTimeout(() => setRefresh(n => n + 1), Math.min(2_147_483_647, next - Date.now() + 1));
     return () => clearTimeout(id);
   }, [row, budget, busy, checkResult, returnsOnly]);
   const refundQuantity = row?.refundTonUsdt ?? row?.refundTon ?? row?.refundEth ?? row?.refundTestUsdt ?? row?.refundUsdc ?? row?.refundSol;
   const refundAsset = row?.refundTonUsdt ? t('merchantTestUsdt') : row?.refundTon ? 'TON' : row?.refundEth ? 'ETH' : row?.refundTestUsdt ? t('merchantTestUsdt') : row?.refundUsdc ? 'USDC' : 'SOL';
   const problem = row && budget ? paymentProblem(row.amountUsd, budget) : '';
   async function confirm() {
-    if (selectedMethod !== 'balance' || running.current || !row?.balancePaymentAvailable || row.state !== 'open' || checkResult || !budget || paymentProblem(row.amountUsd, budget) || row.expiresAt <= Date.now()) return;
+    if (selectedMethod !== 'balance' || running.current || !row?.balancePaymentAvailable || row.state !== 'open' || hasOriginalPayment(row) || checkResult || !budget || paymentProblem(row.amountUsd, budget) || row.expiresAt <= Date.now()) return;
     await write(async () => {
       const paid = await userRequest('/v1/user/merchant-checkout/pay-balance', decodeData<MerchantCheckoutData>, {
         method: 'POST', body: { orderIdx: row.idx, amountUsd: row.amountUsd, shareToken: token },
@@ -130,7 +150,7 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
     });
   }
   async function write(request: () => Promise<void>) {
-    if (running.current || checkResult) return;
+    if (running.current || checkResult || !row || hasOriginalPayment(row) || Date.now() >= row.expiresAt) return;
     running.current = true; setBusy(true); setError(undefined);
     try { await request(); }
     catch (e) { setError(e); setCheckResult(true); }
@@ -142,7 +162,8 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
     {BaseReturns && <Suspense fallback={null}><BaseReturns shareToken={token} refresh={refresh}/></Suspense>}
     {CombinedReturns && <Suspense fallback={null}><CombinedReturns shareToken={token} refresh={refresh}/></Suspense>}
   </>;
-  const query = <Button disabled={busy} onClick={() => setRefresh(n => n + 1)}>{t('orderRefresh')}</Button>;
+  const reload = () => setRefresh(n => n + 1);
+  const query = <Button disabled={busy} onClick={reload}>{t('orderRefresh')}</Button>;
   if (returnsOnly) return <section className="transfer-page return-detail">
     <h1>{t('returnOrder')}</h1>
     {error !== undefined ? <Failure error={error}/> : row ? <>
@@ -156,18 +177,27 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
     </> : <p role="status">{t('common:loading')}</p>}
     {query}
   </section>;
-  return <section className={row?.state === 'open' ? 'transfer-page checkout-review' : 'transfer-page'}><h1>{t('orderCheckout')}</h1>
+  const chainOptions = row && identity.credential && <>
+    {networks.length > 1 && <label>{t(selectedMethod === 'combined' ? 'combinedMethodSelector' : 'merchantNetwork')}
+      <select value={selectedNetwork} onChange={e => setNetwork(e.target.value)}>
+        {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
+      </select>
+    </label>}
+    <Suspense fallback={<p role="status">{t('common:loading')}</p>}>
+      {BaseCheckout && (selectedNetwork === 'base' || combinedBase) &&
+        <BaseCheckout key={selectedNetwork} combined={combinedBase} row={row} userIdx={identity.credential.idx} refresh={reload}/>}
+      {SolCheckout && (selectedNetwork === 'solana' || combinedAsset) &&
+        <SolCheckout key={selectedNetwork} combined={combinedAsset} row={row} userIdx={identity.credential.idx} refresh={reload}/>}
+      {NetworkPreview && previewNetwork &&
+        <NetworkPreview key={previewNetwork} network={previewNetwork} row={row} userIdx={identity.credential.idx} refresh={reload}/>}
+    </Suspense>
+  </>;
+  return <section className="transfer-page checkout-review"><h1>{t('orderCheckout')}</h1>
     {error !== undefined && <Failure error={error}/>}
     {row ? <>
-      <header className="checkout-summary" data-state={row.state}>
-        <h2>{row.title}</h2><p>{t('orderMerchant')} · {row.merchantName}</p>
-        <p>{t('returnOrderNumber')} · <bdi>{row.idx}</bdi></p>
-        <strong>{row.amountUsd} USD</strong><p role="status">{t('order_' + row.state)}</p>
-        {row.state === 'processing' && <p>{t('orderWait')}</p>}
-        {(row.state === 'closed' || row.state === 'expired') && <p>{t('orderEnded')}</p>}
-      </header>
+      <OrderSummary row={row} uncertain={checkResult || busy}/>
       {returns}
-      {row.state === 'paid' ? row.paymentIdx && <>
+      {row.state === 'paid' && row.paymentIdx && <>
         {row.paidMethod && <p>{t('order_' + row.paidMethod)}{row.feeUsd && <> · {t('transferFee')} {row.feeUsd} USD</>}</p>}
         <p>{t('orderReceipt')} · {row.paymentIdx}{!!row.paidAt && <><br/>{new Date(row.paidAt).toLocaleString()}</>}</p>
         {row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
@@ -180,8 +210,7 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
         <p>{t('balanceRefundId')} · {row.refundIdx}</p></section>}
         {(row.paidMethod === 'balance' || (row.refundBalanceUsd && row.refundState === 'refunded')) && <Link to="/balance">{t('orderBill')}</Link>}
         <CheckoutReturn key={refresh} row={row} code={code}/>
-      </>
-        : <p>{t('orderDeadline')} · {new Date(row.expiresAt).toLocaleString()}</p>}
+      </>}
       {row.solPaidUsdc && <p>{t('merchantTokenPaid', { total: row.solPaidUsdc, fee: row.solChargedFeeUsdc, asset: 'USDC' })}</p>}
       {row.solTokenAssetId?.startsWith(solanaTestUSDTPrefix) && row.solPaidToken && <p className="chain-address">
         {t('merchantTokenPaid', { total: row.solPaidToken, fee: row.solChargedFeeToken, asset: t('merchantTestUsdt') })}<br/>{row.solTokenAssetId.slice(solanaTestUSDTPrefix.length)}
@@ -192,7 +221,7 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
       {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
       {row.combinedTonBalanceUsd && <p>{t('combinedBalanceShare')} · {row.combinedTonBalanceUsd} USD</p>}
       {(row.combinedTonReservedQuoteIdx || row.combinedTonUsdtReservedQuoteIdx) && TonSplitReceipt && identity.credential && <Suspense fallback={null}>
-        <TonSplitReceipt key={row.combinedTonReservedQuoteIdx ?? row.combinedTonUsdtReservedQuoteIdx} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/>
+        <TonSplitReceipt key={row.combinedTonReservedQuoteIdx ?? row.combinedTonUsdtReservedQuoteIdx} row={row} userIdx={identity.credential.idx} refresh={reload}/>
       </Suspense>}
       {row.tonPaymentState && <p role="status">TON · {(row.tonFailureOutcome === 'not_executed' ? t('solGas_not_executed') : t('tonMerchantStatus', {context: row.tonPaymentState}))}</p>}
       {row.tonFailureCapUsd && <p>{t('solReserveReceipt',{cap:row.tonFailureCapUsd,charged:row.tonFailureChargedUsd ?? '—'})} · {t('solGas_' + (row.tonFailureOutcome || 'pending'))}</p>}
@@ -219,31 +248,35 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
         {t('merchantPriorRefund', {number:attempt.attempt})} · {attempt.feeWei === undefined ? t('merchantRefundFeeUnknown') : attempt.feeWei + ' wei (ETH)'}<br/>{attempt.hash}
       </p>)}
       {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange', { symbol: baseSymbol })} · {baseSymbol === 'ETH' ? row.baseRefundEth : row.baseRefundUsdc} {baseSymbol} · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}{row.baseRefundNetworkFeeWei && <><br/>{t('merchantRefundFee')} · {row.baseRefundNetworkFeeWei} wei</>}</p>}
-      {(row.combinedSolReservedQuoteIdx || row.combinedUsdcReservedQuoteIdx || row.combinedTokenReservedQuoteIdx) && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
+      {(row.combinedSolReservedQuoteIdx || row.combinedUsdcReservedQuoteIdx || row.combinedTokenReservedQuoteIdx) && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={reload}/></Suspense>}
       {combinedBaseIdx && BaseSplitReceipt && identity.credential && <Suspense fallback={null}>
-        <BaseSplitReceipt key={combinedBaseIdx} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/>
+        <BaseSplitReceipt key={combinedBaseIdx} row={row} userIdx={identity.credential.idx} refresh={reload}/>
       </Suspense>}
-      {row.state === 'processing' && !combinedBaseIdx && trackOriginal && !row.combinedSolReservedQuoteIdx && !row.combinedUsdcReservedQuoteIdx && !row.combinedTokenReservedQuoteIdx && <p role="status">{t('merchantChainTracking')}</p>}
       {row.state === 'open' && checkResult && <p role="status">{t('orderCheckResult')}</p>}
-      {row.state === 'open' && !checkResult && (busy || Date.now() < row.expiresAt) && <CheckoutWrite.Provider value={write}>
+      {row.state === 'open' && !hasOriginalPayment(row) && !checkResult && (busy || Date.now() < row.expiresAt) && <CheckoutWrite.Provider value={write}>
         <fieldset className="checkout-options" disabled={busy}>
-          <div className="checkout-methods">
-            {row.methods.map(v => <button type="button" key={v} disabled={busy} aria-pressed={v === selectedMethod}
+          <div className="checkout-methods" role="group" aria-label={t('checkoutMethods')}>
+            {row.methods.map(v => <button type="button" key={v} aria-label={t('order_' + v)} disabled={busy} aria-pressed={v === selectedMethod}
               onClick={() => { if (mini && v !== 'balance') void showAppGuide(t, 'pay'); else setMethod(v); }}>
-              {t('order_' + v)}
+              {t(v === 'balance' ? 'order_balance' : 'checkoutTab_' + v)}
             </button>)}
           </div>
-          {import.meta.env.NATIVE_APP && networks.length > 1 && <label>{t(networks.some(n => n.id.startsWith('combined-')) ? 'combinedMethodSelector' : 'merchantNetwork')} <select value={selectedNetwork} onChange={e => setNetwork(e.target.value)}>
-            {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
-          </select></label>}
-          {BaseCheckout && (selectedNetwork === 'base' || combinedBase) && identity.credential && <Suspense fallback={null}><BaseCheckout key={selectedNetwork} combined={combinedBase} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)}/></Suspense>}
-          {SolCheckout && (selectedNetwork === 'solana' || combinedAsset) && identity.credential && <Suspense fallback={null}><SolCheckout key={selectedNetwork} combined={combinedAsset} row={row} userIdx={identity.credential.idx} refresh={() => setRefresh(n => n + 1)} /></Suspense>}
-          {NetworkPreview && previewNetwork && identity.credential && <Suspense fallback={null}><NetworkPreview refresh={() => setRefresh(n => n + 1)} key={previewNetwork} network={previewNetwork} row={row} userIdx={identity.credential.idx}/></Suspense>}
-          {selectedMethod === 'balance' && row.balancePaymentAvailable ? <>
+          {selectedMethod === 'balance' || !selectedMethod ? <>
             {budget && <BalanceSummary amount={row.amountUsd} available={budget.balance} problem={problem}/>}
             {problem === 'transferRestricted' && <p>{new Date(budget!.policy.restrictedUntil).toLocaleString()}</p>}
-            <Button block color="primary" disabled={busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t('confirmPayment')}</Button>
-          </> : networks.length === 0 && <p>{t('orderReadOnly')}</p>}
+            {!canBalance && <p role="status">{t('orderReadOnly')}</p>}
+            {canBalance && !budget && error === undefined && <p role="status">{t('common:loading')}</p>}
+            <Button block color="primary" disabled={!canBalance || busy || !budget || !!problem || Date.now() >= row.expiresAt} onClick={() => void confirm()}>{t('confirmPayment')}</Button>
+          </> : !networks.length ? <>
+            <p role="status">{t(selectedMethod === 'combined' ? 'checkoutNoSplit' : 'checkoutNoChain')}</p>
+            <Button block color="primary" disabled>{t('confirmPayment')}</Button>
+          </> : selectedMethod !== 'combined' ? chainOptions :
+            available === undefined ? error === undefined && <p role="status">{t('common:loading')}</p> :
+              <CheckoutSplit total={row.amountUsd} available={available}
+                useChain={canChain ? () => setMethod('chain') : undefined}
+                useBalance={canBalance ? () => setMethod('balance') : undefined}>
+                {chainOptions}
+              </CheckoutSplit>}
         </fieldset>
       </CheckoutWrite.Provider>}
     </> : error === undefined && <p role="status">{t('common:loading')}</p>}

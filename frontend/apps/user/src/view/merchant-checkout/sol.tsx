@@ -1,3 +1,4 @@
+import { CheckoutFees } from './fees';
 import { useCheckoutWrite } from './write';
 import { MerchantWallet, useCheckoutQuote } from './wallet';
 import { useEffect, useRef, useState } from 'react';
@@ -90,8 +91,10 @@ export default function SolCheckout({ row, userIdx, refresh, combined }: { combi
           <dt>{t('transferFee')}</dt><dd>{amounts.fee} {currencyLabel}{currency !== 'SOL' && ` (${quote.feeSol} SOL)`}</dd>
           <dt>{t('merchantSolTotal')}</dt><dd>{amounts.total} {currencyLabel}</dd>
           <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>}
+        {quote && amounts && <CheckoutFees orderUsd={row.amountUsd} walletTotal={amounts.total + ' ' + currencyLabel}
+          estimate={quote.feeSol + ' SOL'} cap={amounts.fee + ' ' + currencyLabel} failureUsd={quote.solFailureFeeCapUsd}/>}
         {quote?.solFailureFeeCapUsd !== undefined && !quote.feeFundingPending && <p>{t('solReserveConsent', {cap:quote.solFailureFeeCapUsd})}</p>}
-        {quote?.feeFundingPending ? <p role="status">{quote.solFailureFeeCapUsd === undefined ? t('sponsoredFeePreview') : t('solReserveInsufficient', {cap:quote.solFailureFeeCapUsd})}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy || !wallet || Date.now() >= row.expiresAt} onClick={() => void act()}>{expired ? t('reviewRefresh') : quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
+        {quote?.feeFundingPending ? <p role="status">{quote.solFailureFeeCapUsd === undefined ? t('sponsoredFeePreview') : t('solReserveInsufficient', {cap:quote.solFailureFeeCapUsd})}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy || !wallet || Date.now() >= row.expiresAt} onClick={() => void act()}>{busy && !quote ? t('checkoutQuoteLoading') : expired ? t('reviewRefresh') : quote ? t('confirmPayment') : t('merchantSolQuote', { asset: currencyLabel })}</Button>}
       </>}
     </> : wallets && <p>{t('merchantSolEmpty')}</p>}
   </section>;

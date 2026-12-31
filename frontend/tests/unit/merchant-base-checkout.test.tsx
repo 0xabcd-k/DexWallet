@@ -1,3 +1,4 @@
+import { CheckoutSplit } from '../../apps/user/src/view/merchant-checkout/split';
 import { chooseWallet } from './choose-wallet';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
@@ -163,8 +164,13 @@ it('previews Base USDC without reserving or signing, and clears the estimate on 
     return decode({ data: short ? { ...baseTokenSplit, quoteIdx: undefined, insufficientUsd: true, insufficientUsdc: true } : baseTokenSplit });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><BaseCheckout combined="USDC" row={{ ...splitRow, combinedBaseUsdcPreviewAvailable: true }}
-    userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={splitRow.amountUsd} available="9.99">
+      <BaseCheckout combined="USDC" row={{ ...splitRow, combinedBaseUsdcPreviewAvailable: true }}
+        userIdx="payer" refresh={vi.fn()}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   const input = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
   const button = screen.getByRole('button', { name: 'Preview USD balance + Base Sepolia USDC' });
@@ -198,7 +204,12 @@ it('previews only the ETH remainder and clears the result after changing the spl
       totalEth: '0.003583334600000002', requiredUsd: '3.15', insufficientUsd: false, insufficientEth: true } : split });
   });
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><BaseCheckout combined="ETH" row={splitRow} userIdx="payer" refresh={vi.fn()}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={splitRow.amountUsd} available="9.99">
+      <BaseCheckout combined="ETH" row={splitRow} userIdx="payer" refresh={vi.fn()}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   const input = await screen.findByRole('textbox', { name: 'Order amount paid from USD balance' });
   const preview = screen.getByRole('button', { name: 'Preview USD balance + Base Sepolia ETH' });
@@ -239,7 +250,12 @@ it('requires explicit consent to hold the USD share and both fee budgets without
     return decode({ data: reserved });
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><BaseCheckout combined="ETH" row={splitRow} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={splitRow.amountUsd} available="9.99">
+      <BaseCheckout combined="ETH" row={splitRow} userIdx="payer" refresh={refresh}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));
@@ -309,7 +325,12 @@ it('reserves the USD share and two independent fee limits before requesting a US
     return decode({ data: reservedToken });
   });
   const refresh = vi.fn(), i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><BaseCheckout combined="USDC" row={splitRow} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={splitRow.amountUsd} available="9.99">
+      <BaseCheckout combined="USDC" row={splitRow} userIdx="payer" refresh={refresh}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: /Preview USD balance/ }));

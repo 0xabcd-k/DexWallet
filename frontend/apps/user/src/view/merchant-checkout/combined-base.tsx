@@ -1,3 +1,5 @@
+import { CheckoutFees } from './fees';
+import { useContribution } from './split';
 import { useCheckoutWrite } from './write';
 import { useCheckoutQuote } from './wallet';
 import { useEffect, useRef, useState } from 'react';
@@ -35,8 +37,8 @@ function reservation(row: MerchantCheckoutData) {
 
 export function CombinedBasePreview({ row, wallet, refresh, asset }: Props & { wallet: string; asset: 'ETH' | 'USDC' }) {
   const { t } = useTranslation();
-  const [balance, setBalance] = useState('');
-  const { quote, setQuote, clock } = useCheckoutQuote<CombinedBaseQuote>(row.expiresAt);
+  const balance = useContribution()?.balance ?? '';
+  const { quote, setQuote, clock, expired } = useCheckoutQuote<CombinedBaseQuote>(row.expiresAt);
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const [checkOrder, setCheckOrder] = useState(false);
   const active = useRef<AbortController>();
@@ -102,10 +104,7 @@ export function CombinedBasePreview({ row, wallet, refresh, asset }: Props & { w
   return <section>
     {clock}
     <p>{t(usdc ? 'combinedBaseUsdcNotice' : 'combinedBaseEthNotice')}</p>
-    <label>{t('combinedBalanceShare')} <input inputMode="decimal" value={balance} disabled={busy}
-      onChange={e => { setBalance(e.target.value); setQuote(undefined); setError(undefined); }}/></label>
-    {balance && !valid && <p role="alert">{t('combinedInvalidShare', { total: row.amountUsd })}</p>}
-    <Button loading={busy} disabled={!valid || busy || Date.now() >= row.expiresAt} onClick={() => void preview()}>{t(usdc ? 'combinedBaseUsdcMode' : 'combinedBaseEthMode')}</Button>
+    <Button loading={busy} disabled={!valid || busy || Date.now() >= row.expiresAt} onClick={() => void preview()}>{t(busy && !quote ? 'checkoutQuoteLoading' : expired ? 'reviewRefresh' : usdc ? 'combinedBaseUsdcMode' : 'combinedBaseEthMode')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {quote && <>
       <dl>
@@ -121,6 +120,8 @@ export function CombinedBasePreview({ row, wallet, refresh, asset }: Props & { w
         <dt>{t('baseReturnGas')}</dt><dd>{quote.baseChangeCapUsd} USD</dd>
         <dt>{t('combinedRequiredUsd')}</dt><dd style={quote.insufficientUsd ? { color: 'var(--adm-color-danger)' } : undefined}>{quote.requiredUsd} USD</dd>
       </dl>
+      <CheckoutFees orderUsd={row.amountUsd} walletTotal={'totalEth' in quote ? quote.totalEth + ' ETH' : quote.totalUsdc + ' USDC'}
+        cap={quote.feeCapEth + ' ETH'} failureUsd={quote.basePaymentCapUsd} changeUsd={quote.baseChangeCapUsd}/>
       {quote.insufficientUsd && <p role="alert">{t('combinedInsufficientUsd')}</p>}
       {shortAsset && <p role="alert">{t('combinedInsufficientAsset', { asset })}</p>}
       {quote.quoteIdx && !quote.insufficientUsd && !shortAsset && <>

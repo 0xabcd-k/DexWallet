@@ -1,3 +1,4 @@
+import { CheckoutSplit } from '../../apps/user/src/view/merchant-checkout/split';
 import { chooseWallet } from './choose-wallet';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
@@ -237,7 +238,12 @@ const splitOrder = {
 
 async function renderNileSplit() {
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-nile" row={{ ...splitOrder, expiresAt: Date.now() + 60000 }} userIdx="payer"/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={splitOrder.amountUsd} available="3.00">
+      <NetworkPreview network="combined-nile" row={{ ...splitOrder, expiresAt: Date.now() + 60000 }} userIdx="payer"/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   return screen.findByLabelText('Order amount paid from USD balance');
 }
@@ -319,7 +325,12 @@ const tonSplitOrder = {
 
 async function renderTonSplit() {
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={{ ...tonSplitOrder, expiresAt: Date.now() + 60000 }} userIdx="payer"/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={tonSplitOrder.amountUsd} available="12.50">
+      <NetworkPreview network="combined-ton" row={{ ...tonSplitOrder, expiresAt: Date.now() + 60000 }} userIdx="payer"/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   return screen.findByRole('button', { name: 'Estimate TON payment' });
 }
@@ -341,7 +352,7 @@ it('previews only the TON shortfall from W5 and includes both independently roun
   });
   const button = await renderTonSplit();
   const balance = screen.getByLabelText('Order amount paid from USD balance');
-  expect(button).toBeDisabled();
+  expect(button).toBeEnabled();
   expect(screen.getByText('payer1-test')).toBeVisible();
   expect(screen.queryByText('payer2-test')).toBeNull();
   fireEvent.change(balance, { target: { value: '12.5' } });
@@ -410,7 +421,12 @@ it.each(['TON', 'USDT'])('requires the split and both fee grants, then restores 
     expect(options?.body).toEqual({ ...id, ...scope, ...proof });
     return decode({ data: { ...id, expiresAt: quote.expiresAt, state: 'accepted' } });
   });
-  const first = render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={row} userIdx="payer" refresh={refresh}/></I18nextProvider>);
+  const first = render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={tonSplitOrder.amountUsd} available="12.50">
+      <NetworkPreview network="combined-ton" row={row} userIdx="payer" refresh={refresh}/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   const estimate = await screen.findByRole('button', { name: jetton ? 'Estimate TON test USDT' : 'Estimate TON payment' });
   fireEvent.change(screen.getByLabelText('Order amount paid from USD balance'), { target: { value: '3' } });
@@ -450,7 +466,12 @@ async function renderTonUsdtSplit(native: boolean) {
   const row = { ...tonSplitOrder, combinedTonPreviewAvailable: native, combinedTonPaymentAvailable: native,
     combinedTonUsdtPreviewAvailable: true, expiresAt: Date.now() + 60000 };
   const i18n = await createAppI18n('user', appResources, 'en');
-  render(<I18nextProvider i18n={i18n}><NetworkPreview network="combined-ton" row={row} userIdx="payer"/></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}>
+    <CheckoutSplit total={tonSplitOrder.amountUsd} available="12.50">
+      <NetworkPreview network="combined-ton" row={row} userIdx="payer"/>
+    </CheckoutSplit>
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust balance contribution' }));
   await chooseWallet();
   if (native) fireEvent.change(screen.getByLabelText('Payment asset'), { target: { value: 'USDT' } });
   const button = await screen.findByRole('button', { name: 'Estimate TON test USDT' });

@@ -1,3 +1,4 @@
+import { CheckoutFees } from './fees';
 import { useCheckoutWrite } from './write';
 import { MerchantWallet, useCheckoutQuote } from './wallet';
 import { useEffect, useRef, useState } from 'react';
@@ -96,8 +97,10 @@ function BasePayment({ row, userIdx, refresh, symbol, combined }: Props & { symb
         </>}
         <dt>{t('merchantSolTotal')}</dt><dd>{'totalEth' in quote ? quote.totalEth : quote.totalUsdc} {symbol}</dd>
         <dt>{t('solDepositTarget')}</dt><dd className="chain-address">{quote.recipient}</dd></dl>
+        <CheckoutFees orderUsd={row.amountUsd} walletTotal={'totalEth' in quote ? quote.totalEth + ' ETH' : quote.totalUsdc + ' USDC'}
+          cap={quote.feeCapEth + ' ETH'} failureUsd={quote.basePaymentCapUsd} changeUsd={quote.baseChangeCapUsd} executionDeadline={quote.validBefore}/>
         {quote.basePaymentCapUsd !== undefined && <p>{t('baseMerchantGasConsent', {main:quote.basePaymentCapUsd, change:quote.baseChangeCapUsd, symbol})}</p>}</>}
-      {quote?.feeFundingPending ? <p role="status">{t(quote.basePaymentCapUsd === undefined ? 'merchantBaseFeePreview' : 'baseMerchantGasInsufficient')}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy || !wallet || Date.now() >= row.expiresAt} onClick={() => void act()}>{expired ? t('reviewRefresh') : quote ? t('confirmPayment') : t('merchantBaseQuote', { symbol })}</Button>}
+      {quote?.feeFundingPending ? <p role="status">{t(quote.basePaymentCapUsd === undefined ? 'merchantBaseFeePreview' : 'baseMerchantGasInsufficient')}</p> : lookup ? <p>{t('orderCheckResult')}</p> : <Button disabled={busy || !wallet || Date.now() >= row.expiresAt} onClick={() => void act()}>{busy && !quote ? t('checkoutQuoteLoading') : expired ? t('reviewRefresh') : quote ? t('confirmPayment') : t('merchantBaseQuote', { symbol })}</Button>}
       </>}
     </> : wallets && <p>{t('merchantBaseEmpty', { symbol })}</p>}
   </section>;

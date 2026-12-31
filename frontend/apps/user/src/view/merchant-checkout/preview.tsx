@@ -1,3 +1,5 @@
+import { CheckoutFees } from './fees';
+import { useContribution } from './split';
 import { MerchantWallet, useCheckoutQuote } from './wallet';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd-mobile';
@@ -28,7 +30,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
   const [preferToken, setPreferToken] = useState(false);
   const ton = network === 'ton' || network === 'combined-ton';
   const combined = network === 'combined-nile' || network === 'combined-ton';
-  const [balance, setBalance] = useState('');
+  const balance = useContribution()?.balance ?? '';
   const share = cents(balance), total = cents(row.amountUsd);
   const validShare = share !== undefined && total !== undefined && share > 0n && share < total;
   const hasNative = ton ? (combined ? row.combinedTonPreviewAvailable : row.tonPreviewAvailable)
@@ -37,7 +39,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
     : (combined ? row.combinedNileUsdtPreviewAvailable : row.nileUsdtPreviewAvailable);
   const token = !!hasToken && (!hasNative || preferToken);
   const nativeSymbol = ton ? 'TON' : 'TRX';
-  const { quote: preview, setQuote: setPreview, clock } = useCheckoutQuote<NetworkEstimate>(row.expiresAt);
+  const { quote: preview, setQuote: setPreview, clock, expired } = useCheckoutQuote<NetworkEstimate>(row.expiresAt);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController>();
@@ -105,11 +107,6 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
     <p role="status">{t(notice)}</p>
     {(token || network === 'combined-ton') && error instanceof ApiError && error.code === 'INSUFFICIENT_BALANCE'
       ? <p role="alert">{network === 'combined-ton' && !token ? t('combinedInsufficientAsset', { asset: 'TON' }) : t(ton ? 'tonMerchantInsufficientToken' : 'nileMerchantInsufficientToken')}</p> : error !== undefined && <Failure error={error}/>}
-    {combined && <>
-      <label>{t('combinedBalanceShare')} <input inputMode="decimal" value={balance} disabled={busy}
-        onChange={e => { setBalance(e.target.value); setPreview(undefined); setError(undefined); }}/></label>
-      {balance && !validShare && <p role="alert">{t('combinedInvalidShare', { total: row.amountUsd })}</p>}
-    </>}
     {hasNative && hasToken && <label>{t('payAsset')} <select value={token ? 'USDT' : nativeSymbol} disabled={busy}
       onChange={e => { setPreferToken(e.target.value === 'USDT'); setPreview(undefined); setError(undefined); }}>
       <option value={nativeSymbol}>{nativeSymbol}</option><option value="USDT">{t('merchantTestUsdt')}</option>
@@ -126,6 +123,11 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
         </dl>
         {preview.split.insufficientUsd && <p role="alert">{t('combinedInsufficientUsd')}</p>}
       </>}
+      {ton && preview && 'gasBudgetTon' in preview && <CheckoutFees orderUsd={row.amountUsd}
+        walletTotal={'totalUsdt' in preview ? preview.totalUsdt + ' USDT' : preview.totalTon + ' TON'}
+        estimate={preview.simulatedGasTon + ' TON'} cap={preview.gasBudgetTon + ' TON'}
+        walletPaid={'walletPaidTon' in preview && preview.walletPaidTon !== '0' ? preview.walletPaidTon + ' TON' : undefined}
+        failureUsd={preview.failureBudgetUsd} changeUsd={preview.changeBudgetUsd} executionDeadline={preview.tonValidUntil}/>}
       {ton && !token && preview && 'principalTon' in preview && <><dl>
         <dt>1 TON</dt><dd>{preview.usdPerTon} USD</dd>
         <dt>{t(combined ? 'combinedWalletPrincipal' : 'merchantSolPrincipal')}</dt><dd>{preview.principalTon} TON</dd>
@@ -181,7 +183,7 @@ export default function NetworkPreview({ row, userIdx, network, refresh }: { row
         <dt>{t('nileMerchantFullBurn')}</dt><dd>{preview.burnWithoutBandwidthTrx} TRX</dd>
         <dt>{t('nileMerchantTotal')}</dt><dd style={preview.insufficientBalance ? { color: 'var(--adm-color-danger)' } : undefined}>{preview.estimatedTotalTrx} TRX</dd>
       </dl>{preview.insufficientBalance && <p role="alert">{t('transferInsufficient')}</p>}</>}
-      <Button disabled={busy || !selected || Date.now() >= row.expiresAt || (combined && !validShare)} onClick={() => void estimate()}>{t(ton && token ? 'tonMerchantUsdtEstimate' : ton ? 'tonMerchantEstimate' : token ? 'nileMerchantUsdtEstimate' : 'nileMerchantEstimate')}</Button>
+      <Button disabled={busy || !selected || Date.now() >= row.expiresAt || (combined && !validShare)} onClick={() => void estimate()}>{t(busy && !preview ? 'checkoutQuoteLoading' : expired ? 'reviewRefresh' : ton && token ? 'tonMerchantUsdtEstimate' : ton ? 'tonMerchantEstimate' : token ? 'nileMerchantUsdtEstimate' : 'nileMerchantEstimate')}</Button>
     </> : wallets && <p>{t(ton ? 'tonMerchantEmpty' : 'nileMerchantEmpty')}</p>}
   </section>;
 }

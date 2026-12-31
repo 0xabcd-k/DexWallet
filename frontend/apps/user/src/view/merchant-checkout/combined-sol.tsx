@@ -1,3 +1,5 @@
+import { CheckoutFees } from './fees';
+import { useContribution } from './split';
 import { useCheckoutWrite } from './write';
 import { useCheckoutQuote } from './wallet';
 import { useEffect, useRef, useState } from 'react';
@@ -22,8 +24,8 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: Mer
   const { t } = useTranslation();
   const testToken = isMerchantTestUsdt(asset);
   const label = testToken ? t('merchantTestUsdt') : asset;
-  const [balance, setBalance] = useState('');
-  const { quote, setQuote, clock } = useCheckoutQuote<MerchantCombinedSolPreviewData | MerchantCombinedUsdcPreviewData | MerchantCombinedSolTokenPreviewData>(row.expiresAt);
+  const balance = useContribution()?.balance ?? '';
+  const { quote, setQuote, clock, expired } = useCheckoutQuote<MerchantCombinedSolPreviewData | MerchantCombinedUsdcPreviewData | MerchantCombinedSolTokenPreviewData>(row.expiresAt);
   const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>();
   const active = useRef<AbortController>();
   const sol = asset === 'SOL' && quote && 'totalSol' in quote ? quote : undefined;
@@ -95,10 +97,7 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: Mer
 
   return <section>
     {clock}
-    <label>{t('combinedBalanceShare')} <input inputMode="decimal" value={balance} disabled={busy}
-      onChange={e => { setBalance(e.target.value); setQuote(undefined); setError(undefined); }}/></label>
-    {balance && !valid && <p role="alert">{t('combinedInvalidShare', { total: row.amountUsd })}</p>}
-    <Button disabled={!valid || busy || Date.now() >= row.expiresAt} onClick={() => void preview()}>{t(testToken ? 'combinedTestUsdtMode' : asset === 'USDC' ? 'combinedUsdcMode' : 'combinedSolMode')}</Button>
+    <Button disabled={!valid || busy || Date.now() >= row.expiresAt} onClick={() => void preview()}>{t(busy && !quote ? 'checkoutQuoteLoading' : expired ? 'reviewRefresh' : testToken ? 'combinedTestUsdtMode' : asset === 'USDC' ? 'combinedUsdcMode' : 'combinedSolMode')}</Button>
     {error !== undefined && <Failure error={error}/>}
     {quote && <>
       <dl><dt>{t('combinedBalanceShare')}</dt><dd>{quote.balanceUsd} USD</dd>
@@ -110,6 +109,8 @@ export function CombinedSolPreview({ row, wallet, refresh, asset }: { asset: Mer
         <dt>{t('combinedWalletTotal', { asset: label })}</dt><dd>{token?.totalToken ?? usdc?.totalUsdc ?? sol?.totalSol} {label}</dd>
         <dt>{t('combinedFailureHold')}</dt><dd>{quote.failureFeeCapUsd} USD</dd>
         <dt>{t('combinedRequiredUsd')}</dt><dd>{quote.requiredUsd} USD</dd></dl>
+      <CheckoutFees orderUsd={row.amountUsd} walletTotal={(token?.totalToken ?? usdc?.totalUsdc ?? sol?.totalSol) + ' ' + label}
+        estimate={quote.estimatedFeeSol + ' SOL'} cap={quote.maxFeeSol + ' SOL'} failureUsd={quote.failureFeeCapUsd}/>
       {funding && funding !== '0' && <p>{t('combinedPlatformFunding', { funding, asset: label })}</p>}
       {canReserve && <>
         <p>{t('combinedReserveConsent', { principal: quote.balanceUsd, fee: quote.failureFeeCapUsd })}</p>

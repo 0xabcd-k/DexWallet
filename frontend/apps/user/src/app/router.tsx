@@ -76,15 +76,16 @@ function ChildLayout() {
     && typeof location.state?.from === 'string' && location.state.from.split('?')[0] === '/settings';
   const backState = fromSettings ? location.state.settingsSource :
     location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
+  const checkout = location.pathname.startsWith('/checkout/') && new URLSearchParams(location.search).get('view') !== 'returns';
   const withdrawPage = import.meta.env.NATIVE_APP && location.pathname === '/balance/withdraw';
   const assetPage = import.meta.env.NATIVE_APP && location.pathname === '/chain-assets';
   const payPage = location.pathname === '/pay' || (import.meta.env.NATIVE_APP && location.pathname === '/chain-transfer');
-  if (location.pathname === '/balance' || location.pathname === '/receive' || assetPage || payPage || withdrawPage) return <>
+  if (location.pathname === '/balance' || location.pathname === '/receive' || assetPage || payPage || withdrawPage || checkout) return <>
     <header className="wallet-subheader">
       <Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, withdrawPage ? '/balance' : '/wallet')} state={backState} replace aria-label={t('back')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </Link>
-      <h1>{t(withdrawPage ? 'wdTitle' : payPage ? 'pay' : assetPage ? 'chainAssets' : location.pathname === '/receive' ? 'receive' : 'usdBalance')}</h1>
+      <h1>{t(checkout ? 'orderCheckout' : withdrawPage ? 'wdTitle' : payPage ? 'pay' : assetPage ? 'chainAssets' : location.pathname === '/receive' ? 'receive' : 'usdBalance')}</h1>
     </header>
     <main><Outlet/></main>
   </>;
