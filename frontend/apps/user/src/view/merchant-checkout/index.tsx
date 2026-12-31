@@ -1,5 +1,8 @@
+import { ReceiptHeader } from '../../app/receipt-header';
+import { PaymentDetail } from './payment-detail';
+import { paymentHistory } from '../payment/result';
 import { CheckoutSplit } from './split';
-import { hasOriginalPayment, OrderSummary } from './summary';
+import { balanceShare, hasOriginalPayment, OrderSummary } from './summary';
 import './checkout.less';
 import { CheckoutWrite } from './write';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -58,8 +61,10 @@ export default function MerchantCheckout() {
 
 function Checkout({ token, code, returnsOnly }: { token: string; code: string; returnsOnly: boolean }) {
   const { t } = useTranslation(), { launch, session: identity } = useAuth();
+  const fromPayments = useLocation().state?.from === paymentHistory;
   const [row, setRow] = useState<MerchantCheckoutData>(), [budget, setBudget] = useState<Budget>();
   const [error, setError] = useState<unknown>(), [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(true);
   const [checkResult, setCheckResult] = useState(false);
   const [method, setMethod] = useState('');
   const [available, setAvailable] = useState<string>();
@@ -104,17 +109,19 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
   useEffect(() => {
     const controller = new AbortController(), ticket = session.capture();
     const { signal } = controller;
-    setRow(undefined); setBudget(undefined); setAvailable(undefined); setError(undefined);
+    setChecking(true); setBudget(undefined); setAvailable(undefined); setError(undefined);
     async function read() {
       const v = await userRequest('/v1/user/merchant-checkout', decodeData<MerchantCheckoutData>, { method: 'POST', body: { code }, signal }, ticket);
       if (signal.aborted) return;
-      if (v.shareToken !== token || !cents(v.amountUsd)) throw new Error('Order link mismatch');
+      if (v.shareToken !== token || !cents(v.amountUsd) || !Array.isArray(v.methods) ||
+          (row && (v.idx !== row.idx || v.amountUsd !== row.amountUsd ||
+            (row.state === 'paid' && (v.state !== 'paid' || row.paymentIdx !== v.paymentIdx))))) throw new Error('Order link mismatch');
       if (!returnsOnly && v.state === 'open' && !hasOriginalPayment(v) && !Number.isSafeInteger(v.expiresAt)) {
         throw new Error('Missing payment deadline');
       }
       if (!validReturns(v.combinedReturns)) throw new Error('Invalid combined return progress');
       setRow(v); setCheckResult(false);
-      if (returnsOnly || v.state !== 'open' || hasOriginalPayment(v) || v.expiresAt <= Date.now()) return;
+      if (returnsOnly || fromPayments || v.state !== 'open' || hasOriginalPayment(v) || v.expiresAt <= Date.now()) return;
       const balanceMethod = v.balancePaymentAvailable && v.methods.includes('balance');
       if (!balanceMethod && !(import.meta.env.NATIVE_APP && v.methods.includes('combined'))) return;
       const [accounts, policy] = await Promise.all([getBalances(signal), balanceMethod ? getTransferPolicy(ticket, signal) : undefined]);
@@ -124,20 +131,23 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
       setAvailable(balance);
       if (policy) setBudget({ balance, policy });
     }
-    void read().catch(e => { if (!signal.aborted) setError(e); });
+    void read().catch(e => { if (!signal.aborted) setError(e); })
+      .finally(() => { if (!signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [code, token, refresh, returnsOnly]);
+  }, [code, token, refresh, returnsOnly, fromPayments]);
 
   useEffect(() => {
-    if (returnsOnly || row?.state !== 'open' || hasOriginalPayment(row) || busy || checkResult) return;
+    if (checking || error !== undefined || fromPayments || returnsOnly || row?.state !== 'open' || hasOriginalPayment(row) || busy || checkResult) return;
     const resets = [row.expiresAt, Date.parse(budget?.policy.resetAt ?? ''), Date.parse(budget?.policy.restrictedUntil ?? '')];
     const next = Math.min(...resets.filter(at => at > Date.now()));
     if (!Number.isFinite(next)) return;
     const id = setTimeout(() => setRefresh(n => n + 1), Math.min(2_147_483_647, next - Date.now() + 1));
     return () => clearTimeout(id);
-  }, [row, budget, busy, checkResult, returnsOnly]);
+  }, [row, budget, busy, checkResult, returnsOnly, checking, error, fromPayments]);
   const refundQuantity = row?.refundTonUsdt ?? row?.refundTon ?? row?.refundEth ?? row?.refundTestUsdt ?? row?.refundUsdc ?? row?.refundSol;
   const refundAsset = row?.refundTonUsdt ? t('merchantTestUsdt') : row?.refundTon ? 'TON' : row?.refundEth ? 'ETH' : row?.refundTestUsdt ? t('merchantTestUsdt') : row?.refundUsdc ? 'USDC' : 'SOL';
+  const refundStatus = row?.refundState ? refundQuantity ? t('solOrderRefund_' + row.refundState, { asset: refundAsset }) :
+    t('balanceRefund_' + row.refundState) : '';
   const problem = row && budget ? paymentProblem(row.amountUsd, budget) : '';
   async function confirm() {
     if (selectedMethod !== 'balance' || running.current || !row?.balancePaymentAvailable || row.state !== 'open' || hasOriginalPayment(row) || checkResult || !budget || paymentProblem(row.amountUsd, budget) || row.expiresAt <= Date.now()) return;
@@ -150,7 +160,7 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
     });
   }
   async function write(request: () => Promise<void>) {
-    if (running.current || checkResult || !row || hasOriginalPayment(row) || Date.now() >= row.expiresAt) return;
+    if (running.current || checking || error !== undefined || checkResult || !row || hasOriginalPayment(row) || Date.now() >= row.expiresAt) return;
     running.current = true; setBusy(true); setError(undefined);
     try { await request(); }
     catch (e) { setError(e); setCheckResult(true); }
@@ -163,10 +173,12 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
     {CombinedReturns && <Suspense fallback={null}><CombinedReturns shareToken={token} refresh={refresh}/></Suspense>}
   </>;
   const reload = () => setRefresh(n => n + 1);
-  const query = <Button disabled={busy} onClick={reload}>{t('orderRefresh')}</Button>;
+  const query = <Button disabled={busy || checking} onClick={reload}>{t(checking ? 'resultChecking' : 'orderRefresh')}</Button>;
+  const stale = checking || error !== undefined;
   if (returnsOnly) return <section className="transfer-page return-detail">
     <h1>{t('returnOrder')}</h1>
-    {error !== undefined ? <Failure error={error}/> : row ? <>
+    {error !== undefined && <Failure error={error}/>}
+    {row ? <>
       <header className="checkout-summary">
         <h2>{row.title}</h2><p>{t('orderMerchant')} · {row.merchantName}</p>
         <p>{t('returnOrderNumber')} · {row.idx}</p>
@@ -174,7 +186,7 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
         <p>{t('returnOrderState')} · {t('order_' + row.state)}</p>
       </header>
       {row.combinedReturns?.length ? returns : <p role="status">{t('returnNoMatch')}</p>}
-    </> : <p role="status">{t('common:loading')}</p>}
+    </> : checking && <p role="status">{t('common:loading')}</p>}
     {query}
   </section>;
   const chainOptions = row && identity.credential && <>
@@ -192,21 +204,25 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
         <NetworkPreview key={previewNetwork} network={previewNetwork} row={row} userIdx={identity.credential.idx} refresh={reload}/>}
     </Suspense>
   </>;
-  return <section className="transfer-page checkout-review"><h1>{t('orderCheckout')}</h1>
+  const result = !!(row && (row.paymentIdx || checkResult || row.solAttemptStatus || row.baseState || row.tonPaymentState || balanceShare(row)));
+  return <><ReceiptHeader title={result ? 'paymentResult' : 'orderCheckout'} fallback={result ? paymentHistory : '/wallet'}/>
+    <main><section className="transfer-page checkout-review">
     {error !== undefined && <Failure error={error}/>}
     {row ? <>
       <OrderSummary row={row} uncertain={checkResult || busy}/>
+      {result &&
+        <PaymentDetail row={row} uncertain={checkResult} refundStatus={refundStatus}/>}
       {returns}
       {row.state === 'paid' && row.paymentIdx && <>
         {row.paidMethod && <p>{t('order_' + row.paidMethod)}{row.feeUsd && <> · {t('transferFee')} {row.feeUsd} USD</>}</p>}
         <p>{t('orderReceipt')} · {row.paymentIdx}{!!row.paidAt && <><br/>{new Date(row.paidAt).toLocaleString()}</>}</p>
         {row.refundIdx && <section><h2>{t('entryMerchantRefund')}</h2>
-        {refundQuantity ? <><p>{t('solOrderRefund_' + row.refundState, { asset: refundAsset })} · {refundQuantity} {refundAsset}</p>
+        {refundQuantity ? <><p>{refundStatus} · {refundQuantity} {refundAsset}</p>
           {row.refundBalanceUsd && <p>{t(row.refundState === 'refunded' ? 'splitBalanceReturned' : 'splitBalanceOriginal')} · {row.refundBalanceUsd} USD</p>}
           {row.refundTonHash && <p className="chain-address">{t('baseOrderRefundHash')}<br/>{row.refundTonHash}</p>}
           {row.refundBaseHash && <p className="chain-address">{t('baseOrderRefundHash')}<br/>{row.refundBaseHash}</p>}
           {row.refundSolSignature && <p className="chain-address">{t('solOrderRefundSignature')}<br/>{row.refundSolSignature}</p>}
-          <p>{t('solOrderRefundTerms')}</p></> : <p>{t('balanceRefund_' + row.refundState)} · {row.refundAmountUsd} USD</p>}
+          <p>{t('solOrderRefundTerms')}</p></> : <p>{refundStatus} · {row.refundAmountUsd} USD</p>}
         <p>{t('balanceRefundId')} · {row.refundIdx}</p></section>}
         {(row.paidMethod === 'balance' || (row.refundBalanceUsd && row.refundState === 'refunded')) && <Link to="/balance">{t('orderBill')}</Link>}
         <CheckoutReturn key={refresh} row={row} code={code}/>
@@ -220,7 +236,7 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
       {row.solFailureFeeCapUsd && <p>{t('solReserveReceipt', {cap:row.solFailureFeeCapUsd,charged:row.solFailureFeeChargedUsd ?? '—'})} · {t(row.solAttemptStatus === 'expired_unpaid' && row.solFailureFeeOutcome === 'not_executed' ? 'combinedSolExpiredUnpaid' : 'solGas_' + (row.solFailureFeeOutcome || 'pending'))}</p>}
       {row.solNetworkFee && <p>{t('solDepositActualFee')} · {row.solNetworkFee} SOL</p>}
       {row.combinedTonBalanceUsd && <p>{t('combinedBalanceShare')} · {row.combinedTonBalanceUsd} USD</p>}
-      {(row.combinedTonReservedQuoteIdx || row.combinedTonUsdtReservedQuoteIdx) && TonSplitReceipt && identity.credential && <Suspense fallback={null}>
+      {!stale && (row.combinedTonReservedQuoteIdx || row.combinedTonUsdtReservedQuoteIdx) && TonSplitReceipt && identity.credential && <Suspense fallback={null}>
         <TonSplitReceipt key={row.combinedTonReservedQuoteIdx ?? row.combinedTonUsdtReservedQuoteIdx} row={row} userIdx={identity.credential.idx} refresh={reload}/>
       </Suspense>}
       {row.tonPaymentState && <p role="status">TON · {(row.tonFailureOutcome === 'not_executed' ? t('solGas_not_executed') : t('tonMerchantStatus', {context: row.tonPaymentState}))}</p>}
@@ -248,12 +264,13 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
         {t('merchantPriorRefund', {number:attempt.attempt})} · {attempt.feeWei === undefined ? t('merchantRefundFeeUnknown') : attempt.feeWei + ' wei (ETH)'}<br/>{attempt.hash}
       </p>)}
       {row.baseRefundState && row.baseRefundState !== 'none' && <p className="chain-address" role="status">{t('merchantBaseChange', { symbol: baseSymbol })} · {baseSymbol === 'ETH' ? row.baseRefundEth : row.baseRefundUsdc} {baseSymbol} · {t(row.baseRefundState === 'confirmed' ? 'merchantChangeConfirmed' : row.baseRefundState === 'failed' ? 'merchantChangeRetry' : 'merchantChangePending')}<br/>{row.baseRefundHash}{row.baseRefundNetworkFeeWei && <><br/>{t('merchantRefundFee')} · {row.baseRefundNetworkFeeWei} wei</>}</p>}
-      {(row.combinedSolReservedQuoteIdx || row.combinedUsdcReservedQuoteIdx || row.combinedTokenReservedQuoteIdx) && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={reload}/></Suspense>}
-      {combinedBaseIdx && BaseSplitReceipt && identity.credential && <Suspense fallback={null}>
+      {!stale && (row.combinedSolReservedQuoteIdx || row.combinedUsdcReservedQuoteIdx || row.combinedTokenReservedQuoteIdx) && CombinedReceipt && identity.credential && <Suspense fallback={null}><CombinedReceipt userIdx={identity.credential.idx} row={row} refresh={reload}/></Suspense>}
+      {!stale && combinedBaseIdx && BaseSplitReceipt && identity.credential && <Suspense fallback={null}>
         <BaseSplitReceipt key={combinedBaseIdx} row={row} userIdx={identity.credential.idx} refresh={reload}/>
       </Suspense>}
       {row.state === 'open' && checkResult && <p role="status">{t('orderCheckResult')}</p>}
-      {row.state === 'open' && !hasOriginalPayment(row) && !checkResult && (busy || Date.now() < row.expiresAt) && <CheckoutWrite.Provider value={write}>
+      {fromPayments && row.state === 'open' && !hasOriginalPayment(row) && <p role="status">{t('resultReservationEnded')}</p>}
+      {!fromPayments && !stale && row.state === 'open' && !hasOriginalPayment(row) && !checkResult && (busy || Date.now() < row.expiresAt) && <CheckoutWrite.Provider value={write}>
         <fieldset className="checkout-options" disabled={busy}>
           <div className="checkout-methods" role="group" aria-label={t('checkoutMethods')}>
             {row.methods.map(v => <button type="button" key={v} aria-label={t('order_' + v)} disabled={busy} aria-pressed={v === selectedMethod}
@@ -281,5 +298,6 @@ function Checkout({ token, code, returnsOnly }: { token: string; code: string; r
       </CheckoutWrite.Provider>}
     </> : error === undefined && <p role="status">{t('common:loading')}</p>}
     {query}
-  </section>;
+    {identity.credential && <Link className="result-action" to={paymentHistory}>{t('resultOpen')}</Link>}
+  </section></main></>;
 }

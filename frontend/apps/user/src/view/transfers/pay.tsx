@@ -2,9 +2,9 @@ import { showAppGuide } from './app-download';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { BalanceSummary, ReviewAmount, ReviewPage } from '../payment/review';
-import { Button } from 'antd-mobile';
+import { paymentHistory } from '../payment/result';
 import { ApiError } from '@dexwallet/api-client';
-import { formatAmount, useTranslation } from '@dexwallet/i18n';
+import { useTranslation } from '@dexwallet/i18n';
 import type { CurrentUserData, TransferData, TransferPolicyData } from '@dexwallet/api-contract/platform';
 import { AccountKind, getBalances } from '../../api/balances';
 import { cents, findTransfer, getTransferPolicy, resolveTarget, submitTransfer } from '../../api/transfers';
@@ -30,7 +30,11 @@ function Payment() {
   const [result, setResult] = useState<TransferData>(); const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false); const [storageError, setStorageError] = useState(false);
   const [checkedPending, setCheckedPending] = useState(false);
-  const [unknown, setUnknown] = useState(false); const [now, setNow] = useState(Date.now());
+  const [submitting, setSubmitting] = useState(false);
+  const [rejected, setRejected] = useState<PendingTransfer>();
+  const [queryFailed, setQueryFailed] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const [now, setNow] = useState(Date.now());
   const active = useRef(true); const running = useRef(false); const targetVersion = useRef(0);
   useEffect(() => {
     active.current = true;
@@ -41,14 +45,19 @@ function Payment() {
     return () => { active.current = false; clearInterval(timer); };
   }, []);
   useEffect(() => { targetVersion.current++; setReview(undefined); setError(undefined); }, [params]);
-  async function complete(data: TransferData, saved: PendingTransfer) {
+  function complete(data: TransferData, saved: PendingTransfer) {
     confirmPending(localStorage, owner, saved, data);
-    if (active.current) { setPending(undefined); setResult(data); setReview(undefined); setUnknown(false); }
+    if (active.current) { setPending(undefined); setResult(data); setReview(undefined); }
   }
   async function recover(saved: PendingTransfer) {
     if (running.current) return; running.current = true; setBusy(true); setError(undefined);
-    try { const data = await findTransfer(saved.requestKey, session.capture()); await complete(data, saved); }
-    catch (e) { if (active.current) { setUnknown(true); if (!(e instanceof ApiError && e.code === 'NOT_FOUND')) setError(e); } }
+    setMissing(false); setQueryFailed(false);
+    try { const data = await findTransfer(saved.requestKey, session.capture()); complete(data, saved); }
+    catch (e) {
+      if (!active.current) return;
+      if (e instanceof ApiError && e.code === 'NOT_FOUND') setMissing(true);
+      else setQueryFailed(true);
+    }
     finally { running.current = false; if (active.current) setBusy(false); }
   }
   async function preview(recipientIdx: string, amount: string) {
@@ -73,6 +82,7 @@ function Payment() {
   async function confirm() {
     if (!review || problem || Date.now() >= Date.parse(review.policy.resetAt) || running.current || !session.matches(review.ticket)) return;
     running.current = true; setBusy(true); setError(undefined);
+    setMissing(false);
     let saved = pending; const recovering = !!pending;
     try {
       if (!saved) {
@@ -80,28 +90,39 @@ function Payment() {
         try { prepared = await preparePending(owner, review.target.idx, review.amount); }
         catch { setStorageError(true); return; }
         saved = prepared.request; setPending(saved);
-        if (prepared.existing) { setReview(undefined); setUnknown(true); return; }
+        if (prepared.existing) { setReview(undefined); return; }
       }
       if (!session.matches(review.ticket)) return;
+      setSubmitting(true); setReview(undefined);
       const data = await submitTransfer(saved, review.ticket);
-      await complete(data, saved);
+      complete(data, saved);
     } catch (e) {
       if (saved && !recovering && e instanceof ApiError && definiteRejections.has(e.code ?? '')) {
-        try { clearPending(localStorage, owner, saved.requestKey); setPending(undefined); } catch { setStorageError(true); }
-      } else { setUnknown(true); }
+        try { clearPending(localStorage, owner, saved.requestKey); setPending(undefined); setRejected(saved); } catch { setStorageError(true); }
+      }
       if (active.current) { setReview(undefined); setError(e); }
-    } finally { running.current = false; if (active.current) setBusy(false); }
+    } finally {
+      running.current = false;
+      if (active.current) { setBusy(false); setSubmitting(false); }
+    }
   }
   if (!checkedPending) return <p role="status">{t('common:loading')}</p>;
+  if (result) return <TransferResult receipt={{ data: result }}>
+    <button className="review-link" onClick={() => { setResult(undefined); setParams({ manual: '1' }); }}>{t('anotherTransfer')}</button>
+  </TransferResult>;
+  if (rejected) return <TransferResult receipt={{ original: rejected, status: 'failed' }}><Failure error={error}/></TransferResult>;
+  if (pending && !review) return <TransferResult receipt={{ original: pending, status: submitting ? 'submitting' : 'pending' }}>
+    {storageError && <p role="alert">{t('paymentStorageUnavailable')}</p>}
+    {queryFailed && <p role="alert">{t('resultQueryFailed')}</p>}
+    {missing && error !== undefined && <Failure error={error}/>}
+    {!submitting && <button className="review-primary" disabled={busy} onClick={() => void recover(pending)}>{t(busy ? 'resultChecking' : 'recoverTransfer')}</button>}
+    {missing && <button className="review-link" disabled={busy || storageError} onClick={() => void preview(pending.recipientIdx, pending.amount)}>{t('reviewOriginal')}</button>}
+  </TransferResult>;
   return <section className="pay-entry">
-    {result ? <><TransferResult data={result} /><Link to={`/transfers/${result.idx}`}>{t('transferDetail')}</Link><Button onClick={() => { setResult(undefined); setParams({ manual: '1' }); }}>{t('anotherTransfer')}</Button></> : pending ? <div className="transfer-pending"><h2>{t('pendingTransfer')}</h2>
-      <p>{t('recipient')}: {pending.recipientIdx}</p><p>{formatAmount(pending.amount, 'USD')}</p>
-      {unknown && <p role="status">{t('unknownTransfer')}</p>}
-      <Button disabled={busy} onClick={() => { void recover(pending); }}>{t('recoverTransfer')}</Button>
-      <Button disabled={busy || storageError} onClick={() => { void preview(pending.recipientIdx, pending.amount); }}>{t('reviewOriginal')}</Button>
-    </div> : invalidLink ? <p role="alert">{t('invalidReceiveLink')}</p> : !storageError &&
+    {!pending && (invalidLink ? <p role="alert">{t('invalidReceiveLink')}</p> : !storageError &&
       <PaymentEntry key={params.toString()} code={code} manual={params.has('manual')} busy={busy} chainFunding={chainFunding && !!review}
-        review={(user, amount) => void preview(user.idx, amount)}/>}
+        review={(user, amount) => void preview(user.idx, amount)}/>)}
+    <Link className="result-action" to={paymentHistory}>{t('resultOpen')}</Link>
     {storageError && <p role="alert">{t('paymentStorageUnavailable')}</p>}
     {error !== undefined && <Failure error={error} />}{busy && <p role="status">{t('common:loading')}</p>}
     {review && <ReviewPage title={t('reviewPayment')} busy={busy} back={() => setReview(undefined)}>

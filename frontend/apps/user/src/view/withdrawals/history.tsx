@@ -6,6 +6,7 @@ import { nativeTonAsset, testJettonAsset, testJettonMaster } from '../../app/nat
 import { nileDepositUSDTContract } from '../../api/tron-assets';
 import { jettonSuccessRule, withdrawalNileUSDT, withdrawalNileTRX, withdrawalBaseETH, withdrawalBaseUSDC, withdrawalHistory } from '../../api/withdrawals';
 import { solanaAssetSymbol, solanaTestUSDTPrefix } from '../../api/solana-assets';
+import { explorerLink } from '../payment/explorer';
 import { Failure } from '../../auth/context';
 
 export function withdrawalSymbols(row: WithdrawalData) {
@@ -23,6 +24,7 @@ export function withdrawalSymbols(row: WithdrawalData) {
 export function WithdrawalReceipt({ row, showTotal = true }: { row: WithdrawalData; showTotal?: boolean }) {
   const {t}=useTranslation();
   const { symbol, gas, jetton, ton, nileToken, nile, token, base } = withdrawalSymbols(row);
+  const [network = ''] = row.assetId.split(':');
   const released = ['requote', 'cancelled', 'expired', 'rejected'].includes(row.status);
   const storageTon = row.status === 'completed' ? row.actualStorageTon : row.estimatedStorageTon;
   const storageUsd = row.status === 'completed' ? row.actualStorageUsd : row.estimatedStorageUsd;
@@ -66,9 +68,9 @@ export function WithdrawalReceipt({ row, showTotal = true }: { row: WithdrawalDa
       {!jetton && !nile && symbol === 'USDT' && <><dt>{t('solTokenMint')}</dt><dd className="chain-address">{row.assetId.slice(solanaTestUSDTPrefix.length)}</dd></>}
       {!ton && symbol !== 'TRX' && symbol !== 'ETH' && symbol !== 'SOL' && <><dt>{t('wdGasRate')}</dt><dd>1 {gas} = ${row.gasUsdPerCoin}</dd></>}
       <dt>{t('wdOrder')}</dt><dd>{row.idx}</dd>
-      {(ton || jetton) && row.tonReceiptHash && <><dt>{t(failed ? 'wdTonFailedTx' : 'wdTonReceipt')}</dt><dd className="chain-address"><a href={'https://testnet.tonviewer.com/transaction/' + row.tonReceiptHash} target="_blank" rel="noreferrer">{row.tonReceiptHash}</a></dd></>}
+      {(ton || jetton) && row.tonReceiptHash && <><dt>{t(failed ? 'wdTonFailedTx' : 'wdTonReceipt')}</dt><dd className="chain-address"><a href={explorerLink(network, row.tonReceiptHash)} target="_blank" rel="noreferrer">{row.tonReceiptHash}</a></dd></>}
       {(ton || jetton) && row.txSignature && <><dt>{t('wdTonBodyHash')}</dt><dd className="chain-address">{row.txSignature}</dd></>}
-      {!ton && !jetton && row.txSignature && <><dt>{t('wdSignature')}</dt><dd className="chain-address"><a href={nile ? 'https://nile.tronscan.org/#/transaction/' + row.txSignature : base ? 'https://sepolia.basescan.org/tx/' + row.txSignature : 'https://explorer.solana.com/tx/' + row.txSignature + '?cluster=devnet'} target="_blank" rel="noreferrer">{row.txSignature}</a></dd></>}</dl>
+      {!ton && !jetton && row.txSignature && <><dt>{t('wdSignature')}</dt><dd className="chain-address"><a href={explorerLink(network, row.txSignature)} target="_blank" rel="noreferrer">{row.txSignature}</a></dd></>}</dl>
     {jetton && row.status === 'quoted' && <p>{t(row.storageFundingRule === jettonSuccessRule ? 'wdJettonSuccessConsent' : 'wdJettonRequote')}</p>}
     {jetton && row.storageFundingRule === jettonSuccessRule && row.status === 'quoted' && /[1-9]/.test(row.estimatedStorageTon ?? '') && <p>{t('wdJettonStorageConsent')}</p>}
     {row.failureFeeRule && row.status === 'quoted' && <p>{t(ton ? 'wdTonConsent' : base || nile || jetton ? 'wdBaseConsent' : 'wdFailureTerms', {symbol, gas, cap: row.feeQuantity, usd: row.feeUsd})}</p>}

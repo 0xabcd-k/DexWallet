@@ -15,9 +15,11 @@ import (
 const (
 	AccountHistory = "account"
 	ChainHistory   = "chain"
+	PaymentHistory = "payments"
 )
 
 type RecordRequest struct {
+	IncludeChainPayments               bool
 	Scope, Status, BusinessIdx, Before string
 	Limit                              int
 }
@@ -72,7 +74,7 @@ func recordCursor(secret, before string) (model.RecordCursor, error) {
 
 func (s *Service) BusinessRecords(ctx context.Context, owner int64, secret string, req RecordRequest) (RecordPage, error) {
 	var page RecordPage
-	if owner <= 0 || req.Scope != AccountHistory && req.Scope != ChainHistory || req.Limit < 1 || req.Limit > MaxEntryPageSize {
+	if owner <= 0 || req.Scope != AccountHistory && req.Scope != ChainHistory && req.Scope != PaymentHistory || req.Limit < 1 || req.Limit > MaxEntryPageSize {
 		return page, apperror.New(apperror.InvalidArgument, nil)
 	}
 	cursor, err := recordCursor(secret, req.Before)
@@ -84,7 +86,8 @@ func (s *Service) BusinessRecords(ctx context.Context, owner int64, secret strin
 		return page, err
 	}
 	rows, err := s.accounts.ListBusinessRecords(ctx, owner, model.RecordQuery{
-		Chain: req.Scope == ChainHistory, Status: req.Status, Before: cursor, Filter: filter, Limit: req.Limit + 1,
+		Payments: req.Scope == PaymentHistory, Chain: req.Scope == ChainHistory || req.Scope == PaymentHistory && req.IncludeChainPayments,
+		Status: req.Status, Before: cursor, Filter: filter, Limit: req.Limit + 1,
 	})
 	if err != nil {
 		return page, fmt.Errorf("business records for user %d: %w", owner, err)

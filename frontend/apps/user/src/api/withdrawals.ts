@@ -100,6 +100,14 @@ export function withdrawalOrder(path: string, signal: AbortSignal, post?: object
     return row;
   }, post === undefined ? { signal } : { method: 'POST', body: post, signal, ...(path === '/quote' ? { timeoutMs: withdrawalPreviewTimeoutMs } : {}) });
 }
+export function sameWithdrawal(original: WithdrawalData, result: WithdrawalData) {
+  return original.idx === result.idx && original.assetId === result.assetId && original.recipient === result.recipient &&
+    original.totalUsd === result.totalUsd && original.netQuantity === result.netQuantity &&
+    original.feeQuantity === result.feeQuantity && original.feeUsd === result.feeUsd &&
+    original.usdPerCoin === result.usdPerCoin && original.gasUsdPerCoin === result.gasUsdPerCoin &&
+    original.failureFeeRule === result.failureFeeRule && original.storageFundingRule === result.storageFundingRule;
+}
+
 export function getWithdrawal(idx: string, signal: AbortSignal) {
   if (!/^0\d{16,19}$/.test(idx)) return Promise.reject<WithdrawalData>(new TypeError('Invalid withdrawal ID'));
   return withdrawalOrder('/' + idx, signal, undefined, idx);

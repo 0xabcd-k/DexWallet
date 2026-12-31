@@ -13,14 +13,6 @@ export function canReplace(status: WithdrawalData['status']) {
   return ['expired', 'requote', 'cancelled', 'rejected', 'completed', 'failed'].includes(status);
 }
 
-export function sameWithdrawal(original: WithdrawalData, result: WithdrawalData) {
-  return original.idx === result.idx && original.assetId === result.assetId && original.recipient === result.recipient &&
-    original.totalUsd === result.totalUsd && original.netQuantity === result.netQuantity &&
-    original.feeQuantity === result.feeQuantity && original.feeUsd === result.feeUsd &&
-    original.usdPerCoin === result.usdPerCoin && original.gasUsdPerCoin === result.gasUsdPerCoin &&
-    original.failureFeeRule === result.failureFeeRule && original.storageFundingRule === result.storageFundingRule;
-}
-
 function QuoteComparison({ prior, current }: { prior: WithdrawalData; current: WithdrawalData }) {
   const { t } = useTranslation();
   const { symbol, gas } = withdrawalSymbols(current);
@@ -54,7 +46,15 @@ export function WithdrawalReview({ row, previous, channel, funds, busy, uncertai
     (row.assetId !== testJettonAsset || row.storageFundingRule === jettonSuccessRule);
   const title = uncertain ? 'wdUnknown' : !quoted ? 'wdDetail' : previous ? 'wdReconfirm' : 'wdReview';
   return <ReviewPage title={t(title)} busy={busy} back={quoted && !uncertain ? edit : exit}>
-    {uncertain ? <p role="status" className="wd-notice">{t('wdCheckOnly')}</p> : <>
+    {uncertain ? <>
+      <ReviewAmount amount={row.totalUsd} unit="USD"><p>{t('resultRequested')}</p></ReviewAmount>
+      <dl className="review-facts">
+        <dt>{t('wdRecipient')}</dt><dd className="chain-address">{row.recipient}</dd>
+        <dt>{t('wdOrder')}</dt><dd>{row.idx}</dd>
+        <dt>{t('resultPaid')}</dt><dd>{t('resultAwaiting')}</dd>
+      </dl>
+      <p role="status" className="wd-notice">{t('wdCheckOnly')}</p>
+    </> : <>
       {quoted && <>
         <ReviewAmount amount={row.totalUsd} unit="USD"><p>{t('wdTotal')}</p></ReviewAmount>
         {enabled && <AvailableUSD funds={funds} busy={busy}/>}
@@ -77,9 +77,8 @@ export function WithdrawalReview({ row, previous, channel, funds, busy, uncertai
         <button className="review-link" disabled={busy} onClick={edit}>{t(quoted && seconds ? 'wdEdit' : 'wdNew')}</button>}
     </>}
     {error !== undefined && <Failure error={error}/>}
-    {uncertain && <bdi>{row.idx}</bdi>}
     <button className={uncertain || !quoted ? 'review-primary' : 'review-link'} disabled={busy} onClick={() => run('lookup')}>
-      {t('wdOpen')}
+      {t(busy ? 'resultChecking' : 'wdOpen')}
     </button>
   </ReviewPage>;
 }

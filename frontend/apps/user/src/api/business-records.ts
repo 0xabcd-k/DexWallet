@@ -3,7 +3,7 @@ import type { BusinessRecord, BusinessRecordsData, BusinessRecordsRequestParams 
 import { userRequest } from './account';
 import { ENTRY_PAGE_SIZE } from './entries';
 
-export type RecordScope = 'account' | 'chain';
+export type RecordScope = 'account' | 'chain' | 'payments';
 export const businessStatuses = ['processing', 'completed', 'failed', 'cancelled'] as const;
 const orderId = /^[0-9a-f]{32}$/;
 const publicId = /^0\d{16,19}$/;
@@ -32,8 +32,10 @@ export function businessRecords(scope: RecordScope, status: string, businessIdx:
       const deposit = row.businessType === 'deposit';
       const payment = row.businessType === 'payment';
       const returned = row.businessType === 'combined_return';
-      const chain = deposit || row.businessType === 'withdrawal' || (scope === 'chain' && payment);
-      if ((scope === 'chain' && !chain && !returned) ||
+      const chain = deposit || row.businessType === 'withdrawal' || (payment && (scope === 'chain' ||
+        (scope === 'payments' && import.meta.env.NATIVE_APP && row.assetId !== undefined)));
+      if ((scope === 'payments' && (row.incoming || (!payment && row.businessType !== 'transfer'))) ||
+          (scope === 'chain' && !chain && !returned) ||
           (returned && row.status !== 'processing' && row.status !== 'completed') ||
           (chain ? typeof row.assetId !== 'string' || !assetId.test(row.assetId) : row.assetId !== undefined) ||
           (deposit ? scope !== 'chain' || !orderId.test(row.businessIdx) || typeof row.quoteIdx !== 'string' || !orderId.test(row.quoteIdx) : !publicId.test(row.businessIdx)) ||

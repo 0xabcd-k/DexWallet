@@ -33,11 +33,12 @@ type RecordCursor struct {
 }
 
 type RecordQuery struct {
-	Chain  bool
-	Status string
-	Filter StatementFilter
-	Before RecordCursor
-	Limit  int
+	Payments bool
+	Chain    bool
+	Status   string
+	Filter   StatementFilter
+	Before   RecordCursor
+	Limit    int
 }
 
 // Each branch binds its owner independently. The cursor and optional public
@@ -62,9 +63,7 @@ func accountSources(owner int64) []recordSource {
 		{"point_draw", `SELECT id,created_at,'completed' AS status,reward_usd AS amount_usd,cost_points AS points,0 AS incoming,
             '' AS order_idx,'' AS asset_id,'' AS quote_idx,0 AS for_other,'' AS order_token
             FROM point_draw WHERE user_id=?`, []any{owner}},
-		{"payment", `SELECT p.id,p.created_at,'completed' AS status,p.amount_usd,0 AS points,0 AS incoming,
-            '' AS order_idx,'' AS asset_id,'' AS quote_idx,0 AS for_other,o.share_token AS order_token
-            FROM merchant_balance_payment p JOIN merchant_order o ON o.id=p.id WHERE p.payer_id=? AND o.state='paid'`, []any{owner}},
+		balancePaymentSource(owner),
 	}
 }
 
@@ -88,9 +87,20 @@ func chainSources(owner int64) []recordSource {
             LEFT JOIN ton_deposit_order t ON t.quote_idx=q.quote_idx
             WHERE q.user_id=? AND JSON_EXTRACT(q.snapshot_json,'$.MerchantOrderIdx') IS NULL
             AND COALESCE(s.accepted_at,b.accepted_at,r.accepted_at,t.accepted_at) IS NOT NULL`, []any{owner}},
-		// Only report the merchant payment bound to this payer and to the
-		// current order. A previous, superseded quote grants no receipt access.
-		{"payment", `SELECT o.id,COALESCE(s.accepted_at,b.accepted_at,t.accepted_at) AS created_at,
+		chainPaymentSource(owner),
+	}
+}
+
+func balancePaymentSource(owner int64) recordSource {
+	return recordSource{"payment", `SELECT p.id,p.created_at,'completed' AS status,p.amount_usd,0 AS points,0 AS incoming,
+            '' AS order_idx,'' AS asset_id,'' AS quote_idx,0 AS for_other,o.share_token AS order_token
+            FROM merchant_balance_payment p JOIN merchant_order o ON o.id=p.id WHERE p.payer_id=? AND o.state='paid'`, []any{owner}}
+}
+
+func chainPaymentSource(owner int64) recordSource {
+	// Only report the merchant payment bound to this payer and to the
+	// current order. A previous, superseded quote grants no receipt access.
+	return recordSource{"payment", `SELECT o.id,COALESCE(s.accepted_at,b.accepted_at,t.accepted_at) AS created_at,
             IF(o.state='paid','completed','processing') AS status,o.amount_usd,0 AS points,0 AS incoming,
             '' AS order_idx,q.snapshot_json->>'$.AssetID' AS asset_id,'' AS quote_idx,0 AS for_other,o.share_token AS order_token
             FROM deposit_quote_confirmation q
@@ -99,13 +109,45 @@ func chainSources(owner int64) []recordSource {
             LEFT JOIN merchant_ton_fee_quote t ON t.quote_idx=q.quote_idx AND t.payer_id=q.user_id
             JOIN merchant_order o ON (o.sol_quote_idx=s.quote_idx AND o.sol_payer_id=q.user_id)
                 OR (o.base_quote_idx=b.quote_idx AND o.id=b.order_id) OR (o.ton_quote_idx=t.quote_idx AND o.id=t.order_id)
-            WHERE q.user_id=? AND o.state IN ('processing','paid') AND COALESCE(s.accepted_at,b.accepted_at,t.accepted_at) IS NOT NULL`, []any{owner}},
+            WHERE q.user_id=? AND o.state IN ('processing','paid') AND COALESCE(s.accepted_at,b.accepted_at,t.accepted_at) IS NOT NULL`, []any{owner}}
+}
+
+func paymentSources(owner int64, app bool) []recordSource {
+	sources := []recordSource{
+		{"transfer", `SELECT id,created_at,'completed' AS status,amount AS amount_usd,0 AS points,0 AS incoming,
+            '' AS order_idx,'' AS asset_id,'' AS quote_idx,0 AS for_other,'' AS order_token
+            FROM transfer_order WHERE sender_id=? AND voucher_id IS NOT NULL`, []any{owner}},
+		balancePaymentSource(owner),
 	}
+	if !app {
+		return sources
+	}
+	// A reservation belongs to the payer only while the order still points to it.
+	// Acceptance removes it from this branch in the same transaction.
+	return append(sources, chainPaymentSource(owner), recordSource{"payment", `SELECT o.id,r.reserved_at AS created_at,
+            'processing' AS status,o.amount_usd,0 AS points,0 AS incoming,'' AS order_idx,
+            r.asset_id,'' AS quote_idx,0 AS for_other,o.share_token AS order_token
+            FROM (
+              SELECT o.id,s.reserved_at,s.snapshot_json->>'$.AssetID' AS asset_id
+              FROM merchant_combined_sol_quote s JOIN merchant_order o ON o.id=s.order_id AND o.combined_attempt_id=s.id
+              WHERE s.payer_id=? AND s.state='reserved_unsigned'
+              UNION ALL
+              SELECT o.id,b.reserved_at,b.snapshot_json->>'$.AssetID'
+              FROM merchant_combined_base_quote b JOIN merchant_order o ON o.id=b.order_id AND o.combined_base_id=b.id
+              WHERE b.payer_id=? AND b.state='reserved_unsigned'
+              UNION ALL
+              SELECT o.id,t.reserved_at,t.snapshot_json->>'$.AssetID'
+              FROM merchant_ton_fee_quote t JOIN merchant_order o ON o.id=t.order_id AND o.combined_ton_id=t.id
+              WHERE t.payer_id=? AND t.active_slot=1 AND t.accepted_at IS NULL
+            ) r JOIN merchant_order o ON o.id=r.id WHERE o.state='processing' AND r.reserved_at IS NOT NULL`, []any{owner, owner, owner}})
 }
 
 const recordOrder = " ORDER BY created_at DESC,source DESC,id DESC,order_idx DESC LIMIT ?"
 
-func (m *customUserAccountModel) ListBusinessRecords(ctx context.Context, owner int64, q RecordQuery) ([]BusinessRecord, error) {
+func historySources(owner int64, q RecordQuery) []recordSource {
+	if q.Payments {
+		return paymentSources(owner, q.Chain)
+	}
 	var sources []recordSource
 	if q.Chain {
 		sources = chainSources(owner)
@@ -120,9 +162,13 @@ func (m *customUserAccountModel) ListBusinessRecords(ctx context.Context, owner 
              WHEN status IN ('cancelled','requote') THEN 'cancelled' ELSE 'processing' END AS status,
         total_usd AS amount_usd,0 AS points,0 AS incoming,'' AS order_idx,asset_id,'' AS quote_idx,0 AS for_other,'' AS order_token
         FROM usd_withdrawal WHERE user_id=? AND hold_id IS NOT NULL`, []any{owner}})
+	return sources
+}
+
+func (m *customUserAccountModel) ListBusinessRecords(ctx context.Context, owner int64, q RecordQuery) ([]BusinessRecord, error) {
 	var parts []string
 	var args []any
-	for _, source := range sources {
+	for _, source := range historySources(owner, q) {
 		id := q.Filter.BusinessIDs[RecordReference(source.name)]
 		if q.Filter.BusinessIDs != nil && (source.name == "deposit" || id == 0) || q.Filter.DepositOrderIdx != "" && source.name != "deposit" {
 			continue

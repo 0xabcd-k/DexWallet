@@ -40,7 +40,8 @@ func (l *BusinessRecordsLogic) BusinessRecords(req *types.BusinessRecordsRequest
 		return nil, apperror.New(apperror.PermissionDenied, nil)
 	}
 	page, err := l.svcCtx.Accounts.BusinessRecords(l.ctx, a.Actor.UserID, l.svcCtx.Config.IDSecret, accountlogic.RecordRequest{
-		Scope: req.Scope, Status: req.Status, BusinessIdx: req.BusinessIdx, Before: req.Before, Limit: req.Limit,
+		IncludeChainPayments: a.CanUseAppChain(l.ctx),
+		Scope:                req.Scope, Status: req.Status, BusinessIdx: req.BusinessIdx, Before: req.Before, Limit: req.Limit,
 	})
 	if err != nil {
 		return nil, err

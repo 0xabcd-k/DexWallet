@@ -1,3 +1,4 @@
+import { ReceiptHeader } from './receipt-header';
 import { PaymentDepth, paymentBackButton } from './payment-navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useBlocker, createHashRouter, Navigate, Link, Outlet, useLocation } from 'react-router';
@@ -55,12 +56,16 @@ function Theme() {
 }
 function RecordPage() {
   const { t } = useTranslation();
-  return <><h1>{t('records')}</h1><Records /></>;
+  const payments = new URLSearchParams(useLocation().search).get('view') === 'payments';
+  return <>{!payments && <h1>{t('records')}</h1>}<Records /></>;
 }
 function SectionLayout() {
   const { t } = useTranslation();
   const location = useLocation();
   const records = location.pathname === '/records';
+  if (records && new URLSearchParams(location.search).get('view') === 'payments') {
+    return <><ReceiptHeader title="paymentHistory" fallback="/wallet"/><main><Outlet/></main></>;
+  }
   const fromReceive = records && new URLSearchParams(location.search).get('source') === 'receive';
   const back = fromReceive ? '/receive' : safeReturn(location.state, records ? '/wallet' : '/tasks');
   return <><header className="mobile-header">
@@ -76,16 +81,20 @@ function ChildLayout() {
     && typeof location.state?.from === 'string' && location.state.from.split('?')[0] === '/settings';
   const backState = fromSettings ? location.state.settingsSource :
     location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
-  const checkout = location.pathname.startsWith('/checkout/') && new URLSearchParams(location.search).get('view') !== 'returns';
+  const detail = location.pathname.startsWith('/transfers/') ? 'transferDetail' :
+    location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' :
+    location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : undefined;
+  if (detail) return <><ReceiptHeader title={detail} fallback={detail === 'transferDetail' ? '/records?view=payments' : fallback}/><main><Outlet/></main></>;
+  if (location.pathname.startsWith('/checkout/') && new URLSearchParams(location.search).get('view') !== 'returns') return <Outlet/>;
   const withdrawPage = import.meta.env.NATIVE_APP && location.pathname === '/balance/withdraw';
   const assetPage = import.meta.env.NATIVE_APP && location.pathname === '/chain-assets';
   const payPage = location.pathname === '/pay' || (import.meta.env.NATIVE_APP && location.pathname === '/chain-transfer');
-  if (location.pathname === '/balance' || location.pathname === '/receive' || assetPage || payPage || withdrawPage || checkout) return <>
+  if (location.pathname === '/balance' || location.pathname === '/receive' || assetPage || payPage || withdrawPage) return <>
     <header className="wallet-subheader">
       <Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, withdrawPage ? '/balance' : '/wallet')} state={backState} replace aria-label={t('back')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </Link>
-      <h1>{t(checkout ? 'orderCheckout' : withdrawPage ? 'wdTitle' : payPage ? 'pay' : assetPage ? 'chainAssets' : location.pathname === '/receive' ? 'receive' : 'usdBalance')}</h1>
+      <h1>{t(withdrawPage ? 'wdTitle' : payPage ? 'pay' : assetPage ? 'chainAssets' : location.pathname === '/receive' ? 'receive' : 'usdBalance')}</h1>
     </header>
     <main><Outlet/></main>
   </>;

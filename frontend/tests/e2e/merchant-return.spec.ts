@@ -109,3 +109,48 @@ for (const [scenario, change] of Object.entries({
     await expect(page.locator('a[href^="https:"]')).toHaveCount(0);
   });
 }
+
+test('a failed refresh or a different order cannot replace the original payment in progress', async ({ page }) => {
+  const shareToken = 'd'.repeat(32);
+  await mockAccount(page);
+  await seedSession(page);
+  const order = { shareToken, idx: '01234567890123456', merchantName: 'Art shop', title: 'Ink', amountUsd: '7.50',
+    state: 'processing', methods: ['balance'], expiresAt: Date.now() + 60000 };
+  const paid = { ...order, state: 'paid', paymentIdx: '01234567890123457', feeUsd: '0.00', paidMethod: 'balance', paidAt: Date.now() };
+  let response: 'original' | 'slow' | 'mismatch' | 'paid' = 'original';
+  let writes = 0;
+  let resume!: () => void;
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  await page.route('**/api/v1/user/merchant-checkout', async route => {
+    if (response === 'slow') { await wait; return route.abort(); }
+    const data = response === 'original' ? order : response === 'mismatch' ? { ...order, state: 'open', idx: '01234567890123458', balancePaymentAvailable: true } : paid;
+    return route.fulfill({ json: envelope(data) });
+  });
+  await page.route('**/api/v1/user/merchant-checkout/pay-balance', route => { writes++; return route.abort(); });
+  await page.goto('http://127.0.0.1:5173/#/checkout/' + shareToken);
+  const check = page.getByRole('button', { name: 'Check order status' });
+  const summary = page.locator('.checkout-summary');
+  await expect(summary).toContainText('7.50 USD');
+  response = 'slow';
+  await check.click();
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+  await expect(summary).toContainText('Art shop');
+  resume();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(summary).toContainText('7.50 USD');
+  response = 'mismatch';
+  await check.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(summary).toContainText(order.idx);
+  await expect(page.getByRole('button', { name: 'Confirm payment', exact: true })).toHaveCount(0);
+  response = 'paid';
+  await check.click();
+  await expect(summary).toContainText('Order paid');
+  await page.getByRole('button', { name: 'View details' }).click();
+  await expect(page.locator('.result-facts')).toContainText('0.00 USD');
+  await page.getByRole('button', { name: 'Transaction information' }).click();
+  const panel = page.getByRole('dialog');
+  await expect(panel).toContainText(paid.paymentIdx);
+  await expect(panel).toContainText(order.idx);
+  expect(writes).toBe(0);
+});

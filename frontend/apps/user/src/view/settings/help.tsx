@@ -1,8 +1,9 @@
 import { useLayoutEffect, useState, type MouseEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { postEvent, retrieveLaunchParams, supports } from '@tma.js/bridge';
 import { useTranslation } from '@dexwallet/i18n';
 import { useAuth } from '../../auth/context';
+import { businessIdPattern } from '../records/filters';
 import { showAppGuide } from '../transfers/app-download';
 import './help.less';
 
@@ -74,8 +75,14 @@ function openTelegram(event: MouseEvent<HTMLAnchorElement>) {
 
 function Feedback() {
   const { t } = useTranslation();
-  const { launch } = useAuth();
-  const [draft, edit] = useState('');
+  const { launch, session } = useAuth();
+  const { state } = useLocation();
+  const [draft, edit] = useState(() => {
+    if (!session.credential || state?.generation !== session.generation || typeof state.reference !== 'string') return '';
+    const request = state.request === true;
+    const valid = request ? /^[A-Za-z0-9_-]{16,64}$/ : businessIdPattern;
+    return valid.test(state.reference) ? t(request ? 'recordsRequest' : 'entryBusinessId') + ' · ' + state.reference + '\n' : '';
+  });
   const email = import.meta.env.APP_SUPPORT_EMAIL;
   const telegram = import.meta.env.APP_SUPPORT_TELEGRAM;
   return <section className="settings-section help-feedback">

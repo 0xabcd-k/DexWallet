@@ -81,6 +81,10 @@ func checkPublicTransferHTTP(t *testing.T, s *shared.ServiceContext, call func(s
 	call("GET", "/v1/user/transfers/"+first.Idx, tokens[1], nil, 200, "OK")
 	call("GET", "/v1/user/transfers/"+first.Idx, tokens[2], nil, 404, "NOT_FOUND")
 	for i, token := range tokens {
+		payments := businessHistory(t, call, token, "payments&businessIdx="+first.Idx)
+		if i == 0 && (len(payments.Items) != 1 || payments.Items[0].Incoming || payments.Items[0].BusinessIdx != first.Idx) || i != 0 && len(payments.Items) != 0 {
+			t.Fatal("payments should only include the sender's transfer", i, payments)
+		}
 		page := businessHistory(t, call, token, "account&status=completed&businessIdx="+first.Idx)
 		if i == 2 {
 			if len(page.Items) != 0 {

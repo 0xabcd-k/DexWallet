@@ -189,6 +189,20 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 		}
 	}
 	funds(a.actor.UserID, "0.02", "3")
+	centralToken, _, issueErr := s.Tokens.Issue(a.actor.UserID, a.actor.AuthVersion)
+	if issueErr != nil {
+		t.Fatal(issueErr)
+	}
+	if central := businessHistory(t, call, centralToken, "payments"); len(central.Items) != 0 {
+		t.Fatal("non-App session exposed an unsigned chain payment", central)
+	}
+	reservations := businessHistory(t, call, a.token, "payments&status=processing")
+	if len(reservations.Items) != 1 || reservations.Items[0].MerchantOrderToken != share || reservations.Items[0].AssetId != "solana-devnet:sol" {
+		t.Fatal("missing active reservation", reservations)
+	}
+	if foreign := businessHistory(t, call, b.token, "payments&businessIdx="+reservations.Items[0].BusinessIdx); len(foreign.Items) != 0 {
+		t.Fatal("another payer gained reservation", foreign)
+	}
 	var zeroHold bool
 	if err := s.DB.QueryRow("SELECT failure_hold_id IS NULL FROM merchant_combined_sol_quote WHERE quote_idx=?", zero.QuoteIdx).Scan(&zeroHold); err != nil || !zeroHold {
 		t.Fatal("zero fee", err)
@@ -203,6 +217,9 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	funds(a.actor.UserID, "3.02", "0")
 	if row := checkout(a.token); row.State != "open" || row.PaymentIdx != "" {
 		t.Fatal("expiry changed payment", row)
+	}
+	if released := businessHistory(t, call, a.token, "payments&status=processing"); len(released.Items) != 0 {
+		t.Fatal("released reservation still listed", released)
 	}
 	funds(otherID, "3.00", "0")
 	checkDaily(winner.payer.token, "0.00")
@@ -257,6 +274,13 @@ func checkCombinedReservations(t *testing.T, s *shared.ServiceContext, call orde
 	signed := checkout(a.token)
 	if signed.CombinedSolState != "accepted" || signed.SolAttemptStatus != "waiting" || signed.State != "processing" {
 		t.Fatal("missing accepted original", signed)
+	}
+	if central := businessHistory(t, call, centralToken, "payments"); len(central.Items) != 0 {
+		t.Fatal("non-App session exposed an accepted chain payment", central)
+	}
+	payments := businessHistory(t, call, a.token, "payments&status=processing")
+	if len(payments.Items) != 1 || payments.Items[0].MerchantOrderToken != share {
+		t.Fatal("accepted payment must appear once", payments)
 	}
 	page := businessHistory(t, call, a.token, "chain&status=processing")
 	if len(page.Items) != 1 || page.Items[0].BusinessType != "payment" || page.Items[0].MerchantOrderToken != share ||

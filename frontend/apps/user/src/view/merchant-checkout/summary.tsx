@@ -18,10 +18,14 @@ export function hasOriginalPayment(row: MerchantCheckoutData) {
     states.some(state => state && !['failed', 'expired', 'expired_unpaid'].includes(state)));
 }
 
+export function balanceShare(row: MerchantCheckoutData) {
+  return row.combinedSolReservedBalanceUsd ?? row.combinedUsdcReservedBalanceUsd ?? row.combinedTokenReservedBalanceUsd ??
+    row.combinedBaseEthBalanceUsd ?? row.combinedBaseUsdcBalanceUsd ?? row.combinedTonBalanceUsd;
+}
+
 function OrderProgress({ row }: { row: MerchantCheckoutData }) {
   const { t } = useTranslation();
-  const share = row.combinedSolReservedBalanceUsd ?? row.combinedUsdcReservedBalanceUsd ?? row.combinedTokenReservedBalanceUsd ??
-    row.combinedBaseEthBalanceUsd ?? row.combinedBaseUsdcBalanceUsd ?? row.combinedTonBalanceUsd;
+  const share = balanceShare(row);
   const principal = share ? cents(share) : undefined;
   const unsigned = [row.combinedSolState, row.combinedUsdcState, row.combinedTokenState, row.combinedBaseEthState, row.combinedBaseUsdcState]
     .includes('reserved_unsigned') || row.combinedTonReservedQuoteIdx || row.combinedTonUsdtReservedQuoteIdx;

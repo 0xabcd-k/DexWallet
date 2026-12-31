@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { ApiError } from '@dexwallet/api-client';
 import { formatAmount, useTranslation } from '@dexwallet/i18n';
 import { findTransfer } from '../../api/transfers';
@@ -11,7 +12,7 @@ function load(owner: string) {
   catch { return null; }
 }
 
-export function PendingPayment({ onConfirmed }: { onConfirmed: (idx: string) => void }) {
+export function PendingPayment({ onConfirmed, details }: { details?: boolean; onConfirmed: (idx: string) => void }) {
   const { t } = useTranslation();
   const { session: ticket } = useAuth();
   const owner = `${ticket.credential!.issuer}:${ticket.credential!.idx}`;
@@ -57,5 +58,6 @@ export function PendingPayment({ onConfirmed }: { onConfirmed: (idx: string) => 
     <button type="button" disabled={busy} onClick={() => { void check(saved); }}>
       {t(busy ? 'common:loading' : 'recoverTransfer')}
     </button>
+    {details && <Link to="/pay">{t('resultDetails')}</Link>}
   </section>;
 }

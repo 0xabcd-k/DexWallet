@@ -40,6 +40,7 @@ export default function Records({ usdOnly = false }: { usdOnly?: boolean }) {
   if (auth.loading) return <p role="status">{t('common:loading')}</p>;
   if (auth.error) return <><Failure error={auth.error} /><Button onClick={auth.refresh}>{t('common:retry')}</Button></>;
   const view = usdOnly ? null : search.get('view');
+  if (view === 'payments') return <BusinessHistory key={auth.session.generation} scope="payments"/>;
   if (view === 'orders' || view === 'chain') {
     return <BusinessHistory key={`${auth.session.generation}:${view}`} scope={view === 'orders' ? 'account' : 'chain'} />;
   }

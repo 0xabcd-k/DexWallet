@@ -1,7 +1,7 @@
 {
   "generated": {
     "backend/api/internal/handler/routes.go": "a333e8369de34c9a284367a9e99c0b349f3f6b174bca6f39ceebb15baf87fbc5",
-    "backend/api/internal/types/types.go": "c4fa0a0743da2def32bba82539d6ca9656746e78cdab98de50293d45c90c5d3f",
+    "backend/api/internal/types/types.go": "6d830ca01eaec31dd0c245be14da0042e79e28ce1169068d65cf84f687ce774c",
     "backend/apperror/codes_gen.go": "ccfdbdf6590de007c090f3bac270aaa84a1af360da8f60a70ab1bb62d8261458",
     "backend/model/account/account_hold_model_gen.go": "655b47b540fb7dad9b6e587dcf64d61741bb6d66353f4ccf23ec531e4ebb4b04",
     "backend/model/account/ledger_entry_model_gen.go": "9d04c873851e71ec5a318a252a217e855ad2060bec1990715d1ac9cd71f20425",

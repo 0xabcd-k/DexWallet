@@ -101,3 +101,55 @@ it('finds the original split payment from App history and keeps a returned trans
     checkout, checkout + '/combined-base-returns', checkout + '/combined-sol-returns', checkout + '/combined-ton-returns',
   ]);
 });
+
+it('shows only outgoing payments including App reservations and rejects an incoming row before listing it', async () => {
+  const idx = '01111111111111111', token = 'b'.repeat(32), createdAt = '2026-12-30T07:00:00Z';
+  const reservation = { businessType: 'payment', businessIdx: idx, status: 'processing', amountUsd: '18.00',
+    createdAt, merchantOrderToken: token, assetId: 'solana-devnet:sol' };
+  let incoming = false;
+  vi.spyOn(client, 'userRequest').mockImplementation(async (url, decode) => {
+    expect(new URL(url, 'https://test.local').searchParams.get('scope')).toBe('payments');
+    const items = incoming ? [{ businessType: 'transfer', incoming: true, businessIdx: idx, status: 'completed', amountUsd: '3.00', createdAt }] : [reservation];
+    return decode({ data: { items, nextCursor: '' } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<MemoryRouter initialEntries={['/records?view=payments']}><I18nextProvider i18n={i18n}><Records/></I18nextProvider></MemoryRouter>);
+  expect(await screen.findByRole('link', { name: idx })).toHaveAttribute('href', '/checkout/' + token);
+  expect(screen.getByRole('article')).toHaveTextContent('In progress');
+  expect(screen.getByRole('article')).toHaveTextContent('Order amount 18.00 USD');
+  incoming = true;
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('refreshRecords') }));
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(screen.queryByRole('article')).toBeNull();
+});
+
+it('keeps the original Solana receipt across a failed check and only shows credit after posting', async () => {
+  const quoteIdx = 'a'.repeat(32), orderIdx = 'b'.repeat(32);
+  const txSignature = 'tTrrbqujhmBRtQwWnDNeZfU1SaWBWbPVsCC7dUqAovpBA2t2NtEWkKJYryNpBH6meGE5jLgdk3m8VXnbRbaFBrD';
+  let state = 'finalized';
+  vi.spyOn(client, 'userRequest').mockImplementation(async (path, decode, options) => {
+    expect(path.endsWith(quoteIdx)).toBe(true);
+    expect(options?.method ?? 'GET').toBe('GET');
+    if (state === 'offline') throw new Error('offline');
+    return decode({ data: { quoteIdx, orderIdx, state: 'accepted', executionState: 'finalized', txSignature,
+      actualFeeLamports: 10000, assetId: 'solana-devnet:sol', acceptedAt: 10, quoteExpiresAt: 20, reviewAfter: 30,
+      lastValidBlockHeight: 100, messageSha256: 'a'.repeat(64), messageBase64: 'Ag==',
+      ...(state === 'posted' && { creditedAt: 31, creditedUsd: '0.01' }) } });
+  });
+  const i18n = await createAppI18n('user', appResources, 'en');
+  render(<MemoryRouter initialEntries={['/chain-deposits/solana-devnet/' + quoteIdx + '/' + orderIdx]}><I18nextProvider i18n={i18n}>
+    <Routes><Route path="/chain-deposits/:network/:quoteIdx/:orderIdx" element={<DepositDetail/>}/></Routes>
+  </I18nextProvider></MemoryRouter>);
+  expect(await screen.findByText(txSignature)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Crediting balance' })).toBeInTheDocument();
+  const refresh = () => fireEvent.click(screen.getByRole('button', { name: i18n.t('wdRefresh') }));
+  state = 'offline';
+  refresh();
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(screen.getByText(txSignature)).toBeInTheDocument();
+  expect(screen.queryByText('0.01 USD')).toBeNull();
+  state = 'posted';
+  refresh();
+  expect(await screen.findByRole('heading', { name: 'Credited' })).toBeInTheDocument();
+  expect(screen.getByText('0.01 USD')).toBeInTheDocument();
+});

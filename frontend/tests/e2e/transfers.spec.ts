@@ -411,3 +411,105 @@ test('merchant balance checkout shows zero fee, requires available USD and recov
   await expect(page.getByText('Order paid', { exact: true })).toBeVisible();
   expect(writes).toBe(1);
 });
+
+test('unconfirmed payment keeps its recipient and request through slow and mismatched lookups', async ({ page }) => {
+  await fixture(page);
+  let writes = 0, reads = 0;
+  let finish!: () => void;
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  const key = 'original_only_0123456789';
+  await page.addInitScript(({ owner, key, recipientIdx }) => {
+    localStorage.setItem('dexwallet:user:pending-transfer:dexwallet_test:' + owner,
+      JSON.stringify({ requestKey: key, amount: '10.00', recipientIdx }));
+  }, { owner: userIdx, key, recipientIdx });
+  await page.route('**/api/v1/user/transfers', route => { writes++; return route.abort(); });
+  await page.route('**/api/v1/user/transfers/by-request/*', async route => {
+    expect(route.request().url()).toMatch(new RegExp('/' + key + '$'));
+    reads++;
+    if (reads === 1) {
+      await wait;
+      return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'later', traceId: 'test' } });
+    }
+    return route.fulfill({ json: envelope(reads === 2 ? { ...result, amount: '1.00' } : result) });
+  });
+  await page.route('**/api/v1/user/business-records?*', route => route.fulfill({ json: envelope({ items: [], nextCursor: '' }) }));
+  await page.goto(base + '/#/records?view=payments');
+  await page.getByRole('link', { name: 'View details' }).click();
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+  const facts = page.locator('.result-facts');
+  await expect(facts).toContainText(recipientIdx);
+  await expect(facts).toContainText(key);
+  await expect(page.locator('.result-summary')).toContainText('10.00 USD');
+  finish();
+  await expect(page.getByRole('alert')).toContainText('Unable to check');
+  await expect(page.getByRole('button', { name: 'Review original payment' })).toHaveCount(0);
+  await expect(facts).not.toContainText('0.00 USD');
+  await page.getByRole('button', { name: 'Check original payment' }).click();
+  await expect(page.getByRole('alert')).toContainText('Unable to check');
+  await expect(facts).toContainText(key);
+  await page.getByRole('button', { name: 'View details' }).click();
+  await page.getByRole('button', { name: 'Transaction information' }).click();
+  const panel = page.getByRole('dialog');
+  await expect(panel).toContainText(key);
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Check original payment' }).click();
+  await expect(page.locator('.result-summary')).toContainText('Transfer completed');
+  await expect(facts).toContainText(result.idx);
+  expect(writes).toBe(0);
+  expect(reads).toBe(3);
+});
+
+test('confirmed payment, business reference, history and help stay on the same transfer', async ({ page }) => {
+  await fixture(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText(value: string) { sessionStorage.setItem('copied', value); } },
+  }));
+  await page.route('**/api/v1/user/transfers', route => route.fulfill({ json: envelope(result) }));
+  await page.route('**/api/v1/user/transfers/' + result.idx, route => route.fulfill({ json: envelope(result) }));
+  await page.route('**/api/v1/user/business-records?*', route => {
+    expect(new URL(route.request().url()).searchParams.get('scope')).toBe('payments');
+    return route.fulfill({ json: envelope({ items: [{ businessType: 'transfer', businessIdx: result.idx,
+      status: result.status, createdAt: result.createdAt, amountUsd: result.amount }], nextCursor: '' }) });
+  });
+  await review(page);
+  await page.getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(page.locator('.result-summary')).toContainText('Transfer completed');
+  await expect(page.locator('.result-facts')).toContainText('0.00 USD');
+  await page.screenshot({ path: `test-results/result-transfer-${test.info().project.name}.png` });
+  await page.getByRole('button', { name: 'View details' }).click();
+  await page.getByRole('button', { name: 'Transaction information' }).click();
+  const panel = page.getByRole('dialog');
+  await expect(panel).toContainText(result.idx);
+  await page.screenshot({ path: `test-results/result-info-${test.info().project.name}.png` });
+  await panel.getByRole('button', { name: 'Copy Business ID' }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toBe(result.idx);
+  await panel.getByRole('button', { name: 'Close' }).click();
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  await back.click();
+  await expect(page.getByRole('heading', { name: 'Payment result' })).toBeVisible();
+  await back.click();
+  await expect(page).toHaveURL(base + '/#/records?view=payments');
+  const record = page.getByRole('link', { name: result.idx });
+  await expect(record).toBeVisible();
+  await page.screenshot({ path: `test-results/result-history-${test.info().project.name}.png` });
+  await record.click();
+  await expect(page.locator('.result-facts')).toContainText(recipientIdx);
+  await page.getByRole('link', { name: 'Help and feedback' }).click();
+  await expect(page.getByLabel('Feedback draft')).toHaveValue('Business ID · ' + result.idx + '\n');
+  expect(page.url()).not.toContain(result.idx);
+});
+
+test('a definite rejection shows the requested amount without inventing a posted payment', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/v1/user/transfers', route => route.fulfill({
+    status: 422, json: { code: 'INSUFFICIENT_BALANCE', message: 'insufficient', traceId: 'test' },
+  }));
+  await review(page);
+  await page.getByRole('button', { name: 'Confirm payment', exact: true }).click();
+  await expect(page.locator('.result-summary')).toContainText('Your balance was not debited');
+  await expect(page.locator('.result-summary')).toContainText('10.00 USD');
+  await expect(page.locator('.result-facts')).toContainText('Request ID');
+  await expect(page.getByText('Business ID')).toHaveCount(0);
+  expect(await page.evaluate(idx => localStorage.getItem('dexwallet:user:pending-transfer:dexwallet_test:' + idx), userIdx)).toBeNull();
+});

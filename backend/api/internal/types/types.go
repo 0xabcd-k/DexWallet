@@ -1311,7 +1311,7 @@ type BusinessRecordsData struct {
 }
 
 type BusinessRecordsRequest struct {
-	Scope       string `form:"scope,options=account|chain"`
+	Scope       string `form:"scope,options=account|chain|payments"`
 	Status      string `form:"status,optional,options=processing|completed|failed|cancelled"`
 	BusinessIdx string `form:"businessIdx,optional"`
 	Before      string `form:"before,optional"`

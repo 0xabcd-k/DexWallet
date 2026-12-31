@@ -6,7 +6,7 @@ import { solanaTestUSDTPrefix } from '../../api/solana-assets';
 import { nativeCatalog } from '../../app/native/local-wallet/bridge';
 import { testJettonAsset, testJettonMaster } from '../../app/native/chain-transfer/ton-deposit-asset';
 import { nileDepositUSDTContract } from '../../api/tron-assets';
-import { getWithdrawal, withdrawalOrder, readWithdrawalChannel, withdrawalNileUSDT } from '../../api/withdrawals';
+import { getWithdrawal, withdrawalOrder, readWithdrawalChannel, withdrawalNileUSDT, sameWithdrawal } from '../../api/withdrawals';
 import { cents } from '../../api/transfers';
 import { Failure } from '../../auth/context';
 import { AssetPicker } from '../chain-assets/picker';
@@ -14,7 +14,7 @@ import { WithdrawalHistory } from './history';
 import { withdrawalChoice, withdrawalNetworks } from './channels';
 import { AvailableUSD, useManagedWallet, useWithdrawalFunds } from './funding';
 import { previewWithdrawal, WithdrawalPreview, type Preview } from './preview';
-import { WithdrawalReview, canReplace, sameWithdrawal } from './review';
+import { WithdrawalReview, canReplace } from './review';
 import '../chain-assets/style.less';
 import './style.less';
 
