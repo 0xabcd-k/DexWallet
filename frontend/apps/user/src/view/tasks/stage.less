@@ -1,0 +1,127 @@
+html:has(.task-journey), .mobile-shell:has(.task-journey) { background: #090b0d; }
+.mobile-shell main.task-detail.task-journey {
+  --card: #15181c;
+  --line: #2a3338;
+  --secondary: #a3a9ae;
+  --gold: #d1ae68;
+  --green: #49f0a2;
+  // Keep the scrollable content above the raised, fixed home control.
+  --stage-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 94px);
+  height: var(--stage-height);
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 20px;
+  background: #090b0d;
+  color: #f4f6f5;
+  font-size: 14px;
+  a, .task-text { color: var(--green); }
+  .task-stage {
+    display: flex; flex-direction: column; text-align: left;
+    padding: 12px 24px 0; gap: 20px;
+    min-height: min(744px, calc(var(--stage-height) - 20px));
+    > .task-text { align-self: center; color: var(--secondary); }
+    .auth-error { margin: 0; }
+    > .stage-hint { text-align: center; font-size: 12px; margin: 0; color: var(--secondary); }
+  }
+  .stage-header {
+    display: flex; align-items: center; min-height: 44px; margin-bottom: 8px; gap: 10px;
+    h1 { font-size: 20px; margin: 0; line-height: 1.25; letter-spacing: normal; }
+    .stage-back { width: 44px; flex: none; margin-left: -10px; }
+    .stage-account { margin-left: auto; min-width: 0; gap: 10px; text-align: right; color: inherit; }
+    .stage-account div { min-width: 0; }
+    strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+    small { display: block; font-size: 10px; color: #aab8b0; font-variant-numeric: tabular-nums; }
+  }
+  .task-avatar {
+    display: grid; place-items: center; width: 44px; height: 44px; flex: none;
+    overflow: hidden; border-radius: 12px; background: #1c2227; color: var(--gold); font-size: 18px; font-weight: 600;
+    img { width: 100%; height: 100%; object-fit: cover; }
+  }
+  .task-inviter {
+    display: flex; gap: 8px; align-items: center; font-size: 15px; line-height: 20px; margin: 0;
+    .task-avatar { border-radius: 50%; width: 34px; height: 34px; }
+    span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  h2 { margin: 0; font-size: 16px; }
+  .stage-card {
+    border-radius: 16px; border: 1px solid var(--line); background: var(--card); padding: 16px;
+    p { margin: 8px 0 0; font-size: 13px; color: var(--secondary); }
+    .task-inviter { margin: 0 0 12px; }
+    .stage-tag + h2 { margin-top: 12px; }
+  }
+  .task-identity {
+    padding: 10px 16px 16px; min-height: 112px;
+    > div { display: flex; align-items: center; gap: 8px; justify-content: space-between; color: var(--gold); font-size: 12px; }
+    h2 { margin: 4px 0 0; font-size: 19px; }
+    p { font-size: 12px; margin-top: 5px; white-space: pre-wrap; }
+  }
+  .stage-tag {
+    display: inline-block; text-align: center; font-size: 11px; font-weight: 500; min-width: 78px;
+    padding: 5px 12px; border-radius: 24px; background: #262217; color: var(--gold);
+    &.success { color: var(--green); background: #123328; }
+    &.danger { color: #ff8587; background: #2e191b; }
+    &.muted { color: var(--secondary); background: #1c2227; }
+  }
+  .stage-notice {
+    display: grid; justify-items: center; text-align: center; align-content: center; min-height: 196px;
+    padding-block: 22px;
+    h2 { font-size: 19px; }
+    p { font-size: 12px; }
+  }
+  .stage-symbol {
+    width: 82px; height: 82px; border-radius: 50%; color: var(--green); background: #123328;
+    display: grid; place-items: center; font-size: 34px; margin-bottom: 14px;
+    &.danger { color: #ff8587; background: #1c2227; }
+  }
+  .task-steps {
+    counter-reset: steps; list-style: none; padding: 0;
+    li { counter-increment: steps; position: relative; padding-left: 36px; min-height: 24px; font-size: 13px; }
+    li::before {
+      content: counter(steps); position: absolute; top: -2px; left: 0; width: 24px; height: 24px;
+      display: grid; place-items: center; color: #b6ffd2; background: #223a2e; border-radius: 8px; font-size: 12px; font-weight: 600;
+    }
+    &.stage-card {
+      padding: 16px; margin: 12px 0 0;
+      li + li { margin-top: 20px; }
+      li::before { border-radius: 50%; }
+      li + li::before { background: #1c2227; color: var(--secondary); }
+    }
+  }
+  .task-primary { background: var(--green); border-radius: 14px; color: #091310; }
+  .stage-secondary {
+    min-height: 48px; border: 1px solid var(--line); background: #1c2227; color: inherit;
+    border-radius: 14px; font: inherit; font-weight: 600; padding: 10px 16px;
+  }
+  .stage-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: auto; }
+  .claim-confirm {
+    display: flex; align-items: flex-start; font-size: 13px; gap: 10px; margin-top: 14px;
+    input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--green); }
+  }
+  .task-amounts {
+    margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center;
+    dt { color: var(--secondary); }
+    dd { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gold); }
+  }
+  .task-grant {
+    h3 { margin: 0; font-size: 14px; }
+    a { margin-bottom: -10px; }
+  }
+  .result-links { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 0 14px; padding: 6px 12px; font-size: 13px; }
+  .task-links { margin-top: 20px; }
+  .history-item { text-align: right; .stage-card { text-align: left; } }
+  .task-grant .task-amounts { padding-top: 8px; margin-top: 8px; }
+  .task-stage:has(.task-grant) { gap: 16px; }
+  .result-links .task-invite { background: transparent; }
+  @media (max-height: 690px) {
+    .task-stage { gap: 12px; padding-top: 6px; }
+    .stage-header { margin-bottom: 0; }
+    .stage-card { padding: 12px; }
+    .stage-notice { min-height: 160px; }
+    .stage-symbol { width: 60px; height: 60px; margin-bottom: 8px; }
+    .task-steps.stage-card li + li { margin-top: 10px; }
+  }
+  @media (max-width: 374px) {
+    .task-stage { padding-inline: 14px; }
+  }
+}

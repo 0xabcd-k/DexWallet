@@ -1,43 +1,56 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
-import { Button } from 'antd-mobile';
 import { ApiError } from '@dexwallet/api-client';
 import { useTranslation } from '@dexwallet/i18n';
 import type { ClaimPreviewData, TaskCompletionData } from '@dexwallet/api-contract/platform';
 import { claimByRequest, getClaimPreview, submitClaim, type ClaimSubmission } from '../../api/task-rewards';
 import { Failure, useAuth } from '../../auth/context';
-import { clearClaim, prepareClaim, readClaim } from './pending';
+import { clearClaim, prepareClaim } from './pending';
 import { CompletionResult } from './results';
 import { TaskInvite } from './invite';
 import { useTaskVisit } from './visit';
-import { PersonalRewards, TaskFlow } from './poster';
+import { TaskFlow } from './poster';
+import { TaskStage, RewardLines, useTaskOrigin } from './stage';
 
 // These responses require a fresh context. Busy/network/verification failures
 // retain the original request; they must never silently create a second claim.
 const reviewCodes = new Set(['TASK_CONTEXT_CHANGED', 'TASK_BINDING_CHANGED', 'TASK_INVITATION_INVALID', 'TASK_ALREADY_COMPLETED']);
-export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invitationIdx: string; refresh: () => void }) {
-  const auth = useAuth(); const userIdx = auth.session.credential!.idx; const { t } = useTranslation();
-  const [preview, setPreview] = useState<ClaimPreviewData>(); const [revision, setRevision] = useState(0);
-  const [previewError, setPreviewError] = useState<unknown>(); const [error, setError] = useState<unknown>();
-  const [pending, setPending] = useState<ClaimSubmission>(); const [result, setResult] = useState<TaskCompletionData>();
-  const [confirmed, setConfirmed] = useState(false); const [busy, setBusy] = useState(false);
+export function ClaimPanel({ idx, invitationIdx, original, refresh }: {
+  idx: string; invitationIdx: string; original: ClaimSubmission | undefined; refresh: () => void;
+}) {
+  const userIdx = useAuth().session.credential!.idx;
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState<ClaimPreviewData>();
+  const [previewError, setPreviewError] = useState<unknown>();
+  const [error, setError] = useState<unknown>();
+  const [pending, setPending] = useState(original);
+  const [result, setResult] = useState<TaskCompletionData>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
   const visit = useTaskVisit(preview);
-  const operation = useRef<AbortController | undefined>(undefined);
+  const operation = useRef<AbortController>();
   const location = useLocation();
+  const origin = useTaskOrigin();
+  const taskIdx = result?.taskIdx ?? idx;
+
   useEffect(() => {
-    const controller = new AbortController(); setPreview(undefined); setPreviewError(undefined); setConfirmed(false);
-    void getClaimPreview(idx, invitationIdx, controller.signal).then(p => { if (!controller.signal.aborted) setPreview(p); }, e => { if (!controller.signal.aborted) setPreviewError(e); });
+    if (pending) return;
+    const controller = new AbortController();
+    setPreviewError(undefined);
+    // After settlement only the original task's current invitation permission is relevant.
+    void getClaimPreview(taskIdx, result ? '' : invitationIdx, controller.signal).then(
+      data => { if (!controller.signal.aborted) setPreview(data); },
+      failure => { if (!controller.signal.aborted) setPreviewError(failure); },
+    );
     return () => controller.abort();
-  }, [idx, invitationIdx, revision]);
-  useEffect(() => {
-    try { setPending(readClaim(localStorage, userIdx)); } catch (e) { setError(e); }
-    return () => operation.current?.abort();
-  }, [userIdx]);
+  }, [taskIdx, invitationIdx, pending, result]);
+  useEffect(() => () => operation.current?.abort(), []);
+
   async function accept(data: TaskCompletionData, request: ClaimSubmission, controller: AbortController) {
     if (data.taskIdx !== request.idx || data.mode !== request.mode || data.participantStage !== request.expectedParticipantStage) throw new Error('Mismatched claim result');
     if (controller.signal.aborted) return;
     await clearClaim(userIdx, request.requestKey);
-    if (!controller.signal.aborted) { setPending(undefined); setResult(data); setError(undefined); setRevision(n => n + 1); }
+    if (!controller.signal.aborted) { setPending(undefined); setResult(data); setError(undefined); }
   }
   async function execute(request: ClaimSubmission, lookup: boolean, controller: AbortController) {
     try { await accept(await (lookup ? claimByRequest(request.requestKey, controller.signal) : submitClaim(request, controller.signal)), request, controller); }
@@ -51,7 +64,7 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
           if (controller.signal.aborted) return;
           if (lookupError instanceof ApiError && lookupError.code === 'NOT_FOUND') {
             await clearClaim(userIdx, request.requestKey);
-            if (!controller.signal.aborted) { setPending(undefined); setRevision(n => n + 1); }
+            if (!controller.signal.aborted) { setConfirmed(false); setPending(undefined); }
           }
         }
       }
@@ -68,38 +81,79 @@ export function ClaimPanel({ idx, invitationIdx, refresh }: { idx: string; invit
     const saved = await prepareClaim(userIdx, { idx, mode: preview.mode, invitationIdx: preview.invitationIdx, expectedTaskRevision: preview.taskRevision, expectedIdentityRevision: preview.identityRevision, expectedParticipantStage: preview.participantStage });
     if (controller.signal.aborted) return;
     visit.forget();
+    setPreview(undefined);
     setPending(saved.request);
     if (!saved.existing) await execute(saved.request, false, controller);
   }
-  if (!pending && !result && invitationIdx && preview?.mode === 'self') {
-    return <Navigate to={`/tasks/${idx}`} replace state={location.state} />;
+
+  if (pending) return <TaskStage title={t('taskVerification')}>
+    <div className="stage-card" role="status">
+      <span className="stage-tag">{t('claimAwaiting')}</span>
+      <h2>{t(busy ? 'claimChecking' : 'claimUnconfirmed')}</h2>
+      <p>{t('claimPending')}</p>
+      <p>{t('taskReference', { idx: pending.idx })}</p>
+      {pending.idx !== idx && <Link to={`/tasks/${pending.idx}${pending.invitationIdx ? `?invitationIdx=${pending.invitationIdx}` : ''}`}>
+        {t('claimOriginal')}
+      </Link>}
+    </div>
+    {error !== undefined && <Failure error={error} />}
+    <div className="stage-actions">
+      <button className="task-primary" disabled={busy} onClick={() => void run(c => execute(pending, true, c))}>{t('claimLookup')}</button>
+      <button className="task-text" disabled={busy} onClick={() => void run(c => execute(pending, false, c))}>{t('claimRetry')}</button>
+    </div>
+  </TaskStage>;
+
+  const history = <Link to={`/task-completions?taskIdx=${taskIdx}`} state={origin}>{t('claimHistory')}</Link>;
+  const invite = preview?.canInvite && <TaskInvite idx={taskIdx} title={preview.task.title} disabled={busy} />;
+  if (result) return <>
+    <CompletionResult data={result} invite={invite} />
+    <div className="task-links">{history}<Link to="/tasks">{t('taskAll')}</Link></div>
+  </>;
+
+  const selfLink = invitationIdx && <Link to={`/tasks/${idx}`} state={location.state} replace>{t('claimSelfInstead')}</Link>;
+  if (previewError !== undefined) {
+    const invalid = previewError instanceof ApiError && previewError.code === 'TASK_INVITATION_INVALID';
+    return <TaskStage title={t(invalid ? 'taskInvalidInvitation' : 'taskRequirements')}>
+      <div className="stage-card stage-notice">
+        <span className="stage-symbol danger" aria-hidden="true">!</span>
+        <Failure error={previewError} />
+        {invalid && <p>{t('taskInvitationNotice')}</p>}
+      </div>
+      <div className="stage-actions">
+        {!invalid && <button className="task-primary" onClick={refresh}>{t('common:retry')}</button>}
+        {selfLink}
+        <Link to="/tasks" className="stage-secondary">{t('taskAll')}</Link>
+        {history}
+      </div>
+    </TaskStage>;
   }
-  const onlyHelping = preview?.mode === 'help' && preview.participantStage === 'returning';
-  const claimLabel = onlyHelping ? 'claimHelpOnly' : preview?.mode === 'help' ? 'claimHelp' : 'claimSubmit';
+  if (!preview) return <p role="status">{t('common:loading')}</p>;
+  if (invitationIdx && preview.mode === 'self') return <Navigate to={`/tasks/${idx}`} replace state={location.state} />;
+
+  const onlyHelping = preview.mode === 'help' && preview.participantStage === 'returning';
+  const claimLabel = onlyHelping ? 'claimHelpOnly' : preview.mode === 'help' ? 'claimHelp' : 'claimSubmit';
   return <section aria-label={t('claimPanel')}>
-    {result && <div className="task-summary"><CompletionResult data={result} /></div>}
-    {pending ? <div className="task-summary" role="status"><p>{t('claimPending')}</p>
-      <Link to={`/tasks/${pending.idx}${pending.invitationIdx ? `?invitationIdx=${pending.invitationIdx}` : ''}`}>{t('claimOriginal')}</Link>
-      <Button disabled={busy} onClick={() => { void run(c => execute(pending, true, c)); }}>{t('claimLookup')}</Button>
-      <Button disabled={busy} onClick={() => { void run(c => execute(pending, false, c)); }}>{t('claimRetry')}</Button>
-    </div> : !result && preview && <TaskFlow task={preview.task} preview={preview} refresh={refresh}>
-      <div className="claim-panel">
-        {!onlyHelping && <><h2>{t('claimEstimate')}</h2><PersonalRewards preview={preview} /></>}
-        {preview.participantStage === 'first' && <p>{t('claimFirstNotice')}</p>}
+    {error !== undefined && <Failure error={error} />}
+    <TaskFlow task={preview.task} preview={preview} refresh={refresh}>
+      <div className="stage-card claim-panel">
+        <span className="stage-tag success">{t(onlyHelping ? 'claimHelpOnly' : 'claimReady')}</span>
+        {!onlyHelping && <>
+          <h2>{t('claimEstimate')}</h2>
+          <p>{t(preview.participantStage === 'first' ? 'claimFirstNotice' : 'claimEstimateNotice')}</p>
+          <RewardLines usd={preview.rewardUsd} points={preview.taskPoints} progress={preview.proDelta} />
+        </>}
         {onlyHelping && <p>{t('taskOnlyHelp')}</p>}
         {preview.commissionPoints !== '0' && <p>{t('claimCommission')} +{preview.commissionPoints}</p>}
-        {preview.mode === 'help' && <label className="claim-confirm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />{t(preview.participantStage === 'first' ? 'claimFirstHelpConfirm' : 'claimOldHelpConfirm')}</label>}
-        <button className="task-primary" disabled={busy || !preview.task.claimAvailable || (preview.mode === 'help' && !confirmed)} onClick={() => { void run(claim); }}>{t(claimLabel)}</button>
-        {!onlyHelping && <p>{t('claimEstimateNotice')}</p>}
+        {preview.mode === 'help' && <label className="claim-confirm">
+          <input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+          {t(preview.participantStage === 'first' ? 'claimFirstHelpConfirm' : 'claimOldHelpConfirm')}
+        </label>}
       </div>
-    </TaskFlow>}
-    {previewError !== undefined && !pending && <div className="task-summary"><Failure error={previewError} /><Button disabled={busy} onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</Button><Link to="/tasks">{t('taskAll')}</Link></div>}
-    {error !== undefined && <Failure error={error} />}
-    {!preview && !pending && !result && previewError === undefined && <p role="status">{t('common:loading')}</p>}
-    <div className="task-links">
-      {invitationIdx && !pending && !result && <Link to={`/tasks/${idx}`} state={location.state} replace>{t('claimSelfInstead')}</Link>}
-      {preview?.canInvite && !pending && <TaskInvite idx={idx} title={preview.task.title} disabled={busy} />}
-      <Link to={`/task-completions?taskIdx=${idx}`}>{t('claimHistory')}</Link>
-    </div>
+      <div className="stage-actions">
+        <button className="task-primary" disabled={busy || !preview.task.claimAvailable || (preview.mode === 'help' && !confirmed)}
+          onClick={() => void run(claim)}>{t(claimLabel)}</button>
+      </div>
+    </TaskFlow>
+    <div className="task-links">{selfLink}{invite}{history}</div>
   </section>;
 }

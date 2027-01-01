@@ -53,7 +53,10 @@ test('first claim settles reward cash and Pro without spendable points, then his
   await expect(page.getByRole('heading', { name: 'Estimated rewards for you' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/task-claim-${test.info().project.name}.png`, fullPage: true });
-  await page.reload(); await page.getByRole('link', { name: 'My completed tasks' }).click();
+  await page.reload();
+  await expect(page.getByText('$1.00', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check and claim rewards' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'My completed tasks' }).click();
   await expect(page.getByRole('heading', { name: 'Task completed and rewards settled' })).toBeVisible();
   expect(state.posts).toBe(1);
 });
@@ -118,8 +121,8 @@ test('task invitation landing resolves a specific task without automatically cla
   const modal = page.getByRole('dialog');
   await expect(modal).toContainText('direct referrer');
   const box = await modal.boundingBox();
-  expect(box?.width).toBeCloseTo(342, 0);
-  expect(box?.x).toBeCloseTo(24, 0);
+  expect(box?.width).toBeCloseTo(350, 0);
+  expect(box?.x).toBeCloseTo(20, 0);
   await expect(modal.getByRole('button', { name: 'Open Telegram to start' })).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: `test-results/task-requirements-${test.info().project.name}.png` });
   await page.getByRole('button', { name: 'Close' }).click();
@@ -132,7 +135,7 @@ test('a self invitation drops the invitation context and uses ordinary task poin
   const state = await fixture(page); state.stage = 'returning';
   await page.goto(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
   await expect(page).toHaveURL(new RegExp(`/tasks/${taskIdx}$`));
-  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toContainText('★ 100 Task points');
+  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toContainText('100 Task points');
   await expect(page.getByText('Helping Inviter Jane')).toHaveCount(0);
   expect(state.posts).toBe(0);
 });
@@ -317,4 +320,94 @@ test('copy failure in task details keeps a selectable invitation link and does n
   await expect(page.getByRole('button', { name: 'Go', exact: true })).toBeVisible();
   expect(state.invitations).toBe(1);
   expect(state.checks).toBe(0);
+});
+
+test('a late receipt can be checked after the task closes, even from another task', async ({ page }) => {
+  const state = await fixture(page);
+  const otherIdx = '02222222222222222';
+  let key = '';
+  let mismatched = true;
+  await page.route(`**/api/v1/user/tasks/${taskIdx}/claim`, route => {
+    state.posts++;
+    key = route.request().postDataJSON().requestKey;
+    return route.abort('failed');
+  });
+  await page.route('**/api/v1/user/task-completions/by-request/*', route => {
+    expect(route.request().url()).toContain(key);
+    return route.fulfill({ json: envelope(mismatched
+      ? { ...completed, grants: [{ ...firstGrant, taskIdx: otherIdx }] }
+      : completed) });
+  });
+  await page.goto(`${base}/#/tasks/${taskIdx}`);
+  await verify(page);
+  await page.getByRole('button', { name: 'Check and claim rewards' }).click();
+  const lookup = page.getByRole('button', { name: 'Check original result' });
+  await expect(lookup).toBeEnabled();
+  await page.route(`**/api/v1/user/tasks/${taskIdx}`, route => route.abort('failed'));
+  await page.reload();
+  await lookup.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'First task reward' })).toHaveCount(0);
+  await page.screenshot({ path: `test-results/task-unknown-${test.info().project.name}.png` });
+  mismatched = false;
+  state.stage = 'returning';
+  state.completed = true;
+  await page.goto(`${base}/#/tasks/${otherIdx}`);
+  await expect(page.getByRole('link', { name: 'Open original task' })).toHaveAttribute('href', `#/tasks/${taskIdx}`);
+  await lookup.click();
+  await expect(page.getByRole('heading', { name: 'First task reward' })).toBeVisible();
+  await page.getByRole('button', { name: 'Invite a friend to this task' }).click();
+  await expect(page.getByRole('textbox')).toHaveValue(`${base}/#/tasks/${taskIdx}?invitationIdx=${invitationIdx}`);
+  expect(state.posts).toBe(1);
+  expect(state.invitations).toBe(1);
+});
+
+test('only a check for the selected task can open confirmation and only settled amounts reach the record', async ({ page }) => {
+  const state = await fixture(page);
+  state.stage = 'returning';
+  let checks = 0;
+  await page.route(`**/api/v1/user/tasks/${taskIdx}/check`, route => route.fulfill({ json: envelope({
+    task: ++checks === 1 ? { ...task, idx: '02222222222222222' } : task,
+    outcome: 'member', checkedAt: '2026-11-14T00:00:00Z',
+  }) }));
+  const receipt = { ...completed, participantStage: 'returning', grants: [
+    { ...firstGrant, reason: 'own_task', rewardUsd: '0.00', points: '125', proDelta: '125', proBefore: '1000', proAfter: '1125' },
+  ] };
+  await page.route(`**/api/v1/user/tasks/${taskIdx}/claim`, route => {
+    state.posts++;
+    return route.fulfill({ json: envelope(receipt) });
+  });
+  await page.route(`**/api/v1/user/task-completions/${completionIdx}`, route => route.fulfill({ json: envelope(receipt) }));
+  const list = `${base}/#/tasks?before=02222222222222222`;
+  await page.goto(list);
+  await page.getByRole('link', { name: 'Start task' }).click();
+  const go = page.getByRole('button', { name: 'Go', exact: true });
+  await go.click();
+  await page.mouse.click(8, 10);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(checks).toBe(0);
+  await go.click();
+  await page.getByRole('button', { name: 'Open Telegram to start' }).click();
+  const check = page.getByRole('button', { name: 'Check membership', exact: true });
+  await check.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  const claim = page.getByRole('button', { name: 'Check and claim rewards' });
+  await expect(claim).toHaveCount(0);
+  await check.click();
+  await expect(page.getByText('★ 100', { exact: true })).toBeVisible();
+  await page.screenshot({ path: `test-results/task-ready-${test.info().project.name}.png` });
+  await claim.click();
+  await expect(page.getByText('★ 125', { exact: true })).toBeVisible();
+  await expect(page.getByText('★ 100', { exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'View completion record' }).click();
+  await expect(page).toHaveURL(`${base}/#/task-completions/${completionIdx}`);
+  await expect(page.getByText('★ 125', { exact: true })).toBeVisible();
+  await expect(claim).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Back to rewards' })).toHaveAttribute('href', '#/rewards');
+  const back = page.getByRole('link', { name: 'Back', exact: true });
+  await back.click();
+  await expect(page).toHaveURL(`${base}/#/tasks/${taskIdx}`);
+  await back.click();
+  await expect(page).toHaveURL(list);
+  expect(state.posts).toBe(1);
 });

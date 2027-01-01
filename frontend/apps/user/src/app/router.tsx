@@ -125,6 +125,9 @@ export function createUserRouter(launch: LaunchContext) {
       { path: '/records', element: <RecordPage /> },
     ] },
     { path: '/tasks/:idx', element: <RequireAuth><TaskDetail /></RequireAuth> },
+    { path: '/task-completions', element: <RequireAuth><CompletionHistory /></RequireAuth> },
+    { path: '/task-completions/:idx', element: <RequireAuth><CompletionDetail /></RequireAuth> },
+    { path: '/task-invitations/:idx', element: <RequireAuth><InvitationLanding /></RequireAuth> },
     { path: '/reward-transfers', element: <RequireAuth><RewardTransfers /></RequireAuth> },
     { path: '/reward-transfers/:idx', element: <RequireAuth><RewardTransferDetail /></RequireAuth> },
     { path: '/reward-transfer-history', element: <RequireAuth><RewardTransferHistory /></RequireAuth> },
@@ -141,9 +144,6 @@ export function createUserRouter(launch: LaunchContext) {
       ...(import.meta.env.NATIVE_APP ? [{ path: '/sol-supplements', lazy: async () => ({ Component: (await import('../view/sol-surplus')).SolSupplements }) }, { path: '/sol-surplus', lazy: async () => ({ Component: (await import('../view/sol-surplus')).default }) }, { path: '/chain-transfer', lazy: async () => ({ Component: (await import('../view/chain-transfer')).default }) }, { path: '/chain-assets', lazy: async () => ({ Component: (await import('../view/chain-assets')).default }) }, { path: '/local-wallets', lazy: async () => ({ Component: (await import('../view/local-wallets')).default }) }, { path: '/wallet-connections', lazy: async () => ({ Component: (await import('../view/wallet-connections')).default }) }] : []),
       { path: '/settings', element: <Settings /> },
       { path: '/settings/help', lazy: async () => ({ Component: (await import('../view/settings/help')).default }) },
-      { path: '/task-completions', element: <RequireAuth><CompletionHistory /></RequireAuth> },
-      { path: '/task-completions/:idx', element: <RequireAuth><CompletionDetail /></RequireAuth> },
-      { path: '/task-invitations/:idx', element: <RequireAuth><InvitationLanding /></RequireAuth> },
       ...(!import.meta.env.NATIVE_APP && launch.mode === 'telegram' ? [
         { path: appDownloadPath, element: <AppDownload /> },
         ...['/balance/withdraw', '/chain-deposits/:network/:quoteIdx/:orderIdx', '/sol-supplements', '/sol-surplus', '/chain-transfer', '/chain-assets', '/local-wallets', '/wallet-connections'].map(path => ({

@@ -75,6 +75,7 @@ export function TaskInvite({ idx, title, compact = false, disabled = false }: {
         <button aria-label={t('taskClose')} onClick={() => modal.current?.close()}>×</button>
       </header>
       <h2>{title}</h2>
+      <p>{t('taskLinkNote')}</p>
       {error !== undefined ? <Failure error={error} /> : link === undefined ? <p role="status">{t('common:loading')}</p> : link ? <>
         <input ref={input} aria-label={t('claimInviteLink')} value={link} readOnly onFocus={event => event.currentTarget.select()} />
         <button className="share-copy" onClick={() => void copyLink()}>{t(copy === 'copied' ? 'copied' : 'copyLink')}</button>

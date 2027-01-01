@@ -30,12 +30,21 @@ test('rewards separate spendable points, Pro progress and actual grants on the r
   });
   for (const task of items) {
     await page.route(`**/api/v1/user/tasks/${task.idx}/claim-preview?*`, route => route.fulfill({ json: envelope({
-      task, mode: 'self', participantStage: 'returning', taskPoints: '200', pro: false, canInvite: true,
+      task, mode: 'self', participantStage: 'returning', taskPoints: '200', rewardUsd: '0.00', proDelta: '200', commissionPoints: '0', pro: false, canInvite: true,
     }) }));
   }
+  const receipt = {
+    idx: '05555555555555555', taskIdx: items[1]!.idx, taskTitle: items[1]!.title,
+    mode: 'self', participantStage: 'returning', completedAt: '2026-12-15T00:00:00Z',
+  };
+  const grant = {
+    taskIdx: receipt.taskIdx, completionIdx: receipt.idx, voucherIdx: '07777777777777777',
+    rewardUsd: '0.00', wasPro: false, unlockedPro: false, proBefore: '1000',
+  };
   await page.route('**/api/v1/user/task-completions?*', route => route.fulfill({ json: envelope({
-    items: [{ taskIdx: items[1]!.idx, grants: [
-      { reason: 'commission', points: '30' }, { reason: 'own_task', wasPro: false, points: '125' },
+    items: [{ ...receipt, grants: [
+      { ...grant, idx: '06666666666666666', reason: 'commission', points: '30', proDelta: '0', proAfter: '1000' },
+      { ...grant, idx: '06666666666666667', reason: 'own_task', points: '125', proDelta: '125', proAfter: '1125' },
     ] }], nextCursor: '',
   }) }));
   await page.goto(`${base}/#/rewards`);

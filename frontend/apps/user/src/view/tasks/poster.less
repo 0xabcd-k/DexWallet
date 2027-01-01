@@ -33,68 +33,8 @@
     text-align: center;
   }
   .task-primary:active { background: #65f6bb; }
-  .task-prizes { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; color: #ffdc83; font-weight: 650; }
-  .task-avatar {
-    display: grid; place-items: center; width: 38px; height: 38px; flex: none;
-    border-radius: 50%; background: #28312f; color: #f4c95d; border: 1px solid #f4c95d57; font-size: 18px; font-weight: 700;
-    img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-  }
-  .task-inviter {
-    display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin: 0;
-    background: #18352d; border-radius: 32px; border: 1px solid #305347; padding: 4px 16px 4px 4px;
-    .task-avatar { height: 30px; width: 30px; font-size: 15px; }
-    span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 6px; text-align: left; color: #aac0b6; font-size: 13px; }
   dd { margin: 0; text-align: right; color: #e6f5ec; }
-  .task-sample-note, .task-help-notice { color: #f6d77e; font-size: 14px; }
-  .task-help-notice { color: #baf5db; }
-
-  .task-poster {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: min(100%, 390px);
-    margin: auto;
-    padding: 20px 24px 18px;
-    aspect-ratio: 390 / 680;
-    background: radial-gradient(ellipse at 50% 36%, #12523f, #0a251d 46%, #091310 76%);
-    header {
-      display: flex; gap: 10px; align-items: center; max-width: calc(100% - 50px); min-height: 44px; margin-left: auto;
-      div { min-width: 0; text-align: left; }
-      strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      small { display: block; font-size: 12px; color: #a2beb2; font-variant-numeric: tabular-nums; }
-    }
-    .task-art { width: calc(100% + 48px); min-height: 0; flex: 1; object-fit: contain; pointer-events: none; }
-    .task-message { width: 100%; }
-    h1 { font-weight: 800; font-size: clamp(28px, 8.7vw, 34px); letter-spacing: -1.2px; line-height: 1.08; text-wrap: balance; margin: 16px 0; }
-    .task-go { border-radius: 32px; margin: 24px 0 12px; font-size: 22px; gap: 10px; box-shadow: 0 5px 28px #17ef9d26; }
-    > small { color: #9db9ad; }
-  }
-
-  .task-requirements {
-    width: calc(100% - 48px);
-    max-width: 342px;
-    max-height: calc(100dvh - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    background: #14231e;
-    border: 1px solid #385046;
-    border-radius: 16px;
-    text-align: left;
-    color: #f2fcf8;
-    padding: 12px 20px 20px;
-    overscroll-behavior: contain;
-    &::backdrop { background: #000b; }
-    .task-modal-heading {
-      display: flex; align-items: center; justify-content: space-between; color: #7ceabc;
-      button { width: 44px; font: 24px/1 system-ui; background: transparent; color: #c3d3ce; border: 0; margin-right: -12px; }
-    }
-    h2 { font-size: 23px; line-height: 1.2; margin: 8px 0; }
-    #task-description { color: #bacbc3; white-space: pre-wrap; margin: 8px 0; }
-    ol { padding: 16px 0 4px 20px; border-top: 1px solid #33443e; border-bottom: 1px solid #33443e; }
-    li::marker { color: #63e8b0; font-weight: 700; }
-    li p { color: #bacbc3; margin: 3px 0 12px; font-size: 14px; }
-  }
-
   .task-summary {
     padding: 80px 24px 12px;
     text-align: left;
@@ -103,9 +43,7 @@
     p { color: #c2d4cb; }
     > [role=status] strong, .task-result h2 { color: #7ceabc; }
     .task-sample-note { color: #f6d77e; }
-    .task-card, .claim-panel { margin-top: 16px; border: 1px solid #364c43; background: #13231e; padding: 16px; border-radius: 16px; }
-    .task-prizes { justify-content: flex-start; }
-    .claim-confirm { font-size: 14px; }
+    .task-card { margin-top: 16px; border: 1px solid #364c43; background: #13231e; padding: 16px; border-radius: 16px; }
     input[type=checkbox] { width: 20px; height: 20px; accent-color: #37e29f; }
     .task-text { width: 100%; }
     .adm-button { margin: 8px 8px 8px 0; }
@@ -115,3 +53,68 @@
   .auth-error { margin: 12px 24px; color: #ffbbbb; background: #451e24; }
 }
 body:has(.task-requirements[open]) { overflow: hidden; }
+
+.mobile-shell main.task-detail.task-journey {
+  .task-stage.poster-stage {
+    width: min(100%, 390px); min-height: 0; margin: auto; padding: 0; gap: 0; background: #090d0d;
+    container-type: inline-size;
+    .stage-header { padding-inline: 24px 20px; margin: 0; height: 46px; }
+    .task-avatar { width: 38px; height: 38px; border-radius: 50%; }
+    .task-inviter .task-avatar { width: 34px; height: 34px; }
+  }
+  .poster-stage + .task-text { margin-top: 30px; color: var(--secondary); }
+  .task-poster {
+    aspect-ratio: 390 / 680; width: 100%; display: flex; flex-direction: column; align-items: flex-start;
+    position: relative; isolation: isolate; color: #f3f6ed;
+    padding: 6.15% 6.67% 8.72%;
+    // Move the CTA up on short displays without cropping or stretching the poster.
+    padding-bottom: clamp(8.72%, calc(100cqw * 680 / 390 + 60px - var(--stage-height)), 30cqw);
+    .task-art { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .task-brand { font: bold italic 5.13cqw/1.2 Inter, sans-serif; }
+    .task-message { margin-top: auto; width: 100%; }
+    .task-inviter { color: #c6d7ce; margin-bottom: 3.2cqw; }
+    h1 { font-size: 7.95cqw; font-weight: 700; line-height: 1.3; letter-spacing: -.02em; margin: 0 0 1.28cqw; text-wrap: balance; }
+    .task-message:has(.task-inviter):not(:has(.task-prizes)) h1 {
+      font-size: 10.9cqw; font-weight: 800; max-width: 78%; line-height: 1.24; white-space: pre-line;
+      text-wrap: balance; margin: 0 0 5.5cqw;
+    }
+    .task-prizes {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 20.77cqw; color: #f6ca68;
+      font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+      > span { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+      b { font: italic 800 16cqw/1.1 'Barlow Condensed', 'Roboto Condensed', sans-serif; letter-spacing: -.055em; }
+      .points-unit { position: absolute; clip-path: inset(50%); overflow: hidden; white-space: nowrap; height: 1px; width: 1px; }
+    }
+    .task-go {
+      min-height: 44px; height: 14.36cqw; width: calc(100cqw * 192 / 390); padding-inline: 6.15cqw 5.38cqw; margin: 7.69cqw 0 0;
+      justify-content: space-between; border: none; border-radius: 32px; background: #b6ffd2; color: #071c13;
+      font: bold italic 7.69cqw/1 Inter, sans-serif;
+    }
+  }
+  .task-requirements {
+    width: min(350px, calc(100% - 40px)); max-width: none;
+    max-height: calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    background: #121b17; border: 1px solid #385046; border-radius: 24px; padding: 0;
+    text-align: left; color: #f3f6ed; overscroll-behavior: contain; font-size: 14px;
+    &::backdrop { background: #000b; }
+    > div { padding: 12px 21px 24px; }
+    .task-modal-heading {
+      display: flex; gap: 10px; align-items: center; color: #cbd7d1;
+      span { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: #223a2e; }
+      button { width: 44px; font: 24px/1 system-ui; background: transparent; color: inherit; border: 0; margin: 0 -10px 0 auto; }
+    }
+    h2 { font-size: 23px; line-height: 1.25; margin: 12px 0 6px; }
+    #task-description { color: #bacbc3; white-space: pre-wrap; margin: 0; }
+    ol { padding-top: 14px; margin: 12px 0 10px; border-top: 1px solid #2b3932; }
+    li + li { margin-top: 12px; }
+    li p { color: #bacbc3; margin: 2px 0; }
+    .task-terms {
+      border-radius: 10px; padding: 12px; background: #1b2922; color: #c2d5cc; font-size: 13px;
+      .task-amounts { margin: 0; padding: 0; border: none; }
+      p { margin: 0; }
+      dl + p { margin-top: 8px; }
+    }
+    .task-sample-note { color: #c8d6ce; font-size: 12px; margin: 10px 0; }
+    .task-primary { min-height: 54px; border-radius: 28px; background: #b6ffd2; font-size: 16px; }
+  }
+}
