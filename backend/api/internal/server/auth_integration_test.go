@@ -424,6 +424,11 @@ func TestProductSessionHTTP(t *testing.T) {
 	if os.Getenv("DEXWALLET_MINIAPP_BROWSER") == "1" {
 		t.Run("MiniAppWalletBrowser", func(t *testing.T) { checkMiniAppWallet(t, s, ts.Config.Handler, tg) })
 	}
+	if binary := os.Getenv("DEXWALLET_TEST_SUPPORT_BIN"); binary != "" {
+		t.Run("SupportBrowser", func(t *testing.T) {
+			checkSupportBrowser(t, s, ts, binary, tg(201, 9), tgToken)
+		})
+	}
 	// Critical writes still reject the stale actor against the locked database row.
 	if _, err = s.DB.ExecContext(ctx, "UPDATE `user` SET auth_version=auth_version+1 WHERE id=?", tgID); err != nil {
 		t.Fatal(err)

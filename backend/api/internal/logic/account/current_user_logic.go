@@ -36,5 +36,5 @@ func (l *CurrentUserLogic) CurrentUser() (resp *types.CurrentUserResponse, err e
 	if a.Current == nil {
 		return nil, apperror.New(apperror.Unauthenticated, nil)
 	}
-	return &types.CurrentUserResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.CurrentUserData{Idx: a.Claims.Subject, Nickname: a.Current.Nickname, AvatarUrl: a.Current.AvatarUrl}}, nil
+	return &types.CurrentUserResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.CurrentUserData{SupportEnabled: l.svcCtx.Config.Support.Enabled(), Idx: a.Claims.Subject, Nickname: a.Current.Nickname, AvatarUrl: a.Current.AvatarUrl}}, nil
 }

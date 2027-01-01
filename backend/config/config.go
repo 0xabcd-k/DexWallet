@@ -19,6 +19,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainreceipt"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainsend"
 	"github.com/0xabcd-k/DexWallet/backend/logic/risk"
+	"github.com/0xabcd-k/DexWallet/backend/logic/support"
 	"github.com/0xabcd-k/DexWallet/backend/logic/task"
 	"github.com/0xabcd-k/DexWallet/backend/logic/transfer"
 	"github.com/0xabcd-k/DexWallet/backend/logic/withdrawal"
@@ -30,6 +31,7 @@ import (
 )
 
 type Config struct {
+	Support               support.Config                     `json:"-"`
 	Withdrawal            *withdrawal.Config                 `json:",optional"`
 	TRONReceiptListener   *chainreceipt.TRONListenerConfig   `json:",optional"`
 	BaseReceiptListener   *chainreceipt.BaseListenerConfig   `json:",optional"`
@@ -88,6 +90,10 @@ func Load(path string) (Config, error) {
 		return c, fmt.Errorf("load config %q: %w", path, err)
 	}
 	c.MySQL.DSN = os.Getenv("DEXWALLET_MYSQL_DSN")
+	c.Support = support.Config{
+		URL: os.Getenv("DEXWALLET_SUPPORT_URL"), ProjectIdx: os.Getenv("DEXWALLET_SUPPORT_PROJECT_IDX"),
+		APIKey: os.Getenv("DEXWALLET_SUPPORT_API_KEY"), WebhookSecret: os.Getenv("DEXWALLET_SUPPORT_WEBHOOK_SECRET"),
+	}
 	c.IDSecret = os.Getenv("DEXWALLET_ID_SECRET")
 	c.ChainAssets.LoadEnvironment()
 	c.Transfer.ReceiveSecret = os.Getenv("DEXWALLET_RECEIVE_CODE_SECRET")
@@ -110,6 +116,9 @@ func Load(path string) (Config, error) {
 	return c, c.Check()
 }
 func (c Config) Check() error {
+	if err := c.Support.Check(); err != nil {
+		return err
+	}
 	if c.ChainAssets.DepositQuotes != nil && ((c.Environment != "local" && c.Environment != "dev") || c.Mode != service.DevMode) {
 		return fmt.Errorf("test deposit quote data requires local/dev environment and dev mode")
 	}

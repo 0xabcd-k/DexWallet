@@ -1831,6 +1831,7 @@ export interface CreditSolDepositResponse {
 }
 
 export interface CurrentUserData {
+	supportEnabled?: boolean
 	idx: string
 	nickname: string
 	avatarUrl: string
@@ -4918,6 +4919,65 @@ export interface SubmitTransferRequest {
 	requestKey: string
 	recipientIdx: string
 	amount: string
+}
+
+export interface SupportHistoryData {
+	messages: Array<SupportMessage>
+	more: boolean
+	resolved: boolean
+}
+
+export interface SupportHistoryRequest {
+}
+export interface SupportHistoryRequestParams {
+	before?: number
+}
+
+export interface SupportHistoryResponse {
+	code: 'OK'
+	message: string
+	data: SupportHistoryData
+	traceId: string
+}
+
+export interface SupportMessage {
+	idx: number
+	sender: 'customer' | 'agent'
+	content: string
+	createdAt: number
+}
+
+export interface SupportReplyRequest {
+	event: string
+	project_idx: string
+	user_idx: string
+	conversation_idx: number
+	message_idx: number
+	content: string
+	created_at: number
+}
+
+export interface SupportSendRequest {
+	messageIdx: string
+	content: string
+}
+
+export interface SupportSendResponse {
+	code: 'OK'
+	message: string
+	data: SupportMessage
+	traceId: string
+}
+
+export interface SupportStatusData {
+	latestReplyIdx: number
+}
+
+export interface SupportStatusResponse {
+	code: 'OK'
+	message: string
+	data: SupportStatusData
+	traceId: string
 }
 
 export interface TaskCheckData {

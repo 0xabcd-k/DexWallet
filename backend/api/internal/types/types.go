@@ -1773,9 +1773,10 @@ type CreditSolDepositResponse struct {
 }
 
 type CurrentUserData struct {
-	Idx       string `json:"idx"`
-	Nickname  string `json:"nickname"`
-	AvatarUrl string `json:"avatarUrl"`
+	SupportEnabled bool   `json:"supportEnabled,optional,omitempty"`
+	Idx            string `json:"idx"`
+	Nickname       string `json:"nickname"`
+	AvatarUrl      string `json:"avatarUrl"`
 }
 
 type CurrentUserResponse struct {
@@ -4804,6 +4805,63 @@ type SubmitTransferRequest struct {
 	RequestKey   string `json:"requestKey"`
 	RecipientIdx string `json:"recipientIdx"`
 	Amount       string `json:"amount"`
+}
+
+type SupportHistoryData struct {
+	Messages []SupportMessage `json:"messages"`
+	More     bool             `json:"more"`
+	Resolved bool             `json:"resolved"`
+}
+
+type SupportHistoryRequest struct {
+	Before int64 `form:"before,optional"`
+}
+
+type SupportHistoryResponse struct {
+	Code    string             `json:"code,options=OK"`
+	Message string             `json:"message"`
+	Data    SupportHistoryData `json:"data"`
+	TraceId string             `json:"traceId"`
+}
+
+type SupportMessage struct {
+	Idx       int64  `json:"idx"`
+	Sender    string `json:"sender,options=customer|agent"`
+	Content   string `json:"content"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+type SupportReplyRequest struct {
+	Event           string `json:"event"`
+	ProjectIdx      string `json:"project_idx"`
+	UserIdx         string `json:"user_idx"`
+	ConversationIdx int64  `json:"conversation_idx"`
+	MessageIdx      int64  `json:"message_idx"`
+	Content         string `json:"content"`
+	CreatedAt       int64  `json:"created_at"`
+}
+
+type SupportSendRequest struct {
+	MessageIdx string `json:"messageIdx"`
+	Content    string `json:"content"`
+}
+
+type SupportSendResponse struct {
+	Code    string         `json:"code,options=OK"`
+	Message string         `json:"message"`
+	Data    SupportMessage `json:"data"`
+	TraceId string         `json:"traceId"`
+}
+
+type SupportStatusData struct {
+	LatestReplyIdx int64 `json:"latestReplyIdx"`
+}
+
+type SupportStatusResponse struct {
+	Code    string            `json:"code,options=OK"`
+	Message string            `json:"message"`
+	Data    SupportStatusData `json:"data"`
+	TraceId string            `json:"traceId"`
 }
 
 type TaskCheckData struct {

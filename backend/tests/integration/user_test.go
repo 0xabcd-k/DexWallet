@@ -76,7 +76,7 @@ func TestUserSchemaAndConstraints(t *testing.T) {
 		}
 		mustExec(t, full, string(ddl))
 	}
-	for _, name := range []string{"user", "email_identity", "telegram_identity"} {
+	for _, name := range []string{"user", "email_identity", "telegram_identity", "support_reply_cursor"} {
 		var table, a, b string
 		if err := db.QueryRow("SHOW CREATE TABLE `"+name+"`").Scan(&table, &a); err != nil {
 			t.Fatal(err)
@@ -92,6 +92,23 @@ func TestUserSchemaAndConstraints(t *testing.T) {
 		}
 	}
 	mustExec(t, db, "INSERT INTO `user`(id) VALUES(1),(2)")
+	cursor := model.NewSupportReplyCursorModel(sqlx.NewSqlConnFromDB(db))
+	for _, idx := range []int64{7, 10, 10, 8} {
+		if err := cursor.Advance(t.Context(), "wallet", 1, idx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, other := range []struct {
+		project string
+		user    int64
+	}{{"Wallet", 1}, {"wallet", 2}} {
+		if err := cursor.Advance(t.Context(), other.project, other.user, 20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := cursor.FindOneByProjectIdxUserId(t.Context(), "wallet", 1); err != nil || got.LatestReplyIdx != 10 {
+		t.Fatalf("support cursor after duplicate and late delivery across projects/users: %+v, %v", got, err)
+	}
 	mustExec(t, db, "INSERT INTO email_identity(email_address,email_local_part,email_domain,email_original,user_id) VALUES('A@example.com','A','example.com','A@example.com',1),('a@example.com','a','example.com','a@example.com',NULL),('b@example.com','b','example.com','b@example.com',NULL)")
 	mustExec(t, db, "INSERT INTO telegram_identity(telegram_user_id,first_name,user_id) VALUES(1,'one',1),(2,'two',NULL),(3,'three',NULL)")
 	for _, tc := range []struct {

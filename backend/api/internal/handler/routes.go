@@ -17,6 +17,7 @@ import (
 	identity "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/identity"
 	merchantapi "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/merchantapi"
 	rewardtransfer "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/rewardtransfer"
+	support "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/support"
 	task "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/task"
 	transfer "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/transfer"
 	withdrawal "github.com/0xabcd-k/DexWallet/backend/api/internal/handler/withdrawal"
@@ -1591,6 +1592,39 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 				},
 			}...,
 		),
+	)
+
+	server.AddRoutes(
+		rest.WithMiddlewares(
+			[]rest.Middleware{serverCtx.AuthTransport, serverCtx.UserAuth},
+			[]rest.Route{
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/support/messages",
+					Handler: support.SupportHistoryHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodPost,
+					Path:    "/v1/user/support/messages",
+					Handler: support.SupportSendHandler(serverCtx),
+				},
+				{
+					Method:  http.MethodGet,
+					Path:    "/v1/user/support/status",
+					Handler: support.SupportStatusHandler(serverCtx),
+				},
+			}...,
+		),
+	)
+
+	server.AddRoutes(
+		[]rest.Route{
+			{
+				Method:  http.MethodPost,
+				Path:    "/v1/support/replies",
+				Handler: support.SupportReplyHandler(serverCtx),
+			},
+		},
 	)
 
 	server.AddRoutes(

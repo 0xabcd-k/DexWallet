@@ -78,6 +78,7 @@ type (
         TraceId string `json:"traceId"`
     }
     CurrentUserData {
+        SupportEnabled bool `json:"supportEnabled,optional,omitempty"`
         Idx string `json:"idx"`
         Nickname string `json:"nickname"`
         AvatarUrl string `json:"avatarUrl"`
@@ -228,6 +229,71 @@ service platform {
     get /v1/user/accounts returns (AccountBalancesResponse)
     @handler identityEmailCode
     post /v1/user/identities/email/code (IdentityEmailCodeRequest) returns (ChallengeResponse)
+}
+
+type (
+    SupportHistoryRequest {
+        Before int64 `form:"before,optional"`
+    }
+    SupportSendRequest {
+        MessageIdx string `json:"messageIdx"`
+        Content string `json:"content"`
+    }
+    SupportMessage {
+        Idx int64 `json:"idx"`
+        Sender string `json:"sender,options=customer|agent"`
+        Content string `json:"content"`
+        CreatedAt int64 `json:"createdAt"`
+    }
+    SupportHistoryData {
+        Messages []SupportMessage `json:"messages"`
+        More bool `json:"more"`
+        Resolved bool `json:"resolved"`
+    }
+    SupportHistoryResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        Data SupportHistoryData `json:"data"`
+        TraceId string `json:"traceId"`
+    }
+    SupportSendResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        Data SupportMessage `json:"data"`
+        TraceId string `json:"traceId"`
+    }
+    SupportStatusData {
+        LatestReplyIdx int64 `json:"latestReplyIdx"`
+    }
+    SupportStatusResponse {
+        Code string `json:"code,options=OK"`
+        Message string `json:"message"`
+        Data SupportStatusData `json:"data"`
+        TraceId string `json:"traceId"`
+    }
+    SupportReplyRequest {
+        Event string `json:"event"`
+        ProjectIdx string `json:"project_idx"`
+        UserIdx string `json:"user_idx"`
+        ConversationIdx int64 `json:"conversation_idx"`
+        MessageIdx int64 `json:"message_idx"`
+        Content string `json:"content"`
+        CreatedAt int64 `json:"created_at"`
+    }
+)
+@server(group: support middleware: AuthTransport,UserAuth)
+service platform {
+    @handler supportHistory
+    get /v1/user/support/messages (SupportHistoryRequest) returns (SupportHistoryResponse)
+    @handler supportSend
+    post /v1/user/support/messages (SupportSendRequest) returns (SupportSendResponse)
+    @handler supportStatus
+    get /v1/user/support/status returns (SupportStatusResponse)
+}
+@server(group: support)
+service platform {
+    @handler supportReply
+    post /v1/support/replies (SupportReplyRequest)
 }
 
 @server(group: identity middleware: AuthTransport,UserAuth)

@@ -36,5 +36,5 @@ func (l *UpdateProfileLogic) UpdateProfile(req *types.UpdateProfileRequest) (res
 	if err != nil {
 		return nil, err
 	}
-	return &types.CurrentUserResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.CurrentUserData{Idx: a.Claims.Subject, Nickname: u.Nickname, AvatarUrl: u.AvatarUrl}}, nil
+	return &types.CurrentUserResponse{Code: httpapi.SuccessCode, Message: "OK", TraceId: httpapi.TraceID(l.ctx), Data: types.CurrentUserData{SupportEnabled: l.svcCtx.Config.Support.Enabled(), Idx: a.Claims.Subject, Nickname: u.Nickname, AvatarUrl: u.AvatarUrl}}, nil
 }

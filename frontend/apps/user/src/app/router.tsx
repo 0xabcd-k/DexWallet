@@ -9,6 +9,7 @@ import en from 'antd-mobile/es/locales/en-US';
 import zh from 'antd-mobile/es/locales/zh-CN';
 import { useTranslation } from '@dexwallet/i18n';
 import { pageOrigin, safeDestination, safeReturn } from './navigation';
+import SupportWidget from '../view/support';
 import { HomeBar, WalletOverview, type WalletVisit } from '../view/home';
 import Rewards, { RewardsLayout } from '../view/home/rewards';
 import Records from '../view/records';
@@ -44,6 +45,7 @@ function PaymentBack() {
 function Theme() {
   const { i18n } = useTranslation();
   const [paymentDepth, setPaymentDepth] = useState(0);
+  const { session } = useAuth();
   const wallet = useRef<WalletVisit>(undefined);
   const { pathname } = useLocation();
   return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}>
@@ -53,6 +55,7 @@ function Theme() {
         <TaskVisits><RecordVisits><Outlet context={wallet} /></RecordVisits></TaskVisits>
       </PaymentDepth.Provider>
       <HomeBar onOverview={pathname === '/wallet'} />
+      <SupportWidget key={session.generation} />
     </div>
   </ConfigProvider>;
 }

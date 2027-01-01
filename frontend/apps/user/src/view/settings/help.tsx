@@ -75,7 +75,7 @@ function openTelegram(event: MouseEvent<HTMLAnchorElement>) {
 
 function Feedback() {
   const { t } = useTranslation();
-  const { launch, session } = useAuth();
+  const { launch, session, user } = useAuth();
   const { state } = useLocation();
   const [draft, edit] = useState(() => {
     if (!session.credential || state?.generation !== session.generation || typeof state.reference !== 'string') return '';
@@ -87,7 +87,8 @@ function Feedback() {
   const telegram = import.meta.env.APP_SUPPORT_TELEGRAM;
   return <section className="settings-section help-feedback">
     <h2>{t('helpChannels')}</h2>
-    <p>{t(email || telegram ? 'helpSend' : 'helpUnavailable')}</p>
+    {user?.supportEnabled && <p>{t('helpWithChat')}</p>}
+    {(email || telegram || !user?.supportEnabled) && <p>{t(email || telegram ? 'helpSend' : 'helpUnavailable')}</p>}
     {email && <div className="help-contact">
       <a href={`mailto:${email}`} referrerPolicy="no-referrer">
         <strong>{t('email')}</strong><span>{email}</span>

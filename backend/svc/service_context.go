@@ -81,6 +81,7 @@ type ServiceContext struct {
 	MerchantAuth          rest.Middleware
 	MerchantRequestAuth   rest.Middleware
 	UserIdx               *idcodec.Codec
+	SupportReplies        usermodel.SupportReplyCursorModel
 	Users                 *userlogic.Service
 	Accounts              *accountlogic.Service
 	Transfers             *transferlogic.Service
@@ -162,6 +163,7 @@ func NewServiceContext(ctx context.Context, c config.Config) (d *ServiceContext,
 	}
 	d.Tx = transaction.New(d.DB)
 	conn := sqlx.NewSqlConnFromDB(d.DB)
+	d.SupportReplies = usermodel.NewSupportReplyCursorModel(conn)
 	d.ModelUser = usermodel.NewUserModel(conn)
 	d.ModelUserAccount = accountmodel.NewUserAccountModel(conn)
 	d.Accounts = accountlogic.New(d.ModelUserAccount)

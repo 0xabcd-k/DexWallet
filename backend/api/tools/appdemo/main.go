@@ -98,6 +98,16 @@ func run() (result error) {
 	cfg.Secret = "test-only-auth-operation-secret-32"
 	c.Auth = &cfg
 	c.Session = &session.Config{Secret: "test-only-session-signing-secret-32"}
+	const walletAddress = "127.0.0.1:18889"
+	if binary := os.Getenv("DEXWALLET_TEST_SUPPORT_BIN"); binary != "" {
+		echo, err := run.StartEcho(ctx, binary, "http://"+walletAddress+"/v1/support/replies")
+		if err != nil {
+			return err
+		}
+		defer func() { result = errors.Join(result, echo.Close()) }()
+		c.Support = echo.Config
+		fmt.Println("Local Echo:", echo.Config.URL, "Private agent configuration:", echo.File)
+	}
 	s, err := svc.NewServiceContext(ctx, c)
 	if err != nil {
 		return err
@@ -165,7 +175,7 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:18889")
+	listener, err := net.Listen("tcp", walletAddress)
 	if err != nil {
 		return err
 	}
@@ -176,7 +186,7 @@ func run() (result error) {
 	if err != nil {
 		return err
 	}
-	metadata, err := json.Marshal(map[string]string{"email": appEmail, "userIdx": userIdx, "recipientIdx": recipientIdx, "apiURL": "http://127.0.0.1:18889"})
+	metadata, err := json.Marshal(map[string]string{"email": appEmail, "userIdx": userIdx, "recipientIdx": recipientIdx, "apiURL": "http://" + walletAddress})
 	if err != nil {
 		return err
 	}
