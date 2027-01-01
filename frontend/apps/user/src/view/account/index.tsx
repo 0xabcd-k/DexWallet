@@ -5,6 +5,7 @@ import { useTranslation } from '@dexwallet/i18n';
 import { updateProfile } from '../../api/account';
 import { Failure, signOut, useAuth } from '../../auth/context';
 import { showAppGuide } from '../transfers/app-download';
+import { Avatar } from '../tasks/avatar';
 import '../login/style.less';
 
 export function AccountProfile() {
@@ -19,16 +20,15 @@ export function AccountProfile() {
   }
   return <div className="settings-profile">
     <div className="profile-summary">
-      {auth.user?.avatarUrl && /^https?:\/\//.test(auth.user.avatarUrl)
-        ? <img className="profile-avatar" src={auth.user.avatarUrl} alt="" referrerPolicy="no-referrer" />
-        : <span className="profile-initial" aria-hidden>{Array.from(auth.user?.nickname || t('defaultNickname'))[0]}</span>}
-      <div><p className="profile-name">{auth.user?.nickname || t('defaultNickname')}</p>
+      <Avatar key={auth.user?.avatarUrl} name={auth.user?.nickname || t('defaultNickname')} url={auth.user?.avatarUrl}/>
+      <div className="profile-details"><p className="profile-name"><bdi>{auth.user?.nickname || t('defaultNickname')}</bdi></p>
         <p className="muted">{t('accountId')} · <code>{auth.user?.idx}</code></p>
       </div>
+      <button type="button" className="profile-edit" aria-expanded={editing} disabled={busy}
+        aria-label={t(editing ? 'cancel' : 'editNickname')} onClick={() => {
+          edit(!editing); setNickname(auth.user?.nickname ?? ''); setSaved(false); setError(undefined);
+        }}>{t(editing ? 'cancel' : 'accountEdit')}</button>
     </div>
-    <button type="button" className="settings-item" aria-expanded={editing} disabled={busy} onClick={() => {
-      edit(!editing); setNickname(auth.user?.nickname ?? ''); setSaved(false); setError(undefined);
-    }}>{t(editing ? 'cancel' : 'editNickname')}</button>
     {editing && <form className="auth-form" onSubmit={event => { event.preventDefault(); void save(); }}>
       <label htmlFor="nickname">{t('nickname')}</label><Input id="nickname" value={nickname} onChange={setNickname} maxLength={128} disabled={busy} />
       <Button type="submit" color="primary" loading={busy} disabled={busy || !nickname.trim()}>{t('saveProfile')}</Button>

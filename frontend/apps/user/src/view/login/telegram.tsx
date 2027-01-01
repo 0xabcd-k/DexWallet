@@ -7,6 +7,7 @@ import { authenticate } from '../../api/account';
 import { Failure, useAuth } from '../../auth/context';
 import { approveIdentity } from './identity-impact';
 import { session } from '../../auth/session';
+import infoIcon from './info.svg';
 
 const developmentTelegram = import.meta.env.DEV && import.meta.env.DEV_TELEGRAM;
 export default function Telegram({ purpose, automatic = false, onSuccess, onPending }: { onPending?: (pending: boolean) => void; purpose?: 'bind' | 'replace'; automatic?: boolean; onSuccess: () => void }) {
@@ -37,8 +38,19 @@ export default function Telegram({ purpose, automatic = false, onSuccess, onPend
     if (automatic && launch.mode === 'telegram') { pending.current ??= run(); void submit(pending.current); }
     return () => { active.current = false; };
   }, []);
-  return <div className="auth-form"><Button block loading={busy} disabled={busy || launch.mode !== 'telegram'} onClick={() => { void submit(); }}>{t(purpose ? 'useTelegramIdentity' : 'signInTelegram')}</Button>
+  return <div className="auth-form telegram-auth">
+    {purpose && launch.telegramHint && <p>
+      {launch.telegramHint.username && <><bdi>@{launch.telegramHint.username}</bdi> · </>}
+      {t('telegramStableId', { id: String(launch.telegramHint.id) })}
+    </p>}
+    {!purpose && error !== undefined && <div className="telegram-failed">
+      <h2>{t('loginUnavailable')}</h2>
+      <Failure error={error}/>
+      <img src={infoIcon} alt=""/>
+      <p>{t('loginRetryHint')}</p>
+    </div>}
+    <Button block color={launch.mode === 'telegram' ? 'primary' : 'default'} loading={busy} disabled={busy || launch.mode !== 'telegram'} onClick={() => { void submit(); }}>{t(purpose ? 'useTelegramIdentity' : 'signInTelegram')}</Button>
     {(!developmentTelegram || launch.mode !== 'telegram') && <p className="muted">{t(launch.mode === 'telegram' ? 'telegramFreshProof' : 'telegramOpen')}</p>}
-    {error !== undefined && <Failure error={error} />}
+    {purpose && error !== undefined && <Failure error={error} />}
   </div>;
 }

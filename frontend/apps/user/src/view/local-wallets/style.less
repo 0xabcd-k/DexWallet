@@ -1,11 +1,42 @@
-.local-wallets {
-  .wallet-panel { margin: 18px 0; padding: 18px; border: 1px solid #d8e4de; border-radius: 14px; background: #fff; }
-  .local-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.identity-screen .local-wallets {
+  > h2, .wallet-tools h2 { margin: 0; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .wallet-setup, .wallet-tools { display: grid; gap: 12px; margin-top: 12px; }
+  .wallet-setup {
+    h3, p { margin: 0; }
+    h3 { font-size: 22px; }
+    .muted { font-size: 14px; }
+    .adm-button { min-height: 48px; }
+  }
+  .wallet-reminder {
+    padding: 12px; background: var(--tile); color: var(--muted);
+    border: 1px solid var(--line); border-radius: 16px; font-size: 12px;
+  }
+  .wallet-tools a, .wallet-panel {
+    display: block; padding: 12px; color: inherit;
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  }
+  .wallet-tools a {
+    padding-right: 42px; background: var(--card) url('../settings/chevron.svg') no-repeat right 12px center;
+    strong { font-weight: 500; }
+    small { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  }
+  .wallet-refresh.adm-button { margin-top: 12px; width: 100%; }
+  .wallet-panel {
+    margin: 12px 0;
+    h2, h3 { font-size: 16px; margin: 0; }
+    summary { cursor: pointer; min-height: 44px; padding-block: 12px; border-top: 1px solid var(--line); }
+    .backup-checked { color: var(--green); }
+    .backup-needed { color: var(--gold); }
+    > .adm-button, .remove-wallet .adm-button { margin: 5px 6px 5px 0; }
+  }
+  .local-actions { display: grid; gap: 10px; }
   label { display: block; margin: 12px 0; }
-  input:not([type=checkbox]), textarea, select { display: block; box-sizing: border-box; width: 100%; padding: 10px; margin-top: 7px; border: 1px solid #b7c8bf; border-radius: 8px; background: #fff; font: inherit; color: inherit; }
+  input:not([type=checkbox]), textarea, select {
+    display: block; box-sizing: border-box; width: 100%; padding: 10px; margin-top: 7px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--tile); font: inherit; font-size: 16px; color: inherit;
+  }
   input[type=checkbox] { margin-right: 8px; }
   .local-addresses { div { margin: 12px 0; } dt { font-weight: 600; } dd { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 14px; } }
-  .mnemonic-words { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 25px; padding-left: 28px; user-select: none; -webkit-user-select: none; font-size: 14px; }
-  .remove-wallet { padding: 12px; background: #fff6ed; border-radius: 8px; }
-  .wallet-panel > .adm-button { margin: 5px 6px 5px 0; }
+  .mnemonic-words { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 12px 25px; padding-left: 28px; user-select: none; -webkit-user-select: none; font-size: 14px; }
+  .remove-wallet { padding: 12px; background: var(--tile); color: var(--gold); border-radius: 8px; }
 }

@@ -1,6 +1,6 @@
 import { displayUSD } from './reference';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
 import type { ChainNetwork } from '@dexwallet/api-contract/platform';
 import { Failure, RequireAuth, useAuth } from '../../auth/context';
@@ -19,6 +19,7 @@ export default function ChainAssets() {
 }
 function WalletAssets({ userIdx }: { userIdx: string }) {
   const { t } = useTranslation();
+  const location = useLocation();
   const { wallets, loading, error, connectionError, refresh } = useViewingWallets(userIdx);
   const favorites = useMemo(() => favoritesStore(userIdx, nativeCatalog), [userIdx]);
   // Never silently show an external balance if local metadata could not be read.
@@ -27,7 +28,7 @@ function WalletAssets({ userIdx }: { userIdx: string }) {
   if (error !== undefined || !wallet) return <div className="asset-page">
     {error !== undefined ? <Failure error={error}/> : connectionError
       ? <p role="alert">{t('nativeConnectionFailed')}</p> : <p>{t('chainNoWallet')}</p>}
-    <Link to="/settings" state={{ from: '/chain-assets' }}>{t('settingsWallets')}</Link>
+    <Link to="/local-wallets" state={location.state?.from === '/local-wallets' ? location.state.walletSource : { from: '/chain-assets' }}>{t('settingsWallets')}</Link>
     <button type="button" onClick={refresh}>{t('common:retry')}</button>
   </div>;
   return <AssetBrowser key={wallet.id} wallet={wallet} favorites={favorites}/>;

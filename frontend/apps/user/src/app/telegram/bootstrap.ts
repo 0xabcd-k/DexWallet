@@ -15,6 +15,8 @@ export interface LaunchContext extends SavedLaunch {
   source: 'none' | 'fresh' | 'restored';
   rawInitData: string;
   language?: string | undefined;
+  // Display hint only. The API validates rawInitData before linking an identity.
+  telegramHint?: { id: number; username: string };
   storageAvailable: boolean;
 }
 interface BootstrapOptions {
@@ -80,6 +82,9 @@ export async function bootstrapTelegram(options: BootstrapOptions): Promise<Laun
     const lifecycle = fresh ? { fingerprint, launchId: randomToken(), ...targetFrom(init, url.searchParams) } : saved;
     if (!lifecycle) throw new Error('Missing launch lifecycle');
     const context: LaunchContext = { ...lifecycle, mode: 'telegram', source: fresh ? 'fresh' : 'restored', rawInitData, language, storageAvailable: false };
+    if (isRecord(user) && typeof user.id === 'number' && Number.isSafeInteger(user.id) && user.id > 0) {
+      context.telegramHint = { id: user.id, username: typeof user.username === 'string' ? user.username : '' };
+    }
     context.storageAvailable = save(context, options.storage);
     return context;
   } catch {

@@ -13,23 +13,12 @@ import './style.less';
 function WalletSettings() {
   const { t } = useTranslation();
   const location = useLocation();
-  const links = [
-    ['/local-wallets', 'localWallets', 'settingsLocalBody'],
-    ['/wallet-connections', 'nativeWallets', 'settingsConnectedBody'],
-    ['/chain-assets', 'chainAssets', 'settingsAssetsBody'],
-    ...(import.meta.env.NATIVE_APP ? [
-      ['/sol-supplements', 'supplementTitle', 'settingsSupplementBody'],
-      ['/sol-surplus', 'surplusTitle', 'settingsSurplusBody'],
-    ] as const : []),
-  ] as const;
-  return <section className="settings-section"><h2>{t('settingsWallets')}</h2>
-    {links.map(([path, title, description]) => {
-      const label = <><strong>{t(title)}</strong><small>{t(description)}</small></>;
-      return import.meta.env.NATIVE_APP
-        ? <Link key={path} className="settings-item" to={path}
-            state={{ from: location.pathname + location.search, settingsSource: location.state }}>{label}</Link>
-        : <button key={path} type="button" className="settings-item" onClick={() => void showAppGuide(t, 'wallet')}>{label}</button>;
-    })}
+  const label = <><strong>{t('settingsWallets')}</strong><small>{t('identityWalletBody')}</small></>;
+  return <section className="settings-section"><h2>{t('identityWalletTitle')}</h2>
+    {import.meta.env.NATIVE_APP
+      ? <Link className="settings-item settings-wallet" to="/local-wallets"
+          state={{ from: location.pathname + location.search, settingsSource: location.state }}>{label}</Link>
+      : <button type="button" className="settings-item settings-wallet" onClick={() => void showAppGuide(t, 'wallet')}>{label}</button>}
   </section>;
 }
 
@@ -75,13 +64,13 @@ function SignIn() {
   const target = location.pathname + location.search;
   const recovery = identityResultUnknown();
   const guide = recovery && launch.mode === 'telegram';
-  return <>
-    {recovery && <p role="alert" className="settings-warning">{t('identityUnknown')}</p>}
+  return <div className="settings-access">
+    {recovery && <div role="alert" className="settings-warning"><strong>{t('identityCheck')}</strong><p>{t('identityUnknown')}</p></div>}
     {guide && <button type="button" className="settings-item" onClick={() => void showAppGuide(t, 'recovery')}>{t('settingsUseApp')}</button>}
-    <Link to={`/login?returnTo=${encodeURIComponent(target)}`} state={{ from: target }}>
+    <Link to={`/login?returnTo=${encodeURIComponent(target)}`} state={{ from: target, settingsSource: location.state }}>
       {t(guide ? 'reviewSignIn' : 'signIn')}
     </Link>
-  </>;
+  </div>;
 }
 
 export default function Settings() {
@@ -89,13 +78,12 @@ export default function Settings() {
   const location = useLocation();
   const accountReady = auth.session.credential && auth.user && !auth.error;
   return <section className="settings-page">
-    <h1>{t('common:settings')}</h1>
     <section className="settings-section"><h2>{t('account')}</h2>
       {auth.session.credential ? <RequireAuth><AccountProfile key={auth.session.credential.idx} /></RequireAuth> : <SignIn/>}
-      {accountReady && <ReplacementStatus key={auth.session.generation}/>}
     </section>
     <section className="settings-section"><h2>{t('preferences')}</h2><LanguageControl app="user" /></section>
     {accountReady && <>
+      <ReplacementStatus key={auth.session.generation}/>
       <IdentitySettings key={auth.session.credential?.idx}/>
       {(import.meta.env.NATIVE_APP || auth.launch.mode === 'telegram') && <WalletSettings/>}
     </>}
@@ -108,8 +96,8 @@ export default function Settings() {
     </section>
     {accountReady && <>
       <section className="settings-section"><h2>{t('accountActions')}</h2>
-        <p className="muted">{t(auth.launch.mode === 'telegram' ? 'settingsMiniActions' : 'settingsSessionOnly')}</p>
         <AccountActions />
+        <p className="muted">{t(auth.launch.mode === 'telegram' ? 'settingsMiniActions' : 'settingsSessionOnly')}</p>
       </section>
       {!auth.session.persistent && <p role="status" className="muted">{t('memorySession')}</p>}
     </>}

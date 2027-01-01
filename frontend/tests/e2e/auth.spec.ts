@@ -35,6 +35,76 @@ test('email login, errors, source recovery, profile, reload and logout', async (
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).token, SESSION_KEY)).toBeNull();
 });
 
+test('leaving sign-in keeps the original identity request and business destination', async ({ page }) => {
+  const source = `${base}/#/settings?required=telegram&returnTo=%2Ftasks`;
+  await page.goto(source);
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(source);
+});
+
+test('signing in from settings keeps the original statement filter on return', async ({ page }) => {
+  await mockAccount(page);
+  const source = `${base}/#/records?kind=reward_usd`;
+  await page.goto(source);
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Email', { exact: true }).fill('Alice@example.com');
+  await page.getByRole('button', { name: 'Send code', exact: true }).click();
+  await page.getByLabel('Verification code', { exact: true }).fill('123456');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText(userIdx, { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(source);
+});
+
+test('narrow email login expires locally and resends without submitting the previous code', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.clock.install();
+  await mockAccount(page);
+  let sends = 0;
+  let logins = 0;
+  page.on('request', request => { if (request.url().endsWith('/auth/email/login')) logins++; });
+  await page.route('**/api/v1/user/auth/email/code', async route => {
+    const expiresAt = await page.evaluate(() => Math.floor(Date.now() / 1000) + 300);
+    await route.fulfill({ json: envelope({ challenge: String(++sends).repeat(64), expiresAt }) });
+  });
+  await page.goto(`${base}/#/login`);
+  const address = 'very.long.email.address.for.narrow.screens@example.com';
+  const email = page.getByLabel('Email', { exact: true });
+  await email.fill(address);
+  await page.screenshot({ path: `test-results/login-${test.info().project.name}.png` });
+  await page.getByRole('button', { name: 'Send code', exact: true }).click();
+  const code = page.getByLabel('Verification code', { exact: true });
+  await code.fill('123 45');
+  const login = page.getByRole('button', { name: 'Sign in', exact: true });
+  await expect(login).toBeDisabled();
+  await code.fill('123 456');
+  await expect(login).toBeEnabled();
+  await expect(code).toHaveValue('123456');
+  await code.click({ position: { x: 8, y: 22 } });
+  await page.keyboard.press('9');
+  await expect(code).toHaveValue('923456');
+  await page.clock.fastForward(61_000);
+  const resend = page.getByRole('button', { name: 'Send a new code' });
+  await expect(resend).toBeEnabled();
+  await page.clock.fastForward(240_000);
+  await expect(page.getByRole('alert')).toContainText('expired');
+  await expect(login).toBeDisabled();
+  await expect(code).toBeDisabled();
+  expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: `test-results/expired-${test.info().project.name}.png` });
+  await resend.click();
+  await expect(code).toBeEnabled();
+  await expect(code).toHaveValue('');
+  await expect(login).toBeDisabled();
+  await page.getByRole('button', { name: 'Use a different email' }).click();
+  await expect(email).toHaveValue(address);
+  expect(sends).toBe(2);
+  expect(logins).toBe(0);
+});
+
 test('Mini App keeps the shared settings entries and never performs App-only actions', async ({ page }) => {
   const state = await mockAccount(page);
   await page.goto(`${base}/#${telegramLaunch()}`);
@@ -53,7 +123,7 @@ test('Mini App keeps the shared settings entries and never performs App-only act
   const guide = page.getByRole('dialog');
   for (const action of [
     telegram.getByRole('button', { name: 'Replace', exact: true }), telegram.getByRole('button', { name: 'Unlink' }),
-    ...['Switch account', 'Sign out', 'Built-in wallets', 'Connected wallets', 'On-chain assets'].map(name => page.getByRole('button', { name })),
+    ...['Switch account', 'Sign out', 'Wallet management'].map(name => page.getByRole('button', { name })),
   ]) {
     await action.click();
     await expect(guide).toContainText('Continue in the App');
@@ -89,6 +159,7 @@ test('binding conflict keeps account; success returns to source and new version 
   await expect(page.getByRole('status').filter({ hasText: 'Link Telegram' })).toBeVisible();
   await page.getByRole('button', { name: 'Link', exact: true }).click();
   state.occupied = true;
+  await expect(page.getByText('Telegram ID · 7')).toBeVisible();
   await page.getByRole('button', { name: 'Use this Telegram identity' }).click();
   await expect(page.getByRole('alert')).toContainText('another account');
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).token !== null, SESSION_KEY)).toBe(true);
@@ -101,8 +172,12 @@ test('binding conflict keeps account; success returns to source and new version 
   await page.getByRole('button', { name: 'Send code', exact: true }).click();
   await page.getByLabel('Verification code', { exact: true }).fill('123456');
   await page.getByRole('button', { name: 'Verify and link' }).click();
+  await expect(page.getByRole('dialog')).toContainText('24 hours');
+  const confirm = page.getByRole('button', { name: 'Confirm', exact: true });
+  await confirm.click({ trial: true });
+  await page.screenshot({ path: `test-results/replace-${test.info().project.name}.png`, animations: 'disabled' });
   state.restrictedUntil = new Date(Date.now() + 7_200_000).toISOString();
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await confirm.click();
   await expect(page).toHaveURL(`${base}/#/settings`);
   await expect(page.getByText('New@example.com', { exact: true })).toBeVisible();
   await expect(page.locator('.settings-warning time')).toHaveAttribute('datetime', state.restrictedUntil);

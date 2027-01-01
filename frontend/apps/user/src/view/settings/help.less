@@ -1,7 +1,28 @@
 .help-page {
+  &.settings-page {
+    overflow-wrap: anywhere;
+    h1 { font-size: 30px; margin: 8px 0 20px; letter-spacing: -0.03em; }
+  }
+  .settings-section {
+    padding: 19px 18px 12px; margin-bottom: 14px; background: #fff;
+    border: 1px solid #dfe7dc; border-radius: 18px;
+    h2 { font-size: 14px; font-weight: 600; color: #52675c; margin: 0 0 10px; }
+    p { margin: 8px 0; }
+  }
+  .settings-item {
+    position: relative; display: block; width: 100%; background: none; text-align: start;
+    min-height: 44px; padding: 12px 24px 12px 0; font-size: 15px; color: #145a49;
+    border: 0; border-top: 1px solid #e1e8de; line-height: 1.45;
+    &::after {
+      content: ''; position: absolute; right: 4px; top: calc(50% - 4px);
+      width: 7px; height: 7px; border-top: 1.5px solid; border-right: 1.5px solid; transform: rotate(45deg);
+    }
+  }
+  .settings-warning {
+    background: #fff3d4; color: #704706; padding: 14px; border-radius: 12px; font-size: 14px; line-height: 1.5;
+    p:last-child { margin-bottom: 0; }
+  }
   font-size: 15px; line-height: 1.5;
-  .settings-section { padding-bottom: 12px; }
-  h2 { margin-bottom: 10px; }
   button {
     color: #145a49; background: #e5f3eb; border-radius: 12px; border: 0;
     font: inherit; font-size: 14px; padding: 10px 14px; min-height: 44px;

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import { createAppI18n, I18nextProvider } from '@dexwallet/i18n';
 import { appResources } from '../../apps/user/src/locales';
+import { MemoryRouter } from 'react-router';
 import { WalletManager } from '../../apps/user/src/view/local-wallets';
 import type { NativeWalletVault, PrivacyState } from '../../apps/user/src/app/native/local-wallet/bridge';
 import { boundaries, mnemonic } from './local-wallet-fixture';
@@ -21,7 +22,7 @@ async function setup(corrupt = false) {
     async unprotect() {},
   };
   const i18n = await createAppI18n('user', appResources, 'en');
-  const view = render(<StrictMode><I18nextProvider i18n={i18n}><WalletManager userIdx="ui-user" vault={vault} catalog={f.catalog}/></I18nextProvider></StrictMode>);
+  const view = render(<StrictMode><I18nextProvider i18n={i18n}><MemoryRouter><WalletManager userIdx="ui-user" vault={vault} catalog={f.catalog}/></MemoryRouter></I18nextProvider></StrictMode>);
   await screen.findByRole('button', { name: corrupt ? 'Refresh wallet records' : 'Create wallet' });
   function privacy(active: boolean) { state = { ...state, active, revision: state.revision + 1 }; for (const listener of listeners) listener(state); }
   return { ...f, vault, privacy, view, listeners };
@@ -38,11 +39,16 @@ describe('built-in wallet management', () => {
     const f = await setup(); await create();
     expect(screen.queryByRole('button', { name: 'Create wallet' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Import wallet' })).toBeNull();
+    expect(screen.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
+      '/wallet-connections', '/chain-assets', '/sol-supplements', '/sol-surplus',
+    ]);
+    fireEvent.click(screen.getByText('Receiving addresses'));
     const original = addresses();
     expect(original).toHaveLength(5);
     expect(screen.getByText('Backup not checked')).toBeInTheDocument();
     click('Back up recovery phrase');
     const list = await screen.findByRole('list');
+    expect(screen.queryByRole('navigation')).toBeNull();
     const words = within(list).getAllByRole('listitem').map(e => e.textContent!);
     expect(words).toHaveLength(24);
     click('I wrote them down — check backup');
@@ -59,7 +65,7 @@ describe('built-in wallet management', () => {
     expect(document.querySelector('[data-private]')).toBeNull();
     click('Remove from this device'); expect(screen.getByRole('button', { name: 'Confirm removal' })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox')); click('Confirm removal');
-    await screen.findByText('No built-in wallets on this device for this account.');
+    await screen.findByRole('button', { name: 'Create wallet' });
     expect(f.secrets.size).toBe(0);
     click('Import wallet'); fill('Wallet name', 'Restored'); fill('Recovery phrase', words.join(' '));
     click('Check recovery addresses'); await screen.findByRole('button', { name: 'Confirm addresses and save' });
@@ -70,7 +76,8 @@ describe('built-in wallet management', () => {
   });
   it('does not treat a failed catalog read as an empty wallet', async () => {
     const f = await setup(true);
-    expect(screen.queryByText('No built-in wallets on this device for this account.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create wallet' })).toBeNull();
+    expect(screen.getByRole('link', { name: /TON wallet/ })).toHaveAttribute('href', '/wallet-connections');
     expect(screen.queryByRole('button', { name: 'Create wallet' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Import wallet' })).toBeNull();
     expect(f.control.puts).toBe(0);
