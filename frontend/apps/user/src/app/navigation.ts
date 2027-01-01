@@ -1,4 +1,11 @@
+import type { Location } from 'react-router';
 import { isRecord } from '@dexwallet/api-client';
+
+// A child opened from a list needs the list's own origin when Back replaces the current route.
+export function pageOrigin({ pathname, search, state }: Location) {
+  return { from: pathname + search, returnState: state };
+}
+
 export function safeDestination(value: unknown, fallback = '/wallet'): string {
   if (typeof value !== 'string' || !/^\/(?!\/)/.test(value) || /[\\\r\n#]/.test(value)) return fallback;
   const path = value.split('?')[0];

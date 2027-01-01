@@ -135,6 +135,15 @@ try {
   await expect(alice.getByRole('definition').filter({ hasText: 'Bonus' })).toBeVisible();
   await expect(alice.getByRole('definition').filter({ hasText: 'Bob' })).toBeVisible();
   await expect(alice.getByText(/\+50/)).toBeVisible();
+  const earning = alice.url();
+  await alice.getByRole('link', { name: 'Records', exact: true }).click();
+  await expect(alice).toHaveURL(`${origin}/#/records?kind=task_points`);
+  await expect(alice.getByRole('article').filter({ hasText: 'Bonus' })).toContainText('+50');
+  await alice.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(alice).toHaveURL(earning);
+  await expect(alice.getByRole('heading', { name: 'Earning details' })).toBeVisible();
+  await expect(alice.getByRole('definition').filter({ hasText: 'Bob' })).toBeVisible();
+  console.log('Points statement restored the original invitation earning.');
   await alice.getByRole('link', { name: 'Back', exact: true }).click();
   await expect(alice).toHaveURL(filtered);
   await expect(alice.getByRole('article')).toHaveCount(1);

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
+import { pageOrigin } from '../../app/navigation';
 import { Button } from 'antd-mobile';
 import { formatAmount, useTranslation } from '@dexwallet/i18n';
 import type { BusinessRecord, BusinessRecordsData } from '@dexwallet/api-contract/platform';
@@ -28,7 +29,7 @@ export function RecordNavigation({ view }: { view: 'entries' | RecordScope }) {
     <Link to="/records" aria-current={view === 'entries' ? 'page' : undefined}>{t('historyEntries')}</Link>
     <Link to="/records?view=orders" aria-current={view === 'account' ? 'page' : undefined}>{t('historyOrders')}</Link>
     {(import.meta.env.NATIVE_APP || guide) && <Link to={guide ? appDownloadPath : '/records?view=chain'}
-      state={{ from: location.pathname + location.search }} aria-current={view === 'chain' ? 'page' : undefined}>
+      state={view === 'chain' ? location.state : pageOrigin(location)} aria-current={view === 'chain' ? 'page' : undefined}>
       {t(guide ? 'historyApp' : 'historyChain')}
     </Link>}
   </nav>;
@@ -61,7 +62,7 @@ export function BusinessHistory({ scope }: { scope: RecordScope }) {
   }
   return <div className="account-records">
     <RecordNavigation view={scope}/>
-    <Link to={paymentHistory} state={{ from: '/records?' + search }}>{t('resultOpen')}</Link>
+    <Link to={paymentHistory} state={pageOrigin(location)}>{t('resultOpen')}</Link>
     <p className="records-note">{t(scope === 'chain' ? 'historyChainScope' : 'historyOrderScope')}</p>
     <div className="history-status" role="group" aria-label={t('historyStatus')}>
       {['', ...businessStatuses].map(value => <button key={value} type="button" aria-pressed={value === status}
@@ -156,7 +157,7 @@ function Orders({ scope, status, businessIdx }: { scope: RecordScope; status: st
           <dl>
             {row.assetId && <><dt>{t('historyAsset')}</dt><dd><DepositAsset assetId={row.assetId}/></dd></>}
             <dt>{t('entryBusinessId')}</dt>
-            <dd>{path ? <Link to={path} state={{ from: location.pathname + location.search }}
+            <dd>{path ? <Link to={path} state={pageOrigin(location)}
               onClick={() => remember(path, page)}>{row.businessIdx}</Link> :
               <BusinessReference type={kind} idx={row.businessIdx} token={row.merchantOrderToken} onFollow={to => remember(to, page)}/>}</dd>
             <dt>{t('common:time')}</dt><dd><time dateTime={row.createdAt}>

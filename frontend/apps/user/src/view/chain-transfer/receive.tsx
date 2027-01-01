@@ -37,7 +37,7 @@ export default function ChainReceive({ tabs }: { tabs: ReactNode }) {
   }
   if (!source.wallets.length) return <ReceiveCard tabs={tabs} failure={<>
     <p>{t('chainNoWallet')}</p>
-    <Link to="/local-wallets" state={{ from: '/receive?tab=chain' }}>{t('settingsWallets')}</Link>
+    <Link to="/local-wallets" state={{ from: '/receive?tab=chain', returnState: location.state }}>{t('settingsWallets')}</Link>
   </>}/>;
   return <ChainReceiveForm key={params.toString()} initial={selection} wallets={source.wallets} networks={catalog.networks} tabs={tabs}/>;
 }

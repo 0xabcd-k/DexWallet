@@ -112,7 +112,7 @@ function Actions({ code, telegram, qr }: {
           <p>{t('receiveLongPress')}</p>
           <a download={receiveFilename} href={preview.png}>{t('receiveSave')}</a>
         </> : <button type="button" disabled={busy} onClick={() => void share()}>{t('receiveShare')}</button>}
-        <button type="button" onClick={() => modal.current?.close()}>{t('cancel')}</button>
+        <button type="button" data-payment-back onClick={() => modal.current?.close()}>{t('cancel')}</button>
       </>}
     </dialog>
   </>;

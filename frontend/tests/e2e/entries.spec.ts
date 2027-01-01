@@ -380,6 +380,49 @@ test('receive opens USD income only, return and reset work, and Chinese filters 
   await page.screenshot({ path: `test-results/filters-zh-${test.info().project.name}.png` });
 });
 
+test('nested receipt, help, settings and reservation filters return to the original balance view', async ({ page }) => {
+  await mockAccount(page); await seedSession(page);
+  await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({
+    entries: [{ ...debit, direction: 'in' }], nextCursor: '',
+  }) }));
+  await page.route('**/api/v1/user/transfers/' + transfer.idx, route =>
+    route.fulfill({ json: envelope({ ...transfer, direction: 'in' }) }));
+  await page.route('**/api/v1/user/receive-code', route => route.fulfill({ json: envelope({
+    url: 'https://wallet.example/#/pay?code=sample-code', code: 'sample-code', telegramUrl: '',
+    user: { ...transfer.counterparty, idx: userIdx },
+  }) }));
+  const open = (name: string) => page.getByRole('link', { name, exact: true }).click();
+  async function backTo(url: string) {
+    await open('Back');
+    await expect(page).toHaveURL(url);
+  }
+  const balance = base + '/#/balance?kind=usd_balance&direction=in';
+  await page.goto(balance);
+  await open('View all');
+  await expect(page.getByRole('button', { name: 'Income' })).toHaveAttribute('aria-pressed', 'true');
+  const list = page.url();
+  await open('Settings');
+  await backTo(list);
+  await open('View reserved funds');
+  await page.getByRole('combobox').selectOption('released');
+  await expect(page).toHaveURL(base + '/#/holds?status=released');
+  await backTo(list);
+  await backTo(balance);
+
+  await open('Receive');
+  await open('View incoming payments');
+  const incoming = base + '/#/records?kind=usd_balance&direction=in&source=receive';
+  await expect(page).toHaveURL(incoming);
+  await open(transfer.idx);
+  const receipt = base + '/#/transfers/' + transfer.idx;
+  await open('Help and feedback');
+  await backTo(receipt);
+  await backTo(incoming);
+  await backTo(base + '/#/receive');
+  await backTo(balance);
+  await expect(page.getByRole('button', { name: 'Income' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('a mismatched transfer detail never substitutes another receipt for the selected row', async ({ page }) => {
   await mockAccount(page); await seedSession(page);
   await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({ entries: [debit], nextCursor: '' }) }));

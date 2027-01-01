@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { Button } from 'antd-mobile';
 import { formatAmount, formatTime, useTranslation } from '@dexwallet/i18n';
 import type { AccountHold } from '@dexwallet/api-contract/platform';
@@ -18,11 +18,14 @@ export const holdTitles: Record<string,string> = {
 
 export default function Holds() {
   const auth = useAuth(); const { t } = useTranslation();
+  const location = useLocation();
   const [search, setSearch] = useSearchParams(); const selected = search.get('status') ?? '';
   const status = Object.hasOwn(statuses, selected) ? selected : '';
   const [revision, setRevision] = useState(0);
   return <div className="account-records"><p className="records-note">{t('holdsNote')}</p>
-    <div className="records-controls"><label>{t('holdStatus')}<select value={status} onChange={e => setSearch(e.target.value ? { status: e.target.value } : {})}>
+    <div className="records-controls"><label>{t('holdStatus')}<select value={status} onChange={e => {
+      setSearch(e.target.value ? { status: e.target.value } : {}, { state: location.state });
+    }}>
       <option value="">{t('holdAll')}</option>{Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
     </select></label><Button size="small" onClick={() => setRevision(n => n + 1)}>{t('refreshHolds')}</Button></div>
     <HoldList key={`${auth.session.generation}:${status}:${revision}`} status={status} />

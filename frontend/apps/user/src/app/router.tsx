@@ -8,7 +8,7 @@ import { ConfigProvider, Empty } from 'antd-mobile';
 import en from 'antd-mobile/es/locales/en-US';
 import zh from 'antd-mobile/es/locales/zh-CN';
 import { useTranslation } from '@dexwallet/i18n';
-import { safeDestination, safeReturn } from './navigation';
+import { pageOrigin, safeDestination, safeReturn } from './navigation';
 import { HomeBar, WalletOverview, type WalletVisit } from '../view/home';
 import Rewards, { RewardsLayout } from '../view/home/rewards';
 import Records from '../view/records';
@@ -66,12 +66,13 @@ function RecordsLayout() {
   const title = view === 'payments' ? 'paymentHistory' : view === 'orders' ? 'historyOrders' :
     view === 'chain' ? 'historyChain' : fromReceive && search.get('direction') === 'in' ? 'statementIncoming' : 'statementTitle';
   const back = fromReceive ? '/receive' : safeReturn(location.state, '/wallet');
+  const backState = fromReceive ? location.state?.receiveSource : location.state?.returnState ?? location.state?.taskParent;
   return <><header className="wallet-subheader ledger-header">
-    <Link to={back} state={fromReceive ? location.state?.receiveSource : undefined} replace aria-label={t('back')}>
+    <Link to={back} state={backState} data-wallet-back replace aria-label={t('back')}>
       <img src={backIcon} alt="" />
     </Link>
     <h1>{t(title)}</h1>
-    <Link to="/settings" aria-label={t('common:settings')} state={{ from: location.pathname + location.search }}>
+    <Link to="/settings" aria-label={t('common:settings')} state={pageOrigin(location)}>
       <Avatar key={user?.avatarUrl} name={user?.nickname || t('defaultNickname')} url={user?.avatarUrl} />
     </Link>
   </header><main className="ledger-page"><Outlet /></main></>;
@@ -88,12 +89,18 @@ function ChildLayout() {
   const assetFromConnections = import.meta.env.NATIVE_APP && location.pathname === '/chain-assets' && location.state?.from === '/wallet-connections';
   const backState = fromSettings ? location.state.settingsSource : fromWallets ? location.state.walletSource :
     assetFromConnections ? location.state.connectionSource :
-    location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
+    location.state?.returnState ?? (location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined);
+  // Android Back must follow the same origin after a child has replaced its history entry.
+  const headerBack = ['/balance', '/receive', '/holds', '/chain-assets', '/settings', '/settings/help'].includes(location.pathname)
+    || !!location.state?.returnState;
+  const back = {
+    to: fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback),
+    state: backState, replace: true, 'data-wallet-back': headerBack || undefined,
+  };
   const accountTitle = location.pathname === '/settings' ? 'common:settings' : location.pathname === '/login' ? 'signIn' : undefined;
   if (accountTitle) return <>
     <header className="wallet-subheader account-heading">
-      <Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback)}
-        state={backState} replace aria-label={t('back')}><img src={backIcon} alt=""/></Link>
+      <Link {...back} aria-label={t('back')}><img src={backIcon} alt=""/></Link>
       <h1>{t(accountTitle)}</h1>
     </header>
     <main className="identity-screen" key={location.pathname}><Outlet/></main>
@@ -108,14 +115,14 @@ function ChildLayout() {
   const payPage = location.pathname === '/pay' || (import.meta.env.NATIVE_APP && location.pathname === '/chain-transfer');
   if (location.pathname === '/balance' || location.pathname === '/receive' || assetPage || payPage || withdrawPage) return <>
     <header className="wallet-subheader">
-      <Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, withdrawPage ? '/balance' : '/wallet')} state={backState} replace aria-label={t('back')}>
+      <Link {...back} aria-label={t('back')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
       </Link>
       <h1>{t(withdrawPage ? 'wdTitle' : payPage ? 'pay' : assetPage ? 'chainAssets' : location.pathname === '/receive' ? 'receive' : 'usdBalance')}</h1>
     </header>
     <main><Outlet/></main>
   </>;
-  return <><header className="mobile-header"><Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{location.pathname.startsWith('/settings') ? 'DexWallet' : t(location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' : location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance/withdraw' ? 'usdWithdraw' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
+  return <><header className="mobile-header"><Link {...back}>{t('back')}</Link><strong>{location.pathname.startsWith('/settings') ? 'DexWallet' : t(location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' : location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance/withdraw' ? 'usdWithdraw' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
 }
 function IdentityRedirect() {
   const location = useLocation();

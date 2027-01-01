@@ -46,7 +46,14 @@ test('Telegram opens the same read-only withdrawal from a USD entry and its sepa
   const receipt = page.getByRole('region', { name: 'Withdrawal details' });
   await expect(receipt).toContainText('Transfer failed · fee under review');
   await expect(receipt.getByText('Returned to USD balance').locator('xpath=following-sibling::dd[1]')).toHaveText('$4.98');
-  await expect(receipt.getByRole('button')).toHaveCount(1);
+  await expect(receipt.getByRole('button')).toHaveCount(2);
+  await expect(receipt.getByRole('button', { name: 'Refresh status' })).toBeEnabled();
+  await receipt.getByRole('button', { name: 'Transaction information' }).click();
+  const information = page.getByRole('dialog', { name: 'Transaction information' });
+  await expect(information).toContainText(idx);
+  await expect(information).toContainText(order.txSignature);
+  await information.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(information).toHaveCount(0);
   await page.getByRole('link', { name: 'Back', exact: true }).click();
   await expect(page).toHaveURL(`${base}/#/balance?kind=usd_balance`);
   await page.locator('a[href="#/holds?status=held"]').click();
@@ -58,6 +65,8 @@ test('Telegram opens the same read-only withdrawal from a USD entry and its sepa
   await expect(receipt.getByText('Returned to USD balance').locator('xpath=following-sibling::dd[1]')).toHaveText('$5.00');
   await page.getByRole('link', { name: 'Back', exact: true }).click();
   await expect(page).toHaveURL(`${base}/#/holds?status=held`);
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/#/balance?kind=usd_balance`);
   expect([...new Set(financialRequests)]).toEqual([`GET /api/v1/user/withdrawals/${idx}`]);
 });
 

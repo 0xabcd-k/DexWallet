@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
+import { pageOrigin } from '../../app/navigation';
 import { Button } from 'antd-mobile';
 import { useTranslation } from '@dexwallet/i18n';
 import type { AccountEntriesData } from '@dexwallet/api-contract/platform';
@@ -58,7 +59,7 @@ export default function Records({ usdOnly = false }: { usdOnly?: boolean }) {
     {!usdOnly && <footer className="statement-footer">
       <RecordNavigation view="entries" />
       <div className="records-controls">
-        <Link to="/holds" state={{ from: location.pathname + location.search }}>{t('viewHolds')}</Link>
+        <Link to="/holds" state={pageOrigin(location)}>{t('viewHolds')}</Link>
         <button type="button" onClick={() => setRevision(value => value + 1)}>{t('refreshRecords')}</button>
       </div>
     </footer>}

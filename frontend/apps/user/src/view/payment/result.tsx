@@ -84,7 +84,10 @@ export function TransactionInfo({ reference, request, fields = [] }: {
     location.pathname + location.search;
   return <div className="result-links">
     <button type="button" aria-haspopup="dialog" onClick={() => show(true)}>{t('resultInformation')}<span aria-hidden="true">›</span></button>
-    {session.credential && <Link to="/settings/help" state={{ from, reference, request, generation: session.generation }}>{t('helpTitle')}</Link>}
+    {session.credential && <Link to="/settings/help" state={{
+      from, reference, request, generation: session.generation,
+      returnState: location.pathname === '/pay' ? undefined : location.state,
+    }}>{t('helpTitle')}</Link>}
     {open && <InfoPanel fields={[{ label: t(request ? 'recordsRequest' : 'entryBusinessId'), value: reference, copy: true }, ...fields]}
       close={() => show(false)}/>}
   </div>;

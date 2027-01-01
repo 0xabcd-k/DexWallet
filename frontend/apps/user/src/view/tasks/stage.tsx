@@ -29,7 +29,7 @@ export function TaskStage({ title, children, back }: { title?: string; children:
     <header className="stage-header">
       {typeof from === 'function'
         ? <button type="button" onClick={from} aria-label={t('back')} className="stage-back task-text"><img src={backIcon} alt="" /></button>
-        : from && <Link to={from} state={location.state?.taskParent} replace aria-label={t('back')} className="stage-back"><img src={backIcon} alt="" /></Link>}
+        : from && <Link to={from} state={location.state?.taskParent ?? location.state?.returnState} replace aria-label={t('back')} className="stage-back"><img src={backIcon} alt="" /></Link>}
       {title && <h1>{title}</h1>}
       <Link to="/settings" state={{ from: location.pathname + location.search, taskSource: source }}
         className="stage-account" aria-label={t('common:settings')}>

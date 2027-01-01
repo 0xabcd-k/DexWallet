@@ -19,7 +19,7 @@ export function WalletScreen({ title, back, busy, children }: ScreenProps) {
   useLayoutEffect(() => { if (content.current) content.current.scrollTop = 0; }, [title]);
   const settings = typeof state?.from === 'string' && state.from.split('?')[0] === '/settings';
   const destination = settings ? safeDestination(state.from) : safeReturn(state);
-  const source = settings ? state.settingsSource : destination === '/local-wallets' ? state?.walletSource : undefined;
+  const source = settings ? state.settingsSource : destination === '/local-wallets' ? state?.walletSource : state?.returnState;
   const icon = <img src={backIcon} alt=""/>;
   return <>
     <header className="wallet-subheader account-heading">
