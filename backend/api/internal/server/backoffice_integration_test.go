@@ -287,6 +287,11 @@ func TestBackofficeHTTP(t *testing.T) {
 	call("GET", "/v1/merchant/current", mt, nil, 200, "OK")
 	checkMerchantOnboarding(t, s, token, mt, merchant, call, ts.Config.Handler)
 	checkMerchantBalance(t, s, token, mt, call, testSink)
+	if os.Getenv("DEXWALLET_MERCHANT_BROWSER") == "1" {
+		t.Run("MerchantBalanceBrowser", func(t *testing.T) {
+			checkMerchantBalanceBrowser(t, s, ts.Config.Handler, token, mt, proofs)
+		})
+	}
 	call("POST", "/v1/admin/accounts/status", token, map[string]string{"realm": "merchant", "idx": merchant.Idx, "status": "disabled", "reason": "suspend"}, 200, "OK")
 	call("GET", "/v1/merchant/current", mt, nil, 401, "UNAUTHENTICATED")
 	call("POST", "/v1/admin/accounts/status", token, map[string]string{"realm": "merchant", "idx": merchant.Idx, "status": "active", "reason": "restore"}, 200, "OK")

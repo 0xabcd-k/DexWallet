@@ -57,6 +57,24 @@ type sessionLimit struct{}
 
 func (sessionLimit) Allow(context.Context, authlogic.RateAction, string, string) error { return nil }
 
+func signedMiniAppLaunch(t *testing.T, proofs *authlogic.Proofs, id int64, nonce int) string {
+	t.Helper()
+	now := time.Now()
+	p := map[string]string{"user": fmt.Sprintf(`{"id":%d,"first_name":"Test User"}`, id), "query_id": strconv.Itoa(nonce)}
+	// The Mini App SDK expects this field. The server verifies the full payload with the test bot's hash.
+	p["signature"] = "integration-fixture"
+	q := url.Values{}
+	for k, v := range p {
+		q.Set(k, v)
+	}
+	q.Set("auth_date", strconv.FormatInt(now.Unix(), 10))
+	q.Set("hash", initdata.Sign(p, sessionTestBot, now))
+	if err := testRun.Record("redis", proofs.TelegramKey(q.Get("hash"))); err != nil {
+		t.Fatal(err)
+	}
+	return q.Encode()
+}
+
 func TestProductSessionHTTP(t *testing.T) {
 	ctx := context.Background()
 	name, dsn, db, err := testRun.NewDatabase(ctx, "session_http")
@@ -225,22 +243,7 @@ func TestProductSessionHTTP(t *testing.T) {
 		}
 		return result.Challenge
 	}
-	tg := func(id int64, nonce int) string {
-		now := time.Now()
-		p := map[string]string{"user": fmt.Sprintf(`{"id":%d,"first_name":"Test User"}`, id), "query_id": strconv.Itoa(nonce)}
-		// The Mini App SDK expects this field. The server verifies the full payload with the test bot's hash.
-		p["signature"] = "integration-fixture"
-		q := url.Values{}
-		for k, v := range p {
-			q.Set(k, v)
-		}
-		q.Set("auth_date", strconv.FormatInt(now.Unix(), 10))
-		q.Set("hash", initdata.Sign(p, sessionTestBot, now))
-		if err := testRun.Record("redis", proofs.TelegramKey(q.Get("hash"))); err != nil {
-			t.Fatal(err)
-		}
-		return q.Encode()
-	}
+	tg := func(id int64, nonce int) string { return signedMiniAppLaunch(t, proofs, id, nonce) }
 
 	call("GET", "/v1/user/current", "", nil, 401, "UNAUTHENTICATED")
 	call("GET", "/v1/user/accounts", "", nil, 401, "UNAUTHENTICATED")
