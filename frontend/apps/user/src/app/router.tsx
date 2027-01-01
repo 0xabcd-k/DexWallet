@@ -1,3 +1,5 @@
+import { Avatar } from '../view/tasks/avatar';
+import backIcon from '../view/tasks/icons/back.svg';
 import { ReceiptHeader } from './receipt-header';
 import { PaymentDepth, paymentBackButton } from './payment-navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -27,7 +29,7 @@ import MerchantCheckout from '../view/merchant-checkout';
 import TransferDetail from '../view/transfers/detail';
 import WithdrawalDetail from '../view/withdrawals/detail';
 import BalanceDetail, { WithdrawalPage } from '../view/transfers/balance';
-import { AuthProvider, RequireAuth } from '../auth/context';
+import { AuthProvider, RequireAuth, useAuth } from '../auth/context';
 import type { LaunchContext } from './telegram/bootstrap';
 import '../view/home/style.less';
 
@@ -54,23 +56,25 @@ function Theme() {
     </div>
   </ConfigProvider>;
 }
-function RecordPage() {
-  const { t } = useTranslation();
-  const payments = new URLSearchParams(useLocation().search).get('view') === 'payments';
-  return <>{!payments && <h1>{t('records')}</h1>}<Records /></>;
-}
 function RecordsLayout() {
   const { t } = useTranslation();
+  const { user } = useAuth();
   const location = useLocation();
-  if (new URLSearchParams(location.search).get('view') === 'payments') {
-    return <><ReceiptHeader title="paymentHistory" fallback="/wallet"/><main><Outlet/></main></>;
-  }
-  const fromReceive = new URLSearchParams(location.search).get('source') === 'receive';
+  const search = new URLSearchParams(location.search);
+  const view = search.get('view');
+  const fromReceive = search.get('source') === 'receive';
+  const title = view === 'payments' ? 'paymentHistory' : view === 'orders' ? 'historyOrders' :
+    view === 'chain' ? 'historyChain' : fromReceive && search.get('direction') === 'in' ? 'statementIncoming' : 'statementTitle';
   const back = fromReceive ? '/receive' : safeReturn(location.state, '/wallet');
-  return <><header className="mobile-header">
-    <Link to={back} state={fromReceive ? location.state?.receiveSource : undefined} replace aria-label={t('back')}>‹ {t(fromReceive ? 'receive' : 'back')}</Link>
-    <Link to="/settings" state={{ from: location.pathname + location.search }}>{t('common:settings')}</Link>
-  </header><main><section className="home-page"><Outlet /></section></main></>;
+  return <><header className="wallet-subheader ledger-header">
+    <Link to={back} state={fromReceive ? location.state?.receiveSource : undefined} replace aria-label={t('back')}>
+      <img src={backIcon} alt="" />
+    </Link>
+    <h1>{t(title)}</h1>
+    <Link to="/settings" aria-label={t('common:settings')} state={{ from: location.pathname + location.search }}>
+      <Avatar key={user?.avatarUrl} name={user?.nickname || t('defaultNickname')} url={user?.avatarUrl} />
+    </Link>
+  </header><main className="ledger-page"><Outlet /></main></>;
 }
 function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
@@ -122,7 +126,7 @@ export function createUserRouter(launch: LaunchContext) {
       { path: '/tasks', element: <RequireAuth><Tasks /></RequireAuth> },
     ] },
     { element: <RecordsLayout />, children: [
-      { path: '/records', element: <RecordPage /> },
+      { path: '/records', element: <Records /> },
     ] },
     { path: '/tasks/:idx', element: <RequireAuth><TaskDetail /></RequireAuth> },
     { path: '/task-completions', element: <RequireAuth><CompletionHistory /></RequireAuth> },

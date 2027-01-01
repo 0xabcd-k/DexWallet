@@ -50,6 +50,8 @@ func (l *BusinessRecordsLogic) BusinessRecords(req *types.BusinessRecordsRequest
 	for _, row := range page.Items {
 		item := types.BusinessRecord{BusinessType: row.Source, BusinessIdx: row.OrderIdx, Status: row.Status, CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339Nano),
 			AmountUsd: row.AmountUSD.StringFixed(2), Incoming: row.Incoming, AssetId: row.AssetID, QuoteIdx: row.QuoteIdx, ForOther: row.ForOther, MerchantOrderToken: row.OrderToken}
+		item.CounterpartyNickname = row.CounterpartyNickname
+		item.TaskTitle = row.TaskTitle
 		if row.Points.IsPositive() {
 			item.Points = row.Points.StringFixed(0)
 		}

@@ -53,6 +53,8 @@ export interface AccountEntry {
 	direction: 'in' | 'out'
 	amount: string
 	balanceAfter: string
+	counterpartyNickname?: string
+	taskTitle?: string
 	merchantOrderToken?: string
 	depositAssetId?: string
 	depositSource?: 'self' | 'from_other'
@@ -1343,6 +1345,8 @@ export interface BindEnterpriseRequest {
 export interface BusinessRecord {
 	businessType: 'transfer' | 'reward_transfer' | 'reward' | 'point_draw' | 'payment' | 'withdrawal' | 'deposit' | 'combined_return'
 	businessIdx: string
+	counterpartyNickname?: string
+	taskTitle?: string
 	status: 'processing' | 'completed' | 'failed' | 'cancelled'
 	createdAt: string
 	amountUsd: string

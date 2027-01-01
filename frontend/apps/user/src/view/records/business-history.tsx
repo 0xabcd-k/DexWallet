@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { Button } from 'antd-mobile';
-import { formatAmount, formatTime, useTranslation } from '@dexwallet/i18n';
+import { formatAmount, useTranslation } from '@dexwallet/i18n';
 import type { BusinessRecord, BusinessRecordsData } from '@dexwallet/api-contract/platform';
 import { businessRecords, businessStatuses, type RecordScope } from '../../api/business-records';
 import { Failure, useAuth } from '../../auth/context';
 import { appDownloadPath } from '../transfers/app-download';
+import outgoing from './icons/send.svg';
 import { businessIdPattern } from './filters';
 import { BusinessReference } from './business-reference';
 import { DepositAsset } from './deposit-credit-receipt';
@@ -37,6 +38,7 @@ export function BusinessHistory({ scope }: { scope: RecordScope }) {
   const { launch } = useAuth();
   const { t } = useTranslation();
   const [search, setSearch] = useSearchParams();
+  const location = useLocation();
   const [revision, refresh] = useState(0);
   if (scope === 'chain' && !import.meta.env.NATIVE_APP) {
     return <Navigate replace to={launch.mode === 'telegram' ? appDownloadPath : '/records'} state={{ from: '/records' }}/>;
@@ -55,7 +57,7 @@ export function BusinessHistory({ scope }: { scope: RecordScope }) {
     const next = new URLSearchParams({ view: scope === 'chain' ? 'chain' : 'orders' });
     if (nextStatus) next.set('status', nextStatus);
     if (nextIdx) next.set('businessIdx', nextIdx);
-    setSearch(next, { replace: true });
+    setSearch(next, { replace: true, state: location.state });
   }
   return <div className="account-records">
     <RecordNavigation view={scope}/>
@@ -110,6 +112,7 @@ function Orders({ scope, status, businessIdx }: { scope: RecordScope; status: st
   }, [scope, status, businessIdx, request]);
 
   const locale = i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en';
+  const clock = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const day = (row: BusinessRecord) => new Date(row.createdAt).toLocaleDateString(locale, { dateStyle: 'medium' });
   return <>
     {!request && !page.items.length && <p className="records-empty">{t(scope === 'payments' ? 'resultHistoryEmpty' : status || businessIdx ? 'historyNoMatch' : 'historyEmpty')}</p>}
@@ -125,11 +128,27 @@ function Orders({ scope, status, businessIdx }: { scope: RecordScope; status: st
           kind === 'payment' && row.status === 'completed' ? 'historyPaid' :
           kind === 'reward_transfer' && row.status === 'failed' ? 'rt_rejected' : 'history_' + row.status;
         const previous = page.items[index - 1];
-        const heading = scope === 'payments' && (!previous || day(row) !== day(previous));
+        const heading = !previous || day(row) !== day(previous);
+        const display = row.counterpartyNickname
+          ? t(row.incoming ? 'statementFrom' : 'statementTo', { name: row.counterpartyNickname }) : row.taskTitle || t(title);
         return <li key={kind + ':' + row.businessIdx}>
           {heading && <time className="payment-day" dateTime={row.createdAt}>{day(row)}</time>}
-          <article>
-          <div className="record-title"><strong>{t(title)}</strong><span data-status={row.status}>{t(state)}</span></div>
+          {scope === 'payments' ? <article className="statement-entry" data-status={row.status}>
+            <span className="statement-icon"><img src={outgoing} alt=""/></span>
+            <div className="statement-info">
+              <strong><bdi>{display}</bdi></strong>
+              <small><time dateTime={row.createdAt}>{clock.format(new Date(row.createdAt))}</time> · {t(state)}</small>
+            </div>
+            <div className="statement-value">
+              {label && <span>{t(label)} </span>}
+              {kind === 'transfer' && row.status === 'completed' && '−'}{formatAmount(row.amountUsd, 'USD')}
+            </div>
+            <div className="statement-meta">
+              <BusinessReference type={kind} idx={row.businessIdx} token={row.merchantOrderToken} onFollow={to => remember(to, page)}/>
+              {row.assetId && <span><DepositAsset assetId={row.assetId}/></span>}
+            </div>
+          </article> : <article>
+          <div className="record-title"><strong><bdi>{display}</bdi></strong><span data-status={row.status}>{t(state)}</span></div>
           <p className="record-amount">{label && <span>{t(label)} </span>}
             {(row.amountUsd !== '0.00' || !row.points) && formatAmount(row.amountUsd, 'USD')}
             {row.points && <span> {kind === 'point_draw' && t('historyCost')} {formatAmount(row.points, t('pointsUnit'))}</span>}
@@ -141,10 +160,10 @@ function Orders({ scope, status, businessIdx }: { scope: RecordScope; status: st
               onClick={() => remember(path, page)}>{row.businessIdx}</Link> :
               <BusinessReference type={kind} idx={row.businessIdx} token={row.merchantOrderToken} onFollow={to => remember(to, page)}/>}</dd>
             <dt>{t('common:time')}</dt><dd><time dateTime={row.createdAt}>
-              {scope === 'payments' ? new Date(row.createdAt).toLocaleTimeString(locale) : formatTime(Date.parse(row.createdAt), locale)}
+              {new Date(row.createdAt).toLocaleTimeString(locale)}
             </time></dd>
           </dl>
-        </article></li>;
+        </article>}</li>;
       })}
     </ol>
     {error ? <><Failure error={error}/><Button onClick={() => { setError(undefined); load({ before: page.nextCursor }); }}>{t('common:retry')}</Button></> :

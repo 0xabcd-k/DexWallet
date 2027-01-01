@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Button } from 'antd-mobile';
 import { formatAmount, useTranslation } from '@dexwallet/i18n';
 import type { TransferData } from '@dexwallet/api-contract/platform';
@@ -20,20 +20,27 @@ function TransferReceipt({ receipt, expanded, children }: { receipt: Receipt; ex
   const incoming = data?.direction === 'in';
   const failed = status === 'failed';
   const tone = data ? 'done' : failed ? 'failed' : 'waiting';
+  const origin = useLocation().state?.from;
+  const statement = data && typeof origin === 'string' && origin.split('?')[0] === '/records';
   const title = t(data ? 'transferCompleted' : failed ? 'paymentFailed' : status === 'submitting' ? 'resultPaymentPending' : 'pendingTransfer');
   const amount = formatAmount('data' in receipt ? receipt.data.amount : formatCents(cents(receipt.original.amount)!), 'USD');
   const time = data && new Date(data.createdAt).toLocaleString(i18n.resolvedLanguage);
   const reference = 'data' in receipt ? receipt.data.idx : receipt.original.requestKey;
   return <article className="result-page">
-    <ResultSummary tone={tone} title={title} amount={amount}>
+    {statement ? <header className="result-summary statement-transfer">
+      <p><bdi>{t(incoming ? 'statementFrom' : 'statementTo', { name: data.counterparty.nickname || t('defaultNickname') })}</bdi></p>
+      <strong>{incoming ? '+' : '−'}{amount}</strong>
+      <h2>{title}</h2>
+    </header> : <ResultSummary tone={tone} title={title} amount={amount}>
       {!data && <small>{t('resultRequested')}</small>}
       {failed && <p>{t('resultNoDebit')}</p>}
       {status === 'pending' && <p>{t('resultPending')}</p>}
-    </ResultSummary>
+    </ResultSummary>}
     <dl className="result-facts">
       <dt>{t(incoming ? 'sender' : 'recipient')}</dt>
       <dd>{data && <><bdi>{data.counterparty.nickname || t('defaultNickname')}</bdi><br/></>}<bdi>{data?.counterparty.idx ?? original?.recipientIdx}</bdi></dd>
       <dt>{t('payAsset')}</dt><dd>{t('usdBalance')}</dd>
+      {statement && <><dt>{t('inviteCredited')}</dt><dd>{time}</dd></>}
       {data && <><dt>{t('transferFee')}</dt><dd>{formatAmount(data.fee, 'USD')}</dd></>}
       {expanded && data && <><dt>{t(incoming ? 'reviewReceives' : 'resultPaid')}</dt><dd>{amount}</dd></>}
       {!data && !failed && <><dt>{t('resultPaid')}</dt><dd>{t('resultAwaiting')}</dd></>}

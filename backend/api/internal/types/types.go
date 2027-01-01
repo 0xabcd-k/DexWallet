@@ -43,22 +43,24 @@ type AccountEntriesResponse struct {
 }
 
 type AccountEntry struct {
-	Idx                string `json:"idx"`
-	VoucherIdx         string `json:"voucherIdx"`
-	BusinessType       string `json:"businessType"`
-	BusinessIdx        string `json:"businessIdx"`
-	Action             string `json:"action"`
-	Kind               string `json:"kind"`
-	Unit               string `json:"unit"`
-	Direction          string `json:"direction,options=in|out"`
-	Amount             string `json:"amount"`
-	BalanceAfter       string `json:"balanceAfter"`
-	MerchantOrderToken string `json:"merchantOrderToken,optional,omitempty"`
-	DepositAssetId     string `json:"depositAssetId,optional,omitempty"`
-	DepositSource      string `json:"depositSource,optional,omitempty,options=self|from_other"`
-	BalancePart        string `json:"balancePart,options=available|held"`
-	Activity           string `json:"activity,options=posted|held|consumed|released"`
-	CreatedAt          string `json:"createdAt"`
+	Idx                  string `json:"idx"`
+	VoucherIdx           string `json:"voucherIdx"`
+	BusinessType         string `json:"businessType"`
+	BusinessIdx          string `json:"businessIdx"`
+	Action               string `json:"action"`
+	Kind                 string `json:"kind"`
+	Unit                 string `json:"unit"`
+	Direction            string `json:"direction,options=in|out"`
+	Amount               string `json:"amount"`
+	BalanceAfter         string `json:"balanceAfter"`
+	CounterpartyNickname string `json:"counterpartyNickname,optional,omitempty"`
+	TaskTitle            string `json:"taskTitle,optional,omitempty"`
+	MerchantOrderToken   string `json:"merchantOrderToken,optional,omitempty"`
+	DepositAssetId       string `json:"depositAssetId,optional,omitempty"`
+	DepositSource        string `json:"depositSource,optional,omitempty,options=self|from_other"`
+	BalancePart          string `json:"balancePart,options=available|held"`
+	Activity             string `json:"activity,options=posted|held|consumed|released"`
+	CreatedAt            string `json:"createdAt"`
 }
 
 type AccountHold struct {
@@ -1292,17 +1294,19 @@ type BindEnterpriseRequest struct {
 }
 
 type BusinessRecord struct {
-	BusinessType       string `json:"businessType,options=transfer|reward_transfer|reward|point_draw|payment|withdrawal|deposit|combined_return"`
-	BusinessIdx        string `json:"businessIdx"`
-	Status             string `json:"status,options=processing|completed|failed|cancelled"`
-	CreatedAt          string `json:"createdAt"`
-	AmountUsd          string `json:"amountUsd"`
-	Points             string `json:"points,optional,omitempty"`
-	Incoming           bool   `json:"incoming,optional,omitempty"`
-	AssetId            string `json:"assetId,optional,omitempty"`
-	QuoteIdx           string `json:"quoteIdx,optional,omitempty"`
-	ForOther           bool   `json:"forOther,optional,omitempty"`
-	MerchantOrderToken string `json:"merchantOrderToken,optional,omitempty"`
+	BusinessType         string `json:"businessType,options=transfer|reward_transfer|reward|point_draw|payment|withdrawal|deposit|combined_return"`
+	BusinessIdx          string `json:"businessIdx"`
+	CounterpartyNickname string `json:"counterpartyNickname,optional,omitempty"`
+	TaskTitle            string `json:"taskTitle,optional,omitempty"`
+	Status               string `json:"status,options=processing|completed|failed|cancelled"`
+	CreatedAt            string `json:"createdAt"`
+	AmountUsd            string `json:"amountUsd"`
+	Points               string `json:"points,optional,omitempty"`
+	Incoming             bool   `json:"incoming,optional,omitempty"`
+	AssetId              string `json:"assetId,optional,omitempty"`
+	QuoteIdx             string `json:"quoteIdx,optional,omitempty"`
+	ForOther             bool   `json:"forOther,optional,omitempty"`
+	MerchantOrderToken   string `json:"merchantOrderToken,optional,omitempty"`
 }
 
 type BusinessRecordsData struct {

@@ -78,6 +78,8 @@ func ReadEntries(ctx context.Context, services *svc.ServiceContext, userID int64
 	data := types.AccountEntriesData{Entries: make([]types.AccountEntry, 0, len(page.Entries))}
 	for _, row := range page.Entries {
 		entry := types.AccountEntry{BalancePart: row.BalancePart, Activity: row.Activity, BusinessType: row.BusinessType, Action: row.Action, Kind: row.Kind, Unit: row.Unit, Direction: accountlogic.DirectionIn, CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339Nano)}
+		entry.CounterpartyNickname = row.CounterpartyNickname
+		entry.TaskTitle = row.TaskTitle
 		if includeCheckout {
 			entry.MerchantOrderToken = row.MerchantOrderToken
 		}

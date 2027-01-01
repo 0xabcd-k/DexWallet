@@ -11,18 +11,20 @@ import (
 // A record represents one original order, regardless of how many holds or
 // ledger entries it produced. Only the payer's own deposits can appear here.
 type BusinessRecord struct {
-	Source     string          `db:"source"`
-	ID         int64           `db:"id"`
-	OrderIdx   string          `db:"order_idx"`
-	CreatedAt  time.Time       `db:"created_at"`
-	Status     string          `db:"status"`
-	AmountUSD  decimal.Decimal `db:"amount_usd"`
-	Points     decimal.Decimal `db:"points"`
-	Incoming   bool            `db:"incoming"`
-	AssetID    string          `db:"asset_id"`
-	QuoteIdx   string          `db:"quote_idx"`
-	ForOther   bool            `db:"for_other"`
-	OrderToken string          `db:"order_token"`
+	CounterpartyNickname string          `db:"counterparty_nickname"`
+	TaskTitle            string          `db:"task_title"`
+	Source               string          `db:"source"`
+	ID                   int64           `db:"id"`
+	OrderIdx             string          `db:"order_idx"`
+	CreatedAt            time.Time       `db:"created_at"`
+	Status               string          `db:"status"`
+	AmountUSD            decimal.Decimal `db:"amount_usd"`
+	Points               decimal.Decimal `db:"points"`
+	Incoming             bool            `db:"incoming"`
+	AssetID              string          `db:"asset_id"`
+	QuoteIdx             string          `db:"quote_idx"`
+	ForOther             bool            `db:"for_other"`
+	OrderToken           string          `db:"order_token"`
 }
 
 type RecordCursor struct {
@@ -200,6 +202,14 @@ func (m *customUserAccountModel) ListBusinessRecords(ctx context.Context, owner 
 		return nil, nil
 	}
 	var rows []BusinessRecord
-	err := m.conn.QueryRowsCtx(ctx, &rows, strings.Join(parts, " UNION ALL ")+recordOrder, append(args, q.Limit)...)
+	// Resolve display fields only for this page of owner-scoped original orders.
+	query := `SELECT h.*,COALESCE(peer.nickname,'') AS counterparty_nickname,COALESCE(c.task_title,'') AS task_title
+        FROM (` + strings.Join(parts, " UNION ALL ") + recordOrder + `) h
+        LEFT JOIN transfer_order x ON h.source='transfer' AND x.id=h.id
+        LEFT JOIN user peer ON peer.id=IF(h.incoming,x.sender_id,x.recipient_id)
+        LEFT JOIN reward_grant g ON h.source='reward' AND g.id=h.id
+        LEFT JOIN task_completion c ON c.id=g.completion_id
+        ORDER BY h.created_at DESC,h.source DESC,h.id DESC,h.order_idx DESC`
+	err := m.conn.QueryRowsCtx(ctx, &rows, query, append(args, q.Limit)...)
 	return rows, err
 }

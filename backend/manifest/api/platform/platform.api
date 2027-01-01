@@ -108,6 +108,8 @@ type (
     BusinessRecord {
         BusinessType string `json:"businessType,options=transfer|reward_transfer|reward|point_draw|payment|withdrawal|deposit|combined_return"`
         BusinessIdx string `json:"businessIdx"`
+        CounterpartyNickname string `json:"counterpartyNickname,optional,omitempty"`
+        TaskTitle string `json:"taskTitle,optional,omitempty"`
         Status string `json:"status,options=processing|completed|failed|cancelled"`
         CreatedAt string `json:"createdAt"`
         AmountUsd string `json:"amountUsd"`
@@ -146,6 +148,8 @@ type (
         Direction string `json:"direction,options=in|out"`
         Amount string `json:"amount"`
         BalanceAfter string `json:"balanceAfter"`
+        CounterpartyNickname string `json:"counterpartyNickname,optional,omitempty"`
+        TaskTitle string `json:"taskTitle,optional,omitempty"`
         MerchantOrderToken string `json:"merchantOrderToken,optional,omitempty"`
         DepositAssetId string `json:"depositAssetId,optional,omitempty"`
         DepositSource string `json:"depositSource,optional,omitempty,options=self|from_other"`

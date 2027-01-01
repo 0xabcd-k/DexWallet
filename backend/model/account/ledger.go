@@ -28,23 +28,25 @@ func (m *customUserAccountModel) SetBalances(ctx context.Context, id int64, bala
 
 // StatementEntry deliberately omits counterpart accounts and system entries.
 type StatementEntry struct {
-	Activity           string          `db:"activity"`
-	MerchantOrderToken string          `db:"merchant_order_token"`
-	ID                 int64           `db:"id"`
-	VoucherID          int64           `db:"voucher_id"`
-	BusinessType       string          `db:"business_type"`
-	DepositOrderIdx    string          `db:"deposit_order_idx"`
-	DepositAssetID     string          `db:"deposit_asset_id"`
-	DepositSelfFunded  bool            `db:"deposit_self_funded"`
-	BusinessID         int64           `db:"business_id"`
-	Action             string          `db:"action"`
-	Kind               string          `db:"kind"`
-	Unit               string          `db:"unit"`
-	Side               string          `db:"side"`
-	Amount             decimal.Decimal `db:"amount"`
-	BalanceAfter       decimal.Decimal `db:"balance_after"`
-	BalancePart        string          `db:"balance_part"`
-	CreatedAt          time.Time       `db:"created_at"`
+	CounterpartyNickname string          `db:"counterparty_nickname"`
+	TaskTitle            string          `db:"task_title"`
+	Activity             string          `db:"activity"`
+	MerchantOrderToken   string          `db:"merchant_order_token"`
+	ID                   int64           `db:"id"`
+	VoucherID            int64           `db:"voucher_id"`
+	BusinessType         string          `db:"business_type"`
+	DepositOrderIdx      string          `db:"deposit_order_idx"`
+	DepositAssetID       string          `db:"deposit_asset_id"`
+	DepositSelfFunded    bool            `db:"deposit_self_funded"`
+	BusinessID           int64           `db:"business_id"`
+	Action               string          `db:"action"`
+	Kind                 string          `db:"kind"`
+	Unit                 string          `db:"unit"`
+	Side                 string          `db:"side"`
+	Amount               decimal.Decimal `db:"amount"`
+	BalanceAfter         decimal.Decimal `db:"balance_after"`
+	BalancePart          string          `db:"balance_part"`
+	CreatedAt            time.Time       `db:"created_at"`
 }
 
 type StatementFilter struct {
@@ -66,8 +68,14 @@ func (m *customUserAccountModel) ListEntries(ctx context.Context, userID int64, 
 	query := `SELECT e.id,e.voucher_id,v.business_type,v.business_id,` + statementDeposit + ` AS deposit_order_idx,
         ` + statementActivity + ` AS activity,
 		COALESCE(q.snapshot_json->>'$.AssetID','') AS deposit_asset_id, COALESCE(q.user_id=a.user_id,0) AS deposit_self_funded,
-		COALESCE(o.share_token,'') AS merchant_order_token, v.action,a.kind,e.unit,e.side,e.amount,e.balance_after,e.balance_part,v.created_at
+		COALESCE(peer.nickname,'') AS counterparty_nickname, COALESCE(completion.task_title,'') AS task_title,
+        COALESCE(o.share_token,'') AS merchant_order_token, v.action,a.kind,e.unit,e.side,e.amount,e.balance_after,e.balance_part,v.created_at
 		FROM user_account a JOIN ledger_entry e ON e.account_id=a.id JOIN ledger_voucher v ON v.id=e.voucher_id
+        LEFT JOIN transfer_order x ON v.business_type='transfer' AND x.id=v.business_id AND x.voucher_id=v.id
+            AND a.user_id IN (x.sender_id,x.recipient_id)
+        LEFT JOIN user peer ON peer.id=IF(x.sender_id=a.user_id,x.recipient_id,x.sender_id)
+        LEFT JOIN reward_grant g ON v.business_type='reward' AND g.id=v.business_id AND g.voucher_id=v.id AND g.user_id=a.user_id
+        LEFT JOIN task_completion completion ON completion.id=g.completion_id
         LEFT JOIN sol_deposit_order d ON d.credit_voucher_id=v.id LEFT JOIN base_deposit_order b ON b.credit_voucher_id=v.id
         LEFT JOIN tron_deposit_order t ON t.credit_voucher_id=v.id LEFT JOIN ton_deposit_order w ON w.credit_voucher_id=v.id
 		LEFT JOIN merchant_balance_refund r ON r.voucher_id=v.id

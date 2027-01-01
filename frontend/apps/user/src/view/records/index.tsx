@@ -6,12 +6,14 @@ import type { AccountEntriesData } from '@dexwallet/api-contract/platform';
 import { AccountKind } from '../../api/balances';
 import { getEntries, ENTRY_PAGE_SIZE, type StatementQuery } from '../../api/entries';
 import { Failure, useAuth } from '../../auth/context';
-import { DirectionTabs, matchesLocal, readFilters, RecordFilters } from './filters';
+import { kindNames, DirectionTabs, matchesLocal, readFilters, RecordFilters } from './filters';
 import { BusinessHistory, RecordNavigation } from './business-history';
 import { PendingPayment } from './pending-transfer';
-import { kindNames, StatementRows } from './rows';
+import { StatementRows } from './rows';
 import { useRecordReturn } from './visit';
+import emptyIcon from './icons/records.svg';
 import './style.less';
+import './statement.less';
 
 const recentLimit = 3;
 
@@ -33,7 +35,8 @@ export default function Records({ usdOnly = false }: { usdOnly?: boolean }) {
     setSearch(next, { replace: true, state: location.state });
   }
   function clear() {
-    setSearch(usdOnly ? { kind: AccountKind.usd } : {}, { replace: true, state: location.state });
+    setSearch(usdOnly ? { kind: AccountKind.usd } : search.get('source') === 'receive' ? { source: 'receive' } : {},
+      { replace: true, state: location.state });
   }
   if (!auth.session.credential) return <div className="balance-sign-in"><p>{t('signInRecords')}</p>
     <Link to={`/login?returnTo=${encodeURIComponent(`/records${search.size ? `?${search}` : ''}`)}`}>{t('signIn')}</Link></div>;
@@ -45,25 +48,20 @@ export default function Records({ usdOnly = false }: { usdOnly?: boolean }) {
     return <BusinessHistory key={`${auth.session.generation}:${view}`} scope={view === 'orders' ? 'account' : 'chain'} />;
   }
   return <div className="account-records">
-    {!usdOnly && <RecordNavigation view="entries" />}
     {(!kind || kind === AccountKind.usd) && <PendingPayment key={`pending-${auth.session.generation}`} onConfirmed={businessIdx => {
-      setSearch({ kind: AccountKind.usd, businessIdx }, { replace: true });
+      change({ kind: AccountKind.usd, businessIdx, activity: '', direction: '', start: '', end: '' });
       setRevision(value => value + 1);
     }}/>}
-    {!usdOnly && <>
-      <div className="records-controls">
-        <label>{t('recordAccount')}<select value={kind} onChange={event => change({ kind: event.target.value })}>
-          <option value="">{t('allAccounts')}</option>
-          {Object.entries(kindNames).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
-        </select></label>
-        <Button size="small" onClick={() => setRevision(value => value + 1)}>{t('refreshRecords')}</Button>
-      </div>
-      <RecordFilters key={auth.session.generation} filters={filters} change={change} clear={clear}/>
-      <p className="records-note">{t('recordsScope')} <Link to="/holds" state={{ from: location.pathname + location.search }}>{t('viewHolds')}</Link></p>
-    </>}
     <Statement key={JSON.stringify([auth.session.generation, kind, filters.activity, filters.businessIdx, revision])}
-      query={{ kind, activity: filters.activity, businessIdx: filters.businessIdx }} clear={clear}
-      balance={usdOnly ? { change, clear, refresh: () => setRevision(n => n + 1) } : undefined}/>
+      query={{ kind, activity: filters.activity, businessIdx: filters.businessIdx }}
+      controls={{ change, clear, refresh: () => setRevision(n => n + 1) }} balance={usdOnly}/>
+    {!usdOnly && <footer className="statement-footer">
+      <RecordNavigation view="entries" />
+      <div className="records-controls">
+        <Link to="/holds" state={{ from: location.pathname + location.search }}>{t('viewHolds')}</Link>
+        <button type="button" onClick={() => setRevision(value => value + 1)}>{t('refreshRecords')}</button>
+      </div>
+    </footer>}
   </div>;
 }
 
@@ -77,14 +75,15 @@ export function RecentRecords({ masked }: { masked: boolean }) {
   </section>;
 }
 
-interface BalanceControls {
+interface StatementControls {
   change: (values: Record<string, string>) => void;
   clear: () => void;
   refresh: () => void;
 }
 
-function BalanceStatementHeader({ balance, showAll, loading }: {
-  balance: BalanceControls; showAll: boolean; loading: boolean;
+function BalanceStatementHeader({ balance, showAll, loading, entries }: {
+  entries: AccountEntriesData['entries'];
+  balance: StatementControls; showAll: boolean; loading: boolean;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
@@ -104,17 +103,17 @@ function BalanceStatementHeader({ balance, showAll, loading }: {
       </button>}
     </div>
     {filters.start || filters.end || filters.activity || filters.businessIdx
-      ? <RecordFilters filters={filters} change={balance.change} clear={balance.clear}/>
+      ? <RecordFilters entries={entries} filters={filters} change={balance.change} clear={balance.clear}/>
       : <div className="record-tabs"><DirectionTabs direction={filters.direction} select={direction => balance.change({ direction })}/></div>}
   </>;
 }
 
-function Statement({ query, recent = false, masked = false, clear, balance }: {
+function Statement({ query, recent = false, masked = false, controls, balance }: {
   query: StatementQuery;
   recent?: boolean;
   masked?: boolean;
-  clear?: () => void;
-  balance?: BalanceControls | undefined;
+  controls?: StatementControls;
+  balance?: boolean;
 }) {
   const { t } = useTranslation();
   const [search] = useSearchParams();
@@ -144,13 +143,17 @@ function Statement({ query, recent = false, masked = false, clear, balance }: {
   const emptyMessage = !filtered ? 'noAccountEntries' : !page.nextCursor ? 'recordsNoMatch' :
     balance ? 'usdNoMatch' : 'recordsNoLoaded';
   return <>
-    {balance && <BalanceStatementHeader balance={balance} showAll={!request && page.entries.length > 0} loading={!!request}/>}
+    {controls && !balance && <RecordFilters kind={kind} filters={filters} entries={page.entries} change={controls.change} clear={controls.clear}/>}
+    {controls && balance && <BalanceStatementHeader entries={page.entries} balance={controls} showAll={!request && page.entries.length > 0} loading={!!request}/>}
     {local && !balance && <p className="record-count" role="status">{t('recordsLoaded', { matched: rows.length, loaded: page.entries.length })}</p>}
     {!request && !rows.length && <div className="records-empty">
+      {!balance && !recent && <img src={emptyIcon} alt=""/>}
       <p>{t(emptyMessage)}</p>
+      {!balance && !recent && (!filtered ? <small>{t(kind && kind !== AccountKind.usd ? 'statementEmptyReward' : 'statementEmpty')}</small>
+        : !page.nextCursor && <small>{t('statementTryAgain')}</small>)}
       {filtered ? !activity && !businessIdx && !filters.start && !filters.end &&
-        <Button size="small" onClick={clear}>{t('recordsClear')}</Button> :
-        !recent && !balance && <Link to={kind && kind !== AccountKind.usd ? '/rewards' : '/wallet'}>{t(kind && kind !== AccountKind.usd ? 'rewards' : 'wallet')}</Link>}
+        <Button size="small" onClick={controls?.clear}>{t('recordsClear')}</Button> :
+        !recent && !balance && <Link to={kind && kind !== AccountKind.usd ? '/rewards' : '/receive'}>{t(kind && kind !== AccountKind.usd ? 'rewards' : 'statementReceive')}</Link>}
     </div>}
     <StatementRows entries={balance ? rows.slice(0, recentLimit) : rows} compact={balance ? 'balance' : recent ? 'home' : 'none'} masked={masked} onFollow={detail => remember(detail, page)}/>
     {error ? <><Failure error={error}/><Button onClick={() => { setError(undefined); load({ before: page.nextCursor }); }}>{t('common:retry')}</Button></> :

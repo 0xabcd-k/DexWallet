@@ -8,6 +8,19 @@ export const ENTRY_PAGE_SIZE = 20;
 const usdAmount = /^(0|[1-9]\d{0,17})\.\d{2}$/;
 const pointsAmount = /^(0|[1-9]\d{0,17})$/;
 
+export function recordLabels(type: string, nickname: unknown, task: unknown) {
+  const labels: Pick<AccountEntry, 'counterpartyNickname' | 'taskTitle'> = {};
+  if (nickname !== undefined) {
+    if (type !== 'transfer' || typeof nickname !== 'string') throw new TypeError('Invalid counterparty nickname');
+    labels.counterpartyNickname = nickname;
+  }
+  if (task !== undefined) {
+    if (type !== 'reward' || typeof task !== 'string') throw new TypeError('Invalid reward title');
+    labels.taskTitle = task;
+  }
+  return labels;
+}
+
 export const combinedPrincipals = new Set(['combined_sol_principal', 'combined_base_principal', 'combined_ton_principal']);
 
 export const decodeEntries: Decoder<AccountEntriesData> = value => {
@@ -37,7 +50,7 @@ export const decodeEntries: Decoder<AccountEntriesData> = value => {
       entry.depositSource = depositSource;
       entry.depositAssetId = depositAssetId;
     }
-    return entry;
+    return { ...entry, ...recordLabels(businessType, item.counterpartyNickname, item.taskTitle) };
   });
   return { entries, nextCursor: value.data.nextCursor };
 };

@@ -1,7 +1,7 @@
 import { decodeData } from '@dexwallet/api-client';
 import type { BusinessRecord, BusinessRecordsData, BusinessRecordsRequestParams } from '@dexwallet/api-contract/platform';
 import { userRequest } from './account';
-import { ENTRY_PAGE_SIZE } from './entries';
+import { ENTRY_PAGE_SIZE, recordLabels } from './entries';
 
 export type RecordScope = 'account' | 'chain' | 'payments';
 export const businessStatuses = ['processing', 'completed', 'failed', 'cancelled'] as const;
@@ -29,6 +29,7 @@ export function businessRecords(scope: RecordScope, status: string, businessIdx:
           (row.points !== undefined && (typeof row.points !== 'string' || !/^[1-9]\d*$/.test(row.points))) ||
           typeof row.businessIdx !== 'string' || (status && row.status !== status) ||
           (businessIdx && row.businessIdx !== businessIdx)) throw new TypeError('Invalid business record');
+      recordLabels(row.businessType, row.counterpartyNickname, row.taskTitle);
       const deposit = row.businessType === 'deposit';
       const payment = row.businessType === 'payment';
       const returned = row.businessType === 'combined_return';

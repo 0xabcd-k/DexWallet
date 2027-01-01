@@ -80,9 +80,23 @@ func checkPublicTransferHTTP(t *testing.T, s *shared.ServiceContext, call func(s
 	call("GET", "/v1/user/transfers/by-request/public_http_request_00", tokens[1], nil, 404, "NOT_FOUND")
 	call("GET", "/v1/user/transfers/"+first.Idx, tokens[1], nil, 200, "OK")
 	call("GET", "/v1/user/transfers/"+first.Idx, tokens[2], nil, 404, "NOT_FOUND")
+	names := []string{"Payer", "Payee"}
+	for i, name := range names {
+		if _, err := s.DB.Exec("UPDATE user SET nickname=? WHERE id=?", name, ids[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for i, token := range tokens {
+		_, raw = call("GET", "/v1/user/account-entries?businessIdx="+first.Idx, token, nil, 200, "OK")
+		var ledger types.AccountEntriesData
+		if err := json.Unmarshal(raw, &ledger); err != nil {
+			t.Fatal(err)
+		}
+		if i == 2 && len(ledger.Entries) != 0 || i < 2 && (len(ledger.Entries) != 1 || ledger.Entries[0].CounterpartyNickname != names[1-i] || ledger.Entries[0].TaskTitle != "") {
+			t.Fatal("wrong statement counterparty", i, ledger)
+		}
 		payments := businessHistory(t, call, token, "payments&businessIdx="+first.Idx)
-		if i == 0 && (len(payments.Items) != 1 || payments.Items[0].Incoming || payments.Items[0].BusinessIdx != first.Idx) || i != 0 && len(payments.Items) != 0 {
+		if i == 0 && (len(payments.Items) != 1 || payments.Items[0].Incoming || payments.Items[0].CounterpartyNickname != names[1] || payments.Items[0].BusinessIdx != first.Idx) || i != 0 && len(payments.Items) != 0 {
 			t.Fatal("payments should only include the sender's transfer", i, payments)
 		}
 		page := businessHistory(t, call, token, "account&status=completed&businessIdx="+first.Idx)
@@ -90,7 +104,7 @@ func checkPublicTransferHTTP(t *testing.T, s *shared.ServiceContext, call func(s
 			if len(page.Items) != 0 {
 				t.Fatal("foreign transfer", page)
 			}
-		} else if len(page.Items) != 1 || page.Items[0].AmountUsd != first.Amount || page.Items[0].Incoming != (i == 1) || page.Items[0].BusinessType != "transfer" {
+		} else if len(page.Items) != 1 || page.Items[0].AmountUsd != first.Amount || page.Items[0].CounterpartyNickname != names[1-i] || page.Items[0].Incoming != (i == 1) || page.Items[0].BusinessType != "transfer" {
 			t.Fatal("wrong transfer direction", page)
 		}
 	}

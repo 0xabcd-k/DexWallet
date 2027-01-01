@@ -146,13 +146,18 @@ export function RewardGrantDetail() {
       </TaskStage>
     </main>;
   }
+  if (origin.split('?')[0] === '/records') return <main className="task-detail task-journey invitation-results">
+    <TaskStage title={t('statementGrant')} back={origin}>
+      <StoredResult key={key} idx={idx} grant statement />
+    </TaskStage>
+  </main>;
   const from = /^\/(records|balance|wallet|task-completions|tasks)(\/|\?|$)/.test(origin) ? origin : '/invitations';
   return <TaskScreen from={from} backState={state?.taskParent}>
     <div className="task-summary"><StoredResult key={key} idx={idx} grant /></div>
   </TaskScreen>;
 }
 
-function StoredResult({ idx, grant, peer }: { idx: string; grant: boolean; peer?: InvitationEarningData }) {
+function StoredResult({ idx, grant, peer, statement }: { idx: string; grant: boolean; peer?: InvitationEarningData; statement?: boolean }) {
   const location = useLocation();
   const { t, i18n } = useTranslation(); const [data, setData] = useState<TaskCompletionData>(); const [award, setAward] = useState<RewardGrantData>();
   const [error, setError] = useState<unknown>(); const [revision, setRevision] = useState(0);
@@ -170,6 +175,33 @@ function StoredResult({ idx, grant, peer }: { idx: string; grant: boolean; peer?
         <button className="stage-secondary" onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</button></>
         : <p role="status">{t('common:loading')}</p>}
     </TaskStage>;
+  }
+  if (statement) {
+    if (error !== undefined) return <><Failure error={error} />
+      <button className="stage-secondary" onClick={() => setRevision(n => n + 1)}>{t('common:retry')}</button></>;
+    if (!award) return <p role="status">{t('common:loading')}</p>;
+    return <>
+      <div className="invite-credit">
+        <h2>{t(`claimReason_${award.reason}`)}</h2>
+        {award.points !== '0' && <strong>+{award.points} <span aria-hidden="true">✦</span></strong>}
+        {award.rewardUsd !== '0.00' && <strong>+{award.rewardUsd} USD</strong>}
+        <p className="statement-posted">{t('statementPosted')}</p>
+      </div>
+      <dl className="invite-details">
+        <dt>{t('inviteTask')}</dt><dd><bdi>{award.taskTitle}</bdi></dd>
+        <dt>{t('statementRewardAccount')}</dt><dd>{[award.points !== '0' && t('taskPoints'), award.rewardUsd !== '0.00' && t('rewardCash')].filter(Boolean).join(' · ')}</dd>
+        <dt>{t('inviteCredited')}</dt><dd><time dateTime={award.createdAt}>
+          {formatTime(Date.parse(award.createdAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')}
+        </time></dd>
+        <dt>{t('entryBusinessId')}</dt><dd>{award.idx}</dd>
+        <dt>{t('claimProDelta')}</dt><dd>{award.proDelta}</dd>
+        <dt>{t('claimProAfter')}</dt><dd>{award.proAfter}</dd>
+      </dl>
+      <div className="stage-actions">
+        {award.unlockedPro && <p>{t('claimProUnlocked')}</p>}
+        <Link className="stage-secondary" to="/tasks">{t('taskAll')}</Link>
+      </div>
+    </>;
   }
   if (peer) {
     const mismatch = award && (award.points !== peer.points || award.reason !== peer.reason ||

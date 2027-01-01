@@ -1,0 +1,143 @@
+.wallet-subheader.ledger-header {
+  padding: 12px 24px 0;
+  gap: 10px;
+  h1 { font-size: 24px; text-align: start; }
+  .task-avatar {
+    display: grid; place-items: center; width: 44px; height: 44px;
+    background: #1c2227; color: #d1ae68; font-size: 18px; font-weight: 600; border-radius: 12px; overflow: hidden;
+    img { width: 100%; height: 100%; object-fit: cover; }
+  }
+}
+.ledger-page {
+  --green: #49f0a2;
+  --gold: #efcc77;
+  --muted: #a3a9ae;
+  --tile: #1c2227;
+  --line: #2a3338;
+  color-scheme: dark;
+  overflow-wrap: anywhere;
+  a, .account-records button:not(.adm-button), .deposit-credit-receipt summary { color: var(--green); }
+  .adm-button { --background-color: var(--tile); --border-color: var(--line); --text-color: #f4f6f5; width: 100%; min-height: 44px; }
+  .records-note, .record-count, .records-list dt, .record-amount span { color: var(--muted); }
+  .record-navigation { margin: 0 0 12px; border-color: var(--line); flex-wrap: wrap; gap: 4px 14px; }
+  .record-navigation a { color: var(--muted); }
+  .record-navigation a[aria-current=page] { color: var(--green); box-shadow: inset 0 -2px var(--green); }
+  .statement-footer { margin-top: 28px; }
+  .account-records .record-pending {
+    background: #20231c; border: 1px solid #4b4936; border-radius: 14px; color: #f4f6f5;
+    padding: 12px 16px; gap: 6px 10px; margin: 0 0 12px; align-items: center;
+    grid-template-columns: 1fr auto;
+    strong::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 9px; border-radius: 50%; background: var(--gold); }
+    > p, details { color: #b2bcb9; font-size: 12px; grid-column: 1 / -1; }
+    summary { cursor: pointer; }
+    button { color: var(--gold); grid-column: 2; grid-row: 1; min-height: 26px; padding: 0; font-weight: 500; }
+    a, [role=alert] { grid-column: 1 / -1; }
+    [role=alert] { color: #ffad9f; }
+  }
+  .statement-filter {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    > div { font-weight: 500; }
+    button.record-open { background: #15181c; padding: 0 14px; min-width: 78px; min-height: 44px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center; gap: 6px; color: #f4f6f5; font-weight: 400; font-size: 12px; }
+  }
+  .record-tabs { margin-top: 12px; }
+  .record-tabs [role=group] {
+    background: #15181c; padding: 4px; gap: 4px;
+    button { min-height: 44px; color: #f4f6f5; font-weight: 500; }
+    button[aria-pressed=true] { background: #2b3d34; }
+  }
+  .record-applied span { background: var(--tile); }
+  .account-records .records-empty {
+    background: transparent; padding: 64px 0 24px; color: #f4f6f5;
+    p { margin: 12px 0 8px; font-size: 17px; font-weight: 600; }
+    small { display: block; color: var(--muted); font-size: 14px; }
+    a, button { display: grid; place-items: center; margin: 12px auto 0; max-width: 246px; min-height: 48px;
+      background: var(--tile); border: 1px solid var(--line); border-radius: 12px; color: inherit; }
+  }
+  .records-list li { padding: 0; background: none; border: 0; margin: 0; }
+  .payment-day { display: block; font-size: 12px; line-height: 20px; color: var(--muted); margin: 14px 0 4px; }
+  .records-list dd a::after { inset: 0; }
+  .statement-entry {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; padding: 10px 0;
+    .statement-info { flex: 1 1 100px; min-width: 0; }
+    font-variant-numeric: tabular-nums;
+    small, .statement-meta { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+    small { margin-top: 4px; }
+    .statement-icon { display: grid; place-items: center; width: 40px; height: 40px; background: var(--tile); border-radius: 12px; }
+    strong { font-weight: 500; }
+    .statement-value {
+      max-width: 100%; margin-left: auto; text-align: right; font-size: 18px; font-weight: 600;
+      &[data-side=in] { color: var(--green); }
+      &[data-unit=POINT] { color: #ddb456; }
+      &[data-activity=held], &[data-activity=released] { color: var(--gold); }
+      span:not(.statement-sr) { display: block; color: var(--muted); font-size: 12px; }
+    }
+    .statement-meta {
+      min-width: 0; flex-basis: 100%; padding-left: 52px; font-size: 11px; line-height: 16px;
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px;
+      a { color: #afc7ba; }
+      a::after { content: ''; position: absolute; inset: 0; }
+    }
+    details { flex-basis: 100%; min-width: 0; }
+  }
+  .statement-sr { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
+  .account-records .history-status {
+    button { background: var(--tile); color: #d9dede; }
+    button[aria-pressed=true] { color: #f4f6f5; background: #2b3d34; }
+  }
+  .history-search {
+    input { background: #15181c; border-color: var(--line); }
+    [role=alert] { color: #ffad9f; }
+  }
+  .payment-history {
+    [data-status=processing] .statement-value { color: var(--gold); }
+    [data-status=failed] .statement-value, [data-status=cancelled] .statement-value { color: var(--muted); }
+  }
+  .history-list {
+    article { border-bottom: 1px solid var(--line); padding: 12px 0; }
+    .record-title span { background: var(--tile); color: var(--muted); }
+    .record-title span[data-status=completed] { background: #173a2a; color: var(--green); }
+    .record-title span[data-status=processing] { background: #403622; color: var(--gold); }
+    .record-title span[data-status=failed] { background: #482522; color: #ffad9f; }
+    dd a { text-decoration: none; }
+  }
+}
+
+html:has(.statement-sheet[open]) { overflow: hidden; }
+.mobile-shell .account-records dialog.statement-sheet {
+  width: min(540px, 100%); max-width: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - 40px);
+  margin: auto auto 0; padding: 0; border-radius: 26px 26px 0 0; border: 1px solid #33413c; border-bottom: 0;
+  background: #181e20; color: #f4f6f5; color-scheme: dark; overscroll-behavior: contain;
+  &::backdrop { background: #101713c9; }
+  form { padding: 12px 23px 0; }
+  form::before { content: ''; display: block; width: 54px; height: 4px; margin: 0 auto 16px; border-radius: 2px; background: #33413c; }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  h2 { margin: 0; font-size: 21px; }
+  header button { color: #b2bcb9; padding-right: 0; font-weight: 400; }
+  fieldset { min-width: 0; padding: 0; margin: 20px 0 0; border: 0; }
+  legend { padding: 0; width: 100%; margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-weight: 500; }
+  p, label, small { color: #b2bcb9; font-weight: 400; font-size: 12px; }
+  p { margin: 12px 0 0; line-height: 1.5; }
+  [role=alert] { color: #ffad9f; }
+  .statement-options, .statement-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+  .statement-days { display: flex; gap: 6px; button { flex: 1; } }
+  .statement-options button, footer button {
+    padding: 6px; background: #202729; color: #f4f6f5; border: 1px solid transparent; border-radius: 12px; font-weight: 500;
+    &[aria-pressed=true] { background: #284034; border-color: #47a277; }
+  }
+  details { margin-top: 12px; }
+  summary { padding: 12px 0; color: #c5cfcc; cursor: pointer; }
+  h3 { font-size: 14px; font-weight: 500; margin: 14px 0 10px; }
+  label + label { margin-top: 10px; }
+  .statement-range label { margin: 0; }
+  label { display: grid; gap: 5px; }
+  input, select { width: 100%; min-width: 0; min-height: 42px; padding: 8px; font: inherit; font-size: 14px;
+    color: #f4f6f5; background: #202729; border: 1px solid #33413c; border-radius: 10px; }
+  input[type=date] { appearance: none; padding: 4px; font-size: 13px; }
+  footer {
+    display: grid; gap: 10px; grid-template-columns: 3fr 7fr;
+    position: sticky; bottom: 0; background: #181e20; padding: 18px 0 calc(22px + env(safe-area-inset-bottom));
+    button { min-height: 50px; font-size: 16px; background: #252d2b; }
+    button[type=submit] { background: #55eaa5; color: #090b0d; font-weight: 600; }
+  }
+}

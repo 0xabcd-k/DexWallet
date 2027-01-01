@@ -85,6 +85,7 @@ try {
   const entries = link(data.idx);
   await expect(entries).toHaveCount(2);
   await button('Filter').click();
+  await page.getByText('More filters', { exact: true }).click();
   await page.getByLabel('Business ID', { exact: true }).fill(data.idx);
   await page.getByLabel('Ledger activity').selectOption('posted');
   await button('Apply').click();

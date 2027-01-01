@@ -1,9 +1,16 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { envelope, mockAccount, seedSession, telegramLaunch, userIdx } from './auth-fixture';
 const base = 'http://127.0.0.1:5173';
 const deposit = { idx: 'entry-2', voucherIdx: 'voucher-2', businessIdx: '01234567890123456', businessType: 'deposit', action: 'post', balancePart: 'available', activity: 'posted', kind: 'usd_balance', unit: 'USD', direction: 'in', amount: '9007199254740993.01', balanceAfter: '9007199254740993.01', createdAt: '2026-10-30T08:00:00Z' };
 const debit = { ...deposit, idx: 'entry-1', voucherIdx: 'voucher-1', businessType: 'transfer', direction: 'out', amount: '5.00', balanceAfter: '9007199254740988.01' };
 const points = { ...deposit, idx: 'points-1', businessType: 'reward', kind: 'task_points', unit: 'POINT', amount: '9007199254740993', balanceAfter: '9007199254740993' };
+async function chooseAccount(page: Page, account: string, zh = false) {
+  await page.getByRole('button', { name: zh ? '筛选' : 'Filter', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: account, exact: true }).click();
+  await sheet.getByRole('button', { name: zh ? '应用' : 'Apply', exact: true }).click();
+}
+
 test.use({ viewport: { width: 390, height: 844 } });
 
 test('records require sign-in, preserve the requested account and show an honest empty state', async ({ page }) => {
@@ -16,7 +23,10 @@ test('records require sign-in, preserve the requested account and show an honest
   await page.getByLabel('Verification code', { exact: true }).fill('123456');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(`${base}/#/records?kind=reward_usd`);
-  await expect(page.getByRole('combobox', { name: 'Account', exact: true })).toHaveValue('reward_usd');
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Withdrawable rewards' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText('No account changes yet.')).toBeVisible();
 });
 
@@ -37,7 +47,7 @@ test('records paginate, filter, refresh and translate while keeping exact amount
   await expect(page.getByRole('article').last()).toContainText('Out −5.00 USD');
   await page.getByRole('button', { name: 'Refresh records' }).click();
   await expect(page.getByRole('article')).toHaveCount(1);
-  await page.getByRole('combobox').selectOption('task_points');
+  await chooseAccount(page, 'Task points');
   await expect(page.getByRole('article')).toContainText('+9,007,199,254,740,993 points');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
@@ -45,7 +55,7 @@ test('records paginate, filter, refresh and translate while keeping exact amount
   await page.getByRole('link', { name: '返回', exact: true }).click();
   await expect(page.getByRole('article')).toContainText('增加 +9,007,199,254,740,993 积分');
   await page.screenshot({ path: `test-results/ledger-records-${test.info().project.name}.png`, fullPage: true });
-  await page.getByRole('combobox').selectOption('reward_usd');
+  await chooseAccount(page, '待提现奖励', true);
   await expect(page.getByText('暂无账户变动。')).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(0);
 });
@@ -85,7 +95,7 @@ test('filter changes and sign-out discard late statement responses', async ({ pa
   });
   try {
     await page.goto(`${base}/#/records`); await reading;
-    await page.getByRole('combobox').selectOption('task_points');
+    await chooseAccount(page, 'Task points');
     await expect(page.getByRole('article')).toContainText('points');
     release();
     await expect(page.getByRole('article')).not.toContainText('USD');
@@ -96,7 +106,7 @@ test('filter changes and sign-out discard late statement responses', async ({ pa
       startedSignOut(); await pendingSignOut;
       await route.fulfill({ json: envelope({ entries: [deposit], nextCursor: '' }) }).catch(() => {});
     });
-    await page.getByRole('combobox').selectOption('usd_balance');
+    await chooseAccount(page, 'USD balance');
     await readingSignOut;
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -213,6 +223,7 @@ test.describe('Local calendar days', () => {
     await button('Expenses').click();
     await expect(page.getByText(/No matches in loaded records/)).toBeVisible();
     await button('Filter').click();
+    await page.getByText('More filters', { exact: true }).click();
     await page.getByLabel('From date').fill('2026-10-31');
     await page.getByLabel('To date').fill('2026-10-30');
     await expect(button('Apply')).toBeDisabled();
@@ -243,6 +254,7 @@ test('record history searches by exact ID and activity, distinct from local filt
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto(`${base}/#/records?kind=usd_balance`);
   await button('Filter').click();
+  await page.getByText('More filters', { exact: true }).click();
   const input = page.getByLabel('Business ID', { exact: true });
   await input.fill('123');
   await expect(button('Apply')).toBeDisabled();
@@ -310,7 +322,7 @@ test('recent and paged entries open the original detail and restore the filtered
     if (query.get('limit') === '3') return route.fulfill({ json: envelope({ entries: [debit], nextCursor: 'more' }) });
     reads++;
     return route.fulfill({ json: envelope(query.has('before') ? { entries: [debit], nextCursor: '' } :
-      { entries: Array.from({ length: 6 }, (_, i) => ({ ...debit, idx: 'earlier-' + i, businessIdx: '0111111111111111' + i })), nextCursor: 'more' }) });
+      { entries: Array.from({ length: 16 }, (_, i) => ({ ...debit, idx: 'earlier-' + i, businessIdx: '0111111111111111' + i })), nextCursor: 'more' }) });
   });
   await page.route('**/api/v1/user/transfers/' + transfer.idx, route => route.fulfill({ json: envelope(transfer) }));
   const link = (name: string) => page.getByRole('link', { name, exact: true });
@@ -331,7 +343,7 @@ test('recent and paged entries open the original detail and restore the filtered
   await expect(page).toHaveURL(`${base}/#/transfers/${transfer.idx}`);
   await expect(page.getByRole('article')).toContainText('Mia');
   await link('Back').click();
-  await expect(page.getByRole('article')).toHaveCount(7);
+  await expect(page.getByRole('article')).toHaveCount(17);
   await expect(page.getByRole('button', { name: 'Expenses' })).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(scroll, 0);
   expect(reads).toBe(beforeDetail);
@@ -343,12 +355,18 @@ test('receive opens USD income only, return and reset work, and Chinese filters 
   await page.route('**/api/v1/user/receive-code', route => route.fulfill({ json: envelope({ url: 'https://wallet.example/#/pay?code=sample-code', code: 'sample-code', telegramUrl: '', user: { ...transfer.counterparty, idx: userIdx } }) }));
   await page.route('**/api/v1/user/account-entries?*', route => {
     const q = new URL(route.request().url()).searchParams;
-    const incoming = { ...debit, idx: 'in', amount: '25.00', balanceAfter: '78.90', businessIdx: recipientIdx, direction: 'in' };
+    const incoming = { ...debit, counterpartyNickname: 'Mia', idx: 'in', amount: '25.00', balanceAfter: '78.90', businessIdx: recipientIdx, direction: 'in' };
     return route.fulfill({ json: envelope({ entries: q.get('kind') === 'usd_balance' ? [incoming, { ...debit, balanceAfter: '53.90' }] : [points], nextCursor: '' }) });
   });
   await page.goto(`${base}/#/receive`);
   await page.getByRole('link', { name: '查看收款记录' }).click();
   await expect(page.getByRole('article')).toContainText('+25.00 USD');
+  await expect(page.getByRole('article')).toContainText('来自 Mia 的转账');
+  await page.getByRole('button', { name: '筛选', exact: true }).click();
+  await page.getByRole('button', { name: '任务积分', exact: true }).click();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('article')).toContainText('来自 Mia 的转账');
   await page.getByRole('link', { name: '返回', exact: true }).click();
   await expect(page).toHaveURL(`${base}/#/receive`);
   await page.getByRole('link', { name: '查看收款记录' }).click();
@@ -386,4 +404,66 @@ test('a mismatched transfer detail never substitutes another receipt for the sel
   await expect(page).toHaveURL(`${base}/#/balance?kind=usd_balance&direction=out`);
   await expect(page.getByRole('region', { name: 'USD balance' })).toContainText('Available');
   await expect(page.getByRole('button', { name: 'Expenses' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('statement shortcuts use loaded days, leave drafts uncommitted, and return from the credited task', async ({ page }) => {
+  await mockAccount(page); await seedSession(page);
+  await page.addInitScript(() => localStorage.setItem('dexwallet:user:language', 'zh-CN'));
+  const grant = { ...points, businessIdx: '02222222222222222', amount: '100', balanceAfter: '100',
+    createdAt: '2026-10-29T13:58:00Z', taskTitle: '关注频道任务' };
+  const incoming = { ...debit, idx: 'incoming', businessIdx: '03333333333333333', amount: '50.00', balanceAfter: '55.00',
+    direction: 'in', counterpartyNickname: 'Mia' };
+  let reads = 0;
+  await page.route('**/api/v1/user/account-entries?*', route => {
+    reads++;
+    return route.fulfill({ json: envelope({ entries: [incoming, { ...debit, counterpartyNickname: 'Jordan', balanceAfter: '5.00' }, grant], nextCursor: '' }) });
+  });
+  await page.route('**/api/v1/user/reward-grants/' + grant.businessIdx, route => route.fulfill({ json: envelope({
+    idx: grant.businessIdx, taskIdx: '01234567890123456', completionIdx: '04567890123456789', taskTitle: grant.taskTitle,
+    reason: 'own_task', points: '100', createdAt: grant.createdAt, rewardUsd: '0.00', proDelta: '0',
+    proBefore: '1000', proAfter: '1000', wasPro: false, unlockedPro: false, voucherIdx: '06567890123456789',
+  }) }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto(base + '/#/records');
+  await expect(page.getByRole('article')).toHaveCount(3);
+  const initialReads = reads;
+  await expect(page.getByText('转账给 Jordan')).toBeVisible();
+  await expect(page.getByRole('list').getByText(/2026年\s*10月\s*30日/)).toHaveCount(1);
+  await page.screenshot({ path: `test-results/statement-${test.info().project.name}.png` });
+  await button('筛选').click();
+  await button('美元余额').click();
+  await page.mouse.click(8, 8);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await button('筛选').click();
+  await expect(button('全部账户')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /10月\s*29日/ }).click();
+  await button('应用').click();
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await page.getByRole('link', { name: grant.businessIdx }).click();
+  await expect(page.getByText(grant.taskTitle)).toBeVisible();
+  await expect(page.getByText(grant.businessIdx)).toBeVisible();
+  await expect(page.getByText('+100', { exact: false })).toBeVisible();
+  await page.screenshot({ path: `test-results/statement-grant-${test.info().project.name}.png` });
+  await page.getByRole('link', { name: '返回', exact: true }).click();
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await button('筛选').click();
+  await button('重置').click();
+  await button('应用').click();
+  await expect(page.getByRole('article')).toHaveCount(3);
+  expect(reads).toBe(initialReads);
+});
+
+test('payment history marks only completed outbound transfers and preserves requested amounts', async ({ page }) => {
+  await mockAccount(page); await seedSession(page);
+  const completed = { businessType: 'transfer', businessIdx: debit.businessIdx, amountUsd: '5.00',
+    counterpartyNickname: 'Mia', status: 'completed', createdAt: debit.createdAt };
+  await page.route('**/api/v1/user/business-records?*', route => route.fulfill({ json: envelope({
+    items: [completed, { ...completed, businessIdx: recipientIdx, status: 'failed' }], nextCursor: '',
+  }) }));
+  await page.goto(base + '/#/records?view=payments');
+  const rows = page.getByRole('article');
+  await expect(rows.first()).toContainText('To Mia');
+  await expect(rows.first()).toContainText('−5.00 USD');
+  await expect(rows.last()).toContainText('Requested amount');
+  await expect(rows.last()).not.toContainText('−5.00 USD');
 });

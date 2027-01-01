@@ -52,8 +52,11 @@ export function PendingPayment({ onConfirmed, details }: { details?: boolean; on
   return <section className="record-pending" aria-label={t('pendingTransfer')}>
     <strong>{t('pendingTransfer')}</strong>
     <p>{formatAmount(saved.amount, 'USD')} · {t('recipient')} {saved.recipientIdx}</p>
-    <p>{t('recordsRequest')} · {saved.requestKey}</p>
-    <p role="status">{t(error ? 'recordsStillPending' : 'recordsNotPosted')}</p>
+    <details open={!!error}>
+      <summary>{t('recordsRequest')}</summary>
+      <p>{saved.requestKey}</p>
+      <p role="status">{t(error ? 'recordsStillPending' : 'recordsNotPosted')}</p>
+    </details>
     {!!error && error !== 'missing' && <Failure error={error}/>}
     <button type="button" disabled={busy} onClick={() => { void check(saved); }}>
       {t(busy ? 'common:loading' : 'recoverTransfer')}
