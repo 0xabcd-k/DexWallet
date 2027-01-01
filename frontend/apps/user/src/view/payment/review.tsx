@@ -1,7 +1,7 @@
-import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useOverlayBack } from '../../app/payment-navigation';
 import { createPortal } from 'react-dom';
 import { formatAmount, useTranslation } from '@dexwallet/i18n';
-import { PaymentDepth } from '../../app/payment-navigation';
 import { formatCents } from '../../api/reward-transfers';
 import { cents } from '../../api/transfers';
 import './review.less';
@@ -11,17 +11,15 @@ export function ReviewPage({ title, back, busy, children }: {
   title: string; back: () => void; busy?: boolean; children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const depth = useContext(PaymentDepth);
   const heading = useRef<HTMLHeadingElement>(null);
+  useOverlayBack();
   useLayoutEffect(() => {
-    depth?.(n => n + 1);
     const previous = document.activeElement;
     heading.current?.focus();
     return () => {
-      depth?.(n => n - 1);
       if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
     };
-  }, [depth]);
+  }, []);
   return createPortal(<section className="payment-review review-page" aria-label={title} onKeyDown={e => {
     if (e.key === 'Escape' && !busy && !e.defaultPrevented) { e.stopPropagation(); back(); }
   }}>

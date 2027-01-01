@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Link, useBlocker, useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { useOverlayBack } from '../../app/payment-navigation';
 import { useTranslation } from '@dexwallet/i18n';
 import type { TaskData } from '@dexwallet/api-contract/platform';
 import { useAuth } from '../../auth/context';
@@ -28,7 +29,7 @@ export function TaskStage({ title, children, back }: { title?: string; children:
   return <section ref={stage} className={title ? 'task-stage' : 'task-stage poster-stage'}>
     <header className="stage-header">
       {typeof from === 'function'
-        ? <button type="button" onClick={from} aria-label={t('back')} className="stage-back task-text"><img src={backIcon} alt="" /></button>
+        ? <button type="button" data-stage-back onClick={from} aria-label={t('back')} className="stage-back task-text"><img src={backIcon} alt="" /></button>
         : from && <Link to={from} state={location.state?.taskParent ?? location.state?.returnState} replace aria-label={t('back')} className="stage-back"><img src={backIcon} alt="" /></Link>}
       {title && <h1>{title}</h1>}
       <Link to="/settings" state={{ from: location.pathname + location.search, taskSource: source }}
@@ -47,10 +48,7 @@ export function StagePanel({ title, className, close, children }: {
 }) {
   const panel = useRef<HTMLElement>(null);
   useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
-  const blocker = useBlocker(({ historyAction }) => historyAction === 'POP');
-  useEffect(() => {
-    if (blocker.state === 'blocked') { blocker.reset(); close(); }
-  }, [blocker, close]);
+  useOverlayBack();
   useEffect(() => {
     function cancel(event: KeyboardEvent) { if (event.key === 'Escape') close(); }
     window.addEventListener('keydown', cancel);

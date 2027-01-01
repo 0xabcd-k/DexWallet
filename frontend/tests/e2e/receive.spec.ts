@@ -117,6 +117,23 @@ test('Mini App uses the configured Telegram code for QR, clipboard and share she
   expect(target.searchParams.get('text')).toContain(userIdx);
 });
 
+test('Back closes the QR preview or support before leaving the receive page', async ({ page }) => {
+  await page.route(api, route => route.fulfill({ json: envelope(personal) }));
+  await page.goto(base + '/balance');
+  await page.getByRole('link', { name: 'Receive', exact: true }).click();
+  const qr = page.getByRole('img', { name: 'Personal receive QR code' });
+  await expect(qr).toBeVisible();
+  for (const name of ['Share', 'Support']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(qr).toBeVisible();
+  }
+  await page.goBack();
+  await expect(page).toHaveURL(base + '/balance');
+});
+
 test('failed export leaves the code usable and income history leads back to the balance entry', async ({ page }) => {
   await page.route(api, route => route.fulfill({ json: envelope(personal) }));
   await page.goto(base + '/balance');

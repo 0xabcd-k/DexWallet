@@ -1,7 +1,7 @@
 import { Avatar } from '../view/tasks/avatar';
 import backIcon from '../view/tasks/icons/back.svg';
 import { ReceiptHeader } from './receipt-header';
-import { PaymentDepth, paymentBackButton } from './payment-navigation';
+import { OverlayDepth, overlayBackButton } from './payment-navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useBlocker, createHashRouter, Navigate, Link, Outlet, useLocation } from 'react-router';
 import { ConfigProvider, Empty } from 'antd-mobile';
@@ -35,27 +35,27 @@ import type { LaunchContext } from './telegram/bootstrap';
 import '../view/home/style.less';
 
 function Loading() { const { t } = useTranslation('common'); return <p role="status">{t('loading')}</p>; }
-function PaymentBack() {
-  const blocker = useBlocker(({ historyAction }) => historyAction === 'POP' && !!paymentBackButton());
+function OverlayBack() {
+  const blocker = useBlocker(({ historyAction }) => historyAction === 'POP' && !!overlayBackButton());
   useEffect(() => {
-    if (blocker.state === 'blocked') { blocker.reset(); paymentBackButton()?.click(); }
+    if (blocker.state === 'blocked') { blocker.reset(); overlayBackButton()?.click(); }
   }, [blocker]);
   return null;
 }
 function Theme() {
   const { i18n } = useTranslation();
-  const [paymentDepth, setPaymentDepth] = useState(0);
+  const [depth, setDepth] = useState(0);
   const { session } = useAuth();
   const wallet = useRef<WalletVisit>(undefined);
   const { pathname } = useLocation();
   return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}>
     <div className="mobile-shell">
-      {paymentDepth > 0 && <PaymentBack/>}
-      <PaymentDepth.Provider value={setPaymentDepth}>
+      {depth > 0 && <OverlayBack/>}
+      <OverlayDepth.Provider value={setDepth}>
         <TaskVisits><RecordVisits><Outlet context={wallet} /></RecordVisits></TaskVisits>
-      </PaymentDepth.Provider>
-      <HomeBar onOverview={pathname === '/wallet'} />
-      <SupportWidget key={session.generation} />
+        <HomeBar onOverview={pathname === '/wallet'} />
+        <SupportWidget key={session.generation} />
+      </OverlayDepth.Provider>
     </div>
   </ConfigProvider>;
 }

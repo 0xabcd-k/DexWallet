@@ -1,5 +1,5 @@
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
-import { PaymentDepth } from '../../app/payment-navigation';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useOverlayBack } from '../../app/payment-navigation';
 import { AccountKind } from '../../api/balances';
 import filterIcon from './icons/filter.svg';
 import { useTranslation } from '@dexwallet/i18n';
@@ -79,13 +79,12 @@ export function RecordFilters({ clear, ...props }: FilterProps & { clear: () => 
 function FilterSheet({ filters, kind, entries, change, close }: FilterProps & { close: () => void }) {
   const { t, i18n } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
-  const depth = useContext(PaymentDepth);
+  useOverlayBack();
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
-    depth?.(n => n + 1);
-    return () => { node.close(); depth?.(n => n - 1); };
-  }, [depth]);
+    return () => node.close();
+  }, []);
   const [draft, edit] = useState({ ...filters, kind: kind ?? '' });
   const invalidDate = !!draft.start && !!draft.end && draft.end < draft.start;
   const invalidId = !!draft.businessIdx.trim() && !businessIdPattern.test(draft.businessIdx.trim());

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useOverlayBack } from '../../app/payment-navigation';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
 import { useAuth } from '../../auth/context';
@@ -17,12 +18,14 @@ function Headset() {
 function Panel({ close, children }: { close: () => void; children: ReactNode }) {
   const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
+  useOverlayBack();
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();
   }, []);
   return <dialog className="support-panel" ref={dialog} aria-labelledby="support-title"
+    onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
     onCancel={close} onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <div className="support-inner">
       <header>
@@ -75,7 +78,7 @@ function Messages({ chat }: { chat: ReturnType<typeof useChat> }) {
       </div>)}
       {chat.thread?.resolved && <p role="status">{t('supportResolved')}</p>}
     </div>
-    {chat.error && <p role="alert">{t('supportHistoryError')} <button onClick={chat.refresh}>{t('common:retry')}</button></p>}
+    {chat.error && <p role="alert">{t('supportHistoryError')} <button onClick={chat.refresh}>{t('supportRefresh')}</button></p>}
     <form onSubmit={event => { event.preventDefault(); void chat.send(); }}>
       <p>{t('helpPrivacy')}</p>
       {chat.failed && <p role="alert">{t('supportFailed')}</p>}
@@ -83,7 +86,7 @@ function Messages({ chat }: { chat: ReturnType<typeof useChat> }) {
       <div>
         <textarea rows={2} value={chat.draft} onChange={event => chat.setDraft(event.target.value)}
           readOnly={chat.sending} aria-label={t('supportText')} placeholder={t('supportText')} autoComplete="off" spellCheck={false}/>
-        <button type="submit" disabled={!chat.canSend} aria-label={t(chat.failed ? 'common:retry' : 'supportSend')}>
+        <button type="submit" disabled={!chat.canSend} aria-label={t(chat.failed ? 'supportRetrySend' : 'supportSend')}>
           <svg aria-hidden="true" viewBox="0 0 24 24">{chat.failed
             ? <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/>
             : <path d="M12 20V4m-7 7 7-7 7 7"/>}</svg>

@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { useOverlayBack } from '../../app/payment-navigation';
 import { Dialog } from 'antd-mobile';
 import { postEvent, retrieveLaunchParams, supports } from '@tma.js/bridge';
 import { useTranslation } from '@dexwallet/i18n';
@@ -30,6 +31,7 @@ function Actions({ code, telegram, qr }: {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<'copied' | 'receiveSaved' | 'manual'>();
   const [preview, setPreview] = useState<{ png: string; mode: 'share' | 'save' }>();
+  useOverlayBack(!!preview);
   const modal = useRef<HTMLDialogElement>(null);
   const value = code && ('link' in code ? code.link : code.address);
   const copyLabel = t(code && 'address' in code ? 'chainCopyAddress' : 'copyLink');

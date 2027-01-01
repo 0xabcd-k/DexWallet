@@ -111,6 +111,15 @@ async function payAndRecover(page, payee) {
     await route.abort('connectionreset');
   });
   await scanRecipient(page, payee);
+  // The wallet fixture runs without Echo. Dismissing Help must leave the scanned payment intact.
+  await button(page, 'Support').click();
+  const chat = page.getByRole('dialog', { name: 'Customer support' });
+  await expect(chat).toContainText('Chat is unavailable.');
+  await page.goBack();
+  await expect(chat).toHaveCount(0);
+  const review = page.getByRole('region', { name: 'Review payment' });
+  await expect(review).toContainText(payee.userIdx);
+  await expect(review).toContainText('1.25 USD');
   expect(writes).toHaveLength(0);
   await button(page, 'Confirm payment').click();
   await expect(page.getByText('Payment awaiting confirmation')).toBeVisible();

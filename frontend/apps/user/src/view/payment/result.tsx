@@ -1,8 +1,8 @@
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useOverlayBack } from '../../app/payment-navigation';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
-import { PaymentDepth } from '../../app/payment-navigation';
 import { useAuth } from '../../auth/context';
 import './result.less';
 
@@ -39,15 +39,14 @@ type InfoField = { label: string; value: string | undefined; copy?: boolean; hre
 
 function InfoPanel({ fields, close }: { fields: InfoField[]; close: () => void }) {
   const { t } = useTranslation();
-  const depth = useContext(PaymentDepth);
   const dialog = useRef<HTMLDialogElement>(null);
   const [feedback, setFeedback] = useState<{ value: string; message: string }>();
+  useOverlayBack();
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
-    depth?.(n => n + 1);
-    return () => { node.close(); depth?.(n => n - 1); };
-  }, [depth]);
+    return () => node.close();
+  }, []);
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value);

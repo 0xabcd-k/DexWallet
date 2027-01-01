@@ -1,4 +1,4 @@
-import { paymentBackButton } from '../payment-navigation';
+import { overlayBackButton, paymentBackButton } from '../payment-navigation';
 import { receiveFields, chainPreparationRoute } from '../chain-intent';
 import { App } from '@capacitor/app';
 import type { createUserRouter } from '../router';
@@ -24,7 +24,7 @@ export async function installNativeLifecycle(router: ReturnType<typeof createUse
   await app.addListener('appUrlOpen', event => { void open(event.url); });
   await app.addListener('appStateChange', ({ isActive }) => { if (isActive) session.sync(); });
   await app.addListener('backButton', ({ canGoBack }) => {
-    const back = document.querySelector<HTMLElement>('[data-support-close]') ?? paymentBackButton() ?? document.querySelector<HTMLElement>('[data-wallet-back]');
+    const back = overlayBackButton() ?? document.querySelector<HTMLElement>('[data-wallet-back]');
     if (back) back.click();
     else if (canGoBack && router.state.location.pathname !== '/wallet') void router.navigate(-1);
     else void app.minimizeApp();
