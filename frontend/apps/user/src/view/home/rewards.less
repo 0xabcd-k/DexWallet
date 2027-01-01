@@ -1,0 +1,83 @@
+html:has(.rewards-page), .mobile-shell:has(.rewards-page) { background: #090b0d; }
+.mobile-shell main.rewards-page {
+  --green: #49f0a2;
+  --gold: #d1ae68;
+  --secondary: #a3a9ae;
+  --card: #15181c;
+  --line: #2a3338;
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+  color: #f4f6f5;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  .balance-sign-in a, .reward-points a { color: var(--green); }
+  .auth-error { color: #ffb6a2; background: #411e23; }
+  .balance-sign-in { color: inherit; background: var(--card); border-color: var(--line); }
+  .reward-unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rewards-header {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 18px;
+    a { display: flex; justify-content: center; align-items: center; min-height: 44px; min-width: 44px; }
+    h1 { flex-shrink: 0; font-size: 24px; font-weight: 700; line-height: 32px; letter-spacing: normal; margin: 0; }
+    .rewards-history { color: var(--secondary); font-size: 12px; }
+    .rewards-shortcut { color: var(--gold); font-weight: 500; margin-left: auto; gap: 6px; text-align: right; }
+    .rewards-account {
+      background: #1c2227; border-radius: 12px; color: var(--gold); font-weight: 600; font-size: 18px; overflow: hidden;
+      .task-avatar { width: 44px; height: 44px; display: grid; place-items: center; }
+      img { width: 100%; height: 100%; object-fit: cover; }
+    }
+  }
+  .reward-panel {
+    padding: 16px; min-height: 94px;
+    border: 1px solid var(--line); border-radius: 16px; background: var(--card);
+    > div > h2 { margin: 0; font-weight: 500; }
+  }
+  .reward-cash-card {
+    display: grid; grid-template-columns: minmax(0, 1fr) 92px; align-items: center; column-gap: 8px;
+    > div { container-type: inline-size; }
+    > div > h2 { color: var(--secondary); font-size: 12px; line-height: 18px; }
+    strong { display: block; margin-top: 2px; line-height: 1.25; }
+    .auth-error { grid-column: 1 / -1; }
+    > .rt-withdraw { padding: 6px 4px; background-clip: padding-box; border-block: 2px solid transparent; border-radius: 14px; }
+  }
+  .reward-points {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 16px 0; padding: 0 16px;
+    a { display: flex; align-items: center; min-height: 44px; gap: 8px; font-weight: 500; }
+    a:first-child { color: inherit; min-width: 0; }
+    img, a:last-child { flex-shrink: 0; }
+    strong { font-size: 18px; font-weight: 600; }
+  }
+  .pro-status {
+    display: grid; align-content: center; gap: 8px; margin-top: 16px;
+    color: var(--secondary); font-size: 12px; line-height: 18px;
+    > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    h2 { color: var(--gold); font-size: 14px; line-height: 22px; }
+    strong { color: #f4f6f5; font-size: 16px; line-height: 24px; }
+    progress {
+      appearance: none; border: 0; background: #1c2227; border-radius: 4px; overflow: hidden; width: 100%; height: 4px;
+      &::-webkit-progress-bar { background: #1c2227; border-radius: 4px; }
+      &::-webkit-progress-value { background: var(--gold); border-radius: 4px; }
+      &::-moz-progress-bar { background: var(--gold); border-radius: 4px; }
+    }
+    p { margin: 0; }
+  }
+  .rewards-links, .pro-status {
+    button { background: none; color: var(--green); border: 0; font: inherit; cursor: pointer; padding: 0; min-height: 44px; }
+  }
+  .rewards-links {
+    display: flex; gap: 0 16px; align-items: center; justify-content: center; flex-wrap: wrap;
+    font-size: 13px; margin-top: 12px;
+    a, button { display: flex; align-items: center; min-height: 44px; color: var(--secondary); }
+  }
+  @media (max-width: 374px) {
+    padding-inline: 14px;
+    .rewards-header {
+      gap: 6px;
+      > a:first-child { margin-left: -6px; }
+      h1 { font-size: 18px; }
+      .rewards-shortcut { font-size: 13px; gap: 3px; }
+    }
+    .reward-panel { padding-inline: 12px; }
+    .reward-points { padding-inline: 12px; }
+  }
+}

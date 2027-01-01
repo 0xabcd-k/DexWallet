@@ -75,7 +75,7 @@ test('invitation counters open independent earnings filters and keep all-time am
     await page.addInitScript(() => localStorage.setItem('dexwallet:user:language', 'zh-CN'));
     await page.route('**/api/v1/user/reward-summary', route => {
         summaries++;
-        return route.fulfill({ json: envelope({ firstCompleted: true, friendCount: 10, assistanceCount: 6, assistancePoints: '1250', commissionPoints: '96' }) });
+        return route.fulfill({ json: envelope({ firstCompleted: true, pro: true, proProgress: '2250', proUnlockedAt: '2026-01-01T00:00:00Z', friendCount: 10, assistanceCount: 6, assistancePoints: '1250', commissionPoints: '96' }) });
     });
     await page.route('**/api/v1/user/invitation-earnings?*', route => {
         const reason = new URL(route.request().url()).searchParams.get('reason');

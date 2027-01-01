@@ -183,7 +183,7 @@ test.describe('Chinese tasks', () => {
     state.description = '加入项目频道，了解最新活动和任务。';
     await page.goto(`${base}/#/tasks`);
     const row = page.getByRole('article').filter({ hasText: state.title });
-    await expect(row).toContainText('★ 350');
+    await expect(row).toContainText('350 积分');
     await expect(row).toContainText('Pro ×2');
     await row.screenshot({ path: `test-results/task-row-zh-${test.info().project.name}.png` });
     await row.getByRole('button', { name: '去邀请' }).click();
@@ -235,7 +235,7 @@ test('rewards links to the poster, keeps an unchecked return and shows only the 
   const earned = row.getByRole('group', { name: 'Earned' });
   await expect(earned).toContainText('$1');
   await expect(earned).toContainText('Pro +1,000');
-  await expect(row).not.toContainText('★ 100');
+  await expect(earned).not.toContainText('points');
   await expect(row.getByRole('button', { name: 'Invite' })).toBeVisible();
   expect(state.invitations).toBe(0);
   expect(state.checks).toBe(1);
@@ -270,7 +270,7 @@ test('task invitations are only created on demand and the copied link opens the 
     value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
   }));
   await page.goto(`${base}/#/tasks?before=02222222222222222`);
-  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toContainText('★ 100');
+  await expect(page.getByRole('group', { name: 'Estimated rewards for you' })).toContainText('100 points');
   await page.getByRole('link', { name: 'Start task' }).click();
   await page.getByRole('link', { name: 'Back', exact: true }).click();
   await expect(page).toHaveURL(`${base}/#/tasks?before=02222222222222222`);

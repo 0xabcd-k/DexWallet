@@ -8,7 +8,7 @@ import zh from 'antd-mobile/es/locales/zh-CN';
 import { useTranslation } from '@dexwallet/i18n';
 import { safeDestination, safeReturn } from './navigation';
 import { HomeBar, WalletOverview, type WalletVisit } from '../view/home';
-import Rewards from '../view/home/rewards';
+import Rewards, { RewardsLayout } from '../view/home/rewards';
 import Records from '../view/records';
 import RewardTransfers, { RewardTransferHistory, RewardTransferDetail } from '../view/reward-transfers';
 import Draws, { DrawHistory, DrawDetail } from '../view/draws';
@@ -59,15 +59,14 @@ function RecordPage() {
   const payments = new URLSearchParams(useLocation().search).get('view') === 'payments';
   return <>{!payments && <h1>{t('records')}</h1>}<Records /></>;
 }
-function SectionLayout() {
+function RecordsLayout() {
   const { t } = useTranslation();
   const location = useLocation();
-  const records = location.pathname === '/records';
-  if (records && new URLSearchParams(location.search).get('view') === 'payments') {
+  if (new URLSearchParams(location.search).get('view') === 'payments') {
     return <><ReceiptHeader title="paymentHistory" fallback="/wallet"/><main><Outlet/></main></>;
   }
-  const fromReceive = records && new URLSearchParams(location.search).get('source') === 'receive';
-  const back = fromReceive ? '/receive' : safeReturn(location.state, records ? '/wallet' : '/tasks');
+  const fromReceive = new URLSearchParams(location.search).get('source') === 'receive';
+  const back = fromReceive ? '/receive' : safeReturn(location.state, '/wallet');
   return <><header className="mobile-header">
     <Link to={back} state={fromReceive ? location.state?.receiveSource : undefined} replace aria-label={t('back')}>‹ {t(fromReceive ? 'receive' : 'back')}</Link>
     <Link to="/settings" state={{ from: location.pathname + location.search }}>{t('common:settings')}</Link>
@@ -118,8 +117,11 @@ export function createUserRouter(launch: LaunchContext) {
   return createHashRouter([{ element: <AuthProvider launch={launch}><Theme /></AuthProvider>, hydrateFallbackElement: <Loading />, errorElement: <RouteError />, children: [
     { index: true, element: <Navigate to="/wallet" replace /> },
     { path: '/wallet', element: <WalletOverview /> },
-    { element: <SectionLayout />, children: [
+    { element: <RewardsLayout />, children: [
       { path: '/rewards', element: <Rewards /> },
+      { path: '/tasks', element: <RequireAuth><Tasks /></RequireAuth> },
+    ] },
+    { element: <RecordsLayout />, children: [
       { path: '/records', element: <RecordPage /> },
     ] },
     { path: '/tasks/:idx', element: <RequireAuth><TaskDetail /></RequireAuth> },
@@ -139,7 +141,6 @@ export function createUserRouter(launch: LaunchContext) {
       ...(import.meta.env.NATIVE_APP ? [{ path: '/sol-supplements', lazy: async () => ({ Component: (await import('../view/sol-surplus')).SolSupplements }) }, { path: '/sol-surplus', lazy: async () => ({ Component: (await import('../view/sol-surplus')).default }) }, { path: '/chain-transfer', lazy: async () => ({ Component: (await import('../view/chain-transfer')).default }) }, { path: '/chain-assets', lazy: async () => ({ Component: (await import('../view/chain-assets')).default }) }, { path: '/local-wallets', lazy: async () => ({ Component: (await import('../view/local-wallets')).default }) }, { path: '/wallet-connections', lazy: async () => ({ Component: (await import('../view/wallet-connections')).default }) }] : []),
       { path: '/settings', element: <Settings /> },
       { path: '/settings/help', lazy: async () => ({ Component: (await import('../view/settings/help')).default }) },
-      { path: '/tasks', element: <RequireAuth><Tasks /></RequireAuth> },
       { path: '/task-completions', element: <RequireAuth><CompletionHistory /></RequireAuth> },
       { path: '/task-completions/:idx', element: <RequireAuth><CompletionDetail /></RequireAuth> },
       { path: '/task-invitations/:idx', element: <RequireAuth><InvitationLanding /></RequireAuth> },

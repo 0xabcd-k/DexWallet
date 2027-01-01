@@ -6,6 +6,7 @@ import type { AccountBalance } from '@dexwallet/api-contract/platform';
 import { AccountKind, getBalances } from '../../api/balances';
 import { Failure, useAuth } from '../../auth/context';
 import { RewardWithdrawalButton } from '../reward-transfers/entry';
+import pointsIcon from '../tasks/icons/reward-balance.svg';
 import './style.less';
 
 interface BalanceProps {
@@ -56,7 +57,13 @@ function AccountBalances({ section, overview, onRefreshUsd }: BalanceProps) {
         !usd && <span role="status">{t('common:loading')}</span>}
     </div>;
   }
-  if (state.error) return <><Failure error={state.error} /><Button onClick={refresh}>{t('common:retry')}</Button></>;
+  if (state.error) return <>
+    <Failure error={state.error} />
+    <div className={section === 'rewards' ? 'rewards-links' : undefined}>
+      <Button onClick={refresh}>{t('common:retry')}</Button>
+      {section === 'rewards' && <Link to="/draws">{t('drawTitle')}</Link>}
+    </div>
+  </>;
   if (!state.accounts) return <p role="status">{t('common:loading')}</p>;
   if (overview && usd) {
     const amount = overview.masked ? '••••••' : formatAmount(usd.balance, usd.unit)!;
@@ -73,19 +80,26 @@ function AccountBalances({ section, overview, onRefreshUsd }: BalanceProps) {
       </button>
     </section>;
   }
-  const kinds: string[] = [AccountKind.reward, AccountKind.points];
-  const names: Record<string, string> = { [AccountKind.reward]: 'rewardCash', [AccountKind.points]: 'taskPoints' };
-  return <div className="balance-summary">
-    {state.accounts.filter(account => kinds.includes(account.kind)).map(account => {
-      const unit = account.kind === AccountKind.points ? t('pointsUnit') : account.unit;
-      return <section className={account.kind === AccountKind.reward ? 'balance-card reward-cash-card' : 'balance-card'} key={account.kind} aria-labelledby={`balance-${account.kind}`}>
-        <h2 id={`balance-${account.kind}`}>{t(names[account.kind]!)}</h2>
-        <p className="balance-value">{formatAmount(account.balance, unit)}</p>
-        {account.kind === AccountKind.reward ? <RewardWithdrawalButton /> :
-          <Link to={`/records?kind=${encodeURIComponent(account.kind)}`} state={source}>{t('viewAccountEntries')}</Link>}
-      </section>;
-    })}
-    <Button className="balance-refresh" size="small" onClick={refresh}>{t('refreshBalances')}</Button>
-    <Link className="reward-ledger" to="/records?kind=reward_usd" state={source}>{t('rtLedger')}</Link>
-  </div>;
+  const reward = state.accounts.find(account => account.kind === AccountKind.reward)!;
+  const points = state.accounts.find(account => account.kind === AccountKind.points)!;
+  const cash = formatAmount(reward.balance, reward.unit)!.split(' ')[0]!;
+  const count = formatAmount(points.balance, points.unit)!.split(' ')[0]!;
+  return <>
+    <section className="reward-panel reward-cash-card" aria-label={t('rewardCash')}>
+      <div>
+        <h2>{t('rewardCash')} · {reward.unit}</h2>
+        <strong style={{ fontSize: `clamp(16px, ${165 / cash.length}cqi, 32px)` }}>
+          {cash}<span className="reward-unit"> {reward.unit}</span>
+        </strong>
+      </div>
+      <RewardWithdrawalButton />
+    </section>
+    <section className="reward-points" aria-label={t('taskPoints')}>
+      <Link to={`/records?kind=${AccountKind.points}`} state={source} aria-label={t('viewAccountEntries')} aria-describedby="reward-count">
+        <img src={pointsIcon} alt="" width="20" height="20" />
+        <strong id="reward-count">{count}<span className="reward-unit"> {t('pointsUnit')}</span></strong>
+      </Link>
+      <Link to="/draws" aria-label={t('drawTitle')}>{t('rewardDraw')}</Link>
+    </section>
+  </>;
 }

@@ -7,15 +7,7 @@ import { getInvitation } from '../../api/task-rewards';
 import { taskSource, useTaskVisit } from './visit';
 import { Failure, useAuth } from '../../auth/context';
 import artwork from './task-flight.svg';
-
-function Avatar({ name, url }: { name: string; url: string | undefined }) {
-  const [failed, setFailed] = useState(false);
-  return <span className="task-avatar" aria-hidden="true">
-    {url && /^https?:\/\//.test(url) && !failed
-      ? <img src={url} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-      : Array.from(name)[0]?.toUpperCase()}
-  </span>;
-}
+import { Avatar } from './avatar';
 
 function useInviterAvatar(preview?: ClaimPreviewData) {
   const [avatar, setAvatar] = useState('');

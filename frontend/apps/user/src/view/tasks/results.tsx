@@ -8,7 +8,6 @@ import { Failure, useAuth } from '../../auth/context';
 import { isRecord } from '@dexwallet/api-client';
 import { safeReturn } from '../../app/navigation';
 import { TaskScreen } from './screen';
-import { useRewardSummary } from './use-reward-summary';
 
 export function GrantResult({ data }: { data: RewardGrantData }) {
   const { t } = useTranslation();
@@ -93,21 +92,4 @@ export function InvitationLanding() {
   // Build an internal destination from validated idx values, never redirect to an API-supplied URL.
   if (data && /^0\d{16,19}$/.test(data.taskIdx) && /^0\d{16,19}$/.test(data.idx)) return <Navigate to={`/tasks/${data.taskIdx}?invitationIdx=${data.idx}`} replace />;
   return <section className="task-page">{error !== undefined ? <Failure error={error} /> : <p role="status">{t('common:loading')}</p>}<Link to="/tasks">{t('taskAll')}</Link></section>;
-}
-export function RewardOverview() {
-  const auth = useAuth();
-  return auth.session.credential ? <Summary key={auth.session.generation} /> : null;
-}
-function Summary() {
-  const { t } = useTranslation();
-  const [revision, setRevision] = useState(0);
-  const { data, error } = useRewardSummary(revision);
-  return <section className="task-card"><h2>{t('claimRewardOverview')}</h2><Link to="/invitations">{t('inviteResults')}</Link>{data && <>
-    <p>{t(data.pro ? 'claimProUnlocked' : 'claimProProgress', { progress: data.proProgress })}</p>
-    <p>{t(data.pro ? 'claimProBenefit' : 'claimProRules')}</p><p>{t('claimInviteTotals', { friends: data.friendCount, helps: data.assistanceCount })}</p>
-    <p>{t('claimEarnedTotals', { assistance: data.assistancePoints, commission: data.commissionPoints })}</p>
-    {!data.firstCompleted && <Link to="/tasks">{t('claimFirstGuide')}</Link>}</>}
-    {error !== undefined && <Failure error={error} />}
-    <Button onClick={() => setRevision(n => n + 1)}>{t('taskRefresh')}</Button><Link to="/task-completions">{t('claimHistory')}</Link>
-  </section>;
 }

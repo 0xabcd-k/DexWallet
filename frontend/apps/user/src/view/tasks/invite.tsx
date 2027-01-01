@@ -4,6 +4,7 @@ import type { TaskInvitationData } from '@dexwallet/api-contract/platform';
 import { useTranslation } from '@dexwallet/i18n';
 import { createInvitation } from '../../api/task-rewards';
 import { Failure, useAuth } from '../../auth/context';
+import inviteIcon from './icons/reward-invite.svg';
 
 function invitationLink(invite: TaskInvitationData, telegram: boolean) {
   if (telegram && invite.telegramUrl) return invite.telegramUrl;
@@ -64,7 +65,8 @@ export function TaskInvite({ idx, title, compact = false, disabled = false }: {
 
   return <>
     <button className="task-invite" disabled={disabled} aria-haspopup="dialog" onClick={() => void open()}>
-      <span aria-hidden="true">★</span>{t(compact ? 'taskInvite' : 'claimCreateInvite')}
+      {compact ? <img src={inviteIcon} alt="" width="12" height="12" /> : <span aria-hidden="true">★</span>}
+      {t(compact ? 'taskInvite' : 'claimCreateInvite')}
     </button>
     <dialog className="task-share" ref={modal} aria-label={t('claimInviteLink')} onClose={() => {
       request.current?.abort(); request.current = undefined;

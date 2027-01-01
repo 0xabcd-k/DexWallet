@@ -4,6 +4,8 @@ import { useTranslation } from '@dexwallet/i18n';
 import type { ClaimPreviewData, TaskCompletionData, TaskData } from '@dexwallet/api-contract/platform';
 import { getClaimPreview, getCompletions } from '../../api/task-rewards';
 import { Failure } from '../../auth/context';
+import taskIcon from './icons/task.svg';
+import rewardIcon from './icons/reward-task.svg';
 import { TaskInvite } from './invite';
 import { useTaskVisit } from './visit';
 
@@ -18,8 +20,10 @@ function RowReward({ preview, completion }: { preview: ClaimPreviewData; complet
   const formatPoints = (value: string) => BigInt(value).toLocaleString(i18n.resolvedLanguage);
   return <div className="row-reward" role="group" aria-label={t(received ? 'taskEarned' : 'claimEstimate')}>
     {first ? <><strong>${award.rewardUsd.replace(/\.00$/, '')}</strong><small>Pro +{formatPoints(award.proDelta)}</small></>
-      : <><strong>★ {formatPoints(points)}</strong>{pro && <small>Pro ×2</small>}</>}
-    {received && <small>{t('taskEarned')}</small>}
+      : <><strong><img src={rewardIcon} alt="" width="14" height="14" />
+          {formatPoints(points)}<span className="reward-unit"> {t('pointsUnit')}</span>
+        </strong>{pro && <small>Pro ×2</small>}</>}
+    {received && <small className="earned">{t('taskEarned')}</small>}
   </div>;
 }
 
@@ -62,26 +66,26 @@ export function TaskRow({ task, from }: { task: TaskData; from: string }) {
   const target = `/tasks/${current.idx}`;
   const eligible = current.eligibility === 'eligible';
   const completed = current.eligibility === 'completed';
+  let status = `taskEligibility_${current.eligibility}`;
+  if (visit.canResume) status = 'taskAwaitingCheck';
+  else if (eligible) status = 'taskReady';
+  else if (completed) status = 'taskFinished';
+  else if (current.eligibility === 'telegram_required') status = 'taskNeedsTelegram';
+
   return <article className="task-row" ref={row}>
+    <img src={taskIcon} alt="" width="24" height="24" />
     <div className="row-intro">
-      <svg className="task-channel-icon" viewBox="0 0 32 32" aria-hidden="true">
-        <circle cx="16" cy="16" r="16" fill="#1c513e" />
-        <path d="m5 15 22-9-5 21-8-7-3 3 1-5z" fill="#81ebbf" />
-        <path d="m12 18 15-12-13 14-3 3z" fill="#27956e" />
-      </svg>
       <h3><Link to={target} state={{ from }}>{current.title}</Link></h3>
       <p>{current.description}</p>
-      {current.sample && <small>{t('taskSample')}</small>}
-      {!eligible && <p>{t(`taskEligibility_${current.eligibility}`)}</p>}
-      {visit.canResume && <p>{t('taskAwaitingCheck')}</p>}
+      <p>{current.sample && <small>{t('taskSample')} · </small>}{t(status)}</p>
     </div>
     {preview && <RowReward preview={preview} completion={completion} />}
     <div className="row-actions">
       {eligible && <Link className="row-action" to={target} state={{ from, resume: visit.canResume }}>
-        {t(visit.canResume ? 'taskResume' : 'taskStart')}
+        <span>{t(visit.canResume ? 'taskResume' : 'taskStart')}</span>
       </Link>}
-      {current.eligibility === 'telegram_required' && <Link className="row-action" to="/settings" state={{ from: target, taskSource: from }}>{t('taskBind')}</Link>}
-      {completed && <button className="row-action" disabled>{t('taskDone')}</button>}
+      {current.eligibility === 'telegram_required' && <Link className="row-action" to="/settings" state={{ from: target, taskSource: from }}><span>{t('taskBind')}</span></Link>}
+      {completed && <button className="row-action" disabled><span>{t('taskDone')}</span></button>}
       {preview?.canInvite && <TaskInvite idx={current.idx} title={current.title} compact />}
     </div>
     {error !== undefined && <div className="row-error"><Failure error={error} />

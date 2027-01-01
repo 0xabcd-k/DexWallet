@@ -28,7 +28,11 @@ export const getCompletion = (idx: string, signal: AbortSignal) => userRequest(`
 export const getCompletions = (taskIdx: string, before: string, signal: AbortSignal, limit = 20) => userRequest(`/v1/user/task-completions?${new URLSearchParams({ taskIdx, before, limit: String(limit) })}`, decodeData<TaskCompletionListData>, { signal });
 export const createInvitation = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/tasks/${encodeURIComponent(idx)}/invitation`, decodeData<TaskInvitationData>, { method: 'POST', signal });
 export const getInvitation = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/task-invitations/${encodeURIComponent(idx)}`, decodeData<TaskInvitationData>, { signal });
-export const getRewardSummary = (signal: AbortSignal) => userRequest('/v1/user/reward-summary', decodeData<RewardSummaryData>, { signal });
+export const getRewardSummary = (signal: AbortSignal) => userRequest('/v1/user/reward-summary', value => {
+  const data = decodeData<RewardSummaryData>(value);
+  if (typeof data.pro !== 'boolean' || !whole(data.proProgress)) throw new TypeError('Invalid Pro status');
+  return data;
+}, { signal });
 export const getRewardGrant = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/reward-grants/${encodeURIComponent(idx)}`, value => {
   const data = decodeData<RewardGrantData>(value);
   if (!validGrant(data) || data.idx !== idx) throw new TypeError('Invalid reward grant');
