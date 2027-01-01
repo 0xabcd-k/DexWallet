@@ -16,15 +16,15 @@ export function nativeDestination(value: string): string | undefined {
 export async function installNativeLifecycle(router: ReturnType<typeof createUserRouter>, app = App) {
   const open = (url: string) => {
     const target = nativeDestination(url);
-    // A warm wallet return must not discard an in-progress payment or imply approval.
-    if (target === '/wallet-connections' && (['/pay', '/chain-transfer'].includes(router.state.location.pathname) ||
+    // Keep the current connection attempt or payment. Only the bridge can confirm the result.
+    if (target === '/wallet-connections' && (['/wallet-connections', '/pay', '/chain-transfer'].includes(router.state.location.pathname) ||
       (router.state.location.pathname === '/balance' && paymentBackButton()))) return;
     if (target) return router.navigate(target);
   };
   await app.addListener('appUrlOpen', event => { void open(event.url); });
   await app.addListener('appStateChange', ({ isActive }) => { if (isActive) session.sync(); });
   await app.addListener('backButton', ({ canGoBack }) => {
-    const back = paymentBackButton();
+    const back = paymentBackButton() ?? document.querySelector<HTMLElement>('[data-wallet-back]');
     if (back) back.click();
     else if (canGoBack && router.state.location.pathname !== '/wallet') void router.navigate(-1);
     else void app.minimizeApp();

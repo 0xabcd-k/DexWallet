@@ -79,15 +79,17 @@ function RecordsLayout() {
 function ChildLayout() {
   const { t } = useTranslation(); const location = useLocation();
   const fallback = location.pathname.startsWith('/chain-deposits/') ? '/records?view=chain' : location.pathname === '/sol-surplus' || location.pathname === '/sol-supplements' ? '/settings' : location.pathname.startsWith('/withdrawals/') || location.pathname === '/balance/withdraw' || location.pathname === '/holds' ? '/balance' : location.pathname === '/identities' || location.pathname === '/login' || location.pathname === '/settings/help' ? '/settings' : '/wallet';
+  if (import.meta.env.NATIVE_APP && ['/local-wallets', '/wallet-connections'].includes(location.pathname)) return <Outlet/>;
   const fromSettings = (location.pathname === '/settings/help' || location.pathname === '/login' ||
-    (import.meta.env.NATIVE_APP && ['/local-wallets', '/wallet-connections', '/chain-assets', '/sol-supplements', '/sol-surplus'].includes(location.pathname)))
+    (import.meta.env.NATIVE_APP && ['/chain-assets', '/sol-supplements', '/sol-surplus'].includes(location.pathname)))
     && typeof location.state?.from === 'string' && location.state.from.split('?')[0] === '/settings';
   const fromWallets = import.meta.env.NATIVE_APP && location.state?.from === '/local-wallets' &&
     ['/wallet-connections', '/chain-assets', '/sol-supplements', '/sol-surplus'].includes(location.pathname);
+  const assetFromConnections = import.meta.env.NATIVE_APP && location.pathname === '/chain-assets' && location.state?.from === '/wallet-connections';
   const backState = fromSettings ? location.state.settingsSource : fromWallets ? location.state.walletSource :
+    assetFromConnections ? location.state.connectionSource :
     location.pathname === '/settings' ? { from: location.state?.taskSource } : undefined;
-  const accountTitle = location.pathname === '/settings' ? 'common:settings' : location.pathname === '/login' ? 'signIn' :
-    import.meta.env.NATIVE_APP && location.pathname === '/local-wallets' ? 'settingsWallets' : undefined;
+  const accountTitle = location.pathname === '/settings' ? 'common:settings' : location.pathname === '/login' ? 'signIn' : undefined;
   if (accountTitle) return <>
     <header className="wallet-subheader account-heading">
       <Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback)}
@@ -113,7 +115,7 @@ function ChildLayout() {
     </header>
     <main><Outlet/></main>
   </>;
-  return <><header className="mobile-header"><Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{location.pathname.startsWith('/settings') ? 'DexWallet' : t(location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' : location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname === '/wallet-connections' ? 'nativeWallets' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance/withdraw' ? 'usdWithdraw' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
+  return <><header className="mobile-header"><Link to={fromSettings ? safeDestination(location.state.from, fallback) : safeReturn(location.state, fallback)} state={backState} replace>{t('back')}</Link><strong>{location.pathname.startsWith('/settings') ? 'DexWallet' : t(location.pathname.startsWith('/chain-deposits/') ? 'historyDeposit' : location.pathname.startsWith('/checkout/') ? 'orderCheckout' : location.pathname === appDownloadPath ? 'appDownloadTitle' : location.pathname === '/chain-transfer' ? 'transferChain' : location.pathname === '/sol-supplements' ? 'supplementTitle' : location.pathname === '/sol-surplus' ? 'surplusTitle' : location.pathname === '/chain-assets' ? 'chainAssets' : location.pathname.startsWith('/tasks') ? 'tasks' : location.pathname === '/receive' ? 'receive' : location.pathname === '/pay' ? 'pay' : location.pathname === '/balance/withdraw' ? 'usdWithdraw' : location.pathname.startsWith('/withdrawals/') ? 'wdDetail' : location.pathname.startsWith('/transfers/') ? 'transferDetail' : location.pathname === '/holds' ? 'holds' : location.pathname === '/identities' ? 'identities' : 'common:settings')}</strong></header><main><Outlet /></main></>;
 }
 function IdentityRedirect() {
   const location = useLocation();

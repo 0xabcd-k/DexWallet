@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,7 +7,7 @@ import { appResources } from '../../apps/user/src/locales';
 import { MemoryRouter } from 'react-router';
 import { WalletManager } from '../../apps/user/src/view/local-wallets';
 import type { NativeWalletVault, PrivacyState } from '../../apps/user/src/app/native/local-wallet/bridge';
-import { boundaries, mnemonic } from './local-wallet-fixture';
+import { boundaries, mnemonic, tonMnemonic } from './local-wallet-fixture';
 
 vi.mock('@capacitor/app', () => ({ App: { getState: async () => ({ isActive: true }) } }));
 async function setup(corrupt = false) {
@@ -15,7 +16,7 @@ async function setup(corrupt = false) {
   let state: PrivacyState = { token: '', active: true, revision: 0 };
   const listeners = new Set<(state: PrivacyState) => void>();
   const vault: NativeWalletVault = {
-    ...f.vault,
+    ...f.vault, openSecuritySettings: vi.fn(async () => {}),
     async addListener(_event, listener) { listeners.add(listener); return { async remove() { listeners.delete(listener); } }; },
     async protect({ token }) { state = { token, active: true, revision: state.revision + 1 }; return state; },
     acknowledge: vi.fn(async () => {}),
@@ -39,14 +40,15 @@ describe('built-in wallet management', () => {
     const f = await setup(); await create();
     expect(screen.queryByRole('button', { name: 'Create wallet' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Import wallet' })).toBeNull();
-    expect(screen.getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
+    expect(within(screen.getByRole('navigation')).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
       '/wallet-connections', '/chain-assets', '/sol-supplements', '/sol-surplus',
     ]);
-    fireEvent.click(screen.getByText('Receiving addresses'));
+    click('Receiving addresses');
     const original = addresses();
     expect(original).toHaveLength(5);
+    click('Back');
     expect(screen.getByText('Backup not checked')).toBeInTheDocument();
-    click('Back up recovery phrase');
+    click('Back up recovery phrase'); click('Verify and view recovery phrase');
     const list = await screen.findByRole('list');
     expect(screen.queryByRole('navigation')).toBeNull();
     const words = within(list).getAllByRole('listitem').map(e => e.textContent!);
@@ -71,12 +73,67 @@ describe('built-in wallet management', () => {
     click('Check recovery addresses'); await screen.findByRole('button', { name: 'Confirm addresses and save' });
     expect(addresses()).toEqual(original); expect(screen.queryByLabelText('Recovery phrase')).toBeNull();
     click('Confirm addresses and save'); await screen.findByRole('heading', { name: 'Restored' });
+    click('Receiving addresses');
     expect(addresses()).toEqual(original); expect(f.secrets.size).toBe(1);
     expect([...f.metadata.values()].join()).not.toContain(words.join(' '));
   });
+  it('previews only the two TON networks, keeps V4R2 after saving, and forgets the input on back', async ({ onTestFinished }) => {
+    // Node TON Crypto returns Buffer instances. Use their Uint8Array realm for the SDK's instanceof check in jsdom.
+    vi.stubGlobal('Uint8Array', Object.getPrototypeOf(Buffer));
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const f = await setup();
+    click('Import wallet'); fill('Wallet name', 'TON only');
+    fireEvent.click(screen.getByRole('radio', { name: /TON native/ }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'v4r2' } });
+    fill('Recovery phrase', mnemonic); click('Check recovery addresses');
+    await screen.findByText('Unrecognized recovery phrase');
+    expect(f.control.puts).toBe(0);
+    click('Go back and edit');
+    fill('Recovery phrase', tonMnemonic); click('Check recovery addresses');
+    await screen.findByRole('heading', { name: 'Check recovery addresses' });
+    const preview = addresses();
+    expect(preview).toHaveLength(2);
+    expect(screen.getByText('TON Testnet · V4R2')).toBeInTheDocument();
+    expect(f.control.puts).toBe(0);
+    click('Back');
+    expect(screen.getByLabelText('Recovery phrase')).toHaveValue('');
+    expect(screen.getByRole('combobox')).toHaveValue('v4r2');
+    fill('Recovery phrase', tonMnemonic); click('Check recovery addresses');
+    await screen.findByRole('button', { name: 'Confirm addresses and save' });
+    click('Confirm addresses and save'); await screen.findByRole('heading', { name: 'TON only' });
+    click('Receiving addresses');
+    expect(addresses()).toEqual(preview);
+    expect(screen.getByText('TON Mainnet · V4R2')).toBeInTheDocument();
+    expect(f.control.puts).toBe(1);
+  });
+  it('opens device security settings and rechecks without automatically saving', async () => {
+    const f = await setup();
+    f.control.secure = false;
+    click('Create wallet'); fill('Wallet name', 'Waiting'); click('Create and save on this device');
+    await screen.findByRole('heading', { name: 'Screen lock required' });
+    click('Open security settings');
+    expect(f.vault.openSecuritySettings).toHaveBeenCalledOnce();
+    f.control.secure = true;
+    click('I’ve set it up. Check again');
+    await screen.findByRole('button', { name: 'Create and save on this device' });
+    expect(f.control.puts).toBe(0);
+    expect(screen.getByLabelText('Wallet name')).toHaveValue('Waiting');
+  });
+  it('never reports success after a lost removal response, and requires consent to remove the remaining record', async () => {
+    const f = await setup(); await create(); f.control.loseRemoveReply = true;
+    click('Remove from this device'); fireEvent.click(screen.getByRole('checkbox')); click('Confirm removal');
+    await screen.findByRole('alert');
+    expect(screen.queryByText('Wallet removed from this device.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm removal' })).toBeDisabled();
+    click('Back');
+    expect(screen.queryByRole('button', { name: 'Create wallet' })).toBeNull();
+    click('Restore from your backup');
+    expect(screen.getByRole('heading', { name: 'Wallet unavailable' })).toBeInTheDocument();
+    click('Remove from this device');
+    expect(screen.getByRole('button', { name: 'Confirm removal' })).toBeDisabled();
+  });
   it('does not treat a failed catalog read as an empty wallet', async () => {
     const f = await setup(true);
-    expect(screen.queryByRole('button', { name: 'Create wallet' })).toBeNull();
     expect(screen.getByRole('link', { name: /TON wallet/ })).toHaveAttribute('href', '/wallet-connections');
     expect(screen.queryByRole('button', { name: 'Create wallet' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Import wallet' })).toBeNull();
@@ -91,6 +148,8 @@ describe('built-in wallet management', () => {
     await create();
     expect(screen.queryByRole('button', { name: 'Create wallet' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Import wallet' })).toBeNull();
+    click('Unlock and check record');
+    expect(f.control.puts).toBe(1);
     click('Unlock and check record');
     await screen.findByRole('button', { name: 'Back up recovery phrase' });
     expect(f.control.puts).toBe(1);
@@ -114,7 +173,7 @@ describe('built-in wallet management', () => {
     expect(f.control.puts).toBe(1);
   });
   it('clears revealed words and import drafts on background, before acknowledging the foreground cover', async () => {
-    const f = await setup(); await create(); click('Back up recovery phrase'); await screen.findByRole('list');
+    const f = await setup(); await create(); click('Back up recovery phrase'); click('Verify and view recovery phrase'); await screen.findByRole('list');
     f.vault.acknowledge = vi.fn(async () => { expect(document.querySelector('[data-private]')).toBeNull(); });
     act(() => f.privacy(false)); expect(document.querySelector('[data-private]')).toBeNull();
     act(() => f.privacy(true)); await waitFor(() => expect(f.vault.acknowledge).toHaveBeenCalled());
@@ -130,7 +189,7 @@ describe('built-in wallet management', () => {
     let finish!: () => void;
     const original = f.vault.get;
     f.vault.get = async value => { const result = await original(value); await new Promise<void>(resolve => { finish = resolve; }); return result; };
-    click('Back up recovery phrase'); await waitFor(() => expect(finish).toBeTypeOf('function'));
+    click('Back up recovery phrase'); click('Verify and view recovery phrase'); await waitFor(() => expect(finish).toBeTypeOf('function'));
     act(() => f.privacy(false)); await act(async () => finish());
     act(() => f.privacy(true));
     await screen.findByText('The wallet view was closed or hidden. Unlock again to view recovery words.');

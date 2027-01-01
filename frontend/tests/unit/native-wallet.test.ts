@@ -22,7 +22,15 @@ vi.mock('@tonconnect/sdk', () => ({
     constructor(public options: FakeConnector['options']) { sdk.instances.push(this); }
     onStatusChange(callback: (wallet: Wallet | null) => void) { this.status = callback; return () => {}; }
     restoreConnection() { return sdk.restore(); }
-    getWallets() { return Promise.resolve([{ appName: 'tonkeeper', bridgeUrl: 'https://bridge.example' }, { appName: 'unreviewed', bridgeUrl: 'https://bridge.example' }]); }
+    getWallets() {
+      return Promise.resolve([
+        walletInfo,
+        { ...walletInfo, appName: 'other', universalLink: 'https://other.example/connect', deepLink: 'other://connect' },
+        { ...walletInfo, appName: 'desktop', platforms: ['macos'] },
+        { ...walletInfo, appName: 'bridge', bridgeUrl: 'http://bridge.example' },
+        { ...walletInfo, appName: 'incomplete', universalLink: '' },
+      ]);
+    }
     connect = vi.fn((_source: unknown, _request: unknown, options: { signal: AbortSignal }) => { this.signal = options.signal; return 'https://app.tonkeeper.com/ton-connect?v=2&id=test-session&r=connect-only'; });
     disconnect = vi.fn(async () => { this.wallet = null; this.status(null); });
     pauseConnection() {}
@@ -72,11 +80,15 @@ describe('TON connection storage', () => {
   });
 });
 describe('TON external wallet lifecycle', () => {
-  it('restores without prompting a new connection and filters the supported wallet list', async () => {
+  it('restores without prompting and offers Android providers by connection capabilities', async () => {
     const connection = createTonConnection('user-a', 'https://example/manifest.json');
     await Promise.resolve();
     expect(sdk.instances[0]!.connect).not.toHaveBeenCalled();
-    expect((await connection.wallets()).map(w => w.appName)).toEqual(['tonkeeper']);
+    const providers = await connection.wallets();
+    expect(providers.map(w => w.appName)).toEqual(['tonkeeper', 'other']);
+    const link = new URL(await connection.connect(providers[1]!));
+    expect(link.origin).toBe('https://other.example');
+    expect(link.searchParams.get('ret')).toBe(APP_RETURN_URL);
     expect(connection.getSnapshot().restoring).toBe(false);
     connection.dispose();
   });

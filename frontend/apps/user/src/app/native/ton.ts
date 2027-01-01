@@ -1,7 +1,23 @@
 import TonConnect, { type Wallet, type WalletInfoRemote, isWalletInfoRemote } from '@tonconnect/sdk';
 import { tonStorage } from './ton-storage';
 import { APP_RETURN_URL } from './lifecycle';
-export const SUPPORTED_TON_WALLETS = ['tonkeeper', 'mytonwallet'] as const;
+
+function secureEndpoint(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch { return false; }
+}
+
+// Only use app-specific launch schemes that have been checked on Android.
+// Other Android providers use their directory HTTPS universal link.
+function walletLaunchUrl(wallet: WalletInfoRemote) {
+  // Keeper Android 26.10.4 does not handle the directory's tonkeeper-tc:// scheme.
+  if (wallet.appName === 'tonkeeper') return new URL('tonkeeper://ton-connect');
+  if (wallet.appName === 'mytonwallet' && wallet.deepLink === 'mytonwallet-tc://') return new URL(wallet.deepLink);
+  return new URL(wallet.universalLink);
+}
+
 export interface ConnectionState { wallet: Wallet | null; restoring: boolean; connecting: boolean; error?: unknown }
 export function createTonConnection(userIdx: string, manifestUrl: string) {
   return createConnection(tonStorage(userIdx), manifestUrl);
@@ -40,7 +56,8 @@ function createConnection(storage: ReturnType<typeof tonStorage>, manifestUrl: s
     getSnapshot: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     async wallets(): Promise<WalletInfoRemote[]> {
-      return (await connector.getWallets()).filter(isWalletInfoRemote).filter(w => SUPPORTED_TON_WALLETS.some(name => name === w.appName));
+      return (await connector.getWallets()).filter(isWalletInfoRemote).filter(wallet =>
+        wallet.platforms.includes('android') && secureEndpoint(wallet.bridgeUrl) && secureEndpoint(wallet.universalLink));
     },
     async connect(wallet: WalletInfoRemote) {
       await restored;
@@ -49,9 +66,7 @@ function createConnection(storage: ReturnType<typeof tonStorage>, manifestUrl: s
       if (closed) throw new Error('Wallet connection view closed');
       attempt = new AbortController();
       const link = connector.connect({ universalLink: wallet.universalLink, bridgeUrl: wallet.bridgeUrl }, undefined, { signal: attempt.signal });
-      // Keeper Android 26.10.4 declares the documented tonkeeper:// scheme;
-      // the directory's tonkeeper-tc:// scheme is not handled by that APK.
-      const url = new URL(wallet.appName === 'tonkeeper' ? 'tonkeeper://ton-connect' : wallet.deepLink || wallet.universalLink);
+      const url = walletLaunchUrl(wallet);
       url.search = new URL(link).search;
       url.searchParams.set('ret', APP_RETURN_URL);
       emit({ wallet: null, restoring: false, connecting: true });

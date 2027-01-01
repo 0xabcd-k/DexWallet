@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Button } from 'antd-mobile';
 import { App } from '@capacitor/app';
@@ -7,7 +7,8 @@ import { RequireAuth, useAuth } from '../../auth/context';
 import { nativeVault, nativeCatalog, type NativeWalletVault, type PrivacyState } from '../../app/native/local-wallet/bridge';
 import { createWalletRepository, type CatalogPort, type ListedWallet, type WalletRecord } from '../../app/native/local-wallet/repository';
 import { createMaterial, deriveAccounts, importMaterial, normalizeWords, WalletError, walletErrorCode, type WalletMaterial, type WalletAccount, type MnemonicScheme, type TonVersion } from '../../app/native/local-wallet/crypto';
-import './style.less';
+import { WalletScreen } from './screen';
+import { Addresses, CheckWords, ImportFields, RecoveryWords, Removal, WalletOverviewCard } from './steps';
 
 export default function LocalWallets() {
   const auth = useAuth();
@@ -27,6 +28,7 @@ function WalletTools() {
   </nav>;
 }
 
+type Page = 'list' | 'create' | 'import' | 'addresses' | 'backup' | 'remove' | 'recover';
 interface Preview { material: WalletMaterial; accounts: WalletAccount[] }
 interface Backup extends Preview { record: WalletRecord; phase: 'reveal' | 'check'; positions: number[] }
 export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCatalog }: { userIdx: string; vault?: NativeWalletVault; catalog?: CatalogPort }) {
@@ -35,30 +37,36 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
   const repository = useMemo(() => createWalletRepository(userIdx, token, catalog, vault), [userIdx, token, catalog, vault]);
   const [privacy, setPrivacy] = useState<PrivacyState>();
   const [wallets, setWallets] = useState<ListedWallet[]>();
-  const [mode, setMode] = useState<'list' | 'create' | 'import'>('list');
+  const [mode, setMode] = useState<Page>('list');
   const [name, setName] = useState('');
   const [words, setWords] = useState('');
   const [scheme, setScheme] = useState<MnemonicScheme>('bip39');
   const [tonVersion, setTonVersion] = useState<TonVersion>('v5r1');
   const [preview, setPreview] = useState<Preview>();
   const [backup, setBackup] = useState<Backup>();
-  const [answers, setAnswers] = useState<string[]>([]);
-  const [removal, setRemoval] = useState<WalletRecord>();
-  const [removeAccepted, setRemoveAccepted] = useState(false);
+  const [selectedId, setSelectedId] = useState<string>();
+  const selected = wallets?.find(record => record.walletId === selectedId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const lifetime = useRef({ mounted: false, active: false, epoch: 0, busy: false });
   const hideSecrets = useCallback(() => {
-    lifetime.current.epoch++; setWords(''); setPreview(undefined); setBackup(undefined); setAnswers([]);
+    lifetime.current.epoch++; setWords(''); setPreview(undefined); setBackup(undefined);
   }, []);
+  function go(page: Page, record?: WalletRecord) {
+    hideSecrets(); setError(undefined); setNotice(undefined);
+    setSelectedId(record?.walletId); setMode(page);
+    if (page === 'list') {
+      setName(''); setScheme('bip39'); setTonVersion('v5r1');
+    }
+  }
   const refresh = useCallback(async () => {
     try {
       const items = await repository.list();
       if (lifetime.current.mounted) setWallets(items);
     } catch (failure) {
       if (lifetime.current.mounted) {
-        hideSecrets(); setMode('list'); setWallets(undefined);
+        hideSecrets(); setMode('list'); setSelectedId(undefined); setWallets(undefined);
       }
       throw failure;
     }
@@ -112,12 +120,13 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
       await repository.save(name, material, accounts);
     } catch (failure) {
       // A missing native reply may still have left a recoverable wallet.
-      if (lifetime.current.mounted && walletErrorCode(failure) !== 'VAULT_CANCELLED') {
-        hideSecrets(); setMode('list');
+      if (lifetime.current.mounted) {
+        if (['VAULT_CANCELLED', 'VAULT_DEVICE_LOCK_REQUIRED'].includes(walletErrorCode(failure))) hideSecrets();
+        else go('list');
       }
       throw failure;
     }
-    if (lifetime.current.mounted) { hideSecrets(); setMode('list'); setName(''); setNotice('localSaved'); }
+    if (lifetime.current.mounted) { go('list'); setNotice('localSaved'); }
   }
   async function create() {
     const epoch = lifetime.current.epoch;
@@ -140,87 +149,173 @@ export function WalletManager({ userIdx, vault = nativeVault, catalog = nativeCa
     const state = await App.getState();
     if (!state.isActive || !shown(epoch)) throw new WalletError('LOCAL_VIEW_CLOSED');
     if (reveal) setBackup({ ...data, record, phase: 'reveal', positions: [] });
-    else setNotice(record.state === 'pending' ? 'localRecovered' : undefined);
+    else if (record.state === 'pending') { go('list'); setNotice('localRecovered'); }
   }
   function startCheck() {
     if (!backup) return;
     const total = backup.material.words.split(' ').length, selected = new Set<number>();
     while (selected.size < 3) selected.add(crypto.getRandomValues(new Uint32Array(1))[0]! % total);
-    setAnswers([]); setBackup({ ...backup, phase: 'check', positions: [...selected].sort((a, b) => a - b) });
+    setError(undefined); setBackup({ ...backup, phase: 'check', positions: [...selected].sort((a, b) => a - b) });
   }
-  async function confirmBackup() {
+  async function confirmBackup(answers: string[]) {
     if (!backup) return;
     const expected = backup.material.words.split(' ');
     if (!backup.positions.every((position, i) => normalizeWords(answers[i] ?? '') === expected[position])) throw new WalletError('LOCAL_BACKUP_MISMATCH');
     await repository.confirmBackup(backup.record);
-    hideSecrets(); setNotice('localBackupDone');
+    if (lifetime.current.mounted) { go('list'); setNotice('localBackupDone'); }
   }
-  const protectedView = !!privacy?.active;
   const errorKey = error && localErrorKey(error);
-  const overview = mode === 'list' && !backup && !removal;
-  return <section className="local-wallets">
-    <h2>{t('walletAccess')}</h2>
-    {errorKey && <p role="alert">{t(errorKey)}</p>}{notice && <p role="status">{t(notice)}</p>}
-    {!privacy && !error && <p role="status">{t('localProtecting')}</p>}
-    {protectedView && !wallets && (error
-      ? <Button disabled={busy} onClick={() => void run()}>{t('localRefresh')}</Button>
-      : <p role="status">{t('common:loading')}</p>)}
-    {protectedView && wallets && <>
-      {backup ? <section className="wallet-panel" aria-label={t('localBackup')}>
-        <h2>{backup.record.name} · {t('localBackup')}</h2><p>{t('localBackupWarning')}</p>
-        <p>{t(backup.material.scheme === 'bip39' ? 'localBip39' : 'localTonNative')} · TON {backup.material.tonVersion.toUpperCase()}</p>
-        {backup.phase === 'reveal' ? <><ol className="mnemonic-words" data-private="true" onCopy={e => e.preventDefault()}>{backup.material.words.split(' ').map((word, i) => <li key={i}>{word}</li>)}</ol><Button disabled={busy} onClick={startCheck}>{t('localStartCheck')}</Button></> :
-          <form onSubmit={e => { e.preventDefault(); void run(confirmBackup); }} autoComplete="off"><p>{t('localCheckHint')}</p>{backup.positions.map((position, i) => <label key={position}>{t('localWordNumber', { number: position + 1 })}<input autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={answers[i] ?? ''} onChange={e => setAnswers(a => { const next = [...a]; next[i] = e.target.value; return next; })}/></label>)}<Button type="submit" disabled={busy || answers.filter(Boolean).length !== 3}>{t('localConfirmBackup')}</Button></form>}
-        <Button disabled={busy} onClick={hideSecrets}>{t('localHide')}</Button>
-      </section> : mode !== 'list' ? <section className="wallet-panel">
-        <h2>{t(mode === 'create' ? 'localCreate' : 'localImport')}</h2>
-        <label>{t('localName')}<input maxLength={40} value={name} onChange={e => setName(e.target.value)} disabled={busy}/></label>
-        {mode === 'create' ? <><p>{t('localCreateHint')}</p><Button disabled={busy || !name.trim()} onClick={() => { void run(create); }}>{t('localCreateSave')}</Button></> : preview ? <>
-          <p>{t('localPreviewHint')}</p><Accounts accounts={preview.accounts}/><Button disabled={busy || !name.trim()} onClick={() => { const data = preview; void run(() => save(data.material, data.accounts)); }}>{t('localConfirmImport')}</Button>
-          <Button disabled={busy} onClick={hideSecrets}>{t('localEditImport')}</Button>
-        </> : <form autoComplete="off" onSubmit={e => { e.preventDefault(); void run(reviewImport); }}>
-          <p>{t('localImportLimits')}</p>
-          <label>{t('localScheme')}<select value={scheme} disabled={busy} onChange={e => setScheme(e.target.value === 'ton' ? 'ton' : 'bip39')}><option value="bip39">{t('localBip39')}</option><option value="ton">{t('localTonNative')}</option></select></label>
-          <label>{t('localTonVersion')}<select value={tonVersion} disabled={busy} onChange={e => setTonVersion(e.target.value === 'v4r2' ? 'v4r2' : 'v5r1')}><option value="v5r1">V5R1</option><option value="v4r2">V4R2</option></select></label>
-          <label>{t('localMnemonic')}<textarea rows={5} maxLength={512} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={words} onChange={e => setWords(e.target.value)} disabled={busy}/></label>
-          <Button type="submit" disabled={busy || !words.trim() || !name.trim()}>{t('localPreview')}</Button>
-        </form>}
-        <Button disabled={busy} onClick={() => { hideSecrets(); setMode('list'); }}>{t('localCancel')}</Button>
-      </section> : <>
-        {!wallets.length && <div className="wallet-setup">
-          <h3>{t('walletPrepare')}</h3>
-          <p className="muted">{t('walletPrepareHint')}</p>
-          <Button color="primary" disabled={busy} onClick={() => { setMode('create'); setName(''); setNotice(undefined); }}>{t('localCreate')}</Button>
-          <Button disabled={busy} onClick={() => { setMode('import'); setName(''); setNotice(undefined); }}>{t('localImport')}</Button>
-          <p className="wallet-reminder">{t('walletDeviceOnly')}</p>
-        </div>}
-        {wallets.map(record => <article className="wallet-panel" key={record.walletId}><h3>{record.name}</h3>
-          <p className={record.backedUp && record.available && record.state === 'ready' ? 'backup-checked' : 'backup-needed'}>
-            {t(!record.available ? 'localMissing' : record.state === 'pending' ? 'localPending' : record.backedUp ? 'localBackedUp' : 'localNeedsBackup')}
-          </p>
-          <p className="muted">{t(record.scheme === 'bip39' ? 'localBip39' : 'localTonNative')} · TON {record.tonVersion.toUpperCase()}</p>
-          <details><summary>{t('walletYourAddresses')}</summary><Accounts accounts={record.accounts}/></details>
-          {record.available && record.state === 'ready' && !record.accounts.find(a => a.network === 'ton-testnet')?.tonPublicKey &&
-            <Button disabled={busy} onClick={() => { void run(() => unlock(record, false)); }}>{t('localShowTonKey')}</Button>}
-          <div className="local-actions">{record.available && <Button disabled={busy} onClick={() => { void run(() => unlock(record, record.state === 'ready')); }}>{t(record.state === 'pending' ? 'localRecover' : 'localBackup')}</Button>}
-            <Button disabled={busy} onClick={() => { setRemoval(record); setRemoveAccepted(false); }}>{t('localRemove')}</Button></div>
-          {removal?.walletId === record.walletId && <div className="remove-wallet"><p>{t('localRemoveWarning')}</p><label><input type="checkbox" checked={removeAccepted} onChange={e => setRemoveAccepted(e.target.checked)}/>{t('localRemoveAccept')}</label>
-            <Button disabled={busy || !removeAccepted} onClick={() => { void run(async () => { await repository.remove(record); if (lifetime.current.mounted) { setRemoval(undefined); setNotice('localRemoved'); } }); }}>{t('localConfirmRemove')}</Button><Button disabled={busy} onClick={() => setRemoval(undefined)}>{t('localCancel')}</Button></div>}
-        </article>)}
+  const alert = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (errorKey) alert.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [errorKey]);
+  const overview = () => go('list');
+  const feedback = <>
+    {errorKey && <p ref={alert} className="wallet-reminder" role="alert">{t(errorKey)}</p>}
+    {notice && <p className="wallet-reminder" role="status">{t(notice)}</p>}
+  </>;
+
+  function screen(title: string, body: ReactNode, back?: () => void) {
+    return <WalletScreen key={backup?.phase ?? mode} title={t(title)} busy={busy} back={back}>
+      <section className="local-wallets wallet-stack">{body}</section>
+    </WalletScreen>;
+  }
+
+  if (privacy?.active && wallets && errorKey === 'localLockRequired') {
+    async function checkLock() {
+      const result = await vault.inspect({ userIdx, walletId: selectedId ?? token });
+      if (!result.deviceSecure) throw new WalletError('VAULT_DEVICE_LOCK_REQUIRED');
+    }
+    return screen('lockTitle', <>
+      <small>{t('lockLabel')}</small>
+      <h2>{t('lockSetup')}</h2>
+      <p role="alert">{t('localLockRequired')}</p>
+      <Button color="primary" disabled={busy} onClick={() => void vault.openSecuritySettings().catch(e => setError(walletErrorCode(e)))}>
+        {t('lockSettings')}
+      </Button>
+      <Button disabled={busy} onClick={() => void run(checkLock)}>{t('lockCheck')}</Button>
+      <small>{t('lockMethod')}</small>
+    </>, overview);
+  }
+  if (privacy?.active && wallets && (mode === 'create' || mode === 'import')) {
+    const creating = mode === 'create';
+    if (preview) return screen('addressReview', <>
+      <Addresses accounts={preview.accounts} scheme={preview.material.scheme} tonVersion={preview.material.tonVersion}/>
+      <small>{t('localPreviewHint')}</small>
+      <Button color="primary" disabled={busy} onClick={() => void run(() => save(preview.material, preview.accounts))}>{t('localConfirmImport')}</Button>
+      <Button disabled={busy} onClick={hideSecrets}>{t('localEditImport')}</Button>
+    </>, hideSecrets);
+    if (errorKey === 'localInvalidMnemonic') {
+      const edit = () => setError(undefined);
+      return screen('localImport', <>
+        <small>{t('localScheme')}</small>
+        <h2>{t('invalidPhraseTitle')}</h2>
+        <p>{t(scheme === 'bip39' ? 'localBip39' : 'localTonNative')} · TON {tonVersion.toUpperCase()}</p>
+        {feedback}
+        <Button color="primary" disabled={busy} onClick={edit}>{t('editWalletInput')}</Button>
+      </>, edit);
+    }
+    if (!wallets.length) return screen(creating ? 'localCreate' : 'localImport', <>
+      {creating && <>
+        <small>{t('walletAccess')}</small>
+        <h2>{t('backupPrepare')}</h2>
+        <p>{t('localCreateHint')}</p>
+        <div className="wallet-panel">
+          <div className="wallet-row"><span>{t('nativeNetwork')}</span><bdi>TON / Base / Solana / TRON</bdi></div>
+          <div className="wallet-row"><span>{t('localMnemonic')}</span><bdi>{t('createWordCount')}</bdi></div>
+        </div>
       </>}
+      {feedback}
+      <label className="wallet-field">{t('localName')}
+        <input maxLength={40} value={name} onChange={e => setName(e.target.value)} disabled={busy} autoComplete="off"/>
+      </label>
+      {creating ? <>
+        <p className="wallet-reminder">{t('backupSafety')}</p>
+        <small>{t('lockMethod')}</small>
+        <Button color="primary" disabled={busy || !name.trim()} onClick={() => void run(create)}>{t('localCreateSave')}</Button>
+        <Button disabled={busy} onClick={() => go('import')}>{t('importInstead')}</Button>
+      </> : <>
+        <ImportFields {...{ scheme, setScheme, tonVersion, setTonVersion, words, setWords, busy }}/>
+        <Button color="primary" disabled={busy || !words.trim() || !name.trim()} onClick={() => void run(reviewImport)}>{t('localPreview')}</Button>
+      </>}
+      <Button disabled={busy} onClick={overview}>{t('localCancel')}</Button>
+    </>, overview);
+  }
+  if (privacy?.active && selected) {
+    const remove = () => go('remove', selected);
+    if (mode === 'remove') return screen('localRemove', <>
+      {feedback}
+      <Removal record={selected} busy={busy} cancel={overview} remove={() => void run(async () => {
+        await repository.remove(selected);
+        if (lifetime.current.mounted) { overview(); setNotice('localRemoved'); }
+      })}/>
+    </>, overview);
+    if (mode === 'addresses') return screen('walletYourAddresses', <>
+      {feedback}
+      <Addresses accounts={selected.accounts} scheme={selected.scheme} tonVersion={selected.tonVersion}/>
+      {selected.available && selected.state === 'ready' && !selected.accounts.find(a => a.network === 'ton-testnet')?.tonPublicKey &&
+        <Button disabled={busy} onClick={() => void run(() => unlock(selected, false))}>{t('localShowTonKey')}</Button>}
+    </>, overview);
+    if (!selected.available || errorKey === 'localKeyUnavailable' || errorKey === 'localSecretDamaged') {
+      return screen('unreadableWallet', <>
+        <small>{t('walletAccess')} · <bdi>{selected.name}</bdi></small>
+        <h2>{t('recoveryHelp')}</h2>
+        {errorKey ? feedback : <p>{t('localMissing')}</p>}
+        <p className="wallet-reminder">{t('restoreAfterRemoval')}</p>
+        <Button disabled={busy} onClick={remove}>{t('localRemove')}</Button>
+        <Button disabled={busy} onClick={overview}>{t('back')}</Button>
+      </>, overview);
+    }
+    if (mode === 'recover' && selected.state === 'pending') return screen('reviewSave', <>
+      <small>{t('walletAccess')} · <bdi>{selected.name}</bdi></small>
+      <h2>{t('reviewSaveTitle')}</h2>
+      <p>{t('localPending')}</p>
+      <p className="wallet-reminder">{t('reviewSaveOnly')}</p>
+      {feedback}
+      <Button color="primary" disabled={busy} onClick={() => void run(() => unlock(selected, false))}>{t('localRecover')}</Button>
+      <Button disabled={busy} onClick={overview}>{t('backToWallet')}</Button>
+    </>, overview);
+    if (mode === 'backup' && selected.state === 'ready') {
+      const reveal = () => { hideSecrets(); void run(() => unlock(selected, true)); };
+      if (backup?.phase === 'check') return screen('backupCheckTitle', <>
+        {feedback}
+        <CheckWords positions={backup.positions} busy={busy} confirm={answers => void run(() => confirmBackup(answers))} review={reveal}/>
+      </>, overview);
+      if (backup) return screen('localBackup', <RecoveryWords words={backup.material.words} next={startCheck} busy={busy} hide={overview}/>, overview);
+      return screen('localBackup', <>
+        <small><bdi>{selected.name}</bdi> · TON {selected.tonVersion.toUpperCase()}</small>
+        <h2>{t('backupOnPaper')}</h2>
+        <p>{t('backupSafety')}</p>
+        <div className="wallet-panel"><strong>{t('backupInOrderHint')}</strong><p>{t('backupCheckThree')}</p></div>
+        <p className="wallet-reminder">{t('backupPrivacy')}</p>
+        {feedback}
+        <Button color="primary" disabled={busy} onClick={reveal}>{t('backupUnlock')}</Button>
+        <Button disabled={busy} onClick={overview}>{t('backupLater')}</Button>
+      </>, overview);
+    }
+  }
+  return screen('settingsWallets', <>
+    <small>{t('walletAccess')}</small>
+    {feedback}
+    {!privacy && !error && <p role="status">{t('localProtecting')}</p>}
+    {privacy?.active && !wallets && !error && <p role="status">{t('common:loading')}</p>}
+    {privacy?.active && wallets?.length === 0 && <>
+      <h2>{t('walletPrepare')}</h2>
+      <p>{t('walletPrepareHint')}</p>
+      <Button color="primary" disabled={busy} onClick={() => go('create')}>{t('localCreate')}</Button>
+      <Button disabled={busy} onClick={() => go('import')}>{t('localImport')}</Button>
+      <p className="wallet-reminder">{t('walletDeviceOnly')}</p>
     </>}
-    {overview && !busy && <WalletTools/>}
-    {overview && protectedView && wallets && <Button className="wallet-refresh" disabled={busy} onClick={() => { void run(); }}>{t('localRefresh')}</Button>}
-  </section>;
+    {privacy?.active && wallets?.map(record =>
+      <WalletOverviewCard key={record.walletId} record={record} busy={busy} open={page => go(page, record)}/>)}
+    {!busy && <WalletTools/>}
+    {privacy?.active && <Button disabled={busy} onClick={() => void run()}>{t('localRefresh')}</Button>}
+  </>);
 }
-function Accounts({ accounts }: { accounts: WalletAccount[] }) {
-  const { t } = useTranslation();
-  return <dl className="local-addresses">{accounts.map(account => <div key={account.network}><dt>{t(`localNetwork_${account.network}`)}</dt><dd data-testid={`address-${account.network}`}>{account.address}</dd><dd className="muted">{account.path === 'ton-native' ? t('localTonDerivation') : account.path}</dd>
-    {account.tonPublicKey && <><dt>{t('localTonPublicKey')}</dt><dd>{account.tonPublicKey}</dd></>}
-  </div>)}</dl>;
-}
+
 export function localErrorKey(code: string): string {
   if (code === 'VAULT_CANCELLED') return 'localCancelled';
+  if (code === 'VAULT_SETTINGS_UNAVAILABLE') return 'lockSettingsUnavailable';
   if (code === 'VAULT_DEVICE_LOCK_REQUIRED') return 'localLockRequired';
   if (code === 'VAULT_KEY_UNAVAILABLE') return 'localKeyUnavailable';
   if (code === 'VAULT_CORRUPTED' || code === 'LOCAL_INVALID_SECRET') return 'localSecretDamaged';

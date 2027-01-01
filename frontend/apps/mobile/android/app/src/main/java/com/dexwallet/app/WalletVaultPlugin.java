@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.provider.Settings;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.UserNotAuthenticatedException;
 import android.util.Log;
@@ -65,6 +66,16 @@ public class WalletVaultPlugin extends Plugin {
             result.put("deviceSecure", keyguard.isDeviceSecure());
             call.resolve(result);
         } catch (Exception e) { fail(call, e); }
+    }
+    @PluginMethod public void openSecuritySettings(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                getActivity().startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+                call.resolve();
+            } catch (RuntimeException e) {
+                call.reject("Cannot open security settings", "VAULT_SETTINGS_UNAVAILABLE", e);
+            }
+        });
     }
     @PluginMethod public void put(PluginCall call) { authenticate(call, Operation.PUT); }
     @PluginMethod public void get(PluginCall call) { authenticate(call, Operation.GET); }

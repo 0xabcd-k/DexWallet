@@ -50,7 +50,11 @@ go run -tags=integration ./api/tools/appdemo
 
 原生 WebView 使用 `https://localhost` 来源；API 配置增加可选 `CORSOrigins: ["https://localhost"]`，默认空列表关闭跨域。允许预检及读取 `X-Access-Token`、`X-Trace-Id`，继续使用相同 JWT 验签、续签和身份版本规则。CORS 不是 App 真实性证明，不作为未来链上 API 的授权依据。
 
-`com.dexwallet.app://wallet-return` 只导航到连接页，拒绝携带 query、fragment、用户信息或其他目标。钱包地址、网络和连接结果从 TON Connect 的桥接会话获取；回到前台同步产品会话，不自动重复业务 POST。Android 返回键返回上一页或将 App 放入后台。
+`com.dexwallet.app://wallet-return` 拒绝携带 query、fragment、用户信息或其他目标。冷启动进入连接页。连接或付款进行中收到回跳时保留当前页面，从 TON Connect 桥接会话获取实际结果。回到前台同步产品会话，不自动重复业务 POST。Android 返回键优先处理付款或钱包内部的返回步骤。
+
+[TON 连接器](../../frontend/apps/user/src/app/native/ton.ts)从 SDK 目录筛选支持 Android 同设备连接、具备远程桥接和 HTTPS 通用链接的钱包。Keeper 和 MyTonWallet 保留已验证的 Android 唤起方式，其他候选使用目录的 HTTPS 通用链接。候选可见不保证当前安装包可唤起、支持特定网络签名或已通过付款验收。未配置 manifest 时显示不可用。
+
+[管理页](../../frontend/apps/user/src/view/wallet-connections/index.tsx)保留当前选择。等待期间重新打开沿用同一连接请求，检查结果只读连接器状态，改选前取消未完成请求。无法唤起时仅展示目录提供的 HTTPS 官网链接。切换会先断开原连接。连接中断需手动重连，主动断开清理本账户的本机连接状态，保留业务记录。
 
 App 在加载业务模块前通过 `NativeState` 插件从 Android SharedPreferences 恢复本地状态，以同步缓存适配既有 Storage 调用；JWT、语言和原业务请求标识以原生持久数据为准。该插件在 Capacitor 插件线程使用 `commit()` 并检查成功结果，不能用 Preferences 插件的异步 `apply()` 回执代替落盘成功。登录/续签/退出完成及 API 发出前等待本地写入，写入失败则明确阻止请求，修复存储条件并重启后恢复，不能跳过原请求标识持久化后提交资金请求。Mini App 存储不变。TON Connect 协议会话材料通过 Capacitor Preferences 保存在 Android 应用私有偏好存储，并按产品用户 idx 隔离；重启实测暴露 WebView 连接存储丢失后改用此路径。关闭页面会停止其连接监听和后续存储写入，保留已保存状态以便恢复；取消连接清除本账户协议状态，切换先断开原钱包。SDK 分析上报已关闭。Android 禁止自动备份，并从设备迁移排除根目录和偏好存储。这些数据不是资金助记词/私钥。5.1 已另行建立 [Android 本机密钥库](Android本机密钥库.md)，不能把该 Preferences 路径当成资金密钥库。
 

@@ -1,42 +1,79 @@
-.identity-screen .local-wallets {
-  > h2, .wallet-tools h2 { margin: 0; font-size: 12px; color: var(--muted); font-weight: 400; }
-  .wallet-setup, .wallet-tools { display: grid; gap: 12px; margin-top: 12px; }
-  .wallet-setup {
-    h3, p { margin: 0; }
-    h3 { font-size: 22px; }
-    .muted { font-size: 14px; }
-    .adm-button { min-height: 48px; }
+// A translated title can wrap. Keep the scroll area above the raised home button.
+.mobile-shell:has(> main.wallet-screen) {
+  display: flex; flex-direction: column; height: 100dvh;
+  padding-bottom: calc(94px + env(safe-area-inset-bottom));
+  > main.wallet-screen { flex: 1; min-height: 0; height: auto; }
+  > .wallet-subheader { flex: none; }
+}
+
+.wallet-subheader [data-wallet-back] {
+  display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;
+  background: transparent; color: inherit; border: none; cursor: pointer;
+}
+
+.mobile-shell main.wallet-screen {
+  .wallet-stack, .wallet-tools {
+    display: grid; gap: 12px; align-content: start; grid-template-columns: minmax(0, 1fr);
+    min-width: 0; margin: 0; padding: 0; border: 0;
+  }
+  h2, h3, p, dl, dd, ol { margin: 0; }
+  h2 { font-size: 22px; line-height: 1.36; }
+  h3 { font-size: 16px; }
+  p, small, dd, .wallet-field, .wallet-tools h2 { color: var(--muted); }
+  small, dd, .wallet-field, .wallet-tools h2 { font-weight: 400; font-size: 12px; line-height: 18px; }
+  .adm-button { min-height: 48px; width: 100%; }
+  [role=alert], .wallet-attention { color: var(--gold); }
+  .wallet-verified { color: var(--green); }
+  .wallet-panel, .wallet-reminder, .wallet-tools a, .wallet-choice {
+    display: grid; gap: 8px; padding: 12px; min-width: 0; color: inherit;
+    border: 1px solid var(--line); border-radius: 16px; background: var(--card);
+    strong, dt { font-weight: 500; }
   }
   .wallet-reminder {
-    padding: 12px; background: var(--tile); color: var(--muted);
-    border: 1px solid var(--line); border-radius: 16px; font-size: 12px;
+    background: var(--tile); font-size: 12px; color: var(--muted); line-height: 18px;
+    &[role=alert] { color: var(--gold); }
   }
-  .wallet-tools a, .wallet-panel {
-    display: block; padding: 12px; color: inherit;
-    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  .wallet-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    > span { color: var(--muted); }
+    > bdi { text-align: end; }
+    small { margin-top: 6px; display: block; }
+    .adm-button, select { flex: 0 0 104px; width: 104px; }
   }
-  .wallet-tools a {
-    padding-right: 42px; background: var(--card) url('../settings/chevron.svg') no-repeat right 12px center;
-    strong { font-weight: 500; }
-    small { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .wallet-field { display: grid; gap: 8px; }
+  input:not([type=checkbox], [type=radio]), textarea, select {
+    width: 100%; min-width: 0; min-height: 56px; padding: 12px 16px; font: inherit; font-size: 16px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px; color: #f4f6f5;
+    &::placeholder { color: var(--muted); }
+    &:focus-visible { outline: 2px solid var(--green); }
   }
-  .wallet-refresh.adm-button { margin-top: 12px; width: 100%; }
-  .wallet-panel {
-    margin: 12px 0;
-    h2, h3 { font-size: 16px; margin: 0; }
-    summary { cursor: pointer; min-height: 44px; padding-block: 12px; border-top: 1px solid var(--line); }
-    .backup-checked { color: var(--green); }
-    .backup-needed { color: var(--gold); }
-    > .adm-button, .remove-wallet .adm-button { margin: 5px 6px 5px 0; }
+  select { min-height: 48px; font-size: 14px; border-radius: 12px; background: var(--tile); }
+  textarea { resize: vertical; min-height: 104px; line-height: 1.5; }
+  .wallet-choice {
+    grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; cursor: pointer;
+    small { grid-column: 1/-1; }
+    input {
+      appearance: none; width: 14px; height: 14px; margin: 0 8px 0 0;
+      border: 1px solid var(--muted); border-radius: 50%; cursor: pointer;
+      &:checked { background: var(--green); border-color: var(--green); }
+    }
+    &:has(:checked) { color: var(--green); background: #123329; }
   }
-  .local-actions { display: grid; gap: 10px; }
-  label { display: block; margin: 12px 0; }
-  input:not([type=checkbox]), textarea, select {
-    display: block; box-sizing: border-box; width: 100%; padding: 10px; margin-top: 7px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--tile); font: inherit; font-size: 16px; color: inherit;
+  .local-addresses dd { user-select: text; overflow-wrap: anywhere; }
+  .mnemonic-words {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+    padding: 0; list-style: none; counter-reset: position; user-select: none; -webkit-user-select: none;
+    font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums;
+    li {
+      background: var(--card); border-radius: 12px; display: flex; gap: 8px; padding: 8px; counter-increment: position;
+      &::before { content: counter(position, decimal-leading-zero); color: var(--muted); }
+    }
   }
-  input[type=checkbox] { margin-right: 8px; }
-  .local-addresses { div { margin: 12px 0; } dt { font-weight: 600; } dd { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 14px; } }
-  .mnemonic-words { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 12px 25px; padding-left: 28px; user-select: none; -webkit-user-select: none; font-size: 14px; }
-  .remove-wallet { padding: 12px; background: var(--tile); color: var(--gold); border-radius: 8px; }
+  .wallet-tools a, .provider-list .adm-button {
+    text-align: start; padding-right: 42px; background: var(--card) url('../settings/chevron.svg') no-repeat right 12px center;
+  }
+  @media (max-width: 375px) {
+    .mnemonic-words { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wallet-row { flex-wrap: wrap; }
+  }
 }
