@@ -75,6 +75,68 @@ func signedMiniAppLaunch(t *testing.T, proofs *authlogic.Proofs, id int64, nonce
 	return q.Encode()
 }
 
+func sessionTestService(t *testing.T, owner *testenv.Run) (*shared.ServiceContext, *sessionMail, *authlogic.Proofs) {
+	t.Helper()
+	c, err := config.Load("../../etc/platform.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Environment = "integration_" + owner.ID
+	c.RocketMQ.Enabled = false
+	c.Redis.Address = testenv.RedisAddress
+	cfg := authlogic.DefaultConfig()
+	cfg.Secret = "test-only-auth-operation-secret-32"
+	cfg.TelegramEnabled = true
+	cfg.BotToken = sessionTestBot
+	c.Auth = &cfg
+	c.Session = &session.Config{Secret: sessionTestSecret}
+	s, err := shared.NewServiceContext(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil && !errors.Is(err, redis.ErrClosed) {
+			t.Error(err)
+		}
+	})
+	mail := &sessionMail{codes: map[string]string{}}
+	cfg.EmailEnabled = true
+	proofs := authlogic.NewProofs(s.Redis, s.Namespace, cfg.Secret)
+	s.Auth, err = authlogic.New(cfg, s.Users, proofs, mail, sessionLimit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, mail, proofs
+}
+
+func sessionTestHandler(t *testing.T, s *shared.ServiceContext) http.Handler {
+	t.Helper()
+	environment := s.Config.Environment
+	// The local App transport uses a dev origin; data, cache keys and token
+	// issuer keep the isolated namespace already assembled for this run.
+	s.Config.CORSOrigins = []string{httpapi.TestAppOrigin}
+	s.Config.Environment = "local"
+	app, rt, err := Build(s)
+	s.Config.Environment = environment
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Report = func(context.Context, httpapi.Event) {}
+	adapter, err := rest.NewServerless(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		rt.Stop()
+		drain, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := rt.Wait(drain); err != nil {
+			t.Error(err)
+		}
+	})
+	return rt.Middleware(http.HandlerFunc(adapter.Serve))
+}
+
 func TestProductSessionHTTP(t *testing.T) {
 	ctx := context.Background()
 	name, dsn, db, err := testRun.NewDatabase(ctx, "session_http")
@@ -99,59 +161,9 @@ func TestProductSessionHTTP(t *testing.T) {
 	parsed.MultiStatements = false
 	t.Setenv("DEXWALLET_MYSQL_DSN", parsed.FormatDSN())
 	t.Setenv("DEXWALLET_ID_SECRET", "test-only-key123")
-	c, err := config.Load("../../etc/platform.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Environment = "integration_" + testRun.ID
-	c.RocketMQ.Enabled = false
-	c.Redis.Address = testenv.RedisAddress
-	cfg := authlogic.DefaultConfig()
-	cfg.Secret = "test-only-auth-operation-secret-32"
-	cfg.TelegramEnabled = true
-	cfg.BotToken = sessionTestBot
-	c.Auth = &cfg
-	c.Session = &session.Config{Secret: sessionTestSecret}
-	s, err := shared.NewServiceContext(ctx, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := s.Close(); err != nil && !errors.Is(err, redis.ErrClosed) {
-			t.Error(err)
-		}
-	}()
-	mail := &sessionMail{codes: map[string]string{}}
-	cfg.EmailEnabled = true
-	proofs := authlogic.NewProofs(s.Redis, s.Namespace, cfg.Secret)
-	s.Auth, err = authlogic.New(cfg, s.Users, proofs, mail, sessionLimit{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The local App transport uses a dev origin; data, cache keys and token
-	// issuer keep the isolated namespace already assembled for this run.
-	s.Config.CORSOrigins = []string{httpapi.TestAppOrigin}
-	s.Config.Environment = "local"
-	app, rt, err := Build(s)
-	s.Config.Environment = c.Environment
-	if err != nil {
-		t.Fatal(err)
-	}
-	rt.Report = func(context.Context, httpapi.Event) {}
-	adapter, err := rest.NewServerless(app)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(rt.Middleware(http.HandlerFunc(adapter.Serve)))
+	s, mail, proofs := sessionTestService(t, testRun)
+	ts := httptest.NewServer(sessionTestHandler(t, s))
 	defer ts.Close()
-	defer func() {
-		rt.Stop()
-		drain, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		if err := rt.Wait(drain); err != nil {
-			t.Error(err)
-		}
-	}()
 	origin := ""
 	call := func(method, path, token string, input any, wantStatus int, wantCode string) (http.Header, json.RawMessage) {
 		t.Helper()
@@ -466,6 +478,11 @@ func TestProductSessionHTTP(t *testing.T) {
 	call("GET", "/v1/user/accounts", tgToken, nil, 403, "PERMISSION_DENIED")
 	call("GET", "/v1/user/account-entries", tgToken, nil, 403, "PERMISSION_DENIED")
 	call("GET", "/v1/user/account-holds", tgToken, nil, 403, "PERMISSION_DENIED")
+	if os.Getenv("DEXWALLET_TRANSFER_RECOVERY_BROWSER") == "1" {
+		t.Run("TransferRecoveryBrowser", func(t *testing.T) {
+			checkTransferRecoveryBrowser(t, s, proofs)
+		})
+	}
 	// Close only this test client's connection pool, never the shared Redis server.
 	if err = s.Redis.Close(); err != nil {
 		t.Fatal(err)

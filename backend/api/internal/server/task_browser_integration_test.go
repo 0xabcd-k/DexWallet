@@ -69,13 +69,21 @@ func checkTaskBrowser(t *testing.T, s *shared.ServiceContext, api http.Handler) 
 
 func runUserBrowser(t *testing.T, ctx context.Context, api http.Handler, script string, input map[string]string) {
 	t.Helper()
+	site := httptest.NewServer(userBrowserHandler(api))
+	defer site.Close()
+	runBrowserDriver(t, ctx, site.URL, script, input)
+}
+
+func userBrowserHandler(api http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", http.StripPrefix("/api", api))
 	mux.Handle("/", http.FileServer(http.Dir("../../../../frontend/apps/user/dist")))
-	site := httptest.NewServer(mux)
-	defer site.Close()
+	return mux
+}
 
-	input["origin"] = site.URL
+func runBrowserDriver(t *testing.T, ctx context.Context, origin, script string, input map[string]string) {
+	t.Helper()
+	input["origin"] = origin
 	payload, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
