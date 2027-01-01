@@ -1,44 +1,203 @@
-.mobile-shell main.task-detail .invitation-results {
-  padding: 20px 24px 0;
-  text-align: left;
+.mobile-shell:has(main.invitation-results) { background: #090b0d; }
+.mobile-shell main.task-detail.task-journey.invitation-results {
+  --gold: #f4c95d;
+  --invite-card: #161c1c;
+  --invite-line: #33403d;
+  --invite-panel: #15191c;
+  font-variant-numeric: tabular-nums;
   color-scheme: dark;
-  h1 { display: flex; justify-content: center; align-items: center; min-height: 44px; margin: 0 30px 20px; font-size: 20px; text-align: center; letter-spacing: normal; }
-  h2 { font-size: 16px; line-height: 1.35; margin: 0; }
-  p, time { color: #b7cbc2; font-size: 14px; }
-  button:where(:not(.task-primary)) { border: 0; background: none; padding: 0 8px; font: inherit; color: #88e5bd; }
-  header, footer, .invitation-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .invitation-links { flex-wrap: wrap; margin-top: 10px; font-size: 14px; }
-  .invitation-summary {
-    dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; margin: 0; border-radius: 16px; background: #32463f; border: 1px solid #32463f; }
-    dl > div { position: relative; display: grid; align-content: space-between; gap: 6px; min-width: 0; padding: 15px 12px; background: #12251f; }
-    dl.long-totals > div:nth-child(n+3) { grid-column: 1 / -1; }
-    dl > div:focus-within { box-shadow: inset 0 0 0 2px #6bdeae; }
-    dt { color: #bbd0c7; font-size: 13px; }
-    dt button { display: block; text-align: left; padding: 0; color: inherit; min-height: 0; }
-    dt button::after { content: ''; position: absolute; inset: 0; }
-    dd { margin: 0; color: #f7fff9; font-size: 24px; line-height: 1.2; font-weight: 650; text-align: left; font-variant-numeric: tabular-nums; }
-    dd span { margin-right: 3px; color: #f4c95d; font-size: .86em; }
+
+  .task-stage { gap: 0; min-height: calc(var(--stage-height) - 20px); }
+  .stage-header { margin: 0; gap: 14px; }
+  .stage-header .stage-back, .task-text { padding: 0; }
+  .task-primary { min-height: 52px; background: #56eca2; font-size: 16px; }
+  .stage-actions { padding-top: 16px; }
+  h2, h3, p { margin: 0; }
+  h2 { font-size: 18px; }
+  h3 { font-size: 15px; font-weight: 600; }
+  p, time, small { color: var(--secondary); font-size: 13px; }
+  [role=alert] { color: #ffb4a3; }
+  [role=alert], p[role=status] { margin-block: 12px; }
+  header:not(.stage-header), nav {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    a, button { font-size: 13px; }
   }
-  [role='tablist'] { display: flex; margin: 18px 0 12px; border-bottom: 1px solid #32463f; }
-  [role='tab'] { flex: 1; color: #b7cbc2; border-bottom: 2px solid transparent; font-weight: 600; }
-  [aria-selected='true'] { color: #8cebbf; border-color: #37e29f; }
-  details, article { background: #11231d; border: 1px solid #304a40; border-radius: 16px; padding: 0 16px; }
-  summary { min-height: 44px; padding: 11px 0; cursor: pointer; color: #99e9c5; }
-  form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; padding: 4px 0 16px; }
-  label { display: grid; gap: 6px; min-width: 0; color: #c5d8cf; font-size: 13px; align-content: space-between; }
-  label:nth-child(-n+2), [role=alert], footer { grid-column: 1 / -1; }
-  input, select { display: block; width: 100%; padding: 8px; min-width: 0; min-height: 44px; color: #f4f8f5; background: #091713; border-radius: 10px; border: 1px solid #415f53; font: inherit; font-size: 14px; }
-  footer button { flex: 1; }
-  [role=alert] { margin: 4px 0; color: #ffbdb5; }
-  article { padding: 16px 16px 4px; margin: 12px 0; }
-  article h2 { min-width: 0; }
-  article strong { color: #f6cf70; font-size: 17px; text-align: right; }
-  article p { margin: 6px 0; }
-  article time { display: block; font-size: 13px; }
-  article button:not(.task-primary) { padding: 0; }
-  @media (max-width: 370px) {
-    padding-inline: 16px;
-    label { grid-column: 1 / -1; }
-    .invitation-summary dd { font-size: 20px; }
+  .invite-tools, .invite-pages {
+    flex-wrap: wrap;
+    a, button { color: var(--secondary); }
+    button:last-child { margin-left: auto; }
+  }
+  .invite-pages:empty { display: none; }
+  .invite-pages button { color: var(--green); }
+  .invite-section {
+    margin: 32px 0 13px;
+    min-height: 44px; display: flex; align-items: center;
+    &, h2 { font-size: 20px; }
+    button { color: var(--gold); }
+  }
+
+  .invite-totals {
+    margin-top: 18px;
+    header { min-height: 44px; margin-bottom: 6px; }
+    dl {
+      background: var(--invite-panel); border-radius: 16px; border: 1px solid var(--line);
+      margin: 0; gap: 0; grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    dl > div {
+      position: relative; padding: 12px 18px 16px; min-height: 100px;
+      &:focus-within { box-shadow: inset 0 0 0 2px var(--green); border-radius: 12px; }
+      &:nth-child(odd)::after, &:nth-child(n+3)::before { content: ''; position: absolute; background: var(--line); }
+      &:nth-child(odd)::after { width: 1px; right: 0; inset-block: 18px; }
+      &:nth-child(n+3)::before { height: 1px; top: 0; inset-inline: 0 18px; }
+      &:nth-child(3)::before { inset-inline: 18px 0; }
+    }
+    dt a { color: var(--secondary); min-height: 0; display: block; }
+    dt a::after { content: ''; position: absolute; inset: 0; }
+    dd {
+      display: flex; align-items: center; gap: 5px; margin-top: 6px;
+      color: #f4f6f5; font-size: 30px; font-weight: 600; line-height: 1.25; text-align: left;
+      img { flex: none; }
+    }
+    dl.long-totals > div:nth-child(n+3) {
+      grid-column: 1 / -1;
+      &::after { display: none; }
+      &::before { inset-inline: 18px; }
+      dd { font-size: 19px; }
+    }
+    &.compact {
+      margin-top: 12px;
+      h2 { font-size: 14px; color: var(--secondary); font-weight: 500; }
+      header { min-height: 28px; }
+      dl > div { min-height: auto; padding: 8px 12px; }
+      dt { font-size: 12px; }
+      dd { font-size: 16px; margin-top: 2px; }
+    }
+  }
+  .invite-recent {
+    margin: 18px 0 8px; min-height: 44px;
+    h2 { font-size: 17px; }
+    a { color: var(--secondary); }
+  }
+  .invite-card, .invite-row {
+    display: flex; justify-content: flex-start; align-items: center; gap: 12px; color: inherit; width: 100%;
+    > div { min-width: 0; flex: 1; }
+    p { margin-top: 3px; }
+    time { font-size: 11px; display: block; }
+    strong { font-size: 19px; font-weight: 600; max-width: 50%; color: #edca78; text-align: right; }
+  }
+  .invite-row {
+    min-height: 82px; padding: 10px 0; border-bottom: 1px solid var(--line);
+    .task-avatar { width: 38px; height: 38px; color: #c8d2ce; font-size: 14px; font-weight: 500; }
+    p { font-size: 12px; }
+    strong { color: var(--green); }
+    strong img { margin-right: 5px; vertical-align: middle; }
+  }
+  .invite-card, .invite-details, .invite-field, .invite-types button {
+    background: var(--invite-card); border: 1px solid var(--invite-line); border-radius: 18px;
+  }
+  .invite-card {
+    align-items: flex-start; padding: 14px 19px 10px; min-height: 92px;
+    p { color: #adb7b4; }
+    time { color: #9bafa6; }
+  }
+  article + article .invite-card, .invite-card + .invite-card { margin-top: 14px; }
+  .invite-friends .invite-card {
+    display: grid; grid-template-columns: 44px minmax(0, 1fr) auto;
+    padding: 14px 18px; min-height: 90px; gap: 6px 14px;
+    .task-avatar { align-self: center; grid-row: 1 / 3; background: #25392e; color: var(--gold); border-radius: 50%; font-size: 16px; }
+    > div { display: contents; }
+    h3 { grid-area: 1 / 2; }
+    time { grid-area: 1 / 3; color: #adb7b4; }
+    small { grid-area: 2 / 2 / 3 / -1; font-size: 12px; }
+  }
+  .invite-empty { margin-top: 16px; p { margin-top: 14px; } }
+  .invite-credit {
+    min-height: 211px; display: grid; text-align: center; align-content: center; gap: 10px;
+    h2 { font-size: 16px; color: #adb7b4; font-weight: 500; }
+    strong { font-size: 42px; color: #edca78; line-height: 1.3; }
+  }
+  .invite-details {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); margin: 0; padding: 2px 19px; gap: 0;
+    dt, dd { display: flex; align-items: center; min-height: 54px; padding: 10px 0; font-size: 14px; }
+    dt { color: #adb7b4; }
+    dd { justify-content: flex-end; color: inherit; font-weight: 500; }
+    time { color: inherit; font-size: inherit; }
+    dt:not(:first-child), dd:not(:first-of-type) { border-top: 1px solid var(--invite-line); }
+  }
+  .invite-applied, .invite-calendar, .invite-options, .invite-filters input {
+    border-radius: 16px; border: 1px solid var(--line); background: var(--invite-panel);
+  }
+  .invite-applied {
+    margin: 27px 0 16px; padding: 0 14px 12px; color: var(--secondary);
+    h2, div { font-weight: 400; font-size: 13px; }
+    div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+    div + div { margin-top: 9px; justify-content: space-between; }
+    strong, bdi { color: #f4f6f5; font-size: 14px; font-weight: 500; }
+  }
+  .invite-filters {
+    display: flex; flex-direction: column; flex: 1; padding-top: 42px;
+    > h3 { font-size: 16px; font-weight: 500; margin: 36px 0 10px; }
+    .stage-actions .task-text { color: var(--gold); }
+    .invite-types, .invite-keypad { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+    .invite-types {
+      margin-top: 20px;
+      button { font: inherit; color: #adb7b4; border-radius: 14px; padding: 4px; min-height: 46px; }
+      button[aria-pressed=true] { color: var(--gold); background: #28372e; }
+    }
+    .invite-field {
+      min-height: 54px; display: flex; align-items: center; color: #adb7b4; font: inherit;
+      justify-content: flex-start; text-align: left; padding: 0 19px;
+      button { color: inherit; flex: 1; min-width: 0; min-height: 54px; justify-content: flex-start; }
+      button + button { justify-content: flex-end; }
+      &:has(button)::after { content: '—'; order: 1; }
+      button:last-child { order: 2; }
+    }
+    label { margin-top: -16px; font-size: 16px; }
+    input { min-height: 49px; border-radius: 12px; color: #f4f6f5; font-size: 16px; padding: 0 14px; margin-top: 12px; }
+    > p { margin: 28px 0 10px; }
+    > p[role=alert] { margin: 8px 0; }
+    > p[role=alert] + p { margin-top: 0; }
+    .invite-options {
+      padding-inline: 14px; border-radius: 12px; max-height: 222px; overflow-y: auto;
+      .task-text { justify-content: space-between; color: inherit; width: 100%; min-height: 46px; gap: 8px; text-align: left; }
+      button + button { border-top: 1px solid var(--line); }
+    }
+    .invite-keypad {
+      margin-top: 18px;
+      button { background: #1c2227; border: none; border-radius: 8px; color: inherit; font: inherit; font-size: 16px; }
+    }
+    .invite-calendar {
+      margin-top: 10px; padding: 10px 6px 18px;
+      header button { font-size: 22px; color: inherit; min-width: 44px; }
+      > div { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
+      span { font-size: 12px; line-height: 40px; color: var(--secondary); }
+      .task-text { color: inherit; border-radius: 9px; min-height: 42px; }
+      [aria-pressed=true] { background: #214132; color: var(--green); }
+    }
+    .stage-secondary { margin-top: 38px; }
+  }
+  @media (max-width: 374px) {
+    .stage-header h1 { font-size: 17px; }
+    .invite-totals dl > div { padding-inline: 11px; }
+    .invite-card { padding-inline: 12px; }
+    .invite-friends .invite-card { padding-inline: 10px; gap: 6px 9px; }
+    .invite-field { font-size: 13px; }
+  }
+  @media (max-height: 715px) {
+    .stage-actions { gap: 2px; padding-top: 6px; }
+    .invite-filters {
+      padding-top: 12px;
+      .invite-types { margin-top: 8px; }
+      > h3 { margin: 10px 0 6px; }
+      label { margin-top: 0; }
+      > p { margin-top: 12px; }
+      .invite-calendar { margin-top: 0; }
+    }
+    .invite-friends .invite-card { min-height: 80px; padding-block: 10px; }
+    .invite-friends .invite-card + .invite-card { margin-top: 8px; }
+    .invite-details dt, .invite-details dd { min-height: 46px; padding-block: 6px; }
+    .invite-filters .stage-secondary { margin-top: 8px; }
+    .invite-credit { min-height: 100px; }
+    .invite-section { margin-block: 10px; }
   }
 }

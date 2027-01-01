@@ -1,8 +1,8 @@
 import { decodeData, isRecord, type Decoder } from '@dexwallet/api-client';
-import type { ClaimPreviewData, TaskClaimRequest, TaskCompletionData, TaskCompletionListData, TaskInvitationData, RewardSummaryData, RewardGrantData, InvitationEarningsData, ReferralFriendsData } from '@dexwallet/api-contract/platform';
+import type { ClaimPreviewData, TaskClaimRequest, TaskCompletionData, TaskCompletionListData, TaskInvitationData, RewardSummaryData, RewardGrantData, InvitationEarningData, InvitationEarningsData, ReferralFriendsData } from '@dexwallet/api-contract/platform';
 import { userRequest } from './account';
 
-const validIdx = (v: unknown): v is string => typeof v === 'string' && /^0\d{16,19}$/.test(v);
+export const validIdx = (v: unknown): v is string => typeof v === 'string' && /^0\d{16,19}$/.test(v);
 const whole = (v: unknown) => typeof v === 'string' && /^(0|[1-9]\d*)$/.test(v);
 function validGrant(v: unknown): boolean {
   return isRecord(v) && validIdx(v.idx) && validIdx(v.taskIdx) && validIdx(v.completionIdx) && validIdx(v.voucherIdx) &&
@@ -55,11 +55,15 @@ export const getInvitation = (idx: string, signal: AbortSignal) => userRequest(`
 export const getRewardSummary = (signal: AbortSignal) => userRequest('/v1/user/reward-summary', value => {
   const data = decodeData<RewardSummaryData>(value);
   if (typeof data.pro !== 'boolean' || !whole(data.proProgress)) throw new TypeError('Invalid Pro status');
+  if (typeof data.firstCompleted !== 'boolean' ||
+    ![data.friendCount, data.assistanceCount].every(n => Number.isInteger(n) && n >= 0) ||
+    !whole(data.assistancePoints) || !whole(data.commissionPoints)) throw new TypeError('Invalid invitation totals');
   return data;
 }, { signal });
 export const getRewardGrant = (idx: string, signal: AbortSignal) => userRequest(`/v1/user/reward-grants/${encodeURIComponent(idx)}`, value => {
   const data = decodeData<RewardGrantData>(value);
-  if (!validGrant(data) || data.idx !== idx) throw new TypeError('Invalid reward grant');
+  if (!validGrant(data) || data.idx !== idx || typeof data.taskTitle !== 'string' ||
+    !validTime(data.createdAt)) throw new TypeError('Invalid reward grant');
   return data;
 }, { signal });
 
@@ -70,12 +74,39 @@ export interface EarningsFilter {
   to: string;
 }
 
-export function getInvitationEarnings(filter: EarningsFilter, before: string, signal: AbortSignal) {
-  const params = new URLSearchParams({ ...filter, before, limit: '20' });
-  return userRequest(`/v1/user/invitation-earnings?${params}`, decodeData<InvitationEarningsData>, { signal });
+function validTime(value: unknown) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+export function validInvitationEarning(item: unknown): item is InvitationEarningData {
+  return isRecord(item) && validIdx(item.grantIdx) && validIdx(item.peerIdx) && typeof item.peerNickname === 'string' &&
+    typeof item.taskTitle === 'string' && whole(item.points) && validTime(item.createdAt) &&
+    (item.reason === 'assistance' || item.reason === 'commission');
+}
+
+export function getInvitationEarnings(filter: EarningsFilter, before: string, signal: AbortSignal, limit = 20) {
+  const params = new URLSearchParams({ ...filter, before, limit: String(limit) });
+  return userRequest(`/v1/user/invitation-earnings?${params}`, value => {
+    const data = decodeData<InvitationEarningsData>(value);
+    if (!Array.isArray(data.items) || (data.nextCursor && !validIdx(data.nextCursor))) throw new TypeError('Invalid earnings page');
+    for (const item of data.items) {
+      if (!validInvitationEarning(item) ||
+        (filter.friendIdx && filter.friendIdx !== item.peerIdx) || (filter.reason !== 'all' && filter.reason !== item.reason)) {
+        throw new TypeError('Invalid invitation earning');
+      }
+    }
+    return data;
+  }, { signal });
 }
 
 export function getReferralFriends(before: string, signal: AbortSignal) {
   const params = new URLSearchParams({ before, limit: '20' });
-  return userRequest(`/v1/user/referral-friends?${params}`, decodeData<ReferralFriendsData>, { signal });
+  return userRequest(`/v1/user/referral-friends?${params}`, value => {
+    const data = decodeData<ReferralFriendsData>(value);
+    if (!Array.isArray(data.items) || (data.nextCursor && !validIdx(data.nextCursor)) || data.items.some(friend =>
+      !validIdx(friend.userIdx) || typeof friend.nickname !== 'string' || !validTime(friend.boundAt))) {
+      throw new TypeError('Invalid bound friends');
+    }
+    return data;
+  }, { signal });
 }

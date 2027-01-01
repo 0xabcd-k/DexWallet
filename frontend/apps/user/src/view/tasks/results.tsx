@@ -2,13 +2,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router';
 import { Button } from 'antd-mobile';
 import { formatTime, useTranslation } from '@dexwallet/i18n';
-import type { RewardGrantData, TaskCompletionData, TaskCompletionListData, TaskInvitationData } from '@dexwallet/api-contract/platform';
-import { getCompletion, getCompletions, getInvitation, getRewardGrant } from '../../api/task-rewards';
+import type { InvitationEarningData, RewardGrantData, TaskCompletionData, TaskCompletionListData, TaskInvitationData } from '@dexwallet/api-contract/platform';
+import { getCompletion, getCompletions, getInvitation, getRewardGrant, validInvitationEarning } from '../../api/task-rewards';
 import { Failure, useAuth } from '../../auth/context';
 import { isRecord } from '@dexwallet/api-client';
 import { safeReturn } from '../../app/navigation';
 import { RewardLines, TaskStage, useTaskOrigin } from './stage';
 import { TaskScreen } from './screen';
+import { InvitationTime } from './invitation-rows';
 
 export function GrantResult({ data }: { data: RewardGrantData }) {
   const { t } = useTranslation();
@@ -124,18 +125,34 @@ export function CompletionDetail() {
 }
 
 export function RewardGrantDetail() {
-  const auth = useAuth(); const { idx = '' } = useParams();
+  const { session } = useAuth();
+  const { idx = '' } = useParams();
   const { state } = useLocation();
-  const source = isRecord(state) && state.owner === auth.session.credential?.idx && state.grantIdx === idx &&
-    typeof state.peerIdx === 'string' && typeof state.peerNickname === 'string'
-    ? { from: state.from, peerIdx: state.peerIdx, peerNickname: state.peerNickname } : undefined;
+  const { t } = useTranslation();
   const origin = safeReturn(state, '');
-  const from = /^\/(records|balance|wallet|task-completions|tasks)(\/|\?|$)/.test(origin) ? origin : safeReturn(source, '/invitations');
+  const item = isRecord(state) && state.owner === session.credential?.idx && origin.split('?')[0] === '/invitations'
+    ? state.earning : undefined;
+  const key = `${session.generation}:${idx}`;
+  if (validInvitationEarning(item) && item.grantIdx === idx) {
+    return <main className="task-detail task-journey invitation-results">
+      <TaskStage title={t('inviteDetail')} back={origin}>
+        <StoredResult key={key} idx={idx} grant peer={item} />
+        <div className="stage-actions">
+          <Link to="/records?kind=task_points" state={{ from: `/reward-grants/${idx}`, taskParent: state }}>{t('records')}</Link>
+          <Link className="task-primary" to={origin} state={state.taskParent} replace>
+            {t(origin === '/invitations' ? 'inviteHome' : 'inviteBackToEarnings')}
+          </Link>
+        </div>
+      </TaskStage>
+    </main>;
+  }
+  const from = /^\/(records|balance|wallet|task-completions|tasks)(\/|\?|$)/.test(origin) ? origin : '/invitations';
   return <TaskScreen from={from} backState={state?.taskParent}>
-    <div className="task-summary"><StoredResult key={`${auth.session.generation}:${idx}`} idx={idx} grant peer={source} /></div>
+    <div className="task-summary"><StoredResult key={key} idx={idx} grant /></div>
   </TaskScreen>;
 }
-function StoredResult({ idx, grant, peer }: { idx: string; grant: boolean; peer?: { peerIdx: string; peerNickname: string } | undefined }) {
+
+function StoredResult({ idx, grant, peer }: { idx: string; grant: boolean; peer?: InvitationEarningData }) {
   const location = useLocation();
   const { t, i18n } = useTranslation(); const [data, setData] = useState<TaskCompletionData>(); const [award, setAward] = useState<RewardGrantData>();
   const [error, setError] = useState<unknown>(); const [revision, setRevision] = useState(0);
@@ -154,10 +171,30 @@ function StoredResult({ idx, grant, peer }: { idx: string; grant: boolean; peer?
         : <p role="status">{t('common:loading')}</p>}
     </TaskStage>;
   }
+  if (peer) {
+    const mismatch = award && (award.points !== peer.points || award.reason !== peer.reason ||
+      award.taskTitle !== peer.taskTitle || award.createdAt !== peer.createdAt);
+    if (mismatch || error !== undefined) return <>
+      {mismatch ? <p role="alert">{t('inviteMismatch')}</p> : <Failure error={error} />}
+      <button className="stage-secondary" onClick={() => { setAward(undefined); setRevision(n => n + 1); }}>{t('common:retry')}</button>
+    </>;
+    if (!award) return <p role="status">{t('common:loading')}</p>;
+    return <>
+      <div className="invite-credit">
+        <h2>{t(`inviteReason_${award.reason}`)}</h2>
+        <strong>+{award.points} <span aria-hidden="true">✦</span></strong>
+      </div>
+      <dl className="invite-details">
+        <dt>{t('inviteSource')}</dt><dd><bdi>{peer.peerNickname || t('defaultNickname')}</bdi></dd>
+        <dt>{t('inviteFriendIdx')}</dt><dd>{peer.peerIdx}</dd>
+        <dt>{t('inviteTask')}</dt><dd>{award.taskTitle}</dd>
+        <dt>{t('inviteCredited')}</dt><dd><InvitationTime at={award.createdAt} /></dd>
+      </dl>
+    </>;
+  }
   return <section className="grant-detail">
     {award && <>
       <h1>{award.taskTitle}</h1>
-      {peer && <p>{t('inviteSource')} · {peer.peerNickname} {peer.peerIdx}</p>}
       <p>{t('inviteCredited')} · {formatTime(Date.parse(award.createdAt), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en')}</p>
       <GrantResult data={award} />
     </>}

@@ -1,24 +1,37 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
-import { formatTime, useTranslation } from '@dexwallet/i18n';
-import type { InvitationEarningsData, ReferralFriendsData } from '@dexwallet/api-contract/platform';
-import { getInvitationEarnings, getReferralFriends, type EarningsFilter } from '../../api/task-rewards';
+import { useTranslation } from '@dexwallet/i18n';
+import type { InvitationEarningsData } from '@dexwallet/api-contract/platform';
+import { getInvitationEarnings, type EarningsFilter } from '../../api/task-rewards';
 import { safeReturn } from '../../app/navigation';
 import { Failure, useAuth } from '../../auth/context';
-import { TaskScreen } from './screen';
+import { Avatar } from './avatar';
+import { TaskStage } from './stage';
 import { useRewardSummary } from './use-reward-summary';
+import { FriendList, InvitationTime, useInvitationOrigin } from './invitation-rows';
+import { emptyFilter, filterIssue, InvitationFilters } from './invitation-filters';
+import points from '../draws/icons/points.svg';
+import smallPoints from './icons/invitation-points.svg';
 import './invitation-results.less';
 
-const empty: EarningsFilter = { friendIdx: '', reason: 'all', from: '', to: '' };
-const reasons = ['all', 'assistance', 'commission'] as const;
-type Tab = 'friends' | 'earnings';
+const home = '/invitations';
+const friends = home + '?tab=friends';
+const recentCount = 3;
+function earningsQuery(filter: EarningsFilter, before = '') {
+  const query = new URLSearchParams({ tab: 'earnings' });
+  if (filter.reason !== 'all') query.set('reason', filter.reason);
+  if (filter.friendIdx) query.set('friendIdx', filter.friendIdx);
+  if (filter.from) query.set('from', filter.from);
+  if (filter.to) query.set('to', filter.to);
+  if (before) query.set('before', before);
+  return query;
+}
 
 export default function InvitationResults() {
   const { session } = useAuth();
-  const location = useLocation();
-  return <TaskScreen from={safeReturn(location.state, '/rewards')}>
+  return <main className="task-detail task-journey invitation-results">
     <Results key={session.generation} />
-  </TaskScreen>;
+  </main>;
 }
 
 function Results() {
@@ -26,125 +39,155 @@ function Results() {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [revision, setRevision] = useState(0);
-  const { data, error } = useRewardSummary(revision);
-  const tab = params.get('tab') === 'friends' ? 'friends' : 'earnings';
+  const summary = useRewardSummary(revision);
+  const refresh = () => setRevision(n => n + 1);
+  const tab = params.get('tab');
+  const before = params.get('before') ?? '';
+  const reason = params.get('reason');
   const filter: EarningsFilter = {
     friendIdx: params.get('friendIdx') ?? '', from: params.get('from') ?? '', to: params.get('to') ?? '',
-    reason: reasons.find(reason => reason === params.get('reason')) ?? 'all',
+    reason: reason === 'assistance' || reason === 'commission' ? reason : 'all',
   };
-  function show(next: Tab, applied = filter, before = '') {
-    const query = new URLSearchParams();
-    if (next === 'friends') query.set('tab', next);
-    if (applied.friendIdx) query.set('friendIdx', applied.friendIdx);
-    if (applied.reason !== 'all') query.set('reason', applied.reason);
-    if (applied.from) query.set('from', applied.from);
-    if (applied.to) query.set('to', applied.to);
-    if (before) query.set('before', before);
-    setParams(query, { replace: true, state: location.state });
+  const overview = !tab && !before && !params.has('reason') && !filter.friendIdx && !filter.from && !filter.to;
+  const back = safeReturn(location.state, overview ? '/rewards' : home);
+  const replace = (query: URLSearchParams) => setParams(query, { replace: true, state: location.state });
+  if (tab === 'friends') {
+    return <TaskStage title={t('invite_friends')} back={back}>
+      <h2 className="invite-section">{t('inviteMyFriends')}</h2>
+      <FriendList key={before} before={before} page={cursor => {
+        const query = new URLSearchParams({ tab: 'friends' });
+        if (cursor) query.set('before', cursor);
+        replace(query);
+      }} />
+      <div className="stage-actions"><HomeLink /></div>
+    </TaskStage>;
   }
-  return <section className="invitation-results">
-    <h1>{t('inviteResults')}</h1>
-    <section className="invitation-summary" aria-labelledby="invitation-summary-title">
-      <header><h2 id="invitation-summary-title">{t('inviteLifetime')}</h2>
-        <button onClick={() => setRevision(n => n + 1)}>{t('inviteRefresh')}</button>
-      </header>
-      {data && <dl className={Math.max(data.assistancePoints.length, data.commissionPoints.length) > 8 ? 'long-totals' : undefined}>
-        <div><dt><button onClick={() => show('friends')}>{t('inviteBoundFriends')}</button></dt><dd>{data.friendCount}</dd></div>
-        <div><dt><button onClick={() => show('earnings', { ...empty, reason: 'assistance' })}>{t('inviteValidHelps')}</button></dt><dd>{data.assistanceCount}</dd></div>
-        <div><dt><button onClick={() => show('earnings', { ...empty, reason: 'assistance' })}>{t('inviteHelpPoints')}</button></dt><dd><span aria-hidden="true">☆</span>{data.assistancePoints}</dd></div>
-        <div><dt><button onClick={() => show('earnings', { ...empty, reason: 'commission' })}>{t('inviteCommissionPoints')}</button></dt><dd><span aria-hidden="true">☆</span>{data.commissionPoints}</dd></div>
-      </dl>}
-      {error !== undefined && <Failure error={error} />}
-      {!data && error === undefined && <p role="status">{t('common:loading')}</p>}
-    </section>
-    <p>{t('inviteBoundary')}</p>
-    {data && <Link className="task-primary" to="/tasks" state={{ from: '/invitations' }}>
-      {t(data.firstCompleted ? 'inviteChooseTask' : 'claimFirstGuide')}
-    </Link>}
-    <div role="tablist" aria-label={t('inviteResults')}>
-      {(['earnings', 'friends'] as const).map(value => <button type="button" key={value} role="tab"
-        aria-selected={tab === value} onClick={() => show(value)}>{t(`invite_${value}`)}</button>)}
-    </div>
-    <Activity key={`${location.search}:${revision}`} tab={tab} before={params.get('before') ?? ''}
-      filter={filter} show={show} />
-    <nav className="invitation-links"><Link to="/rewards">{t('claimRewardOverview')}</Link>
-      <Link to="/task-completions">{t('claimHistory')}</Link></nav>
+  return <Earnings key={location.search + ':' + revision} overview={overview} back={back} filter={filter} before={before}
+    summary={summary} refresh={refresh} show={(value, cursor) => replace(earningsQuery(value, cursor))} />;
+}
+
+function HomeLink() {
+  const { t } = useTranslation();
+  const { state } = useLocation();
+  return <Link to={home} replace state={state?.invitationEntry} className="task-primary">{t('inviteHome')}</Link>;
+}
+
+function Totals({ summary, compact }: { summary: ReturnType<typeof useRewardSummary>; compact: boolean }) {
+  const { t } = useTranslation();
+  const origin = useInvitationOrigin();
+  const { state } = useLocation();
+  const { data, error } = summary;
+  function metric(label: string, value: number | string, destination: string) {
+    const changeType = compact && destination !== friends;
+    return <div><dt><Link to={destination} replace={changeType} state={changeType ? state : origin}>{label}</Link></dt>
+      <dd>{typeof value === 'string' && <img src={points} alt="" />}{value}</dd></div>;
+  }
+  const byType = (reason: EarningsFilter['reason']) => home + '?' + earningsQuery({ ...emptyFilter, reason });
+  return <section className={compact ? 'invite-totals compact' : 'invite-totals'} aria-labelledby="invite-totals-title">
+    <header>
+      <h2 id="invite-totals-title">{t('inviteLifetime')}</h2>
+      {!compact && !!data?.friendCount && <Link to={friends} state={origin}>{t('inviteSeeFriends')} ›</Link>}
+    </header>
+    {data && <dl className={Math.max(data.assistancePoints.length, data.commissionPoints.length) > 8 ? 'long-totals' : undefined}>
+      {metric(t('inviteBoundFriends'), data.friendCount, friends)}
+      {metric(t('inviteValidHelps'), data.assistanceCount, byType('assistance'))}
+      {metric(t('inviteHelpPoints'), data.assistancePoints, byType('assistance'))}
+      {metric(t('inviteCommissionPoints'), data.commissionPoints, byType('commission'))}
+    </dl>}
+    {error !== undefined && <Failure error={error} />}
+    {!data && error === undefined && <p role="status">{t('common:loading')}</p>}
   </section>;
 }
 
-interface ActivityProps {
-  tab: Tab;
-  before: string;
-  filter: EarningsFilter;
-  show: (tab: Tab, filter?: EarningsFilter, before?: string) => void;
-}
-
-function Activity({ tab, before, filter, show }: ActivityProps) {
-  const { t, i18n } = useTranslation();
+function Earnings({ overview, back, filter, before, summary, refresh, show }: {
+  overview: boolean; back: string; filter: EarningsFilter; before: string;
+  summary: ReturnType<typeof useRewardSummary>; refresh: () => void;
+  show: (value: EarningsFilter, cursor?: string) => void;
+}) {
+  const { t } = useTranslation();
   const { session } = useAuth();
-  const location = useLocation();
-  const [earnings, setEarnings] = useState<InvitationEarningsData>();
-  const [friends, setFriends] = useState<ReferralFriendsData>();
+  const origin = useInvitationOrigin();
+  const [editing, setEditing] = useState(false);
+  const [data, setData] = useState<InvitationEarningsData>();
   const [error, setError] = useState<unknown>();
   const { friendIdx, reason, from, to } = filter;
-  const filtered = !!friendIdx || reason !== 'all' || !!from || !!to;
-  const invalid = tab === 'earnings' && !!from && !!to && from > to;
-  const when = (value: string) => formatTime(Date.parse(value), i18n.resolvedLanguage === 'zh-CN' ? 'zh-CN' : 'en');
-
+  const combined = !!friendIdx || !!from || !!to;
+  const filtered = combined || reason !== 'all';
+  const issue = filterIssue(filter);
   useEffect(() => {
-    if (invalid) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const work = tab === 'friends'
-      ? getReferralFriends(before, signal).then(data => { if (!signal.aborted) setFriends(data); })
-      : getInvitationEarnings({ friendIdx, reason, from, to }, before, signal).then(data => { if (!signal.aborted) setEarnings(data); });
-    void work.catch(failure => { if (!signal.aborted) setError(failure); });
-    return () => controller.abort();
-  }, [tab, before, friendIdx, reason, from, to, invalid]);
+    if (issue) return;
+    const c = new AbortController();
+    void getInvitationEarnings({ friendIdx, reason, from, to }, before, c.signal, overview ? recentCount : undefined).then(
+      result => { if (!c.signal.aborted) setData(result); },
+      failure => { if (!c.signal.aborted) setError(failure); },
+    );
+    return () => c.abort();
+  }, [overview, before, friendIdx, reason, from, to, issue]);
 
-  const next = friends?.nextCursor || earnings?.nextCursor;
-  return <>
-    {tab === 'earnings' && <Filters initial={filter} filtered={filtered} apply={value => show('earnings', value)} />}
-    {friends?.items.map(f => <article key={f.userIdx}>
-      <h2>{f.nickname || f.userIdx}</h2><p>idx {f.userIdx}</p><p>{t('inviteBoundAt')} · {when(f.boundAt)}</p>
-      <button onClick={() => show('earnings', { ...empty, friendIdx: f.userIdx })}>{t('inviteViewIncome')}</button>
-    </article>)}
-    {earnings?.items.map(e => <article key={e.grantIdx}>
-      <header><h2>{e.taskTitle}</h2><strong>+{e.points} ★</strong></header>
-      <p>{t(`claimReason_${e.reason}`)}</p>
-      <p>{e.peerNickname} · {e.peerIdx}</p>
-      <time dateTime={e.createdAt}>{when(e.createdAt)}</time>
-      <Link to={`/reward-grants/${e.grantIdx}`} state={{
-        from: location.pathname + location.search, owner: session.credential?.idx,
-        peerIdx: e.peerIdx, peerNickname: e.peerNickname, grantIdx: e.grantIdx,
-      }}>{t('claimResult')}</Link>
-    </article>)}
-    {(friends?.items.length === 0 || earnings?.items.length === 0) &&
-      <p role="status">{t(tab === 'friends' ? 'inviteNoFriends' : filtered ? 'inviteEmpty' : 'inviteNoEarnings')}</p>}
-    {!invalid && !friends && !earnings && error === undefined && <p role="status">{t('common:loading')}</p>}
+  if (editing) return <InvitationFilters initial={filter} cancel={() => setEditing(false)}
+    apply={value => { setEditing(false); show(value); }} />;
+
+  const reasonTitle = t(reason === 'all' ? 'inviteAll' : `inviteReason_${reason}`);
+  const rows = overview || combined;
+  const empty = data?.items.length === 0;
+  return <TaskStage title={t(overview ? 'inviteResults' : 'invite_earnings')} back={back}>
+    {overview ? <>
+      <Totals summary={summary} compact={false} />
+      <header className="invite-recent">
+        <h2>{t('inviteRecent')}</h2>
+        {!empty && <Link to={home + '?' + earningsQuery(emptyFilter)} state={origin}>{t('inviteViewAll')} ›</Link>}
+      </header>
+    </> : combined ? <section className="invite-applied">
+      <header><h2>{t('inviteApplied')}</h2>
+        <button className="task-text" onClick={() => setEditing(true)}>{t('inviteEdit')} ›</button>
+      </header>
+      <div><strong>{reasonTitle}</strong>{friendIdx && <span>{t('inviteFriend')}　<bdi>{friendIdx}</bdi></span>}</div>
+      <div><span>{from || t('inviteAny')}　—　{to || t('inviteAny')}</span><span>UTC</span></div>
+    </section> : <header className="invite-section">
+      <h2>{reasonTitle}</h2><button className="task-text" onClick={() => setEditing(true)}>{t('inviteFilters')} ›</button>
+    </header>}
+    {issue && <p role="alert">{t(issue)}</p>}
     {error !== undefined && <Failure error={error} />}
-    {next && <button onClick={() => show(tab, filter, next)}>{t('taskNext')}</button>}
-    {before && <button onClick={() => show(tab)}>{t('taskFirst')}</button>}
-  </>;
-}
-
-function Filters({ initial, filtered, apply }: { initial: EarningsFilter; filtered: boolean; apply: (filter: EarningsFilter) => void }) {
-  const { t } = useTranslation();
-  const [draft, setDraft] = useState(initial);
-  const invalid = !!draft.from && !!draft.to && draft.from > draft.to;
-  return <details open={filtered}>
-    <summary>{t('inviteFilters')}{filtered && <span> · {t('inviteApplied')}</span>}</summary>
-    <form onSubmit={e => { e.preventDefault(); if (!invalid) apply({ ...draft, friendIdx: draft.friendIdx.trim() }); }}>
-      <label>{t('inviteFriendIdx')}<input inputMode="numeric" value={draft.friendIdx} onChange={e => setDraft({ ...draft, friendIdx: e.target.value })} /></label>
-      <label>{t('inviteType')}<select value={draft.reason} onChange={e => {
-        const reason = reasons.find(value => value === e.target.value);
-        if (reason) setDraft({ ...draft, reason });
-      }}>{reasons.map(r => <option key={r} value={r}>{t(r === 'all' ? 'inviteAll' : `claimReason_${r}`)}</option>)}</select></label>
-      <label>{t('inviteFrom')}<input type="date" value={draft.from} onChange={e => setDraft({ ...draft, from: e.target.value })} /></label>
-      <label>{t('inviteTo')}<input type="date" value={draft.to} onChange={e => setDraft({ ...draft, to: e.target.value })} /></label>
-      {invalid && <p role="alert">{t('inviteDateOrder')}</p>}
-      <footer><button type="button" onClick={() => { setDraft(empty); apply(empty); }}>{t('inviteClear')}</button>
-        <button type="submit" className="task-primary" disabled={invalid}>{t('inviteFilter')}</button></footer>
-    </form>
-  </details>;
+    {!issue && !data && error === undefined && <p role="status">{t('common:loading')}</p>}
+    {empty && <div className="invite-empty" role="status">
+      <h2>{t(filtered ? 'inviteEmpty' : 'inviteNoEarnings')}</h2>
+      <p>{t(filtered ? 'inviteTryOther' : 'inviteEarnHint')}</p>
+    </div>}
+    {data?.items.map(item => {
+      const name = item.peerNickname || item.peerIdx;
+      return <article key={item.grantIdx}>
+        <Link className={rows ? 'invite-row' : 'invite-card'} to={`/reward-grants/${item.grantIdx}`}
+          state={{ ...origin, owner: session.credential?.idx, earning: item }}>
+          {rows && <Avatar name={name} url={undefined} />}
+          <div>
+            <h3><bdi>{name}</bdi></h3>
+            <p>{t(`inviteReason_${item.reason}`)} · <span>{item.taskTitle}</span></p>
+            <InvitationTime at={item.createdAt} compact={rows} />
+          </div>
+          <strong>{rows && <img src={smallPoints} alt="" />}+{item.points}{!rows && <span aria-hidden="true"> ✦</span>}</strong>
+        </Link>
+      </article>;
+    })}
+    {!overview && <>
+      <nav className="invite-pages">
+        {before && <button className="task-text" onClick={() => show(filter)}>{t('taskFirst')}</button>}
+        {data?.nextCursor && <button className="task-text" onClick={() => show(filter, data.nextCursor)}>{t('taskNext')}</button>}
+      </nav>
+      <Totals summary={summary} compact />
+    </>}
+    <div className="stage-actions">
+      <nav className="invite-tools">
+        {overview && summary.data && !empty && <Link to="/tasks" state={origin}>
+          {t(summary.data.firstCompleted ? 'inviteChooseTask' : 'claimFirstGuide')}
+        </Link>}
+        <button className="task-text" onClick={refresh}>{t('inviteRefresh')}</button>
+      </nav>
+      {overview && empty && <Link className="task-primary" to="/tasks" state={origin}>
+        {t(summary.data?.firstCompleted !== false ? 'inviteTaskCenter' : 'claimFirstGuide')}
+      </Link>}
+      {!overview && (filtered
+        ? <button className="task-primary" onClick={() => show(emptyFilter)}>{t('inviteClear')}</button>
+        : <HomeLink />)}
+    </div>
+  </TaskStage>;
 }

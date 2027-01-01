@@ -107,32 +107,41 @@ try {
 
   await alice.getByRole('dialog').getByRole('link', { name: 'Invitation results' }).click();
   const totals = alice.getByRole('region', { name: 'Lifetime totals' }).getByRole('definition');
-  const expected = ['1', '2', '☆250', '☆50'];
+  const expected = ['1', '2', '250', '50'];
   await expect(totals).toHaveText(expected);
   for (const [title, points] of [['Welcome', 100], ['Boost', 150], ['Bonus', 50]]) {
     const entry = alice.getByRole('article').filter({ hasText: title });
     await expect(entry).toContainText('Bob');
-    await expect(entry).toContainText(`+${points} ★`);
+    await expect(entry).toContainText(`+${points}`);
   }
-  await button(alice, 'Direct friends').click();
-  await expect(alice.getByRole('heading', { name: 'Bob' })).toBeVisible();
-  await button(alice, 'View earnings from friend').click();
-  await alice.getByLabel('Reward type').selectOption('commission');
-  await button(alice, 'Apply filters').click();
+  const bonus = alice.getByRole('article').filter({ hasText: 'Bonus' });
+  const creditedAt = await bonus.locator('time').getAttribute('datetime');
+  const day = new Date(creditedAt).toISOString().slice(0, 10);
+  await alice.getByRole('link', { name: 'Direct friends' }).click();
+  await expect(alice.getByRole('heading', { name: 'My friends' })).toBeVisible();
+  await alice.getByRole('link', { name: /Bob/ }).click();
+  await alice.getByRole('button', { name: /Edit filters/ }).click();
+  await button(alice, 'Referral commission').click();
+  for (const name of [/Choose start date/, /Choose end date/]) {
+    await alice.getByRole('button', { name }).click();
+    await button(alice, day).click();
+  }
+  await button(alice, 'Show results').click();
   await expect(alice.getByRole('article')).toHaveCount(1);
   await expect(totals).toHaveText(expected);
   const filtered = alice.url();
-  await alice.getByRole('link', { name: 'View completion record' }).click();
-  await expect(alice.getByRole('heading', { name: 'Bonus' })).toBeVisible();
-  await expect(alice.getByText(/Source friend.*Bob/)).toBeVisible();
-  await expect(alice.getByRole('definition').filter({ hasText: /^50$/ })).toBeVisible();
+  await bonus.getByRole('link').click();
+  await expect(alice.getByRole('heading', { name: 'Earning details' })).toBeVisible();
+  await expect(alice.getByRole('definition').filter({ hasText: 'Bonus' })).toBeVisible();
+  await expect(alice.getByRole('definition').filter({ hasText: 'Bob' })).toBeVisible();
+  await expect(alice.getByText(/\+50/)).toBeVisible();
   await alice.getByRole('link', { name: 'Back', exact: true }).click();
   await expect(alice).toHaveURL(filtered);
   await expect(alice.getByRole('article')).toHaveCount(1);
   await button(alice, 'Clear filters').click();
   await expect(alice.getByRole('article')).toHaveCount(3);
   await bob.goto(`${origin}/#/invitations`);
-  await expect(bob.getByRole('region', { name: 'Lifetime totals' }).getByRole('definition')).toHaveText(['0', '0', '☆0', '☆0']);
+  await expect(bob.getByRole('region', { name: 'Lifetime totals' }).getByRole('definition')).toHaveText(['0', '0', '0', '0']);
   await expect(bob.getByText('No invitation earnings yet.')).toBeVisible();
   console.log('Two product accounts: 1 direct friend, 2 assists, 250 assistance points, 50 commission points.');
   await drawWithEarnedPoints(alice);
