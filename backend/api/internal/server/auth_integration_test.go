@@ -228,6 +228,8 @@ func TestProductSessionHTTP(t *testing.T) {
 	tg := func(id int64, nonce int) string {
 		now := time.Now()
 		p := map[string]string{"user": fmt.Sprintf(`{"id":%d,"first_name":"Test User"}`, id), "query_id": strconv.Itoa(nonce)}
+		// The Mini App SDK expects this field. The server verifies the full payload with the test bot's hash.
+		p["signature"] = "integration-fixture"
 		q := url.Values{}
 		for k, v := range p {
 			q.Set(k, v)
@@ -418,6 +420,9 @@ func TestProductSessionHTTP(t *testing.T) {
 	checkDrawHTTP(t, s, call)
 	if os.Getenv("DEXWALLET_TASK_BROWSER") == "1" {
 		t.Run("TaskInvitationBrowser", func(t *testing.T) { checkTaskBrowser(t, s, ts.Config.Handler) })
+	}
+	if os.Getenv("DEXWALLET_MINIAPP_BROWSER") == "1" {
+		t.Run("MiniAppWalletBrowser", func(t *testing.T) { checkMiniAppWallet(t, s, ts.Config.Handler, tg) })
 	}
 	// Critical writes still reject the stale actor against the locked database row.
 	if _, err = s.DB.ExecContext(ctx, "UPDATE `user` SET auth_version=auth_version+1 WHERE id=?", tgID); err != nil {
