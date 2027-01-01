@@ -29,11 +29,12 @@ test('draws once, shows seven probabilities, and reopens the same settled record
   await page.getByRole('button', { name: 'Prize rules and probabilities' }).click();
   await expect(page.getByRole('row')).toHaveCount(8);
   await expect(page.getByText('0.01%', { exact: true })).toBeVisible();
+  await expect(page.getByText(/RTP 95%/)).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await drawButton(page).click();
   const confirm = page.getByRole('dialog');
   await expect(confirm).toContainText('Spend 100 task points for one draw?');
-  await expect(confirm).toContainText('☆ 0');
+  await expect(confirm.getByText('0', { exact: true })).toBeVisible();
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   expect(s.posted).toBe(0);
   await confirmDraw(page);
@@ -42,7 +43,7 @@ test('draws once, shows seven probabilities, and reopens the same settled record
   const machine = page.getByRole('region', { name: 'Fruit reels' });
   await expect(machine.getByRole('img', { name: 'Cherries · Orange · Apple' })).toBeVisible();
   await expect(machine).toContainText('+$0.08');
-  await expect(drawButton(page)).toBeDisabled();
+  await expect(drawButton(page)).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Ordinary I/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/draw-${test.info().project.name}.png` });
@@ -51,7 +52,7 @@ test('draws once, shows seven probabilities, and reopens the same settled record
   await expect(page).toHaveURL(`${base}/#/draws/${result.idx}`);
   await page.reload();
   await expect(page.getByRole('img', { name: 'Cherries · Orange · Apple' })).toBeVisible();
-  await expect(page.getByText('☆ 100')).toBeVisible();
+  await expect(page.getByRole('definition').first()).toHaveText('100');
   await expect(page.getByText('+$0.08')).toBeVisible();
   await expect(page.getByText('candidate_v1')).toBeVisible();
   await page.getByRole('link', { name: 'Back', exact: true }).click();
@@ -68,8 +69,8 @@ test('a paused prize table still allows opening a past record from a later page'
   });
   await page.goto(`${base}/#/draws`);
   await expect(page.getByText(/Draws are not currently available/)).toBeVisible();
-  await expect(drawButton(page)).toBeDisabled();
-  await page.getByRole('link', { name: /All draws/ }).click();
+  await expect(drawButton(page)).toHaveCount(0);
+  await page.getByRole('link', { name: 'View draw history' }).click();
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByRole('button', { name: 'First page' })).toBeVisible();
   const original = page.url();
@@ -91,12 +92,12 @@ test('reduced motion reveals a confirmed result directly, never while the reques
   await expect(page.getByText('待抽取')).toBeVisible();
   await page.screenshot({ path: `test-results/draw-ready-zh-${test.info().project.name}.png` });
   await page.getByRole('button', { name: '100 积分转一次' }).click();
-  await page.getByRole('button', { name: '确认抽取' }).click();
+  await page.getByRole('button', { name: '确认抽一次' }).click();
   await expect(page.getByRole('button', { name: '正在核对结果…' })).toBeDisabled();
   await expect(page.getByRole('img', { name: '樱桃 · 柠檬 · 葡萄' })).toBeVisible();
   await expect(page.getByText('+$0.08')).toHaveCount(0);
   release();
-  await expect(page.getByText('抽奖已结算')).toBeVisible();
+  await expect(page.getByText('已开奖')).toBeVisible();
   await expect(page.getByRole('link', { name: /普通一档/ })).toBeVisible();
   await expect(page.getByRole('region', { name: '水果机' }).getByRole('img', { name: '樱桃 · 橙子 · 苹果' })).toBeVisible();
   await page.screenshot({ path: `test-results/draw-result-zh-${test.info().project.name}.png` });
@@ -105,8 +106,13 @@ test('reduced motion reveals a confirmed result directly, never while the reques
 
 test('insufficient points disables the draw and directs the user to tasks', async ({ page }) => {
   const s = await fixture(page, 37); await page.goto(`${base}/#/draws`);
-  await expect(page.getByRole('button', { name: 'Draw once for 100 points' })).toBeDisabled();
-  await expect(page.getByText('You need 63 more points.', { exact: false })).toBeVisible(); expect(s.posted).toBe(0);
+  await expect(drawButton(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Short by 63/ })).toBeVisible();
+  await page.getByRole('link', { name: 'Earn points with tasks' }).click();
+  await expect(page).toHaveURL(`${base}/#/tasks`);
+  await page.getByRole('link', { name: 'Back', exact: true }).click();
+  await expect(page).toHaveURL(`${base}/#/draws`);
+  expect(s.posted).toBe(0);
 });
 test('lost response and reload retain the original key; a lookup miss never starts another draw', async ({ page }) => {
   const s = await fixture(page); let visible = false; let key = '';
@@ -142,7 +148,7 @@ test('a zero-weight prize does not raise the displayed reward range', async ({ p
   await page.goto(`${base}/#/draws`);
   await expect(page.getByText('$0.08 – $1.00')).toBeVisible();
   await drawButton(page).click();
-  await expect(page.getByRole('dialog')).toContainText('☆ 23');
+  await expect(page.getByRole('dialog').getByText('23', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toContainText('no_top');
   expect(s.posted).toBe(0);
 });
@@ -167,7 +173,56 @@ test('a concurrent balance decrease refreshes the shortfall after a definitive r
   await page.route('**/api/v1/user/draws', route => { s.posted++; s.points = 20; return route.fulfill({ status: 422, json: { code: 'INSUFFICIENT_BALANCE', message: 'Insufficient', traceId: 'test' } }); });
   await page.route('**/api/v1/user/draws/by-request/*', route => route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Missing', traceId: 'test' } }));
   await page.goto(`${base}/#/draws`); await confirmDraw(page);
-  await expect(page.getByText('You need 80 more points.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Draw once for 100 points' })).toBeDisabled();
+  await expect(page.getByRole('heading', { name: /Short by 80/ })).toBeVisible();
+  await expect(drawButton(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Retry original draw' })).toHaveCount(0); expect(s.posted).toBe(1);
+});
+
+test('a same-tier wrong amount stays pending and the original draw can be checked while paused', async ({ page }) => {
+  const s = await fixture(page, 250);
+  let key = '';
+  await page.route('**/api/v1/user/draws', route => {
+    s.posted++;
+    key = route.request().postDataJSON().requestKey;
+    return route.fulfill({ json: envelope({ ...result, rewardUsd: '5.00' }) });
+  });
+  await page.goto(`${base}/#/draws`);
+  await confirmDraw(page);
+  const lookup = page.getByRole('button', { name: 'Check original draw' });
+  await expect(lookup).toBeVisible();
+  await expect(page.getByText('+$5.00')).toHaveCount(0);
+  await page.route('**/api/v1/user/draw-state', route => route.fulfill({ json: envelope({
+    available: false, points: '150', rewardUsd: '0.08', prizes: [], costPoints: '100',
+  }) }));
+  await page.route(`**/api/v1/user/draws/by-request/${key}`, route => route.fulfill({ json: envelope(result) }));
+  await page.reload();
+  await lookup.click();
+  const machine = page.getByRole('region', { name: 'Fruit reels' });
+  await expect(machine).toContainText('+$0.08');
+  await expect(machine).toContainText('150');
+  await expect(page.getByRole('button', { name: 'Prize rules and probabilities' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'View draw record' }).click();
+  await expect(page.getByText('candidate_v1')).toBeVisible();
+  expect(s.posted).toBe(1);
+});
+
+test('short screens show the actions above Home and returning from confirmation never submits', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const s = await fixture(page, 1280);
+  await page.goto(`${base}/#/rewards`);
+  await page.getByRole('link', { name: 'Points draw' }).click();
+  await expect(drawButton(page)).toBeInViewport({ ratio: 1 });
+  await drawButton(page).click();
+  const confirmation = page.getByRole('dialog');
+  await expect(confirmation).toContainText('1,280');
+  await expect(confirmation).toContainText('1,180');
+  await expect(confirmation.getByRole('button', { name: 'Confirm draw' })).toBeInViewport({ ratio: 1 });
+  await page.goBack();
+  await expect(drawButton(page)).toBeEnabled();
+  await expect(page).toHaveURL(`${base}/#/draws`);
+  await page.getByRole('button', { name: 'Prize rules and probabilities' }).click();
+  await expect(page.getByRole('row')).toHaveCount(8);
+  await page.keyboard.press('Escape');
+  await expect(drawButton(page)).toBeEnabled();
+  expect(s.posted).toBe(0);
 });

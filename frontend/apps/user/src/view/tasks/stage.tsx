@@ -14,7 +14,7 @@ export function useTaskOrigin() {
   return { from: location.pathname + location.search, taskParent: location.state };
 }
 
-export function TaskStage({ title, children, back }: { title?: string; children: ReactNode; back?: string | undefined }) {
+export function TaskStage({ title, children, back }: { title?: string; children: ReactNode; back?: string | (() => void) | undefined }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const location = useLocation();
@@ -27,7 +27,9 @@ export function TaskStage({ title, children, back }: { title?: string; children:
   }, [title, location.key]);
   return <section ref={stage} className={title ? 'task-stage' : 'task-stage poster-stage'}>
     <header className="stage-header">
-      {from && <Link to={from} state={location.state?.taskParent} replace aria-label={t('back')} className="stage-back"><img src={backIcon} alt="" /></Link>}
+      {typeof from === 'function'
+        ? <button type="button" onClick={from} aria-label={t('back')} className="stage-back task-text"><img src={backIcon} alt="" /></button>
+        : from && <Link to={from} state={location.state?.taskParent} replace aria-label={t('back')} className="stage-back"><img src={backIcon} alt="" /></Link>}
       {title && <h1>{title}</h1>}
       <Link to="/settings" state={{ from: location.pathname + location.search, taskSource: source }}
         className="stage-account" aria-label={t('common:settings')}>

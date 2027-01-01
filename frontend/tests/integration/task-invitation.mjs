@@ -84,7 +84,7 @@ async function drawWithEarnedPoints(page) {
   await page.reload();
   await expect(page.getByRole('img', { name })).toBeVisible();
   await expect(page.getByText(`+$${result.rewardUsd}`)).toBeVisible();
-  await expect(page.getByText('☆ 100')).toBeVisible();
+  await expect(page.getByRole('definition').first()).toHaveText('100');
   await expect(page.getByText(result.versionName, { exact: true })).toBeVisible();
   expect(requests).toHaveLength(1);
   console.log(`One draw from earned points: 300 → 200, +$${result.rewardUsd}, ${name}. History matches.`);

@@ -18,7 +18,7 @@ function matchesPrize(code: unknown, symbols: unknown) {
 
 export function validDrawResult(d: unknown): boolean {
   return isRecord(d) && validIdx(d.idx) && validIdx(d.versionIdx) && validIdx(d.voucherIdx) && d.costPoints === drawCost &&
-    typeof d.versionName === 'string' && validAmount(d.rewardUsd) && d.rewardUsd !== '0.00' &&
+    typeof d.versionName === 'string' && !!d.versionName.trim() && validAmount(d.rewardUsd) && d.rewardUsd !== '0.00' &&
     typeof d.createdAt === 'string' && Number.isFinite(Date.parse(d.createdAt)) && matchesPrize(d.prizeCode, d.symbols);
 }
 
@@ -28,7 +28,8 @@ export const decodeDrawState: Decoder<DrawStateData> = value => {
     !validAmount(data.rewardUsd) || data.costPoints !== drawCost) throw new TypeError('Invalid draw balance or cost');
   if (!data.available) return data;
   const { prizes } = data;
-  if (!validIdx(data.versionIdx) || typeof data.versionName !== 'string' || typeof data.rtp !== 'string' ||
+  if (!validIdx(data.versionIdx) || typeof data.versionName !== 'string' || !data.versionName.trim() ||
+    typeof data.rtp !== 'string' || !/^\d+(\.\d+)?$/.test(data.rtp) || !/[1-9]/.test(data.rtp) ||
     !Array.isArray(prizes) || prizes.length !== prizeCount ||
     !prizes.every(p => matchesPrize(p.code, p.symbols) && validAmount(p.rewardUsd) && p.rewardUsd !== '0.00' &&
       Number.isInteger(p.weight) && p.weight >= 0) ||
@@ -41,6 +42,17 @@ export const decodeDraw: Decoder<DrawResultData> = value => {
   if (!isRecord(value) || !validDrawResult(value.data)) throw new TypeError('Invalid draw result');
   return decodeData<DrawResultData>(value);
 };
+
+export function verifyDrawReceipt(result: DrawResultData, request: DrawRequest, state?: DrawStateData) {
+  if (result.versionIdx !== request.versionIdx) throw new TypeError('Mismatched draw version');
+  // A recovered draw may predate the current prize table or a pause.
+  if (!state?.available || request.versionIdx !== state.versionIdx) return;
+  const prize = state.prizes.find(p => p.code === result.prizeCode);
+  if (result.versionName !== state.versionName || !prize?.weight || prize.rewardUsd !== result.rewardUsd ||
+    !prize.symbols.every((symbol, index) => symbol === result.symbols[index])) {
+    throw new TypeError('Draw receipt does not match the published prize');
+  }
+}
 export const decodeDrawList: Decoder<DrawListData> = value => {
   const data = decodeData<DrawListData>(value);
   if (!Array.isArray(data.items) || !data.items.every(validDrawResult)) throw new TypeError('Invalid draw history');
