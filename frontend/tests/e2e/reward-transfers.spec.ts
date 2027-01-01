@@ -14,7 +14,7 @@ async function fixture(page:Page,pro=true){
  await page.route(`**/api/v1/user/reward-transfers/${original.idx}`,route=>route.fulfill({json:envelope(state.result)}));
  return state;
 }
-async function submit(page:Page){await page.getByRole('textbox',{name:'Amount (USD)',exact:true}).fill('2.00');await page.getByRole('button',{name:'Confirm transfer',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm transfer',exact:true}).click();}
+async function submit(page:Page){await page.getByRole('textbox',{name:'Amount (USD)',exact:true}).fill('2.00');await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm transfer',exact:true}).click();}
 test.use({viewport:{width:390,height:844}});
 test('risk review is shown independently from eligibility, then rejection returns rewards',async({page})=>{
  const s=await fixture(page);
@@ -48,8 +48,28 @@ test('risk review is shown independently from eligibility, then rejection return
  await expect(page.getByText('Risk review rejected')).toBeVisible();
  expect(s.posts).toBe(1);
 });
-test('automatic route credits USD after confirmation',async({page})=>{const s=await fixture(page);s.result={...s.result,status:'completed',resolvedAt:'2026-11-15T00:01:00Z'};await page.goto(`${base}/#/reward-transfers`);await submit(page);await expect(page.getByRole('heading',{name:'Transferred to USD balance'})).toBeVisible();expect(s.posts).toBe(1);});
-test('business eligibility and insufficient rewards disable confirmation',async({page})=>{const s=await fixture(page,false);await page.goto(`${base}/#/reward-transfers`);await page.getByRole('textbox',{name:'Amount (USD)',exact:true}).fill('4');await expect(page.getByRole('button',{name:'Confirm transfer',exact:true})).toBeDisabled();await expect(page.getByText('Pro is required to apply.',{exact:true})).toBeVisible();await expect(page.getByText('Insufficient available rewards.',{exact:true})).toBeVisible();expect(s.posts).toBe(0);});
+test('rapid confirmation submits once and credits the USD balance after the response', async ({ page }) => {
+  const s = await fixture(page);
+  s.result = { ...original, status:'completed', resolvedAt:'2026-11-15T00:01:00Z' };
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/v1/user/reward-transfers', async route => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto(`${base}/#/reward-transfers`);
+  await page.getByRole('textbox', {name:'Amount (USD)'}).fill('2.00');
+  await page.getByRole('button', {name:'Next'}).click();
+  try {
+    await page.getByRole('dialog').getByRole('button', {name:'Confirm transfer'}).dblclick();
+    await expect(page.getByRole('status')).toHaveText('Checking your application…');
+    await expect(page.getByRole('button', {name:'Retry original application'})).toBeDisabled();
+    await expect(page.getByText('+$2.00')).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.getByRole('heading', {name:'Transferred to USD balance'})).toBeVisible();
+  expect(s.posts).toBe(1);
+});
+test('business eligibility and insufficient rewards disable confirmation',async({page})=>{const s=await fixture(page,false);await page.goto(`${base}/#/reward-transfers`);await page.getByRole('textbox',{name:'Amount (USD)',exact:true}).fill('4');await expect(page.getByRole('button',{name:'Next',exact:true})).toBeDisabled();await expect(page.getByText('Pro is required to apply.',{exact:true})).toBeVisible();await expect(page.getByText('Insufficient available rewards.',{exact:true})).toBeVisible();expect(s.posts).toBe(0);});
 test('restricted reward transfers still allow viewing previous applications', async ({ page }) => {
   const state = await fixture(page);
   await page.route('**/api/v1/user/reward-transfer-state', route => route.fulfill({ json: envelope({
@@ -58,7 +78,7 @@ test('restricted reward transfers still allow viewing previous applications', as
   await page.goto(`${base}/#/reward-transfers`);
   await page.getByRole('textbox', { name: 'Amount (USD)', exact: true }).fill('2.00');
   await expect(page.getByRole('alert')).toContainText('New transactions of this type are restricted');
-  await expect(page.getByRole('button', { name: 'Confirm transfer', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
   await page.getByRole('link', { name: 'My reward transfers' }).click();
   await expect(page.getByText('Awaiting manual review')).toBeVisible();
   expect(state.posts).toBe(0);
@@ -68,6 +88,7 @@ test('lost response retains amount and key across reload and lookup miss',async(
  await page.route('**/api/v1/user/reward-transfers',route=>{s.posts++;s.key=route.request().postDataJSON().requestKey;return route.abort('failed');});
  await page.route('**/api/v1/user/reward-transfers/by-request/*',route=>{expect(route.request().url()).toContain(s.key);return route.fulfill(visible?{json:envelope(s.result)}:{status:404,json:{code:'NOT_FOUND',message:'Missing',traceId:'test'}});});
  await page.goto(`${base}/#/reward-transfers`);await submit(page);await expect(page.getByRole('button',{name:'Check original application'})).toBeVisible();
+ const reads = s.reads;
  s.available = false;
  await page.goto(`${base}/#/rewards`);
  await page.getByRole('button', {name: 'Withdraw', exact: true}).click();
@@ -76,6 +97,8 @@ test('lost response retains amount and key across reload and lookup miss',async(
  await page.getByRole('link', {name:/Check original application/}).click();
  await page.reload();
  await page.getByRole('button',{name:'Check original application'}).click();await expect(page.getByRole('button',{name:'Retry original application'})).toBeVisible();expect(s.posts).toBe(1);
+ await expect(page.getByText('$2.00', { exact: true })).toBeVisible();
+ expect(s.reads).toBe(reads);
  visible=true;await page.getByRole('button',{name:'Check original application'}).click();await expect(page.getByRole('heading',{name:'Awaiting manual review'})).toBeVisible();expect(s.posts).toBe(1);
 });
 test('admin sees risk evidence and recovers a lost review response',async({page})=>{
@@ -141,18 +164,27 @@ test('confirming the entire balance preserves cents, cancellation posts nothing,
   const amount = page.getByRole('textbox', { name: 'Amount (USD)' });
   for (const invalid of ['1.99', '2.001', '2e2', '9007199254740993.10']) {
     await amount.fill(invalid);
-    await expect(page.getByRole('button', { name: 'Confirm transfer' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
   }
-  await page.getByRole('button', { name: 'Use all rewards' }).click();
+  await page.getByRole('button', { name: 'Max' }).click();
   await expect(amount).toHaveValue(s.rewards);
-  await page.getByRole('button', { name: 'Confirm transfer' }).click();
+  await page.screenshot({path:`test-results/rt-large-${test.info().project.name}.png`});
+  await page.getByRole('button', { name: 'Next' }).click();
   const modal = page.getByRole('dialog');
   await expect(modal).toContainText('$9007199254740993.09');
   await expect(modal).toContainText('My USD balance');
   await expect(modal).toContainText('$0.00');
-  await modal.getByRole('button', { name: 'Cancel' }).click();
+  const shown = modal.getByText('$9007199254740993.09', { exact: true });
+  expect(await shown.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects().length === 1 && element.scrollWidth <= element.clientWidth;
+  })).toBe(true);
+  await page.screenshot({path:`test-results/rt-large-confirm-${test.info().project.name}.png`});
+  await modal.getByRole('button', { name: 'Edit amount' }).click();
+  await expect(amount).toHaveValue(s.rewards);
   expect(s.posts).toBe(0);
-  await page.getByRole('button', { name: 'Confirm transfer' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
   const sent = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/reward-transfers'));
   await modal.getByRole('button', { name: 'Confirm transfer' }).click();
   expect((await sent).postDataJSON().amount).toBe(s.rewards);
@@ -178,6 +210,12 @@ test('application history restores its cursor after inspecting a later record an
   await page.getByRole('link').filter({hasText: original.idx}).click();
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByText('$5.00')).toHaveCount(0);
+  s.result = { ...original, amount:'4.00', status:'completed', resolvedAt:'2026-11-15T00:01:00Z' };
+  const refresh = page.waitForResponse(response => response.url().endsWith(original.idx));
+  await page.getByRole('button', { name: 'Refresh records' }).click();
+  await refresh;
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('+$4.00')).toHaveCount(0);
   expect(s.posts).toBe(0);
 });
 
@@ -193,21 +231,60 @@ test('a pending application can be found from rewards and later opens the credit
   await page.goto(`${base}/#/rewards`);
   await page.getByRole('button', { name: '提现', exact: true }).click();
   await page.getByRole('textbox', {name:'转入金额（USD）'}).fill('2');
-  await page.getByRole('button', {name:'确认转入'}).click();
+  await page.screenshot({ path: `test-results/rt-amount-${test.info().project.name}.png` });
+  await page.getByRole('button', {name:'下一步'}).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('$2.00');
   await page.screenshot({ path: `test-results/rt-confirm-${test.info().project.name}.png` });
-  await dialog.getByRole('button', { name: '确认转入' }).click();
+  await dialog.getByRole('button', { name: '确认提现' }).click();
   await expect(page.getByRole('heading', { name: '待人工审核' })).toBeVisible();
   await page.screenshot({ path: `test-results/rt-pending-${test.info().project.name}.png` });
   await page.getByRole('link', { name: '返回', exact: true }).click();
   await expect(page.getByRole('region',{ name: '待提现奖励' })).toContainText('1.00 USD');
   await page.screenshot({ path: `test-results/rt-rewards-${test.info().project.name}.png` });
   await page.getByRole('link', { name:'提现记录' }).click();
-  s.result = {...original, status:'completed', resolvedAt:'2026-11-15T00:01:00Z'};
+  s.result = {...original, status:'completed', reviewReason:'Approved', resolvedAt:'2026-11-15T00:01:00Z'};
   await page.getByRole('link').filter({hasText: original.idx}).click();
   await expect(page.getByRole('heading', { name:'已转入美元余额' })).toBeVisible();
+  await expect(page.getByText('+$2.00', {exact:true})).toBeVisible();
+  await page.screenshot({ path: `test-results/rt-completed-${test.info().project.name}.png` });
+  await page.route('**/api/v1/user/account-entries?*', route => route.fulfill({ json: envelope({
+    entries: [{
+      idx: 'entry-1', voucherIdx: 'voucher-1', businessIdx: original.idx, businessType: 'reward_transfer',
+      action: 'approve', kind: 'usd_balance', unit: 'USD', activity: 'posted', balancePart: 'available',
+      direction: 'in', amount: original.amount, balanceAfter: original.amount, createdAt: s.result.resolvedAt,
+    }], nextCursor: '',
+  }) }));
   await page.getByRole('link', { name:'查看美元账单' }).click();
   await expect(page).toHaveURL(`${base}/#/records?kind=usd_balance`);
+  await expect(page.getByRole('article')).toContainText('+2.00 USD');
+  await page.getByRole('link', { name: original.idx }).click();
+  await expect(page).toHaveURL(`${base}/#/reward-transfers/${original.idx}`);
+  await expect(page.getByText('+$2.00', {exact:true})).toBeVisible();
   expect(s.posts).toBe(1);
+});
+
+test('Max excludes rewards under review and Back keeps the draft without submitting it', async ({ page }) => {
+  const s = await fixture(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route('**/api/v1/user/reward-transfer-state', route => route.fulfill({ json: envelope({
+    available: true, pro: true, minimumAmount: '2.00', rewardUsd: '18.60', pendingUsd: '3.50', fee: '0.00',
+  }) }));
+  await page.goto(`${base}/#/rewards`);
+  await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const amount = page.getByRole('textbox', { name: 'Amount (USD)' });
+  await expect(page.getByText('Awaiting review $3.50')).toBeVisible();
+  await page.getByRole('button', { name: 'Max' }).click();
+  await expect(amount).toHaveValue('18.60');
+  await page.getByRole('button', { name: 'Next' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Confirm withdrawal' });
+  await expect(dialog).toContainText('$18.60');
+  await expect(dialog).toContainText('Withdrawable rewards');
+  await expect(dialog).toContainText('My USD balance');
+  await expect(dialog).toContainText('$0.00');
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await expect(amount).toHaveValue('18.60');
+  await expect(page).toHaveURL(`${base}/#/reward-transfers`);
+  expect(s.posts).toBe(0);
 });

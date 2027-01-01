@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Link, useBlocker, useLocation } from 'react-router';
 import { useTranslation } from '@dexwallet/i18n';
 import type { TaskData } from '@dexwallet/api-contract/platform';
 import { useAuth } from '../../auth/context';
@@ -37,6 +37,27 @@ export function TaskStage({ title, children, back }: { title?: string; children:
         <Avatar key={user?.avatarUrl} name={name} url={user?.avatarUrl} />
       </Link>
     </header>
+    {children}
+  </section>;
+}
+
+// Confirmation and rules occupy the current screen. Back dismisses them without leaving the form.
+export function StagePanel({ title, className, close, children }: {
+  title: string; className: string; close: () => void; children: ReactNode;
+}) {
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
+  const blocker = useBlocker(({ historyAction }) => historyAction === 'POP');
+  useEffect(() => {
+    if (blocker.state === 'blocked') { blocker.reset(); close(); }
+  }, [blocker, close]);
+  useEffect(() => {
+    function cancel(event: KeyboardEvent) { if (event.key === 'Escape') close(); }
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, [close]);
+
+  return <section ref={panel} tabIndex={-1} role="dialog" aria-label={title} className={className}>
     {children}
   </section>;
 }

@@ -7,7 +7,7 @@ import { Failure, useAuth } from '../../auth/context';
 import { readRewardTransfer } from './pending';
 import './style.less';
 
-export function Blockers({ state }: { state: RewardTransferStateData }) {
+export function Blockers({ state, showTasks }: { state: RewardTransferStateData; showTasks?: boolean }) {
   const { t } = useTranslation();
   const shortfall = MinimumRewardCents - usdCents(state.rewardUsd)!;
   return <div className="rt-blockers">
@@ -15,7 +15,7 @@ export function Blockers({ state }: { state: RewardTransferStateData }) {
     {shortfall > 0n && <p>{t('rtShortfall', { available: state.rewardUsd, amount: formatCents(shortfall) })}</p>}
     {state.restricted && <p role="alert">{t('transactionRestricted')}</p>}
     {!state.available && <p>{t('rtUnavailable')}</p>}
-    {(!state.pro || shortfall > 0n) && <Link to="/tasks" state={{ from: '/rewards' }}>{t('tasks')} ›</Link>}
+    {showTasks && (!state.pro || shortfall > 0n) && <Link to="/tasks" state={{ from: '/rewards' }}>{t('tasks')} ›</Link>}
   </div>;
 }
 

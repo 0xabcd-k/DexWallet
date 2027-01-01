@@ -5,7 +5,8 @@ import type { RewardTransferData, RewardTransferListData } from '@dexwallet/api-
 import { getRewardTransfer, getRewardTransfers, transferStatus } from '../../api/reward-transfers';
 import { safeReturn } from '../../app/navigation';
 import { Failure, useAuth } from '../../auth/context';
-import { TaskScreen } from '../tasks/screen';
+import { useTaskOrigin } from '../tasks/stage';
+import { TransferAccounts, TransferAmount, TransferScreen } from './screen';
 import { readRewardTransfer } from './pending';
 
 function Time({ at }: { at: string }) {
@@ -15,15 +16,17 @@ function Time({ at }: { at: string }) {
 
 export function RewardTransferHistory() {
   const { session } = useAuth();
+  const { t } = useTranslation();
   const location = useLocation();
-  return <TaskScreen from={safeReturn(location.state, '/rewards')}>
+  return <TransferScreen title={t('rtHistory')} back={safeReturn(location.state, '/rewards')}>
     <History key={session.generation} userIdx={session.credential!.idx} />
-  </TaskScreen>;
+  </TransferScreen>;
 }
 
 function History({ userIdx }: { userIdx: string }) {
   const { t } = useTranslation();
   const location = useLocation();
+  const origin = useTaskOrigin();
   const [params, setParams] = useSearchParams();
   const before = params.get('before') ?? '';
   const [revision, setRevision] = useState(0);
@@ -43,17 +46,16 @@ function History({ userIdx }: { userIdx: string }) {
     return () => c.abort();
   }, [before, userIdx, revision]);
   const { data, error } = state;
-  return <section className="rt-page">
-    <h1>{t('rtHistory')}</h1>
+  return <>
     {recovery.amount && <section className="rt-recover" role="status">
       <h2>{t('rtUnknown')}</h2>
       <p>{t('rtPendingRequest', { amount: recovery.amount })}</p>
-      <Link to="/reward-transfers">{t('rtLookup')} ›</Link>
+      <Link to="/reward-transfers" state={origin}>{t('rtLookup')} ›</Link>
     </section>}
     {recovery.error !== undefined && <Failure error={recovery.error} />}
     <div className="rt-list">
       {data?.items.map(item => <Link key={item.idx} to={`/reward-transfers/${item.idx}`}
-        state={{ from: location.pathname + location.search }}>
+        state={{ ...origin, expectedAmount: item.amount }}>
         <strong>${item.amount}</strong>
         <span className={item.status}>{t(`rt_${item.status}`)}</span>
         <Time at={item.createdAt} />
@@ -63,63 +65,83 @@ function History({ userIdx }: { userIdx: string }) {
     {!recovery.amount && data?.items.length === 0 && <p>{t('rtEmpty')}</p>}
     {error !== undefined && <Failure error={error} />}
     {!data && error === undefined && <p role="status">{t('common:loading')}</p>}
-    <nav>
-      <button onClick={() => setRevision(n => n + 1)}>{t('refreshRecords')}</button>
-      {before && <button onClick={() => setParams({}, { state: location.state })}>{t('taskFirst')}</button>}
-      {data?.nextCursor && <button onClick={() => setParams({ before: data.nextCursor! }, { state: location.state })}>{t('taskNext')}</button>}
-    </nav>
-  </section>;
+    <div className="stage-actions">
+      <nav>
+        <button className="task-text" onClick={() => setRevision(n => n + 1)}>{t('refreshRecords')}</button>
+        {before && <button className="task-text" onClick={() => setParams({}, { state: location.state })}>{t('taskFirst')}</button>}
+        {data?.nextCursor && <button className="task-text" onClick={() => setParams({ before: data.nextCursor! }, { state: location.state })}>{t('taskNext')}</button>}
+      </nav>
+      <Link className="task-primary" to="/rewards" replace>{t('rtReturn')}</Link>
+    </div>
+  </>;
 }
 
 export function RewardTransferDetail() {
   const { session } = useAuth();
+  const { t } = useTranslation();
   const { idx = '' } = useParams();
   const location = useLocation();
   const from = safeReturn(location.state, '/reward-transfer-history');
-  return <TaskScreen from={from}>
-    <Detail key={`${session.generation}:${idx}`} userIdx={session.credential!.idx} idx={idx} />
-  </TaskScreen>;
+  const expectedAmount = typeof location.state?.expectedAmount === 'string' ? location.state.expectedAmount : undefined;
+  return <TransferScreen title={t('rtDetail')} back={from}>
+    <Detail key={`${session.generation}:${idx}`} userIdx={session.credential!.idx} idx={idx}
+      expectedAmount={expectedAmount} history={from.split('?')[0] === '/reward-transfer-history' ? from : '/reward-transfer-history'} />
+  </TransferScreen>;
 }
 
-function Detail({ userIdx, idx }: { userIdx: string; idx: string }) {
+function Detail({ userIdx, idx, expectedAmount, history }: {
+  userIdx: string; idx: string; expectedAmount: string | undefined; history: string;
+}) {
   const { t } = useTranslation();
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ data?: RewardTransferData; error?: unknown }>({});
   useEffect(() => {
     const c = new AbortController();
     setState({});
-    void getRewardTransfer(idx, userIdx, c.signal).then(
+    void getRewardTransfer(idx, userIdx, c.signal, expectedAmount).then(
       data => { if (!c.signal.aborted) setState({ data }); },
       error => { if (!c.signal.aborted) setState({ error }); },
     );
     return () => c.abort();
-  }, [userIdx, idx, revision]);
+  }, [userIdx, idx, revision, expectedAmount]);
   const { data, error } = state;
-  return <section className="rt-page">
-    <h1>{t('rtDetail')}</h1>
+  const completed = data?.status === transferStatus.completed;
+  const rejected = data?.status === transferStatus.rejected;
+  return <>
     {data && <article aria-live="polite">
-      <header className="rt-balance">
+      <header className="rt-summary">
         <h2 className={data.status}>{t(`rt_${data.status}`)}</h2>
-        <strong>${data.amount}</strong>
-        <p>{t(`rtExplain_${data.status}`)}</p>
+        {completed ? <TransferAmount amount={data.amount} credited /> : <p>{t(`rtExplain_${data.status}`)}</p>}
       </header>
-      <dl>
-        <dt>{t('rtDestination')}</dt><dd>{t('rtOwnUsd')}</dd>
-        <dt>{t('rtFee')}</dt><dd>${data.fee}</dd>
+      {completed ? <TransferAccounts fee={data.fee} /> : <dl className="rt-fields">
+        <dt>{t(rejected ? 'rtReturned' : 'rtRequested')}</dt><dd>${data.amount}</dd>
+        {rejected ? <>
+          <dt>{t('rtReturnTo')}</dt><dd>{t('rewardCash')}</dd>
+          <dt>{t('rtReviewReason')}</dt><dd>{data.reviewReason}</dd>
+        </> : <>
+          <dt>{t('rtStatus')}</dt><dd>{t('rtReviewing')}</dd>
+        </>}
+      </dl>}
+      <dl className="rt-meta">
         <dt>{t('rtNumber')}</dt><dd>{data.idx}</dd>
         <dt>{t('rtCreated')}</dt><dd><Time at={data.createdAt} /></dd>
         {data.resolvedAt && <><dt>{t('rtResolved')}</dt><dd><Time at={data.resolvedAt} /></dd></>}
-        {data.reviewReason && <><dt>{t('rtReviewReason')}</dt><dd>{data.reviewReason}</dd></>}
+        {completed && data.reviewReason && <><dt>{t('rtReviewReason')}</dt><dd>{data.reviewReason}</dd></>}
       </dl>
-      {data.status === transferStatus.completed ?
-        <Link className="task-primary" to="/records?kind=usd_balance">{t('rtUsdLedger')}</Link> :
-        <Link className="task-primary" to="/records?kind=reward_usd">{t('rtLedger')}</Link>}
-      {data.status === transferStatus.rejected && <Link to="/rewards">{t('rtReapply')}</Link>}
     </article>}
-    {error !== undefined && <Failure error={error} />}
+    {error !== undefined && <>
+      <Failure error={error} />
+      <p>{t('rtNumber')} · {idx}</p>
+    </>}
     {!data && error === undefined && <p role="status">{t('common:loading')}</p>}
-    <nav><Link to="/reward-transfer-history">{t('rtHistory')}</Link>
-      <button onClick={() => setRevision(n => n + 1)}>{t('refreshRecords')}</button>
-    </nav>
-  </section>;
+    <div className="stage-actions">
+      <nav>
+        <Link to={history}>{t('rtHistory')}</Link>
+        <button className="task-text" disabled={!data && error === undefined} onClick={() => setRevision(n => n + 1)}>{t('refreshRecords')}</button>
+      </nav>
+      {data && <Link className="rt-secondary" to={completed ? '/records?kind=usd_balance' : '/records?kind=reward_usd'}
+        state={{ from: `/reward-transfers/${idx}` }}>{t(completed ? 'rtUsdLedger' : 'rtLedger')}</Link>}
+      <Link className="task-primary" to="/rewards" replace>{t(rejected ? 'rtReapply' : 'rtReturn')}</Link>
+    </div>
+  </>;
 }

@@ -31,7 +31,10 @@ function checkTransfer(d: unknown): asserts d is RewardTransferData {
   if (!isRecord(d) || !validIdx(d.idx) || !validIdx(d.userIdx) ||
     typeof d.amount !== 'string' || (usdCents(d.amount) ?? 0n) < MinimumRewardCents || d.fee !== '0.00' || !Object.values(transferStatus).some(status => status === d.status) ||
     typeof d.reviewReason !== 'string' || typeof d.createdAt !== 'string' || !Number.isFinite(Date.parse(d.createdAt)) ||
-    (d.status !== transferStatus.review && (typeof d.resolvedAt !== 'string' || !Number.isFinite(Date.parse(d.resolvedAt))))) throw new TypeError('Invalid reward transfer');
+    (d.status === transferStatus.review
+      ? (d.resolvedAt !== undefined && d.resolvedAt !== '') || d.reviewReason !== ''
+      : typeof d.resolvedAt !== 'string' || !Number.isFinite(Date.parse(d.resolvedAt))) ||
+    (d.status === transferStatus.rejected && !d.reviewReason.trim())) throw new TypeError('Invalid reward transfer');
 }
 
 export const decodeRewardTransfer: Decoder<RewardTransferData> = value => {
@@ -43,9 +46,12 @@ const path = '/v1/user/reward-transfers';
 export const getRewardTransferState = (signal: AbortSignal) => userRequest('/v1/user/reward-transfer-state', decodeRewardTransferState, { signal });
 export const submitRewardTransfer = (body: RewardTransferRequest, signal: AbortSignal) => userRequest(path, decodeRewardTransfer, { method: 'POST', body, signal });
 export const rewardTransferByRequest = (key: string, signal: AbortSignal) => userRequest(`${path}/by-request/${encodeURIComponent(key)}`, decodeRewardTransfer, { signal });
-export async function getRewardTransfer(idx: string, userIdx: string, signal: AbortSignal) {
+export async function getRewardTransfer(idx: string, userIdx: string, signal: AbortSignal, expectedAmount?: string) {
   const data = await userRequest(`${path}/${encodeURIComponent(idx)}`, decodeRewardTransfer, { signal });
-  if (data.idx !== idx || data.userIdx !== userIdx) throw new TypeError('Mismatched reward transfer');
+  if (data.idx !== idx || data.userIdx !== userIdx ||
+    (expectedAmount !== undefined && usdCents(data.amount) !== usdCents(expectedAmount))) {
+    throw new TypeError('Mismatched reward transfer');
+  }
   return data;
 }
 

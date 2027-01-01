@@ -23,11 +23,14 @@ try {
   await page.goto(`${origin}/#/rewards`);
   await expect(rewards).toContainText('8.00 USD');
   await button('Withdraw').click();
-  await button('Use all rewards').click();
-  await button('Confirm transfer').click();
+  await button('Max').click();
+  await button('Next').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('$8.00');
   await expect(dialog).toContainText('$0.00');
+  await dialog.getByRole('button', { name: 'Edit amount' }).click();
+  await expect(page.getByRole('textbox', { name: 'Amount (USD)' })).toHaveValue('8.00');
+  await button('Next').click();
   expect(submissions).toBe(0);
   const submitted = page.waitForResponse(res => res.request().method() === 'POST' && res.url().endsWith('/v1/user/reward-transfers'));
   await dialog.getByRole('button', { name: 'Confirm transfer' }).click();

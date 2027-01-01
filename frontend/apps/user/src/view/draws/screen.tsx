@@ -1,9 +1,8 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { useBlocker } from 'react-router';
+import type { ReactNode } from 'react';
 import { useTranslation } from '@dexwallet/i18n';
 import type { DrawStateData } from '@dexwallet/api-contract/platform';
 import { drawCost, drawTotalWeight } from '../../api/draws';
-import { TaskStage } from '../tasks/stage';
+import { StagePanel, TaskStage } from '../tasks/stage';
 import { Reels } from './reels';
 import arrow from './icons/arrow.svg';
 import confirm from './icons/confirm.svg';
@@ -36,20 +35,8 @@ export function DrawPanel({ state, close, submit }: {
 }) {
   const { t, i18n } = useTranslation();
   const title = t(submit ? 'drawConfirmTitle' : 'drawRulesTitle');
-  const panel = useRef<HTMLElement>(null);
-  useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
-  const blocker = useBlocker(({ historyAction }) => historyAction === 'POP');
-  useEffect(() => {
-    if (blocker.state === 'blocked') { blocker.reset(); close(); }
-  }, [blocker, close]);
-  useEffect(() => {
-    function cancel(event: KeyboardEvent) { if (event.key === 'Escape') close(); }
-    window.addEventListener('keydown', cancel);
-    return () => window.removeEventListener('keydown', cancel);
-  }, [close]);
-
   return <DrawScreen title={title} back={close}>
-    <section ref={panel} tabIndex={-1} role="dialog" aria-label={title} className="draw-panel">
+    <StagePanel title={title} className="draw-panel" close={close}>
       {submit ? <>
         <span className="draw-label">{t('drawSpent')}</span>
         <strong className="draw-cost"><Points value={drawCost} icon="confirm" /></strong>
@@ -82,7 +69,7 @@ export function DrawPanel({ state, close, submit }: {
           <button className="task-primary" aria-label={t('taskClose')} onClick={close}>{t('drawBack')}</button>
         </div>
       </>}
-    </section>
+    </StagePanel>
   </DrawScreen>;
 }
 
