@@ -1,0 +1,7 @@
+.env
+private
+*.log
+api
+beta
+business/
+site/

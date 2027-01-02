@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/beta"
 	"github.com/0xabcd-k/DexWallet/backend/internal/testenv"
+	driver "github.com/go-sql-driver/mysql"
 	"github.com/golang-migrate/migrate/v4"
 	mysql "github.com/golang-migrate/migrate/v4/database/mysql"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
@@ -31,6 +33,23 @@ func Open(dsn, database, directory, source string) (*migrate.Migrate, error) {
 	if cfg.DBName != database {
 		return nil, errors.New("DSN database does not match explicit target")
 	}
+	return open(cfg, directory, source)
+}
+
+// OpenBeta accepts no arbitrary target or migration path. The local test
+// guard above remains independent of this one-shot Compose job.
+func OpenBeta(password string) (*migrate.Migrate, error) {
+	if password == "" {
+		return nil, errors.New("missing beta migration password")
+	}
+	cfg := driver.NewConfig()
+	cfg.User, cfg.Passwd = beta.MigrationUser, password
+	cfg.Net, cfg.Addr, cfg.DBName = "tcp", beta.MySQLAddress, beta.Database
+	return open(cfg, "manifest/sql/diff/business", "business")
+}
+
+func open(cfg *driver.Config, directory, source string) (*migrate.Migrate, error) {
+	database := cfg.DBName
 	cfg.MultiStatements = true
 	cfg.Timeout = 10 * time.Second
 	db, err := sql.Open("mysql", cfg.FormatDSN())

@@ -13,6 +13,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/background"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
 	"github.com/0xabcd-k/DexWallet/backend/internal/baseusdc"
+	"github.com/0xabcd-k/DexWallet/backend/internal/beta"
 	"github.com/0xabcd-k/DexWallet/backend/logic/auth"
 	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
 	"github.com/0xabcd-k/DexWallet/backend/logic/chainassets"
@@ -432,6 +433,15 @@ func (c Config) Check() error {
 	dsn, err := mysql.ParseDSN(c.MySQL.DSN)
 	if err != nil || dsn.DBName == "" || dsn.User == "" {
 		return fmt.Errorf("DEXWALLET_MYSQL_DSN must specify a valid user and database")
+	}
+	if c.Environment == beta.Environment {
+		if c.Mode != service.ProMode || dsn.Net != "tcp" || dsn.Addr != beta.MySQLAddress || dsn.DBName != beta.Database || dsn.User != beta.AppUser {
+			return fmt.Errorf("beta requires the dedicated wallet database and pro mode")
+		}
+		if c.Backoffice != nil || c.Withdrawal != nil || c.Background != nil || len(c.CORSOrigins) != 0 ||
+			c.Auth == nil || !c.Auth.TelegramEnabled || c.Auth.EmailEnabled || !strings.HasPrefix(c.Auth.BotToken, beta.SigningPrefix) {
+			return fmt.Errorf("beta is limited to isolated web accounts and simulated funds")
+		}
 	}
 	if dsn.MultiStatements {
 		return fmt.Errorf("application DSN must not enable multiStatements")

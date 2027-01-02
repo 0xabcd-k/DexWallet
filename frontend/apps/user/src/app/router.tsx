@@ -43,13 +43,14 @@ function OverlayBack() {
   return null;
 }
 function Theme() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [depth, setDepth] = useState(0);
   const { session } = useAuth();
   const wallet = useRef<WalletVisit>(undefined);
   const { pathname } = useLocation();
   return <ConfigProvider locale={i18n.resolvedLanguage === 'zh-CN' ? zh : en}>
     <div className="mobile-shell">
+      {import.meta.env.MODE === 'beta' && <aside className="beta-notice">{t('betaNotice')}</aside>}
       {depth > 0 && <OverlayBack/>}
       <OverlayDepth.Provider value={setDepth}>
         <TaskVisits><RecordVisits><Outlet context={wallet} /></RecordVisits></TaskVisits>

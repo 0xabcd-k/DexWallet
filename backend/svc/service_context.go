@@ -14,6 +14,7 @@ import (
 	"github.com/0xabcd-k/DexWallet/backend/config"
 	"github.com/0xabcd-k/DexWallet/backend/health"
 	"github.com/0xabcd-k/DexWallet/backend/idcodec"
+	"github.com/0xabcd-k/DexWallet/backend/internal/beta"
 	accountlogic "github.com/0xabcd-k/DexWallet/backend/logic/account"
 	authlogic "github.com/0xabcd-k/DexWallet/backend/logic/auth"
 	"github.com/0xabcd-k/DexWallet/backend/logic/backoffice"
@@ -169,8 +170,8 @@ func NewServiceContext(ctx context.Context, c config.Config) (d *ServiceContext,
 	d.Accounts = accountlogic.New(d.ModelUserAccount)
 	d.Transfers = transferlogic.New(conn, d.Tx, d.Accounts)
 	d.RewardTransfers = rewardtransfer.New(conn, d.Tx, d.Accounts, c.RewardRisk.Assessor())
-	// Candidate prize versions are limited to local development until release review.
-	d.Draws = drawlogic.New(conn, d.Tx, d.Accounts, c.Environment == "local" && c.Mode == "dev")
+	// Candidate prize versions are limited to simulated environments until release review.
+	d.Draws = drawlogic.New(conn, d.Tx, d.Accounts, beta.AllowsSimulation(c.Environment, c.Mode))
 	var membership tasklogic.Membership
 	if c.Tasks.Mode == tasklogic.ModeMock {
 		membership, err = tasklogic.NewMock(c.Tasks.Fixtures)

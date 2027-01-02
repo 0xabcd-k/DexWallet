@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/0xabcd-k/DexWallet/backend/internal/beta"
 )
 
 const (
@@ -48,8 +50,8 @@ func (c Config) Check(environment, mode string) error {
 		}
 		return nil
 	}
-	if c.Mode != ModeMock || environment != "local" || mode != "dev" {
-		return errors.New("task mock requires Environment=local and Mode=dev; real Telegram verification is not enabled")
+	if c.Mode != ModeMock || !beta.AllowsSimulation(environment, mode) {
+		return errors.New("task mock requires local/dev or isolated beta/pro; real Telegram verification is not enabled")
 	}
 	_, err := NewMock(c.Fixtures)
 	return err

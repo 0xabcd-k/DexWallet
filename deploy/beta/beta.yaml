@@ -1,0 +1,58 @@
+Name: dexwallet-api
+Environment: beta
+Mode: pro
+Host: 0.0.0.0
+Port: 8888
+Log:
+  ServiceName: dexwallet-api
+  Mode: console
+  Encoding: json
+  Level: error
+Timeout: 5000
+DependencyTimeout: 3s
+ProbeTimeout: 1s
+ProbeInterval: 5s
+ProbeFreshness: 15s
+ShutdownTimeout: 30s
+MaxConns: 1000
+MaxBytes: 1048576
+# Framework middleware remains enabled except features not used by this JSON API.
+Middlewares:
+  Breaker: false
+  Shedding: false
+  Gunzip: false
+Telemetry:
+  Sampler: 0
+Shutdown:
+  WrapUpTime: 1s
+  WaitTime: 37s
+MySQL:
+  DSN: ""
+  MaxOpen: 12
+  MaxIdle: 3
+Redis:
+  Enabled: true
+  Required: true
+  Address: wallet-redis:6379
+RocketMQ:
+  Enabled: false
+  Required: false
+Auth:
+  TelegramEnabled: true
+  TelegramDevelopment: false
+Session: {}
+Transfer:
+  DefaultLimitPlanID: 1
+  WebURL: https://beta.example.invalid/wallet/app/
+Tasks:
+  Mode: mock
+  Fixtures:
+    - ChannelID: -100910000001
+      TelegramUserID: 910000001
+      Status: member
+    - ChannelID: -100910000001
+      TelegramUserID: 910000002
+      Status: member
+RewardRisk:
+  Mode: mock
+  DefaultDecision: allow

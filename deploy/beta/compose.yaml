@@ -1,0 +1,105 @@
+name: dexwallet-beta
+x-binary: &binary
+  image: dexwallet-beta:${RELEASE:?missing release}
+  build: .
+  read_only: true
+  user: "65532:65532"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 384m
+  networks: [wallet]
+  environment:
+    GOMAXPROCS: "2"
+    GOMEMLIMIT: 280MiB
+
+services:
+  wallet-db:
+    image: mysql:8.4.13.1
+    restart: unless-stopped
+    command: ["--max-connections=60", "--innodb-buffer-pool-size=128M", "--default-time-zone=+00:00"]
+    env_file: [./private/db.env]
+    volumes:
+      - mysql:/var/lib/mysql
+      - ./app-user.sh:/docker-entrypoint-initdb.d/20-app-user.sh:ro
+    networks: [wallet]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u$$MYSQL_USER $$MYSQL_DATABASE -Ns -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 30s
+
+  wallet-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    env_file: [./private/redis.env]
+    command: ["sh", "-ec", "printf 'requirepass %s\\n' \"$$REDISCLI_AUTH\" | exec redis-server - --appendonly yes --maxmemory 96mb --maxmemory-policy noeviction"]
+    volumes: [redis:/data]
+    networks: [wallet]
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    <<: *binary
+    profiles: [operations]
+    command: ["/opt/beta", "migrate"]
+    env_file: [./private/migrate.env]
+  seed:
+    <<: *binary
+    profiles: [operations]
+    command: ["/opt/beta", "seed"]
+    env_file: [./private/api.env, ./private/simulation.env]
+
+  api:
+    <<: *binary
+    restart: unless-stopped
+    command: ["/opt/api", "-f", "beta.yaml"]
+    env_file: [./private/api.env, ./private/simulation.env]
+    stop_grace_period: 60s
+    depends_on:
+      wallet-db: {condition: service_healthy}
+      wallet-redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8888/health/ready"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
+  launcher:
+    <<: *binary
+    restart: unless-stopped
+    command: ["/opt/beta", "launch"]
+    env_file: [./private/simulation.env]
+    networks: [login]
+
+  web:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./private/testers:/etc/caddy/testers:ro
+      - ./site:/srv:ro
+    depends_on:
+      api: {condition: service_healthy}
+      launcher: {condition: service_started}
+    mem_limit: 128m
+    networks:
+      wallet: {}
+      login: {}
+      ingress:
+        aliases: [dexwallet-beta-web]
+
+networks:
+  wallet: {}
+  login: {internal: true}
+  ingress:
+    external: true
+    name: echo-support_default
+volumes:
+  mysql: {}
+  redis: {}

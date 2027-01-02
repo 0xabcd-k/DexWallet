@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/0xabcd-k/DexWallet/backend/internal/beta"
 	"github.com/shopspring/decimal"
 )
 
@@ -48,8 +49,8 @@ func (c Config) Check(environment, mode string) error {
 	if c.Mode == "" && c.DefaultDecision == "" && len(c.Fixtures) == 0 {
 		return nil
 	}
-	if c.Mode != ModeMock || environment != "local" || mode != "dev" {
-		return fmt.Errorf("reward risk mock requires local/dev")
+	if c.Mode != ModeMock || !beta.AllowsSimulation(environment, mode) {
+		return fmt.Errorf("reward risk mock requires local/dev or isolated beta/pro")
 	}
 	if c.DefaultDecision != Allow && c.DefaultDecision != Review {
 		return fmt.Errorf("reward risk mock requires explicit default decision")

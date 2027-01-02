@@ -1,0 +1,46 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	header {
+		Cache-Control "no-store"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+	handle / {
+		basic_auth {
+			import /etc/caddy/testers
+		}
+		reverse_proxy launcher:8092 {
+			header_up -Authorization
+			header_up X-Beta-Tester {http.auth.user.id}
+		}
+	}
+	handle_path /app/* {
+		root * /srv
+		file_server
+	}
+	handle_path /api/* {
+		@central path_regexp central ^/v1/user/(auth/telegram/login|current|profile|identities|accounts|account-entries|account-holds|business-records|receive-code|transfer-policy|transfer-targets/resolve|reward-summary|reward-transfer-state|draw-state|referral-friends|invitation-earnings|support/(messages|status)|(transfers|tasks|task-invitations|task-completions|reward-grants|draws|reward-transfers)(/.*)?)$
+		handle @central {
+			reverse_proxy api:8888
+		}
+		handle {
+			respond 404
+		}
+	}
+	respond 404
+}
+
+# Only the support container calls this listener. The public proxy targets 8080.
+:8081 {
+	handle /v1/support/replies {
+		reverse_proxy api:8888
+	}
+	handle {
+		respond 404
+	}
+}
