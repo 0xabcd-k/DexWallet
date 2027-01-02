@@ -37,14 +37,18 @@ const sessionTestSecret = "test-only-session-signing-secret-32"
 const sessionTestBot = "123456:integration-fake-token"
 
 type sessionMail struct {
-	mu    sync.Mutex
-	codes map[string]string
+	mu      sync.Mutex
+	codes   map[string]string
+	deliver func(address, code string) error
 }
 
 func (m *sessionMail) SendCode(_ context.Context, address, code, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.codes[address] = code
+	if m.deliver != nil {
+		return m.deliver(address, code)
+	}
 	return nil
 }
 func (m *sessionMail) code(address string) string {
@@ -481,6 +485,11 @@ func TestProductSessionHTTP(t *testing.T) {
 	if os.Getenv("DEXWALLET_TRANSFER_RECOVERY_BROWSER") == "1" {
 		t.Run("TransferRecoveryBrowser", func(t *testing.T) {
 			checkTransferRecoveryBrowser(t, s, proofs)
+		})
+	}
+	if serial := os.Getenv("DEXWALLET_APP_MINIAPP_EMULATOR"); serial != "" {
+		t.Run("AppMiniAppRecovery", func(t *testing.T) {
+			checkAppMiniAppRecovery(t, s, ts.Config.Handler, mail, proofs, serial)
 		})
 	}
 	// Close only this test client's connection pool, never the shared Redis server.

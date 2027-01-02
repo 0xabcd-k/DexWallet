@@ -162,10 +162,22 @@ func startTransferAPI(t *testing.T, ctx context.Context) string {
 func checkTransferRecoveryBrowser(t *testing.T, s *shared.ServiceContext, proofs *auth.Proofs) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
+	ids, idx := prepareTransferUsers(t, ctx, s, recoverySenderTelegramID)
+	input := map[string]string{
+		"first": signedMiniAppLaunch(t, proofs, recoverySenderTelegramID, 1), "second": signedMiniAppLaunch(t, proofs, recoverySenderTelegramID, 2),
+		"sender": idx[0], "recipientA": idx[1], "recipientB": idx[2],
+	}
+	runBrowserDriver(t, ctx, startTransferAPI(t, ctx), "transfer-recovery.mjs", input)
+	checkRecoveredTransfers(t, s, ids)
+}
+
+// Both recovery scenarios start with $20 and pay $5, then $10.
+func prepareTransferUsers(t *testing.T, ctx context.Context, s *shared.ServiceContext, telegramID int64) ([3]int64, [3]string) {
+	t.Helper()
 	var ids [3]int64
 	var idx [3]string
 	for i := range ids {
-		u, err := s.Users.ResolveOrCreateVerifiedTelegram(ctx, user.VerifiedTelegram{TelegramUserID: recoverySenderTelegramID + int64(i), FirstName: "Test User"})
+		u, err := s.Users.ResolveOrCreateVerifiedTelegram(ctx, user.VerifiedTelegram{TelegramUserID: telegramID + int64(i), FirstName: "Test User"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -181,7 +193,7 @@ func checkTransferRecoveryBrowser(t *testing.T, s *shared.ServiceContext, proofs
 	err := s.Tx.TransactCtx(ctx, func(ctx context.Context, tx sqlx.Session) error {
 		amount := decimal.NewFromInt(20)
 		_, err := s.Accounts.Post(ctx, tx, account.Posting{
-			Source: account.Source{Type: account.BusinessDeposit, ID: 53001, Action: account.ActionPost},
+			Source: account.Source{Type: account.BusinessDeposit, ID: telegramID, Action: account.ActionPost},
 			Entries: []account.Entry{account.Credit(ids[0], accounts.KindUSD, amount),
 				{System: account.SystemUSDClearing, Side: account.SideDebit, Amount: amount}},
 		})
@@ -190,12 +202,7 @@ func checkTransferRecoveryBrowser(t *testing.T, s *shared.ServiceContext, proofs
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := map[string]string{
-		"first": signedMiniAppLaunch(t, proofs, recoverySenderTelegramID, 1), "second": signedMiniAppLaunch(t, proofs, recoverySenderTelegramID, 2),
-		"sender": idx[0], "recipientA": idx[1], "recipientB": idx[2],
-	}
-	runBrowserDriver(t, ctx, startTransferAPI(t, ctx), "transfer-recovery.mjs", input)
-	checkRecoveredTransfers(t, s, ids)
+	return ids, idx
 }
 
 func checkRecoveredTransfers(t *testing.T, s *shared.ServiceContext, ids [3]int64) {
